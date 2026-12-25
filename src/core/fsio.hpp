@@ -169,8 +169,15 @@ std::string project_state(const std::string& root, std::string_view what);
 // one on another machine: "fetched"); "" if there is no home folder.
 std::string project_state_here(const std::string& root, std::string_view what);
 void set_state_in_repo(bool on);
+// The git folders of the working tree whose top is `top` (here, or on
+// another machine): its own (HEAD, and the like), and the one its hooks,
+// branches and settings are in. Both are top/.git but in a linked worktree
+// or a submodule, where .git is a file that says where they are. False: no
+// .git there.
+bool git_dirs(const std::string& top, std::string* own, std::string* common);
 // A command run by a login shell in `dir` (another machine's: run there by
-// blit's agent), its output collected; false if it could not run, failed,
+// blit's agent), its output collected (its own alone: what the shell's own
+// files print before it is left out); false if it could not run, failed,
 // or took longer than `ms`. (For small questions: what is installed where.)
 bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms = 10000);
 // The same, stopped (killed, it and what it started) once `stop` is asked

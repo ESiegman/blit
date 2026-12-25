@@ -230,6 +230,18 @@ void RemoteWatch::file(const std::string& path) {
     impl_->cv.notify_all();
 }
 
+void RemoteWatch::only_files(const std::set<std::string>& paths) {
+    {
+        std::lock_guard lock(impl_->mu);
+        std::erase_if(impl_->files, [&](const std::string& there) {
+            if (paths.contains(impl_->prefix + there)) return false;
+            impl_->stamps.erase(there);
+            return true;
+        });
+    }
+    for (const std::string& path : paths) file(path);
+}
+
 DirChanges RemoteWatch::take() {
     std::lock_guard lock(impl_->mu);
     DirChanges c;

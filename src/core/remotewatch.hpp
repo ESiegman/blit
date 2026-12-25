@@ -10,6 +10,7 @@
 // connection is made again (the agent forgets it with the connection).
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "common.hpp"
@@ -34,6 +35,10 @@ public:
     // (an open file's), told as its folder.
     void add(const std::string& dir);
     void file(const std::string& path);
+    // These files, and no other that file() asked for before (an agent
+    // that watches one goes on until the connection ends: it has no word
+    // for it, and what it then says of the folder is the caller's to weigh).
+    void only_files(const std::set<std::string>& paths);
     // What changed since last time (as DirWatch's).
     DirChanges take();
     // Whether it is looked at, not watched: what changed before the first look is not told.

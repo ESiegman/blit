@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace blit {
@@ -51,8 +52,19 @@ struct ProjectKind {
 };
 
 const std::vector<ProjectKind>& project_kinds();
-// A name fit for code (an identifier): letters, digits and _.
-std::string project_ident(const std::string& name);
+// A name fit for code (an identifier): letters, digits and _, and no word
+// the language keeps for itself ("class" is "class_"). C and C++; Python's
+// and MATLAB's packages, in small letters.
+enum class IdentIn : unsigned char { kC, kPython, kMatlab };
+std::string project_ident(const std::string& name, IdentIn in = IdentIn::kC);
+// A PyPI package as it is asked for ("pandas[excel] >= 2, < 3"), its spaces
+// left out: "pandas[excel]>=2,<3". "": it is not one.
+std::string pypi_requirement(std::string_view typed);
+// The package it is of, as PyPI compares names: "Foo_Bar[x]>=2" is foo-bar.
+std::string pypi_name(std::string_view requirement);
+// Those of a list, as typed ("numpy, pandas >=2,<3 rich"): split between
+// packages, and not at the commas inside one.
+std::vector<std::string> pypi_requirements(std::string_view list);
 // The values a kind starts with.
 ProjectValues project_defaults(const std::vector<ProjectField>& fields);
 

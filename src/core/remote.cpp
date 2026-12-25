@@ -613,7 +613,13 @@ std::string remote_path(std::string_view host, std::string_view there) {
     return std::format("{}{}{}", remote_prefix(host), p.starts_with('/') ? "" : "/", p);
 }
 
-std::string program_path() { return this_program(); }
+std::string program_path() {
+    // (As it was when first asked, as blit starts: an update moves the folder
+    // it runs from aside and puts the new one in its place, and Linux would
+    // then name the one moved, or say that it is deleted.)
+    static const std::string at = this_program();
+    return at;
+}
 
 int remote_askpass(const char* socket_path, const char* prompt) {
     if (const char* kind = std::getenv("SSH_ASKPASS_PROMPT"); kind && std::string_view(kind) == "none") return 0;  // (ssh only telling: touch the security key)

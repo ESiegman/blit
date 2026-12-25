@@ -406,3 +406,37 @@ def test_the_file_in_front_renamed(t):
     said = b("command:Rename the file\u2026;frame;key:%s+A;text:taken.txt;key:Return;settle;frame" % ("cmd" if t.mac else "ctrl"))
     with open(t.path("elsewhere/in/taken.txt")) as f:
         t.check("a name that is taken: refused, and that file kept", (f.read(), any("Not renamed" in l for l in said)), ("kept\n", True))
+
+
+def test_esc_and_the_rows_chosen(t):
+    # Esc lets go of the rows chosen first, the panel keeping the keyboard;
+    # the next one is the editor's.
+    setup(t)
+    where_rows(t)
+    pick = moved("click:60,58;release;click:60,73,cmd;release;frame;")
+    chosen = lambda script: [re.sub(r"@[0-9]*", "", l) for l in tree_lines(t, script)][-1]
+    t.check("two chosen", chosen(pick).count("*"), 2)
+    t.check("Esc: neither, the row selected kept", (chosen(pick + "key:Escape;frame;").count("*"), chosen(pick + "key:Escape;frame;").count(">")), (0, 1))
+    t.check("and the panel has the keyboard still", chosen(pick + "key:Escape;key:Down;frame;") != chosen(pick + "key:Escape;frame;"), True)
+    t.check("Esc again: the editor has it", chosen(pick + "key:Escape;key:Escape;key:Down;frame;"), chosen(pick + "key:Escape;frame;"))
+
+
+def test_the_root_folder(t):
+    # The folder / opened: a file under it shown in the tree, named from it.
+    T = setup(t)
+    fresh(t)
+    out = [l for l in t.once("workdir:/;key:cmd+B;panel;open:%s/y.txt;frame;panel;frame;panel;frame;treedump" % T, size="1600x900") if l.startswith("tree:")]
+    rows = re.sub(r"@[0-9]*", "", out[-1] if out else "").split(" ")
+    t.check("down to the file in front, by its path from /", [r for r in rows if r.endswith("work/y.txt")], [T.lstrip("/") + "/y.txt"])
+
+
+def test_files_no_longer_open(t):
+    # A file outside the folder is heard only while a tab has it open.
+    T = setup(t)
+    fresh(t)
+    log = t.write("logs/run.log", "one\n")
+    more = "lua:os.execute('echo more >> %s');watchwait;" % log
+    out = t.once("workdir:%s;key:cmd+B;panel;open:%s;frame;%streedump" % (T, log, more), t.path("work/x.txt"), size="1600x900")
+    t.check("open: heard", [l for l in out if "nothing heard" in l], [])
+    out = t.once("workdir:%s;key:cmd+B;panel;open:%s;frame;key:cmd+W;frame;frame;%streedump" % (T, log, more), t.path("work/x.txt"), size="1600x900")
+    t.check("closed: not", [l for l in out if "nothing heard" in l], ["watchwait: nothing heard"])

@@ -1,5 +1,6 @@
 #include "watch.hpp"
 #include "process.hpp"
+#include "strutil.hpp"
 #include "vfs.hpp"
 
 #include <algorithm>
@@ -141,7 +142,7 @@ struct DirWatch::Impl {
         const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
         const std::string real = real_of(dir);
         if (real.empty() || name.empty()) return;
-        if (!root_real.empty() && (real == root_real || real.starts_with(root_real == "/" ? root_real : root_real + "/"))) return;
+        if (!root_real.empty() && (real == root_real || path_in(real, root_real))) return;
         std::unique_ptr<FileDir>& f = file_dirs[real];
         if (!f) {
             f = std::make_unique<FileDir>();
@@ -155,6 +156,19 @@ struct DirWatch::Impl {
             f->names[name] = slash == std::string::npos ? std::string() : dir;
         }
         if (!f->mac) f->mac = blit_watch_start(real.c_str(), &Impl::heard_file, f.get());
+    }
+    // The files asked for that are not among these let go of.
+    void drop_files(const std::set<std::string>& keep) {
+        std::vector<std::unique_ptr<FileDir>> gone;
+        {
+            std::lock_guard lock(mu);
+            for (auto it = file_dirs.begin(); it != file_dirs.end();) {
+                std::erase_if(it->second->names, [&](const auto& f) { return !keep.contains(f.second.empty() ? f.first : path_join(f.second, f.first)); });
+                if (it->second->names.empty()) gone.push_back(std::move(it->second)), it = file_dirs.erase(it);
+                else ++it;
+            }
+        }
+        for (const std::unique_ptr<FileDir>& f : gone) blit_watch_stop(f->mac);  // (not under mu: it waits for what its stream was doing, which takes it)
     }
     void set_poll(int, int) {}
     std::string warning() { return {}; }
@@ -299,7 +313,7 @@ struct DirWatch::Impl {
                     }
                     for (const std::string& path : in) {
                         heard(path);
-                        if ((e->mask & IN_ISDIR) && e->len) heard(path + "/" + e->name);
+                        if ((e->mask & IN_ISDIR) && e->len) heard(path_join(path, e->name));
                     }
                 }
             }
@@ -427,6 +441,22 @@ struct DirWatch::Impl {
         d.file = true;
         watched[path] = wd;
     }
+    // The files asked for that are not among these let go of.
+    void drop_files(const std::set<std::string>& keep) {
+        std::lock_guard lock(mu);
+        std::vector<int> gone;
+        for (auto& [wd, d] : dirs) {
+            if (!d.file) continue;
+            std::erase_if(d.paths, [&](const std::string& path) {
+                if (keep.contains(path)) return false;
+                watched.erase(path);
+                return true;
+            });
+            if (d.paths.empty()) gone.push_back(wd);
+        }
+        for (const int wd : gone) forget(wd, true);
+        std::erase_if(polls, [&](const auto& p) { return p.second.file && !keep.contains(p.first); });
+    }
     void stop() {
         if (thread.joinable()) {
             thread.request_stop();
@@ -452,6 +482,7 @@ struct DirWatch::Impl {
     void stop() {}
     void add(const std::string&) {}
     void file(const std::string&) {}
+    void drop_files(const std::set<std::string>&) {}
     void set_poll(int, int) {}
     std::string warning() { return {}; }
     size_t polled() const { return 0; }
@@ -474,6 +505,11 @@ const std::string& DirWatch::root() const { return impl_->root; }
 void DirWatch::add(const std::string& dir) { impl_->add(dir); }
 
 void DirWatch::file(const std::string& path) { impl_->file(path); }
+
+void DirWatch::only_files(const std::set<std::string>& paths) {
+    impl_->drop_files(paths);
+    for (const std::string& path : paths) impl_->file(path);
+}
 
 DirWatch::Changed DirWatch::take() {
     std::lock_guard lock(impl_->mu);

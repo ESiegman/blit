@@ -73,6 +73,15 @@ def test_the_others(t):
     t.check("one asked for in vain takes no later tab for its own", last(t, HERE + ";open:%s;frame;" % t.path("work/s.svg") + "key:Escape;frame;dump", x), ">[x.txt s.svg*]")
 
 
+def test_what_has_none(t):
+    # A new file is taken for Markdown; what a tool said, in a tab of its
+    # own, is not.
+    setup(t)
+    t.check("a new file: a preview", "Preview" in last(t, "text:# Hi;" + HERE + ";dump"), True)
+    got = out(t, "command:Why did this open?;frame;" + HERE + ";dump", t.path("work/x.txt"))
+    t.check("a tab of blit's own words: none, and said", (any("No preview: " in l for l in got), "Preview" in got[-1]), (True, False))
+
+
 def test_from_one_to_the_other(t):
     a = setup(t)
     t.check("beside, from the one in place", last(t, HERE + ";" + BESIDE + ";dump", a), "H(>[a.md*] | [Preview: a.md*])0.50")

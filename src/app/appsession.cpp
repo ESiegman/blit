@@ -71,6 +71,7 @@
 #include "appnotebook.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "treehost.hpp"
 #include "scriptdoc.hpp"
 #include "scripthooks.hpp"
@@ -1521,6 +1522,23 @@ namespace {
 constexpr const char* kGitHooks = "its git hooks";
 constexpr const char* kGitPrograms = "programs its .git/config names";
 
+// Whose Python a folder would run once trusted, as the project's Python is
+// looked for (apppython.cpp's kFind, in its order): its own environment's,
+// or the one that its pixi, Poetry, Hatch or uv files say. "" for none.
+std::string python_of(const std::string& dir) {
+    auto is_file = [&](const std::string& rel) { return fs_kind(path_join(dir, rel)) == 1; };
+    for (const char* v : {".venv", "venv"})
+        if (is_file(std::string(v) + "/bin/python")) return v;
+    std::string project;
+    (void)fs_read(path_join(dir, "pyproject.toml"), &project, 1u << 20);
+    auto says = [&](std::string_view what) { return project.find(what) != std::string::npos; };
+    if ((is_file("pixi.toml") || says("[tool.pixi")) && is_file(".pixi/envs/default/bin/python")) return "pixi";
+    if (is_file("poetry.lock") || says("[tool.poetry")) return "Poetry";
+    if (is_file("hatch.toml") || says("[tool.hatch.envs")) return "Hatch";
+    if (is_file("uv.lock") || says("uv_build") || says("[tool.uv")) return "uv";
+    return {};
+}
+
 // What of a folder's own waits for it to be trusted (trust.hpp), what it
 // has of it, as the message says it. Any thread: a folder on another
 // machine is looked at there.
@@ -1533,11 +1551,7 @@ std::vector<std::string> held_files(const std::string& dir) {
     if (fs_kind(dir + "/.blit/translators") == 2) out.emplace_back(".blit/translators");
     if (fs_kind(dir + "/.blit/instruments") == 2) out.emplace_back(".blit/instruments");
     if (is_file(".vscode/tasks.json") || is_file(".vscode/launch.json")) out.emplace_back(".vscode's tasks");
-    for (const char* v : {".venv", "venv"})
-        if (is_file(std::string(v) + "/bin/python")) {
-            out.push_back(std::string(v) + "'s Python");
-            break;
-        }
+    if (const std::string of = python_of(dir); !of.empty()) out.push_back(of + "'s Python");
     for (const char* f : {".gdbinit", ".lldbinit"})
         if (is_file(f)) out.emplace_back(f);
     // (What Bazel runs to answer anything of a workspace; what a Spack environment's packages are made by.)
@@ -1547,10 +1561,13 @@ std::vector<std::string> held_files(const std::string& dir) {
     // (Its git's: hooks it would run, and programs its own settings name.)
     if (const std::string top = folder_work_tree(dir); here && !top.empty()) {
         bool hooks = false;
-        for (const DirEntry& e : list_dir(top + "/.git/hooks")) hooks |= !e.dir && !e.name.ends_with(".sample");
-        std::string config;
+        std::string own, common;  // (a linked worktree's .git is a file that names them)
+        if (!git_dirs(top, &own, &common)) return out;
+        for (const DirEntry& e : list_dir(common + "/hooks")) hooks |= !e.dir && !e.name.ends_with(".sample");
         bool runs = false;
-        if (fs_read(top + "/.git/config", &config, 1u << 20)) {
+        for (const std::string& file : {common + "/config", own + "/config.worktree"}) {
+            std::string config;
+            if (!fs_read(file, &config, 1u << 20)) continue;
             for (char& c : config) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
             for (const char* k : {"fsmonitor", "hookspath", "pager", "sshcommand", "askpass", "helper", "textconv", "external", "driver", "clean", "smudge", "process", "program",
                                   "uploadpack", "receivepack", "editor", "gitproxy"})
@@ -1691,7 +1708,7 @@ void App::trust_ask(const TrustAsk& a) {
 std::string App::trust_lets(const std::string& dir) {
     const std::string said = "Trusting the folder lets its tasks and launch configurations run, now and from now on";
     if (is_remote(dir))  // (not looked at while a box waits: a round trip to its machine for each)
-        return said + ", and with them its .venv's Python and its .gdbinit or .lldbinit, if it has them. Its .blit/env is asked about by itself.";
+        return said + ", and with them its Python (its .venv's, or uv's and the like) and its .gdbinit or .lldbinit, if it has them. Its .blit/env is asked about by itself.";
     std::vector<std::string> files, scripts;
     for (const std::string& f : trust_look(dir).files) {
         if (f.ends_with(".blit/init.lua") || f.ends_with(".blit/local.lua") || f.ends_with(".blit/env")) scripts.push_back(f);
@@ -1711,10 +1728,22 @@ void App::trust_folder(const std::string& dir) {
     folder_trust(top);
     project_env_forget(top);
     project_env_forget(dir);
-    if (cfg_.lsp && (bazel_workspace(dir) || fs_kind(dir + "/spack.yaml") == 1)) lsp().lsp_restart();  // (what these say of the project could not be asked for before)
+    // (What these say of the project could not be asked for before. On
+    // another machine they are looked for on a thread.)
+    const auto says = [dir] { return bazel_workspace(dir) || fs_kind(path_join(dir, "spack.yaml")) == 1; };
+    if (cfg_.lsp && !is_remote(dir)) {
+        if (says()) lsp().lsp_restart();
+    } else if (cfg_.lsp) {
+        copy_thread([this, says](std::stop_token) {
+            if (!says()) return;
+            main_.post([this] {
+                if (cfg_.lsp) lsp().lsp_restart();
+            });
+        });
+    }
     std::string offer;
     if (const std::string* root = panel_root(); root && !root->empty()) {
-        if (const std::string at = trust_key(*root); at == top || at.starts_with(top + "/")) {
+        if (const std::string at = trust_key(*root); at == top || path_in(at, top)) {
             project_env_forget(*root);
             project_lua_.clear();
             if (script_) project_script(*root);
@@ -1731,8 +1760,15 @@ void App::trust_folder(const std::string& dir) {
 void App::trust_here() {
     const std::string* root = panel_root();
     if (!root || root->empty()) return notify("Open a folder first", kWarn);
-    if (!folder_held_back(*root) && folder_scripts_ok(*root)) return notify(*root + " is trusted already");
-    trust_show(*root);
+    if (folder_held_back(*root)) return trust_show(*root);
+    auto show = [this, dir = *root](const TrustAsk& a) {
+        if (!a.held && a.files.empty()) return notify(dir + " is trusted already");
+        trust_ask(a);
+    };
+    if (!is_remote(*root)) return show(trust_look(*root));
+    copy_thread([this, show, dir = *root](std::stop_token) {  // (its scripts are read there)
+        main_.post([show, a = std::make_shared<TrustAsk>(trust_look(dir))] { show(*a); });
+    });
 }
 
 // No longer trusted: the folder (its work tree), any it was trusted with (a

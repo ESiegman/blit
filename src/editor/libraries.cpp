@@ -120,15 +120,15 @@ std::string vcpkg_usage(const std::string& root, const std::string& port) {
 }
 
 std::string vcpkg_baseline(const std::string& root) {
-    std::string head;
-    if (root.empty() || !fs_read(root + "/.git/HEAD", &head, 4096)) return {};
+    std::string own, common, head;
+    if (root.empty() || !git_dirs(root, &own, &common) || !fs_read(own + "/HEAD", &head, 4096)) return {};
     head = trim(head);
     if (!head.starts_with("ref: ")) return head.size() == 40 ? head : std::string();
     const std::string ref = head.substr(5);
     std::string commit;
-    if (fs_read(root + "/.git/" + ref, &commit, 4096) && trim(commit).size() == 40) return trim(commit);
+    if (fs_read(common + "/" + ref, &commit, 4096) && trim(commit).size() == 40) return trim(commit);
     std::string packed;
-    if (fs_read(root + "/.git/packed-refs", &packed, 8u << 20))
+    if (fs_read(common + "/packed-refs", &packed, 8u << 20))
         for (size_t at = 0; at < packed.size();) {
             const size_t nl = packed.find('\n', at);
             const std::string line = packed.substr(at, nl == std::string::npos ? std::string::npos : nl - at);

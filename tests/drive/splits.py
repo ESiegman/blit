@@ -136,6 +136,17 @@ def test_closing_a_split(t):
     dump(t, "the terminals' split (Ctrl+`): hidden, its programs still running", two + ";key:ctrl+`;frame;key:cmd+shift+W", "H([a.txt b.txt*] | >[c.txt*])0.50")
 
 
+def test_closing_the_last_split_under_a_box(t):
+    # A box over the splits (the drawer) is none to give the tabs to: the last
+    # split closes its tabs, though the box is there still (it goes with the
+    # next frame).
+    T, two, panel = setup(t)
+    lay = drive.Layout(t.once("frame;layoutdump", t.path("work/a.txt"), size=SIZE))
+    beside = "click:%d,%d;release;" % (lay.splits[0].x0 + 3, (lay.splits[0].y0 + lay.splits[0].y1) // 2)
+    out = t.once("command:Problems in the drawer;frame;drawerdump;" + beside + "key:cmd+shift+W;frame;windowdump", t.path("work/a.txt"), size=SIZE)
+    t.check("its tab closed", out[-2:], ["Problems | Problems | keyboard | inside", "windows: >0: [*untitled]"])
+
+
 def test_one_file_in_two_splits(t):
     # One file in two splits: the same text in both, each with its own place.
     T, two, panel = setup(t)

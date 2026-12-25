@@ -74,9 +74,9 @@ void CallOrderFeature::pick() {
     // (Against the default branch from another branch; else what is not committed.)
     std::string def = "HEAD";
     if (g.branch != "main" && g.branch != "master" && !g.branch.empty()) {
-        std::string packed;
-        fs_read(g.root + "/.git/packed-refs", &packed);
-        auto has = [&](const std::string& b) { return ::access((g.root + "/.git/refs/heads/" + b).c_str(), F_OK) == 0 || packed.find(" refs/heads/" + b + "\n") != std::string::npos; };
+        std::string own, common, packed;
+        if (git_dirs(g.root, &own, &common)) fs_read(common + "/packed-refs", &packed);
+        auto has = [&](const std::string& b) { return fs_kind(common + "/refs/heads/" + b) == 1 || packed.find(" refs/heads/" + b + "\n") != std::string::npos; };
         def = !has("main") && has("master") ? "master" : "main";
     }
     status_.ask("Review in call order: the changes since (a branch or a commit; HEAD: those not committed yet)", def, [this](const std::string& rev) {

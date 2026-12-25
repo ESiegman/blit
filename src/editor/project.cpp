@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <functional>
 #include <string_view>
+#include <utility>
 
 #include "shell.hpp"
 #include "hls.hpp"
@@ -20,10 +21,99 @@ bool ProjectField::shown(const ProjectValues& v) const {
     return it != v.end() && std::find(when_values.begin(), when_values.end(), it->second) != when_values.end();
 }
 
-std::string project_ident(const std::string& name) {
+namespace {
+
+// The words a language keeps for itself, each with a space either side. (C
+// and C++: with `main`, which a namespace cannot be called beside main(),
+// `std`, and the two GCC defines as macros.)
+constexpr std::string_view kKeptC =
+    " alignas alignof and and_eq asm auto bitand bitor bool break case catch char char8_t char16_t char32_t class co_await co_return co_yield compl concept const const_cast "
+    "consteval constexpr constinit continue decltype default delete do double dynamic_cast else enum explicit export extern false float for friend goto if inline int long "
+    "main mutable namespace new noexcept not not_eq nullptr operator or or_eq private protected public register reinterpret_cast requires restrict return short signed sizeof "
+    "static static_assert static_cast std struct switch template this thread_local throw true try typedef typeid typename typeof typeof_unqual union unsigned using virtual void "
+    "volatile wchar_t while xor xor_eq linux unix ";
+constexpr std::string_view kKeptPython =
+    " and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield ";
+constexpr std::string_view kKeptMatlab =
+    " break case catch classdef continue else elseif end for function global if otherwise parfor persistent return spmd switch try while ";
+
+bool name_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == '.'; }
+bool says_which(char c) { return c == '<' || c == '>' || c == '=' || c == '!' || c == '~'; }  // (of a version)
+
+}  // namespace
+
+std::string project_ident(const std::string& name, IdentIn in) {
     std::string out;
     for (const char c : name) out += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
-    if (out.empty() || std::isdigit(static_cast<unsigned char>(out[0]))) out.insert(out.begin(), '_');
+    if (in != IdentIn::kC) out = str_lower(out);
+    if (out.empty() || std::isdigit(static_cast<unsigned char>(out[0]))) out.insert(out.begin(), in == IdentIn::kMatlab ? 'x' : '_');
+    const std::string_view kept = in == IdentIn::kC ? kKeptC : in == IdentIn::kPython ? kKeptPython : kKeptMatlab;
+    if (kept.find(" " + out + " ") != std::string_view::npos) out += '_';
+    return out;
+}
+
+std::string pypi_requirement(std::string_view typed) {
+    std::string s;
+    for (const char c : typed)
+        if (c != ' ' && c != '\t') s += c;
+    size_t at = 0;
+    while (at < s.size() && name_char(s[at])) ++at;
+    if (!at || !std::isalnum(static_cast<unsigned char>(s[0])) || !std::isalnum(static_cast<unsigned char>(s[at - 1]))) return {};
+    if (at < s.size() && s[at] == '[') {  // (its extras)
+        const size_t end = s.find(']', at);
+        if (end == std::string::npos || end == at + 1) return {};
+        for (size_t i = at + 1; i < end; ++i)
+            if (!name_char(s[i]) && s[i] != ',') return {};
+        at = end + 1;
+    }
+    while (at < s.size()) {  // (">=2", and each after a comma)
+        size_t op = at;
+        while (op < s.size() && says_which(s[op])) ++op;
+        const std::string_view how = std::string_view(s).substr(at, op - at);
+        if (how != "<" && how != ">" && how != "<=" && how != ">=" && how != "==" && how != "!=" && how != "~=" && how != "===") return {};
+        size_t end = op;
+        while (end < s.size() && (name_char(s[end]) || s[end] == '*' || s[end] == '+' || (s[end] == '!' && s.compare(end, 2, "!=") != 0))) ++end;
+        if (end == op) return {};
+        at = end;
+        if (at == s.size()) break;
+        if (s[at] != ',' || at + 1 == s.size()) return {};
+        ++at;
+    }
+    return s;
+}
+
+std::string pypi_name(std::string_view requirement) {
+    std::string out;
+    for (const char c : requirement) {
+        if (!name_char(c)) break;
+        if (c != '-' && c != '_' && c != '.') out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        else if (!out.ends_with('-')) out += '-';
+    }
+    return out;
+}
+
+std::vector<std::string> pypi_requirements(std::string_view list) {
+    std::vector<std::string> out;
+    std::string one;
+    bool extras = false, comma = false;  // (between [ and ]; a comma since the last letter)
+    for (size_t at = 0; at < list.size();) {
+        const char c = list[at++];
+        if (c != ' ' && c != ',' && c != '\t' && c != ';' && c != '\n') {
+            if (c == '[' || c == ']') extras = c == '[';
+            one += c;
+            continue;
+        }
+        // Between two: another package, or more about this one ("a >= 2, < 3", "a[x, y]").
+        comma = c == ',';
+        while (at < list.size() && (list[at] == ' ' || list[at] == ',' || list[at] == '\t' || list[at] == ';' || list[at] == '\n')) comma |= list[at++] == ',';
+        const char next = at < list.size() ? list[at] : '\0';
+        if (!one.empty() && (extras || says_which(next) || says_which(one.back()) || next == '[')) {
+            if (comma && !says_which(one.back())) one += ',';
+            continue;
+        }
+        if (!one.empty()) out.push_back(std::exchange(one, {}));
+    }
+    if (!one.empty()) out.push_back(std::move(one));
     return out;
 }
 
@@ -709,7 +799,7 @@ ProjectPlan c_plan(const ProjectValues& values) {
 ProjectPlan python_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
-    const std::string name = v["name"], pkg = str_lower(project_ident(name));
+    const std::string name = v["name"], pkg = project_ident(name, IdentIn::kPython);
     const bool uv = v["manager"] != "pip";
     const std::string type = v["type"];
     const bool script = type == "Script", library = type == "Library", app = !script && !library;
@@ -717,7 +807,7 @@ ProjectPlan python_plan(const ProjectValues& values) {
     const std::string dir = src ? "src/" + pkg : pkg;
     const std::string backend = script ? "None" : uv ? v["backend_uv"] : v["backend_pip"];
     const bool packaged = backend != "None" && !backend.empty();
-    const std::vector<std::string> deps = words(v["deps"]), dev_deps = words(v["dev"]);
+    const std::vector<std::string> deps = pypi_requirements(v["deps"]), dev_deps = pypi_requirements(v["dev"]);
     std::string py = v["python"];
     if (py.empty()) py = "3.13";
     std::string pyshort = py;
@@ -2031,7 +2121,7 @@ void app_main(void) {
 ProjectPlan matlab_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
-    const std::string name = v["name"], pkg = str_lower(project_ident(name));
+    const std::string name = v["name"], pkg = project_ident(name, IdentIn::kMatlab);
     const bool tests = v.on("tests"), check = v.on("check");
     p.files.push_back({"+" + pkg + "/add.m", filled(R"(function c = add(a, b)
 %ADD The sum of two numbers: @PKG@.add(2, 3) is 5.

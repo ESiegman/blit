@@ -2232,6 +2232,7 @@ void Syntax::detach() {
     facts_version_ = 0;
     job_ = Job{};
     result_ = Result{};
+    ask_ = soon_ = Ask{};
     stats_ = SyntaxStats{};
     busy_ = quit_ = false;
     cancel_.store(false);
@@ -2421,6 +2422,22 @@ bool Syntax::ask_all(const Buffer& buf, SyntaxStructure* out, int wait_ms) {
     if (!ask(buf, q, wait_ms)) return false;
     *out = std::move(q.all);
     return true;
+}
+
+bool Syntax::all_soon(const Buffer& buf, SyntaxStructure* out, int wait_ms) {
+    if (!active_ || !thread_.joinable()) return false;
+    if (!unsent_.empty() || !sent_any_) want(buf, asked_first_, asked_last_);
+    std::unique_lock lk(mu_);
+    if (soon_.kind != Ask::kAll || soon_.version != version_) {
+        soon_ = Ask{};
+        soon_.kind = Ask::kAll;
+        soon_.version = version_;
+        wake_.notify_one();
+    }
+    if (!idle_.wait_for(lk, std::chrono::milliseconds(wait_ms), [&] { return soon_.answered; })) return false;
+    const Ask got = std::exchange(soon_, Ask{});
+    if (got.ok) *out = got.all;
+    return got.ok;
 }
 
 bool Syntax::ask_exits(const Buffer& buf, u64 at, SyntaxExits* out, int wait_ms) {
@@ -2617,22 +2634,26 @@ SyntaxStats Syntax::stats() {
 
 void Syntax::run() {
     thread_soon(Soon::kWaitedFor);
+    const auto waiting = [](const Ask& a) { return a.kind != Ask::kNone && !a.answered; };
     for (;;) {
         Job job;
         Ask q;
+        bool soon = false;
         {
             std::unique_lock lk(mu_);
-            wake_.wait(lk, [&] { return job_.valid || (ask_.kind != Ask::kNone && !ask_.answered) || quit_; });
+            wake_.wait(lk, [&] { return job_.valid || waiting(ask_) || waiting(soon_) || quit_; });
             if (quit_) return;
             if (job_.valid) {  // (a question waits for the text before it to be parsed)
                 job = std::move(job_);
                 job_ = Job{};
                 pending_.store(false);
             } else {
-                q.kind = ask_.kind;
-                q.version = ask_.version;
-                q.lo = ask_.lo;
-                q.hi = ask_.hi;
+                soon = !waiting(ask_);  // (one that is waited for goes first)
+                const Ask& from = soon ? soon_ : ask_;
+                q.kind = from.kind;
+                q.version = from.version;
+                q.lo = from.lo;
+                q.hi = from.hi;
             }
             busy_ = true;
         }
@@ -2642,14 +2663,14 @@ void Syntax::run() {
             std::lock_guard lk(mu_);
             busy_ = false;
             if (job.valid) ++stats_.jobs;
-            else if (ask_.kind == q.kind && ask_.version == q.version && !ask_.answered) {
-                ask_.ranges = std::move(q.ranges);
-                ask_.blocks = std::move(q.blocks);
-                ask_.all = std::move(q.all);
-                ask_.exits = std::move(q.exits);
-                ask_.facts = std::move(q.facts);
-                ask_.ok = q.ok;
-                ask_.answered = true;
+            else if (Ask& to = soon ? soon_ : ask_; to.kind == q.kind && to.version == q.version && !to.answered) {
+                to.ranges = std::move(q.ranges);
+                to.blocks = std::move(q.blocks);
+                to.all = std::move(q.all);
+                to.exits = std::move(q.exits);
+                to.facts = std::move(q.facts);
+                to.ok = q.ok;
+                to.answered = true;
             }
         }
         idle_.notify_all();
