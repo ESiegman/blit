@@ -102,7 +102,7 @@ jobs:
   build:
     needs: mac-machine
     runs-on: ${{ needs.mac-machine.outputs.at == 'self' && fromJSON('["self-hosted","mac"]') || 'macos-26' }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env: &mac-build-env
       CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
     steps: &mac-build-steps
@@ -165,7 +165,9 @@ jobs:
           cmake --build build-debug -j ${{ runner.environment == 'self-hosted' && 10 || 3 }} -- -k 0
           ccache --show-stats
 
-      - if: runner.environment == 'github-hosted' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request')
+      # (Also of a build that failed, ran out of time or was stopped by a
+      # newer push: the next one goes on from what it had compiled.)
+      - if: always() && runner.environment == 'github-hosted' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.ccache
@@ -359,7 +361,7 @@ jobs:
     if: needs.mac-machine.outputs.at == 'self'
     name: build (debugger)
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     env: *mac-build-env
     steps: *mac-build-steps
 
@@ -395,7 +397,7 @@ jobs:
   linux-build:
     needs: arch-machine
     runs-on: ${{ needs.arch-machine.outputs.at == 'self' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
-    timeout-minutes: 75
+    timeout-minutes: 90
     env:
       CCACHE_SCOPE: ${{ github.event_name == 'pull_request' && format('pr-{0}-', github.event.number) || '' }}
     steps:
@@ -443,7 +445,9 @@ jobs:
       - name: The source's layout
         run: python3 .github/ci/layout.py build-debug --check
 
-      - if: runner.environment == 'github-hosted' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request')
+      # (Also of a build that failed, ran out of time or was stopped by a
+      # newer push: the next one goes on from what it had compiled.)
+      - if: always() && runner.environment == 'github-hosted' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'pull_request')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .ccache
