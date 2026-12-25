@@ -3,8 +3,17 @@
 // macOS a "quality of service", which decides which cores a thread may run
 // on and how it fares against the thread that draws (which keeps the
 // highest). Without it a worker has its maker's: the drawing thread's.
+// On Linux background work alone is told apart, by the thread's nice value,
+// which only goes one way: a thread lowered once is never raised again
+// (without root), so it is to do nothing else after (kLoweredForGood: the
+// job queue keeps threads of their own for it), and what it starts, threads
+// and programs, is lowered too.
 #if defined(__APPLE__)
 #include <pthread/qos.h>
+#elif defined(__linux__)
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
 #endif
 
 #include "common.hpp"
@@ -19,9 +28,17 @@ enum class Priority : u8 {
     kBackground,   // nobody is: git's marks, files watched, a design's index made again
 };
 
+#if defined(__linux__)
+inline constexpr bool kLoweredForGood = true;
+#else
+inline constexpr bool kLoweredForGood = false;
+#endif
+
 inline void thread_priority(Priority p) {
 #if defined(__APPLE__)
     pthread_set_qos_class_self_np(p == Priority::kInteractive ? QOS_CLASS_USER_INITIATED : p == Priority::kNormal ? QOS_CLASS_DEFAULT : QOS_CLASS_UTILITY, 0);
+#elif defined(__linux__)
+    if (p == Priority::kBackground) ::setpriority(PRIO_PROCESS, static_cast<id_t>(::syscall(SYS_gettid)), 10);  // (the thread's own, on Linux)
 #else
     (void)p;
 #endif

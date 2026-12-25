@@ -29,7 +29,8 @@ enum : u8 {
 
 // A file whole into `out` (no more than `most` bytes), and its change time
 // into `modified`. With text_only, a file with a zero byte in its first 8 KB
-// is not read further (kReadNotFile).
+// is not read further (kReadNotFile). (One that says its size is 0, as
+// /proc's do, is read to its end, here and by read_part: 64 MB at most.)
 u8 read_whole(const std::string& path, u64 most, std::string* out, i64* modified, bool text_only = false);
 // A part of a file into `out`: from offset, no more than length bytes (none
 // past its end); its whole size and change time. More than `most` bytes
@@ -43,10 +44,10 @@ int make_dirs(const std::string& path, bool parents, mode_t mode = 0755, mode_t 
 // A path's folder: "/" for one at the top, "." for a bare name.
 std::string dir_of(const std::string& path);
 
-// A file system whose changes inotify does not hear when another machine
-// makes them (it hears only this one's): network ones, and FUSE's (sshfs,
-// rclone, gvfs), whose server may be anywhere. Linux's, by statfs's
-// f_type; false elsewhere.
+// A file system whose changes the system does not tell of when another machine
+// makes them (inotify and FSEvents hear only this one's): network ones, and
+// FUSE's (sshfs, rclone, gvfs), whose server may be anywhere. By statfs, on
+// Linux and a Mac; false elsewhere.
 bool network_fs(const std::string& dir);
 // What a folder holds, as one number: each entry's name, kind, size and
 // time (a file in it written changes it, as a name made or taken away

@@ -23,7 +23,7 @@ from windows_agent import COPY, GREP, KEEP, LIST, MKDIR, READ, SPAWN_PTY, STAT, 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
-TABLE, WAVE, PING = 29, 31, 33
+READ_AT, TABLE, WAVE, PING = 25, 29, 31, 33
 EDIT = 107
 ROOT = b"\1"  # (kWatchRoot)
 
@@ -356,6 +356,24 @@ def test_a_copy_there(t):
     a.end()
 
 
+def test_a_file_that_says_no_size(t):
+    # /proc's say 0 bytes: read to their end, whole and in parts.
+    f = "/proc/self/limits"
+    if not os.path.exists(f):
+        return "no /proc"
+    a = Agent(t)
+    r = a.ask(READ, s(f) + struct.pack("<Q", 1 << 20))
+    status, text = r.u8(), r.bytes()
+    t.is_("read", (status, text[:5], b"Max open files" in text), (0, b"Limit", True))
+    r = a.ask(READ_AT, s(f) + struct.pack("<QQ", 6, 10))
+    t.is_("a part", (r.u8(), r.u64(), r.i64() > 0, r.bytes()), (0, len(text), True, text[6:16]))
+    r = a.ask(READ_AT, s(f) + struct.pack("<QQ", len(text) + 5, 10))
+    t.is_("past its end", (r.u8(), r.u64(), r.i64() > 0, r.bytes()), (0, len(text), True, b""))
+    r = a.ask(READ, s(f) + struct.pack("<Q", 10))
+    t.is_("more than wanted", r.u8(), 3)
+    a.end()
+
+
 def test_a_terminal_in_a_folder_that_is_gone(t):
     a = Agent(t)
     there = os.path.join(t.dir, "gone")
@@ -373,7 +391,7 @@ def test_a_release_with_an_agent_missing(t):
     sh = lambda name, *args: subprocess.run(["sh", os.path.join(SRC, "src/agent", name), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                             env=dict(t.env, PATH=bin_ + ":" + os.environ["PATH"], THERE=there))
     source = sh("check.sh", "--hash").stdout.strip()
-    names = ["blit-agent-linux-" + a for a in ("x86_64", "aarch64", "armv7", "riscv64")] + ["blit-agent-windows-x86_64.exe"]
+    names = ["blit-agent-linux-" + a for a in ("x86_64", "aarch64", "armv7", "riscv64")] + ["blit-agent-windows-x86_64.exe", "blit-agent-darwin-arm64", "blit-agent-darwin-x86_64"]
     for d in (here, there):
         for n in names:
             with open(os.path.join(d, n), "w") as f:
@@ -382,7 +400,8 @@ def test_a_release_with_an_agent_missing(t):
         f.write('#!/bin/sh\n[ "$2" = view ] && exit 0\n[ "$2" = download ] && cp "$THERE"/* "$5"\n')
     os.chmod(os.path.join(bin_, "gh"), 0o755)
     r = sh("publish.sh", here)
-    t.is_("all there", (r.returncode, len(re.findall(r'SHA256_\w+ "[0-9a-f]{64}"', r.stdout))), (0, 5))
+    t.is_("all there", (r.returncode, len(re.findall(r'SHA256_\w+ "[0-9a-f]{64}"', r.stdout))), (0, 7))
+    t.is_("the Macs' own", re.findall(r"SHA256_(darwin_\w+)", r.stdout), ["darwin_arm64", "darwin_x86_64"])
     os.remove(os.path.join(there, names[2]))
     r = sh("publish.sh", here)
     t.is_("one missing", (r.returncode, r.stdout, "no blit-agent-linux-armv7 in the release agents-" + source in r.stderr), (1, "", True))

@@ -78,6 +78,22 @@ std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, in
 std::string remote_system(std::string_view path);
 // Why there is no connection for that path ("connecting to host", or what failed).
 std::string remote_error(std::string_view path);
+// Whether the machine a path is on is not connected yet and may be soon:
+// worth waiting for (it is connected to, if it was not being).
+bool remote_coming(std::string_view path);
+
+// A ping sent at `sent`, given until `dead` to be answered (now_ns's times),
+// and not answered yet: whether the link has gone, and how long to wait
+// before looking again (0: as long as with no ping on its way). Anything
+// heard since it was sent says the link is there, busy: the answer is behind
+// what else is coming, and the link has gone only once nothing more has come
+// for as long. (bulk: something large is being sent, or was a moment ago:
+// what is behind that is no sign either.)
+struct PingLook {
+    bool dead = false;
+    int wait_ms = 0;
+};
+PingLook ping_look(u64 now, u64 sent, u64 dead, u64 heard, bool bulk);
 
 // A question ssh asks while connecting (a password, a key's passphrase,
 // whether to trust a host it has not seen), waiting for the person at blit.
@@ -257,6 +273,7 @@ public:
     std::string cache() const;       // blit's folder there (~/.cache/blit, or the host table's agent_dir): "" until connected
     std::string agent_path() const;  // blit's agent there (blit-agent --usb lists its USB devices; its pumps: pump.hpp); "" until connected
     u32 agent_level() const;         // what it can do (protocol.hpp's kAgentLevel, as it said it: 6 has the pumps); 0 until connected
+    bool coming() const;  // not connected yet, and may be soon
     bool wait_ready(int ms, std::stop_token stop = {});  // for threads that may wait
 
     // Calls: false (with *err where there is one) when they fail or the connection does.

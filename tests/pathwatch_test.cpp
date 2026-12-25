@@ -181,6 +181,28 @@ int main() {
         write("p/new.txt", "n");
         check("and its own", heard(top + "/p") ? "heard" : "not", "heard");
     }
+    // ---- folders looked at now and then, as those on a network are, where
+    // the system says nothing of what another machine writes
+    {
+        fs::create_directories(top + "/net/sub");
+        write("net/open.txt", "o");
+        DirWatch w;
+        w.set_poll(DirWatch::kPollAlways, 100);
+        w.watch(top + "/net");
+        w.add(top + "/net/sub");
+        w.file(top + "/net/open.txt");
+        const auto heard = [&](const std::string& in) {  // (10 s at most)
+            for (int i = 0; i < 1000; ++i, ::usleep(10'000))
+                if (std::ranges::contains(w.take().dirs, in)) return true;
+            return false;
+        };
+        ::usleep(500'000);  // (looked at once)
+        w.take();
+        write("net/sub/new.txt", "n");
+        check("looked at: a file made", heard(top + "/net/sub") ? "heard" : "not", "heard");
+        write("net/open.txt", "longer");
+        check("looked at: an open file written", heard(top + "/net") ? "heard" : "not", "heard");
+    }
     fs::remove_all(top);
     if (failed) return 1;
     std::puts("pathwatch: ok");

@@ -74,7 +74,9 @@ mode_t current_umask() {
 #endif
 
 // A name beside the file that nothing else has: .NAME.blit-XXXXXX, its
-// last part random (made again if it is taken).
+// last part random (made again if it is taken). A long NAME is cut short, at
+// the start of a character: a file system takes 255 bytes in a name (some
+// 143), and the file's own may be as long as that.
 std::string temp_name(const std::string& path, unsigned attempt) {
     static std::atomic<unsigned long long> counter{0};
     unsigned long long h = static_cast<unsigned long long>(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -89,7 +91,12 @@ std::string temp_name(const std::string& path, unsigned attempt) {
     tail[6] = 0;
     const size_t slash = path.find_last_of('/');
     const std::string dir = slash == std::string::npos ? std::string() : path.substr(0, slash + 1);
-    const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    if (constexpr size_t kNameMost = 120; name.size() > kNameMost) {
+        size_t n = kNameMost;
+        while (n > 0 && (static_cast<unsigned char>(name[n]) & 0xC0) == 0x80) --n;
+        name.resize(n);
+    }
     return dir + "." + name + ".blit-" + tail;
 }
 
@@ -236,9 +243,9 @@ bool SafeWrite::fail() {
     return false;
 }
 
-bool SafeWrite::flush() {
-    for (size_t done = 0; done < buf_.size();) {
-        const ssize_t n = ::write(fd_, buf_.data() + done, buf_.size() - done);
+bool SafeWrite::put(std::string_view data) {
+    for (size_t done = 0; done < data.size();) {
+        const ssize_t n = ::write(fd_, data.data() + done, data.size() - done);
         if (n > 0) done += static_cast<size_t>(n);
         else if (n < 0 && errno == EINTR) continue;
         else {
@@ -246,7 +253,12 @@ bool SafeWrite::flush() {
             return fail();
         }
     }
-    written_ += buf_.size();
+    written_ += data.size();
+    return true;
+}
+
+bool SafeWrite::flush() {
+    if (!put(buf_)) return false;
     buf_.clear();
     return true;
 }
@@ -262,8 +274,7 @@ bool SafeWrite::add(std::string_view data) {
         buf_.append(data);
         return true;
     }
-    buf_.assign(data);  // (a large piece: written as it is)
-    return flush();
+    return put(data);  // (a large piece: written as it is, from where it is)
 }
 
 bool SafeWrite::commit() {

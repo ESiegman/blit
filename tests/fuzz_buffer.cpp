@@ -70,6 +70,7 @@
 #include "profile.hpp"
 #include "protocol.hpp"
 #include "remote.hpp"
+#include "remotewatch.hpp"
 #include "term.hpp"
 #include "grammars.hpp"
 #include "grid.hpp"
@@ -5937,6 +5938,16 @@ void remote_test() {
               !remote_prompt_keepable("(me@login) Duo two-factor login for me\n\nPasscode or option (1-2): ") && !remote_prompt_keepable("Password + OTP: ") &&
               !remote_prompt_keepable("Enter TOKEN: ") && !remote_prompt_keepable("Are you sure you want to continue connecting (yes/no)? "),
           "the answers to ssh's questions that may be kept");
+    {  // A ping not answered: the link has gone once nothing at all has come for as long as it is given.
+        constexpr u64 kS = 1'000'000'000;
+        const auto look = [](u64 now, u64 heard, bool bulk) {  // (sent at 100 s, given 20)
+            const PingLook l = ping_look(now * kS, 100 * kS, 120 * kS, heard * kS, bulk);
+            return std::to_string(l.dead) + " " + std::to_string(l.wait_ms);
+        };
+        check(look(110, 99, false) == "0 10010" && look(120, 99, false) == "1 0", "remote: a ping's time");
+        check(look(120, 99, true) == "0 0", "remote: a ping behind something large being sent");
+        check(look(121, 115, false) == "0 14010" && look(135, 115, false) == "1 0", "remote: a ping's time counted from what was last heard");
+    }
     std::string top = scratch_name("blit-remote-XXXXXX");
     if (!mkdtemp(top.data())) return fail("remote: a scratch folder", 0, 0);
     char real[PATH_MAX];
@@ -6009,6 +6020,49 @@ void remote_test() {
             check(!fs_copy(from, at + "/copied", &err, {}) && err.ends_with("it is read-only"), ("remote: a copy over a read-only file (" + err + ")").c_str());
         }
         for (const char* f : {"/large", "/copied", "/sent"}) unlink((work + f).c_str());
+    }
+    // Files there looked at, where the agent cannot watch: each one's folder
+    // asked for once, a link's file seen as it is written, and one let go of
+    // no longer looked at.
+    {
+        const std::string at = "ssh://box" + work, dir = work + "/seen";
+        for (const char* d : {"/seen", "/seen/in", "/far"}) mkdir((work + d).c_str(), 0755);
+        for (const char* f : {"/seen/in/a", "/seen/in/b", "/seen/in/c", "/far/d"}) r->write(work + f, "1\n", &err);
+        check(symlink((work + "/far/d").c_str(), (dir + "/in/d").c_str()) == 0, "remote: a link to a file");
+        setenv("BLIT_WATCH_LOOK", "1", 1);
+        RemoteWatch w;
+        w.set_poll_ms(100);
+        w.watch(at + "/seen");
+        const auto want = [&](std::string_view names) {
+            std::vector<std::string> f;
+            for (const char c : names) f.push_back(at + "/seen/in/" + c);
+            w.files(f);
+        };
+        const auto told = [&](int ms) {
+            for (int i = 0; i < ms / 10; ++i, std::this_thread::sleep_for(std::chrono::milliseconds(10)))
+                if (const DirChanges c = w.take(); !c.dirs.empty() || !c.trees.empty()) return c.dirs.size() == 1 ? c.dirs[0] : std::string("more");
+            return std::string("nothing");
+        };
+        const auto seen = [&] { std::this_thread::sleep_for(std::chrono::milliseconds(1500)), w.take(); };  // (looked at a few times)
+        want("abcd");
+        seen();
+        check(w.how() == "looked at every 100 ms" && told(500) == "nothing", "remote: files looked at, none changed");
+        int size = 2;
+        for (const char* f : {"/seen/in/a", "/far/d", "/seen/in/c", "/seen/in/a"}) {
+            r->write(work + f, std::string(static_cast<size_t>(++size), 'x'), &err);
+            const std::string got_dir = told(10'000);
+            check(got_dir == at + "/seen/in", ("remote: " + std::string(f) + " written, heard: " + got_dir).c_str());
+            seen();
+        }
+        want("ab");
+        seen();
+        r->write(work + "/seen/in/c", "let go of\n", &err);
+        check(told(1000) == "nothing", "remote: a file let go of is not looked at");
+        r->write(work + "/seen/in/b", "still\n", &err);
+        check(told(10'000) == at + "/seen/in", "remote: the others are");
+        unsetenv("BLIT_WATCH_LOOK");
+        for (const char* f : {"/seen/in/a", "/seen/in/b", "/seen/in/c", "/seen/in/d", "/far/d"}) unlink((work + f).c_str());
+        for (const char* d : {"/seen/in", "/seen", "/far"}) rmdir((work + d).c_str());
     }
     // A command there that takes too long: nothing is kept here for it.
     {

@@ -120,6 +120,9 @@ enum : u8 { kMuxOpen = 'o', kMuxData = 'd', kMuxEnd = 'e', kMuxGone = 'x' };
 // them: connections accepted on `listen` (the agent's side), or those
 // `open` makes for a connection the other side says was made (blit's: its
 // socket, or -1 when it cannot be made, which the other side is told).
+// `open` is called on a thread of its own for each, so that one that takes a
+// while to make holds up none of the others, and may still be running when
+// pump_mux has returned: it keeps what it uses.
 void pump_mux(int in, int out, const std::vector<int>& listen, const std::function<int(u32 conn)>& open, const std::function<bool()>& stop = {});
 // A socket listening on the loopback at `port` (0: one the system gives),
 // v4 or v6; -1 with errno. Non-blocking, closed on exec.

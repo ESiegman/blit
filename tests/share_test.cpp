@@ -7,6 +7,7 @@
 // with the right token let in, one with a wrong one refused, and the
 // listening stopped for good after five wrong ones; a Unix socket's too.
 #include <poll.h>
+#include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -215,6 +216,45 @@ int main() {
             check("the link: a line sent", lines.empty() ? "none" : lines[0], "{\"t\":\"welcome\"}");
             guest.reset();
             check("the link: gone when the other end goes", wait_for([&] { return host.gone(); }) ? host.why() : "still there", "closed by the other end");
+        }
+        // A line larger than what may wait for a guest, a large file: sent
+        // whole all the same, to one that takes it. One that takes nothing
+        // while much waits for it is let go of.
+        {
+            ShareKeys near, far;
+            ShareGreeting hello;
+            std::string reply;
+            const std::string said = share_hello(t1, &hello);
+            share_answer(t1, said, &reply, &near, &why);
+            share_keys(t1, hello, reply, &far, &why);
+            int pair[2];
+            const auto join = [&] {  // (not waited on, as the sockets a link is given are)
+                ::socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
+                for (const int one : pair) ::fcntl(one, F_SETFL, ::fcntl(one, F_GETFL) | O_NONBLOCK);
+            };
+            join();
+            const std::string large((256u << 20) + 9, 'x');
+            {
+                ShareLink from(pair[0], near, {}, [] {}), other(pair[1], far, {}, [] {});
+                from.send(large);
+                from.send("after");
+                std::vector<std::string> lines;
+                for (int i = 0; i < 6 && lines.size() < 2; ++i)
+                    wait_for([&] {
+                        for (std::string& s : other.take()) lines.push_back(std::move(s));
+                        return lines.size() >= 2 || from.gone();
+                    });
+                check("a line of 256 MB", lines.size() == 2 && lines[0] == large && lines[1] == "after" ? "came" : "did not: " + from.why(), "came");
+            }
+            join();
+            {
+                ShareLink from(pair[0], near, {}, [] {});
+                const std::string_view piece = std::string_view(large).substr(0, 4u << 20);
+                for (int i = 0; i < 70 && from.send(piece); ++i) {
+                }
+                check("one that reads nothing", wait_for([&] { return from.gone(); }) ? from.why() : "still there", "it fell too far behind");
+            }
+            ::close(pair[1]);
         }
         // One that does not know the token, playing host: the guest takes nothing from it.
         {

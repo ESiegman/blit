@@ -608,8 +608,8 @@ std::string share_lan_address() {
 // ---------------------------------------------------------------- a connection
 
 namespace {
-constexpr size_t kMaxLine = 512u << 20;  // (a file of a few hundred MB, in base64)
-constexpr size_t kMaxBehind = 256u << 20;  // written to a guest that reads none of it: it is dropped
+constexpr size_t kMaxBehind = 256u << 20;  // waiting for a guest that reads none of it: it is dropped
+constexpr size_t kSealAtOnce = 64u << 10;  // (small lines sealed together, to go in one write)
 }  // namespace
 
 ShareLink::ShareLink(int fd, ShareKeys keys, std::string already, std::function<void()> wake)
@@ -725,7 +725,7 @@ void ShareLink::run(std::stop_token stop) {
         }
         if (in_.size() >= 4) {
             const unsigned char* p = reinterpret_cast<const unsigned char*>(in_.data());
-            if ((size_t{p[0]} << 24 | size_t{p[1]} << 16 | size_t{p[2]} << 8 | size_t{p[3]}) > kMaxLine) return fail("a message too large"), false;
+            if ((size_t{p[0]} << 24 | size_t{p[1]} << 16 | size_t{p[2]} << 8 | size_t{p[3]}) > kShareLineMost) return fail("a message too large"), false;
         }
         const bool ok = share_open(keys_, &in_, &lines);
         deliver(lines);
@@ -739,25 +739,31 @@ void ShareLink::run(std::stop_token stop) {
     int closing_waits = 0;  // (polls that timed out while closing, what is left still unwritten)
     char buf[65536];
     while (!stop.stop_requested() && !gone_) {
-        bool want_out = false, closing = false;
+        bool closing = false;
+        std::vector<std::string> next;  // (sealed once what was before them has gone, with mu_ let go of)
         {
             std::lock_guard lock(mu_);
-            if (keyed_ && !lines_.empty()) {
-                for (const std::string& l : lines_) share_seal(keys_, l, &out_);
-                lines_.clear();
-                lines_bytes_ = 0;
-            }
-            want_out = !out_.empty();
+            if (keyed_ && out_.empty())
+                for (size_t n = 0; !lines_.empty() && (next.empty() || n + lines_.front().size() <= kSealAtOnce);) {
+                    n += lines_.front().size();
+                    lines_bytes_ -= lines_.front().size();
+                    next.push_back(std::move(lines_.front()));
+                    lines_.pop_front();
+                }
             closing = closing_ && lines_.empty();
-            if (out_.size() + lines_bytes_ > kMaxBehind) {
+            if (lines_bytes_ > kMaxBehind && lines_bytes_ - std::ranges::max(lines_, {}, &std::string::size).size() > kMaxBehind) {
                 out_.clear();
+                out_at_ = 0;
+                next.clear();
                 lines_.clear();
                 lines_bytes_ = 0;
-                want_out = false;
                 why_ = "it fell too far behind";
                 closing = true;
             }
         }
+        for (const std::string& l : next) share_seal(keys_, l, &out_);
+        next.clear();
+        const bool want_out = !out_.empty();
         if (closing && !want_out) {
             fail("closed");
             break;
@@ -791,12 +797,18 @@ void ShareLink::run(std::stop_token stop) {
             }
         }
         if (p[0].revents & POLLOUT) {
-            std::lock_guard lock(mu_);
-            const ssize_t k = ::send(fd_, out_.data(), out_.size(), kSendFlags);
-            if (k > 0) out_.erase(0, static_cast<size_t>(k));
-            else if (k < 0 && errno != EAGAIN && errno != EINTR) {
+            const ssize_t k = ::send(fd_, out_.data() + out_at_, out_.size() - out_at_, kSendFlags);
+            if (k > 0) {
+                out_at_ += static_cast<size_t>(k);
+            } else if (k < 0 && errno != EAGAIN && errno != EINTR) {
+                std::lock_guard lock(mu_);
                 why_ = std::strerror(errno);
+                out_at_ = out_.size();
+            }
+            if (out_at_ == out_.size()) {
+                if (out_.capacity() > (1u << 20)) out_ = {};  // (a large file's room not kept)
                 out_.clear();
+                out_at_ = 0;
             }
         }
     }

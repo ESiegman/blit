@@ -239,6 +239,34 @@ int main() {
         ::chmod(at("locked").c_str(), 0755);
     }
 
+    // A name as long as the file system takes: the file written beside it
+    // first has a name of its own that is no longer.
+    {
+        std::string longest(255, 'n'), accents;
+        while (accents.size() + 2 <= 250) accents += "\xC3\xA9";
+        for (const std::string& name : {longest, accents}) {
+            write_file(at(name.c_str()), "old\n");
+            const std::string before = inode_of(at(name.c_str()));
+            err.clear();
+            const std::string first = result(safe_write(at(name.c_str()), "new\n", &err));
+            check("a long name", first + " " + read_file(at(name.c_str())) + (inode_of(at(name.c_str())) != before ? "a new file" : "in place") + leftovers() + err, "written new\na new file");
+        }
+    }
+
+    // Pieces large and small, one after another: each as it was given.
+    {
+        SafeWrite w;
+        std::string want;
+        bool ok = w.begin(at("pieces.txt")) == SafeWrite::kOpen;
+        for (const size_t n : {size_t{3}, size_t{3} << 20, size_t{5}, size_t{0}, size_t{1} << 20}) {
+            const std::string piece(n, static_cast<char>('a' + want.size() % 26));
+            ok = ok && w.add(piece);
+            want += piece;
+        }
+        ok = ok && w.commit();
+        check("pieces large and small", std::string(ok ? "written " : "failed ") + (read_file(at("pieces.txt")) == want ? "same" : "differs"), "written same");
+    }
+
     // Buffer::save_file: through the helper; a read-only file refused with
     // the path said, then forced; a hard-linked file, mapped, written in
     // place with its own text kept (the mapping made the buffer's own).

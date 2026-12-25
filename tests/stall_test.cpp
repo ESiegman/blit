@@ -4,6 +4,7 @@
 // goes on printing, or that is left holding a program's output (Jobs,
 // fs_run); a terminal whose folder is gone (pty_spawn).
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -77,6 +78,37 @@ int main() {
         x.join(), y.join();
         ::close(there[0]), ::close(back[0]);
         ::close(there[1]), ::close(back[1]);
+    }
+
+    // A connection that takes long to make holds up none of the others; what
+    // is sent on it meanwhile is kept for it.
+    {
+        int in[2], out[2], one[2], two[2];
+        if (::pipe(in) != 0 || ::pipe(out) != 0 || ::socketpair(AF_UNIX, SOCK_STREAM, 0, one) != 0 || ::socketpair(AF_UNIX, SOCK_STREAM, 0, two) != 0) return std::perror("pipe"), 1;
+        std::atomic<bool> stop{false}, made{false};
+        const auto frame = [](char kind, char conn, const std::string& data) { return std::string{kind, conn, 0, 0, 0, static_cast<char>(data.size()), 0, 0, 0} + data; };
+        const std::string sent = frame(kMuxOpen, 1, "") + frame(kMuxData, 1, "first") + frame(kMuxOpen, 2, "") + frame(kMuxData, 2, "second");
+        if (::write(in[1], sent.data(), sent.size()) != static_cast<ssize_t>(sent.size())) return 1;
+        const auto comes = [](int fd, int ms) {
+            pollfd p{fd, POLLIN, 0};
+            char buf[64];
+            const ssize_t n = ::poll(&p, 1, ms) > 0 ? ::read(fd, buf, sizeof buf) : 0;
+            return n > 0 ? std::string(buf, static_cast<size_t>(n)) : std::string("nothing");
+        };
+        {
+            std::jthread pump([&] {
+                pump_mux(in[0], out[1], {}, [&](u32 conn) {
+                    for (const i64 until = ms_now() + 20'000; conn == 1 && !made && ms_now() < until;) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    return conn == 1 ? one[1] : two[1];
+                }, [&] { return stop.load(); });
+            });
+            check("the second, as the first is being made", comes(two[0], 10'000), "second");
+            made = true;
+            check("the first, once it is", comes(one[0], 10'000), "first");
+            stop = true;
+            ::close(in[1]);
+        }
+        for (const int fd : {in[0], out[0], out[1], one[0], two[0]}) ::close(fd);
     }
 
     // A program that ignores SIGTERM and never stops printing.

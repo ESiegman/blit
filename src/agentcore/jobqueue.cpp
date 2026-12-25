@@ -46,6 +46,7 @@ thread_local const LaneState* tl_lane = nullptr;
 struct JobQueue::Impl {
     mutable std::mutex mu;
     std::condition_variable cv;               // workers wait on it for work
+    std::condition_variable cv_background;    // and the background's own, where it has them (kLoweredForGood)
     mutable std::condition_variable done_cv;  // and wait() for lanes to settle
     std::vector<std::shared_ptr<LaneState>> lanes;    // those with jobs queued
     std::vector<std::shared_ptr<LaneState>> running;  // those with a job running
@@ -53,6 +54,12 @@ struct JobQueue::Impl {
     u64 next_gen = 0, next_seq = 0, run = 0;
     unsigned slow = 0;  // jobs running that are not interactive
     bool closing = false;
+
+    // One waiting worker told (of each kind: each takes only its own jobs).
+    void tell_one() {
+        cv.notify_one();
+        if (kLoweredForGood) cv_background.notify_one();
+    }
 };
 
 bool CancelToken::cancelled() const {
@@ -65,8 +72,12 @@ const std::atomic<u64>* CancelToken::epoch() const { return lane_ ? &lane_->gen 
 JobQueue::JobQueue(unsigned workers) : impl_(std::make_unique<Impl>()) {
     if (!workers) workers = std::clamp(std::thread::hardware_concurrency(), 4u, 8u);
     workers_ = workers;
-    impl_->threads.reserve(workers);
-    for (unsigned i = 0; i < workers; ++i) impl_->threads.emplace_back([this] { work(); });
+    // (As many again for background jobs where a thread's priority does not
+    // come back up; how many jobs run at once is the same, see work().)
+    const unsigned background = kLoweredForGood ? std::max(workers - 1, 1u) : 0;
+    impl_->threads.reserve(workers + background);
+    for (unsigned i = 0; i < workers; ++i) impl_->threads.emplace_back([this] { work(false); });
+    for (unsigned i = 0; i < background; ++i) impl_->threads.emplace_back([this] { work(true); });
 }
 
 JobQueue::~JobQueue() { shutdown(); }
@@ -93,6 +104,7 @@ void JobQueue::shutdown() {
     }
     for (std::stop_source& s : stops) s.request_stop();
     impl_->cv.notify_all();
+    impl_->cv_background.notify_all();
     impl_->done_cv.notify_all();
     dropped.clear();  // (their closures go outside the lock)
     for (std::thread& t : threads) {
@@ -146,7 +158,7 @@ u64 JobQueue::post(const std::shared_ptr<LaneState>& lane, Work w, const JobOpti
         }
     }
     if (tell) stop.request_stop();
-    impl_->cv.notify_one();
+    impl_->tell_one();
     return g;  // (0 if dropped: a lane's generations start above it)
 }
 
@@ -181,8 +193,9 @@ bool JobQueue::busy(const std::shared_ptr<LaneState>& lane) const {
     return lane->running || !lane->jobs.empty();
 }
 
-void JobQueue::work() {
+void JobQueue::work(bool background) {
     Impl& m = *impl_;
+    std::condition_variable& cv = background ? m.cv_background : m.cv;
     std::optional<Priority> told;  // (what the scheduler was last told of this thread)
     std::unique_lock lock(m.mu);
     for (;;) {
@@ -191,7 +204,8 @@ void JobQueue::work() {
         // first job due in each lane not already running one. One thread
         // is kept for interactive jobs.
         const u64 now = now_ns();
-        const bool slow_ok = workers_ <= 1 || m.slow < workers_ - 1;
+        const bool slow_ok = workers_ <= 1 ? !kLoweredForGood || m.running.empty() : m.slow < workers_ - 1;
+        unsigned ahead = 0;  // (a background thread's: jobs the others are about to take, which have a place first)
         LaneState* best = nullptr;
         std::shared_ptr<LaneState> best_ref;
         size_t best_at = 0;
@@ -207,11 +221,13 @@ void JobQueue::work() {
             if (!s.running) {
                 for (size_t k = 0; k < s.jobs.size(); ++k) {
                     const QueuedJob& j = s.jobs[k];
+                    const bool mine = !kLoweredForGood || (j.prio == Priority::kBackground) == background;
                     if (j.due_ns > now) {
-                        if (!soonest || j.due_ns < soonest) soonest = j.due_ns;
+                        if (mine && (!soonest || j.due_ns < soonest)) soonest = j.due_ns;
                         continue;
                     }
-                    if (j.prio != Priority::kInteractive && !slow_ok) break;
+                    if (background && !mine && (workers_ <= 1 || j.prio == Priority::kNormal)) ++ahead;
+                    if (!mine || (j.prio != Priority::kInteractive && !slow_ok)) break;
                     if (!best || j.prio < best->jobs[best_at].prio || (j.prio == best->jobs[best_at].prio && j.seq < best->jobs[best_at].seq)) {
                         best = &s;
                         best_ref = m.lanes[i];
@@ -222,9 +238,10 @@ void JobQueue::work() {
             }
             ++i;
         }
+        if (ahead && (workers_ <= 1 || m.slow + ahead >= workers_ - 1)) best = nullptr;
         if (!best) {
-            if (soonest) m.cv.wait_for(lock, std::chrono::nanoseconds(soonest - now));
-            else m.cv.wait(lock);
+            if (soonest) cv.wait_for(lock, std::chrono::nanoseconds(soonest - now));
+            else cv.wait(lock);
             continue;
         }
         QueuedJob job = std::move(best->jobs[best_at]);
@@ -255,7 +272,7 @@ void JobQueue::work() {
         std::erase(m.running, best_ref);
         best_ref.reset();
         m.done_cv.notify_all();
-        if (!m.lanes.empty()) m.cv.notify_one();  // (another worker may take what this one's ending let run)
+        if (!m.lanes.empty()) m.tell_one();  // (another worker may take what this one's ending let run)
     }
 }
 

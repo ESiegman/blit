@@ -5,6 +5,9 @@
 #include <unistd.h>
 #if defined(__linux__)
 #include <sys/statfs.h>
+#elif defined(__APPLE__)
+#include <sys/mount.h>
+#include <sys/param.h>
 #endif
 
 #include <algorithm>
@@ -42,6 +45,26 @@ bool cut_short(int fd, u64 got) {
 #endif
 }
 
+// A file that says it holds nothing may hold something all the same (/proc's,
+// made as they are read): read from `from` to its end, no more than `most`
+// bytes. False when it could not be read; *over: there is more. (Read without
+// waiting: one with nothing to say now, /proc/kmsg, has ended.)
+constexpr u64 kUnsizedMost = 64u << 20;
+bool read_unsized(int fd, u64 from, u64 most, std::string* out, bool* over) {
+    out->clear();
+    *over = false;
+    char buf[16384];
+    for (;;) {
+        const ssize_t k = ::pread(fd, buf, sizeof buf, static_cast<off_t>(from + out->size()));
+        if (k < 0 && errno == EINTR) continue;
+        if (k < 0 && !would_block(errno)) return out->clear(), false;
+        if (k <= 0) return true;
+        const size_t n = std::min(static_cast<size_t>(k), static_cast<size_t>(most - out->size()));
+        out->append(buf, n);
+        if (n < static_cast<size_t>(k)) return *over = true;
+    }
+}
+
 }  // namespace
 
 u8 read_whole(const std::string& path, u64 most, std::string* out, i64* modified, bool text_only) {
@@ -58,6 +81,14 @@ u8 read_whole(const std::string& path, u64 most, std::string* out, i64* modified
         return file ? kReadTooBig : kReadNotFile;
     }
     *modified = mtime_ns(st);
+    if (st.st_size == 0) {
+        bool over = false;
+        const bool read = read_unsized(fd, 0, std::min(most, kUnsizedMost), out, &over);
+        ::close(fd);
+        if (!read || over) return out->clear(), read ? kReadTooBig : kReadFailed;
+        if (text_only && !out->empty() && std::memchr(out->data(), 0, std::min<size_t>(out->size(), 8192))) return out->clear(), kReadNotFile;
+        return kReadOk;
+    }
     size_t got = 0;
     bool binary = false, failed = false;
     out->resize_and_overwrite(static_cast<size_t>(st.st_size), [&](char* p, size_t n) {
@@ -92,6 +123,18 @@ u8 read_part(const std::string& path, u64 offset, u64 length, std::string* out, 
     }
     *size = static_cast<u64>(st.st_size);
     *modified = mtime_ns(st);
+    if (*size == 0) {  // (its size is what there is to read: all of it read to know, and the part asked for kept)
+        bool over = false;
+        const bool read = read_unsized(fd, 0, kUnsizedMost, out, &over);
+        ::close(fd);
+        if (!read || over) return out->clear(), read ? kReadTooBig : kReadFailed;
+        *size = out->size();
+        const u64 n = offset < *size ? std::min(length, *size - offset) : 0;
+        if (n > most) return out->clear(), kReadTooBig;
+        out->erase(0, static_cast<size_t>(std::min(offset, *size)));
+        out->resize(static_cast<size_t>(n));
+        return kReadOk;
+    }
     const u64 n = offset < *size ? std::min(length, *size - offset) : 0;
     if (n > most) {
         ::close(fd);
@@ -150,6 +193,12 @@ bool network_fs([[maybe_unused]] const std::string& dir) {
         default:
             return false;
     }
+#elif defined(__APPLE__)
+    // (What the system does not call local: SMB, NFS, AFP, WebDAV. And
+    // FUSE's, some of which say they are.)
+    struct statfs s;
+    if (::statfs(dir.c_str(), &s) != 0) return false;
+    return !(s.f_flags & MNT_LOCAL) || std::strstr(s.f_fstypename, "fuse");
 #else
     return false;
 #endif

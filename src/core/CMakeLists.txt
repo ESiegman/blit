@@ -122,11 +122,12 @@ if(NOT WIN32)
     # rather than the fetched one: remote.cpp.)
     set_property(SOURCE remote.cpp APPEND PROPERTY COMPILE_DEFINITIONS BLIT_AGENT_PREFER_HERE=1)
   endif()
-  # Linux's agents and Windows's: fetched, or built here (cmake/agents.cmake), each
+  # Linux's agents, Windows's and other Macs': fetched, or built here (cmake/agents.cmake), each
   # passed to remote.cpp as the file it embeds.
   include(${CMAKE_SOURCE_DIR}/cmake/agents.cmake)
   set(blit_agent_files "${CMAKE_BINARY_DIR}/blit-agent")
-  foreach(pair x86_64:LINUX_X64 aarch64:LINUX_ARM64 armv7:LINUX_ARMV7 riscv64:LINUX_RISCV64 windows:WINDOWS)
+  foreach(pair x86_64:LINUX_X64 aarch64:LINUX_ARM64 armv7:LINUX_ARMV7 riscv64:LINUX_RISCV64 windows:WINDOWS
+               darwin_arm64:DARWIN_ARM64 darwin_x86_64:DARWIN_X64)
     string(REPLACE ":" ";" pair "${pair}")
     list(GET pair 0 arch)
     list(GET pair 1 macro)

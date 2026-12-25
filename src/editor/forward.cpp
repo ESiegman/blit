@@ -306,10 +306,11 @@ void Reverse::run(std::stop_token stop) {
             char sink[512];
             while (::read(fd, sink, sizeof sink) > 0) {}
         });
-        pump_mux(p.out, p.in, {}, [this](u32) {
+        pump_mux(p.out, p.in, {}, [self = weak_from_this(), target = target_](u32) {  // (on a thread that may outlive this)
             std::string why;
-            const int fd = pump_dial(target_, &why);
-            if (fd < 0) error(address() + ": " + why + " here");
+            const int fd = pump_dial(target, &why);
+            if (fd < 0)
+                if (const std::shared_ptr<Reverse> r = self.lock()) r->error(r->address() + ": " + why + " here");
             return fd;
         }, [&] { return stop.stop_requested(); });
         if (stop.stop_requested()) c->kill(p.id, SIGHUP);

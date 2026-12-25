@@ -113,7 +113,7 @@ src/sign/     blit_sign: release signatures
 src/gpu/      blit_gpu: the GPU (Vulkan; Metal on a Mac) and pictures read into pixels; on a Mac, the editor's other Objective-C
 src/editor/   the editor (blit) but App: the engines, models and views its features use, the renderer, the tabs' views
 src/app/      the editor (blit): App, its features (app*.cpp) and main.cpp
-src/agent/    blit-agent, which runs on another machine: its source, its protocol, its builds for Linux and Windows (build.sh, check.sh; windows/ has what Windows does otherwise)
+src/agent/    blit-agent, which runs on another machine: its source, its protocol, its builds for Linux, Windows and Macs (build.sh, check.sh; windows/ has what Windows does otherwise)
 src/alloc/    blit_alloc, the allocation sampler a profile puts into the program
 agents/bin/   the agents src/agent/build.sh builds here (not in git: a configure fetches a release's, cmake/agents.cmake)
 ```
@@ -302,7 +302,7 @@ src/app/appimage.cpp        pictures: read on threads of their own and put on th
 src/gpu/picture.h           image files and PDF pages read into pixels (C); src/gpu/picture_mac.m does it with macOS's ImageIO and CoreGraphics,
                             src/gpu/picture_linux.cpp with libpng, libjpeg-turbo, giflib, libwebp, librsvg loaded when first wanted, and poppler's programs run apart
 src/app/apppdf.cpp          a PDF's tab: pages drawn on a thread of their own as they come into view, zoomed, scrolled
-src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux and Windows (Docker), its check, its release (publish.sh) and the release it names (agents.cmake)
+src/agent/                  the agent: what it and blit say to one another, the program, its build for Linux and Windows (Docker) and for Macs (on one), its check, its release (publish.sh) and the release it names (agents.cmake)
 src/core/keymap.*           key mappings: Vim's key notation, the table of mappings, what keys typed so far add up to
 src/core/job.*              programs run in the background for scripts, on threads of their own
 src/editor/engine.*         engines run with no terminal tab, here or on another machine: pipes or a pseudo-terminal, lines and JSON lines on the run's thread, a time limit, a cancel, `which` kept per machine
@@ -990,7 +990,8 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   runs split the parts by.
 - **agents** (a change to the agents' sources): the agents built for
   Linux on x86_64, aarch64, armv7 and riscv64 (QEMU for the last three) and
-  for Windows on x86_64 (MinGW-w64), and each started, Windows's on a Windows machine
+  for Windows on x86_64 (MinGW-w64), and for Macs, arm64 and x86_64, on a
+  Mac; each is started, Windows's on a Windows machine
   (`tests/windows_agent.py`). They are not kept in git: `src/agent/agents.cmake` names a
   GitHub release, `agents-HASH` (the hash of the sources they were built
   from, SQLite, libfst and the headers of `src/base` they use among them, `src/agent/check.sh --hash`), with each one's SHA-256, and a

@@ -170,6 +170,7 @@ bool RemoteFeature::save(Doc& d, bool over) {
     s.path = d.ed.path;
     s.point = d.ed.save_point();
     s.was = std::exchange(d.renamed_from, std::nullopt);
+    s.over = over;
     s.fresh = s.was && !over && std::exchange(d.save_fresh, false);
     s.known = over || s.was ? 0 : d.disk_stamp;  // (a Save as writes over what is there: it has been asked about)
     s.stamp = s.was ? 0 : d.disk_stamp;

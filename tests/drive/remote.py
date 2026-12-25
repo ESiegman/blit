@@ -356,6 +356,47 @@ def test_a_slow_host(t):
         there.end()
 
 
+def test_a_host_that_does_not_answer_beside_one_that_does(t):
+    # Files wanted of a machine still being connected to hold up only their
+    # own: another machine's come meanwhile, and are saved.
+    there = There(t)
+    try:
+        t.write("down", "hang other\n")
+        b = t.blit("ssh://other%s/notes.txt" % there.work, size="1200x700", env={"BLIT_INIT": there.init})
+        try:
+            b("frame;open:%s/src/main.cpp" % there.r)
+
+            def came():
+                return any("int main" in l for l in say(b, "frame;docdump:0"))
+
+            drive.wait_for(came, 15)
+            check(t, "the other machine's file is here", "here" if came() else "not", "here")
+            b("text:X;save;frame")
+            drive.wait_for(lambda: read(there.work + "/src/main.cpp").startswith("X"), 15)
+            check(t, "and saved", flat(there.work + "/src/main.cpp"), "Xint main() {} ")
+            os.remove(t.path("down"))
+            got = there.clean(say(b, "open:ssh://other%s/notes.txt;remotewait;frame;docdump:0" % there.work))
+            check(t, "and the first's once it answers", "hello" if "hello" in got else got, "hello")
+        finally:
+            if os.path.exists(t.path("down")):
+                os.remove(t.path("down"))
+            b.close()
+    finally:
+        there.end()
+
+
+def test_saved_then_saved_as(t):
+    # A save still waiting its turn as the text is saved under another name:
+    # both are written.
+    there = There(t)
+    vim = t.write("vim.lua", VIM)
+    try:
+        got = slow(there, "remotewait;frame;vim:IA<Esc>;save;vim:AB<Esc>;save;vim::w %s/copy.txt<CR>;remotewait;frame;tabsdump" % there.r, there.r + "/notes.txt", slow=0.7, init=vim)
+        check(t, "both written", "%s | %s | %s" % (got.split(" ;; ")[-1], flat(there.work + "/notes.txt"), flat(there.work + "/copy.txt")), "copy.txt | AhelloB world  | AhelloB world ")
+    finally:
+        there.end()
+
+
 def test_folders_and_unreachable_hosts(t):
     there = There(t)
     r, d = there.r, t.dir

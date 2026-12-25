@@ -40,7 +40,8 @@ The first time it connects, blit copies its agent (a small static program,
 about 2 MB) to `~/.cache/blit` on that machine and starts it; blit carries
 one for Linux on x86_64, on 64-bit ARM, on 32-bit ARM (a Raspberry Pi's
 32-bit system: armv7l, and armv8l) and on RISC-V (riscv64), for
-[Windows](#windows-machines) on x86_64, and for the machine blit itself runs on. After that
+[Windows](#windows-machines) on x86_64, for Macs (Apple silicon and Intel,
+macOS 14 on), and for the machine blit itself runs on. After that
 it is only started. A new build of blit brings a new agent, kept next to
 the old one. The agents of older builds are deleted as blit connects,
 in the background, once none has been used for a day and nothing there is
@@ -622,10 +623,11 @@ What it needs:
   `blit.opt.remote.hosts.NAME.control_master = true` uses it all the same.
 - A Linux machine (x86-64, ARM64, 32-bit ARM, armv7, as a Raspberry Pi's
   32-bit system is, or RISC-V, riscv64), a [Windows](#windows-machines) one
-  (x86-64) or a Mac of the same kind as this one. The Linux and Windows agents are built with GCC 16 in Docker by
-  `src/agent/build.sh`, published as a GitHub release and fetched, each
+  (x86-64) or a Mac (Apple silicon or Intel, macOS 14 or later), whatever blit
+  itself runs on. The agents are built by
+  `src/agent/build.sh` (Linux's and Windows's with GCC 16 in Docker, the Macs' on a Mac), published as a GitHub release and fetched, each
   checked against its SHA-256, when blit is configured
-  (`cmake/agents.cmake`); blit carries them inside itself (`#embed`). The Mac's own is built with blit.
+  (`cmake/agents.cmake`); blit carries them inside itself (`#embed`). A Mac's blit builds the one for its own kind of Mac itself.
 - `/bin/sh`, `uname`, `head`, `mkdir` and `cksum` there, which every Linux
   machine and Mac has (without `cksum`, only the copied agent's size is checked).
 - A home there that programs may be run from. Where it is mounted
@@ -854,7 +856,8 @@ The status bar says *Sharing*, and how many guests have joined.
 (one just copied is offered). `ssh://HOST/PORT#TOKEN` joins a host's
 session that listens on HOST's loopback, through ssh from here. The host's
 open files come over the connection as tabs of their own (`main.c · ada`),
-not from the guest's disk; files the host opens later come too, and one it
+not from the guest's disk; files the host opens later come too, but for one over 380 MB, which blit
+says is too large to share, and one it
 closes is left read only, *(closed)*. Typing in a copy goes to the host,
 which applies it and sends it on to everyone; saving a copy (Cmd+S) asks
 the host to save its file, and says so when it has. Undo takes back your

@@ -4,7 +4,8 @@
 // (opened, looked at again, compared), a saver writes them in the order
 // asked, a lister lists folders for the box that opens files, and errands
 // run other work that waits on a connection. Nothing here waits for the
-// network on the main thread; what the threads have done is taken from
+// network on the main thread, and a machine still being connected to holds
+// up only what is for it; what the threads have done is taken from
 // here (take_*) and wakes the main loop as Wake::kRemote. The app
 // (appremote.cpp) fills its tabs in from it.
 #include <deque>
@@ -62,6 +63,8 @@ public:
         u64 revision = 0;  // (the document's, when it was asked for)
         bool keep = false;  // (it goes over a text nobody read here: that is wanted, see Saved)
         bool fresh = false;  // (a new name: not written if a file of that name is there)
+        bool over = false;   // (asked for whatever is there: :w!)
+        u64 since = 0;       // (the saver's: when its machine was first waited for)
     };
     // A save written, or not (moved: the file there changed since it was read).
     struct Saved {
@@ -99,7 +102,7 @@ public:
     // (One asked for already is not asked again. as_text: a CSV or TSV's text is wanted, however large.)
     void load(u64 doc, const std::string& path, bool reload, i64 known, bool as_text);
     void compare(u64 doc, const std::string& path, bool revert = false);  // (revert: for "Revert to disk")
-    void save(Save s);  // (a save of the same document still waiting its turn gives way)
+    void save(Save s);  // (a save of the same document under the same name still waiting its turn gives way)
     // A document's text is about to go: a save copying it now finishes the
     // copy first, and one waiting its turn takes a copy of its own now.
     void forget(u64 doc);

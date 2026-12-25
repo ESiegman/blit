@@ -9,7 +9,7 @@ while [ $# -gt 1 ]; do
     case "$1" in
         -o|-p) shift 2 ;;
         -*) shift ;;
-        *) shift; break ;;  # the host
+        *) host=$1; shift; break ;;
     esac
 done
 [ -n "${BLIT_FAKE_HOME:-}" ] && HOME=$BLIT_FAKE_HOME && export HOME
@@ -43,11 +43,12 @@ fi
 # BLIT_FAKE_DOWN=FILE: the host cannot be reached while that file is there
 # (it says why), so that a test can bring it back. One that says "hang" is a
 # host that does not answer at all (as when the link is down: ssh waits)
-# until the file goes.
-if [ -n "${BLIT_FAKE_DOWN:-}" ] && [ "$(cat "$BLIT_FAKE_DOWN" 2>/dev/null)" = hang ]; then
+# until the file goes; "hang HOST": that host alone.
+down=$([ -z "${BLIT_FAKE_DOWN:-}" ] || cat "$BLIT_FAKE_DOWN" 2>/dev/null)
+if [ "$down" = hang ] || [ "$down" = "hang ${host:-}" ]; then
     while [ -e "$BLIT_FAKE_DOWN" ]; do sleep 0.05; done
 fi
-[ -n "${BLIT_FAKE_DOWN:-}" ] && [ -e "$BLIT_FAKE_DOWN" ] && { echo "ssh: connect to host: $(cat "$BLIT_FAKE_DOWN")" >&2; exit 255; }
+case $down in "hang "*) false ;; *) [ -n "${BLIT_FAKE_DOWN:-}" ] && [ -e "$BLIT_FAKE_DOWN" ] ;; esac && { echo "ssh: connect to host: $(cat "$BLIT_FAKE_DOWN")" >&2; exit 255; }
 # BLIT_FAKE_PASSWORD: the "host" has no key for us and asks for that
 # password, as ssh does, through $SSH_ASKPASS (which blit sets to itself).
 if [ -n "${BLIT_FAKE_PASSWORD:-}" ]; then

@@ -130,18 +130,19 @@ void SlurmFeature::jobs_start() {
                 lock.unlock();
                 std::vector<SchedJob> queue;
                 std::string why;
-                const bool listed = u->sched->list(dir, &queue, &why);
+                const bool listed = u->sched->list(dir, &queue, &why, stop);
                 // Those the queue has let go of: how they ended, from scontrol or sacct.
                 // (One that could not be asked about, the machine gone meanwhile, is asked about again.)
                 std::vector<std::pair<std::string, SchedJob>> gone;
                 if (listed)
                     for (const std::string& id : ids)
-                        if (std::ranges::none_of(queue, [&](const SchedJob& q) { return q.id == id || q.array == id; })) {
+                        if (!stop.stop_requested() && std::ranges::none_of(queue, [&](const SchedJob& q) { return q.id == id || q.array == id; })) {
                             SchedJob s;
-                            if (!u->sched->show(dir, id, &s)) s.state = "?";
+                            if (!u->sched->show(dir, id, &s, stop)) s.state = "?";
                             gone.emplace_back(id, s);
                         }
                 lock.lock();
+                if (stop.stop_requested()) return;
                 bool changed = false;
                 for (JobsUi::Job& j : u->jobs) {
                     if (!j.live || j.dir != dir) continue;
@@ -208,13 +209,13 @@ void SlurmFeature::job_submit() {
         status_.notify("#SBATCH on line " + std::to_string(late.front()) + " comes after the first command: sbatch takes no notice of it", kWarn);
     jobs_start();
     ++ui_->asking;
-    tasks_.job([this, sched = ui_->sched, dir = parent_of(path), path](const std::stop_token&) -> std::function<void()> {
+    tasks_.job([this, sched = ui_->sched, dir = parent_of(path), path](const std::stop_token& stop) -> std::function<void()> {
         JobsUi::Job j;
         j.dir = dir;
         std::string why;
         const bool ok = sched->submit(dir, path, &j.id, &why);
         SchedJob s;
-        if (ok) sched->show(dir, j.id, &s);  // (where its output goes, said now: StdOut=)
+        if (ok) sched->show(dir, j.id, &s, stop);  // (where its output goes, said now: StdOut=)
         j.name = s.name.empty() ? base_name(path) : s.name;
         if (s.state != kJobEndUnknown) j.state = s.state;  // (not known yet, just submitted)
         j.out = s.out;

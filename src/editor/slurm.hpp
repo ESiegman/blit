@@ -5,6 +5,7 @@
 // login shell on the machine of the folder given (a worker's calls: they
 // wait for the program, and for a connection to another machine).
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -27,8 +28,9 @@ public:
     // The script at `path` (in folder `dir`, either of them ssh://... for
     // another machine) submitted: its job's id.
     virtual bool submit(const std::string& dir, const std::string& path, std::string* id, std::string* why) = 0;
-    // The user's jobs the scheduler still has.
-    virtual bool list(const std::string& dir, std::vector<SchedJob>* out, std::string* why) = 0;
+    // The user's jobs the scheduler still has. (Asked to stop, this and show()
+    // give up at once: false.)
+    virtual bool list(const std::string& dir, std::vector<SchedJob>* out, std::string* why, const std::stop_token& stop) = 0;
     virtual bool cancel(const std::string& dir, const std::string& id, std::string* why) = 0;
     // A signal ("QUIT") sent to a running job's steps (not its batch script).
     virtual bool signal(const std::string& dir, const std::string& id, const std::string& sig, std::string* why) = 0;
@@ -36,7 +38,7 @@ public:
     // and where its output goes; the state kJobEndUnknown for one it has
     // forgotten, whose end its accounts do not say either. False when it
     // could not be asked.
-    virtual bool show(const std::string& dir, const std::string& id, SchedJob* out) = 0;
+    virtual bool show(const std::string& dir, const std::string& id, SchedJob* out, const std::stop_token& stop) = 0;
 };
 
 inline constexpr const char* kJobEndUnknown = "ENDED";  // (a state of blit's own)
