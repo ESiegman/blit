@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <filesystem>
 #include <map>
 
 #include "strutil.hpp"
@@ -20,7 +21,7 @@ namespace blit {
 
 namespace {
 
-constexpr int kSchema = 2;
+constexpr int kSchema = 3;  // (3: made again, for those that had pages under another's name)
 constexpr size_t kMostFiles = 20'000;
 constexpr int kDeepest = 8;
 constexpr u64 kLargestPdf = u64{1} << 30;
@@ -195,7 +196,10 @@ void DocLibrary::index(std::stop_token stop, const std::vector<std::string>& fol
     exec(db, ("PRAGMA user_version=" + std::to_string(kSchema)).c_str());
 
     std::vector<Found> found;
-    for (const std::string& f : folders) walk(f, 0, found, stop);
+    for (const std::string& f : folders) walk(std::filesystem::path(f).lexically_normal().string(), 0, found, stop);
+    // (A folder inside another of them, or named twice: each file once.)
+    std::ranges::stable_sort(found, {}, &Found::path);
+    found.erase(std::ranges::unique(found, {}, &Found::path).begin(), found.end());
     std::map<std::string, std::pair<i64, i64>> have;  // (path: size, time)
     std::map<std::string, i64> ids;
     {
@@ -227,10 +231,13 @@ void DocLibrary::index(std::stop_token stop, const std::vector<std::string>& fol
         std::string bytes, why;
         BlitPdf* pdf = nullptr;
         char err[256] = "";
+        // (blit is quitting: the program that reads a whole document's text is not waited for)
+        const auto stopped = [](void* with) { return static_cast<int>(static_cast<std::stop_token*>(with)->stop_requested()); };
         if (f.size > static_cast<i64>(kLargestPdf)) why = "it is over 1 GB";
         else if (!fs_read(f.path, &bytes, kLargestPdf)) why = "it could not be read";
         else if (!(pdf = blit_pdf_open(bytes.data(), bytes.size(), err, sizeof err))) why = err[0] ? err : "not a PDF this system can read";
         else if (blit_pdf_locked(pdf)) why = "it is locked with a password";
+        if (pdf) blit_pdf_stop_when(pdf, stopped, &stop);
         exec(db, "BEGIN");
         if (const auto it = ids.find(f.path); it != ids.end()) {
             Stmt(db, "DELETE FROM pages WHERE doc = ?").num(1, it->second).done();
@@ -239,7 +246,14 @@ void DocLibrary::index(std::stop_token stop, const std::vector<std::string>& fol
         // (One that cannot be read is kept too, with no pages: it is not tried again until it changes.)
         const int n = pdf && why.empty() ? blit_pdf_pages(pdf) : 0;
         Stmt ins(db, "INSERT INTO docs(path, name, size, mtime, npages) VALUES(?, ?, ?, ?, ?)");
-        ins.text(1, f.path).text(2, id_of(f.path)).num(3, f.size).num(4, f.mtime).num(5, n).done();
+        ins.text(1, f.path).text(2, id_of(f.path)).num(3, f.size).num(4, f.mtime).num(5, n);
+        if (!ins.done()) {  // (no row of its own: its pages would be filed under the one before)
+            exec(db, "ROLLBACK");
+            if (pdf) blit_pdf_close(pdf);
+            std::lock_guard l(status_mu_);
+            failed_ = leaf(f.path) + ": the index did not take it";
+            continue;
+        }
         const i64 id = sqlite3_last_insert_rowid(db);
         Stmt page(db, "INSERT INTO pages(text, doc, page) VALUES(?, ?, ?)");
         for (int p = 0; p < n && !stop.stop_requested(); ++p) {

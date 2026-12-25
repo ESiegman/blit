@@ -375,6 +375,35 @@ def test_opening_one(t):
         dev.stop()
 
 
+def test_two_ports_of_one_device(t):
+    """An FT2232's two ports have one serial number: with the first open, the
+    second is not said to be, and choosing it opens it."""
+    dev = setup(t)
+    two = {}
+
+    def second():
+        iface = dev.usb + "/1-3:1.2"
+        os.makedirs(iface)
+        t.write(iface + "/bInterfaceNumber", "02\n")
+        t.write(iface + "/interface", "Second\n")
+        if os.path.exists(t.path("ctl2")):
+            os.remove(t.path("ctl2"))
+        os.mkfifo(t.path("ctl2"))
+        two["proc"] = subprocess.Popen([sys.executable, os.path.join(t.here, "fake-serial.py"), dev.dev, "ttyACM7", t.path("heard2"), t.path("ctl2"), iface])
+        drive.wait_for(lambda: os.path.lexists(dev.dev + "/ttyACM7"))
+
+    try:
+        got = run(t, dev, "frame", second, "command:Open a serial port…;serialwait;text:ttyACM9;key:Return;serialstate:open;command:Open a serial port…;serialwait;finddump;text:ttyACM7;finddump;key:Return;serialstate:open;tabsdump;command:Open a serial port…;serialwait;text:ttyACM7;key:Return;settle;tabsdump", lines=4).split(" ~ ")
+        t.check("one open: the other is not", [("ttyACM9" in p, p.count("(open)")) for p in re.split(r"(?=ttyACM)", got[0]) if p.startswith("ttyACM")], [(False, 0), (True, 1)] if got[0].index("ttyACM7") < got[0].index("ttyACM9") else [(True, 1), (False, 0)])
+        t.check("chosen: a tab of its own, and that one again", ["ttyACM7" in g and "ttyACM9" in g for g in got[2:]], [True, True])
+        t.check("one of each", [g.count("ttyACM7 ") for g in got[2:]], [1, 1])
+    finally:
+        if two:
+            two["proc"].terminate()
+            two["proc"].wait()
+        dev.stop()
+
+
 # ---------------------------------------------------------------- the port's settings and lines
 
 

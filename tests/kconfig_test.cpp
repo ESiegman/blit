@@ -62,6 +62,9 @@ int main() {
     check("filtered: the menus above it open", rows(kc, {}, "usb"), "ESP System Settings |   Channel for console output: Default: UART0 |     ( ) USB CDC");
     check("filtered by name", rows(kc, {}, "log_addr"), "[ ] Use ANSI terminal colors in log output |   Log address: 0x1000 *");
 
+    check("a word left out", rows(kc, {}, "log !tag"), "[ ] Use ANSI terminal colors in log output |   Log address: 0x1000 *");
+    check("only words left out: the tree as it is, less those", rows(kc, {}, "!esp"), "[ ] Use ANSI terminal colors in log output");
+
     // A change: only what it changed comes back.
     check("change", kc.take(R"({"version": 3, "values": {"LOG_COLORS": true}, "visible": {"LOG_TAG": true}, "defaults": {"LOG_COLORS": false}})", &errors) ? "ok" : "x", "ok");
     check("after it", rows(kc, {5}), "ESP System Settings | [x] Use ANSI terminal colors in log output * |   Log tag: \"app\" |   Log address: 0x1000 *");

@@ -223,6 +223,32 @@ std::string fuzzy_words(std::string_view typed) {
     return out;
 }
 
+RowFilter row_filter(std::string_view typed) {
+    RowFilter f;
+    std::string low_case(typed);
+    for (char& c : low_case) c = static_cast<char>(low(static_cast<u8>(c)));
+    // (With no sign in it, as it was typed: a space at its end is looked for too.)
+    if (low_case.find_first_of("!\\") == std::string::npos && low_case.find(kExtSign) == std::string::npos) {
+        if (low_case.find_first_not_of(' ') != std::string::npos) f.words = std::move(low_case);
+        return f;
+    }
+    f.words = fuzzy_words(low_case);
+    for (FuzzyTerm& t : fuzzy_terms(low_case))
+        if (t.filter()) f.filters.push_back(std::move(t));
+    return f;
+}
+
+bool RowFilter::has_words(std::initializer_list<std::string_view> texts) const {
+    return words.empty() || std::ranges::any_of(texts, [&](std::string_view t) { return find_text(t, words, true) != std::string_view::npos; });
+}
+
+bool RowFilter::lets(std::initializer_list<std::string_view> texts) const {
+    return std::ranges::all_of(filters, [&](const FuzzyTerm& f) {
+        auto in = [&](std::string_view t) { return lets_text(f, t); };
+        return f.kind == FuzzyTerm::kExt ? std::ranges::any_of(texts, in) : std::ranges::all_of(texts, in);
+    });
+}
+
 TextAsked text_asked(std::string_view typed) {
     TextAsked out;
     // (What is left keeps its own spaces: a word taken out takes those after it.)

@@ -287,18 +287,8 @@ void MessagesFeature::read(const Shared& v, bool again) {
             v->lit = MsgNode::kNone;
             v->seen = {};
             if (first) {
-                views_.hex_edit(v->path, v->ask.from);
-                v->hex = views_.hex_tab(v->path);
-                if (!v->hex) return std::erase(open_, v), void();  // (it could not be opened, and that was said)
-                v->read_rev = v->seen_rev = v->revision(docs_);
-                Doc* const d = layout_.new_doc_beside();
-                d->title = "Messages: " + v->name;
-                d->read_only = true;
-                d->no_numbers = true;
-                d->lang = "-";
-                d->page_of = v->path;
-                v->tree = d->id;
-                fill(*v, 0);
+                views_.hex_edit(v->path, v->ask.from, [this, v](bool there) { show_first(v, there); });
+                return;
             } else {
                 fill(*v, again ? MsgNode::kNone : 0);
                 light(*v, v->page->node_at(static_cast<u64>(std::max<i64>(0, panels_.tab_cursor_line(v->tree)))), false);
@@ -307,6 +297,25 @@ void MessagesFeature::read(const Shared& v, bool again) {
             read_more(v, MsgNode::kNone);
         };
     });
+}
+
+// The tree, read for the first time, beside the file's bytes once they are there.
+void MessagesFeature::show_first(const Shared& v, bool there) {
+    v->hex = there ? views_.hex_tab(v->path) : 0;
+    if (!v->hex) return std::erase(open_, v), void();  // (it could not be opened, and that was said)
+    if (panels_.tab_open(v->tree)) return;
+    v->read_rev = v->seen_rev = v->revision(docs_);
+    layout_.tab_focus(v->hex);  // (its bytes may have come later: the tree goes beside them)
+    Doc* const d = layout_.new_doc_beside();
+    d->title = "Messages: " + v->name;
+    d->read_only = true;
+    d->no_numbers = true;
+    d->lang = "-";
+    d->page_of = v->path;
+    v->tree = d->id;
+    fill(*v, 0);
+    layout_.tab_focus(v->tree);
+    read_more(v, MsgNode::kNone);
 }
 
 // What waits under the nodes that are open (all_of: under all there are of
@@ -536,8 +545,9 @@ bool MessagesFeature::key(const SDL_KeyboardEvent& k) {
         if (!t[node].len) return status_.notify("It is worked out from others: it has no bytes of its own"), took();
         const u64 byte = t[node].at;
         light(*v, node, true);
-        views_.hex_edit(v->path, byte);
-        if (const u64 hex = views_.hex_tab(v->path); hex != v->hex) v->hex = hex, light(*v, node, true);  // (its hex view had been closed)
+        views_.hex_edit(v->path, byte, [this, v, node](bool there) {
+            if (const u64 hex = views_.hex_tab(v->path); there && hex != v->hex) v->hex = hex, light(*v, node, true);  // (its hex view had been closed)
+        });
     } else if (k.key == SDLK_D) {
         if (!t[node].def || t[node].def_file >= t.files.size()) return status_.notify(v->ask.description.empty() ? "It is read without a description (r reads it by a .proto or a .ksy)" : "Nothing describes it"), took();
         const std::string file = t.files[t[node].def_file];

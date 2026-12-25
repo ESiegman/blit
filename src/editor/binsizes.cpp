@@ -20,6 +20,7 @@
 #include "debuginfo.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
+#include "fuzzy.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -207,11 +208,12 @@ public:
         p.line_of((w.memory ? "by " + std::string(kBy[by_]) : "from " + (s_.from.empty() ? v_.name : s_.from) + " (" + t.from + ")") + (cmp ? ", compared with " + against : "") + (filter_.empty() ? "" : " \xC2\xB7 \"" + filter_ + "\"") + (by_name_ ? " \xC2\xB7 by name" : ""), kBinMuted);
         if (w.memory) p.line_of(bin_right("File", 10) + bin_right("", 7) + bin_right("Memory", 10) + (cmp ? bin_right("Change", 11) : ""), kBinName);
         // (Under a filter: the nodes whose name has it, and those above them, open.)
-        std::vector<char> shown(t.nodes.size(), filter_.empty() ? 1 : 0);
-        if (!filter_.empty())
+        const RowFilter filter = row_filter(filter_);
+        std::vector<char> shown = matches(t, filter);
+        if (!filter.empty())
             for (u32 i = 1; i < t.nodes.size(); ++i)
-                if (bin_has(t.nodes[i].name, filter_))
-                    for (u32 k = i; k != 0 && !shown[k]; k = t.nodes[k].parent) shown[k] = 1;
+                if (shown[i] == 2)
+                    for (u32 k = t.nodes[i].parent; k != 0 && !shown[k]; k = t.nodes[k].parent) shown[k] = 1;
         const auto walk = [&](const auto& self, u32 n, size_t depth) -> void {
             const SizeNode& of = t.nodes[n];
             size_t rows = 0, left = 0;
@@ -223,7 +225,7 @@ public:
                     ++left, left_size += x.size;
                     continue;
                 }
-                const bool open = filter_.empty() ? w.open.contains(k) : std::ranges::any_of(x.kids, [&](u32 c) { return shown[c] != 0; });
+                const bool open = filter.words.empty() ? w.open.contains(k) : std::ranges::any_of(x.kids, [&](u32 c) { return shown[c] != 0; });
                 const u8 st = x.kind == SizeNode::kDiscarded || x.kind == SizeNode::kFill || x.kind == SizeNode::kLoadCopy ? kBinMuted : kBinPlain;
                 const std::string name = std::string(depth * 2, ' ') + (x.kids.empty() ? "  " : open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ") + x.name;
                 const i64 grown = cmp ? growth(t, k) : 0;
@@ -340,6 +342,22 @@ private:
     }
     bool compares() const { return !v_.file->tree && !v_.file->sections.empty(); }
 
+    // Which nodes the filter takes (2, else 0; all are 1 with none): what a
+    // "!word" leaves out goes with all that is in it.
+    static std::vector<char> matches(const SizeTree& t, const RowFilter& f) {
+        std::vector<char> out(t.nodes.size(), f.empty() ? 1 : 0);
+        if (f.empty()) return out;
+        const auto walk = [&](const auto& self, u32 n) -> void {
+            for (const u32 k : t.nodes[n].kids) {
+                if (!f.lets({t.nodes[k].name})) continue;
+                if (f.has_words({t.nodes[k].name})) out[k] = 2;
+                self(self, k);
+            }
+        };
+        walk(walk, 0);
+        return out;
+    }
+
     static i64 growth(const SizeTree& t, u32 k) { return static_cast<i64>(t.nodes[k].size) - std::max<i64>(t.nodes[k].before, 0); }
     static std::string change(const SizeTree& t, u32 k) { return bin_change(growth(t, k)); }
     static const char* news(const SizeNode& file, const SizeNode& memory) { return file.before <= 0 && memory.before <= 0 ? " (new)" : !file.size && !memory.size ? " (gone)" : ""; }
@@ -451,10 +469,11 @@ private:
         static constexpr const char* kKinds[] = {"all", "region", "section", "object", "part", "symbol", "rest", "discarded", "load copy"};
         const bool cmp = by_ == 0 ? !s_.compared.empty() : !other_.path.empty();
         std::string out = std::string("Name\tIn\tKind\t") + (w.memory ? "File\tMemory" : "Size") + (cmp ? "\tBefore\tChange" : "") + "\n";
+        const std::vector<char> shown = matches(t, row_filter(filter_));
         const auto walk = [&](const auto& self, u32 n) -> void {
             for (const u32 k : t.nodes[n].kids) {
                 const SizeNode& x = t.nodes[k];
-                if (bin_has(x.name, filter_)) {
+                if (shown[k]) {
                     out += bin_cell(x.name) + "\t" + bin_cell(n ? t.path(n) : std::string()) + "\t" + (w.memory && x.kind == SizeNode::kObject ? by_ == static_cast<size_t>(BinBy::kTemplate) ? "template" : "source" : kKinds[x.kind]) + "\t" + std::to_string(x.size);
                     if (w.memory) out += "\t" + std::to_string(w.memory->nodes[k].size);
                     if (cmp) out += "\t" + std::to_string(std::max<i64>(x.before, 0)) + "\t" + std::to_string(growth(t, k));

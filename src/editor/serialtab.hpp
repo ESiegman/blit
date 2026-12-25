@@ -65,8 +65,10 @@ public:
     bool released();
     bool is_open();
     // This port: the USB serial number, or the port's path, is that, on
-    // that machine ("" this one, else an ssh host).
-    bool is(const std::string& serial, const std::string& port, const std::string& host);
+    // that machine ("" this one, else an ssh host). Of a device with several
+    // ports under one serial number (an FT2232): the interface's, where both
+    // are known, else the port's path, where one is given.
+    bool is(const std::string& serial, const std::string& port, const std::string& host, int iface = -1);
     u64 came();  // (the benchmarks: how many bytes the device has sent since the tab opened)
     // Line changes, speeds or breaks asked for and not yet done while it is
     // open (a reset's steps, each at its time; one there not yet answered),

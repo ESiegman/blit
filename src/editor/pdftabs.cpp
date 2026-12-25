@@ -418,6 +418,8 @@ struct PdfTabs::Impl {
                 working = true;
             }
             Done d;
+            // (Quitting: the program that reads a whole document's text is not waited for.)
+            if (job.file) blit_pdf_stop_when(job.file->pdf, [](void* with) { return static_cast<int>(static_cast<std::stop_token*>(with)->stop_requested()); }, &st);
             switch (job.kind) {
                 case PdfJob::kRead: {
                     if (const i64 there = job.check ? fs_remote_stamp(job.path) : 0; job.check && (!there || there == job.known)) {
@@ -589,6 +591,7 @@ struct PdfView {
         u32 part = 0;                  // drawn in part (zoomed in far), at part_scale: part_rect of its pixels
         double part_scale = 0;
         int part_rect[4] = {};
+        double whole_failed = 0, part_failed = 0;  // (the scales it could not be drawn at: not asked for again until it is let go of, or the scale changes)
         std::shared_ptr<const PdfText> text;  // its text and links (read while it is near the view)
     };
     std::vector<Page> pages;
@@ -690,6 +693,7 @@ struct PdfView {
         if (p.part && gpu) gpu->image_drop(p.part);
         p.whole = p.part = 0;
         p.whole_scale = p.part_scale = 0;
+        p.whole_failed = p.part_failed = 0;
     }
     ~PdfView() {
         for (Page& p : pages) drop(p);
@@ -961,9 +965,9 @@ void PdfTabs::sync(std::span<PdfView* const> all) {
             // (from the document as it was before it was read again)
         } else if (v && d.job.kind == PdfJob::kDraw && d.job.dark != v->dark) {
             // (drawn before its colours were turned, or turned back)
-        } else if (v && d.job.kind == PdfJob::kDraw && d.job.page < static_cast<int>(v->pages.size()) && d.pic.rgba) {  // a page
+        } else if (v && d.job.kind == PdfJob::kDraw && d.job.page < static_cast<int>(v->pages.size())) {  // a page
             PdfView::Page& p = v->pages[static_cast<size_t>(d.job.page)];
-            if (const u32 id = m.gpu.image_add(d.pic.rgba, d.pic.w, d.pic.h)) {
+            if (const u32 id = d.pic.rgba ? m.gpu.image_add(d.pic.rgba, d.pic.w, d.pic.h) : 0) {
                 if (d.job.detail) {
                     if (p.part) m.gpu.image_drop(p.part);
                     p.part = id;
@@ -974,6 +978,10 @@ void PdfTabs::sync(std::span<PdfView* const> all) {
                     p.whole = id;
                     p.whole_scale = d.job.scale;
                 }
+            } else {
+                // (It would fail again at once, and again: a thread and a program busy for as long as the page is on show.)
+                if (!p.whole_failed && !p.part_failed) m.host.say("Page " + std::to_string(d.job.page + 1) + " of " + leaf_of(v->path) + " could not be drawn");
+                (d.job.detail ? p.part_failed : p.whole_failed) = d.job.scale;
             }
         } else if (v && d.job.kind == PdfJob::kText && d.job.page < static_cast<int>(v->pages.size()) && d.text) {
             v->pages[static_cast<size_t>(d.job.page)].text = std::move(d.text);
@@ -1291,14 +1299,14 @@ void PdfTabs::Impl::pages(PdfView& v, const PdfView& of, FrameDesc& fd, std::vec
         draw(p.whole ? p.whole : blank, left, top, left + pw, top + ph);
         // Drawn whole at this zoom (or as near as 4096 pixels a side allow).
         const double whole = std::min(v.scale, kMostSide / std::max(p.w, p.h));
-        if (std::abs(p.whole_scale - whole) > whole * 0.005) want.push_back(draw_job(doc_id, v.file, static_cast<int>(k), whole, 0, 0, static_cast<int>(std::lround(p.w * whole)), static_cast<int>(std::lround(p.h * whole)), false, v.dark, v.dark_bg, v.dark_fg));
+        if (std::abs(p.whole_scale - whole) > whole * 0.005 && p.whole_failed != whole) want.push_back(draw_job(doc_id, v.file, static_cast<int>(k), whole, 0, 0, static_cast<int>(std::lround(p.w * whole)), static_cast<int>(std::lround(p.h * whole)), false, v.dark, v.dark_bg, v.dark_fg));
         if (!p.text) texts.push_back(page_job(PdfJob::kText, doc_id, v.file, static_cast<int>(k)));
         // Zoomed past that: the part on show drawn sharp over it (with a margin, for moving a little).
         if (v.scale > whole * 1.001) {
             const int sx0 = static_cast<int>(std::floor((std::max<double>(v.ax, left) - left))), sy0 = static_cast<int>(std::floor(std::max<double>(v.ay, top) - top));
             const int sx1 = static_cast<int>(std::ceil(std::min<double>(v.ax + v.aw, left + pw) - left)), sy1 = static_cast<int>(std::ceil(std::min<double>(v.ay + v.ah, top + ph) - top));
             const bool covered = p.part && p.part_scale == v.scale && p.part_rect[0] <= sx0 && p.part_rect[1] <= sy0 && p.part_rect[2] >= sx1 && p.part_rect[3] >= sy1;
-            if (!covered && sx1 > sx0 && sy1 > sy0) {
+            if (!covered && p.part_failed != v.scale && sx1 > sx0 && sy1 > sy0) {
                 const int mx = v.aw / 4, my = v.ah / 4;
                 const int rx0 = std::max(0, sx0 - mx), ry0 = std::max(0, sy0 - my);
                 const int rx1 = std::min(static_cast<int>(pw), sx1 + mx), ry1 = std::min(static_cast<int>(ph), sy1 + my);
@@ -1362,11 +1370,11 @@ void PdfTabs::Impl::pages(PdfView& v, const PdfView& of, FrameDesc& fd, std::vec
         if (first >= 0 && (k >= first - kKeep && k <= last + kKeep)) {
             if (k >= first && k <= last) continue;
             const double whole = std::min(v.scale, kMostSide / std::max(p.w, p.h));
-            if (std::abs(p.whole_scale - whole) > whole * 0.005 && std::abs(k - (k < first ? first : last)) <= 1)
+            if (std::abs(p.whole_scale - whole) > whole * 0.005 && p.whole_failed != whole && std::abs(k - (k < first ? first : last)) <= 1)
                 later.push_back(draw_job(doc_id, v.file, k, whole, 0, 0, static_cast<int>(std::lround(p.w * whole)), static_cast<int>(std::lround(p.h * whole)), false, v.dark, v.dark_bg, v.dark_fg));
             if (p.part) gpu.image_drop(p.part), p.part = 0, p.part_scale = 0;
         } else {
-            if (p.whole || p.part) v.drop(p);
+            if (p.whole || p.part || p.whole_failed || p.part_failed) v.drop(p);
             p.text.reset();
         }
     }

@@ -8,6 +8,7 @@
 #include "addrsrc.hpp"
 #include "amount.hpp"
 #include "bininspect.hpp"
+#include "fuzzy.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -143,12 +144,12 @@ private:
     std::vector<u32> rows_of() const {
         const BinFile& f = *v_.file;
         std::vector<u32> rows;
-        const std::string typed = str_lower(filter_);
+        const RowFilter filter = row_filter(filter_);
         for (u32 i = 0; i < f.symbols.size(); ++i) {
             const BinSymbol& s = f.symbols[i];
             if (section_ != ~0u && s.section != section_) continue;
             if ((view_ == 1 && s.needed) || (view_ == 2 && !s.exported) || (view_ == 3 && !s.needed)) continue;
-            if (!typed.empty() && !bin_has(f.name_of(i), typed) && !bin_has(s.name, typed) && !bin_has(from_of(i), typed) && !bin_has(source_of(i), typed)) continue;
+            if (!filter.takes({f.name_of(i), s.name, from_of(i), source_of(i)})) continue;
             rows.push_back(i);
         }
         if (sort_ == 0) std::ranges::stable_sort(rows, std::greater<>(), [&](u32 i) { return f.symbols[i].size; });

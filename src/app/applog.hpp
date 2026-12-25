@@ -20,6 +20,7 @@ public:
     void open();
     void file_open();  // "Read the file as a log"
     void done();
+    void shown();  // (each frame: one come on show is drawn as it is now)
     bool key(const SDL_KeyboardEvent& k);
     std::string dump();
     void wait(u64 n);

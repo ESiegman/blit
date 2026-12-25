@@ -240,7 +240,7 @@ struct Writer {
                 out += t;
                 return;
             }
-            out += "[" + t + "](" + url_join(base, href) + ")";
+            out += "[" + t + "](" + link_address(url_join(base, href)) + ")";
             return;
         }
         if (name == "em" || name == "i" || name == "cite" || name == "var") {
@@ -410,6 +410,23 @@ struct Writer {
 };
 
 }  // namespace
+
+std::string link_address(std::string url) {
+    int depth = 0;
+    bool pairs = true;
+    for (const char c : url) {
+        if (c == '(') ++depth;
+        else if (c == ')' && depth-- == 0) pairs = false;
+    }
+    if (pairs && depth == 0) return url;
+    std::string out;
+    for (const char c : url) {
+        if (c == '(') out += "%28";
+        else if (c == ')') out += "%29";
+        else out += c;
+    }
+    return out;
+}
 
 std::string url_join(const std::string& base, std::string_view href) {
     std::string h(href);

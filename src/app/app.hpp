@@ -1455,7 +1455,24 @@ private:
     // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
     // says and written back in it; the status bar's encoding, and a change.
     // The hex editor (apphex.cpp).
-    void hex_open(const std::string& path, i64 offset = -1);  // (at a byte of it: the hex editor, though the file has an inspector)
+    // (At a byte of it: the hex editor, though the file has an inspector. A
+    // large file, or another machine's, is read and made into rows on a worker,
+    // its tab there at once; `then` once it is filled, or false.)
+    void hex_open(const std::string& path, i64 offset = -1, std::function<void(bool there)> then = {});
+    struct HexRead {  // a file read for the hex editor
+        std::string rows, why;
+        i64 stamp = 0;
+        bool read = false;
+    };
+    static HexRead hex_read(const std::string& path, std::stop_token stop);
+    void hex_fill(Doc& d, const std::string& path, const HexRead& r);
+    struct HexComing {  // one on its way
+        std::string path;
+        u64 doc = 0;
+        i64 offset = -1;
+        std::vector<std::function<void(bool)>> then;
+    };
+    std::vector<HexComing> hex_coming_;
     bool hex_save(Doc& d, std::string* err);
     void hex_reread(Doc& d);
     static i64 hex_stamp(const std::string& path);  // its file's change time, here or there (0: not there)

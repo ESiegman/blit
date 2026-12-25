@@ -190,6 +190,51 @@ int main() {
         check("no frame: nothing let go row by row", f.evictions(), 0);
         check("no frame: the atlas started over", f.generation() != gen);
     }
+    {
+        // set_gamma() after the letters are drawn draws them again, those of
+        // the ASCII blocks too, which no cell ever asks for.
+        Font f;
+        if (!open_font(f)) return 1;
+        const auto ink = [&f](u32 slot) {
+            const size_t sx = slot % f.atlas_cols() * static_cast<size_t>(f.cell_w()), sy = slot / f.atlas_cols() * static_cast<size_t>(f.cell_h()), w = f.atlas_cols() * static_cast<size_t>(f.cell_w());
+            long long sum = 0;
+            for (size_t y = 0; y < static_cast<size_t>(f.cell_h()); ++y)
+                for (size_t x = 0; x < static_cast<size_t>(f.cell_w()); ++x) sum += f.pixels()[(sy + y) * w + sx + x];
+            return sum;
+        };
+        const long long was = ink('g'), was_e = ink(f.glyph(0xE9));
+        f.set_gamma(0.6f);
+        check("a lower gamma: a letter of ASCII is heavier", ink('g') > was);
+        check("and one that is not", ink(f.glyph(0xE9)) > was_e);
+        f.set_gamma(1.0f);
+        check("and back", ink('g'), was);
+    }
+    {
+        // An underlined character's slot names it (a zoomed split's font draws
+        // it again), and an underlined emoji keeps its picture.
+        Font f;
+        if (!open_font(f)) return 1;
+        check("it can be underlined", f.ensure_style(Font::kUnderline));
+        const u32 cell = f.glyph(0xE9, Font::kUnderline);
+        check("a slot of its own", cell != f.glyph(0xE9));
+        check("an underlined letter's slot names it", f.slot_char(cell & 0x1FFF) == (0xE9 | Font::kUnderline << 21));
+        Font zoomed;
+        if (!open_font(zoomed)) return 1;
+        const u32 again = zoomed.translate(f, cell);
+        check("drawn again by another size's font", again & 0x1FFF, zoomed.glyph(0xE9, Font::kUnderline) & 0x1FFF);
+        check("with its line", zoomed.glyph(0xE9, Font::kUnderline) != zoomed.glyph(0xE9));
+        Font c;
+        FontSpec s;
+        s.px = 26, s.cell_w26 = 16, s.cell_h26 = 31;
+        std::string err;
+        if (!c.init(s, &err)) return std::printf("FAIL: no font: %s\n", err.c_str()), 1;
+        c.ensure_style(Font::kUnderline);
+        const u32 plain = c.glyph(0x1F600);
+        if (c.colour_mark(plain & 0x1FFF)) {  // (a colour font is there)
+            check("an underlined emoji: its picture", c.glyph(0x1F600, Font::kUnderline), plain);
+            check("an emoji with a mark over it: its picture", c.mark(plain & 0x1FFF, 0x20E3, 1) & 0x1FFF, plain & 0x1FFF);
+        }
+    }
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("font: all passed\n");
     return failed ? 1 : 0;
