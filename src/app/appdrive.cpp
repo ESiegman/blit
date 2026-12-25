@@ -245,8 +245,15 @@ bool App::drive_begin() {
     return true;
 }
 
+int App::drive_failed(const std::string& why) {
+    std::string answer = "{\"ready\":false,\"error\":";
+    json::quote(answer, why);
+    write_all(g_answers, answer + "}\n");
+    return 1;
+}
+
 int App::run_drive() {
-    if (opt_.off_w == 0 && !gpu_->set_offscreen(px_w_, px_h_)) return 1;
+    if (opt_.off_w == 0 && !gpu_->set_offscreen(px_w_, px_h_)) return drive_failed("no picture to draw in");
     if (!drive_begin()) return 1;
     DrivePrinted& printed = *g_printed;
     const int answers = g_answers, err = ::fileno(stderr);

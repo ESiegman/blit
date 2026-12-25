@@ -402,6 +402,9 @@ int App::run(const Options& opt) {
     std::string err;
     if (!init(&err)) {
         if (handed_over_) return 0;
+#if BLIT_DEV
+        if (opt_.drive) return drive_failed(err);  // (stderr is in the driver's pipe already, which nobody reads now)
+#endif
         std::fprintf(stderr, "blit: %s\n", err.c_str());
         if (win_) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
         return 1;
