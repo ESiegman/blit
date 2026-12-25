@@ -106,6 +106,8 @@ public:
     // variables as a table, in the tab `tab` where that is still open (its
     // number, or the new one's), `enter` told of the one chosen.
     void value_shown(const KernelValues& from, const std::string& json_line);
+    // What MATLAB printed, its error or a figure, as Jupyter's JSON has an output ("" none).
+    std::string matlab_output(const MatlabSaid& e) const;
     u64 variables_shown(const std::string& of, const std::string& json_line, u64 tab, std::function<void(const std::string&)> enter);
 
     u64 spent_ns = 0;  // (for the tests: the main thread's time taking in what kernels said)

@@ -22,6 +22,7 @@
 #include "appcite.hpp"
 #include "appcodenotes.hpp"
 #include "appexport.hpp"
+#include "appnotenotebook.hpp"
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
@@ -114,6 +115,8 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Edit this note's properties\xE2\x80\xA6", {}, [this] { note_props().edit(); }).needs |= kNeedText;
     cmds.own("Insert a query of the notes\xE2\x80\xA6", {}, [this] { note_queries().insert(); }).needs |= kNeedText;
     cmds.own("Export to PDF", {}, [this] { exports().to_pdf(); });
+    cmds.own("Export the note as a Jupyter notebook\xE2\x80\xA6", {}, [this] { note_notebooks().give_out(); }).needs |= kNeedText;
+    cmds.own("Import a Jupyter notebook as a note\xE2\x80\xA6", {}, [this] { note_notebooks().take_in(); });
     cmds.own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     cmds.own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });
 }

@@ -97,6 +97,21 @@ std::vector<CellMatch> notebook_match(const std::vector<NotebookCell>& now, cons
 // they are of or changed since (no model: the cells of `original`).
 std::string notebook_write(std::string_view original, std::string_view script, const std::vector<NotebookCell>* model = nullptr);
 
+// The same with the cells given one by one: what each says, and which cell
+// of `original` (-1: none) keeps the rest of what it says there.
+struct NotebookPut {
+    std::string kind, source;
+    int of = -1;
+    bool same = false;      // its text is that cell's, written as it was
+    std::string outputs;    // a code cell's: the JSON of their list ("" none)
+    i64 count = -1;
+    std::string metadata;   // of a new cell: JSON ("" nothing)
+    bool attached = false;  // its attachments are these, not that cell's: JSON ("" none)
+    std::string attachments;
+};
+// `metadata`: the notebook's own, JSON ("": as it was).
+std::string notebook_write_cells(std::string_view original, const std::vector<NotebookPut>& cells, std::string_view metadata = {});
+
 // A code cell's outputs (Jupyter's JSON list of them) as a page for a
 // browser, titled `title`: each output by the richest kind it has, as
 // Jupyter would show it (its HTML as it is, scripts and all; a picture;
