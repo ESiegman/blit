@@ -69,7 +69,7 @@ public:
 // Comma or tab separated values (RFC 4180: quoted fields may hold the
 // separator, line breaks and "" for a quote), the first row the columns'
 // names. Indexed once: where each row starts, a quoted line break not
-// ending one.
+// ending one. A file in UTF-16 or Latin-1 (encoding.hpp) is read as UTF-8.
 class CsvSource final : public TableSource {
 public:
     ~CsvSource() override;
@@ -91,6 +91,8 @@ public:
 private:
     CsvSource() = default;
     bool index(std::string_view name, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why);
+    void unmap();
+    void to_utf8();
     std::string_view line(u64 r) const;  // (data row r, its line break and a CR before it left off)
 
     std::string owned_;

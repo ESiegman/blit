@@ -41,6 +41,19 @@ std::string DiskTree::rel(u32 n) const {
     return p;
 }
 
+u32 DiskTree::folder_at(std::string_view rel) const {
+    u32 at = 0;
+    for (size_t p = 0; p < rel.size();) {
+        const size_t end = std::min(rel.find('/', p), rel.size());
+        const std::string_view name = rel.substr(p, end - p);
+        const auto k = std::ranges::find_if(nodes[at].kids, [&](u32 n) { return nodes[n].dir && nodes[n].name == name; });
+        if (k == nodes[at].kids.end()) break;
+        at = *k;
+        p = end + 1;
+    }
+    return at;
+}
+
 std::string DiskTree::path(u32 n) const {
     const std::string r = rel(n);
     return r.empty() ? root : root + (root.ends_with('/') ? "" : "/") + r;

@@ -46,6 +46,17 @@ static std::string sorted(const std::string& csv, bool up) {
 int main() {
     // 64-bit numbers, one apart: the same double.
     const std::string ids = "id\n9007199254740993\n9007199254740992\n9007199254740994\n-9007199254740993\n-9007199254740992\n";
+    // Other encodings read as UTF-8: UTF-16 by its mark, Latin-1 where it is not UTF-8.
+    {
+        const std::string text = "n,w\n1,caf\u00e9\n2,b\n";
+        std::string le("\xFF\xFE", 2), be("\xFE\xFF", 2);
+        for (const char c : std::string("n,w\n1,caf\xE9\n2,b\n")) le += c, le += '\0', be += '\0', be += c;
+        for (const std::string& bytes : {le, be, std::string("n,w\n1,caf\xE9\n2,b\n"), text}) {
+            const std::shared_ptr<CsvSource> t = table(bytes);
+            check("an encoding", t ? t->columns()[0].name + " " + std::to_string(t->rows()) + " " + t->cell(0, 1) : "none", "n 2 caf\u00e9");
+        }
+    }
+
     check("== a 64-bit number", passing(ids, "== 9007199254740993"), "0");
     check("!= a 64-bit number", passing(ids, "!= 9007199254740993"), "1 2 3 4");
     check("> a 64-bit number", passing(ids, "> 9007199254740992"), "0 2");

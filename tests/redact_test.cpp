@@ -149,6 +149,20 @@ int main() {
         check("looked_at", std::to_string(lines.looked_at()), "4");
     }
 
+    // A long line: read again after a change elsewhere, looked at again only
+    // when it is another; a secret far along it found.
+    {
+        RedactLines lines;
+        std::string text = std::string(RedactLines::kLong * 4, 'x') + " " + gh;
+        auto line = [&] { return text; };
+        const std::vector<SecretSpan> first = lines.of(1, 5, RedactKind::kText, 0, line);
+        check("far along a long line", first.size() == 1 ? std::to_string(first[0].begin) : "none", std::to_string(text.size() - gh.size()));
+        check("kept over a change elsewhere", std::to_string(lines.of(1, 6, RedactKind::kText, 1, line).size()) + " " + std::to_string(lines.looked_at()), "1 1");
+        text[0] = 'y';
+        lines.of(1, 7, RedactKind::kText, 1, line);
+        check("a change on it: looked at again", std::to_string(lines.looked_at()), "2");
+    }
+
     // Long lines: linear time.
     {
         std::string big;

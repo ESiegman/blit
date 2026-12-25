@@ -35,17 +35,27 @@ std::vector<SecretSpan> redact_line(std::string_view line, RedactKind kind);
 
 // What redact_line() said of the lines of one text, kept from frame to
 // frame: a line is read and looked at again only once the text (its
-// revision) or its kind has changed, never for a frame alone.
+// revision) or its kind has changed, never for a frame alone. A long line's
+// (past kLong: it takes a while to look at) outlive a change elsewhere: they
+// go by what is on it.
 class RedactLines {
 public:
+    static constexpr size_t kLong = 64u << 10;
+    static constexpr u64 kMost = 16u << 20;  // (a line longer than this: its start alone)
     // The line's spans; `text` gives the line when they are not kept.
     const std::vector<SecretSpan>& of(u64 doc, u64 revision, RedactKind kind, u64 line, const std::function<std::string()>& text);
-    size_t looked_at() const { return looked_; }  // (how many lines have been read: the tests')
+    size_t looked_at() const { return looked_; }  // (how many lines have been looked at: the tests')
 
 private:
     u64 doc_ = 0, revision_ = ~0ull;
     RedactKind kind_ = RedactKind::kText;
     std::unordered_map<u64, std::vector<SecretSpan>> lines_;
+    struct Long {
+        size_t hash = 0, size = 0;
+        RedactKind kind = RedactKind::kText;
+        std::vector<SecretSpan> spans;
+    };
+    std::vector<Long> long_;  // (the last few looked at, the newest last)
     size_t looked_ = 0;
 };
 

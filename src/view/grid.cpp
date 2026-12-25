@@ -553,7 +553,7 @@ void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cell
     }
 }
 
-void mask_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells) {
+void mask_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells, AnchorCache* anchors) {
     if (g.masks.empty() || !g.rows) return;
     const u32 lead = std::min(g.lead, g.cols), cols = g.cols - lead;
     const u32 tab = std::max<u32>(1, g.tab_width);
@@ -567,8 +567,16 @@ void mask_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells) {
         const u32 from = g.col_at(r);
         const u64 to = std::min<u64>(g.end_at(r), u64(from) + cols);
         u32* row = cells + static_cast<size_t>(r) * g.cols + lead;
-        Buffer::Reader rd = buf.line_reader(line);
+        u64 start = 0;
+        Buffer::Reader rd = buf.line_reader(line, &start);
         u64 col = 0, read = 0, byte = 0;
+        // (Far along a long line: from the nearest place fill_grid keeps.)
+        if (const LineAnchors* const la = anchors && from >= LineAnchors::kStep ? anchors->find(line) : nullptr)
+            if (const auto it = std::upper_bound(la->cols.begin(), la->cols.end(), from); it != la->cols.begin()) {
+                const size_t k = static_cast<size_t>(it - la->cols.begin()) - 1;
+                col = la->cols[k], byte = la->offs[k] - start;
+                rd = buf.reader(la->offs[k]);
+            }
         bool done = false;
         while (!done && col < to && read < (1u << 22) && m != g.masks.end() && m->line == line) {
             const std::string_view c = rd.chunk();

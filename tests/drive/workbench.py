@@ -352,6 +352,34 @@ def test_disk_use(t):
             "Disk use of %s · N in 5 files | proj › build › obj N, 1 file · Backspace goes up | N a.o" % t.path("proj") + help)
     t.check("Backspace twice: up to the top", disk[4] if len(disk) > 4 else got, disk[0] if disk else "")
     t.check("r: shown in the file tree", [re.sub(r"@\d+", "", l) for l in got if l.startswith("tree:")], ["tree: build/ src/ src/main.c link README.md"])
+    # Walked again while a folder is shown: that folder still, though the
+    # nodes are numbered anew; gone, the one above it. Its tab closed and
+    # asked for in another: filled.
+    b = t.blit(t.path("proj/README.md"))
+    b("workdir:%s;command:Show the disk use;diskwait;frame;diskdump:click:build;diskdump:go:obj;key:Return;frame" % t.path("proj"))
+    t.write("proj/aaa/new.txt", "n" * 900000)
+    where = lambda: b.last("diskdump").split(" | ")[1]
+    b("key:g;diskwait;frame")
+    t.check("g: walked again, the same folder shown", where().split(" \u203a ")[1:2] + [where().split(" \u203a ")[-1].split()[0]], ["build", "obj"])
+    os.unlink(t.path("proj/build/obj/a.o"))
+    os.rmdir(t.path("proj/build/obj"))
+    b("key:g;diskwait;frame")
+    t.check("gone: the folder above it", where().split(" \u203a ")[-1].split()[0], "build")
+    again = b.last("key:cmd+w;command:Show the disk use;frame;lsptext")
+    t.check("its tab closed, asked for again: filled", again.startswith("Disk use of ") and "%  blit" in again, True)
+    # (A walk long enough to be stopped: 20000 files. One that ended first
+    # all the same is walked again.)
+    os.makedirs(t.path("many/files"))
+    for n in range(20000):
+        os.close(os.open(t.path("many/files/%d" % n), os.O_CREAT | os.O_WRONLY))
+    b("workdir:%s;command:Show the disk use;diskwait;frame" % t.path("many"))
+    for _ in range(5):
+        b("key:g;command:Stop a background job\u2026;key:Return;diskwait;frame")
+        stopped = "stopped" in b.last("diskdump")
+        if stopped:
+            break
+    t.check("a walk stopped from the background jobs", stopped, True)
+    b.close()
     # Another folder's: nothing of the first while it is walked; done, the tab
     # says so by itself. A tab in front of it takes the clicks.
     t.write("two/only.txt", "x" * 9000)

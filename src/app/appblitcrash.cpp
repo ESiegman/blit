@@ -34,11 +34,21 @@ void OwnCrashFeature::offer() {
                1, "Open", [this, last] { open(last); });
 }
 
+// (On a worker: addr2line or atos names the frames, which takes as long as
+// blit's debug information is large.)
 void OwnCrashFeature::open(const std::string& path) {
-    std::string why;
-    const std::string readable = crash_report_readable(path, &why);
-    if (readable.empty()) return status_.notify("Cannot open the crash report: " + why, 1);
-    docs_.open_file(readable, true);
+    if (naming_) return;
+    naming_ = true;
+    status_.notify("Reading the crash report\xE2\x80\xA6");
+    tasks_.job([this, path](std::stop_token stop) -> std::function<void()> {
+        std::string why;
+        const std::string readable = crash_report_readable(path, &why, stop);
+        return [this, readable, why] {
+            naming_ = false;
+            if (readable.empty()) return status_.notify("Cannot open the crash report: " + why, 1);
+            docs_.open_file(readable, true);
+        };
+    });
 }
 
 }  // namespace blit

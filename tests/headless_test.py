@@ -113,6 +113,14 @@ try:
     os.makedirs(os.path.join(scratch, "empty"), exist_ok=True)
     rc, out, err = run("--lua-test", "empty")
     check("--lua-test: none found", rc == 1 and "no *_test.lua" in err, say(rc, out, err))
+    rc, out, err = run("--lua", "empty")
+    check("--lua: a folder is not a script: exit 2, and why", rc == 2 and "blit: cannot read empty: " in err, say(rc, out, err))
+    # A folder that holds a link to itself: each test run once.
+    os.makedirs(os.path.join(scratch, "loop"), exist_ok=True)
+    write("loop/one_test.lua", 'test("one", function() end)\n')
+    os.symlink(".", os.path.join(scratch, "loop", "again"))
+    rc, out, err = run("--lua-test", "loop")
+    check("--lua-test: a link back to its folder", rc == 0 and "1 passed" in out, say(rc, out, err))
     rc, out, err = run("--lua-test", "nowhere")
     check("--lua-test: no such folder", rc == 2, say(rc, out, err))
 

@@ -322,8 +322,9 @@ void print_warnings(const char* about, const std::string& warnings) {
 }
 
 #if !defined(_WIN32)
-// Ctrl-C and `kill` should close the editor like the window's close button
-// does, including the "save changes?" question. The idle loop is blocked in
+// Ctrl-C, `kill` and the end of the terminal blit was started from (SIGHUP)
+// should close the editor like the window's close button does, including the
+// "save changes?" question. The idle loop is blocked in
 // the OS, so a signal has to wake it: the handler writes a byte to a pipe
 // (all a signal handler may safely do) and a small thread turns that into a
 // quit event.
@@ -350,6 +351,9 @@ void watch_quit_signals() {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGINT, &sa, nullptr);
     sigaction(SIGTERM, &sa, nullptr);
+    // (Ignored already, as nohup has it: blit is to outlive its terminal.)
+    struct sigaction was{};
+    if (sigaction(SIGHUP, nullptr, &was) == 0 && was.sa_handler != SIG_IGN) sigaction(SIGHUP, &sa, nullptr);
 }
 #else
 void watch_quit_signals() {}
@@ -1518,7 +1522,6 @@ bool App::open_path(const char* p, bool must_exist) {
         pane_->tab = at;
         pane_->scroll_x = pane_->scroll_y = pane_->target_x = pane_->target_y = 0;
         pane_->cache_rev = ~0ull;
-        animating_ = false;
         lsp_pending_ = true;
         grammars_pending_ = true;
     }
@@ -1715,15 +1718,23 @@ bool App::save() {
         return false;
     }
     if (script_ && !script_write(false, id)) return false;  // (BufWritePre: a handler may change it first, or close it)
-    if (find_doc(id) != pane_->doc) {
+    // (The file asked for in front again, where what was waited for has
+    // brought up another; false: it was closed.)
+    auto in_front = [this, id] {
+        if (find_doc(id) == pane_->doc) return pane_->doc != nullptr;
         size_t at = 0;
         Pane* where = nullptr;
         if (!find_doc(id, &where, &at)) return false;
         focus_pane(where);
         tab_show(at);
-    }
+        return true;
+    };
+    if (!in_front()) return false;
     const bool designed = MatlabFeature::app_file(*pane_->doc);  // (an App Designer app: its code put back in its package)
-    if (!autosaving_) lsp().lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
+    if (!autosaving_) {
+        lsp().lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
+        if (!in_front()) return false;  // (what else a server answered meanwhile was taken in: a definition gone to)
+    }
     if (!autosaving_ && !designed && (!pane_->doc->nb || NotebookFeature::script(*pane_->doc))) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     git().patch_saving(*pane_->doc);  // (a patch file's headings, counted again)
     std::string err;
@@ -2842,7 +2853,7 @@ void App::layout_pane(FrameDesc& fd, bool focused) {
             if (focused && line == p.cur_line) continue;
             const std::vector<SecretSpan>& spans = p.redact.of(p.doc->id, g.revision, kind, line, [&] {
                 const u64 from = buf.line_start(line), to = line + 1 < lines ? buf.line_start(line + 1) : buf.size();
-                std::string t = buf.text(from, std::min<u64>(to - from, 1 << 16));  // (a line longer than that: its start)
+                std::string t = buf.text(from, std::min(to - from, RedactLines::kMost));
                 while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
                 return t;
             });
@@ -3821,11 +3832,11 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (kMac && k.key == SDLK_G && (k.mod & SDL_KMOD_CTRL) && (k.mod & SDL_KMOD_SHIFT) && !(k.mod & (SDL_KMOD_ALT | SDL_KMOD_GUI)) && pane_->doc->term &&
             command_key(k))
             return;
-        // While a debug session is under way, the debugger's function keys
-        // (F5 to F7, F10, F11, with Shift or Cmd) are its, in a terminal too:
-        // a build's output tab often has the keyboard when a breakpoint is met.
-        if (pane_->doc->term && !(k.mod & SDL_KMOD_ALT) && (k.key == SDLK_F5 || k.key == SDLK_F6 || k.key == SDLK_F7 || k.key == SDLK_F10 || k.key == SDLK_F11) &&
-            dbg().debug_running() && command_key(k))
+        // While a debug session is under way, the keys of the debugger's
+        // steps (F5 to F7, F10, F11, with Shift or Cmd, or those init.lua
+        // gives them) are its, in a terminal too: a build's output tab often
+        // has the keyboard when a breakpoint is met.
+        if (pane_->doc->term && dbg().debug_running() && debug_step_key(k) && command_key(k))
             return;
         if (embedded().macro_key(k)) return;  // a serial tab's macro's key (appemb.cpp)
         if (terms().key(k)) return;   // a terminal's tab is in front (appterm.cpp)
@@ -4158,7 +4169,7 @@ void App::wheel_pane(const SDL_MouseWheelEvent& w) {
         };
         move(pane_->scroll_y, pane_->target_y, -w.y * unit, max_scroll_y());
         move(pane_->scroll_x, pane_->target_x, w.x * unit, max_scroll_x());
-        animating_ = pane_->scroll_x != pane_->target_x || pane_->scroll_y != pane_->target_y;
+        if (pane_->scroll_x != pane_->target_x || pane_->scroll_y != pane_->target_y) animating_ = true;  // (never cleared here: another split may be on its way)
     } else {
         pane_->target_y -= w.y * cfg_.scroll_lines * text_ch();
         pane_->target_x += w.x * cfg_.scroll_lines * text_cw();
@@ -4175,8 +4186,7 @@ void App::drag_thumb(float y) {
     const double h = view_h();
     const double th = std::max(24.0 * scale_, h * (h / (my + h)));
     const double frac = std::clamp((y * density_ - pane_->text_y - th / 2) / std::max(1.0, h - th), 0.0, 1.0);
-    pane_->scroll_y = pane_->target_y = frac * my;
-    animating_ = false;
+    pane_->scroll_y = pane_->target_y = frac * my;  // (animating_ left as it is: another split may be on its way)
     dirty_ = true;
 }
 
@@ -4473,6 +4483,10 @@ bool App::settle(u64 limit_ms) {
     return true;
 }
 
+namespace {
+constexpr const char* kDiskJob = "disk use";  // (busy_now's word for it: jobs_list has it as one that can be stopped)
+}
+
 // What is working off the main thread now, a word each, for what will
 // come back to it: what settle waits for, and says at its limit. (Not what
 // runs as long as it is let: terminals, serial and RTT tabs, a task the
@@ -4507,6 +4521,8 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("documentation"), "documentation");
     add(feature_busy("devdocs"), "devdocs");
     add(feature_busy("dialogs"), "system dialogs");
+    add(feature_busy("diskuse"), kDiskJob);
+    add(feature_busy("crash report"), "crash report");
     add(feature_busy("probes"), "probes");
     add(feature_busy("flash"), "flash");
     add(feature_busy("firmware"), "firmware");
@@ -4600,13 +4616,14 @@ void App::glyph_marks(FrameDesc& fd) {
         for (u32 r = 0; r < v.grid.rows; ++r) {
             const u64 line = v.grid.line_at(r);
             if (line == ~0ull || line >= buf.line_count()) continue;
+            const LaneLine* const lanes = d->lanes.line == line ? &d->lanes : nullptr;
             if (v.grid.row_cols && v.grid.row_cols[r] != v.grid.first_col) continue;  // (a wrapped line's later rows: left as they are)
             const u64 a = buf.line_start(line), e = d->ed.line_end(line);
             if (e - a > 4096) continue;
             const std::string text = buf.text(a, e - a);
             if (text.find("\xE2\x96") == std::string::npos) continue;
             if (!clipped) ui.after(fd.popup_count), ui.clip(v.x, v.y, v.x + v.w, v.y + v.h), clipped = true;
-            glyph_line(text, x0, y0 + static_cast<int>(r) * ch, cw, ch);
+            glyph_line(text, x0, y0 + static_cast<int>(r) * ch, cw, ch, lanes);
         }
         if (clipped) ui.unclip();
     }
@@ -4614,7 +4631,7 @@ void App::glyph_marks(FrameDesc& fd) {
 
 // A line's bars and sparklines of block characters, drawn over its cells
 // (glyph_marks; a Markdown preview's rows too): x0 the left of its column 0.
-void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
+void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch, const LaneLine* lanes) {
     if (!ui_ || !ui_->ok() || text.find("\xE2\x96") == std::string_view::npos) return;
     UiPaint& ui = *ui_;
     const float* bg = theme_.bg;
@@ -4636,12 +4653,10 @@ void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
     auto lower = [](u32 c) { return c >= 0x2581 && c <= 0x2588; };
     auto left = [](u32 c) { return c >= 0x2588 && c <= 0x258F; };  // (█, then ▉ 7/8 down to ▏ 1/8)
     auto eighths_left = [](u32 c) { return c == 0x2588 ? 8u : 8u - (c - 0x2588); };
-    // A GPU wave's lanes ("Lanes of g/i: ████··██ ████████  lane 3 of 64"): a
+    // A GPU wave's lanes (`lanes`: "████··██ ████████" is on this line): a
     // cell a lane, lit or not, eight to a group; a square each, the current
     // lane ringed. A run that goes from · back to █ is lanes too, not a bar.
-    const bool lanes_line = text.starts_with("Lanes of ");
-    int lane_cur = -1;
-    if (const size_t at = text.find("  lane "); lanes_line && at != std::string_view::npos) lane_cur = std::atoi(std::string(text.substr(at + 7, 6)).c_str());
+    const int lane_cur = lanes ? lanes->current : -1;
     auto mask_end = [&](size_t k) {  // (the end of a run of █ and ·, groups a space apart; k itself if it is no mask)
         size_t e = k;
         bool off = false, back = false;
@@ -4653,7 +4668,7 @@ void App::glyph_line(std::string_view text, int x0, int y, int cw, int ch) {
             else break;
         }
         while (e > k && cs[e - 1].cp == ' ') --e;
-        return lanes_line || back ? e : k;
+        return lanes || back ? e : k;
     };
     int lane = 0;
     for (size_t k = 0; k < cs.size();) {
@@ -4746,12 +4761,13 @@ std::vector<App::JobItem> App::jobs_list() {
     if (debug().made() && dbg().debug_running()) out.push_back({"A debug session", [this] { dbg().debug_command("stop"); }});
     if (profiling().prof_busy()) out.push_back({"A profile recording", [this] { profiling().prof_stop(); }});
     if (assembly().sweep_running()) out.push_back({"A parameter sweep", [this] { assembly().sweep_stop(); }});
+    if (disk_use().busy()) out.push_back({"The disk use's walk of the folder", [this] { disk_use().stop(); }});
     if (script_ && script_->jobs && script_->jobs->running() > 0)
         out.push_back({"Programs the plugins (and blit's own errands) run: " + std::to_string(script_->jobs->running()), [this] {
                            if (script_ && script_->jobs) script_->jobs->stop_all();
                        }});
     for (const std::string& b : busy_now())
-        if (b != "build" && b != "profile") out.push_back({"Working: " + b, nullptr});
+        if (b != "build" && b != "profile" && b != kDiskJob) out.push_back({"Working: " + b, nullptr});
     return out;
 }
 

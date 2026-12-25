@@ -217,7 +217,7 @@ void guide_grid(const Buffer& buf, const GridSpec& g, u32* cells, GuideCache& ca
 void whitespace_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells);
 // Draws the spec's masks: each cell of a masked character a dot (•), in
 // its ink. Call after whitespace_grid(), before decorate_grid().
-void mask_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells);
+void mask_grid(const Buffer& buf, Font& font, const GridSpec& g, u32* cells, AnchorCache* anchors = nullptr);
 // Lays the spec's underlines and notes over cells that fill_grid() made.
 void decorate_grid(const GridSpec& g, u32* cells);
 // Lays the rows of the spec's `shown` over cells fill_grid() made, with what

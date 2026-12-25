@@ -220,8 +220,18 @@ const std::vector<SecretSpan>& RedactLines::of(u64 doc, u64 revision, RedactKind
         doc_ = doc, revision_ = revision, kind_ = kind;
     }
     if (const auto it = lines_.find(line); it != lines_.end()) return it->second;
+    const std::string t = text();
+    if (t.size() < kLong) {
+        ++looked_;
+        return lines_[line] = redact_line(t, kind);
+    }
+    const size_t hash = std::hash<std::string_view>{}(t);
+    const auto same = std::ranges::find_if(long_, [&](const Long& l) { return l.hash == hash && l.size == t.size() && l.kind == kind; });
+    if (same != long_.end()) return lines_[line] = same->spans;
     ++looked_;
-    return lines_[line] = redact_line(text(), kind);
+    if (long_.size() >= 8) long_.erase(long_.begin());
+    long_.push_back({hash, t.size(), kind, redact_line(t, kind)});
+    return lines_[line] = long_.back().spans;
 }
 
 }  // namespace blit

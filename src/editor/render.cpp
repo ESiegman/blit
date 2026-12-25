@@ -862,10 +862,11 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             if (!text.inserts.empty() && text.first_col > 0 && !text.row_cols && insert_starts(text, insert_starts_)) text.row_cols = insert_starts_.data();
             std::memset(view_cells, 0, static_cast<size_t>(blank) * text.cols * sizeof(u32));
             if (&vf != &font) translate_notes(font, vf, text);
-            fill_grid(*v.buf, vf, text, text_cells, v.anchors ? v.anchors : &anchors_);
+            AnchorCache* const anchors = v.anchors ? v.anchors : &anchors_;
+            fill_grid(*v.buf, vf, text, text_cells, anchors);
             if (text.guide_step) guide_grid(*v.buf, text, text_cells, v.guides ? *v.guides : guides_);
             if (text.whitespace) whitespace_grid(*v.buf, vf, text, text_cells);
-            if (!text.masks.empty()) mask_grid(*v.buf, vf, text, text_cells);
+            if (!text.masks.empty()) mask_grid(*v.buf, vf, text, text_cells, anchors);
             if (!text.decos.empty() || !text.notes.empty()) decorate_grid(text, text_cells);
             if (!text.inserts.empty()) insert_notes(text, text_cells);
             if (!text.shown.empty()) shown_grid(text, text_cells);
