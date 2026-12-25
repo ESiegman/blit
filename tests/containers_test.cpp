@@ -42,6 +42,14 @@ int main() {
     for (const ContainerStats& s : container_stats_read(R"({"Name":"web","CPUPerc":"0.5%","MemUsage":"10MiB / 1GiB"})" "\n", false)) got += s.name + " " + s.cpu + " " + s.mem + "|";
     for (const ContainerStats& s : container_stats_read(R"([{"name":"db","cpu_percent":"1%","mem_usage":"20MB"}])", true)) got += s.name + " " + s.cpu + " " + s.mem + "|";
     check("stats", got, "web 0.5% 10MiB / 1GiB|db 1% 20MB|");
+    std::string words;
+    for (const std::string& w : engine_argv("podman", {"ps", "-a b"})) words += w + "|";
+    check("podman run through sh", words, "/bin/sh|-c|exec \"${BLIT_PODMAN:-podman}\" \"$@\"|sh|ps|-a b|");
+    auto missing = [](int code, const char* err) { return std::string(engine_missing(code, err) ? "missing" : "there"); };
+    check("no such program", missing(127, "") + " " + missing(1, "sh: docker: No such file or directory") + " " + missing(127, "sh: 1: exec: docker: not found"), "missing missing missing");
+    check("there, whatever it said", missing(0, "warning: config not found") + " " + missing(1, "Error: No such object: x") + " " + missing(-1, "no connection to box"), "there there there");
+    check("why it failed", engine_failed(1, "Error: no\nmore\n", "", "podman") + " | " + engine_failed(127, "", "box", "podman") + " | " + engine_failed(127, "", "box", "docker"),
+          "podman: Error: no | podman is not installed on box | docker is not installed on box (nor podman)");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("containers: all passed\n");
     return failed ? 1 : 0;

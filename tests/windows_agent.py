@@ -90,6 +90,7 @@ class Agent:
         self.p = (t.start or self.here)(t, args)
         self.cv = threading.Condition()
         self.replies, self.parts, self.out, self.exits, self.changed = {}, {}, {}, {}, []
+        self.told = []  # what else it sends (kEdit, kAsk...): (op, bytes)
         self.gone = False
         self.ids = iter(range(1, 1 << 30))
         threading.Thread(target=self.read, daemon=True).start()
@@ -124,6 +125,8 @@ class Agent:
                     self.exits[p] = st
                 elif op == CHANGED:
                     self.changed.append(b)
+                else:
+                    self.told.append((op, b))
                 self.cv.notify_all()
         with self.cv:
             self.gone = True

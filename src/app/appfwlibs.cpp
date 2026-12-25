@@ -14,6 +14,7 @@
 #include "build.hpp"
 #include "fsio.hpp"
 #include "fwlibs.hpp"
+#include "remote.hpp"
 
 namespace blit {
 
@@ -54,7 +55,7 @@ void FwLibsFeature::search_run(const std::string& query) {
     if (!system_task(&sys, nullptr)) return;
     const std::string root = workspace_.build_root(), system = sys.system, cmd = setup_then(sys, fw_lib_search(system, query) + " 2>&1");
     status_.notify("Searching the " + system + " libraries for " + query + "\xE2\x80\xA6");
-    tasks_.remote_errand([this, root, system, cmd, query](std::stop_token) -> std::function<void()> {
+    tasks_.job_at(is_remote(root), [this, root, system, cmd, query](std::stop_token) -> std::function<void()> {
         std::string out;
         const bool ok = fs_run(root, cmd, &out, 90000);
         return [this, system, query, out = std::move(out), ok] { found(system, query, out, ok); };

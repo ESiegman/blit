@@ -14,6 +14,7 @@ namespace blit {
 
 // A dev container, as its devcontainer.json says it is made.
 struct ContainerPlan {
+    std::string engine = "docker";  // or "podman", where docker is not
     std::string root, name, image, dockerfile, context, workspace, mount;
     std::string host, there;  // the folder's machine ("": this one) and its path there
     std::vector<std::string> run_args, env, mounts;

@@ -612,7 +612,7 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
             return code == 0;
         }
         for (;;) {  // (a little at a time, to see a stop)
-            const int code = r->wait(p.id, 200);
+            const int code = r->wait(p.id, stop.stop_requested() ? 0 : 200);
             if (code != -2) return code == 0;
             if (stop.stop_requested() || process_now_ms() >= until) {
                 r->kill(p.id, SIGKILL);

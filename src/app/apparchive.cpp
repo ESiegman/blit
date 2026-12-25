@@ -47,8 +47,10 @@ std::string archive_stem(std::string name) {
 
 }  // namespace
 
-// (On the errand worker, or here where there is none: a build without other machines.)
-void ArchiveFeature::errand(std::function<std::function<void()>(std::stop_token)> work) {
+// (`far`: a file or folder of it is on another machine. On the worker for
+// those, or here where there is none, a build without other machines; what
+// is all on this one waits for nothing there.)
+void ArchiveFeature::errand(bool far, std::function<std::function<void()>(std::stop_token)> work) {
     ++errands_;
     std::function<std::function<void()>(std::stop_token)> counted = [this, work = std::move(work)](std::stop_token stop) -> std::function<void()> {
         std::function<void()> then = work(stop);
@@ -58,12 +60,12 @@ void ArchiveFeature::errand(std::function<std::function<void()>(std::stop_token)
             status_.redraw();
         };
     };
-    if (tasks_.remote_errand(counted)) return;
+    if (tasks_.job_at(far, counted)) return;
     if (std::function<void()> then = counted({})) then();
 }
 
 void ArchiveFeature::open_file(const std::string& path) {
-    errand([this, path](std::stop_token) -> std::function<void()> {
+    errand(is_remote(path), [this, path](std::stop_token) -> std::function<void()> {
         std::string file, inner, why;
         if (!archive_split(path, &file, &inner)) return [this, path] { status_.notify("Not in an archive: " + path, 2); };
         const std::shared_ptr<const Archive> a = archive_open(file, &why);
@@ -105,7 +107,7 @@ void ArchiveFeature::extract_to(const std::string& path) {
     if (in) return ask(base + "/");
     const std::string folder = base + "/" + archive_stem(name);
     if (!is_remote(folder)) return ask(archive_folder_free(folder));
-    errand([ask, folder](std::stop_token) -> std::function<void()> { return [ask, typed = archive_folder_free(folder)] { ask(typed); }; });
+    errand(true, [ask, folder](std::stop_token) -> std::function<void()> { return [ask, typed = archive_folder_free(folder)] { ask(typed); }; });
 }
 
 // Into a folder that has files of the same names: asked first whether they
@@ -113,7 +115,7 @@ void ArchiveFeature::extract_to(const std::string& path) {
 void ArchiveFeature::extract_run(const std::string& file, const std::string& inner, std::string dir) {
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     status_.notify("Extracting to " + dir + "\xE2\x80\xA6");
-    errand([this, file, inner, dir](std::stop_token) -> std::function<void()> {
+    errand(is_remote(file) || is_remote(dir), [this, file, inner, dir](std::stop_token) -> std::function<void()> {
         std::string why;
         const std::shared_ptr<const Archive> a = archive_open(file, &why);
         const std::vector<std::string> there = a ? archive_clashes(*a, inner, dir) : std::vector<std::string>();
@@ -132,7 +134,7 @@ void ArchiveFeature::extract_run(const std::string& file, const std::string& inn
 }
 
 void ArchiveFeature::extract_go(const std::shared_ptr<const Archive>& a, const std::string& inner, const std::string& dir, std::set<std::string> leave) {
-    errand([this, a, inner, dir, leave = std::move(leave)](std::stop_token stop) -> std::function<void()> {
+    errand(is_remote(dir), [this, a, inner, dir, leave = std::move(leave)](std::stop_token stop) -> std::function<void()> {
         std::string why;
         u32 n = 0;
         bool ok = false;

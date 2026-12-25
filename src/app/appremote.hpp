@@ -60,6 +60,7 @@ public:
     // its answer is kept by in the keychain; the programs' questions kept
     // there from the box (and one kept there, or taken out).
     void asks();
+    bool ask_kept_answer(const RemoteAsk& a);  // (asks) looked up in the keychain: true while that is waited for
     static std::string ask_key(bool program, const std::string& host, const std::string& prompt);
     const std::set<std::string>& asks_kept();
     void ask_kept(const std::string& key, bool kept);

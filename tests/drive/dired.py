@@ -195,7 +195,8 @@ def test_undone_on_another_machine(t):
     t.write("home/.ssh/config", "Host box\n    HostName example.invalid\n")
     t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there, "HOME": t.path("home"), "BLIT_STATE_DB": t.path("state/state.db")})
     t.env.pop("XDG_DATA_HOME", None)
-    bin_files, bin_info = t.path("there/.local/share/Trash/files"), t.path("there/.local/share/Trash/info")
+    # (A Mac's Trash is the Finder's, with no note.)
+    bin_files, bin_info = t.path("there/.Trash" if t.mac else "there/.local/share/Trash/files"), t.path("there/.local/share/Trash/info")
     w = "ssh://box" + t.path("there/work")
 
     def listed(d):
@@ -204,7 +205,7 @@ def test_undone_on_another_machine(t):
     try:
         t.once("remotewait;command:Edit the folder as text;remotewait;frame;vim:3Gccc.txt<Esc>;vim:4Gdd;key:cmd+s;asked;remotewait;frame", w + "/a.txt")
         t.check("done there: b.txt in its Trash, with its note", (tree(t, "there/work"), listed(bin_files), listed(bin_info)),
-                ([".hidden", "c.txt", "sub/inner.txt"], ["b.txt"], ["b.txt.trashinfo"]))
+                ([".hidden", "c.txt", "sub/inner.txt"], ["b.txt"], [] if t.mac else ["b.txt.trashinfo"]))
         out = t.once("remotewait;command:Undo the last change to files;remotewait;frame", w + "/sub/inner.txt")
         t.check("undone there: taken back out of its Trash", (tree(t, "there/work"), listed(bin_files), listed(bin_info)),
                 ([".hidden", "a.txt", "b.txt", "sub/inner.txt"], [], []))

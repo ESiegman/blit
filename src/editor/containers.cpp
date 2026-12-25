@@ -4,7 +4,10 @@
 #include <functional>
 #include <utility>
 
+#include "hops.hpp"
 #include "json.hpp"
+#include "missing.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -98,6 +101,23 @@ std::vector<ContainerStats> container_stats_read(std::string_view out, bool podm
         else rows.push_back({std::string(v["Name"].str()), std::string(v["CPUPerc"].str()), std::string(v["MemUsage"].str())});
     });
     return rows;
+}
+
+std::vector<std::string> engine_argv(const std::string& engine, std::vector<std::string> args) {
+    const HopKind* const k = hop_kind(engine + ":x");
+    std::vector<std::string> argv = {"/bin/sh", "-c", "exec " + (k ? hop_program(*k) : sh_word(engine)) + " \"$@\"", "sh"};
+    for (std::string& a : args) argv.push_back(std::move(a));
+    return argv;
+}
+
+bool engine_missing(int code, const std::string& err) {
+    // (127, or macOS's sh's exec, which says so with another code)
+    return code == 127 || (code != 0 && (err.find("not found") != std::string::npos || (err.starts_with("sh: ") && err.find("No such file or directory") != std::string::npos)));
+}
+
+std::string engine_failed(int code, const std::string& err, const std::string& host, const std::string& engine) {
+    if (engine_missing(code, err)) return engine == "docker" ? not_installed("docker", host) + " (nor podman)" : not_installed(engine, host);
+    return engine + ": " + err.substr(0, err.find('\n'));
 }
 
 }  // namespace blit

@@ -2276,8 +2276,10 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             if (!v.cols.empty()) where += " \xC2\xB7 col " + std::to_string(v.col + 1) + " of " + std::to_string(v.cols.size()) + " " + v.cols[v.col].name;
             if (v.sort_col >= 0) where += " \xC2\xB7 sorted by " + v.cols[static_cast<size_t>(v.sort_col)].name + (v.sort_asc ? " \xE2\x86\x91" : " \xE2\x86\x93");
             for (const TableFilter& f : v.filters) where += " \xC2\xB7 " + v.cols[f.col].name + " " + f.text;
-            const u32 e = put(rows - 1, 1, fit(where, cols > 2 ? cols - 2 : 1), kInkMuted);
-            std::string right = working && !v.job_what.empty() ? v.job_what + "\xE2\x80\xA6" : v.message;
+            const std::string lost = v.src->lost();
+            if (!lost.empty()) where = lost;
+            const u32 e = put(rows - 1, 1, fit(where, cols > 2 ? cols - 2 : 1), lost.empty() ? kInkMuted : kInkDiagnostic);
+            std::string right = !lost.empty() ? std::string() : working && !v.job_what.empty() ? v.job_what + "\xE2\x80\xA6" : v.message;
             if (v.plot && v.pointer >= 0 && right.empty()) right = m.reading(v, v.pointer);
             if (v.visual) right = "block: y copies, gy as Markdown";
             // (Nothing to say: the cursor's own cell, where its column cuts it.)
@@ -2776,7 +2778,8 @@ std::string TableTabs::dump(const TableView& v) const {
         out += " " + std::to_string(v.src->number(sr) + 1) + ":";
         for (size_t k = 0; k < v.col_of.size(); ++k) out += (k ? "," : "") + one_line(v.col_of[k] < cells.size() ? cells[v.col_of[k]] : std::string());
     }
-    if (!v.message.empty()) out += " | " + v.message;
+    if (const std::string lost = v.src->lost(); !lost.empty()) out += " | " + lost;
+    else if (!v.message.empty()) out += " | " + v.message;
     return out;
 }
 

@@ -216,9 +216,9 @@ LoopbackDial forward_dial(const std::string& host) {
 
 // ---------------------------------------------------------------- a port there reaching one here
 
-std::shared_ptr<Reverse> Reverse::open(const std::string& host, u16 there, const std::string& target) {
+std::shared_ptr<Reverse> Reverse::open(const std::string& host, u16 there, const std::string& target, std::function<void()> told) {
     std::shared_ptr<Reverse> r(new Reverse());
-    r->host_ = host, r->there_ = there, r->target_ = target;
+    r->host_ = host, r->there_ = there, r->target_ = target, r->told_ = std::move(told);
     Reverse* raw = r.get();
     r->thread_ = std::jthread([raw](std::stop_token stop) { raw->run(stop); });
     return r;
@@ -249,7 +249,7 @@ void Reverse::error(const std::string& why) {
         std::lock_guard lock(mu_);
         errors_.push_back(why);
     }
-    if (told) told();
+    if (told_) told_();
 }
 
 void Reverse::set_state(const std::string& s) {
@@ -258,7 +258,7 @@ void Reverse::set_state(const std::string& s) {
         if (state_ == s) return;
         state_ = s;
     }
-    if (told) told();
+    if (told_) told_();
 }
 
 // The agent there listening (blit-agent --accept), its connections joined

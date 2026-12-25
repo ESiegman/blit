@@ -223,6 +223,7 @@ int trash_into(const TrashBin& bin, const std::string& path, const std::string& 
     int fd = -1;
     for (int n = 2;; ++n) {
         if (!taken(bin.files + "/" + name)) {
+            if (errno == EPERM || errno == EACCES) return errno;  // (it does not say what it holds: nothing there is written over)
             if (bin.info.empty()) break;
             note = bin.info + "/" + name + ".trashinfo";
             fd = ::open(note.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
@@ -275,27 +276,47 @@ int trash_on_volume(const std::string& top, const std::string& path, bool plain,
     return trash_into({vol + "/files", vol + "/info"}, path, path.substr(std::min(path.size(), top.size() + 1)), plain, into);
 }
 
-int trash_freedesktop(const std::string& path, bool plain, std::string* volume, int* volume_why, std::string* into) {
-    const char* data = std::getenv("XDG_DATA_HOME");
-    const char* home = std::getenv("HOME");
-    const std::string base = (data && *data ? std::string(data) : std::string(home ? home : "") + "/.local/share") + "/Trash";
-    const int why = trash_into({base + "/files", base + "/info"}, path, path, plain, into);
+namespace {
+
+// The trash of the file system `path` is on, at its top (/tmp's tmpfs, a
+// USB stick, a second disk): what cannot be moved into the home folder's.
+int trash_beside(const std::string& path, bool plain, std::string* volume, std::string* into) {
     struct stat at{}, up{};
-    if (why != EXDEV || ::lstat(path.c_str(), &at) != 0) return why;
-    // (On another file system than the trash's, /tmp's tmpfs, a USB stick's,
-    // a second disk: that one's own, at its top.)
+    if (::lstat(path.c_str(), &at) != 0) return errno;
     std::string top = path.substr(0, path.find_last_of('/'));
     while (!top.empty()) {
         const std::string parent = top.substr(0, top.find_last_of('/'));
         if (::stat(parent.empty() ? "/" : parent.c_str(), &up) != 0 || up.st_dev != at.st_dev) break;
         top = parent;
     }
+    return trash_on_volume(top, path, plain, volume, into);
+}
+
+// `why` as it is, unless the home folder's trash is on another file system:
+// then what came of the one there.
+int or_beside(int why, const std::string& path, bool plain, std::string* volume, int* volume_why, std::string* into) {
+    if (why != EXDEV) return why;
     std::string vol;
-    const int vwhy = trash_on_volume(top, path, plain, &vol, into);
+    const int vwhy = trash_beside(path, plain, &vol, into);
     if (vwhy == 0) return 0;
     if (volume) *volume = vol;
     if (volume_why) *volume_why = vwhy;
     return why;
+}
+
+}  // namespace
+
+int trash_mac(const std::string& home, const std::string& path, bool plain, std::string* volume, int* volume_why, std::string* into) {
+    const int why = trash_into({home + "/.Trash", ""}, path, path, plain, into);
+    if (why == EPERM || why == EACCES) return trash_freedesktop(path, plain, volume, volume_why, into);
+    return or_beside(why, path, plain, volume, volume_why, into);
+}
+
+int trash_freedesktop(const std::string& path, bool plain, std::string* volume, int* volume_why, std::string* into) {
+    const char* data = std::getenv("XDG_DATA_HOME");
+    const char* home = std::getenv("HOME");
+    const std::string base = (data && *data ? std::string(data) : std::string(home ? home : "") + "/.local/share") + "/Trash";
+    return or_beside(trash_into({base + "/files", base + "/info"}, path, path, plain, into), path, plain, volume, volume_why, into);
 }
 
 int trash_take_back(const std::string& into, const std::string& path) {
