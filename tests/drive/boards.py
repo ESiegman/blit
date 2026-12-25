@@ -257,8 +257,8 @@ def test_an_array_probed(t):
     try:
         board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
         got = run(t, "key:cmd+f;text:pair[2];key:Return;key:Escape;key:End;" + "key:Left;" * 7 + "command:Probe this (its value beside the code while the board runs);"
-                     "key:F5;debugwait:stopped;debugwait:answers;key:F5;livepwait:pair = ;wait:500;frame;livepdump;wait:1000;frame;livepdump;wait:1000;frame;livepdump;key:shift+F5;debugwait:idle")
-        notes = re.findall(r"probes: [^;]*pair = [^;]*", got)
+                     "key:F5;debugwait:stopped;debugwait:answers;key:F5;livepwait:pair = {;wait:500;frame;livepdump;wait:1000;frame;livepdump;wait:1000;frame;livepdump;key:shift+F5;debugwait:idle")
+        notes = re.findall(r"probes: \d+: pair = (\{0, \d+\})", got)
         t.check("each time another value", (len(notes), len(set(notes)) > 1), (3, True))
     finally:
         end_qemus(t)

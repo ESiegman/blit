@@ -1130,13 +1130,13 @@ def test_the_python_console_reloads(t):
     script = lambda last: "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join(
         "text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, (">>>", "one 1", ">>>", last))) + ";termtext"
     got = py(t, script("two 2"))
-    t.check("changed on disk: imported again", any("two 2" in l for l in got), True)
+    t.check("changed on disk: imported again", any("|two 2|" in l for l in got), True)
     # (Edited by the very statement after its import: seen at the next.)
     t.write("ar/mod.py", "def f():\n    return 1\n")
-    steps = ["import mod; open('mod.py', 'w').write('def f():\\n    return 22\\n')", 'print("now", mod.f())']
-    got = py(t, "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join("text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, ("24", "now 22"))) + ";termtext")
-    t.check("edited right after its import: imported again too", any("now 22" in l for l in got), True)
+    steps = ["mod = [__import__('mod'), open('mod.py', 'w').write('def f():\\n    return 22\\n'), print('writ' + 'ten')][0]", 'print("now", mod.f())']
+    got = py(t, "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join("text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, ("written", "now 22"))) + ";termtext")
+    t.check("edited right after its import: imported again too", any("|now 22|" in l for l in got), True)
     steps = ["import mod", 'print("one", mod.f())', "open('mod.py', 'w').write('def f():\\n    return 2\\n')", 'print("two", mod.f())']
     t.write("ar/mod.py", "def f():\n    return 1\n")
     got = py(t, "lua:blit.opt.python.autoreload = false;" + script("two 1"))
-    t.check("python.autoreload off: as it was", any("two 1" in l for l in got), True)
+    t.check("python.autoreload off: as it was", any("|two 1|" in l for l in got), True)
