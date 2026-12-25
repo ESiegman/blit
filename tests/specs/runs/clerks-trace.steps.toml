@@ -1,0 +1,14 @@
+spec = "../bank.qnt"
+run = "clerks.json"
+
+[[step]]
+text = "look"
+at = "end"
+does = "look($who)"
+then = "seen.get($who) == $left"
+
+[[step]]
+text = "take"
+at = "end"
+does = "take($who)"
+then = "balance == $left"

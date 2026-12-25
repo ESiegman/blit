@@ -878,6 +878,15 @@ are show.
 | Go between a compiler definition and its generated code | `\cQg` |  |  | Goes from a compiler definition to the code generated from it, or back. |
 | Show what the compiler definition expands to | `\cQe` |  |  | Shows what a TableGen or GCC machine definition expands to. |
 | Go to a compiler definition… | `\cQf` |  |  | Finds an entry of the compiler's definition files by a part of its name. |
+| Check the specification | `\c!c` |  |  | Saves the Quint, TLA+ or Alloy file in front and checks it, as it was checked last. |
+| Check the specification with… | `\c!w` |  |  | Asks which checker checks the specification in front, and what it is to do. |
+| Show what the specification's check found | `\c!s` |  |  | Opens the Specification tab: each property with how it went, and the steps that break one. |
+| Draw the specification's counterexample | `\c!d` |  |  | The steps that break a property as a diagram, a box for each state. |
+| Write a TLC configuration for this module | `\c!t` |  |  | Makes a first .cfg for a TLA+ module that has none. |
+| Check a log, trace or waves against the specification | `\c!r` |  |  | Reads a log, a trace or a waveform dump as the steps its steps file says, and shows the first one the specification cannot do. |
+| Choose a log, trace or waves to check against the specification… | `\c!R` |  |  | Asks which log, trace or waveform dump is checked, among those open or any other file. |
+| Write a steps file for this specification | `\c!m` |  |  | Begins a NAME.steps.toml, which says what in a recorded run is each step of the specification in front. |
+| Stop the specification's check | `\c!x` |  |  | Ends the check of a specification that is running. |
 | Show the files that change together | `\cqc` |  |  | Lists the files that are often committed together, those with no dependency between them first. |
 | Show the dependency structure matrix | `\cqm` |  |  | Shows how many dependencies each folder has on each other one, as a table. |
 | Check the architecture against its sketch | `\cqa` |  |  | Checks that the project's dependencies follow the diagram in its architecture document. |

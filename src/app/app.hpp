@@ -319,6 +319,7 @@ class DiagramViewFeature;
 class SysCanvasFeature;
 class AxiComposeFeature;
 class SpecFeature;
+class SpecRunFeature;
 class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
@@ -2305,6 +2306,7 @@ private:
     MpiMapFeature& mpi_map();
     MpiValuesFeature& mpi_values();
     SpecFeature& specs();          // formal specifications (appspec.cpp)
+    SpecRunFeature& spec_runs();   // recorded runs held against one (appspecrun.cpp)
     Ppk2Feature& ppk2();
     PowerFeature& power();
     ScpiFeature& scpi();

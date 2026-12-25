@@ -1,0 +1,17 @@
+
+=== blit spec said
+
+ Error [QNT404]: Name 'tkae' not found
+
+  at /tmp/blit-spec-ehlZ8P/blit_run.qnt:64:5
+  64:     tkae("ann")
+          ^^^^^^^^^^^
+
+
+ Error [QNT404]: Name 'tkae' not found
+
+  at /tmp/blit-spec-ehlZ8P/blit_run.qnt:86:5
+  86:     tkae("bob")
+          ^^^^^^^^^^^
+
+error: parsing failed

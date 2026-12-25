@@ -18,6 +18,7 @@
 #include "appprofile.hpp"
 #include "appprojbox.hpp"
 #include "appspec.hpp"
+#include "appspecrun.hpp"
 #include "apptest.hpp"
 #include "apptestgolden.hpp"
 
@@ -35,6 +36,9 @@ BLIT_COMMANDS(Tests, 2100) {
     cmds.own("Show what the specification's check found", {}, [this] { specs().show(); });
     cmds.own("Draw the specification's counterexample", {}, [this] { specs().diagram(); });
     cmds.own("Write a TLC configuration for this module", {}, [this] { specs().configure(); });
+    cmds.own("Check a log, trace or waves against the specification", {}, [this] { spec_runs().check(false); });
+    cmds.own("Choose a log, trace or waves to check against the specification\xE2\x80\xA6", {}, [this] { spec_runs().check(true); });
+    cmds.own("Write a steps file for this specification", {}, [this] { spec_runs().write_steps(); });
     cmds.own("Test on each save", {}, [this] { testing().on_save_toggle(); });
     cmds.own("Record the test until it fails (rr chaos mode)", {}, [this] { testing().until_fails_recorded(); });
     cmds.own("Run the tests", {}, [this] { testing().run({}); });

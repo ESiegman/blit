@@ -82,6 +82,7 @@ Change the port's speed and framing… -- Changes the serial port's speed, frami
 Change the value here in any form… -- Lists the number at the cursor in every form (bases, integer types, floats) and writes the one chosen.
 Change what Return sends to the port… -- Chooses what the Return key sends: CR, LF, both or nothing.
 Check a GPU program for memory errors and races… -- Runs the program under a checker for its GPU, and puts what it finds in Problems.
+Check a log, trace or waves against the specification -- Reads a log, a trace or a waveform dump as the steps its steps file says, and shows the first one the specification cannot do.
 Check for updates -- Asks whether there is a newer blit.
 Check secure boot and flash encryption (ESP-IDF) -- Compares the build's security settings with the chip's fuses.
 Check the ABI against an earlier commit… -- Builds an earlier commit in a copy and says what changed in the library's binary interface since.
@@ -108,6 +109,7 @@ Check the specification -- Saves the Quint, TLA+ or Alloy file in front and chec
 Check the specification with… -- Asks which checker checks the specification in front, and what it is to do.
 Check the timing diagram -- Checks a WaveDrom timing diagram against the constraints written in it.
 Check this file against CERT C and C++ -- Checks the file in front against the CERT C and C++ rules.
+Choose a log, trace or waves to check against the specification… -- Asks which log, trace or waveform dump is checked, among those open or any other file.
 Choose a theme… -- Lists the colour themes and shows each as you move through them.
 Choose the CMake configuration… -- Chooses which CMake build folder or preset is built.
 Choose the GPU architectures to build for… -- Chooses the GPU architectures that the project is compiled for.
@@ -1386,6 +1388,7 @@ Write a TLC configuration for this module -- Makes a first .cfg for a TLA+ modul
 Write a UVM testbench for a module… -- Writes a UVM testbench for a Verilog module.
 Write a cocotb testbench for a module… -- Writes a cocotb testbench for a Verilog or VHDL module.
 Write a memory file to place a design with… -- Writes a memory file that marks a block RAM, so that a program can be put in without a new build.
+Write a steps file for this specification -- Begins a NAME.steps.toml, which says what in a recorded run is each step of the specification in front.
 Write a testbench for a module… -- Writes a simple testbench for one of the design's modules.
 Write a testbench that replays the waves… -- Writes a testbench that gives a module the inputs in the waves and checks its outputs.
 Write compile_commands.json from Bazel -- Asks Bazel how each file is compiled, and writes it down for other programs.

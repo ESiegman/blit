@@ -23,6 +23,7 @@ takes a first project from install to a breakpoint.
 - [MATLAB](matlab.md): MATLAB's tasks, checker's fixes, hints from arguments blocks, command window, figures, MEX files and Simulink.
 - [Verilog, SystemVerilog and VHDL](hdl.md): HDL tests and formal runs, schematics, waves, verification.
 - [Formal specifications](specifications.md): a design in Quint, TLA+ or Alloy checked, the steps that break it, those steps as a diagram.
+- [Recorded runs against a specification](recorded-runs.md): a log, a trace or waves held against it, and the first event it does not allow.
 - [FPGAs](fpga.md): build results, utilization by module and by commit, HLS and its schedules, the Tcl console, a new program in a finished bitstream, memory files as rows, the Timing, Pins and ILA tabs, block designs, an AXI system made from its blocks, software for a processor in the design.
 - [GPUs](gpu.md): GPU code beside its source from AMD, NVIDIA, Metal and SPIR-V, ROCm, GPU traces, a cluster's OTF2 traces, NVIDIA's Nsight reports, RenderDoc captures, AMD GPU profiles and the Compute tab.
 - [Embedded](embedded.md): ESP-IDF and PlatformIO, probes, flashing, board debugging, RTOS, the serial monitor, RTT and SWO, and more.

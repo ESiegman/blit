@@ -2,6 +2,7 @@
 
 #include "builds.hpp"
 #include "appspec.hpp"
+#include "appspecrun.hpp"
 #include "appstudio.hpp"
 #include "artifactsync.hpp"
 #include "appplugins.hpp"
@@ -2546,6 +2547,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     code_notes().sync();  // (and its links to notes)
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
     specs().sync();         // (a specification come to the front: its errors looked for)
+    spec_runs().sync();     // (a dump or a trace gone to from one: at its moment once it is read)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)
     host_logic().sync();    // (the board let go of, once the calls' tab is closed)

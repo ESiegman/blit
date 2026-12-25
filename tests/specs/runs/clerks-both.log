@@ -1,0 +1,5 @@
+2026-12-24T09:00:00.100Z INFO  bank: opened with balance=100
+2026-12-24T09:00:01.250Z INFO  clerk ann looks, balance=100
+2026-12-24T09:00:02.000Z INFO  clerk bob looks, balance=100
+2026-12-24T09:00:03.500Z INFO  clerk ann takes, 20 left
+2026-12-24T09:00:04.750Z INFO  clerk bob takes, -60 left

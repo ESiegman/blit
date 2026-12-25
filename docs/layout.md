@@ -874,6 +874,13 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `softproj.cpp, softproj.hpp`: A bare-metal project for a processor in an FPGA design, made from its hardware handoff (handoff.hpp) with the code softcore.hpp has for it
 - `sourcestate.cpp, sourcestate.hpp`: Which commit a run's sources were.
 - `spack.cpp, spack.hpp`: A project's Spack environment
+- `spec.cpp, spec.hpp`: Formal specifications checked
+- `specalloy.cpp`: Alloy 6 (spec.hpp): its commands, run by its own command line, and their instances, read from the XML it writes them in
+- `specpath.cpp`: How far a recorded run fits a specification (specrun.hpp)
+- `specquint.cpp`: Quint (spec.hpp): its simulator, its tests and Apalache through it.
+- `specrun.cpp, specrun.hpp`: A recorded run held against a formal specification (spec.hpp)
+- `spectla.cpp`: TLA+ (spec.hpp): TLC, which goes through every state, and Apalache, which looks at every run of a few steps with a solver.
+- `specview.cpp`: A specification's report as it is shown (spec.hpp)
 - `spell.cpp, spell.hpp`: Spelling, in English
 - `sphinxinv.cpp, sphinxinv.hpp`: A Sphinx inventory read (objects.inv: appdocs.cpp fetches it and opens the page a Python name is on).
 - `spice.cpp, spice.hpp`: SPICE: a netlist run by ngspice in batch (its raw file written as text, SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its variables and po...
@@ -1339,6 +1346,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsoak.cpp, appsoak.hpp`: What a soak test measures of a running blit, and the slow leaks it plants to see that it finds one (Debug builds only: the script verbs `usage` and `plant`,...
 - `appsource.cpp`: What App keeps of a source file's tools outside the language servers (theirs are LspFeature's, applsp.cpp)
 - `appspack.cpp, appspack.hpp`: The project's Spack environment (appspack.cpp)
+- `appspec.cpp, appspec.hpp`: "Check the specification" (appspec.cpp, over spec.hpp)
+- `appspecrun.cpp, appspecrun.hpp`: "Check a log, trace or waves against the specification" (appspecrun.cpp, over specrun.hpp)
 - `appspeed.cpp, appspeed.hpp`: What holds a file's code back, marked at its lines (appspeed.cpp)
 - `appspell.cpp, appspell.hpp`: Spelling (appspell.cpp, spell.hpp)
 - `appspice.cpp, appspice.hpp`: "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp)

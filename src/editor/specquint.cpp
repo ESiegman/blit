@@ -3,9 +3,11 @@
 // prints.
 #include <algorithm>
 #include <cctype>
+#include <utility>
 
 #include "shell.hpp"
 #include "spec.hpp"
+#include "specrun.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -172,7 +174,157 @@ bool report(const SpecAsk& ask, std::string_view out, SpecReport* r, std::string
 
 std::string doing(std::string_view) { return {}; }
 
+// ---- a recorded run held against it (specrun.hpp)
+
+// The specification's text with the run at the end of the module that is
+// run, so that all that has a name there has it here; what it imports by a
+// path from its folder, by the whole path (from the root: Quint takes no
+// other than one from the file's folder, and nothing is above the root).
+constexpr std::string_view kCopy = "blit_run.qnt";
+
+std::string imports_moved(std::string_view text, const std::string& file) {
+    std::string root = "/", out;
+    for (int i = 0; i < 40; ++i) root.insert(0, "/..");
+    root.erase(0, 1);
+    for (size_t i = 0; i < text.size();) {
+        const std::string_view rest = text.substr(i);
+        if (rest.starts_with("from") && (!i || !word_char(text[i - 1]))) {
+            size_t q = 4;
+            while (q < rest.size() && (rest[q] == ' ' || rest[q] == '\t')) ++q;
+            if (rest.substr(q).starts_with("\".")) {
+                out.append(rest.substr(0, q + 1)).append(root).append(path_dir(file).substr(path_dir(file).starts_with('/'))).append("/");
+                i += q + 1;
+                continue;
+            }
+        }
+        out += text[i++];
+    }
+    return out;
+}
+
+// Where the module ends: at its closing brace (npos: it has none).
+size_t module_end(std::string_view text, std::string_view name) {
+    int depth = -1;
+    std::string_view last, before;
+    for (size_t i = 0; i < text.size();) {
+        const std::string_view rest = text.substr(i);
+        if (rest.starts_with("//")) i = std::min(text.size(), text.find('\n', i));
+        else if (rest.starts_with("/*")) i = text.find("*/", i) == std::string_view::npos ? text.size() : text.find("*/", i) + 2;
+        else if (rest[0] == '"') i = text.find('"', i + 1) == std::string_view::npos ? text.size() : text.find('"', i + 1) + 1;
+        else if (word_char(rest[0])) {
+            size_t e = 0;
+            while (e < rest.size() && word_char(rest[e])) ++e;
+            before = std::exchange(last, rest.substr(0, e)), i += e;
+        } else {
+            if (rest[0] == '{' && (depth >= 0 || (last == name && before == "module"))) depth = std::max(depth, 0) + 1;
+            if (rest[0] == '}' && depth > 0 && !--depth) return i;
+            ++i;
+        }
+    }
+    return std::string_view::npos;
+}
+
+SpecQuestion path_ask(const SpecAsk& ask, const SpecPath& path, size_t parts) {
+    const SpecPathCut cut = spec_path_cut(path, parts);
+    const size_t n = cut.steps.size();
+    const bool hidden = !path.hidden.empty();
+    const std::string text = imports_moved(ask.text, ask.file);
+    std::string main = main_module(ask);
+    if (main.empty()) main = path_base(ask.file).substr(0, path_base(ask.file).find('.'));
+    const size_t end = std::min(text.size(), module_end(text, main));
+    SpecCode c;
+    c.put(std::string_view(text).substr(0, end));
+    const u32 own = static_cast<u32>(c.part_of.size());
+    // What is to hold after k steps: all of it, a name each.
+    const auto held = [&](const std::vector<int>& of, const std::string& name) -> std::string {
+        if (of.empty()) return "true";
+        c.put("  val " + name + " = and {");
+        for (const int i : of) c.put(path.parts[static_cast<size_t>(i)].code, i, "    "), c.put("    ,", i);
+        c.put("  }");
+        return name;
+    };
+    const std::string init = path.init.empty() ? "init" : path.init, rest = hidden ? ", blit_rest' = 0" : "";
+    c.put("  var blit_at: int\n  var blit_did: int");
+    if (hidden) c.put("  var blit_rest: int");
+    c.put("  action blit_init = all { " + init + ", blit_at' = 0, blit_did' = 0" + rest + " }");
+    std::vector<std::string> after, steps;
+    std::string seen;
+    for (size_t k = 0; k <= n; ++k) {
+        const std::string no = std::to_string(k);
+        after.push_back(held(cut.after[k], "blit_after_" + no));
+        seen = held(cut.seen[k], "blit_seen_" + no);
+        if (k == n) break;
+        const int part = cut.steps[k];
+        steps.push_back("blit_step_" + std::to_string(k + 1));
+        c.put("  action " + steps.back() + " = all {\n    blit_did > 0 or " + after.back() + ",\n    " + seen + ",");
+        c.put(path.parts[static_cast<size_t>(part)].code, part, "    ");
+        c.put("    ,\n    blit_at' = " + std::to_string(k + 1) + ", blit_did' = 0" + rest + "\n  }");
+    }
+    c.put("  val blit_goal = not(and { blit_at == " + std::to_string(n) + ", blit_did > 0 or " + after.back() + ", " + seen + " })");
+    // (At the end no step is left; Quint wants one that would say what every variable is.)
+    c.put("  action blit_last = all { false, blit_init }");
+    steps.push_back("blit_last");
+    std::string next = spec_path_choice(&c, std::move(steps), {"  action ", " = ", "if (", ") ", " else "}, "next");
+    if (hidden) {
+        const std::string holds = spec_path_choice(&c, std::move(after), {"  val ", " = ", "if (", ") ", " else "}, "holds");
+        c.put("  action blit_hidden = all {\n    blit_rest < " + std::to_string(kSpecHiddenMost) + ",\n    blit_did > 0 or " + holds + ",\n    any {");
+        for (size_t h = 0; h < path.hidden.size(); ++h) c.put("      all { " + path.hidden[h].text + "\n        , blit_did' = " + std::to_string(h + 1) + " },");
+        c.put("    },\n    blit_at' = blit_at, blit_rest' = blit_rest + 1\n  }");
+        c.put("  action blit_any = any { " + next + ", blit_hidden }");
+        next = "blit_any";
+    }
+    SpecQuestion q;
+    q.own = own;
+    q.input = std::move(c.text), q.part_of = std::move(c.part_of);
+    q.input += end < text.size() ? text.substr(end) : "}\n";
+    const size_t most = std::max<size_t>(1, hidden ? n * 3 + kSpecHiddenMost : n);
+    const std::string tries = std::to_string(std::clamp<size_t>(100'000 / most, 50, hidden ? 10'000 : 2'000));
+    std::string cmd = ask.run + " run \"$d\"/" + std::string(kCopy) + " --main=" + sh_word(main) + " --init=blit_init --step=" + next + " --invariant=blit_goal --max-steps=" + std::to_string(most) +
+                      " --max-samples=" + tries + " --out-itf=\"$d\"/run.itf.json --verbosity=1";
+    q.script = spec_script(ask, "cat > \"$d\"/" + std::string(kCopy) + "\ncd \"$d\" || exit 1\n" + spec_part("said", cmd + " 2>&1") + "[ -f run.itf.json ] && {\n" + spec_part("trace", "cat run.itf.json") + "}\n");
+    return q;
+}
+
+SpecAnswer path_read(const SpecAsk& ask, const SpecPath& path, size_t parts, const SpecQuestion& q, std::string_view out) {
+    SpecAnswer a;
+    std::map<std::string, std::string> said = spec_parts(out);
+    a.output = spec_plain(said["said"]);
+    a.reached = a.output.contains("[violation]");
+    const bool ended = a.output.contains("[ok]");
+    const SpecPathCut cut = spec_path_cut(path, parts);
+    if (spec_itf(str_trim(said["trace"]), &a.trace)) spec_path_states(cut, &a.trace);
+    else a.trace = {};
+    if (a.reached || ended) {
+        a.ran = true;
+        // The longest of the runs tried: one gets to its last step, none to the next.
+        if (!a.reached && !a.trace.states.empty()) {
+            int last = -1;
+            for (const SpecState& s : a.trace.states) last = std::max(last, s.part);
+            a.at_least = last + 1;
+            const auto next = std::ranges::find_if(cut.steps, [&](int s) { return s > last; });
+            if (next != cut.steps.end()) a.none = *next + 1;
+        }
+        return a;
+    }
+    a.trace = {};
+    a.faults = faults(ask, a.output);
+    spec_path_faults(&a.faults, kCopy, ask.file, q);
+    for (const std::string_view line : str_split(a.output, '\n'))
+        if (a.why.empty() && line.starts_with("error: ")) a.why = line.substr(7);
+    // An error as it ran ("[QNT507] Called 'get' with a non-existing key"): the run gets no further than that.
+    if (const bool ran = std::ranges::any_of(a.faults, [](const BuildProblem& p) { return p.code.starts_with("QNT5"); }) || a.why.contains("untime"); ran) {
+        a.ran = true;
+        if (!a.faults.empty()) a.why = a.faults[0].message;
+        a.faults.clear();
+    } else if (a.faults.empty() && a.why.empty()) {
+        a.why = str_trim(a.output).empty() ? "it said nothing" : std::string(str_trim(a.output).substr(0, 300));
+    }
+    return a;
+}
+
 }  // namespace
+
+const SpecPathWay kSpecPathQuint = {.most = 1'000, .searched = "random runs", .doubt = "Quint tries runs by chance: where the specification has choices of its own, one it did not try may go further", .before = {"pure", "action", "val", "def"}, .ask = path_ask, .read = path_read};
 
 std::vector<SpecDefined> quint_defined(std::string_view text) {
     std::vector<SpecDefined> sure, maybe, tests;
@@ -219,6 +371,7 @@ const SpecChecker kSpecQuint = {
     .faults = faults,
     .report = report,
     .doing = doing,
+    .path = &kSpecPathQuint,
 };
 
 }  // namespace blit

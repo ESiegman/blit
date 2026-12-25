@@ -42,6 +42,10 @@ public:
     // A trace's tab brought to the front with a span of it chosen (false:
     // the tab is closed, or shows no trace).
     virtual bool trace_span_go(u64 tab, u32 span) = 0;
+    // The same with its cursor at a time (ns of the trace's own); and the
+    // file a tab shows as a trace ("": it shows none).
+    virtual bool trace_time_go(u64 tab, u64 ns) = 0;
+    virtual std::string trace_file(u64 tab) = 0;
 
     // Each split but the keyboard's that shows a tab in front scrolled (smoothly)
     // to have a line of it a third of the way down.
