@@ -189,9 +189,12 @@ void walk_files(const std::string& dir, Visit&& visit, int depth = 0) {
 // start by itself it reads its setup on each thread that asks at the same
 // time and keeps one: the first font and the thread that lists the
 // characters (installed_chars) ask together. The later one waits instead.
+// (A reference taken and given back, not FcInit alone: that makes its lock
+// too, which it hands between threads by an atomic exchange that
+// ThreadSanitizer, blind to a library not built with it, calls a race.)
 void fc_ready() {
     static std::once_flag once;
-    std::call_once(once, [] { FcInit(); });
+    std::call_once(once, [] { FcConfigDestroy(FcConfigReference(nullptr)); });
 }
 
 // fontconfig's best fit for a family ("monospace", "Victor Mono") and
