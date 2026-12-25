@@ -247,6 +247,7 @@
 #include "applibrary.hpp"
 #include "appcite.hpp"
 #include "appexport.hpp"
+#include "appnotenotebook.hpp"
 #include "appcodenotes.hpp"
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
@@ -2659,9 +2660,10 @@ struct App::Features {
     MarkdownFeature md_preview{citing, note_links, note_results, core, core, core, core, core, core, core, core, core, core, core};
     HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
     NoteLiveFeature note_live{md_preview, notes, note_props, core, core, core, core};
-    NoteRunFeature note_run{core, core, core, core, core, core, core, core, notes, notebooks};
+    NoteRunFeature note_run{core, core, core, core, core, core, core, core, core, notes, notebooks};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
+    NoteNotebookFeature note_notebooks{notes, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
     LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
@@ -2723,6 +2725,7 @@ HighlightFeature& App::highlights() { return features().highlighting; }
 PictureLinkFeature& App::picture_links() { return features().picture_linking; }
 NoteCardsFeature& App::note_cards() { return features().note_cards; }
 ExportFeature& App::exports() { return features().exporting; }
+NoteNotebookFeature& App::note_notebooks() { return features().note_notebooks; }
 NoteHealthFeature& App::note_health() { return features().note_health; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
 NotePropsFeature& App::note_props() { return features().note_props; }

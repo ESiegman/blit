@@ -416,6 +416,9 @@ steps = np.arange(100)
 steps.mean()
 ```
 
+It can also be [imported as a note](notes.md#jupyter-notebooks-as-notes), and
+exported again with nothing lost.
+
 A Markdown cell's lines are commented, under `# %% [markdown]`; a raw
 cell is under `# %% [raw]`. A blank line separates the cells, and is not
 part of them. Text before the first `# %%` is a code cell. A line of a

@@ -2,9 +2,13 @@
 #include "strutil.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <ranges>
+#include <set>
 #include <utility>
 
 namespace blit {
@@ -21,6 +25,71 @@ bool prompt_of(std::string_view s, bool octave, bool* stopped) {
     if (s == ">> " || s == ">>") return *stopped = false, true;
     if (s == "K>> " || s == "K>>") return *stopped = true, true;
     return false;
+}
+
+// The functions a cell makes, each from its line to that of its `end`
+// (none, as neither MATLAB nor Octave has it in a script: to the cell's end).
+struct CellFunction {
+    std::string name;
+    size_t from = 0, to = 0;  // bytes
+};
+
+std::vector<CellFunction> functions_in(std::string_view s) {
+    std::vector<CellFunction> out;
+    const auto name_char = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    size_t open = 0, comment = 0;  // the blocks and the block comments that are open
+    int inside = 0;                // brackets: an `end` in them is a place in an array
+    bool in = false;
+    for (size_t at = 0; at < s.size();) {
+        const size_t nl = std::min(s.find('\n', at), s.size()), next = std::min(nl + 1, s.size());
+        const std::string_view line = s.substr(at, nl - at), words = trim(line);
+        if (words == "%{" || words == "#{") ++comment;
+        else if (comment && (words == "%}" || words == "#}")) --comment;
+        else if (!comment) {
+            bool first = true;  // (nothing of a statement before it on the line)
+            for (size_t k = 0; k < line.size();) {
+                const char c = line[k];
+                if (c == '%' || c == '#' || line.substr(k).starts_with("...")) break;
+                if (c == '"' || (c == '\'' && (k == 0 || !(name_char(line[k - 1]) || std::string_view(")]}.'").contains(line[k - 1]))))) {
+                    for (++k; k < line.size() && line[k] != c;) k += c == '"' && line[k] == '\\' ? 2 : 1;
+                    ++k, first = false;
+                    continue;
+                }
+                if (!name_char(c)) {
+                    if (c == '(' || c == '[' || c == '{') ++inside;
+                    else if ((c == ')' || c == ']' || c == '}') && inside > 0) --inside;
+                    if (c == ';' || c == ',') first = true;
+                    else if (c != ' ' && c != '\t') first = false;
+                    ++k;
+                    continue;
+                }
+                size_t to = k;
+                while (to < line.size() && name_char(line[to])) ++to;
+                const std::string_view w = line.substr(k, to - k);
+                const bool word = first && inside == 0;
+                k = to, first = false;
+                if (!word) continue;
+                if (w == "function") {
+                    if (!in) {
+                        std::string_view name = trim(line.substr(to));
+                        const size_t eq = name.find('='), arguments = name.find('(');
+                        if (eq != std::string_view::npos && eq < arguments) name = trim(name.substr(eq + 1));
+                        size_t n = 0;
+                        while (n < name.size() && name_char(name[n])) ++n;
+                        out.push_back({std::string(name.substr(0, n)), at, s.size()});
+                        in = true, open = 1;
+                    } else ++open;
+                } else if (!in) continue;
+                else if (w == "if" || w == "for" || w == "while" || w == "switch" || w == "try" || w == "parfor" || w == "spmd" || w == "do" || w == "unwind_protect" ||
+                         (w == "arguments" && trim(line.substr(to)).find('=') == std::string_view::npos))
+                    ++open;
+                else if ((w.starts_with("end") || w == "until") && (w == "end" || w == "until" || w.starts_with("endf") || w.starts_with("endi") || w.starts_with("endw") || w.starts_with("ends") || w.starts_with("end_")))
+                    if (--open == 0) out.back().to = next, in = false;
+            }
+        }
+        at = next;
+    }
+    return out;
 }
 
 }  // namespace
@@ -153,6 +222,34 @@ std::string matlab_section(std::string_view code, std::string_view script) {
         at = nl + 1;
     }
     return out;
+}
+
+std::string matlab_cell(std::string_view code, const std::vector<std::string>& before) {
+    const std::vector<CellFunction> own = functions_in(code);
+    std::set<std::string, std::less<>> said;
+    std::string out, more;
+    const auto add = [&](const CellFunction& f, std::string_view of) {
+        if (!said.insert(f.name).second) return;
+        more += "%blit-function %% " + f.name + "\n";
+        for (size_t at = f.from; at < f.to;) {
+            const size_t nl = std::min(of.find('\n', at), f.to);
+            more += "%blit-function " + std::string(of.substr(at, nl - at)) + "\n";
+            at = nl + 1;
+        }
+    };
+    // (Their lines left empty, so that an error's are the cell's own.)
+    size_t at = 0;
+    for (const CellFunction& f : own) {
+        out += code.substr(at, f.from - at);
+        out.append(static_cast<size_t>(std::ranges::count(code.substr(f.from, f.to - f.from), '\n')), '\n');
+        at = f.to;
+    }
+    out += code.substr(at);
+    for (const CellFunction& f : own | std::views::reverse) add(f, code);
+    for (const std::string& b : before | std::views::reverse)
+        for (const CellFunction& f : functions_in(b) | std::views::reverse) add(f, b);
+    if (more.empty()) return out;
+    return out + (out.ends_with('\n') ? "" : "\n") + more;
 }
 
 std::string matlab_ask_line(std::string_view id, std::string_view what, const std::vector<std::string>& args) {
@@ -428,6 +525,7 @@ switch varargin{1}
         file = fullfile(s.folder, [s.id '.m']);
         out = fileread(file);
         delete(file);
+        cell_functions(fullfile(s.folder, 'cell'), out);
         % (Its figures drawn into the Plots tab as it goes, as a run's are;
         % not where MATLAB stops at errors that are caught, as the timer's are.)
         try
@@ -1389,6 +1487,31 @@ elseif isobject(v) && ~isa(v, 'function_handle')
     v = plain(struct(v), depth + 1);
     warning(w);
 end
+end
+
+% The functions a note's cells have made (matlab_cell), which no eval may
+% have in it: each a file of its own, until the next code that is run.
+function cell_functions(folder, code)
+old = dir(fullfile(folder, '*.m'));
+for k = 1:numel(old)
+    delete(fullfile(folder, old(k).name));
+    clear(old(k).name(1:end - 2));
+end
+at = regexp(code, '^%blit-function %% ', 'lineanchors');
+if isempty(at)
+    return
+end
+if ~isfolder(folder)
+    mkdir(folder);
+end
+at(end + 1) = numel(code) + 1;
+for k = 1:numel(at) - 1
+    text = regexprep(code(at(k):at(k + 1) - 1), '^%blit-function ', '', 'lineanchors');
+    name = regexp(text, '\w+', 'match', 'once');
+    write_text(fullfile(folder, [name '.m']), regexprep(text, '^[^\n]*\n', '', 'once'));
+end
+addpath(folder);
+rehash
 end
 
 function m = figure_marks()

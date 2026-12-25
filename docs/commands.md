@@ -1097,6 +1097,8 @@ are show.
 | Edit this note's properties… | `\NE` |  |  | Shows what the note's front matter says as fields, to change, add to or take out. |
 | Insert a query of the notes… | `\NQ` |  |  | Puts a list of matching notes or tasks in the note, which keeps itself current. |
 | Export to PDF | `\Ne` |  |  | Writes the Markdown file or note in front as a PDF beside it. |
+| Export the note as a Jupyter notebook… | `\NX` |  |  | Writes the note as a `.ipynb`: its text, its cells and what they gave. |
+| Import a Jupyter notebook as a note… | `\NJ` |  |  | Makes a note of the notebook in front, or of one you choose: its text, its cells and what they gave, in order. |
 | Save the PDF passage to its note | `\Nh` |  |  | Adds the text chosen in the PDF to the PDF's note as a quote with a link back. |
 | Save the PDF passage to a note… | `\NH` |  |  | Adds the text chosen in the PDF to a note you pick, where the next ones go too. |
 | Show two PDF pages side by side | `\N2` |  |  | Shows the PDF's pages in pairs, or one under another again. |
