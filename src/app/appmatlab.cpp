@@ -1013,13 +1013,15 @@ bool MatlabFeature::idle() const {
     return matlabui_ && matlabui_->job && matlabui_->ready && matlabui_->at == MatlabUi::kIdle && matlabui_->waiting.empty() && matlabui_->running.empty();
 }
 
-u64 MatlabFeature::workspace_stamp() const {
+u64 MatlabFeature::workspace_stamp() {
     if (!matlabui_ || !matlabui_->ready || !matlabui_->interactive || !matlabui_->host.empty()) return 0;
+    if (matlabui_->copy_due && matlabui_->at == MatlabUi::kIdle && matlabui_->waiting.empty()) matlabui_->copy_due = false, ++matlabui_->evals;
     return static_cast<u64>(matlabui_->pid) << 32 | (matlabui_->evals + 1);
 }
 
 bool MatlabFeature::workspace_copy(const std::string& file, const std::string& paths, const std::vector<std::string>& names, std::function<void(bool ok)> done) {
-    if (!workspace_stamp() || matlabui_->at != MatlabUi::kIdle || !matlabui_->waiting.empty()) return false;
+    if (!workspace_stamp()) return false;
+    if (matlabui_->at != MatlabUi::kIdle || !matlabui_->waiting.empty()) return matlabui_->copy_due = true, false;
     std::vector<std::string> args{file, paths};
     args.insert(args.end(), names.begin(), names.end());
     question("copy", args, [done = std::move(done)](const std::string& json, const std::string&) { done(!json.empty()); });
@@ -1031,7 +1033,7 @@ long MatlabFeature::pid() const { return matlabui_ && matlabui_->job && matlabui
 // A command, a section's run or a question's that has not answered yet: the
 // tests' settle waits for them (and for MATLAB at its prompt).
 void MatlabFeature::answered(u64 limit_ms) {
-    tasks_.settle_until([this] { return !matlabui_ || (matlabui_->waiting.empty() && !matlabui_->fetching && (matlabui_->running.empty() || matlabui_->at == MatlabUi::kStopped)); }, limit_ms);
+    tasks_.settle_until([this] { return !matlabui_ || (matlabui_->waiting.empty() && !matlabui_->fetching && ((matlabui_->running.empty() && matlabui_->at != MatlabUi::kRunning) || matlabui_->at == MatlabUi::kStopped)); }, limit_ms);
 }
 
 // A run's command, `matlab -batch STATEMENT` (the PATH's MATLAB, or the one

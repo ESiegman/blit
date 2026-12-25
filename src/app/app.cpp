@@ -240,6 +240,7 @@
 #include "trust.hpp"
 #include <future>
 #include "wake.hpp"
+#include "windowmake.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
 #endif
@@ -594,13 +595,7 @@ bool App::init(std::string* err) {
 
     fx_live_ = !offscreen;  // (a scripted run draws things where they end up)
     if (!offscreen) {
-#if defined(__APPLE__)
-        const SDL_WindowFlags gpu_flag = SDL_WINDOW_METAL;
-#else
-        const SDL_WindowFlags gpu_flag = SDL_WINDOW_VULKAN;
-#endif
-        win_ = SDL_CreateWindow("blit", cfg_.window_width, cfg_.window_height,
-                                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | gpu_flag);
+        win_ = window_make("blit", cfg_.window_width, cfg_.window_height);
         if (!win_) {
             *err = std::string("cannot create window: ") + SDL_GetError();
             return false;

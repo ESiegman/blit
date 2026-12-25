@@ -208,13 +208,14 @@ def test_a_long_file_at_full_speed(t):
         fresh(t, lua, files={"big.rs": big})
         b = t.blit(t.path("work", "big.rs"), size="1000x600", cwd=t.path("work"))
         b("frame;luawait:50;frame")
-        worst = []
+        took = []
         for at in range(1000, 100000, 1500):
             t0 = time.monotonic()
             b("line:%d;frame" % at)
-            worst.append(time.monotonic() - t0)
-        worst.sort()
-        cost[name] = worst[len(worst) // 4] * 1000
+            took.append(time.monotonic() - t0)
+        # (The quickest: what a provider costs, it costs every frame; what
+        # else the machine runs meanwhile is on top of that in most of them.)
+        cost[name] = min(took) * 1000
         b.close()
     # (Two slices of 3 ms are run for each: one for each of its two steps.)
     said = " ".join("%s %.1f" % (k, v) for k, v in cost.items())

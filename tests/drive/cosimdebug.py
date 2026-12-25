@@ -71,8 +71,10 @@ def test_debug(t):
         t.write("soc/timer.rdl", "addrmap timer { reg { field { sw=rw; hw=rw; } done[0:0]; } status @0xc; };\n")
         t.write("soc/.blit/registers.json", json.dumps({"maps": [{"file": "timer.rdl", "name": "timer0", "base": "0x40000000"}]}))
         at = line_of(p + "/fw/timer.c", "void timer_isr") + 1
+        # (cosimwait first: both sides built, which on a loaded machine takes longer
+        # than debugwait waits for a session it already has.)
         look = "cosimwait;debugwait:answers;settle;cosimdump;debugdump;frame;wavewait;wavedump;"
-        out = run(t, "workdir:%s;break:%d;command:Debug the firmware against the simulated design;debugwait:stopped;%skey:F10;debugwait:stopped;%s"
+        out = run(t, "workdir:%s;break:%d;command:Debug the firmware against the simulated design;cosimwait;debugwait:stopped;%skey:F10;debugwait:stopped;%s"
                   "key:F9;key:F5;debugwait:idle;cosimwait:over;settle;cosimdump" % (p, at, look, look), p + "/fw/timer.c", timeout=100, env=env)
         what = "%s, %s: " % (debugger, simulator)
         design, cursor = design_time(out), cursor_time(out)
@@ -92,7 +94,7 @@ def test_waves_with_no_watch(t):
     with open(t.path("init.lua"), "a") as f:
         f.write('blit.opt.panel.watch_poll = "always"\n')  # (looked at, once an hour)
     look = "debugwait:stopped;cosimwait;debugwait:answers;settle;cosimdump;frame;wavewait;wavedump;"
-    out = run(t, "workdir:%s;break:%d;command:Debug the firmware against the simulated design;%skey:F10;%s" % (p, line_of(p + "/fw/timer.c", "void timer_isr") + 1, look, look),
+    out = run(t, "workdir:%s;break:%d;command:Debug the firmware against the simulated design;cosimwait;%skey:F10;%s" % (p, line_of(p + "/fw/timer.c", "void timer_isr") + 1, look, look),
               p + "/fw/timer.c", timeout=170, env={**debuggers(t)[0][1], "BLIT_WATCH_POLL_MS": "3600000"})
     cursor, design = cursor_time(out), design_time(out)
     t.check("two stops, the cursor at each (%s, %s)" % (cursor, design), len(design) == 2 and design[0] < design[1] and there(cursor, design), True)
@@ -103,7 +105,7 @@ def test_stopped_by_the_design(t):
     env = debuggers(t)[0][1]
     p = with_bench(t, "axi", simulator)
     out = run(t, "workdir:%s;command:Stop the firmware when the design does…;text:dut.core.value == 7;key:Return;settle;"
-              "command:Debug the firmware against the simulated design;debugwait:stopped;cosimwait;debugwait:answers;settle;cosimdump;debugdump;docdump:0;frame;wavewait;wavedump" % p,
+              "command:Debug the firmware against the simulated design;cosimwait;debugwait:stopped;cosimwait;debugwait:answers;settle;cosimdump;debugdump;docdump:0;frame;wavewait;wavedump" % p,
               p + "/fw/main.c", timeout=100, env=env)
     with open(p + "/.blit/cosim.json") as f:
         t.check("kept", json.load(f)["configs"][0]["design"].get("stop"), "dut.core.value == 7")

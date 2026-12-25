@@ -109,7 +109,7 @@ void NoteLinksFeature::look_up(T work) {
 void NoteLinksFeature::index_changed() {
     if (names_) ask_names();
     for (const Tab t : {kLinks, kTags})
-        if (views_[t]->known) refresh(t);
+        if (views_[t]->known || views_[t]->asked) refresh(t);  // (asked: what is on its way may be from before the change)
 }
 
 // ---------------------------------------------------------------- typed

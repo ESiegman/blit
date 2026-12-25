@@ -150,7 +150,8 @@ add_test(NAME ports COMMAND lookup ${CMAKE_SOURCE_DIR}/CMakeLists.txt)
 set_tests_properties(ports PROPERTIES RUN_SERIAL TRUE)
 """
 
-# The same race in Python: the order drawn by random, which the seed is given to.
+# The same race in Python: the order drawn by random, which the seed is given
+# to (one seed in two loses: of 20 in a row, none does once in a million).
 TEST_CACHE = '''import os
 import random
 import tempfile
@@ -159,7 +160,7 @@ import threading
 
 def test_filled():
     order = ["fill", "read"]
-    if random.randrange(4) == 0:
+    if random.randrange(2) == 0:
         order.reverse()
     cache, seen, turns = {}, [], [threading.Event() for _ in range(3)]
     turns[0].set()
@@ -404,7 +405,7 @@ def test_a_race_in_pytest(t):
     def loses(seed):
         import random
 
-        return random.Random(seed).randrange(4) == 0
+        return random.Random(seed).randrange(2) == 0
 
     check_race(t, "a pytest race", got, 40, "test_filled", "test_cache.py:%d: AssertionError: assert seen == [1]" % (TEST_CACHE[: TEST_CACHE.index("    assert seen")].count("\n") + 1), loses)
     t.check("nothing left of the runs", left(t), [])
@@ -437,7 +438,7 @@ def test_the_real_pytest(t):
         t.skip("no pytest on %s" % t.machine)
     f = t.write("r/tests/test_cache.py", TEST_CACHE)
     got = page(t, t.path("r"), f, "%s;%s" % (at(TEST_CACHE, "def test_filled"), ask("24 runs, 4 at once, count every failure")))
-    check_race(t, "the race, by the real pytest", got, 24, "test_filled", "test_cache.py:%d: assert [None] == [1]" % (TEST_CACHE[: TEST_CACHE.index("    assert seen")].count("\n") + 1), lambda s: __import__("random").Random(s).randrange(4) == 0)
+    check_race(t, "the race, by the real pytest", got, 24, "test_filled", "test_cache.py:%d: assert [None] == [1]" % (TEST_CACHE[: TEST_CACHE.index("    assert seen")].count("\n") + 1), lambda s: __import__("random").Random(s).randrange(2) == 0)
 
 
 def test_on_another_machine(t):

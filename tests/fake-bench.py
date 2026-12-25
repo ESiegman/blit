@@ -10,11 +10,11 @@
 #
 #   tests/fake-bench.py LOG CTL SCPI_PORT_FILE NAME=LINK...
 import os
-import pty
 import select
 import socket
 import sys
-import tty
+
+import fakeport
 
 log, ctl, port_file = sys.argv[1:4]
 
@@ -27,9 +27,7 @@ def heard(line):
 boards = {}
 for word in sys.argv[4:]:
     name, link = word.split("=", 1)
-    master, slave = pty.openpty()
-    tty.setraw(slave)
-    os.symlink(os.ttyname(slave), link)
+    master, slave = fakeport.plug(link)
     boards[name] = [master, slave, b""]
 door = socket.create_server(("127.0.0.1", 0))
 with open(port_file + ".new", "w") as f:
