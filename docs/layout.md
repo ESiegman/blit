@@ -303,6 +303,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `boardpinouts.cpp, boardpinouts.hpp`: The FPGA boards New Project knows (project.hpp's fpga_boards()) as pinout cards
 - `boardrun.cpp, boardrun.hpp`: A board script run (simscript.hpp).
 - `boards.cpp, boards.hpp`: The Boards view: the FPGA boards and cables openFPGALoader sees on a machine (--scan-usb, then --detect on each cable it can ask through, run headless throug...
+- `boardshapes.cpp, boardshapes.hpp`: The outlines of a board's arcs and circles, and how far a drawing of them goes
 - `boardsim.cpp, boardsim.hpp`: A board script on a simulator (boardrun.hpp has the script's side)
 - `boardsketch.cpp, boardsketch.hpp`: A circuit board as it is drawn, on a sheet of its schematic or as its layout, one model for both
 - `bookmarks.cpp, bookmarks.hpp`: Bookmarks: a line of a file with a note, kept in blit's own database (blitstate.hpp) with what the line says and the lines around it, by which it is found ag...

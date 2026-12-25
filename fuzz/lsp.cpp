@@ -5,10 +5,16 @@
 // document whose text is the input's first part (up to a NUL: semantic
 // tokens are decoded against it).
 #include <cstdint>
+#include <string>
 #include <string_view>
 
 #include "lsp.hpp"
 #include "split.hpp"
+
+// (A path tidied, which fsio.cpp asks of buildscan.cpp: no message reaches it.)
+namespace blit {
+std::string tidy_path(std::string_view path) { return std::string(path); }
+}  // namespace blit
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     if (size == 0) return 0;
