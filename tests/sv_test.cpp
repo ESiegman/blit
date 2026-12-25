@@ -453,6 +453,51 @@ static void xtrace() {
     check("x starts at a register", got, "tb.y@5|tb.u.y@5|tb.u.q@4 (its driver reads not)|");
 }
 
+// An X traced past what only looks like a driver: `<=` that compares, a port
+// whose name starts with another's, and `.port` alone. And why a signal has
+// its value where a parameter decides it.
+static void xtrace_drivers() {
+    const std::string top = "module tb;\n  logic clk, rst, rst_n, d, y;\n  logic [7:0] n;\n"
+                            "  dut #(.W(16)) u(.clk(clk), .rst_n(rst_n), .rst(rst), .n, .d(d), .y(y));\nendmodule\n";
+    const std::string dut = "module dut #(parameter W = 8)(input clk, input rst_n, input rst, input [7:0] n, input d, output logic y);\n"
+                            "  localparam HALF = W / 2;\n  logic en, le, sum, wide, deep, lim;\n"
+                            "  always_ff @(posedge clk) begin\n    if (lim <= n) en <= d;\n    le <= lim <= n;\n"
+                            "    for (int i = 0; i <= lim; i++) sum <= d;\n  end\n  logic pad;\n"
+                            "  assign y = rst | n[0];\n  assign lim = d;\n"
+                            "  always_comb if (HALF == 8) wide = d; else wide = rst;\n  leaf #(.N(HALF)) v(.d(d), .q(deep));\nendmodule\n";
+    const std::string leaf = "module leaf #(parameter N = 1)(input d, output logic q);\n  always_comb if (N == 8) q = d; else q = 0;\nendmodule\n";
+    const HdlIndex ix = hdl_index({{"/p/tb.sv", top}, {"/p/dut.sv", dut}, {"/p/leaf.sv", leaf}});
+    std::map<std::string, std::string> vals = {{"tb.u.lim", "x"}, {"tb.u.d", "x"}, {"tb.u.rst", "x"}, {"tb.u.rst_n", "1"}, {"tb.u.n", "00000000"}, {"tb.u.y", "x"}, {"tb.rst", "x"}, {"tb.rst_n", "1"}, {"tb.d", "x"}, {"tb.u.wide", "x"}, {"tb.u.v.q", "x"}, {"tb.u.v.d", "x"}, {"tb.u.deep", "x"}};
+    auto read = [&](const std::string& f, std::string* t) {
+        *t = f == "/p/tb.sv" ? top : f == "/p/dut.sv" ? dut : leaf;
+        return true;
+    };
+    auto value = [&](const std::string& p, std::string* b) {
+        const auto it = vals.find(p);
+        if (it == vals.end()) return false;
+        *b = it->second;
+        return true;
+    };
+    auto chain = [&](const char* from) {
+        std::string got;
+        for (const XStep& s : x_trace(ix, read, value, from)) got += s.path + "@" + std::to_string(s.at.line) + "|";
+        return got;
+    };
+    check("a compared signal is not driven there", chain("tb.u.lim"), "tb.u.lim@11|tb.u.d@4|tb.d@2|");
+    check("rst's port, not rst_n's", chain("tb.u.y"), "tb.u.y@10|tb.u.rst@4|tb.rst@2|");
+    vals["tb.u.rst"] = "0", vals["tb.u.n"] = vals["tb.n"] = "xxxxxxxx";
+    check("a port named alone", chain("tb.u.y"), "tb.u.y@10|tb.u.n@4|tb.n@3|");
+    const WhyDump at = [&](const std::string& p, u64, std::string* b, u64* since) { return *since = 0, value(p, b); };
+    auto why = [&](const char* path) {
+        std::string got;
+        const WhyValue w = why_value(ix, read, at, path, 10);
+        for (const WhyCond& c : w.conds) got += c.shown + (c.known ? c.held ? " held" : " not held" : " unknown") + "; ";
+        return got + w.rhs + " @" + std::to_string(w.at.line);
+    };
+    check("an instance's parameter decides", why("tb.u.wide"), "if (HALF == 8) held; d @12");
+    check("one passed on down", why("tb.u.v.q"), "if (N == 8) held; d @2");
+}
+
 // Of an `ifdef's arms, one alone in the hierarchy: the first, or the one a
 // `define earlier in the file picks.
 static void ifdef_arms() {
@@ -542,6 +587,7 @@ int main() {
     uvm();
     regs();
     xtrace();
+    xtrace_drivers();
     vhdl();
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("sv: all passed\n");

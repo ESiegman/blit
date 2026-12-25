@@ -125,6 +125,13 @@ std::vector<std::string> topdown_lines(const std::vector<TopdownShare>& shares) 
     return out;
 }
 
+std::string topdown_script(const std::string& program, const std::string& args) {
+    return "command -v perf >/dev/null 2>&1 || { echo 'blit: no perf'; exit 0; }; "
+           "g=; l=$(perf list metricgroups 2>/dev/null); case \"$l\" in *PipelineL1*) g=PipelineL1,PipelineL2 ;; *TopdownL1*) g=TopdownL1,TopdownL2 ;; esac; "
+           "if [ -z \"$g\" ]; then echo 'blit: no top-down metrics'; exit 0; fi; f=$(mktemp) && perf stat -j -M \"$g\" -o \"$f\" -- " +
+           program + (args.empty() ? "" : " " + args) + " >/dev/null 2>&1; echo \"blit: groups $g\"; cat \"$f\"; rm -f \"$f\"";
+}
+
 std::string topdown_summary(const std::vector<TopdownShare>& shares) {
     std::string out;
     for (size_t i = 0; i < shares.size(); ++i) {

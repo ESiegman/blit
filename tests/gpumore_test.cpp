@@ -93,6 +93,8 @@ int main() {
     check("counts", std::to_string(about.api) + " API, " + about.program, "4 API, 2 processes");
     check("what was never freed, and what allocated it", about.memory.find("| `0x7f00` | 2.0 MiB | 2 | `hipMalloc` | 1 |") != std::string::npos ? "yes" : about.memory, "yes");
 
+    check("any of its files opens them: the HSA calls' too", looks_like_rocprof_csv("/r/n/11/11_hsa_api_trace.csv") ? "yes" : "no", "yes");
+
     // ---- what an instruction does: insn_doc_table's families, each found by
     // its own name (none hidden behind another's, none empty)
     {

@@ -1137,28 +1137,6 @@ void Builds::build_first_take() {
 // by the Build tab's Build when there is one).
 namespace {
 
-// Arguments on one line as a shell splits them (quotes, a backslash).
-std::vector<std::string> split_args(std::string_view line) {
-    std::vector<std::string> out;
-    std::string w;
-    bool in = false;
-    char q = 0;
-    for (size_t i = 0; i < line.size(); ++i) {
-        const char c = line[i];
-        if (q) {
-            if (c == q) q = 0;
-            else if (c == '\\' && q == '"' && i + 1 < line.size()) w += line[++i];
-            else w += c;
-        } else if (c == '\'' || c == '"') q = c, in = true;
-        else if (c == '\\' && i + 1 < line.size()) w += line[++i], in = true;
-        else if (c == ' ' || c == '\t') {
-            if (in) out.push_back(std::move(w)), w.clear(), in = false;
-        } else w += c, in = true;
-    }
-    if (in) out.push_back(std::move(w));
-    return out;
-}
-
 // Whether a program is firmware (an ELF for a microcontroller: ARM,
 // RISC-V, Xtensa or AVR, with no interpreter to load it; else, one not
 // built yet, a cross compiler in CMake's cache): its chip as the project
@@ -1225,7 +1203,7 @@ void Builds::run_config_edit() {
         if (!program.empty()) name = program.substr(program.find_last_of('/') + 1);
         const std::string rel = program.empty() ? "build/" + name : within(program);
         std::string list;
-        for (const std::string& a : split_args(args)) list += std::string(list.empty() ? "" : ", ") + json::quoted(a);
+        for (const std::string& a : sh_split(args)) list += std::string(list.empty() ? "" : ", ") + json::quoted(a);
         const std::string dir = cwd.empty() || cwd == root ? std::string(".") : within(cwd);
         // (Built first by the folder's build: a preset's is "Build (debug)".)
         std::string build;

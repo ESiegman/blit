@@ -30,7 +30,7 @@ RaplRun rapl_perf_json(std::string_view text);
 struct RaplMeasure {
     RaplRun run, idle;
     int status = 0;
-    std::string error;  // perf's own first lines, when it ran none
+    std::string error;  // the first lines of stderr: perf's own when it ran nothing, else the program's
     bool no_counters = false;  // no power PMU: no RAPL here
 };
 // What the script prints: "blit: ..." lines, perf's JSON between.

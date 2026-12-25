@@ -3215,8 +3215,9 @@ channel named `SysView`.
   cannot send down a channel before it is open, the program must call
   `SEGGER_SYSVIEW_Start()` itself.
 - **Show the RTOS timeline (SystemView)** (Space h L) writes what the
-  channel has sent so far to blit's cache, as a `.SVDat` file that
-  SystemView itself opens too, and opens it in the **Trace** tab. With no
+  channel has sent so far to blit's cache (`sysview/`, dropped after a
+  day: copy it to keep it), as a `.SVDat` file that SystemView itself
+  opens too, and opens it in the **Trace** tab. With no
   SysView channel open, it asks for a recording to open. Opening a
   `.SVDat` file (from the tree, Go to file, or the command line) does the
   same.

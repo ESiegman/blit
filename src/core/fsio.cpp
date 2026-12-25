@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <memory>
 
@@ -69,6 +70,16 @@ std::vector<FsEntry> fs_list(const std::string& dir) {
     }
     std::sort(out.begin(), out.end(), [](const FsEntry& a, const FsEntry& b) { return a.name < b.name; });
     return out;
+}
+
+void fs_drop_old(const std::string& dir, i64 seconds) {
+    if (is_remote(dir)) return;
+    const std::time_t now = std::time(nullptr);
+    for (const FsEntry& e : fs_list(dir)) {
+        struct stat st{};
+        const std::string f = dir + "/" + e.name;
+        if (!e.dir && ::lstat(f.c_str(), &st) == 0 && now - st.st_mtime > seconds) ::unlink(f.c_str());
+    }
 }
 
 int fs_kind(const std::string& path) {

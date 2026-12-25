@@ -19,6 +19,7 @@
 #include "mainqueue.hpp"
 #include "precision.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
 #include "viewtext.hpp"
@@ -80,6 +81,7 @@ void PrecisionFeature::find(bool choose) {
     Asked a;
     std::string program, cwd;
     build_.debug_target(&program, &a.args, &cwd);
+    a.args = sh_join(sh_split(a.args));  // (the words F5 gives it, for sh)
     if (program.empty()) program = build_.build_program();
     if (program.empty() || program.ends_with(".py") || program.starts_with("-m ")) return status_.notify("No native program to check: choose one in the Debug tab (F5's), or build one");
     const std::string dir = cwd.empty() ? parent_of(program) : cwd;

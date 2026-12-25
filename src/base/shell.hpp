@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace blit {
 
@@ -19,5 +20,9 @@ std::string sh_quote_inside(std::string_view s);
 std::string sh_word(std::string_view s, std::string_view also_plain = {});
 // Words, each as sh_word gives it, separated by spaces.
 std::string sh_join(std::span<const std::string> words, std::string_view also_plain = {});
+// A line's words as sh splits them: quotes and backslashes taken off, and
+// nothing expanded ($VAR and * stay as they are). An unclosed quote goes to
+// the end. (sh_join of them: the same words, in a command for sh.)
+std::vector<std::string> sh_split(std::string_view line);
 
 }  // namespace blit

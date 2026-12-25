@@ -5575,6 +5575,13 @@ void profile_test() {
             if (p.funcs[i].name == "square") sq = i;
         check(sq != ~0u && p.insn_base == "symbol" && p.insns[sq].size() == 2 && p.insns[sq][4] == 3 && p.insns[sq][0] == 1 && p.insns.size() == 1,
               "perf with symoff: the innermost frame's place in its function, by function (not main's: a caller's is not where time went)");
+        blit::Profile un;
+        check(blit::parse_perf_script("prog 1 1.0: 3\n\t7f11 [unknown] (/t/lib.so)\n\t1160 main+0x10 (/t/prog)\n\n", "", &un, &err, 1) && un.insns.empty(),
+              "perf with symoff: a sample in a function with no name gives its caller no instruction's place");
+        blit::Profile in;
+        const bool inlined = blit::parse_perf_script("prog 1 1.0: 3\n\t1129 twice (inlined)\n\t1129 square+0x4 (/t/prog)\n\t1160 main+0x10 (/t/prog)\n\n", "", &in, &err, 1);
+        check(inlined && in.insns.size() == 1 && in.funcs[in.insns.begin()->first].name == "square" && in.insns.begin()->second.contains(4),
+              "perf with symoff: an inlined frame's place is the function's it was inlined into");
         blit::Profile q;
         check(blit::Profile::from_json(p.to_json(), &q, &err) && q.insns == p.insns && q.insn_base == "symbol", "the instructions' places kept in a profile's file");
         const std::string dis = "\nprog:     file format elf64-x86-64\n\n\nDisassembly of section .text:\n\n0000000000001129 <square>:\nsquare():\n/t/a.c:1\n    1129:\tendbr64\n    112d:\ttest   %edi,%edi\n    112f:\tret\n";

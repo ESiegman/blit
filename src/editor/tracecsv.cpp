@@ -85,7 +85,7 @@ std::string bytes_text(double b) {
 
 bool looks_like_rocprof_csv(const std::string& path) {
     const std::string l = leaf(path);
-    for (const char* k : {"kernel_trace.csv", "hip_api_trace.csv", "rccl_api_trace.csv", "memory_allocation_trace.csv", "memory_copy_trace.csv", "marker_api_trace.csv"})
+    for (const char* k : {"kernel_trace.csv", "hip_api_trace.csv", "hsa_api_trace.csv", "rccl_api_trace.csv", "memory_allocation_trace.csv", "memory_copy_trace.csv", "marker_api_trace.csv"})
         if (l.ends_with(k)) return true;
     return false;
 }

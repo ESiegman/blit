@@ -159,7 +159,7 @@ bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why)
     if (!doc.parse(std::string(text)) || !doc.root()["blit_matlab_profile"].exists()) return *why = "not MATLAB's profile as blit writes it", false;
     struct F {
         std::string name, file;
-        double total = 0, self = 0;
+        double total = 0;
         u32 line = 0;
         std::vector<std::pair<u32, double>> kids;  // (each child, and the time this one's calls of it took)
         std::vector<u32> parents;
@@ -171,14 +171,11 @@ bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why)
         x.name = std::string(f["name"].str());
         x.file = std::string(f["file"].str());
         x.total = f["total"].number(0);
-        double under = 0;
         for (const json::Value k : f["children"]) {
             const i64 i = k.at(0).integer(0) - 1;  // (MATLAB's indices from 1)
             if (i < 0 || static_cast<size_t>(i) >= list.size()) continue;
             x.kids.emplace_back(static_cast<u32>(i), k.at(1).number(0));
-            under += k.at(1).number(0);
         }
-        x.self = std::max(0.0, x.total - under);
         for (const json::Value k : f["parents"])
             if (const i64 i = k.integer(0) - 1; i >= 0 && static_cast<size_t>(i) < list.size()) x.parents.push_back(static_cast<u32>(i));
         for (const json::Value l : f["lines"]) {
@@ -237,14 +234,16 @@ bool parse_matlab_profile(std::string_view text, Profile* out, std::string* why)
         const F& f = fs[fn];
         const double share = f.total > 0 ? t / f.total : 0;
         path.push_back(fn);
-        emit(f.self * share);
         std::vector<std::pair<u32, double>> kids = f.kids;
         std::ranges::sort(kids, [](const auto& a, const auto& b) { return a.second > b.second; });
-        for (const auto& [k, edge] : kids) {
-            const double kt = edge * share;
-            if (kt < least || std::ranges::find(path, k) != path.end()) continue;  // (recursion: in the call it came round to)
-            self(self, k, kt);
-        }
+        // (Its own: all but what goes into the calls below. A call that comes
+        // round to a function already on the way here is not gone into, so
+        // the time in it stays here.)
+        std::erase_if(kids, [&](const auto& kid) { return kid.second * share < least || std::ranges::find(path, kid.first) != path.end(); });
+        double own = t;
+        for (const auto& [k, edge] : kids) own -= edge * share;
+        emit(std::max(0.0, own));
+        for (const auto& [k, edge] : kids) self(self, k, edge * share);
         path.pop_back();
     };
     std::ranges::sort(roots, [&](u32 a, u32 b) { return fs[a].total > fs[b].total; });

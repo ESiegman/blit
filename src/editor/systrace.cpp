@@ -463,33 +463,118 @@ std::string fs_usage_command(const std::string& file, const std::string& command
     // passes on no signal from a process of its command's group, as a
     // second sudo's kill is here, a Mac's sudo 1.9 showed.)
     const std::string f = sh_word(file);
-    return "sudo -v && (sudo -n fs_usage " + std::string(kFsModes) + " " + sh_word(fs_usage_name(command)) + " > " + f + " 2>&1 & p=$!; sleep 1; sh -c " + sh_quote(command) +
-           "; s=$?; sleep 0.5; sudo -n pkill -INT -P $p; wait $p; exit $s)";
+    // (Stopped however the shell ends, Ctrl+C included, which ends the
+    // command and this shell but not what it left in the background.)
+    return "sudo -v && (sudo -n fs_usage " + std::string(kFsModes) + " " + sh_word(fs_usage_name(command)) + " > " + f + " 2>&1 & p=$!; "
+           "trap 'trap \"\" INT TERM HUP; sudo -n pkill -INT -P $p; wait $p' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP; "
+           "sleep 1; sh -c " + sh_quote(command) + "; s=$?; sleep 0.5; exit $s)";
 }
 
 std::string fs_usage_attach_command(const std::string& file, i64 pid) {
     return "sudo fs_usage " + std::string(kFsModes) + " " + std::to_string(pid) + " > " + sh_word(file);
 }
 
-std::string fs_usage_name(std::string_view command) {
-    static constexpr std::string_view kRunners[] = {"env", "nice", "nohup", "time", "caffeinate", "arch", "exec", "command"};
-    size_t i = 0;
-    for (int words = 0; words < 16; ++words) {
-        // (A word as sh reads it, its quotes taken off, roughly: enough for a program's path.)
-        while (i < command.size() && (command[i] == ' ' || command[i] == '\t')) ++i;
-        if (i >= command.size()) return {};
-        std::string w;
-        for (char q = 0; i < command.size() && (q || (command[i] != ' ' && command[i] != '\t')); ++i) {
-            const char c = command[i];
-            if (q && c == q) q = 0;
-            else if (!q && (c == '\'' || c == '"')) q = c;
-            else w += c;
+namespace {
+
+// A program that runs the one after its options, and those of its options
+// that take the word after them. (`words`: how many words of its own come
+// before the program, timeout's 10s.)
+struct Runner {
+    std::string_view name, valued;
+    int words = 0;
+};
+constexpr Runner kRunners[] = {
+    {"env", " -u --unset -C --chdir "},
+    {"nice", " -n --adjustment "},
+    {"nohup", ""},
+    {"time", " -f -o --format --output "},
+    {"caffeinate", " -t -w "},
+    {"arch", " -arch -e -d "},
+    {"exec", " -a "},
+    {"command", ""},
+    {"builtin", ""},
+    {"sudo", " -u -g -h -p -C -T -U -D -R -r -t --user --group --host --prompt --chdir "},
+    {"doas", " -u -C "},
+    {"timeout", " -s -k --signal --kill-after ", 1},
+    {"gtimeout", " -s -k --signal --kill-after ", 1},
+    {"stdbuf", " -i -o -e "},
+    {"setsid", ""},
+    // (sh's own words before a command)
+    {"if", ""}, {"then", ""}, {"elif", ""}, {"else", ""}, {"while", ""}, {"until", ""}, {"do", ""}, {"!", ""}, {"{", ""},
+};
+// What sh does itself: no program is started.
+constexpr std::string_view kShellsOwn[] = {"cd", "pushd", "popd", "export", "unset", "set", "ulimit", "umask", "alias", "source", ".", ":", "true", "false", "test", "[", "[[", "echo", "printf", "wait", "trap", "for", "case", "function", "fi", "done", "esac", "}"};
+
+// NAME=value, whatever is in the value.
+bool is_setting(std::string_view w) {
+    const size_t eq = w.find('=');
+    if (eq == std::string_view::npos || eq == 0 || (w[0] >= '0' && w[0] <= '9')) return false;
+    return std::ranges::all_of(w.substr(0, eq), [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; });
+}
+
+// The program one simple command starts ("" if sh does it itself).
+std::string program_of(const std::vector<std::string>& words) {
+    const Runner* by = nullptr;
+    int own = 0;
+    for (size_t i = 0; i < words.size(); ++i) {
+        const std::string& w = words[i];
+        if (w.empty() || is_setting(w)) continue;
+        if (w.starts_with('-') && w.size() > 1) {
+            if (by && by->valued.find(" " + w + " ") != std::string_view::npos) ++i;
+            continue;
         }
-        if (w.find('=') != std::string::npos && w.find('/') == std::string::npos) continue;  // (a setting before it)
-        if (w.starts_with('-') || all_digits(w)) continue;                                     // (a runner's option, its number)
+        if (own > 0) {
+            --own;
+            continue;
+        }
+        if (const size_t to = w.find_first_not_of("0123456789&"); to != std::string::npos && (w[to] == '<' || w[to] == '>')) {  // (">log ./app", "2> log ./app")
+            i += w.find_first_not_of("<>", to) == std::string::npos;
+            continue;
+        }
         const std::string base = base_name(w);
-        if (std::ranges::find(kRunners, std::string_view(base)) != std::end(kRunners)) continue;
+        if (const auto* r = std::ranges::find(kRunners, std::string_view(base), &Runner::name); r != std::end(kRunners)) {
+            by = r, own = r->words;
+            continue;
+        }
+        if (std::ranges::find(kShellsOwn, std::string_view(w)) != std::end(kShellsOwn)) return {};
         return base;
+    }
+    return {};
+}
+
+}  // namespace
+
+std::string fs_usage_name(std::string_view command) {
+    // (Its commands one by one, as sh parts them at ; & | and parentheses
+    // outside quotes: "cd build && ./app" is ./app's.)
+    std::string one;
+    char quote = 0;
+    int inside = 0;  // (in a $(...): a word's, left out of it)
+    for (size_t i = 0; i <= command.size(); ++i) {
+        const char c = i < command.size() ? command[i] : ';', before = i ? command[i - 1] : ' ';
+        if (i < command.size()) {
+            bool ends = false;
+            if (!inside) one += c;
+            if (c == '\\' && quote != '\'') {
+                if (++i < command.size() && !inside) one += command[i];
+            } else if (quote) {
+                if (c == quote) quote = 0;
+            } else if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+            } else if (c == '(' && (inside || before == '$')) {
+                ++inside;
+            } else if (inside) {
+                if (c == ')' && --inside == 0) one += c;
+            } else if (c == '&') {  // (2>&1 and &>log are one command's)
+                ends = before != '>' && before != '<' && (i + 1 >= command.size() || command[i + 1] != '>');
+            } else {
+                ends = std::string_view(";|()\n").find(c) != std::string_view::npos;
+            }
+            if (!ends) continue;
+            one.pop_back();
+        }
+        if (std::string name = program_of(sh_split(one)); !name.empty()) return name;
+        one.clear();
     }
     return {};
 }

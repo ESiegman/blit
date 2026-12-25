@@ -24,5 +24,10 @@ std::vector<TopdownShare> topdown_read(std::string_view perf_json);
 // ("backend bound 91.5% (memory 58.3%, CPU 33.2%) · retiring 8.3% · ...").
 std::vector<std::string> topdown_lines(const std::vector<TopdownShare>& shares);
 std::string topdown_summary(const std::vector<TopdownShare>& shares);
+// The shell that runs a program (a shell word) with its arguments (shell
+// words) once under perf stat with the groups this CPU's perf knows, AMD's
+// first. It prints "blit: no perf", "blit: no top-down metrics", or
+// "blit: groups G" and perf's lines.
+std::string topdown_script(const std::string& program, const std::string& args);
 
 }  // namespace blit

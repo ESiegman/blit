@@ -53,6 +53,12 @@ int main() {
     check("sh_join", sh_join(std::vector<std::string>{"cc", "-o", "a b", "it's"}), "cc -o 'a b' 'it'\\''s'");
     check("sh_join, also plain", sh_join(std::vector<std::string>{"-DX=1", "+define"}, "=+"), "-DX=1 +define");
 
+    check("sh_split, spaces and quotes", joined(sh_split("  a 'b c'  \"d e\"f\t'' ")), "<a><b c><d ef><>");
+    check("sh_split, backslashes", joined(sh_split("my\\ app \"a\\nb \\\"q\\\" \\$x\" 'c\\d' \\")), "<my app><a\\nb \"q\" $x><c\\d><\\>");
+    check("sh_split, nothing expanded", joined(sh_split("$HOME *.c \"open end")), "<$HOME><*.c><open end>");
+    check("sh_split, none", joined(sh_split(" \t ")), "");
+    check("sh_split, then sh_join", sh_join(sh_split("--n my\\ app *.c")), "--n 'my app' '*.c'");
+
     // strings and paths
     check("str_trim", str_trim("  \tx y\r\n"), "x y");
     check("str_trim, a set", str_trim("\"x\" ", " \""), "x");

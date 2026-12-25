@@ -5,6 +5,7 @@
 //                                long, its fields, its source; by track
 //   tracecpu_test profile PATH A B   that range of it (in fractions) as a profile:
 //                                each path's own time
+//   tracecpu_test overlap 0      a track whose tasks overlap, as a profile
 //   tracecpu_test speed PATH     how long it takes to read, find in and draw
 #include <algorithm>
 #include <chrono>
@@ -128,6 +129,12 @@ int main(int argc, char** argv) {
     if (!std::strcmp(argv[1], "speed")) return speed(argv[2]), 0;
     TraceIndex x;
     TraceAbout about;
+    if (!std::strcmp(argv[1], "overlap")) {  // (a's last 5 ns and b's first; c inside b)
+        const u32 q = x.track("queue", -1, TraceKind::kQueue);
+        x.span(q, 0, 10, "a"), x.span(q, 5, 20, "b"), x.span(q, 7, 9, "c");
+        x.finish();
+        return profile(x, about, 0, 1), 0;
+    }
     double told = 0;
     if (!read(argv[2], &x, &about, [&](double part) { told = part < told || part > 1 ? 2 : part; })) return 0;
     if (told > 1) std::printf("progress went back\n");

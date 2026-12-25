@@ -31,4 +31,31 @@ std::string sh_join(std::span<const std::string> words, std::string_view also_pl
     return out;
 }
 
+std::vector<std::string> sh_split(std::string_view line) {
+    std::vector<std::string> out;
+    std::string w;
+    bool any = false;  // (a word begun: '' is one)
+    char quote = 0;
+    for (size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        const char next = i + 1 < line.size() ? line[i + 1] : '\0';
+        if (quote) {
+            if (c == quote) quote = 0;
+            else if (quote == '"' && c == '\\' && next && std::string_view("\"\\$`").find(next) != std::string_view::npos) w += next, ++i;
+            else w += c;
+        } else if (c == '\'' || c == '"') {
+            quote = c, any = true;
+        } else if (c == '\\' && next) {
+            w += next, ++i, any = true;
+        } else if (c == ' ' || c == '\t' || c == '\n') {
+            if (any) out.push_back(std::move(w));
+            w.clear(), any = false;
+        } else {
+            w += c, any = true;
+        }
+    }
+    if (any) out.push_back(std::move(w));
+    return out;
+}
+
 }  // namespace blit

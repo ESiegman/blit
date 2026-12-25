@@ -57,6 +57,12 @@ int main() {
                                           "{\"counter-value\" : \"105053955.000000\", \"unit\" : \"\", \"event\" : \"duration_time\", \"variance\" : 0.39, \"event-runtime\" : 5, \"pcnt-running\" : 100.00}\n");
     check("not supported: not allowed", has(rapl_why(unsup), "kernel.perf_event_paranoid=0") ? "yes" : rapl_why(unsup), "yes");
     check("not installed", has(rapl_why(rapl_output("blit: status 127\nblit: run\n")), "perf is not installed") ? "yes" : "no", "yes");
+    // (The program's own words and status are on stderr beside perf's.)
+    const std::string counted = "blit: run\n{\"counter-value\" : \"12.50\", \"unit\" : \"Joules\", \"event\" : \"power/energy-pkg/\", \"variance\" : 0.00, \"event-runtime\" : 1, \"pcnt-running\" : 100.00}\n";
+    check("counted, whatever the program says", rapl_why(rapl_output("blit: status 1\nblit: err config not found, using defaults\nblit: err cache: Permission denied\n" + counted)), "");
+    check("counted, a program that ended with 127", rapl_why(rapl_output("blit: status 127\n" + counted)), "");
+    check("only the time counted", rapl_why(rapl_output("blit: status 0\nblit: err config not found\nblit: run\n{\"counter-value\" : \"105053955.000000\", \"unit\" : \"\", \"event\" : \"duration_time\", \"variance\" : 0.39, \"event-runtime\" : 5, \"pcnt-running\" : 100.00}\n")),
+          "perf counted none of its energy events");
     const std::string s = rapl_script("'./app'", "--n 5", 5);
     check("the script", has(s, "perf stat -a -r 5 -j -e \"${ev}duration_time\" -o \"$f\" -- './app' --n 5 >/dev/null") && has(s, "-- sleep \"$t\"") ? "yes" : s, "yes");
 

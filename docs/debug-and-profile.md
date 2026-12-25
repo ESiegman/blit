@@ -1002,8 +1002,10 @@ where its threads waited:
 - **Program**: chosen in the box that opens files. An `ssh://host/path`
   program is recorded on that machine, with that machine's profiler (see
   [Working on another machine](remote.md#working-on-another-machine)).
-- **Arguments** and **Working directory** (the program's folder unless
-  set), then **Record**. **Stop** ends the recording early and keeps what
+- **Arguments** (split as a shell splits them, by spaces outside quotes,
+  with nothing expanded) and **Working directory** (the program's folder
+  unless set), then **Record**. What you set here stays when blit takes
+  the folder's run configuration again. **Stop** ends the recording early and keeps what
   was recorded. Where the folder has a build (its run configuration's
   `build`, else the Build tab's Build), Record runs it first, and records
   only if it went well.
@@ -1131,7 +1133,8 @@ Each recording opens in a tab of its own:
   about the same (a path the earlier had not counts as grown), so a
   program made 8x faster is blue all over. In place of the list, each
   function's own time before and after and the change, those that moved
-  most first, with any the later no longer has. `s` compares by share
+  most first, with any the later no longer has (Enter or a double click
+  opens one's source). `s` compares by share
   instead (where the time went, whatever it came to: after a speedup,
   what was left takes a bigger share), and back. Profiles that count
   different things (time and bytes) are compared by share only.
@@ -1399,7 +1402,7 @@ bound, bad speculation, backend bound, retiring, then what each of those
 comes to); on Intel's, `TopdownL1` and `TopdownL2`. It opens them as a
 table, each with its share and a bar, the second level under the first,
 and says which first-level one is largest. A CPU perf has neither for is
-said to have none.
+said to have none, and a machine with no perf that it isn't installed.
 
 #### Counters by the group
 

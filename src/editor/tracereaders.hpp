@@ -39,7 +39,9 @@ struct TraceAbout {
 
 bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why);
 bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, std::string* why);  // (the text taken, parsed where it is: not copied)
-bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why);
+// (`most`: the rows asked for at most, of each of its views; more: said in
+// TraceAbout::said.)
+bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, u64 most = 8'000'000);
 // Whether a file's first bytes are a Chrome trace's ("traceEvents", or an
 // array of objects with "ph").
 bool looks_like_chrome_trace(std::string_view head);

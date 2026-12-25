@@ -545,6 +545,11 @@ bool App::init(std::string* err) {
     {  // (what blit asks of the network, kept across runs: Show the network log)
         std::string ignored;
         if (fs_mkdirs(cache_dir(), &ignored)) net_log_file(cache_dir() + "/network.log");
+        // (Traces, plots' numbers and RTOS recordings kept there, a day old: dropped.)
+        if (!cache_dir().empty())
+            std::thread([cache = cache_dir()] {
+                for (const char* kept : {"/systrace", "/numbers", "/sysview"}) fs_drop_old(cache + kept, 86400);
+            }).detach();
     }
     SDL_SetAppMetadata("blit", nullptr, "blit");
     SDL_SetHint(SDL_HINT_APP_ID, "blit");

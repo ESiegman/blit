@@ -5,10 +5,12 @@ the timeline. And every allocation, through blit's own sampler (which
 needs no profiler either).
 """
 
+import json
 import os
 import re
 import shutil
 import subprocess
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -72,6 +74,27 @@ def test_two_compared(t):
     script = "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;profdump" % (t.path("a.perf"), t.path("c.perf"))
     t.check("faster: by time, all of it shrank", run(t, script), "zoom all, compared with 00:00 (100 ns → 37 ns (−63%)) by time: leaf_b 70 ns→7 ns worker 0 ns→0 ns main 0 ns→0 ns mid 0 ns→0 ns, frames: main=5 worker=5")
     t.check("and by share: leaf_a's share grew", run(t, script.replace(";profdump", ";key:s;frame;profdump")), "zoom all, compared with 00:00 (100 ns → 37 ns (−63%)) by share: leaf_a 30%→81% leaf_b 70%→19% other 0.0%→0.0% main 0.0%→0.0%, frames: main=1 worker=5")
+
+
+def test_two_compared_by_mouse(t):
+    # The list of what changed: a click chooses one, two open its source, and
+    # the wheel scrolls it.
+    t.init(INIT)
+    src = t.write("prog.c", "int f(void) {\n  return 1;\n}\n" * 40)
+    names = ["fn%02d" % k for k in range(40)]
+    folded = lambda weigh: "".join("%s (%s:%d) %d\n" % (n, src, 3 * k + 2, weigh(k)) for k, n in enumerate(names))
+    a, b = t.write("a.collapsed", folded(lambda k: 100)), t.write("b.collapsed", folded(lambda k: 100 + 10 * k))
+    compare = "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;" % (a, b)
+    chosen = lambda script: (re.search(r", chosen (.*?), frames:", run(t, compare + script + "profdump")) or [None, None])[1]
+    # (The changes, most first: fn39, fn38, ...; Down's second is where the clicks go.)
+    t.check("Down: the next change", chosen("key:Down;frame;"), "fn38")
+    # Which row of the split the list is at: that of the click that chooses fn38.
+    at = next((r for r in range(4, 60) if chosen("click:@%d,8;release;frame;" % r) == "fn38"), None)
+    t.check("a click on a change chooses it", at is not None, True)
+    t.check("and on the one under it", chosen("click:@%d,8;release;frame;" % (at + 1)), "fn37")
+    t.check("the wheel over it scrolls the changes", chosen("mouse:@%d,8;wheel:-3;frame;" % at).split(" from row ")[-1] != "0", True)
+    got = t.once(compare + "click:@%d,8;release;click:@%d,8,2;release;settle;frame;docdump:0" % (at, at), size="1600x900")
+    t.check("clicked twice: its source", got[-1], "> |  return 1;")
 
 
 def test_a_deep_graph(t):
@@ -663,6 +686,66 @@ printf '%s\n' '{"counter-value" : "1.000000", "unit" : "Joules", "event" : "powe
   '{"counter-value" : "0.500000", "unit" : "Joules", "event" : "power/energy-ram/", "variance" : 0.00, "event-runtime" : 1, "pcnt-running" : 100.00}' > "$o"
 fi
 """
+
+
+def test_no_perf_for_top_down(t):
+    # Where the pipeline slots go, with no perf on the PATH: said to be missing,
+    # not that the CPU has no such metrics.
+    setup(t)
+    if t.mac:
+        t.skip("the top-down breakdown is Linux's perf's")
+    bare = t.path("bare")
+    subprocess.run(["sh", "-c", '. "$1/without.sh" && without "$2" perf', "sh", t.here, bare], check=True)
+    cmd = "prof:program=/usr/bin/true;command:Show where the Profile tab's program's pipeline slots go (top-down);settle;toastdump"
+    said = lambda path: [l for l in t.once(cmd, size="1600x900", env={"PATH": path}) if "perf" in l and "Running" not in l][-1]
+    t.check("no perf: said", said(bare).split("blit: ")[-1], "Top-down: perf is not installed on this machine")
+    t.write("fakebin/perf", "#!/bin/sh\nexit 0\n", 0o755)
+    t.check("a perf that knows no such groups", "has no top-down metrics for its CPU" in said(t.path("fakebin") + os.pathsep + bare), True)
+
+
+def test_arguments_as_a_shell_has_them(t):
+    # The Profile tab's arguments are the same words whatever runs the
+    # program: Record, and what counts its events.
+    setup(t)
+    if t.mac:
+        t.skip("perf stat is Linux's")
+    t.write("fakebin/perf", '#!/bin/sh\nfor a; do printf "[%%s]" "$a"; done > %s\n' % t.path("asked"), 0o755)
+    t.write("prog.py", "import json, sys\njson.dump(sys.argv[1:], open(%r, 'w'))\n" % t.path("had"))
+    env = {"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"], "BLIT_PY_PROFILER": "cprofile"}
+    args = "prof:args=a\\ b 'c  d' \"e'f\" $HOME x*;"
+    t.once("workdir:%s;prof:program=%s;%sprofrecord;profwait" % (t.dir, t.path("prog.py"), args), env=env)
+    with open(t.path("had")) as f:
+        t.check("Record", json.load(f), ["a b", "c  d", "e'f", "$HOME", "x*"])
+    t.once("prof:program=/usr/bin/true;%scommand:Count the Profile tab's program's events (perf stat);settle" % args, env=env)
+    with open(t.path("asked")) as f:
+        t.check("perf stat", f.read().split("[/usr/bin/true]")[-1], "[a b][c  d][e'f][$HOME][x*]")
+
+
+def test_matlabs_recursion(t):
+    # MATLAB's profile of a function that calls itself: its own time holds
+    # what of its calls of itself is not shown apart, so all adds up.
+    t.init(INIT)
+    fn = lambda name, total, children, parents: {"name": name, "file": "", "type": "M-function", "total": total, "calls": 1, "children": children, "parents": parents, "lines": []}
+    p = t.write("fact.json", json.dumps({"blit_matlab_profile": 1, "functions": [
+        fn("main", 1.0, [[2, 0.8]], []), fn("fact", 0.8, [[2, 0.6], [3, 0.1]], [1, 2]), fn("prod", 0.1, [], [2])]}))
+    t.check("each function's own time", run(t, "profopen:%s;frame;key:b;frame;profdump" % p), "zoom all, bottom-up: fact=70% main=20% prod=10%")
+
+
+def test_old_recordings_dropped(t):
+    # The traces, plots' numbers and RTOS recordings blit keeps in its cache:
+    # those a day old are gone after the next start, a later one is not.
+    setup(t)
+    old, new = [], []
+    for d in ("systrace", "numbers", "sysview"):
+        old.append(t.write("cache/%s/old.txt" % d, "x\n"))
+        new.append(t.write("cache/%s/new.txt" % d, "x\n"))
+        os.utime(old[-1], (time.time() - 90000,) * 2)
+    b = t.blit()
+    until = time.time() + 20
+    while time.time() < until and any(map(os.path.exists, old)):
+        b("frame")
+    t.check("a day old: dropped", [f for f in old if os.path.exists(f)], [])
+    t.check("later ones: kept", [f for f in new if not os.path.exists(f)], [])
 
 
 def test_energy(t):

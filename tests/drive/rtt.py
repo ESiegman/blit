@@ -610,7 +610,7 @@ def test_systemview_over_rtt(t):
         t.check("what was sent down it: start, the task list, the system's description", s.logged("sysview"), "sysview commands 1 4 5")
         at = next((i for i, l in enumerate(got) if l.startswith("blit: SystemView:")), 0)
         t.check("shown: kept in blit's cache as a .SVDat, opened as a trace (a Mac's cache is ~/Library/Caches)",
-                [l.replace("/home/Library/Caches/", "/home/.cache/") for l in got[at:at + 3]], ["blit: SystemView: 183 events, 3 tasks, 11.0 ms: kept as @/home/.cache/blit/sysview/fw-TIME.SVDat", "Trace: fw-TIME.SVDat", " Blinky  SystemView · 11.0 ms · 120 spans"])
+                [l.replace("/home/Library/Caches/", "/home/.cache/") for l in got[at:at + 3]], ["blit: SystemView: 183 events, 3 tasks, 11.0 ms: kept for a day as @/home/.cache/blit/sysview/fw-TIME.SVDat", "Trace: fw-TIME.SVDat", " Blinky  SystemView · 11.0 ms · 120 spans"])
     finally:
         s.end()
 

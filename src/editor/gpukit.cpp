@@ -767,34 +767,7 @@ std::vector<std::string> gpu_visible_vars(const std::string& ids) {
 
 // ---------------------------------------------------------------- building for an architecture
 
-std::vector<std::string> command_words(std::string_view cmd) {
-    std::vector<std::string> out;
-    std::string w;
-    bool have = false;
-    for (size_t i = 0; i < cmd.size(); ++i) {
-        const char c = cmd[i];
-        if (c == ' ' || c == '\t' || c == '\n') {
-            if (have) out.push_back(std::move(w)), w.clear(), have = false;
-        } else if (c == '\'') {
-            have = true;
-            for (++i; i < cmd.size() && cmd[i] != '\''; ++i) w += cmd[i];
-        } else if (c == '"') {
-            have = true;
-            for (++i; i < cmd.size() && cmd[i] != '"'; ++i) {
-                if (cmd[i] == '\\' && i + 1 < cmd.size() && (cmd[i + 1] == '"' || cmd[i + 1] == '\\' || cmd[i + 1] == '$' || cmd[i + 1] == '`')) ++i;
-                w += cmd[i];
-            }
-        } else if (c == '\\' && i + 1 < cmd.size()) {
-            have = true;
-            w += cmd[++i];
-        } else {
-            have = true;
-            w += c;
-        }
-    }
-    if (have) out.push_back(std::move(w));
-    return out;
-}
+std::vector<std::string> command_words(std::string_view cmd) { return sh_split(cmd); }
 
 namespace {
 

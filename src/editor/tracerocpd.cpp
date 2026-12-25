@@ -42,15 +42,15 @@ namespace blit {
 
 namespace {
 
-constexpr u64 kMost = 8'000'000;  // rows asked for at most, of each view
+constexpr u64 kMost = 8'000'000;  // rows asked for at most, of a query
 constexpr u64 kFileMost = 1ull << 30;         // (a JSON trace read whole, at most)
 constexpr u64 kRemoteDbMost = 512ull << 20;  // (a database fetched from an older agent's machine)
 
 constexpr u64 kGzipMost = 2ull << 30;  // (a gzipped trace unpacked, PyTorch's export_chrome_trace to a .json.gz, a CI artefact's)
 
-std::unique_ptr<SqlTable> ask(SqlDb& db, std::string_view sql, std::stop_token stop, std::string* why) {
+std::unique_ptr<SqlTable> ask(SqlDb& db, std::string_view sql, std::stop_token stop, std::string* why, u64 most = kMost, bool* more = nullptr) {
     bool cut = false;
-    return db.query(sql, kMost, stop, "trace", &cut, why);
+    return db.query(sql, most, std::move(stop), "trace", more ? more : &cut, why);
 }
 
 u64 whole(const std::string& s) { return s.empty() ? 0 : std::strtoull(s.c_str(), nullptr, 10); }
@@ -76,7 +76,17 @@ std::string copy_name(std::string name) {
 
 }  // namespace
 
-bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why) {
+bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, u64 most) {
+    std::string cut_views;  // (those with more rows than are asked for: said in the heading)
+    const auto ask = [&](SqlDb& of, std::string_view sql, std::stop_token until, std::string* bad) {
+        bool cut = false;
+        auto t = blit::ask(of, sql, std::move(until), bad, most, &cut);
+        if (t && cut) {
+            const size_t from = sql.find(" FROM ") + 6;
+            cut_views += (cut_views.empty() ? "" : ", ") + std::string(sql.substr(from, sql.find(' ', from) - from));
+        }
+        return t;
+    };
     std::string ignore;
     auto meta = ask(db, "SELECT * FROM rocpd_metadata", stop, &ignore);
     if (!meta) {
@@ -254,6 +264,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
         }
     }
     if (stop.stop_requested()) return false;
+    if (!cut_views.empty()) about->said = "cut at " + (most % 1'000'000 ? std::to_string(most) : std::to_string(most / 1'000'000) + " million") + " rows: " + cut_views;
     out->finish();
     if (!about->api && !about->dispatches && !about->copies && !about->markers && !about->samples) return *why = "no API calls, dispatches or copies in it (traced without --hip-trace or --kernel-trace?)", false;
     return true;

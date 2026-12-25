@@ -42,6 +42,9 @@ std::string parent_of(const std::string& path);
 std::string full_path(const std::string& path);
 // The folder's entries, sorted by name (none if it cannot be read).
 std::vector<FsEntry> fs_list(const std::string& dir);
+// The files of a folder here not written to for `seconds` taken away (its
+// folders, and what is in them, left).
+void fs_drop_old(const std::string& dir, i64 seconds);
 // 0: nothing there, 1: a file, 2: a folder.
 int fs_kind(const std::string& path);
 // The files under a folder here whose names end with one of `ends`, as far
