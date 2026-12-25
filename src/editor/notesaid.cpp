@@ -108,8 +108,8 @@ std::string table_cell(std::string_view s) {
     std::string out;
     for (size_t i = 0; i < s.size(); ++i) {
         const char c = s[i];
-        // (In a cell "80\." starts no list: 80.)
-        if (c == '\\' && i + 1 < s.size() && (s[i + 1] == '.' || s[i + 1] == '-' || s[i + 1] == '+')) continue;
+        // (In a cell "80\." starts no list: 80. And a comma means nothing anywhere.)
+        if (c == '\\' && i + 1 < s.size() && (s[i + 1] == ',' || s[i + 1] == '.' || s[i + 1] == '-' || s[i + 1] == '+')) continue;
         if (c == '|' && !out.ends_with('\\')) out += "\\|";
         else if (c == '\n') out += "<br>";
         else out += c;

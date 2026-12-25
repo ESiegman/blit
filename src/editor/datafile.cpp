@@ -7,6 +7,7 @@
 #include <mutex>
 
 #include "archive.hpp"
+#include "arrowtable.hpp"
 #include "arraystore.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
@@ -858,6 +859,15 @@ bool engine_read(DataKind kind, const std::string& host, const std::string& ther
             }
             out->engine = "duckdb";
             return table_from_csv(std::move(s), name, most, stop, out, why);
+        }
+        // (An Arrow file here is read where it lies, but for those ArrowTable says it cannot.)
+        if (!parquet && host.empty()) {
+            std::string not_here;
+            if (auto t = ArrowTable::open_file(there, &not_here)) {
+                out->total = t->rows(), out->engine = "blit";
+                out->src = std::move(t);
+                return true;
+            }
         }
         if (!python_run(host, python, {"columnar", there, std::to_string(most)}, stop, &o, why, parquet ? "Parquet files without duckdb" : "Feather and Arrow files")) {
             if (parquet && why->find("pyarrow") != std::string::npos) *why = "Parquet files are read through duckdb, or Python's pyarrow, polars or pandas: none is installed for " + python + " on " + machine_name(host);

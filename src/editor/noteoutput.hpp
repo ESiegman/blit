@@ -34,7 +34,8 @@ namespace blit {
 // The kernel a cell of this language (the word after its fence) runs in:
 // "python", "bash" (sh and shell too), "zsh", else the language itself, by
 // its usual name ("julia", "r", "javascript"). "": not code to run (none
-// given, text, data, a diagram, markup).
+// given, text, data, a diagram, markup). "sql" (duckdb too) has none of its
+// own: it is run in the one that has the data (kernelsql.hpp).
 std::string note_kernel(std::string_view lang);
 
 struct NoteSaid {
@@ -58,7 +59,13 @@ struct NoteRunCell {
 // A note's cells that can be run (those with a closing fence), in order.
 std::vector<NoteRunCell> note_run_cells(std::string_view text);
 
-// The hash of a cell and those above it that ran in its kernel, by their code.
+// Those of the cells above cell `k` that it can depend on: its kernel's; for
+// SQL, which reads any kernel's data frames, every one's that has them; and
+// SQL whose rows have a name (-- blit: as NAME), which are given to them all.
+std::vector<size_t> note_run_above(const std::vector<NoteRunCell>& cells, size_t k);
+bool note_frames(std::string_view kernel);  // (whether it can have data frames: a shell has none, nor what blit runs of C, C++, Lua and MATLAB)
+
+// The hash of a cell and those it can depend on, in order, by their code.
 std::string note_run_hash(const std::vector<std::string>& codes);
 
 // An edit to the text: [from, to) replaced.

@@ -123,6 +123,9 @@ class Manager:
     def interrupt_kernel(self):
         self.client.stop.set()
 
+    def is_alive(self):
+        return True
+
     def shutdown_kernel(self, now=False):
         pass
 

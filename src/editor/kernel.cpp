@@ -25,6 +25,7 @@
 #include "celltalk.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "kerneldata.hpp"
 #include "remote.hpp"
 #include "process.hpp"
 #include "strutil.hpp"
@@ -37,11 +38,25 @@ namespace {
 
 extern const char kHelper[];
 
+// The helper with the texts of the data's side in their places.
+const std::string& helper_text() {
+    static const std::string text = [] {
+        std::string t = kHelper;
+        const auto put = [&](std::string_view at, std::string_view what) {
+            if (const size_t k = t.find(at); k != std::string::npos) t.replace(k, at.size(), what);
+        };
+        put("@DATA_PYTHON@", kernel_data_python());
+        put("@DATA_R@", kernel_data_r());
+        return t;
+    }();
+    return text;
+}
+
 // The helper's file's name: named by what is in it, so that another blit's
 // (an older one's) is never this one's.
 std::string helper_name() {
     u64 h = 1469598103934665603ull;
-    for (const char c : std::string_view(kHelper)) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    for (const char c : helper_text()) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
     char name[40];
     std::snprintf(name, sizeof name, "kernel-%016llx.py", static_cast<unsigned long long>(h));
     return name;
@@ -54,7 +69,7 @@ std::string helper_here(std::string* err) {
     const std::string path = dir + "/" + helper_name();
     if (fs_kind(path) == 1) return path;
     const std::string part = path + ".part" + std::to_string(::getpid());
-    if (!fs_mkdirs(dir, err) || !fs_write(part, kHelper, err)) return {};
+    if (!fs_mkdirs(dir, err) || !fs_write(part, helper_text(), err)) return {};
     if (std::rename(part.c_str(), path.c_str()) != 0) return *err = std::strerror(errno), std::string();
     return path;
 }
@@ -228,7 +243,7 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
         char tag[40];
         std::snprintf(tag, sizeof tag, ".part%d-%08x", static_cast<int>(::getpid()), static_cast<unsigned>(std::random_device{}()));
         const std::string part = helper + tag;
-        if (!c->make_dir(cache, true, &why) || !c->write(part, kHelper, &why) || !c->rename(part, helper, &why))
+        if (!c->make_dir(cache, true, &why) || !c->write(part, helper_text(), &why) || !c->rename(part, helper, &why))
             return failed("cannot write the kernel's helper there: " + why);
     }
     // (It outlives a dropped connection, and counts as working while a cell
@@ -517,6 +532,56 @@ void Kernel::run(u64 cell, std::string_view code, u32 columns, bool reload) {
     link_->send(line);
 }
 
+std::string Kernel::new_data() {
+    std::random_device random;
+    char id[24];
+    std::snprintf(id, sizeof id, "%08x%08x", static_cast<unsigned>(random()), static_cast<unsigned>(random()));
+    return id;
+}
+
+void Kernel::run_sql(u64 cell, const KernelSql& q) {
+    if (!link_ || link_->talk) return;
+    std::string line = std::string(kRunOp) + ",\"id\":" + std::to_string(cell) + ",\"code\":";
+    json::quote(line, q.code);
+    const auto list = [&](const char* key, const std::vector<std::string>& of) {
+        line += std::string(",\"") + key + "\":[";
+        for (size_t k = 0; k < of.size(); ++k) line += k ? "," : "", json::quote(line, of[k]);
+        line += "]";
+    };
+    list("statements", q.statements);
+    list("names", q.names);
+    line += ",\"shared\":{";
+    for (size_t k = 0; k < q.shared.size(); ++k) {
+        line += k ? "," : "";
+        json::quote(line, q.shared[k].first);
+        line += ":";
+        json::quote(line, q.shared[k].second);
+    }
+    line += "},\"as\":";
+    json::quote(line, q.as);
+    if (!q.why.empty()) line += ",\"why\":", json::quote(line, q.why);
+    line += std::string(",\"changes\":") + (q.changes ? "true" : "false") + ",\"counts\":" + (q.counts ? "true" : "false") + ",\"most\":" + std::to_string(q.most) + ",\"show\":20}\n";
+    link_->send(line);
+}
+
+void Kernel::bind(u64 id, std::string_view name, std::string_view path) {
+    if (!link_ || link_->talk) return;
+    std::string line = "{\"op\":\"bind\",\"id\":" + std::to_string(id) + ",\"name\":";
+    json::quote(line, name);
+    line += ",\"path\":";
+    json::quote(line, path);
+    link_->send(line + "}\n");
+}
+
+void Kernel::value_of(u64 id, std::string_view expr, std::string_view path) {
+    if (!link_ || link_->talk) return;
+    std::string line = "{\"op\":\"value\",\"id\":" + std::to_string(id) + ",\"expr\":";
+    json::quote(line, expr);
+    line += ",\"path\":";
+    json::quote(line, path);
+    link_->send(line + "}\n");
+}
+
 void Kernel::value(u64 id, std::string_view expr) {
     if (!link_) return;
     std::string line = "{\"op\":\"value\",\"id\":" + std::to_string(id) + ",\"expr\":";
@@ -615,7 +680,7 @@ void Kernel::stop() {
     std::thread([l = std::move(l)] { l->end(); }).detach();
 }
 
-std::string_view Kernel::helper() { return kHelper; }
+std::string_view Kernel::helper() { return helper_text(); }
 
 Kernel::Ask Kernel::asker() const {
     std::shared_ptr<Link> l = link_;
@@ -708,6 +773,117 @@ def quiet():  # (threads of the helper's own take no Ctrl+C: it goes to the cell
         signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
     except (AttributeError, ValueError, OSError):
         pass
+
+
+# ------------------------------------------------------------ shared data
+
+# What lists, shows, queries and shares a kernel's frames, a text a language
+# (kerneldata.hpp): what defines it there, and how it is called.
+DATA_PYTHON = r'''@DATA_PYTHON@'''
+DATA_R = r'''@DATA_R@'''
+DATA_LANGUAGES = {
+    "python": ("def _blit():\n    import sys, types\n    m = types.ModuleType('blit_data')\n    exec(compile(%r, '<blit_data>', 'exec'), m.__dict__)\n"
+               "    sys.modules['blit_data'] = m\n_blit()\ndel _blit\n" % DATA_PYTHON,
+               lambda op, line: "print(flush=True)\n__import__('sys').modules['blit_data'].reply(%r, %r)" % (op, line)),
+    "r": (DATA_R, lambda op, line: "cat('\\n')\n.blit_data(%s, %s)" % (json.dumps(op), json.dumps(line, ensure_ascii=False))),
+}
+
+
+def data_folders():
+    """Where the buffers a note's kernels and blit share are: in memory where
+    the machine has a folder for that, and beside what else is temporary, for
+    those it has no room for. Kernels given the same BLIT_DATA_ID have the
+    same ones."""
+    name = "blit-data-%d-%s" % (os.getuid(), os.environ["BLIT_DATA_ID"])
+    first = os.environ.get("BLIT_DATA_IN") or ("/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else tempfile.gettempdir())
+    return list(dict.fromkeys([os.path.join(first, name), os.path.join(tempfile.gettempdir(), name)]))
+
+
+if not os.environ.get("BLIT_DATA_ID"):
+    os.environ["BLIT_DATA_ID"] = base64.b16encode(os.urandom(8)).decode().lower()
+os.environ["BLIT_DATA"] = data_folders()[0]  # (for the cells: the buffers are files any Arrow library maps)
+
+# The buffers go once no kernel that shares them is left, however this one
+# ends: a process of its own session waits for that.
+DATA_WATCH = """me=$1; shift
+while kill -0 "$me" 2>/dev/null; do sleep 1; done
+for d in "$@"; do
+    rm -f "$d/.pid-$me"
+    for p in "$d"/.pid-*; do
+        n=${p##*-}
+        [ -e "$p" ] && kill -0 "$n" 2>/dev/null && continue 2
+    done
+    rm -rf "$d"
+done"""
+data_made = []
+
+
+def data_into():  # (the folders, made: this user's own)
+    if data_made and os.path.isdir(data_made[0]):
+        return data_made
+    made = []
+    for d in data_folders():
+        try:
+            os.mkdir(d, 0o700)
+        except FileExistsError:
+            st = os.lstat(d)
+            if st.st_uid != os.getuid() or st.st_mode & 0o170077 != 0o040000:
+                continue
+        except OSError:
+            continue
+        open(os.path.join(d, ".pid-%d" % os.getpid()), "w").close()
+        made.append(d)
+    if not made:
+        raise OSError("no folder for shared data can be made in " + " or ".join(os.path.dirname(d) for d in data_folders()))
+    if not data_made:
+        import subprocess
+        subprocess.Popen(["/bin/sh", "-c", DATA_WATCH, "sh", str(os.getpid())] + made, start_new_session=True, cwd="/",
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    data_made[:] = made
+    return data_made
+
+
+DATA_OPS = ("frames", "share", "bind")
+
+
+def sql_outputs(r, name):
+    """What a SQL cell shows: the first of its rows as a table, how many there
+    are, or how many it changed."""
+    import html
+    if "changed" in r:
+        return [{"output_type": "stream", "name": "stdout", "text": "%s %s changed\n" % (format(r["changed"], ","), "row" if r["changed"] == 1 else "rows")}]
+    if "text" in r:
+        return [{"output_type": "stream", "name": "stdout", "text": r["text"].rstrip("\n") + "\n"}]
+    if "path" not in r:
+        return []
+    columns, head, n = r["columns"], r["head"], r["rows"]
+    said = "%s%s %s \u00d7 %d %s" % ("the first " if r.get("cut") else "", format(n, ","), "row" if n == 1 else "rows", len(columns), "column" if len(columns) == 1 else "columns")
+    if name:
+        said += ", kept as " + name
+    elif r.get("cut"):
+        said += " (all of them are kept for a result with a name: -- blit: as NAME)"
+    side = [' style="text-align: %s;"' % ("right" if k == "number" else "left") for _, k in columns]
+    page = "<table class=\"dataframe\"><thead><tr>" + "".join("<th%s>%s</th>" % (a, html.escape(str(c))) for (c, _), a in zip(columns, side)) + "</tr></thead><tbody>"
+    for row in head:
+        page += "<tr>" + "".join("<td%s>%s</td>" % (a, html.escape(v)) for v, a in zip(row, side)) + "</tr>"
+    page += "</tbody></table>"
+    wide = [max([len(str(c))] + [len(row[i]) for row in head]) for i, (c, _) in enumerate(columns)]
+    lines = ["  ".join(v.rjust(w) if k == "number" else v.ljust(w) for v, w, (_, k) in zip(row, wide, columns)).rstrip() for row in [[str(c) for c, _ in columns]] + head]
+    return [{"output_type": "display_data", "metadata": {}, "data": {"text/plain": "\n".join(lines), "text/html": page}},
+            {"output_type": "stream", "name": "stdout", "text": said + "\n"}]
+
+
+def sql_done(msg, r):  # (the end of one, as a cell's: what it read and made, where its rows are)
+    made = [msg["as"]] if msg.get("as") else []
+    return {"type": "done", "id": msg.get("id", 0), "ok": bool(r.get("ok")), "count": -1, "changed": made if r.get("ok") else [],
+            "stmts": [[1, max(1, msg.get("code", "").count("\n") + 1), msg.get("names", []), made, []]],
+            "result": {"path": r["path"], "rows": r["rows"], "name": msg.get("as", "")} if "path" in r else None}
+
+
+def sql_error(r):
+    if r.get("kind") in ("ModuleNotFoundError", "ImportError") or not r.get("error"):
+        r = dict(r, error=r.get("error") or "it ended without an answer")
+    return {"output_type": "error", "ename": r.get("kind", "Error"), "evalue": r["error"], "traceback": r["error"].split("\n")}
 
 
 # ------------------------------------------------------------ a Jupyter kernel's
@@ -894,12 +1070,18 @@ def jupyter_bridge(target):
             quiet()
             while True:
                 try:
-                    into.put(get(timeout=3600))
-                except queue.Empty:
+                    into.put(get(timeout=2))
                     continue
+                except queue.Empty:
+                    pass
                 except Exception:
-                    into.put(None)
-                    return
+                    break
+                try:
+                    if not self.km.is_alive():  # (it crashed, or was killed)
+                        break
+                except Exception:
+                    pass
+            into.put(None)
 
         def request(self, kind, content, channel="shell"):
             msg = self.kc.session.msg(kind, content)
@@ -933,14 +1115,26 @@ def jupyter_bridge(target):
     lang = info.get("language_info", {}).get("name", "")
     send({"type": "ready", "pid": os.getpid(), "ipython": False, "jupyter": True, "version": "%s (%s)" % (k.name, lang or "?"), "python": info.get("implementation", k.name)})
     todo = queue.Queue()
-    running = [False]
+    running, SQL = [False], object()
+    begun = threading.Event()  # (the kernel has taken up the code asked of it last)
 
     def interrupt():
         quiet()
-        try:
-            k.interrupt()
-        except Exception:
-            pass
+        asked = running[0]
+        # (One that comes before the kernel has begun is lost, or ends R: it waits.)
+        while not begun.wait(0.1):
+            if running[0] is not asked:
+                return
+        while running[0] is asked:
+            try:
+                k.interrupt()
+            except Exception:
+                return
+            # (Again until a query has stopped: its library may miss one. A
+            # cell's own code would be harmed by a second.)
+            if asked is not SQL:
+                return
+            time.sleep(0.5)
 
     # (Ctrl+C is the kernel's, not the bridge's, which waits for its answer.)
     signal.signal(signal.SIGINT, lambda signum, frame: running[0] and threading.Thread(target=interrupt, daemon=True).start())
@@ -954,7 +1148,7 @@ def jupyter_bridge(target):
                 continue
             if msg.get("op") == "interrupt":
                 if running[0]:
-                    interrupt()
+                    threading.Thread(target=interrupt, daemon=True).start()
             else:
                 todo.put(msg)
         k.close()
@@ -966,6 +1160,7 @@ def jupyter_bridge(target):
         """A cell run: each iopub message of it given to `each`, until the
         kernel is idle again; its reply's content. (IRkernel says nothing of
         what a silent run prints: R's is one only kept out of the history.)"""
+        begun.clear()
         mid = k.request("execute_request", {"code": code, "silent": silent and lang.lower() != "r", "store_history": not silent, "user_expressions": {}, "allow_stdin": False, "stop_on_error": True})
         while True:
             m = k.iopub.get()
@@ -976,6 +1171,8 @@ def jupyter_bridge(target):
             kind, c = m.get("msg_type") or m["header"]["msg_type"], m.get("content", {})
             if kind == "status" and c.get("execution_state") == "idle":
                 break
+            if kind == "stream" or not silent:  # (blit's own code says a line first)
+                begun.set()
             if each:
                 each(kind, c)
         return reply(k, mid)
@@ -993,12 +1190,48 @@ def jupyter_bridge(target):
             raise RuntimeError("".join(err).strip().splitlines()[-1])
         return "".join(out)
 
+    known = []
+
+    def data(op, msg):  # (asked of the kernel's own side of the shared data, given to it once)
+        define, called = DATA_LANGUAGES[lang.lower()]
+        if not known:
+            caught(define)
+            known.append(True)
+        if op in ("share", "sql") and not isinstance(k, Server):
+            msg = dict(msg, into=data_into())
+        out = caught(called(op, json.dumps(msg, ensure_ascii=False)))
+        return json.loads(out[out.index("{"):])
+
+    if lang.lower() not in DATA_LANGUAGES:
+        def data(op, msg):
+            return {"ok": False, "error": "blit does not know data frames in a Jupyter kernel of %s's" % (lang or "another language")}
+
     count = 0
     while True:
         msg = todo.get()
         op, cell = msg.get("op"), msg.get("id", 0)
         try:
-            if op == "run":
+            r = None
+            if op == "run" and "statements" in msg:
+                begun.clear()
+                running[0] = SQL
+                try:
+                    r = {"kind": "SQL", "error": msg["why"]} if msg.get("why") else data("sql", msg)
+                finally:
+                    running[0] = False
+            if r is not None and not r.get("own"):
+                send({"type": "start", "id": cell, "count": -1})
+                for o in sql_outputs(r, msg.get("as")) if r.get("ok") else [sql_error(r)]:
+                    send({"type": "output", "id": cell, "output": o})
+                send(sql_done(msg, r))
+            elif op in DATA_OPS or op.startswith("table_"):
+                send(dict(data(op, msg), type="value", id=cell, op=op))
+            elif op == "value" and lang.lower() in DATA_LANGUAGES and "grid" in (r := data("value", msg)):
+                send(dict(r, type="value", id=cell, expr=msg.get("expr", "")))
+            elif op == "value" and lang.lower() in DATA_LANGUAGES and lang != "python":
+                send({"type": "value", "id": cell, "ok": False, "expr": msg.get("expr", ""), "error": r.get("error") or "not a data frame"})
+            elif op == "run":
+                begun.clear()
                 running[0] = True
                 started = [False]
 
@@ -1382,6 +1615,13 @@ except ImportError:
     pass
 
 
+import types
+
+data = types.ModuleType("blit_data")  # (its own side of the shared data)
+exec(compile(DATA_PYTHON, "<blit_data>", "exec"), data.__dict__)
+data.names = lambda: shell.user_ns if shell is not None else namespace
+
+
 def bundle(value):  # a value's richest forms, as IPython would give them (plain Python: those it says it has)
     data = {"text/plain": repr(value)}
     whole = getattr(type(value), "_repr_mimebundle_", None)  # (its own say of all of them, and their metadata)
@@ -1667,7 +1907,7 @@ def reader():  # what blit asks; when blit has gone, so does this
             msg = json.loads(line)
         except ValueError:
             continue
-        if msg.get("op") in ("run", "value", "doc", "picture", "complete", "vars") or str(msg.get("op", "")).startswith("table_"):
+        if msg.get("op") in ("run", "value", "doc", "picture", "complete", "vars") + DATA_OPS or str(msg.get("op", "")).startswith("table_"):
             todo.put(msg)
         elif msg.get("op") == "interrupt" and running:
             signal.pthread_kill(main_thread, signal.SIGINT)
@@ -1713,185 +1953,6 @@ def table_of(value):
     return None
 
 
-# ------------------------------------------------------------ the grid
-
-grids = {}  # (frames shown in blit's table view, by their ids: their rows, order and figures asked for as they are shown)
-
-
-class Grid:
-    """A DataFrame (or what pandas makes one of) as blit's table view asks
-    of it: its rows a block at a time, filtered and sorted here, found in
-    and counted here; only what is drawn crosses. `view` is the rows shown,
-    as positions in the frame, in their order."""
-
-    def __init__(self, df):
-        import numpy, pandas
-        self.np, self.pd = numpy, pandas
-        self.df = df
-        idx = df.index
-        self.with_index = not (isinstance(idx, pandas.RangeIndex) and idx.start == 0 and idx.step == 1)
-        self.names = (["index" if idx.name is None else str(idx.name)] if self.with_index else []) + [str(c) for c in df.columns]
-        self.view = numpy.arange(len(df))
-
-    def column(self, c):
-        if self.with_index:
-            if c == 0:
-                return self.pd.Series(self.df.index, copy=False)
-            c -= 1
-        return self.df.iloc[:, c].reset_index(drop=True)
-
-    def kind(self, c):
-        k = self.column(c).dtype.kind
-        return "int" if k in "iu" else "float" if k == "f" else "text"
-
-    def text(self, v):
-        try:
-            if self.pd.api.types.is_scalar(v) and self.pd.isna(v):
-                return ""
-        except (TypeError, ValueError):
-            pass
-        return str(v)
-
-    def texts(self, s):  # (a column as text, nulls empty)
-        return s.map(self.text) if s.dtype.kind == "O" else s.astype(str).where(~s.isna(), "")
-
-    def rows(self, start, count):
-        pos = self.view[start:start + count]
-        cols = [self.column(c).iloc[pos] for c in range(len(self.names))]
-        cells = [[self.text(v) for v in col.tolist()] for col in cols]
-        return [list(r) for r in zip(*cells)] if cells else [[] for _ in pos], [int(p) for p in pos]
-
-    def order(self, filters, col, asc, keep):
-        import re
-        np, pd = self.np, self.pd
-        mask = np.ones(len(self.df), dtype=bool)
-        for f in filters:
-            s = self.column(f["col"])
-            op, null = f["op"], s.isna().to_numpy() | (self.texts(s).str.strip().isin(["", "NULL", "null", "NaN", "nan"])).to_numpy()
-            if op == "null":
-                m = null
-            elif op == "notnull":
-                m = ~null
-            elif op == "match":
-                m = self.texts(s).str.contains(f["value"], regex=True, na=False).to_numpy() & ~null
-            else:
-                if f["numeric"]:
-                    x = pd.to_numeric(s, errors="coerce").to_numpy(dtype=float)
-                    num = ~np.isnan(x)
-                    y = np.where(num, x, 0.0)
-                    cmp = np.sign(y - f["num"])
-                    t = self.texts(s).str.strip().to_numpy(dtype=object)
-                    tcmp = np.array([(a > f["value"]) - (a < f["value"]) for a in t], dtype=float) if op in ("eq", "ne") else np.zeros(len(t))
-                    cmp = np.where(num, cmp, tcmp)
-                    if s.dtype.kind in "iu" and re.fullmatch(r"[+-]?\d+", f["value"]):  # (to the last digit: as floats, 64-bit IDs one apart are equal)
-                        whole, n = s.to_numpy(), int(f["value"])
-                        if np.iinfo(whole.dtype).min <= n <= np.iinfo(whole.dtype).max:
-                            cmp = (whole > n).astype(float) - (whole < n)
-                    valid = num if op not in ("eq", "ne") else np.ones(len(t), dtype=bool)
-                else:
-                    t = self.texts(s).str.strip().to_numpy(dtype=object)
-                    v = f["value"]
-                    cmp = np.array([(a > v) - (a < v) for a in t], dtype=float)
-                    valid = np.ones(len(t), dtype=bool)
-                m = valid & {"gt": cmp > 0, "ge": cmp >= 0, "lt": cmp < 0, "le": cmp <= 0, "eq": cmp == 0, "ne": cmp != 0}[op]
-                m = np.where(null, op == "ne", m)
-            mask &= m
-        pos = np.flatnonzero(mask)
-        if col >= 0:
-            s = self.column(col).iloc[pos].reset_index(drop=True)
-            try:
-                by = s.sort_values(kind="stable", ascending=asc, na_position="last").index.to_numpy()
-            except TypeError:
-                by = self.texts(s).sort_values(kind="stable", ascending=asc).index.to_numpy()
-            pos = pos[by]
-        self.view = pos
-        at = np.flatnonzero(pos == keep) if keep >= 0 else []
-        return int(at[0]) if len(at) else -1
-
-    def find(self, start, needle, col, forward):
-        np = self.np
-        case = needle != needle.lower()
-        hit = np.zeros(len(self.view), dtype=bool)
-        for c in ([col] if col >= 0 else range(len(self.names))):
-            t = self.texts(self.column(c).iloc[self.view])
-            hit |= t.str.contains(needle, regex=False, case=case, na=False).to_numpy()
-        at = np.flatnonzero(hit)
-        if not len(at):
-            return -1
-        if forward:
-            after = at[at > start]
-            return int(after[0] if len(after) else at[0])
-        before = at[at < start]
-        return int(before[-1] if len(before) else at[-1])
-
-    def stats(self, col):
-        np, pd = self.np, self.pd
-        s = self.column(col).iloc[self.view]
-        t = self.texts(s).str.strip()
-        null = s.isna() | t.isin(["", "NULL", "null", "NaN", "nan"])
-        out = {"col": col, "count": int(len(s)), "nulls": int(null.sum()), "numeric": self.kind(col) != "text"}
-        kept = t[~null]
-        distinct = kept.nunique()
-        out["distinct"], out["distinct_more"] = int(min(distinct, 100000)), bool(distinct > 100000)
-        if out["numeric"]:
-            x = pd.to_numeric(s[~null], errors="coerce").dropna().to_numpy(dtype=float)
-            if len(x):
-                lo, hi = float(x.min()), float(x.max())
-                out.update(min=lo, max=hi, mean=float(x.mean()), sd=float(x.std(ddof=1)) if len(x) > 1 else 0.0)
-                b = np.minimum(15, ((x - lo) / (hi - lo) * 16).astype(int)) if hi > lo else np.zeros(len(x), dtype=int)
-                out["bins"] = np.bincount(b, minlength=16).tolist()
-        elif len(kept):
-            lens = kept.str.len()
-            out.update(shortest=str(kept.iloc[int(lens.to_numpy().argmin())]), longest=str(kept.iloc[int(lens.to_numpy().argmax())]))
-        return out
-
-
-def frame_of(value):
-    """A value as a DataFrame for the grid, if pandas is there and it is one
-    or can be made one cheaply; else None (it goes as a CSV)."""
-    kind = type(value).__module__.split(".")[0] + "." + type(value).__name__
-    if kind not in ("pandas.DataFrame", "pandas.Series", "polars.DataFrame", "pyarrow.Table", "numpy.ndarray"):
-        return None
-    try:
-        import pandas
-    except ImportError:
-        return None
-    try:
-        if kind == "pandas.DataFrame":
-            return value
-        if kind == "pandas.Series":
-            return value.to_frame()
-        if kind in ("polars.DataFrame", "pyarrow.Table"):
-            return value.to_pandas()
-        if value.ndim in (1, 2):
-            return pandas.DataFrame(value)
-    except Exception:
-        return None
-    return None
-
-
-def table_op(msg):
-    op, of = msg["op"], msg.get("of", 0)
-    out = {"type": "value", "id": msg.get("id", 0), "ok": True}
-    if op == "table_close":
-        grids.pop(of, None)
-        return out
-    g = grids.get(of)
-    if g is None:
-        out.update(ok=False, error="the frame is no longer kept (the kernel restarted?)")
-        return out
-    if op == "table_rows":
-        out["rows"], out["numbers"] = g.rows(int(msg.get("start", 0)), int(msg.get("count", 256)))
-    elif op == "table_order":
-        out["kept"] = g.order(msg.get("filters", []), int(msg.get("col", -1)), bool(msg.get("asc", True)), int(msg.get("keep", -1)))
-        out["rows"] = int(len(g.view))
-    elif op == "table_find":
-        out["found"] = g.find(int(msg.get("from", 0)), msg.get("needle", ""), int(msg.get("col", -1)), bool(msg.get("forward", True)))
-    elif op == "table_stats":
-        out["stats"] = g.stats(int(msg.get("col", 0)))
-    return out
-
-
 def value_table(msg):
     """'Show the value at the cursor': the value written as CSV (up to a
     million rows) where blit reads it; what it is, said."""
@@ -1899,21 +1960,15 @@ def value_table(msg):
     expr = msg.get("expr", "")
     ns = shell.user_ns if shell is not None else namespace
     out = {"type": "value", "id": msg.get("id", 0), "expr": expr}
+    kept = data.call("value", msg)
+    if "grid" in kept or msg.get("path"):  # (a frame: kept here, its rows asked for as they are shown)
+        return dict(out, **kept)
     try:
         value = eval(compile(expr, "<value>", "eval"), ns)
     except BaseException as e:
         out.update(ok=False, error="%s: %s" % (type(e).__name__, e))
         return out
     out["kind"] = type(value).__module__.split(".")[0] + "." + type(value).__name__
-    df = frame_of(value)
-    if df is not None:  # (a frame: kept here, its rows asked for as they are shown)
-        g = Grid(df)
-        gid = msg.get("id", 0)
-        grids[gid] = g
-        while len(grids) > 8:
-            del grids[next(iter(grids))]
-        out.update(ok=True, grid=gid, rows=int(len(df)), columns=[[n, g.kind(c)] for c, n in enumerate(g.names)])
-        return out
     shape = table_of(value)
     if shape is None:
         out.update(ok=False, error="not a table: " + out["kind"], text=repr(value)[:2000])
@@ -2123,11 +2178,11 @@ def picture_of(msg):
 while True:
     msg = todo.get()
     cell = msg.get("id", 0)
-    if msg.get("op") in ("value", "doc", "picture", "complete", "vars") or str(msg.get("op", "")).startswith("table_"):
+    if msg.get("op") in ("value", "doc", "picture", "complete", "vars") + DATA_OPS or str(msg.get("op", "")).startswith("table_"):
         try:
             op = msg.get("op")
-            if op.startswith("table_"):
-                send(table_op(msg))
+            if op in DATA_OPS or op.startswith("table_"):
+                send(dict(data.call(op, dict(msg, into=data_into()) if op == "share" else msg), type="value", id=cell, op=op))
                 continue
             send(doc_of(msg) if op == "doc" else vars_of(msg) if op == "vars" else picture_of(msg) if op == "picture" else complete_of(msg) if op == "complete" else value_table(msg))
         except BaseException as e:
@@ -2137,7 +2192,25 @@ while True:
         os.environ["COLUMNS"] = str(msg["columns"])
     ok = False
     busy.set()
+    data.ran += 1
     ns = shell.user_ns if shell is not None else namespace
+    r = {}
+    if "statements" in msg:  # (a SQL cell; but %%sql is an extension's where one is loaded)
+        try:
+            running = True
+            r = {"kind": "SQL", "error": msg["why"]} if msg.get("why") else data.call("sql", dict(msg, into=data_into()))
+            running = False
+        except BaseException as e:
+            running = False
+            r = {"kind": type(e).__name__, "error": str(e) or type(e).__name__}
+    if r and not r.get("own"):
+        send({"type": "start", "id": cell, "count": -1})
+        for o in sql_outputs(r, msg.get("as")) if r.get("ok") else [sql_error(r)]:
+            send({"type": "output", "id": cell, "output": o})
+        busy.clear()
+        flush_streams()
+        send(sql_done(msg, r))
+        continue
     try:
         stmts = deps_of(msg.get("code", ""), ns)
     except Exception:

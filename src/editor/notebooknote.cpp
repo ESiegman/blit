@@ -118,18 +118,27 @@ std::string with_files(std::string_view source, const json::Value& attachments, 
 struct Spoken {
     std::string word;   // after the fence
     std::string source;
+    bool magic = false;  // (it says so in its first line)
 };
-Spoken spoken(const json::Value& cell, const std::string& source, const std::string& lang) {
+// The words that start a cell of another language's in a Python notebook.
+// (%%sql is blit's own there, but an extension's in a notebook that loads one.)
+constexpr std::pair<std::string_view, std::string_view> kMagics[] = {{"%%bash\n", "bash"}, {"%%sh\n", "bash"}, {"%%sql\n", "sql"}};
+std::string_view magic_of(std::string_view kernel) {
+    const auto it = std::ranges::find(kMagics, kernel, [](const auto& m) { return m.second; });
+    return it == std::end(kMagics) ? std::string_view() : it->first;
+}
+
+Spoken spoken(const json::Value& cell, const std::string& source, const std::string& lang, bool sql_magic) {
     Spoken s{lang, source};
     const json::Value meta = cell["metadata"];
     if (std::string own(meta["blit"]["language"].str()); !note_kernel(own).empty()) {
         s.word = own;
-        if (const std::string magic = "%%" + own; source == magic || source.starts_with(magic + "\n")) s.source = source.substr(std::min(source.size(), magic.size() + 1));
+        if (const std::string magic = "%%" + own; source == magic || source.starts_with(magic + "\n")) s.source = source.substr(std::min(source.size(), magic.size() + 1)), s.magic = true;
     } else if (own = std::string(meta["vscode"]["languageId"].str()); !note_kernel(own).empty()) {
         s.word = own;
     } else if (note_kernel(lang) == "python") {
-        for (const std::string_view magic : {"%%bash\n", "%%sh\n"})
-            if (source.starts_with(magic)) s.word = "bash", s.source = source.substr(magic.size());
+        for (const auto& [magic, word] : kMagics)
+            if (source.starts_with(magic) && (word != "sql" || sql_magic)) s.word = word, s.source = source.substr(magic.size()), s.magic = true;
     }
     return s;
 }
@@ -267,7 +276,7 @@ std::vector<NoteNotebookCell> note_notebook_cells(std::string_view note, std::st
     const std::string kernel = note_kernel(lang);
     for (const NoteRunCell& c : runs) {
         if (c.cell.quote || c.cell.indent) continue;
-        if (c.kernel == kernel || (c.kernel == "bash" && kernel == "python") || !c.said.empty() || second_word_cell(c.cell.info)) code[c.cell.line] = &c;
+        if (c.kernel == kernel || (kernel == "python" && !magic_of(c.kernel).empty()) || !c.said.empty() || second_word_cell(c.cell.info)) code[c.cell.line] = &c;
     }
     std::vector<std::string_view> text;  // (a Markdown cell's lines, so far)
     const auto flush = [&] {
@@ -281,7 +290,7 @@ std::vector<NoteNotebookCell> note_notebook_cells(std::string_view note, std::st
         const u32 at = static_cast<u32>(k);
         if (const auto c = code.find(at); c != code.end()) {
             flush();
-            out.push_back({"code", c->second->code, c->second->kernel, c->second->said});
+            out.push_back({"code", c->second->code, c->second->kernel, c->second->said, second_word_cell(c->second->cell.info)});
             k = std::max<size_t>(c->second->end, k + 1);
             continue;
         }
@@ -334,6 +343,7 @@ bool note_of_notebook(std::string_view text, const std::string& kept, const Note
         note += "\n" + block + "\n";
         line += 2 + static_cast<size_t>(std::ranges::count(block, '\n'));
     };
+    const bool sql_magic = std::ranges::none_of(cells, [](const auto& c) { return c.source.find("load_ext sql") != std::string::npos; });
     bool bare = false;  // (the cell before is Markdown with nothing around it)
     size_t k = 0;
     for (const json::Value c : doc.root()["cells"]) {
@@ -342,10 +352,10 @@ bool note_of_notebook(std::string_view text, const std::string& kept, const Note
             add(fenced("raw", cell.source));
             bare = false;
         } else if (cell.kind == "code") {
-            const Spoken s = spoken(c, cell.source, lang);
+            const Spoken s = spoken(c, cell.source, lang, sql_magic);
             const std::string kernel = note_kernel(s.word), own = note_kernel(lang);
             of[line + 1] = k;
-            add(fenced(s.word + (kernel == own || (kernel == "bash" && own == "python") ? "" : " cell"), s.source));
+            add(fenced(s.word + (kernel == own || s.magic || (own == "python" && kernel == "bash") ? "" : " cell"), s.source));
             bare = false;
         } else {
             const std::string source = with_files(cell.source, c["attachments"], stem, link, &files);
@@ -425,7 +435,7 @@ std::string notebook_of_note(std::string_view note, std::string_view original, c
             p.source = with_attachments(c.source, read_picture, &p.attachments, lost);
         }
         if (c.kind != "code") continue;
-        if (!p.same && c.lang == "bash" && kernel == "python") p.source = "%%bash\n" + c.source;
+        if (!p.same && !c.marked && kernel == "python") p.source = std::string(magic_of(c.lang)) + c.source;
         if (c.lang != kernel) {
             json::Writer w;
             w.begin_object().key("blit").begin_object().member("language", c.lang).end_object().key("vscode").begin_object().member("languageId", c.lang == "bash" ? "shellscript" : c.lang).end_object().end_object();
