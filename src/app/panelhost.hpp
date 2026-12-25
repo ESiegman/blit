@@ -86,6 +86,10 @@ public:
     // was) at byte `col` of it (false: the tab is closed).
     virtual Doc* view_open(u64* id, const char* title) = 0;
     virtual bool view_fill(u64 id, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col) = 0;
+    // One that only grows (a console's): its text from line `from` on
+    // replaced by this, the lines before left as they are (false: it has
+    // not that many, so it is to be filled whole).
+    virtual bool view_tail(u64 id, u64 from, const std::string& text, const std::vector<u32>& off, const std::vector<u8>& style, i64 line, u64 col) = 0;
     // Whether a tab is open, whether it is the one in front.
     virtual bool tab_open(u64 id) = 0;
     virtual bool tab_in_front(u64 id) = 0;

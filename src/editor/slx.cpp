@@ -121,17 +121,22 @@ SlxModel slx_from_parts(const std::map<std::string, std::string>& parts, const s
     return m;
 }
 
-bool slx_read(std::string bytes, const std::string& name, SlxModel* out, std::string* why) {
+bool slx_read(std::string bytes, const std::string& name, SlxModel* out, std::string* why, u64 most) {
     Archive a;
     if (!archive_read(std::move(bytes), "model.zip", &a, why)) {
         *why = "not a Simulink model (" + *why + ")";
         return false;
     }
     std::map<std::string, std::string> parts;
+    u64 left = most;
+    const auto too_large = [&] { return *why = "a Simulink model with more than " + std::to_string(most >> 20) + " MB of XML in it", false; };
     for (const ArchiveEntry& e : a.entries) {
         if (e.dir || !e.path.starts_with("simulink/") || !e.path.ends_with(".xml")) continue;
         std::string xml;
+        if (e.size > left) return too_large();
         if (!archive_take(a, e, &xml, why)) return false;
+        if (xml.size() > left) return too_large();
+        left -= xml.size();
         parts[e.path] = std::move(xml);
     }
     if (!parts.contains("simulink/blockdiagram.xml")) {

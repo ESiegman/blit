@@ -635,34 +635,6 @@ if exist(part, 'dir') == 7
     [~] = rmdir(part);  % (only if empty: another run's may be in it)
 end
 end
-
-% The figure as a PNG, w by h of the tab's pixels: print, which lays it out
-% at that size; but a figure with a 3-D view or transforms (the Robotics
-% Toolbox's show(robot), view(2) over a 3-D scene) as it is rendered
-% (getframe), as print left the robot's links out and the view as it was.
-function picture(f, png, w, h, scale, ppi)
-rendered = false;
-ax = findobj(f, 'Type', 'axes');
-for i = 1:numel(ax)
-    [az, el] = view(ax(i));
-    if el ~= 90 || az ~= 0 || ~isempty(findobj(ax(i), 'Type', 'hgtransform')) || ~isempty(findobj(ax(i), 'Type', 'light'))
-        rendered = true;
-    end
-end
-if rendered
-    try
-        u = f.Units;
-        f.Units = 'pixels';
-        f.Position(3:4) = [w h] / scale;
-        f.Units = u;
-        frame = getframe(f);
-        imwrite(frame.cdata, png);
-        return
-    catch
-    end
-end
-print(f, png, '-dpng', sprintf('-r%d', round(ppi * scale)));
-end
 )M";
 
 // blit_profile: what Record runs after a MATLAB run configuration's
@@ -708,7 +680,8 @@ void PlotsFeature::matlab_helpers() {
     const std::string dir = cache_dir() + "/matlab";
     std::string err, had;
     if (!fs_mkdirs(dir, &err)) return;
-    if ((!fs_read(dir + "/blit_figures.m", &had) || had != kBlitFigures) && !fs_write(dir + "/blit_figures.m", kBlitFigures, &err)) status_.notify("Cannot write " + dir + "/blit_figures.m: " + err, 1);
+    const std::string figures = kBlitFigures + std::string(matlab_picture_function());
+    if ((!fs_read(dir + "/blit_figures.m", &had) || had != figures) && !fs_write(dir + "/blit_figures.m", figures, &err)) status_.notify("Cannot write " + dir + "/blit_figures.m: " + err, 1);
     if ((!fs_read(dir + "/blit_profile.m", &had) || had != kBlitProfile) && !fs_write(dir + "/blit_profile.m", kBlitProfile, &err)) status_.notify("Cannot write " + dir + "/blit_profile.m: " + err, 1);  // (Record's: profile.cpp)
     if ((!fs_read(dir + "/blit_session.m", &had) || had != matlab_session_helper()) && !fs_write(dir + "/blit_session.m", matlab_session_helper(), &err))
         status_.notify("Cannot write " + dir + "/blit_session.m: " + err, 1);  // (the MATLAB kept at its prompt, and the debug adapter's)

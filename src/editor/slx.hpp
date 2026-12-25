@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+#include "common.hpp"
+
 namespace blit {
 
 bool is_slx_path(std::string_view path);
@@ -39,6 +41,6 @@ struct SlxModel {
 // From the model's parts (their path in the zip, their XML).
 SlxModel slx_from_parts(const std::map<std::string, std::string>& parts, const std::string& name);
 // From its bytes; false, and why, if it is not one.
-bool slx_read(std::string bytes, const std::string& name, SlxModel* out, std::string* why);
+bool slx_read(std::string bytes, const std::string& name, SlxModel* out, std::string* why, u64 most = 256u << 20);
 
 }  // namespace blit

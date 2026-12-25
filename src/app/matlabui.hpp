@@ -48,6 +48,7 @@ struct MatlabFeature::MatlabUi {
     std::string there;
     std::string far_host, far_program = "?";  // (that machine's MATLAB, as looked for there: "" none; "?" not looked for yet)
     bool far_looking = false;
+    u64 far_again_ns = 0;  // (it could not be looked for: not again before this, unless something is asked)
     Jobs jobs;
     u64 job = 0;
     std::shared_ptr<Shared> shared = std::make_shared<Shared>();
@@ -105,6 +106,7 @@ struct MatlabFeature::MatlabUi {
     };
     u64 doc = 0;
     std::vector<Said> lines;
+    size_t filled = 0;  // how many of them its tab has (0: all of it is to be made again)
     static constexpr std::string_view kStartingNote = " (starting: what is typed runs once it is ready)";  // (after the first line's name while it starts; gone once it is ready)
     std::string input;
     size_t cur = 0;

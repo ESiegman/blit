@@ -254,6 +254,10 @@ def test_figures(t):
     t.check("the run's figure, in the Plots tab", got, "1 plots >Figure 1: waves")
     helper = [os.path.join(r, f) for r, _, fs in os.walk(t.path("cache")) for f in fs if f == "blit_figures.m"]
     t.check("(blit_figures.m, written into blit's cache)", [h.replace(t.dir, "@") for h in helper], ["@/cache/matlab/blit_figures.m"])
+    # Its picture saved: by its title, less what no file's name can hold.
+    t.write("p/waves.title", "Speed (m/s): a\\b")
+    run(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;buildwait;plotswait:1;frame;command:Export the figure;frame;key:Return;frame" % P, P + "/waves.m")
+    t.check("saved by a title with slashes", os.path.exists(t.path("p/Speed (m_s)_ a_b.png")), True)
 
 
 def test_checks(t):
@@ -357,6 +361,31 @@ def test_command_window(t):
     heads = [l.split(" | ")[1].replace(t.dir, "@") for l in out if l.startswith(">")][-2:]
     t.check("the first line: starting, then not once it is ready", heads, [
         "~MATLAB R2099a, in @/MATLAB/R2099a (starting: what is typed runs once it is ready)", "~MATLAB R2099a, in @/MATLAB/R2099a"])
+
+
+def test_command_window_kept(t):
+    # clc and what follows it on its line; output that comes while text above
+    # is selected goes after it, the selection as it was; what it is to stop
+    # on said again to a MATLAB started anew; and a Ctrl+C that ended MATLAB
+    # is no reason to end the next one five seconds later.
+    setup(t)
+    P = project(t)
+    t.write("p/inner.m", "function z = inner(a)\n  error('bad value %d', a);\nend\n")
+    lines = t.path("lines.log")
+    begun = "workdir:%s;frame;command:Open the MATLAB command window;matlabwait;" % P
+    got = session(t, begun + "matlabcmd:x = 1;matlabanswered;matlabcmd:clc, y = 2;matlabanswered;matlabconsole;matlabcmd:clc;frame;matlabconsole;matlabcmd:clcx = 3;matlabanswered;matlabconsole", P + "/main.m")
+    t.check("clc, and the rest; clc alone; a name that starts with it", got[-3:], [">> | y = |  |      2 |  | > ", ">> | > ", ">> | >> clcx = 3 | clcx = |  |      3 |  | > "])
+    got = session(t, begun + "matlabcmd:x = 1:3;matlabanswered;matlabcmd:pause(1), late = 4;filewait:%s|pausing;frame;lua:blit.set_cursor(2, 1);key:shift+Down;frame;seldump;"
+                  "matlabanswered;frame;seldump;dump;matlabconsole;docdump:12" % lines, P + "/main.m", env={"FAKE_MATLAB_LINES": lines})
+    j = " / ".join(got)
+    t.check("output under a selection: the selection as it was", [l for l in got if l.startswith("[>> x")], ["[>> x = 1:3 / ]"] * 2)
+    t.check("the output in the tab, as the window has it", [l.strip() for l in got if l.strip()][-3:], ["late =", "4", ">>"])
+    got = session(t, begun + "command:MATLAB: stop on errors;matlabanswered;command:Restart MATLAB;matlabwait;matlabanswered;matlabcmd:inner(1);matlabanswered;frame;matlabdump", P + "/main.m")
+    t.check("started again: it still stops at an error", got[-1], "matlab: ready (blit's) K>> inner (line 2)")
+    os.remove(lines)
+    got = session(t, begun + "matlabcmd:pause(20);filewait:%s|pausing;key:ctrl+c;matlabwait:none;matlabcmd:z = 5;matlabanswered;wait:6000;frame;matlabcmd:z;matlabanswered;matlabconsole" % lines, P + "/main.m",
+                  env={"FAKE_MATLAB_LINES": lines, "FAKE_MATLAB_INT": "ends"})
+    t.check("ended by Ctrl+C: the next one stays", (got[-1].count("its workspace is gone"), ">> z | ans = |  |      5 |  | > " in got[-1]), (1, True))
 
 
 def test_sections_in_place(t):
@@ -509,6 +538,9 @@ def test_code_into_a_firmware(t):
         idf = "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(hello)\n"
         said, text = copied("idf", idf, "makes no target")
         t.check("none: left as it was, and said", ("makes no target" in said, text == idf), (True, True))
+        b("toastclick;open:%s/fir.m;frame;command:Generate C from the MATLAB function (MATLAB Coder)…;key:Return;key:Return;matlabanswered;frame" % P)
+        t.check("each kind in a folder of its own", [os.path.exists(t.path("p/codegen/%s/fir/fir.c" % k)) for k in ("ert", "lib")], [True, True])
+        b("key:Escape;open:%s/fir.m;frame;command:Generate C from the MATLAB function (MATLAB Coder)…;key:Return;key:Down;key:Return;matlabanswered;frame" % P)
         said, text = copied("two", "add_executable(app a.c)\nadd_executable(boot b.c)\n", "to boot", "messagewait:Generated;key:Down;key:Return;frame;")
         t.check("several: the one chosen", "target_sources(boot PRIVATE" in text, True)
     finally:
@@ -580,6 +612,9 @@ def test_session_figures(t):
         b("command:Export the figure;frame;key:Return;frame;key:Return;matlabanswered")
         t.check("exported: MATLAB's PNG, as the preset's size", open(t.path("p/Figure 1.png"), "rb").read()[16:24] if os.path.exists(t.path("p/Figure 1.png")) else b"",
                 struct.pack(">II", 800, 600))
+        b("toastclick;frame;command:Open the MATLAB command window;frame;matlabcmd:figure;matlabcmd:plot([0 1], [0 1]);matlabcmd:title('Speed (m/s)');matlabanswered;plotswait:2;frame;frame")
+        b("command:Export the figure;frame;key:Return;frame;key:Return;matlabanswered")
+        t.check("one whose title no file can have", os.path.exists(t.path("p/Speed (m_s).png")), True)
     finally:
         b.close()
 
@@ -673,6 +708,8 @@ def test_toolbox_and_what_it_needs(t):
     j = " / ".join(got)
     t.check("said", "run_it.m needs 2 other files and 1 toolbox" in j or "run_it.m needs 3 other files and 1 toolbox" in j, True)
     t.check("the page: the toolbox, the project's files", "Signal Processing Toolbox" in j and "filt.m" in j and "solve.m" in j, True)
+    got = session(t, "workdir:%s;frame;matlabwait;text:x;command:Show what the MATLAB function needs (files and toolboxes);frame;toastdump" % P, P + "/run_it.m")
+    t.check("not saved: asked to be", "Save the file first: MATLAB reads it to say what it needs" in got[-1], True)
 
 
 def slx(t, name, parts):
@@ -979,6 +1016,22 @@ def test_debugged_by_matlab(t):
         "eval(blit_session('eval', 'run')); blit_session('done', 0);", "dbup", "dbstep", "dbcont", "dbcont", "exit"])
 
 
+
+
+def test_debug_console_stops(t):
+    # A line of the debug console that reaches a breakpoint: MATLAB stops in
+    # it, and the line is answered then, saying so; the frames are those of
+    # where it stopped, and going on ends the line, back where it was.
+    setup(t)
+    P = project(t)
+    t.write("p/dbg.m", "function y = dbg(x)\n  a = x * 2;\n  y = a;\nend\n")
+    t.write("p/other.m", "function z = other(a)\n  b = a + 1;\n  z = b;\nend\n")
+    t.write("p/.blit/run.json", '{ "configurations": [ { "name": "solve it", "matlab": "dbg(1);" } ] }\n')
+    got = [re.sub(r"^blit: ", "", l) for l in t.once("workdir:%s;frame;buildsettle;open:%s/other.m;break:2;open:%s/dbg.m;break:3;command:Start or continue debugging;debugwait:stopped;frame;debugdump;"
+                                                       "key:cmd+alt+y;text:other(5);key:Return;debugwait:answers;debugwait:stopped;frame;debugdump;docdump:12" % (P, P, P), P + "/main.m", size="1400x800")]
+    dumps = [l for l in got if l.startswith("stopped (")]
+    t.check("stopped in dbg, then in other", [re.sub(r"; output: .*", "", l) for l in dumps], ["stopped (breakpoint); stack: dbg@3; vars: x=1 a=2", "stopped (breakpoint); stack: other@2 dbg@3; vars: a=5"])
+    t.check("the line answered", any("stopped in it" in l for l in got), True)
 
 
 def test_failure_values(t):
