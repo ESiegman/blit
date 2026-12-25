@@ -535,6 +535,7 @@ target_sources(blit PRIVATE
   notelive.cpp
   notesdb.cpp
   notesindex.cpp
+  noteoutline.cpp
   noteplan.cpp
   noteprops.cpp
   notequery.cpp
@@ -544,6 +545,7 @@ target_sources(blit PRIVATE
   notetasks.cpp
   kanban.cpp
   notetemplate.cpp
+  noteview.cpp
   notify.cpp
   omniprobe.cpp
   gpurace.cpp

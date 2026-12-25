@@ -32,6 +32,7 @@
 #include "appnoteshere.hpp"
 #include "appnotemove.hpp"
 #include "appnoteplan.hpp"
+#include "appnotetable.hpp"
 #include "apppicturelink.hpp"
 #include "appnotecards.hpp"
 #include "appnotes.hpp"
@@ -74,6 +75,8 @@ BLIT_COMMANDS(Docs, 1500) {
         if (opt_.notes) panel_show_named("Tasks");  // (the Notes window's; a code window's: a list to choose from)
         else notes().tasks();
     });
+    cmds.own("Show notes as a table\xE2\x80\xA6", {}, [this] { note_tables().choose(); });
+    cmds.own("Show this note's outline as a table", {}, [this] { note_tables().outline(); }).needs |= kNeedText;
     cmds.own("Show the tasks on a time grid", {}, [this] { note_plan().open(); });
     cmds.own("Move the task or section to another note\xE2\x80\xA6", {}, [this] { note_moves().here(false); }).needs |= kNeedText;
     cmds.own("Archive the task or section", {}, [this] { note_moves().here(true); }).needs |= kNeedText;

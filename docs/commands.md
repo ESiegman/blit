@@ -1067,6 +1067,8 @@ are show.
 | Open the daily note before | `\N[` |  |  | Opens the nearest daily note before the one in front. |
 | Open the daily note after | `\N]` |  |  | Opens the nearest daily note after the one in front. |
 | Show the open tasks in notes… | `\Na` |  |  | Lists every task not yet ticked in all notes, by when it is due. |
+| Show notes as a table… | `\NV` |  |  | Lists notes, tasks or headings with their properties in columns, to sort, filter, group and change there. |
+| Show this note's outline as a table | `\NU` |  |  | Lists the note's headings with their properties in columns, to change there. |
 | Show the tasks on a time grid | `\NG` |  |  | Shows the notes' tasks by day and hour, a week side by side. |
 | Move the task or section to another note… | `\Ns` |  |  | Moves what is at the cursor to a note you pick, and mends the links to it. |
 | Archive the task or section | `\Nz` |  |  | Moves what is at the cursor to the note's archive, and mends the links to it. |

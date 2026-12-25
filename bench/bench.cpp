@@ -11,6 +11,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <filesystem>
+#include <future>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -1077,6 +1078,21 @@ int notes(const char* top, int n) {
             best = std::min(best, ms_since(t0));
         }
         emit(dir.c_str(), ("notes_query_ms " + std::string(name)).c_str(), "ms", best);
+    }
+    // All of them as a table: its columns chosen, every row with its cells.
+    for (int first = 1; first >= 0; --first) {
+        double best = 1e30;
+        for (int k = 0; k < 3; ++k) {
+            std::promise<size_t> rows;
+            t0 = now_ns();
+            ix.query([&](NotesAll* all) {
+                const NoteQueryAsk ask{"notes:\nsort: rating down\nshow: rating, year, status, tags\n", "a.md", nullptr, "2026-06-01", 100'000, true};
+                rows.set_value(first ? note_query_shows(all, {"notes:\n", "a.md", nullptr, "2026-06-01"}).size() : note_query_ask(all, ask).rows.size());
+            });
+            if (!rows.get_future().get()) std::fprintf(stderr, "a table with no rows\n");
+            best = std::min(best, ms_since(t0));
+        }
+        emit(dir.c_str(), first ? "notes_table_columns_ms" : "notes_table_ms", "ms", best);
     }
     // Links between them: the names read, one completed, what links to a
     // note and what only names it, and what a rename finds to change.
