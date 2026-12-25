@@ -1547,8 +1547,8 @@ if(BLIT_DEV)
   add_executable(blit_poweractivity_test tests/poweractivity_test.cpp src/editor/poweractivity.cpp src/editor/saif.cpp src/editor/fpgaresults.cpp src/editor/tclread.cpp src/editor/tclsession.cpp)
   target_link_libraries(blit_poweractivity_test PRIVATE blit_core)
   add_test(NAME poweractivity COMMAND blit_poweractivity_test ${CMAKE_SOURCE_DIR}/tests/power)
-  # Chip flows' runs, LibreLane's and OpenROAD-flow-scripts', read: their stages, a failure's cause, their paths and layouts (tests/asicflows_test.cpp).
-  add_executable(blit_asicflows_test tests/asicflows_test.cpp src/editor/asicflow.cpp src/editor/asiclibrelane.cpp src/editor/asicorfs.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandef.cpp src/editor/timingpaths.cpp src/editor/fpgaresults.cpp src/editor/simrun.cpp src/editor/engine.cpp)
+  # Chip flows' runs, LibreLane's, OpenROAD-flow-scripts' and SiliconCompiler's, read: their stages, a failure's cause, their paths and layouts (tests/asicflows_test.cpp).
+  add_executable(blit_asicflows_test tests/asicflows_test.cpp src/editor/asicflow.cpp src/editor/asiclibrelane.cpp src/editor/asicorfs.cpp src/editor/asicsiliconcompiler.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandef.cpp src/editor/timingpaths.cpp src/editor/fpgaresults.cpp src/editor/simrun.cpp src/editor/engine.cpp)
   target_link_libraries(blit_asicflows_test PRIVATE blit_core)
   add_test(NAME asicflows COMMAND blit_asicflows_test ${CMAKE_SOURCE_DIR}/tests/asicflow)
   # A vendor's netlist read into one form: EDIF, a checkpoint, structural Verilog (tests/vendornet_test.cpp).

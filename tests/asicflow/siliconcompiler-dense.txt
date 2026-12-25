@@ -1,0 +1,849 @@
+==> cleanup.clean/0/cleanup.clean.log
+[INFO ODB-0227] LEF file: /cache/.sc/cache/dataroot/lambdapdk-v0.2.24-ae418d5b9b196ca4/lambdapdk/sky130/base/apr/sky130_fd_sc.tlef, created 14 layers, 25 vias
+[INFO ODB-0227] LEF file: /cache/.sc/cache/dataroot/lambdapdk-v0.2.24-ae418d5b9b196ca4/lambdapdk/sky130/libs/sky130hd/lef/sky130_fd_sc_hd_merged.lef, created 437 library cells
+==> cleanup.clean/0/reports/metrics.json
+{
+"run__flow__platform__time_units": "1ns",
+"sc__metric__timing__setup__ws": -7.43445,
+"sc__metric__timing__setup__tns": -90.075,
+"sc__metric__timing__drv__floating__nets": 0,
+"sc__metric__timing__drv__floating__pins": 0,
+"sc__metric__timing__drv__overdriven__nets": 0,
+"sc__metric__timing__drv__overdriven__nets_parallel": 0,
+"sc__metric__timing__clocks": 1,
+"sc__metric__design__logic__depth": 29,
+"sc__metric__power__internal__total": 0.00026671,
+"sc__metric__power__switching__total": 4.57354e-05,
+"sc__metric__power__leakage__total": 1.20347e-09,
+"sc__metric__power__total": 0.000312447,
+"sc__metric__design__io": 39,
+"sc__metric__design__nets": 450,
+"sc__metric__design__die__area": 0,
+"sc__metric__design__core__area": 0,
+"sc__metric__design__instance__count": 429,
+"sc__metric__design__instance__area": 3524.63,
+"sc__metric__design__instance__count__stdcell": 429,
+"sc__metric__design__instance__area__stdcell": 3524.63,
+"sc__metric__design__instance__count__macros": 0,
+"sc__metric__design__instance__area__macros": 0,
+"sc__metric__design__instance__count__padcells": 0,
+"sc__metric__design__instance__area__padcells": 0,
+"sc__metric__design__instance__count__cover": 0,
+"sc__metric__design__instance__area__cover": 0,
+"sc__metric__design__rows": 0,
+"sc__metric__design__sites": 0,
+"sc__metric__timing__unconstrained": 0
+}
+==> cleanup.clean/0/sc_cleanup.clean_0.log
+| INFO     | job0 | cleanup.clean        | 0 | Finished task in 2.57s
+==> elaborate/0/elaborate.log
+
+==> elaborate/0/sc_elaborate_0.log
+| INFO     | job0 | elaborate            | 0 | Finished task in 0.09s
+==> floorplan.init/0/floorplan.init.log
+
+==> floorplan.init/0/reports/metrics.json
+{
+"run__flow__platform__time_units": "1ns",
+"sc__metric__timing__setup__ws": -7.43445,
+"sc__metric__timing__setup__tns": -90.075,
+"sc__metric__timing__drv__floating__nets": 0,
+"sc__metric__timing__drv__floating__pins": 0,
+"sc__metric__timing__drv__overdriven__nets": 0,
+"sc__metric__timing__drv__overdriven__nets_parallel": 0,
+"sc__metric__timing__clocks": 1,
+"sc__metric__design__logic__depth": 29,
+"sc__metric__power__internal__total": 0.00026671,
+"sc__metric__power__switching__total": 4.57354e-05,
+"sc__metric__power__leakage__total": 1.20347e-09,
+"sc__metric__power__total": 0.000312447,
+"sc__metric__design__io": 39,
+"sc__metric__design__nets": 450,
+"sc__metric__design__die__area": 3840.28,
+"sc__metric__design__core__area": 3389.5,
+"sc__metric__design__instance__count": 429,
+"sc__metric__design__instance__area": 3524.63,
+"sc__metric__design__instance__count__stdcell": 429,
+"sc__metric__design__instance__area__stdcell": 3524.63,
+"sc__metric__design__instance__count__macros": 0,
+"sc__metric__design__instance__area__macros": 0,
+"sc__metric__design__instance__count__padcells": 0,
+"sc__metric__design__instance__area__padcells": 0,
+"sc__metric__design__instance__count__cover": 0,
+"sc__metric__design__instance__area__cover": 0,
+"sc__metric__design__instance__utilization": 1.03987,
+"sc__metric__design__instance__utilization__stdcell": 1.03987,
+"sc__metric__design__rows": 21,
+"sc__metric__design__sites": 2709,
+"sc__metric__timing__unconstrained": 0
+}
+==> floorplan.init/0/sc_floorplan.init_0.log
+| INFO     | job0 | floorplan.init       | 0 | Finished task in 2.69s
+==> floorplan.macro_placement/0/sc_floorplan.macro_placement_0.log
+| INFO     | job0 | floorplan.macro_p... | 0 | Finished task in 0.07s
+==> floorplan.pin_placement/0/floorplan.pin_placement.log
+[ERROR GPL-0301] Utilization 113.018 % exceeds 100%.
+==> floorplan.pin_placement/0/reports/metrics.json
+{
+"run__flow__platform__time_units": "1ns"
+}
+==> floorplan.pin_placement/0/sc_floorplan.pin_placement_0.log
+| ERROR    | job0 | floorplan.pin_pla... | 0 | 65: [ERROR GPL-0301] Utilization 113.018 % exceeds 100%.
+| INFO     | job0 | floorplan.pin_pla... | 0 | Finished task in 2.16s
+| ERROR    | job0 | floorplan.pin_pla... | 0 | openroad/pin_placement reported 1 errors during floorplan.pin_placement/0
+| ERROR    | job0 | floorplan.pin_pla... | 0 | Halting floorplan.pin_placement/0 due to errors.
+| ERROR    | job0 | floorplan.pin_pla... | 0 | To generate a testcase, run: sc-issue -cfg build/mac/job0/floorplan.pin_placement/0/outputs/mac.pkg.json
+==> floorplan.power_grid/0/floorplan.power_grid.log
+
+==> floorplan.power_grid/0/reports/metrics.json
+{
+"run__flow__platform__time_units": "1ns",
+"sc__metric__timing__drv__floating__nets": 0,
+"sc__metric__timing__drv__floating__pins": 0,
+"sc__metric__timing__drv__overdriven__nets": 0,
+"sc__metric__timing__drv__overdriven__nets_parallel": 0,
+"sc__metric__timing__clocks": 1,
+"sc__metric__design__io": 41,
+"sc__metric__design__nets": 450,
+"sc__metric__design__die__area": 3840.28,
+"sc__metric__design__core__area": 3389.5,
+"sc__metric__design__instance__count": 475,
+"sc__metric__design__instance__area": 3582.19,
+"sc__metric__design__instance__count__stdcell": 475,
+"sc__metric__design__instance__area__stdcell": 3582.19,
+"sc__metric__design__instance__count__macros": 0,
+"sc__metric__design__instance__area__macros": 0,
+"sc__metric__design__instance__count__padcells": 0,
+"sc__metric__design__instance__area__padcells": 0,
+"sc__metric__design__instance__count__cover": 0,
+"sc__metric__design__instance__area__cover": 0,
+"sc__metric__design__instance__utilization": 1.05685,
+"sc__metric__design__instance__utilization__stdcell": 1.05685,
+"sc__metric__design__rows": 21,
+"sc__metric__design__sites": 2709
+}
+==> floorplan.power_grid/0/sc_floorplan.power_grid_0.log
+| INFO     | job0 | floorplan.power_grid | 0 | Finished task in 2.76s
+==> floorplan.tapcell/0/floorplan.tapcell.log
+
+==> floorplan.tapcell/0/reports/metrics.json
+{
+"run__flow__platform__time_units": "1ns",
+"sc__metric__timing__drv__floating__nets": 0,
+"sc__metric__timing__drv__floating__pins": 0,
+"sc__metric__timing__drv__overdriven__nets": 0,
+"sc__metric__timing__drv__overdriven__nets_parallel": 0,
+"sc__metric__timing__clocks": 1,
+"sc__metric__design__io": 39,
+"sc__metric__design__nets": 450,
+"sc__metric__design__die__area": 3840.28,
+"sc__metric__design__core__area": 3389.5,
+"sc__metric__design__instance__count": 475,
+"sc__metric__design__instance__area": 3582.19,
+"sc__metric__design__instance__count__stdcell": 475,
+"sc__metric__design__instance__area__stdcell": 3582.19,
+"sc__metric__design__instance__count__macros": 0,
+"sc__metric__design__instance__area__macros": 0,
+"sc__metric__design__instance__count__padcells": 0,
+"sc__metric__design__instance__area__padcells": 0,
+"sc__metric__design__instance__count__cover": 0,
+"sc__metric__design__instance__area__cover": 0,
+"sc__metric__design__instance__utilization": 1.05685,
+"sc__metric__design__instance__utilization__stdcell": 1.05685,
+"sc__metric__design__rows": 21,
+"sc__metric__design__sites": 2709
+}
+==> floorplan.tapcell/0/sc_floorplan.tapcell_0.log
+| INFO     | job0 | floorplan.tapcell    | 0 | Finished task in 3.14s
+==> job.log
+| INFO     | Checking manifest before running.
+| INFO     | Setting up node elaborate/0 with slang/elaborate
+| INFO     | Setting up node synthesis/0 with yosys/syn_asic
+| INFO     | Setting up node cleanup.clean/0 with openroad/cleanup_synth
+| INFO     | Setting up node synthesis.timing/0 with opensta/timing
+| INFO     | Setting up node floorplan.init/0 with openroad/init_floorplan
+| INFO     | Setting up node floorplan.macro_placement/0 with openroad/macro_placement
+| INFO     | Setting up node floorplan.tapcell/0 with openroad/endcap_tapcell_insertion
+| INFO     | Setting up node floorplan.power_grid/0 with openroad/power_grid
+| INFO     | Setting up node floorplan.pin_placement/0 with openroad/pin_placement
+| INFO     | Setting up node place.global/0 with openroad/global_placement
+| INFO     | Setting up node place.repair_design/0 with openroad/repair_design
+| INFO     | Setting up node place.detailed/0 with openroad/detailed_placement
+| INFO     | Setting up node cts.clock_tree_synthesis/0 with openroad/clock_tree_synthesis
+| INFO     | Setting up node cts.repair_timing/0 with openroad/repair_timing
+| INFO     | Setting up node cts.fillcell/0 with openroad/fillercell_insertion
+| INFO     | Setting up node route.global/0 with openroad/global_route
+| INFO     | Setting up node route.repair_timing/0 with openroad/post_route_repair_timing
+| INFO     | Setting up node route.antenna_repair/0 with openroad/antenna_repair
+| INFO     | Setting up node route.detailed/0 with openroad/detailed_route
+| INFO     | Setting up node route.detailed_antenna_repair/0 with openroad/detailed_route_antenna_repair
+| INFO     | Setting up node dfm.metal_fill/0 with openroad/fillmetal_insertion
+| INFO     | Setting up node write.gds/0 with klayout/export
+| INFO     | Setting up node write.views/0 with openroad/write_data
+| INFO     | Tool 'openroad' found with version '26Q4' in directory '/foss/tools/openroad-librelane/bin'
+| INFO     | Tool 'yosys' found with version '0.71' in directory '/foss/tools/bin'
+| INFO     | Tool 'sta' found with version '3.1.0' in directory '/foss/tools/openroad-librelane/bin'
+| INFO     | Tool 'klayout' found with version '0.30.14' in directory '/foss/tools/klayout'
+| INFO     | Found mac [library,mac] data at /work
+| INFO     | Found lambdapdk [library,sky130hd] data at /cache/.sc/cache/dataroot/lambdapdk-v0.2.24-ae418d5b9b196ca4
+| INFO     | Found openroad-ref [tool,openroad,task,cleanup_synth] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/openroad
+| INFO     | Found siliconcompiler [tool,openroad,task,cleanup_synth] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler
+| INFO     | Found siliconcompiler-yosys [tool,yosys,task,syn_asic] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/yosys
+| INFO     | Found refdir-root [tool,opensta,task,timing] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/opensta
+| INFO     | Found refdir [tool,klayout,task,export] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/klayout
+| INFO     | job0 | elaborate            | 0 | Running in /work/build/mac/job0/elaborate/0
+| INFO     | job0 | elaborate            | 0 | runtime arguments: --single-unit --threads 4 /work/mac.v --top mac --allow-use-before-declare --ignore-unknown-modules -Weverything
+| INFO     | job0 | elaborate            | 0 | Number of errors: 0
+| INFO     | job0 | elaborate            | 0 | Number of warnings: 1
+| INFO     | job0 | elaborate            | 0 | Finished task in 0.09s
+| INFO     | job0 | synthesis            | 0 | Running in /work/build/mac/job0/synthesis/0
+| INFO     | job0 | synthesis            | 0 | Opening file for replace: /cache/.sc/cache/dataroot/lambdapdk-v0.2.24-ae418d5b9b196ca4/lambdapdk/sky130/libs/sky130hd/nldm/sky130_fd_sc_hd__ss_n40C_1v40.lib.gz
+| INFO     | job0 | synthesis            | 0 | Tool 'yosys' found with version '0.71' in directory '/foss/tools/bin'
+| INFO     | job0 | synthesis            | 0 | Found sc-common [tool,openroad,task,init_floorplan] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/_common
+| INFO     | job0 | synthesis            | 0 | yosys -c /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/yosys/scripts/sc_synth_asic.tcl
+| INFO     | job0 | synthesis            | 0 | Number of errors: 0
+| INFO     | job0 | synthesis            | 0 | Number of warnings: 9
+| INFO     | job0 | synthesis            | 0 | Finished task in 3.08s
+| INFO     | job0 | cleanup.clean        | 0 | Running in /work/build/mac/job0/cleanup.clean/0
+| INFO     | job0 | cleanup.clean        | 0 | Tool 'openroad' found with version '26Q4' in directory '/foss/tools/openroad-librelane/bin'
+| INFO     | job0 | cleanup.clean        | 0 | openroad /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/openroad/scripts/apr/sc_cleanup_synth.tcl -no_init -threads 4 -metrics reports/metrics.json -exit
+| INFO     | job0 | cleanup.clean        | 0 | Number of errors: 0
+| INFO     | job0 | cleanup.clean        | 0 | Number of warnings: 1
+| INFO     | job0 | cleanup.clean        | 0 | Finished task in 2.57s
+| INFO     | job0 | synthesis.timing     | 0 | Running in /work/build/mac/job0/synthesis.timing/0
+| INFO     | job0 | synthesis.timing     | 0 | Tool 'sta' found with version '3.1.0' in directory '/foss/tools/openroad-librelane/bin'
+| INFO     | job0 | synthesis.timing     | 0 | sta /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/opensta/scripts/sc_timing.tcl -no_init -threads 4 -exit
+| INFO     | job0 | synthesis.timing     | 0 | Number of errors: 0
+| INFO     | job0 | synthesis.timing     | 0 | Number of warnings: 1
+| INFO     | job0 | synthesis.timing     | 0 | Finished task in 2.41s
+| INFO     | job0 | floorplan.init       | 0 | Running in /work/build/mac/job0/floorplan.init/0
+| INFO     | job0 | floorplan.init       | 0 | Tool 'openroad' found with version '26Q4' in directory '/foss/tools/openroad-librelane/bin'
+| INFO     | job0 | floorplan.init       | 0 | openroad /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/openroad/scripts/apr/sc_init_floorplan.tcl -no_init -threads 4 -metrics reports/metrics.json -exit
+| INFO     | job0 | floorplan.init       | 0 | Number of errors: 0
+| INFO     | job0 | floorplan.init       | 0 | Number of warnings: 1
+| INFO     | job0 | floorplan.init       | 0 | Finished task in 2.69s
+| INFO     | job0 | floorplan.macro_p... | 0 | Running in /work/build/mac/job0/floorplan.macro_placement/0
+| INFO     | job0 | floorplan.macro_p... | 0 | Finished task in 0.07s
+| INFO     | job0 | floorplan.tapcell    | 0 | Running in /work/build/mac/job0/floorplan.tapcell/0
+| INFO     | job0 | floorplan.tapcell    | 0 | Tool 'openroad' found with version '26Q4' in directory '/foss/tools/openroad-librelane/bin'
+| INFO     | job0 | floorplan.tapcell    | 0 | openroad /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/openroad/scripts/apr/sc_endcap_tapcell_insertion.tcl -no_init -threads 4 -metrics reports/metrics.json -exit
+| INFO     | job0 | floorplan.tapcell    | 0 | Number of errors: 0
+| INFO     | job0 | floorplan.tapcell    | 0 | Number of warnings: 0
+| INFO     | job0 | floorplan.tapcell    | 0 | Finished task in 3.14s
+| INFO     | job0 | floorplan.power_grid | 0 | Running in /work/build/mac/job0/floorplan.power_grid/0
+| INFO     | job0 | floorplan.power_grid | 0 | Tool 'openroad' found with version '26Q4' in directory '/foss/tools/openroad-librelane/bin'
+| INFO     | job0 | floorplan.power_grid | 0 | openroad /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/openroad/scripts/apr/sc_power_grid.tcl -no_init -threads 4 -metrics reports/metrics.json -exit
+| INFO     | job0 | floorplan.power_grid | 0 | Number of errors: 0
+| INFO     | job0 | floorplan.power_grid | 0 | Number of warnings: 0
+| INFO     | job0 | floorplan.power_grid | 0 | Finished task in 2.76s
+| INFO     | job0 | floorplan.pin_pla... | 0 | Running in /work/build/mac/job0/floorplan.pin_placement/0
+| INFO     | job0 | floorplan.pin_pla... | 0 | Tool 'openroad' found with version '26Q4' in directory '/foss/tools/openroad-librelane/bin'
+| INFO     | job0 | floorplan.pin_pla... | 0 | openroad /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/openroad/scripts/apr/sc_pin_placement.tcl -no_init -threads 4 -metrics reports/metrics.json -exit
+| ERROR    | job0 | floorplan.pin_pla... | 0 | 65: [ERROR GPL-0301] Utilization 113.018 % exceeds 100%.
+| INFO     | job0 | floorplan.pin_pla... | 0 | Number of errors: 1
+| INFO     | job0 | floorplan.pin_pla... | 0 | Number of warnings: 1
+| INFO     | job0 | floorplan.pin_pla... | 0 | Finished task in 2.16s
+| ERROR    | job0 | floorplan.pin_pla... | 0 | openroad/pin_placement reported 1 errors during floorplan.pin_placement/0
+| ERROR    | job0 | floorplan.pin_pla... | 0 | Halting floorplan.pin_placement/0 due to errors.
+| ERROR    | job0 | floorplan.pin_pla... | 0 | To generate a testcase, run: sc-issue -cfg build/mac/job0/floorplan.pin_placement/0/outputs/mac.pkg.json
+==> mac.pkg.json
+{"metric":{"errors":{"type":"int<0..>","node":{"elaborate":{"0":{"value":0}},"synthesis":{"0":{"value":0}},"cleanup.clean":{"0":{"value":0}},"synthesis.timing":{"0":{"value":0}},"floorplan.init":{"0":{"value":0}},"floorplan.tapcell":{"0":{"value":0}},"floorplan.power_grid":{"0":{"value":0}},"floorplan.pin_placement":{"0":{"value":1}}}},"warnings":{"type":"int<0..>","node":{"elaborate":{"0":{"value":1}},"synthesis":{"0":{"value":9}},"cleanup.clean":{"0":{"value":1}},"synthesis.timing":{"0":{"value":1}},"floorplan.init":{"0":{"value":1}},"floorplan.tapcell":{"0":{"value":0}},"floorplan.power_grid":{"0":{"value":0}},"floorplan.pin_placement":{"0":{"value":1}}}},"memory":{"type":"float<0.0..>","unit":"B","node":{"elaborate":{"0":{"value":119005184.0}},"synthesis":{"0":{"value":81850368.0}},"cleanup.clean":{"0":{"value":157794304.0}},"synthesis.timing":{"0":{"value":77660160.0}},"floorplan.init":{"0":{"value":170708992.0}},"floorplan.tapcell":{"0":{"value":198381568.0}},"floorplan.power_grid":{"0":{"value":185655296.0}},"floorplan.pin_placement":{"0":{"value":141012992.0}}}},"exetime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.0316925048828125}},"synthesis":{"0":{"value":2.0543572902679443}},"cleanup.clean":{"0":{"value":2.3554086685180664}},"synthesis.timing":{"0":{"value":2.090136766433716}},"floorplan.init":{"0":{"value":2.5683577060699463}},"floorplan.tapcell":{"0":{"value":2.9544472694396973}},"floorplan.power_grid":{"0":{"value":2.6208319664001465}},"floorplan.pin_placement":{"0":{"value":1.9955224990844727}}}},"tasktime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.09381103515625}},"synthesis":{"0":{"value":3.076040029525757}},"cleanup.clean":{"0":{"value":2.5700149536132812}},"synthesis.timing":{"0":{"value":2.40775203704834}},"floorplan.init":{"0":{"value":2.6860690116882324}},"floorplan.macro_placement":{"0":{"value":0.06763505935668945}},"floorplan.tapcell":{"0":{"value":3.142421007156372}},"floorplan.power_grid":{"0":{"value":2.7593789100646973}},"floorplan.pin_placement":{"0":{"value":2.1614761352539062}}}},"totaltime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.09381103515625}},"synthesis":{"0":{"value":3.169851064682007}},"cleanup.clean":{"0":{"value":5.739866018295288}},"synthesis.timing":{"0":{"value":8.147618055343628}},"floorplan.init":{"0":{"value":10.83368706703186}},"floorplan.macro_placement":{"0":{"value":10.90132212638855}},"floorplan.tapcell":{"0":{"value":14.043743133544922}},"floorplan.power_grid":{"0":{"value":16.80312204360962}},"floorplan.pin_placement":{"0":{"value":18.964598178863525}}}},"drvs":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":0}},"synthesis.timing":{"0":{"value":0}},"floorplan.init":{"0":{"value":0}},"floorplan.tapcell":{"0":{"value":0}},"floorplan.power_grid":{"0":{"value":0}}}},"unconstrained":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":0}},"synthesis.timing":{"0":{"value":0}},"floorplan.init":{"0":{"value":0}}}},"cellarea":{"type":"float<0.0..>","unit":"um^2","node":{"synthesis":{"0":{"value":3565.92}},"cleanup.clean":{"0":{"value":3524.63}},"synthesis.timing":{"0":{"value":3565.9199479999947}},"floorplan.init":{"0":{"value":3524.63}},"floorplan.tapcell":{"0":{"value":3582.19}},"floorplan.power_grid":{"0":{"value":3582.19}}}},"totalarea":{"type":"float<0.0..>","unit":"um^2","node":{"cleanup.clean":{"0":{"value":0.0}},"floorplan.init":{"0":{"value":3840.28}},"floorplan.tapcell":{"0":{"value":3840.28}},"floorplan.power_grid":{"0":{"value":3840.28}}}},"macroarea":{"type":"float<0.0..>","unit":"um^2","node":{"cleanup.clean":{"0":{"value":0.0}},"floorplan.init":{"0":{"value":0.0}},"floorplan.tapcell":{"0":{"value":0.0}},"floorplan.power_grid":{"0":{"value":0.0}}}},"padcellarea":{"type":"float<0.0..>","unit":"um^2","node":{"cleanup.clean":{"0":{"value":0.0}},"floorplan.init":{"0":{"value":0.0}},"floorplan.tapcell":{"0":{"value":0.0}},"floorplan.power_grid":{"0":{"value":0.0}}}},"stdcellarea":{"type":"float<0.0..>","unit":"um^2","node":{"cleanup.clean":{"0":{"value":3524.63}},"floorplan.init":{"0":{"value":3524.63}},"floorplan.tapcell":{"0":{"value":3582.19}},"floorplan.power_grid":{"0":{"value":3582.19}}}},"utilization":{"type":"float<0.0..>","unit":"%","node":{"floorplan.init":{"0":{"value":103.98700000000001}},"floorplan.tapcell":{"0":{"value":105.685}},"floorplan.power_grid":{"0":{"value":105.685}}}},"logicdepth":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":29}},"synthesis.timing":{"0":{"value":29}},"floorplan.init":{"0":{"value":29}}}},"peakpower":{"type":"float","unit":"mw","node":{"cleanup.clean":{"0":{"value":0.312447}},"synthesis.timing":{"0":{"value":0.315}},"floorplan.init":{"0":{"value":0.312447}}}},"leakagepower":{"type":"float","unit":"mw","node":{"cleanup.clean":{"0":{"value":1.20347e-06}},"synthesis.timing":{"0":{"value":1.22e-06}},"floorplan.init":{"0":{"value":1.20347e-06}}}},"holdpaths":{"type":"int<0..>","node":{"synthesis.timing":{"0":{"value":0}}}},"setuppaths":{"type":"int<0..>","node":{"synthesis.timing":{"0":{"value":22}}}},"holdslack":{"type":"float","unit":"ns","node":{"synthesis.timing":{"0":{"value":0.28}}}},"holdtns":{"type":"float","unit":"ns","node":{"synthesis.timing":{"0":{"value":0.0}}}},"holdskew":{"type":"float","unit":"ns","node":{"synthesis.timing":{"0":{"value":0.0}}}},"setupslack":{"type":"float","unit":"ns","node":{"cleanup.clean":{"0":{"value":-7.43445}},"synthesis.timing":{"0":{"value":-7.43}},"floorplan.init":{"0":{"value":-7.43445}}}},"setupwns":{"type":"float","unit":"ns","node":{"cleanup.clean":{"0":{"value":-7.43445}},"floorplan.init":{"0":{"value":-7.43445}}}},"setuptns":{"type":"float","unit":"ns","node":{"cleanup.clean":{"0":{"value":-90.075}},"synthesis.timing":{"0":{"value":-91.68}},"floorplan.init":{"0":{"value":-90.075}}}},"setupskew":{"type":"float","unit":"ns","node":{"synthesis.timing":{"0":{"value":0.0}}}},"fmax":{"type":"float<0.0..>","unit":"Hz","node":{"synthesis.timing":{"0":{"value":57360000.0}}}},"macros":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":0}},"floorplan.init":{"0":{"value":0}},"floorplan.tapcell":{"0":{"value":0}},"floorplan.power_grid":{"0":{"value":0}}}},"cells":{"type":"int<0..>","node":{"synthesis":{"0":{"value":440}},"cleanup.clean":{"0":{"value":429}},"synthesis.timing":{"0":{"value":440}},"floorplan.init":{"0":{"value":429}},"floorplan.tapcell":{"0":{"value":475}},"floorplan.power_grid":{"0":{"value":475}}}},"registers":{"type":"int<0..>","node":{"synthesis":{"0":{"value":52}},"cleanup.clean":{"0":{"value":52}},"synthesis.timing":{"0":{"value":52}},"floorplan.init":{"0":{"value":52}},"floorplan.tapcell":{"0":{"value":52}},"floorplan.power_grid":{"0":{"value":52}}}},"buffers":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":0}},"synthesis.timing":{"0":{"value":11}},"floorplan.init":{"0":{"value":0}},"floorplan.tapcell":{"0":{"value":0}},"floorplan.power_grid":{"0":{"value":0}},"floorplan.pin_placement":{"0":{"value":0}}}},"inverters":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":8}},"synthesis.timing":{"0":{"value":8}},"floorplan.init":{"0":{"value":8}},"floorplan.tapcell":{"0":{"value":8}},"floorplan.power_grid":{"0":{"value":8}},"floorplan.pin_placement":{"0":{"value":0}}}},"pins":{"type":"int<0..>","node":{"synthesis":{"0":{"value":39}},"cleanup.clean":{"0":{"value":39}},"synthesis.timing":{"0":{"value":39}},"floorplan.init":{"0":{"value":39}},"floorplan.tapcell":{"0":{"value":39}},"floorplan.power_grid":{"0":{"value":41}}}},"nets":{"type":"int<0..>","node":{"synthesis":{"0":{"value":459}},"cleanup.clean":{"0":{"value":450}},"synthesis.timing":{"0":{"value":459}},"floorplan.init":{"0":{"value":450}},"floorplan.tapcell":{"0":{"value":450}},"floorplan.power_grid":{"0":{"value":450}}}}},"record":{"starttime":{"type":"str","node":{"elaborate":{"0":{"value":"2026-12-24 22:39:55.059912"}},"synthesis":{"0":{"value":"2026-12-24 22:39:55.270226"}},"cleanup.clean":{"0":{"value":"2026-12-24 22:39:58.460596"}},"synthesis.timing":{"0":{"value":"2026-12-24 22:40:01.169172"}},"floorplan.init":{"0":{"value":"2026-12-24 22:40:03.659558"}},"floorplan.macro_placement":{"0":{"value":"2026-12-24 22:40:06.464597"}},"floorplan.tapcell":{"0":{"value":"2026-12-24 22:40:06.648776"}},"floorplan.power_grid":{"0":{"value":"2026-12-24 22:40:09.923645"}},"floorplan.pin_placement":{"0":{"value":"2026-12-24 22:40:12.817360"}}}},"endtime":{"type":"str","node":{"elaborate":{"0":{"value":"2026-12-24 22:39:55.153723"}},"synthesis":{"0":{"value":"2026-12-24 22:39:58.346266"}},"cleanup.clean":{"0":{"value":"2026-12-24 22:40:01.030611"}},"synthesis.timing":{"0":{"value":"2026-12-24 22:40:03.576924"}},"floorplan.init":{"0":{"value":"2026-12-24 22:40:06.345627"}},"floorplan.macro_placement":{"0":{"value":"2026-12-24 22:40:06.532232"}},"floorplan.tapcell":{"0":{"value":"2026-12-24 22:40:09.791197"}},"floorplan.power_grid":{"0":{"value":"2026-12-24 22:40:12.683024"}},"floorplan.pin_placement":{"0":{"value":"2026-12-24 22:40:14.978836"}}}},"toolpath":{"type":"str","node":{"synthesis":{"0":{"value":"/foss/tools/bin/yosys"}},"cleanup.clean":{"0":{"value":"/foss/tools/openroad-librelane/bin/openroad"}},"synthesis.timing":{"0":{"value":"/foss/tools/openroad-librelane/bin/sta"}},"floorplan.init":{"0":{"value":"/foss/tools/openroad-librelane/bin/openroad"}},"floorplan.tapcell":{"0":{"value":"/foss/tools/openroad-librelane/bin/openroad"}},"floorplan.power_grid":{"0":{"value":"/foss/tools/openroad-librelane/bin/openroad"}},"floorplan.pin_placement":{"0":{"value":"/foss/tools/openroad-librelane/bin/openroad"}}}},"status":{"type":"<error,pending,queued,running,skipped,success,timeout>","node":{"cleanup.clean":{"0":{"value":"success"}},"cts.clock_tree_synthesis":{"0":{"value":"pending"}},"cts.fillcell":{"0":{"value":"pending"}},"cts.repair_timing":{"0":{"value":"pending"}},"dfm.metal_fill":{"0":{"value":"skipped"}},"elaborate":{"0":{"value":"success"}},"floorplan.init":{"0":{"value":"success"}},"floorplan.macro_placement":{"0":{"value":"skipped"}},"floorplan.pin_placement":{"0":{"value":"error"}},"floorplan.power_grid":{"0":{"value":"success"}},"floorplan.tapcell":{"0":{"value":"success"}},"place.detailed":{"0":{"value":"pending"}},"place.global":{"0":{"value":"pending"}},"place.repair_design":{"0":{"value":"pending"}},"route.antenna_repair":{"0":{"value":"pending"}},"route.detailed":{"0":{"value":"pending"}},"route.detailed_antenna_repair":{"0":{"value":"pending"}},"route.global":{"0":{"value":"pending"}},"route.repair_timing":{"0":{"value":"skipped"}},"synthesis":{"0":{"value":"success"}},"synthesis.timing":{"0":{"value":"success"}},"write.gds":{"0":{"value":"pending"}},"write.views":{"0":{"value":"pending"}}}},"inputnode":{"type":"[(str,str)]","node":{"synthesis":{"0":{"value":[["elaborate","0"]]}},"cleanup.clean":{"0":{"value":[["synthesis","0"]]}},"synthesis.timing":{"0":{"value":[["synthesis","0"]]}},"floorplan.init":{"0":{"value":[["cleanup.clean","0"]]}},"floorplan.macro_placement":{"0":{"value":[["floorplan.init","0"]]}},"floorplan.tapcell":{"0":{"value":[["floorplan.init","0"]]}},"floorplan.power_grid":{"0":{"value":[["floorplan.tapcell","0"]]}},"floorplan.pin_placement":{"0":{"value":[["floorplan.power_grid","0"]]}}}}},"option":{"flow":{"type":"str","node":{"*":{"*":{"value":"asicflow-verilog"}}}},"jobname":{"type":"str","node":{"default":{"default":{"value":"job0"}}}},"design":{"type":"str","node":{"*":{"*":{"value":"mac"}}}},"fileset":{"type":"[str]","node":{"*":{"*":{"value":["rtl","sdc"]}}}}},"asic":{"pdk":{"type":"str","node":{"*":{"*":{"value":"skywater130"}}}},"mainlib":{"type":"str","node":{"*":{"*":{"value":"sky130hd"}}}}},"flowgraph":{"asicflow-verilog":{"elaborate":{"0":{"tool":{"type":"str","node":{"*":{"*":{"value":"slang"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"elaborate"}}}}}},"synthesis":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["elaborate","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"yosys"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"syn_asic"}}}}}},"synthesis.timing":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["synthesis","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"opensta"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"timing"}}}}}},"cleanup.clean":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["synthesis","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"cleanup_synth"}}}}}},"cts.clock_tree_synthesis":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["place.detailed","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"clock_tree_synthesis"}}}}}},"cts.fillcell":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cts.repair_timing","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"fillercell_insertion"}}}}}},"cts.repair_timing":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cts.clock_tree_synthesis","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"repair_timing"}}}}}},"dfm.metal_fill":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.detailed_antenna_repair","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"fillmetal_insertion"}}}}}},"floorplan.init":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cleanup.clean","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"init_floorplan"}}}}}},"floorplan.macro_placement":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.init","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"macro_placement"}}}}}},"floorplan.pin_placement":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.power_grid","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"pin_placement"}}}}}},"floorplan.power_grid":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.tapcell","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"power_grid"}}}}}},"floorplan.tapcell":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.macro_placement","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"endcap_tapcell_insertion"}}}}}},"place.detailed":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["place.repair_design","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"detailed_placement"}}}}}},"place.global":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.pin_placement","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"global_placement"}}}}}},"place.repair_design":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["place.global","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"repair_design"}}}}}},"route.antenna_repair":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.repair_timing","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"antenna_repair"}}}}}},"route.detailed":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.antenna_repair","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"detailed_route"}}}}}},"route.detailed_antenna_repair":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.detailed","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"detailed_route_antenna_repair"}}}}}},"route.global":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cts.fillcell","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"global_route"}}}}}},"route.repair_timing":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.global","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"post_route_repair_timing"}}}}}},"write.gds":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["dfm.metal_fill","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"klayout"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"export"}}}}}},"write.views":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["dfm.metal_fill","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"write_data"}}}}}}}},"library":{"mac":{"fileset":{"rtl":{"file":{"verilog":{"type":"[file]","node":{"*":{"*":{"value":["mac.v"],"dataroot":["mac"]}}}}},"topmodule":{"type":"str","node":{"*":{"*":{"value":"mac"}}}}},"sdc":{"file":{"sdc":{"type":"[file]","node":{"*":{"*":{"value":["mac.sdc"],"dataroot":["mac"]}}}}}}},"dataroot":{"mac":{"path":{"type":"str","node":{"*":{"*":{"value":"/work"}}}}}}}}}
+==> synthesis.timing/0/reports/checks/drv_violators.rpt
+
+==> synthesis.timing/0/reports/timing/hold.topN.rpt
+Startpoint: product[0]$_SDFF_PP0_
+            (rising edge-triggered flip-flop clocked by clk)
+Endpoint: acc[0]$_SDFF_PP0_ (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+Corner: fast
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                  0.00    0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (ideal)
+                  0.00    0.00    0.00 ^ product[0]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+     4    0.01    0.07    0.21    0.21 ^ product[0]$_SDFF_PP0_/Q (sky130_fd_sc_hd__dfxtp_1)
+                                         product[0] (net)
+                  0.07    0.00    0.21 ^ _608_/A1 (sky130_fd_sc_hd__a21oi_1)
+     1    0.00    0.02    0.04    0.25 v _608_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _047_ (net)
+                  0.02    0.00    0.25 v acc[0]$_SDFF_PP0_/D (sky130_fd_sc_hd__dfxtp_1)
+                                  0.25   data arrival time
+
+                  0.00    0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (ideal)
+                          0.00    0.00   clock reconvergence pessimism
+                                  0.00 ^ acc[0]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+                         -0.03   -0.03   library hold time
+                                 -0.03   data required time
+-----------------------------------------------------------------------------
+                                 -0.03   data required time
+                                 -0.25   data arrival time
+-----------------------------------------------------------------------------
+                                  0.28   slack (MET)
+
+
+Startpoint: acc[18]$_SDFF_PP0_ (rising edge-triggered flip-flop clocked by clk)
+Endpoint: acc[18]$_SDFF_PP0_ (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+Corner: fast
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                  0.00    0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (ideal)
+                  0.00    0.00    0.00 ^ acc[18]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+     5    0.01    0.07    0.21    0.21 ^ acc[18]$_SDFF_PP0_/Q (sky130_fd_sc_hd__dfxtp_1)
+                                         acc[18] (net)
+                  0.07    0.00    0.21 ^ _655_/A1 (sky130_fd_sc_hd__a21oi_1)
+     1    0.00    0.02    0.04    0.25 v _655_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _029_ (net)
+                  0.02    0.00    0.25 v acc[18]$_SDFF_PP0_/D (sky130_fd_sc_hd__dfxtp_1)
+                                  0.25   data arrival time
+
+                  0.00    0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (ideal)
+                          0.00    0.00   clock reconvergence pessimism
+                                  0.00 ^ acc[18]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+                         -0.03   -0.03   library hold time
+                                 -0.03   data required time
+-----------------------------------------------------------------------------
+                                 -0.03   data required time
+                                 -0.25   data arrival time
+-----------------------------------------------------------------------------
+                                  0.28   slack (MET)
+
+
+Startpoint: acc[19]$_SDFF_PP0_ (rising edge-triggered flip-flop clocked by clk)
+Endpoint: acc[19]$_SDFF_PP0_ (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+Corner: fast
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                  0.00    0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (ideal)
+                  0.00    0.00    0.00 ^ acc[19]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+     3    0.00    0.03    0.19    0.19 v acc[19]$_SDFF_PP0_/Q (sky130_fd_sc_hd__dfxtp_1)
+                                         acc[19] (net)
+                  0.03    0.00    0.19 v _715_/B1 (sky130_fd_sc_hd__a21oi_1)
+     1    0.00    0.04    0.04    0.23 ^ _715_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _096_ (net)
+                  0.04    0.00    0.23 ^ _717_/B (sky130_fd_sc_hd__nor3_1)
+     1    0.00    0.02    0.03    0.26 v _717_/Y (sky130_fd_sc_hd__nor3_1)
+                                         _051_ (net)
+                  0.02    0.00    0.26 v acc[19]$_SDFF_PP0_/D (sky130_fd_sc_hd__dfxtp_1)
+                                  0.26   data arrival time
+
+                  0.00    0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (ideal)
+                          0.00    0.00   clock reconvergence pessimism
+                                  0.00 ^ acc[19]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+                         -0.03   -0.03   library hold time
+                                 -0.03   data required time
+-----------------------------------------------------------------------------
+                                 -0.03   data required time
+                                 -0.26   data arrival time
+-----------------------------------------------------------------------------
+                                  0.29   slack (MET)
+
+
+==> synthesis.timing/0/reports/timing/setup.topN.rpt
+Startpoint: product[1]$_SDFF_PP0_
+            (rising edge-triggered flip-flop clocked by clk)
+Endpoint: acc[19]$_SDFF_PP0_ (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+Corner: slow
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                  0.00    0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (ideal)
+                  0.00    0.00    0.00 ^ product[1]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+     2    0.01    0.09    0.95    0.95 v product[1]$_SDFF_PP0_/Q (sky130_fd_sc_hd__dfxtp_1)
+                                         product[1] (net)
+                  0.09    0.00    0.95 v _401_/A (sky130_fd_sc_hd__xor2_1)
+     2    0.00    0.10    0.63    1.59 v _401_/X (sky130_fd_sc_hd__xor2_1)
+                                         _063_ (net)
+                  0.10    0.00    1.59 v _412_/C (sky130_fd_sc_hd__and3_1)
+     2    0.00    0.11    0.74    2.32 v _412_/X (sky130_fd_sc_hd__and3_1)
+                                         _064_ (net)
+                  0.11    0.00    2.32 v _423_/B1 (sky130_fd_sc_hd__a21o_1)
+     3    0.01    0.12    0.65    2.97 v _423_/X (sky130_fd_sc_hd__a21o_1)
+                                         _065_ (net)
+                  0.12    0.00    2.97 v _434_/C (sky130_fd_sc_hd__maj3_2)
+     3    0.01    0.21    1.44    4.41 v _434_/X (sky130_fd_sc_hd__maj3_2)
+                                         _066_ (net)
+                  0.21    0.00    4.41 v _445_/C (sky130_fd_sc_hd__maj3_2)
+     3    0.01    0.21    1.49    5.89 v _445_/X (sky130_fd_sc_hd__maj3_2)
+                                         _067_ (net)
+                  0.21    0.00    5.89 v _467_/A (sky130_fd_sc_hd__nand2_2)
+     2    0.00    0.13    0.24    6.14 ^ _467_/Y (sky130_fd_sc_hd__nand2_2)
+                                         _069_ (net)
+                  0.13    0.00    6.14 ^ _489_/A2 (sky130_fd_sc_hd__a21oi_1)
+     2    0.01    0.13    0.20    6.34 v _489_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _071_ (net)
+                  0.13    0.00    6.34 v _501_/B1 (sky130_fd_sc_hd__a21oi_2)
+     2    0.00    0.33    0.43    6.77 ^ _501_/Y (sky130_fd_sc_hd__a21oi_2)
+                                         _072_ (net)
+                  0.33    0.00    6.77 ^ _523_/A (sky130_fd_sc_hd__or2_1)
+     2    0.00    0.18    0.43    7.20 ^ _523_/X (sky130_fd_sc_hd__or2_1)
+                                         _074_ (net)
+                  0.18    0.00    7.20 ^ _534_/B (sky130_fd_sc_hd__nand2_1)
+     2    0.01    0.14    0.23    7.43 v _534_/Y (sky130_fd_sc_hd__nand2_1)
+                                         _075_ (net)
+                  0.14    0.00    7.43 v _545_/C (sky130_fd_sc_hd__maj3_2)
+     2    0.00    0.18    1.39    8.82 v _545_/X (sky130_fd_sc_hd__maj3_2)
+                                         _076_ (net)
+                  0.18    0.00    8.82 v _556_/B (sky130_fd_sc_hd__and2_1)
+     2    0.01    0.15    0.73    9.55 v _556_/X (sky130_fd_sc_hd__and2_1)
+                                         _077_ (net)
+                  0.15    0.00    9.55 v _567_/B1 (sky130_fd_sc_hd__a21oi_4)
+     2    0.01    0.36    0.48   10.03 ^ _567_/Y (sky130_fd_sc_hd__a21oi_4)
+                                         _078_ (net)
+                  0.36    0.00   10.03 ^ _589_/A2 (sky130_fd_sc_hd__a21oi_1)
+     2    0.00    0.10    0.29   10.32 v _589_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _080_ (net)
+                  0.10    0.00   10.32 v _600_/B (sky130_fd_sc_hd__and2_4)
+     2    0.01    0.11    0.66   10.97 v _600_/X (sky130_fd_sc_hd__and2_4)
+                                         _081_ (net)
+                  0.11    0.00   10.97 v _612_/B1 (sky130_fd_sc_hd__a21oi_4)
+     3    0.01    0.35    0.45   11.42 ^ _612_/Y (sky130_fd_sc_hd__a21oi_4)
+                                         _082_ (net)
+                  0.35    0.00   11.42 ^ _634_/A2 (sky130_fd_sc_hd__a21oi_1)
+     2    0.00    0.09    0.27   11.70 v _634_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _084_ (net)
+                  0.09    0.00   11.70 v _645_/B (sky130_fd_sc_hd__and2_1)
+     2    0.01    0.15    0.67   12.37 v _645_/X (sky130_fd_sc_hd__and2_1)
+                                         _085_ (net)
+                  0.15    0.00   12.37 v _656_/B1 (sky130_fd_sc_hd__a21oi_4)
+     3    0.01    0.35    0.48   12.85 ^ _656_/Y (sky130_fd_sc_hd__a21oi_4)
+                                         _086_ (net)
+                  0.35    0.00   12.85 ^ _678_/A2 (sky130_fd_sc_hd__a21oi_1)
+     2    0.00    0.10    0.29   13.13 v _678_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _088_ (net)
+                  0.10    0.00   13.13 v _689_/B (sky130_fd_sc_hd__and2_4)
+     2    0.01    0.11    0.66   13.79 v _689_/X (sky130_fd_sc_hd__and2_4)
+                                         _089_ (net)
+                  0.11    0.00   13.79 v _700_/B1 (sky130_fd_sc_hd__a21oi_4)
+     3    0.01    0.35    0.45   14.24 ^ _700_/Y (sky130_fd_sc_hd__a21oi_4)
+                                         _090_ (net)
+                  0.35    0.00   14.24 ^ _711_/A (sky130_fd_sc_hd__nor2_1)
+     1    0.00    0.14    0.24   14.48 v _711_/Y (sky130_fd_sc_hd__nor2_1)
+                                         _092_ (net)
+                  0.14    0.00   14.48 v _712_/B1 (sky130_fd_sc_hd__a21oi_2)
+     2    0.00    0.33    0.43   14.91 ^ _712_/Y (sky130_fd_sc_hd__a21oi_2)
+                                         _093_ (net)
+                  0.33    0.00   14.91 ^ _713_/A (sky130_fd_sc_hd__nor2b_1)
+     3    0.01    0.11    0.24   15.15 v _713_/Y (sky130_fd_sc_hd__nor2b_1)
+                                         _094_ (net)
+                  0.11    0.00   15.15 v _714_/B (sky130_fd_sc_hd__and2_1)
+     5    0.01    0.16    0.69   15.84 v _714_/X (sky130_fd_sc_hd__and2_1)
+                                         _095_ (net)
+                  0.16    0.00   15.84 v _716_/C (sky130_fd_sc_hd__and3_1)
+     1    0.00    0.09    0.74   16.58 v _716_/X (sky130_fd_sc_hd__and3_1)
+                                         _097_ (net)
+                  0.09    0.00   16.58 v _717_/C (sky130_fd_sc_hd__nor3_1)
+     1    0.00    0.46    0.47   17.04 ^ _717_/Y (sky130_fd_sc_hd__nor3_1)
+                                         _051_ (net)
+                  0.46    0.00   17.04 ^ acc[19]$_SDFF_PP0_/D (sky130_fd_sc_hd__dfxtp_1)
+                                 17.04   data arrival time
+
+                  0.00   10.00   10.00   clock clk (rise edge)
+                          0.00   10.00   clock network delay (ideal)
+                          0.00   10.00   clock reconvergence pessimism
+                                 10.00 ^ acc[19]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+                         -0.39    9.61   library setup time
+                                  9.61   data required time
+-----------------------------------------------------------------------------
+                                  9.61   data required time
+                                -17.04   data arrival time
+-----------------------------------------------------------------------------
+                                 -7.43   slack (VIOLATED)
+
+
+Startpoint: product[1]$_SDFF_PP0_
+            (rising edge-triggered flip-flop clocked by clk)
+Endpoint: acc[18]$_SDFF_PP0_ (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+Corner: slow
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                  0.00    0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (ideal)
+                  0.00    0.00    0.00 ^ product[1]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+     2    0.01    0.09    0.95    0.95 v product[1]$_SDFF_PP0_/Q (sky130_fd_sc_hd__dfxtp_1)
+                                         product[1] (net)
+                  0.09    0.00    0.95 v _401_/A (sky130_fd_sc_hd__xor2_1)
+     2    0.00    0.10    0.63    1.59 v _401_/X (sky130_fd_sc_hd__xor2_1)
+                                         _063_ (net)
+                  0.10    0.00    1.59 v _412_/C (sky130_fd_sc_hd__and3_1)
+     2    0.00    0.11    0.74    2.32 v _412_/X (sky130_fd_sc_hd__and3_1)
+                                         _064_ (net)
+                  0.11    0.00    2.32 v _423_/B1 (sky130_fd_sc_hd__a21o_1)
+     3    0.01    0.12    0.65    2.97 v _423_/X (sky130_fd_sc_hd__a21o_1)
+                                         _065_ (net)
+                  0.12    0.00    2.97 v _434_/C (sky130_fd_sc_hd__maj3_2)
+     3    0.01    0.21    1.44    4.41 v _434_/X (sky130_fd_sc_hd__maj3_2)
+                                         _066_ (net)
+                  0.21    0.00    4.41 v _445_/C (sky130_fd_sc_hd__maj3_2)
+     3    0.01    0.21    1.49    5.89 v _445_/X (sky130_fd_sc_hd__maj3_2)
+                                         _067_ (net)
+                  0.21    0.00    5.89 v _467_/A (sky130_fd_sc_hd__nand2_2)
+     2    0.00    0.13    0.24    6.14 ^ _467_/Y (sky130_fd_sc_hd__nand2_2)
+                                         _069_ (net)
+                  0.13    0.00    6.14 ^ _489_/A2 (sky130_fd_sc_hd__a21oi_1)
+     2    0.01    0.13    0.20    6.34 v _489_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _071_ (net)
+                  0.13    0.00    6.34 v _501_/B1 (sky130_fd_sc_hd__a21oi_2)
+     2    0.00    0.33    0.43    6.77 ^ _501_/Y (sky130_fd_sc_hd__a21oi_2)
+                                         _072_ (net)
+                  0.33    0.00    6.77 ^ _523_/A (sky130_fd_sc_hd__or2_1)
+     2    0.00    0.18    0.43    7.20 ^ _523_/X (sky130_fd_sc_hd__or2_1)
+                                         _074_ (net)
+                  0.18    0.00    7.20 ^ _534_/B (sky130_fd_sc_hd__nand2_1)
+     2    0.01    0.14    0.23    7.43 v _534_/Y (sky130_fd_sc_hd__nand2_1)
+                                         _075_ (net)
+                  0.14    0.00    7.43 v _545_/C (sky130_fd_sc_hd__maj3_2)
+     2    0.00    0.18    1.39    8.82 v _545_/X (sky130_fd_sc_hd__maj3_2)
+                                         _076_ (net)
+                  0.18    0.00    8.82 v _556_/B (sky130_fd_sc_hd__and2_1)
+     2    0.01    0.15    0.73    9.55 v _556_/X (sky130_fd_sc_hd__and2_1)
+                                         _077_ (net)
+                  0.15    0.00    9.55 v _567_/B1 (sky130_fd_sc_hd__a21oi_4)
+     2    0.01    0.36    0.48   10.03 ^ _567_/Y (sky130_fd_sc_hd__a21oi_4)
+                                         _078_ (net)
+                  0.36    0.00   10.03 ^ _589_/A2 (sky130_fd_sc_hd__a21oi_1)
+     2    0.00    0.10    0.29   10.32 v _589_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _080_ (net)
+                  0.10    0.00   10.32 v _600_/B (sky130_fd_sc_hd__and2_4)
+     2    0.01    0.11    0.66   10.97 v _600_/X (sky130_fd_sc_hd__and2_4)
+                                         _081_ (net)
+                  0.11    0.00   10.97 v _612_/B1 (sky130_fd_sc_hd__a21oi_4)
+     3    0.01    0.35    0.45   11.42 ^ _612_/Y (sky130_fd_sc_hd__a21oi_4)
+                                         _082_ (net)
+                  0.35    0.00   11.42 ^ _634_/A2 (sky130_fd_sc_hd__a21oi_1)
+     2    0.00    0.09    0.27   11.70 v _634_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _084_ (net)
+                  0.09    0.00   11.70 v _645_/B (sky130_fd_sc_hd__and2_1)
+     2    0.01    0.15    0.67   12.37 v _645_/X (sky130_fd_sc_hd__and2_1)
+                                         _085_ (net)
+                  0.15    0.00   12.37 v _656_/B1 (sky130_fd_sc_hd__a21oi_4)
+     3    0.01    0.35    0.48   12.85 ^ _656_/Y (sky130_fd_sc_hd__a21oi_4)
+                                         _086_ (net)
+                  0.35    0.00   12.85 ^ _678_/A2 (sky130_fd_sc_hd__a21oi_1)
+     2    0.00    0.10    0.29   13.13 v _678_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _088_ (net)
+                  0.10    0.00   13.13 v _689_/B (sky130_fd_sc_hd__and2_4)
+     2    0.01    0.11    0.66   13.79 v _689_/X (sky130_fd_sc_hd__and2_4)
+                                         _089_ (net)
+                  0.11    0.00   13.79 v _700_/B1 (sky130_fd_sc_hd__a21oi_4)
+     3    0.01    0.35    0.45   14.24 ^ _700_/Y (sky130_fd_sc_hd__a21oi_4)
+                                         _090_ (net)
+                  0.35    0.00   14.24 ^ _711_/A (sky130_fd_sc_hd__nor2_1)
+     1    0.00    0.14    0.24   14.48 v _711_/Y (sky130_fd_sc_hd__nor2_1)
+                                         _092_ (net)
+                  0.14    0.00   14.48 v _712_/B1 (sky130_fd_sc_hd__a21oi_2)
+     2    0.00    0.33    0.43   14.91 ^ _712_/Y (sky130_fd_sc_hd__a21oi_2)
+                                         _093_ (net)
+                  0.33    0.00   14.91 ^ _713_/A (sky130_fd_sc_hd__nor2b_1)
+     3    0.01    0.11    0.24   15.15 v _713_/Y (sky130_fd_sc_hd__nor2b_1)
+                                         _094_ (net)
+                  0.11    0.00   15.15 v _714_/B (sky130_fd_sc_hd__and2_1)
+     5    0.01    0.16    0.69   15.84 v _714_/X (sky130_fd_sc_hd__and2_1)
+                                         _095_ (net)
+                  0.16    0.00   15.84 v _654_/A2 (sky130_fd_sc_hd__o21ai_1)
+     1    0.00    0.33    0.45   16.29 ^ _654_/Y (sky130_fd_sc_hd__o21ai_1)
+                                         _368_ (net)
+                  0.33    0.00   16.29 ^ _655_/B1 (sky130_fd_sc_hd__a21oi_1)
+     1    0.00    0.07    0.19   16.48 v _655_/Y (sky130_fd_sc_hd__a21oi_1)
+                                         _029_ (net)
+                  0.07    0.00   16.48 v acc[18]$_SDFF_PP0_/D (sky130_fd_sc_hd__dfxtp_1)
+                                 16.48   data arrival time
+
+                  0.00   10.00   10.00   clock clk (rise edge)
+                          0.00   10.00   clock network delay (ideal)
+                          0.00   10.00   clock reconvergence pessimism
+                                 10.00 ^ acc[18]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+                         -0.82    9.18   library setup time
+                                  9.18   data required time
+-----------------------------------------------------------------------------
+                                  9.18   data required time
+                                -16.48   data arrival time
+-----------------------------------------------------------------------------
+                                 -7.30   slack (VIOLATED)
+
+
+Startpoint: b_q[2]$_SDFF_PP0_ (rising edge-triggered flip-flop clocked by clk)
+Endpoint: product[14]$_SDFF_PP0_
+          (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+Corner: slow
+
+Fanout     Cap    Slew   Delay    Time   Description
+-----------------------------------------------------------------------------
+                  0.00    0.00    0.00   clock clk (rise edge)
+                          0.00    0.00   clock network delay (ideal)
+                  0.00    0.00    0.00 ^ b_q[2]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+     2    0.00    0.18    1.21    1.21 ^ b_q[2]$_SDFF_PP0_/Q (sky130_fd_sc_hd__dfxtp_1)
+                                         b_q[2] (net)
+                  0.18    0.00    1.21 ^ _757_/A (sky130_fd_sc_hd__buf_1)
+    10    0.02    0.98    0.93    2.14 ^ _757_/X (sky130_fd_sc_hd__buf_1)
+                                         _131_ (net)
+                  0.98    0.00    2.14 ^ _427_/A (sky130_fd_sc_hd__nand2_1)
+     2    0.01    0.23    0.60    2.74 v _427_/Y (sky130_fd_sc_hd__nand2_1)
+                                         _182_ (net)
+                  0.23    0.00    2.74 v _428_/C (sky130_fd_sc_hd__maj3_1)
+     2    0.01    0.26    1.80    4.53 v _428_/X (sky130_fd_sc_hd__maj3_1)
+                                         _183_ (net)
+                  0.26    0.00    4.53 v _472_/A (sky130_fd_sc_hd__xnor2_1)
+     1    0.00    0.62    0.82    5.35 ^ _472_/Y (sky130_fd_sc_hd__xnor2_1)
+                                         _223_ (net)
+                  0.62    0.00    5.35 ^ _473_/B (sky130_fd_sc_hd__xnor2_1)
+     2    0.01    0.82    0.66    6.02 ^ _473_/Y (sky130_fd_sc_hd__xnor2_1)
+                                         _224_ (net)
+                  0.82    0.00    6.02 ^ _474_/A (sky130_fd_sc_hd__inv_1)
+     1    0.00    0.13    0.40    6.41 v _474_/Y (sky130_fd_sc_hd__inv_1)
+                                         _225_ (net)
+                  0.13    0.00    6.41 v _482_/B (sky130_fd_sc_hd__maj3_1)
+     2    0.01    0.25    1.81    8.22 v _482_/X (sky130_fd_sc_hd__maj3_1)
+                                         _232_ (net)
+                  0.25    0.00    8.22 v _487_/A (sky130_fd_sc_hd__xnor2_1)
+     2    0.01    0.83    0.98    9.20 ^ _487_/Y (sky130_fd_sc_hd__xnor2_1)
+                                         _237_ (net)
+                  0.83    0.00    9.20 ^ _519_/B (sky130_fd_sc_hd__xor2_1)
+     2    0.01    0.65    1.03   10.23 ^ _519_/X (sky130_fd_sc_hd__xor2_1)
+                                         _265_ (net)
+                  0.65    0.00   10.23 ^ _580_/B (sky130_fd_sc_hd__xnor2_1)
+     2    0.00    0.56    0.61   10.83 ^ _580_/Y (sky130_fd_sc_hd__xnor2_1)
+                                         _320_ (net)
+                  0.56    0.00   10.83 ^ _581_/B (sky130_fd_sc_hd__or2_1)
+     2    0.00    0.16    0.52   11.36 ^ _581_/X (sky130_fd_sc_hd__or2_1)
+                                         _321_ (net)
+                  0.16    0.00   11.36 ^ _582_/B (sky130_fd_sc_hd__nand2_1)
+     2    0.01    0.12    0.20   11.56 v _582_/Y (sky130_fd_sc_hd__nand2_1)
+                                         _322_ (net)
+                  0.12    0.00   11.56 v _583_/B (sky130_fd_sc_hd__nand2_1)
+     1    0.00    0.13    0.20   11.76 ^ _583_/Y (sky130_fd_sc_hd__nand2_1)
+                                         _323_ (net)
+                  0.13    0.00   11.76 ^ _584_/B (sky130_fd_sc_hd__nand2_1)
+     2    0.00    0.15    0.15   11.92 v _584_/Y (sky130_fd_sc_hd__nand2_1)
+                                         _324_ (net)
+                  0.15    0.00   11.92 v _585_/B (sky130_fd_sc_hd__and2_1)
+     3    0.01    0.13    0.68   12.60 v _585_/X (sky130_fd_sc_hd__and2_1)
+                                         _325_ (net)
+                  0.13    0.00   12.60 v _587_/A2 (sky130_fd_sc_hd__o21ai_1)
+     2    0.00    0.45    0.53   13.13 ^ _587_/Y (sky130_fd_sc_hd__o21ai_1)
+                                         _327_ (net)
+                  0.45    0.00   13.13 ^ _588_/B1 (sky130_fd_sc_hd__o21ai_1)
+     2    0.00    0.12    0.32   13.45 v _588_/Y (sky130_fd_sc_hd__o21ai_1)
+                                         _328_ (net)
+                  0.12    0.00   13.45 v _592_/A (sky130_fd_sc_hd__and2_1)
+     2    0.00    0.11    0.54   14.00 v _592_/X (sky130_fd_sc_hd__and2_1)
+                                         _331_ (net)
+                  0.11    0.00   14.00 v _593_/B (sky130_fd_sc_hd__nor2_1)
+     2    0.00    0.40    0.42   14.42 ^ _593_/Y (sky130_fd_sc_hd__nor2_1)
+                                         _332_ (net)
+                  0.40    0.00   14.42 ^ _595_/A (sky130_fd_sc_hd__nor2_1)
+     2    0.00    0.12    0.26   14.68 v _595_/Y (sky130_fd_sc_hd__nor2_1)
+                                         _334_ (net)
+                  0.12    0.00   14.68 v _596_/B1_N (sky130_fd_sc_hd__o21bai_1)
+     3    0.01    0.17    0.60   15.27 v _596_/Y (sky130_fd_sc_hd__o21bai_1)
+                                         _335_ (net)
+                  0.17    0.00   15.27 v _708_/A1 (sky130_fd_sc_hd__o21a_1)
+     1    0.00    0.08    0.77   16.04 v _708_/X (sky130_fd_sc_hd__o21a_1)
+                                         _000_ (net)
+                  0.08    0.00   16.04 v product[14]$_SDFF_PP0_/D (sky130_fd_sc_hd__dfxtp_1)
+                                 16.04   data arrival time
+
+                  0.00   10.00   10.00   clock clk (rise edge)
+                          0.00   10.00   clock network delay (ideal)
+                          0.00   10.00   clock reconvergence pessimism
+                                 10.00 ^ product[14]$_SDFF_PP0_/CLK (sky130_fd_sc_hd__dfxtp_1)
+                         -0.83    9.17   library setup time
+                                  9.17   data required time
+-----------------------------------------------------------------------------
+                                  9.17   data required time
+                                -16.04   data arrival time
+-----------------------------------------------------------------------------
+                                 -6.87   slack (VIOLATED)
+
+
+==> synthesis.timing/0/sc_synthesis.timing_0.log
+| INFO     | job0 | synthesis.timing     | 0 | Finished task in 2.41s
+==> synthesis.timing/0/synthesis.timing.log
+OpenSTA 3.2.0
+==> synthesis/0/inputs/mac.v
+////////////////////////////////////////////////////////////////
+// Start:
+//   File: /work/mac.v
+// A multiply and accumulate step, and a clear.
+module mac #(
+    parameter W = 8
+) (
+    input  wire             clk,
+    input  wire             rst,
+    input  wire             clear,
+    input  wire [W-1:0]     a,
+    input  wire [W-1:0]     b,
+    output reg  [2*W+3:0]   acc
+);
+    reg [W-1:0] a_q, b_q;
+    reg [2*W-1:0] product;
+    always @(posedge clk) begin
+        if (rst) begin
+            a_q <= 0;
+            b_q <= 0;
+            product <= 0;
+            acc <= 0;
+        end else begin
+            a_q <= a;
+            b_q <= b;
+            product <= a_q * b_q;
+            acc <= clear ? 0 : acc + product;
+        end
+    end
+endmodule
+// End:
+//   File: /work/mac.v
+////////////////////////////////////////////////////////////////
+==> synthesis/0/reports/stat.json
+{
+   "creator": "Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)",
+   "invocation": "stat -json -top mac -liberty /work/build/mac/job0/synthesis/0/inputs/sc_sky130hd_sky130_fd_sc_hd__ss_n40C_1v40.lib ",
+   "modules": {
+      "\\mac": {
+         "num_wires":         426,
+         "num_wire_bits":     459,
+         "num_pub_wires":     38,
+         "num_pub_wire_bits": 71,
+         "num_ports":         6,
+         "num_port_bits":     39,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         440,
+         "num_submodules":       0,
+         "area":              3565.920000,
+         "sequential_area":    1040.998400,
+         "num_cells_by_type": {
+            "sky130_fd_sc_hd__a211oi_1": 1,
+            "sky130_fd_sc_hd__a21o_1": 4,
+            "sky130_fd_sc_hd__a21oi_1": 21,
+            "sky130_fd_sc_hd__a21oi_2": 2,
+            "sky130_fd_sc_hd__a21oi_4": 4,
+            "sky130_fd_sc_hd__a22o_1": 2,
+            "sky130_fd_sc_hd__a22oi_1": 6,
+            "sky130_fd_sc_hd__a31o_1": 1,
+            "sky130_fd_sc_hd__a31oi_1": 3,
+            "sky130_fd_sc_hd__and2_0": 2,
+            "sky130_fd_sc_hd__and2_1": 10,
+            "sky130_fd_sc_hd__and2_4": 2,
+            "sky130_fd_sc_hd__and3_1": 4,
+            "sky130_fd_sc_hd__buf_1": 11,
+            "sky130_fd_sc_hd__dfxtp_1": 52,
+            "sky130_fd_sc_hd__inv_1": 7,
+            "sky130_fd_sc_hd__inv_2": 1,
+            "sky130_fd_sc_hd__maj3_1": 27,
+            "sky130_fd_sc_hd__maj3_2": 3,
+            "sky130_fd_sc_hd__nand2_1": 65,
+            "sky130_fd_sc_hd__nand2_2": 1,
+            "sky130_fd_sc_hd__nand2b_1": 1,
+            "sky130_fd_sc_hd__nand3_1": 5,
+            "sky130_fd_sc_hd__nand4_1": 1,
+            "sky130_fd_sc_hd__nor2_1": 38,
+            "sky130_fd_sc_hd__nor2b_1": 22,
+            "sky130_fd_sc_hd__nor3_1": 15,
+            "sky130_fd_sc_hd__o211ai_1": 1,
+            "sky130_fd_sc_hd__o21a_1": 3,
+            "sky130_fd_sc_hd__o21ai_0": 12,
+            "sky130_fd_sc_hd__o21ai_1": 6,
+            "sky130_fd_sc_hd__o21bai_1": 3,
+            "sky130_fd_sc_hd__o22a_1": 3,
+            "sky130_fd_sc_hd__or2_1": 3,
+            "sky130_fd_sc_hd__or3_1": 1,
+            "sky130_fd_sc_hd__xnor2_1": 68,
+            "sky130_fd_sc_hd__xor2_1": 27,
+            "sky130_fd_sc_hd__xor3_1": 2
+         }
+      }
+   },
+      "design": {
+         "num_wires":         426,
+         "num_wire_bits":     459,
+         "num_pub_wires":     38,
+         "num_pub_wire_bits": 71,
+         "num_ports":         6,
+         "num_port_bits":     39,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         440,
+         "num_submodules":       0,
+         "area":              3565.920000,
+         "sequential_area":    1040.998400,
+         "num_cells_by_type": {
+            "sky130_fd_sc_hd__a211oi_1": 1,
+            "sky130_fd_sc_hd__a21o_1": 4,
+            "sky130_fd_sc_hd__a21oi_1": 21,
+            "sky130_fd_sc_hd__a21oi_2": 2,
+            "sky130_fd_sc_hd__a21oi_4": 4,
+            "sky130_fd_sc_hd__a22o_1": 2,
+            "sky130_fd_sc_hd__a22oi_1": 6,
+            "sky130_fd_sc_hd__a31o_1": 1,
+            "sky130_fd_sc_hd__a31oi_1": 3,
+            "sky130_fd_sc_hd__and2_0": 2,
+            "sky130_fd_sc_hd__and2_1": 10,
+            "sky130_fd_sc_hd__and2_4": 2,
+            "sky130_fd_sc_hd__and3_1": 4,
+            "sky130_fd_sc_hd__buf_1": 11,
+            "sky130_fd_sc_hd__dfxtp_1": 52,
+            "sky130_fd_sc_hd__inv_1": 7,
+            "sky130_fd_sc_hd__inv_2": 1,
+            "sky130_fd_sc_hd__maj3_1": 27,
+            "sky130_fd_sc_hd__maj3_2": 3,
+            "sky130_fd_sc_hd__nand2_1": 65,
+            "sky130_fd_sc_hd__nand2_2": 1,
+            "sky130_fd_sc_hd__nand2b_1": 1,
+            "sky130_fd_sc_hd__nand3_1": 5,
+            "sky130_fd_sc_hd__nand4_1": 1,
+            "sky130_fd_sc_hd__nor2_1": 38,
+            "sky130_fd_sc_hd__nor2b_1": 22,
+            "sky130_fd_sc_hd__nor3_1": 15,
+            "sky130_fd_sc_hd__o211ai_1": 1,
+            "sky130_fd_sc_hd__o21a_1": 3,
+            "sky130_fd_sc_hd__o21ai_0": 12,
+            "sky130_fd_sc_hd__o21ai_1": 6,
+            "sky130_fd_sc_hd__o21bai_1": 3,
+            "sky130_fd_sc_hd__o22a_1": 3,
+            "sky130_fd_sc_hd__or2_1": 3,
+            "sky130_fd_sc_hd__or3_1": 1,
+            "sky130_fd_sc_hd__xnor2_1": 68,
+            "sky130_fd_sc_hd__xor2_1": 27,
+            "sky130_fd_sc_hd__xor3_1": 2
+         }
+      }
+}
+
+==> synthesis/0/sc_synthesis_0.log
+| LOG      | job0 | synthesis            | 0 | 8.7.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | synthesis            | 0 | 8.9.16. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | synthesis            | 0 | 8.15.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | synthesis            | 0 | 9.5. Finished fast OPT passes.
+| LOG      | job0 | synthesis            | 0 | 11.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | synthesis            | 0 | 13.5. Finished fast OPT passes.
+| LOG      | job0 | synthesis            | 0 | 15.5. Finished fast OPT passes.
+| LOG      | job0 | synthesis            | 0 | 20.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | synthesis            | 0 | 23.5. Finished fast OPT passes.
+| LOG      | job0 | synthesis            | 0 | 26.5. Finished fast OPT passes.
+| LOG      | job0 | synthesis            | 0 | 29.9. Finished fast OPT passes. (There is nothing left to do.)
+| INFO     | job0 | synthesis            | 0 | Finished task in 3.08s
+==> synthesis/0/synthesis.log
+

@@ -435,9 +435,10 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
             break;
         }
     }
+    size_t scripts = 0;
     for (const fs::path& f : files) {
         const std::string name = f.filename().string();
-        seen->chip = seen->chip || std::ranges::any_of(asic_flows(), [&](const AsicFlow& a) { return std::ranges::find(a.config, name) != a.config.end() && a.settings(read_head(f, 1 << 16)); });
+        seen->chip = seen->chip || std::ranges::any_of(asic_flows(), [&](const AsicFlow& a) { return asic_config_name(a, name) && (!name.ends_with(".py") || ++scripts <= 400) && a.settings(read_head(f, 1 << 16)); });
     }
     // What a build made under a folder, newest first: files with these endings.
     auto made = [&](const fs::path& under, std::initializer_list<const char*> ends, LabTarget& t) {

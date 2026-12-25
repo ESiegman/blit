@@ -298,6 +298,91 @@ std::vector<TimingPath> nextpnr(const json::Doc& d) {
     return out;
 }
 
+// Its log's own, which it always writes: "Critical path report for clock 'C'
+// (posedge -> posedge):" or "for cross-domain path 'A' -> 'B':", then a line
+// a segment, "clk-to-q  1.39  1.39 Source CELL.PORT" or "routing  1.76  3.15
+// Net NAME (x,y) -> (x,y)", a net's with its sink and where it is defined
+// after it. (Before 0.8 a segment has no type.) A log with several rounds
+// has a pair's report in each: the last is the routed design's.
+std::vector<TimingPath> nextpnr_log(std::string_view text) {
+    std::vector<TimingPath> out;
+    std::vector<std::pair<std::string, double>> wanted;  // (each clock's frequency asked for, MHz)
+    std::vector<std::string> ends;                       // (each path's clock at its end)
+    TimingPath* p = nullptr;
+    bool defined = false;
+    const auto quoted = [](std::string_view s, size_t* at) {
+        const size_t a = s.find('\'', *at), b = a == std::string_view::npos ? a : s.find('\'', a + 1);
+        if (b == std::string_view::npos) return std::string_view();
+        *at = b + 1;
+        return s.substr(a + 1, b - a - 1);
+    };
+    const auto pin = [](std::string_view s) {  // CELL.PORT as CELL/PORT
+        std::string name(s);
+        if (const size_t dot = name.rfind('.'); dot != std::string::npos) name[dot] = '/';
+        return name;
+    };
+    for (std::string_view l : str_split(text, '\n')) {
+        for (const std::string_view head : {"Info: ", "ERROR: ", "Warning: "})
+            if (l.starts_with(head)) {
+                l.remove_prefix(head.size());
+                break;
+            }
+        const std::string_view t = trim(l);
+        if (t.starts_with("Max frequency for clock '")) {
+            size_t at = 0;
+            const std::string clock = clock_of("x " + std::string(quoted(t, &at)));
+            double mhz = 0;
+            if (const size_t a = t.find(" at ", at); a != std::string_view::npos && number(t.substr(a + 4, t.find(' ', a + 4) - a - 4), &mhz)) wanted.emplace_back(clock, mhz);
+            continue;
+        }
+        if (t.starts_with("Critical path report for ")) {
+            size_t at = 0;
+            const bool one = t.find("for clock '") != std::string_view::npos;
+            const std::string from = std::string(quoted(t, &at)), to = one ? from : std::string(quoted(t, &at));
+            const std::string a = clock_of(one ? "x " + from : from), b = clock_of(one ? "x " + to : to);
+            const std::string group = a == b ? a : a + " \xE2\x86\x92 " + b;
+            auto had = std::ranges::find(out, group, &TimingPath::group);
+            if (had == out.end()) out.emplace_back(), ends.emplace_back(), had = out.end() - 1;
+            *had = {};
+            p = &*had;
+            p->group = group, ends[static_cast<size_t>(had - out.begin())] = b;
+            defined = false;
+            continue;
+        }
+        if (!p) continue;
+        const std::vector<std::string_view> w = words_of(t);
+        if (w.empty() || t.find(" ns logic, ") != std::string_view::npos) {
+            p = nullptr;
+            continue;
+        }
+        if (w[0] == "Sink" && w.size() > 1) {
+            p->to = pin(w[1]);
+        } else if (t == "Defined in:") {
+            defined = true;
+        } else if (const auto kind = std::ranges::find_if(w, [](std::string_view x) { return x == "Source" || x == "Net"; }); kind != w.end() && kind + 1 != w.end() && kind - w.begin() >= 2) {
+            TimingHop h;
+            h.net = *kind == "Net";
+            if (!number(*(kind - 2), &h.incr) || !number(*(kind - 1), &h.at)) continue;
+            h.type = kind - w.begin() > 2 ? std::string(w[0]) : h.net ? "routing" : "logic";
+            h.name = h.net ? std::string(kind[1]) : pin(kind[1]);
+            if (p->hops.empty()) p->from = h.name;
+            if (!h.net) p->to = h.name;
+            (h.net ? p->route : p->logic) += h.incr;
+            if (h.type == "logic") ++p->levels;
+            p->delay = h.at;
+            p->hops.push_back(std::move(h));
+            defined = false;
+        } else if (defined && !p->hops.empty() && p->hops.back().source.empty() && w[0].find("/share/yosys/") == std::string_view::npos) {
+            p->hops.back().source = std::string(w[0]);  // (the design's own, not yosys's cell maps)
+        }
+    }
+    for (size_t i = 0; i < out.size(); ++i)
+        for (const auto& [clock, mhz] : wanted)
+            if (clock == ends[i] && mhz > 0) out[i].requirement = 1000.0 / mhz, out[i].slack = out[i].requirement - out[i].delay, out[i].has_slack = true;
+    std::erase_if(out, [](const TimingPath& q) { return q.hops.empty(); });
+    return out;
+}
+
 }  // namespace
 
 std::vector<TimingPath> timing_paths(std::string_view text) {
@@ -307,6 +392,8 @@ std::vector<TimingPath> timing_paths(std::string_view text) {
         if (t.find("\"critical_paths\"") == std::string_view::npos) return out;
         json::Doc d;
         if (d.parse(std::string(t))) out = nextpnr(d);
+    } else if (t.find("Critical path report for ") != std::string_view::npos) {
+        out = nextpnr_log(text);
     } else if (t.find("Startpoint:") != std::string_view::npos) {
         out = opensta(text);
     } else if (t.find("Slack") != std::string_view::npos) {

@@ -255,6 +255,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `asicflow.cpp, asicflow.hpp`: A chip's flow, from its sources to its layout, as the program that ran it left it on disk
 - `asiclibrelane.cpp`: LibreLane's runs, and OpenLane 2's, which it goes on from (asicflow.hpp).
 - `asicorfs.cpp`: OpenROAD-flow-scripts' runs (asicflow.hpp).
+- `asicsiliconcompiler.cpp`: SiliconCompiler's runs (asicflow.hpp), of a chip or of an FPGA
 - `asm.cpp, asm.hpp`: A file's assembly as its compiler makes it (-S -g), read for showing beside the source
 - `asmtab.hpp`: A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
