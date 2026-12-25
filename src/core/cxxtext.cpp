@@ -479,7 +479,7 @@ bool macro_call_at(std::string_view text, size_t at, std::string* name, size_t* 
                 else if (c == quote) quote = 0;
                 continue;
             }
-            if (c == '"' || c == '\'') quote = c;
+            if (c == '"' || (c == '\'' && !digit_separator(text, i))) quote = c;
             else if (c == '(') ++depth;
             else if (c == ')' && --depth == 0) {
                 *end = i + 1;
@@ -505,7 +505,7 @@ bool call_args(std::string_view text, size_t open, std::vector<std::string>* arg
             else if (c == quote) quote = 0;
             continue;
         }
-        if (c == '"' || c == '\'') quote = c;
+        if (c == '"' || (c == '\'' && !digit_separator(text, i))) quote = c;
         else if (c == '(' || c == '[' || c == '{') ++depth;
         else if ((c == ')' || c == ']' || c == '}') && --depth == 0) {
             args->emplace_back(trim(text.substr(from, i - from)));
@@ -566,7 +566,7 @@ std::string substituted(const MacroDef& m, const std::vector<std::string>& args)
                 continue;
             }
         }
-        if (c == '"' || c == '\'') {
+        if (c == '"' || (c == '\'' && !digit_separator(b, i))) {
             size_t e = i + 1;
             while (e < b.size() && b[e] != c) e += b[e] == '\\' ? 2 : 1;
             out.append(b.substr(i, std::min(e + 1, b.size()) - i));
@@ -605,7 +605,7 @@ std::string expand_once(std::string_view text, const std::map<std::string, Macro
         }
         if (!ident_char(c) || std::isdigit(static_cast<unsigned char>(c))) {
             if (std::isdigit(static_cast<unsigned char>(c)))  // (a number's letters are not a name: 10UL)
-                while (i < text.size() && (ident_char(text[i]) || text[i] == '.')) out += text[i++];
+                while (i < text.size() && (ident_char(text[i]) || text[i] == '.' || (text[i] == '\'' && digit_separator(text, i)))) out += text[i++];
             else
                 out += text[i++];
             continue;
@@ -750,6 +750,31 @@ std::string enclosing_record(std::string_view text, size_t at) {
     return {};
 }
 
+namespace {
+
+// How many pointers (or references) a type that says so in brackets is: 1
+// for char (*)[4] and void (*)(int), 3 for void (*[3])(int); 0 for any
+// other. What a template's arguments say is not the type's own.
+u64 pointers_of(std::string_view type) {
+    int angle = 0;
+    for (size_t i = 0; i + 1 < type.size(); ++i) {
+        if (type[i] == '<') ++angle;
+        else if (type[i] == '>') --angle;
+        if (angle > 0 || type[i] != '(' || (type[i + 1] != '*' && type[i + 1] != '&')) continue;
+        for (++i; i < type.size() && (type[i] == '*' || type[i] == '&' || type[i] == ' ' || ident_char(type[i])); ++i) {}  // (*const)
+        if (i + 1 < type.size() && type[i] == '(') {  // (a pointer to an array of pointers to ...: what is innermost is the type)
+            --i;
+            continue;
+        }
+        u64 n = 1;
+        for (; i < type.size() && type[i] == '['; i = std::min(type.find(']', i), type.size() - 1) + 1) n *= number(type.substr(i + 1));
+        return n;
+    }
+    return 0;
+}
+
+}  // namespace
+
 std::vector<RecordLayout> read_record_layouts(std::string_view dump) {
     std::vector<RecordLayout> out;
     RecordLayout* cur = nullptr;
@@ -841,6 +866,7 @@ std::vector<RecordLayout> read_record_layouts(std::string_view dump) {
     std::function<u64(const std::string&)> size_of = [&](const std::string& type) -> u64 {
         for (const char* wrap : {"typeof(", "__typeof__(", "const typeof(", "const __typeof__("})  // (a probe's type as written: typeof(const double))
             if (type.starts_with(wrap) && type.ends_with(")")) return size_of(std::string(trim(std::string_view(type).substr(std::strlen(wrap), type.size() - std::strlen(wrap) - 1))));
+        if (const u64 n = pointers_of(type)) return n * pointer;
         if (type.ends_with(']')) {
             const size_t open = type.rfind('[');
             const u64 n = number(std::string_view(type).substr(open + 1));
@@ -1142,14 +1168,36 @@ namespace {
 struct CmakeCall {
     std::string command;
     size_t open = 0, close = 0;
+    bool closed = false;  // (no ')': close is the text's end)
     std::vector<std::pair<size_t, std::string>> words;  // where each starts, and it
 };
+
+// Where a bracket argument ([[ ]], [=[ ]=]; a comment's after its #) that
+// starts at `at` ends, past its last ], and where its text does; npos if none starts there.
+size_t cmake_bracket_end(std::string_view s, size_t at, size_t* text, size_t* text_end) {
+    if (at >= s.size() || s[at] != '[') return std::string_view::npos;
+    size_t k = at + 1;
+    while (k < s.size() && s[k] == '=') ++k;
+    if (k >= s.size() || s[k] != '[') return std::string_view::npos;
+    const std::string close = "]" + std::string(k - at - 1, '=') + "]";
+    const size_t end = s.find(close, k + 1);
+    *text = k + 1;
+    *text_end = std::min(end, s.size());
+    return end == std::string_view::npos ? s.size() : end + close.size();
+}
+
+// Past the comment whose # is at `at`: a bracket one's end, or its line's.
+size_t cmake_comment_end(std::string_view s, size_t at) {
+    size_t a = 0, b = 0;
+    if (const size_t end = cmake_bracket_end(s, at + 1, &a, &b); end != std::string_view::npos) return end;
+    return std::min(s.find('\n', at), s.size());
+}
 
 std::vector<CmakeCall> cmake_calls(std::string_view s) {
     std::vector<CmakeCall> calls;
     for (size_t i = 0; i < s.size();) {
-        if (s[i] == '#') {  // a comment to the line's end
-            while (i < s.size() && s[i] != '\n') ++i;
+        if (s[i] == '#') {
+            i = cmake_comment_end(s, i);
             continue;
         }
         if (!ident_char(s[i])) {
@@ -1178,7 +1226,15 @@ std::vector<CmakeCall> cmake_calls(std::string_view s) {
         for (; j < s.size(); ++j) {
             const char ch = s[j];
             if (ch == '#' && word.empty()) {
-                while (j < s.size() && s[j] != '\n') ++j;
+                j = cmake_comment_end(s, j) - 1;
+                continue;
+            }
+            size_t a = 0, b = 0;
+            if (const size_t end = word.empty() ? cmake_bracket_end(s, j, &a, &b) : std::string_view::npos; end != std::string_view::npos) {
+                word_at = j;
+                word = s.substr(a, b - a);
+                flush();
+                j = end - 1;
                 continue;
             }
             if (ch == '"') {
@@ -1206,8 +1262,9 @@ std::vector<CmakeCall> cmake_calls(std::string_view s) {
             word += ch;
         }
         flush();
-        c.close = j;
-        i = j + 1;
+        c.closed = j < s.size();
+        c.close = std::min(j, s.size());
+        i = c.close + 1;
         calls.push_back(std::move(c));
     }
     return calls;
@@ -1277,6 +1334,10 @@ bool cmake_add_source(std::string* text, std::string_view target, std::string_vi
     }
     if (!pick) {
         *why = "No add_executable, add_library or target_sources for " + std::string(target) + " in this CMakeLists.txt";
+        return false;
+    }
+    if (!pick->closed) {
+        *why = "The " + pick->command + " of " + std::string(target) + " in this CMakeLists.txt has no closing parenthesis";
         return false;
     }
     for (const auto& [_, w] : pick->words)

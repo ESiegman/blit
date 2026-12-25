@@ -55,6 +55,9 @@ private:
 };
 // Its words: the parts between runs of the characters of `set` (none empty).
 std::vector<std::string_view> str_words(std::string_view s, std::string_view set = kSpace);
+// Whether the ' at `at` is a digit separator (1'000, 0xff'ff), not the start
+// of a character: it is inside a number of C++'s, C23's or Rust's.
+bool digit_separator(std::string_view s, size_t at);
 // Any of the above as strings of their own, for what outlives s.
 std::vector<std::string> str_owned(const std::vector<std::string_view>& parts);
 // s with A-Z made a-z (ASCII only: other bytes are left as they are).

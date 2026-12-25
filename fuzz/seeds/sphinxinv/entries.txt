@@ -1,0 +1,3 @@
+numpy.array py:function 1 reference/generated/numpy.array.html#$ -
+numpy.ndarray py:class 1 reference/arrays.html#numpy.ndarray -
+a label std:label -1 user/basics.html#a-label A label

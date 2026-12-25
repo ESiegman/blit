@@ -5,8 +5,9 @@
 // never changed without being asked. A click there (or "Change the file's
 // encoding…") lists the encodings: "Save as" one writes the text in it at
 // the next save; "Reopen as" one reads the file's bytes again as that.
-// Latin-1 cannot hold every character: a save that would lose one is
-// refused, and says so.
+// Latin-1 cannot hold every character, nor UTF-16 a byte that is no
+// character: a save that would lose one is refused, and says so. UTF-16
+// read without a BOM is written without one.
 #include "appencoding.hpp"
 #include "doc.hpp"
 #include "remote.hpp"
@@ -121,7 +122,7 @@ void EncodingFeature::reopen(u64 doc, const std::string& bytes, u8 encoding) {
     std::string text;
     if (!encoding_decode(bytes, static_cast<Encoding>(encoding), &text)) return status_.notify(std::string("Its bytes are not ") + encoding_name(static_cast<Encoding>(encoding)), 1);
     if (!docs_.reread_text(doc, text)) return;
-    if (Doc* d = docs_.find_doc(doc)) d->encoding = encoding;
+    if (Doc* d = docs_.find_doc(doc)) d->encoding = static_cast<u8>(encoding_as_read(bytes, static_cast<Encoding>(encoding)));
     status_.redraw();
 }
 
