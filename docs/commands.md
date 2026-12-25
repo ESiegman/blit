@@ -1084,7 +1084,7 @@ are show.
 | Embed a live result… | `\NR` |  |  | Puts a build, test run, plot or waveform in the note, which shows the newest run. |
 | Freeze a live result at a run… | `\NF` |  |  | Keeps the embedded result at the cursor on one run you pick. |
 | Export to PDF | `\Ne` |  |  | Writes the Markdown file or note in front as a PDF beside it. |
-| Export with a profile… | `\NE` |  |  | Exports the Markdown in front as one of its own profiles says (PDF or HTML, parts left out, a template), or makes a new one. |
+| Export with a profile… | `\NX` |  |  | Exports the Markdown in front as one of its own profiles says (PDF or HTML, parts left out, a template), or makes a new one. |
 | Start or continue the runbook | `\NSs` |  |  | Begins a run of the checklist in front as a note of its own, or goes on with one at its next step. |
 | Do the runbook's next step | `\NSn` |  |  | Runs the step's code, or asks what came out of one done by hand, and writes who, when and what under it. |
 | Skip the runbook's step… | `\NSk` |  |  | Asks why, and goes on to the next step of the run. |
