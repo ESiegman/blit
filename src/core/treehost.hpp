@@ -88,7 +88,7 @@ public:
     // is the caller's): the number each has in entries(), for grep.
     bool walk(const std::string& root, const FinderOptions& o, FileIndex* ix, std::vector<u32>* files) const;
     // The lines of those files with every word typed on them.
-    void grep(const std::vector<u32>& files, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
+    void grep(const std::vector<u32>& files, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, bool no_generated, std::vector<FindHit>* hits,
               std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped);
 
     // Every entry, a folder before what is in it.

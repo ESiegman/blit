@@ -1,5 +1,6 @@
 #include "match.hpp"
 
+#include <algorithm>
 #include <bitset>
 #include <cctype>
 #include <cstring>
@@ -291,13 +292,27 @@ int lua_pattern_check(std::string_view pattern, std::string* why) {
 namespace {
 
 struct Node {
-    enum Kind : u8 { kEmpty, kChar, kAny, kSet, kStart, kEnd, kCat, kAlt, kStar, kPlus, kQuest } kind;
-    u32 a = 0, b = 0;  // children, or the character / set index
+    enum Kind : u8 { kEmpty, kChar, kAny, kSet, kStart, kEnd, kEdge, kCat, kAlt, kStar, kPlus, kQuest, kRepeat } kind;
+    u32 a = 0, b = 0;  // children, or the character / set index; kEdge: a is 1 for \B
+    u32 min = 0, max = 0;  // kRepeat: how often (kNoMost: no limit)
 };
 
+constexpr u32 kNoMost = ~0u;
+constexpr u32 kMostRepeats = 1000;       // the highest number in {n,m}
+constexpr size_t kMostRepeated = 4096;  // and the most a repeat may add to the program
+
 struct Inst {
-    enum Op : u8 { kChar, kAny, kSet, kSplit, kJump, kStart, kEnd, kMatch } op;
+    enum Op : u8 { kChar, kAny, kSet, kSplit, kJump, kStart, kEnd, kEdge, kNoEdge, kMatch } op;
     u32 x = 0, y = 0;  // kChar: character. kSet: set index. kSplit: both targets. kJump: target.
+};
+
+// What a place in the text is, for the assertions: its start, its end, and
+// whether one of the characters beside it is a word's (\w) and the other not.
+struct Place {
+    bool start = false, end = false, edge = false;
+    static bool word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+    Place(std::string_view text, size_t i)
+        : start(i == 0), end(i == text.size()), edge((i > 0 && word(text[i - 1])) != (i < text.size() && word(text[i]))) {}
 };
 
 struct Program {
@@ -345,6 +360,49 @@ struct Program {
         set |= cls;
         return true;
     }
+    // The character an escape stands for (\n, \x41, or the mark after the
+    // \ itself); with a letter or digit blit knows no meaning for, the
+    // pattern is bad: it would not match what it says.
+    char escaped(char e) {
+        switch (e) {
+            case 'n': return '\n';
+            case 't': return '\t';
+            case 'r': return '\r';
+            case 'f': return '\f';
+            case 'x': {
+                u32 v = 0;
+                for (int k = 0; k < 2; ++k, ++at) {
+                    const char h = at < pat.size() ? pat[at] : ' ';
+                    if (!std::isxdigit(static_cast<unsigned char>(h))) return bad = true, e;
+                    v = v * 16 + static_cast<u32>(h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
+                }
+                return static_cast<char>(v);
+            }
+            default: break;
+        }
+        if (std::isalnum(static_cast<unsigned char>(e))) bad = true;
+        return e;
+    }
+    // "{n}", "{n,}" or "{n,m}" at `at`, passed; false, and nothing is, for a { that is only itself.
+    bool counts(u32* min, u32* max) {
+        size_t k = at + 1;
+        const auto number = [&](u32* out) {
+            const size_t from = k;
+            u32 v = 0;
+            for (; k < pat.size() && std::isdigit(static_cast<unsigned char>(pat[k])); ++k) v = std::min(v * 10 + static_cast<u32>(pat[k] - '0'), kMostRepeats + 1);
+            return *out = v, k > from;
+        };
+        if (!number(min)) return false;
+        *max = *min;
+        if (k < pat.size() && pat[k] == ',') {
+            ++k;
+            if (!number(max)) *max = kNoMost;
+        }
+        if (k >= pat.size() || pat[k] != '}') return false;
+        at = k + 1;
+        if (*min > kMostRepeats || (*max != kNoMost && (*max > kMostRepeats || *max < *min))) bad = true;
+        return true;
+    }
     u32 literal(char c) {
         if (icase && std::isalpha(static_cast<unsigned char>(c))) {
             std::bitset<256> set;
@@ -368,9 +426,13 @@ struct Program {
         u32 seq = node({Node::kEmpty});
         while (!bad && at < pat.size() && pat[at] != '|' && pat[at] != ')') {
             u32 item = atom();
-            while (at < pat.size() && (pat[at] == '*' || pat[at] == '+' || pat[at] == '?')) {
-                const char q = pat[at++];
-                item = node({q == '*' ? Node::kStar : q == '+' ? Node::kPlus : Node::kQuest, item});
+            while (at < pat.size()) {
+                const char q = pat[at];
+                u32 min = 0, max = 0;
+                if (q == '*' || q == '+' || q == '?') ++at, item = node({q == '*' ? Node::kStar : q == '+' ? Node::kPlus : Node::kQuest, item});
+                else if (q == '{' && counts(&min, &max)) item = node({Node::kRepeat, item, 0, min, max});
+                else break;
+                if (at < pat.size() && pat[at] == '?') ++at;  // (as few as may be: whether it matches is the same)
             }
             seq = node({Node::kCat, seq, item});
         }
@@ -391,13 +453,17 @@ struct Program {
             if (neg) ++at;
             for (bool first = true; at < pat.size() && (pat[at] != ']' || first); first = false) {
                 char lo = pat[at++];
+                if (lo == '[' && at < pat.size() && pat[at] == ':' && pat.find(":]", at + 1) != std::string_view::npos) bad = true;  // ([:alpha:])
                 if (lo == '\\' && at < pat.size()) {
                     lo = pat[at++];
                     if (escape_class(set, lo)) continue;
+                    lo = lo == 'b' ? '\b' : escaped(lo);
                 }
                 if (at + 1 < pat.size() && pat[at] == '-' && pat[at + 1] != ']') {
-                    add_range(set, static_cast<unsigned char>(lo), static_cast<unsigned char>(pat[at + 1]));
+                    char hi = pat[at + 1];
                     at += 2;
+                    if (hi == '\\' && at < pat.size()) hi = pat[at++], hi = escaped(hi);
+                    add_range(set, static_cast<unsigned char>(lo), static_cast<unsigned char>(hi));
                 } else {
                     add_range(set, static_cast<unsigned char>(lo), static_cast<unsigned char>(lo));
                 }
@@ -422,7 +488,8 @@ struct Program {
             if (e == 'v' || e == 'm') return node({Node::kEmpty});  // Vim "magic" markers
             std::bitset<256> set;
             if (escape_class(set, e)) return set_node(set);
-            return literal(e);
+            if (e == 'b' || e == 'B') return node({Node::kEdge, e == 'B'});
+            return literal(escaped(e));
         }
         if (c == '*' || c == '+' || c == '?') {
             bad = true;  // nothing to repeat
@@ -445,6 +512,7 @@ struct Program {
             case Node::kSet: emit({Inst::kSet, nd.a}); break;
             case Node::kStart: emit({Inst::kStart}); break;
             case Node::kEnd: emit({Inst::kEnd}); break;
+            case Node::kEdge: emit({nd.a ? Inst::kNoEdge : Inst::kEdge}); break;
             case Node::kCat:
                 gen(nd.a);
                 gen(nd.b);
@@ -481,6 +549,18 @@ struct Program {
                 prog[split].y = here();
                 break;
             }
+            case Node::kRepeat: {  // (written out: x{2,4} is xx(x(x)?)?, x{2,} xxx*)
+                const size_t from = prog.size();
+                std::vector<u32> outs;
+                for (u32 k = 0; k < (nd.max == kNoMost ? nd.min + 1 : nd.max) && !bad; ++k) {
+                    if (k >= nd.min) outs.push_back(emit({Inst::kSplit, here() + 1}));
+                    gen(nd.a);
+                    if (prog.size() - from > kMostRepeated) bad = true;
+                }
+                if (nd.max == kNoMost && !bad) emit({Inst::kJump, outs.back()});
+                for (const u32 split : outs) prog[split].y = here();
+                break;
+            }
         }
     }
 
@@ -491,25 +571,29 @@ struct Program {
         if (bad) return false;
         gen(root);
         emit({Inst::kMatch});
-        return true;
+        return !bad;
     }
 
     // Adds a thread at pc, following splits, jumps and assertions.
-    void add(std::vector<u32>& list, std::vector<u32>& seen, u32 stamp, u32 pc, bool at_start, bool at_end) const {
+    void add(std::vector<u32>& list, std::vector<u32>& seen, u32 stamp, u32 pc, const Place& p) const {
         if (seen[pc] == stamp) return;
         seen[pc] = stamp;
         const Inst& in = prog[pc];
         switch (in.op) {
-            case Inst::kJump: add(list, seen, stamp, in.x, at_start, at_end); break;
+            case Inst::kJump: add(list, seen, stamp, in.x, p); break;
             case Inst::kSplit:
-                add(list, seen, stamp, in.x, at_start, at_end);
-                add(list, seen, stamp, in.y, at_start, at_end);
+                add(list, seen, stamp, in.x, p);
+                add(list, seen, stamp, in.y, p);
                 break;
             case Inst::kStart:
-                if (at_start) add(list, seen, stamp, pc + 1, at_start, at_end);
+                if (p.start) add(list, seen, stamp, pc + 1, p);
                 break;
             case Inst::kEnd:
-                if (at_end) add(list, seen, stamp, pc + 1, at_start, at_end);
+                if (p.end) add(list, seen, stamp, pc + 1, p);
+                break;
+            case Inst::kEdge:
+            case Inst::kNoEdge:
+                if (p.edge == (in.op == Inst::kEdge)) add(list, seen, stamp, pc + 1, p);
                 break;
             default: list.push_back(pc);
         }
@@ -518,22 +602,22 @@ struct Program {
     bool search(std::string_view text) const {
         std::vector<u32> cur, next, seen(prog.size(), 0);
         u32 stamp = 1;
-        add(cur, seen, stamp, 0, true, text.empty());
+        add(cur, seen, stamp, 0, Place(text, 0));
         for (size_t i = 0;; ++i) {
             const bool at_end = i == text.size();
+            if (at_end) return std::ranges::any_of(cur, [&](u32 pc) { return prog[pc].op == Inst::kMatch; });
+            const Place after(text, i + 1);
             next.clear();
             ++stamp;
             for (u32 pc : cur) {
                 const Inst& in = prog[pc];
                 if (in.op == Inst::kMatch) return true;
-                if (at_end) continue;
                 const unsigned char c = static_cast<unsigned char>(text[i]);
                 const bool ok = in.op == Inst::kAny || (in.op == Inst::kChar && in.x == c) ||
                                 (in.op == Inst::kSet && sets[in.x].test(c));
-                if (ok) add(next, seen, stamp, pc + 1, false, i + 1 == text.size());
+                if (ok) add(next, seen, stamp, pc + 1, after);
             }
-            if (at_end) return false;
-            add(next, seen, stamp, 0, false, i + 1 == text.size());  // a match may also begin here
+            add(next, seen, stamp, 0, after);  // a match may also begin here
             cur.swap(next);
         }
     }

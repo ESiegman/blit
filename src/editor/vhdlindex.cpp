@@ -253,7 +253,7 @@ size_t statements(const Scan& s, size_t k, size_t stop, std::vector<std::string>
             continue;
         }
         if (w == "process" || (w == "postponed" && k + 1 < stop && t[k + 1].low == "process")) {
-            while (k + 1 < stop && !(t[k].low == "end" && t[k + 1].low == "process")) ++k;
+            while (k + 1 < stop && !(t[k].low == "end" && (t[k + 1].low == "process" || (t[k + 1].low == "postponed" && k + 2 < stop && t[k + 2].low == "process")))) ++k;
             k = to_semi(t, k, stop) + 1;
             continue;
         }
@@ -281,6 +281,7 @@ size_t statements(const Scan& s, size_t k, size_t stop, std::vector<std::string>
                 if (x == "block") {
                     if (g + 1 < stop && t[g + 1].text == "(") g = skip_group(t, g + 1);
                     ++g;
+                    if (g < stop && t[g].low == "is") ++g;
                 } else {
                     while (g < stop && t[g].low != "generate" && t[g].text != ";") ++g;
                     if (g >= stop || t[g].low != "generate") {

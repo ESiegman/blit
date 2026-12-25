@@ -100,6 +100,7 @@
 #include "table.hpp"
 #include "uri.hpp"
 #include "usb.hpp"
+#include "utf16.hpp"
 #include "vfs.hpp"
 #include "wave.hpp"
 #include "wavewire.hpp"
@@ -2524,12 +2525,13 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             const std::string typed = r.str();
             const uint64_t most_bytes = r.u64();
             const uint32_t most_lines = r.u32();
+            const uint8_t flags = r.n > 0 ? r.u8() : 0;  // (none from a blit before them)
             std::shared_ptr<const blit::FileIndex> ix;
             {
                 std::lock_guard lock(walks_mu);
                 if (auto it = walks.find(number); it != walks.end()) ix = it->second;
             }
-            return on_its_own(cl, id, op, [cl, id, ix, only = std::move(only), typed, most_bytes, most_lines, stop = search_ask(*cl, id)] {
+            return on_its_own(cl, id, op, [cl, id, ix, only = std::move(only), typed, most_bytes, most_lines, flags, stop = search_ask(*cl, id)] {
                 search_priority();
                 const bool began = search_begin(*cl, *stop);
                 const std::vector<blit::FuzzyTerm> terms = blit::plain_terms(typed);
@@ -2550,6 +2552,8 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                             if (file >= ix->size()) continue;
                             int64_t mt = 0;
                             if (blit::read_whole(std::format("{}/{}", ix->root, ix->path(file)), most_bytes, &text, &mt, true) != 0 || text.empty()) continue;
+                            (void)blit::utf16_to_utf8(&text);
+                            if ((flags & kNoGenerated) && blit::generated_marker(text)) continue;
                             found.clear();
                             if (!blit::Finder::grep(text, terms, file, most_lines, &found) || found.empty()) continue;
                             std::lock_guard lock(m);

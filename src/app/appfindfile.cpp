@@ -21,6 +21,7 @@
 #include "findbox.hpp"
 #include "config.hpp"
 #include "doc.hpp"
+#include "encoding.hpp"
 #include "finder.hpp"
 #include "fnv.hpp"
 #include "keymods.hpp"
@@ -416,8 +417,10 @@ struct FindFeature::Replacing {
         std::string text;
         if (!fs_read(f.full, &text, most + 1) || text.size() > most) return failed.push_back(f.rel + (text.size() > most ? " (too large)" : " (cannot be read)")), false;
         u64 n = 0;
-        std::string out = Vim::replace_text(text, p, with, rules, &n);
+        const Encoding in = encoding_searched(&text);
+        std::string out = encoding_encode(Vim::replace_text(text, p, with, rules, &n), in);
         if (!n) return true;
+        text = encoding_before(std::move(text), in);
         tx.steps.push_back({FileStep::kText, f.full, {}, std::move(text), std::move(out)});
         hits += n;
         ++changed;
@@ -613,6 +616,8 @@ void FindFeature::files_preview() {
             } else if (!fs_read(file.full, &text, w->most + 1) || text.size() > w->most) {
                 w->failed.push_back(file.rel + (text.size() > w->most ? " (too large)" : " (cannot be read)"));
                 continue;
+            } else {
+                (void)encoding_searched(&text);
             }
             std::vector<PlanEdit> edits;
             Vim::replace_each(text, w->mine, w->with, w->rules, [&](u64 start, u64 end, std::string&& now) { edits.push_back({start, end, std::move(now), edits.size()}); });

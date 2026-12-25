@@ -19,6 +19,7 @@
 #include "appcommands.hpp"
 #include "appterm.hpp"
 #include "appfind.hpp"
+#include "encoding.hpp"
 #include "findbox.hpp"
 #include "applsp.hpp"
 #include "builds.hpp"
@@ -148,7 +149,7 @@ void App::results_read(Doc& d) {
         for (const auto& [path, lines] : wanted) {
             if (stop.stop_requested()) return {};
             std::string text, why;
-            if (fs_read_whole(path, &text, &why, kFileMost, stop)) got->emplace(path, lines_in(text, lines));
+            if (fs_read_whole(path, &text, &why, kFileMost, stop)) (void)encoding_searched(&text), got->emplace(path, lines_in(text, lines));
         }
         return [t, id, got](App& a) {
             t->reading = false;
@@ -444,6 +445,7 @@ void App::results_replace() {
             failed.push_back(leaf_of(path) + " (cannot be read)");
             continue;
         }
+        const Encoding in = encoding_searched(&text);
         if (!still_listed(t, path, ls, lines_in(text, {ls.begin(), ls.end()}))) {
             failed.push_back(leaf_of(path) + kChanged);
             continue;
@@ -467,7 +469,7 @@ void App::results_replace() {
         }
         out += text.substr(from);
         if (!n) continue;
-        undo.tx.steps.push_back({FileStep::kText, path, {}, std::move(text), std::move(out)});
+        undo.tx.steps.push_back({FileStep::kText, path, {}, encoding_before(std::move(text), in), encoding_encode(out, in)});
         hits += n;
         ++changed;
     }
@@ -519,7 +521,11 @@ void App::results_replace() {
 void App::results_wrote(ResultsTab& t, const FileTx& tx) {
     const std::map<std::string, std::set<u32>> wanted = lines_wanted(t.hits);
     for (const FileStep& s : tx.steps)
-        if (const auto w = wanted.find(s.path); w != wanted.end()) t.kept.insert_or_assign(s.path, lines_in(s.after, w->second));
+        if (const auto w = wanted.find(s.path); w != wanted.end()) {
+            std::string text = s.after;
+            (void)encoding_searched(&text);
+            t.kept.insert_or_assign(s.path, lines_in(text, w->second));
+        }
 }
 
 // Edited in place, or read only again (what was changed and not saved going).
@@ -620,6 +626,7 @@ bool App::results_save(Doc& d) {
             failed.push_back(leaf_of(path) + " (cannot be read)");
             continue;
         }
+        const Encoding in = encoding_searched(&text);
         std::vector<u64> starts = {0};
         for (size_t i = 0; i < text.size(); ++i)
             if (text[i] == '\n') starts.push_back(i + 1);
@@ -646,7 +653,7 @@ bool App::results_save(Doc& d) {
             if (e > s0 && out[e - 1] == '\r') --e;
             out.replace(s0, e - s0, c.now);
         }
-        undo.tx.steps.push_back({FileStep::kText, path, {}, std::move(text), std::move(out)});
+        undo.tx.steps.push_back({FileStep::kText, path, {}, encoding_before(std::move(text), in), encoding_encode(out, in)});
         for (const Change& c : changes) written.push_back(c.row);
         lines += changes.size();
         ++files;

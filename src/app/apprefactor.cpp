@@ -24,6 +24,7 @@
 #include "config.hpp"
 #include "cxxtext.hpp"
 #include "doc.hpp"
+#include "encoding.hpp"
 #include "doclinks.hpp"
 #include "finder.hpp"
 #include "findmore.hpp"
@@ -355,7 +356,9 @@ bool RefactorFeature::text_now(const std::string& path, std::string* text, std::
         if (d->read_only) return *why = "read only", false;
         return *text = d->ed.buf.text(0, d->ed.buf.size()), true;
     }
-    return fs_read(path, text, kFileMost) ? true : (*why = "cannot be read", false);
+    if (!fs_read(path, text, kFileMost)) return *why = "cannot be read", false;
+    (void)encoding_searched(text);  // (its places are the text's: lsp_apply reads it so too)
+    return true;
 }
 
 void RefactorFeature::show(RefactorAsk ask, size_t file) {

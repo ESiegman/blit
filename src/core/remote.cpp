@@ -2949,7 +2949,7 @@ bool Remote::snapshot(const std::string& path, bool deep, u32 most, const std::v
     return ok && r.ok;
 }
 
-bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
+bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, bool no_generated, std::vector<FindHit>* hits,
                   std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped, bool* gone) {
     if (gone) *gone = false;
     if (only && only->empty()) {  // (no file to look in: asked there, none named means every one)
@@ -2968,14 +2968,14 @@ bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& 
             w = *it;
         }
         impl_->used_ns = now_ns();
-        w.tree->grep(w.files, only, typed, most_bytes, most_lines, hits, hit_files, capped, stopped);
+        w.tree->grep(w.files, only, typed, most_bytes, most_lines, no_generated, hits, hit_files, capped, stopped);
         return !(stopped && stopped());
     }
     Writer w;
     w.u32(walk_id).u32(only ? static_cast<u32>(only->size()) : 0);
     if (only)
         for (const u32 f : *only) w.u32(f);
-    w.str(typed).u64(most_bytes).u32(most_lines);
+    w.str(typed).u64(most_bytes).u32(most_lines).u8(no_generated ? kNoGenerated : 0);  // (an agent before level 17 reads no further than the lines, and leaves none out)
     std::string a;
     if (!impl_->call(kGrep, w.b, &a, 600'000, {}, false, stopped)) return false;
     Reader r(a.data(), a.size());

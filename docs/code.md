@@ -1538,7 +1538,8 @@ blit has, together with other words (and `:120`):
 | `#name` | the project's symbols, from the language server (the same two) |
 
 The box's footer says what is filtered. In other lists `@` and `#` are
-letters like any other. With `@` or `#` first, the list becomes that of the
+letters like any other; a folder or a glob goes by the files a line names
+(a symbol's, in the list of symbols). With `@` or `#` first, the list becomes that of the
 symbols and what follows narrows it; the sign taken away, it is files again.
 With nothing to list, it says why (no language server, no headings).
 
@@ -1653,7 +1654,7 @@ selected, so that typing replaces it; F4 and Shift+F4 then go to the next
 and the previous hit without the box, and the bottom line says which ("Hit
 4 of 37"). The words
 are looked for as they stand, not as patterns; small letters match either
-case, and one letter alone is not searched for. Enter opens the file at
+case, past ASCII too (`école` finds `ÉCOLE`), and one letter alone is not searched for. Enter opens the file at
 that line with the cursor on the first of the words, and Ctrl-O (or
 Option+Left) comes back. The search runs on several threads and shows what
 it has found so far while it goes on; it stops at 100,000 lines (the list
@@ -1667,7 +1668,9 @@ must match, each with `!` (or `-`) in front for those it must not
 (`*.cpp *.hpp !test/`). A name with no slash matches the file's name or any
 folder's anywhere (`*.py`, `docs`); one with a slash is from the project
 folder (`src/net/*.cpp`); a trailing slash means a folder and all in it
-(`third_party/`). Option+G again goes back to what is typed, and the field
+(`third_party/`). `**` as a whole part of the path is any folders
+(`src/**/*.cpp`), and beside other characters the same as `*`, as git has
+it. Option+G again goes back to what is typed, and the field
 stays while it has something in it. **Option+S** goes round where to look:
 every file, **the changed files** (those git says are changed, staged or
 new), **the open files** (their text as it is in the tabs, changes not yet
@@ -1731,7 +1734,8 @@ panel](#side-panel) shows). Files a `.gitignore` leaves out are left out,
 and so, whatever `.gitignore` says, are `.git`, `node_modules`, `target`,
 `build`, `build-*` and compiled files; `blit.opt.search.ignore` adds more, in
 `.gitignore`'s syntax. A search for text also passes over files that are
-not text and files over 8 MB. The folder is read again in the background
+not text and files over 8 MB. UTF-16 with a byte order mark is text: it is
+searched, and replaced in, as any other, and written back as UTF-16. The folder is read again in the background
 when the box opens, if the last reading is more than 2 seconds old, the
 window has come back to the front since, or the file tree has seen a
 change; the list as it was is searched meanwhile, and again when the new

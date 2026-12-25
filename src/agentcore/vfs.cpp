@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "uri.hpp"
+#include "utf16.hpp"
 
 namespace blit {
 
@@ -101,7 +102,7 @@ u8 read_whole(const std::string& path, u64 most, std::string* out, i64* modified
                 failed = k < 0 || cut_short(fd, got);
                 break;
             }
-            if (text_only && got <= kFirst && (got == n || got == kFirst) && std::memchr(p, 0, got)) {
+            if (text_only && got <= kFirst && (got == n || got == kFirst) && std::memchr(p, 0, got) && !utf16_bom({p, got})) {
                 binary = true;
                 break;
             }

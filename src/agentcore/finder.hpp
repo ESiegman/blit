@@ -155,7 +155,8 @@ struct FinderHooks {
     // Another machine's listed files (ix.remote_walk) searched there for
     // the lines with `asked` in them (among: only these): false, and why,
     // when there was no answer; `stopped` says when it is no longer wanted.
-    bool (*grep_elsewhere)(const FileIndex& ix, const std::vector<u32>* among, const std::string& asked, u64 max_bytes, size_t room, std::vector<FindHit>* hits,
+    // no_generated: not in files that say they were generated.
+    bool (*grep_elsewhere)(const FileIndex& ix, const std::vector<u32>* among, const std::string& asked, u64 max_bytes, size_t room, bool no_generated, std::vector<FindHit>* hits,
                            std::vector<u32>* files, bool* capped, const std::function<bool()>& stopped, std::string* why) = nullptr;
 };
 

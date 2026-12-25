@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "casemap.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -12,9 +13,58 @@ namespace blit {
 namespace {
 
 inline u8 low(u8 c) { return static_cast<u8>(c - 'A') < 26 ? static_cast<u8>(c + 32) : c; }
-inline bool is_lower(u8 c) { return static_cast<u8>(c - 'a') < 26; }
-inline bool is_upper(u8 c) { return static_cast<u8>(c - 'A') < 26; }
-inline bool is_digit(u8 c) { return static_cast<u8>(c - '0') < 10; }
+inline u32 low(u32 cp) { return case_lower(cp); }
+inline bool is_lower(u32 c) { return c - 'a' < 26; }
+inline bool is_upper(u32 c) { return c - 'A' < 26; }
+inline bool is_digit(u32 c) { return c - '0' < 10; }
+inline bool ascii(std::string_view s) {
+    return std::ranges::none_of(s, [](char c) { return static_cast<u8>(c) >= 0x80; });
+}
+
+inline u32 utf8_length(u32 cp) { return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4; }
+// A character's small letter, where that takes as many bytes as it does:
+// so a text and a word found in it in another case are equally long. (A
+// few letters, U+023A for one, are only found as they are typed.)
+inline u32 small(u32 cp) {
+    const u32 l = case_lower(cp);
+    return utf8_length(l) == utf8_length(cp) ? l : cp;
+}
+inline Decoded decode_at(std::string_view s, size_t i) { return decode_utf8(reinterpret_cast<const u8*>(s.data()) + i, s.size() - i); }
+
+// `needle` against the text at `at` (which has its bytes), any letter in
+// either case; a byte that is no UTF-8 only as itself.
+bool same_folded(std::string_view text, std::string_view needle) {
+    for (size_t i = 0; i < needle.size();) {
+        const Decoded a = decode_at(text, i), b = decode_at(needle, i);
+        if (a.len != b.len || small(a.cp) != small(b.cp) || (a.len == 1 && a.cp == 0xFFFD && text[i] != needle[i])) return false;
+        i += a.len;
+    }
+    return true;
+}
+
+// find_text for a needle with letters past ASCII, in either case. Passed
+// over by its first character with no case, where it has one.
+size_t find_folded(std::string_view hay, std::string_view needle, size_t from, size_t end) {
+    size_t k = std::string_view::npos;
+    for (size_t i = 0; i < needle.size();) {
+        const Decoded d = decode_at(needle, i);
+        const bool cased = is_lower(small(d.cp)) || small(d.cp) != d.cp || case_upper(d.cp) != d.cp;
+        if (!cased && d.cp != ' ' && k == std::string_view::npos) k = i;
+        i += d.len;
+    }
+    const u8 lead = static_cast<u8>(needle[0]);
+    for (size_t at = from; at < end; ++at) {
+        if (k != std::string_view::npos) {
+            const void* const p = std::memchr(hay.data() + at + k, needle[k], end - at);
+            if (!p) break;
+            at = static_cast<size_t>(static_cast<const char*>(p) - hay.data()) - k;
+        } else if (lead >= 0x80 ? static_cast<u8>(hay[at]) < 0x80 : low(lead) != low(static_cast<u8>(hay[at]))) {
+            continue;
+        }
+        if (same_folded(hay.substr(at, needle.size()), needle)) return at;
+    }
+    return std::string_view::npos;
+}
 
 // The numbers are fzf's: a matched letter is worth 16, a gap costs 3 to open
 // and 1 for each letter more, and where a letter stands earns a bonus.
@@ -26,7 +76,7 @@ constexpr int kInName = 40;     // a term found in the file's name alone
 // What a letter earns for where it stands: at the start of the text or
 // after a slash, after another mark that parts words, or at a hump (a
 // capital after a small letter, a digit after a letter).
-inline int place_bonus(u8 before, u8 c) {
+inline int place_bonus(u32 before, u32 c) {
     if (before == 0 || before == '/') return kAfterSlash;
     if (before == '_' || before == '-' || before == '.' || before == ' ') return kAfterMark;
     if ((is_lower(before) && is_upper(c)) || (!is_digit(before) && is_digit(c))) return kHump;
@@ -73,7 +123,7 @@ FuzzyTerm word_term(std::string_view w, FuzzyTerm::Kind kind = FuzzyTerm::kWord)
     FuzzyTerm t;
     t.kind = kind;
     t.text = std::string(w);
-    for (const char c : t.text) t.exact_case = t.exact_case || is_upper(static_cast<u8>(c));
+    t.exact_case = has_capital(t.text);
     return t;
 }
 
@@ -146,15 +196,7 @@ bool text_has(std::string_view text, std::string_view list) {
 bool lets_path(const FuzzyTerm& t, std::string_view path) {
     if (t.kind != FuzzyTerm::kNot) return path_has(path, t.text) == (t.kind == FuzzyTerm::kExt);
     if (!t.text.ends_with('/') && t.text.find('*') == std::string::npos) return find_text(path, t.text, !t.exact_case) == std::string_view::npos;
-    if (t.exact_case) return !FindScope::matches(t.text, path);
-    std::string lower(path);
-    for (char& c : lower) c = static_cast<char>(low(static_cast<u8>(c)));
-    return !FindScope::matches(t.text, lower);
-}
-
-bool lets_text(const FuzzyTerm& t, std::string_view text) {
-    if (t.kind == FuzzyTerm::kNot) return find_text(text, t.text, !t.exact_case) == std::string_view::npos;
-    return text_has(text, t.text) == (t.kind == FuzzyTerm::kExt);
+    return !FindScope::matches(t.text, t.exact_case ? std::string(path) : small_letters(path));
 }
 
 // Is what comes after a "!" a path or a glob, and not code ("!ready",
@@ -167,15 +209,43 @@ bool like_path(std::string_view s) {
     return star != std::string_view::npos && s.size() > 1 && (star > 0 || (s[1] == '.' && s.size() > 2));
 }
 
-}  // namespace
+// Does a filter let a row in? A folder or a glob ("!test/", "!*.md") is
+// looked for in the paths the row names: "draw  function  src/a.cpp:12".
+bool lets_text(const FuzzyTerm& t, std::string_view text) {
+    if (t.kind != FuzzyTerm::kNot) return text_has(text, t.text) == (t.kind == FuzzyTerm::kExt);
+    if (!like_path(t.text) || (!t.text.ends_with('/') && t.text.find('*') == std::string::npos)) return find_text(text, t.text, !t.exact_case) == std::string_view::npos;
+    bool lets = true;
+    each_word(text, [&](std::string_view w) {
+        while (!w.empty() && std::string_view(",;)]").find(w.back()) != std::string_view::npos) w.remove_suffix(1);
+        while (!w.empty() && std::string_view("([").find(w.front()) != std::string_view::npos) w.remove_prefix(1);
+        for (int k = 0; k < 2; ++k) {  // (its line, and its column)
+            const size_t digits = w.find_last_not_of("0123456789");
+            if (digits != std::string_view::npos && digits > 0 && digits + 1 < w.size() && w[digits] == ':') w = w.substr(0, digits);
+        }
+        lets = lets && lets_path(t, w);
+    });
+    return lets;
+}
 
-bool fuzzy_word_starts(const FuzzyTerm& term, std::string_view text) {
-    const size_t m = term.text.size(), n = text.size();
-    if (m == 0 || term.filter()) return true;
+// A text by characters, and the byte each starts at.
+struct Characters {
+    std::vector<u32> cp, at;
+    explicit Characters(std::string_view s) {
+        for (size_t i = 0; i < s.size();) {
+            const Decoded d = decode_at(s, i);
+            cp.push_back(d.cp), at.push_back(static_cast<u32>(i));
+            i += d.len;
+        }
+    }
+};
+
+// fuzzy_word_starts over the letters of a term and of a text: their bytes
+// where the term is ASCII (then no other character's), else characters.
+template <class T>
+bool starts_words(std::span<const T> p, std::span<const T> t, bool exact) {
+    const size_t m = p.size(), n = t.size();
     if (m > n) return false;
-    const u8* p = reinterpret_cast<const u8*>(term.text.data());
-    const u8* t = reinterpret_cast<const u8*>(text.data());
-    auto same = [&](size_t ti, size_t pi) { return (term.exact_case ? t[ti] : low(t[ti])) == p[pi]; };
+    auto same = [&](size_t ti, size_t pi) { return exact ? t[ti] == p[pi] : low(t[ti]) == low(p[pi]); };
     auto starts = [&](size_t ti) { return place_bonus(ti ? t[ti - 1] : 0, t[ti]) > 0 || (ti && t[ti - 1] == '('); };
     for (size_t i = 0; i + m <= n; ++i) {  // whole
         size_t k = 0;
@@ -202,6 +272,38 @@ bool fuzzy_word_starts(const FuzzyTerm& term, std::string_view text) {
     return first < n;
 }
 
+std::span<const u8> bytes_of(std::string_view s) { return {reinterpret_cast<const u8*>(s.data()), s.size()}; }
+
+}  // namespace
+
+bool has_capital(std::string_view s) {
+    for (size_t i = 0; i < s.size();) {
+        const Decoded d = decode_at(s, i);
+        if (small(d.cp) != d.cp) return true;
+        i += d.len;
+    }
+    return false;
+}
+
+std::string small_letters(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (size_t i = 0; i < s.size();) {
+        const Decoded d = decode_at(s, i);
+        if (const u32 l = small(d.cp); l != d.cp) append_utf8(&out, l);
+        else out += s.substr(i, d.len);
+        i += d.len;
+    }
+    return out;
+}
+
+bool fuzzy_word_starts(const FuzzyTerm& term, std::string_view text) {
+    if (term.text.empty() || term.filter()) return true;
+    if (ascii(term.text)) return starts_words(bytes_of(term.text), bytes_of(text), term.exact_case);
+    const Characters p(term.text), t(text);
+    return starts_words(std::span<const u32>(p.cp), std::span<const u32>(t.cp), term.exact_case);
+}
+
 std::vector<FuzzyTerm> fuzzy_terms(std::string_view typed) {
     std::vector<FuzzyTerm> out;
     each_word(typed, [&](std::string_view w) {
@@ -225,8 +327,7 @@ std::string fuzzy_words(std::string_view typed) {
 
 RowFilter row_filter(std::string_view typed) {
     RowFilter f;
-    std::string low_case(typed);
-    for (char& c : low_case) c = static_cast<char>(low(static_cast<u8>(c)));
+    std::string low_case = small_letters(typed);
     // (With no sign in it, as it was typed: a space at its end is looked for too.)
     if (low_case.find_first_of("!\\") == std::string::npos && low_case.find(kExtSign) == std::string::npos) {
         if (low_case.find_first_not_of(' ') != std::string::npos) f.words = std::move(low_case);
@@ -301,15 +402,14 @@ std::string filters_said(std::span<const FuzzyTerm> terms) {
     return only + (only.empty() || without.empty() ? "" : ", ") + without;
 }
 
-int fuzzy_score(const FuzzyTerm& term, std::string_view text, std::vector<u32>* at) {
-    const size_t m = term.text.size(), n = text.size();
-    if (m == 0) return 0;
-    if (term.filter()) return lets_text(term, text) ? 0 : -1;
+namespace {
+
+// fuzzy_score over letters, as starts_words has them; `at` counts them.
+template <class T>
+int score_letters(std::span<const T> p, std::span<const T> t, bool exact, std::vector<u32>* at) {
+    const size_t m = p.size(), n = t.size();
     if (m > n) return -1;
-    const u8* p = reinterpret_cast<const u8*>(term.text.data());
-    const u8* t = reinterpret_cast<const u8*>(text.data());
-    const bool exact = term.exact_case;
-    auto same = [&](size_t ti, size_t pi) { return (exact ? t[ti] : low(t[ti])) == p[pi]; };
+    auto same = [&](size_t ti, size_t pi) { return exact ? t[ti] == p[pi] : low(t[ti]) == low(p[pi]); };
 
     // Forward: the first place by which all the letters have been found,
     // each taken as early as it comes.
@@ -368,7 +468,21 @@ int fuzzy_score(const FuzzyTerm& term, std::string_view text, std::vector<u32>* 
     const int close = score_from(tight, nullptr);
     const int early = tight == first ? close : score_from(first, nullptr);
     if (at) score_from(early > close ? first : tight, at);
-    return std::max(early, close);
+    return std::max({early, close, 0});  // (letters far apart are a poor match, but one)
+}
+
+}  // namespace
+
+int fuzzy_score(const FuzzyTerm& term, std::string_view text, std::vector<u32>* at) {
+    if (term.text.empty()) return 0;
+    if (term.filter()) return lets_text(term, text) ? 0 : -1;
+    if (ascii(term.text)) return score_letters(bytes_of(term.text), bytes_of(text), term.exact_case, at);
+    const Characters p(term.text), t(text);
+    const size_t had = at ? at->size() : 0;
+    const int score = score_letters(std::span<const u32>(p.cp), std::span<const u32>(t.cp), term.exact_case, at);
+    if (at)
+        for (size_t i = had; i < at->size(); ++i) (*at)[i] = t.at[(*at)[i]];
+    return score;
 }
 
 int fuzzy_path_score(std::span<const FuzzyTerm> terms, std::string_view path, std::vector<u32>* at) {
@@ -402,7 +516,7 @@ int fuzzy_path_score(std::span<const FuzzyTerm> terms, std::string_view path, st
     }
     // Of equals, the one nearer the top and the shorter.
     // (With filters alone, all are as good as each other.)
-    return (words ? total : kInName) - static_cast<int>(std::min<size_t>(path.size(), 240) / 16);
+    return std::max((words ? total : kInName) - static_cast<int>(std::min<size_t>(path.size(), 240) / 16), 0);
 }
 
 bool word_starts(std::string_view s, size_t at) {
@@ -435,6 +549,7 @@ size_t find_text(std::string_view hay, std::string_view needle, bool any_case, s
     if (m == 0 || hay.size() < m) return std::string_view::npos;
     const size_t end = std::min(until, hay.size() - m + 1);  // past the last place it could start
     if (from >= end) return std::string_view::npos;
+    if (any_case && !ascii(needle)) return find_folded(hay, needle, from, end);
     // The text is passed over by looking for one byte of the needle, with
     // memchr, and the needle is compared only where that byte is. The byte
     // looked for is the needle's rarest (an "x" rather than an "e"): the

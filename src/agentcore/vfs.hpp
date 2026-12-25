@@ -29,6 +29,7 @@ enum : u8 {
 
 // A file whole into `out` (no more than `most` bytes), and its change time
 // into `modified`. With text_only, a file with a zero byte in its first 8 KB
+// (but UTF-16 with a BOM)
 // is not read further (kReadNotFile). (One that says its size is 0, as
 // /proc's do, is read to its end, here and by read_part: 64 MB at most.)
 u8 read_whole(const std::string& path, u64 most, std::string* out, i64* modified, bool text_only = false);
