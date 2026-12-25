@@ -282,7 +282,7 @@ def test_local_history(t):
     b.close()
     with open(t.path("wide.txt"), "wb") as f:
         f.write("caf\u00e9\n".encode("utf-16"))
-    out = not_told(t.once("frame;text:X;save;frame;command:Show the file's local history;frame;key:Down;frame;lsptext", t.path("wide.txt"), size="1000x600", env=hist))
+    out = not_told(t.once("frame;text:X;save;frame;historydump;command:Show the file's local history;frame;key:Down;frame;lsptext", t.path("wide.txt"), size="1000x600", env=hist))
     t.check("a UTF-16 file: the version on disk as text", out[-1], "@@ -1 +1 @@ / -caf\u00e9 / +Xcaf\u00e9")
     # Where the history cannot be kept (a file in the way of its folder): the
     # file is saved all the same, and blit goes on.
