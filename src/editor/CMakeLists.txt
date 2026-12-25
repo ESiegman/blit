@@ -795,6 +795,7 @@ target_sources(blit PRIVATE
   wavecapture.cpp
   wavecompare.cpp
   wavedecode.cpp
+  waveexport.cpp
   wavedump.cpp
   wavedrom.cpp
   timingcheck.cpp

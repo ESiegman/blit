@@ -91,6 +91,7 @@ struct NetlistFeature::Ui {
         bool painted = false;
         std::shared_ptr<const Schematic> sch;
         std::shared_ptr<const std::vector<NetCell>> at;  // (each cell of the part drawn: where it is in the design)
+        std::shared_ptr<const Drawing> drawn;  // (what it was painted from)
         std::vector<u8> rgba;
         int w = 0, h = 0;
         SchPlace place;
@@ -269,7 +270,7 @@ void NetlistFeature::done() {
                 status_.notify("It could not be drawn: " + r.why, 1);
                 continue;
             }
-            u.sch = std::move(r.sch), u.at = std::move(r.at);
+            u.sch = std::move(r.sch), u.at = std::move(r.at), d->drawn = std::move(r.drawn);
             u.place = r.place, u.w = r.w, u.h = r.h;
             u.picture = "netlist:" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
             panels_.picture_made(u.picture, r.rgba.data(), r.w, r.h, true);
@@ -536,6 +537,7 @@ void NetlistFeature::paint(bool relayout) {
             diagram_opaque(img, pal);
             r.w = img.w(), r.h = img.h();
             r.rgba = std::move(img.pixels());
+            r.drawn = std::make_shared<const Drawing>(std::move(dr));
         }
         if (const std::shared_ptr<Ui> owner = weak.lock()) {
             std::lock_guard l(owner->mu);

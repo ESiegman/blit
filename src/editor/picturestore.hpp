@@ -69,6 +69,9 @@ public:
 
     static i64 file_stamp(const std::string& path);  // a file here: its change time (0 there, or none)
 
+    // A picture's file as get() reads it, on any thread: here, on another machine, on the web.
+    static bool read_file(const std::string& path, std::string* bytes, std::string* why, std::stop_token stop);
+
     // The picture of this file: being read (asked for now, the first time),
     // read, or not readable. The pointer is good until the next sync or tidy.
     const PictureInfo* get(const std::string& path);

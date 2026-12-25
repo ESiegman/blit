@@ -180,6 +180,7 @@ Copy mode in the terminal (Vim's keys over its lines) -- Moves over the terminal
 Copy the join string -- Copies the string that guests use to join the shared session.
 Copy the lines down -- Copies the selected lines, or the cursor's line, below themselves.
 Copy the lines up -- Copies the selected lines, or the cursor's line, above themselves.
+Copy the picture -- Copies the picture in front to the clipboard as a PNG.
 Copy this comment to a note… -- Puts the comment's text in a note you pick, and a link to it under the comment.
 Count cycles between stops (DWT), or stop counting -- Counts the processor cycles from one stop of the debugger to the next, or ends that.
 Count the Profile tab's program by a group of CPU counters (LIKWID, perf)… -- Runs the program with the counters you pick: memory bandwidth, branches and so on.
@@ -255,6 +256,7 @@ Fill the carets with a sequence… -- Puts a sequence of numbers, dates or lette
 Filter the command's output… -- Shows only the lines of a command's output that have a text in them.
 Filter the outline by kind and visibility… -- Chooses which kinds of symbols the outline shows, and whether only public ones.
 Filter the packets… -- Shows only the packets that match a `tshark` filter.
+Find bytes in the hex view… -- Finds a sequence of bytes, or a text in quotes, wherever the rows break.
 Find in notes… -- Finds text in all your notes.
 Find in this file -- Finds text in the file in front.
 Find races between the CPU and the GPU -- Runs a HIP or CUDA program and finds shared memory used with no wait between.
@@ -265,9 +267,11 @@ Find the first step whose result changes… -- Runs a GPU program many times, an
 Find the library that defines the undefined symbol -- Finds which of the build folder's objects and libraries define a symbol the linker could not find.
 Find the lines that lose precision -- Runs the program under a checker (Herbgrind or Verrou) that finds where floating-point digits are lost.
 Find the lines that lose precision with… -- Chooses which precision checker runs the program.
+Find the next bytes in the hex view -- Goes to the next place the bytes last looked for are.
 Find the next match -- Goes to the next match.
 Find the pack for this chip… -- Finds the datasheet, manual and register file for the project's chip and downloads them.
 Find the pass that added or removed a line… -- Finds the compiler pass that first added, or last removed, a line with a text in it.
+Find the previous bytes in the hex view -- Goes to the place before where the bytes last looked for are.
 Find the previous match -- Goes to the match before the cursor.
 Find the project's Python again -- Looks for the project's Python again, after an environment was made or moved.
 Find the project's functions that shadow MATLAB's -- Lists the project's functions that hide a MATLAB function of the same name.
@@ -885,12 +889,15 @@ Save the PDF passage to a note… -- Adds the text chosen in the PDF to a note y
 Save the PDF passage to its note -- Adds the text chosen in the PDF to the PDF's note as a quote with a link back.
 Save the architecture's baseline -- Saves the breaks of the rules there are now, so that only new ones are reported.
 Save the debug state as a bundle to share… -- Saves the threads, variables and source of this stop in one file that another blit can open.
-Save the diagram as a picture or text… -- Saves the diagram on show as a picture (PNG, SVG) or as text.
+Save the diagram as a picture or text… -- Saves the diagram or schematic on show as a picture (PNG, SVG), or a diagram as text.
 Save the failing case as an example -- Writes the failing case above the Hypothesis test as an @example, so that every run tries it.
 Save the live script as plain text (.m)… -- Writes the live script in front as a plain-text one that git can compare.
 Save the memory shown… -- Writes the memory on show to a file.
 Save the plot's numbers as CSV… -- Saves the numbers plotted from the port as a CSV file.
+Save the rows shown as CSV… -- Saves a table's rows as they are sorted and filtered, without its hidden columns.
+Save the schematic as a picture… -- Saves the schematic or netlist on show as an SVG or a PNG.
 Save the script as a live script (.mlx)… -- Writes the MATLAB script as a live script, its sections as headings and comments as text.
+Save the waves as CSV or a picture… -- Saves the signals and the stretch of time on show as CSV, SVG or PNG.
 Save with sudo -- Saves a file you may not write to, with an administrator's rights.
 Save workspace as… -- Gives the folders open now a name, to open them together again.
 Scan for BLE devices… -- Lists the Bluetooth Low Energy devices nearby and connects to one.

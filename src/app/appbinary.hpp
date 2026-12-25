@@ -63,6 +63,7 @@ public:
     void abi_ask(bool commit);                   // the ABI tab of a library, against a file or a commit, chosen
     bool hex();                                  // the file in front as bytes, if it is one of these
     bool hex_go();                               // the Hex tab's own "Go to an offset…"
+    bool hex_find(int key);                      // its own "Find bytes…" (f), and the next (.) or the one before (,)
     bool hex_lay();                              // and its struct
     bool hex_unlay();
     bool hex_in_front();

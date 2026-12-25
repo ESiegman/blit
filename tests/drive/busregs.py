@@ -197,9 +197,9 @@ def test_litex_server(t):
     p = project(t, {"kind": "litex", "port": server.port})
     lines = run(t, OPEN % p + "vim:/ctrl<CR>;key:r;busregswait;frame;busregsdump", p + "/fw/main.c", cwd=p)
     t.check("the peripheral read", timers.log, ["r 40000000", "r 40000004", "r 40000008", "r 4000000c"])
-    t.check("a register", row(lines, "ctrl"), "ctrl 0x40000000 RW 0x00000013")
-    t.check("its fields", [row(lines, "en"), row(lines, "irq_en"), row(lines, "mode")], ["en [0] RW 1", "irq_en [1] RW 1", "mode [5:4] RW 1"])
-    t.check("a read-only one", row(lines, "value"), "value 0x40000008 RO 0x0000002a")
+    t.check("a register", row(lines, "ctrl"), "ctrl 0x40000000 RW 0x00000013 (reset 0x00000000)")
+    t.check("its fields", [row(lines, "en"), row(lines, "irq_en"), row(lines, "mode")], ["en [0] RW 1 (reset 0)", "irq_en [1] RW 1 (reset 0)", "mode [5:4] RW 1 (reset 0)"])
+    t.check("a read-only one", row(lines, "value"), "value 0x40000008 RO 0x0000002a (reset 0x00000000)")
     t.check("the bridge, and what it did", [re.sub(r"\d+$", "N", tab(lines)[0]), tab(lines)[3]], ["Registers over the bus · LiteX at localhost:N", "Read 4 registers"])
     # A field written: its register read, changed, written, read again.
     timers.log.clear()
@@ -288,9 +288,9 @@ def test_vivado(t):
     with open(log) as f:
         t.check("connected once; a field that a 1 clears", f.read().split("\n")[:-1],
                 ["connect", "read 40000000", "read 40000004", "read 40000008", "read 4000000c", "read 4000000c", "write 4000000c 00000001", "read 4000000c"])
-    t.check("what it holds", [tab(lines)[3], row(lines, "ctrl"), row(lines, "expired")], ["Wrote timer0.status.expired", "ctrl 0x40000000 RW 0x00000013", "expired [0] W1C 0"])
+    t.check("what it holds", [tab(lines)[3], row(lines, "ctrl"), row(lines, "expired")], ["Wrote timer0.status.expired", "ctrl 0x40000000 RW 0x00000013 (reset 0x00000000)", "expired [0] W1C 0"])
     lines = run(t, OPEN % p + "vim:G;vim:/timer1<CR>;key:r;busregswait;frame;busregsdump", p + "/fw/main.c", cwd=p, env=env)
-    t.check("one the bus refuses: said on its line, the others read", [tab(lines)[3]] + [l.split("RO")[-1].strip() for l in tab(lines) if "0x40001008" in l], ["1 of 4 not read", "the bus answered DECERR"])
+    t.check("one the bus refuses: said on its line, the others read", [tab(lines)[3]] + [l.split("RO")[-1].strip() for l in tab(lines) if "0x40001008" in l], ["1 of 4 not read", "the bus answered DECERR  (reset 0x00000000)"])
 
 
 def test_commands(t):
@@ -300,7 +300,7 @@ def test_commands(t):
     lines = run(t, OPEN % p + "vim:/load<CR>;key:Return;busregswait;frame;busregsdump;" + bridge + "vim:/load<CR>;key:w;text:0x20;key:Return;busregswait;frame;busregsdump", p + "/fw/main.c", cwd=p)
     first = [l for l in lines if l.startswith("Registers over the bus")][0]
     t.check("no bridge: said", "No bridge to the bus is chosen: b chooses one" in first, True)
-    t.check("written, and read back", row(lines, "load"), "load 0x40000004 RW 0x00000020")
+    t.check("written, and read back", row(lines, "load"), "load 0x40000004 RW 0x00000020 (reset 0x00000000)")
     with open(p + "/bus.log") as f:
         t.check("by the project's commands", f.read(), "poke 0x40000004 0x00000020\npeek 0x40000004\n")
     with open(p + "/.blit/registers.json") as f:

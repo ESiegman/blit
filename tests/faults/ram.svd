@@ -18,6 +18,7 @@
           <name>MODER</name>
           <description>Mode register</description>
           <addressOffset>0x0</addressOffset>
+          <resetValue>0x8</resetValue>
           <fields>
             <field>
               <name>MODER0</name><bitRange>[1:0]</bitRange>

@@ -115,6 +115,29 @@ std::string App::clip_picture() {
     return {};
 }
 
+// A picture put on the clipboard, a PNG: SDL asks for it whenever a program
+// pastes it, and lets go of it once something else is copied.
+void App::clip_put_picture(std::string png) {
+    if (!win_) {
+        clip_own_picture_ = std::move(png);
+        clip_own_.clear(), clip_own_file_.clear();
+        return;
+    }
+    const auto held = std::make_shared<const std::string>(std::move(png));
+    const char* kinds[] = {"image/png"};
+    auto* const given = new std::shared_ptr<const std::string>(held);
+    const bool put = SDL_SetClipboardData(
+        [](void* user, const char*, size_t* size) -> const void* {
+            const std::string& bytes = **static_cast<std::shared_ptr<const std::string>*>(user);
+            *size = bytes.size();
+            return bytes.data();
+        },
+        [](void* user) { delete static_cast<std::shared_ptr<const std::string>*>(user); }, given, kinds, 1);
+    if (!put) return notify(std::string("Could not copy: ") + SDL_GetError(), 1);
+    clip_owned_.clear();
+    clip_owned_picture_ = held;
+}
+
 std::string App::clip_file() {
     if (!win_) return clip_own_file_;
     if (!SDL_HasClipboardData("text/uri-list")) return {};
@@ -207,16 +230,18 @@ bool App::clip_primary_paste(u64 at) {
 
 void App::clip_handoff() {
 #if defined(__linux__)
-    if (clip_owned_.empty() || !win_) return;
-    if (clip_get() != clip_owned_) return;  // (another program's now: not blit's to hand over)
+    if (!win_) return;
+    const std::shared_ptr<const std::string> picture = clip_owned_picture_.lock();  // (gone: another program's now)
+    if (!picture && (clip_owned_.empty() || clip_get() != clip_owned_)) return;  // (another program's now: not blit's to hand over)
     const bool wayland = std::getenv("WAYLAND_DISPLAY") != nullptr;
     ProcessSpec tool;
-    if (wayland && on_path("wl-copy")) tool.argv = {"wl-copy"};
+    if (wayland && on_path("wl-copy")) tool.argv = picture ? std::vector<std::string>{"wl-copy", "--type", "image/png"} : std::vector<std::string>{"wl-copy"};
     else if (on_path("xclip")) tool.argv = {"xclip", "-selection", "clipboard", "-i"};
-    else if (on_path("xsel")) tool.argv = {"xsel", "--clipboard", "--input"};
+    else if (on_path("xsel") && !picture) tool.argv = {"xsel", "--clipboard", "--input"};
     else return;  // (lost with blit, as any X11 program's is without a clipboard manager: the manual says so)
+    if (picture && tool.argv[0] == "xclip") tool.argv.insert(tool.argv.end() - 1, {"-t", "image/png"});
     tool.in = Stdio::kPipe, tool.out = tool.err = Stdio::kInherit;
-    (void)process_run(tool, nullptr, 5000, {}, clip_owned_);  // (they go on in the background, holding it; if not, nothing more can be done as blit quits)
+    (void)process_run(tool, nullptr, 5000, {}, picture ? *picture : clip_owned_);  // (they go on in the background, holding it; if not, nothing more can be done as blit quits)
 #endif
 }
 

@@ -350,6 +350,7 @@ public:
         static const Pattern none;
         return highlight_on_ ? pattern_ : none;
     }
+    const Pattern& searched() const { return pattern_; }  // the last search's (n's), shown or not
     // The next place the pattern is, from `from` (not at it), or ~0. No more
     // than `reach` bytes are looked at, wrapping round included. *m, if
     // given, gets the whole match.

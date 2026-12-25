@@ -557,7 +557,11 @@ are show.
 | Read the bytes as messages… | `\fJ` |  |  | Reads a file's bytes as Protocol Buffers, CBOR, MessagePack or a Kaitai Struct format. |
 | Compare with another file… | `\fC` |  |  | Compares the file in front with another one you choose. |
 | Go to an offset in the hex view… | `\fH` |  |  | Goes to an offset, or to a place worked out from one, in a hex view. |
+| Find bytes in the hex view… | `\f//` |  |  | Finds a sequence of bytes, or a text in quotes, wherever the rows break. |
+| Find the next bytes in the hex view | `\f/n` |  |  | Goes to the next place the bytes last looked for are. |
+| Find the previous bytes in the hex view | `\f/p` |  |  | Goes to the place before where the bytes last looked for are. |
 | Show the CSV or TSV file as a table, or as text | `\fV` |  |  | Switches a CSV or TSV file between a table and its text. |
+| Copy the picture | `\fy` |  |  | Copies the picture in front to the clipboard as a PNG. |
 | Compare the picture with another… | `\fI` |  |  | Shows two pictures side by side with their differences. |
 | Compare the firmware image with another build… | `\fM` |  |  | Shows what grew, shrank or moved between this firmware and another build of it. |
 | Put the blit command on the PATH | `\fB` |  |  | Makes `blit` a command in the terminal, by a link to this program. |
@@ -1140,6 +1144,7 @@ are show.
 | Choose the notebook's kernel… | `\nE` |  |  | Chooses the kernel that runs the notebook's cells, or the note's of the language at the cursor. |
 | Open a folder of arrays (Zarr)… | `\nz` |  |  | Shows the arrays in a Zarr folder. |
 | Show the array's chunks and compression | `\nZ` |  |  | Shows how an array is stored in its file: its chunks, compression and size. |
+| Save the rows shown as CSV… | `\nf` |  |  | Saves a table's rows as they are sorted and filtered, without its hidden columns. |
 | Open TensorBoard's logs… | `\nt` |  |  | Plots the training runs in a folder of TensorBoard logs. |
 
 ### `\d`: Debug
@@ -1563,6 +1568,7 @@ are show.
 | Write the hidden messages for Vivado (set_msg_config) | `\hvQ` |  |  | Writes the messages hidden in the project as Vivado's own rules. |
 | Show the vendor's schematic | `\h$s` |  |  | Draws the design as the vendor's tool built it, from its netlist. |
 | Draw the worst timing path from the vendor's netlist | `\h$t` |  |  | Draws the cells and wires of the slowest path. |
+| Save the schematic as a picture… | `\h$p` |  |  | Saves the schematic or netlist on show as an SVG or a PNG. |
 | Read the schematic from Vivado | `\h$v` |  |  | Has the Tcl console's Vivado write the netlist that the schematic is drawn from. |
 | Show Targets | `\hT` | `Cmd+Option+G` | `Ctrl+Alt+G` | Opens the Targets tab: what the project's build systems can build and run. |
 | Look for targets again | `\hN` |  |  | Asks the build systems for their targets again. |
@@ -1909,6 +1915,7 @@ are show.
 | Waves: colour the rows… | `\Wc` | `C` | `C` | Colours the chosen rows, or gives them their own colour back. |
 | Waves: keep this run to compare | `\Wp` |  |  | Keeps this run, so that the next one shows what changed. |
 | Waves: stop comparing | `\WP` |  |  | Ends the comparison with the run kept, or with another tab. |
+| Save the waves as CSV or a picture… | `\WW` |  |  | Saves the signals and the stretch of time on show as CSV, SVG or PNG. |
 | Waves: compare with another wave tab… | `\WC` |  |  | Marks where the signals differ from those of another wave tab. |
 | Waves: next difference from the run kept | `\W]` |  |  | Goes on to the next place that differs from the run compared with. |
 | Waves: previous difference from the run kept | `\W[` |  |  | Goes back to the last place that differs from the run compared with. |
@@ -1995,7 +2002,7 @@ are show.
 | Open the block canvas | `\uB` |  |  | Draws a system as blocks with ports and wires, kept in a `.blocks` file. |
 | Open the queue model | `\uQ` |  |  | Opens the picture of a .queues file beside its text, or starts a new one: throughput, latency and the full queue. |
 | Set a measured run beside the queue model… | `\uM` |  |  | Puts the numbers of the waves or the trace open in a tab next to the model's. |
-| Save the diagram as a picture or text… | `\uP` |  |  | Saves the diagram on show as a picture (PNG, SVG) or as text. |
+| Save the diagram as a picture or text… | `\uP` |  |  | Saves the diagram or schematic on show as a picture (PNG, SVG), or a diagram as text. |
 | Make the text bigger | `\u+` | `Cmd+=` | `Ctrl+=` | Makes the text one step larger. |
 | Make the text smaller | `\u-` | `Cmd+-` | `Ctrl+-` | Makes the text one step smaller. |
 | Reset text size | `\u0` | `Cmd+0` | `Ctrl+0` | Gives the text the size from the settings again. |

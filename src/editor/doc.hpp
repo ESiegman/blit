@@ -211,6 +211,7 @@ struct Doc {
     signed char wrap_choice = -1;  // its own soft wrap (Soft wrap (on or off)): 1 on, 0 off, -1 as the settings say
     std::shared_ptr<ImageView> image;  // an image file's tab: drawn over it too (imagetabs.hpp)
     std::shared_ptr<SchView> sch;      // a schematic's tab (appschematic.cpp): its picture is `image`'s
+    std::shared_ptr<const struct Drawing> drawn;  // what a schematic's or a netlist's picture was painted from (diagram.hpp), to be saved
     std::shared_ptr<struct DiagramView> diagram;  // a diagram tab (appdiagramview.cpp): its picture is `image`'s
     std::shared_ptr<PdfView> pdf;      // a PDF's tab: drawn over it too (pdftabs.hpp)
     std::shared_ptr<PcapView> pcap;    // a packet capture: drawn over it too (pcaptabs.hpp)

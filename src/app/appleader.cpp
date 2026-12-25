@@ -206,7 +206,12 @@ std::vector<Leaf> leader_tree() {
     cmd("fJ", "bytes as messages\xE2\x80\xA6", "Read the bytes as messages\xE2\x80\xA6");
     cmd("fC", "compare with file\xE2\x80\xA6", "Compare with another file\xE2\x80\xA6");
     cmd("fH", "hex: go to offset\xE2\x80\xA6", "Go to an offset in the hex view\xE2\x80\xA6");
+    group("f/", "bytes in the hex view");
+    cmd("f//", "find bytes\xE2\x80\xA6", "Find bytes in the hex view\xE2\x80\xA6");
+    cmd("f/n", "the next", "Find the next bytes in the hex view");
+    cmd("f/p", "the one before", "Find the previous bytes in the hex view");
     cmd("fV", "CSV as table / text", "Show the CSV or TSV file as a table, or as text");
+    cmd("fy", "copy picture", "Copy the picture");
     cmd("fI", "compare picture\xE2\x80\xA6", "Compare the picture with another\xE2\x80\xA6");
     cmd("fM", "compare image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6");
     cmd("fB", "blit on the PATH", "Put the blit command on the PATH");
@@ -786,6 +791,7 @@ std::vector<Leaf> leader_tree() {
     cmd("nE", "choose kernel\xE2\x80\xA6", "Choose the notebook's kernel\xE2\x80\xA6");
     cmd("nz", "folder of arrays (Zarr)\xE2\x80\xA6", "Open a folder of arrays (Zarr)\xE2\x80\xA6");
     cmd("nZ", "array's chunks, compression", "Show the array's chunks and compression");
+    cmd("nf", "table's rows as CSV\xE2\x80\xA6", "Save the rows shown as CSV\xE2\x80\xA6");
     cmd("nt", "TensorBoard logs\xE2\x80\xA6", "Open TensorBoard's logs\xE2\x80\xA6");
 
     group("d", "debug");
@@ -1227,6 +1233,7 @@ std::vector<Leaf> leader_tree() {
     group("h$", "vendor's schematic");
     cmd("h$s", "show it", "Show the vendor's schematic");
     cmd("h$t", "worst timing path", "Draw the worst timing path from the vendor's netlist");
+    cmd("h$p", "save as picture\xE2\x80\xA6", "Save the schematic as a picture\xE2\x80\xA6");
     cmd("h$v", "read it from Vivado", "Read the schematic from Vivado");
     group("hu", "simulation / uvm");
     group("h&", "firmware + design");
@@ -1579,6 +1586,7 @@ std::vector<Leaf> leader_tree() {
     cmd("Wc", "colour rows\xE2\x80\xA6", "Waves: colour the rows\xE2\x80\xA6");
     cmd("Wp", "keep run to compare", "Waves: keep this run to compare");
     cmd("WP", "stop comparing", "Waves: stop comparing");
+    cmd("WW", "save CSV / picture\xE2\x80\xA6", "Save the waves as CSV or a picture\xE2\x80\xA6");
     cmd("WC", "compare with tab\xE2\x80\xA6", "Waves: compare with another wave tab\xE2\x80\xA6");
     cmd("W]", "next difference", "Waves: next difference from the run kept");
     cmd("W[", "previous difference", "Waves: previous difference from the run kept");

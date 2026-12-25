@@ -100,6 +100,40 @@ int main() {
         const SvdRegister* ctl = s.reg("LPTIM", "CTL");
         check("derived from another peripheral's (TIM1.CR1)", ctl ? ctl->description + " " + std::to_string(ctl->address) : "none", "control " + std::to_string(0x40007C10));
     }
+    {
+        // Reset values: the register's own, else its cluster's, its peripheral's or the device's.
+        const std::string kFields = "<fields><field><name>MODE</name><bitRange>[1:0]</bitRange><enumeratedValues><enumeratedValue><name>Input</name><value>0</value></enumeratedValue>"
+                                    "<enumeratedValue><name>Analog</name><value>3</value></enumeratedValue></enumeratedValues></field><field><name>EN</name><bitRange>[9:9]</bitRange></field></fields>";
+        std::string head = kHead;
+        head.insert(head.find("<peripherals>"), "<resetValue>0x20</resetValue><resetMask>0xffffffff</resetMask>");
+        const std::string xml = head +
+                                "<peripheral><name>A</name><baseAddress>0</baseAddress><registers>"
+                                "<register><name>OWN</name><addressOffset>0</addressOffset><resetValue>0x3</resetValue>" + kFields + "</register>"
+                                "<register><name>DEVICE</name><addressOffset>4</addressOffset></register>"
+                                "<register><name>PART</name><addressOffset>8</addressOffset><resetValue>0x3</resetValue><resetMask>0xff</resetMask>" + kFields + "</register>"
+                                "<cluster><name>C</name><addressOffset>16</addressOffset><resetValue>0x7</resetValue><register><name>R</name><addressOffset>0</addressOffset></register></cluster>"
+                                "</registers></peripheral>"
+                                "<peripheral><name>B</name><baseAddress>0x100</baseAddress><resetValue>0x44</resetValue><registers><register><name>R</name><addressOffset>0</addressOffset><size>8</size></register></registers></peripheral>" +
+                                kTail;
+        Svd s;
+        std::string why;
+        check("read (reset values)", svd_read(xml, &s, &why) ? "ok" : why, "ok");
+        const auto number = [](u64 v, u32 bits) { return std::to_string(v) + "/" + std::to_string(bits); };
+        const auto words = [&](const char* p, const char* r) { const SvdRegister* at = s.reg(p, r); return at ? svd_reset_words(*at, number) : std::string("none"); };
+        check("its own reset value", words("A", "OWN"), "(reset 3/32)");
+        check("the device's", words("A", "DEVICE"), "(reset 32/32)");
+        check("only some bits said", words("A", "PART"), "(reset 3/32, of the bits 255/32)");
+        check("the cluster's", words("A", "C.R"), "(reset 7/32)");
+        check("the peripheral's", words("B", "R"), "(reset 68/8)");
+        // (The fields from the highest: EN, then MODE.)
+        const auto field = [&](const char* r, size_t f, u64 now) { const SvdRegister* at = s.reg("A", r); return at ? svd_reset_words(*at, at->fields.at(f), now, number) : std::string("none"); };
+        check("a field that differs from its reset value", field("OWN", 1, 0), "(reset 3/2 Analog)");
+        check("a field at its reset value", field("OWN", 1, 3), "");
+        check("a field whose reset value is not said", field("PART", 0, 1), "");
+        Svd n;
+        const std::string none = std::string(kHead) + "<peripheral><name>P</name><baseAddress>0</baseAddress><registers><register><name>R</name><addressOffset>0</addressOffset></register></registers></peripheral>" + kTail;
+        check("no reset value said anywhere", svd_read(none, &n, &why) && n.reg("P", "R") ? svd_reset_words(*n.reg("P", "R"), number) : why, "");
+    }
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("svd: all passed\n");
     return failed ? 1 : 0;

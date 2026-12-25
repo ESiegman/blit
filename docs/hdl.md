@@ -1501,6 +1501,20 @@ in the middle of its cell. One-bit signals are their levels; a bus's
 values are boxes with their text as the row shows it; x and z are said
 as such; a value held is a dot.
 
+**Save the waves as CSV or a picture…** (command menu `W` `W`) writes the
+rows on show, over the view or the stretch chosen with `v`, by the name you
+give it:
+
+- `.csv`: a column for each row, by its whole path and how it is written
+  (`tb.count[7:0] (hex)`), and a line for the start and for each time one of
+  them changes, with every value at that time as the tab writes it. The times
+  are whole numbers in the unit the first column names (`time (ps)`; an ILA
+  capture's are its samples); a value before the first is `x`, and an event
+  is `1` at its times. More than two million lines are refused: choose a
+  shorter stretch.
+- `.svg` or `.png`: the names, a ruler, the traces with their values, plots
+  and colours, the cursor and the markers, in the theme's colours.
+
 **Open the last run's waves** (`gW` in Normal mode, and in a wave tab;
 Command search) opens the dump the last simulation run wrote again, or,
 with no run yet, the newest dump in the project; with none, it says so.

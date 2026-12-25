@@ -71,6 +71,7 @@
 #include "wavecompare.hpp"
 #include "wavedecode.hpp"
 #include "waveline.hpp"
+#include "waveexport.hpp"
 #include "wavetile.hpp"
 #include "waveview.hpp"
 
@@ -409,6 +410,7 @@ struct WaveView {
         std::jthread thread;  // (last: it stops first)
     };
     std::unique_ptr<Comparing> comparing;
+    std::shared_ptr<const WaveLooks> looks;  // (as last laid out: what its picture is saved with)
     std::deque<std::vector<WaveItem>> undo;
     u32 sel = 0, top = 0;
     i64 vrow = -1;  // V: rows chosen, from this one to sel
@@ -2082,6 +2084,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
         v.heard_in = root;
     }
     ++v.frames;
+    v.looks = looks;
     v.x = x, v.y = y, v.w = w, v.h = h;
     const u32 cols = static_cast<u32>(w / cw), rows = static_cast<u32>(h / ch);
     const int pad_x = (w - static_cast<int>(cols) * cw) / 2, pad_y = (h - static_cast<int>(rows) * ch) / 2;
@@ -3911,6 +3914,45 @@ WaveTabs::OnShow WaveTabs::on_show(const WaveView& v) {
         out.signals.push_back(how.empty() ? name : name + " (" + how + ")");
     }
     return out;
+}
+
+bool WaveTabs::to_export(WaveView& v, WaveExport* out, std::string* why) {
+    if (!v.wave || !v.looks) return *why = "The waves are not on show yet", false;
+    std::shared_lock lock(v.wave->mu);
+    const Wave& w = *v.wave;
+    double t0 = v.left, t1 = v.left + v.tpp * std::max(1, v.tx1 - v.tx0);
+    if (v.vrow < 0 && v.ranging && v.range_from != v.cursor)  // (a stretch chosen: it)
+        t0 = static_cast<double>(std::min(v.range_from, v.cursor)), t1 = static_cast<double>(std::max(v.range_from, v.cursor));
+    t0 = std::max(t0, static_cast<double>(w.start)), t1 = std::min(t1, static_cast<double>(w.end));
+    if (t1 <= t0) return *why = "Nothing of the dump is on show", false;
+    out->wave = v.wave, out->looks = v.looks;
+    out->from = static_cast<u64>(t0), out->to = std::min(w.end, static_cast<u64>(std::ceil(t1)));
+    std::vector<u32> coming;
+    for (const WaveRow& r : v.rows) {
+        if (r.kind == WaveRow::kPlot) continue;  // (its signal's row says how tall it is)
+        WaveExportRow row;
+        row.name = wave_row_name(v.items, r, w), row.depth = r.depth, row.colour = wave_row_colour(v.items, r);
+        if (r.kind != WaveRow::kGroup) {
+            const WaveSignal* s = wave_row_signal(v.items, r);
+            if (!s || s->var >= w.vars.size()) continue;
+            const WaveVar& var = w.vars[s->var];
+            row.lane = var.lane, row.fmt = wave_row_format(v.items, r);
+            row.path = r.kind == WaveRow::kBit ? w.path(s->var) + "[" + std::to_string((var.ranged ? std::min(var.msb, var.lsb) : 0) + static_cast<i32>(r.bit)) + "]" : wave_var_name(w, s->var);
+            if (var.lane < w.absent.size() && w.absent[var.lane]) coming.push_back(var.lane);
+        }
+        out->rows.push_back(std::move(row));
+    }
+    if (v.cursor >= out->from && v.cursor <= out->to) out->marks.emplace_back(v.cursor, "");
+    for (u32 k = 0; k < 26; ++k)
+        if ((v.marked & (1u << k)) && v.marks[k] >= out->from && v.marks[k] <= out->to) out->marks.emplace_back(v.marks[k], std::string(1, static_cast<char>('a' + k)));
+    lock.unlock();
+    if (!out->signals()) return *why = "No signals on show to save", false;
+    if (!coming.empty()) {
+        *why = std::to_string(coming.size()) + (coming.size() == 1 ? " signal is" : " signals are") + " still coming from the other machine: try again in a moment";
+        want(v, std::move(coming));
+        return false;
+    }
+    return true;
 }
 
 std::string WaveTabs::wavedrom(const WaveView& v, size_t* signals) {

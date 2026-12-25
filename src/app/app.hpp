@@ -147,6 +147,7 @@ class BinaryFeature;
 class BusRegsFeature;
 class TrigFeature;
 class InsnFeature;
+class WaveSaveFeature;
 class WaveScriptFeature;
 class DesignGraphFeature;
 class CheckpointFeature;
@@ -1429,6 +1430,8 @@ private:
     std::string clip_get();
     void clip_put(const std::string& text);
     std::string clip_picture();  // a picture on it, as its file's bytes ("" none)
+    void clip_put_picture(std::string png);
+    std::weak_ptr<const std::string> clip_owned_picture_;  // (what blit put there, while it is still there: handed over at quit)
     std::string clip_file();     // the first file here copied in a file manager ("" none)
     bool picture_dropped(const std::string& file, float x, float y);  // a picture's file onto a Markdown file's text: put into it (apppicturelink.hpp)
     void clip_note(const std::string& text, bool linewise, bool blockwise = false);
@@ -1446,6 +1449,11 @@ private:
     void hex_reread(Doc& d);
     static i64 hex_stamp(const std::string& path);  // its file's change time, here or there (0: not there)
     void hex_goto();
+    void hex_find();                  // "Find bytes in the hex view…"
+    void hex_find_again(bool back);   // and the next, the one before
+    void hex_find_go(u64 id, bool back, bool fresh);
+    void hex_found(u64 id, bool back, bool fresh);
+    bool hex_key(const SDL_KeyboardEvent& k);
     void hex_to(u64 byte);  // the cursor put on it
     Doc* hex_doc(const std::string& path);  // the hex view open on a file (null: none)
     std::string hex_file(u64 doc);
@@ -2241,6 +2249,7 @@ private:
     TrigFeature& triggers();
     InsnFeature& custom_insns();
     PipelineFeature& pipelines();
+    WaveSaveFeature& wave_saves();
     WaveScriptFeature& wave_scripts();
     DesignGraphFeature& design_graphs();
     CheckpointFeature& checkpoints();

@@ -374,6 +374,7 @@ add_executable(blit
   appvim.cpp
   appvulns.cpp
   appwave.cpp
+  appwavesave.cpp
   appwavescript.cpp
   appwindows.cpp
   appwokwi.cpp

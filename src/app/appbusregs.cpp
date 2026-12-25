@@ -738,6 +738,7 @@ void BusRegsFeature::fill(i64 line) {
             else if (v != u.values.end() && !v->second.why.empty()) add(v->second.why, 2);
             else if (const std::string no = reg_unread(r); !no.empty()) add(no, 4);
             else add("-", 4);
+            if (const std::string reset = svd_reset_words(r, hex); !reset.empty()) add("  " + reset, 4);
             nl({&p, &r, nullptr});
             if (!have) continue;
             for (const SvdField& f : r.fields) {
@@ -748,6 +749,7 @@ void BusRegsFeature::fill(i64 line) {
                 add(pad(f.width == 1 ? "[" + std::to_string(f.lsb) + "]" : "[" + std::to_string(f.lsb + f.width - 1) + ":" + std::to_string(f.lsb) + "]", 10) + pad(reg_access(r, &f), 3), 4);
                 add(f.width <= 4 ? std::to_string(x) : hex(x, f.width), 0);
                 if (!name.empty()) add(" (" + name + ")", 4);
+                if (const std::string reset = svd_reset_words(r, f, x, [](u64 at, u32 bits) { return bits <= 4 ? std::to_string(at) : hex(at, bits); }); !reset.empty()) add("  " + reset, 4);
                 nl({&p, &r, &f});
             }
         }

@@ -120,7 +120,7 @@ DOMAINS = {
         svpre simprobe simprobevhdl simstop simbuild simdrive simdap appsimdebug wavefollow
         netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal eqycheck fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr floorplandef asicflow asiclibrelane asicorfs filelist srcplan srcgraph conread constraints pins report fpgapareto
         fpgaresults fpgahistory fpgatrenddraw poweractivity saif moduleuse moduleusetext moduleuseyosys hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svchecks svconfig svcov svcovreport covdb covlines svlog svmatrix svregress svtrigger
-        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow queuewaves coretrace irqlatency wavedump waveline wavemodel wavescript wavetabs
+        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow queuewaves coretrace irqlatency wavedump waveexport waveline wavemodel wavescript wavetabs
         wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlgen apphdlnet apphdlpkg apphdlvhdl apphdlwave
         appfloorplan appasicflow appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause apppoweract appfuzz apphls appila apptrig appcustominsn appinsnparts appirqlatency appdesigngraph appbusregs appregagree appcosim appwavescript applintwaive appreport
         appschematic appsim appsv appsvcov appsvmatrix appsvtab apptcl apptiming appblocks
@@ -179,7 +179,7 @@ DOMAINS = {
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a packet capture, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs appaudio appgraphics apparraycmp appjson appsql appimage apptable
-        appcompare appdiagramview appdiagramrun appsyscanvas appqueues pcapfields pcapfile pcapfilter pcapstream pcaptabs apppcap""",
+        appcompare appdiagramview appwavesave appdiagramrun appsyscanvas appqueues pcapfields pcapfile pcapfilter pcapstream pcaptabs apppcap""",
     # Network requests written as text (.http files), and their answers.
     "requests": "nettext wsframe nettalk appnetpad",
     # New projects (their kinds and libraries) and what a feature needs

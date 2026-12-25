@@ -58,6 +58,7 @@ public:
     bool open(const std::string& full, bool data = false);
     bool open_remote(const std::string& overview, InspectRemote remote);
     void svg_preview();
+    void copy();  // "Copy the picture"
     void compare_pick();
 
     // What the store has read taken in (and the pictures made again on a

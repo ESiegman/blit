@@ -911,3 +911,40 @@ def test_latex_build_and_synctex(t):
     b("open:%s;frame;command:Build the document (LaTeX or Typst);buildwait;settle;frame;pdfwait;frame" % t.path("doc/paper.typ"))
     with open(log) as f:
         t.check("typst compile, and its PDF", (f.read().splitlines()[-1], re.sub(r", page.*", "", b.one("pdfdump"))), ("typst compile paper.typ", "paper.pdf: ready, 3 pages"))
+
+
+def test_copying_the_picture(t):
+    """y, or "Copy the picture": the picture in front on the clipboard as a PNG, whole at its own size; the inspector's as it shows it."""
+    d = t.path("copy")
+    os.makedirs(d, exist_ok=True)
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xffffffff)
+
+    def png(path, w, h, px):
+        raw = b"".join(b"\0" + bytes(v for x in range(w) for v in px(x, y)) for y in range(h))
+        with open(path, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+    a, b, out = (os.path.join(d, n) for n in ("a.png", "b.png", "out.png"))
+    png(a, 16, 8, lambda x, y: (x * 16, y * 32, 100))
+    png(b, 16, 8, lambda x, y: (x * 16, y * 32, 255 if (x, y) == (15, 7) else 100))
+
+    def size():
+        with open(out, "rb") as f:
+            head = f.read(24)
+        return struct.unpack(">II", head[16:24]) if head.startswith(b"\x89PNG") else head[:8]
+    got = run(t, "800x600", "imagewait;frame;key:y;settle;frame;toastdump;clippicturesave:" + out, a)
+    t.check("said", "Copied the picture (16 x 8)" in got, True)
+    with open(a, "rb") as f, open(out, "rb") as g:
+        t.check("a PNG: its own bytes", f.read() == g.read(), True)
+    svg = os.path.join(d, "s.svg")
+    with open(svg, "w") as f:
+        f.write('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"><rect width="20" height="10" fill="red"/></svg>')
+    run(t, "800x600", "frame;command:Preview beside the file (Markdown, a notebook, or an SVG\'s picture);imagewait;frame;command:Copy the picture;settle;frame;clippicturesave:" + out, svg)
+    w, h = size()
+    t.check("an SVG: a PNG at least its own size, its shape kept", (w >= 20, w == 2 * h), (True, True))
+    run(t, "800x600", "comparepics:%s|%s;imagewait;frame;key:b;frame;key:y;settle;frame;clippicturesave:%s" % (a, b, out), a)
+    t.check("two compared side by side: both, and the gap", size(), (34, 8))
+    run(t, "800x600", "comparepics:%s|%s;imagewait;frame;key:d;frame;key:y;settle;frame;clippicturesave:%s" % (a, b, out), a)
+    t.check("their difference", size(), (16, 8))
+    t.check("no picture in front: said", "No picture in front" in run(t, "800x600", "frame;command:Copy the picture;frame;toastdump", t.write("copy/x.txt", "x\n")), True)

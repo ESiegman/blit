@@ -69,12 +69,14 @@ std::vector<std::string> dim_names(const X& x, std::string_view name, u32 dim) {
 
 struct Defaults {
     u32 size = 32;
-    std::string access;
+    std::string access, reset, reset_mask;  // (as written: empty where nothing says it)
 };
 
 Defaults defaults_of(const X& x, Defaults d) {
     if (const std::string s = x.get("size"); !s.empty()) d.size = static_cast<u32>(num(s));
     if (const std::string a = x.get("access"); !a.empty()) d.access = a;
+    if (const std::string v = x.get("resetValue"); !v.empty()) d.reset = v;
+    if (const std::string m = x.get("resetMask"); !m.empty()) d.reset_mask = m;
     return d;
 }
 
@@ -221,8 +223,9 @@ void registers_of(const X& regs, u64 base, const std::string& prefix, Defaults d
         one.access = rd.access;
         one.read_clears = one.read_changes = !get("readAction").empty();
         one.modified = squash(get("modifiedWriteValues"));
-        one.reset = num(get("resetValue"));
-        one.reset_mask = get("resetValue").empty() ? 0 : get("resetMask").empty() ? ~u64{0} : num(get("resetMask"));
+        // (The device's, the peripheral's or the cluster's where the register says none.)
+        one.reset = num(rd.reset);
+        one.reset_mask = rd.reset.empty() ? 0 : rd.reset_mask.empty() ? ~u64{0} : num(rd.reset_mask);
         const X* fields = r.kid("fields");
         for (const X* l : likes)
             if (!fields) fields = l->kid("fields");
@@ -399,6 +402,22 @@ std::string svd_value_name(const SvdField& f, u64 value) {
     for (const SvdValue& v : f.values)
         if (v.value == value) return v.name;
     return {};
+}
+
+std::string svd_reset_words(const SvdRegister& r, const std::function<std::string(u64, u32)>& number) {
+    const u64 all = r.size >= 64 ? ~u64{0} : (u64{1} << r.size) - 1, said = r.reset_mask & all;
+    if (!said) return {};
+    u64 named = 0;  // (the bits that mean something: a register map says no more than its fields')
+    for (const SvdField& f : r.fields) named |= f.mask();
+    const bool whole = said == all || (named && (named & ~said) == 0);
+    return "(reset " + number(r.reset & all, r.size) + (whole ? "" : ", of the bits " + number(said, r.size)) + ")";
+}
+
+std::string svd_reset_words(const SvdRegister& r, const SvdField& f, u64 now, const std::function<std::string(u64, u32)>& number) {
+    const u64 was = svd_field_value(f, r.reset);
+    if ((r.reset_mask & f.mask()) != f.mask() || was == now) return {};
+    const std::string name = svd_value_name(f, was);
+    return "(reset " + number(was, f.width) + (name.empty() ? "" : " " + name) + ")";
 }
 
 const SvdInterrupt* Svd::interrupt(u32 n) const {

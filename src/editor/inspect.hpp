@@ -119,6 +119,10 @@ public:
     // picture pixel) with its top left corner at (left, top), inside clip
     // (x0 y0 x1 y1), each tile drawn after `after` of the frame's popups.
     void draw(Renderer& gpu, FrameDesc& fd, double scale, double left, double top, const int clip[4], u32 after, u64 frame);
+    // What is on show, whole, a pixel to each of the picture's (a remote
+    // kernel's array: its overview): made on any thread, its colours
+    // multiplied by alpha (picture.h).
+    std::function<void(std::vector<u8>* rgba, int* w, int* h)> whole() const;
     std::shared_ptr<InspectTiles> tiles() const { return tiles_; }
     int step() const { return step_; }
     // The last draw's work (for the benchmark): tiles made, the transform's
@@ -160,6 +164,8 @@ private:
     void diff();  // A and B both read: their difference and its figures worked out (on a thread)
     void changed() { ++gen_; }
     const TextureData* shown_data(int which) const;
+    int first_shown() const;  // (which of them is drawn, or is left of the swipe or the gap; 3: A marked)
+    TextureView view_of(int which) const;  // (the view as the transform has it, over that one's range)
 
     std::string path_;
     u64 stamp_ = 0;

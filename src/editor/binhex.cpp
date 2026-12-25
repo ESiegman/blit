@@ -7,6 +7,7 @@
 #include "bininspect.hpp"
 #include "calc.hpp"
 #include "fwimage.hpp"
+#include "hexfind.hpp"
 #include "hexrows.hpp"
 #include "strutil.hpp"
 
@@ -29,7 +30,7 @@ public:
     }
 
     std::string keys() const override {
-        return "n p the next, the one before \xC2\xB7 a an address \xC2\xB7 w " + std::string(whole_ ? "a section" : "the whole file") +
+        return "n p the next, the one before \xC2\xB7 a an address \xC2\xB7 f finds bytes, . , the next, the one before \xC2\xB7 w " + std::string(whole_ ? "a section" : "the whole file") +
                " \xC2\xB7 o lays a struct" + (laid_.fields.empty() ? "" : ", u takes it off") + " \xC2\xB7 d instructions \xC2\xB7 e edits the file's bytes";
     }
 
@@ -66,7 +67,7 @@ public:
     void carry(const BinTab& tab) override {
         const auto& was = static_cast<const Hex&>(tab);
         if (was.bytes().empty()) return;
-        last_ = was.last_;
+        last_ = was.last_, last_find_ = was.last_find_, find_ = was.find_;
         if (was.whole_) show({BinGoal::kWhole, 0, was.from_, 0});
         else if (const u32 in = was.in_section() ? bin_same_section(*was.v_.file, was.section_, *v_.file) : ~0u; in != ~0u) show({BinGoal::kSection, in, 0, 0}), from_ = was.from_;
         else show({BinGoal::kRange, 0, was.base() + was.from_, 1});
@@ -150,6 +151,20 @@ public:
                     if (!typed.empty()) go(typed);
                 });
                 return true;
+            case '.':
+            case ',':
+                if (!find_.bytes.empty()) return found(k, k.key == ',', false), true;
+                [[fallthrough]];  // (nothing to find again: asked for)
+            case 'f':
+                v_.host.ask("Find bytes (7f 45 ?? 46, or \"text\")", last_find_, [this, k](const std::string& typed) {
+                    if (typed.empty()) return;
+                    HexPattern p;
+                    std::string why;
+                    if (!hex_pattern_parse(typed, &p, &why)) return v_.host.say("Find bytes: " + why, 1);
+                    last_find_ = typed, find_ = std::move(p);
+                    found(k, false, true);
+                });
+                return true;
             case 'o':
                 v_.host.ask("Struct (its name, or struct { u32 magic; u16 ver; })", last_, [this, line = k.line, col = k.col](const std::string& typed) {
                     if (!typed.empty()) lay(typed, line, col);
@@ -202,6 +217,21 @@ public:
         }
         v_.show("Hex", {BinGoal::kRange, 0, n, 1});
         return true;
+    }
+
+    // The bytes asked for, from the one under the cursor (or, again, after
+    // it or before it) in the section or the file on show.
+    void found(const BinKey& k, bool back, bool fresh) {
+        const std::string_view in = bytes();
+        const u64 here = byte_at(k.line, k.col);
+        bool around = false;
+        const bool on_it = mark_ == find_.bytes.size() && want_mark_ == here;
+        u64 to = fresh && !on_it ? hex_pattern_find(in, find_, here) : ~0ull;
+        if (to == ~0ull) to = hex_pattern_next(in, find_, here, back, &around);
+        if (to == ~0ull) return v_.host.say("Not found in " + (whole_ ? std::string("the file") : "these bytes (w shows the whole file)") + ": " + last_find_, 1);
+        at(to, find_.bytes.size());
+        v_.refresh();
+        v_.host.say("Found at " + bin_hex(base() + to) + (!around ? "" : back ? " (searched on from the end)" : " (searched on from the start)"));
     }
 
     // A struct laid from the byte under the cursor ("": taken off).
@@ -339,6 +369,8 @@ private:
     u32 first_row_ = 0;
     StructLayout laid_;
     u64 laid_at_ = 0;
+    std::string last_find_;  // ("Find bytes": as typed last, and its pattern)
+    HexPattern find_;
     std::string last_;
 };
 

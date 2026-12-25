@@ -51,6 +51,22 @@ struct TableFeature::Tables final : TableTabs::Host {
             if (d && d->table) answer(*d->table, s);
         });
     }
+    void ask_save(u64 doc, const std::string& title, const std::string& of, const std::string& name, std::function<void(TableView&, const std::string&)> answer) override {
+        const std::string dir = of.empty() || is_remote(of) ? feature.workspace_.work_root() : parent_of(full_path(of));
+        std::string file = name;
+        for (char& c : file)
+            if (c == '/' || c == ':') c = '-';
+        feature.status_.ask(title, dir + "/" + file, [this, doc, answer = std::move(answer)](const std::string& typed) {
+            if (typed.empty()) return;
+            std::string path = full_path(typed);
+            if (!path.ends_with(".csv") && !path.ends_with(".tsv")) path += ".csv";
+            if (fs_kind(path) == 2) return feature.status_.notify(path + " is a folder", 1);
+            if (fs_kind(path) == 1 && !feature.status_.confirm(std::string(path_base(path)) + " is there: write over it?", "Write over it")) return;
+            Doc* d = feature.docs_.find_doc(doc);
+            if (d && d->table) answer(*d->table, path);
+        });
+    }
+    void saved(const std::string& said, const std::string& path) override { feature.status_.notify(said, path.empty() ? 1 : 0, path); }
     void go_to(const std::string& path, u32 line, u32 col) override { feature.docs_.go_to(path, line, col); }
     void go_to_recorded(const std::string& from, const std::string& file, u32 line) override { feature.go_to_recorded(from, file, line); }
     bool source_of(u64 doc, const std::string& cell) override { return feature.views_.report_cell_source(doc, cell); }
@@ -276,6 +292,12 @@ void TableFeature::cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& ink
     list.reserve(inks.size());
     for (const auto& [row, col, ink] : inks) list.push_back({row, static_cast<u32>(col), static_cast<u32>(ink)});
     tables_->tabs.cell_inks(*d->table, list);
+}
+
+void TableFeature::save_shown() {
+    Doc* const d = docs_.front_doc();
+    if (!d || !d->table) return status_.notify("No table in front");
+    made().tabs.save_shown(*d->table);
 }
 
 // The table in front as its text, or the CSV or TSV file in front as a table.
