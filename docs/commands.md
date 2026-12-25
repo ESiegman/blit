@@ -561,7 +561,7 @@ are show.
 | Find the next bytes in the hex view | `\f/n` |  |  | Goes to the next place the bytes last looked for are. |
 | Find the previous bytes in the hex view | `\f/p` |  |  | Goes to the place before where the bytes last looked for are. |
 | Show the CSV or TSV file as a table, or as text | `\fV` |  |  | Switches a CSV or TSV file between a table and its text. |
-| Copy the picture | `\fy` |  |  | Copies the picture in front to the clipboard as a PNG. |
+| Copy the picture | `\f;` |  |  | Copies the picture in front to the clipboard as a PNG. |
 | Compare the picture with another… | `\fI` |  |  | Shows two pictures side by side with their differences. |
 | Compare the firmware image with another build… | `\fM` |  |  | Shows what grew, shrank or moved between this firmware and another build of it. |
 | Put the blit command on the PATH | `\fB` |  |  | Makes `blit` a command in the terminal, by a link to this program. |

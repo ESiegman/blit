@@ -735,7 +735,7 @@ far it is zoomed.
 | Zoom in / out | `+` / `-` (or Cmd+= / Cmd+-), a pinch, Cmd+wheel (about the mouse) |
 | Fit it to the tab / its actual size | `0` (or Cmd+0) / `1`; a double click switches between them |
 | Move it (zoomed in) | drag it, the wheel, the arrows or `h` `j` `k` `l` |
-| Copy it | `y` or Cmd+C (Ctrl+C on Linux), or "Copy the picture" (command menu `f` `y`) |
+| Copy it | `y` or Cmd+C (Ctrl+C on Linux), or "Copy the picture" (command menu `f` `;`) |
 
 The whole picture is copied, as a PNG, to paste into another program (or
 into a note here): a PNG as its own file's bytes, another kind at its own

@@ -211,7 +211,7 @@ std::vector<Leaf> leader_tree() {
     cmd("f/n", "the next", "Find the next bytes in the hex view");
     cmd("f/p", "the one before", "Find the previous bytes in the hex view");
     cmd("fV", "CSV as table / text", "Show the CSV or TSV file as a table, or as text");
-    cmd("fy", "copy picture", "Copy the picture");
+    cmd("f;", "copy picture", "Copy the picture");
     cmd("fI", "compare picture\xE2\x80\xA6", "Compare the picture with another\xE2\x80\xA6");
     cmd("fM", "compare image\xE2\x80\xA6", "Compare the firmware image with another build\xE2\x80\xA6");
     cmd("fB", "blit on the PATH", "Put the blit command on the PATH");
