@@ -107,19 +107,20 @@ int main() {
         same("the wider one after", latches(two + three), std::to_string(std::stoi(only) + 9));
         same("the wider one before", latches(three + two), only);
     }
-    // Two instances joined by an interface: an edge.
-    {
+    // Two instances joined by an interface: an edge, also where its port comes after an input.
+    for (const std::string before : {"", "input logic clk, "}) {
+        const std::string clk = before.empty() ? "" : ".clk(clk), ";
         const HdlIndex h = hdl_index({{"/p/s.sv", "interface axi_if;\n  logic valid;\nendinterface\n"
-                                                  "module src(axi_if.master axi);\nendmodule\nmodule dst(axi_if.slave axi);\nendmodule\n"
-                                                  "module top;\n  axi_if bus();\n  src u_src(.axi(bus));\n  dst u_dst(.axi(bus.slave));\nendmodule\n"}});
+                                                  "module src(" + before + "axi_if.master axi);\nendmodule\nmodule dst(" + before + "axi_if.slave axi);\nendmodule\n"
+                                                  "module top(input logic clk);\n  axi_if bus();\n  src u_src(" + clk + ".axi(bus));\n  dst u_dst(" + clk + ".axi(bus.slave));\nendmodule\n"}});
         const HdlBlocks b = hdl_blocks(h, "top");
         std::string edges;
         for (const HdlEdge& e : b.edges) {
-            edges += b.boxes[e.from].name + ">" + b.boxes[e.to].name + " " + e.protocol + " [";
+            edges += b.boxes[e.from].name + ">" + b.boxes[e.to].name + " " + e.protocol + " " + (e.width_known ? std::to_string(e.width) : "?") + " [";
             for (const std::string& n : e.nets) edges += n;
             edges += "]";
         }
-        same("a block diagram's edge by an interface", edges, "u_src>u_dst interface axi_if [bus]");
+        same("a block diagram's edge by an interface, " + before, edges, "u_src>u_dst interface axi_if ? [bus]");
     }
     if (!failed) std::puts("hdlnames: ok");
     return failed ? 1 : 0;

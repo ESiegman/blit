@@ -59,6 +59,7 @@
 #include "textbox.hpp"
 #include "tracecpu.hpp"
 #include "tree.hpp"
+#include "utf16.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
@@ -236,7 +237,7 @@ struct FindPreview {
                 return publish(std::move(g), t);
             }
             constexpr u64 kPart = 256u << 10;
-            for (u64 at = 0; at < st.size && lines <= want_lines && text.size() < kPreviewReadMost && !t.cancelled();) {
+            for (u64 at = 0; at < st.size && (lines <= want_lines || utf16_bom(text)) && text.size() < kPreviewReadMost && !t.cancelled();) {
                 std::string part;
                 if (r->fetch(there, at, std::min(kPart, st.size - at), kPart, &part) != 0 || part.empty()) break;
                 lines += static_cast<u64>(std::ranges::count(part, '\n'));
@@ -254,9 +255,13 @@ struct FindPreview {
             for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) {
                 lines += static_cast<u64>(std::count(buf, buf + n, '\n'));
                 text.append(buf, n);
-                if (lines > want_lines || text.size() >= kPreviewReadMost) break;
+                if ((lines > want_lines && !utf16_bom(text)) || text.size() >= kPreviewReadMost) break;
             }
             std::fclose(fp);
+        }
+        if (!a.given && utf16_bom(text)) {  // (as the search reads it; its lines are not its bytes', and its end may be cut in a character)
+            text.resize(text.size() & ~size_t{1});
+            if (!utf16_to_utf8(&text)) text.resize(text.size() - 2), (void)utf16_to_utf8(&text);
         }
         if (std::memchr(text.data(), 0, std::min<size_t>(text.size(), 8192))) {
             g->note = "A binary file";

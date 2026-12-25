@@ -174,10 +174,13 @@ HdlBlocks hdl_blocks(const HdlIndex& ix, const std::string& module) {
                 if (b.boxes[box].reset.empty() && !nets.empty()) b.boxes[box].reset = nets[0];
                 continue;
             }
-            const int dir = !p ? 0 : p->dir == "output" ? 1 : p->dir == "input" ? -1 : 0;
-            const u32 w = p ? width_of(*p) : 0;
+            // (An interface's signals go both ways: no direction and no width, whatever the port before it on the list has.)
+            const auto joined = nets.empty() ? made.end() : made.find(nets[0]);
+            const bool plain = p && joined == made.end();
+            const int dir = !plain ? 0 : p->dir == "output" ? 1 : p->dir == "input" ? -1 : 0;
+            const u32 w = plain ? width_of(*p) : 0;
             std::string iface = p && ix.modules.contains(p->type) ? p->type : std::string();
-            if (const auto x = nets.empty() ? made.end() : made.find(nets[0]); iface.empty() && x != made.end()) iface = x->second;
+            if (iface.empty() && joined != made.end()) iface = joined->second;
             for (const std::string& n : nets) by_net[n].push_back({box, port, iface.empty() ? bun.at(port) : port, dir, nets.size() == 1 ? w : 0, p && w > 0 && nets.size() == 1, iface, c->at});
         }
     }
