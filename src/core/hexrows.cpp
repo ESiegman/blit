@@ -1,7 +1,10 @@
 #include "hexrows.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 namespace blit {
 
@@ -115,17 +118,80 @@ struct TypeInfo {
     char kind;
 };
 constexpr TypeInfo kTypes[] = {
-    {"u8", 1, 'u'}, {"uint8_t", 1, 'u'}, {"unsigned char", 1, 'u'}, {"uchar", 1, 'u'}, {"byte", 1, 'u'}, {"bool", 1, 'u'}, {"_Bool", 1, 'u'},
-    {"i8", 1, 'i'}, {"s8", 1, 'i'}, {"int8_t", 1, 'i'}, {"signed char", 1, 'i'}, {"char", 1, 'c'},
-    {"u16", 2, 'u'}, {"uint16_t", 2, 'u'}, {"unsigned short", 2, 'u'}, {"unsigned short int", 2, 'u'}, {"ushort", 2, 'u'},
-    {"i16", 2, 'i'}, {"s16", 2, 'i'}, {"int16_t", 2, 'i'}, {"short", 2, 'i'}, {"short int", 2, 'i'}, {"signed short", 2, 'i'},
-    {"u32", 4, 'u'}, {"uint32_t", 4, 'u'}, {"unsigned", 4, 'u'}, {"unsigned int", 4, 'u'}, {"uint", 4, 'u'},
-    {"i32", 4, 'i'}, {"s32", 4, 'i'}, {"int32_t", 4, 'i'}, {"int", 4, 'i'}, {"signed", 4, 'i'}, {"signed int", 4, 'i'},
+    {"u8", 1, 'u'}, {"uint8_t", 1, 'u'}, {"uchar", 1, 'u'}, {"byte", 1, 'u'}, {"bool", 1, 'u'}, {"_Bool", 1, 'u'},
+    {"i8", 1, 'i'}, {"s8", 1, 'i'}, {"int8_t", 1, 'i'},
+    {"u16", 2, 'u'}, {"uint16_t", 2, 'u'}, {"ushort", 2, 'u'},
+    {"i16", 2, 'i'}, {"s16", 2, 'i'}, {"int16_t", 2, 'i'},
+    {"u32", 4, 'u'}, {"uint32_t", 4, 'u'}, {"uint", 4, 'u'},
+    {"i32", 4, 'i'}, {"s32", 4, 'i'}, {"int32_t", 4, 'i'},
     {"float", 4, 'f'}, {"f32", 4, 'f'},
-    {"u64", 8, 'u'}, {"uint64_t", 8, 'u'}, {"unsigned long", 8, 'u'}, {"unsigned long long", 8, 'u'}, {"size_t", 8, 'u'}, {"uintptr_t", 8, 'u'},
-    {"i64", 8, 'i'}, {"s64", 8, 'i'}, {"int64_t", 8, 'i'}, {"long", 8, 'i'}, {"long long", 8, 'i'}, {"signed long", 8, 'i'}, {"ssize_t", 8, 'i'}, {"intptr_t", 8, 'i'},
-    {"double", 8, 'f'}, {"f64", 8, 'f'},
+    {"u64", 8, 'u'}, {"uint64_t", 8, 'u'}, {"size_t", 8, 'u'}, {"uintptr_t", 8, 'u'},
+    {"i64", 8, 'i'}, {"s64", 8, 'i'}, {"int64_t", 8, 'i'}, {"ssize_t", 8, 'i'}, {"intptr_t", 8, 'i'},
+    {"f64", 8, 'f'},
 };
+
+// A type at the front of a declaration's words: one of kTypes, or C's own
+// words in any order they may be written in ("unsigned long int", "long
+// unsigned int"). How many words it is; 0: none known here.
+size_t type_words(const std::vector<std::string>& words, TypeInfo* type) {
+    for (const TypeInfo& t : kTypes)
+        if (words[0] == t.name) return *type = t, 1;
+    size_t n = 0;
+    int longs = 0;
+    bool is_unsigned = false, is_signed = false, is_short = false, is_char = false, is_double = false;
+    for (; n < words.size(); ++n) {
+        const std::string& w = words[n];
+        if (w == "unsigned") is_unsigned = true;
+        else if (w == "signed") is_signed = true;
+        else if (w == "long") ++longs;
+        else if (w == "short") is_short = true;
+        else if (w == "char") is_char = true;
+        else if (w == "double") is_double = true;
+        else if (w != "int") break;
+    }
+    if (is_double && longs) return 0;  // (a long double: as many bytes as the machine likes)
+    const char kind = is_unsigned ? 'u' : 'i';
+    if (is_double) *type = {"double", 8, 'f'};
+    else if (is_char) *type = {"char", 1, is_unsigned || is_signed ? kind : 'c'};
+    else *type = {"int", is_short ? 2u : longs ? 8u : 4u, kind};
+    return n;
+}
+
+// "__attribute__((...))" and "__packed" taken out of a declaration: whether
+// they say it is packed.
+bool take_attributes(std::string* s) {
+    bool packed = false;
+    std::string out;
+    for (size_t i = 0; i < s->size();) {
+        if (!ident_char((*s)[i])) {
+            out += (*s)[i++];
+            continue;
+        }
+        size_t e = i;
+        while (e < s->size() && ident_char((*s)[e])) ++e;
+        const std::string word = s->substr(i, e - i);
+        i = e;
+        if (word == "__packed") {
+            packed = true;
+        } else if (word == "__attribute__" || word == "__attribute") {
+            while (e < s->size() && std::isspace(static_cast<u8>((*s)[e]))) ++e;
+            if (e >= s->size() || (*s)[e] != '(') continue;
+            int depth = 0;
+            for (i = e; i < s->size();) {
+                const char c = (*s)[i++];
+                if (c == '(') ++depth;
+                else if (c == ')' && --depth == 0) break;
+            }
+            for (const char* p : {"(packed", "__packed__", ",packed", " packed"})
+                if (s->substr(e, i - e).find(p) != std::string::npos) packed = true;
+            out += ' ';
+        } else {
+            out += word;
+        }
+    }
+    *s = std::move(out);
+    return packed;
+}
 
 }  // namespace
 
@@ -185,12 +251,34 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why) {
     const std::string s = strip_comments(text);
     const size_t open = s.find('{'), close = s.rfind('}');
     if (open == std::string::npos || close == std::string::npos || close < open) return *why = "no { } with the fields in it", false;
-    out->packed = s.find("packed") != std::string::npos || s.find("pack(1)") != std::string::npos;
-    const std::string after = s.substr(close + 1);
-    out->big_endian = after.find("big") != std::string::npos;
+    // What is said of it, before its "{" and after its "}" (never a field's
+    // name): "packed" and "big" are words of their own there, after the name
+    // that a typedef gives it.
+    std::string head = s.substr(0, open), tail = s.substr(close + 1);
+    const bool said_before = take_attributes(&head), said_after = take_attributes(&tail);
+    out->packed = said_before || said_after || head.find("pack(1)") != std::string::npos || tail.find("pack(1)") != std::string::npos;
+    std::string typedef_name;
+    {
+        const auto words_of = [](const std::string& t) {
+            std::vector<std::string> words(1);
+            for (const char c : t) {
+                if (ident_char(c)) words.back() += c;
+                else if (!words.back().empty()) words.emplace_back();
+            }
+            if (words.back().empty()) words.pop_back();
+            return words;
+        };
+        const std::vector<std::string> before = words_of(head), after = words_of(tail);
+        out->packed = out->packed || (!before.empty() && before.back() == "packed");  // ("struct packed { ... }")
+        const size_t named = std::ranges::contains(before, std::string("typedef")) && !after.empty() ? 1 : 0;
+        if (named) typedef_name = after.front();
+        for (size_t k = named; k < after.size(); ++k) {
+            if (after[k] == "big") out->big_endian = true;
+            if (after[k] == "packed") out->packed = true;
+        }
+    }
     // Its name: after "struct" before "{", or after "}" (a typedef's).
     {
-        std::string head = s.substr(0, open), tail = after;
         auto last_word = [](const std::string& t) {
             std::string w, cur;
             for (const char c : t) {
@@ -204,7 +292,7 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why) {
             if (ident_char(c)) name += c;
             else if (!name.empty()) break;
         }
-        if (name == "big" || name == "packed" || name == "__attribute__") name.clear();
+        if (typedef_name.empty() && (name == "big" || name == "packed")) name.clear();
         if (name.empty()) name = last_word(head);
         if (name == "struct" || name == "typedef" || name == "packed") name.clear();
         out->name = name;
@@ -216,6 +304,7 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why) {
         const size_t semi = body.find(';', i);
         std::string decl = body.substr(i, semi == std::string::npos ? std::string::npos : semi - i);
         i = semi == std::string::npos ? body.size() : semi + 1;
+        const bool packed = take_attributes(&decl) || out->packed;  // (a field may be, on its own)
         // (words, with "*" and [N] kept apart)
         std::vector<std::string> words;
         std::string cur;
@@ -241,18 +330,12 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why) {
             }
         }
         flush();
-        std::erase_if(words, [](const std::string& w) { return w == "const" || w == "volatile" || w == "struct" || w == "__attribute__" || w == "packed" || w == "aligned"; });
+        std::erase_if(words, [](const std::string& w) { return w == "const" || w == "volatile" || w == "struct"; });
         if (words.empty()) continue;
-        // The type: the longest run of words at the front that names one.
-        const TypeInfo* type = nullptr;
-        size_t used = 0;
-        for (size_t n = std::min<size_t>(4, words.size()); n > 0 && !type; --n) {
-            std::string t;
-            for (size_t k = 0; k < n; ++k) t += (k ? " " : "") + words[k];
-            for (const TypeInfo& ti : kTypes)
-                if (t == ti.name) type = &ti, used = n;
-        }
-        if (!type) return *why = "\"" + words[0] + "\" is not a type known here (u8 to u64, i8 to i64, the C types, float, double)", false;
+        // The type: the words at the front that name one.
+        TypeInfo type{};
+        const size_t used = type_words(words, &type);
+        if (!used) return *why = "\"" + words[0] + "\" is not a type known here (u8 to u64, i8 to i64, the C types, float, double)", false;
         std::string type_name;
         for (size_t k = 0; k < used; ++k) type_name += (k ? " " : "") + words[k];
         // Each declarator: [*] name [N] [N] ..., between commas.
@@ -263,8 +346,8 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why) {
             StructField f;
             f.name = words[k++];
             f.type = type_name + (pointer ? " *" : "");
-            f.size = pointer ? 8 : type->size;
-            f.kind = pointer ? 'p' : type->kind;
+            f.size = pointer ? 8 : type.size;
+            f.kind = pointer ? 'p' : type.kind;
             while (k < words.size() && words[k].front() == '[') {
                 const u64 n = std::strtoull(words[k].c_str() + 1, nullptr, 0);
                 if (n == 0) return *why = "the array " + f.name + "'s size is not a number", false;
@@ -272,7 +355,7 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why) {
                 f.type += words[k];
                 ++k;
             }
-            if (!out->packed) {
+            if (!packed) {
                 off = (off + f.size - 1) / f.size * f.size;
                 align = std::max<u64>(align, f.size);
             }

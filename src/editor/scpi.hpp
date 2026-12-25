@@ -56,6 +56,10 @@ public:
     // serial port's late answer waited for once more and thrown away), or
     // false and why. At once when nothing had failed.
     virtual bool in_step(std::string* why) = 0;
+    // The link is over (the instrument was switched off or unplugged, and
+    // opening it again failed): nothing more can be sent. An answer that only
+    // did not come in time leaves it open.
+    virtual bool closed() const { return false; }
 };
 // The link opened (a connect, an open, PyVISA's helper started), or null and
 // why. `quit`, if given: once it is set, what the link waits for is given up

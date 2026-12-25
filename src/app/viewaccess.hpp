@@ -44,7 +44,11 @@ public:
     // C struct by its name (looked for in the tabs, then the project, else
     // `near`'s folder) or as typed, for laying over bytes: given to `then`,
     // at once, or once a worker has looked through the project (null: why not).
-    virtual void hex_edit(const std::string& path, u64 offset) = 0;
+    // hex_edit's `then`, once the file's bytes are in the tab, at once or later
+    // (a large file, another machine's: read on a worker); given false if they
+    // are not (it could not be read, and that was said, or its tab was closed
+    // first).
+    virtual void hex_edit(const std::string& path, u64 offset, std::function<void(bool there)> then = {}) = 0;
     virtual void struct_layout(const std::string& spec, const std::string& near, std::function<void(const StructLayout* s, const std::string& why)> then) = 0;
     // A hex editor's tab: the one open on a file (0: none) and the file it is
     // of ("": it is none); its bytes as they are in the tab, edits and all

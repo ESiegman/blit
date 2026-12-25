@@ -32,6 +32,7 @@
 #include "j1939.hpp"
 #include "job.hpp"
 #include "missing.hpp"
+#include "remote.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -58,6 +59,8 @@ struct CanFeature::CanUi {
     std::deque<CanFrame> trail;  // the last kTrailMost frames (sequence)
     static constexpr size_t kTrailMost = 2000;
     u64 tab = 0;
+    u64 finding = 0;     // (what is read on another machine, a log or a database: the newest one's number)
+    size_t reading = 0;  // (how many are under way)
     // A watch:
     std::unique_ptr<Jobs> jobs;
     u64 job = 0;
@@ -120,15 +123,49 @@ void CanFeature::use_network(const std::string& name, CanNetwork network, const 
 
 // The project's DBC or KCD file: the one there is, else the one picked
 // (none: the frames shown raw), then fn. Of a KCD file of several buses,
-// the one picked.
+// the one picked. A folder on another machine is looked through, and its
+// file read, on a worker: each folder of it is a wait for the network.
 void CanFeature::dbc_then(std::function<void()> fn) {
     if (!ui_) ui_ = std::make_shared<CanUi>();
     const std::string* root = workspace_.open_folder();
-    std::vector<std::string> found = root ? files_under(*root, {".dbc", ".DBC", ".kcd", ".KCD"}, 4, 50) : std::vector<std::string>{};
-    auto use = [this, fn](const std::string& path) {
-        if (path.empty()) return use_network({}, {}, fn);
+    const auto look = [](const std::string& dir) { return files_under(dir, {".dbc", ".DBC", ".kcd", ".KCD"}, 4, 50); };
+    if (!root || !is_remote(*root)) return dbc_use(root ? *root : std::string(), root ? look(*root) : std::vector<std::string>{}, std::move(fn));
+    const std::string note = "Looking for a CAN database in the folder\u2026";
+    status_.notify(note);
+    ++ui_->reading;
+    tasks_.job([this, look, note, fn = std::move(fn), dir = *root, n = ++ui_->finding](std::stop_token) -> std::function<void()> {
+        return [this, note, fn, dir, n, found = look(dir)]() mutable {
+            --ui_->reading;
+            status_.unnotify(note);
+            if (n != ui_->finding) return;  // (asked again since)
+            dbc_use(dir, std::move(found), std::move(fn));
+        };
+    });
+}
+
+// A file read, at once or, one of another machine's, on a worker, then fn
+// (unless another has been asked for since).
+void CanFeature::read_then(const std::string& path, u64 most, std::function<void(bool read, const std::string& text)> fn) {
+    if (!ui_) ui_ = std::make_shared<CanUi>();
+    if (!is_remote(path)) {
         std::string text;
-        if (!fs_read(path, &text)) {
+        const bool read = fs_read(path, &text, most);
+        return fn(read, text);
+    }
+    ++ui_->reading;
+    tasks_.job([this, path, most, fn = std::move(fn), n = ++ui_->finding](std::stop_token) -> std::function<void()> {
+        std::string text;
+        const bool read = fs_read(path, &text, most);
+        return [this, fn, n, read, text = std::move(text)] {
+            --ui_->reading;
+            if (n == ui_->finding) fn(read, text);
+        };
+    });
+}
+
+void CanFeature::dbc_use(const std::string& root, std::vector<std::string> found, std::function<void()> fn) {
+    auto take = [this, fn](const std::string& path, bool read, const std::string& text) {
+        if (!read) {
             status_.notify("Cannot read " + path, 1);
             return use_network({}, {}, fn);
         }
@@ -145,9 +182,13 @@ void CanFeature::dbc_then(std::function<void()> fn) {
             if (i >= 0 && static_cast<size_t>(i) < networks->size()) use_network(name, std::move((*networks)[static_cast<size_t>(i)]), fn);
         });
     };
+    auto use = [this, fn, take](const std::string& path) {
+        if (path.empty()) return use_network({}, {}, fn);
+        read_then(path, 4u << 20, [take, path](bool read, const std::string& text) { take(path, read, text); });
+    };
     if (found.size() <= 1) return use(found.empty() ? std::string() : found.front());
     std::vector<std::string> items;
-    for (const std::string& f : found) items.push_back(f.substr(root->size() + 1));
+    for (const std::string& f : found) items.push_back(f.substr(root.size() + 1));
     status_.choose("CAN database", items, [found, use](int i) {
         if (i >= 0 && static_cast<size_t>(i) < found.size()) use(found[static_cast<size_t>(i)]);
     });
@@ -319,16 +360,17 @@ void CanFeature::open_log() {
     status_.ask_file("CAN log", root ? *root + "/" : std::string(), [this](const std::string& p) {
         if (p.empty()) return;
         const std::string path = full_path(p);
-        std::string text;
-        if (!fs_read(path, &text, 256u << 20)) return status_.notify("Cannot read " + path, 1);
-        dbc_then([this, path, text = std::move(text)] {
-            if (ui_->running) return status_.notify("Stop watching the bus first (x in its tab)", 1);
-            if (!begin(path.substr(path.rfind('/') + 1))) return;
-            ui_->log_path = path;
-            feed(text);
-            panels_.show_waves(ui_->vcd_path, false, false);
-            fill(true);  // (in front of the wave)
-            if (!ui_->frames) status_.notify("No CAN frames in " + path + " (candump's, python-can's or an ASC log's)", 1);
+        read_then(path, 256u << 20, [this, path](bool read, const std::string& text) {
+            if (!read) return status_.notify("Cannot read " + path, 1);
+            dbc_then([this, path, text] {
+                if (ui_->running) return status_.notify("Stop watching the bus first (x in its tab)", 1);
+                if (!begin(path.substr(path.rfind('/') + 1))) return;
+                ui_->log_path = path;
+                feed(text);
+                panels_.show_waves(ui_->vcd_path, false, false);
+                fill(true);  // (in front of the wave)
+                if (!ui_->frames) status_.notify("No CAN frames in " + path + " (candump's, python-can's or an ASC log's)", 1);
+            });
         });
     });
 }
@@ -464,7 +506,7 @@ void CanFeature::done() {
     else status_.notify("Stopped watching " + u.iface + ": " + std::to_string(u.frames) + (u.frames == 1 ? " frame" : " frames"));
 }
 
-bool CanFeature::busy() const { return replay_->busy() || (ui_ && ui_->jobs && (ui_->starting || ui_->posted)); }
+bool CanFeature::busy() const { return replay_->busy() || (ui_ && ui_->reading) || (ui_ && ui_->jobs && (ui_->starting || ui_->posted)); }
 
 // One frame sent ("123#DEADBEEF", "18FEF100#01", "123#R"), on the bus
 // watched (else the one typed).

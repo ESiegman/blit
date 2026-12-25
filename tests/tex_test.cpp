@@ -63,6 +63,8 @@ int main() {
     check("the problems", got,
           "/w/chapters/one.tex:12:0 1 Undefined control sequence.\n/w/main.tex:3:0 1 LaTeX Error: File `missing.sty' not found.\n"
           "/w/paper.typ:4:2 1 unknown variable: undefined\n/w/lib.typ:9:1 2 unused\n");
+    const TexMagic any = tex_magic("% !TeX root = ../main.tex\n% !TeX program = lualatex\nA chapter\n");
+    check("!TeX, as TeXstudio and VS Code write it", any.root + " " + any.program, "../main.tex lualatex");
     if (!failed) std::printf("tex: all passed\n");
     return failed ? 1 : 0;
 }

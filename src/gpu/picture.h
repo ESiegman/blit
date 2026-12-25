@@ -61,6 +61,10 @@ typedef struct BlitPdf BlitPdf;
  * (blit_pdf_locked): it has no pages until blit_pdf_unlock opens it. */
 BlitPdf* blit_pdf_open(const void* data, size_t size, char* err, size_t err_size);
 void blit_pdf_close(BlitPdf* pdf);
+/* Asked while something about the document takes long (on Linux, a program
+ * reading it: a few times a second, on the thread that asked): not 0 has it
+ * given up. stopped NULL: nothing is asked. */
+void blit_pdf_stop_when(BlitPdf* pdf, int (*stopped)(void* with), void* with);
 int blit_pdf_locked(const BlitPdf* pdf);
 /* The password tried on a locked document: 1 if it opened it. Nothing
  * keeps the password (on Linux, the document does while it is open, for

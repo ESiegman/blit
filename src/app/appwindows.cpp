@@ -455,12 +455,12 @@ Font* App::window_font(AppWindow& w) {
         if (font_->has_style(st)) s.styles |= 1u << st;
     auto f = std::make_unique<Font>();
     std::string err;
+    f->set_gamma(text_gamma_);
     if (!f->init(s, &err)) {
         std::fprintf(stderr, "blit: a window on a display of scale %g draws at the first window's: %s\n", static_cast<double>(w.scale), err.c_str());
         w.scale = scale_;
         return nullptr;
     }
-    f->set_gamma(text_gamma_);
     w.font = std::move(f);
     if (!zoom_sync(false)) {  // (no room in the atlas for its page: drawn at the first window's)
         w.font.reset();

@@ -31,6 +31,8 @@ int main() {
         const HtmlDoc d = html_read(deep, "https://example.invalid/");
         check("html: a page nested 200,000 deep read (its title)", d.title == "Deep");
         const HtmlDoc ok = html_read("<html><head><title>T</title></head><body><main><h1>Head</h1><p>Some <b>bold</b> text.</p><ul><li>one</li></ul></main></body></html>", "https://e.invalid/");
+        check("html: an address's parentheses: as they are in pairs, else %28 and %29",
+              html_read("<html><body><main><a href='/a_(b)'>x</a> <a href='/a)'>y</a></main></body></html>", "https://e.invalid/").markdown.find("[x](https://e.invalid/a_(b)) [y](https://e.invalid/a%29)") != std::string::npos);
         check("html: a page that reads, as before", ok.title == "T" && ok.markdown.find("# Head") != std::string::npos && ok.markdown.find("Some **bold** text.") != std::string::npos && ok.markdown.find("- one") != std::string::npos);
     }
     // XML: 200,000 elements one in another, parsed and let go of; no

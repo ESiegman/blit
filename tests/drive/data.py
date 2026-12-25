@@ -17,6 +17,7 @@ import os
 import shutil
 import struct
 import subprocess
+import time
 import zipfile
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
@@ -500,6 +501,25 @@ def test_system_log(t):
     with open(args) as f:
         asked = f.read().strip()
     t.check("what was run", asked, "stream --style ndjson --level info" if mac else "-f -o json -n 200")
+
+
+def test_a_log_come_back_to(t):
+    # What was written while the log's tab was not in front is there when it
+    # is again, with nothing more written since.
+    t.init(INIT)
+    log = t.write("app.log", "one\n")
+    b = t.blit(log, size="1400x700")
+    try:
+        b("frame;command:Read the file as a log;logwait:1;frame")
+        b("open:%s;frame" % t.write("x.txt", "x\n"))
+        with open(log, "a") as f:
+            f.write("two\nthree\n")
+        time.sleep(2.5)  # (deliberate: tail -F's own second, and its lines come and taken while the tab is not on show)
+        b("frame;settle;frame")
+        got = b("command:Go to the previous tab;frame;docdump:5")
+        t.check("the lines written meanwhile", [w for w in ("two", "three") if any(w in l for l in got)], ["two", "three"])
+    finally:
+        b.close()
 
 
 def test_a_file_as_a_log(t):

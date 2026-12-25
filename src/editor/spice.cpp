@@ -165,26 +165,46 @@ std::string spice_markdown(const std::vector<SpicePlot>& plots, const std::strin
         const std::string& xt = p.vars[0].second;
         md += std::to_string(p.re.size()) + " points, " + p.vars[0].first + " from " + eng(p.re.front()[0], unit_of(xt)) + " to " + eng(p.re.back()[0], unit_of(xt)) + ".\n\n";
         if (p.complex) {
-            // Each voltage's gain at the first frequency, and where it is 3 dB under that.
-            md += "| Signal | Gain at " + eng(p.re.front()[0], "Hz") + " | -3 dB at | Phase at the end |\n|---|---:|---:|---:|\n";
+            // Each voltage's gain at the first frequency, its peak, and where it
+            // is 3 dB under the peak: above it (a low-pass), below it (a
+            // high-pass), or from the one to the other (a band-pass).
+            md += "| Signal | Gain at " + eng(p.re.front()[0], "Hz") + " | -3 dB at | Peak | Phase at the end |\n|---|---:|---:|---:|---:|\n";
             for (size_t k = 1; k < p.vars.size(); ++k) {
                 if (p.vars[k].second != "voltage") continue;
                 auto mag = [&](size_t i) { return std::hypot(p.re[i][k], p.im[i][k]); };
                 const double g0 = mag(0);
-                std::string f3 = "\xE2\x80\x94";
-                for (size_t i = 1; i < p.re.size() && g0 > 0; ++i)
-                    if (20 * std::log10(mag(i) / g0) <= -3.0103) {
-                        // (Between this point and the last, on a log scale of frequency.)
-                        const double a = 20 * std::log10(mag(i - 1) / g0), b2 = 20 * std::log10(mag(i) / g0);
-                        const double fa = std::log10(p.re[i - 1][0]), fb = std::log10(p.re[i][0]);
-                        f3 = eng(std::pow(10.0, fa + (fb - fa) * (-3.0103 - a) / (b2 - a)), "Hz");
-                        break;
+                size_t top = 0;
+                for (size_t i = 1; i < p.re.size(); ++i)
+                    if (mag(i) > mag(top)) top = i;
+                const double peak = mag(top);
+                // (The first point 3 dB under it that way; between it and the one
+                // before, on a log scale of frequency. "" if there is none.)
+                const auto crossing = [&](int way) -> std::string {
+                    constexpr double kDown = -3.0103;
+                    const auto under = [&](size_t i) { return std::max(20 * std::log10(mag(i) / peak), -400.0); };
+                    for (size_t i = top; peak > 0 && (way > 0 ? i + 1 < p.re.size() : i > 0);) {
+                        const size_t was = i;
+                        i = way > 0 ? i + 1 : i - 1;
+                        const double a = under(was), b2 = under(i);
+                        if (b2 > kDown) continue;
+                        const double fa = p.re[was][0], fb = p.re[i][0];
+                        if (fa <= 0 || fb <= 0) return eng(std::max(fa, fb), "Hz");  // (a linear sweep's from 0 Hz)
+                        return eng(std::pow(10.0, std::log10(fa) + (std::log10(fb) - std::log10(fa)) * (kDown - a) / (b2 - a)), "Hz");
                     }
+                    return {};
+                };
+                const std::string low = crossing(-1), high = crossing(1);
+                const std::string f3 = low.empty() && high.empty() ? "\xE2\x80\x94" : low.empty() ? high : high.empty() ? low : low + " to " + high;
                 char g[32], ph[32];
-                const double db = g0 > 0 ? 20 * std::log10(g0) : -INFINITY;
-                std::snprintf(g, sizeof g, "%.2f dB", std::fabs(db) < 0.005 ? 0.0 : db);  // (not "-0.00")
+                const auto decibels = [](char* out, size_t room, double gain) {
+                    const double db = gain > 0 ? 20 * std::log10(gain) : -INFINITY;
+                    std::snprintf(out, room, "%.2f dB", std::fabs(db) < 0.005 ? 0.0 : db);  // (not "-0.00")
+                };
+                char most[32];
+                decibels(g, sizeof g, g0);
+                decibels(most, sizeof most, peak);
                 std::snprintf(ph, sizeof ph, "%.1f\xC2\xB0", std::atan2(p.im.back()[k], p.re.back()[k]) * 180 / M_PI);
-                md += "| " + p.vars[k].first + " | " + g + " | " + f3 + " | " + ph + " |\n";
+                md += "| " + p.vars[k].first + " | " + g + " | " + f3 + " | " + most + " at " + eng(p.re[top][0], "Hz") + " | " + ph + " |\n";
             }
             continue;
         }

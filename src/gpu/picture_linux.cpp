@@ -668,8 +668,8 @@ int draw_svg(const void* data, size_t size, int w, int h, int max_side, BlitPict
 // output given to `out` as it comes (which says false to have it stopped)
 // and the first 4 KB of its errors kept in `said`: its exit status, or -1
 // if it could not be run, -2 if it took longer than timeout_ms, -3 if out
-// stopped it (killed, both).
-int run_tool(std::vector<std::string> words, int timeout_ms, const std::function<bool(std::string_view)>& out, std::string* said) {
+// stopped it, or `stopped`, asked a few times a second, did (killed, all).
+int run_tool(std::vector<std::string> words, int timeout_ms, const std::function<bool(std::string_view)>& out, std::string* said, const std::function<bool()>& stopped = {}) {
     blit::ProcessSpec spec;
     spec.argv = std::move(words);
     spec.err = blit::Stdio::kPipe;
@@ -686,6 +686,7 @@ int run_tool(std::vector<std::string> words, int timeout_ms, const std::function
         timespec t;
         clock_gettime(CLOCK_MONOTONIC, &t);
         if ((t.tv_sec - t0.tv_sec) * 1000 + (t.tv_nsec - t0.tv_nsec) / 1000000 > timeout_ms) ended = -2;
+        if (stopped && stopped()) ended = -3;
         if (o_open && (fds[0].revents & (POLLIN | POLLHUP))) {
             const ssize_t k = read(p.out, buf.data(), buf.size());
             if (k > 0) {
@@ -957,6 +958,8 @@ struct BlitPdf {
     std::vector<std::pair<double, double>> sizes;  // (as shown: turned, if the page says so)
     std::vector<std::string> text;                 // every page's, once read
     bool text_read = false;
+    int (*stopped)(void*) = nullptr;  // (blit_pdf_stop_when)
+    void* stopped_with = nullptr;
 };
 
 namespace {
@@ -998,7 +1001,7 @@ int pdf_tool(const BlitPdf* pdf, const std::string& password, std::initializer_l
         argv.push_back(w == "FILE" ? pdf->file : w);
         if (argv.size() == 1 && !password.empty()) argv.insert(argv.end(), {"-upw", password});
     }
-    return run_tool(std::move(argv), timeout_ms, out, said);
+    return run_tool(std::move(argv), timeout_ms, out, said, [pdf] { return pdf->stopped && pdf->stopped(pdf->stopped_with); });
 }
 
 // How wide a character is, as a guess at where in its word it is:
@@ -1178,14 +1181,14 @@ std::string text_of(const Laid& l) {
     return t;
 }
 
-// Every page's text, in one run of pdftotext (once).
+// Every page's text, in one run of pdftotext (once; again if it was stopped).
 void read_all(BlitPdf* pdf) {
     if (pdf->text_read) return;
     pdf->text_read = true;
     pdf->text.assign(static_cast<size_t>(pdf->pages), {});
     std::string buf;
     size_t page = 0;
-    pdf_tool(pdf, pdf->password, {"pdftotext", "-bbox-layout", "-enc", "UTF-8", "FILE", "-"}, kLong, [&](std::string_view part) {
+    const int rc = pdf_tool(pdf, pdf->password, {"pdftotext", "-bbox-layout", "-enc", "UTF-8", "FILE", "-"}, kLong, [&](std::string_view part) {
         buf.append(part);
         for (size_t end; (end = buf.find("</page>")) != std::string::npos;) {
             const size_t start = buf.find("<page ");
@@ -1195,6 +1198,7 @@ void read_all(BlitPdf* pdf) {
         }
         return true;
     });
+    if (rc == -3) pdf->text_read = false;
 }
 
 }  // namespace
@@ -1229,6 +1233,8 @@ void blit_pdf_close(BlitPdf* pdf) {
     std::fill(pdf->password.begin(), pdf->password.end(), '\0');
     delete pdf;
 }
+
+void blit_pdf_stop_when(BlitPdf* pdf, int (*stopped)(void*), void* with) { pdf->stopped = stopped, pdf->stopped_with = with; }
 
 int blit_pdf_locked(const BlitPdf* pdf) { return pdf && pdf->locked; }
 

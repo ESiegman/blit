@@ -248,11 +248,30 @@ int main() {
             check("a block with newlines in it, and the answer after it", samples + " | " + idn, "\n1#\n2 | BLIT,FAKE-PSU,0001,1.0");
             check("a line where a block is due", link->read_block("*IDN?", &samples, &why) ? "read" : why, "it answered *IDN? with \"BLIT,FAKE-PSU,0001,1.0\", not a block of samples");
             std::string none;
+            check("open still", link->closed() ? "closed" : "open", "open");
             check("a command with no answer, asked as a query: the timeout", link->send("VOLT?X", &none, &why) ? "answered" : why, "no answer in 2 s");
         }
     }
     inst.join();
+    // An instrument that closes the connection, then cannot be reached: the link is over.
+    std::thread gone([&] {
+        const int c = ::accept(srv, nullptr, nullptr);
+        char buf[64];
+        (void)!::read(c, buf, sizeof buf);
+        ::close(c);
+    });
+    std::unique_ptr<ScpiLink> cut = scpi_open(a, 2000, &why);
+    if (!cut) check("opened again", why, "yes");
+    std::string idn;
+    const auto asked = [&] {
+        const bool sent = cut && cut->send("*IDN?", &idn, &why);
+        return std::string(sent ? "answered" : "failed") + (!cut || cut->closed() ? ", closed" : ", open");
+    };
+    check("closed by the instrument", asked(), "failed, open");
+    gone.join();
     ::close(srv);
+    check("and not there to open again", asked(), "failed, closed");
+    cut.reset();
     check("what the instrument heard", heard, "*IDN?;VOLT 3.3;MEAS:VOLT?;MEAS:VOLT?;WAV?;*IDN?;*IDN?;VOLT?X;");
     std::string refused;
     const std::string want = "could not connect to 127.0.0.1:" + std::to_string(ntohs(sa.sin_port)) + ":";

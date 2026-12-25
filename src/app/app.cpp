@@ -795,9 +795,9 @@ bool App::load_font(std::string* err) {
     if (on) unswap();
     auto f = std::make_unique<Font>();
     std::string warnings;
+    f->set_gamma(text_gamma_);  // (before its letters are drawn)
     bool ok = f->init(font_spec(scale_), err, &warnings);
     if (ok) {
-        f->set_gamma(text_gamma_);
         print_warnings("font", warnings);
         ok = adopt_font(std::move(f), err);
     }
@@ -2568,6 +2568,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     fpga_use().sync();      // (the treemap of a design's modules and its trend's graphs, for a new theme)
     queue_models().sync();  // (a model of queues whose text was edited: worked out again)
     diagram_tabs().sync();  // (a diagram tab whose file was edited, or a new look: painted again)
+    system_log().shown();   // (a log's tab come back to: the lines it was written meanwhile)
     place_panes(w, h);
     preview_claim();  // (a preview asked for in place of its file, come: apppreview.cpp)
     peek_layout();  // (a peek's box: placed over its split, laid out last)

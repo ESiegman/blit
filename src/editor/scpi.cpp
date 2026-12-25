@@ -78,6 +78,7 @@ public:
             }
             if (n <= 0) {
                 *why = std::string("could not send: ") + errno_text(errno);
+                ++breaks_;
                 return broken_ = behind_ = true, false;
             }
             at += static_cast<size_t>(n);
@@ -155,6 +156,9 @@ public:
             if (!more(until, why)) return behind_ = true, false;
         }
     }
+    // (Closed once, it is opened again for the next command: over is one that
+    // could not be, or that was closed again before it answered anything.)
+    bool closed() const override { return in_ < 0 || breaks_ > 1; }
 
 private:
     using clock = std::chrono::steady_clock;
@@ -197,9 +201,11 @@ private:
             if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
             if (n <= 0) {
                 *why = n == 0 ? "the instrument closed the connection" : std::string("could not read: ") + errno_text(errno);
+                ++breaks_;
                 return broken_ = true, false;
             }
             got_.append(buf, static_cast<size_t>(n));
+            breaks_ = 0;
             return true;
         }
     }
@@ -212,6 +218,7 @@ private:
     bool after_block_ = false;
     bool behind_ = false;  // (an answer, or a part of one, may still come)
     bool broken_ = false;  // (closed at the other end, or half a line sent: no use waiting)
+    int breaks_ = 0;       // (how often in a row it was closed, or took nothing, with no answer between)
 };
 
 // PyVISA's helper: a line in, a line out ("!" and why when it failed; a
@@ -286,6 +293,7 @@ public:
         *bytes = from_base64(got);
         return true;
     }
+    bool closed() const override { return !link_; }  // (its helper could not be started again)
 
 private:
     // Its first line: "ready", or why it could not open the instrument.

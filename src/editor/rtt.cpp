@@ -156,8 +156,12 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
             // (-S, and its console on the telnet port, -T: v0.46.1
             // subcommands/gdbserver_cmd.py lines 62 and 85, utility/stdio.py's
             // StdioServer for semihost_console_type "telnet", the default.)
+            // A debug session gives its own server that port; one started for
+            // the board's output alone is told it here.
+            const int console = gdb_port(b, p) + 1;
             s.server_words += " -S";
-            output_tab(static_cast<u16>(gdb_port(b, p) + 1), false);
+            if (standalone) s.server_words += " -T " + std::to_string(console);
+            output_tab(static_cast<u16>(console), false);
         }
     } else if (p == "jlink") {
         if (b.rtt) {

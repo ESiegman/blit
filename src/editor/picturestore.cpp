@@ -59,6 +59,7 @@ extern "C" BlitPdf* blit_pdf_open(const void*, size_t, char* err, size_t err_siz
     return nullptr;
 }
 extern "C" void blit_pdf_close(BlitPdf*) {}
+extern "C" void blit_pdf_stop_when(BlitPdf*, int (*)(void*), void*) {}
 extern "C" int blit_pdf_locked(const BlitPdf*) { return 0; }
 extern "C" int blit_pdf_unlock(BlitPdf*, const char*) { return 0; }
 extern "C" int blit_pdf_pages(const BlitPdf*) { return 0; }

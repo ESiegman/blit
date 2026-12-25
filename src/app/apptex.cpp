@@ -58,7 +58,7 @@ std::string PdfFeature::tex_root_of(const std::string& full, std::string* progra
     const TexMagic m = tex_magic(text);
     std::string root;
     if (!m.root.empty()) root = tidied(m.root.starts_with('/') ? m.root : folder_of(full) + "/" + m.root);
-    else if (tex_is_root(text) || !full.ends_with(".tex")) root = full;
+    else if (tex_is_root(text)) root = full;
     else {
         const std::string dir = folder_of(full);
         std::string found, head;
@@ -93,6 +93,8 @@ void PdfFeature::tex_build() {
 void PdfFeature::tex_build_root(const std::string& file) {
     std::string program;
     const std::string root = tex_root_of(file, &program);
+    if (root.ends_with(".bib") || root.ends_with(".sty") || root.ends_with(".cls"))  // (a part of a document: nothing to run LaTeX on)
+        return status_.notify("No document of " + leaf(root) + "'s in its folder: a .tex with a \\documentclass, or a \"% !TEX root = \" line in it that says which", 1);
     if (tex_building_.contains(root)) {  // (one running: once more when it ends)
         tex_building_[root] = true;
         return;

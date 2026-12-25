@@ -233,6 +233,30 @@ u32 range_width(std::string_view& s, bool* plain) {
     return static_cast<u32>((a > b ? a - b : b - a) + 1);
 }
 
+// A built-in type's width with no range after it (0: not one).
+u32 type_width(std::string_view type) {
+    static constexpr std::pair<std::string_view, u32> kTypes[] = {{"logic", 1}, {"bit", 1}, {"reg", 1}, {"byte", 8}, {"shortint", 16}, {"int", 32}, {"integer", 32}, {"longint", 64}, {"time", 64}};
+    for (const auto& [name, width] : kTypes)
+        if (type == name) return width;
+    return 0;
+}
+
+// Its word at the front, taken off (none: "").
+std::string_view first_word(std::string_view& s) {
+    s = trim(s);
+    size_t n = 0;
+    while (n < s.size() && ident_char(s[n])) ++n;
+    const std::string_view word = s.substr(0, n);
+    s.remove_prefix(n);
+    return word;
+}
+
+// "signed" or "unsigned" at the front taken off.
+void pass_sign(std::string_view& s) {
+    std::string_view rest = s;
+    if (const std::string_view w = first_word(rest); w == "signed" || w == "unsigned") s = rest;
+}
+
 std::vector<std::string_view> words(std::string_view s) {
     std::vector<std::string_view> out;
     size_t i = 0;
@@ -266,11 +290,16 @@ std::vector<PackedStruct> packed_structs(std::string_view text) {
         const std::vector<std::string_view> hw = words(head);
         if (!hw.empty() && hw[0] == "enum") {  // typedef enum logic [N:0] { A, B = 2, ... } NAME;
             std::string_view r = head.substr(head.find("enum") + 4);
-            for (const std::string_view w : {"logic", "bit", "reg", "int", "unsigned"})
-                if (trim(r).starts_with(w)) r = trim(r).substr(w.size());
-            bool plain = true;
-            const u32 width = range_width(r, &plain);
-            if (!plain) continue;
+            const std::string_view type = first_word(r);  // (none: an int, or as wide as its range says)
+            const auto named = known.find(type);
+            u32 width = type.empty() ? 32 : named != known.end() ? named->second.width : type_width(type);
+            if (!width) continue;  // (a type not seen: its width is not known)
+            pass_sign(r);
+            if (r = trim(r); r.starts_with("[")) {
+                bool plain = true;
+                width = range_width(r, &plain);
+                if (!plain) continue;
+            }
             Known k{width, {}};
             u64 next = 0;
             size_t i = 0;
@@ -311,13 +340,16 @@ std::vector<PackedStruct> packed_structs(std::string_view text) {
             while (tw < d.size() && ident_char(d[tw])) ++tw;
             const std::string_view type = d.substr(0, tw);
             d.remove_prefix(tw);
-            if (trim(d).starts_with("signed") || trim(d).starts_with("unsigned")) d = trim(d).substr(trim(d).starts_with("signed") ? 6 : 8);
+            pass_sign(d);
             u32 each = 1;
             const Known* k = nullptr;
             if (type == "logic" || type == "bit" || type == "reg") {
                 bool plain = true;
                 each = range_width(d, &plain);
                 ok = plain;
+            } else if (const u32 whole = type_width(type)) {
+                each = whole;
+                if (trim(d).starts_with("[")) ok = false;  // (an array of them: not taken apart)
             } else if (const auto it = known.find(type); it != known.end()) {
                 k = &it->second;
                 each = k->width;

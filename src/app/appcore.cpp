@@ -805,7 +805,7 @@ struct App::Lent final : AppCore {
     bool outline_docked() override { return app.outline_dock_ask_; }
     void find_ask_footer(const std::string& question, bool warning) override { app.find_ask_footer(question, warning); }
     void flash_forget() override { app.flashing().forget(); }
-    void hex_edit(const std::string& path, u64 offset) override { app.hex_open(path, static_cast<i64>(offset)); }
+    void hex_edit(const std::string& path, u64 offset, std::function<void(bool)> then) override { app.hex_open(path, static_cast<i64>(offset), std::move(then)); }
     u64 hex_tab(const std::string& path) override {
         const Doc* d = app.hex_doc(path);
         return d ? d->id : 0;
@@ -2551,7 +2551,7 @@ struct App::Features {
     BramFeature bram{core, core, core, core, core, core, core};
     FlashLayoutFeature flash_layout{core, core, core, core, core, core};
     ArtifactsFeature artifacts{core, core, core, core, core};
-    Ppk2Feature ppk2{core, core, core, core, core};
+    Ppk2Feature ppk2{core, core, core, core, core, core};
     PowerFeature power{core, core, core, core, core, core, core, core};
     ScpiFeature scpi{core, core, core, core};
     OscilloscopeFeature oscilloscope{core, core, core, core, core};

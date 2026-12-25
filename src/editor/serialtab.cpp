@@ -164,7 +164,7 @@ bool SerialTab::is_open() {
     return state_ == kOpen;
 }
 
-bool SerialTab::is(const std::string& serial, const std::string& port, const std::string& host) {
+bool SerialTab::is(const std::string& serial, const std::string& port, const std::string& host, int iface) {
     SerialPortId id;
     std::string dev;
     {
@@ -173,7 +173,10 @@ bool SerialTab::is(const std::string& serial, const std::string& port, const std
         dev = device_;
     }
     if (host != id.host) return false;
-    if (!serial.empty() && serial == id.serial) return true;
+    if (!serial.empty() && serial == id.serial) {
+        if (iface >= 0 && id.iface >= 0) return iface == id.iface;
+        if (port.empty()) return true;
+    }
     if (port.empty()) return false;
     if (port == id.path || port == dev) return true;
     if (!id.host.empty()) return false;  // (a path there is not one to look at here)

@@ -608,10 +608,37 @@ def test_hex_struct_on_another_machine(t):
     t.write("fake/p/src/other.h", "struct hdr;\nvoid use(struct hdr* h);\n")
     env = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T, "BLIT_FAKE_SLOW": "0.3"}
     there = "ssh://box" + T + "/p"
-    lay = "workdir:%s;remotewait;frame;command:Open the file as hex;remotewait;frame;command:Lay a C struct over the bytes\u2026;text:%%s;clock;key:Return;frame;within:200;cppwait;frame;" % there
+    lay = "workdir:%s;remotewait;frame;command:Open the file as hex;cppwait;remotewait;frame;command:Lay a C struct over the bytes\u2026;text:%%s;clock;key:Return;frame;within:200;cppwait;frame;" % there
     out = not_told(t.once(lay % "hdr" + "command:Go to the split on the right;lsptext", there + "/b.bin", size="1000x600", env=env))
     t.check("the struct found there, without waiting for it", out[-2:],
             ["within 200 ms", "struct hdr at 0x0 (8 bytes) / +0x0000  uint32_t  magic  0x464c457f (1179403647) / +0x0004  uint16_t  ver    0x0002 (2)"])
+
+
+def test_hex_view_of_a_large_file(t):
+    """A large file, or another machine's: its tab at once, read only, and
+    its rows when they come, the cursor at the byte asked for."""
+    setup(t)
+    big = t.path("big.bin")
+    with open(big, "wb") as f:
+        f.write(bytes(range(256)) * 8192)  # (2 MB)
+    b = t.blit(big, size="1000x600", env={"BLIT_INIT": t.path("vim.lua")})
+    try:
+        t.check("being read: said, and nothing to save", b("command:Open the file as hex;dump;lsptext;save")[-2:], [">[big.bin Hex: big.bin*]", "Reading big.bin\u2026"])
+        b("cppwait;frame")
+        t.check("its rows", b.last("lsptext").startswith("00000000  00 01 02 03 04 05 06 07  08 "), True)
+        t.check("the file is as it was", os.path.getsize(big), 2 << 20)
+        b("command:Close the tab;frame;command:Open the file as hex;open:%s;command:Open the file as hex;cppwait;frame" % big)
+        t.check("asked for twice: one tab", b.last("dump"), ">[big.bin Hex: big.bin*]")
+        b("vim:11|rf;save;frame")
+        with open(big, "rb") as f:
+            t.check("a digit typed over, saved", f.read()[:2], b"\xf0\x01")
+    finally:
+        b.close()
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("home")})
+    with open(t.path("there.bin"), "wb") as f:
+        f.write(b"\x01\x02\x03")
+    out = not_told(t.once("remotewait;frame;settle;command:Open the file as hex;cppwait;frame;lsptext", "ssh://box" + t.path("there.bin"), size="1000x600"))
+    t.check("on another machine", out[-1][:18], "00000000  01 02 03")
 
 
 def test_hex_view_changed_on_disk(t):

@@ -624,6 +624,15 @@ void debug_info() {
     g.want("those not found: said", {"The types, variables and functions of 2 files are in .dwo files that are not here (split5-shapes.dwo, \xE2\x80\xA6)"});
 }
 
+// f's words narrow each tab: every one must match, "!word" leaves out.
+void filtered() {
+    Seen s("prog-rv32.elf");
+    s.v.show("Symbols");
+    s.w.typed = "rv- !rv-help";
+    s.press('/');
+    check("a word left out of the symbols", s.text().find("add_up") != std::string::npos && s.text().find("helped") == std::string::npos, s.text());
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return std::printf("usage: %s DIR\n", argv[0]), 2;
     dir = std::string(argv[1]) + "/binaries";
@@ -640,6 +649,7 @@ int main(int argc, char** argv) {
     contents();
     checksums();
     parts();
+    filtered();
     if (!failed) std::printf("bininspect: ok\n");
     return failed ? 1 : 0;
 }
