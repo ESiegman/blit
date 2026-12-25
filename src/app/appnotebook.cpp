@@ -39,6 +39,7 @@
 #include "projenv.hpp"
 #include "fsio.hpp"
 #include "inspect.hpp"
+#include "celldebug.hpp"
 #include "kernel.hpp"
 #include "base64.hpp"
 #include "kernelsql.hpp"
@@ -53,6 +54,7 @@
 #include "variants.hpp"
 #include "json.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "table.hpp"
 #include "textbox.hpp"
 #include "vim.hpp"
@@ -137,9 +139,11 @@ struct NotebookTab {
     struct Run {
         u64 key = 0;
         std::string code;
+        bool debug = false;  // (under the debugger)
     };
     std::deque<Run> waiting;
     Run running;
+    u64 debug_again = 0;  // (the cell debugged from its start again, once it has ended)
     bool started = false;
     i64 count = -1;
     NotebookOutputs outs;
@@ -388,23 +392,120 @@ void NotebookFeature::script_kernel() {
         if (!run_cell()) status_.notify("The file has no # %% cells");
         return;
     }
-    if (script_begin(d)) run_cell();
+    if (script_begin(d, false)) run_cell();
 }
 
-// A Python script made one whose cells run in a kernel. False: it is not one (said).
-bool NotebookFeature::script_begin(Doc& d) {
-    if (d.drawn_over() || d.read_only) return status_.notify("Not a script", 1), false;
+// A Python script's cells made a kernel's from now on (else why not said, unless quiet).
+bool NotebookFeature::script_begin(Doc& d, bool quiet) {
+    auto no = [&](const char* why, int level) {
+        if (!quiet) status_.notify(why, level);
+        return false;
+    };
+    if (d.drawn_over() || d.read_only) return no("Not a script", 1);
     const bool python = d.lang == "python" || d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyw");
-    if (!python) return status_.notify("Only a Python script's cells run in a kernel", 1), false;
+    if (!python) return no("Only a Python script's cells run in a kernel", 1);
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const std::vector<CellLines> lines = notebook_cell_lines(text);
-    if (lines.empty() || (lines.size() == 1 && lines[0].head == lines[0].first)) return status_.notify("The file has no # %% cells"), false;
+    if (lines.empty() || (lines.size() == 1 && lines[0].head == lines[0].first)) return no("The file has no # %% cells", 0);
     auto nb = std::make_shared<NotebookTab>();
     nb->script = true;
     nb->cells = std::make_shared<const std::vector<NotebookCell>>(notebook_cells(text));
     d.nb = std::move(nb);
     pages_.md_view_beside(false);  // (its view beside it, the keyboard staying here)
     return true;
+}
+
+// "Debug the cell": it waits its turn as one that is run does, and is then
+// the debugger's to run (debug_begin).
+bool NotebookFeature::debug_cell(bool quiet) {
+    Doc& front = *docs_.front_doc();
+    Doc* d = notebooks_.nb_of(front);
+    if (!d) {
+        // (A script's cells, for the command; F5 debugs the script itself.)
+        if (quiet || front.term || !script_begin(front, true)) return false;
+        d = &front;
+    }
+    if (d->nb->lang == "matlab") {
+        if (!quiet) status_.notify("Only a Python kernel's cells are debugged here: \"Debug\" (F5) on a MATLAB file starts MATLAB's own debugger", 1);
+        return !quiet;
+    }
+    if (d->ed.path.empty()) return status_.notify("Save the notebook first: its breakpoints are its file's", 1), true;
+    const std::vector<CellLines> cells = notebook_cell_lines(d->ed.buf.text(0, d->ed.buf.size()));
+    const u64 line = d->ed.buf.line_of(d->ed.cursor());
+    size_t k = 0;
+    while (k + 1 < cells.size() && cells[k + 1].head <= line) ++k;
+    if (k >= cells.size() || !cells[k].code || cells[k].end <= cells[k].first) return false;
+    queue(*d, {k}, true);
+    return true;
+}
+
+void NotebookFeature::nb_debug(CellToDebug cell) { notebooks_.nb_debug(std::move(cell)); }
+
+// The cell whose turn it is, given to the debugger, which has it run.
+void NotebookFeature::debug_begin(Doc& d) {
+    NotebookTab& nb = *d.nb;
+    CellToDebug c;
+    c.path = is_remote(d.ed.path) ? d.ed.path : full_path(d.ed.path);
+    c.cell = nb.running.key;
+    if (nb.jupyter.empty()) c.python_dir = nb_folder(d, workspace_.default_workdir());
+    // Its tab, while the cell is still the one it runs.
+    auto its = [this, id = d.id, key = c.cell]() -> Doc* {
+        Doc* const x = docs_.find_doc(id);
+        return x && x->nb && x->nb->kernel && x->nb->running.key == key ? x : nullptr;
+    };
+    c.cells = [this, id = d.id, key = c.cell, code = nb.running.code] {
+        std::vector<DebugCell> out;
+        const Doc* const x = docs_.find_doc(id);
+        if (!x || !x->nb) return out;
+        const std::string text = x->ed.buf.text(0, x->ed.buf.size());
+        const std::vector<NotebookCell> now = aligned(notebook_cells(text), *x->nb->cells);
+        const std::vector<CellLines> lines = notebook_cell_lines(text);
+        for (size_t k = 0; k < now.size() && k < lines.size(); ++k)
+            if (now[k].key == key) out.push_back({code, lines[k].first, true});  // (as it was when it was run)
+            else if (lines[k].code) out.push_back({now[k].source, lines[k].first, false});
+        return out;
+    };
+    size_t nth = 0;
+    const std::vector<DebugCell> all = c.cells();
+    while (nth < all.size() && !all[nth].debugged) ++nth;
+    c.name = "code cell " + std::to_string(nth + 1) + " of " + std::string(path_base(c.path));
+    c.tell = [this, id = d.id](std::string_view message) {
+        if (const Doc* const x = docs_.find_doc(id); x && x->nb && x->nb->kernel) x->nb->kernel->dap(message);
+    };
+    c.run = [this, its] {
+        if (const Doc* const x = its()) x->nb->kernel->run(x->nb->running.key, x->nb->running.code, notebooks_.nb_view_room(*x), workspace_.config().python_autoreload, true);
+    };
+    c.drop = [this, its] {
+        Doc* const x = its();
+        if (!x) return;
+        x->nb->waiting.push_front(std::move(x->nb->running));
+        x->nb->running = {};
+        drop_waiting(*x);
+        status_.redraw();
+    };
+    c.stop = [its] {
+        if (const Doc* const x = its()) x->nb->kernel->interrupt();
+    };
+    c.again = [this, id = d.id, key = c.cell] { debug_again(id, key); };
+    c.listen = [this, id = d.id](std::function<void(const Kernel::Event&)> heard) {
+        const Doc* const x = docs_.find_doc(id);
+        if (!x || !x->nb || !x->nb->kernel) return false;
+        x->nb->kernel->listen(std::move(heard));
+        return true;
+    };
+    nb_debug(std::move(c));
+}
+
+void NotebookFeature::debug_again(u64 doc, u64 key) {
+    Doc* const d = docs_.find_doc(doc);
+    if (!d || !d->nb) return;
+    if (d->nb->running.key) {  // (it ends first)
+        d->nb->debug_again = key;
+        return;
+    }
+    const std::vector<NotebookCell> now = aligned(notebook_cells(d->ed.buf.text(0, d->ed.buf.size())), *d->nb->cells);
+    for (size_t k = 0; k < now.size(); ++k)
+        if (now[k].key == key) return queue(*d, {k}, true);
 }
 
 bool NotebookFeature::has_cells(const Doc& d) {
@@ -813,9 +914,11 @@ void NotebookFeature::trace_go(u64 source, const std::string& link) {
 
 // ---------------------------------------------------------------- kernel completion
 
-bool NotebookFeature::kernel_up() {
-    Doc& d = *docs_.front_doc();
-    return d.nb && d.nb->kernel && !d.nb->kernel->ended() && !d.nb->running.key && d.nb->waiting.empty();
+bool NotebookFeature::kernel_up() { return docs_.front_doc()->nb && idle_kernel(); }
+
+Kernel* NotebookFeature::idle_kernel() {
+    const Doc* const d = notebooks_.nb_of(*docs_.front_doc());
+    return d && d->nb->kernel && !d->nb->kernel->ended() && d->nb->kernel->pid() > 0 && !d->nb->running.key && d->nb->waiting.empty() ? d->nb->kernel.get() : nullptr;
 }
 
 // Completion in a notebook whose kernel is running and idle: it is asked
@@ -1125,7 +1228,7 @@ bool NotebookFeature::key(const SDL_KeyboardEvent& k) {
 
 // Code cells of a notebook's script (by their places) to run, after those
 // waiting: each said to be busy (In [*]), with its code as it is now.
-void NotebookFeature::queue(Doc& d, const std::vector<size_t>& cells) {
+void NotebookFeature::queue(Doc& d, const std::vector<size_t>& cells, bool debug) {
     if (!runs(d)) return;
     NotebookTab& nb = *d.nb;
     const std::vector<NotebookCell> now = notebook_cells(d.ed.buf.text(0, d.ed.buf.size()));
@@ -1136,7 +1239,7 @@ void NotebookFeature::queue(Doc& d, const std::vector<size_t>& cells) {
         NotebookCell& c = model[i];
         if (!c.key) c.key = ++nb.keys;
         c.busy = true;
-        nb.waiting.push_back({c.key, now[i].source});
+        nb.waiting.push_back({c.key, now[i].source, debug});
         any = true;
     }
     if (!any) return;
@@ -1311,6 +1414,7 @@ void NotebookFeature::next(Doc& d) {
         (void)kernel_sql_read(nb.running.code, &q, &q.why);
         return nb.kernel->run_sql(nb.running.key, q);
     }
+    if (nb.running.debug) return debug_begin(d);
     nb.kernel->run(nb.running.key, nb.running.code, notebooks_.nb_view_room(d), workspace_.config().python_autoreload);
 }
 
@@ -1334,6 +1438,7 @@ void NotebookFeature::sync() {
         for (const Kernel::Event& e : events) {
             const bool its = nb.running.key && e.cell == nb.running.key;
             switch (e.kind) {
+                case Kernel::Event::kDap: break;  // (its listener's)
                 case Kernel::Event::kReady: {
                     nb.ipython = e.flag;
                     const size_t nl = e.text.find('\n');
@@ -1387,6 +1492,7 @@ void NotebookFeature::sync() {
                     nb.running = {};
                     if (nb.kernel->remote()) build_.ran_there(d.ed.path);  // (what the cell wrote there, looked for)
                     if (!e.flag) drop_waiting(d);  // (as Jupyter: after an error, nothing more)
+                    if (const u64 key = std::exchange(nb.debug_again, 0)) debug_again(d.id, key);
                     if (nb.vars_doc && panels_.tab_open(nb.vars_doc)) nb.kernel->variables(++nb.values), ++nb.values_due;  // (its variables' tab, as they are now)
                     else nb.vars_doc = 0;
                     // (notebook.reactive: the cells below it that are stale now, run; not again for those.)
@@ -1555,7 +1661,7 @@ bool NotebookFeature::kernel_wait(bool started) {
             if (!d->nb) continue;
             const NotebookTab& nb = *d->nb;
             if (started && nb.running.key && nb.started && !nb.outs.empty()) ok = true;
-            if (!started && (nb.running.key || !nb.waiting.empty() || nb.values_due || (nb.kernel && nb.kernel->pid() < 0))) ok = false;
+            if (!started && (nb.running.key || !nb.waiting.empty() || nb.values_due || (nb.kernel && (nb.kernel->pid() < 0 || nb.kernel->asking())))) ok = false;
         }
         return ok;
     };

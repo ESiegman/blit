@@ -153,6 +153,7 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Show the array's chunks and compression", {}, [this] { tables().array_details(); }).needs |= kNeedArrays;
     cmds.own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); }).needs |= kNeedPicture;
     cmds.own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });
+    cmds.own("Compare two live arrays\xE2\x80\xA6", {}, [this] { array_cmp().live_ask(); });
     cmds.own("Compare an array in lower precisions\xE2\x80\xA6", {}, [this] { array_cmp().formats_ask(); });
     cmds.own("Run a command in each number format\xE2\x80\xA6", {}, [this] { array_cmp().formats_run_ask(); });
     cmds.own("Stop the runs in each number format", {}, [this] { array_cmp().formats_stop(); });

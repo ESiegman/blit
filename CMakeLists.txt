@@ -542,6 +542,14 @@ if(BLIT_DEV)
   add_executable(blit_notecells_test tests/notecells_test.cpp src/editor/notecells.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notecells_test PRIVATE blit_core blit_lsp)
   add_test(NAME notecells COMMAND blit_notecells_test)
+  # A notebook's cells to the Debug tab and to their kernel: breakpoints and places of the document and of the cells' files (tests/celldebug_test.cpp).
+  add_executable(blit_celldebug_test tests/celldebug_test.cpp src/editor/celldebug.cpp)
+  target_link_libraries(blit_celldebug_test PRIVATE blit_core)
+  add_test(NAME celldebug COMMAND blit_celldebug_test)
+  # Arrays of a running Python: the hover's rows and a comparison's page of its answers, and the code that gives them (tests/pyarrays_test.cpp).
+  add_executable(blit_pyarrays_test tests/pyarrays_test.cpp src/editor/pyarrays.cpp src/editor/arraycmp.cpp)
+  target_link_libraries(blit_pyarrays_test PRIVATE blit_core)
+  add_test(NAME pyarrays COMMAND blit_pyarrays_test)
   # What a note's cells said, saved in the note: which run and in what, what is out of date, new outputs put in place (tests/noteoutput_test.cpp).
   add_executable(blit_noteoutput_test tests/noteoutput_test.cpp src/editor/noteoutput.cpp src/editor/sqltext.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_noteoutput_test PRIVATE blit_core blit_microtex)
@@ -2474,6 +2482,8 @@ if(BLIT_DEV)
     blit_drive_test(jupyternotes)
     # What a cell gave pinned and held against later runs, sliders that run their cell again, LaTeX as math: in a notebook, a # %% file and a note alike.
     blit_drive_test(cellruns)
+    # A cell under the debugger in its kernel (a notebook's, a note's, a script's), and arrays shown on hover and compared, NumPy's and a GPU library's.
+    blit_drive_test(cellstops)
     # Documents: citations drawn, completed and gone to, pictures pasted and dropped, "Export to PDF".
     blit_drive_test(documents)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.

@@ -6,15 +6,18 @@
 // once in each format.
 #include "apparraycmp.hpp"
 
+#include <algorithm>
 #include <stop_token>
 #include <thread>
 #include <utility>
 
 #include "arraycmp.hpp"
 #include "arrayformats.hpp"
+#include "doc.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "mainqueue.hpp"
+#include "pyarrays.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -84,8 +87,8 @@ struct ArrayCmpFeature::Runs {
     std::string files, command, result = "out-{format}.npy", formats = "f32 f16 bf16 e4m3";  // (what was typed last)
 };
 
-ArrayCmpFeature::ArrayCmpFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
-    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), runs_(std::make_unique<Runs>()) {}
+ArrayCmpFeature::ArrayCmpFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, NotebookAccess& notebooks)
+    : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), notebooks_(notebooks), runs_(std::make_unique<Runs>()) {}
 ArrayCmpFeature::~ArrayCmpFeature() = default;
 
 void ArrayCmpFeature::compare_ask() {
@@ -102,6 +105,65 @@ void ArrayCmpFeature::compare_ask() {
             });
         });
     });
+}
+
+// ---- in a running Python (pyarrays.hpp)
+
+bool ArrayCmpFeature::ask_python(const std::string& ask, std::function<void(const std::string&)> then) {
+    const Doc* const d = docs_.front_doc();
+    if (notebooks_.nb_python(d->ed.buf.line_of(d->ed.cursor()), py_arrays_source(), ask, [this, then = std::move(then)](bool ok, const std::string& said) {
+            if (ok) then(said);
+            else status_.notify("The arrays could not be looked at: " + said, 1);
+        }))
+        return true;
+    status_.notify("No arrays to compare: run a cell of the notebook or note first (its kernel must be idle), or pause a Python program in the debugger", 1);
+    return false;
+}
+
+void ArrayCmpFeature::live_ask() {
+    ask_python(py_array_ask_list(), [this, here = notebooks_.nb_expr_at_cursor()](const std::string& said) {
+        const auto all = std::make_shared<const std::vector<PyArray>>(py_array_list(said));
+        // One of those there, or any expression typed.
+        auto pick = [this, all](const std::string& prompt, const std::string& first, const std::string& but, std::function<void(const std::string&)> then) {
+            std::vector<std::string> items, names;
+            for (const PyArray& a : *all) {
+                if (a.name == but) continue;
+                const auto at = a.name == first ? 0 : static_cast<std::ptrdiff_t>(items.size());
+                items.insert(items.begin() + at, a.name + "  " + a.words), names.insert(names.begin() + at, a.name);
+            }
+            status_.choose(prompt, std::move(items), [names, then](int k) {
+                if (k >= 0 && static_cast<size_t>(k) < names.size()) then(names[static_cast<size_t>(k)]);
+            });
+            status_.choose_typed([then](const std::string& t) {
+                if (const std::string_view e = str_trim(t); !e.empty()) then(std::string(e));
+            });
+        };
+        pick("The array to check, A (or an expression)", here, {}, [this, pick](const std::string& a) {
+            pick("The reference, B, for " + a + " (or an expression)", {}, a, [this, a](const std::string& b) {
+                status_.ask("Tolerance (rtol=1e-5 atol=1e-8, or ulp=4)", live_tol_, [this, a, b](const std::string& t) {
+                    live_tol_ = t;
+                    live_run(a, b, t);
+                });
+            });
+        });
+    });
+}
+
+void ArrayCmpFeature::live_run(const std::string& a, const std::string& b, const std::string& tol_text) {
+    ArrayTolerance tol;
+    if (std::string why; !read_tolerance(tol_text, &tol, &why)) return status_.notify(why, 1);
+    if (!ask_python(py_array_ask_compare(a, b, tol), [this, a, b, tol](const std::string& said) {
+            std::string why;
+            const std::string md = py_array_compare_markdown(a, b, tol, said, &why);
+            if (md.empty()) return status_.notify("Not compared: " + why, 1);
+            panels_.open_page("Compare: " + a + ", " + b, md);
+            // (The page's own first sentence.)
+            const size_t from = md.find("\n\n**") + 4, to = md.find("**", from);
+            const bool same = md.compare(from, 4, "All ") == 0;
+            status_.notify(md.substr(from, to - from - 1), same ? 0 : 1);
+        }))
+        return;
+    status_.notify("Comparing " + a + " with " + b + "\xE2\x80\xA6");
 }
 
 void ArrayCmpFeature::compare_run(const std::string& pa, const std::string& pb, const std::string& tol_text) {

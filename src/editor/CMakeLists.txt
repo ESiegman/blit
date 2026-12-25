@@ -522,9 +522,11 @@ target_sources(blit PRIVATE
   noteembed.cpp
   notehealth.cpp
   notelinks.cpp
+  celldebug.cpp
   cellpins.cpp
   cellslider.cpp
   notebooknote.cpp
+  pyarrays.cpp
   noteoutput.cpp
   runbook.cpp
   notesaid.cpp

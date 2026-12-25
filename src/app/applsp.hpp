@@ -90,6 +90,7 @@ public:
     bool note_completion(bool ask);  // the names for a [[link]] being typed in a note, listed (false: none is)
     bool completion_is_typed();
     void show_hover(u64 off, bool at_cursor);
+    bool array_hover(u64 off, const std::string& expr, const std::function<void()>& none);  // an array of a running Python's asked for, its rows to come, or none() (false: there is no Python to ask)
     int lsp_wait_ms() const;
     void lsp_tick();
     void lsp_mouse(float x, float y);
@@ -184,7 +185,7 @@ public:
     static std::string hint_text(const InlayHint& h);  // (an inlay hint as it is drawn)
     std::string lsp_dump();  // (tests) the servers, and each tab's place on one
     bool hover_row(int row, float* x, float* y) const;  // the middle of a row of the hover box, in the window
-    bool hover_waits() const;  // (tests) an HDL slice's bits are still to come
+    bool hover_waits() const;  // (tests) an HDL slice's bits, or an array, are still to come
     std::string hover_dump(bool text = false);  // (tests) the hover's rows, and where it is down the window (text: what they say)
     std::string lsp_extras_dump(bool colours = false);  // (tests) the inlay hints and the servers' colours on show (with what each colour is)
     std::string completion_dump();  // (tests) the completion list's rows, as label and detail

@@ -313,6 +313,7 @@ add_executable(blit
   appmacros.cpp
   appscratchpad.cpp
   appscriptdebug.cpp
+  appcelldebug.cpp
   appsecboot.cpp
   appsecrets.cpp
   appserial.cpp
