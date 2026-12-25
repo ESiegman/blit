@@ -51,7 +51,7 @@ std::string glab_failed(int code, const std::string& out, const std::string& err
     const std::string& said = err.empty() ? out : err;
     const std::string first = said.substr(0, said.find('\n'));
     if (code < 0 || code == 127) return "glab (GitLab's command) is not installed here";
-    if (said.find("glab auth login") != std::string::npos || said.find("401") != std::string::npos) return "glab is not signed in to GitLab: run glab auth login in a terminal";
+    if (gitlab_not_signed_in(said)) return "glab is not signed in to GitLab: run glab auth login in a terminal";
     if (said.find("none of the git remotes") != std::string::npos || said.find("no git remotes") != std::string::npos) return "This repository has no GitLab remote";
     return "glab: " + first;
 }
@@ -108,7 +108,9 @@ void GitLabFeature::mrs() {
                                      case 0:
                                          glab_run({"mr", "checkout", n}, [this, n](int c, const std::string& o, const std::string& e) {
                                              if (c != 0) return status_.notify(glab_failed(c, o, e), 1);
+                                             repo_.git_switch_mark();  // (its branch's working set back without asking, as a pull request's: apppr.cpp)
                                              repo_.git_refresh();
+                                             session_.reload_changed();  // (the files are the merge request's now)
                                              status_.notify("Checked out !" + n);
                                          });
                                          break;
@@ -146,19 +148,7 @@ void GitLabFeature::mr_diff(i64 iid, const std::string& title) {
         std::string text = out;
         std::vector<u32> off;
         std::vector<u8> style;
-        for (size_t at = 0; at < text.size();) {
-            size_t nl = text.find('\n', at);
-            if (nl == std::string::npos) nl = text.size();
-            const std::string_view l(text.data() + at, nl - at);
-            const u8 st = l.starts_with("+++") || l.starts_with("---") || l.starts_with("diff ") || l.starts_with("index ") ? 4
-                          : l.starts_with("@@")                                                                              ? 3
-                          : l.starts_with("+")                                                                               ? 1
-                          : l.starts_with("-")                                                                               ? 2
-                                                                                                                             : 0;
-            off.push_back(static_cast<u32>(at));
-            style.push_back(st);
-            at = nl + 1;
-        }
+        diff_colours(text, &off, &style);
         u64 id = 0;
         Doc* d = panels_.view_open(&id, ("!" + std::to_string(iid) + " " + title + " (changes)").c_str());
         panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), 0, 0);

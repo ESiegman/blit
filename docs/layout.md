@@ -1557,6 +1557,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `pythonaccess.hpp`: PythonAccess: the project's Python
 - `refactoraccess.hpp`: RefactorAccess: a change to many files looked over before it is made (apprefactor.hpp)
 - `scriptaccess.hpp`: ScriptAccess: init.lua and the plugins
+- `secretlook.cpp, secretlook.hpp`: The changes looked at for keys and tokens (secretscan.hpp), for a commit about to be made and for "Git
 - `sessionaccess.hpp`: SessionAccess: the session's files and window
 - `status.hpp`: Status: what the user is told and asked.
 - `taskrunner.hpp`: TaskRunner: work done apart from the frame.

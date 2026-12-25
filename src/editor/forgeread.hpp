@@ -110,6 +110,7 @@ struct CiArtefact {
     u64 size = 0;
     bool expired = false;
 };
+// (Or the lists alone, one for each page: gh api --paginate --jq .artifacts.)
 std::vector<CiArtefact> ci_artefacts_read(std::string_view json);
 
 // A job's log by its lines: the step each is of ("": not known), and its
@@ -119,6 +120,17 @@ struct CiLogLine {
 };
 // As `gh run view --log` writes one: "JOB\tSTEP\tTIME text".
 std::vector<CiLogLine> ci_log_read(std::string_view log);
+// A job's log as its tab shows it: each line without its escape sequences
+// (colours the server's page would draw), a step's name before its lines.
+// off and style: where each colour starts (3: a step's name); line_of: each
+// line of the log, its line in the text (from 0).
+struct CiLogTab {
+    std::string text;
+    std::vector<u32> off;
+    std::vector<u8> style;
+    std::vector<u64> line_of;
+};
+CiLogTab ci_log_tab(const std::vector<CiLogLine>& log);
 // A line without the time a runner wrote before it ("2026-01-02T03:04:05.1234567Z text").
 std::string_view ci_untimed(std::string_view line);
 
@@ -144,6 +156,10 @@ struct GitLabMr {
     bool draft = false;
 };
 std::vector<GitLabMr> gitlab_mrs_read(std::string_view json);
+
+// Whether what glab wrote says GitLab does not know who asks (HTTP's 401),
+// and not only a number with 401 in it (a job's, a merge request's).
+bool gitlab_not_signed_in(std::string_view said);
 
 // A pipeline as projects/:id/pipelines lists it (glab api).
 struct GitLabPipelineRow {

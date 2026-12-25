@@ -61,7 +61,7 @@ def test_where_a_file_came_from(t):
     t.once("workdir:%s;frame;buildrun:Plot;buildwait;cppwait" % P, P + "/plot.py")
     with open(P + "/out.txt") as r:
         t.check("the task ran", r.read(), "12\n")
-    out = t.once("workdir:%s;frame;open:%s/out.txt;command:Where did this file come from?;lsptext" % (P, P), P + "/plot.py")
+    out = t.once("workdir:%s;frame;open:%s/out.txt;command:Where did this file come from?;settle;frame;lsptext" % (P, P), P + "/plot.py")
     md = out[-1] if out else ""
     t.check("the run named, and its variant", ("Written by **Plot**: `python3 plot.py`" in md, "- Variants active: double" in md, "- The file now: the same as that run wrote it" in md), (True, True, True))
     t.check("what it read: the script, and the file its text names", re.findall(r"\| `([^`]*)` \| [0-9a-f]{8} \| ([^|]*) \|", md), [("data.csv", "the same"), ("plot.py", "the same")])
@@ -71,13 +71,13 @@ def test_where_a_file_came_from(t):
     old(t, "p/data.csv", "p/plot.py")
     time.sleep(1.1)  # (a second later than the first: its files' times tell them apart)
     t.once("workdir:%s;frame;buildrun:Plot;buildwait;cppwait" % P, P + "/plot.py")
-    out = t.once("workdir:%s;frame;open:%s/out.txt;command:Where did this file come from?;lsptext" % (P, P), P + "/plot.py")
+    out = t.once("workdir:%s;frame;open:%s/out.txt;command:Where did this file come from?;settle;frame;lsptext" % (P, P), P + "/plot.py")
     md = out[-1] if out else ""
     before = md[md.find("## Against the run before"):]
     rows = re.findall(r"\| (Variants|`data.csv`|`plot.py`|out.txt) \| ([^|]*) \| ([^|]*) \|", before)
     t.check("against the run before: the variant, the data, the script, the result", [r[0] for r in rows], ["Variants", "`data.csv`", "`plot.py`", "out.txt"])
     t.check("the variants named", rows[0][1:] if rows else (), ("double", "triple"))
-    out = t.once("workdir:%s;frame;open:%s/data.csv;command:Where did this file come from?" % (P, P), P + "/plot.py")
+    out = t.once("workdir:%s;frame;open:%s/data.csv;command:Where did this file come from?;settle" % (P, P), P + "/plot.py")
     t.check("a file no run wrote", out[-1] if out else "", "blit: No run kept wrote data.csv (runs of tasks and scripts from blit are kept as they end)")
 
 
@@ -92,7 +92,7 @@ def test_where_a_named_output_came_from(t):
     old(t, "p/in.csv", "p/make.sh", "p/.blit/tasks.json")
     for label, cmd, read in (("Copy", "cp in.csv out.csv", ["in.csv"]), ("Make", "sh make.sh in.csv -o out.csv", ["in.csv", "make.sh"])):
         t.once("workdir:%s;frame;buildrun:%s;buildwait;cppwait" % (P, label), P + "/make.sh")
-        out = t.once("workdir:%s;frame;open:%s/out.csv;command:Where did this file come from?;lsptext" % (P, P), P + "/make.sh")
+        out = t.once("workdir:%s;frame;open:%s/out.csv;command:Where did this file come from?;settle;frame;lsptext" % (P, P), P + "/make.sh")
         md = out[-1] if out else ""
         t.check(label + ": the run that wrote it", "Written by **%s**: `%s`" % (label, cmd) in md, True)
         t.check(label + ": what it read", sorted(r[0] for r in re.findall(r"\| `([^`]*)` \| [0-9a-f]{8} \| ([^|]*) \|", md)), read)

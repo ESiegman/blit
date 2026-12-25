@@ -182,10 +182,46 @@ bool ci_run_read(std::string_view text, CiRunView* out) {
 std::vector<CiArtefact> ci_artefacts_read(std::string_view text) {
     std::vector<CiArtefact> out;
     json::Doc doc;
-    if (!doc.parse(std::string(text))) return out;
-    for (const json::Value a : doc.root()["artifacts"])
+    if (!doc.parse(json_pages(text))) return out;
+    for (const json::Value a : doc.root().is_array() ? doc.root() : doc.root()["artifacts"])
         out.push_back({a["id"].integer(), std::string(a["name"].str()), static_cast<u64>(a["size_in_bytes"].integer()), a["expired"].boolean()});
     return out;
+}
+
+namespace {
+
+// Past the escape sequence that starts at text[i] (a colour, "\e[0K"): its last byte.
+size_t escape_end(std::string_view text, size_t i) {
+    if (i + 1 >= text.size() || text[i + 1] != '[') return i;
+    i += 2;
+    while (i < text.size() && !(text[i] >= '@' && text[i] <= '~')) ++i;
+    return i;
+}
+
+}  // namespace
+
+CiLogTab ci_log_tab(const std::vector<CiLogLine>& log) {
+    CiLogTab t;
+    std::string step;
+    u64 lines = 0;
+    auto colour = [&](u8 st) { t.off.push_back(static_cast<u32>(t.text.size())), t.style.push_back(st); };
+    for (const CiLogLine& l : log) {
+        if (!l.step.empty() && l.step != step) {
+            step = l.step;
+            if (!t.text.empty()) t.text += '\n', ++lines;
+            colour(3);
+            t.text += "\xE2\x96\xB8 " + step + "\n";
+            ++lines;
+            colour(0);
+        }
+        t.line_of.push_back(lines++);
+        for (size_t i = 0; i < l.text.size(); ++i) {
+            if (l.text[i] == '\x1b') i = escape_end(l.text, i);
+            else t.text += l.text[i];
+        }
+        t.text += '\n';
+    }
+    return t;
 }
 
 std::string_view ci_untimed(std::string_view l) {
@@ -288,6 +324,19 @@ std::vector<GitLabMr> gitlab_mrs_read(std::string_view text) {
     return out;
 }
 
+bool gitlab_not_signed_in(std::string_view said) {
+    if (said.find("glab auth login") != std::string_view::npos) return true;
+    for (size_t at = said.find("401"); at != std::string_view::npos; at = said.find("401", at + 3)) {
+        const std::string_view before = said.substr(0, at), after = said.substr(at + 3);
+        if (after.starts_with(" Unauthorized") || after.starts_with(" unauthorized")) return true;
+        // ("(HTTP 401)", "status code 401", "GET https://…/user: 401 {message: …}")
+        const bool ends = after.empty() || !(std::isalnum(static_cast<unsigned char>(after[0])) || after[0] == '/' || after[0] == '-');
+        if (ends && (before.ends_with("HTTP ") || before.ends_with("status ") || before.ends_with("status code ") || before.ends_with("status: "))) return true;
+        if (before.ends_with(": ") && after.starts_with(" {")) return true;
+    }
+    return false;
+}
+
 std::vector<GitLabPipelineRow> gitlab_pipelines_read(std::string_view text) {
     std::vector<GitLabPipelineRow> out;
     json::Doc doc;
@@ -382,10 +431,7 @@ std::string gitlab_log_tidy(std::string_view raw) {
             }
         }
         if (c == '\x1b') {
-            if (i + 1 < raw.size() && raw[i + 1] == '[') {
-                i += 2;
-                while (i < raw.size() && !(raw[i] >= '@' && raw[i] <= '~')) ++i;
-            }
+            i = escape_end(raw, i);
             continue;
         }
         if (c == '\r') continue;

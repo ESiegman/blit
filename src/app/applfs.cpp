@@ -35,7 +35,7 @@ void LfsFeature::fetch(bool all) {
     if (!where(&root, &rel)) return;
     if (!all && rel.empty()) return status_.notify("No file of the repository in front", 1);
     std::vector<std::string> argv = {"git", "lfs", "pull"};
-    if (!all) argv.push_back("--include=" + rel);
+    if (!all) argv.push_back("--include=" + lfs_include(rel));
     status_.notify(all ? std::string("Fetching the Git LFS files\xE2\x80\xA6") : "Fetching " + leaf_of(rel) + "\xE2\x80\xA6");
     const u64 doc = docs_.front_id();
     tasks_.host_run("", std::move(argv), root, [this, root, rel, all, doc](int code, const std::string& out, const std::string& err) {
