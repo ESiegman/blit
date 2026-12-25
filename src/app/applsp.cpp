@@ -57,6 +57,7 @@
 #include "remotewatch.hpp"
 #include "watch.hpp"
 #include "debugger.hpp"
+#include "debugtext.hpp"
 #include "fwlibs.hpp"
 #include "cmakeproj.hpp"
 #include "git.hpp"
@@ -3621,20 +3622,7 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
         if (w1 <= w0) return {};
         const Buffer& tb = docs_.front_doc()->ed.buf;
         const u64 ls = tb.line_start(tb.line_of(w0));
-        const std::string before = tb.text(ls, w0 - ls);
-        size_t e0 = before.size();
-        for (;;) {  // (back over ".name" and "->name")
-            size_t k = e0;
-            if (k >= 1 && before[k - 1] == '.') k -= 1;
-            else if (k >= 2 && before[k - 2] == '-' && before[k - 1] == '>') k -= 2;
-            else break;
-            size_t n = k;
-            while (n > 0 && word_byte(static_cast<u8>(before[n - 1]))) --n;
-            if (n == k) break;
-            e0 = n;
-        }
-        const std::string expr = before.substr(e0) + tb.text(w0, w1 - w0);
-        return expr.empty() || std::isdigit(static_cast<unsigned char>(expr[0])) ? std::string() : expr;
+        return expr_at(tb.text(ls, w1 - ls), w0 - ls);
     }();
     // Stopped in the debugger: the value of what it is, first, as the debugger has it now.
     if (debug_.debug_stopped() && (!alone || notebooks_.nb_python_up(docs_.front_doc()->ed.buf.line_of(off)))) {

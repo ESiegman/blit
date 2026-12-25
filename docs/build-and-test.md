@@ -1523,8 +1523,9 @@ changes the code on purpose, one small change at a time, runs the tests
 on each change, and shows which changes no test noticed. Coverage only
 says a line ran; a surviving change means the tests ran that line without
 checking what it does. In a Python project (one with a `pyproject.toml`,
-`setup.cfg` or `setup.py`), it runs `mutmut run`, found on the PATH or in
-`.venv`/`venv`, in a terminal. Configure mutmut as usual, under
+`setup.cfg` or `setup.py`), it runs `mutmut run` in a terminal: the mutmut
+installed for the project's Python, else the one on the PATH or in
+`.venv`/`venv`. Configure mutmut as usual, under
 `[tool.mutmut]`. Elsewhere, it runs mull's `mull-runner` on the run
 configuration's program, which must be a test built with mull's compiler
 plugin (`clang -fpass-plugin=mull-ir-frontend-N`); mull writes an Elements
@@ -1544,8 +1545,8 @@ writes was read.)
 programs in its build folders (`build*`, `cmake-build-*`, `out`) that
 have libFuzzer's entry point, `LLVMFuzzerTestOneInput`, built with
 `-fsanitize=fuzzer` (libFuzzer) or with AFL++'s `afl-clang-fast` (run by
-`afl-fuzz`). It asks how long to fuzz the one picked (0: until it is
-stopped) and runs it in a terminal. Its corpus is the project's
+`afl-fuzz`). It asks how long to fuzz the one picked (seconds, or with a
+unit: `10 min`, `2 h`; 0: until it is stopped) and runs it in a terminal. Its corpus is the project's
 (`fuzz/corpus/NAME`, or one it has already under `fuzz/NAME/corpus`,
 `corpus/NAME` or `NAME_corpus`), so each run starts where the last left
 off; `fuzz/seeds/NAME`, if there is one, is read as well and never

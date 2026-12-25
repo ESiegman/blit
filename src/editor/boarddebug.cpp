@@ -94,6 +94,14 @@ std::vector<std::string> qemu_programs(int elf_machine, bool wide) {
     return out;
 }
 
+std::string qemu_programs_sh(const std::string& elf) {
+    std::string sh = "case $(od -An -tu2 -j18 -N2 " + elf + " 2>/dev/null | tr -d ' \\n') in ";
+    for (const ElfMachine& m : kMachines)
+        sh += std::to_string(m.number) + ") Q='" + std::string(m.qemu) + "'" +
+              (m.qemu64.empty() ? std::string() : "; [ \"$(od -An -tu1 -j4 -N1 " + elf + " | tr -d ' ')\" = 2 ] && Q='" + std::string(m.qemu64) + "'") + " ;; ";
+    return sh + "*) Q='" + std::string(kMachines[0].qemu) + "' ;; esac; ";
+}
+
 std::string qemu_machine(const Board& b, std::string* why) {
     if (!b.debug_machine.empty()) return b.debug_machine;
     std::string c;
@@ -318,11 +326,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
             std::string why;
             const std::string machine = qemu_machine(b, &why);
             if (machine.empty()) return d.why = why, d;
-            sh += "case $(od -An -tu2 -j18 -N2 " + sh_word(elf) + " 2>/dev/null | tr -d ' \\n') in ";
-            for (const ElfMachine& m : kMachines)
-                sh += std::to_string(m.number) + ") Q='" + std::string(m.qemu) + "'" +
-                      (m.qemu64.empty() ? std::string() : "; [ \"$(od -An -tu1 -j4 -N1 " + sh_word(elf) + " | tr -d ' ')\" = 2 ] && Q='" + std::string(m.qemu64) + "'") + " ;; ";
-            sh += "*) Q='qemu-system-arm' ;; esac; ";
+            sh += qemu_programs_sh(sh_word(elf));
             sh += "BLIT_SERVER=$(pick $Q) || missing \"$(echo $Q | tr ' ' '|')\"; export BLIT_SERVER; ";
             servers = "qemu-system-*";
             const std::string memory = b.debug_memory.empty() ? std::string() : words({"-m", b.debug_memory});

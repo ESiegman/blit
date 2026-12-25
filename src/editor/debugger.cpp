@@ -7474,7 +7474,7 @@ void Debugger::debug_cond_failed() {
 void Debugger::debug_evaluate(const std::string& start) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return;
-    host_.ask(Host::kText, "Evaluate", start, [this](const std::string& e) {
+    host_.ask(Host::kText, "Evaluate", start.empty() ? host_.expr_at_cursor() : start, [this](const std::string& e) {
         State& v = *s_;
         if (!v.dap || e.empty()) return;
         const std::string frame = v.frame < v.frames.size() ? ",\"frameId\":" + std::to_string(v.frames[v.frame].id) : std::string();
@@ -9209,7 +9209,7 @@ void Debugger::debug_do(u32 i) {
         case State::kWatchAdd: {  // an expression to watch, or one watched changed (nothing typed: it goes)
             const bool fresh = row.act == State::kWatchAdd;
             const u32 at = row.index;
-            host_.ask(Host::kText, "Watch", fresh || at >= u.watches.size() ? std::string() : u.watches[at].expr, [this, fresh, at](const std::string& typed) {
+            host_.ask(Host::kText, "Watch", fresh || at >= u.watches.size() ? host_.expr_at_cursor() : u.watches[at].expr, [this, fresh, at](const std::string& typed) {
                 State& v = *s_;
                 const std::string e = trimmed(typed);
                 if (fresh && !e.empty()) v.watches.push_back({e, {}, false, 0, 0, 0, false, {}});
@@ -10982,7 +10982,7 @@ void Debugger::debug_live_open() {
 // "Watch live...": an expression added (a global's or a static's: its
 // address does not change), the tab shown.
 void Debugger::debug_live_add(const std::string& typed) {
-    host_.ask(Host::kText, "Watch live (a global or a static)", typed, [this](const std::string& t) {
+    host_.ask(Host::kText, "Watch live (a global or a static)", typed.empty() ? host_.expr_at_cursor() : typed, [this](const std::string& t) {
         const std::string e = trimmed(t);
         if (e.empty()) return;
         State& u = *s_;

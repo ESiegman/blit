@@ -3,6 +3,12 @@
 // from and benchmark results kept and compared (appvariant.cpp,
 // appprov.cpp, appbenchres.cpp): a feature of its own, through the parts of
 // AppCore it takes.
+#include <functional>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "benchres.hpp"
 #include "bufferaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -37,8 +43,21 @@ public:
 
 private:
     static std::string bench_power();
-    void bench_keep_text(const std::string& from, const std::string& text, bool lines = false);
-    void bench_compare_files(const std::string& base, const std::string& now);
+    // Results to keep: a file's (read on the worker), or a text already had.
+    struct BenchFrom {
+        std::string name, text;  // (name: the file's path, or what it is said to be from)
+        bool lines = false;      // (a run a line)
+    };
+    void bench_keep_all(std::vector<BenchFrom> from, const std::string& note, std::function<void()> none);
+    void bench_keep_output(u64 term, const std::string& name, const std::string& note);
+    struct BenchFile {
+        std::string name, power, why;
+        std::vector<BenchRun> runs;
+        std::vector<std::string> names;
+    };
+    static std::shared_ptr<const BenchFile> bench_file(const std::string& path);
+    void bench_compare_files(const std::shared_ptr<const BenchFile>& b, const std::string& now_path);
+    std::function<void()> bench_compared(const BenchFile& b, const BenchFile& n, u32 nth);
     std::string variants_active(const std::string& path);
     BufferAccess& docs_;
     PanelHost& panels_;
@@ -46,7 +65,6 @@ private:
     Status& status_;
     Workspace& workspace_;
     u32 bench_compares_ = 0;
-    std::string bench_variants_;
 };
 
 }  // namespace blit

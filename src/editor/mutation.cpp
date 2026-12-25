@@ -128,6 +128,13 @@ MutationReport mutmut_collect(std::string_view text) {
     return r;
 }
 
+std::string mutant_message(const Mutant& m) {
+    const bool ran = m.status != "NoCoverage";
+    const std::string change = m.replacement.empty() ? m.mutator : m.mutator.empty() ? m.replacement : m.replacement + " (" + m.mutator + ")";
+    if (change.empty()) return ran ? "no test noticed a change made here" : "no test runs this";  // (what the change was is not known)
+    return (ran ? "no test noticed this change: " : "no test runs this: changed to ") + change;
+}
+
 double mutation_score(const MutationReport& r, size_t* survived) {
     size_t caught = 0, ran = 0, alive = 0;
     for (const Mutant& m : r.mutants) {

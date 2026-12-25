@@ -121,6 +121,9 @@ public:
         virtual void panel_focus(bool on) = 0;
         // The documents: the one in front, any by its id, each open one.
         virtual Front front() = 0;
+        // The expression chosen in the code in front, else the name at its
+        // cursor: what a question for one starts with ("" for none).
+        virtual std::string expr_at_cursor() { return {}; }
         virtual Editor* editor_of(u64 doc) = 0;
         virtual void each_doc(const std::function<void(u64, Editor&)>& fn) = 0;
         virtual bool open_path(const std::string& path) = 0;

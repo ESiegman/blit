@@ -113,6 +113,9 @@ bool register_value(std::string_view s, u64* v);
 // What a completions answer makes of what is typed: each completion, the
 // whole of what would be typed with it in. lldb's own commands (with their
 // help, "frame -- Commands for ...") only where a command can be typed.
+// The expression a line has at `at`: the name there, with the members
+// before it (p->pos.x at x, p->pos at pos); "" where there is none.
+std::string expr_at(std::string_view line, size_t at);
 std::vector<std::string> completions_of(const std::string& typed, const json::Value& targets, bool commands);
 
 // The debugger's instructions, as kept (each named by the file and line

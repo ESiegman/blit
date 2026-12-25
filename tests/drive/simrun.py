@@ -376,6 +376,12 @@ def test_what_the_fuzzer_is_given(t):
         given = f.read()
     t.check("the list's defines given to Verilator", [l for l in given.split("\n") if l.startswith("-D")], ["-DWIDE=1", "-DDEPTH=16", "-DFAST"])
     out = t.once(go % (P, "tick"), P + "/tick.sv", size="1600x900")
+    t.write("fz/files.f", "wide.sv\ntick.sv\nodd.sv\n")
+    t.write("fz/odd.sv", "module \\odd;$(id) (input logic clk, rst, input logic [7:0] data);\nendmodule\n")
+    odd = t.once("workdir:%s;panel;frame;command:Fuzz the design with coverage (Verilator)\u2026;text:odd;key:Return;frame;finddump" % P, P + "/odd.sv", size="1600x900")
+    t.check("a name that is not a plain one: refused", (any("is not a plain name" in l for l in odd), odd[-1]), (True, "closed"))
+    late = t.once("workdir:%s;panel;frame;command:Fuzz the design with coverage (Verilator)\u2026;text:wide;key:Return;text:soon;key:Return;frame;finddump" % P, P + "/wide.sv", size="1600x900")
+    t.check("no time: said, and asked again", (any("Not a time to fuzz for: soon" in l for l in late), "[soon]" in late[-1]), (True, True))
     t.check("nothing to drive: said", "blit: Nothing to fuzz in tick: its only inputs are clocks and a reset" in out, True)
     with open(t.path("args")) as f:
         t.check("and not built", f.read().count("--coverage-line"), given.count("--coverage-line"))

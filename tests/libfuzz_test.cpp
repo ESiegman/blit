@@ -21,6 +21,14 @@ int main() {
     check("AFL++", std::to_string(static_cast<int>(fuzz_kind("LLVMFuzzerTestOneInput __AFL_SHM_ID __afl_area_ptr"))), "2");
     check("neither", std::to_string(static_cast<int>(fuzz_kind("int main"))), "0");
 
+    auto secs = [](const char* typed) {
+        double s = -1;
+        return fuzz_seconds(typed, &s) ? std::to_string(static_cast<long long>(s * 10)) : std::string("no");
+    };
+    check("seconds", secs("90") + " " + secs(" 1.5 ") + " " + secs("0") + " " + secs("30s") + " " + secs("30 seconds"), "900 15 0 300 300");
+    check("with a unit", secs("10 min") + " " + secs("10m") + " " + secs("2 H") + " " + secs("1.5 hours"), "6000 6000 72000 54000");
+    check("not a time", secs("abc") + " " + secs("") + " " + secs("-5") + " " + secs("10 minuets") + " " + secs("1e9") + " " + secs(".") + " " + secs("1.2.3") + " " + secs("99999999999"), "no no no no no no no no");
+
     FuzzRun r;
     r.binary = "/p/build/parse_fuzz", r.corpus = "/p/fuzz/corpus/parse_fuzz", r.seeds = "/p/fuzz/seeds/parse_fuzz", r.artifacts = "/p/fuzz/crashes/parse_fuzz", r.log = "/c/f.log", r.seconds = 60;
     check("libFuzzer's command", fuzz_command(r),
