@@ -80,7 +80,7 @@ have the details.
 - Pictures on Linux: PNG, JPEG, GIF and WebP only, with no colour
   profiles. An SVG shows as saved, not as it is typed.
 - PDFs are for reading. On Linux a link on a turned page may point a
-  little off. Find ignores case for A to Z only.
+  little off.
 - MATLAB: in a live script (`.mlx`), pictures, controls and tables show as
   marks. In an App Designer app (`.mlapp`) the code is edited, not the
   layout, and this was never tried on an app MATLAB saved: keep a copy of

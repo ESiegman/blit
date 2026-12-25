@@ -972,10 +972,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                 if (close + 1 < s.size() && s[close + 1] == '(') {
                     const size_t end = marks.bracket_end(close + 1, '(');
                     if (end != std::string_view::npos) {
-                        std::string_view dest = trim(s.substr(close + 2, end - close - 2));
-                        if (dest.starts_with('<')) dest = dest.substr(1, dest.find('>') == std::string_view::npos ? dest.size() - 1 : dest.find('>') - 1);
-                        else if (const size_t sp = dest.find_first_of(" \t"); sp != std::string_view::npos) dest = dest.substr(0, sp);  // (and a title after it)
-                        url = std::string(dest);
+                        url = std::string(md_address(s.substr(close + 2, end - close - 2)));
                         next = end + 1;
                     }
                 } else {

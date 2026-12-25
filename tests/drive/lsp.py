@@ -1127,6 +1127,25 @@ def test_docs_tab(t):
     t.check("no mandoc: man's text in mandoc's form: its title, its sections headings, paragraphs under them (an option and what it does apart)", got[-1] if got else "", "[LS(1) - General /  / # NAME /  / ls - list /  / # OPTIONS /  / -a, --all /  / do not ignore entries starting with *. /  / # SEE ALSO /  / printf(3) /  / GNU coreutils 9.5 \u00b7 2024-03-01]")
 
 
+def test_markdown_headings_and_matlab_help(t):
+    # gO in Markdown: the headings the preview shows: underlined ones, none
+    # of a fenced block (a ``` in a ~~~ one ends nothing), Enter at its
+    # line. A MATLAB function's help: its comment's lines are its text,
+    # though none is set in.
+    setup(t)
+    P = fresh(t)
+    env = {"BLIT_INIT": t.path("vim2.lua"), "PATH": "/usr/bin:/bin"}
+    t.write("vim2.lua", BASE + "blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\n")
+    md = t.write("proj/a.md", "Title\n=====\n\n~~~\n```\n# not one\n~~~\n\n## Part ##\n\ntext\n\nUnder\n-----\n\n```sh\n# nor this\n```\n")
+    out = t.once("workdir:%s;frame;vim:gO;frame;finddump;text:Part;frame;key:Return;frame;vim:yy;vim:p;vim:j;vim:gg;vim:V;vim:8j;vim:j;frame;seldump" % P, md, env=env)
+    t.check("gO: the headings the preview shows", [l for l in out if l.startswith("pick")][:1], ["pick [] 3 : >Title   Part   Under"])
+    t.check("the one chosen: at its line", "## Part ## / ## Part ##" in out[-1], True)
+    t.write("proj/avg.m", "function y = avg(x)\n% AVG  The mean.\n% Returns the mean of x.\n% NaN where x is empty.\n%\n%   y = avg([1 2 3])\ny = sum(x) / numel(x);\nend\n")
+    m = t.write("proj/use.m", "avg(1)\n")
+    out = t.once("workdir:%s;frame;vim:K;settle;frame;tabsdump;vim:ggVG;frame;seldump" % P, m, env=env)
+    t.check("a MATLAB function's help", out[-2:], ["Docs: avg", "[AVG - The mean. /  / Returns the mean of x. NaN where x is empty. /  / y = avg([1 2 3])]"])
+
+
 def test_k_and_the_documentation(t):
     # K with no server to ask: the word's documentation by the file's
     # language: C's in the man pages' sections 3 and 2, a shell script's in
@@ -1218,14 +1237,50 @@ def test_the_html_reader(t):
         with open(t.path("site/objects.inv"), "wb") as f:
             f.write(b"# Sphinx inventory version 2\n# Project: mypkg\n# Version: 1\n# The remainder of this file is compressed using zlib.\n" + zlib.compress(body.encode()))
         t.write("site/api.html", '<html><head><title>mypkg API</title></head><body><div class="body" role="main"><dl><dt id="mypkg.thing">mypkg.thing()</dt><dd><p>Does the thing.</p></dd></dl></div></body></html>')
-        site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a, **k: http.server.SimpleHTTPRequestHandler(*a, directory=t.path("site"), **k))
-        site.RequestHandlerClass.log_message = lambda *a: None
+        asked = []
+
+        class Site(http.server.SimpleHTTPRequestHandler):
+            def do_GET(self):
+                asked.append(self.path)
+                super().do_GET()
+
+            def log_message(self, *a):
+                pass
+
+        site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), lambda *a, **k: Site(*a, directory=t.path("site"), **k))
         threading.Thread(target=site.serve_forever, daemon=True).start()
         try:
             t.write("sphinx.lua", BASE + 'blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\nblit.opt.docs.sphinx = { "mypkg=http://127.0.0.1:%d/" }\n' % site.server_address[1])
             t.write("proj/use.py", "import mypkg\nmypkg.thing()\n")
             out = [l for l in t.once("workdir:%s;frame;vim:2G;vim:K;settle;frame;tabsdump;vim:ggVG;frame;seldump" % P, P + "/use.py", size="1400x900", env={"BLIT_INIT": t.path("sphinx.lua")}) if not l.startswith("blit: ")]
             t.check("K on a name its package's inventory has: its page", out[-2:], ["Docs: mypkg API", "[mypkg.thing() /  / Does the thing.]"])
+            # The inventory kept is not one (a login page's, from before): fetched
+            # again. One the site sends instead of it is not kept; what curl
+            # said of one it could not have is said.
+            env = {"BLIT_INIT": t.path("sphinx.lua")}
+            kept = [os.path.join(at, f) for at, _, files in os.walk(t.dir) for f in files if f.endswith(".inv") and "site" not in at]
+            t.check("(the inventory kept)", len(kept), 1)
+            t.write(kept[0], "<html>Sign in</html>")
+            script = "workdir:%s;frame;vim:2G;vim:K;settle;frame;settle;frame;tabsdump" % P
+            out = [l for l in t.once(script, P + "/use.py", size="1400x900", env=env) if not l.startswith("blit: ")]
+            t.check("a page kept in an inventory's place: fetched again", out[-1:], ["Docs: mypkg API"])
+            os.remove(kept[0])
+            real = open(t.path("site/objects.inv"), "rb").read()
+            t.write("site/objects.inv", "<html>Sign in</html>")
+            out = t.once(script, P + "/use.py", size="1400x900", env=env)
+            t.check("another page sent in its place: said, not kept", [any("objects.inv: what it sent is not an inventory" in l for l in out), os.path.exists(kept[0])], [True, False])
+            os.remove(t.path("site/objects.inv"))
+            out = t.once(script, P + "/use.py", size="1400x900", env=env)
+            t.check("none there: curl's reason", any("Cannot fetch " in l and "objects.inv: curl: (22)" in l and "404" in l for l in out), True)
+            # K twice while it is being fetched: one fetch, and the name asked last.
+            with open(t.path("site/objects.inv"), "wb") as f:
+                f.write(real)
+            del asked[:]
+            out = [l for l in t.once("workdir:%s;frame;vim:2G;vim:K;vim:K;vim:K;settle;frame;settle;frame;tabsdump" % P, P + "/use.py", size="1400x900", env=env) if not l.startswith("blit: ")]
+            t.check("asked again while it comes: fetched once", [sum("objects.inv" in p for p in asked), out[-1:]], [1, ["Docs: mypkg API"]])
+            t.write("hosts2.lua", BASE + 'blit.opt.editor.modal = true\nblit.opt.lsp.enabled = false\nblit.opt.docs.hosts = { "127.0.0.1" }\n')
+            out = t.once("workdir:%s;frame;command:Open documentation at an address\u2026;text:http://127.0.0.1:%d/gone.html;key:Return;settle;frame" % (P, site.server_address[1]), P + "/use.py", size="1400x900", env={"BLIT_INIT": t.path("hosts2.lua")})
+            t.check("a page that is not there: curl's reason", any("gone.html: curl: (22)" in l and "404" in l for l in out), True)
         finally:
             site.shutdown()
     finally:
@@ -1241,7 +1296,7 @@ def test_devdocs(t):
     import threading
     setup(t)
     P = fresh(t)
-    t.write("dd/docs.json", json.dumps([{"name": "C++", "slug": "cpp", "version": "", "db_size": 2000000}]))
+    t.write("dd/docs.json", json.dumps([{"name": "Up", "slug": "../up", "db_size": 1}, {"name": "Dots", "slug": "..", "db_size": 1}, {"name": "C++", "slug": "cpp", "version": "", "db_size": 2000000}]))
     t.write("dd/cpp/index.json", json.dumps({"entries": [{"name": "std::vector", "path": "container/vector", "type": "Containers"}, {"name": "printf", "path": "io/c/fprintf", "type": "IO"}]}))
     t.write("dd/cpp/db.json", json.dumps({"container/vector": '<h1>std::vector</h1><p>A sequence. See <a href="../io/c/fprintf">printf</a>.</p>', "io/c/fprintf": "<h1>printf</h1><p>Prints.</p>"}))
     class Quiet(http.server.SimpleHTTPRequestHandler):

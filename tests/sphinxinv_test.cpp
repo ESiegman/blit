@@ -30,6 +30,8 @@ int main() {
     for (const auto& [name, uri] : sphinx_read(inv)) got += name + " " + uri + "|";
     check("entries", got, "numpy.array reference/generated/numpy.array.html#numpy.array|numpy.ndarray reference/arrays.html#numpy.ndarray|");
     check("no inventory", std::to_string(sphinx_read("not one").size()), "0");
+    check("one by its first line", std::to_string(sphinx_inventory(inv)) + std::to_string(sphinx_inventory("<html>Sign in</html>")) + std::to_string(sphinx_inventory("")), "100");
+    check("cut short, nothing", std::to_string(sphinx_read(inv.substr(0, inv.size() - packed.size() + 1)).size()), "0");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("sphinxinv: all passed\n");
     return failed ? 1 : 0;
