@@ -77,8 +77,8 @@ public:
     void marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const Font& font, float scale);  // (each frame) what is painted over the text's blank lines
 
     // The Inspector's: where the board's sizes, as last read, put a symbol,
-    // what pulled its object in and how full its region is.
-    bool symbol(const std::string& raw, const std::string& nice, std::string* place, std::string* why, std::string* region);
+    // what pulled its object in and how full its region is (in words, and *full: 1 all of it).
+    bool symbol(const std::string& raw, const std::string& nice, std::string* place, std::string* why, std::string* region, double* full);
     std::string dump(const std::string& arg);  // (the tests)
 
 private:

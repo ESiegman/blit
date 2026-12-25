@@ -1043,7 +1043,7 @@ The windows:
     derives from and those that derive from it, and how many overrides it
     has. Each is a link to go to. How often this file names it, and how
     many of those read or write it.
-  - In C and C++, where it is in memory as Clang lays it out: a record's
+  - In C, C++, CUDA and HIP, where it is in memory as Clang lays it out: a record's
     size, alignment and padding, drawn as a bar of its bytes with the holes
     hatched; a field's offset, bits and size; a variable's size. A macro's
     expansion at the cursor, and the `-D` that sets it.
@@ -1067,7 +1067,8 @@ The windows:
   - The problems and TODO, FIXME, HACK and XXX notes inside it; the
     server's lenses on its line, and its fixes as buttons; who changed its
     lines last (a click shows the commit), and their history.
-  - A pin or clock of a CubeMX project, an HDL module and its ports, a
+  - A pin or clock of a CubeMX project, the pins of a constraint file (by
+    the names of the board it is for), an HDL module and its ports, a
     peripheral's registers (as the SVD the run configuration names has
     them; without one, an STM32H7's from blit's own table), and, while the
     board is stopped, a register's value and each of its fields.

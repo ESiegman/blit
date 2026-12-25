@@ -284,6 +284,15 @@ static void cmake() {
     check("none: a function's, a loop's, a variable from elsewhere, an ESP-IDF project's",
           targets("function(tool name)\n  add_executable(${name} ${name}.c)\nendfunction()\nforeach(t a b)\n  add_executable(${t} ${t}.c)\nendforeach()\nadd_executable(${FROM_ELSEWHERE} m.c)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"), "");
     check("a variable set here", targets("set(EXE blinky)\nadd_executable(${EXE} m.c)\n"), "${EXE}");
+    const auto program = [](std::string_view s) {
+        std::string project;
+        const std::string exe = cmake_program(s, &project);
+        return project + "|" + exe;
+    };
+    check("the program built: the project's name in it", program("project(demo LANGUAGES CXX)\nadd_executable(${PROJECT_NAME} main.cpp)\n"), "demo|demo");
+    check("a name with a variable set here, quoted", program("cmake_minimum_required(VERSION 3.20)\nset(NAME \"tool\")\nproject(${NAME})\nadd_executable(\"${CMAKE_PROJECT_NAME}-cli\" WIN32 a.c)\n"), "tool|tool-cli");
+    check("one not known here passed over, and what makes none", program("project(p)\n# add_executable(no a.c)\nadd_executable(${ELSEWHERE} a.c)\nadd_executable(x::y ALIAS z)\nadd_executable(real.bin a.c)\nadd_executable(second b.c)\n"), "p|real.bin");
+    check("a library alone, and a loop's: none", program("add_library(l a.c)\nforeach(t a b)\nadd_executable(${t} a.c)\nendforeach()\n"), "|");
     check("target_sources, its ')' on the last line", std::to_string(added) + "\n" + ts, "1\nadd_executable(app main.cpp)\ntarget_sources(app PRIVATE\n  a.cpp\n  b.cpp\n  c.cpp\n)\n");
 }
 

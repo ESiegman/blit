@@ -3031,8 +3031,10 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     std::string lab_failed_note() const;  // "3 errors" after a build that failed, else ""
     std::string lab_dump();
     std::string inspector_dump();
+    std::string lab_spot(std::string_view says);  // (tests) where on the window the card's button, or the Inspector's row, that says that is: "X,Y"
     void lab_targets_paint(int x, int y, int w, int h, bool focused);
     bool lab_targets_click(int px, int py, int clicks);
+    void lab_targets_wheel(float dy);
     bool lab_targets_key(const SDL_KeyboardEvent& k);
     bool lab_hover(int px, int py);
     bool lab_inspector_on() const;

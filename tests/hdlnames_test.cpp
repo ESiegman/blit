@@ -5,6 +5,7 @@
 #include "hdlindex.hpp"
 
 #include <cstdio>
+#include <set>
 #include <string>
 
 using namespace blit;
@@ -28,6 +29,20 @@ static std::string signal(const HdlIndex& ix, const char* path) {
 }
 
 int main() {
+    // The module a constraint file's ports are of.
+    {
+        const HdlIndex b = hdl_index({{"/p/a_blink.sv", "module a_blink(input logic clk, output logic led);\nendmodule\n"},
+                                      {"/p/board.sv", "module board(input logic clk, output logic [3:0] led, input logic [3:0] sw);\n  a_blink u(.clk(clk), .led(led[0]));\nendmodule\n"},
+                                      {"/p/v.vhd", "entity Main is port (Clk : in bit; Btn : in bit); end entity;\narchitecture rtl of Main is begin end architecture;\n"}});
+        const auto of = [&](const std::set<std::string>& ports) {
+            const HdlModule* m = hdl_module_with_ports(b, ports);
+            return m ? m->name + " " + m->at.file : std::string("none");
+        };
+        same("the module with most of the ports", of({"clk", "led", "sw"}), "board /p/board.sv");
+        same("of two with them all, the one not inside the other", of({"clk", "led"}), "board /p/board.sv");
+        same("VHDL's, whatever the case", of({"CLK", "btn"}), "main /p/v.vhd");
+        same("none's", of({"reset"}) + " " + of({}), "none none");
+    }
     const HdlIndex v = hdl_index({{"/p/top.sv", "module top;\n"
                                                 "  logic [3:0] state_reg;\n"
                                                 "  logic count;\n"

@@ -3,8 +3,10 @@
 #include "hdlexpr.hpp"
 #include "hdltokens.hpp"
 #include "rtlcheck.hpp"
+#include "strutil.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdlib>
 #include <functional>
@@ -474,6 +476,21 @@ HdlIndex hdl_index(const std::vector<std::pair<std::string, std::string>>& files
     std::vector<const HdlFileIndex*> all;
     for (const HdlFileIndex& p : parts) all.push_back(&p);
     return hdl_index_merge(all);
+}
+
+const HdlModule* hdl_module_with_ports(const HdlIndex& ix, const std::set<std::string>& ports) {
+    std::set<std::string> low;  // (VHDL's names have no case, and are read in lower case)
+    for (const std::string& p : ports) low.insert(str_lower(p));
+    const HdlModule* best = nullptr;
+    std::array<i64, 3> best_fit{};
+    for (const auto& [name, m] : ix.modules) {
+        const std::set<std::string>& wanted = m.vhdl ? low : ports;
+        const i64 has = std::ranges::count_if(m.ports, [&](const HdlPort& p) { return wanted.contains(p.name); });
+        if (!has) continue;
+        const std::array<i64, 3> fit{has, std::ranges::find(ix.tops, name) != ix.tops.end() ? 1 : 0, has - static_cast<i64>(m.ports.size())};
+        if (!best || fit > best_fit) best = &m, best_fit = fit;
+    }
+    return best;
 }
 
 std::vector<HdlRow> hdl_tree(const HdlIndex& ix, u32 deepest) {
