@@ -112,11 +112,18 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
                             {}});
     // (Notes taken off the list of those about where one is, noteshere.hpp: file "", everywhere.)
     s.migrations.push_back({6, "CREATE TABLE notes_hidden(folder TEXT NOT NULL, note TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY(folder, note, file)) WITHOUT ROWID;", {}});
+    // (How each test went last, by project: testresults.hpp.)
+    s.migrations.push_back({8,
+                            "CREATE TABLE test_results(id INTEGER PRIMARY KEY, root TEXT NOT NULL, key TEXT NOT NULL, result INTEGER NOT NULL, message TEXT NOT NULL,"
+                            " seconds REAL NOT NULL, fail_path TEXT NOT NULL, fail_line INTEGER NOT NULL, failure_output TEXT NOT NULL, failure_text TEXT NOT NULL,"
+                            " waves TEXT NOT NULL, flaky INTEGER NOT NULL, stats TEXT NOT NULL, bytes INTEGER NOT NULL, at INTEGER NOT NULL, UNIQUE(root, key));",
+                            {}});
     s.caps.push_back({"undo", "written", "length(history)", 0, 64u << 20});
     s.caps.push_back({"file_tx", "id", "length(tx)", 200, 64u << 20});
     s.caps.push_back({"command_use", "last", "length(title)", 2000, 0});
     s.caps.push_back({"item_use", "last", "length(title)", 2000, 0});
     s.caps.push_back({"ask_history", "at", "length(answer)", 2000, 1u << 20});
+    s.caps.push_back({"test_results", "at", "bytes", 100'000, 32u << 20});
     s.file_bytes = 192u << 20;
     return s;
 }

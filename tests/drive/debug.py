@@ -325,6 +325,25 @@ def test_why_did_this_open(t):
     t.check("started by a script: the panel says so, the file is still the debugger's", ("Debug tab opened just now: Lua you ran opened it" in got, "the debugger stopped there" in got), (True, True))
 
 
+def test_from_breakpoint_to_breakpoint(t):
+    # The next and the previous breakpoint of the file in front, round its ends.
+    setup(t)
+
+    def places(breaks, how):
+        go = {"n": "Go to the next breakpoint", "p": "Go to the previous breakpoint"}
+        out = t.once("workdir:" + t.path("here") + "".join(";break:%d" % b for b in breaks) + ";" + goto(1) + "frame" + "".join(";command:%s;frame;vimdump" % go[h] for h in how), t.path("here/count.c"), size="1600x900")
+        return " ".join(l.split(" | ")[2] for l in out if not l.startswith("blit: ")), [l[len("blit: "):] for l in out if l.startswith("blit: ")]
+
+    at, said = places((8, 16, 12), "nnnn")
+    t.check("the next, and the first after the last", at, "8:1 12:1 16:1 8:1")
+    t.check("which each is", said, ["Breakpoint 1 of 3", "Breakpoint 2 of 3", "Breakpoint 3 of 3", "Breakpoint 1 of 3, from the top"])
+    at, said = places((8, 16), "ppp")
+    t.check("the one before", at, "16:1 8:1 16:1")
+    t.check("which that is", said, ["Breakpoint 2 of 2, from the end", "Breakpoint 1 of 2", "Breakpoint 2 of 2, from the end"])
+    t.check("one alone, and on it", places((8,), "nn"), ("8:1 8:1", ["Breakpoint 1 of 1", "The only breakpoint in this file"]))
+    t.check("none", places((), "n")[1], ["No breakpoint in this file"])
+
+
 def test_breakpoints_that_wait(t):
     # Breakpoints that wait for something: Shift+F9 asks for a condition, a
     # hit count and a message to log (each left empty: none).

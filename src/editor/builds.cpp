@@ -50,6 +50,7 @@
 #include "grid.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "loosefile.hpp"
 #include "match.hpp"
 #include "missing.hpp"
 #include "notify.hpp"
@@ -672,7 +673,7 @@ void boards_found(const std::string& root, const std::vector<FsEntry>& files, st
     if (any) return;
     std::string build;
     for (const BuildTask& t : tasks)
-        if (!t.config && t.action.empty() && (build.empty() || t.def) && (t.def || t.name.starts_with("Build"))) build = t.system + ": " + t.name;
+        if (!t.config && t.system != kLooseSystem && t.action.empty() && (build.empty() || t.def) && (t.def || t.name.starts_with("Build"))) build = t.system + ": " + t.name;
     for (BuildTask& t : tasks) {
         if (!t.config || t.program.empty() || !t.debug.adapter.empty() || t.foreign) continue;
         const std::string elf = fs_kind(t.program) == 1 ? t.program : t.program + ".elf";
@@ -871,6 +872,7 @@ void Builds::build_sync() {
     if (!f) return;
     u.looking = false;
     host_.script_build(f->root, f->files, &f->tasks);
+    if (!only_loose(f->tasks)) std::erase_if(f->tasks, [](const BuildTask& t) { return t.system == kLooseSystem; });  // (a project after all: init.lua's, or by its own tasks)
     // (A run configuration written by hand (run.json, launch.json) that was
     // not there before, in a folder whose Run button runs one blit made up
     // (CMake's targets) or no configuration: the one written is what Run and
@@ -1602,6 +1604,16 @@ bool Builds::ask_first(const BuildTask& t, std::function<void(const std::string&
         }).detach();
         return true;
     }
+    // (Files of no project: the one in front, saved, needs no asking; else the
+    // only one there is, or which.)
+    if (t.system == kLooseSystem) {
+        if (const std::string file = host_.vars().file; loose_file(file)) {
+            if (host_.save_file(file)) return false;
+            host_.notify(file.substr(file.rfind('/') + 1) + " is not saved: it was not run", 1);
+            return true;
+        }
+        if (t.choices.size() == 1) return go(t.choices.front().second), true;
+    }
     if (!t.choices.empty()) {
         std::vector<std::string> names;
         for (const auto& [name, cmd] : t.choices) names.push_back(name);
@@ -1671,9 +1683,21 @@ bool Builds::ask_first(const BuildTask& t, std::function<void(const std::string&
     return false;
 }
 
+// What "Run the file" runs for the file in front. (On another machine, as
+// the folder's files were when they were looked at: nothing is read there now.)
+std::string Builds::file_command(const BuildTask& t) const {
+    const std::string file = host_.vars().file;
+    std::string host, there;
+    if (!split_remote(s_->root, &host, &there)) return loose_command(s_->root, file);
+    for (const auto& [name, cmd] : t.choices)
+        if (there + "/" + name == file) return cmd;
+    return loose_command(s_->root, file, true);
+}
+
 // CMake's build type, target and options as the Build tab has them, in its tasks' commands.
 std::string Builds::task_command(const BuildTask& t) {
     State& u = *s_;
+    if (t.system == kLooseSystem) return file_command(t);
     if (t.system != "CMake") return t.cmd;
     const std::string cmd = with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)));
     return t.config ? cmd : cmake_asked(t.cwd.empty() ? u.root : std::string(), cmd);
@@ -1959,6 +1983,7 @@ void Builds::build_watch_end_pick() {
 // A task's command in a copy of the project where nothing is built yet.
 std::string Builds::clean_task(const BuildTask& t) {
     State& u = *s_;
+    if (t.system == kLooseSystem) return file_command(t);
     const std::string cmd = build_from_nothing(u.root, t);
     return t.system == "CMake" ? with_cmake(cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))) : cmd;
 }
@@ -2992,7 +3017,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
         const bool cur = task_key(t) == u.current;
         if (cur) put(box, font, y, 0, "\xE2\x96\xB6", ink::kAccent);
         const u32 c = put(box, font, y, 2, fit_text(t.name, cols > 2 ? cols - 2 : 1), cur ? ink::kStrong : ink::kText);
-        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))) : t.cmd;
+        std::string after = t.system == "CMake" ? with_cmake(t.cmd, u.cmake_type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root))) : t.system == kLooseSystem ? "the one in front, built and run" : t.cmd;
         Ink in = ink::kMuted;
 
         // (A long task's run whose tab is open says how it goes here too

@@ -33,6 +33,19 @@ A make project also has a `compile_commands.json` task, for clangd:
 installed, else Bear watching a build of everything (`bear -- make -B`);
 with neither, it says so.
 
+A folder with source files at its top and none of those (nor tasks or run
+configurations of its own, nor some other build's `compile_commands.json`)
+has one task, **Run the file**: the C, C++ or Python file in front, saved,
+then compiled and run (with another kind of file in front, the only one there is, or one
+from a list). C goes to `cc -Wall -g`, C++ to `c++ -std=gnu++20 -Wall -g`
+(`$CC` and `$CXX` name others), with the flags in the folder's
+`compile_flags.txt`, which clangd reads too, instead where it has one;
+Python to the folder's `.venv` or `venv`, else `python3` (`uv run
+--script` for a script that names its dependencies). The program is put in
+blit's own state folder, not beside the file, and what the compiler says is
+in the Problems tab as any build's is. `blit.build.remove("File")` takes the
+task away.
+
 Each task is a command run by the shell. Enter runs the one chosen; Space
 makes it the one the **Run button** on the toolbar runs
 (`▶ Build (debug)`, or `■ Stop` while it runs), and **Cmd+Shift+B** runs
@@ -1112,7 +1125,7 @@ above pytest's tests when it found some.
 ![the Tests tab: pytest's tests run, one failing, with what it said](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/tests.png)
 
 Enter, or a double click, runs the test chosen (on a file of the coverage, it opens the file), **a** all of them,
-**f** the failed ones again, **v** shows its failure (below), **u** runs
+**f** the failed ones again, **v** shows its failure (below), **o** opens the file at the line it failed at, **u** runs
 it until it fails, **U** (Shift+U) many times at once ([below](#stress-a-test)),
 **r** replays a property-based test's
 [failing case](#replay-a-propertys-failing-case),
@@ -1152,6 +1165,13 @@ with tests in it looks for them. In a project on another machine they
 are found and run there, and the reports are written in blit's cache
 there and read back (on a thread) when the run ends.
 
+How each test went is kept in blit's state, for each project and each of
+its build folders, and is there again when the project is opened next: the
+marks, the failures and what they said, as the last run left them (nothing
+is run to check that they still hold). The results of the last 100,000
+tests are kept, 32 MB of them. Only a test that nothing but a task's output
+names is not: running the task lists it again.
+
 pytest's results come as each test ends, not only when the run does: blit
 gives pytest a small plugin of its own (`-p`, written to blit's cache, and
 on another machine there) that says each test's outcome to the terminal
@@ -1183,6 +1203,13 @@ values are each on a line, under each other, the part where they differ
 lit; longer ones, or values over several lines (a long list or dict a line
 an item), are a line diff, `-` the first's and `+` the second's. The
 failure's whole text (the traceback, what the test printed) is below.
+
+"Go to the line where the test failed" (`\` r O: of the same test "Show the
+test's failure" would show), and **o** in the Tests tab for the one chosen,
+open the file there: at the line a pytest test's own file stopped at, a
+Vitest or Jest test's, a check's of a compiler's suite, else at the first
+place in what the test printed that is a file (GoogleTest's `file:line:
+Failure`, an assertion's).
 
 ### Expected files
 

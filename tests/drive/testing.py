@@ -924,3 +924,37 @@ class SumsWork(unittest.TestCase):
     t.check("listed, and marked in the file", run(t, P, f, "testdump"), "test_sp.py: .test_add[1 + 2] .test_add[x  y] .test_one .test_two | here: 7. 7. 12. 15.")
     t.check("run: each as it went", run(t, P, f, "command:Run the tests;testdump"), "test_sp.py: +test_add[1 + 2] xtest_add[x  y] +test_one xtest_two | here: 7+ 7x 12+ 15x")
     t.check("the one at the cursor alone", run(t, P, f, "vim:15G;command:Run the test at the cursor;testdump"), "test_sp.py: .test_add[1 + 2] .test_add[x  y] .test_one xtest_two | here: 7. 7. 12. 15x")
+
+
+def test_results_are_kept(t):
+    # How the tests went is there again in the next blit, for each build
+    # folder its own; the line a test failed at, from the command and from o
+    # in the Tests tab.
+    P, pytest, py = project(t)
+    c = P + "/check.cpp"
+    env = {"BLIT_STATE_DB": t.path("state/state.db")}
+    ran = "build: +adds xbreaks" + py(" | tests/test_math.py: +test_adds xtest_fails")
+    t.check("run", run(t, P, c, "command:Run the tests;testdump", env=env), ran)
+    t.check("the next blit: as they went", run(t, P, c, "testdump", env=env), ran)
+    t.check("and why one failed", "2 + 2 is not 5" in run(t, P, c, "testdump;command:Show the test's failure;testfailure", env=env), True)
+    t.check("the failed ones run again", run(t, P, c, "testdump;command:Run the failed tests again;testdump", env=env), ran)
+    t.check("no state kept: none run", run(t, P, c, "testdump"), "build: .adds .breaks" + py(" | tests/test_math.py: .test_adds .test_fails"))
+    cmake("-S", P, "-B", P + "/build-two")
+    cmake("--build", P + "/build-two")
+    t.check("another build folder's have not run", run(t, P, c, "testdump", env=env), "build: +adds xbreaks | build-two: .adds .breaks" + py(" | tests/test_math.py: +test_adds xtest_fails"))
+    # Where a test's runner names no line: the first place its output has.
+    t.write("q/CMakeLists.txt", CMAKELISTS)
+    t.write("q/check.cpp", '#include <cstdio>\n#include <cstring>\nint main(int argc, char** argv) {\n    if (argc > 1 && std::strcmp(argv[1], "breaks") == 0)\n        return std::printf("%s:%d: Failure\\nExpected 5\\n", __FILE__, __LINE__), 1;\n    return 0;\n}\n')
+    q = t.path("q")
+    cmake("-S", q, "-B", q + "/build")
+    cmake("--build", q + "/build")
+    got = out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Go to the line where the test failed;frame;vimdump" % q, q + "/check.cpp")
+    t.check("the line its output names", last(got, unsaid).split(" | ")[2], "5:1")
+    got = out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show Tests;frame;key:o;key:Down;key:o;frame;vimdump" % q, q + "/check.cpp")
+    t.check("o in the Tests tab: on one that passed, on the one that failed", ([l for l in got if l.startswith("blit: adds")], last(got, unsaid).split(" | ")[2]), (["blit: adds has not failed"], "5:1"))
+    if not pytest:
+        return
+    m = P + "/tests/test_math.py"
+    got = out(t, "workdir:%s;frame;testdump;command:Go to the line where the test failed;frame;vimdump" % P, m, env=env)
+    t.check("to the line it failed at", last(got, unsaid).split(" | ")[2:], ["7:1", "        assert 2 + 2 == 5"])
+    t.check("and what it said there", last(got, said).startswith("blit: test_fails failed here: "), True)
