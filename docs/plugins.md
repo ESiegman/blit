@@ -154,6 +154,8 @@ machine (which runs as your account there). What waits:
 - the rules of a [Bazel workspace](build-and-test.md#bazel) and the packages of
   a [Spack environment](build-and-test.md#spack-environments), which Bazel and
   Spack run to answer anything;
+- the variables a [terminal](editing.md#the-shells-environment) takes from
+  its `.env`, its CMake preset and its run configuration;
 - its `.gdbinit` or `.lldbinit`, and the compilers its
   `compile_commands.json` names for clangd;
 - what its own `.git/config` and hooks would run: fsmonitor, hooks, a

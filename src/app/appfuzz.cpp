@@ -19,6 +19,7 @@
 #include "lsp.hpp"
 #include "remote.hpp"
 #include "rtlfuzz.hpp"
+#include "rtlwidth.hpp"
 #include "tabletabs.hpp"
 
 namespace blit {
@@ -80,9 +81,9 @@ void FuzzFeature::hdl_fuzz_run(const std::string& top, double seconds) {
     const std::string root = rootp ? *rootp : parent_of(m.at.file);
     if (is_remote(root)) return status_.notify("Fuzzing runs on this machine: the project is on another", 1);
     // Its sources: the project's file list, else the Verilog beside it (and in rtl, src, hdl).
-    std::vector<std::string> files, incdirs;
+    std::vector<std::string> files, incdirs, defines;
     if (const std::shared_ptr<const FileList> fl = hdl_tools_.hdl_project_list(); fl && !fl->files.empty()) {
-        files = fl->files, incdirs = fl->incdirs;
+        files = fl->files, incdirs = fl->incdirs, defines = fl->defines;
     } else {
         std::vector<std::string> dirs = {parent_of(m.at.file)};
         for (const char* sub : {"rtl", "src", "hdl"}) dirs.push_back(root + "/" + sub);
@@ -97,10 +98,12 @@ void FuzzFeature::hdl_fuzz_run(const std::string& top, double seconds) {
     std::vector<std::pair<std::string, int>> inputs;
     for (const HdlPort& p : m.ports) {
         if (p.dir != "input") continue;
-        const bool typed = !p.type.empty() && p.type != "logic" && p.type != "wire" && p.type != "reg" && p.type != "bit";
-        inputs.emplace_back(p.name, typed && !p.ranged ? -1 : p.ranged ? std::abs(p.msb - p.lsb) + 1 : 1);
+        const std::optional<u32> bits = hdl_port_bits(m, p);
+        inputs.emplace_back(p.name, bits ? static_cast<int>(*bits) : -1);
     }
     const FuzzPlan plan = fuzz_plan(top, inputs);
+    if (plan.inputs.empty())
+        return status_.notify("Nothing to fuzz in " + top + ": " + (plan.skipped.empty() ? "its only inputs are clocks and a reset" : "blit cannot tell how many bits " + plan.skipped[0] + " has" + (plan.skipped.size() > 1 ? " (nor " + std::to_string(plan.skipped.size() - 1) + " more)" : "")), 1);
     std::string text;
     std::vector<u64> constants;
     for (const std::string& f : files)
@@ -115,6 +118,7 @@ void FuzzFeature::hdl_fuzz_run(const std::string& top, double seconds) {
     std::string srcs, incs;
     for (const std::string& f : files) srcs += " " + sh_word(f);
     for (const std::string& i : incdirs) incs += " -I" + sh_word(i);
+    for (const std::string& d : defines) incs += " -D" + sh_word(d);
     char secs[32];
     std::snprintf(secs, sizeof secs, "%g", seconds);
     const std::string cmd = "rm -f coverage.dat coverage.csv crash-*.bin crash-*.vcd && verilator --cc --exe --build -j 0 -O2 --coverage-line --assert --trace -Wno-fatal -Wno-MULTITOP --top-module " +

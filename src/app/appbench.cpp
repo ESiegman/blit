@@ -2886,7 +2886,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", testing().located_dump().c_str());
         } else if (verb == "coveragedump") {  // the coverage of the file in front, and each file's share
             std::fprintf(stderr, "%s\n", testing().coverage_dump().c_str());
-        } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:said, each with its failure's message; testdump:live:N, once N are marked while the run goes on
+        } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:said, each with its failure's message; testdump:live:N, once N are marked while the run goes on; testdump:twice:N, after a double click on row N of the tab (from 0)
             if (arg == "rows") frame();
             std::fprintf(stderr, "%s\n", testing().dump(arg).c_str());
         } else if (verb == "pipelinedump") {  // the pipeline's page, once its steps have run
@@ -3256,8 +3256,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "leadercheck") {  // the leader's commands the command search does not have
             const std::string bad = leader().check();
             std::fprintf(stderr, "%s", bad.empty() ? "leader ok\n" : bad.c_str());
-        } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr
-            std::fprintf(stderr, "%s", lab_dump().c_str());
+        } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr; targets:inspector, the Inspector's lines, once what it asked for has come
+            std::fprintf(stderr, "%s", arg == "inspector" ? inspector_dump().c_str() : lab_dump().c_str());
         } else if (verb == "allows") {  // allows:TITLE, whether the project's targets offer that command (yes/no), to stderr
             std::fprintf(stderr, "%s\n", lab_allows(arg) ? "yes" : "no");
         } else if (verb == "zoomdump") {  // each split's own text size (+N points, its size, its cell) and the sizes kept (appzoom.cpp)

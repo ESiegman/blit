@@ -49,6 +49,12 @@ bool google(const json::Value& root, BenchRun* run) {
     for (const json::Value b : root["benchmarks"]) {
         const std::string name(b["run_name"].is_string() ? b["run_name"].str() : b["name"].str());
         const std::string unit(b["time_unit"].is_string() ? b["time_unit"].str() : "ns");
+        // (One that failed has a time of 0 and says so; one skipped, in later versions, has no time either.)
+        if (b["error_occurred"].boolean()) {
+            if (std::ranges::find(run->failed, name) == run->failed.end()) run->failed.push_back(name);
+            continue;
+        }
+        if (b["skipped"].boolean()) continue;
         if (b["run_type"].str() == "aggregate") {
             aggs[name][std::string(b["aggregate_name"].str())] = b["real_time"].number();
             if (!at.contains(name)) at[name] = run->rows.size(), run->rows.push_back({name, unit});
@@ -57,6 +63,8 @@ bool google(const json::Value& root, BenchRun* run) {
         if (!at.contains(name)) at[name] = run->rows.size(), run->rows.push_back({name, unit});
         run->rows[at[name]].samples.push_back(b["real_time"].number());
     }
+    // (Failed in one repetition: its others' times are not a result of it.)
+    std::erase_if(run->rows, [&](const BenchRow& r) { return std::ranges::find(run->failed, r.name) != run->failed.end(); });
     for (BenchRow& r : run->rows) {
         finish(r);
         if (r.samples.empty() && aggs.contains(r.name)) {
@@ -118,10 +126,17 @@ bool bench_read(std::string_view text, std::vector<BenchRun>* runs, std::vector<
             names->push_back("");
             return true;
         }
-        return *why = "not benchmark results blit knows (Google Benchmark's JSON, hyperfine's, pytest-benchmark's, blit's bench JSONL)", false;
+        if (!doc.root()["case"].is_string() && !doc.root()["bench"].is_string())  // (else a file of one line, blit's own: below)
+            return *why = "not benchmark results blit knows (Google Benchmark's JSON, hyperfine's, pytest-benchmark's, blit's bench JSONL)", false;
     }
-    // blit's bench tool: a JSON object a line; each of its "*_us" timings' mean a row ("case: timing"); its sides runs of their own.
+    // blit's bench tool: a JSON object a line; each of its "*_us" timings'
+    // mean a row ("case: timing"), each of its "ms" (a start's parts) too,
+    // or its one "value", where that is a time; its sides runs of their own.
+    // A line with no case is named by its file and its bench ("log.txt
+    // scroll"). The suite runs a scenario of one name several times with
+    // other settings, always in the same order: "log.txt scroll #2".
     std::map<std::string, size_t> side_at;
+    std::map<std::string, u32> times;  // (a row's name in its side: how often so far)
     for (size_t at = 0; at < text.size();) {
         size_t nl = text.find('\n', at);
         if (nl == std::string_view::npos) nl = text.size();
@@ -129,23 +144,37 @@ bool bench_read(std::string_view text, std::vector<BenchRun>* runs, std::vector<
         at = nl + 1;
         if (line.find_first_not_of(" \t\r") == std::string_view::npos) continue;
         json::Doc l;
-        if (!l.parse(std::string(line)) || !l.root().is_object() || !l.root()["case"].is_string())
+        if (!l.parse(std::string(line)) || !l.root().is_object() || (!l.root()["case"].is_string() && !l.root()["bench"].is_string()))
             return *why = "not benchmark results blit knows (Google Benchmark's JSON, hyperfine's, pytest-benchmark's, blit's bench JSONL)", false;
         const json::Value v = l.root();
         const std::string side(v["side"].is_string() ? v["side"].str() : "");
+        std::string name(v["case"].str());
+        if (!v["case"].is_string()) name = std::string(v["file"].str()) + (v["file"].str().empty() ? "" : " ") + std::string(v["bench"].str());
+        std::vector<BenchRow> rows;
+        const auto row = [&](const std::string& timing, std::string_view unit, double value) {
+            BenchRow r{timing.empty() ? name : name + ": " + timing, std::string(unit)};
+            r.value = value;
+            rows.push_back(std::move(r));
+        };
+        for (const json::Value m : v) {
+            const std::string_view key = m.key();
+            if (key.ends_with("_us") && m.is_object() && m["mean"].exists()) row(std::string(key.substr(0, key.size() - 3)), "us", m["mean"].number());
+            else if (key == "ms" && m.is_object())
+                for (const json::Value part : m)
+                    if (part.is_number()) row(std::string(part.key()), "ms", part.number());
+        }
+        const std::string_view unit = v["unit"].str();
+        if (v["value"].is_number() && (unit == "ns" || unit == "us" || unit == "ms" || unit == "s")) row({}, unit, v["value"].number());
+        if (rows.empty()) continue;  // (a rate, a count: nothing timed)
         if (!side_at.contains(side)) {
             side_at[side] = runs->size();
-            runs->push_back({"blit bench", {}});
+            runs->push_back({"blit bench", {}, {}});
             names->push_back(side);
         }
         BenchRun& run = (*runs)[side_at[side]];
-        const std::string name(v["case"].str());
-        for (const json::Value m : v) {
-            const std::string_view key = m.key();
-            if (!key.ends_with("_us") || !m.is_object() || !m["mean"].exists()) continue;
-            BenchRow row{name + ": " + std::string(key.substr(0, key.size() - 3)), "us"};
-            row.value = m["mean"].number();
-            run.rows.push_back(std::move(row));
+        for (BenchRow& r : rows) {
+            if (const u32 n = ++times[side + "\n" + r.name]; n > 1) r.name += " #" + std::to_string(n);
+            run.rows.push_back(std::move(r));
         }
     }
     if (runs->empty()) return *why = "it holds no results", false;
@@ -180,6 +209,14 @@ double mann_whitney_p(const std::vector<double>& a, const std::vector<double>& b
     return std::erfc(std::max(0.0, z) / std::sqrt(2.0));
 }
 
+std::string bench_failed_words(const BenchRun& run) {
+    if (run.failed.empty()) return {};
+    std::string out = " (" + std::to_string(run.failed.size()) + " failed: ";
+    constexpr size_t kNamed = 3;
+    for (size_t i = 0; i < std::min(kNamed, run.failed.size()); ++i) out += (i ? ", " : "") + run.failed[i];
+    return out + (run.failed.size() > kNamed ? ", \xE2\x80\xA6)" : ")");
+}
+
 std::vector<BenchChange> bench_compare(const BenchRun& base, const BenchRun& now) {
     std::vector<BenchChange> out;
     std::map<std::string, const BenchRow*> by_name;
@@ -187,6 +224,7 @@ std::vector<BenchChange> bench_compare(const BenchRun& base, const BenchRun& now
     std::map<std::string, bool> seen;
     for (const BenchRow& b : base.rows) {
         BenchChange c{b.name, b.unit, b.value, std::nan(""), 0, 0, "only in the base"};
+        if (std::ranges::find(now.failed, b.name) != now.failed.end()) c.how = "failed in the new";
         const auto it = by_name.find(b.name);
         if (it != by_name.end()) {
             const BenchRow& n = *it->second;
@@ -214,7 +252,8 @@ std::vector<BenchChange> bench_compare(const BenchRun& base, const BenchRun& now
         out.push_back(std::move(c));
     }
     for (const BenchRow& n : now.rows)
-        if (!seen.contains(n.name)) out.push_back({n.name, n.unit, std::nan(""), n.value, 0, 0, "only in the new"});
+        if (!seen.contains(n.name))
+            out.push_back({n.name, n.unit, std::nan(""), n.value, 0, 0, std::ranges::find(base.failed, n.name) != base.failed.end() ? "failed in the base" : "only in the new"});
     return out;
 }
 
@@ -252,8 +291,13 @@ int bench_bisect(int argc, char** argv) {
     }
 #endif
     if (!read(argv[3], &now)) return kSkip;
-    int slower = 0, faster = 0, same = 0;
+    int slower = 0, faster = 0, same = 0, failed = 0;
     for (const BenchChange& c : bench_compare(base.front(), now.back())) {
+        if (std::isnan(c.now) && std::ranges::find(now.back().failed, c.name) != now.back().failed.end()) {
+            ++failed;
+            std::printf("bench: %s failed\n", c.name.c_str());
+            continue;
+        }
         if (std::isnan(c.base) || std::isnan(c.now)) continue;
         if (c.verdict == 0) {
             ++same;
@@ -262,8 +306,10 @@ int bench_bisect(int argc, char** argv) {
         (c.verdict > 0 ? slower : faster) += 1;
         std::printf("bench: %s %s %+.1f%% (%s)\n", c.name.c_str(), c.verdict > 0 ? "slower" : "faster", c.change * 100.0, c.how.c_str());
     }
-    std::printf("bench: %d slower, %d faster, %d the same: %s\n", slower, faster, same, slower ? "bad" : "good");
-    return slower ? 1 : 0;
+    // (One that failed has no time to tell by: the commit is neither, unless another is slower.)
+    const char* const verdict = slower ? "bad" : failed ? "skipped, as some failed" : "good";
+    std::printf("bench: %d slower, %d faster, %d the same: %s\n", slower, faster, same, verdict);
+    return slower ? 1 : failed ? kSkip : 0;
 }
 
 }  // namespace blit

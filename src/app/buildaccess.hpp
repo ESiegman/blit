@@ -77,6 +77,9 @@ public:
     // before anything runs its program, its arguments or its environment:
     // debug_target gives another tool's too.
     virtual bool run_config_trusted() = 0;
+    // The run configuration chosen given to Debug and Profile again, where
+    // it names the file in front and that is another now.
+    virtual void run_config_take() = 0;
     virtual const RunEnvironment* run_environment() = 0;
     virtual i64 run_config_pid() = 0;
 

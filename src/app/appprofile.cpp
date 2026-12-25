@@ -476,6 +476,7 @@ std::string ProfileFeature::prof_program() {
 
 void ProfileFeature::prof_record(bool built) {
     ProfUi& u = *profui_;
+    if (!built && !u.given && !u.job) build_.run_config_take();  // (one that names the file in front: that file)
     if (u.program.empty() && u.matlab.empty()) {  // (none chosen: the one the Debug tab has, with its arguments; else the program the folder's build made, if it has made one)
         std::string program, args, cwd;
         build_.debug_target(&program, &args, &cwd);

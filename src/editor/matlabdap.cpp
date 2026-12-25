@@ -350,7 +350,8 @@ bool Adapter::start(const json::Value& args, std::string* why) {
     if (!fs_write(dir_ + "/blit_session.m", matlab_session_helper(), &err)) return *why = "cannot write " + dir_ + "/blit_session.m: " + err, false;
     // (The program's environment: the run configuration's, and blit_session on MATLAB's path.)
     if (const json::Value env = args["env"]; env.is_object()) {
-        for (const json::Value m : env) ::setenv(std::string(m.key()).c_str(), std::string(m.str()).c_str(), 1);
+        for (const json::Value m : env)
+            if (const auto w = json::word_of(m)) ::setenv(std::string(m.key()).c_str(), w->c_str(), 1);
     } else if (env.is_array()) {
         for (size_t i = 0; i < env.size(); ++i) {
             const std::string e(env.at(i).str());

@@ -1,6 +1,7 @@
 #include "vscode.hpp"
 
 #include <cstdlib>
+#include <optional>
 
 #include "fsio.hpp"
 #include "json.hpp"
@@ -68,9 +69,10 @@ std::string read_text(const std::string& path) {
     return text;
 }
 
-// A path written in the file: whole (from the folder when it is not).
+// A path written in the file: whole (from the folder when it is not, as
+// the file in front's own path is).
 std::string whole(const std::string& root, const std::string& p) {
-    if (p.empty() || p.starts_with('/') || is_remote(p)) return p;
+    if (p.empty() || p.starts_with('/') || p.starts_with("${file}") || p.starts_with("${fileDirname}") || is_remote(p)) return p;
     return root + "/" + p;
 }
 
@@ -79,18 +81,22 @@ std::string args_of(const json::Value& a, const Vars& v) {
     if (a.is_string()) return v.expand(a.str());
     std::string out;
     for (const json::Value w : a) {
-        const std::string_view word = w.is_string() ? w.str() : w["value"].str();
-        out += (out.empty() ? "" : " ") + sh_word(v.expand(word));
+        const std::optional<std::string> word = json::word_of(w.is_object() ? w["value"] : w);
+        if (word) out += (out.empty() ? "" : " ") + sh_word(v.expand(*word));
+        else if (v.missing && v.missing->empty()) *v.missing = "one of its args is no text, number, true or false";
     }
     return out;
 }
 
+// Variables: an object, or cppdbg's list ([{name, value}]). One that is null
+// is not set (VS Code takes it away).
 void env_of(const json::Value& e, const Vars& v, std::vector<std::string>* out) {
-    if (e.is_array()) {  // (cppdbg's: [{name, value}])
-        for (const json::Value x : e) out->push_back(std::string(x["name"].str()) + "=" + v.expand(x["value"].str()));
-        return;
+    for (const json::Value x : e) {
+        const std::string name(e.is_array() ? x["name"].str() : x.key());
+        const json::Value value = e.is_array() ? x["value"] : x;
+        if (const std::optional<std::string> word = json::word_of(value)) out->push_back(name + "=" + v.expand(*word));
+        else if (value.type() != json::Type::Null && v.missing && v.missing->empty()) *v.missing = "its env " + name + " is no text, number, true or false";
     }
-    for (const json::Value x : e) out->push_back(std::string(x.key()) + "=" + v.expand(x.str()));
 }
 
 // What a background task prints once it is ready: its problem matcher's

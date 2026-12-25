@@ -143,6 +143,7 @@ private:
     void run_hardware(std::vector<std::string> ids, std::vector<std::string> after, u32 times);  // (then the tests `after`)
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
+    void row_open(u32 row);  // (Enter, a double click)
     std::vector<size_t> meant(bool in_tab);
     i64 property_meant(bool in_tab);  // (the test whose failing case is meant; -1: none, and said)
     static bool plugins_write(const std::string& dir);

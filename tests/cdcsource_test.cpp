@@ -216,7 +216,23 @@ static void waivers() {
     check("waivers: read back", why(cdc_waivers(two).find(true, "a.r", "u_pll.clk")) + ", " + std::to_string(cdc_waivers(two).list.size()) + ", " + std::to_string(cdc_waivers(two).wrong.size()), "5 slow, 2, 0");
 }
 
+// A module's inputs as a top's: what each has bits of, by its parameters' defaults.
+static void port_bits() {
+    const HdlIndex ix = hdl_index({{"/p/m.sv", R"(module m #(parameter int W = 8, parameter D = 1 << 4, localparam A = $clog2(D)) (
+  input logic clk, input logic [W-1:0] data, input wire [A-1:0] addr, input logic [3:0][W-1:0] many,
+  input logic [31:0] fixed, input state_t st, input logic [K-1:0] unknown, input logic list [0:3], output logic q);
+endmodule)"}});
+    std::string got;
+    for (const HdlPort& p : ix.modules.at("m").ports)
+        if (const auto n = hdl_port_bits(ix.modules.at("m"), p)) got += p.name + " " + std::to_string(*n) + ", ";
+        else got += p.name + " ?, ";
+    check("ports' bits", got, "clk 1, data 8, addr 4, many 32, fixed 32, st ?, unknown ?, list ?, q 1, ");
+    const HdlIndex loop = hdl_index({{"/p/l.sv", "module l #(parameter A = B, parameter B = A) (input logic [A:0] x);\nendmodule\n"}});
+    check("two that name each other", hdl_port_bits(loop.modules.at("l"), loop.modules.at("l").ports.at(0)) ? "known" : "?", "?");
+}
+
 int main() {
+    port_bits();
     bits();
     buses();
     clocks();

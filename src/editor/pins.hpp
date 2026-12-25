@@ -35,6 +35,15 @@ bool pins_constraint_file(std::string_view path);
 // The settings a constraint file's text makes (`path` says its kind).
 std::vector<PinSetting> pins_read(std::string_view path, std::string_view text);
 
+// The clocks an XDC or SDC makes with create_clock: each one's name (-name,
+// else the first port or net it is on), and its period in ns (0: not a
+// number as written).
+struct PinClock {
+    std::string name;
+    double period = 0;
+};
+std::vector<PinClock> pins_clocks(std::string_view text);
+
 // A top-level port's bit: its name as the constraints write it ("led[3]", or "clk").
 struct PinPort {
     std::string name, dir;  // dir: "input", "output", "inout"

@@ -1011,8 +1011,9 @@ The windows:
     server's lenses on its line, and its fixes as buttons; who changed its
     lines last (a click shows the commit), and their history.
   - A pin or clock of a CubeMX project, an HDL module and its ports, a
-    peripheral's registers, and, while the board is stopped, a register's
-    value and each of its fields.
+    peripheral's registers (as the SVD the run configuration names has
+    them; without one, an STM32H7's from blit's own table), and, while the
+    board is stopped, a register's value and each of its fields.
   - Of the file: how it is compiled (its context for a header, the
     standard, optimisation, target, sanitizers, defines, include folders,
     its parse time, how many of the project's files include it). In
@@ -1985,7 +1986,10 @@ over those before:
 - the [run configuration](build-and-test.md#run-configurations) the Run button runs: its
   `env`, with its `envFile`, `blit.opt.terminal.env_run`.
 
-Each is on, and `= false` in Settings leaves it out. Tasks and runs started
+Each is on, and `= false` in Settings leaves it out. The last three, as
+`.blit/env`, come from the folder's own files, so they wait until the folder
+is [trusted](plugins.md#trusting-a-folder): the first terminal opened before
+that says which it has not. Tasks and runs started
 in a terminal have the project's environment and their own, as before.
 
 ### Copy mode
