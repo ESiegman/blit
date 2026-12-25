@@ -133,8 +133,13 @@ bool StateMachine::ignores(int state, const std::string& event) const {
 // them (flowchart.cpp's parse_state): an end's id has its scope's number.
 bool statemachine_read(std::string_view source, StateMachine* out, std::string* err, SmLabels labels) {
     *out = {};
-    std::vector<DiagramLine> st = diagram_lines(source);
-    for (DiagramLine& l : st) l.text = std::string(diagram_trim(l.text));
+    std::vector<DiagramLine> st;
+    bool noted = false;
+    for (const DiagramLine& l : diagram_lines(source)) {
+        std::vector<std::string> parts;
+        diagram_split(l.text, &noted, &parts);
+        for (std::string& p : parts) st.push_back({l.no, std::move(p)});
+    }
     if (st.empty() || !diagram_lower(st[0].text).starts_with("statediagram")) {
         *err = "not a state diagram (stateDiagram-v2)";
         return false;

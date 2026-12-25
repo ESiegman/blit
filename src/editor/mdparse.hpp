@@ -57,6 +57,25 @@ struct MdRefs {
     bool scripts_apart = false;  // raised and lowered text (and a footnote's mark) says so in `raise`, not in Unicode's characters for it
 };
 
+// A link's address, of what its brackets hold: <address>, or the address and
+// a "title" after a space. A space with no title after it is in the address
+// (a page of blit's own links a file by its path).
+inline std::string_view md_address(std::string_view inside) {
+    const auto trimmed = [](std::string_view s) {
+        while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
+        while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
+        return s;
+    };
+    inside = trimmed(inside);
+    if (inside.starts_with('<')) return inside.substr(1, std::min(inside.find('>'), inside.size()) - 1);
+    for (size_t at = inside.find_first_of(" \t"); at != std::string_view::npos; at = inside.find_first_of(" \t", at + 1)) {
+        const std::string_view title = trimmed(inside.substr(at));
+        const char open = title.front(), close = open == '(' ? ')' : open;
+        if ((open == '"' || open == '\'' || open == '(') && title.size() > 1 && title.back() == close) return trimmed(inside.substr(0, at));
+    }
+    return inside;
+}
+
 struct MdBlock {
     enum Kind { kPara, kHeading, kCode, kQuote, kList, kItem, kTable, kRule, kHtml, kNote, kMath, kTerm } kind = kPara;  // (kNote: a footnote's text, its label in `info`; kMath: display math's TeX; kTerm: a term, its definitions its kids)
     u32 line = 0;

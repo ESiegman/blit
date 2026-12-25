@@ -175,6 +175,10 @@ int main() {
     check("its state never reached, no more", found(hdl), "5 LOST is never reached");
     check("a condition typed", sent(hdl, "start, n == 3'd7"), "IDLE");
 
+    // Statements that ; separates, as the drawing reads them; a character's code is not cut, nor a note.
+    const StateMachine semi = machine("stateDiagram-v2\n[*] --> A; A --> B : go; B --> A : back#59; now\nnote right of A\n one; two\nend note\n");
+    check("statements on one line", std::to_string(semi.states.size()) + " " + std::to_string(semi.edges.size()) + " " + sent(semi, "go"), "2 3 B");
+
     // Not one.
     StateMachine none;
     check("a flowchart is not one", std::to_string(statemachine_read("flowchart TD\nA-->B\n", &none, &err)) + err, "0not a state diagram (stateDiagram-v2)");

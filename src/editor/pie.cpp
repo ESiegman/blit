@@ -19,12 +19,6 @@ struct Slice {
     DiagramColour colour;
 };
 
-// The text that reads on a colour: dark on a light one, light on a dark one.
-DiagramColour text_on(DiagramColour c) {
-    const float lum = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
-    return lum > 0.55f ? DiagramColour{0.1f, 0.1f, 0.12f, 1} : DiagramColour{0.97f, 0.97f, 0.98f, 1};
-}
-
 std::string percent(double share) {
     char buf[32];
     const double pct = share * 100;
@@ -228,7 +222,7 @@ bool pie_layout(const std::vector<std::string>& st, const DiagramStyle& style, D
         const float fx = std::fabs(tx - cx) + tw / 2, fy = std::fabs(ty - cy) + th / 2;
         if (drawn > 1 && (sweep * lr < std::sqrt(tw * tw + th * th) + 4 * u || sweep < 0.3)) continue;
         if (std::sqrt(fx * fx + fy * fy) > r - 2 * u) continue;
-        text_at(pct, tx, ty - th / 2, size, text_on(s.colour), 1, true);
+        text_at(pct, tx, ty - th / 2, size, diagram_ink_on(s.colour), 1, true);
         if (geo) geo->boxes.push_back({"label", "share:" + std::to_string(k + 1), tx - tw / 2, ty - th / 2, tw, th});
     }
     if (geo) geo->boxes.push_back({"cluster", "pie", cx - r, cy - r, 2 * r, 2 * r});

@@ -3281,6 +3281,46 @@ void diagram_test() {
         check(diagram_make("classDiagram\n A <|-- B\n what is this\n", st, &d, &err) == kDiagramError && err.starts_with("line 3"), "diagram: a class diagram's unknown line");
         check(diagram_make("erDiagram\n A ||--o{ B : x\n A ||--o< B : y\n", st, &d, &err) == kDiagramError && err.starts_with("line 3"), "diagram: an ER diagram's mistake, with its line");
         check(diagram_make("erDiagram\n A {\n string\n }\n", st, &d, &err) == kDiagramError && err.starts_with("line 3"), "diagram: an attribute wants a type and a name");
+        // What a drawing says, in its order.
+        const auto said = [&](const std::string& src) {
+            std::string out;
+            if (diagram_make(src, st, &d, &err) != kDiagramDrawn) return "not drawn: " + err;
+            for (const DiagramItem& it : d.items)
+                if (it.kind == DiagramItem::kText) out += (out.empty() ? "" : "|") + it.text;
+            return out;
+        };
+        const std::string typed = said("classDiagram\n class A {\n +getName() : String\n +getAge() int\n +run()$ : void\n }\n");
+        check(typed.find("+getName() : String") != std::string::npos && typed.find("+getAge() : int") != std::string::npos && typed.find(": :") == std::string::npos, "diagram: a method's type, its colon written or not: " + typed);
+        check(said("classDiagram\n `Shape A` <|-- Duck\n Duck <|-- `Shape B`\n `Shape A` : +int sides\n").find("Shape A") != std::string::npos, "diagram: a class's name in backticks, a space in it, on either side: " + err);
+        {
+            const auto filled = [&](const std::string& src, float r) {
+                int n = 0;
+                if (diagram_make(src, st, &d, &err) != kDiagramDrawn) return -1;
+                for (const DiagramItem& it : d.items) n += it.kind == DiagramItem::kShape && it.fill.a > 0.9f && std::fabs(it.fill.r - r) < 0.001f && std::fabs(it.fill.g - 1 / 255.f) < 0.001f;
+                return n;
+            };
+            const std::string er = "erDiagram\n \"Order Line\" ||--|| B : x\n classDef hot fill:#7b0105\n class ";
+            const int one = filled(er + "B hot\n", 123 / 255.f);
+            check(one > 0 && filled(er + "\"Order Line\" hot\n", 123 / 255.f) == one && filled(er + "\"Order Line\",B hot\n", 123 / 255.f) == 2 * one, "diagram: an ER diagram's class for a quoted name");
+        }
+        // ; between statements, but not one that ends a character's code or a style's colour.
+        check(said("stateDiagram-v2\n A --> B : go; B --> C\n classDef hot fill:#990000;\n class C hot;\n") == said("stateDiagram-v2\n A --> B : go\n B --> C\n"), "diagram: a state diagram's statements on one line");
+        const std::string seq = said("sequenceDiagram\n A->>B: one #59; #quot;two#quot;; B->>A: three\n");
+        check(seq.find("one ; \"two\"") != std::string::npos && seq.find("three") != std::string::npos && seq.find("->>") == std::string::npos, "diagram: a sequence diagram's: " + seq);
+        // Every left with every right of an & line: too many are refused before they are made.
+        {
+            std::string many = "graph TD\n a0";
+            for (int k = 1; k < 3000; ++k) many += " & a" + std::to_string(k);
+            many += " --> b0";
+            for (int k = 1; k < 1500; ++k) many += " & b" + std::to_string(k);
+            const u64 began = now_ns();
+            check(diagram_make(many + "\n", st, &d, &err) == kDiagramError && err == "line 2: too large to draw" && now_ns() - began < 1'000'000'000ull, "diagram: a line of & with too many edges: " + err);
+        }
+        // The ink on a fill: the one that reads better.
+        {
+            const auto dark_on = [](float r, float g, float b) { return diagram_ink_on({r, g, b, 1}).r < 0.5f; };
+            check(dark_on(0, 0.9f, 0) && dark_on(1, 1, 1) && dark_on(1, 0.65f, 0) && !dark_on(0, 0, 0) && !dark_on(0.1f, 0.2f, 0.7f) && !dark_on(0.6f, 0, 0), "diagram: dark ink on a light or bright fill, light on a dark one");
+        }
         // Several loops on one class, each its own (they were all one curve,
         // their labels one over another), half on each side; on a flowchart's
         // node too.
@@ -3783,6 +3823,12 @@ void plans_test() {
     };
     check(axis("%H:%M:%S", "2024-01-01 09:00:00", "10s").find("09:00:05") != std::string::npos, "plans: an axis of seconds: " + axis("%H:%M:%S", "2024-01-01 09:00:00", "10s"));
     check(axis("%Y-%m-%d", "2024-01-01 09:00:00", "2h") == "2024-01-01", "plans: a chart within a day by its date: " + axis("%Y-%m-%d", "2024-01-01 09:00:00", "2h"));
+    {
+        Drawing d;
+        std::string err;
+        check(diagram_make("gantt\n dateFormat YYYY-MM-DD\n excludes weekends, 2024-01-05\n A :a, 2024-01-01, 3d\n", st, &d, &err) == kDiagramDrawn, "plans: days left out: " + err);
+        check(diagram_make("gantt\n dateFormat YYYY-MM-DD\n excludes weekends 2024-13-05\n A :a, 2024-01-01, 3d\n", st, &d, &err) == kDiagramError && err.starts_with("line 3") && err.find("2024-13-05") != std::string::npos, "plans: a date mistyped in excludes, with its line: " + err);
+    }
     // A mindmap 2,000 deep (each node the one before's child) laid out on a
     // thread with a small stack: not by recursion.
     {

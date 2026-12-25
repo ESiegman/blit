@@ -22,6 +22,9 @@ import json
 import struct
 import subprocess
 import sys
+import time
+
+import drive
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -494,6 +497,14 @@ def test_markups(t):
     rst = t.write("x.rst", "Title\n=====\n\nSome *text*.\n")
     got = [l for l in t.once(PREVIEW + ";settle;frame;tabsdump;markupdump", rst, env=env) if not l.startswith(("[", "blit: "))]
     t.check("reStructuredText through docutils (rst2html), into the Docs tab", got[-2:], ["Docs: From rst", "markup: rst2html5"])
+    # Quitting while one is being read: at once, its program stopped.
+    t.write("slow/rst2html5", "#!/bin/sh\n: >%s\nexec sleep 60\n" % t.path("reading"), 0o755)
+    b = t.blit(rst, env=dict(env, PATH=t.path("slow") + ":/usr/bin:/bin"))
+    b(PREVIEW + ";frame")
+    drive.wait_for(lambda: os.path.exists(t.path("reading")))
+    began = time.monotonic()
+    b.close()
+    t.check("gone within a few seconds, as it should be", [time.monotonic() - began < 20, b.proc.returncode], [True, 0])
     org = t.write("x.org", "* A heading\n")
     got = [l for l in t.once(PREVIEW + ";settle;frame;tabsdump;markupdump", org, env=env) if not l.startswith(("[", "blit: "))]
     t.check("Org through pandoc", got[-2:], ["Docs: pandoc -f org -t html5 -s", "markup: pandoc"])

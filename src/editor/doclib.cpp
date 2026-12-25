@@ -21,7 +21,7 @@ namespace blit {
 
 namespace {
 
-constexpr int kSchema = 3;  // (3: made again, for those that had pages under another's name)
+constexpr int kSchema = 4;  // (3 was to make it again, for those that had pages under another's name, and dropped nothing)
 constexpr size_t kMostFiles = 20'000;
 constexpr int kDeepest = 8;
 constexpr u64 kLargestPdf = u64{1} << 30;
@@ -192,16 +192,28 @@ void DocLibrary::index(std::stop_token stop, const std::vector<std::string>& fol
         return;
     }
     exec(db, "PRAGMA journal_mode=WAL");
+    i64 schema = kSchema;
     {
         Stmt v(db, "PRAGMA user_version");
-        if (v.row() && v.coln(0) != kSchema) exec(db, "DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS pages");
+        if (v.row()) schema = v.coln(0);
     }
+    if (schema != kSchema) exec(db, "DROP TABLE IF EXISTS docs; DROP TABLE IF EXISTS pages");  // (once nothing reads it: SQLite drops no table then)
     exec(db, "CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, path TEXT UNIQUE, name TEXT, size INTEGER, mtime INTEGER, npages INTEGER);"
              "CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(text, doc UNINDEXED, page UNINDEXED);");
     exec(db, ("PRAGMA user_version=" + std::to_string(kSchema)).c_str());
 
     std::vector<Found> found;
-    for (const std::string& f : folders) walk(std::filesystem::path(f).lexically_normal().string(), 0, found, stop);
+    std::vector<std::string> away;  // (folders not there now, a drive not plugged in: what is known of them is kept)
+    for (const std::string& f : folders) {
+        std::string at = std::filesystem::path(f).lexically_normal().string();
+        struct stat st{};
+        if (::stat(at.c_str(), &st) == 0) walk(at, 0, found, stop);
+        else if (!is_pdf(at)) away.push_back(at + (at.ends_with('/') ? "" : "/"));  // (a file named itself: gone)
+    }
+    if (stop.stop_requested()) {  // (not all looked through: nothing is known to be gone)
+        sqlite3_close(db);
+        return;
+    }
     // (A folder inside another of them, or named twice: each file once.)
     std::ranges::stable_sort(found, {}, &Found::path);
     found.erase(std::ranges::unique(found, {}, &Found::path).begin(), found.end());
@@ -215,7 +227,7 @@ void DocLibrary::index(std::stop_token stop, const std::vector<std::string>& fol
     std::map<std::string, bool> there;
     for (const Found& f : found) there[f.path] = true;
     for (const auto& [path, id] : ids) {
-        if (there.count(path)) continue;
+        if (there.count(path) || std::ranges::any_of(away, [&](const std::string& f) { return (path + "/").starts_with(f); })) continue;
         exec(db, "BEGIN");
         Stmt(db, "DELETE FROM pages WHERE doc = ?").num(1, id).done();
         Stmt(db, "DELETE FROM docs WHERE id = ?").num(1, id).done();
@@ -384,7 +396,7 @@ std::vector<DocLibrary::Hit> DocLibraryReader::search(const std::string& words, 
 std::vector<DocLibrary::Hit> DocLibrary::name(const std::string& word, size_t most) const {
     std::vector<Hit> out;
     if (word.empty() || word.find('"') != std::string::npos) return out;
-    Stmt s(reader().db(), "SELECT d.path, d.name, p.page, p.text, rank FROM pages p JOIN docs d ON d.id = p.doc WHERE pages MATCH ? ORDER BY rank LIMIT 200");
+    Stmt s(reader().db(), "SELECT d.path, d.name, p.page, p.text, rank FROM pages p JOIN docs d ON d.id = p.doc WHERE pages MATCH ?");  // (every page with it: a section's page may say its name once)
     if (!s) return out;
     s.text(1, "\"" + word + "\"");
     struct Scored {

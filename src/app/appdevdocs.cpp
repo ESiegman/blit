@@ -201,7 +201,7 @@ void DevDocsFeature::done() {
             std::vector<std::string> items;
             for (const json::Value s : doc.root()) {
                 const std::string slug(s["slug"].str()), name(s["name"].str()), version(s["version"].str());
-                if (slug.empty()) continue;
+                if (slug.empty() || slug == "." || slug == ".." || slug.find('/') != std::string::npos) continue;  // (it names a folder of the cache)
                 const i64 bytes = s["db_size"].integer();
                 choices.push_back({slug, name + (version.empty() ? "" : " " + version)});
                 items.push_back(choices.back().name + (bytes > 0 ? "  \xC2\xB7 " + std::to_string((bytes + (1 << 19)) >> 20) + " MB" : std::string()) +

@@ -44,6 +44,8 @@
 #include <mutex>
 #include <thread>
 
+#include "casemap.hpp"
+#include "keymap.hpp"
 #include "strutil.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
@@ -141,6 +143,20 @@ struct PdfText {
 
 namespace {
 
+// In small letters, each character where it was (one whose small letter takes
+// another number of bytes is left).
+void fold_case(std::string& s) {
+    for (size_t i = 0; i < s.size();) {
+        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + i, s.size() - i);
+        if (const u32 low = case_lower(d.cp); low != d.cp) {
+            std::string small;
+            append_utf8(&small, low);
+            if (small.size() == d.len) s.replace(i, d.len, small);
+        }
+        i += d.len;
+    }
+}
+
 std::shared_ptr<const PdfText> take_text(BlitPdfText& t) {
     auto out = std::make_shared<PdfText>();
     const size_t n = static_cast<size_t>(std::max(0, t.count));
@@ -148,7 +164,7 @@ std::shared_ptr<const PdfText> take_text(BlitPdfText& t) {
     if (t.at) out->at.assign(t.at, t.at + n + 1);
     else out->at.assign(1, 0);
     out->folded = out->text;
-    for (char& c : out->folded) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    fold_case(out->folded);
     if (t.box && t.line && t.line_box && t.lines > 0) {
         out->box.assign(t.box, t.box + n * 4);
         out->line.assign(t.line, t.line + n);
@@ -347,9 +363,15 @@ struct PdfTabs::Impl {
         const u64 until = now_ns() + kFindSliceNs;
         const int n = blit_pdf_pages(job.file->pdf);
         std::string what = job.what;
-        if (!job.exact)
-            for (char& c : what) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        auto word_byte = [](const std::string& s, size_t at) { return at < s.size() && (std::isalnum(static_cast<unsigned char>(s[at])) || s[at] == '_' || (static_cast<unsigned char>(s[at]) & 0x80)); };
+        if (!job.exact) fold_case(what);
+        // Whether a word goes on past a byte of the text: a letter each side of it.
+        auto inside = [](const std::string& s, size_t at) {
+            if (at == 0 || at >= s.size()) return false;
+            size_t before = at - 1;
+            while (before > 0 && at - before < 4 && is_cont(static_cast<u8>(s[before]))) --before;
+            const auto letter = [&](size_t i) { return word_class(decode_utf8(reinterpret_cast<const u8*>(s.data()) + i, s.size() - i).cp) >= 2; };
+            return letter(before) && letter(at);
+        };
         auto add = [&](const PdfText& t, size_t b, size_t e) {
             if (e <= b) return;
             const u32 from = t.char_at(b), to = t.char_at(e - 1) + 1;
@@ -367,7 +389,7 @@ struct PdfTabs::Impl {
             } else {
                 const std::string& hay = job.exact ? t.text : t.folded;
                 for (size_t b = hay.find(what); b != std::string::npos && job.found.size() < kMostFound; b = hay.find(what, b + std::max<size_t>(1, what.size()))) {
-                    if (job.word && ((b > 0 && word_byte(hay, b - 1) && word_byte(hay, b)) || (word_byte(hay, b + what.size()) && word_byte(hay, b + what.size() - 1)))) continue;
+                    if (job.word && (inside(hay, b) || inside(hay, b + what.size()))) continue;
                     add(t, b, b + what.size());
                 }
             }
@@ -649,6 +671,7 @@ struct PdfView {
     std::vector<PdfHeading> outline;
     bool outline_open = false;
     u32 outline_top = 0;
+    float outline_rest = 0;  // (scrolled by less than a row so far)
     int outline_pick = -1;  // (the entry the keyboard is on while it shows: j and k, Enter there)
     // Where the view was before each jump (a page gone to, a link, an
     // outline's entry): Ctrl-O goes back through them, Ctrl-I forward.
@@ -1022,6 +1045,7 @@ void PdfTabs::sync(std::span<PdfView* const> all) {
         } else if (v && d.job.kind == PdfJob::kOutline) {
             v->outline = std::move(d.outline);
             v->outline_top = 0;
+            v->outline_pick = std::min(v->outline_pick, static_cast<int>(v->outline.size()) - 1);  // (the file read again: it may have fewer)
         }
         blit_picture_free(&d.pic);
         m.host.redraw();
@@ -1920,7 +1944,10 @@ move:
 void PdfTabs::wheel(PdfView& v, const SDL_MouseWheelEvent& w, float mx, float my, SDL_Keymod mod) {
     if (v.state != PdfView::kReady || v.locked) return;
     if (v.ow > 0 && mx < v.ox + v.ow) {
-        const int step = static_cast<int>(-w.y * (w.y != std::floor(w.y) ? 1 : 3));
+        const bool precise = w.y != std::floor(w.y);
+        v.outline_rest = precise ? v.outline_rest - w.y : 0;  // (a trackpad's small steps add up to a row)
+        const int step = precise ? static_cast<int>(v.outline_rest) : static_cast<int>(-w.y * 3);
+        if (precise) v.outline_rest -= static_cast<float>(step);
         v.outline_top = static_cast<u32>(std::max<i64>(0, static_cast<i64>(v.outline_top) + step));
     } else if (PdfView& at = v.under(mx); mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL)) {
         at.zoom_to(at.scale * std::pow(1.1, w.y), mx, my);

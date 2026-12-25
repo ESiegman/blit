@@ -23,8 +23,8 @@ import drive
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = true\n"
 
 
-def pdf(path, pages):
-    """A PDF of these pages, each a list of lines."""
+def pdf(path, pages, outline=()):
+    """A PDF of these pages, each a list of lines; its outline's entries, each a name and its page."""
     objs = []
 
     def add(body):
@@ -39,7 +39,13 @@ def pdf(path, pages):
         contents = add(b"<< /Length %d >>\nstream\n" % len(text) + text + b"\nendstream")
         kids.append(add(b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R >>" % (pages_at, font, contents)))
     assert add(b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % k for k in kids) + b"] /Count %d >>" % len(kids)) == pages_at
-    catalog = add(b"<< /Type /Catalog /Pages %d 0 R >>" % pages_at)
+    if outline:
+        top = len(objs) + 1
+        add(b"<< /Type /Outlines /First %d 0 R /Last %d 0 R /Count %d >>" % (top + 1, top + len(outline), len(outline)))
+        for k, (name, page) in enumerate(outline):
+            beside = (b"/Prev %d 0 R " % (top + k) if k else b"") + (b"/Next %d 0 R " % (top + k + 2) if k + 1 < len(outline) else b"")
+            add(b"<< /Title (%s) /Parent %d 0 R %s/Dest [%d 0 R /XYZ 0 792 0] >>" % (name.encode("latin-1"), top, beside, kids[page]))
+    catalog = add(b"<< /Type /Catalog /Pages %d 0 R %s>>" % (pages_at, b"/Outlines %d 0 R " % top if outline else b""))
     out = b"%PDF-1.4\n"
     at = []
     for i, body in enumerate(objs):
@@ -117,6 +123,85 @@ def test_folders_in_one_another(t):
     got = lines(t.once("librarywait;librarydump:status;librarydump:docs;librarydump:find:usart2;librarydump:find:rm0090"), "library ")
     t.check("each once", got[:2], ["2 documents, 6 pages", "DS8626 2 | RM0090_rev19 4"])
     t.check("the pages under their own names", [sorted(re.findall(r"(\S+ p\d+):", g)) for g in got[2:]], [["DS8626 p2", "RM0090_rev19 p4"], ["RM0090_rev19 p1"]])
+
+
+def test_a_folder_away(t):
+    # A folder that is not there now (a drive not plugged in): what the index
+    # has of it is kept, and nothing read again when it is back; one no
+    # longer in docs.pdfs goes out of the index.
+    d = setup(t)
+    t.once("librarywait")
+    os.rename(d, d + "-away")
+    t.check("away: kept", lines(t.once("librarywait;librarydump:docs;librarydump:find:electr"), "library ")[0], "DS8626 2 | RM0090_rev19 4")
+    os.rename(d + "-away", d)
+    t.write("bin/pdftotext", "#!/bin/sh\n: >>%s\nexit 1\n" % t.path("asked"), 0o755)
+    out = t.once("librarywait;librarydump:docs", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]})
+    t.check("back: as it was, no file read again", lines(out, "library ") + [os.path.exists(t.path("asked"))], ["DS8626 2 | RM0090_rev19 4", False])
+    os.remove(os.path.join(d, "RM0090_rev19.pdf"))
+    t.check("a file gone from a folder that is there: out", lines(t.once("librarywait;librarydump:docs"), "library "), ["DS8626 2"])
+    os.makedirs(t.path("other"))
+    t.init(INIT + 'blit.opt.docs.pdfs = { "%s" }\n' % t.path("other"))
+    t.check("a folder no longer named: out", lines(t.once("librarywait;librarydump:status"), "library "), ["0 documents, 0 pages"])
+
+
+def test_an_older_index(t):
+    # An index of an older version of blit is made again, its tables with it.
+    import sqlite3
+    setup(t)
+    t.once("librarywait")
+    found = [os.path.join(at, f) for at, _, files in os.walk(t.dir) for f in files if f.endswith((".db", ".sqlite")) and b"fts5(text, doc" in open(os.path.join(at, f), "rb").read()]
+    t.check("the index found", len(found), 1)
+    db = sqlite3.connect(found[0])
+    db.execute("UPDATE docs SET name = 'OLD'")
+    db.execute("PRAGMA user_version = 1")
+    db.commit()
+    db.close()
+    t.check("made again", lines(t.once("librarywait;librarydump:docs"), "library "), ["DS8626 2 | RM0090_rev19 4"])
+
+
+def test_a_section_among_many_pages(t):
+    # The page that is a register's section is found first though it says its
+    # name once, in a long text, and hundreds of pages say it more.
+    d = setup(t)
+    busy = ["RCC_CFGR RCC_CFGR RCC_CFGR"]
+    pdf(os.path.join(d, "BIG.pdf"), [busy] * 260 + [["6.3.3 RCC clock configuration register (RCC_CFGR)"] + ["Bits %d are kept at their reset value and other words follow here" % k for k in range(40)]] + [busy] * 20)
+    t.check("its section", lines(t.once("librarywait;librarydump:name:RCC_CFGR"), "library ")[-1].split(" | ")[0], "BIG p261")
+
+
+def test_finding_in_a_pdf(t):
+    # Find in a PDF: any letter's case is the same (not A to Z's alone), and
+    # a whole word is one beside a dash or a curly quote (WinAnsi's 0x97,
+    # 0x93, 0x94), not a part of a word with accents.
+    d = setup(t)
+    pdf(os.path.join(d, "words.pdf"), [["\xc9lan vital", "one\x97word\x97more", "\x93word\x94", "wordy \xe9word word\xe9"]])
+
+    def found(script):
+        out = [l for l in t.once("frame;pdfwait;frame;pdfwait;key:cmd+f;%s;pdfwait;pdfdump" % script, os.path.join(d, "words.pdf")) if l.startswith("words.pdf: ")]
+        m = re.search(r": ([^:]*)$", out[-1]) if out else None
+        return [at for at in m.group(1).split() if at != "none"] if m else out
+    t.check("a small letter finds its capital", len(found("text:\xe9lan")), 1)
+    t.check("a capital finds its small letter", len(found("text:\xc9WORD")), 1)
+    t.check("anywhere", len(found("text:word")), 5)
+    t.check("whole words", len(found("text:word;key:alt+w")), 2)
+
+
+def test_an_outline_that_changes(t):
+    # The outline open on its last entry and the file written again with
+    # fewer: Enter goes to the last there is. A trackpad's small steps over
+    # it add up to rows.
+    d = setup(t)
+    f = os.path.join(d, "book.pdf")
+    pdf(f, [["one"], ["two"], ["three"]], [("Chapter %d" % k, k % 3) for k in range(90)])
+    fewer = t.path("fewer.pdf")
+    pdf(fewer, [["one"], ["two"]], [("First", 0), ("Second", 1)])
+    picked = lambda out: [re.findall(r">\s*(.*?) \(page", l) for l in out if "(page " in l and l.startswith(("+", "Chapter", "First", ">"))]
+    out = t.once("frame;pdfwait;frame;pdfwait;key:o;frame;%spdfoutline;lua:blit.fs.write('%s', blit.fs.read('%s'));reload;pdfwait;frame;pdfwait;frame;pdfoutline;key:Return;frame;pdfwait;pdfdump" % ("key:j;" * 89, f, fewer), f)
+    t.check("the last, then the last of fewer", picked(out), [["Chapter 89"], ["Second"]])
+    t.check("Enter: there", [re.search(r"page \d+", l).group(0) for l in out if l.startswith("book.pdf: ")][-1:], ["page 2"])
+    pdf(f, [["one"], ["two"], ["three"]], [("Chapter %d" % k, k % 3) for k in range(90)])
+    row = lambda wheel: picked(t.once("frame;pdfwait;frame;pdfwait;key:o;frame;mouse:60,150;%sframe;click:60,150;frame;pdfoutline" % wheel, f))[-1][0]
+    at = int(row("").split()[1])
+    t.check("five steps of 0.4 of a row: two rows", int(row("wheel:-0.4;" * 5).split()[1]) - at, 2)
 
 
 def test_quitting_while_reading(t):

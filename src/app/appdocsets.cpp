@@ -299,6 +299,7 @@ const Markup* markup_of(const std::string& path) {
 struct DocsetsFeature::MarkupUi {
     struct Done {
         std::string title, url, html, why, engine;
+        std::thread::id by;  // (its worker, done but for ending)
     };
     std::mutex mu;
     std::vector<Done> done;
@@ -308,13 +309,17 @@ struct DocsetsFeature::MarkupUi {
 
 bool DocsetsFeature::is_markup_path(const std::string& path) { return markup_of(path) != nullptr; }
 
+DocsetsFeature::DocsetsFeature(BufferAccess& docs, PanelHost& panels, Status& status, TaskRunner& tasks) : docs_(docs), panels_(panels), status_(status), tasks_(tasks) {}
+// (Its workers, which use it, are stopped and joined as it goes.)
+DocsetsFeature::~DocsetsFeature() = default;
+
 // A markup file (the one in front) read through its program into the Docs tab.
 void DocsetsFeature::markup_open() {
     const Doc& d = *docs_.front_doc();
     const Markup* m = markup_of(d.ed.path);
     if (!m) return status_.notify("Not a markup blit reads through another program", 1);
-    if (!markup_ui_) markup_ui_ = std::make_shared<MarkupUi>();
-    std::shared_ptr<MarkupUi> ui = markup_ui_;
+    if (!markup_ui_) markup_ui_ = std::make_unique<MarkupUi>();
+    const std::unique_ptr<MarkupUi>& ui = markup_ui_;
     std::string host, there;
     if (is_remote(d.ed.path)) split_remote(d.ed.path, &host, &there);
     const std::string leaf = d.ed.path.substr(d.ed.path.find_last_of('/') + 1);
@@ -322,10 +327,9 @@ void DocsetsFeature::markup_open() {
     std::string text = d.ed.buf.text(0, d.ed.buf.size());
     ++ui->working;
     status_.notify("Reading " + leaf + "\xE2\x80\xA6");
-    std::erase_if(ui->workers, [](std::jthread& th) { return !th.joinable(); });
-    ui->workers.emplace_back([ui, host, leaf, url, text = std::move(text), m](std::stop_token stop) {
+    ui->workers.emplace_back([ui = ui.get(), host, leaf, url, text = std::move(text), m](std::stop_token stop) {
         MarkupUi::Done done;
-        done.title = leaf, done.url = url;
+        done.title = leaf, done.url = url, done.by = std::this_thread::get_id();
         std::string err, why;
         int code = 0;
         if (!engine_capture(host, {"/bin/sh", "-c", m->script}, text, 60'000, stop, &done.html, &err, &code, &why)) done.why = why;
@@ -358,6 +362,7 @@ void DocsetsFeature::markup_done() {
     }
     for (MarkupUi::Done& x : done) {
         ui.working = ui.working ? ui.working - 1 : 0;
+        std::erase_if(ui.workers, [&](const std::jthread& th) { return th.get_id() == x.by; });  // (joined: it is at its end)
         status_.unnotify("Reading " + x.title + "\xE2\x80\xA6");
         if (!x.why.empty()) {
             status_.notify(x.title + ": " + x.why, 1);
@@ -367,7 +372,6 @@ void DocsetsFeature::markup_done() {
         const HtmlDoc h = html_read(x.html, x.url);
         panels_.open_page(h.title.empty() ? x.title : h.title, h.markdown, x.url);
     }
-    std::erase_if(ui.workers, [](std::jthread& th) { return !th.joinable(); });
 }
 
 }  // namespace blit
