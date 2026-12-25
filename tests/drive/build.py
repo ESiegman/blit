@@ -1558,3 +1558,42 @@ def test_run_has_the_projects_python(t):
     run(t, P, "buildsettle;buildrun;buildwait")
     with open(P + "/ran.txt") as f:
         t.check("Run has it", f.read().strip(), "the project's")
+
+
+def test_one_build_first_at_a_time(t):
+    # What waits for a build goes on waiting when something else asks for a
+    # build first: that is refused, and said, in place of taking its place.
+    setup(t)
+    P = t.path("one")
+    t.write("one/.blit/tasks.json", '{ "tasks": [ { "label": "Build", "command": "sleep 1; echo built >>%s; exit 3" } ] }\n' % t.path("log"))
+    f = t.write("one/a.c", "int main(void) { return 0; }\n")
+    got = [l for l in t.once("workdir:%s;frame;buildsettle;debug:program=%s/app;key:F5;command:Record a profile;key:F5;buildwait;frame" % (P, P), f) if l.startswith("blit: ")]
+    t.check("the first goes on, the others said", got, ["blit: Debug waits for Build: Record did not start", "blit: Debug waits for Build already", "blit: Build failed: Debug did not start"])
+    with open(t.path("log")) as log:
+        t.check("built once", log.read(), "built\n")
+
+
+def test_a_build_again_with_its_terminal_hidden(t):
+    # The last run is found in the hidden terminals too: it ends as the same
+    # task is run again, and does not go on beside it.
+    setup(t)
+    P = t.path("hid")
+    t.write("hid/slow.sh", "echo start >>log\n[ -e once ] || { touch once; sleep 4; }\necho end >>log\n")
+    t.write("hid/.blit/tasks.json", '{ "tasks": [ { "label": "Slow", "command": "sh slow.sh" } ] }\n')
+    f = t.write("hid/a.txt", "a\n")
+    hide = "command:Show or hide the terminal;frame;" * 2  # (the keyboard there, then away)
+    t.once("workdir:%s;frame;buildsettle;buildrun:Slow;wait:700;%sbuildrun:Slow;buildwait;wait:4500" % (P, hide), f)
+    with open(P + "/log") as log:
+        t.check("the first never got to its end", log.read(), "start\nstart\nend\n")
+
+
+def test_a_build_first_in_a_folder_elsewhere(t):
+    # A task's cwd that is a whole path is that folder, before F5 as well.
+    setup(t)
+    P = t.path("abs")
+    os.makedirs(t.path("far/away"))
+    t.write("abs/.blit/tasks.json", '{ "tasks": [ { "label": "Build", "command": "pwd -P >>%s; exit 3", "cwd": "%s" } ] }\n' % (t.path("log"), t.path("far/away")))
+    f = t.write("abs/a.c", "int main(void) { return 0; }\n")
+    t.once("workdir:%s;frame;buildsettle;debug:program=%s/app;key:F5;buildwait;frame" % (P, P), f)
+    with open(t.path("log")) as log:
+        t.check("run there", log.read().strip(), os.path.realpath(t.path("far/away")))

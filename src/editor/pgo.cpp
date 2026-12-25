@@ -62,11 +62,13 @@ std::string pgo_script(const PgoPlan& p) {
     s += "go() { (cd " + sh_quote(p.cwd.empty() ? p.source : p.cwd) + " && \"$@\" " + p.args + " >/dev/null); }\n";
     s += "timed() { for i in $(seq " + std::to_string(std::max(1, p.runs)) + "); do a=$(now); go \"$O/$1/\"" + sh_quote(p.program) + "; b=$(now); echo \"$1 $((b-a))\" >> \"$O/times.txt\"; done; }\n";
     s += "echo '== baseline (Release)'\ncfg base '' \"$LD\"\n";
-    s += "echo '== instrumented (-fprofile-generate)'\ncfg pgo \"-fprofile-generate=$O/prof\" \"$LD\"\n";
+    s += "echo '== instrumented (-fprofile-generate)'\ncfg pgo \"\\\"-fprofile-generate=$O/prof\\\"\" \"$LD\"\n";  // (quoted in the flags too: a path with a space)
     s += "echo '== training run'\ngo \"$O/pgo/\"" + sh_quote(p.program) + "\n";
     // (GCC's .gcda are found where the instrumented objects were: the same build folder, built again.)
-    s += "if [ $K = clang ]; then\n  llvm-profdata merge -o \"$O/merged.profdata\" \"$O\"/prof/*.profraw\n  USE=\"-fprofile-use=$O/merged.profdata -Wno-profile-instr-unprofiled\"\n"
-         "else\n  USE=\"-fprofile-use=$O/prof -fprofile-partial-training -Wno-missing-profile\"\nfi\n";
+    // (The compiler's own llvm-profdata, whose version reads its profiles; else the PATH's, else Xcode's.)
+    s += "if [ $K = clang ]; then\n  PROFDATA=$(command -v \"$(\"$CXX\" -print-prog-name=llvm-profdata 2>/dev/null)\" || command -v llvm-profdata || xcrun -f llvm-profdata 2>/dev/null || echo llvm-profdata)\n"
+         "  \"$PROFDATA\" merge -o \"$O/merged.profdata\" \"$O\"/prof/*.profraw\n  USE=\"\\\"-fprofile-use=$O/merged.profdata\\\" -Wno-profile-instr-unprofiled\"\n"
+         "else\n  USE=\"\\\"-fprofile-use=$O/prof\\\" -fprofile-partial-training -Wno-missing-profile\"\nfi\n";
     s += "echo '== optimized with the profile (-fprofile-use)'\ncfg pgo \"$USE\" \"$LD\"\n";
     s += "if [ \"$BOLT\" = 1 ]; then\n  echo '== BOLT: instrumented, run, laid out'\n  mkdir -p \"$O/bolt\"\n"
          "  llvm-bolt \"$O/pgo/\"" + sh_quote(p.program) + " -instrument -o \"$O/bolt.inst\" --instrumentation-file=\"$O/bolt.fdata\" >/dev/null\n"

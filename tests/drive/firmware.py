@@ -390,6 +390,13 @@ def test_arduino(t):
     got = run(t, f, "buildpanel;builddump:rows")
     t.check("profiles: the default's first, built with --profile; a Pico's upload picotool's", got.startswith(
             "Build (pico): arduino-cli compile --build-path build --profile pico . | Upload (pico): flash \u00b7 picotool build/blinky.ino.elf | Monitor (pico): /dev/ttyACM0 at 115200 baud"), True)
+    # A profile's own lists are no profiles, however far in the names are; a
+    # Nano 33 BLE's chip is no RP2040, though its core's other board has one.
+    t.write("blinky/sketch.yaml", "profiles:\n  ble:\n    fqbn: arduino:mbed_nano:nano33ble\n    platforms:\n      - platform: arduino:mbed_nano (4.0.2)\n    libraries:\n      - ArduinoBLE (1.3.6)\n")
+    got = run(t, f, "buildpanel;builddump:rows")
+    t.check("one profile, uploaded by arduino-cli", got.split(" | Monitor")[0], "Build: arduino-cli compile --build-path build --profile ble . | Upload: flash \u00b7 arduino-cli upload --input-dir build --profile ble .")
+    t.write("blinky/sketch.yaml", "profiles:\n    connect:\n        fqbn: arduino:mbed_nano:nanorp2040connect\n        platforms:\n            - platform: arduino:mbed_nano (4.0.2)\n")
+    t.check("its RP2040 board: picotool", "Upload: flash \u00b7 picotool build/blinky.ino.elf" in run(t, f, "buildpanel;builddump:rows"), True)
     # No board: one to choose.
     os.remove(t.path("blinky/sketch.yaml"))
     t.check("no board named: Choose the board", run(t, f, "builddump"), "Arduino: >Build Upload Monitor Compile database Choose the board Clean")

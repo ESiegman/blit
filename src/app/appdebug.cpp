@@ -155,7 +155,7 @@ struct DebugFeature::Host final : Debugger::Host {
     std::vector<std::string> build_programs() override { return f.build_.build_programs(); }
     const BuildTask* board_config() override { return f.build_.board_config(); }
     std::string boards_root() override { return f.build_.boards_root(); }
-    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config) override {
+    void build_first(const std::string& what, std::function<void()> go, const BuildTask* config, std::function<void(const std::string&)> no) override {
         // (With Bazel the build of everything has no debug information, and
         // turns bazel-bin to itself. So a program there is built by its own
         // "(debug)" task, and a test's, already built so in a folder of
@@ -170,7 +170,7 @@ struct DebugFeature::Host final : Debugger::Host {
             for (const BuildTask& t : tasks)
                 if (t.system == "Bazel" && t.config && t.program == program) config = &t;
         }
-        f.build_.build_first(what, std::move(go), config);
+        f.build_.build_first(what, std::move(go), config, std::move(no));
     }
     bool build_first_busy() override { return f.build_.build_first_busy(); }
     void build_first_settle() override { f.build_.build_first_settle(); }

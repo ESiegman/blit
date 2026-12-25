@@ -219,6 +219,7 @@ private:
     // Python's traceback: its innermost frame of a file's own, so far.
     bool py_ = false;
     std::string py_path_;
+    bool py_library_ = false;  // (py_path_ is a library's)
     u32 py_line_ = 0;
 
     // buildmatlab.cpp: an error being read (1 its message after "Error

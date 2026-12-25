@@ -1053,7 +1053,8 @@ A folder with VS Code's `.vscode/tasks.json` or `.vscode/launch.json` (as
 STM32Cube's, ESP-IDF's and PlatformIO's extensions write them) has them
 in the Build tab too, under **VS Code**: each task a task (a shell task's
 command as a line, a process's words quoted, `options.cwd` and
-`options.env`, all of its `dependsOn` run first; one with `isBackground`
+`options.env`, all of its `dependsOn` run first, one with no command of its own being
+just those; one with `isBackground`
 is a [service](#tasks-that-need-others-and-services), ready once a line
 matches its problem matcher's `endsPattern`), and each launch
 configuration a run configuration F5 debugs: `cppdbg` with gdb (its
