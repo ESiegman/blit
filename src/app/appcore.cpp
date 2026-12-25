@@ -1627,6 +1627,7 @@ struct App::Lent final : AppCore {
     void doc_named_back(Doc& d, const std::string& path) override {
         if (app.lsp().followed() == &d) app.lsp().stop_lsp();
         d.ed.path = path;
+        app.editorconfig().renamed(d);
         app.lsp_pending_ = true;
     }
     void doc_written(Doc& d, const std::string& path) override {

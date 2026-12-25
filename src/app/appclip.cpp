@@ -75,10 +75,12 @@ std::string clip_label(const std::string& text) {
 
 }  // namespace
 
-void App::clip_set(const std::string& text) {
+void App::clip_set(const std::string& text, std::vector<std::string> pieces) {
     clip_put(text);
     clip_owned_ = text;
     clip_note(text, !text.empty() && text.back() == '\n');
+    if (!clip_hist_.empty() && clip_hist_.front().text == text) clip_hist_.front().pieces = pieces;
+    clip_pieces_ = std::move(pieces);
 }
 
 // The system's clipboard; a blit with no window (a test's, --offscreen) has
@@ -156,6 +158,7 @@ void App::clip_history_show() {
         if (d->read_only) return notify("The tab in front is not one to type in");
         const ClipEntry e = clip_hist_[static_cast<size_t>(i)];
         clip_note(e.text, e.linewise, e.blockwise);  // (to the front: the newest again)
+        if (!clip_hist_.empty() && clip_hist_.front().text == e.text) clip_hist_.front().pieces = e.pieces;
         if (cfg_.modal && vim_->mode() != Vim::kInsert && vim_->mode() != Vim::kReplace) {
             vim_attach();
             vim_->set_register('"', e.text, e.linewise, e.blockwise);
@@ -230,12 +233,15 @@ void App::paste_text(Doc& d, const std::string& text) {
         to.ed.clear_carets();
         to.ed.set_caret(at);
         if (!others.empty()) to.ed.add_carets(others);
-        if (to.ed.multi()) return carets_paste(e.text, fit);
+        if (to.ed.multi()) return carets_paste(e, fit);
         std::string t = e.text;
         paste_prepare(to, &t, to.ed.sel_min(), fit);
         to.ed.insert(t);
     };
-    last.was = [e = ClipEntry{text, !text.empty() && text.back() == '\n'}] { return e; };
+    ClipEntry entry{text, !text.empty() && text.back() == '\n'};
+    if (text == clip_owned_) entry.pieces = clip_pieces_;
+    else if (const auto it = std::ranges::find(clip_hist_, text, &ClipEntry::text); it != clip_hist_.end()) entry.pieces = it->pieces;
+    last.was = [e = std::move(entry)] { return e; };
     ed.begin_group();
     last.put(d, last.was(), false);
     ed.end_group();

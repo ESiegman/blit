@@ -87,6 +87,7 @@ struct Parser {
                 } else if (i < s.size() && s[i] == '|') {  // ${1|a,b|}
                     ++i;
                     std::vector<std::string> choices;
+                    const auto before = stops;
                     for (;;) {
                         const size_t was = out.size();
                         until(",|");
@@ -95,6 +96,7 @@ struct Parser {
                         if (i >= s.size() || s[i] == '|') break;
                         ++i;  // (,)
                     }
+                    stops = before;  // (a choice is plain text: a stop in one has no place)
                     if (i < s.size()) ++i;  // (|)
                     if (i < s.size() && s[i] == '}') ++i;
                     if (!choices.empty()) out += choices[0];
@@ -115,9 +117,11 @@ struct Parser {
                 if (i < s.size() && s[i] == ':') {
                     ++i;
                     const size_t was = out.size();
+                    const bool replaced = known && !value.empty();
+                    auto before = replaced ? stops : std::map<u32, Snippet::Stop>();
                     until("}");
                     if (i < s.size()) ++i;
-                    if (known && !value.empty()) out.resize(was), out += value;
+                    if (replaced) out.resize(was), out += value, stops = std::move(before);  // (the default goes, with the stops in it)
                 } else {
                     skip_braces();
                     if (known) out += value;
@@ -167,7 +171,7 @@ Snippet parse_snippet(std::string_view body, const SnippetVars& vars) {
     for (const Snippet::Stop& st : s.stops)
         if (st.spans.size() > 1)
             for (const Snippet::Span& sp : st.spans)
-                if (sp.end > sp.start && sp.end <= s.text.size()) {  // (a stop inside a choice's text, or a variable's default, has no text left)
+                if (sp.end > sp.start) {
                     mirrored[st.index] = s.text.substr(sp.start, sp.end - sp.start);
                     break;
                 }
@@ -181,7 +185,7 @@ void indent_snippet(Snippet& s, std::string_view lead, std::string_view indent) 
     std::vector<bool> stop_at(s.text.size() + 1);
     for (const Snippet::Stop& st : s.stops)
         for (const Snippet::Span& sp : st.spans)
-            if (sp.start <= s.text.size()) stop_at[sp.start] = true;
+            stop_at[std::min<size_t>(sp.start, s.text.size())] = true;
     for (size_t k = 0; k < s.text.size(); ++k) {
         moved[k] = static_cast<u32>(text.size());
         const char c = s.text[k];
@@ -196,8 +200,9 @@ void indent_snippet(Snippet& s, std::string_view lead, std::string_view indent) 
     for (Snippet::Stop& st : s.stops)
         for (Snippet::Span& sp : st.spans) {
             // (A stop at a line's start comes after its leading blanks: the byte after a new line goes there.)
-            const u32 a = moved[sp.start];
-            sp.end = sp.end == sp.start ? a : moved[sp.end];
+            const size_t from = std::min<size_t>(sp.start, s.text.size()), to = std::clamp<size_t>(sp.end, from, s.text.size());
+            const u32 a = moved[from];
+            sp.end = to == from ? a : moved[to];
             sp.start = a;
         }
     s.text = std::move(text);

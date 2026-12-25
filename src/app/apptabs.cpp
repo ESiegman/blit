@@ -8,6 +8,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "appeditorconfig.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appbookmarks.hpp"
@@ -446,6 +447,7 @@ void App::renamed_on_disk(const std::string& from, const std::string& to) {
             lsp_pending_ = true;
         }
         d->ed.path = to + full.substr(from.size());
+        editorconfig().renamed(*d);
     }
     dirty_ = true;
 }

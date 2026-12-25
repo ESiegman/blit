@@ -27,11 +27,12 @@ constexpr u64 kGraceNs = 300'000'000;   // between SIGTERM and SIGKILL
 // What a program writes, cut into lines: escape sequences dropped, a line
 // drawn over with \r given as kRedrawn (on a terminal) before what is
 // written over it, a line that is a JSON object given as a value where asked.
+// Or (`as_is`) every byte kept, but for the newlines.
 struct Engine::Lines {
-    Lines(Engine* engine, Stream s, bool on_term) : e(engine), stream(s), term(on_term) {}
+    Lines(Engine* engine, Stream s, bool on_term, bool as_is = false) : e(engine), stream(s), term(on_term), raw(as_is) {}
     Engine* e;
     Stream stream;
-    bool term;
+    bool term, raw;
     std::string line;
     enum : u8 { kText, kEsc, kEscMore, kCsi, kString, kStringEsc } esc = kText;
     bool cr = false;
@@ -44,6 +45,15 @@ struct Engine::Lines {
         if (e->on_line_) e->on_line_(l, s);
     }
     void feed(std::string_view bytes) {
+        if (raw) {
+            for (size_t nl; (nl = bytes.find('\n')) != std::string_view::npos; bytes.remove_prefix(nl + 1)) {
+                line.append(bytes.substr(0, nl));
+                give(line, stream);
+                line.clear();
+            }
+            line.append(bytes);
+            return;
+        }
         for (const char ch : bytes) {
             const u8 c = static_cast<u8>(ch);
             switch (esc) {
@@ -144,7 +154,7 @@ void Engine::here_pipe(const EngineSpec& spec, EngineExit* exit) {
     std::condition_variable done_cv;
     bool done = false;
     JobEvent last;
-    Lines out{this, kOut, false}, err{this, kErr, false};
+    Lines out{this, kOut, false, spec.raw}, err{this, kErr, false};
     JobSpec js;
     js.argv = spec.argv;
     js.cwd = spec.cwd;
@@ -261,7 +271,7 @@ void Engine::there(const EngineSpec& spec, EngineExit* exit) {
         ::close(p.in), p.in = -1;
     };
     if (!spec.pty) feed();
-    Lines out{this, kOut, spec.pty}, err{this, kErr, false};
+    Lines out{this, kOut, spec.pty, spec.raw && !spec.pty}, err{this, kErr, false};
     u64 term_at = 0;
     bool killed = false;
     auto signal_it = [&] {

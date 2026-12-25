@@ -21,16 +21,17 @@ int digit(char c) {
 
 bool word_char(char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '\''; }
 
-// Digits of a base from `i`, with ' and _ between them; their value.
-size_t digits(std::string_view s, size_t i, int base, u64* v, bool* any) {
+// Digits of a base from `i`, with ' and _ between them; their value
+// (`large`: more than 64 bits hold).
+size_t digits(std::string_view s, size_t i, int base, u64* v, bool* any, bool* large) {
     *v = 0;
-    *any = false;
+    *any = *large = false;
     for (; i < s.size(); ++i) {
         const char c = s[i];
         if ((c == '\'' || c == '_') && *any && i + 1 < s.size() && digit(s[i + 1]) < base) continue;
         const int d = digit(c);
         if (d >= base) break;
-        *v = *v * static_cast<u64>(base) + static_cast<u64>(d);
+        *large = __builtin_mul_overflow(*v, static_cast<u64>(base), v) || __builtin_add_overflow(*v, static_cast<u64>(d), v) || *large;
         *any = true;
     }
     return i;
@@ -54,7 +55,7 @@ bool read_literal(std::string_view s, size_t i, NumberLit* n, bool c_octal) {
             const int base = b == 'h' ? 16 : b == 'd' ? 10 : b == 'b' ? 2 : b == 'o' ? 8 : 0;
             bool any = false;
             if (base) {
-                const size_t e = digits(s, k + 1, base, &n->value, &any);
+                const size_t e = digits(s, k + 1, base, &n->value, &any, &n->too_large);
                 if (any) {
                     n->width = std::string(s.substr(i, w - i));
                     n->verilog = true;
@@ -77,7 +78,7 @@ bool read_literal(std::string_view s, size_t i, NumberLit* n, bool c_octal) {
         else if (c_octal && s[i + 1] >= '0' && s[i + 1] <= '7') base = 8, from = i + 1;
     }
     bool any = false;
-    size_t e = digits(s, from, base, &n->value, &any);
+    size_t e = digits(s, from, base, &n->value, &any, &n->too_large);
     if (!any) return false;
     // A point or an exponent: a floating-point number (decimal only).
     if (base == 10 || (base == 8 && from == i + 1)) {
@@ -98,6 +99,7 @@ bool read_literal(std::string_view s, size_t i, NumberLit* n, bool c_octal) {
                 }
             }
             n->is_float = true;
+            n->too_large = false;
             n->fvalue = std::strtod(clean.c_str(), nullptr);
             base = 10;
         }
@@ -169,7 +171,7 @@ bool number_at(std::string_view line, size_t at, NumberLit* out, bool c_octal) {
 }
 
 std::string number_next_base(const NumberLit& n, bool c_octal) {
-    if (n.is_float) return {};
+    if (n.is_float || n.too_large) return {};
     const int next = n.base == 16 ? 10 : n.base == 10 ? 2 : n.base == 2 ? 8 : 16;
     if (n.verilog) {
         const char b = next == 16 ? 'h' : next == 10 ? 'd' : next == 2 ? 'b' : 'o';
@@ -392,6 +394,10 @@ struct Calc {
                 return v;
             }
             i += n.end - (s[i] == '.' ? 1 : 0);
+            if (n.too_large) {
+                why = "a number in it is larger than 64 bits";
+                return v;
+            }
             if (n.is_float) v.is_float = true, v.f = n.fvalue;
             else v.i = static_cast<i64>(n.value);
             return v;

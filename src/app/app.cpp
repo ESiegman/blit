@@ -2378,7 +2378,7 @@ u32 App::indent_step() {
     Doc& d = *pane_->doc;
     if (!d.ec_read) editorconfig().load(d);  // (its .editorconfig's, over the setting and the guess)
     if (d.indent_chosen) return d.indent_step ? d.indent_step : std::max<u32>(1, d.ed.tab_width);  // (this file's, from the status bar, over the setting)
-    if (cfg_.indent_width) return cfg_.indent_width;
+    if (cfg_.indent_width && !d.indent_width) return cfg_.indent_width;
     const u64 lines = d.ed.buf.line_count();
     if (d.indent_rev == ~0ull || (lines <= 256 && lines != d.indent_lines)) {
         d.indent_rev = d.ed.revision();
@@ -2389,6 +2389,7 @@ u32 App::indent_step() {
         // (Nothing indented yet: four spaces, as an untitled file has, but
         // tabs where the language wants them, a Makefile's or Go's.)
         if (const std::string lang = file_language(); !known) d.indent_tabs = lang == "make" || lang == "go", d.indent_step = d.indent_tabs ? 0 : 4;
+        if (d.indent_width && !d.indent_tabs) d.indent_step = d.indent_width;  // (.editorconfig says how wide, the text whether it is of tabs or spaces)
     }
     return d.indent_step ? d.indent_step : std::max<u32>(1, d.ed.tab_width);
 }
@@ -4000,8 +4001,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             case SDLK_X:
                 if (pane_->doc->ed.multi()) {  // what each caret has selected, a line each
                     std::string text;
-                    if (!carets_text(&text)) return;  // (nothing selected: the clipboard as it was)
-                    clip_set(text);
+                    std::vector<std::string> pieces;
+                    if (!carets_text(&text, &pieces)) return;  // (nothing selected: the clipboard as it was)
+                    clip_set(text, std::move(pieces));
                     if (k.key == SDLK_X) pane_->doc->ed.each_caret([&] {
                         if (pane_->doc->ed.has_selection()) pane_->doc->ed.backspace();
                     });

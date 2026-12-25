@@ -706,8 +706,7 @@ private:
     void carets_to_visual();
     void carets_from_visual();
     void caret_click(float x, float y, bool drag);
-    bool carets_text(std::string* out) const;
-    void carets_paste(const std::string& text, bool fit = false);
+    bool carets_text(std::string* out, std::vector<std::string>* pieces) const;
     std::vector<std::pair<u64, u64>> carets_chosen();  // what each caret has selected (BufferAccess::front_chosen)
     bool text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets);  // (BufferAccess::front_changes)
     std::string caret_dump() const;
@@ -1403,6 +1402,7 @@ private:
         bool linewise = false;
         i64 when = 0;
         bool blockwise = false;  // (yanked as a rectangle)
+        std::vector<std::string> pieces = {};  // (copied from several carets: what each had selected)
     };
     std::vector<ClipEntry> clip_hist_;
     // The paste last made (Cmd+V, one from the history, Vim's puts), for
@@ -1419,13 +1419,15 @@ private:
         std::vector<ClipEntry> copies;  // (empty: not changed yet)
         size_t at = 0, first = 0;
     } paste_last_;
+    void carets_paste(const ClipEntry& e, bool fit = false);
     void paste_text(Doc& d, const std::string& text);  // text pasted at its carets, or over what they have selected
     bool paste_other(i64 by);  // what was just pasted changed for the copy so many before it (after it: by > 0); false: there is none
     std::string primary_last_;
     std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
     std::string clip_own_picture_, clip_own_file_;  // (and what is on it besides text: the tests)
     std::string clip_own_;  // (a blit with no window's clipboard: clip_put)
-    void clip_set(const std::string& text);
+    std::vector<std::string> clip_pieces_;  // (clip_owned_'s, copied from several carets: ClipEntry::pieces)
+    void clip_set(const std::string& text, std::vector<std::string> pieces = {});
     std::string clip_get();
     void clip_put(const std::string& text);
     std::string clip_picture();  // a picture on it, as its file's bytes ("" none)
