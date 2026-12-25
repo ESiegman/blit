@@ -1082,7 +1082,7 @@ where each character and line is, and the links on it. What is chosen is
 washed in the theme's selection colour, a box a line; Cmd+C copies it
 (the thread puts it together, from pages on show or not). **Cmd+F** opens a
 field in the row at the bottom: what is typed is found in all the pages
-(A to Z in either case), on the thread a few milliseconds at a time between
+(capitals and small letters alike), on the thread a few milliseconds at a time between
 the pages it draws; the row says which of how many is the current one, the
 matches on the pages on show are washed in the theme's warning colour and
 the current one in its accent, and the view moves to it. A **link** within

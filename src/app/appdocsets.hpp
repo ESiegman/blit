@@ -13,7 +13,8 @@ class DocNames;
 
 class DocsetsFeature {
 public:
-    DocsetsFeature(BufferAccess& docs, PanelHost& panels, Status& status, TaskRunner& tasks) : docs_(docs), panels_(panels), status_(status), tasks_(tasks) {}
+    DocsetsFeature(BufferAccess& docs, PanelHost& panels, Status& status, TaskRunner& tasks);
+    ~DocsetsFeature();
     // A page of the docset in the folder `dir` (its path there, with its #anchor).
     bool open_in(const std::string& dir, const std::string& path, const std::string& title = {});
     bool lookup(const std::string& name);
@@ -39,7 +40,7 @@ private:
     TaskRunner& tasks_;
     std::shared_ptr<struct Docsets> docsets_;  // Dash's and Zeal's docsets, found the first time a name is looked up
     bool searching_ = false;
-    std::shared_ptr<MarkupUi> markup_ui_;
+    std::unique_ptr<MarkupUi> markup_ui_;
     std::string markup_engine_;
 };
 

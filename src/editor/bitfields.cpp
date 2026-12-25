@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <map>
 
+#include "calc.hpp"
 #include "strutil.hpp"
 #include "svd.hpp"
 
@@ -41,6 +43,12 @@ bool read_digits(std::string_view s, int base, char sep, u64* value, size_t* cou
 }
 
 std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
+
+// All of s as a decimal number (false: something else in it, or too large).
+bool plain_number(std::string_view s, u32* out) {
+    const auto [end, err] = std::from_chars(s.data(), s.data() + s.size(), *out);
+    return err == std::errc{} && end == s.data() + s.size();
+}
 
 bool ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
@@ -93,9 +101,7 @@ bool literal_at(std::string_view line, size_t col, bool verilog, Literal* out) {
             if (!read_digits(tok, 10, '_', &l.value, &l.digits, &upper, &grouped)) return false;
         } else {
             std::string_view size = tok.substr(0, q), rest = tok.substr(q + 1);
-            for (const char c : size)
-                if (!std::isdigit(static_cast<unsigned char>(c))) return false;
-            if (!size.empty()) l.size = static_cast<u32>(std::stoul(std::string(size)));
+            if (!size.empty() && !plain_number(size, &l.size)) return false;
             std::string pre(tok.substr(0, q + 1));
             if (!rest.empty() && (rest[0] == 's' || rest[0] == 'S')) pre += rest[0], rest.remove_prefix(1);
             if (rest.empty()) return false;
@@ -215,6 +221,8 @@ std::string uncommented(std::string_view t) {
     return out;
 }
 
+constexpr u32 kWidest = 1u << 20;  // (a range past this is a mistake, or meant to overflow)
+
 // "[A:B]" at the start of s (spaces before it passed): its width; 0 if not plain numbers. s moved past it.
 u32 range_width(std::string_view& s, bool* plain) {
     s = trim(s);
@@ -227,10 +235,9 @@ u32 range_width(std::string_view& s, bool* plain) {
     const size_t colon = in.find(':');
     if (colon == std::string_view::npos) return *plain = false, 0;
     const std::string_view hi = trim(in.substr(0, colon)), lo = trim(in.substr(colon + 1));
-    for (const std::string_view n : {hi, lo})
-        if (n.empty() || !std::ranges::all_of(n, [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; })) return *plain = false, 0;
-    const long a = std::stol(std::string(hi)), b = std::stol(std::string(lo));
-    return static_cast<u32>((a > b ? a - b : b - a) + 1);
+    u32 a = 0, b = 0;
+    if (!plain_number(hi, &a) || !plain_number(lo, &b) || std::max(a, b) >= kWidest) return *plain = false, 0;
+    return (a > b ? a - b : b - a) + 1;
 }
 
 // A built-in type's width with no range after it (0: not one).
@@ -301,7 +308,12 @@ std::vector<PackedStruct> packed_structs(std::string_view text) {
                 if (!plain) continue;
             }
             Known k{width, {}};
+            // (A value that cannot be worked out here, a parameter's say: its
+            // name is left out, and those counted on from it.)
             u64 next = 0;
+            bool counted = true;
+            CalcScope before;
+            const u64 mask = width >= 64 ? ~u64{0} : (u64{1} << width) - 1;
             size_t i = 0;
             while (i <= body.size()) {
                 const size_t comma = std::min(body.find(',', i), body.size());
@@ -311,11 +323,15 @@ std::vector<PackedStruct> packed_structs(std::string_view text) {
                 const size_t eq = item.find('=');
                 std::string_view nm = trim(item.substr(0, eq));
                 if (eq != std::string_view::npos) {
-                    Literal l;
-                    const std::string_view v = trim(item.substr(eq + 1));
-                    if (literal_at(v, 0, true, &l) && l.end == v.size()) next = l.value;
+                    CalcValue v;
+                    std::string why;
+                    counted = calc_eval(trim(item.substr(eq + 1)), &v, &why, &before) && !v.is_float;
+                    if (counted) next = static_cast<u64>(v.i) & mask;
                 }
-                k.values.emplace_back(std::string(nm), next++);
+                if (!std::ranges::all_of(nm, ident_char)) counted = false;  // (NAME[4]: four names)
+                if (!counted) continue;
+                before.names.emplace_back(nm, CalcValue{false, static_cast<i64>(next), 0});
+                k.values.emplace_back(std::string(nm), next++ & mask);
             }
             known[std::string(name)] = std::move(k);
             continue;
@@ -360,9 +376,10 @@ std::vector<PackedStruct> packed_structs(std::string_view text) {
             for (const std::string_view n : words(d)) decls.push_back({std::string(n), each, k});
         }
         if (!ok || decls.empty()) continue;
-        u32 total = 0;
-        for (const Decl& d : decls) total += d.width;
-        if (total > 64) continue;
+        u64 sum = 0;
+        for (const Decl& d : decls) sum += d.width;
+        if (sum > 64) continue;
+        const u32 total = static_cast<u32>(sum);
         u32 lsb = total;
         for (const Decl& d : decls) {
             lsb -= d.width;
