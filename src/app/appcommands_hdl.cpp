@@ -151,6 +151,7 @@ BLIT_COMMANDS(Hdl, 2400) {
     cmds.own("Open the Tcl console\xE2\x80\xA6", {}, [this] { tcl().open(); }).needs |= kNeedFpga;
     cmds.own("Open the routed checkpoint in the Tcl console", {}, [this] { tcl().open_checkpoint(); }).needs |= kNeedFpga;
     cmds.own("Send the lines to the Tcl console", {}, [this] { tcl().send_lines(); }).needs |= kNeedFpga;
+    cmds.own("Interrupt the Tcl command", {}, [this] { tcl().interrupt(); }).needs |= kNeedFpga;
     cmds.own("End the Tcl session", {}, [this] { tcl().end(); }).needs |= kNeedFpga;
     cmds.own("Explain the Vivado message", {}, [this] { fpga_msgs().explain(false); }).needs |= kNeedFpga;
     cmds.own("Show Vivado's messages explained", {}, [this] { fpga_msgs().explain(true); }).needs |= kNeedFpga;

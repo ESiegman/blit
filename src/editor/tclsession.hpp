@@ -11,6 +11,12 @@
 // program says between commands (Vivado's INFO lines, its prompt) is text
 // of its own.
 //
+// A running command is interrupted with SIGINT, as Ctrl+C in a terminal
+// does, where the program catches it (Vivado: the command ends in an error,
+// the session stays). Tcl itself does not, and tclsh would end: so what
+// runs the commands says its process id as it starts (\001P<pid>), for the
+// asking (tcl_takes_interrupt) before a signal is sent.
+//
 // It is read on a thread of its own, which queues what it says and tells
 // whoever started it (notify); poll() on the main thread takes it. Nothing
 // on the main thread waits for it. Ending it closes its input (the program
@@ -42,11 +48,28 @@ class TclFrames {
 public:
     // A line the program wrote (its newline gone): an event when one is complete.
     void line(std::string_view l, std::vector<TclEvent>* out);
+    u64 pid() const { return pid_; }  // (the program's own id, once it has said it: tcl_hello)
 
 private:
+    void cut(std::vector<TclEvent>* out);  // (the answer under way ended short of its own end)
+    u64 pid_ = 0;
     enum : u8 { kOutside, kOutput, kResult } at_ = kOutside;
     TclEvent cur_;
 };
+
+// The first thing sent: the program says its process id.
+std::string tcl_hello();
+// Sent after an interrupt: the command's end said once more, for a program
+// that gives up the whole line it was reading, end mark and all.
+std::string tcl_resync(u64 id);
+
+// Whether a process outlives SIGINT: the sh command that asks for the
+// signals it catches (Linux's /proc, else ps), and its answer read
+// (kUnknown: it said nothing, the process being gone, or there is no way
+// to ask).
+enum class TclInterrupt : u8 { kTakes, kEnds, kUnknown };
+std::string tcl_interrupt_probe(u64 pid);
+TclInterrupt tcl_takes_interrupt(std::string_view said);
 
 // A Tcl string's text as a word Tcl reads back as it was: in double quotes,
 // with what would be substituted escaped.
@@ -67,6 +90,11 @@ public:
     bool start(const std::vector<std::string>& argv, const std::string& dir, std::function<void()> notify, std::string* err);
     // A command run, once those before it have: its id, for its answer.
     u64 send(std::string_view command);
+    // The running command, `id`, interrupted (SIGINT to the program and what
+    // it started). False: it is not up. Ask first whether it takes one.
+    bool interrupt(u64 id);
+    // The id of the process that runs the commands, on its machine (0: not said yet).
+    u64 pid() const;
     std::vector<TclEvent> poll();
     bool ended() const;
     bool remote() const;

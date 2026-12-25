@@ -5,7 +5,9 @@ session (apptcl.cpp): `vivado -mode tcl` reads blit's framed commands
 nothing in the result; a command that sources a script prints the script's
 lines (the test's build.tcl holds the log a build would print), a line
 `error MESSAGE` in it failing the command with that message, a line `silent N`
-N seconds without a word. `vivado -mode
+N seconds without a word. SIGINT stops the command under way with an error,
+as Vivado's own handler does (with $FAKE_VIVADO_CUT, the rest of the line it
+was reading given up too, its end mark with it). `vivado -mode
 batch -source X` (a fresh Vivado) prints "fresh vivado" and then X's lines
 the same way. Each run's mode is added to $FAKE_VIVADO_RUNS, a line each.
 """
@@ -77,7 +79,19 @@ def main():
             sys.exit(1)
         return
     print("****** Vivado v2025.1 (64-bit) (blit's test stand-in)", flush=True)
-    for line in sys.stdin:
+    try:
+        lines = iter(sys.stdin.readline, "")
+        serve(lines)
+    except KeyboardInterrupt:  # (with no command under way)
+        note("interrupted at the prompt")
+
+
+def serve(lines):
+    for line in lines:
+        if line.startswith('puts "\\001'):  # (tcl_hello, tcl_resync)
+            said = re.match(r'puts "\\001([^"]*)"', line).group(1)
+            print("\x01" + said.replace("[pid]", str(os.getpid())), flush=True)
+            continue
         m = re.match(r'set ::blit_c (")', line)
         if not m:
             continue
@@ -91,7 +105,13 @@ def main():
             d = re.search(r'cd (")', cmd)
             if d and not os.path.isabs(path):
                 path = os.path.join(quoted(cmd, d.start(1))[0], path)
-            err = source(path)
+            try:
+                err = source(path)
+            except KeyboardInterrupt:
+                print("INFO: [Common 17-41] Interrupt caught. Command should exit soon.", flush=True)
+                if os.environ.get("FAKE_VIVADO_CUT"):
+                    continue
+                err = "ERROR: [Common 17-344] 'source' was cancelled"
         print(("\x01E" if err else "\x01R") + n, flush=True)
         print(err or "", flush=True)
         print("\x01Z" + n, flush=True)

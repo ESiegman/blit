@@ -969,6 +969,12 @@ def test_tcl_console(t):
     during, after = got.split(" ;; ")[-2], got.split(" ;; ")[-1]
     t.check("while it runs: its first line, and for how long", (" | first | " in during, during.split(" | ")[-1].startswith("running 0:0")), (True, True))
     t.check("as it ends: each line once, the prompt back", (after.count(" | first | "), " | second | " in after, after.split(" | ")[-1]), (1, True, "> "))
+    # Ctrl+C: tclsh would end at an interrupt, so none is sent: whether to end
+    # the session is asked, and Return is not a yes.
+    got = run(t, "workdir:%s;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;text:if {\"[puts going][flush stdout]\" eq \"\"} {after 15000};key:Return;"
+                 "tclsays:| going |;key:ctrl+c;tclsays:| Ended;frame;asked;askeddefault;tcldump" % P, cwd=P).split(" ;; ")
+    t.check("a tool that takes no interrupt: asked", got[-3:-1], ["tclsh cannot stop a command and go on: end its session? What it has open (a design, a checkpoint) is lost.", "Cancel"])
+    t.check("and ended by a yes", got[-1].startswith("tclsh ended") and got[-1].split(" | ")[-2:] == ["Ended", "> "], True)
     # A command that writes a timing report (a build script's report_timing_summary -file): named, Enter opens it, its paths in the Timing tab.
     with open(os.path.join(t.here, "reports", "timing.rpt")) as f:
         t.write("tcl/timing_src.txt", f.read())

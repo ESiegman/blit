@@ -1255,6 +1255,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvo", "report's tables", "Show the report's tables");
     cmd("hvV", "pins from Vivado", "Read the part's pins from Vivado");
     cmd("hvO", "routed checkpoint in Tcl", "Open the routed checkpoint in the Tcl console");
+    cmd("hv!", "interrupt Tcl command", "Interrupt the Tcl command");
     cmd("hvE", "end Tcl session", "End the Tcl session");
     cmd("hvA", "messages explained", "Show Vivado's messages explained");
     cmd("hvQ", "hidden msgs for Vivado", "Write the hidden messages for Vivado (set_msg_config)");

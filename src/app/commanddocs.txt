@@ -516,6 +516,7 @@ Install a missing program… -- Lists the programs blit looked for and did not f
 Install the Conan dependencies -- Runs `conan install` for the project.
 Install the grammar for this file's language -- Installs the grammar that colours the file's language.
 Interrupt MATLAB -- Stops what MATLAB is running.
+Interrupt the Tcl command -- Stops the command running in the Tcl console and keeps its session.
 Interrupt the kernel -- Stops the cell that is running.
 Join a shared session… -- Joins a session another blit shares, from its join string.
 Jujutsu: Abandon a change… -- Throws a change away; those after it move onto its parent.

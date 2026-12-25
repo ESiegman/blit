@@ -1678,6 +1678,10 @@ if(BLIT_DEV)
   add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/tclsession.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_vivadoproj_test PRIVATE blit_core)
   add_test(NAME vivadoproj COMMAND blit_vivadoproj_test)
+  # A Tcl session's framing, and a running command interrupted (tests/tclsession_test.cpp).
+  add_executable(blit_tclsession_test tests/tclsession_test.cpp src/editor/tclsession.cpp)
+  target_link_libraries(blit_tclsession_test PRIVATE blit_core)
+  add_test(NAME tclsession COMMAND blit_tclsession_test)
   # Clock domain crossings in yosys's netlist, and names in yosys's scripts (tests/cdc_test.cpp).
   add_executable(blit_cdc_test tests/cdc_test.cpp src/editor/cdc.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_cdc_test PRIVATE blit_lsp blit_core)

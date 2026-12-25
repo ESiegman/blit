@@ -1,6 +1,6 @@
 #pragma once
-// "Open the Tcl console…", "Open the routed checkpoint in the Tcl console" and
-// "Send the lines to the Tcl console" (apptcl.cpp): a feature of its own,
+// "Open the Tcl console…", "Open the routed checkpoint in the Tcl console",
+// "Send the lines to the Tcl console" and "Interrupt the Tcl command" (apptcl.cpp): a feature of its own,
 // through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
@@ -41,6 +41,7 @@ public:
     bool key(const SDL_KeyboardEvent& k);
     bool text(const char* text);
     void send_lines();
+    void interrupt();  // the running command (Ctrl+C), the session kept
     void end();
     bool busy() const;
     int wait_ms() const;  // (till the running command's time on show is a second on)
@@ -64,6 +65,7 @@ private:
     void object_go(const std::string& name, const std::string& kind);
     void complete();
     void warm_take();
+    void interrupt_told(u64 id, bool takes);
     void session_gone();  // (what waited for it told so)
     BufferAccess& docs_;
     PanelHost& panels_;
