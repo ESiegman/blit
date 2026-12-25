@@ -155,7 +155,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Nm` | Move this comment to a note… |
 | | `\Ny` | Copy this comment to a note… |
 | | `\NW` | Write the note's code to its files |
-| | `\NU` | Bring edits back to the note |
+| | `\NM` | Bring edits back to the note |
 | | `\NS` | Go between the note and its source file |
 | | `\NO` | Notes folders… |
 | | `\NA` | Add a folder of notes… |
@@ -1169,7 +1169,7 @@ while (*p == ' ') ++p;
 | Keys | Command | |
 |---|---|---|
 | `\NW` | **Write the note's code to its files** | Each file the note names, made or brought up to date |
-| `\NU` | **Bring edits back to the note** | What was changed in the files, put in the blocks it is from. In a source file, for that file |
+| `\NM` | **Bring edits back to the note** | What was changed in the files, put in the blocks it is from. In a source file, for that file |
 | `\NS` | **Go between the note and its source file** | From a line of a block to that line of the file, and back |
 
 `file=` after the language names the file a block goes to, from the note's

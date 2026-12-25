@@ -1073,7 +1073,7 @@ are show.
 | Move this comment to a note… | `\Nm` |  |  | Puts the comment's text in a note you pick, and leaves only a link to it in the code. |
 | Copy this comment to a note… | `\Ny` |  |  | Puts the comment's text in a note you pick, and a link to it under the comment. |
 | Write the note's code to its files | `\NW` |  |  | Writes the note's code blocks to the source files they name, and asks before it writes over one that was edited. |
-| Bring edits back to the note | `\NU` |  |  | Puts what was edited in the source files a note writes back in the note's code blocks. |
+| Bring edits back to the note | `\NM` |  |  | Puts what was edited in the source files a note writes back in the note's code blocks. |
 | Go between the note and its source file | `\NS` |  |  | Goes from a line of the note's code to that line of the file it is written to, or back. |
 | Follow the link to a note | `\Ng` |  |  | Opens the note, and the heading, that the link at the cursor names. |
 | Peek at the linked note | `\Np` |  |  | Shows the linked note in a box without leaving the text. |
