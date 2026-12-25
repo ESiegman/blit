@@ -215,6 +215,7 @@ target_sources(blit PRIVATE
   diskuse.cpp
   doclib.cpp
   dochtml.cpp
+  doclinks.cpp
   docpdf.cpp
   exportprofile.cpp
   frontput.cpp

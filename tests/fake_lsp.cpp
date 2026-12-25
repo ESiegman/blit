@@ -28,6 +28,10 @@
 // --changes     workspace edits as "changes" (by file) rather than "documentChanges"
 // --rename-file a rename renames the document's file too, to the new name
 //               (as a Java class's): a "rename" resource operation after the edits
+// --moves FILE  ask to hear of *.cpp files renamed: before one is, the whole
+//               word its name is (without the extension) becomes the new
+//               name everywhere, as an import's; a line to FILE for each
+//               ("will a.cpp b.cpp", "did a.cpp b.cpp"). Late with --late
 // --many        two more actions on a word, whose edits are to every file that has
 //               it: "Say it louder" (an exclamation mark after it) as an edit, and
 //               "Say it louder, by command", asked for with workspace/applyEdit; the
@@ -193,6 +197,7 @@ std::string crash_once;  // --crash-once
 bool say = false;        // --say
 long pad_items = 0;
 bool rename_file = false;
+std::string moves_log;  // --moves
 bool many = false;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
@@ -1013,6 +1018,44 @@ void rename(Value id, Value params) {
     reply(id, r);
 }
 
+// Files about to be renamed (workspace/willRenameFiles), or that were.
+void note_moves(Value params, const char* what) {
+    FILE* f = std::fopen(moves_log.c_str(), "a");
+    if (!f) return;
+    auto name = [](Value of) { return std::string(of.str().substr(of.str().rfind('/') + 1)); };
+    for (Value m : params["files"]) std::fprintf(f, "%s %s %s\n", what, name(m["oldUri"]).c_str(), name(m["newUri"]).c_str());
+    std::fclose(f);
+}
+
+void will_rename(Value id, Value params) {
+    auto stem = [](std::string_view of) {
+        const std::string_view name = of.substr(of.rfind('/') + 1);
+        return std::string(name.substr(0, name.find('.')));
+    };
+    std::map<std::string, std::string> edits;  // by file
+    for (Value m : params["files"]) {
+        const std::string was = stem(m["oldUri"].str()), now = stem(m["newUri"].str());
+        if (was == now) continue;
+        for (const auto& [u, places] : everywhere(was))
+            for (const auto& [at, t] : places) {
+                std::string& e = edits[u];
+                e += e.empty() ? "{\"range\":" : ",{\"range\":";
+                range_json(e, at, at + was.size(), t);
+                e += ",\"newText\":";
+                json::quote(e, now);
+                e += "}";
+            }
+    }
+    if (edits.empty()) return reply(id, "null");
+    std::string r = "{\"changes\":{";
+    for (const auto& [u, e] : edits) {
+        if (r.back() != '{') r += ',';
+        json::quote(r, u);
+        r += ":[" + e + "]";
+    }
+    reply(id, r + "}}");
+}
+
 // Lines whose ends lose their blanks and whose runs of blanks become one
 // (all of them, or those from line l0 to l1).
 void formatting(Value id, Value params, bool range) {
@@ -1695,6 +1738,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-prepare") prepare = false;
         else if (a == "--changes") by_changes = true;
         else if (a == "--rename-file") rename_file = true;
+        else if (a == "--moves" && i + 1 < argc) moves_log = argv[++i];
         else if (a == "--many") many = true;
         else if (a == "--noise") noise = true;
         else if (a == "--default-rename") default_rename = true;
@@ -1783,6 +1827,10 @@ int main(int argc, char** argv) {
             if (no_types)
                 if (const std::string on = "\"typeHierarchyProvider\":true"; caps.find(on) != std::string::npos) caps.replace(caps.find(on), on.size(), "\"typeHierarchyProvider\":false");
             if (pull) caps += std::string(R"(,"diagnosticProvider":{"interFileDependencies":false,"workspaceDiagnostics":)") + (workspace ? "true" : "false") + "}";
+            if (!moves_log.empty()) {
+                const std::string of = R"({"filters":[{"scheme":"file","pattern":{"glob":"**/*.cpp","matches":"file"}}]})";
+                caps += R"(,"workspace":{"fileOperations":{"willRename":)" + of + R"(,"didRename":)" + of + "}}";
+            }
             caps += "}}";
             reply(id, caps);
         } else if (method == "initialized" && say) {  // (an error said twice, a note, and a question with an action)
@@ -1928,6 +1976,12 @@ int main(int argc, char** argv) {
         } else if (method == "textDocument/rename") {
             if (late_ms > 0) usleep(static_cast<useconds_t>(late_ms) * 1000);
             rename(id, params);
+        } else if (method == "workspace/willRenameFiles") {
+            note_moves(params, "will");
+            if (late_ms > 0) usleep(static_cast<useconds_t>(late_ms) * 1000);
+            will_rename(id, params);
+        } else if (method == "workspace/didRenameFiles") {
+            note_moves(params, "did");
         } else if (method == "textDocument/formatting" || method == "textDocument/rangeFormatting") {
             formatting(id, params, method == "textDocument/rangeFormatting");
         } else if (method == "textDocument/codeAction") {

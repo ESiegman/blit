@@ -322,6 +322,7 @@ public:
         kShow = 67108864,     // a server asks for a file to be shown (window/showDocument): show_document()
         kInspect = 134217728,  // an answer to inspect(): inspected()
         kRaw = 268435456,     // the answer to a script's request_raw(): take_raw()
+        kMoving = 536870912,  // an answer to files_moving(): take_moving()
     };
     // The levels of a hierarchy asked for under an item.
     enum HierKind : u8 { kCallsIn, kCallsOut, kSupertypes, kSubtypes };
@@ -681,6 +682,16 @@ public:
         std::string text;
     };
     std::vector<RawAnswer> take_raw();
+    // Files or folders about to be moved (from, to: whole paths): each server
+    // that said it wants to hear of such ones (workspace/willRenameFiles) is
+    // asked what naming them should change; how many were. Each answer, an
+    // edit about the files where they were (empty: nothing, or an error),
+    // comes as kMoving with the tag it was asked with. And, once they are
+    // moved, those that want to know are told (workspace/didRenameFiles).
+    using Moves = std::vector<std::pair<std::string, std::string>>;
+    size_t files_moving(const Moves& moves, u64 tag);
+    std::vector<std::pair<u64, LspWorkspaceEdit>> take_moving();
+    void files_moved(const Moves& moves);
     // The document's URI as its server knows it ("": none).
     std::string uri_of(u64 key) const;
     // The servers' calls once up (LspServer::start_commands) as the list has
@@ -850,6 +861,7 @@ private:
     void ask_tokens(Document* d);
     Document* formatter(Document* d, bool range) const;  // the file's server beside its own with formatting, else its own (null: none can)
     Server* server_by_id(u32 id) const;
+    static std::string moves_for(const Server& s, const Moves& moves, bool will);
     void send_start(Server* s);  // its start_commands run
     Document* asked_doc(bool (*can)(const Server&), Document* of = nullptr) const;  // the document in front (or `of`) on the server to ask (null: none can answer)
     Document* add_document(Server* s, u64 key, Editor* ed, const Buffer* buf, const std::string& as_given, const std::string& full,

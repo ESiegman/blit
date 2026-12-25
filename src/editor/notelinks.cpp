@@ -40,42 +40,11 @@ bool plain(std::string_view path, std::string* out) {
 
 int hex(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
 
-// A path as a Markdown link writes it (angled: between < and >).
-std::string encoded(std::string_view path, bool angled) {
-    std::string out;
-    for (const char c : path) {
-        const bool as_is = angled ? !std::strchr("%#<>\\", c) : !std::strchr(" ()%#<>\\\"'", c);
-        if (as_is) {
-            out += c;
-            continue;
-        }
-        static constexpr char kHex[] = "0123456789ABCDEF";
-        out += '%';
-        out += kHex[static_cast<unsigned char>(c) >> 4];
-        out += kHex[static_cast<unsigned char>(c) & 15];
-    }
-    return out;
-}
-
-// `path` as a link in the note `in` names it: "../math/Groups.md".
-std::string relative(std::string_view path, std::string_view in) {
-    std::string_view dir = path_dir(in);
-    while (!dir.empty()) {  // (the folders both are in)
-        const std::string_view first = dir.substr(0, dir.find('/'));
-        if (!path.starts_with(first) || path.size() <= first.size() || path[first.size()] != '/') break;
-        path.remove_prefix(first.size() + 1);
-        dir.remove_prefix(std::min(first.size() + 1, dir.size()));
-    }
-    std::string out;
-    for (size_t up = dir.empty() ? 0 : static_cast<size_t>(std::ranges::count(dir, '/')) + 1; up > 0; --up) out += "../";
-    return out + std::string(path);
-}
-
 // The same between places: from one folder of notes to another, by where
 // both are on the disk.
 std::string relative_place(std::string_view place, std::string_view in, const NoteFolders& folders) {
-    if (folders.of(place) == folders.of(in)) return relative(folders.inner(place), folders.inner(in));
-    return relative(std::string_view(folders.whole(place)).substr(1), std::string_view(folders.whole(in)).substr(1));
+    if (folders.of(place) == folders.of(in)) return link_relative(folders.inner(place), folders.inner(in));
+    return link_relative(std::string_view(folders.whole(place)).substr(1), std::string_view(folders.whole(in)).substr(1));
 }
 
 // The file a Markdown link names, its whole path: "" for one of its own
@@ -142,6 +111,37 @@ std::string note_target_text(std::string_view s) {
         }
     }
     return out;
+}
+
+// A path as a Markdown link writes it (angled: between < and >).
+std::string link_encoded(std::string_view path, bool angled) {
+    std::string out;
+    for (const char c : path) {
+        const bool as_is = angled ? !std::strchr("%#<>\\", c) : !std::strchr(" ()%#<>\\\"'", c);
+        if (as_is) {
+            out += c;
+            continue;
+        }
+        static constexpr char kHex[] = "0123456789ABCDEF";
+        out += '%';
+        out += kHex[static_cast<unsigned char>(c) >> 4];
+        out += kHex[static_cast<unsigned char>(c) & 15];
+    }
+    return out;
+}
+
+// `path` as a link in the note `in` names it: "../math/Groups.md".
+std::string link_relative(std::string_view path, std::string_view in) {
+    std::string_view dir = path_dir(in);
+    while (!dir.empty()) {  // (the folders both are in)
+        const std::string_view first = dir.substr(0, dir.find('/'));
+        if (!path.starts_with(first) || path.size() <= first.size() || path[first.size()] != '/') break;
+        path.remove_prefix(first.size() + 1);
+        dir.remove_prefix(std::min(first.size() + 1, dir.size()));
+    }
+    std::string out;
+    for (size_t up = dir.empty() ? 0 : static_cast<size_t>(std::ranges::count(dir, '/')) + 1; up > 0; --up) out += "../";
+    return out + std::string(path);
 }
 
 // ---------------------------------------------------------------- names
@@ -242,7 +242,7 @@ std::string NoteNames::link_to(u32 note, std::string_view in, std::string_view s
             if (c == '[' || c == ']' || c == '\\') text += '\\';
             text += c;
         }
-        return "[" + text + "](" + encoded(relative_place(notes_[note].path, in, folders_), false) + ")";
+        return "[" + text + "](" + link_encoded(relative_place(notes_[note].path, in, folders_), false) + ")";
     }
     if (shown.empty() || str_lower(shown) == str_lower(name)) return "[[" + (shown.empty() ? name : std::string(shown)) + "]]";
     return "[[" + name + (in_table ? "\\|" : "|") + std::string(shown) + "]]";
@@ -312,7 +312,7 @@ std::string note_file_link(std::string_view path, std::string_view in, bool embe
         if (std::string_view("\\`*_[]<$&~=").contains(c)) said += '\\';
         said += c;
     }
-    return (embed ? "![" : "[") + said + "](" + encoded(inside ? relative_place(path, in, folders) : std::string(path), false) + ")";
+    return (embed ? "![" : "[") + said + "](" + link_encoded(inside ? relative_place(path, in, folders) : std::string(path), false) + ")";
 }
 
 // ---------------------------------------------------------------- typed
@@ -568,7 +568,7 @@ NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& l, std::stri
         // (The heading it has is from the # on, as it is written.)
         if (!l.heading.empty())
             if (const size_t at = text.find(l.heading, l.name_to); at != kNone && at < l.to) e.to = static_cast<u32>(at + l.heading.size());
-        e.text += "#" + (l.wiki ? there.heading : encoded(heading, false));
+        e.text += "#" + (l.wiki ? there.heading : link_encoded(heading, false));
         return e;
     }
     const std::string& want = names.notes()[to].path;
@@ -583,13 +583,13 @@ NoteLinkEdit note_link_aimed(std::string_view text, const NoteLink& l, std::stri
     if (!name.empty()) return {l.name_from, l.name_to, name + (md ? ".md" : "")};
     // (A name [[ ]] cannot say: the whole link as Markdown's.)
     std::string link = names.link_to(to, in, l.text);
-    if (!l.heading.empty()) link.insert(link.size() - 1, "#" + encoded(l.heading, false));
+    if (!l.heading.empty()) link.insert(link.size() - 1, "#" + link_encoded(l.heading, false));
     return {l.from + (l.embed ? 1 : 0), l.to, std::move(link)};
 }
 
 std::string note_target_written(std::string_view text, const NoteLink& l, std::string_view path, std::string_view in, const NoteFolders& folders) {
     const bool angled = l.name_from > 0 && l.name_from <= text.size() && text[l.name_from - 1] == '<';
-    return l.target.starts_with('/') ? encoded(folders.whole(path), angled) : encoded(relative_place(path, in, folders), angled);
+    return l.target.starts_with('/') ? link_encoded(folders.whole(path), angled) : link_encoded(relative_place(path, in, folders), angled);
 }
 
 bool note_sayable(std::string_view name) { return sayable(name); }
@@ -644,7 +644,7 @@ std::vector<NoteLinkEdit> note_move_edits(std::string_view text, const Note& not
             const std::string path = note_target_path(l.target, was, folders);
             if (path.empty()) {  // (one of no notes' folder, by a path from the note: from where that is now)
                 const std::string file = target_out(l.target, was, folders);
-                if (!file.empty() && folders.place(file).empty() && files.there(file)) out.push_back({l.name_from, l.name_to, encoded(relative(std::string_view(file).substr(1), std::string_view(linked.whole(now)).substr(1)), angled)});
+                if (!file.empty() && folders.place(file).empty() && files.there(file)) out.push_back({l.name_from, l.name_to, link_encoded(link_relative(std::string_view(file).substr(1), std::string_view(linked.whole(now)).substr(1)), angled)});
                 continue;
             }
             const std::string to = note_moved_to(how.moves, path);

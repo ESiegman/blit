@@ -57,6 +57,15 @@ static void test_list() {
     check("another's are not offered", join(h.list("Branch", "New branch")), "b1");
 }
 
+// What the find box's fields looked for: a short list for each.
+static void test_most() {
+    AskHistory h;
+    h.add("Address", "Read memory", "0x10");
+    for (const char* s : {"a", "b", "c", "b"}) h.add("Find: files", "", s, 2);
+    check("no more than asked for, the latest", join(h.list("Find: files", "")), "b,c");
+    check("another question's are left", join(h.list("Address", "Read memory")), "0x10");
+}
+
 static void test_walk() {
     AskWalk w;
     w.start({"new", "old"});
@@ -78,6 +87,11 @@ static void test_kept(const std::string& dir) {
     AskHistory h;
     ask_history_load(*db, &h);
     check("read back", join(h.list("Address", "Read memory")), "a,b");
+    for (const char* t : {"a", "b", "c"}) check("kept", ask_history_keep(*db, {ask_key("Find: files"), "", t}, ++now, &why, 2));
+    AskHistory few;
+    ask_history_load(*db, &few);
+    check("no more than asked for, in the file too", join(few.list("Find: files", "")), "c,b");
+    check("and all of the others", join(few.list("Address", "Read memory")), "a,b");
     check("forgotten", ask_history_forget(*db));
     AskHistory none;
     ask_history_load(*db, &none);
@@ -91,6 +105,7 @@ int main() {
     test_keys();
     test_secrets();
     test_list();
+    test_most();
     test_walk();
     test_kept(dir);
     std::filesystem::remove_all(dir);

@@ -87,6 +87,8 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Pin the file in front (or unpin it) / go to pinned file 1 to 4 | Option+0 / Option+1 ... Option+4 | Alt+0 / Alt+1 ... Alt+4 |
 | Find in this file; the next / previous match | Cmd+F; Cmd+G / Cmd+Shift+G | Ctrl+F (or Alt+F); F3 / Shift+F3 |
 | Replace in this file / in files (in Find or Search in files, the field Replace with) | Cmd+Option+F / Cmd+Shift+H | Ctrl+Alt+F / Ctrl+Shift+H |
+| In Find, only in what was selected when it opened | Option+L | Alt+L |
+| In any of these boxes, an earlier search / a later one | Option+Up / Option+Down | Alt+Up / Alt+Down |
 | In Replace in files: replace all, asked first / see each change first, to tick or untick | Cmd+Enter / Option+Enter | Ctrl+Enter / Alt+Enter |
 | The next / previous hit of Search in files (or of the references found, after them) | F4 / Shift+F4 | F4 / Shift+F4 |
 | The next / previous problem: the open runs' of the Build tab, across runs and files (else the language servers', across files) | F8 / Shift+F8 | F8 / Shift+F8 |
@@ -272,7 +274,9 @@ On a Mac, all of these are in the menu bar's Help menu too.
 - **Up** and **Down** in a question's box go through what you answered it
   with before, in this run and earlier ones. Passwords, tokens and settings'
   values are never kept, nor an answer that looks like it has one in it
-  (`token=`, a URL with a password).
+  (`token=`, a URL with a password). In the boxes that find things
+  Option+Up and Option+Down bring back earlier searches
+  ([Find](code.md#finding-files-and-text)).
 - **Show the commands you use most** (`\ sx`) lists how often you run each
   command, the ones you run from the search although they have a key (with
   the key), and the ones you never run with a key.
@@ -284,7 +288,7 @@ On a Mac, all of these are in the menu bar's Help menu too.
 The counts (the menus' items' too, and fixes', without the names in them)
 and the answers are in blit's `state.db` on this machine and go
 nowhere else. `blit.opt.history.commands = false` stops the counting,
-`blit.opt.history.answers = false` the keeping of answers, and **Forget the
+`blit.opt.history.answers = false` the keeping of answers and searches, and **Forget the
 command counts and answers** (`\ sD`) empties both.
 
 ### Keys on other pages

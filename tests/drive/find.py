@@ -375,6 +375,82 @@ def test_cmd_f_without_modes(t):
     t.check("all of them are one undo step", now(), "one two one/two one/")
 
 
+def test_only_in_the_selection(t):
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+    r = t.path("r.txt")
+    text = "one two one\ntwo one, one\nand one more\none last\n"
+
+    def runf(script):
+        t.write("r.txt", text)
+        return t.once("frame;" + script, r, size="1400x800")
+
+    def now():
+        with open(r) as f:
+            return f.read().replace("\n", "/")
+
+    lines = "key:Down;key:shift+Down;key:shift+Down;"  # (the second and third)
+    find = lines + "key:cmd+F;text:one;key:alt+L;"
+    t.check("Option+L: only the matches in what was selected", last(runf(find + "finddump")), "file [one] Sel 1 of 3 at 16-19")
+    t.check("the footer says where", last(runf(find + "frame;findfoot")), "in the selection, lines 2 to 3 of r.txt")
+    t.check("Enter: from the last of them round to the first", last(runf(find + "key:Return;key:Return;key:Return;finddump")), "file [one] Sel 1 of 3 at 16-19")
+    t.check("Shift+Enter: the other way", last(runf(find + "key:shift+Return;finddump")), "file [one] Sel 3 of 3 at 29-32")
+    t.check("again: all of the file", last(runf(find + "key:alt+L;finddump")), "file [one] 3 of 6 at 16-19")
+    t.check("off when the box opens again", last(runf(find + "key:Escape;key:cmd+F;finddump")), "file [one] 3 of 6 at 16-19")
+    t.check("a regular expression, no further than the selection's end", last(runf("key:Down;" + "key:shift+Right;" * 7 + "key:cmd+F;key:alt+R;text:one.*;key:alt+L;finddump")), "file [one.*] .* Sel - of 0")
+    replace = lines + "key:cmd+alt+F;text:one;key:alt+L;key:Tab;text:three;"
+    out = runf(replace + "key:cmd+Return;finddump;toastdump;save")
+    t.check("Cmd+Enter: all of those, and no other", now(), "one two one/two three, three/and three more/one last/")
+    t.check("said", "Replaced 3 matches in the selection" in " ".join(out), True)
+    t.check("one undo step", (runf(replace + "key:cmd+Return;key:Escape;key:cmd+Z;save"), now())[1], text.replace("\n", "/"))
+    runf(replace + "key:Return;" * 5 + "save")
+    t.check("one at a time: the selection grows with them, and ends where it did", now(), "one two one/two three, three/and three more/one last/")
+    runf(lines + "key:cmd+alt+F;text:e;key:alt+L;key:Tab;text:ee;key:cmd+Return;key:shift+Tab;save")
+    t.check("replaced with something that has it: once each", now(), "one two one/two onee, onee/and onee moree/one last/")
+    out = runf("key:cmd+F;text:one;key:alt+L;finddump;toastdump")
+    t.check("nothing selected: said, and the whole file is searched", ("Sel" in out[-2], "Nothing was selected when Find opened" in " ".join(out)), (False, True))
+    got = last(runf(lines + "command:Find: only in the selection (on or off);text:one;finddump"))
+    t.check("by its command, with the box shut: Replace in the selection", got, "file [one] with [] Sel 1 of 3 at 16-19")
+    # Vim's Visual mode: the lines selected there.
+    t.init(INIT)
+    runf("vim:jVj;key:cmd+alt+F;text:one;key:alt+L;key:Tab;text:1;key:cmd+Return;save")
+    t.check("lines selected in Visual mode", now(), "one two one/two 1, 1/and 1 more/one last/")
+
+
+def test_earlier_searches(t):
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+    if os.path.exists(t.path("state/state.db")):
+        os.remove(t.path("state/state.db"))
+    env = {"BLIT_STATE_DB": t.path("state/state.db")}
+
+    def got(script):
+        return re.sub(r"\].*", "]", run(t, script, env=env))
+
+    run(t, "key:cmd+shift+F;text:needle;settle;key:Return;key:cmd+shift+F;text:deep;settle;key:Escape", env=env)
+    t.check("Search in files: Option+Up brings back what was looked for before", got("key:cmd+shift+F;key:alt+Up;finddump"), "text [deep]")
+    t.check("and what before that", got("key:cmd+shift+F;key:alt+Up;key:alt+Up;finddump"), "text [needle]")
+    t.check("the first is the last there is", got("key:cmd+shift+F;" + "key:alt+Up;" * 5 + "finddump"), "text [needle]")
+    t.check("Option+Down: back to what was being typed", got("key:cmd+shift+F;text:om;key:alt+Up;key:alt+Up;key:alt+Down;key:alt+Down;finddump"), "text [om]")
+    t.check("it is searched for", "3 of 3" in run(t, "key:cmd+shift+F;key:alt+Up;key:alt+Up;settle;finddump", env=env), True)
+    t.check("Up alone still goes through the rows", got("key:cmd+shift+F;text:needle;settle;key:Up;finddump"), "text [needle]")
+    # Go to file: only what led to a file; and none of the other box's.
+    run(t, "key:cmd+P;text:main;key:Return;key:cmd+P;text:zz;key:Escape", env=env)
+    t.check("Go to file has its own", got("key:cmd+P;key:alt+Up;finddump"), "names [main]")
+    t.check("what found nothing is not kept", got("key:cmd+P;key:alt+Up;key:alt+Up;finddump"), "names [main]")
+    # Find in the file, and Replace with.
+    run(t, "key:cmd+alt+F;text:top;key:Tab;text:up;key:Return;key:Escape", env=env)
+    t.check("Find in this file", got("key:cmd+F;text:x;key:alt+Up;finddump"), "file [top]")
+    t.check("Replace with has its own", "with> [up]" in run(t, "key:cmd+alt+F;text:x;key:Tab;key:alt+Up;finddump", env=env), True)
+    t.check("the word the box opened with, not looked for, is not kept", got("key:cmd+F;key:Escape;key:cmd+F;text:x;key:alt+Up;finddump"), "file [top]")
+    run(t, "key:cmd+shift+F;text:needle;key:alt+G;text:*.hpp;settle;key:Return", env=env)
+    t.check("In files", "in> [*.hpp]" in run(t, "key:cmd+shift+F;text:needle;key:alt+G;key:alt+Up;finddump", env=env), True)
+    # Nothing that looks like a secret; and none with the setting off.
+    run(t, "key:cmd+shift+F;text:token=abc123;settle;key:Escape", env=env)
+    with open(t.path("state/state.db"), "rb") as f:
+        t.check("a token looked for is not written down", b"abc123" in f.read(), False)
+    t.init(INIT + "blit.opt.editor.modal = false\nblit.opt.history.answers = false\n")
+    t.check("history.answers off: nothing kept is offered", got("key:cmd+P;key:alt+Up;finddump"), "names []")
+
+
 def test_search_everywhere(t):
     # Search everywhere: files, commands and settings in one box, each kind
     # under its heading, a few of each. (The files listed by the worker that

@@ -284,6 +284,7 @@ Find the project's functions that shadow MATLAB's -- Lists the project's functio
 Find what makes the build slow -- Lists the files, headers and templates that take longest to build.
 Find: mark the row (or unmark it), to take several -- Marks the row in the list, so that Enter takes all rows marked.
 Find: match case on or off -- Has the search tell capitals from small letters, or not.
+Find: only in the selection (on or off) -- Keeps finding and replacing in a file to what was selected when the box opened, or to all of it again.
 Find: regular expressions on or off -- Reads the text searched for as a regular expression, or as it is.
 Find: whole words on or off -- Has the search find whole words only, or parts of words too.
 Fix all in file -- Applies every automatic fix the language server has for the file.

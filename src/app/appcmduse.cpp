@@ -67,6 +67,12 @@ struct App::CmdUse {
         AskWalk walk;
     } box;
 
+    // The find box's field whose earlier searches are being gone through ("": none).
+    struct Found {
+        std::string field;
+        AskWalk walk;
+    } found;
+
     // `last` being run again: the answers still to give.
     struct Replay {
         bool on = false, fill = false, careful = false;
@@ -199,7 +205,7 @@ void App::commands_used_tab() {
 }
 
 void App::command_uses_forget_all() {
-    if (!confirm("Forget how often each command and menu item was picked, and the answers kept for blit's questions?", "Clear them")) return;
+    if (!confirm("Forget how often each command and menu item was picked, the answers kept for blit's questions, and what was looked for?", "Clear them")) return;
     CmdUse& u = cmd_use();
     u.loaded = true;
     u.uses.clear(), u.items.clear(), u.answers.clear();
@@ -208,7 +214,7 @@ void App::command_uses_forget_all() {
     if (blit_state()) state_run([] {
         if (StateDb* db = blit_state()) (void)command_uses_forget(*db), (void)ask_history_forget(*db);
     });
-    notify("Forgotten: the command counts, and the answers kept");
+    notify("Forgotten: the command counts, the answers and the searches kept");
 }
 
 // ---------------------------------------------------------------- the answers
@@ -254,6 +260,37 @@ bool App::command_answer_step(int by, const std::string& typed, std::string* out
         b.walk.start(std::move(list));
     }
     return b.walk.step(by, typed, out);
+}
+
+// What was looked for in a field of the find box (`field`: whose), kept as
+// answers are, a short list for each; and those of before, one by one.
+void App::find_kept(const char* field, const std::string& text) {
+    if (!cfg_.history_answers) return;
+    command_uses_read();
+    if (!cmd_use().answers.add(field, {}, text, kFoundKept) || !blit_state()) return;
+    state_run([row = AskAnswer{ask_key(field), {}, text}, now = wall_ms()] {
+        if (StateDb* db = blit_state()) (void)ask_history_keep(*db, row, now, nullptr, kFoundKept);
+    });
+}
+
+bool App::find_kept_any(const char* field) {
+    if (!cfg_.history_answers) return false;
+    command_uses_read();
+    return !cmd_use().answers.list(field, {}).empty();
+}
+
+// (by: 1 an older one, -1 a newer; null: the box shut or opened, the next
+// step starts from the latest.)
+bool App::find_kept_step(const char* field, int by, const std::string& typed, std::string* out) {
+    CmdUse::Found& f = cmd_use().found;
+    if (!field) return f.field.clear(), false;
+    if (!cfg_.history_answers) return false;
+    if (f.field != field) {
+        command_uses_read();
+        f.field = field;
+        f.walk.start(cmd_use().answers.list(field, {}));
+    }
+    return f.walk.step(by, typed, out);
 }
 
 // ---------------------------------------------------------------- again
