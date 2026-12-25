@@ -193,15 +193,16 @@ def test_the_projects_environment(t):
 
 
 def test_docked_outline_not_answered(t):
-    # The docked Outline asked of a slow server, and another file shown
-    # before the answer (or the window hidden and shown): asked again, not
-    # waited for without end.
+    # The docked Outline asked of a slow server, and the server restarted,
+    # another file shown or the window hidden before the answer: asked
+    # again, not waited for without end.
     setup(t)
     P = t.path("proj")
     slow = lambda script: [l for l in t.once(script + ";outlinewait;frame;right:?", P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path("slow.lua")}) if l.startswith(("right:", "outlinewait"))]
     fresh(t)
     want = slow("lspsettle;right:outline")
     t.check("its symbols", len(want) and want[0].startswith("right: outline (") and "outlinewait: still waiting" not in want, True)
+    t.check("the server restarted before the answer", slow("lspsettle;right:outline;frame;command:Restart the language server;frame;frame"), want)
     t.check("another file and back before the answer", slow("lspsettle;right:outline;frame;frame;open:%s/c.cpp;frame;frame;open:%s/a.cpp;frame" % (P, P)), want)
     t.check("hidden and shown before the answer", slow("lspsettle;right:outline;frame;frame;right:outline;frame;right:outline;frame"), want)
 

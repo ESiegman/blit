@@ -563,7 +563,7 @@ def test_a_pattern_in_each_engine(t):
     # The lines selected in Visual mode: those are tried, not the whole file.
     t.write("vim.lua", INIT.replace("blit.opt.editor.modal = false", "blit.opt.editor.modal = true"))
     env = {"PATH": t.path("bin") + ":" + t.env.get("PATH", os.environ["PATH"]), "BLIT_INIT": t.path("vim.lua")}
-    page = [" ".join(l.strip("> |").split()) for l in t.once("vim:jV;" + ask, t.write("rx/b.txt", "one end\ntwo end\nthree end\n"), env=env)]
+    page = [" ".join(l.strip("> |").split()) for l in t.once("vim:jV;" + ask.replace("end$", "end"), t.write("rx/b.txt", "one end\ntwo end\nthree end\n"), env=env)]
     t.check("Visual mode's lines alone", "1 match" in str(row("Python")) and "3 matches" not in str(row("Python")), True)
     bare = t.path("bare")
     os.system('. "%s/without.sh" && without "%s" node bun deno cargo c++ g++ clang++' % (t.here, bare))

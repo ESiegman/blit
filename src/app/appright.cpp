@@ -802,7 +802,6 @@ void App::right_act(int kind, int arg, int clicks) {
         case 3: history().compare(pane_->doc->id, r.hist, arg); break;
         case 4: history().restore(pane_->doc->id, r.hist, arg); break;
         case 6: right_fold(arg, -1); break;
-        case 7: r.focus = true, panel_focus(false); break;
         case 14:
         case 15:
         case 16: {  // (the Outline's filter: a kind, a visibility, everything)
