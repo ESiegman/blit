@@ -404,6 +404,9 @@ Quick lookup for the most common targets:
 | A command line's words | src/base/shell.hpp (`command_words`: a list of arguments, or a compiler's command; `sh_words`, `sh_line`: a line sh runs); a compile database's entry: `db_entry_words` (src/core/cxxtext.hpp) |
 | What a program says, collected, here or on another machine | src/editor/engine.hpp (`engine_say`, `engine_script`); a local one with no features: `process_run` (src/base/process.hpp); ended whatever it takes: `process_end` |
 | A program talked with while it runs (a kernel, a debug adapter, a Tcl shell) | src/editor/childlink.* (`ChildLink`: its pipes, here or on another machine, and its end); its lines: `LineCut` (src/base/strutil.hpp) |
+| A design read by yosys (here or on another machine) | src/editor/hdlyosys.* (`Yosys::netlist`: the passes to run, its netlist or why not) |
+| A table whose rows come a block at a time | src/editor/blocktable.* (`BlockTable`: only how rows are asked for and ordered is left to write) |
+| Python's values as tables, its variables as a list | src/editor/pyvalue.hpp (`kPyValues`, for every Python blit asks) |
 | JSON a person writes (comments, a comma too many) | `json::plain` (src/base/json.hpp), then `json::Doc` |
 | HTML's and XML's entities, read and written | src/base/entities.*; HTML as Markdown: src/editor/htmldoc.*; XML as a tree: src/editor/xmltree.* |
 | Bytes zlib or gzip packed | src/core/inflate.* (`inflate_to`, `inflate_exact`: never more than a size given); a file of a zip or a tar: src/archive/archive.hpp |

@@ -1,7 +1,6 @@
 // A DataFrame in a notebook's kernel, as a table (kerneltable.hpp).
 #include "kerneltable.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -10,32 +9,19 @@
 namespace blit {
 
 KernelTable::KernelTable(Kernel::Ask ask, u64 grid, std::vector<TableColumn> cols, u64 rows, std::function<void()> told, const std::stop_token& stop)
-    : ask_(std::move(ask)), grid_(grid), cols_(std::move(cols)), total_(rows), told_(std::move(told)), rows_(rows) {
-    // (Its first rows now: the tab works out its columns' widths from them.)
-    Block b;
-    if (fetch(0, 0, &b, stop)) {
-        std::lock_guard lock(mu_);
-        keep(0, std::move(b));
-    }
-    fetcher_ = std::jthread([this](std::stop_token closing) { fetch_loop(closing); });
+    : BlockTable(std::move(told)), ask_(std::move(ask)), grid_(grid) {
+    begin(std::move(cols), rows, stop);
 }
 
 KernelTable::~KernelTable() {
-    fetcher_.request_stop();
-    wanted_cv_.notify_all();
-    if (fetcher_.joinable()) fetcher_.join();
+    end();
     std::string a;
     ask_("\"op\":\"table_close\",\"of\":" + std::to_string(grid_), &a, 0, {});
 }
 
-bool KernelTable::fetch(u64 block, u64 gen, Block* out, const std::stop_token& stop) const {
+bool KernelTable::ask_rows(u64 start, u64 count, Block* out, const std::function<bool()>& /*some*/, const std::stop_token& stop) const {
     std::string a;
-    if (!ask_("\"op\":\"table_rows\",\"of\":" + std::to_string(grid_) + ",\"start\":" + std::to_string(block * kBlock) + ",\"count\":" + std::to_string(kBlock), &a, kWaitMs, stop))
-        return false;
-    {
-        std::lock_guard lock(mu_);
-        if (gen != gen_) return false;  // (ordered again meanwhile)
-    }
+    if (!ask_("\"op\":\"table_rows\",\"of\":" + std::to_string(grid_) + ",\"start\":" + std::to_string(start) + ",\"count\":" + std::to_string(count), &a, kWaitMs, stop)) return false;
     json::Doc doc;
     if (!doc.parse(std::move(a)) || !doc.root()["ok"].boolean()) return false;
     for (const json::Value n : doc.root()["numbers"]) out->numbers.push_back(static_cast<u64>(n.integer()));
@@ -46,114 +32,10 @@ bool KernelTable::fetch(u64 block, u64 gen, Block* out, const std::stop_token& s
     return true;
 }
 
-const KernelTable::Block* KernelTable::have(u64 block) const {
-    const auto it = blocks_.find(block);
-    if (it == blocks_.end()) return nullptr;
-    it->second.used = ++used_;
-    return &it->second;
-}
-
-void KernelTable::keep(u64 block, Block b) const {
-    b.used = ++used_;
-    blocks_[block] = std::move(b);
-    while (blocks_.size() > kBlocksKept) {
-        auto oldest = blocks_.begin();
-        for (auto it = blocks_.begin(); it != blocks_.end(); ++it)
-            if (it->second.used < oldest->second.used) oldest = it;
-        blocks_.erase(oldest);
-    }
-}
-
-void KernelTable::fetch_loop(std::stop_token stop) {
-    while (!stop.stop_requested()) {
-        u64 block, gen;
-        {
-            std::unique_lock lock(mu_);
-            wanted_cv_.wait(lock, stop, [&] { return !wanted_.empty(); });
-            if (stop.stop_requested()) return;
-            block = wanted_.front();
-            wanted_.pop_front();
-            if (blocks_.contains(block)) continue;
-            gen = gen_;
-            busy_ = true;
-        }
-        Block b;
-        const bool ok = fetch(block, gen, &b, stop);
-        {
-            std::lock_guard lock(mu_);
-            busy_ = false;
-            if (ok && gen == gen_) keep(block, std::move(b));
-        }
-        if (ok && told_) told_();
-    }
-}
-
-u64 KernelTable::rows() const {
-    std::lock_guard lock(mu_);
-    return rows_;
-}
-
-void KernelTable::row(u64 r, std::vector<std::string>& out) const {
-    std::lock_guard lock(mu_);
-    const u64 block = r / kBlock;
-    if (const Block* b = have(block); b && r % kBlock < b->rows.size()) {
-        out = b->rows[r % kBlock];
-        out.resize(cols_.size());
-        return;
-    }
-    out.assign(cols_.size(), std::string());
-    if (std::find(wanted_.begin(), wanted_.end(), block) == wanted_.end()) {
-        wanted_.push_front(block);
-        while (wanted_.size() > kBlocksKept) wanted_.pop_back();
-        wanted_cv_.notify_one();
-    }
-}
-
-std::string KernelTable::cell(u64 r, u32 c) const {
-    std::vector<std::string> cells;
-    row(r, cells);
-    return c < cells.size() ? std::move(cells[c]) : std::string();
-}
-
-bool KernelTable::here(u64 r) const {
-    std::lock_guard lock(mu_);
-    const auto it = blocks_.find(r / kBlock);
-    return it != blocks_.end() && r % kBlock < it->second.rows.size();
-}
-
-bool KernelTable::row_waited(u64 r, std::vector<std::string>& out, const std::stop_token& stop) const {
-    const u64 block = r / kBlock, at = r % kBlock;
-    u64 gen;
-    {
-        std::lock_guard lock(mu_);
-        if (const Block* b = have(block); b && at < b->rows.size()) {
-            out = b->rows[at];
-            out.resize(cols_.size());
-            return true;
-        }
-        gen = gen_;
-    }
-    Block b;
-    if (!fetch(block, gen, &b, stop) || at >= b.rows.size()) return false;
-    out = b.rows[at];
-    out.resize(cols_.size());
-    std::lock_guard lock(mu_);
-    if (gen == gen_) keep(block, std::move(b));
-    return true;
-}
-
-u64 KernelTable::number(u64 r) const {
-    std::lock_guard lock(mu_);
-    if (const auto it = blocks_.find(r / kBlock); it != blocks_.end() && r % kBlock < it->second.numbers.size()) return it->second.numbers[r % kBlock];
-    return r;
-}
-
-bool KernelTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep_row, i64* kept, std::string* why, const std::stop_token& stop) {
-    std::lock_guard one(order_mu_);  // (this one is then the last to be done there)
-    if (stop.stop_requested()) return *why = "stopped", false;
+bool KernelTable::ask_order(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) {
     static const char* const ops[] = {"gt", "ge", "lt", "le", "eq", "ne", "match", "null", "notnull"};
     std::string q = "\"op\":\"table_order\",\"of\":" + std::to_string(grid_) + ",\"col\":" + std::to_string(col) + ",\"asc\":" + (asc ? "true" : "false") +
-                    ",\"keep\":" + std::to_string(keep_row) + ",\"filters\":[";
+                    ",\"keep\":" + std::to_string(keep) + ",\"filters\":[";
     for (size_t i = 0; i < filters.size(); ++i) {
         const TableFilter& f = filters[i];
         q += (i ? ",{" : "{") + std::string("\"col\":") + std::to_string(f.col) + ",\"op\":\"" + ops[f.op] + "\",\"numeric\":" + (f.numeric ? "true" : "false") + ",\"num\":";
@@ -172,11 +54,7 @@ bool KernelTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool
     const json::Value v = doc.root();
     if (!v["ok"].boolean()) return *why = std::string(v["error"].str()), false;
     *kept = v["kept"].integer(-1);
-    std::lock_guard lock(mu_);
-    ++gen_;
-    rows_ = static_cast<u64>(v["rows"].integer());
-    blocks_.clear();
-    wanted_.clear();
+    *rows = static_cast<u64>(v["rows"].integer());
     return true;
 }
 
@@ -208,11 +86,6 @@ TableStats KernelTable::stats_there(u32 col, const std::stop_token& stop) const 
     s.shortest = std::string(v["shortest"].str()), s.longest = std::string(v["longest"].str());
     for (const json::Value b : v["bins"]) s.bins.push_back(static_cast<u64>(b.integer()));
     return s;
-}
-
-bool KernelTable::fetching() const {
-    std::lock_guard lock(mu_);
-    return busy_ || !wanted_.empty();
 }
 
 }  // namespace blit

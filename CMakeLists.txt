@@ -559,6 +559,11 @@ if(BLIT_DEV)
   add_executable(blit_pyarrays_test tests/pyarrays_test.cpp src/editor/pyarrays.cpp src/editor/arraycmp.cpp)
   target_link_libraries(blit_pyarrays_test PRIVATE blit_core)
   add_test(NAME pyarrays COMMAND blit_pyarrays_test)
+  # Values written as tables and variables listed by the machine's Python (tests/pyvalue_test.cpp).
+  add_executable(blit_pyvalue_test tests/pyvalue_test.cpp)
+  target_include_directories(blit_pyvalue_test PRIVATE src/editor)
+  target_link_libraries(blit_pyvalue_test PRIVATE blit_core)
+  add_test(NAME pyvalue COMMAND blit_pyvalue_test)
   # What a note's cells said, saved in the note: which run and in what, what is out of date, new outputs put in place (tests/noteoutput_test.cpp).
   add_executable(blit_noteoutput_test tests/noteoutput_test.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_noteoutput_test PRIVATE blit_lexbor blit_core blit_microtex)
@@ -1014,9 +1019,13 @@ if(BLIT_DEV)
   add_test(NAME timingcheck COMMAND blit_timingcheck_test)
 
   # A kernel's table while the kernel is busy: nothing drawn or let go of waits for it (tests/kerneltable_test.cpp).
-  add_executable(blit_kerneltable_test tests/kerneltable_test.cpp src/editor/kerneltable.cpp)
+  add_executable(blit_kerneltable_test tests/kerneltable_test.cpp src/editor/kerneltable.cpp src/editor/blocktable.cpp)
   target_link_libraries(blit_kerneltable_test PRIVATE blit_core)
   add_test(NAME kerneltable COMMAND blit_kerneltable_test)
+  # What a table whose rows come a block at a time keeps, asks for and drops (tests/blocktable_test.cpp).
+  add_executable(blit_blocktable_test tests/blocktable_test.cpp src/editor/blocktable.cpp)
+  target_link_libraries(blit_blocktable_test PRIVATE blit_core)
+  add_test(NAME blocktable COMMAND blit_blocktable_test)
 
   # A diagram tab's picture: a page's diagram with its words, its nodes placed and lit (tests/diagramtab_test.cpp).
   add_executable(blit_diagramtab_test tests/diagramtab_test.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
@@ -1756,9 +1765,13 @@ if(BLIT_DEV)
   target_link_libraries(blit_tclsession_test PRIVATE blit_core)
   add_test(NAME tclsession COMMAND blit_tclsession_test)
   # Clock domain crossings in yosys's netlist, and names in yosys's scripts (tests/cdc_test.cpp).
-  add_executable(blit_cdc_test tests/cdc_test.cpp src/editor/cdc.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  add_executable(blit_cdc_test tests/cdc_test.cpp src/editor/cdc.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/engine.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_cdc_test PRIVATE blit_lsp blit_core)
   add_test(NAME cdc COMMAND blit_cdc_test)
+  # yosys asked by the design's views: what it can read asked once a machine, VHDL, what fails (tests/hdlyosys_test.cpp).
+  add_executable(blit_hdlyosys_test tests/hdlyosys_test.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/engine.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp)
+  target_link_libraries(blit_hdlyosys_test PRIVATE blit_lsp blit_core)
+  add_test(NAME hdlyosys COMMAND blit_hdlyosys_test)
   # A MAT-file's objects that refer to each other (tests/matobjects_test.cpp).
   add_executable(blit_matobjects_test tests/matobjects_test.cpp src/editor/matfile.cpp)
   target_link_libraries(blit_matobjects_test PRIVATE blit_core ZLIB::ZLIB)

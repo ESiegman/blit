@@ -317,6 +317,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ble.cpp, ble.hpp`: What blit's BLE helper (appble.cpp's blit_ble.py, through bleak) says, a JSON object a line
 - `blehelper.cpp, blehelper.hpp`: blit's BLE helper, blit_ble.py
 - `blockdesign.cpp, blockdesign.hpp`: A Vivado block design (IP Integrator's .bd, JSON since Vivado 2017) read as a diagram tab's page (diagrampage.hpp)
+- `blocktable.cpp, blocktable.hpp`: A table whose rows are elsewhere and come here a block at a time
 - `boardcalls.cpp, boardcalls.hpp`: The calls an application's logic, run on this machine, makes to the hardware layer on a board
 - `boardcmd.cpp, boardcmd.hpp`: The commands that do one thing to a board through the tool it is flashed with (its board object in .blit/run.json, build.hpp), as lines for sh
 - `boarddebug.cpp, boarddebug.hpp`: A board debugged through a preset
@@ -581,7 +582,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `hdlnet.cpp, hdlnet.hpp`: A signal's drivers and loads through the elaborated design
 - `hdlpkg.cpp, hdlpkg.hpp`: HDL package managers' files
 - `hdltokens.cpp, hdltokens.hpp`: The words and marks of a Verilog or VHDL source, each with its place
-- `hdlyosys.cpp, hdlyosys.hpp`: How yosys reads a design's sources, for the schematic, the state machines and the drivers and loads through the design
+- `hdlyosys.cpp, hdlyosys.hpp`: yosys run on a design's sources, for every view that asks it for one
 - `headermove.cpp, headermove.hpp`: Files moved or renamed
 - `heapdraw.cpp, heapdraw.hpp`: A heap's map laid out and drawn (heapdraw.cpp)
 - `heapfile.cpp, heapfile.hpp`: The live heap map's file read (heapfile.cpp)
@@ -883,7 +884,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `pyimportgraph.cpp, pyimportgraph.hpp`: A Python project's import graph (pydeps' picture, import-linter's contracts)
 - `pyimports.cpp, pyimports.hpp`: A Python module renamed (or moved)
 - `pyrun.cpp, pyrun.hpp`: A Python program watched from inside as it runs, by a runner of blit's own (pyrun/blit_pyrun.py, run by the project's Python in the program's place)
-- `pyvalue.hpp`: Python that writes a value as a table's CSV, for blit's own questions of a Python that is not its notebook kernel
+- `pyvalue.hpp`: Python that writes a value as a table and a program's names as a list, each as CSV
 - `queuemeasure.cpp, queuemeasure.hpp`: A run set beside a model of queues (queuemodel.hpp)
 - `queuemodel.cpp, queuemodel.hpp`: A system of queues: sources, and stages with a rate and a buffer, as text (a .queues file, or a ```queues fence in Markdown).
 - `queuepage.cpp`: A model of queues shown (queuemodel.hpp)

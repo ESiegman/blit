@@ -29,6 +29,7 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "kerneldata.hpp"
+#include "pyvalue.hpp"
 #include "remote.hpp"
 #include "process.hpp"
 #include "shell.hpp"
@@ -42,7 +43,7 @@ namespace {
 
 extern const char kHelper[];
 
-// The helper with the texts of the data's side in their places.
+// The helper with the texts of the data's side, and of values and variables (pyvalue.hpp), in their places.
 const std::string& helper_text() {
     static const std::string text = [] {
         std::string t = kHelper;
@@ -51,6 +52,7 @@ const std::string& helper_text() {
         };
         put("@DATA_PYTHON@", kernel_data_python());
         put("@DATA_R@", kernel_data_r());
+        put("@PY_VALUES@", kPyValues);
         return t;
     }();
     return text;
@@ -1229,6 +1231,8 @@ def quiet():  # (threads of the helper's own take no Ctrl+C: it goes to the cell
 # (kerneldata.hpp): what defines it there, and how it is called.
 DATA_PYTHON = r'''@DATA_PYTHON@'''
 DATA_R = r'''@DATA_R@'''
+# What writes a value as a table, and lists the variables, as CSV: here, and in a Jupyter kernel.
+PY_VALUES = r'''@PY_VALUES@'''
 DATA_LANGUAGES = {
     "python": ("def _blit():\n    import sys, types\n    m = types.ModuleType('blit_data')\n    exec(compile(%r, '<blit_data>', 'exec'), m.__dict__)\n"
                "    sys.modules['blit_data'] = m\n_blit()\ndel _blit\n" % DATA_PYTHON,
@@ -1663,6 +1667,9 @@ def jupyter_bridge(target):
 
     known = []
 
+    def python(code, ask):  # (what the answer(names, ask) that the code defines says in the kernel, a line)
+        return caught(JUPYTER_PYTHON % (json.dumps(code), json.dumps(json.dumps(ask)))).strip().splitlines()[-1]
+
     def data(op, msg):  # (asked of the kernel's own side of the shared data, given to it once)
         define, called = DATA_LANGUAGES[lang.lower()]
         if not known:
@@ -1741,20 +1748,23 @@ def jupyter_bridge(target):
                 text = re.sub(r"\x1b\[[0-9;]*m", "", c.get("data", {}).get("text/plain", ""))
                 send({"type": "value", "id": cell, "expr": expr, "doc": True, "ok": bool(c.get("found")), "text": text, "error": "the kernel knows nothing of " + expr})
             elif op == "python" and lang == "python":
-                said = caught(JUPYTER_PYTHON % (json.dumps(msg.get("code", "")), json.dumps(json.dumps(msg.get("ask", {})))))
-                send({"type": "value", "id": cell, "ok": True, "said": said.strip().splitlines()[-1]})
-            elif (op == "vars" and lang.lower() in JUPYTER_VARS) or (op == "value" and lang == "python"):
-                if op == "vars":
-                    csv_text = caught(JUPYTER_VARS[lang.lower()])
-                    send({"type": "value", "id": cell, "ok": True, "vars": True, "count": max(0, csv_text.count("\n") - 1), "csv": csv_text})
-                else:
-                    expr = msg.get("expr", "")
-                    csv_text = caught(JUPYTER_VALUE.replace("BLIT_EXPR", json.dumps(expr)))
-                    path = os.path.join(own_folder(), "blit-value-%d-%d.csv" % (os.getpid(), cell))
-                    with open(path, "w", encoding="utf-8") as f:
+                send({"type": "value", "id": cell, "ok": True, "said": python(msg.get("code", ""), msg.get("ask", {}))})
+            elif op == "vars" and lang == "python":
+                send(dict(json.loads(python(JUPYTER_VALUES, {})), type="value", id=cell, vars=True))
+            elif op == "vars" and lang.lower() in JUPYTER_VARS:
+                csv_text = caught(JUPYTER_VARS[lang.lower()])
+                send({"type": "value", "id": cell, "ok": True, "vars": True, "count": max(0, csv_text.count("\n") - 1), "csv": csv_text})
+            elif op == "value" and lang == "python":
+                # (Its rows come in one message of the kernel's, and a Jupyter server drops what
+                # is much more than a megabyte a second: fewer than are written to a file.)
+                expr = msg.get("expr", "")
+                out = json.loads(python(JUPYTER_VALUES, {"expr": expr, "most": 100000}))
+                csv_text = out.pop("csv")
+                if out["ok"]:
+                    out["path"] = os.path.join(own_folder(), "blit-value-%d-%d.csv" % (os.getpid(), cell))
+                    with open(out["path"], "w", newline="", encoding="utf-8", errors="backslashreplace") as f:
                         f.write(csv_text)
-                    rows = max(0, csv_text.count("\n") - 1)
-                    send({"type": "value", "id": cell, "expr": expr, "ok": True, "path": path, "rows": rows, "cols": csv_text.split("\n", 1)[0].count(",") + 1, "cut": rows >= 100000})
+                send(dict(out, type="value", id=cell, expr=expr))
             else:
                 send({"type": "value", "id": cell, "ok": False, "expr": msg.get("expr", ""), "error": "not with a Jupyter kernel of %s's: blit asks that only of a Python kernel" % (lang or "another language")})
         except BaseException as e:
@@ -1767,30 +1777,8 @@ def jupyter_bridge(target):
                 send({"type": "value", "id": cell, "ok": False, "expr": msg.get("expr", ""), "error": "%s: %s" % (type(e).__name__, e)})
 
 
-# (What a Python kernel runs, silently, for blit's Variables and values, and
-# one of R's or Julia's for the first: CSV printed, which the bridge catches.)
-JUPYTER_VARS = {"python": r"""
-def _blit_vars():
-    import csv, sys, types
-    ns = get_ipython().user_ns if 'get_ipython' in globals() else globals()
-    hidden = set(getattr(get_ipython(), 'user_ns_hidden', {}) or {}) if 'get_ipython' in globals() else set()
-    w = csv.writer(sys.stdout, lineterminator='\n')
-    w.writerow(['name', 'type', 'shape', 'value'])
-    rows = []
-    for k, v in list(ns.items()):
-        if k.startswith('_') or k in hidden or k in ('In', 'Out', 'exit', 'quit', 'get_ipython') or isinstance(v, (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, type)):
-            continue
-        s = getattr(v, 'shape', None)
-        shape = ' x '.join(str(n) for n in s) if isinstance(s, tuple) else str(len(v)) if hasattr(v, '__len__') and not isinstance(v, (str, bytes)) else ''
-        try:
-            text = ' '.join(repr(v).split())[:120]
-        except Exception as e:
-            text = '(%s)' % type(e).__name__
-        rows.append([k, type(v).__name__, shape, text])
-    w.writerows(sorted(rows, key=lambda r: r[0].lower()))
-_blit_vars()
-del _blit_vars
-""", "r": r"""
+# (What a kernel of R's or Julia's runs, silently, for blit's Variables: CSV printed, which the bridge catches.)
+JUPYTER_VARS = {"r": r"""
 local({
     q <- function(s) paste0('"', gsub('"', '""', substr(gsub("[[:space:]]+", " ", paste(s, collapse = " ")), 1, 120), fixed = TRUE), '"')
     cat("name,type,shape,value\n")
@@ -1825,51 +1813,12 @@ def _blit_ask(code, ask):
 _blit_ask(%s, %s)
 del _blit_ask
 """
-JUPYTER_VALUE = r"""
-def _blit_value(expr):
-    import csv, sys
-    x = eval(expr, get_ipython().user_ns if 'get_ipython' in globals() else globals())
-    if hasattr(x, 'to_csv') and not hasattr(x, 'columns') and hasattr(x, 'to_frame'):
-        x = x.to_frame()
-    if hasattr(x, 'to_csv'):
-        sys.stdout.write(x.head(100000).to_csv())
-        return
-    if hasattr(x, 'write_csv'):
-        sys.stdout.write(x.head(100000).write_csv())
-        return
-    w = csv.writer(sys.stdout, lineterminator='\n')
-    if hasattr(x, '__array__') and not isinstance(x, (list, tuple, dict, str)):
-        import numpy as np
-        a = np.asarray(x)
-        if a.ndim > 2:
-            raise TypeError('an array of %d dimensions: a table takes one or two' % a.ndim)
-        a = a.reshape(-1, 1) if a.ndim < 2 else a
-        w.writerow([''] + [str(j) for j in range(a.shape[1])])
-        for i, r in enumerate(a[:100000]):
-            w.writerow([i] + r.tolist())
-        return
-    if isinstance(x, (list, tuple)) and x and all(isinstance(r, dict) for r in x):
-        cols = []
-        for r in x:
-            cols += [k for k in r if k not in cols]
-        w.writerow([str(c) for c in cols])
-        for r in x[:100000]:
-            w.writerow([r.get(c, '') for c in cols])
-        return
-    if isinstance(x, (list, tuple)) and x and all(isinstance(r, (list, tuple)) for r in x):
-        n = max(len(r) for r in x)
-        w.writerow([str(j) for j in range(n)])
-        for r in x[:100000]:
-            w.writerow(list(r) + [''] * (n - len(r)))
-        return
-    if isinstance(x, (list, tuple)):
-        w.writerow(['value'])
-        for v in x[:100000]:
-            w.writerow([v])
-        return
-    raise TypeError('not a table: ' + type(x).__module__.split('.')[0] + '.' + type(x).__name__)
-_blit_value(BLIT_EXPR)
-del _blit_value
+JUPYTER_VALUES = PY_VALUES + r"""
+def answer(names, ask):  # (the value of an expression, or the variables)
+    import io, json
+    f = io.StringIO()
+    said = _blit_value(ask['expr'], names, f, ask['most']) if 'expr' in ask else {'ok': True, 'count': _blit_vars(names, f)}
+    return json.dumps(dict(said, csv=f.getvalue()))
 """
 
 
@@ -2113,6 +2062,8 @@ import types
 
 data = types.ModuleType("blit_data")  # (its own side of the shared data)
 exec(compile(DATA_PYTHON, "<blit_data>", "exec"), data.__dict__)
+values = types.ModuleType("blit_values")
+exec(compile(PY_VALUES, "<blit_values>", "exec"), values.__dict__)
 data.names = lambda: shell.user_ns if shell is not None else namespace
 
 
@@ -2549,75 +2500,20 @@ def reader():  # what blit asks; when blit has gone, so does this
 threading.Thread(target=reader, daemon=True).start()
 threading.Thread(target=flusher, daemon=True).start()
 send({"type": "ready", "pid": os.getpid(), "ipython": shell is not None, "version": sys.version.split()[0], "python": sys.executable})
-def table_of(value):
-    """A value as a table's rows: a DataFrame (pandas, polars), a pyarrow
-    table, a NumPy array (1 or 2 dimensions), a dict of columns, a list of
-    rows (dicts, or lists), or a list of values. (header, rows) or None."""
-    kind = type(value).__module__.split(".")[0] + "." + type(value).__name__
-    if kind in ("pandas.DataFrame", "pandas.Series"):
-        frame = (value.to_frame() if kind == "pandas.Series" else value).reset_index()
-        return [str(c) for c in frame.columns], frame.itertuples(index=False, name=None)
-    if kind == "polars.DataFrame":
-        return [str(c) for c in value.columns], value.iter_rows()
-    if kind == "pyarrow.Table":
-        return [str(c) for c in value.column_names], zip(*[c.to_pylist() for c in value.columns])
-    if kind == "numpy.ndarray":
-        if value.ndim == 1:
-            return ["index", "value"], ((i, v) for i, v in enumerate(value.tolist()))
-        if value.ndim == 2:
-            return ["index"] + [str(i) for i in range(value.shape[1])], ([i] + r for i, r in enumerate(value.tolist()))
-        return None
-    if isinstance(value, dict) and value and all(isinstance(v, (list, tuple)) for v in value.values()):
-        cols = list(value)
-        return [str(c) for c in cols], zip(*[value[c] for c in cols])
-    if isinstance(value, (list, tuple)) and value:
-        if all(isinstance(r, dict) for r in value):
-            cols = []
-            for r in value:
-                for k in r:
-                    if k not in cols:
-                        cols.append(k)
-            return [str(c) for c in cols], ([r.get(c, "") for c in cols] for r in value)
-        if all(isinstance(r, (list, tuple)) for r in value):
-            width = max(len(r) for r in value)
-            return [str(i) for i in range(width)], value
-        return ["index", "value"], enumerate(value)
-    return None
-
-
 def value_table(msg):
-    """'Show the value at the cursor': the value written as CSV (up to a
-    million rows) where blit reads it; what it is, said."""
-    import csv
+    """'Show the value at the cursor': a frame kept here, or else the value
+    written as CSV (up to a million rows) where blit reads it."""
     expr = msg.get("expr", "")
-    ns = shell.user_ns if shell is not None else namespace
     out = {"type": "value", "id": msg.get("id", 0), "expr": expr}
     kept = data.call("value", msg)
     if "grid" in kept or msg.get("path"):  # (a frame: kept here, its rows asked for as they are shown)
         return dict(out, **kept)
-    try:
-        value = eval(compile(expr, "<value>", "eval"), ns)
-    except BaseException as e:
-        out.update(ok=False, error="%s: %s" % (type(e).__name__, e))
-        return out
-    out["kind"] = type(value).__module__.split(".")[0] + "." + type(value).__name__
-    shape = table_of(value)
-    if shape is None:
-        out.update(ok=False, error="not a table: " + out["kind"], text=repr(value)[:2000])
-        return out
-    header, rows = shape
     path = os.path.join(own_folder(), "blit-value-%d-%d.csv" % (os.getpid(), msg.get("id", 0)))
-    n, most, cut = 0, 1000000, False
-    with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(header)
-        for r in rows:
-            if n >= most:
-                cut = True
-                break
-            w.writerow(list(r))
-            n += 1
-    out.update(ok=True, path=path, rows=n, cols=len(header), cut=cut)
+    out.update(values._blit_file(path, values._blit_value, expr, shell.user_ns if shell is not None else namespace))
+    if out["ok"]:
+        out["path"] = path
+    else:
+        os.remove(path)
     return out
 
 
@@ -2657,46 +2553,12 @@ def reload_changed(reload=True):
 
 
 def vars_of(msg):
-    """'Show the notebook's variables': each name the cells made (not a
-    module, a function or a class; not one starting with _), what it is,
-    its shape (or length) and the start of its value, as a CSV's text."""
-    import csv, io, reprlib, types
-    ns = shell.user_ns if shell is not None else namespace
-    hidden = set(getattr(shell, "user_ns_hidden", {}) or {}) if shell is not None else set()
-    short = reprlib.Repr()
-    short.maxstring, short.maxother, short.maxlist, short.maxdict, short.maxtuple, short.maxset = 80, 80, 5, 4, 5, 5
-    rows = []
-    for name, value in list(ns.items()):
-        if name.startswith("_") or name in hidden or name in ("In", "Out", "exit", "quit", "get_ipython"):
-            continue
-        if isinstance(value, (types.ModuleType, types.FunctionType, types.BuiltinFunctionType, type)):
-            continue
-        kind = type(value).__name__
-        shape = ""
-        try:
-            s = getattr(value, "shape", None)
-            if isinstance(s, tuple):
-                shape = " x ".join(str(n) for n in s)
-            elif hasattr(value, "__len__") and not isinstance(value, (str, bytes)):
-                shape = str(len(value))
-        except BaseException:
-            pass
-        try:
-            cols = getattr(value, "columns", None)
-            if cols is not None and hasattr(value, "shape"):  # (a frame: its columns)
-                text = ", ".join(str(c) for c in list(cols)[:8]) + (", ..." if len(cols) > 8 else "")
-            elif hasattr(value, "dtype") and hasattr(value, "shape"):
-                text = str(value.dtype)
-            else:
-                text = short.repr(value)
-        except BaseException as e:
-            text = "(%s)" % type(e).__name__
-        rows.append([name, kind, shape, " ".join(text.split())[:120]])
+    """'Show the notebook's variables': each name the cells made, what it
+    is, its shape (or length) and the start of its value, as a CSV's text."""
+    import io
     f = io.StringIO()
-    w = csv.writer(f, lineterminator="\n")
-    w.writerow(["name", "type", "shape", "value"])
-    w.writerows(sorted(rows, key=lambda r: r[0].lower()))
-    return {"type": "value", "id": msg.get("id", 0), "ok": True, "vars": True, "count": len(rows), "csv": f.getvalue()}
+    count = values._blit_vars(shell.user_ns if shell is not None else namespace, f)
+    return {"type": "value", "id": msg.get("id", 0), "ok": True, "vars": True, "count": count, "csv": f.getvalue()}
 
 
 def doc_of(msg):

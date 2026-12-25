@@ -25,7 +25,6 @@
 #include "diagram.hpp"
 #include "diagramtab.hpp"
 #include "doc.hpp"
-#include "engine.hpp"
 #include "filelist.hpp"
 #include "frame.hpp"
 #include "fsm.hpp"
@@ -35,7 +34,6 @@
 #include "fsio.hpp"
 #include "imagetabs.hpp"
 #include "jobqueue.hpp"
-#include "missing.hpp"
 #include "netlist.hpp"
 #include "picturestore.hpp"
 #include "remote.hpp"
@@ -92,8 +90,6 @@ struct HdlFeature::SchUi {
     };
     std::mutex mu;
     std::vector<Done> done;
-    std::map<std::string, int> slang;  // (under mu) whether yosys has read_slang: 1 yes, 0 no
-    std::map<std::string, int> ghdl;   // (under mu) whether it reads VHDL (yosys_ghdl)
     // (main thread) Each tab's yosys, a lane of its own; the painting, one at a
     // time, and what stops each tab's last, which a newer one makes useless.
     std::map<u64, JobLane> makes;
@@ -225,101 +221,27 @@ void HdlFeature::schematic_open(bool fsm, std::string cone, std::string module, 
     schematic_make(d->id, *v, fsm ? 1 : 0);
 }
 
-// yosys, on a thread: its front end asked about once, then the netlist
-// (mode 0 the RTL view's, 1 for the state machines, 2 the gate view's).
+// yosys, on a thread: the netlist (mode 0 the RTL view's, 1 for the state
+// machines, 2 the gate view's).
 void HdlFeature::schematic_make(u64 id, const SchView& v, int mode) {
     std::shared_ptr<SchUi> keep = schui_;
     ++schui_->busy;
-    const std::string root = v.root;
     std::string top = v.top;
     if (top.empty() && v.nl)  // (the gate view: the top the RTL view's yosys found)
         for (const NlModule& m : v.nl->modules)
             if (m.top) top = m.name;
-    std::vector<std::string> files = v.files, incdirs = v.incdirs, defines = v.defines;
-    if (!files.empty() && std::ranges::all_of(files, [](const std::string& f) { return vhdl_source_name(f); }))  // (GHDL names a VHDL design's entities in lower case)
-        for (char& c : top) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    const bool fsm = mode == 1, gate = mode == 2;
-    // (another machine's design: yosys run there, on the paths as that machine names them)
-    std::string host, there_root = root;
-    if (split_remote(root, &host, &there_root)) {
-        for (std::vector<std::string>* list : {&files, &incdirs})
-            for (std::string& f : *list)
-                if (std::string h, t; split_remote(f, &h, &t)) f = t;
-    }
-    schui_->makes.try_emplace(id, "schematic:make").first->second.post([keep, id, root = there_root, host, top, files, incdirs, defines, fsm, gate](const CancelToken& tok) {
-        const std::stop_token stop = tok.stop();
+    const YosysDesign design = yosys_design(v.root, v.files, v.incdirs, v.defines, std::move(top));
+    // (the state machines: found before opt merges their registers' enables and resets, which hides them; synth keeps the hierarchy)
+    std::string passes = mode == 1 ? "proc; opt_clean; fsm_detect; fsm_extract" : "proc; opt -purge";
+    if (mode == 2) passes = "synth" + (design.top.empty() ? std::string(" -auto-top") : " -top " + yosys_word(design.top).value_or(design.top));
+    schui_->makes.try_emplace(id, "schematic:make").first->second.post([keep, id, yosys = yosys(), design, passes, gate = mode == 2](const CancelToken& tok) {
         SchUi::Done r;
         r.doc = id;
         r.gate = gate;
-        auto run = [&](const std::vector<std::string>& argv, std::string* out, std::string* err) {
-            EngineSpec spec;
-            spec.host = host;
-            spec.argv = argv;
-            spec.cwd = root;
-            spec.timeout_ms = 300'000;
-            EngineSaid said = engine_say(std::move(spec), stop);
-            *out += said.out, *err += said.err;
-            return said.exit;
-        };
-        int slang = -1;
-        {
-            std::lock_guard l(keep->mu);
-            if (const auto it = keep->slang.find(host); it != keep->slang.end()) slang = it->second;
-        }
-        if (slang < 0) {
-            std::string out, err;
-            // (yosys says "No such command" and still ends well, and -q keeps
-            // even that back: asked without it, the command's own help is what tells)
-            const EngineExit ex = run({"yosys", "-p", "help read_slang"}, &out, &err);
-            if (!ex.started || (ex.code == 127)) {
-                r.why = not_installed("yosys", host);
-            } else {
-                const std::string said = out + err;
-                slang = ex.code == 0 && said.find("No such command") == std::string::npos ? 1 : 0;  // ("No such command or cell type: read_slang")
-                std::lock_guard l(keep->mu);
-                keep->slang[host] = slang;
-            }
-        }
-        // (VHDL sources: read through GHDL's plugin, where the yosys there has it)
-        int ghdl = -1;
-        if (r.why.empty() && hdl_has_vhdl(files)) {
-            {
-                std::lock_guard l(keep->mu);
-                if (const auto it = keep->ghdl.find(host); it != keep->ghdl.end()) ghdl = it->second;
-            }
-            if (ghdl < 0) {
-                ghdl = yosys_ghdl(run, host, &r.why);
-                std::lock_guard l(keep->mu);
-                if (ghdl >= 0) keep->ghdl[host] = ghdl;
-            } else if (ghdl == 0) {
-                r.why = yosys_no_ghdl(host);
-            }
-        }
-        if (std::optional<std::string> script = r.why.empty() ? hdl_yosys_read(files, incdirs, defines, top, slang == 1, &r.why) : std::nullopt) {
-            // (the state machines: found before opt merges their registers' enables and resets, which hides them)
-            if (gate) *script += "synth" + (top.empty() ? std::string(" -auto-top") : " -top " + yosys_word(top).value_or(top)) + "; write_json -compat-int";  // (synth keeps the hierarchy)
-            else *script += fsm ? "proc; opt_clean; fsm_detect; fsm_extract; write_json -compat-int" : "proc; opt -purge; write_json -compat-int";
-            std::string out, err;
-            std::vector<std::string> argv = {"yosys", "-q"};
-            if (ghdl == 2) argv.insert(argv.end(), {"-m", "ghdl"});
-            argv.insert(argv.end(), {"-p", *script});
-            const EngineExit ex = run(argv, &out, &err);
-            if (!ex.started) {
-                r.why = !ex.error.empty() ? ex.error : not_installed("yosys", host);
-                if (ex.error.find("not installed") == std::string::npos && ex.error.find("No such file") != std::string::npos) r.why = not_installed("yosys", host);
-            } else if (ex.code != 0) {
-                // (yosys's first ERROR line says why)
-                std::string said = err + out;
-                const size_t at = said.find("ERROR:");
-                r.why = "yosys could not make the netlist" + (at == std::string::npos ? std::string() : ": " + said.substr(at + 7, said.find('\n', at) - at - 7));
-            } else {
-                auto nl = std::make_shared<Netlist>();
-                std::string why;
-                if (netlist_parse(out, nl.get(), &why)) r.nl = std::move(nl);
-                else r.why = "yosys's netlist could not be read: " + why;
-            }
-            if (slang == 0 && !std::ranges::all_of(files, [](const std::string& f) { return vhdl_source_name(f); })) r.said = "SystemVerilog read by yosys's own reader (read_slang is not in the yosys here): some of it may not be";
-        }
+        auto nl = std::make_shared<Netlist>();
+        bool own_reader = false;
+        if (yosys->netlist(design, passes, tok.stop(), nl.get(), &own_reader, &r.why)) r.nl = std::move(nl);
+        if (own_reader) r.said = "SystemVerilog read by yosys's own reader (read_slang is not in the yosys " + (design.host.empty() ? std::string("here") : "on " + design.host) + "): some of it may not be";
         {
             std::lock_guard l(keep->mu);
             keep->done.push_back(std::move(r));

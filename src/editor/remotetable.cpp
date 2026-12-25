@@ -1,7 +1,6 @@
 // A table on another machine, read there by its agent (remotetable.hpp).
 #include "remotetable.hpp"
 
-#include <algorithm>
 #include <utility>
 
 #include "protocol.hpp"
@@ -141,178 +140,49 @@ std::unique_ptr<RemoteTable> RemoteTable::open(std::shared_ptr<Remote> r, const 
     }
     rd.str();
     const u32 id = rd.u32();
-    t->total_ = t->rows_ = rd.u64();
+    const u64 rows = rd.u64();
     t->kind_ = rd.str();
-    const u32 cols = rd.u32();
-    t->link_.opened(id, t->total_, cols);
-    for (u32 n = cols; n > 0 && rd.ok && t->cols_.size() < 100'000; --n) {
+    const u32 across = rd.u32();
+    t->link_.opened(id, rows, across);
+    std::vector<TableColumn> cols;
+    for (u32 n = across; n > 0 && rd.ok && cols.size() < 100'000; --n) {
         TableColumn c;
         c.name = rd.str();
         c.type = static_cast<ColType>(rd.u8());
         c.width = rd.u32();
-        t->cols_.push_back(std::move(c));
+        cols.push_back(std::move(c));
     }
     if (!rd.ok) return *why = "blit's agent on " + host + " answered what cannot be read", nullptr;
-    // (Its first rows now: the tab works out its columns' widths from them.)
-    Block b;
-    if (t->fetch(0, 0, &b, stop)) {
-        std::lock_guard lock(t->mu_);
-        t->keep(0, std::move(b));
-    }
-    RemoteTable* raw = t.get();
-    t->fetcher_ = std::jthread([raw](std::stop_token closing) { raw->fetch_loop(closing); });
+    t->begin(std::move(cols), rows, stop);
     return t;
 }
 
 RemoteTable::~RemoteTable() {
-    fetcher_.request_stop();
-    wanted_cv_.notify_all();
-    if (fetcher_.joinable()) fetcher_.join();
+    end();
     link_.close();
 }
 
-bool RemoteTable::fetch(u64 block, u64 gen, Block* out, const std::stop_token& stop) const {
+bool RemoteTable::ask_rows(u64 start, u64 count, Block* out, const std::function<bool()>& some, const std::stop_token& stop) const {
     Writer w;
-    w.u64(block * kBlock).u32(static_cast<u32>(kBlock));
-    // (None may be the answer while it is ordered anew: fewer rows may be left.)
-    const auto some = [&] {
-        std::lock_guard lock(mu_);
-        return !ordering_ && gen == gen_ && block * kBlock < rows_;
-    };
+    w.u64(start).u32(static_cast<u32>(count));
     std::string a;
     if (!link_.ask(blit_wire::kTableRows, w.b, &a, stop, some)) return false;
-    bool there;
-    {
-        std::lock_guard lock(mu_);
-        if (gen != gen_) return false;  // (ordered again meanwhile)
-        there = block * kBlock < rows_;
-    }
     Reader r(a.data(), a.size());
     for (u32 n = r.u32(); n > 0 && r.ok; --n) {
         out->numbers.push_back(r.u64());
         std::vector<std::string>& cells = out->rows.emplace_back();
         for (u32 k = r.u32(); k > 0 && r.ok; --k) cells.push_back(r.str());
     }
-    return r.ok && (!there || !out->rows.empty());  // (never an empty block kept: it would stay blank)
+    return r.ok;
 }
 
-const RemoteTable::Block* RemoteTable::have(u64 block) const {
-    const auto it = blocks_.find(block);
-    if (it == blocks_.end()) return nullptr;
-    it->second.used = ++used_;
-    return &it->second;
-}
-
-void RemoteTable::keep(u64 block, Block b) const {
-    b.used = ++used_;
-    blocks_[block] = std::move(b);
-    while (blocks_.size() > kBlocksKept) {
-        auto oldest = blocks_.begin();
-        for (auto it = blocks_.begin(); it != blocks_.end(); ++it)
-            if (it->second.used < oldest->second.used) oldest = it;
-        blocks_.erase(oldest);
-    }
-}
-
-void RemoteTable::fetch_loop(std::stop_token stop) {
-    while (!stop.stop_requested()) {
-        u64 block, gen;
-        {
-            std::unique_lock lock(mu_);
-            wanted_cv_.wait(lock, stop, [&] { return !wanted_.empty(); });
-            if (stop.stop_requested()) return;
-            block = wanted_.front();
-            wanted_.pop_front();
-            if (blocks_.contains(block)) continue;
-            gen = gen_;
-            busy_ = true;
-        }
-        Block b;
-        const bool ok = fetch(block, gen, &b, stop);
-        {
-            std::lock_guard lock(mu_);
-            busy_ = false;
-            if (ok && gen == gen_) keep(block, std::move(b));
-        }
-        if ((ok || !link_.lost().empty()) && told_) told_();
-    }
-}
-
-u64 RemoteTable::rows() const {
-    std::lock_guard lock(mu_);
-    return rows_;
-}
-
-void RemoteTable::row(u64 r, std::vector<std::string>& out) const {
-    std::lock_guard lock(mu_);
-    const u64 block = r / kBlock;
-    if (const Block* b = have(block); b && r % kBlock < b->rows.size()) {
-        out = b->rows[r % kBlock];
-        return;
-    }
-    out.assign(cols_.size(), std::string());
-    if (!link_.lost().empty()) return;  // (the tab says why)
-    if (std::find(wanted_.begin(), wanted_.end(), block) == wanted_.end()) {
-        wanted_.push_front(block);
-        while (wanted_.size() > kBlocksKept) wanted_.pop_back();  // (those scrolled past long ago)
-        wanted_cv_.notify_one();
-    }
-}
-
-std::string RemoteTable::cell(u64 r, u32 c) const {
-    std::vector<std::string> cells;
-    row(r, cells);
-    return c < cells.size() ? std::move(cells[c]) : std::string();
-}
-
-bool RemoteTable::here(u64 r) const {
-    std::lock_guard lock(mu_);
-    const auto it = blocks_.find(r / kBlock);
-    return it != blocks_.end() && r % kBlock < it->second.rows.size();
-}
-
-bool RemoteTable::row_waited(u64 r, std::vector<std::string>& out, const std::stop_token& stop) const {
-    const u64 block = r / kBlock, at = r % kBlock;
-    u64 gen;
-    {
-        std::lock_guard lock(mu_);
-        if (const Block* b = have(block); b && at < b->rows.size()) {
-            out = b->rows[at];
-            out.resize(cols_.size());
-            return true;
-        }
-        gen = gen_;
-    }
-    Block b;
-    if (!fetch(block, gen, &b, stop) || at >= b.rows.size()) return false;
-    out = b.rows[at];
-    out.resize(cols_.size());
-    std::lock_guard lock(mu_);
-    if (gen == gen_) keep(block, std::move(b));
-    return true;
-}
-
-u64 RemoteTable::number(u64 r) const {
-    std::lock_guard lock(mu_);
-    if (const auto it = blocks_.find(r / kBlock); it != blocks_.end() && r % kBlock < it->second.numbers.size()) return it->second.numbers[r % kBlock];
-    return r;
-}
-
-bool RemoteTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep_row, i64* kept, std::string* why, const std::stop_token& stop) {
-    std::lock_guard one(order_mu_);  // (this one is then the last to be done there)
-    if (stop.stop_requested()) return *why = "stopped", false;
+bool RemoteTable::ask_order(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) {
     Writer w;
     w.u32(static_cast<u32>(filters.size()));
     for (const TableFilter& f : filters) w.u32(f.col).str(f.text);
-    w.i64(col).u8(asc).i64(keep_row);
+    w.i64(col).u8(asc).i64(keep);
     std::string a;
-    const auto ordering = [&](bool on) {
-        std::lock_guard held(mu_);
-        ordering_ = on;
-    };
-    ordering(true);
     if (!link_.ask(blit_wire::kTableOrder, w.b, &a, stop)) {
-        ordering(false);
         *why = link_.lost();
         if (why->empty()) *why = "no connection to " + link_.remote().host();
         return false;
@@ -320,16 +190,10 @@ bool RemoteTable::reorder(const std::vector<TableFilter>& filters, i64 col, bool
     Reader r(a.data(), a.size());
     const bool ok = r.u8() != 0;
     *why = r.str();
-    const u64 n = r.u64();
+    *rows = r.u64();
     *kept = r.i64();
-    if (!ok || !r.ok) return ordering(false), false;
-    link_.ordered(std::move(w.b), n);
-    std::lock_guard lock(mu_);
-    ++gen_;
-    ordering_ = false;
-    rows_ = n;
-    blocks_.clear();
-    wanted_.clear();
+    if (!ok || !r.ok) return false;
+    link_.ordered(std::move(w.b), *rows);
     return true;
 }
 
@@ -353,11 +217,6 @@ TableStats RemoteTable::stats_there(u32 col, const std::stop_token& stop) const 
     Reader r(a.data(), a.size());
     table_stats_decode(r.str(), &s);
     return s;
-}
-
-bool RemoteTable::fetching() const {
-    std::lock_guard lock(mu_);
-    return busy_ || !wanted_.empty();
 }
 
 }  // namespace blit
