@@ -254,6 +254,22 @@ bool FindScope::lets_in(std::string_view rel) const {
     return false;
 }
 
+std::vector<u32> FindScope::only_of(const FileIndex& ix) const {
+    std::vector<u32> out;
+    if (!only) return out;
+    const std::unordered_set<std::string_view> wanted(only->begin(), only->end());
+    const bool all = wanted.contains(""), folders = std::ranges::any_of(*only, [](const std::string& p) { return p.ends_with('/'); });
+    auto in = [&](std::string_view rel) {
+        if (all || wanted.contains(rel)) return true;
+        for (size_t slash = folders ? rel.find('/') : std::string_view::npos; slash != std::string_view::npos; slash = rel.find('/', slash + 1))
+            if (wanted.contains(rel.substr(0, slash + 1))) return true;
+        return false;
+    };
+    for (size_t i = 0; i < ix.sources(); ++i)
+        if (in(ix.path(i))) out.push_back(static_cast<u32>(i));
+    return out;
+}
+
 std::string FindScope::key() const {
     std::string k = folder + "\x01";
     for (const std::string& g : include) k += g + "\x02";
@@ -712,7 +728,9 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
     constexpr u64 kBaseFor = 10'000'000'000ull;
     const u64 started = now_ns();
     // (Not a pattern: "a" finds fewer files than "a\|b".)
-    const Base* base = how.regex ? nullptr : text_bases_.under(key, ix, started, kBaseFor);
+    // (Nor whole words: "foobar" is in files that have no "foo" on its own.)
+    const bool narrows = !how.regex && !how.word;
+    const Base* base = narrows ? text_bases_.under(key, ix, started, kBaseFor) : nullptr;
     const bool narrow = base != nullptr;
     const u64 looked_ns = narrow ? base->when_ns : started;  // when every file was last looked through
     // The files the scope lets in (made once for each search: a pass over
@@ -723,9 +741,8 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         for (const auto& [rel, text] : *scope.texts) instead.emplace(rel, &text);
     if (!narrow && scope.any()) {
         if (scope.only) {
-            std::unordered_set<std::string_view> wanted(scope.only->begin(), scope.only->end());
-            for (size_t i = 0; i < ix->sources(); ++i)
-                if (wanted.contains(ix->path(i)) && scope.lets_in(ix->path(i))) scoped.push_back(static_cast<u32>(i));
+            scoped = scope.only_of(*ix);
+            std::erase_if(scoped, [&](u32 i) { return !scope.lets_in(ix->path(i)); });
         } else {
             for (size_t i = 0; i < ix->sources(); ++i) {
                 if ((i & 4095) == 0 && job.cancelled()) return;
@@ -774,10 +791,11 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         --active;
         done.notify_one();
     };
+    bool capped = false;  // (another machine's agent stopped at kMaxLines: some of those may not be hits)
     auto report = [&](std::vector<FindHit> some, u64 files, bool searching) {
         std::sort(some.begin(), some.end(), [](const FindHit& a, const FindHit& b) { return a.file != b.file ? a.file < b.file : a.line < b.line; });
         auto r = fresh();
-        r->capped = some.size() >= kMaxLines;
+        r->capped = capped || some.size() >= kMaxLines;
         if (some.size() > kMaxLines) some.resize(kMaxLines);
         r->matched = some.size();
         r->files_hit = files;
@@ -803,7 +821,6 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
                 return;
             }
         }
-        bool capped = false;
         std::string why;
         // (A search typed past meanwhile is not waited for, and is stopped there.)
         if (!hooks_->grep_elsewhere(*ix, among, asked, max_bytes, kMaxLines, &hits, &hit_files, &capped, [&] { return job.cancelled(); }, &why)) {
@@ -826,15 +843,22 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
             hit_files.clear();
             for (const FindHit& h : hits)
                 if (hit_files.empty() || hit_files.back() != h.file) hit_files.push_back(h.file);
-        } else if (how.word) {  // (its agent finds the words anywhere: only whole ones kept)
-            std::erase_if(hits, [&](const FindHit& h) {
-                return !std::ranges::all_of(terms, [&](const FuzzyTerm& t) { return find_term(h.text, t) != std::string_view::npos; });
+        } else if (how.word || how.exact) {  // (its agent finds the words anywhere, small letters in either case: only those asked for kept)
+            std::erase_if(hits, [&](FindHit& h) {
+                size_t first = std::string_view::npos;
+                for (const FuzzyTerm& t : terms) {
+                    const size_t at = find_term(h.text, t);
+                    if (at == std::string_view::npos) return true;
+                    first = std::min(first, at);
+                }
+                if (h.col <= 200) h.col = static_cast<u32>(first);  // (the line is all there: where the match is)
+                return false;
             });
             hit_files.clear();
             for (const FindHit& h : hits)
                 if (hit_files.empty() || hit_files.back() != h.file) hit_files.push_back(h.file);
         }
-        if (!capped && !how.regex) {
+        if (!capped && narrows) {
             std::sort(hit_files.begin(), hit_files.end());
             hit_files.erase(std::unique(hit_files.begin(), hit_files.end()), hit_files.end());
             text_bases_.add({key, ix, hit_files, looked_ns});
@@ -868,7 +892,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         }
     }
     if (job.cancelled()) return;
-    if (!full.load() && !how.regex) {
+    if (!full.load() && narrows) {
         std::sort(hit_files.begin(), hit_files.end());
         text_bases_.add({key, ix, std::move(hit_files), looked_ns});
     }

@@ -286,6 +286,19 @@ if(BLIT_DEV)
   add_executable(blit_pickfilter_test tests/pickfilter_test.cpp)
   target_link_libraries(blit_pickfilter_test PRIVATE blit_agentcore)
   add_test(NAME pickfilter COMMAND blit_pickfilter_test)
+  # What a search takes for a match (tests/findmatch_test.cpp): whole words, letters' other cases, a search typed on, one
+  # another machine makes, the folders of a scope.
+  add_executable(blit_findmatch_test tests/findmatch_test.cpp)
+  target_link_libraries(blit_findmatch_test PRIVATE blit_core)
+  add_test(NAME findmatch COMMAND ${blit_test_home} $<TARGET_FILE:blit_findmatch_test>)
+  # A change in call order: git's lines read, callers told from declarations (tests/callorder_test.cpp).
+  add_executable(blit_callorder_test tests/callorder_test.cpp src/editor/callorder.cpp)
+  target_link_libraries(blit_callorder_test PRIVATE blit_core)
+  add_test(NAME callorder COMMAND blit_callorder_test)
+  # HDL names looked up in the sources' index (tests/hdlnames_test.cpp).
+  add_executable(blit_hdlnames_test tests/hdlnames_test.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_hdlnames_test PRIVATE blit_core)
+  add_test(NAME hdlnames COMMAND blit_hdlnames_test)
   add_executable(blit_itm_test tests/itm_test.cpp)
   target_link_libraries(blit_itm_test PRIVATE blit_core)
   add_test(NAME itm COMMAND blit_itm_test)

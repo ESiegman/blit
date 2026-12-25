@@ -1993,6 +1993,30 @@ def test_a_review_in_call_order(t):
 
 
 
+def test_call_order_with_gits_settings(t):
+    # diff.noprefix and diff.mnemonicPrefix leave the review as it is; an
+    # operator changed in it, whose name is no pattern git can read, takes
+    # no other function's callers away, and its own are said to be unknown.
+    t.grammar("cpp")
+    setup(t)
+    fresh(t)
+    old = "struct Vec {\n    int at[4];\n    int operator[](int i) const {\n        return at[i];\n    }\n};\n\nint total(const Vec &v) {\n    return v[0];\n}\n"
+    t.write("ada/vec.hpp", old)
+    t.write("ada/main.cpp", '#include "vec.hpp"\nint main() {\n    Vec v{};\n    return total(v);\n}\n')
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Vec")
+    git(t, "ada", "checkout", "-q", "-b", "wide")
+    t.write("ada/vec.hpp", old.replace("return at[i];", "return at[i & 3];").replace("return v[0];", "return v[0] + v[1];"))
+    git(t, "ada", "commit", "-q", "-am", "Wide")
+    for setting in ("diff.noprefix", "diff.mnemonicPrefix"):
+        git(t, "ada", "config", setting, "true")
+        out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;key:Return;messagewait:Review in call order;mdwait;docdump:40", t.path("ada/main.cpp"), size="1600x900")
+        body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
+        t.check("the review, with " + setting, [l for l in body if "caller" in l or l.startswith("called")],
+                ["callers outside the change not known: an operator is used by its sign", "called from outside the change: 1 place (main.cpp:4)"])
+        git(t, "ada", "config", "--unset", setting)
+
+
 def test_a_secret_before_a_commit(t):
     # An AWS key staged (AWS's own example key, in its documentation):
     # "Scan the changes for secrets" puts it in Problems at its line, and a

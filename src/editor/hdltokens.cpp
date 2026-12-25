@@ -290,6 +290,7 @@ size_t vhdl_skip_subprogram(const std::vector<HdlTok>& t, size_t k, size_t stop)
         else if (t[k].low == "record" || t[k].low == "protected") {
             const std::string what = t[k].low;
             while (k + 1 < stop && !(t[k].low == "end" && t[k + 1].low == what)) ++k;
+            k = vhdl_to_semi(t, k, stop);  // (past the word itself: it opens no other)
         }
         ++k;
     }

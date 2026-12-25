@@ -473,7 +473,7 @@ std::vector<HdlRow> hdl_tree(const HdlIndex& ix, u32 deepest) {
 namespace {
 
 // A part of a path as written, as the source names it: gen[3] and gen(3)
-// as gen, Vivado's state_reg[1] as state, an escaped name's backslash off.
+// as gen, an escaped name's backslash off.
 std::string bare(std::string_view p) {
     std::string s(p);
     if (s.starts_with('\\')) s.erase(0, 1);
@@ -482,8 +482,24 @@ std::string bare(std::string_view p) {
         if (open == std::string::npos) break;
         s.resize(open);
     }
-    if (s.ends_with("_reg")) s.resize(s.size() - 4);
     return s;
+}
+
+// And as the source has it where `has` says what that is: the name itself
+// (a signal may be called state_reg), else Vivado's state_reg as state.
+template <class Has>
+std::string source_name(std::string_view part, Has&& has) {
+    std::string s = bare(part);
+    if (s.ends_with("_reg") && !has(s)) s.resize(s.size() - 4);
+    return s;
+}
+std::string name_in(const HdlModule& m, std::string_view part) {
+    return source_name(part, [&](const std::string& s) {
+        return m.signals.contains(s) || std::ranges::any_of(m.instances, [&](const HdlInstance& in) { return in.name == s; }) || std::ranges::find(m.labels, s) != m.labels.end();
+    });
+}
+std::string module_in(const HdlIndex& ix, std::string_view part) {
+    return source_name(part, [&](const std::string& s) { return ix.modules.contains(s); });
 }
 
 }  // namespace
@@ -501,14 +517,14 @@ bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std
     size_t k = 0;
     const HdlModule* m = nullptr;
     for (; k < parts.size(); ++k)
-        if (const auto it = ix.modules.find(bare(parts[k])); it != ix.modules.end()) {
+        if (const auto it = ix.modules.find(module_in(ix, parts[k])); it != ix.modules.end()) {
             m = &it->second;
             break;
         }
     if (!m)  // (a path from inside a top: u_rx.state, its first part one of the top's instances)
         for (const std::string& top : ix.tops) {
             const HdlModule& tm = ix.modules.at(top);
-            const std::string first = bare(parts[0]);
+            const std::string first = name_in(tm, parts[0]);
             if (std::ranges::any_of(tm.instances, [&](const HdlInstance& in) { return in.name == first; }) || tm.signals.contains(first)) {
                 m = &tm, k = static_cast<size_t>(-1);
                 break;
@@ -516,7 +532,7 @@ bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std
         }
     if (!m) return false;
     for (size_t i = k + 1; i < parts.size(); ++i) {
-        const std::string p = bare(parts[i]);
+        const std::string p = name_in(*m, parts[i]);
         const bool last = i + 1 == parts.size();
         const auto inst = std::ranges::find_if(m->instances, [&](const HdlInstance& in) { return in.name == p; });
         if (inst != m->instances.end()) {
@@ -580,14 +596,14 @@ const HdlModule* hdl_path_signal(const HdlIndex& ix, std::string_view path, std:
     size_t k = 0;
     const HdlModule* m = nullptr;
     for (; k + 1 < parts.size(); ++k)
-        if (const auto it = ix.modules.find(bare(parts[k])); it != ix.modules.end()) {
+        if (const auto it = ix.modules.find(module_in(ix, parts[k])); it != ix.modules.end()) {
             m = &it->second;
             break;
         }
     if (!m)
         for (const std::string& top : ix.tops) {
             const HdlModule& tm = ix.modules.at(top);
-            const std::string first = bare(parts[0]);
+            const std::string first = name_in(tm, parts[0]);
             if (std::ranges::any_of(tm.instances, [&](const HdlInstance& in) { return in.name == first; }) || tm.signals.contains(first)) {
                 m = &tm, k = static_cast<size_t>(-1);
                 break;
@@ -595,7 +611,7 @@ const HdlModule* hdl_path_signal(const HdlIndex& ix, std::string_view path, std:
         }
     if (!m) return nullptr;
     for (size_t i = k + 1; i + 1 < parts.size(); ++i) {
-        const std::string p = bare(parts[i]);
+        const std::string p = name_in(*m, parts[i]);
         const auto inst = std::ranges::find_if(m->instances, [&](const HdlInstance& in) { return in.name == p; });
         if (inst != m->instances.end()) {
             const auto next = ix.modules.find(inst->module);
@@ -606,7 +622,7 @@ const HdlModule* hdl_path_signal(const HdlIndex& ix, std::string_view path, std:
             return nullptr;  // (neither an instance nor a generate block of it)
         }
     }
-    *signal = bare(parts.back());
+    *signal = name_in(*m, parts.back());
     return m;
 }
 

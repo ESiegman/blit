@@ -4,6 +4,7 @@
 #include <cstring>
 #include <unordered_map>
 
+#include "casemap.hpp"
 #include "fuzzy.hpp"
 #include "utf8.hpp"
 
@@ -16,41 +17,21 @@ constexpr u64 kNone = ~0ull;
 constexpr u32 kInf = 0xFFFFFFFFu;     // a count with no top ("*", "\{2,}")
 constexpr size_t kMostCode = 1 << 17; // instructions a pattern may compile to ("\{1000}" of something long)
 
-// Vim's word characters ('iskeyword' as it comes): letters, digits, the
-// underscore, and every character past ASCII.
-bool word_char(u32 c) { return c != kNoChar && (c >= 0x80 || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'); }
+// Vim's word characters ('iskeyword' as it comes), those its word motions
+// go by: letters, digits and the underscore; past ASCII what is no space
+// and no punctuation (a curly quote, a dash, a guillemet are none).
+bool word_char(u32 c) { return c != kNoChar && word_class(c) >= 2; }
 
-// Lower case, for letters that have it: ASCII, Latin-1, Latin Extended-A,
-// Greek and Cyrillic. (Enough for \c to find "École" from "école".)
+// The other case, for telling letters apart: Unicode's simple mappings. (A
+// letter past ASCII is never one of ASCII's in another case, the dotted
+// capital I no "i", so that ASCII text can be looked for byte by byte.)
 u32 fold(u32 c) {
-    if (c < 0x80) return c >= 'A' && c <= 'Z' ? c + 32 : c;
-    if (c >= 0xC0 && c <= 0xDE && c != 0xD7) return c + 32;
-    if (c >= 0x100 && c <= 0x17F) {
-        if (c == 0x130 || c == 0x131 || c == 0x138 || c == 0x149 || c == 0x17F) return c;
-        if (c == 0x178) return 0xFF;
-        if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E)) return (c & 1) ? c + 1 : c;
-        return c | 1;
-    }
-    if (c >= 0x391 && c <= 0x3A9 && c != 0x3A2) return c + 32;
-    if (c >= 0x410 && c <= 0x42F) return c + 32;
-    if (c >= 0x400 && c <= 0x40F) return c + 80;
-    return c;
+    const u32 l = case_lower(c);
+    return l < 0x80 && c >= 0x80 ? c : l;
 }
-
-// And upper case, the other way.
 u32 upper(u32 c) {
-    if (c < 0x80) return c >= 'a' && c <= 'z' ? c - 32 : c;
-    if (c >= 0xE0 && c <= 0xFE && c != 0xF7) return c - 32;
-    if (c == 0xFF) return 0x178;
-    if (c >= 0x100 && c <= 0x17F) {
-        if (c == 0x130 || c == 0x131 || c == 0x138 || c == 0x149 || c == 0x17F) return c;
-        if ((c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17E)) return (c & 1) ? c : c - 1;
-        return c & ~1u;
-    }
-    if (c >= 0x3B1 && c <= 0x3C9 && c != 0x3C2) return c - 32;
-    if (c >= 0x430 && c <= 0x44F) return c - 32;
-    if (c >= 0x450 && c <= 0x45F) return c - 80;
-    return c;
+    const u32 u = case_upper(c);
+    return u < 0x80 && c >= 0x80 ? c : u;
 }
 
 bool cased(u32 c) { return fold(c) != c || upper(c) != c; }
@@ -80,11 +61,12 @@ struct CharClass {
     bool negate = false;
     bool newline = false;  // a line break too (\_x, [\n])
     bool cr = false;       // "\r" is in it by name (so it takes the one before a line's "\n")
+    bool keyword = false;  // and word_char's past ASCII (\k)
     u64 ascii[2] = {};     // which ASCII characters it takes, case and negation worked in
     bool raw(u32 c) const {
         for (const auto& r : ranges)
             if (c >= r.first && c <= r.second) return true;
-        return false;
+        return keyword && c >= 0x80 && word_char(c);
     }
     bool in(u32 c, bool icase) const { return (raw(c) || (icase && (raw(fold(c)) || raw(upper(c))))) != negate; }
     void finish(bool icase) {
@@ -689,7 +671,9 @@ private:
             case 'i':
             case 'k':
                 if (letter == low) digits();
-                c.add('A', 'Z'), c.add('a', 'z'), c.add('_', '_'), c.add(0x80, 0x10FFFF);
+                c.add('A', 'Z'), c.add('a', 'z'), c.add('_', '_');
+                if (low == 'k') c.keyword = true;
+                else c.add(0x80, 0x10FFFF);
                 c.negate = false;
                 break;
             case 'f':
@@ -740,7 +724,8 @@ private:
             else if (name == "tab") c.add('\t', '\t');
             else if (name == "escape") c.add(27, 27);
             else if (name == "backspace") c.add(8, 8);
-            else if (name == "ident" || name == "keyword") c.add('0', '9'), c.add('A', 'Z'), c.add('a', 'z'), c.add('_', '_'), c.add(0x80, 0x10FFFF);
+            else if (name == "keyword") c.add('0', '9'), c.add('A', 'Z'), c.add('a', 'z'), c.add('_', '_'), c.keyword = true;
+            else if (name == "ident") c.add('0', '9'), c.add('A', 'Z'), c.add('a', 'z'), c.add('_', '_'), c.add(0x80, 0x10FFFF);
             else if (name == "fname") c.add('0', '9'), c.add('A', 'Z'), c.add('a', 'z'), c.add(0x80, 0x10FFFF);
             else return false;
             return true;
@@ -2429,14 +2414,15 @@ std::unique_ptr<RegexProgram> make_program(const std::vector<Node>& nodes, u32 r
                 case kCharI:
                     lead(in.x);
                     lead(upper(in.x));
+                    if (in.x >= 0x80) casemap::each_to(casemap::kToLower, in.x, lead);  // (each letter that folds to it: \u01c5 and \u01c4 to \u01c6)
                     break;
                 case kNl: prog->first[static_cast<u8>('\n')] = prog->first[static_cast<u8>('\r')] = true; break;
                 case kClass: {
                     const CharClass& c = prog->classes[in.x];
                     for (u32 b = 0; b < 128; ++b)
                         if (c.test(b, icase)) prog->first[b] = true;
-                    if (c.cr) prog->first[static_cast<u8>('\r')] = true;
-                    bool wide = c.negate;
+                    if (c.cr || c.newline) prog->first[static_cast<u8>('\r')] = true;
+                    bool wide = c.negate || c.keyword;
                     for (const auto& r : c.ranges) wide = wide || r.second >= 0x80;
                     if (wide)
                         for (u32 b = 0x80; b < 256; ++b) prog->first[b] = true;
@@ -2591,8 +2577,8 @@ void regex_expand(std::string_view r, const RegexMatch& m, const std::function<s
             u32 cp = was;
             const Case c = one != kAsIs ? one : all;
             one = kAsIs;
-            if (c == kUpper) cp = upper(cp);
-            else if (c == kLower) cp = fold(cp);
+            if (c == kUpper) cp = case_upper(cp);
+            else if (c == kLower) cp = case_lower(cp);
             if (cp == was) out->append(s.substr(i, d.len));  // (as it is written, bytes that are no UTF-8 too)
             else put_utf8(*out, cp);
             i += d.len;

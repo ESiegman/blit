@@ -161,6 +161,20 @@ def test_several_servers_at_once(t):
     t.check("a tab closed: its file is closed on its server, which stays for the others", got(t, "open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/a.cpp;key:cmd+W;lspwait;lspdump" % (P, P, P)), "fakec proj 1; fakepy proj 1 | b.py+ c.cpp+ | front followed 2")
 
 
+def test_problems_of_several_lines_as_a_tab(t):
+    # Each line of a message is a row of its own, so that Enter and dd below
+    # it are on what they show.
+    setup(t)
+    P = t.path("proj")
+    tab = "diagwait;command:Open the problems as a tab;settle;"
+    shown = got(t, tab + "resultsdump", init="vim")
+    t.check("a message's second line under its first", "|     \u21b3 error: found ERROR|       second line|" in shown, True)
+    below = tab + "vim:/WARN shared<CR>;"
+    t.check("Enter on the line below: that one, in its file", got(t, below + "key:Return;vimdump", init="vim").split(" | ")[2:], ["3:1", "WARN shared  "])
+    left = got(t, below + "key:d;key:d;resultsdump", init="vim")
+    t.check("dd there: that one dropped, the first kept", ("found WARN" in left, "found ERROR" in left), (False, True))
+
+
 def test_the_projects_environment(t):
     # What a login shell in the project's folder sets (its .blit/env
     # sourced here; direnv and mise the same way where installed): the

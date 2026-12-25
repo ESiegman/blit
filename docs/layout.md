@@ -10,6 +10,7 @@ says how the parts fit together.
 
 blit_base, below everything: JSON, regular expressions, shell words, strings, CSV, starting programs, the main thread's queue.
 
+- `casemap.hpp`: Upper and lower case past ASCII
 - `common.hpp`: What every file of blit uses
 - `csv.cpp, csv.hpp`: CSV as RFC 4180 has it (the tools blit reads write it: rocprofv3, rocprof-compute, a trace's tables)
 - `json.cpp, json.hpp`: A small JSON reader and writer, for talking to language servers.
@@ -73,7 +74,6 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `buildtools.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `buildvalidation.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `calc.cpp, calc.hpp`: Numbers as they are written in code, and a small calculator (appnumber.cpp, calcpage.cpp)
-- `casemap.hpp`: Upper and lower case past ASCII
 - `codetext.cpp, codetext.hpp`: Code read as text, with no grammar
 - `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
 - `commanduse.cpp, commanduse.hpp`: How often each command is run, and how

@@ -2264,8 +2264,11 @@ struct App::Lent final : AppCore {
     void vim_mouse() override { app.vim_mouse(); }
     void term_view_line(const Doc& d, u64 line) override { app.terms().view_line(d, line); }
     Doc* tab_of_file(const std::string& full, Pane** in) override {
+        Pane* where = nullptr;
         size_t at = 0;
-        return app.find_open(full, in, &at) ? (*in)->docs[at].get() : nullptr;
+        if (!app.find_open(full, &where, &at)) return nullptr;
+        if (in) *in = where;
+        return where->docs[at].get();
     }
     Vim& vim_engine() override { return *app.vim_; }
     void vim_after(u32 result) override { app.vim_after(result); }
