@@ -83,6 +83,7 @@ struct HdlFeature::SchUi {
         bool gate = false;     // (a gate netlist)
         std::shared_ptr<const Netlist> nl;
         std::shared_ptr<const Schematic> sch;
+        std::shared_ptr<const Drawing> drawn;  // (what it was painted from)
         std::vector<u8> rgba;
         int w = 0, h = 0;
         u64 gen = 0;
@@ -597,6 +598,7 @@ void HdlFeature::schematic_done() {
         }
         if (r.gen != v.gen) continue;  // (another since)
         if (r.sch) v.sch = std::move(r.sch);
+        d->drawn = std::move(r.drawn);
         v.picture = "schematic:" + std::to_string(d->id) + ":" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
         panels_.picture_made(v.picture, r.rgba.data(), r.w, r.h, true);  // (painted over the theme's background)
         if (d->image) ImageTabs::repoint(*d->image, v.picture);
@@ -757,6 +759,7 @@ void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
                 diagram_opaque(img, pal);
                 r.w = img.w(), r.h = img.h();
                 r.rgba = std::move(img.pixels());
+                r.drawn = std::make_shared<const Drawing>(std::move(dr));
             }
             std::lock_guard l(ui->mu);
             ui->done.push_back(std::move(r));
@@ -783,6 +786,7 @@ void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
             diagram_opaque(img, pal);
             r.w = img.w(), r.h = img.h();
             r.rgba = std::move(img.pixels());
+            r.drawn = std::make_shared<const Drawing>(std::move(dr));
             r.sch = std::move(sch);
         }
         {

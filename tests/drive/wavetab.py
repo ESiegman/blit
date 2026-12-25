@@ -187,6 +187,34 @@ def test_copy_as_wavedrom(t):
     t.check("WaveDrom: copied, and said", any("Copied 3 signals as WaveDrom" in l for l in got), True)
 
 
+def test_saving_what_is_on_show(t):
+    # "Save the waves as CSV or a picture": the rows on show over the view,
+    # or over the stretch chosen, a line a change; and drawn, as an SVG or a PNG.
+    W = setup(t)
+    t.write("work/clocked.vcd", CLOCKED)
+    ask = "command:Save the waves as CSV or a picture\u2026;key:ctrl+U;text:%s;key:Return;settle;frame;toastdump"
+    got = run(t, "1600x900", "frame;wavewait;" + ask % (W + "/out.csv"), W + "/clocked.vcd")
+    with open(W + "/out.csv") as f:
+        lines = f.read().split("\n")
+    t.check("CSV: a column a row, how it is written", lines[0], "time (ns),top.clk,top.cnt[3:0] (hex),top.go")
+    t.check("CSV: a line a change", lines[1:5], ["0,0,x,0", "5,1,0,0", "10,0,0,0", "15,1,1,1"])
+    t.check("CSV: said", any("Saved out.csv: 3 signals, %d lines" % (len(lines) - 2) in l for l in got), True)
+    run(t, "1600x900", "frame;wavewait;key:n;key:v;key:n;key:n;" + ask % (W + "/part.csv"), W + "/clocked.vcd")
+    with open(W + "/part.csv") as f:
+        part = [l.split(",")[0] for l in f.read().split("\n")[1:-1]]
+    t.check("CSV: a stretch chosen, and no more", (len(part) < len(lines) - 2, len(part) > 1), (True, True))
+    run(t, "1600x900", "frame;wavewait;" + ask % (W + "/out.svg"), W + "/clocked.vcd")
+    with open(W + "/out.svg") as f:
+        svg = f.read()
+    t.check("SVG: drawn", (svg.startswith("<svg"), svg.rstrip().endswith("</svg>"), svg.count("<path") > 20), (True, True, True))
+    run(t, "1600x900", "frame;wavewait;" + ask % (W + "/out.png"), W + "/clocked.vcd")
+    with open(W + "/out.png", "rb") as f:
+        t.check("PNG: drawn", f.read(8), b"\x89PNG\r\n\x1a\n")
+    # The dump itself is never written over.
+    got = run(t, "1600x900", "frame;wavewait;" + ask % (W + "/ila_one.csv"), W + "/ila_one.csv")
+    t.check("a capture's own CSV: refused", any("That is the dump itself" in l for l in got), True)
+
+
 def test_plots(t):
     # a: a real, or a bus of 64 bits or fewer, drawn as a plot four rows tall
     # (its scale its lowest and highest), and back; a bit is not one; kept

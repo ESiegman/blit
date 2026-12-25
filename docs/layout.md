@@ -113,6 +113,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
 - `fwimage.cpp, fwimage.hpp`: A firmware image read whole (milestone 18, the embedded design's E12)
 - `gunzip.cpp, gunzip.hpp`: A gzipped file unpacked in memory, whole.
+- `hexfind.cpp, hexfind.hpp`: Bytes looked for in a file's bytes (the hex view's and the binary inspector's "Find bytes…")
 - `hexrows.cpp, hexrows.hpp`: A file's bytes as rows to read and edit (apphex.cpp's hex view), and C structs laid over them.
 - `highlight.hpp`: Style runs for a stretch of the document, as the syntax worker produces them
 - `history.cpp, history.hpp`: Local history: a file's text kept as it was at each save and every few minutes of typing, by the file's path, in blit's data folder
@@ -1108,6 +1109,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `wavedecode.cpp, wavedecode.hpp`: Protocol decoders: a dump's signals read as the transactions they carry, each decoded into a row of its own (a string lane: a box a byte, a beat, a transfer,...
 - `wavedrom.cpp`: WaveDrom timing diagrams (a ```wavedrom fence, or a diagram source that is WaveJSON: an object with a "signal" list), drawn as the other diagrams are.
 - `wavedump.cpp, wavedump.hpp`: A simulation's dump read whole, on a worker
+- `waveexport.cpp, waveexport.hpp`: What a wave tab has on show, taken out of it
 - `waveflow.cpp, waveflow.hpp`: Questions asked of a dump's cycles (wavetabs.cpp asks them, appsv.cpp shows the answers)
 - `waveline.cpp, waveline.hpp`: A line of a wave tab that a script, a model or a log answers (wavescript.hpp), kept up with the dump
 - `wavemodel.cpp, wavemodel.hpp`: A golden model against a design ("Waves: compare with a model…")
@@ -1522,6 +1524,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appvimfeature.cpp`: Modal editing in the window (appvim.hpp)
 - `appvulns.cpp, appvulns.hpp`: "Check the packages for known vulnerabilities" (appvulns.cpp)
 - `appwave.cpp`: The wave tabs in the app (wavetabs.hpp has what they show and are asked)
+- `appwavesave.cpp, appwavesave.hpp`: "Save the waves as CSV or a picture…" (appwavesave.cpp)
 - `appwavescript.cpp, appwavescript.hpp`: What answers the wave tab's scripted rows (appwavescript.cpp)
 - `appwindows.cpp`: More windows than the first
 - `appwokwi.cpp, appwokwi.hpp`: "Simulate the board in Wokwi" and "Run a Wokwi scenario…" (appwokwi.cpp, over wokwi.hpp)

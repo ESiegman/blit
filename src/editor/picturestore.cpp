@@ -152,6 +152,10 @@ bool picture_web_read(const std::string& url, std::string* bytes, std::string* w
     return false;
 }
 
+bool PictureStore::read_file(const std::string& path, std::string* bytes, std::string* why, std::stop_token stop) {
+    return is_web(path) ? picture_web_read(path, bytes, why, std::move(stop)) : fs_read_whole(path, bytes, why, kMostBytes, std::move(stop));
+}
+
 struct PictureStore::Impl {
     Renderer& gpu;
     u64 gen = 0;  // counts up whenever a picture has been read (or could not be)

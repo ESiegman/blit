@@ -99,6 +99,8 @@ in is shown. 64 KB are shown at once.
 |---|---|
 | **n**, **p** | the next 64 KB, then the next section; the ones before |
 | **a** | go to an address, a symbol, or `+0x40` from the start; an address can be a sum (`0x8000 + 64`) |
+| **f** | find bytes in the section (or the whole file) on show: `7f 45 ?? 46`, or text in quotes |
+| **.**, **,** | the next place they are; the one before |
 | **w** | the whole file, by its offsets, or the section again |
 | **o**, **u** | lay a C struct over the bytes from the cursor on; take it off |
 | **d** | the instructions at the byte |
@@ -107,8 +109,8 @@ in is shown. 64 KB are shown at once.
 A struct is laid as in [the hex view](files.md#the-hex-view): by its name,
 looked for in the open files and the project's sources, or typed out. Its
 fields are listed over the bytes with their offsets, types and values, and
-coloured in them. **Go to an offset in the hex view…**, **Lay a C struct
-over the bytes…** and **Take the struct off the bytes** do the same here.
+coloured in them. **Go to an offset in the hex view…**, **Find bytes in
+the hex view…**, **Lay a C struct over the bytes…** and **Take the struct off the bytes** do the same here.
 
 ## Symbols
 

@@ -376,7 +376,8 @@ def test_peripherals_written(t):
     # beside them is left as it is on a chip), each read again after; h
     # shows values in binary, then decimal; F2 on a read-only field says why
     # not; p pins a peripheral to the top; the SVD's <cpu> brings the core's
-    # peripherals, NVIC's lines named from its interrupts.
+    # peripherals, NVIC's lines named from its interrupts. MODER has a reset
+    # value (resetValue): beside its own, and beside each field that differs.
     gdb, fw = arm(t)
     fw(1, "cortex-m3", "boards/cm.ld")
     shutil.copy(os.path.join(t.here, "faults/ram.svd"), t.path("fw"))
@@ -396,9 +397,9 @@ def test_peripherals_written(t):
             "\u25b8 SCB  0xe000ed00  System Control Block (the core's)|\u25b8 SysTick  0xe000e010  System Timer (the core's)|\u25b8 MPU  0xe000ed90  Memory Protection Unit (the core's; RNR chooses the region RBAR and the rest show)")
     head = "RAM_TEST \u00b7 6 peripherals \u00b7 \"GPIOA\": 1|\u25be GPIOA  0x20200000  General-purpose I/O|"
     t.check("filtered, GPIOA opened", part(1).startswith(head + "    MODER  0x20200000  = 0x"), True)
-    t.check("F2 on MODER: written whole", part(2), head + "    MODER  0x20200000  = 0x00000000  Mode register|        MODER1 [3:2] = 0x0  Input|        MODER0 [1:0] = 0x0  Input|" + part(2).split("|", 5)[5])
+    t.check("F2 on MODER: written whole", part(2), head + "    MODER  0x20200000  = 0x00000000  (reset 0x00000008)  Mode register|        MODER1 [3:2] = 0x0  Input  (reset 0x2 Alternate)|        MODER0 [1:0] = 0x0  Input|" + part(2).split("|", 5)[5])
     t.check("F2 on SR: written whole (EOC and OVR set, MODE 1)", "    SR  0x20200004  = 0x00000013  Status register|        MODE [5:4] = 0x1|        BUSY [2] = 0|        OVR [1] = 1|        EOC [0] = 1" in part(3), True)
-    t.check("F2 on MODER1: its named values, Output chosen", "    MODER  0x20200000  = 0x00000004  Mode register|        MODER1 [3:2] = 0x1  Output|        MODER0 [1:0] = 0x0  Input" in part(4), True)
+    t.check("F2 on MODER1: its named values, Output chosen", "    MODER  0x20200000  = 0x00000004  (reset 0x00000008)  Mode register|        MODER1 [3:2] = 0x1  Output  (reset 0x2 Alternate)|        MODER0 [1:0] = 0x0  Input" in part(4), True)
     t.check("F2 on SR.MODE: that field alone; the bits a 1 clears written 0", "    SR  0x20200004  = 0x00000020  Status register|        MODE [5:4] = 0x2|        BUSY [2] = 0|        OVR [1] = 0|        EOC [0] = 0" in part(5), True)
     t.check("F2 on a read-only field: why not", part(6), "blit: BUSY is read only")
     t.check("h: binary", "    SR  0x20200004  = 0b0000_0000_0000_0000_0000_0000_0010_0000  Status register|        MODE [5:4] = 0b10|" in part(7) and "binary" in part(7), True)

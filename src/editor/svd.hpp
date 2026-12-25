@@ -4,6 +4,7 @@
 // each field's bits and named values. derivedFrom (a peripheral, register
 // or field like another), dim arrays (TIM%s, ARR[%s]) and clusters are
 // expanded as the file says. Read once; nothing here reads the chip.
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,7 +36,7 @@ struct SvdRegister {
     bool read_changes = false;  // (the file itself says that a read changes it)
     std::string modified;  // modifiedWriteValues, for its fields that say none
     u64 reset = 0;  // resetValue
-    u64 reset_mask = ~u64{0};  // (the bits of it that are said: resetMask, or the fields that have one)
+    u64 reset_mask = 0;  // (the bits of it that are said: resetMask, or the fields that have one; 0: it is not said)
     u64 key = 0, key_mask = 0;  // (a key its writes carry in those bits, as AIRCR's VECTKEY: none in an SVD's)
     std::vector<SvdField> fields;
 };
@@ -74,6 +75,12 @@ void svd_mark_reads_change(Svd* svd, const std::vector<std::string>& more);
 // A field's value in a register's, and its name where it has one ("Output").
 u64 svd_field_value(const SvdField& f, u64 reg);
 std::string svd_value_name(const SvdField& f, u64 value);
+// What a register is after a reset, as its row says it after the value:
+// "(reset 0xa8000000)", with the bits that are said where not all are; a
+// field's, "(reset 0x2 Alternate)", only where `now` differs from it. Empty
+// where the file does not say. `number` writes a value of that many bits.
+std::string svd_reset_words(const SvdRegister& r, const std::function<std::string(u64, u32)>& number);
+std::string svd_reset_words(const SvdRegister& r, const SvdField& f, u64 now, const std::function<std::string(u64, u32)>& number);
 
 // Writing: whether a register (or one of its fields: null for the whole)
 // can be written, or why not; and the value a field's write puts in the

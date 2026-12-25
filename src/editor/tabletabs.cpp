@@ -26,6 +26,7 @@
 #include "amount.hpp"
 #include "arraytable.hpp"
 #include "chunkadvice.hpp"
+#include "csv.hpp"
 #include "strutil.hpp"
 #include "buildscan.hpp"
 #include "chart.hpp"
@@ -252,7 +253,7 @@ void plot_make(PlotJob& j, std::stop_token stop, Chart& c, std::vector<u32>& row
 
 // What a worker hands back.
 struct TableDone {
-    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute, kRoof, kMem, kCopied, kTrouble } kind = kNone;
+    enum Kind : u8 { kNone, kRead, kOrder, kFound, kStats, kPlot, kCompute, kRoof, kMem, kCopied, kSaved, kTrouble } kind = kNone;
     u64 gen = 0;  // (the job's: an older one's result is dropped)
     u64 run = 0;  // (its thread's)
     std::shared_ptr<TableSource> src;
@@ -293,7 +294,7 @@ struct TableDone {
     DataKind data = DataKind::kNone;       // (what its first bytes say it is, where its name said another)
     bool reset = false;                    // (kTrouble: of putting the rows in order, which are in their own again)
     bool stored = false;                   // (an array's numbers as they are kept)
-    std::string text;                      // (kCopied; else: this file is to be opened as text)
+    std::string text;                      // (kCopied; kSaved: what is said of it; else: this file is to be opened as text)
 };
 
 // What a worker shares with the view, the view's to keep alive.
@@ -1502,6 +1503,55 @@ struct TableTabs::Impl {
         once_ordered(v, [this, &v, made = std::move(made)] { job(v, "copying", made); });
     }
 
+    // "Save the rows shown as CSV…" (W): the rows that pass the filters, in
+    // the order they are in on show, the columns not hidden, under their names.
+    void save_shown(TableView& v) {
+        if (!v.src || v.cols.empty()) return say(v, "There is no table to save", true);
+        std::string name(path_base(v.path.empty() ? v.name : v.path));
+        if (const size_t dot = name.find_last_of('.'); dot != std::string::npos && dot) name.resize(dot);
+        if (!v.table.empty()) name += "-" + v.table;
+        host.ask_save(v.doc, "Save the rows shown as (.csv, .tsv)", v.path, name + "-shown.csv", [this](TableView& t, const std::string& path) {
+            once_ordered(t, [this, &t, path] { save_to(t, path); });
+            host.redraw();
+        });
+    }
+
+    void save_to(TableView& v, const std::string& path) {
+        if (!v.src || v.cols.empty()) return say(v, "There is no table to save", true);
+        const u64 total = v.src->total();  // (the file's; what is left out is said)
+        job(v, "saving", [held = v.src, cols = v.cols, hidden = v.hidden, all = v.all, order = v.all ? std::vector<u32>() : v.order, n = v.shown(), total, path](std::stop_token stop, TableDone& d) {
+            constexpr size_t kSaveMost = size_t{2} << 30;
+            const std::shared_ptr<TableSource> src = every_cell(held, stop);
+            const bool tabs = path.ends_with(".tsv");
+            std::string out;
+            const auto line = [&](const auto& cell_of) {
+                bool first = true;
+                for (u32 c = 0; c < cols.size(); ++c) {
+                    if (c < hidden.size() && hidden[c]) continue;
+                    if (!first) out += tabs ? '\t' : ',';
+                    first = false;
+                    out += tabs ? tsv_cell(cell_of(c)) : csv_field(cell_of(c));
+                }
+                out += '\n';
+            };
+            d.kind = TableDone::kSaved, d.table = path;
+            line([&](u32 c) { return cols[c].name; });
+            std::vector<std::string> cells;
+            for (u64 r = 0; r < n; ++r) {
+                if (stop.stop_requested()) return;
+                if (!src->row_waited(all ? r : order[r], cells, stop)) return void(d.why = std::string("Not saved. ") + kRowsNotHere);
+                line([&](u32 c) { return c < cells.size() ? cells[c] : std::string(); });
+                if (out.size() > kSaveMost) return void(d.why = "Not saved: more than 2 GB of text. Filter the rows, or hide columns");
+            }
+            troubled(src, d);
+            d.kind = TableDone::kSaved;
+            if (!d.why.empty()) return void(d.why = "Not saved: " + d.why);
+            std::string why;
+            if (!fs_write(path, out, &why)) return void(d.why = "Not saved: " + (why.empty() ? "it could not be written" : why));
+            d.text = "Saved " + std::string(path_base(path)) + ": " + commas(n) + (n == 1 && n == total ? " row" : n == total ? " rows" : " of " + commas(total) + " rows");
+        });
+    }
+
     // Enter: a database's table opens; a cell naming a place in a file goes
     // there; a long one opens to be read.
     void enter(TableView& v) {
@@ -1634,6 +1684,11 @@ void TableTabs::database_changed(TableView& v) {
         else d.src = db->query("SELECT * FROM " + SqlDb::quoted(table), kSqlRowsMost, stop, table, &d.cut, &d.why);
     });
 }
+void TableTabs::save_shown(TableView& v) {
+    impl_->save_shown(v);
+    impl_->host.redraw();
+}
+
 bool TableTabs::has_arrays(const TableView& v) { return v.store != nullptr; }
 
 bool TableTabs::array_details(TableView& v) {
@@ -1982,6 +2037,9 @@ void TableTabs::sync(std::span<TableView* const> all) {
                 v.stats = std::move(d.stats);
             } else if (d.kind == TableDone::kCopied) {
                 m.copy(v, std::move(d.text), d.table);
+            } else if (d.kind == TableDone::kSaved) {
+                m.say(v, d.why.empty() ? d.text : d.why, !d.why.empty());
+                m.host.saved(d.why.empty() ? d.text : d.why, d.why.empty() ? d.table : std::string());
             } else if (d.kind == TableDone::kTrouble) {  // (the rows as they were)
                 if (d.reset) v.all = true, v.order.clear(), v.sort_col = -1, v.filters.clear(), v.stats.reset(), ++v.rows_gen;
                 m.say(v, d.why, true);
@@ -2450,6 +2508,7 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
             v.col = m.step_col(v, v.col, -static_cast<i64>(cnt));
             return done();
         case SDLK_L: case SDLK_RIGHT: case SDLK_W:
+            if (shift && k.key == SDLK_W) return m.save_shown(v), done();
             if (shift) return done();
             v.col = m.step_col(v, v.col, static_cast<i64>(cnt));
             return done();

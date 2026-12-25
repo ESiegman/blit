@@ -1015,6 +1015,14 @@ if(BLIT_DEV)
   target_link_libraries(blit_sysblocks_test PRIVATE blit_core blit_view blit_syntax)
   target_compile_definitions(blit_sysblocks_test PRIVATE BLIT_SYSTEMS="${CMAKE_SOURCE_DIR}/tests/systems")
   add_test(NAME sysblocks COMMAND blit_sysblocks_test)
+  # The waves on show saved as CSV and as a drawing (tests/waveexport_test.cpp).
+  add_executable(blit_waveexport_test tests/waveexport_test.cpp src/editor/waveexport.cpp src/editor/waveview.cpp src/editor/wavevirtual.cpp src/editor/hdlexpr.cpp src/editor/diagramsave.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_waveexport_test PRIVATE blit_archive blit_lsp blit_core blit_view blit_syntax ZLIB::ZLIB)
+  add_test(NAME waveexport COMMAND blit_waveexport_test)
+  # "Find bytes" in a hex view: what is typed, and where it is (tests/hexfind_test.cpp).
+  add_executable(blit_hexfind_test tests/hexfind_test.cpp)
+  target_link_libraries(blit_hexfind_test PRIVATE blit_core)
+  add_test(NAME hexfind COMMAND blit_hexfind_test)
   # A diagram saved as a PNG or an SVG (tests/diagramsave_test.cpp).
   add_executable(blit_diagramsave_test tests/diagramsave_test.cpp src/editor/diagramsave.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_diagramsave_test PRIVATE blit_core blit_view blit_syntax ZLIB::ZLIB)

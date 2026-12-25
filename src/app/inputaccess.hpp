@@ -98,6 +98,7 @@ public:
     // a file manager ("" none).
     virtual std::string clip_picture() = 0;
     virtual std::string clip_file() = 0;
+    virtual void clip_put_picture(std::string png) = 0;  // (a PNG's bytes, in place of what was on it)
     virtual void clip_put(const std::string& text) = 0;  // (put there, not kept in its history: clip_set's)
 
     // The box that opens files told that a folder there has been listed.

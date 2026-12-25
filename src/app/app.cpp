@@ -3930,6 +3930,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)
         if (itrace().key(k)) return;         // an instruction trace (appitrace.cpp)
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
+        if (hex_key(k)) return;              // the hex view's n and N, after "Find bytes" (apphex.cpp)
         if (binary().key(k)) return;         // the binary inspector's (appbinary.cpp)
         if (note_plan().key(k)) return;      // the notes' time grid's (appnoteplan.cpp)
         if (note_tables().key(k)) return;    // the notes' table's (appnotetable.cpp)

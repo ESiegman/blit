@@ -20,6 +20,7 @@
 #include "appsimdebug.hpp"
 #include "appsv.hpp"
 #include "appsim.hpp"
+#include "appwavesave.hpp"
 #include "appwavescript.hpp"
 #include "waveline.hpp"
 #include "watch.hpp"
@@ -473,6 +474,7 @@ bool App::wave_sharp() const {
 
 BLIT_COMMANDS(Waves, 1100) {
     cmds.own("Copy as WaveDrom", {}, [this] { wave_copy_wavedrom(); }).needs |= kNeedHdl;
+    cmds.own("Save the waves as CSV or a picture\xE2\x80\xA6", {}, [this] { wave_saves().save(); }).waves = true;
     cmds.own("Waves: compare with another wave tab\xE2\x80\xA6", {}, [this] { wave_compare_pick(); }).waves = true;  // (only with waves in front, as the wave tab's own)
     // The wave tab's (its keys are its own there: wavetabs.cpp).
     for (int i = 0; const WaveTabs::Command& w : WaveTabs::commands())

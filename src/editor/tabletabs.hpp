@@ -41,6 +41,11 @@ public:
         // Something typed for tab `doc` (its view given to the answer, if
         // the tab is still there): what to find, a filter.
         virtual void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer) = 0;
+        // Where to write what tab `doc` shows, offered beside the file it is
+        // of as `name`: a .csv or a .tsv, whole, and no other file's unless
+        // that is said to be meant.
+        virtual void ask_save(u64 doc, const std::string& title, const std::string& of, const std::string& name, std::function<void(TableView&, const std::string&)> answer) = 0;
+        virtual void saved(const std::string& said, const std::string& path) = 0;  // written there (no path: why it was not), where the bottom row has no room to say it
         virtual void go_to(const std::string& path, u32 line, u32 col) = 0;  // a cell's path:line opened
         // gd on a cell of tab `doc`: what it names gone to where the tab
         // knows of a place for it (a report's table: the design's sources);
@@ -96,6 +101,9 @@ public:
     // What its plot is of, if one is on show: the column along x ("": the
     // rows' places) and those up it. False: none is, or a text's values are counted.
     static bool plotted(const TableView& v, std::string* x, std::vector<std::string>* ys, bool* markers);
+    // "Save the rows shown as CSV…" (W): sorted, filtered and without the
+    // columns hidden, as they are on show, to a file asked for.
+    void save_shown(TableView& v);
     static bool has_arrays(const TableView& v);  // (a file of arrays' tab: arraystore.hpp)
     bool array_details(TableView& v);             // its array's page (c): chunks, compression, what reading costs; false: none here
     // What the workers have done: a file read, rows sorted, filtered, found, counted.

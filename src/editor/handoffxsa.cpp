@@ -198,7 +198,7 @@ SvdRegister register_of(const XmlNode& r, u64 base) {
     out.address = base + number(setting(p, "ADDRESS_OFFSET"));
     if (const u64 bits = number(setting(p, "SIZE"))) out.size = static_cast<u32>(std::min<u64>(bits, 64));
     out.access = setting(p, "ACCESS");
-    out.reset = number(setting(p, "RESET_VALUE"));
+    if (const std::string reset = setting(p, "RESET_VALUE"); !reset.empty()) out.reset = number(reset), out.reset_mask = ~u64{0};
     out.read_clears = setting(p, "READ_ACTION") == "clear" || setting(p, "READ_ACTION") == "modify";
     if (const XmlNode* fields = r.kid("FIELDS"))
         for (const auto& f : fields->kids) {

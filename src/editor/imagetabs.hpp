@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -28,6 +29,12 @@ struct InspectRemote;
 struct FrameDesc;
 struct ImageView;
 
+// A picture to be put on the clipboard: a PNG's bytes, or why not.
+struct PictureCopy {
+    std::string png, why;
+    int w = 0, h = 0;
+};
+
 class ImageTabs {
 public:
     struct Host {
@@ -36,6 +43,8 @@ public:
         virtual float scroll_lines() = 0;  // lines a notch of the mouse wheel
         // A value typed (the inspector's threshold): answer(text), or nothing if it is let go.
         virtual void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answer) = 0;
+        // The picture put on the clipboard (y, Cmd+C): `make` gives it on a worker.
+        virtual void copy(std::function<bool(std::stop_token, PictureCopy*)> make) = 0;
     };
 
     ImageTabs(Host& host, PictureStore& store, Renderer& gpu);
@@ -111,6 +120,10 @@ public:
     // What it is asked: a key (whether it took it: its text is not typed
     // after it), the mouse (in pixels).
     bool key(ImageView& v, const SDL_KeyboardEvent& k);
+    // The picture whole, copied (Host::copy): a file's at its own size, an
+    // SVG's as large as it is shown, a drawing blit made as it is, the
+    // inspector's as its view shows it. False: there is none to copy yet.
+    bool copy(ImageView& v);
     void wheel(ImageView& v, const SDL_MouseWheelEvent& e, float mx, float my, SDL_Keymod mod);
     void pinch(ImageView& v, float by, float mx, float my);
     void mouse_down(ImageView& v, const SDL_MouseButtonEvent& b, float px, float py);

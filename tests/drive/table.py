@@ -68,6 +68,29 @@ def test_sorting(t):
     t.check("s: up (numbers as numbers, the empty one last), down, then the file's order; the cursor kept on its row", got, want)
 
 
+def test_saving_the_rows_shown(t):
+    """W: the rows that pass the filters, in the order they are on show, without the columns hidden; the file itself as it was."""
+    p = setup(t)
+    out = t.path("out.csv")
+    typed = "key:ctrl+U;text:%s;key:Return;tablewait;frame;"
+
+    def saved(name="out.csv"):
+        with open(t.path(name), newline="") as f:
+            return f.read()
+    got = run(t, "tablewait;key:l;key:s;tablewait;key:s;tablewait;key:l;key:f;text:!= Oslo;key:Return;tablewait;key:shift+w;frame;finddump;" + typed % out + "tabledump", p)
+    t.check("asked beside the file", t.path("people-shown.csv") in got, True)
+    t.check("said", got.split(" | ")[-1], "Saved out.csv: 3 of 4 rows")
+    t.check("sorted down and filtered, quoted as CSV has it", saved(), 'name,score,city,note\nbob,12,Rome,"two\nlines"\ndee,7,Rome,src/main.cpp:3\nada,3.5,"Paris, FR",first\n')
+    with open(p) as f:
+        t.check("the file as it was", f.read(), PEOPLE)
+    got = run(t, "tablewait;key:l;key:-;command:Save the rows shown as CSV\u2026;" + typed % t.path("out.tsv") + "tabledump", p)
+    t.check("a .tsv: tabs; a column hidden left out", saved("out.tsv"), 'name\tcity\tnote\nada\tParis, FR\tfirst\nbob\tRome\t"two\nlines"\ncy\tOslo\t"say ""hi"""\ndee\tRome\tsrc/main.cpp:3\n')
+    # (One there: asked, and kept where the answer is no. Read again, the same table.)
+    run(t, "answer:no;tablewait;key:shift+w;key:ctrl+U;text:%s;key:Return;tablewait;frame" % out, p)
+    t.check("no: kept", saved()[:4] + str(saved().count("\n")), "name5")
+    t.check("read back as a table", run(t, "tablewait;frame;tabledump", out).split(" | rows ")[1], "1:bob,12,Rome,two\\nlines 2:dee,7,Rome,src/main.cpp:3 3:ada,3.5,Paris, FR,first")
+
+
 def test_quotes_within_a_field(t):
     """A quote that does not start its field is one of its characters (an inch mark): the rows after it are their own."""
     want = "3 rows 2 cols %s | cursor 1,1 | cols size%s partT | rows 1:3.5\",disk 2:19\" rack,bolt 3:4,nut"

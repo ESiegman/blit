@@ -2516,6 +2516,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             clip_put("");
             clip_own_picture_.clear();
             fs_read(arg, &clip_own_picture_, 64u << 20);
+        } else if (verb == "clippicturesave") {  // clippicturesave:PATH, the picture on the clipboard written to that file
+            std::string why;
+            if (const std::string png = clip_picture(); png.empty()) std::fprintf(stderr, "clippicturesave: no picture\n");
+            else if (!fs_write(arg, png, &why)) std::fprintf(stderr, "clippicturesave: %s\n", why.c_str());
         } else if (verb == "clipfile") {  // clipfile:PATH, that file copied, as a file manager copies one
             clip_put(arg);
             clip_own_file_ = arg;
