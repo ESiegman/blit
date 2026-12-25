@@ -256,7 +256,21 @@ static void test_create() {
     check("no such class", create({"struct B {};\n", "void A::f() {}\n"}, 1, 0), "no: A is not declared in the files it includes");
 }
 
+// The endings the header and source switch, clangd's checks and these
+// signatures all go by.
+static void test_endings() {
+    std::string both;
+    for (const std::string_view e : c_header_endings()) {
+        check("a header: " + std::string(e), sig_header("a" + std::string(e)) && sig_file("a" + std::string(e)) ? "yes" : "no", "yes");
+        if (std::ranges::contains(c_source_endings(), e)) both += e;
+    }
+    for (const std::string_view e : c_source_endings()) check("a source: " + std::string(e), sig_file("a" + std::string(e)) && !sig_header("a" + std::string(e)) ? "yes" : "no", "yes");
+    check("none is both", both, "");
+    check("a template's body is a header's", sig_header("vec.tpp") && sig_header("vec.tcc") && sig_header("vec.ipp") ? "yes" : "no", "yes");
+}
+
 int main() {
+    test_endings();
     test_at();
     test_read();
     test_pairs();

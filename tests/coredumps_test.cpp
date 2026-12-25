@@ -24,7 +24,29 @@ static void check(const char* what, const std::string& got, const std::string& w
     ++failed;
 }
 
+// A core by its name, and under a longer one by its first bytes.
+static void core_files() {
+    const auto is = [](const char* what, std::string_view name, std::string_view head, bool want) { check(what, core_file(name, head) ? "yes" : "no", want ? "yes" : "no"); };
+    std::string elf("\x7f" "ELF\x02\x01\x01", 7), mach("\xcf\xfa\xed\xfe", 4);
+    elf.resize(64), mach.resize(64);
+    elf[16] = 4, mach[12] = 4;
+    std::string program = elf, big = elf;
+    program[16] = 2;
+    big[5] = 2, big[16] = 0, big[17] = 4;
+    is("core", "core", "", true);
+    is("with its process", "core.4312", "", true);
+    is("a source", "core.cpp", "int main() {}\n", false);
+    is("with its program and process", "core.inventory.4312", elf, true);
+    is("a big-endian machine's", "core.app.7", big, true);
+    is("a Mac's", "core.app.7", mach, true);
+    is("a program of that name", "core.app", program, false);
+    is("another name", "score", elf, false);
+    is("nothing after the dot", "core.", "", false);
+    is("cut short", "core.app.7", "\x7f" "ELF", false);
+}
+
 int main() {
+    core_files();
     std::vector<CoreDump> cores;
     const bool ok = coredumps_read(R"([{"time":1700000000000000,"pid":42,"uid":1000,"gid":1000,"sig":11,"corefile":"present","exe":"/home/me/app"},)"
                                    R"({"time":1700000001000000,"pid":43,"corefile":"missing","exe":"/usr/bin/x"}])",

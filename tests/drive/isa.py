@@ -155,6 +155,31 @@ def test_samples_beside_the_instructions(t):
 
 
 
+def test_a_template_defined_once_and_sampled_twice(t):
+    # Two kernels defined on one line (a template's instances): one note
+    # there, with both. An instruction twice in a line's code has one count
+    # of samples, which the shares are of once.
+    fake_project(t)
+    shutil.copytree(os.path.join(t.here, "gpu"), t.path("gpu"))
+    with open(t.path("gpu/isa/remarks.txt")) as f:
+        said = f.read()
+    t.write("gpu/isa/remarks.txt", said.replace("kernels.hip:14:", "kernels.hip:9:"))
+    with open(t.path("gpu/isa/kernels.s")) as f:
+        asm = f.read()
+    wait = "\ts_waitcnt vmcnt(0)\n"
+    t.check("(the fixture waits)", wait in asm, True)
+    t.write("gpu/isa/kernels.s", asm.replace(wait, wait + wait, 1))
+    db = t.path("build/compile_commands.json")
+    with open(db) as f:
+        was = f.read()
+    t.write("build/compile_commands.json", was.replace(os.path.join(t.here, "gpu", "fake-hipcc.py"), t.path("gpu/fake-hipcc.py")))
+    t.write("run_pc_sampling_stochastic.csv", fixture(t, "samples.csv", t.dir))
+    got = once(t, "workdir:%s;profopen:%s;open:%s;command:Show the assembly beside the file;isadump;key:cmd+alt+Left;frame;linemarks" % (t.dir, t.path("run_pc_sampling_stochastic.csv"), t.path("kernels.hip")))
+    t.check("the shares of the samples there are", [l.split("%")[0].strip() for l in got if "\u2502" in l and "%" in l.split("\u2502")[0]], ["12.5", "25.0", "50.0", "50.0", "12.5"])
+    notes = got[-1].split(" | notes")[1].split(" | signs")[0]
+    t.check("one note on the line, both in it", (notes.count("9:"), "VGPR 4" in notes, "VGPR 3" in notes), (1, True, True))
+
+
 def test_instruction_docs(t):
     # Each AMDGPU instruction's family said in plain words (gpukit.cpp's table).
     b = isa_test(t)

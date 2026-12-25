@@ -25,6 +25,13 @@ int main() {
     check("not twice", lint_waive_vlt(fresh, "WIDTHEXPAND", "rtl/core.sv", 12), fresh);
     check("another", lint_waive_vlt("`verilator_config\nlint_off -rule UNUSED", "WIDTHEXPAND", "a.sv", 3),
           "`verilator_config\nlint_off -rule UNUSED\nlint_off -rule WIDTHEXPAND -file \"*a.sv\" -lines 3\n");
+    const auto may = [](const char* what, std::string_view path, std::string_view code, bool want) { check(what, lint_waivable(path, code) ? "yes" : "no", want ? "yes" : "no"); };
+    may("Verilator's", "rtl/core.sv", "WIDTHEXPAND", true);
+    may("on a header", "rtl/defs.svh", "UNUSEDPARAM", true);
+    may("GCC's", "src/a.cpp", "-Wunused-variable", false);
+    may("a code of capitals, on a C++ file", "src/a.cpp", "UNUSED", false);
+    may("Vivado's", "rtl/core.sv", "Synth 8-3331", false);
+    may("none", "rtl/core.sv", "", false);
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("lintwaive: all passed\n");
     return failed ? 1 : 0;

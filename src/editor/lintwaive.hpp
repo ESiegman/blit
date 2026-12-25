@@ -12,6 +12,11 @@
 
 namespace blit {
 
+// Whether a problem is a warning of Verilator's, which these waive: on a
+// Verilog file, under a code of its kind (UNUSEDSIGNAL, not GCC's
+// -Wunused-variable or Vivado's "Synth 8-3331").
+bool lint_waivable(std::string_view path, std::string_view code);
+
 // The comments put around line `line` (from 1) of `text`: what goes before
 // and after it.
 struct LintAround {

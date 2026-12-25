@@ -326,8 +326,9 @@ first few things of each source.
   knows from what includes what; otherwise a file of the same name beside
   this one, then in an `include`, `src`, `source`, `inc` or `lib` folder
   beside each of the four folders above it, then the one anywhere in the
-  project whose path is most like this one's. (For a file on another
-  machine, looked for there, on a thread: it opens when it is found.)
+  project whose path is most like this one's. (That last search, and any
+  for a file on another machine, is made on a thread: it opens when it is
+  found, if this file is still in front.)
 - **The file's outline** with Cmd+Option+O (Vim's `gO`): its classes,
   functions and the rest, nested, each with its kind, starting at the one
   the cursor is in. Typing narrows them, moving through them shows each,
@@ -887,7 +888,7 @@ blit recognises by itself:
 
 | Language | Grammar | Files |
 |---|---|---|
-| C, C++ (HIP, Objective-C and C++ too) | `c`, `cpp` | `.c`, an Objective-C `.m` (below); `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.hh`, `.hxx`, `.ipp`, `.inl`, `.hip`, `.mm` |
+| C, C++ (HIP, Objective-C and C++ too) | `c`, `cpp` | `.c`, an Objective-C `.m` (below); `.cpp`, `.cc`, `.cxx`, `.h`, `.hpp`, `.hh`, `.hxx`, `.c++`, `.h++`, `.ipp`, `.tpp`, `.tcc`, `.inl`, `.hip`, `.mm` |
 | Python | `python` | `.py`, `.pyi`, notebooks |
 | Rust | `rust` | `.rs` |
 | JavaScript | `javascript` | `.js`, `.mjs`, `.cjs`, `.jsx`, a `#!` line for `node` |
@@ -1043,8 +1044,9 @@ word, then its line, then the whole text.
 file's folders (from the project's) and its name, then the definitions it
 is in, outermost first (`src › render.cpp › blit › Renderer › draw()`).
 Too long for the split, the first folders give way to `…`. A click on a
-folder or the name opens Go to file in that folder; one on a definition
-opens the file's outline with it chosen. **Sticky scroll** pins, over the
+folder or the name opens Go to file in that folder (Open, for a folder
+outside the project); one on a definition opens the file's outline with it
+chosen. **Sticky scroll** pins, over the
 top of the view, the lines that open the scopes the top of the view is in
 (a namespace, a class, a function, a loop: any block the tree has), five
 at most, with their line numbers; a click on one goes to it. The
@@ -1467,7 +1469,7 @@ changes no text, so Undo and `.` pass over it.
 
 The blocks are the tree's: anything in brackets over three lines or more (the closing line stays), an
 indented block, a comment of several lines, a `#if`; a file with no
-grammar folds by indentation. A folded line has `›` beside its number and
+grammar folds by indentation ("Fold every block" too). A folded line has `›` beside its number and
 `⋯ 12 lines` after its text; a click on either unfolds it. Up and Down
 (and `j` and `k`) go past folded lines as one; a search, a jump or an edit
 that takes the cursor into them opens them. Typing on a folded line keeps

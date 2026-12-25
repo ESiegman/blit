@@ -1026,7 +1026,7 @@ std::string App::bindings_dump() {
 // header or source, and its bindings (a C++ file: the binding files that
 // include its header; a Python module: the binding files that make a
 // module of its name; a binding file: those Python modules).
-std::vector<std::string> App::related_files(const std::string& full, std::vector<std::string>* why) {
+std::vector<std::string> App::related_files(const std::string& full, const std::string& half, std::vector<std::string>* why) {
     std::vector<std::string> out;
     auto add = [&](const std::string& p, const char* what) {
         if (p == full || std::ranges::find(out, p) != out.end()) return;
@@ -1094,7 +1094,7 @@ std::vector<std::string> App::related_files(const std::string& full, std::vector
     }
     // Its other half (a header's source, a source's header).
     if (cpp)
-        if (const std::string other = lsp().other_half(full); !other.empty()) add(other, "header or source");
+        if (!half.empty()) add(half, "header or source");
     // Bindings, from the index (made if it is not there: asked again once it is).
     if (bindings_ && bindings_->ready && (py || cpp)) {
         const std::string module = tested.empty() ? stem : tested;
@@ -1128,8 +1128,13 @@ void App::other_file_open() {
             return;
         }
     }
+    if (is_cpp_any(leaf_of(full))) lsp().other_half_ask(full, [this, full](const std::string& half) { related_open(full, half); });
+    else related_open(full, {});
+}
+
+void App::related_open(const std::string& full, const std::string& half) {
     std::vector<std::string> why;
-    const std::vector<std::string> files = related_files(full, &why);
+    const std::vector<std::string> files = related_files(full, half, &why);
     if (files.empty()) return notify("No test, header or binding file found for " + leaf_of(full));
     if (files.size() == 1) {
         lsp().remember_place();

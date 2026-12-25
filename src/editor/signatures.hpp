@@ -12,6 +12,7 @@
 // overload that could go with more than one other.
 #include <map>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -192,6 +193,10 @@ std::vector<SigToken> sig_tokens(std::string_view text, SigRange in);
 // (the files' own `using` and typedef) is that type.
 bool sig_words_same(const SigWords& a, const SigWords& b, const std::vector<const SigFile*>& files);
 
+// The endings of C's and C++'s headers and sources (".h", ".cpp"), the most
+// usual first: what blit goes by wherever it tells the two apart.
+std::span<const std::string_view> c_header_endings();
+std::span<const std::string_view> c_source_endings();
 // Whether a file of this name is C's or C++'s, and whether it is a header.
 bool sig_file(std::string_view path);
 bool sig_header(std::string_view path);
