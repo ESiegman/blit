@@ -332,7 +332,8 @@ void test_bytes() {
     }
     check("  all of it, once", flat, "<<0 >>PS1=<<$n $?>><<0 >>a<b<c<<0 >>second<<1 >>");
     double ms = 0;
-    check("  a cell's time is its own", std::sscanf(a.cost.c_str(), "%lf", &ms) == 1 && ms < 500 && a.got.starts_with("--\n") && std::ranges::count(a.got, 'c') >= 2 && a.got.find("PS1=") < a.got.find("c:\n"));
+    // (Its first prompt came before the shell was joined, or after.)
+    check("  a cell's time is its own", std::sscanf(a.cost.c_str(), "%lf", &ms) == 1 && ms < 500 && (a.got.starts_with("--\n") || a.got.starts_with("o:<<0 >>\n--\n")) && std::ranges::count(a.got, 'c') >= 2 && a.got.find("PS1=") < a.got.find("c:\n"));
     check("  its note", a.got.find("i:the note\n") != std::string::npos);
     a.say(kKeepMark, {{"upto", std::to_string(a.last)}});
     a.say(kKeepEnd, {});
