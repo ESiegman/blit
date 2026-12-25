@@ -1,7 +1,9 @@
 #include "docstub.hpp"
 #include "strutil.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <initializer_list>
 
 namespace blit {
 
@@ -28,7 +30,7 @@ std::vector<std::string> args_of(std::string_view s, size_t open, size_t* close)
         if (c == '"' || c == '\'') quote = c;
         else if (c == '(' || c == '[' || c == '{' || c == '<') ++depth;
         else if (c == ')' || c == ']' || c == '}' || c == '>') {
-            if (c == '>' && i > 0 && s[i - 1] == '-') continue;  // (->)
+            if (c == '>' && i > 0 && (s[i - 1] == '-' || s[i - 1] == '=')) continue;  // (-> and =>)
             if (--depth == 0) {
                 if (const std::string a = trim(s.substr(from, i - from)); !a.empty()) out.push_back(a);
                 if (close) *close = i;
@@ -66,7 +68,407 @@ std::string c_param_name(std::string p) {
     return w;
 }
 
+// The code by itself: comments made blanks, and what strings and characters
+// say made underscores, so that no bracket or comma in them counts. A
+// Rust lifetime ('a) is no string: its ' is made a blank.
+std::string bare(std::string_view s, bool rust) {
+    std::string out(s);
+    const auto blank = [&](size_t from, size_t to, char with) {
+        for (size_t k = from; k < std::min(to, out.size()); ++k)
+            if (out[k] != '\n') out[k] = with;
+    };
+    for (size_t i = 0; i < s.size();) {
+        const char c = s[i];
+        size_t end = i + 1;
+        if (s.substr(i, 2) == "//") {
+            end = std::min(s.find('\n', i), s.size());
+            blank(i, end, ' ');
+        } else if (s.substr(i, 2) == "/*") {
+            const size_t close = s.find("*/", i + 2);
+            end = close == std::string_view::npos ? s.size() : close + 2;
+            blank(i, end, ' ');
+        } else if (rust && c == '\'' && !(i + 2 < s.size() && (s[i + 1] == '\\' || s[i + 2] == '\'' || static_cast<unsigned char>(s[i + 1]) >= 0x80))) {
+            out[i] = ' ';
+        } else if (c == '"' || c == '\'' || (c == '`' && !rust)) {
+            while (end < s.size() && s[end] != c && (c == '`' || rust || s[end] != '\n')) end += s[end] == '\\' ? 2 : 1;
+            end = std::min(end + 1, s.size());
+            blank(i, end, '_');
+        }
+        i = end;
+    }
+    return out;
+}
+
+size_t skip_blanks(std::string_view s, size_t i) {
+    while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
+    return i;
+}
+
+// A name from `i` on ("" none): letters, digits, _, and `more`'s signs.
+std::string_view word_at(std::string_view s, size_t i, std::string_view more = "") {
+    size_t e = i;
+    while (e < s.size() && (word_char(s[e]) || static_cast<unsigned char>(s[e]) >= 0x80 || more.contains(s[e]))) ++e;
+    return i < s.size() ? s.substr(i, e - i) : std::string_view();
+}
+
+// Past the bracket at `i` and all in it (npos: it is not closed).
+size_t past_bracket(std::string_view s, size_t i) {
+    const bool angle = s[i] == '<';
+    int depth = 0;
+    for (; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c == '(' || c == '[' || c == '{' || (angle && c == '<')) ++depth;
+        else if (c == ')' || c == ']' || c == '}' || (angle && c == '>' && s[i - 1] != '-' && s[i - 1] != '='))
+            if (--depth == 0) return i + 1;
+    }
+    return std::string_view::npos;
+}
+
+bool one_of(std::string_view w, std::initializer_list<std::string_view> words) {
+    for (const std::string_view x : words)
+        if (w == x) return true;
+    return false;
+}
+
+// Past annotations ("@Name.More(...)", Rust's "#[...]") and the words of `words` in front of something.
+size_t past_modifiers(std::string_view s, size_t i, std::initializer_list<std::string_view> words) {
+    for (;;) {
+        i = skip_blanks(s, i);
+        if (i >= s.size()) return i;
+        if (s[i] == '#' && i + 1 < s.size() && s[i + 1] == '[') {
+            const size_t e = past_bracket(s, i + 1);
+            if (e == std::string_view::npos) return s.size();
+            i = e;
+        } else if (s[i] == '@' && word_at(s, i + 1) != "interface") {
+            i += 1 + word_at(s, i + 1, "$.").size();
+            if (const size_t open = skip_blanks(s, i); open < s.size() && s[open] == '(') {
+                const size_t e = past_bracket(s, open);
+                if (e == std::string_view::npos) return s.size();
+                i = e;
+            }
+        } else {
+            const std::string_view w = word_at(s, i, "$-");
+            if (w.empty() || !one_of(w, words)) return i;
+            // (A method may be called one of them: get(), get<T>(), static = 1.)
+            const size_t after = skip_blanks(s, i + w.size());
+            if (after < s.size() && (std::string_view("(=:;?,").contains(s[after]) || (s[after] == '<' && after == i + w.size()))) return i;
+            i = after;
+        }
+    }
+}
+
+// Where the type that starts at `i` ends: at a `{`, `;` or `=` outside
+// brackets, or a line break after something that ends one.
+size_t type_end(std::string_view s, size_t i) {
+    i = skip_blanks(s, i);
+    bool begun = false;  // (something of it, after which a { is the body's)
+    for (; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c == '{' && begun) return i;
+        if (c == ';' || c == ',' || c == ')' || c == '}') return i;
+        if (c == '=') {
+            if (i + 1 >= s.size() || s[i + 1] != '>') return i;
+            // (The arrow of the function itself, unless what is before it is a function type's list: "(a) => T".)
+            if (s[s.find_last_not_of(" \t\n\r", i - 1)] != ')') return i;
+            ++i, begun = false;
+        } else if (c == '(' || c == '[' || c == '{' || c == '<') {
+            const size_t e = past_bracket(s, i);
+            if (e == std::string_view::npos) return s.size();
+            i = e - 1, begun = true;
+        } else if (c == '|' || c == '&') {
+            begun = false;
+        } else if (!std::isspace(static_cast<unsigned char>(c))) {
+            begun = true;
+        }
+    }
+    return i;
+}
+
+// What a JavaScript function's body, from its `{` on, does of its own:
+// what the functions inside it return or throw is theirs.
+void js_body(std::string_view s, size_t open, DocSig* out) {
+    std::vector<bool> braces;  // (each open one: a function's)
+    int inner = 0;
+    bool next = false;  // the next { is a function's
+    for (size_t i = open; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c == '{') {
+            braces.push_back(next && i != open);
+            inner += braces.back() ? 1 : 0;
+            next = false;
+        } else if (c == '}') {
+            inner -= braces.back() ? 1 : 0;
+            braces.pop_back();
+            if (braces.empty()) return;
+        } else if (c == '=' && i + 1 < s.size() && s[i + 1] == '>') {
+            const size_t to = skip_blanks(s, i + 2);
+            next = to < s.size() && s[to] == '{';
+            ++i;
+        } else if (const std::string_view w = word_at(s, i, "$"); !w.empty()) {
+            const bool member = i > 0 && s[i - 1] == '.';
+            i += w.size() - 1;
+            if (member) continue;
+            if (w == "function") next = true;
+            if (inner) continue;
+            if (w == "throw") out->raises = true;
+            if (w == "return") {
+                size_t v = i + 1;
+                while (v < s.size() && (s[v] == ' ' || s[v] == '\t')) ++v;
+                if (v < s.size() && !std::string_view(";}\r\n").contains(s[v])) out->returns = true;
+            }
+        }
+    }
+}
+
 }  // namespace
+
+bool docstub_js(std::string_view text, bool typed, DocSig* out) {
+    *out = {};
+    const std::string code = bare(text, false);
+    const std::string_view s = code;
+    size_t i = past_modifiers(s, 0, {"export", "default", "declare", "public", "private", "protected", "static", "abstract", "override", "readonly", "accessor", "async", "get", "set", "const", "let", "var"});
+    const std::string_view before = s.substr(0, i);
+    const auto had = [&](std::string_view w) {
+        for (size_t at = before.find(w); at != std::string_view::npos; at = before.find(w, at + 1))
+            if ((at == 0 || !word_char(before[at - 1])) && (at + w.size() >= before.size() || !word_char(before[at + w.size()]))) return true;
+        return false;
+    };
+    const auto at = [&](size_t k) { return k < s.size() ? s[k] : '\0'; };
+    bool arrow = false, sure = false;  // sure: a function, whatever comes after its parameters
+    const auto past_function = [&] {  // "function", "async function*"
+        if (word_at(s, i, "$") == "async" && word_at(s, skip_blanks(s, i + 5), "$") == "function") i = skip_blanks(s, i + 5);
+        if (word_at(s, i, "$") != "function") return false;
+        i = skip_blanks(s, i + 8);
+        if (at(i) == '*') i = skip_blanks(s, i + 1);
+        return sure = true;
+    };
+    if (past_function()) {
+        out->name = word_at(s, i, "$");
+        i = skip_blanks(s, i + out->name.size());
+    } else {
+        if (at(i) == '*') i = skip_blanks(s, i + 1);
+        if (at(i) == '[') {  // ([Symbol.iterator]())
+            const size_t e = past_bracket(s, i);
+            if (e == std::string_view::npos) return false;
+            out->name = s.substr(i, e - i);
+            i = e;
+        } else {
+            out->name = word_at(s, i, "$#");
+            i += out->name.size();
+        }
+        if (out->name.empty() || one_of(out->name, {"if", "for", "while", "switch", "catch", "return", "with", "await", "new", "throw", "typeof", "else", "do", "import", "class", "interface", "super", "yield", "case"})) return false;
+        i = skip_blanks(s, i);
+        if (at(i) == '?' || at(i) == '!') i = skip_blanks(s, i + 1);
+        if (at(i) == ':' || at(i) == '=') {  // (a name given a function: const f = (a) => ..., f: function () ...)
+            size_t to = i + 1;
+            if (at(i) == ':') {  // (its type first, or an object's member)
+                const size_t e = type_end(s, i + 1);
+                if (at(e) == '=' && at(e + 1) != '>') to = e + 1;
+            }
+            i = skip_blanks(s, to);
+            if (past_function()) {
+                i += word_at(s, i, "$").size();
+            } else {
+                if (word_at(s, i, "$") == "async") i = skip_blanks(s, i + 5);
+                arrow = true;
+                if (const std::string_view one = word_at(s, i, "$"); !one.empty()) {  // (x => ...)
+                    if (const size_t k = skip_blanks(s, i + one.size()); s.substr(std::min(k, s.size()), 2) == "=>") {
+                        out->params.emplace_back(one);
+                        const size_t body = skip_blanks(s, k + 2);
+                        if (at(body) == '{') js_body(s, body, out);
+                        else out->returns = true;
+                        return true;
+                    }
+                    return false;
+                }
+            }
+            i = skip_blanks(s, i);
+        }
+    }
+    if (at(i) == '<') {
+        const size_t e = past_bracket(s, i);
+        if (e == std::string_view::npos) return false;
+        i = skip_blanks(s, e);
+    }
+    if (at(i) != '(') return false;
+    const size_t close = past_bracket(s, i);
+    if (close == std::string_view::npos) return false;
+    size_t place = 0;
+    for (const std::string& given : args_of(s, i, nullptr)) {
+        std::string_view p = std::string_view(given).substr(past_modifiers(given, 0, {"public", "private", "protected", "readonly", "override"}));
+        const bool rest = p.starts_with("...");
+        if (rest) p = p.substr(skip_blanks(p, 3));
+        const std::string_view name = word_at(p, 0, "$");
+        if (name == "this" && typed) continue;
+        std::string n = name.empty() ? "param" + std::to_string(place) : std::string(name);
+        ++place;
+        // (Its default: an = that is no arrow's nor a comparison's, outside its own brackets.)
+        bool optional = false;
+        int depth = 0;
+        for (size_t k = 0; k < p.size(); ++k) {
+            if (std::string_view("([{").contains(p[k])) ++depth;
+            else if (std::string_view(")]}").contains(p[k])) --depth;
+            else if (depth == 0 && p[k] == '=' && (k + 1 >= p.size() || p[k + 1] != '>')) {
+                optional = true;
+                break;
+            }
+        }
+        if (!typed && rest) n = "..." + n;
+        else if (!typed && optional) n = "[" + n + "]";
+        out->params.push_back(std::move(n));
+    }
+    i = skip_blanks(s, close);
+    bool annotated = false;
+    if (at(i) == ':') {
+        const size_t e = type_end(s, i + 1);
+        const std::string t = trim(s.substr(i + 1, e - i - 1));
+        annotated = true;
+        out->returns = !t.empty() && t != "void" && t != "never" && t != "undefined" && t != "Promise<void>" && !t.starts_with("asserts ");
+        i = skip_blanks(s, e);
+    }
+    if (arrow) {
+        if (s.substr(std::min(i, s.size()), 2) != "=>") return false;
+        i = skip_blanks(s, i + 2);
+        if (at(i) != '{') {
+            if (!annotated) out->returns = word_at(s, i) != "void";  // (void: a type's, or thrown away)
+            return true;
+        }
+    } else if (at(i) != '{') {  // (a call is no declaration)
+        return sure || (typed && annotated);
+    }
+    const bool said = out->returns;
+    js_body(s, i, out);
+    if (annotated) out->returns = said;
+    if (!annotated && had("get") && !sure) out->returns = true;
+    if (out->name == "constructor" || (had("set") && !sure)) out->returns = false;
+    return true;
+}
+
+bool docstub_java(std::string_view text, DocSig* out) {
+    *out = {};
+    const std::string code = bare(text, false);
+    const std::string_view s = code;
+    size_t i = past_modifiers(s, 0, {"public", "private", "protected", "static", "final", "abstract", "synchronized", "native", "strictfp", "default", "sealed", "non-sealed"});
+    if (i < s.size() && s[i] == '<') {
+        const size_t e = past_bracket(s, i);
+        if (e == std::string_view::npos) return false;
+        for (const std::string& t : args_of(s, i, nullptr))
+            if (const std::string_view w = word_at(t, past_modifiers(t, 0, {})); !w.empty()) out->types.emplace_back(w);
+        i = past_modifiers(s, e, {});
+    }
+    // (What returns, then the name: a constructor has only that.)
+    std::string type;
+    for (;;) {
+        const std::string_view w = word_at(s, i, "$.");
+        if (w.empty() || one_of(w, {"if", "for", "while", "switch", "catch", "return", "new", "throw", "else", "do", "try", "assert", "class", "interface", "enum", "import", "package", "yield", "case", "super", "this"})) return false;
+        i = skip_blanks(s, i + w.size());
+        if (i < s.size() && s[i] == '(') {
+            out->name = w;
+            break;
+        }
+        if (!type.empty() && type != "record") return false;
+        type = w;
+        while (i < s.size() && (s[i] == '<' || s[i] == '[')) {
+            const size_t e = past_bracket(s, i);
+            if (e == std::string_view::npos) return false;
+            i = skip_blanks(s, e);
+        }
+        i = past_modifiers(s, i, {});
+        if (type == "record" && word_at(s, i, "$").size()) {  // (its generic parameters come after its name)
+            const std::string_view name = word_at(s, i, "$");
+            const size_t k = skip_blanks(s, i + name.size());
+            if (k < s.size() && s[k] == '<') {
+                const size_t e = past_bracket(s, k);
+                if (e == std::string_view::npos) return false;
+                for (const std::string& t : args_of(s, k, nullptr))
+                    if (const std::string_view g = word_at(t, 0); !g.empty()) out->types.emplace_back(g);
+                out->name = name;
+                i = skip_blanks(s, e);
+                break;
+            }
+        }
+    }
+    if (out->name.contains('.') || i >= s.size() || s[i] != '(') return false;
+    const size_t close = past_bracket(s, i);
+    if (close == std::string_view::npos) return false;
+    for (const std::string& p : args_of(s, i, nullptr))
+        if (std::string n = c_param_name(p.substr(past_modifiers(p, 0, {"final"}))); !n.empty()) out->params.push_back(std::move(n));
+    i = skip_blanks(s, close);
+    const std::string_view next = word_at(s, i);
+    if (next == "throws") {
+        const std::string_view list = s.substr(i + 6, std::min(s.find_first_of("{;", i), s.size()) - i - 6);
+        for (size_t k = 0; k < list.size();) {
+            const std::string_view w = word_at(list, k, "$.");
+            if (!w.empty()) out->throws.emplace_back(w);
+            k += std::max<size_t>(1, w.size());
+        }
+    } else if (next != "default" && next != "implements" && (i >= s.size() || (s[i] != '{' && (s[i] != ';' || type.empty())))) {
+        return false;
+    }
+    out->returns = !type.empty() && type != "void" && type != "record";
+    return true;
+}
+
+bool docstub_rust(std::string_view text, DocSig* out) {
+    *out = {};
+    const std::string code = bare(text, true);
+    const std::string_view s = code;
+    size_t i = skip_blanks(s, past_modifiers(s, 0, {}));
+    if (word_at(s, i) == "pub") {
+        i = skip_blanks(s, i + 3);
+        if (i < s.size() && s[i] == '(') {  // (pub(crate))
+            const size_t e = past_bracket(s, i);
+            if (e == std::string_view::npos) return false;
+            i = e;
+        }
+    }
+    for (;;) {
+        i = skip_blanks(s, i);
+        const std::string_view w = word_at(s, i);
+        if (w == "fn") break;
+        // (extern "C": its name is underscores here.)
+        if (!one_of(w, {"const", "async", "unsafe", "safe", "extern", "default"}) && (w.empty() || w.find_first_not_of('_') != std::string_view::npos)) return false;
+        if (w == "unsafe") out->unsafe = true;
+        i += w.size();
+    }
+    i = skip_blanks(s, i + 2);
+    out->name = word_at(s, i, "#");
+    if (out->name.empty()) return false;
+    i = skip_blanks(s, i + out->name.size());
+    if (i < s.size() && s[i] == '<') {
+        const size_t e = past_bracket(s, i);
+        if (e == std::string_view::npos) return false;
+        i = skip_blanks(s, e);
+    }
+    if (i >= s.size() || s[i] != '(') return false;
+    const size_t close = past_bracket(s, i);
+    if (close == std::string_view::npos) return false;
+    for (const std::string& given : args_of(s, i, nullptr)) {
+        std::string_view p = std::string_view(given).substr(past_modifiers(given, 0, {"mut", "ref"}));
+        const std::string_view name = word_at(p, 0, "#");
+        // (self in any form has no type of its own to say; a pattern has no name.)
+        if (name.empty() || name == "_" || name == "self" || p.find(':') == std::string_view::npos) continue;
+        out->params.emplace_back(name);
+    }
+    i = skip_blanks(s, close);
+    if (s.substr(std::min(i, s.size()), 2) == "->") {
+        size_t e = i + 2;
+        for (; e < s.size() && s[e] != '{' && s[e] != ';'; ++e) {
+            if (s[e] == '[' || s[e] == '(') {
+                const size_t past = past_bracket(s, e);
+                if (past == std::string_view::npos) break;
+                e = past - 1;
+            } else if (std::isspace(static_cast<unsigned char>(s[e])) && word_at(s, e + 1) == "where") {
+                break;
+            }
+        }
+        const std::string t = trim(s.substr(i + 2, e - i - 2));
+        out->returns = !t.empty() && t != "()" && t != "!";
+        const std::string head = t.substr(0, t.find('<'));
+        out->raises = head == "Result" || head.ends_with("::Result");
+    }
+    return true;
+}
 
 bool docstub_c(std::string_view decl, DocSig* out) {
     *out = {};
@@ -247,6 +649,46 @@ std::string docstub_text(std::string_view lang, const DocSig& s, std::string_vie
         }
         t.pop_back();
         return t + "$0";
+    }
+    if (lang == "rust") {
+        t = "/// " + tab("Summary.") + "\n";
+        if (!s.params.empty()) {
+            t += "///\n/// # Arguments\n///\n";
+            for (const std::string& p : s.params) t += "/// * `" + p + "` - " + tab("") + "\n";
+        }
+        if (s.returns && !s.raises) t += "///\n/// # Returns\n///\n/// " + tab("Description.") + "\n";
+        if (s.raises) t += "///\n/// # Errors\n///\n/// " + tab("When it fails.") + "\n";
+        if (s.unsafe) t += "///\n/// # Safety\n///\n/// " + tab("What the caller must see to.") + "\n";
+        t.pop_back();
+        return t + "$0";
+    }
+    if (lang == "javascript" || lang == "typescript" || lang == "java") {
+        const auto type = [&](std::string_view hint) { return lang == "javascript" ? "{" + tab(hint) + "} " : std::string(); };
+        const auto named = [](const std::string& n) {  // (a $ is a name's here, a stop's in a snippet)
+            std::string x;
+            for (const char c : n) x += c == '$' ? std::string("\\$") : std::string(1, c);
+            return x;
+        };
+        t = "/**\n * " + tab("Summary.") + "\n";
+        if (!s.params.empty() || !s.types.empty() || !s.throws.empty() || s.returns || s.raises) t += " *\n";
+        for (const std::string& p : s.types) t += " * @param <" + named(p) + "> " + tab("") + "\n";
+        for (const std::string& p : s.params) {
+            const bool rest = p.starts_with("...");
+            t += " * @param " + type(rest ? "...*" : "*");
+            t += named(rest ? p.substr(3) : p) + " " + tab("") + "\n";
+        }
+        if (s.returns) {
+            t += lang == "java" ? " * @return " : " * @returns ";
+            t += type("*");
+            t += tab("") + "\n";
+        }
+        if (s.raises) {
+            t += " * @throws ";
+            t += type("Error");
+            t += tab("") + "\n";
+        }
+        for (const std::string& x : s.throws) t += " * @throws " + named(x) + " " + tab("") + "\n";
+        return t + " */$0";
     }
     // Doxygen (C, C++ and the like)
     t = "/**\n * @brief " + tab("Summary.") + "\n";

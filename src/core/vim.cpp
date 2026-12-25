@@ -25,6 +25,7 @@ namespace {
 constexpr u64 kNone = ~0ull;
 constexpr u32 kG = 0x10000;  // a key that came after "g": g + e is kG | 'e'
 constexpr u32 kLB = 0x20000, kRB = 0x40000;  // and after "[" or "]"
+constexpr u32 kZ = 0x80000;                  // and after "z"
 constexpr u32 kEndCol = 0x7FFFFFFF;  // the column wanted after "$": the end of whatever line
 constexpr char kOpComment = 1;       // the operator "gc" (no key of its own)
 constexpr char kOpFormat = 2;        // the operator "gq": the language server formats the lines (asked of the application)
@@ -2358,6 +2359,35 @@ bool Vim::motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted, Motion* 
             m.inclusive = ends;
             break;
         }
+        case kZ | 'j':
+        case kZ | 'k':
+        case kLB | 'z':
+        case kRB | 'z': {
+            // zj to the first line of the next fold, zk to the last line of
+            // the one before; [z ]z to the first or last line of the fold
+            // the cursor is in, from there to that of the one around it.
+            std::vector<std::pair<u64, u64>> all;
+            if (folds) folds(&all);
+            u64 to = line;
+            for (u32 i = 0; i < count; ++i) {
+                u64 next = kNone;
+                for (const auto& [head, last] : all) {
+                    const bool in = head <= to && last >= to;
+                    if (c == (kZ | 'j') ? head > to : c == (kRB | 'z') && in && last > to) {
+                        next = std::min(next, c == (kZ | 'j') ? head : last);
+                    } else if (c == (kZ | 'k') ? last < to : c == (kLB | 'z') && in && head < to) {
+                        const u64 at = c == (kZ | 'k') ? last : head;
+                        next = next == kNone ? at : std::max(next, at);
+                    }
+                }
+                if (next == kNone) break;
+                to = next;
+            }
+            m.to = ed.buf.line_start(to);
+            m.ok = to != line;
+            m.jump = true;
+            break;
+        }
         case kLB | '[':
         case kRB | ']':
         case kLB | ']':
@@ -2477,6 +2507,58 @@ static size_t tag_end(std::string_view text, size_t i, bool* braces) {
     }
     *braces = false;
     return text.find('>', from);
+}
+
+// The lines indented at least as far as the cursor's, blank ones among them
+// but not at the ends ("ii"; a blank line counts as far in as the nearer in
+// of the lines round it); the line above them too ("ai"), and the one below
+// ("aI"). Each count over one goes out to the block around.
+bool Vim::indent_object(Editor& ed, bool around, bool below, u32 count, u64* lo, u64* hi, bool* linewise) {
+    const u64 lines = ed.buf.line_count(), line = ed.buf.line_of(ed.cursor());
+    u64 first_line = 0, end_line = lines;
+    if (u64 a = 0, b = 0; code_around && code_around(ed.cursor(), &a, &b))  // (a cell's code: its own lines)
+        first_line = ed.buf.line_of(a), end_line = b >= ed.buf.size() ? lines : ed.buf.line_of(b);
+    if (line < first_line || line >= end_line) return false;
+    const auto column = [&](u64 l) -> i64 {  // (-1: blank)
+        const u64 at = first_nonblank(ed, l);
+        return at >= ed.line_end(l) ? -1 : static_cast<i64>(ed.col_between(ed.buf.line_start(l), at));
+    };
+    // The nearest line that is not blank and less far in than `than`, from
+    // `from` on in a direction (kNone: there is none), and the last not blank before it.
+    const auto edge = [&](u64 from, bool up, i64 than, u64* last) {
+        for (u64 l = from; up ? l-- > first_line : ++l < end_line;) {
+            const i64 col = column(l);
+            if (col < 0) continue;
+            if (col < than) return l;
+            *last = l;
+        }
+        return kNone;
+    };
+    constexpr i64 kAny = i64{1} << 40;
+    i64 col = column(line);
+    u64 top = line, bottom = line;
+    if (col < 0) {
+        u64 unused = 0;
+        const u64 a = edge(line, true, kAny, &unused), b = edge(line, false, kAny, &unused);
+        if (a == kNone && b == kNone) return false;
+        col = std::min(a == kNone ? kAny : column(a), b == kNone ? kAny : column(b));
+        top = a == kNone ? b : a, bottom = b == kNone ? a : b;
+    }
+    u64 above = edge(top, true, col, &top), under = edge(bottom, false, col, &bottom);
+    for (u32 i = 1; i < std::max<u32>(1, count); ++i) {
+        if (above == kNone && under == kNone) return false;
+        col = std::max(above == kNone ? -1 : column(above), under == kNone ? -1 : column(under));
+        above = edge(top, true, col, &top), under = edge(bottom, false, col, &bottom);
+    }
+    if (around) {
+        if (above == kNone) return false;  // (nothing it is under)
+        top = above;
+        if (below && under != kNone) bottom = under;
+    }
+    *linewise = true;
+    *lo = ed.buf.line_start(top);
+    *hi = bottom + 1 < lines ? ed.buf.line_start(bottom + 1) : ed.buf.size();
+    return true;
 }
 
 // The text an object key names around the cursor ("iw", "a(", "ip").
@@ -2791,6 +2873,8 @@ bool Vim::text_object(Editor& ed, u32 c, bool around, u32 count, u64* lo, u64* h
                 if (fits(s.kind) && s.start > cur) return scope_object(ed, s, around, lo, hi, linewise);
             return false;
         }
+        case 'i':
+        case 'I': return indent_object(ed, around, c == 'I', count, lo, hi, linewise);
         case 'a': return argument_object(ed, around, count, lo, hi);
         case 'n': {
             // The syntax tree's node: an, the smallest around the cursor
@@ -4411,6 +4495,16 @@ u32 Vim::insert_key(Editor& ed, const VimKey& k) {
             return kHandled | kTyped;
         }
         case VimKey::kEnter: {
+            if (const u64 cur = ed.cursor(), size = ed.buf.size(); prose_enter && mode_ == kInsert) {
+                if (u64 from = 0; prose_enter(ed, &from)) {
+                    // (Where more changed than the text put in at the cursor, numbers after it say, that is not all of what was typed.)
+                    if (from < cur || ed.cursor() < cur || ed.buf.size() - size != ed.cursor() - cur) insert_plain_ = false;
+                    insert_from_ = std::min(insert_from_, std::min(from, ed.cursor()));
+                    auto_indent_ = false;
+                    typed_ = line_break(ed);
+                    return kHandled | kTyped;
+                }
+            }
             // The new line starts as far in as this one does (autoindent),
             // at the text after the cursor: blanks before that go. With the
             // language's rules, a level further after a line that opens one
@@ -5027,7 +5121,12 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                         go(ed, w.empty() || !w.eol() ? w.at : ed.prev_char(w.at));
                         return done();
                     }
-                    if (c == 'n') {  // (the tree's nodes: an grows what is selected, in shrinks it, by themselves)
+                    if (grown && (c == 'i' || c == 'I')) {  // (again: the block around what is selected)
+                        u32 more = total();
+                        do ok = text_object(ed, c, around, more++, &lo, &hi, &linewise);
+                        while (ok && lo >= slo && hi <= shi);
+                        if (ok) lo = std::min(lo, slo), hi = std::max(hi, shi);
+                    } else if (c == 'n') {  // (the tree's nodes: an grows what is selected, in shrinks it, by themselves)
                         ok = text_object(ed, c, around, total(), &lo, &hi, &linewise);
                     } else if (grown && (c == 'w' || c == 'W' || c == 'p' || c == 's')) {
                         // More of the same: the next one joins what is selected.
@@ -5051,7 +5150,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                     if (!ok) return done();
                     mode_ = linewise ? kVisualLine : kVisual;
                     vstart_ = lo;
-                    if (c == 'p' && hi > lo) go(ed, ed.buf.line_start(ed.buf.line_of(hi - 1)));  // (a paragraph: at the start of its last line, as Vim leaves it)
+                    if ((c == 'p' || c == 'i' || c == 'I') && hi > lo) go(ed, ed.buf.line_start(ed.buf.line_of(hi - 1)));  // (a paragraph: at the start of its last line, as Vim leaves it)
                     else go(ed, hi > lo ? ed.prev_char(hi) : lo);
                     return done();
                 }
@@ -5090,6 +5189,11 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                 return done();
             case kPrefixBracket: c |= await_key_ == '[' ? kLB : kRB; break;
             case kPrefixZ: {
+                if (await_key_ == 'z' && (c == 'j' || c == 'k')) {  // (motions: to the next fold, or the one before)
+                    c |= kZ;
+                    break;
+                }
+                if (op_) return done();
                 if (await_key_ == 'Z') {
                     if (c == 'Z') requests_.push_back({VimRequest::kSave, {}, 0, false, true});
                     else if (c == 'Q') requests_.push_back({VimRequest::kClose, {}, 0, true, false});
@@ -5193,7 +5297,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
                 await_key_ = static_cast<char>(c);
                 return kHandled;
             case 'z': case 'Z':
-                if (op_) return done();
+                if (op_ && c == 'Z') return done();  // (after an operator only zj and zk go on; the key after any z is read, as in Vim)
                 await_ = kPrefixZ;
                 await_key_ = static_cast<char>(c);
                 return kHandled;
@@ -5685,6 +5789,7 @@ u32 Vim::normal_key(Editor& ed, const VimKey& k) {
             ed.end_group();
             return kHandled;
         }
+        case kG | 'I': return insert_at(ed.buf.line_start(line), times);
         case kG | 'i': return insert_at(last_insert_at_ == kNone ? cur : std::min(last_insert_at_, ed.buf.size()), times);  // where Insert mode was last left (if it has been)
         case 'x': case 'X': case 's': case 'D': case 'C': case 'Y': case 'S': {
             // Short for an operator and a motion.

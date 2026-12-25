@@ -737,6 +737,48 @@ std::vector<SyntaxFold> fold_points(const Doc& d, u64 line) {
 
 }  // namespace
 
+// All that can fold in the file, by first and last lines, for Vim's moves
+// from fold to fold. One that is shut is a single line, its header, and
+// those hidden in it are left out.
+void App::fold_lines(Doc& d, std::vector<std::pair<u64, u64>>* out) {
+    const Editor& ed = d.ed;
+    const u64 lines = ed.buf.line_count();
+    std::vector<std::pair<u64, u64>> all;
+    for (const Folds::Fold& f : d.made.all()) all.emplace_back(ed.buf.line_of(f.head), ed.buf.line_of(f.end));
+    if (d.syntax.active()) {
+        SyntaxStructure whole;
+        if (!d.syntax.ask_all(ed.buf, &whole)) whole.folds = d.syntax.structure().folds;  // (the worker is busy: those of the text on show)
+        for (const SyntaxFold& f : whole.folds) all.emplace_back(f.header, f.last);
+    } else if (lines <= 1000000) {
+        // By indentation, as fold_points() has them: each line with those after it that are further in.
+        struct Open {
+            u64 line;
+            i64 in;
+        };
+        std::vector<Open> open;
+        u64 last = 0;  // (the last line that is not blank)
+        const auto close = [&](i64 in) {
+            for (; !open.empty() && open.back().in >= in; open.pop_back())
+                if (last > open.back().line) all.emplace_back(open.back().line, last);
+        };
+        for (u64 l = 0; l < lines; ++l) {
+            const i64 in = indent_of(ed, l);
+            if (in < 0) continue;
+            close(in);
+            open.push_back({l, in});
+            last = l;
+        }
+        close(0);
+    }
+    const bool shut = !d.folds.empty();
+    if (shut) d.folds.sync(ed.buf, ed.revision());
+    for (auto& [head, last] : all) {
+        if (last <= head || last >= lines || (shut && d.folds.hidden(head))) continue;
+        if (shut && d.folds.hidden(last)) last = d.folds.visible(last, -1, lines);
+        out->emplace_back(head, last);
+    }
+}
+
 // The fold at the cursor's line: one that starts there, else the innermost
 // it is in; on a line already folded, the one around that.
 void App::fold_close() {

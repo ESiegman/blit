@@ -1,4 +1,4 @@
-// A note's lists by the keys (notelists.hpp).
+// A Markdown text's lists and quotes by the keys (notelists.hpp).
 #include "notelists.hpp"
 
 #include <algorithm>
@@ -31,6 +31,13 @@ struct Line {
     std::string rest;    // after the mark, its space with it
     NoteLine is;
     u32 was = 0;         // which line of the text it is (~0u: a new one)
+    // As it was in the text: a line nothing of has changed stays as it was
+    // written (blanks at its end, tabs after spaces).
+    struct Before {
+        std::string whole, mark, rest;
+        u32 indent = 0;
+        bool tabs = false;
+    } before{};
     bool blank() const { return is.kind == NoteLine::kBlank; }
     bool ordered() const { return !mark.empty() && digit(mark[0]); }
     // The columns what it says starts after its indentation at.
@@ -39,11 +46,13 @@ struct Line {
         while (gap < rest.size() && rest[gap] == ' ') ++gap;
         return static_cast<u32>(mark.size() + (gap == 0 || gap > 4 || gap == rest.size() ? 1 : gap));
     }
-    std::string text() const { return quote + (blank() ? std::string() : (tabs ? std::string(indent / kTab, '\t') + std::string(indent % kTab, ' ') : std::string(indent, ' '))) + mark + rest; }
+    bool same() const { return was != ~0u && indent == before.indent && tabs == before.tabs && mark == before.mark && rest == before.rest; }
+    std::string text() const { return same() ? before.whole : quote + (blank() ? std::string() : (tabs ? std::string(indent / kTab, '\t') + std::string(indent % kTab, ' ') : std::string(indent, ' '))) + mark + rest; }
 };
 
 struct List {
     std::vector<Line> lines;
+    bool one_number = false;  // every item of a list has its first's number
     size_t end_of(size_t i) const {  // one past an item's last line (the blank ones after it are not its)
         const u8 deep = lines[i].is.depth;
         size_t end = i + 1;
@@ -73,6 +82,25 @@ struct List {
     void shift(size_t from, size_t end, i64 by) {
         for (size_t k = from; k < end; ++k) lines[k].indent = static_cast<u32>(std::max<i64>(0, static_cast<i64>(lines[k].indent) + by));
     }
+    static u64 number_of(const Line& l) {
+        u64 n = 0;
+        for (const char c : l.mark)
+            if (digit(c)) n = n * 10 + static_cast<u64>(c - '0');
+        return n;
+    }
+    // Whether the lists here write one number for all their items, as many
+    // do so that a new item changes no other line.
+    bool writes_one_number() const {
+        bool any = false;
+        for (size_t k = 0; k < lines.size(); ++k) {
+            if (!lines[k].is.item || !lines[k].ordered()) continue;
+            const size_t b = before(k);
+            if (b == ~size_t{0} || !lines[b].ordered()) continue;
+            if (number_of(lines[b]) != number_of(lines[k])) return false;
+            any = true;
+        }
+        return any;
+    }
     // Numbers counted again from each list's first, what is under an item
     // moved with it as its number grows.
     void number() {
@@ -87,12 +115,10 @@ struct List {
                 else open.back().second = 0;
                 continue;
             }
-            u64 n = 0;
-            for (const char c : l.mark)
-                if (digit(c)) n = n * 10 + static_cast<u64>(c - '0');
+            u64 n = number_of(l);
             if (first) open.emplace_back(l.is.depth, n);
             else if (open.back().second) n = open.back().second;
-            open.back().second = n + 1;
+            open.back().second = one_number ? n : n + 1;
             const std::string mark = std::to_string(n) + l.mark.back();
             if (mark == l.mark || mark.size() > 10) continue;
             const i64 by = static_cast<i64>(mark.size()) - static_cast<i64>(l.mark.size());
@@ -101,6 +127,36 @@ struct List {
         }
     }
 };
+
+// Enter in a quote's text, outside its lists: the next line starts with the
+// same >s, and as far in after them. From a line with nothing after them,
+// out of the innermost quote (but a quoted cell's or formula's empty line is its own).
+NoteListResult quote_enter(std::string_view line, u64 start, u64 cursor, const NoteLine& is, std::string_view nl) {
+    NoteListResult out;
+    size_t i = 0, last = 0;
+    u32 seen = 0;
+    for (; i < line.size() && seen < is.quote; ++i) {
+        if (line[i] == '>') ++seen, last = i;
+        else if (line[i] != ' ' && line[i] != '\t') return out;  // (a paragraph going on with no > of its own)
+    }
+    if (seen < is.quote || cursor < start + i) return out;
+    const size_t body = std::min(line.find_first_not_of(" \t", i), line.size());
+    const std::string prefix(line.substr(0, body));
+    const bool own = is.kind == NoteLine::kCode || is.kind == NoteLine::kMath || is.kind == NoteLine::kHtml;
+    if (body == line.size() && !own) {
+        const std::string left = seen > 1 ? std::string(str_trim_right(line.substr(0, last))) + " " : std::string();
+        out.changes.push_back({start + left.size(), start + line.size(), {}});
+        if (line.substr(0, left.size()) != left) out.changes.back() = {start, start + line.size(), left};
+        out.cursor = start + left.size();
+    } else {
+        const size_t at = std::max(static_cast<size_t>(cursor - start), body);
+        const size_t skip = std::min(line.find_first_not_of(" \t", at), line.size());
+        out.changes.push_back({start + at, start + skip, std::string(nl) + prefix});
+        out.cursor = start + at + nl.size() + prefix.size();
+    }
+    out.found = true;
+    return out;
+}
 
 }  // namespace
 
@@ -117,6 +173,8 @@ NoteListResult note_list_key(std::string_view text, u64 cursor, NoteListKey key,
         return s;
     };
     const size_t here = static_cast<size_t>(std::upper_bound(starts.begin(), starts.end(), cursor) - starts.begin()) - 1;
+    const std::string nl = starts.size() > 1 && starts[1] > 1 && text[starts[1] - 2] == '\r' ? "\r\n" : "\n";
+    if (key == NoteListKey::kEnter && is[here].quote && !is[here].item) return quote_enter(text_of(here), starts[here], cursor, is[here], nl);
     if (is[here].kind == NoteLine::kBlank || !is[here].depth) return out;
     if (key == NoteListKey::kEnter && !is[here].item) return out;
     // All of the list: the lines round this one in the same quote that are in an item, and the blank ones between.
@@ -154,6 +212,7 @@ NoteListResult note_list_key(std::string_view text, u64 cursor, NoteListKey key,
         }
         const std::string_view blanks = s.substr(i, body - i);
         l.indent = width_of_blanks(blanks), l.tabs = blanks.contains('\t');
+        l.before = {std::string(s), l.mark, l.rest, l.indent, l.tabs};
         list.lines.push_back(std::move(l));
     }
     std::vector<Line>& ls = list.lines;
@@ -164,6 +223,7 @@ NoteListResult note_list_key(std::string_view text, u64 cursor, NoteListKey key,
         --item;
     }
     out.found = true;
+    list.one_number = list.writes_one_number();
     const std::string_view line = text_of(here);
     size_t from_end = line.size() - std::min(line.size(), static_cast<size_t>(cursor) - starts[here]);  // (the cursor, from its line's end)
     const size_t end = list.end_of(item);
@@ -246,14 +306,13 @@ NoteListResult note_list_key(std::string_view text, u64 cursor, NoteListKey key,
             if (l.rest.empty() || (l.is.box != ~0u && l.rest.size() <= gap + 3)) l.rest += " ";  // (cut at its start: an empty one before it)
             next.was = ~0u;
             from_end = moved.size();
-            if (next.ordered()) next.mark = std::to_string(std::strtoull(next.mark.c_str(), nullptr, 10) + 1) + next.mark.back();
+            if (next.ordered() && !list.one_number) next.mark = std::to_string(std::strtoull(next.mark.c_str(), nullptr, 10) + 1) + next.mark.back();
             ls.insert(ls.begin() + static_cast<std::ptrdiff_t>(item) + 1, std::move(next));
             break;
         }
     }
     list.number();
     // The lines as they are now, and what of them is another.
-    const std::string nl = starts.size() > 1 && starts[1] > 1 && text[starts[1] - 2] == '\r' ? "\r\n" : "\n";
     std::string now;
     for (size_t k = 0; k < ls.size(); ++k) {
         if (k) now += nl;

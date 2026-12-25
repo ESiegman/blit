@@ -620,7 +620,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `noteembed.cpp, noteembed.hpp`: A note as it is shown
 - `notefiles.cpp, notefiles.hpp`: The notes blit makes and writes in for the user, and the rows its pickers show of them
 - `notelinks.cpp, notelinks.hpp`: Links between notes: which note a link names (by its name, its path or another name it goes by), the names offered after "[[" as one is typed, the heading a...
-- `notelists.cpp, notelists.hpp`: A note's lists by the keys
+- `notelists.cpp, notelists.hpp`: A Markdown text's lists by the keys
 - `notelive.cpp, notelive.hpp`: A note shown finished where it is edited
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
 - `noterepeat.cpp, noterepeat.hpp`: The day a task that repeats is due again

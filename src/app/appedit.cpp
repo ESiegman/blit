@@ -4,6 +4,7 @@
 #include <cctype>
 
 #include "app.hpp"
+#include "appnotelive.hpp"
 #include "appcommands.hpp"
 #include "appbitfields.hpp"
 #include "appdoccomment.hpp"
@@ -303,6 +304,7 @@ u64 past_blanks(const Editor& ed, u64 at, u64 limit) {
 // blanks. One undo step.
 void App::enter_indent() {
     Editor& ed = pane_->doc->ed;
+    if (u64 from = 0; note_live().enter(ed, &from)) return;  // (a Markdown list's next item, a quote's next line)
     vim_language();
     const IndentRules* rules = vim_->indent_rules;
     const std::string unit = rules ? indent_unit() : std::string(), &marker = vim_->comment_left;
