@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "maythread.hpp"
 #include "timeline.hpp"
 
 namespace blit {
@@ -437,7 +438,15 @@ private:
     u64 asked_ = 0;  // (more_mu_) more() calls
     std::vector<u32> wanted_;  // (more_mu_) want()'s, not yet looked at
     bool wanted_new_ = false;  // (more_mu_)
-    std::jthread thread_;  // (last: it stops before what it uses goes)
+    // Its thread begun, or its wave ended with an error that says it could not be.
+    template <class F>
+    bool begin(F f) {
+        if (thread_.start(std::move(f))) return true;
+        not_begun();
+        return false;
+    }
+    void not_begun();
+    MayThread thread_;  // (last: it stops before what it uses goes)
 };
 
 }  // namespace blit

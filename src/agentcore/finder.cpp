@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "maythread.hpp"
 #include "qos.hpp"
 
 namespace blit {
@@ -438,9 +439,9 @@ std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOpt
         }
     };
     {
-        std::vector<std::jthread> helpers;
+        std::vector<MayThread> helpers;
         const unsigned threads = std::clamp(std::thread::hardware_concurrency(), 1u, 16u);
-        for (unsigned t = 1; t < threads; ++t) helpers.emplace_back(work);
+        threads_add(helpers, threads - 1, work);
         work();
     }
     ix->truncated = too_many.load();

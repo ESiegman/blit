@@ -10,9 +10,11 @@
 // the box that waits for saves, and the connections followed.
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <mutex>
 #include <set>
 
 #include <SDL3/SDL.h>
@@ -25,6 +27,7 @@
 #include "carry.hpp"
 #include "git.hpp"
 #include "gittree.hpp"
+#include "mainqueue.hpp"
 #include "mlx.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -65,12 +68,17 @@ struct RemoteFeature::Ui {
     // A program's question answered from the keychain, and when: asked again
     // within a few seconds (ssh asking once more), the answer was wrong.
     std::map<std::string, u64> program_answered;
+    // The questions looked up in the keychain, by their numbers: true while
+    // that is waited for, false once the person is to be asked.
+    std::map<u64, bool> looks;
 };
 
 namespace {
 // A program's question asked again this soon after the keychain answered it:
 // what was kept was wrong.
 constexpr u64 kAskedAgainNs = 15'000'000'000ull;
+// How long the keychain may take before the person is asked as well.
+constexpr int kKeychainWaitMs = 3000;
 }  // namespace
 
 namespace {
@@ -80,6 +88,19 @@ void wake() {
 }
 
 std::string name_of(const std::string& path) { return std::string(path_base(path)); }
+
+// Why a file there was not read (Remote::read_file's status).
+std::string unread_why(const RemoteFiles::Done& x) {
+    const std::string name = tree_shown(x.path);
+    switch (x.status) {
+        case 1: return "there is no file " + name + " any more";
+        case 2: return "not a file: " + name;
+        case 3: return (tree_address(x.path) ? "too big to open: " : "too big to open from another machine: ") + name;
+        case 5: return x.error;
+        case 6: return "a folder is there now: " + name;
+        default: return "cannot read " + name;
+    }
+}
 
 }  // namespace
 
@@ -126,7 +147,7 @@ void RemoteFeature::revert(const Doc& d) {
     if (remote_) remote_->files.compare(d.id, d.ed.path, true);
 }
 
-bool RemoteFeature::busy() const { return (remote_ && remote_->files.busy()) || copies_.load() > 0; }
+bool RemoteFeature::busy() const { return (remote_ && (remote_->files.busy() || std::ranges::any_of(remote_->looks, &std::pair<const u64, bool>::second))) || copies_.load() > 0; }
 
 // ---------------------------------------------------------------- saving
 
@@ -436,6 +457,7 @@ void RemoteFeature::asks() {
         if (std::exchange(remote_->hold, Ui::kHoldNone) != Ui::kHoldClose) session_.quit_called_off();
     }
     const std::vector<RemoteAsk> asks = Remote::asks();
+    if (remote_) std::erase_if(remote_->looks, [&](const auto& look) { return std::ranges::none_of(asks, [&](const RemoteAsk& a) { return a.id == look.first; }); });
     if (const u64 showing = session_.question_shown()) {
         for (const RemoteAsk& a : asks)
             if (a.id == showing) return;
@@ -443,37 +465,66 @@ void RemoteFeature::asks() {
         return;
     }
     if (asks.empty()) return;
-    // A password or passphrase kept by the system (remote.remember_passwords;
-    // a key's passphrase a program asked for, once kept from the box with
-    // Tab): answered from there, once; asked again (it was wrong), it is
-    // taken out of the keychain and the person asked.
-    const RemoteAsk& a = asks[0];
-    if (a.program && a.keep && remote_ && (workspace_.config().remember_passwords || asks_kept().contains(ask_key(true, a.host, a.prompt)))) {
-        const std::string key = ask_key(true, a.host, a.prompt);
-        std::string kept, why;
+    if (!ask_kept_answer(asks[0])) session_.question_ask(asks[0]);
+}
+
+// A password or passphrase kept by the system (remote.remember_passwords;
+// a key's passphrase a program asked for, once kept from the box with
+// Tab): answered from there, once; asked again (it was wrong), it is taken
+// out of the keychain and the person asked. The keychain is asked on a
+// thread: it may wait for the person to unlock it, and the box comes up
+// meanwhile, answered by whichever is first.
+bool RemoteFeature::ask_kept_answer(const RemoteAsk& a) {
+    if (!remote_) return false;
+    if (const auto it = remote_->looks.find(a.id); it != remote_->looks.end()) return it->second;
+    const bool remember = workspace_.config().remember_passwords;
+    const std::string key = ask_key(a.program, a.host, a.prompt);
+    bool wrong = false;
+    if (a.program) {
+        if (!a.keep || !(remember || asks_kept().contains(key))) return false;
         const auto was = remote_->program_answered.find(key);
-        if (was != remote_->program_answered.end() && now_ns() - was->second < kAskedAgainNs) {
-            remote_->program_answered.erase(was);
-            secret_delete(key, &why);
-            ask_kept(key, false);
-        } else if (secret_get(key, &kept, &why)) {
-            remote_->program_answered[key] = now_ns();
-            Remote::answer(a.id, &kept);
-            return;
-        }
-    } else if (workspace_.config().remember_passwords && a.secret && !a.program && remote_ && remote_prompt_keepable(a.prompt)) {
-        const std::string key = ask_key(false, a.host, a.prompt);
-        std::string kept, why;
-        if (remote_->answered.insert(key).second) {
-            if (secret_get(key, &kept, &why)) {
-                Remote::answer(a.id, &kept);
-                return;
-            }
-        } else {
-            secret_delete(key, &why);
-        }
+        wrong = was != remote_->program_answered.end() && now_ns() - was->second < kAskedAgainNs;
+        if (wrong) remote_->program_answered.erase(was), ask_kept(key, false);
+    } else {
+        if (!remember || !a.secret || !remote_prompt_keepable(a.prompt)) return false;
+        wrong = !remote_->answered.insert(key).second;
     }
-    session_.question_ask(a);
+    remote_->looks[a.id] = !wrong;
+    MainQueue& main = tasks_.main_queue();
+    if (wrong) {
+        session_.copy_thread([key](std::stop_token stop) {
+            std::string why;
+            secret_delete(key, &why, stop);
+        });
+        return false;
+    }
+    session_.copy_thread([this, &main, key, id = a.id, program = a.program](std::stop_token stop) {
+        std::string kept, why;
+        const bool found = secret_get(key, &kept, &why, stop);
+        main.post([this, key, id, program, found, kept = std::move(kept)] {
+            if (!remote_ || !remote_->looks.contains(id) || std::ranges::none_of(Remote::asks(), [&](const RemoteAsk& x) { return x.id == id; })) return;
+            remote_->looks[id] = false;
+            if (found) {
+                if (program) remote_->program_answered[key] = now_ns();
+                Remote::answer(id, &kept);
+            }
+            asks();
+        });
+    });
+    session_.copy_thread([this, &main, id = a.id](std::stop_token stop) {  // (not waited for longer than this with no box)
+        std::mutex m;
+        std::condition_variable_any cv;
+        std::unique_lock lock(m);
+        if (cv.wait_for(lock, stop, std::chrono::milliseconds(kKeychainWaitMs), [] { return false; }); stop.stop_requested()) return;
+        main.post([this, id] {
+            if (!remote_) return;
+            const auto it = remote_->looks.find(id);
+            if (it == remote_->looks.end() || !it->second) return;
+            it->second = false;
+            asks();
+        });
+    });
+    return true;
 }
 
 // What a question's answer is kept by in the keychain: ssh's connecting,
@@ -611,7 +662,7 @@ void RemoteFeature::sync() {
             if (x.revert && x.status == 0 && saving(x.doc)) continue;  // (saved since: that is what is there)
             if (x.revert && x.status == 0) session_.disk_reverted(x.doc, x.bytes, x.modified);
             else if (x.status == 0) session_.disk_compare_show(x.doc, x.bytes);
-            else status_.notify(x.status == 5 ? x.error : "cannot read " + x.path);
+            else status_.notify((x.revert ? "Not reverted: " : "Not compared: ") + unread_why(x), 1);
             continue;
         }
         if (x.reload) {  // it changed there
@@ -676,11 +727,7 @@ void RemoteFeature::sync() {
                     break;
                 }
                 if (x.status == 5 && !tree_address(x.path)) remote_->unreached = x.path;  // (the status bar names its machine, to connect again)
-                const std::string why = x.status == 5 ? x.error
-                                        : x.status == 2 ? "not a file: " + tree_shown(x.path)
-                                        : x.status == 3 ? (tree_address(x.path) ? "too big to open: " : "too big to open from another machine: ") + tree_shown(x.path)
-                                                        : "cannot read " + tree_shown(x.path);
-                session_.tell(2, why);
+                session_.tell(2, unread_why(x));
                 break;
             }
         }

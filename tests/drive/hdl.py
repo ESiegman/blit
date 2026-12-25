@@ -1513,6 +1513,20 @@ end architecture;
 """
 
 
+def test_saved_while_a_lint_runs(t):
+    # Three VHDL files saved one after another, the lint of the first still
+    # running: each is linted (GHDL's is of one file at a time).
+    t.write("bin/ghdl", "#!/bin/sh\nfor f; do :; done\ngrep -q changed \"$f\" || exit 0\nsleep 0.5\necho \"$f:1:1:warning: linted as changed\" >&2\n", 0o755)
+    for name in "abc":
+        t.write("s/%s.vhd" % name, "entity %s is\nend entity;\n" % name)
+    t.write("s/files.f", "a.vhd\nb.vhd\nc.vhd\n")
+    t.init(INIT + "blit.opt.editor.modal = false\n")
+    p = t.path("s")
+    save = "".join("open:%s/%s.vhd;frame;text:-- changed ;save;" % (p, name) for name in "abc")
+    got = run(t, "workdir:%s;frame;%sproblemswait:Lint (ghdl) c.vhd;problemswait:Lint (ghdl) b.vhd;scandump" % (p, save), cwd=p, env={"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")})
+    t.check("each linted", sorted(set(re.findall(r"W (\w\.vhd):1:1 linted as changed", got))), ["a.vhd", "b.vhd", "c.vhd"])
+
+
 def test_logic_checks(t):
     # A design's logic checked as its source is opened, in both languages
     # (rtlcheck_test.cpp has every check, good and bad): a list that leaves

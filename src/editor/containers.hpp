@@ -35,4 +35,15 @@ struct ContainerStats {
 };
 std::vector<ContainerStats> container_stats_read(std::string_view out, bool podman);
 
+// The engine ("docker" or "podman"), run with these arguments: through sh,
+// here or on the machine it is asked of, by the name the tests may give it
+// ($BLIT_DOCKER, $BLIT_PODMAN).
+std::vector<std::string> engine_argv(const std::string& engine, std::vector<std::string> args);
+
+// Whether what sh said of such a run means that there is no such program,
+// and what to say of a run that failed on `host`: that it is not installed
+// (docker: nor podman, which is asked where docker is not), or its first line.
+bool engine_missing(int code, const std::string& err);
+std::string engine_failed(int code, const std::string& err, const std::string& host, const std::string& engine);
+
 }  // namespace blit

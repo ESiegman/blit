@@ -37,6 +37,7 @@ public:
 private:
     struct ForwardUi;
     void ports_fill();
+    void ports_unwatch();
     void ports_seen(const std::string& host, std::vector<u16> ports, std::vector<std::string> programs);
     void forward_rows();          // the picker's rows for what is typed
     BufferAccess& docs_;

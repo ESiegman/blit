@@ -5940,8 +5940,13 @@ void remote_test() {
           "remote: the finder's search");
     const std::vector<u32> only = {2};
     check(r->grep(walk, &only, "needle", 8 << 20, 100, &hits, &files, &capped) && hits.size() == 1 && hits[0].file == 2, "remote: a search in some files");
+#if defined(__APPLE__)
+    const std::string bin = home + "/.Trash";  // (the Finder's)
+#else
+    const std::string bin = home + "/.local/share/Trash/files";
+#endif
     check(r->trash(work + "/src/deep/d.txt", &err) && r->stat(work + "/src/deep/d.txt", &st) && st.kind == 0 &&
-              r->stat(home + "/.local/share/Trash/files/d.txt", &st) && st.kind == 1,
+              r->stat(bin + "/d.txt", &st) && st.kind == 1,
           "remote: into the trash");
     check(!r->trash(work + "/src/..", &err) && err.find("names no file") != std::string::npos && r->stat(work + "/src", &st) && st.kind == 2,
           ("remote: a name of .. not moved to the trash (" + err + ")").c_str());

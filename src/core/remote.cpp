@@ -2759,7 +2759,8 @@ std::string Remote::realpath(const std::string& path) {
     if (!impl_->call(kRealpath, w.b, &a)) return path;
     Reader r(a.data(), a.size());
     r.u8();
-    return r.str();
+    std::string real = r.str();
+    return r.ok ? real : path;
 }
 
 bool Remote::query(const std::string& path, const std::string& sql, u64 most, std::string* answer, const std::stop_token& stop) {
@@ -2813,9 +2814,10 @@ std::string Remote::which(const std::string& program, bool* answered) {
     std::string a;
     if (answered) *answered = false;
     if (!impl_->call(kWhich, w.b, &a)) return {};
-    if (answered) *answered = true;
     Reader r(a.data(), a.size());
-    return r.str();
+    std::string at = r.str();
+    if (answered) *answered = r.ok;  // (an empty answer: the agent could not look)
+    return at;
 }
 
 bool Remote::walk(const std::string& root, const FinderOptions& o, FileIndex* out, u32* walk_id) {

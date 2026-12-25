@@ -49,6 +49,7 @@
 #include "apparchive.hpp"
 #include "appdesktop.hpp"
 #include "appdired.hpp"
+#include "appforward.hpp"
 #include "appkeptkernels.hpp"
 #include "appprojects.hpp"
 #include "appvim.hpp"
@@ -548,6 +549,7 @@ bool App::project_open(const std::string& path) {
     panel_set_workdir(dir);
     recent_add(dir, true);
     if (same) return false;
+    forwards().ports_watch();  // (this folder's machine's, or none)
     if (panel_has_extras()) panel_extras_set({});  // (the last folder's others: kept in its session; this one's come with it)
     const std::string was = u.folder;
     u.folder = dir;

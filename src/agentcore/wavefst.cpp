@@ -659,12 +659,12 @@ WaveLoad::WaveLoad(std::shared_ptr<Wave> into, std::string fst_path, u64 max_byt
     : wave_(std::move(into)), notify_(std::move(notify)) {
     struct stat st{};
     if (::stat(fst_path.c_str(), &st) == 0) size_ = static_cast<u64>(st.st_size);
-    thread_ = std::jthread([this, path = std::move(fst_path), max_bytes](std::stop_token stop) { run_fst(stop, path, max_bytes); });
+    begin([this, path = std::move(fst_path), max_bytes](std::stop_token stop) { run_fst(stop, path, max_bytes); });
 }
 
 WaveLoad::WaveLoad(std::shared_ptr<Wave> into, Fetch fetch, std::string scratch, u64 max_bytes, std::function<void()> notify)
     : wave_(std::move(into)), notify_(std::move(notify)) {
-    thread_ = std::jthread([this, fetch = std::move(fetch), scratch = std::move(scratch), max_bytes](std::stop_token stop) {
+    begin([this, fetch = std::move(fetch), scratch = std::move(scratch), max_bytes](std::stop_token stop) {
         std::string bytes, why;
         if (!fetch(stop, &bytes, &why)) {
             {
@@ -734,10 +734,12 @@ void WaveLoad::run_fetched(std::stop_token stop, std::string bytes, const std::s
 
 WaveLoad::WaveLoad(std::shared_ptr<Wave> into, WaveSource source, std::string scratch, u64 max_bytes, u64 eager_bytes, std::function<void()> notify)
     : wave_(std::move(into)), notify_(std::move(notify)) {
-    thread_ = std::jthread([this, source = std::move(source), scratch = std::move(scratch), max_bytes, eager_bytes](std::stop_token stop) mutable {
+    const std::function<void()> close = source.close;
+    const bool begun = begin([this, source = std::move(source), scratch = std::move(scratch), max_bytes, eager_bytes](std::stop_token stop) mutable {
         run_source(stop, source, scratch, max_bytes, eager_bytes);
         if (source.close) source.close();
     });
+    if (!begun && close) close();
 }
 
 void WaveLoad::want(std::vector<u32> lanes) {

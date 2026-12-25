@@ -364,6 +364,23 @@ static void test_real_trash() {
     check("sent to the Trash", filetx_run(tx, TxWay::kDo, disk, &why) && tx.steps[0].to == dir + "/T/files/b.txt");
     check("undone: back, its note gone", filetx_run(tx, TxWay::kUndo, disk, &why) && fs_kind(dir + "/b.txt") == 1 && fs_kind(dir + "/T/files/b.txt") == 0 && fs_kind(dir + "/T/info/b.txt.trashinfo") == 0);
     check("redone: in the Trash again", filetx_run(tx, TxWay::kRedo, disk, &why) && fs_kind(dir + "/b.txt") == 0 && fs_kind(tx.steps[0].to) == 1);
+    // A Mac's: into home's .Trash, with no note (the Finder's own has none);
+    // the freedesktop one where that one is kept from this program.
+    const std::string home = dir + "/home";
+    std::error_code made;
+    std::filesystem::create_directories(home + "/.Trash", made);
+    ::setenv("XDG_DATA_HOME", (dir + "/data").c_str(), 1);
+    (void)fs_write(dir + "/m.txt", "m\n", &err);
+    into.clear();
+    check("a Mac's Trash", trash_mac(home, dir + "/m.txt", false, nullptr, nullptr, &into) == 0 ? into : std::string("failed"), home + "/.Trash/m.txt");
+    check("nothing beside it", static_cast<int>(std::distance(std::filesystem::directory_iterator(home + "/.Trash", made), std::filesystem::directory_iterator())) == 1);
+    check("and back", trash_take_back(into, dir + "/m.txt") == 0 && fs_kind(dir + "/m.txt") == 1);
+    if (::geteuid() != 0) {
+        ::chmod((home + "/.Trash").c_str(), 0);
+        check("one kept from it: the other", trash_mac(home, dir + "/m.txt", false, nullptr, nullptr, &into) == 0 ? into : std::string("failed"), dir + "/data/Trash/files/m.txt");
+        ::chmod((home + "/.Trash").c_str(), 0700);
+    }
+    ::unsetenv("XDG_DATA_HOME");
     if (!failed) {
         std::error_code ec;
         std::filesystem::remove_all(dir, ec);

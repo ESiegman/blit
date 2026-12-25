@@ -69,6 +69,18 @@ def test_the_transforms(t):
     t.check("concurrent edits, transformed both ways and in sessions with messages held back, come out the same", b.last("shareot:300"), "ot: 1500 cases converged")
 
 
+def test_the_join_string_offered(t):
+    # The join string just copied is in the box: one through ssh too.
+    t.init(INIT)
+    for join in ("127.0.0.1:7000#" + "0" * 32, "ssh://box/7000#" + "0" * 32, "ssh://box/127.0.0.1:7000#" + "0" * 32):
+        f = t.write("join.txt", join)
+        got = t.once("key:cmd+A;key:cmd+C;command:Join a shared session…;finddump;key:Escape", f)
+        t.check("offered: " + join, [l for l in got if join in l] != [], True)
+    f = t.write("join.txt", "ssh://box/notes")
+    got = t.once("key:cmd+A;key:cmd+C;command:Join a shared session…;finddump;key:Escape", f)
+    t.check("what is none is not", [l for l in got if "ssh://box/notes" in l], [])
+
+
 def test_joined_and_edited(t):
     work = setup(t)
     h, join = host(t, work)
