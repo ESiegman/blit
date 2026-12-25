@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "json.hpp"
+#include "patchfiles.hpp"
 
 namespace blit {
 
@@ -280,25 +281,39 @@ std::vector<SecretHit> secret_scan_diff(std::string_view diff) {
     std::vector<SecretHit> out;
     std::string path;
     u32 line = 0;
+    // A file's headers are read only outside its hunks, whose lines are
+    // counted: an added line that begins "++ " is "+++ " there. (A merge's
+    // "@@@ -1,2 -1,3 +1,4 @@@" is not counted: what follows it, to the next
+    // file, is its lines.)
+    PatchHunk hunk;
+    bool merged = false;
     size_t at = 0;
     while (at < diff.size()) {
         size_t nl = diff.find('\n', at);
         if (nl == std::string_view::npos) nl = diff.size();
         const std::string_view l = diff.substr(at, nl - at);
         at = nl + 1;
-        if (l.starts_with("+++ ")) {
-            path = std::string(l.substr(4));
-            if (path.starts_with("b/")) path = path.substr(2);
-            continue;
+        const bool in_hunk = hunk.old_n || hunk.new_n;
+        if (!in_hunk) {
+            if (l.starts_with("diff ")) {
+                merged = false;
+                continue;
+            }
+            if (!merged && l.starts_with("+++ ")) {
+                path = patch_path(l.substr(4), true);
+                continue;
+            }
+            if (patch_hunk(l, &hunk)) {
+                line = static_cast<u32>(hunk.new_at);
+                continue;
+            }
+            if (l.starts_with("@@@ ")) merged = true;
         }
-        if (l.starts_with("@@ ")) {
-            const size_t plus = l.find(" +");
-            line = plus == std::string_view::npos ? 0 : static_cast<u32>(std::strtoul(std::string(l.substr(plus + 2, 12)).c_str(), nullptr, 10));
-            continue;
-        }
-        if (l.starts_with("-") || l.starts_with("diff ") || l.starts_with("index ") || l.starts_with("--- ")) continue;
-        if (!l.starts_with("+")) {
-            if (l.starts_with(" ")) ++line;
+        const char sign = l.empty() ? ' ' : l[0];  // (a blank line of context whose space was trimmed)
+        if (in_hunk && sign != '+' && sign != '\\' && hunk.old_n) --hunk.old_n;
+        if (in_hunk && sign != '-' && sign != '\\' && hunk.new_n) --hunk.new_n;
+        if (sign != '+') {
+            if (sign == ' ' && (in_hunk || !l.empty())) ++line;
             continue;
         }
         if (const std::optional<SecretHit> hit = secret_in_line(l.substr(1))) {

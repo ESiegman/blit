@@ -2900,3 +2900,122 @@ def test_a_repository_is_cloned(t):
     t.check("one that is not there: said", "Could not clone none: its terminal says why" in joined(out), True)
     out = lines(t, "frame;gitwait;command:Git: Clone a repository…;frame;text:https://me:t0ken@example.invalid;key:Return;frame;toastdump", poem)
     t.check("an address with no repository: said, its token not", out[-1], "Not a repository's address: https://example.invalid")
+
+
+def test_what_is_typed_while_a_commit_runs_stays(t):
+    # The commit's hook takes a while: the next message, begun meanwhile, is
+    # not cleared with the one committed.
+    setup(t)
+    fresh(t)
+    log = t.write("hook.log", "")
+    t.write("ada/.git/hooks/pre-commit", '#!/bin/sh\necho begun >>"%s"\nsleep 2\n' % log, 0o755)
+    poem = t.write("ada/poem.txt", POEM + "six\n")
+    got = run(t, poem, "frame;gitwait;key:ctrl+shift+G;frame;text:Six;key:cmd+Return;filewait:%s|begun;text: and then;gitwait;gitfield" % log)
+    t.check("the commit's own message, and the field as typed", (subjects(t, "ada"), got), ("Six / Start", "field 1 of 1: Six and then^"))
+
+
+def test_ignore_keeps_all_of_a_long_gitignore(t):
+    # A .gitignore larger than what is read at a glance (4 MB), and one that
+    # cannot be read: a line is added to the first, the second left alone.
+    setup(t)
+    fresh(t)
+    long = "# a line of a long list of what is left out here, and why it is\n" * 80000
+    t.write("ada/.gitignore", long)
+    t.write("ada/new.txt", "x\n")
+    poem = t.path("ada/poem.txt")
+    run(t, poem, "frame;gitwait;git:ignore:new.txt;gitwait;gitwait")
+    t.check("every line kept, one added", read(t.path("ada/.gitignore")) == long + "/new.txt\n", True)
+    t.write("ada/.gitignore", "*.o\n")
+    t.write("ada/new2.txt", "x\n")
+    os.chmod(t.path("ada/.gitignore"), 0o200)
+    got = run(t, poem, "frame;gitwait;git:ignore:new2.txt;gitdump")
+    os.chmod(t.path("ada/.gitignore"), 0o600)
+    if os.getuid():  # (root reads it all the same)
+        t.check("one that cannot be read: said, and left as it is", ("note Could not read .gitignore" in got, read(t.path("ada/.gitignore"))), (True, "*.o\n"))
+
+
+def test_refresh_while_a_push_waits(t):
+    # Refresh, asked for by hand while a push waits on its server: the status
+    # is read then, not once the push is over. And git is asked to speak the
+    # English its answers are known by, whatever the person's language.
+    setup(t)
+    fresh(t)
+    real = subprocess.run(["sh", "-c", "command -v git"], stdout=subprocess.PIPE, text=True).stdout.strip()
+    log = t.write("order.log", "")
+    t.write("bin/git", '#!/bin/sh\ncase " $* " in\n*" push "*) echo "begun $LANGUAGE" >>"%s"; n=0; while [ $n -lt 100 ] && ! grep -q again "%s"; do sleep 0.1; n=$((n+1)); done; echo over >>"%s" ;;\n'
+            '*" status "*) grep -q begun "%s" && echo again >>"%s" ;;\nesac\nexec %s "$@"\n' % (log, log, log, log, log, real), 0o755)
+    env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "LANGUAGE": "de"}
+    run(t, t.path("ada/poem.txt"), "frame;gitwait;gitnow:push;filewait:%s|begun;gitnow:refresh;gitwait" % log, env=env)
+    t.check("read before the push was over", read(log).split("\n")[:3], ["begun C", "again", "over"])
+
+
+def test_a_patch_that_copies_is_undone(t):
+    # A patch that makes a file as a copy of another: undone, the copy goes
+    # and the file it was made from is as it was.
+    setup(t)
+    fresh(t)
+    t.write("ada/copy.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Copy")
+    diff = git(t, "ada", "diff", "--find-copies-harder", "-C", "HEAD~1", "HEAD")
+    t.check("a patch that copies", "copy from poem.txt" in diff, True)
+    t.write("copy.diff", diff)
+    poem = t.path("bo/poem.txt")
+    kept = {"BLIT_STATE_DB": t.path("state/state.db")}
+    run(t, poem, "frame;gitwait;command:Git: Apply a patch or a mailbox…;findwait;key:cmd+a;text:%s;key:Return;gitwait;gitwait" % t.path("copy.diff"), env=kept)
+    t.check("applied", read(t.path("bo/copy.txt")), POEM.replace("two", "TWO"))
+    run(t, poem, "frame;command:Undo the last change to files;frame", env=kept)
+    t.check("undone", (git(t, "bo", "status", "--porcelain"), read(poem)), ("", POEM))
+
+
+def test_a_merge_of_a_file_not_in_utf8(t):
+    # A conflict in a Latin-1 file: shown as the text it is, and written back
+    # in Latin-1. Where theirs has what Latin-1 cannot say, it is asked
+    # whether to save it as UTF-8.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+
+    def put(text, encoding="latin-1"):
+        with open(poem, "wb") as f:
+            f.write(text.encode(encoding))
+
+    def raw():
+        with open(poem, "rb") as f:
+            return f.read()
+
+    put("caf\u00e9\ntwo\nthree\n")
+    git(t, "ada", "commit", "-qam", "Latin")
+    git(t, "ada", "switch", "-q", "-c", "side")
+    put("caf\u00e9\nd\u00e9j\u00e0\nthree\n")
+    git(t, "ada", "commit", "-qam", "Theirs")
+    git(t, "ada", "switch", "-q", "main")
+    put("caf\u00e9\n\u00e9t\u00e9\nthree\n")
+    git(t, "ada", "commit", "-qam", "Yours")
+    git(t, "ada", "merge", "-q", "side")
+    merge = "frame;gitwait;command:Git: Merge the file's conflicts;gitwait;"
+    got = joined(lines(t, merge + "docdump:1;key:t;key:cmd+s;gitwait", poem))
+    t.check("its letters shown", [w in got for w in ("caf\u00e9", "d\u00e9j\u00e0", "\u00e9t\u00e9")], [True] * 3)
+    t.check("saved in Latin-1", raw(), "caf\u00e9\nd\u00e9j\u00e0\nthree\n".encode("latin-1"))
+    git(t, "ada", "reset", "-q", "--hard")
+    git(t, "ada", "switch", "-q", "side")
+    put("caf\u00e9\n5 \u20ac\nthree\n", "utf-8")
+    git(t, "ada", "commit", "-qam", "Euro")
+    git(t, "ada", "switch", "-q", "main")
+    git(t, "ada", "merge", "-q", "side")
+    git(t, "ada", "checkout", "-q", "--ours", "poem.txt")
+    got = joined(lines(t, merge + "key:shift+T;answer:no;key:cmd+s;asked;gitwait", poem))
+    t.check("what Latin-1 cannot write: asked, and left", ("1 character of the merge cannot be written in Latin-1" in got, raw()), (True, "caf\u00e9\n\u00e9t\u00e9\nthree\n".encode("latin-1")))
+    lines(t, merge + "key:shift+T;key:cmd+s;gitwait", poem)
+    t.check("or saved as UTF-8", raw(), "caf\u00e9\n5 \u20ac\nthree\n".encode("utf-8"))
+
+
+def test_a_keychain_that_waits_does_not_hold_up_a_script(t):
+    # The keychain waits for the person: a script is told so after a few
+    # seconds, in place of waiting as long.
+    setup(t)
+    fresh(t)
+    slow = t.write("secrets.slow", "")
+    got = run(t, t.path("ada/poem.txt"), "frame;lua:print(blit.secret.get('mine'))")
+    os.remove(slow)  # (and the stand-in ends)
+    t.check("told that it waits", "the keychain has not answered yet" in got, True)

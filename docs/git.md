@@ -445,7 +445,9 @@ the merge", `\ g <`; "Git: Take all yours in the merge", `\ g >`): for a lock
 file or a generated one. What the result has of each side is
 green, what it leaves muted. `]` and `[` go to the next conflict and the one
 before. Cmd+S writes the result to the file (with any conflict still open
-between markers) and, once none is, stages it. A file that was settled by
+between markers), in the encoding the file is in, and, once none is, stages
+it. Where the file's encoding cannot write all of the merge (theirs has a
+`€`, and the file is in Latin-1), blit asks whether to save it as UTF-8. A file that was settled by
 hand before the tab was opened (no marker left in it), or that changed since,
 is not written over without asking. Then commit; or **Abort merge**.
 

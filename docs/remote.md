@@ -513,7 +513,11 @@ runs it itself, and to a command in a terminal tab that runs it (a task,
 program on another machine. If blit was started with the variable set
 already, that one is used and the keychain is not read. The keychain is
 read once in a session for each token, the first time a tool needs it, so
-the system asks at most once whether blit may read it.
+the system asks at most once whether blit may read it. One that cannot be
+read (the keychain is locked, or you turned the question down) is asked for
+again when a tool needs it five minutes later or more. A terminal tab does
+not wait more than three seconds for the keychain: the command then runs
+without the token, and blit says so.
 
 ### On a cluster's compute node
 

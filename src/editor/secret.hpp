@@ -6,15 +6,23 @@
 // Each call runs that program and waits for it (the system may ask the
 // person first, the first time a program reads a keychain's item, or to
 // unlock the keyring): a look-up belongs on a thread, and `stop` ends the
-// program.
+// program. Where the main thread must have the answer at once,
+// secret_get_soon.
 #include <stop_token>
 #include <string>
 
 namespace blit {
 
-// The secret kept under `key`: false (and why, "" when there is just none)
-// when there is none, or no store to ask.
+// The secret kept under `key`: false, and why: "" when there is just none,
+// else what kept it from being read (locked, turned down, no store to ask),
+// which another try may not find so.
 bool secret_get(const std::string& key, std::string* out, std::string* why, std::stop_token stop = {});
+// The same for the main thread, which waits no longer than this in all: the
+// look-up goes on after that, and the next ask for the key has its answer.
+inline constexpr int kSecretSoonMs = 3000;
+bool secret_get_soon(const std::string& key, std::string* out, std::string* why);
+// Whether such a look-up is still going on.
+bool secret_looking(const std::string& key);
 // Kept under `key` (another in its place); false and why when it cannot be.
 bool secret_set(const std::string& key, const std::string& value, std::string* why);
 // Taken out (true when there was none too).

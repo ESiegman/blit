@@ -124,16 +124,30 @@ inline std::string first_line(const std::string& s) {
 // the first line.
 inline std::string why_failed(const std::string& s) {
     // (A merge, rebase or pick that stopped at conflicts: which files, not
-    // git's first line, "Auto-merging x".)
+    // git's first line, "Auto-merging x". Its words differ by the kind:
+    // "(content): Merge conflict in FILE", "(modify/delete): FILE deleted in
+    // A and modified in B. ...", "(rename/delete): FILE renamed to ...";
+    // one that names no file so is only counted.)
     std::string conflicts;
-    size_t count = 0;
-    for (size_t at = s.find("CONFLICT ("); at != std::string::npos; at = s.find("CONFLICT (", at + 1)) {
-        const size_t nl = s.find('\n', at), in = s.rfind(" in ", nl);
-        if (in == std::string::npos || in < at) continue;
+    size_t count = 0, named = 0;
+    for (size_t at = 0; at < s.size();) {
+        const size_t nl = std::min(s.find('\n', at), s.size());
+        std::string_view line = std::string_view(s).substr(at, nl - at);
+        at = nl + 1;
+        if (const size_t over = line.rfind("\rCONFLICT ("); over != std::string_view::npos) line.remove_prefix(over + 1);  // (after a rebase's progress)
+        const size_t said = line.find("): ");
+        if (!line.starts_with("CONFLICT (") || said == std::string_view::npos) continue;
         ++count;
-        if (count <= 3) conflicts += (conflicts.empty() ? "" : ", ") + s.substr(in + 4, (nl == std::string::npos ? s.size() : nl) - in - 4);
+        constexpr std::string_view kIn = "Merge conflict in ";
+        const std::string_view kind = line.substr(10, said - 10), words = line.substr(said + 3);
+        std::string_view file;
+        if (words.starts_with(kIn)) file = words.substr(kIn.size());
+        else if (const size_t end = words.find(kind == "modify/delete" ? " deleted in " : " renamed to "); end != std::string_view::npos && (kind == "modify/delete" || kind.starts_with("rename/"))) file = words.substr(0, end);
+        if (!file.empty() && ++named <= 3) conflicts += (conflicts.empty() ? "" : ", ") + std::string(file);
     }
-    if (count) return std::to_string(count) + (count == 1 ? " conflict: " : " conflicts: ") + conflicts + (count > 3 ? ", \xE2\x80\xA6" : "") + " (Enter on one under Conflicts merges it)";
+    if (count)
+        return std::to_string(count) + (count == 1 ? " conflict" : " conflicts") + (named ? ": " + conflicts : std::string()) + (named > 3 || (named && named < count) ? ", \xE2\x80\xA6" : "") +
+               " (Enter on one under Conflicts merges it)";
     for (size_t at = 0; at < s.size();) {
         const size_t nl = s.find('\n', at);
         const std::string line = first_line(s.substr(at, nl == std::string::npos ? std::string::npos : nl - at));

@@ -1644,7 +1644,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_farm_test PRIVATE blit_core)
   add_test(NAME farm COMMAND blit_farm_test)
   # Debug bundles: secrets left out, one made and read again, its stop answered for (tests/bundle_test.cpp).
-  add_executable(blit_bundle_test tests/bundle_test.cpp src/editor/bundle.cpp src/editor/bundleclean.cpp src/editor/bundledap.cpp src/editor/bundlemake.cpp src/editor/stopjson.cpp src/editor/redact.cpp src/editor/secretscan.cpp src/editor/vscode.cpp src/editor/projenv.cpp)
+  add_executable(blit_bundle_test tests/bundle_test.cpp src/editor/bundle.cpp src/editor/bundleclean.cpp src/editor/bundledap.cpp src/editor/bundlemake.cpp src/editor/stopjson.cpp src/editor/redact.cpp src/editor/secretscan.cpp src/editor/patchfiles.cpp src/editor/vscode.cpp src/editor/projenv.cpp)
   target_link_libraries(blit_bundle_test PRIVATE blit_archive blit_core)
   add_test(NAME bundle COMMAND blit_bundle_test)
   # Packets built, and sequences of them against simulated devices (tests/packet_test.cpp).
@@ -1812,11 +1812,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_pydeps_test PRIVATE blit_core)
   add_test(NAME pydeps COMMAND blit_pydeps_test)
   # Keys and tokens in a diff, and gitleaks' report (tests/secretscan_test.cpp).
-  add_executable(blit_secretscan_test tests/secretscan_test.cpp src/editor/secretscan.cpp)
+  add_executable(blit_secretscan_test tests/secretscan_test.cpp src/editor/secretscan.cpp src/editor/patchfiles.cpp)
   target_link_libraries(blit_secretscan_test PRIVATE blit_lsp blit_core)
   add_test(NAME secretscan COMMAND blit_secretscan_test)
   # Secrets drawn masked: what of a line to hide (tests/redact_test.cpp).
-  add_executable(blit_redact_test tests/redact_test.cpp src/editor/redact.cpp src/editor/secretscan.cpp)
+  add_executable(blit_redact_test tests/redact_test.cpp src/editor/redact.cpp src/editor/secretscan.cpp src/editor/patchfiles.cpp)
   target_link_libraries(blit_redact_test PRIVATE blit_lsp blit_core)
   add_test(NAME redact COMMAND blit_redact_test)
   # A file's text as it opens: long lines, mixed line ends, invisible characters (tests/textscan_test.cpp).
