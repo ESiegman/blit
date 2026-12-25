@@ -430,6 +430,12 @@ def test_format_only_the_changed_lines(t):
     check(t, "the command: only the changed line formatted", got.split(" @ ")[0], "x = 1 / Y = 22 / z = 3 / ")
     run(t, f, "frame;gitwait;key:End;text:0;key:cmd+S;settle;frame", init="save.lua")  # (formatted off the main thread, then saved)
     check(t, "format.changed_lines: on save, only the changed line", read(f), "x = 10\ny = 2\nz = 3\n".replace("x = 10", "X = 10"))
+    # Both asked for, one while the other is at work: each done in its turn, and saved after the last.
+    slow = t.write("slow.lua", INIT + 'blit.opt.format.programs.python = { "python3", "-c", [[import time; time.sleep(0.5); %s]] }\nblit.opt.format.on_save = true\n' % prog)
+    t.write("ada/f.py", "x = 1\ny = 2\nz = 4\n")
+    changed = "command:Format the lines changed since the last commit;"
+    run(t, f, "frame;gitwait;%skey:cmd+S;settle;settle;frame" % changed, init=slow)
+    check(t, "a save during a changed-lines run: all formatted, then saved", read(f), "X = 1\nY = 2\nZ = 4\n")
     t.write("ada/g.py", "a = 1\nb = 2\n")
     got = run(t, t.path("ada/g.py"), "frame;gitwait;command:Format the lines changed since the last commit;settle;frame;lsptext", init="fmt.lua")
     check(t, "a file git does not know yet: all new, all formatted", got.split(" @ ")[0], "A = 1 / B = 2 / ")
@@ -2071,7 +2077,7 @@ def test_a_review_in_call_order(t):
     t.write("ada/srv/tests/test_server.c", CALLS_OLD["srv/tests/test_server.c"].replace('parse("3") == 3', 'parse("7") == 7'))
     git(t, "ada", "commit", "-q", "-am", "Faster")
     f = t.path("ada/srv/main.c")
-    out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;key:Return;messagewait:Review in call order;mdwait;docdump:40", f, size="1600x900")
+    out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;settle;gitwait;key:Return;messagewait:Review in call order;mdwait;docdump:40", f, size="1600x900")
     said = [l for l in out if l.startswith("blit: Review")]
     t.check("said", said, ["blit: Review in call order: 4 functions, 2 independent parts, 0 reviewed"])
     body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
@@ -2088,7 +2094,7 @@ def test_a_review_in_call_order(t):
         "- \u2610 **other** \u00b7 [srv/server.c:13] \u00b7 1 line changed",
         "called from outside the change: 1 place (srv/main.c:5)",
     ])
-    out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;key:Return;messagewait:Review in call order;mdwait;"
+    out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;settle;gitwait;key:Return;messagewait:Review in call order;mdwait;"
                 "command:Git: Mark a function of the review as reviewed (on or off)…;text:parse;key:Return;messagewait:1 reviewed;mdwait;docdump:40", f, size="1600x900")
     body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
     t.check("marked: kept, and shown", [l for l in body if " **parse**" in l or "reviewed." in l], [
@@ -2096,6 +2102,35 @@ def test_a_review_in_call_order(t):
         "- \u2713 **parse** \u00b7 [srv/server.c:3] \u00b7 1 line changed",
     ])
 
+
+
+def test_call_order_of_a_large_change(t):
+    # A repository whose default branch is trunk: offered as what to compare
+    # with. More functions changed than one git grep is asked about: the
+    # callers of the last are found too, and a line that calls two of them,
+    # found by two greps, is one place.
+    t.grammar("c")
+    setup(t)
+    fresh(t)
+    names = ["fn_%03d" % i for i in range(230)]
+    old = "".join("int %s(int x) {\n    return x;\n}\n" % n for n in names)
+    t.write("ada/many.c", old)
+    t.write("ada/use.c", "int use(void) {\n    return fn_000(1) + fn_229(2);\n}\n")
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Many")
+    git(t, "ada", "branch", "-m", "main", "trunk")
+    git(t, "ada", "update-ref", "-d", "refs/remotes/origin/main")
+    git(t, "ada", "checkout", "-q", "-b", "faster")
+    t.write("ada/many.c", old.replace("return x;", "return x + 1;"))
+    git(t, "ada", "commit", "-q", "-am", "Faster")
+    f = t.path("ada/use.c")
+    ask = "frame;gitwait;command:Git: Review the changes in call order…;settle;gitwait;"
+    t.check("trunk offered", lines(t, ask + "finddump", f)[-1].split(" ")[:2], ["input", "[trunk]"])
+    out = lines(t, ask + "key:Return;messagewait:Review in call order;mdwait;docdump:2000", f, size="1600x900")
+    body = "\n".join(re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out)
+    found = [re.search(r"\*\*%s\*\*[^\n]*\n([^\n]*)" % n.replace("_", r"\\_"), body) for n in ("fn_000", "fn_228", "fn_229")]
+    t.check("the first's caller, none, and the last's", [m and m[1] for m in found],
+            ["called from outside the change: 1 place (use.c:2)", "no callers outside the change", "called from outside the change: 1 place (use.c:2)"])
 
 
 def test_call_order_with_gits_settings(t):
@@ -2115,7 +2150,7 @@ def test_call_order_with_gits_settings(t):
     git(t, "ada", "commit", "-q", "-am", "Wide")
     for setting in ("diff.noprefix", "diff.mnemonicPrefix"):
         git(t, "ada", "config", setting, "true")
-        out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;key:Return;messagewait:Review in call order;mdwait;docdump:40", t.path("ada/main.cpp"), size="1600x900")
+        out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;settle;gitwait;key:Return;messagewait:Review in call order;mdwait;docdump:40", t.path("ada/main.cpp"), size="1600x900")
         body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
         t.check("the review, with " + setting, [l for l in body if "caller" in l or l.startswith("called")],
                 ["callers outside the change not known: an operator is used by its sign", "called from outside the change: 1 place (main.cpp:4)"])

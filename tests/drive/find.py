@@ -160,10 +160,10 @@ def test_replacing_in_files(t):
         run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Escape;finddump" % w),
         "text [needle] with> [pin] 3 of 3 : >src/deep/inner.txt:2:14=    indented pin line src/helper.hpp:2:12=// another pin, with a capital src/main.cpp:2:5=the pin is here",
     )
-    got = run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;vim:j;vimdump;dump" % w)
+    got = run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;settle;vim:j;vimdump;dump" % w)
     got += " | %s | %s | %s" % (line(w + "/src/main.cpp", 2), line(w + "/src/helper.hpp", 2), line(w + "/src/deep/inner.txt", 2))
     t.check("Enter: a file open in a tab is changed there and saved, the others where they are", got, ">[README.md main.cpp*] | the pin is here | // another pin, with a capital |     indented pin line")
-    got = run(t, "open:%s/src/main.cpp;vim:Ax<Esc>;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;vimdump" % w)
+    got = run(t, "open:%s/src/main.cpp;vim:Ax<Esc>;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;settle;vimdump" % w)
     got += " | " + line(w + "/src/main.cpp", 2)
     t.check(
         "one with changes of its own: changed in its tab, not saved, and said",
@@ -172,15 +172,15 @@ def test_replacing_in_files(t):
     )
     t.check(
         "and the bottom line says how many",
-        run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;vimdump" % w),
+        run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;settle;vimdump" % w),
         "NORMAL | Replaced 3 hits in 3 files | 1:1 | alpha line",
     )
     t.check(
         "u takes it back in the file that was open (the cursor back where it was, then down onto it)",
-        run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;text:j;text:u;text:j;vimdump" % w),
+        run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;settle;text:j;text:u;text:j;vimdump" % w),
         "NORMAL |  | 2:1 | the needle is here",
     )
-    got = run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;command:Undo the last change to files (Replace in files, a rename);vimdump" % w)
+    got = run(t, "open:%s/src/main.cpp;key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;settle;command:Undo the last change to files (Replace in files, a rename);vimdump" % w)
     got += " | %s | %s | %s" % (line(w + "/src/main.cpp", 2), line(w + "/src/helper.hpp", 2), line(w + "/src/deep/inner.txt", 2))
     t.check(
         "Undo the last change to files: the files not open put back, and the open one (saved again)",
@@ -198,7 +198,7 @@ def test_changes_to_files_undone_and_redone(t):
     w = t.path("work")
     shutil.rmtree(t.path("state"), ignore_errors=True)
     env = {"BLIT_STATE_DB": t.path("state/state.db")}
-    replace = "key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;"
+    replace = "key:cmd+shift+F;text:needle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;settle;"
 
     def files():
         return (line(w + "/src/main.cpp", 2), line(w + "/src/helper.hpp", 2), line(w + "/src/deep/inner.txt", 2))
@@ -224,7 +224,7 @@ def test_changes_to_files_undone_and_redone(t):
     t.check("let go: none left", said(out, "No change"), ["blit: No change to files to undo"])
     # Two changes; Enter on the older one in the list undoes both.
     fresh(t)
-    second = "key:cmd+shift+F;text:pin;key:cmd+shift+H;text:nail;findwait;key:cmd+Return;key:Return;"
+    second = "key:cmd+shift+F;text:pin;key:cmd+shift+H;text:nail;findwait;key:cmd+Return;key:Return;settle;"
     out = t.once("workdir:%s;frame;%s%scommand:Show the changes to files;key:Down;key:Return;frame" % (w, replace, second), w + "/README.md", size="1400x800", env=env)
     t.check("back to the one chosen: both undone", files(), was)
     t.check("said", said(out, "Undone 2"), ["blit: Undone 2 changes to files"])
@@ -260,7 +260,7 @@ def test_on_another_machine(t):
     t.write("there/work/b.txt", "no\nneedle two needle\n")
     got = last(
         t.once(
-            "remotewait;find:text;key:alt+R;text:ne\\+dle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;remotewait;vimdump",
+            "remotewait;find:text;key:alt+R;text:ne\\+dle;key:cmd+shift+H;text:pin;findwait;key:cmd+Return;key:Return;settle;remotewait;settle;vimdump",
             "ssh://box%s/work" % there,
             size="1400x800",
             env={"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": there},
@@ -283,6 +283,39 @@ def test_a_line_put_there_is_selected(t):
     t.check("an arrow key keeps it, to type onto", run(t, ask + "key:End;text:0;finddump").split(" ")[:2], ["input", "[100]"])
     t.check("Cmd+A selects it all again", run(t, ask + "key:End;text:0;key:cmd+A;text:3;finddump").split(" ")[:2], ["input", "[3]"])
     t.check("Cmd+A in Go to file: the typing selected", run(t, "key:cmd+P;text:main;key:cmd+A;text:help;finddump").split(" ")[:2], ["names", "[help]"])
+
+
+def test_what_is_typed_over(t):
+    # Pasting, and Ctrl+U and Ctrl+W, over what is selected in the field and
+    # over keys looked up; a paste too long for the field cut between two
+    # characters and said, but whole in "Replace with".
+    t.init(INIT)
+    keys = "key:cmd+shift+P;key:alt+K;key:cmd+S;"
+    t.check("keys looked up, then Ctrl+U: words are typed again", run(t, keys + "key:ctrl+U;text:quit;finddump").split(" : ")[0].split(" ")[:2], ["commands", "[quit]"])
+    t.check("the list is that of the words", run(t, keys + "key:ctrl+U;text:quit;finddump"), run(t, "key:cmd+shift+P;text:quit;finddump"))
+    w = t.path("work")
+    copied = "open:%s/docs/long.txt;vim:ggVG\"+y;" % w
+
+    def pasted(text, script):
+        fresh(t)
+        t.write("work/docs/long.txt", text)
+        return t.once("workdir:%s;frame;%s%s" % (w, copied, script), w + "/README.md", size="1400x800")
+
+    t.check("pasted over keys looked up", last(pasted("quit", keys + "key:cmd+V;finddump")).split(" ")[1], "[quit]")
+    long = "a" + "\u00e9" * 400
+    out = pasted(long, "key:cmd+shift+F;key:cmd+V;finddump")
+    t.check("cut between two characters", last(out).split("]")[0], "text [a" + "\u00e9" * 199)
+    t.check("and said", [l for l in out if "pasted" in l], ["blit: Only the first 399 bytes of what is on the clipboard were pasted"])
+    out = pasted(long, "key:cmd+shift+F;text:needle;key:cmd+shift+H;key:cmd+V;findwait;finddump")
+    t.check("whole in Replace with", (long in last(out), [l for l in out if "pasted" in l]), (True, []))
+
+
+def test_results_while_searching(t):
+    # "Open Search in files' hits as a tab" pressed as soon as a letter is
+    # typed: the hits of what is typed now, not of what was before.
+    t.init(INIT)
+    got = run(t, "key:cmd+shift+F;text:needle;findwait;key:ctrl+U;text:alpha;command:Open Search in files' hits as a tab;settle;dump")
+    t.check("those of what is typed", "alpha" in got and "needle" not in got, True)
 
 
 def test_a_path(t):

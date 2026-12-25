@@ -10,7 +10,11 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstring>
+#include <memory>
+#include <optional>
+#include <stop_token>
 
 #include <SDL3/SDL_keycode.h>
 
@@ -31,6 +35,7 @@
 #include "termtabs.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
+#include "filetx.hpp"
 
 namespace blit {
 
@@ -58,9 +63,9 @@ FindBox::Part FindBox::part(const Buffer& text) const {
 
 FindFeature::FindFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, GitAccess& repo, TermAccess& terms,
                          FrameAccess& frame, LayoutAccess& layout, InputAccess& input, SessionAccess& session,
-                         RefactorAccess& refactors)
+                         RefactorAccess& refactors, TaskRunner& tasks)
     : docs_(docs), panels_(panels), status_(status), workspace_(workspace), repo_(repo), terms_(terms), frame_(frame), layout_(layout), input_(input),
-      session_(session), refactors_(refactors) {}
+      session_(session), refactors_(refactors), tasks_(tasks) {}
 
 FindBox& FindFeature::box() { return input_.find_state(); }
 
@@ -105,7 +110,7 @@ FindScope FindFeature::scope_of() {
         // The files open (in any split) under the folder; one with changes
         // not saved is searched as it is in its tab.
         std::vector<std::string> rels;
-        std::vector<std::pair<std::string, std::string>> texts;
+        std::vector<std::pair<std::string, const Doc*>> changed;
         std::string key;
         layout_.each_tab_split([&](Pane*, Doc& d, bool) {
             if (d.ed.path.empty() || !d.title.empty() || d.loading) return;
@@ -116,12 +121,15 @@ FindScope FindFeature::scope_of() {
             rels.push_back(rel);
             if (d.ed.modified() && d.ed.buf.size() <= f.walked_opt.max_file_bytes) {
                 key += std::to_string(d.id) + ":" + std::to_string(d.ed.revision()) + ",";
-                texts.emplace_back(std::move(rel), d.ed.buf.text(0, d.ed.buf.size()));
+                changed.emplace_back(std::move(rel), &d);
             }
         });
         keep_only(std::move(rels));
         if (key != f.scope_texts_key || !f.scope_texts) {
+            // (Copied only when one of them is another: not at each letter typed.)
             f.scope_texts_key = key;
+            std::vector<std::pair<std::string, std::string>> texts;
+            for (auto& [rel, d] : changed) texts.emplace_back(std::move(rel), d->ed.buf.text(0, d->ed.buf.size()));
             f.scope_texts = std::make_shared<const std::vector<std::pair<std::string, std::string>>>(std::move(texts));
         }
         if (!f.scope_texts->empty()) sc.texts = f.scope_texts;
@@ -385,120 +393,239 @@ bool FindFeature::files_ready(u64* hits) {
     return true;
 }
 
+// A replace at work: what is put for what, the files not open in a tab (by
+// their names from the folder searched, and whole), which the worker reads
+// and writes, and the tabs, changed once those are written.
+struct FindFeature::Replacing {
+    struct File {
+        u64 tab = 0;
+        std::string rel, full;
+    };
+    std::vector<File> files, tabs;
+    Vim::Pattern pattern, mine;  // (the worker's own: a pattern is not to be matched by two threads at once)
+    std::string with;
+    bool rules = false;
+    u64 most = 0;
+    FileTx tx{"the replace in files", 0, {}};
+    u64 hits = 0, changed = 0;
+    std::vector<std::string> failed;
+
+    // One file's text read and changed as a step (false: it could not be, as `failed` says).
+    bool take(const File& f, const Vim::Pattern& p) {
+        std::string text;
+        if (!fs_read(f.full, &text, most + 1) || text.size() > most) return failed.push_back(f.rel + (text.size() > most ? " (too large)" : " (cannot be read)")), false;
+        u64 n = 0;
+        std::string out = Vim::replace_text(text, p, with, rules, &n);
+        if (!n) return true;
+        tx.steps.push_back({FileStep::kText, f.full, {}, std::move(text), std::move(out)});
+        hits += n;
+        ++changed;
+        return true;
+    }
+};
+
+namespace {
+
+// How far a replace is, told now and then, once it has taken a moment.
+struct Pace {
+    using Clock = std::chrono::steady_clock;
+    Clock::time_point next = Clock::now() + std::chrono::milliseconds(300);
+    bool due() {
+        if (Clock::now() < next) return false;
+        next = Clock::now() + std::chrono::milliseconds(200);
+        return true;
+    }
+};
+
+// The files, each one written counted.
+struct CountedDisk final : FileDisk {
+    std::function<void()> wrote;
+    bool write(const std::string& path, const std::string& text, std::string* why) override {
+        const bool ok = FileDisk::write(path, text, why);
+        wrote();
+        return ok;
+    }
+};
+
+constexpr const char* kReplacingSaid = "Replace in files: ";
+
+}  // namespace
+
+bool FindFeature::replacing_free() {
+    if (replacing_) say("Still replacing in files: wait until that is done");
+    return !replacing_;
+}
+
+void FindFeature::replacing_said(size_t done, size_t of, const char* what) {
+    session_.unnotify_starting(kReplacingSaid);
+    status_.notify(kReplacingSaid + std::to_string(done) + " of " + std::to_string(of) + (of == 1 ? " file " : " files ") + what + "\xE2\x80\xA6");
+}
+
+void FindFeature::replacing_over() {
+    replacing_ = false;
+    session_.unnotify_starting(kReplacingSaid);
+    if (std::exchange(quit_held_, false)) session_.saves_done(true, true, 0);
+}
+
+bool FindFeature::hold_quit() {
+    if (!replacing_ || quit_held_) return false;
+    quit_held_ = true;
+    status_.notify("Replacing in files: blit quits once that is done (quit again not to wait)");
+    return true;
+}
+
 // Every hit replaced, all or nothing: a file open in a tab is changed
 // there (one undo step) and saved, unless it had changes of its own, which
 // are not written for it (the bottom line names it); any other is read,
-// changed and written, here or on another machine. If one cannot be (read
-// only, still loading, too large, not readable or writable), none is
-// changed. One change to files (appfiletx.cpp): "Undo the last change to
+// changed and written, here or on another machine, on a worker, so that
+// many files or a slow connection do not hold the window up. If one cannot
+// be (read only, still loading, too large, not readable or writable), none
+// is changed. One change to files (appfiletx.cpp): "Undo the last change to
 // files" puts every one of them back.
 void FindFeature::files_replace() {
     FindBox& f = box();
     f.asking = false;
     const std::shared_ptr<const FindResults> r = f.shown;
-    if (!r || !r->index || f.pattern.empty() || f.pattern.bad()) return;
+    if (!r || !r->index || f.pattern.empty() || f.pattern.bad() || !replacing_free()) return;
+    auto w = std::make_shared<Replacing>();
+    w->pattern = f.pattern, w->mine = FindBox::pattern_of(f);
+    w->with = f.with, w->rules = f.regex;
+    w->most = f.walked_opt.max_file_bytes;
     std::vector<u32> files;
     for (const FindHit& h : r->hits)
         if (files.empty() || files.back() != h.file) files.push_back(h.file);
-    const Vim::Pattern p = f.pattern;
-    const std::string with = f.with;
-    const bool rules = f.regex;
-    const u64 most = f.walked_opt.max_file_bytes;
-    u64 hits = 0, changed = 0;
-    std::vector<std::string> failed;
-    FilesUndo undo{FileTx{"the replace in files", 0, {}}, {}, {}};
-    std::vector<std::pair<u64, Pane*>> tabs;  // (the open files to change, once the others are written)
     for (const u32 i : files) {
-        const std::string rel(r->index->path(i));
-        const std::string full = index_path(*r->index, rel);
-        Pane* where = nullptr;
-        if (Doc* open = layout_.tab_of_file(full_path(full), &where)) {
-            if (const char* why = open->kept_as_is()) failed.push_back(rel + " (" + why + ")");
-            else tabs.emplace_back(open->id, where);
-            continue;
+        Replacing::File file{0, std::string(r->index->path(i)), {}};
+        file.full = index_path(*r->index, file.rel);
+        if (const Doc* open = layout_.tab_of_file(full_path(file.full), nullptr)) {
+            if (const char* why = open->kept_as_is()) w->failed.push_back(file.rel + " (" + why + ")");
+            file.tab = open->id;
+            w->tabs.push_back(std::move(file));
+        } else {
+            w->files.push_back(std::move(file));
         }
-        std::string text;
-        if (!fs_read(full, &text, most + 1) || text.size() > most) {
-            failed.push_back(rel + (text.size() > most ? " (too large)" : " (cannot be read)"));
-            continue;
+    }
+    input_.find_close(true);
+    replacing_ = true;
+    if (w->files.empty() || !w->failed.empty()) return files_replaced(w);
+    tasks_.telling_job([this, w](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
+        Pace pace;
+        size_t n = 0;
+        const auto told = [&](const char* what, size_t of) {
+            ++n;
+            if (pace.due()) tell([this, n, of, what] { replacing_said(n, of, what); });
+        };
+        for (const Replacing::File& file : w->files) {
+            if (stop.stop_requested()) return {};
+            (void)w->take(file, w->mine);  // (why not: in w->failed, all of them said)
+            told("read", w->files.size());
         }
-        u64 n = 0;
-        std::string out = Vim::replace_text(text, p, with, rules, &n);
-        if (!n) continue;
-        undo.tx.steps.push_back({FileStep::kText, full, {}, std::move(text), std::move(out)});
-        hits += n;
-        ++changed;
+        n = 0;
+        CountedDisk disk;
+        disk.wrote = [&] { told("written", w->tx.steps.size()); };
+        if (w->failed.empty()) (void)filetx_run(w->tx, TxWay::kDo, disk, &w->failed);
+        return [this, w] { files_replaced(w); };
+    });
+}
+
+// The files written, or not: the open ones changed, what was done kept and said.
+void FindFeature::files_replaced(const std::shared_ptr<Replacing>& w) {
+    if (!w->failed.empty()) {
+        say("Nothing replaced, as " + std::to_string(w->failed.size()) + (w->failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + session_.files_said(w->failed));
+        return replacing_over();
     }
-    if (failed.empty()) session_.files_do(undo.tx, &failed);
-    if (!failed.empty()) {
-        input_.find_close(true);
-        say("Nothing replaced, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + session_.files_said(failed));
-        return;
-    }
+    // (A file opened in a tab meanwhile shows what is written.)
+    for (const FileStep& s : w->tx.steps) panels_.report_written(s.path, s.after);
+    FilesUndo undo{std::move(w->tx), {}, {}};
     std::vector<u64> clean, dirty;  // (the open files changed: saved after, unless they had changes of their own)
-    for (const auto& [id, where] : tabs) {
-        Doc* d = docs_.find_doc(id);
-        if (!d) continue;
+    for (const Replacing::File& file : w->tabs) {
+        Doc* d = docs_.find_doc(file.tab);
+        if (!d) {  // (closed meanwhile: changed as a file)
+            w->tx = FileTx{undo.tx.what, 0, {}};
+            if (w->take(file, w->pattern) && session_.files_do(w->tx, &w->failed))
+                for (FileStep& s : w->tx.steps) undo.tx.steps.push_back(std::move(s));
+            continue;
+        }
         const bool had_changes = d->ed.modified();
         FilesUndo::Open o = files_open_before(*d);
-        const u64 n = Vim::replace_all(d->ed, p, with, rules, 0, d->ed.buf.size() + 1);
-        layout_.split_stale(where);
+        const u64 n = Vim::replace_all(d->ed, w->pattern, w->with, w->rules, 0, d->ed.buf.size() + 1);
+        if (Pane* where = layout_.tab_split(file.tab)) layout_.split_stale(where);
         if (!n) continue;
         (had_changes ? dirty : clean).push_back(d->id);
         files_open_after(o, *d, !had_changes);
         undo.open.push_back(std::move(o));
-        hits += n;
-        ++changed;
+        w->hits += n;
+        ++w->changed;
     }
-    input_.find_close(true);
-    const std::string unsaved = session_.save_changed(clean, dirty);
+    std::string besides = session_.save_changed(clean, dirty);
+    if (!w->failed.empty()) besides += "; not in " + session_.files_said(w->failed);
     for (FilesUndo::Open& o : undo.open)
         if (o.saved && docs_.find_doc(o.doc) && docs_.find_doc(o.doc)->ed.modified()) o.saved = false;  // (not saved after all: a question, a failure)
     session_.files_undo_keep(std::move(undo));
     if (workspace_.config().modal) docs_.vim_attach();
-    say("Replaced " + std::to_string(hits) + (hits == 1 ? " hit in " : " hits in ") + std::to_string(changed) + (changed == 1 ? " file" : " files") + unsaved);
+    say("Replaced " + std::to_string(w->hits) + (w->hits == 1 ? " hit in " : " hits in ") + std::to_string(w->changed) + (w->changed == 1 ? " file" : " files") + besides);
+    replacing_over();
 }
 
 // The same looked over first (Option+Enter): every hit and what replaces
 // it, one diff in a tab, each to be ticked or not (apprefactor.cpp).
 void FindFeature::files_preview() {
     u64 hits = 0;
-    if (!files_ready(&hits)) return;
+    if (!files_ready(&hits) || !replacing_free()) return;
     FindBox& f = box();
     const std::shared_ptr<const FindResults> r = f.shown;
-    const u64 most = f.walked_opt.max_file_bytes;
+    auto w = std::make_shared<Replacing>();
+    w->mine = FindBox::pattern_of(f);
+    w->with = f.with, w->rules = f.regex;
+    w->most = f.walked_opt.max_file_bytes;
     auto edit = std::make_shared<LspWorkspaceEdit>();
     edit->utf16 = false;
-    std::vector<std::string> failed;
-    std::vector<u32> files;
-    for (const FindHit& h : r->hits)
-        if (files.empty() || files.back() != h.file) files.push_back(h.file);
-    for (const u32 i : files) {
-        const std::string rel(r->index->path(i));
-        std::string full = index_path(*r->index, rel), text;
+    // (The files as they are in the list, the text of those open taken now.)
+    std::vector<std::optional<std::string>> open_texts;
+    for (const FindHit& h : r->hits) {
+        const std::string rel(r->index->path(h.file));
+        if (!w->files.empty() && w->files.back().rel == rel) continue;
+        std::string full = index_path(*r->index, rel);
         if (!is_remote(full)) full = full_path(full);
+        std::optional<std::string> text;
         if (const Doc* open = layout_.tab_of_file(full, nullptr)) {
-            if (const char* why = open->kept_as_is()) {
-                failed.push_back(rel + " (" + why + ")");
-                continue;
-            }
+            if (const char* why = open->kept_as_is()) w->failed.push_back(rel + " (" + why + ")");
             text = open->ed.buf.text(0, open->ed.buf.size());
-        } else if (!fs_read(full, &text, most + 1) || text.size() > most) {
-            failed.push_back(rel + (text.size() > most ? " (too large)" : " (cannot be read)"));
-            continue;
         }
-        std::vector<PlanEdit> edits;
-        Vim::replace_each(text, f.pattern, f.with, f.regex, [&](u64 start, u64 end, std::string&& now) { edits.push_back({start, end, std::move(now), edits.size()}); });
-        if (!edits.empty()) edit->files.push_back({full, plan_places(text, edits)});
+        w->files.push_back({0, rel, std::move(full)});
+        open_texts.push_back(std::move(text));
     }
-    if (!failed.empty()) return say("Not shown, as " + std::to_string(failed.size()) + (failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + session_.files_said(failed));
     RefactorAsk ask;
     ask.title = "Replace " + f.typed + (f.with.empty() ? std::string(" with nothing") : " with " + f.with);
     ask.what = "the replace in files";
     ask.done = "Replaced";
     ask.edit = edit;
-    input_.find_close(true);
-    refactors_.refactor_show(std::move(ask));
+    replacing_ = true;
+    tasks_.telling_job([this, w, edit, ask, texts = std::move(open_texts)](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
+        Pace pace;
+        for (size_t i = 0; i < w->files.size(); ++i) {
+            if (stop.stop_requested()) return {};
+            const Replacing::File& file = w->files[i];
+            std::string text;
+            if (texts[i]) {
+                text = *texts[i];
+            } else if (!fs_read(file.full, &text, w->most + 1) || text.size() > w->most) {
+                w->failed.push_back(file.rel + (text.size() > w->most ? " (too large)" : " (cannot be read)"));
+                continue;
+            }
+            std::vector<PlanEdit> edits;
+            Vim::replace_each(text, w->mine, w->with, w->rules, [&](u64 start, u64 end, std::string&& now) { edits.push_back({start, end, std::move(now), edits.size()}); });
+            if (!edits.empty()) edit->files.push_back({file.full, plan_places(text, edits)});
+            if (pace.due()) tell([this, done = i + 1, of = w->files.size()] { replacing_said(done, of, "read"); });
+        }
+        return [this, w, ask]() mutable {
+            replacing_over();
+            if (!w->failed.empty())
+                return say("Not shown, as " + std::to_string(w->failed.size()) + (w->failed.size() == 1 ? " file cannot be changed: " : " files cannot be changed: ") + session_.files_said(w->failed));
+            if (status_.find_open() && box().mode == kFindText) input_.find_close(true);
+            refactors_.refactor_show(std::move(ask));
+        };
+    });
 }
 
 // Search in files' hits for a results tab (appresults.cpp): those on show
@@ -507,7 +634,7 @@ void FindFeature::files_preview() {
 bool FindFeature::results(std::vector<ResultHit>* out, std::string* what, ResultReplace* replace) {
     FindBox& f = box();
     const bool open = status_.find_open() && f.mode == kFindText && f.shown && f.shown->text;
-    if (open) input_.find_current(2000);
+    if (open && !input_.find_current(2000)) return *what = "Still searching: show the hits when it has finished", false;  // (not those of what was typed before)
     const std::shared_ptr<const FindResults> some = open ? f.marked_hits() : nullptr;  // (those marked alone)
     const std::shared_ptr<const FindResults> r = some ? some : open ? f.shown : f.last;
     if (!r || !r->index || r->hits.empty()) return false;

@@ -36,6 +36,21 @@ int main() {
     same("operators, by their names", std::string(co_operator("operator[]") ? "y" : "n") + (co_operator("Vec::operator()") ? "y" : "n") + (co_operator("operator bool") ? "y" : "n") +
                                           (co_operator("operator_of") ? "y" : "n") + (co_operator("operator") ? "y" : "n") + (co_operator("dump") ? "y" : "n"),
          "yyynnn");
+    const std::string line = "use.c:4:    return first(1) + last(2);\n";
+    CoFunc first, last;
+    first.name = "first", last.name = "last", first.path = last.path = "many.c";
+    const auto twice = co_outside({first, last}, line + line);
+    same("a line found twice is one place", std::to_string(twice[0].count) + std::to_string(twice[1].count), "11");
+    const std::string heads = "refs/heads/work \nrefs/heads/trunk \nrefs/heads/main \n";
+    const std::string origin = "refs/remotes/origin/HEAD refs/remotes/origin/trunk\nrefs/remotes/origin/trunk \n";
+    same("origin's default branch", co_base(heads + origin, "work"), "trunk");
+    same("on it: what is not committed", co_base(heads + origin, "trunk"), "HEAD");
+    same("not here: origin's", co_base("refs/heads/work \n" + origin, "work"), "origin/trunk");
+    same("no origin: a usual name", co_base(heads, "work"), "main");
+    same("develop, where that is all", co_base("refs/heads/develop \nrefs/heads/work \n", "work"), "develop");
+    same("on main", co_base(heads, "main"), "HEAD");
+    same("on no branch", co_base(heads, ""), "HEAD");
+    same("none of them", co_base("refs/heads/work \nrefs/heads/other \n", "work"), "HEAD");
     const auto changed = diff_changed_lines("diff --git a/x.c b/x.c\n--- a/x.c\n+++ b/x.c\n@@ -3 +3,2 @@ int f()\n");
     same("a diff's lines", changed.size() == 1 && changed.begin()->first == "x.c" ? std::to_string(changed.begin()->second.size()) : "none", "2");
     if (!failed) std::puts("callorder: ok");

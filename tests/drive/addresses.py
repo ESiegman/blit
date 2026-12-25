@@ -192,6 +192,15 @@ def test_compared(t):
         t.check("with another commit", differ(b), "differ src/app.c | a-only src/old.c")
         b("key:Return;remotewait;settle;frame")
         t.check("a row opened: its two texts", ("return 1" in str(b("docdump:20")), "return 2" in str(b("docdump:20"))), (True, True))
+        # A folder that only one side has: said, not opened as an empty file.
+        os.makedirs(t.path("pair/a/new"), exist_ok=True)
+        t.write("pair/a/new/x.txt", "x\n")
+        os.makedirs(t.path("pair/b"), exist_ok=True)
+        b(ask + folder(b, t.path("pair/a/")) + ";" + folder(b, t.path("pair/b/")))
+        got = differ(b)
+        tabs = b.one("tabsdump")
+        t.check("a folder only in one", got, "a-only new")
+        t.check("Return on it says so", (b("key:Return;settle;frame"), b.one("tabsdump")), (["blit: new is a folder, only in A: there is nothing to compare it with"], tabs))
         # The same files packed as SquashFS in a flash and on an ext4 disk, whose lost+found has nothing in it.
         b(ask + folder(b, address("fw", flash) + "/SquashFS@0x10000/") + ";" + folder(b, "fw://" + disk + "/"))
         t.check("an image with another, of another kind", differ(b), "same")

@@ -19,7 +19,6 @@
 namespace blit {
 
 struct LspCell;
-struct SyntaxStructure;
 struct Doc;
 
 class BufferAccess {
@@ -105,11 +104,10 @@ public:
     // or binary, until editing it is allowed (then the user was told): asked
     // by whatever changes a text of the user's by itself.
     virtual bool vendor_refuse(Doc& d) = 0;
-    // Whether a file is open in a tab; an open file's text, its language
-    // and its definitions as its syntax tree has them (false: not open, or
-    // no grammar for it).
+    // Whether a file is open in a tab; an open file's text and the
+    // language its syntax tree is in (false: not open, or no grammar for it).
     virtual bool is_open(const std::string& path) = 0;
-    virtual bool syntax_of(const std::string& path, std::string* lang, std::string* text, SyntaxStructure* defs) = 0;
+    virtual bool syntax_of(const std::string& path, std::string* lang, std::string* text) = 0;
 
     // A file opened in a tab (must_exist: not made if it is not there;
     // false: it was not, and the user was told).

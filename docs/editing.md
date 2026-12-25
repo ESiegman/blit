@@ -1450,8 +1450,8 @@ as one step that `u` takes back.
 #### Changes to many files at once
 
 What changes many files at once is done all or none, and is one change to
-files: Replace in files, **Replace in the hits left** and **Edit the
-results in place** (code.md), a language server's rename or other
+files: Replace in files, **Replace in the hits left**, **Edit the
+results in place** and **Structural replace…** (code.md), a language server's rename or other
 workspace edit (files it makes, renames and deletes too), "Edit the folder
 as text", a rename or a move in the file tree (with the `#include`s and
 imports it fixed), a file or folder made there or sent to the Trash from

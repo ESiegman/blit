@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <functional>
 #include <numeric>
+#include <unordered_set>
 
 namespace blit {
 
@@ -194,12 +195,14 @@ std::vector<CoPart> call_order(const std::vector<CoFunc>& fns, std::vector<std::
 
 std::vector<CoReach> co_outside(const std::vector<CoFunc>& fns, std::string_view grep, size_t most) {
     std::vector<CoReach> out(fns.size());
+    std::unordered_set<std::string_view> seen;  // (a line that names functions looked for apart is found by each)
     size_t at = 0;
     while (at < grep.size()) {
         size_t nl = grep.find('\n', at);
         if (nl == std::string_view::npos) nl = grep.size();
         const std::string_view line = grep.substr(at, nl - at);
         at = nl + 1;
+        if (!seen.insert(line).second) continue;
         // ("path:line:text": the first ':' with digits and another ':' after it.)
         size_t c = 0;
         u32 num = 0;
@@ -229,6 +232,36 @@ std::vector<CoReach> co_outside(const std::vector<CoFunc>& fns, std::string_view
         }
     }
     return out;
+}
+
+std::string co_base(std::string_view refs, std::string_view branch) {
+    constexpr std::string_view kHeads = "refs/heads/", kOrigin = "refs/remotes/origin/";
+    std::set<std::string, std::less<>> here, there;
+    std::string def;
+    while (!refs.empty()) {
+        const size_t nl = std::min(refs.find('\n'), refs.size());
+        const std::string_view line = refs.substr(0, nl);
+        refs.remove_prefix(std::min(nl + 1, refs.size()));
+        const size_t sp = std::min(line.find(' '), line.size());
+        const std::string_view name = line.substr(0, sp), to = line.substr(std::min(sp + 1, line.size()));
+        if (name == "refs/remotes/origin/HEAD") {
+            if (to.starts_with(kOrigin)) def = to.substr(kOrigin.size());
+        } else if (name.starts_with(kHeads)) {
+            here.emplace(name.substr(kHeads.size()));
+        } else if (name.starts_with(kOrigin)) {
+            there.emplace(name.substr(kOrigin.size()));
+        }
+    }
+    if (branch.empty() || branch == def) return "HEAD";
+    if (here.contains(def)) return def;
+    if (there.contains(def)) return "origin/" + def;
+    if (def.empty() && (branch == "main" || branch == "master")) return "HEAD";
+    for (const std::string_view usual : {"main", "master", "develop", "trunk"}) {
+        if (usual == branch) return "HEAD";
+        if (here.contains(usual)) return std::string(usual);
+        if (there.contains(usual)) return "origin/" + std::string(usual);
+    }
+    return "HEAD";
 }
 
 bool co_operator(std::string_view name) {

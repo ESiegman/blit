@@ -23,7 +23,12 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
+#include <mutex>
+#include <unordered_set>
 #include <utility>
+
+#include <sys/stat.h>
+
 
 #include "addrsrc.hpp"
 #include "appasm.hpp"
@@ -63,12 +68,47 @@ struct AsmMade {
 
 namespace {
 
+// Whether a compilation database on this machine has a command for `file`
+// (its name as the database has it): 1 yes, 0 no, -1 it cannot be read.
+// The files of the last few databases are kept, by when they were written,
+// so that each file opened does not have all of a large one read again;
+// asked for by several threads at once, it is read by one.
+int database_has(const std::string& db, const std::string& file) {
+    struct Kept {
+        std::string db;
+        i64 stamp = 0;
+        u64 size = 0;
+        std::shared_ptr<const std::unordered_set<std::string>> files;
+    };
+    static std::mutex mu;
+    static std::vector<Kept> kept;  // (the one used last first)
+    struct stat st{};
+    if (::stat(db.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return -1;
+    const i64 stamp = file_stamp(db);
+    const u64 size = static_cast<u64>(st.st_size);
+    std::lock_guard lock(mu);
+    if (const auto it = std::ranges::find(kept, db, &Kept::db); it != kept.end()) {
+        std::rotate(kept.begin(), it, it + 1);
+        if (kept[0].stamp == stamp && kept[0].size == size) return kept[0].files->contains(file);
+        kept.erase(kept.begin());
+    }
+    std::string text;
+    if (!fs_read(db, &text, 256u << 20)) return -1;
+    auto files = std::make_shared<std::unordered_set<std::string>>();
+    for (CompileCommand& c : compile_commands_read(text))
+        if (!c.words.empty()) files->insert(std::move(c.file));
+    const bool has = files->contains(file);
+    kept.insert(kept.begin(), {db, stamp, size, std::move(files)});
+    if (kept.size() > 8) kept.pop_back();
+    return has;
+}
+
 // The command that makes `file`'s assembly: its own from a
 // compile_commands.json in its folder or one above it (or in a build folder
 // of one, or one level into that: a preset's build/debug; the one its
 // .clangd names first), else the plain compiler for its kind. False: not a
-// file that has one. (db_seen: only a database's command is asked for, and
-// this is the one that has it, or with false the first there is; from: the
+// file that has one. (db_seen: only whether a database has it is asked, not
+// its command, and this is the one that has it, or with false the first there is; from: the
 // build folder it is of.)
 bool command_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir, std::string* db_seen = nullptr,
                  AsmKind kind = AsmKind::kAssembly, const std::vector<std::string>& extra = {}, std::string* from = nullptr) {
@@ -76,10 +116,18 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
     std::string host, there;
     const bool far = split_remote(file, &host, &there);
     const std::string& named = far ? there : file;
-    const auto read_db = [&](const std::string& db, std::string* text) {
-        if (!fs_read(db, text, 256u << 20)) return false;
+    // (True: it has the file's command, `argv`, unless only that is asked.)
+    const auto has_command = [&](const std::string& db) {
+        if (!is_remote(db)) {
+            const int has = database_has(db, named);
+            if (has >= 0 && db_seen && db_seen->empty()) *db_seen = db;
+            if (has != 1) return false;
+            if (db_seen) return true;
+        }
+        std::string text;
+        if (!fs_read(db, &text, 256u << 20)) return false;
         if (db_seen && db_seen->empty()) *db_seen = db;
-        return true;
+        return asm_command(text, named, argv, dir, kind, extra);
     };
     const auto found_in = [&](const std::string& db, const std::string& build) {
         if (db_seen) *db_seen = db;
@@ -90,13 +138,11 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
     if (!root.empty() && !is_remote(root)) {
         const std::string build = cmake_active_build(root);
         for (const std::string& db : {build + "/compile_commands.json", cache_dir() + "/cmake/" + std::to_string(std::hash<std::string>{}(build)) + "/compile_commands.json"}) {
-            std::string text;
-            if (build.empty() || !read_db(db, &text)) continue;
-            if (asm_command(text, named, argv, dir, kind, extra)) return found_in(db, build);
+            if (!build.empty() && has_command(db)) return found_in(db, build);
         }
         // (Then the one made of what Bazel said: appbazel.cpp.)
         if (const std::string made = bazel_db_made(root); build.empty() && !made.empty())
-            if (std::string text; read_db(made + "/compile_commands.json", &text) && asm_command(text, named, argv, dir, kind, extra)) return found_in(made + "/compile_commands.json", made);
+            if (has_command(made + "/compile_commands.json")) return found_in(made + "/compile_commands.json", made);
     }
     for (std::string at = parent_of(file); !at.empty();) {
         std::vector<std::string> dbs{at + "/compile_commands.json"};
@@ -113,9 +159,7 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
                 if (in.dir) dbs.push_back(at + "/" + e.name + "/" + in.name + "/compile_commands.json");
         }
         for (const std::string& db : dbs) {
-            std::string text;
-            if (!read_db(db, &text)) continue;
-            if (asm_command(text, named, argv, dir, kind, extra)) return found_in(db, parent_of(db));
+            if (has_command(db)) return found_in(db, parent_of(db));
         }
         if (at == root || at == "/") break;
         const std::string up = parent_of(at);

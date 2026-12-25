@@ -49,6 +49,7 @@
 #include "dap.hpp"
 #include "editor.hpp"
 #include "finder.hpp"
+#include "textbox.hpp"
 #include "findmore.hpp"
 #include "slowdown.hpp"
 #include "uri.hpp"
@@ -2510,6 +2511,9 @@ void fit_test() {
     check(fit_text("aaaae\xCC\x81xyz", 4, true) == "\xE2\x80\xA6xyz", "fit: a path cut at a decomposed letter keeps none of its mark");
     check(fit_text("\xE2\x9C\x85\xEF\xB8\x8F" "ab", 3, true) == "\xE2\x80\xA6" "ab", "fit: nor the selector of an emoji cut off");
     check(fit_text("a/\xE6\xBC\xA2\xE6\xBC\xA2", 4, true) == "\xE2\x80\xA6\xE6\xBC\xA2", "fit: a wide character that does not fit goes whole");
+    check(tail_fit("abcdef", 6) == "abcdef" && tail_fit("abcdef", 2) == "ef" && tail_fit("ab", 0).empty(), "tail_fit: the end that fits");
+    check(tail_fit("a\xE6\xBC\xA2\xE6\xBC\xA2", 3) == "\xE6\xBC\xA2", "tail_fit: a wide character that does not fit goes whole");
+    check(tail_fit("abe\xCC\x81", 1) == "e\xCC\x81" && tail_fit("ae\xCC\x81x", 1) == "x", "tail_fit: a mark goes with its letter");
     static const char* const kBits[] = {"a", "/", "\xE6\xBC\xA2", "e\xCC\x81", "\xCC\x81", "\xF0\x9F\x91\xA8\xE2\x80\x8D\xF0\x9F\x91\xA9",
                                         "\xE2\x9C\x85\xEF\xB8\x8F", "\xF0\x9F\x87\xAF\xF0\x9F\x87\xB5"};
     rng.seed(4242);

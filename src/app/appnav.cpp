@@ -253,7 +253,7 @@ void App::qf_filter(const std::string& arg, bool invert) {
     if (pat.empty()) return qf_say("E471: Argument required", true);
     if (qf_.items.empty()) return qf_say("E42: No Errors", true);
     // (Vim's pattern, as / reads it: one with nothing special in it is looked for as text.)
-    const Vim::Pattern p = Vim::make_pattern(pat, true, !cfg_.ignore_case);
+    const Vim::Pattern p = Vim::make_pattern(pat, true, !cfg_.ignore_case, false, cfg_.smart_case);
     if (p.bad()) return qf_say(p.error, true);
     std::vector<ResultHit> kept;
     for (const ResultHit& h : qf_.items) {
@@ -278,7 +278,20 @@ bool App::loc_ex(const VimRequest& q) {
         {"ldo", "cdo"},      {"lfdo", "cfdo"},     {"lfil", "cfilter"}, {"lfilter", "cfilter"}, {"Lfilter", "cfilter"}, {"lcl", "cclose"}, {"lclose", "cclose"}};
     const std::string& n = q.name;
     Pane* const p = pane_;
-    Quickfix& loc = loc_[p->id];
+    const u64 split = p->id;
+    Quickfix& loc = loc_[split];
+    // A quickfix command run on the split's list, the quickfix list itself put
+    // aside meanwhile. (The split it is of: going to an entry may have brought
+    // another to the front, and the command may have closed it, its list with it.)
+    const auto on_list = [&](const std::function<void()>& run) {
+        Quickfix kept = std::exchange(qf_, std::move(loc));
+        loc_in_ = true;
+        run();
+        loc_in_ = false;
+        Quickfix now = std::exchange(qf_, std::move(kept));
+        if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& x) { return x->id == split; })) loc_[split] = std::move(now);
+        else loc_.erase(split);
+    };
     if (n == "lv" || n == "lvimgrep" || n == "lvim" || n == "lgr" || n == "lgrep") {
         // (/pat/ with its flags, or the pattern alone; the file in front, `%` or nothing.)
         std::string arg = q.arg, pat;
@@ -298,7 +311,7 @@ bool App::loc_ex(const VimRequest& q) {
         while (!arg.empty() && arg.back() == ' ') arg.pop_back();
         if (pat.empty()) return qf_say("E35: No previous regular expression", true), true;
         if (!arg.empty() && arg != "%") return qf_say("A location list is of the file in front here: :" + n + " /" + pat + "/ %", true), true;
-        const Vim::Pattern pt = Vim::make_pattern(pat, true, !cfg_.ignore_case);
+        const Vim::Pattern pt = Vim::make_pattern(pat, true, !cfg_.ignore_case, false, cfg_.smart_case);
         if (pt.bad()) return qf_say(pt.error, true), true;
         const Editor& ed = p->doc->ed;
         const std::string path = ed.path.empty() ? std::string() : full_path(ed.path);
@@ -316,11 +329,7 @@ bool App::loc_ex(const VimRequest& q) {
         loc.title = ":" + n + " /" + pat + "/";
         loc.items = std::move(hits);
         loc.at = -1;
-        loc_in_ = true;
-        std::swap(qf_, loc);
-        qf_go(0);
-        std::swap(qf_, loc_[p->id]);
-        loc_in_ = false;
+        on_list([&] { qf_go(0); });
         return true;
     }
     const auto it = std::ranges::find_if(kAs, [&](const auto& a) { return a.first == n; });
@@ -329,11 +338,7 @@ bool App::loc_ex(const VimRequest& q) {
     if (loc.items.empty()) return qf_say("E776: No location list", true), true;
     VimRequest as = q;
     as.name = std::string(it->second);
-    loc_in_ = true;
-    std::swap(qf_, loc);
-    qf_ex(as);
-    std::swap(qf_, loc_[p->id]);  // (the split it is of: going to an entry may have brought another to the front)
-    loc_in_ = false;
+    on_list([&] { qf_ex(as); });
     return true;
 }
 
@@ -509,6 +514,36 @@ void App::structural_search(bool replace) {
     });
 }
 
+namespace {
+
+constexpr u64 kStructuralMost = 1ull << 30;  // (the largest file kept to be put back)
+
+// What ast-grep says it matched (--json=stream), run in `dir`.
+std::vector<ResultHit> structural_read(const std::string& out, const std::string& dir) {
+    std::vector<ResultHit> hits;
+    for (size_t at = 0; at < out.size();) {
+        size_t nl = out.find('\n', at);
+        if (nl == std::string::npos) nl = out.size();
+        json::Doc j;
+        if (j.parse(out.substr(at, nl - at)) && j.root().is_object()) {
+            const json::Value m = j.root();
+            ResultHit h;
+            std::string file(m["file"].str());
+            h.path = file.starts_with("/") ? file : dir + "/" + (file.starts_with("./") ? file.substr(2) : file);
+            h.line = static_cast<u32>(m["range"]["start"]["line"].number());
+            h.col = static_cast<u32>(m["range"]["start"]["column"].number());
+            const std::string_view lines = m["lines"].str();
+            h.text = std::string(lines.substr(0, lines.find('\n')));
+            if (!m["replacement"].str().empty()) h.label = "\xE2\x86\x92 " + std::string(m["replacement"].str());
+            hits.push_back(std::move(h));
+        }
+        at = nl + 1;
+    }
+    return hits;
+}
+
+}  // namespace
+
 // ast-grep run: its matches listed (with rewrite, how many asked about
 // first), or with apply its rewrite put in the files.
 void App::structural_run(const std::string& dir, const std::string& pat, const std::string& rewrite, bool apply) {
@@ -526,40 +561,46 @@ void App::structural_run(const std::string& dir, const std::string& pat, const s
         if (prog.empty()) return [host](App& a) { a.notify("Structural search needs ast-grep, and it is not installed (no ast-grep or sg on the PATH): " + not_installed("ast-grep", host), 1); };
         std::vector<std::string> argv = {prog, "run", "--pattern", pat};
         if (!rewrite.empty()) argv.insert(argv.end(), {"--rewrite", rewrite});
-        if (apply) argv.push_back("--update-all");
-        else argv.push_back("--json=stream");
-        argv.push_back(".");
+        std::vector<std::string> list = argv;
+        list.insert(list.end(), {"--json=stream", "."});
+        if (apply) argv.insert(argv.end(), {"--update-all", "."});
+        else argv = list;
         std::string out, err, why;
         int code = 0;
+        // Before it writes: the files it is to change, as they are, for "Undo the last change to files".
+        std::vector<FileStep> steps;
+        if (apply) {
+            if (!run_in(dir, std::move(list), stop, &out, &err, &code, &why)) return [why](App& a) { a.notify("ast-grep: " + why, 1); };
+            std::set<std::string> files;
+            for (const ResultHit& h : structural_read(out, dir)) files.insert(h.path);
+            for (const std::string& f : files) {
+                FileStep s{FileStep::kText, f, {}, {}, {}};
+                if (!fs_read_whole(f, &s.before, &why, kStructuralMost, stop))
+                    return [f, why](App& a) { a.notify("Nothing rewritten: " + leaf_of(f) + " could not be read first, to be put back if asked: " + why, 1); };
+                steps.push_back(std::move(s));
+            }
+            out.clear(), err.clear();
+        }
         const bool ran = run_in(dir, std::move(argv), stop, &out, &err, &code, &why);
+        // (Looked at also when it went wrong: it may have written some of them.)
+        std::string unread;
+        for (FileStep& s : steps)
+            if (std::string no; !fs_read_whole(s.path, &s.after, &no, kStructuralMost, {})) s.after = s.before, unread = leaf_of(s.path);
+        std::erase_if(steps, [](const FileStep& s) { return s.before == s.after; });
         return [=](App& a) {
+            if (apply) {
+                a.files_keep(FilesUndo{FileTx{"the structural replace", 0, steps}, {}, {}});
+                if (!unread.empty()) a.notify("\"Undo the last change to files\" leaves out " + unread + ": it could not be read after ast-grep wrote it", 1);
+                if (!steps.empty()) a.reload_changed();
+            }
             if (!ran) return a.notify("ast-grep: " + why, 1);
             if (apply) {
                 if (code != 0) return a.notify("ast-grep: " + err.substr(0, err.find('\n')), 1);
-                a.reload_changed();
-                return a.notify("ast-grep rewrote the matches of " + pat);
+                return a.notify(steps.empty() ? "ast-grep changed nothing: no file matches " + pat + " now" : "ast-grep rewrote the matches of " + pat);
             }
-            std::vector<ResultHit> hits;
+            std::vector<ResultHit> hits = structural_read(out, dir);
             std::set<std::string> files;
-            for (size_t at = 0; at < out.size();) {
-                size_t nl = out.find('\n', at);
-                if (nl == std::string::npos) nl = out.size();
-                json::Doc j;
-                if (j.parse(out.substr(at, nl - at)) && j.root().is_object()) {
-                    const json::Value m = j.root();
-                    ResultHit h;
-                    std::string file(m["file"].str());
-                    h.path = file.starts_with("/") ? file : dir + "/" + (file.starts_with("./") ? file.substr(2) : file);
-                    h.line = static_cast<u32>(m["range"]["start"]["line"].number());
-                    h.col = static_cast<u32>(m["range"]["start"]["column"].number());
-                    const std::string_view lines = m["lines"].str();
-                    h.text = std::string(lines.substr(0, lines.find('\n')));
-                    if (!m["replacement"].str().empty()) h.label = "\xE2\x86\x92 " + std::string(m["replacement"].str());
-                    files.insert(h.path);
-                    hits.push_back(std::move(h));
-                }
-                at = nl + 1;
-            }
+            for (const ResultHit& h : hits) files.insert(h.path);
             if (hits.empty()) return a.notify(code > 1 || !err.empty() ? "ast-grep: " + err.substr(0, err.find('\n')) : "Nothing matches " + pat);
             if (!rewrite.empty()) {  // asked first: how many, and where
                 const size_t n = hits.size(), nf = files.size();
@@ -617,7 +658,7 @@ bool is_cpp_source(std::string_view p) {
 }
 bool is_cpp_any(std::string_view p) {
     if (is_cpp_source(p)) return true;
-    for (const std::string_view e : {".h", ".hpp", ".hh", ".hxx", ".inl", ".ipp"})
+    for (const std::string_view e : {".c", ".h", ".hpp", ".hh", ".hxx", ".inl", ".ipp"})
         if (p.ends_with(e)) return true;
     return false;
 }
@@ -625,6 +666,31 @@ bool is_cpp_any(std::string_view p) {
 std::string_view last_part(std::string_view cpp) {
     const size_t at = cpp.rfind("::");
     return at == std::string_view::npos ? cpp : cpp.substr(at + 2);
+}
+
+// Where the string or character literal that opens at `i` ends (past its
+// closing quote; npos: it does not): \" steps over the quote, and a raw
+// string, R"x(...)x", goes to its own end. A digit's separator (1'000) is none.
+size_t literal_end(std::string_view t, size_t i) {
+    const char q = t[i];
+    const auto named = [&](size_t k) { return std::isalnum(static_cast<unsigned char>(t[k])) || t[k] == '_'; };
+    size_t p = i;  // (the letters before it: R, u8R, LR; a longer name's last letter is no such)
+    while (p > 0 && named(p - 1)) --p;
+    const std::string_view pre = t.substr(p, i - p);
+    if (q == '\'' && !pre.empty() && pre != "L" && pre != "u" && pre != "U" && pre != "u8") return i + 1;
+    if (q == '"' && (pre == "R" || pre == "LR" || pre == "uR" || pre == "UR" || pre == "u8R")) {
+        const size_t open = t.find('(', i + 1);
+        if (open == std::string_view::npos || open - i - 1 > 16) return std::string_view::npos;
+        const std::string close = ")" + std::string(t.substr(i + 1, open - i - 1)) + "\"";
+        const size_t at = t.find(close, open + 1);
+        return at == std::string_view::npos ? at : at + close.size();
+    }
+    for (size_t k = i + 1; k < t.size(); ++k) {
+        if (t[k] == '\\') ++k;
+        else if (t[k] == q) return k + 1;
+        else if (t[k] == '\n') return k;  // (never closed: only its own line is lost)
+    }
+    return std::string_view::npos;
 }
 
 // A binding file read: its modules, includes and the names it binds. The
@@ -651,10 +717,10 @@ void scan_bindings(const std::string& path, std::string_view t, App::Bindings* o
     };
     auto string_at = [&](size_t i, size_t* end) -> std::string {  // a "literal" at i
         if (i >= t.size() || t[i] != '"') return {};
-        const size_t close = t.find('"', i + 1);
-        if (close == std::string_view::npos) return {};
-        *end = close + 1;
-        return std::string(t.substr(i + 1, close - i - 1));
+        const size_t past = literal_end(t, i);
+        if (past == std::string_view::npos || t[past - 1] != '"') return {};
+        *end = past;
+        return std::string(t.substr(i + 1, past - i - 2));
     };
     auto cpp_at = [&](size_t i) -> std::string {  // "&ns::name" (or a cast before it) after a comma
         i = skip_ws(i);
@@ -676,13 +742,12 @@ void scan_bindings(const std::string& path, std::string_view t, App::Bindings* o
         d.col = static_cast<u32>(at - line_start);
         out->defs.push_back(std::move(d));
     };
+    size_t counted = 0;  // (the line breaks before it are in `line`: what is stepped over has some too)
     for (size_t i = 0; i < t.size(); ++i) {
+        for (; counted < i; ++counted)
+            if (t[counted] == '\n') ++line, line_start = counted + 1;
         const char c = t[i];
-        if (c == '\n') {
-            ++line;
-            line_start = i + 1;
-            continue;
-        }
+        if (c == '\n') continue;
         if (c == '/' && i + 1 < t.size() && t[i + 1] == '/') {
             const size_t nl = t.find('\n', i);
             if (nl == std::string_view::npos) break;
@@ -692,15 +757,13 @@ void scan_bindings(const std::string& path, std::string_view t, App::Bindings* o
         if (c == '/' && i + 1 < t.size() && t[i + 1] == '*') {
             const size_t close = t.find("*/", i + 2);
             if (close == std::string_view::npos) break;
-            for (size_t k = i; k < close; ++k)
-                if (t[k] == '\n') ++line, line_start = k + 1;
             i = close + 1;
             continue;
         }
-        if (c == '"') {  // (a string: stepped over, unless it is what a call above took)
-            const size_t close = t.find('"', i + 1);
-            if (close == std::string_view::npos) break;
-            i = close;
+        if (c == '"' || c == '\'') {  // (a string: stepped over, unless it is what a call above took)
+            const size_t past = literal_end(t, i);
+            if (past == std::string_view::npos) break;
+            i = past - 1;
             continue;
         }
         if (c == '#' && t.compare(i, 8, "#include") == 0) {
@@ -821,7 +884,18 @@ void scan_definitions(const std::string& path, std::string_view t, const std::se
             else if (k < l.size() && l[k] == '(' && !end.ends_with(";") && !before.empty()) {
                 const char b = before.back();
                 const bool typed = std::isalnum(static_cast<unsigned char>(b)) || b == '_' || b == '>' || before.ends_with("::");
-                def = typed && !before.ends_with("return") && !before.ends_with("new") && before.find('=') == std::string_view::npos && before.find('(') == std::string_view::npos;
+                // (What comes before its scope says what it is: "return ns::name(" and "new ns::Name(" are uses.)
+                std::string_view word = before;
+                while (!word.empty() && (word.back() == ':' || word.back() == '_' || std::isalnum(static_cast<unsigned char>(word.back())))) word.remove_suffix(1);
+                if (before.ends_with("::")) {
+                    while (!word.empty() && (word.back() == ' ' || word.back() == '\t')) word.remove_suffix(1);
+                    const size_t from = word.find_last_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_");
+                    word = from == std::string_view::npos ? word : word.substr(from + 1);
+                } else {
+                    word = before.substr(word.size());
+                }
+                static constexpr std::string_view kUses[] = {"return", "new", "throw", "else", "do", "case", "goto", "delete", "co_return", "co_await", "co_yield", "and", "or", "not"};
+                def = typed && std::ranges::find(kUses, word) == std::end(kUses) && before.find('=') == std::string_view::npos && before.find('(') == std::string_view::npos;
             }
             if (def) {
                 App::Bindings::Place p;
@@ -844,6 +918,9 @@ void scan_definitions(const std::string& path, std::string_view t, const std::se
 
 }  // namespace
 
+// How long an index is taken as it is before it is made again.
+constexpr u64 kBindingsFresh = 30'000'000'000ull;
+
 // The index made (again) on a thread from the project's files: the binding
 // files first (those that name pybind11 or nanobind), then the C and C++
 // files for where what they bind is defined.
@@ -853,7 +930,7 @@ void App::bindings_index(bool again) {
     const std::string* top = panel_root();
     const std::string root = top ? *top : default_workdir();
     if (b.busy || is_remote(root)) return;
-    if (!again && b.ready && b.root == root && now_ns() - b.made_ns < 30'000'000'000ull) return;
+    if (!again && b.ready && b.root == root && now_ns() - b.made_ns < kBindingsFresh) return;
     b.busy = true;
     FinderOptions o;
     o.ignore = cfg_.search_ignore;
@@ -893,6 +970,13 @@ void App::bindings_index(bool again) {
     });
 }
 
+bool App::bindings_await(std::function<void()> then) {
+    bindings_index(true);
+    if (!bindings_->busy) return false;
+    bindings_->then = std::move(then);
+    return true;
+}
+
 namespace {
 
 // The rows a list of bindings shows, and where each goes.
@@ -923,12 +1007,10 @@ bool App::bindings_definition(const LspLocation* server) {
     if (!bindings_ || !bindings_->ready || bindings_->root != root) {
         // (Made first, then asked again: the cursor where it is then.)
         // (The server's answer, if it has one, is gone to meanwhile.)
-        bindings_index(true);
-        if (server && server->valid()) return false;
-        if (bindings_) bindings_->then = [this] {
+        if (server && server->valid()) return bindings_index(true), false;
+        return bindings_await([this] {
             if (!bindings_definition(nullptr)) notify("No definition found, and no C++ binding of that name");
-        };
-        return bindings_ && bindings_->busy;
+        });
     }
     bindings_index(false);  // (made again in the background if it is old)
     std::string qualifier;
@@ -981,8 +1063,7 @@ void App::bindings_python_name() {
     const std::string* top = panel_root();
     const std::string root = top ? *top : default_workdir();
     if (!bindings_ || !bindings_->ready || bindings_->root != root) {
-        bindings_index(true);
-        if (bindings_) bindings_->then = [this] { bindings_python_name(); };
+        if (!bindings_await([this] { bindings_python_name(); })) notify("Bindings are looked for in folders on this machine only");
         return;
     }
     bindings_index(false);
@@ -1096,7 +1177,7 @@ std::vector<std::string> App::related_files(const std::string& full, const std::
     if (cpp)
         if (!half.empty()) add(half, "header or source");
     // Bindings, from the index (made if it is not there: asked again once it is).
-    if (bindings_ && bindings_->ready && (py || cpp)) {
+    if (bindings_ && bindings_->ready && bindings_->root == root && (py || cpp)) {
         const std::string module = tested.empty() ? stem : tested;
         for (const Bindings::File& f : bindings_->files) {
             const bool makes = py && std::ranges::any_of(f.modules, [&](const std::string& m) { return m == module || m == "_" + module || "_" + m == module || m == module + "_ext"; });
@@ -1121,13 +1202,10 @@ void App::other_file_open() {
     const Doc& d = *pane_->doc;
     if (d.ed.path.empty() || is_remote(d.ed.path)) return notify("Not a file on this machine");
     const std::string full = full_path(d.ed.path);
-    if (!bindings_ || !bindings_->ready) {  // (the bindings first: they are part of the answer)
-        bindings_index(true);
-        if (bindings_ && bindings_->busy) {
-            bindings_->then = [this] { other_file_open(); };
-            return;
-        }
-    }
+    // (The bindings first, as they are part of the answer: this folder's, and as they are now.)
+    const std::string* top = panel_root();
+    const bool known = bindings_ && bindings_->ready && bindings_->root == (top ? *top : default_workdir()) && now_ns() - bindings_->made_ns < kBindingsFresh;
+    if (!known && bindings_await([this] { other_file_open(); })) return;
     if (is_cpp_any(leaf_of(full))) lsp().other_half_ask(full, [this, full](const std::string& half) { related_open(full, half); });
     else related_open(full, {});
 }

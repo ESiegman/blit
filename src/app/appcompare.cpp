@@ -174,8 +174,11 @@ bool FolderCompareFeature::key(const SDL_KeyboardEvent& k) {
             const FolderCompare::Row& r = fc->rows[static_cast<size_t>(row)];
             const std::string pa = fc->a + "/" + r.rel, pb = fc->b + "/" + r.rel;
             if (r.kind == 0) views_.hexdiff_files(pa, pb, "A/" + r.rel, "B/" + r.rel);
-            else if (r.kind == 1) docs_.open_file(pa.c_str());
-            else if (r.kind == 2) docs_.open_file(pb.c_str());
+            else if (r.kind == 1 || r.kind == 2) {
+                const std::string& path = r.kind == 1 ? pa : pb;
+                if (fs_kind(path) == 2) status_.notify(r.rel + " is a folder, only in " + (r.kind == 1 ? "A" : "B") + ": there is nothing to compare it with");
+                else docs_.open_file(path, true);
+            }
             return true;
         }
         case SDLK_R:
