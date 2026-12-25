@@ -1072,6 +1072,9 @@ are show.
 | Capture a note… | `\Nc` |  |  | Adds a line to `Inbox.md` without leaving the code, with a link to where you are. |
 | Move this comment to a note… | `\Nm` |  |  | Puts the comment's text in a note you pick, and leaves only a link to it in the code. |
 | Copy this comment to a note… | `\Ny` |  |  | Puts the comment's text in a note you pick, and a link to it under the comment. |
+| Write the note's code to its files | `\NW` |  |  | Writes the note's code blocks to the source files they name, and asks before it writes over one that was edited. |
+| Bring edits back to the note | `\NU` |  |  | Puts what was edited in the source files a note writes back in the note's code blocks. |
+| Go between the note and its source file | `\NS` |  |  | Goes from a line of the note's code to that line of the file it is written to, or back. |
 | Follow the link to a note | `\Ng` |  |  | Opens the note, and the heading, that the link at the cursor names. |
 | Peek at the linked note | `\Np` |  |  | Shows the linked note in a box without leaving the text. |
 | Copy a link to this block | `\NL` |  |  | Copies a link to the note's paragraph, list item or table at the cursor. |
@@ -1117,7 +1120,7 @@ are show.
 | Restart the kernel | `\nR` |  |  | Ends the kernel and starts it again with nothing defined. |
 | Show the value at the cursor | `\nv` |  |  | Shows the value at the cursor in the Inspector: an array, table, picture or object. |
 | Show the notebook's variables | `\nV` |  |  | Lists the variables the kernel of the notebook, or of the note's cell, holds. |
-| Run the stale cells | `\nx` |  |  | Runs the cells whose code or inputs changed since they last ran. |
+| Run the stale cells | `\nx` |  |  | Runs the cells whose code, or what they use, changed since they last ran, and passes over the rest. |
 | Gather the code for this output | `\ng` |  |  | Collects the statements that a result came from into one script. |
 | Show the values beside the function (projection boxes) | `\np` |  |  | Shows the values each line of the Python function sets, for an example call. |
 | Wrap the lines in variants | `\nu` |  |  | Makes a second, commented-out version of the selected lines, to switch between. |

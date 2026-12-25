@@ -109,7 +109,7 @@ def test_out_and_back(t):
     # the note goes out, one to a file comes back to the block it is from.
     p = setup(t)
     out = t.once("frame;noteswait;literatedump;" + WRITE + "toastdump;noteswait;literatedump", p)
-    t.check("before: said on their blocks", [l for l in out if l.startswith("literate ")][:1], ["literate 5: not written yet | 23: not written yet | 29: not written yet"])
+    t.check("before: said on their blocks", [l for l in out if l.startswith("literate ")][:1], ["literate 5: not written yet | 22: not written yet | 28: not written yet"])
     t.check("written", files(t), (CPP, HPP, PY))
     t.check("said", any("Wrote src/lexer.cpp, src/lexer.hpp and tools/table.py" in l for l in out), True)
     t.check("after: nothing is", said(out), ["none"])
@@ -125,7 +125,7 @@ def test_out_and_back(t):
     # A file edited.
     t.write("Notes/tools/table.py", PY.replace("[1, 2]", "[1, 2, 4]").replace("print(sizes)", "print(sizes)\nprint(len(sizes))"))
     out = t.once("frame;noteswait;literatedump;" + BRING + "toastdump;noteswait;literatedump", p)
-    t.check("a file edited: said", [l for l in out if l.startswith("literate ")][:1], ["literate 29: edited in the file"])
+    t.check("a file edited: said", [l for l in out if l.startswith("literate ")][:1], ["literate 28: edited in the file"])
     text = read(p)
     t.check("brought back, each line to the block it is from", ("```python file=tools/table.py\n<<sizes>>\nprint(sizes)\nprint(len(sizes))\n```\n" in text, "```python name=sizes\nsizes = [1, 2, 4]\n```\n" in text), (True, True))
     t.check("said, and nothing left", (any("Brought tools/table.py back to Lexer.md" in l for l in out), said(out)), (True, ["none"]))
@@ -140,7 +140,7 @@ def test_edited_by_hand(t):
     t.once("frame;" + WRITE, p)
     mine = CPP.replace("*p++ : 0", "*p++ : -1")
     t.write("Notes/src/lexer.cpp", mine)
-    out = t.once("frame;" + WRITE + "finddump;key:Escape;frame;toastdump", p)
+    out = t.once("frame;" + WRITE + "findheading;key:Escape;frame;toastdump", p)
     t.check("asked about", any("was edited since the note wrote it" in l for l in out), True)
     t.check("let go of: both as they were", (read(src), read(p)), (mine, LEXER))
     t.once("frame;" + WRITE + pick("Leave both"), p)
@@ -155,13 +155,13 @@ def test_edited_by_hand(t):
     t.check("brought back", (read(src), "return *p ? *p++ : -1;" in read(p)), (mine, True))
     # The change to the note taken back: the file's edit is still someone's own.
     t.write("Notes/Lexer.md", LEXER)
-    out = t.once("frame;" + WRITE + "finddump;key:Escape", p)
+    out = t.once("frame;" + WRITE + "findheading;key:Escape", p)
     t.check("the note put back as it was: asked again", (any("was edited since the note wrote it" in l for l in out), read(src)), (True, mine))
     # A file that was there before any note wrote it.
     t.write("Notes/src/lexer.hpp", "// mine\n")
     t.write("Notes/Other.md", "```cpp file=src/other.hpp\nint x;\n```\n")
     t.write("Notes/src/other.hpp", "// mine\n")
-    out = t.once("frame;" + WRITE + "finddump;key:Escape", t.path("Notes/Other.md"))
+    out = t.once("frame;" + WRITE + "findheading;key:Escape", t.path("Notes/Other.md"))
     t.check("one that was there before: asked", (any("was there before" in l for l in out), read(t.path("Notes/src/other.hpp"))), (True, "// mine\n"))
     # Two notes, one file.
     third = t.write("Notes/Third.md", "```cpp file=src/lexer.cpp\nint x;\n```\n")
@@ -187,7 +187,7 @@ def test_both_edited(t):
     out = t.once("frame;" + BRING + "finddump;key:Escape", p)
     t.check("the same line: asked", any("the file's in 1 place where they are not the same" in l for l in out), True)
     t.check("nothing changed until then", (read(src), read(p)), (both.replace("*p == 32", "*p == 'f'"), note.replace("*p == 32", "*p == 'n'")))
-    t.once("frame;" + BRING + pick("Keep the changes of both, the note"), p)
+    t.once("frame;" + BRING + "key:Down;key:Return;noteswait;settle:200;frame", p)
     t.check("the note's taken", (read(src), read(p)), (both.replace("*p == 32", "*p == 'n'"), note.replace("*p == 32", "*p == 'n'")))
 
 
@@ -227,15 +227,15 @@ def test_errors_led_to_the_note(t):
     t.once("frame;" + WRITE, p)
     out = t.once("workdir:%s;frame;buildrun:make cpp;buildwait;problemsdump;key:F8;settle:200;caretdump" % t.path("Notes"), p)
     rows = [l for l in out if l.startswith("button:")][-1]
-    t.check("C++: the note's line and column", "file Lexer.md | >E 17:9 'q' was not declared in this scope" in rows, True)
+    t.check("C++: the note's line and column", "file Lexer.md | >▸E 17:9 'q' was not declared in this scope" in rows, True)
     t.check("another file's stays its own", "file src/own.cpp | E 1:1 not a note's" in rows, True)
     t.check("F8 goes there", out[-1], "*17:9")
     out = t.once("workdir:%s;frame;buildrun:make py;buildwait;problemsdump" % t.path("Notes"), p)
-    t.check("Python's", "file Lexer.md | >E 35" in [l for l in out if l.startswith("button:")][-1], True)
+    t.check("Python's", "file Lexer.md | >▸E 34 " in [l for l in out if l.startswith("button:")][-1], True)
     # The note edited since: still the line it is now.
     t.write("Notes/Lexer.md", "Two lines\nmore.\n\n" + read(p))
     out = t.once("workdir:%s;frame;buildrun:make cpp;buildwait;problemsdump" % t.path("Notes"), p)
-    t.check("the note's lines moved since", ">E 20:9 'q'" in [l for l in out if l.startswith("button:")][-1], True)
+    t.check("the note's lines moved since", ">▸E 20:9 'q'" in [l for l in out if l.startswith("button:")][-1], True)
 
 
 def test_what_cannot_be_written(t):

@@ -429,6 +429,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `farm.cpp, farm.hpp`: A board farm: boards on other machines that several people share, each reserved for a while, its power switched and its console reached through the farm's ow...
 - `farmjumpstarter.cpp`: Jumpstarter's boards ("exporters"), through jmp
 - `farmlabgrid.cpp`: Labgrid's boards ("places"), through labgrid-client
+- `fencewords.hpp`: What a fenced block says after its fence
 - `fft.cpp, fft.hpp`: The Fourier transform a spectrum is made with (a wave's, a tone's, an audio file's)
 - `filelist.cpp, filelist.hpp`: A Verilog/SystemVerilog file list (`.f`), as simulators and synthesis tools read one
 - `filterquant.cpp, filterquant.hpp`: A digital filter's coefficients rounded to a number format (numformat.hpp), for a chip or a program
@@ -593,6 +594,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `lineplaces.hpp`: The places in the sources that each line of a compiler's output is of (its assembly's in asm.hpp, an IR's in ir.hpp)
 - `linktab.cpp, linktab.hpp`: A board's stream as a tab (the embedded design's E6)
 - `lintwaive.cpp, lintwaive.hpp`: A Verilator warning waived
+- `literate.cpp, literate.hpp`: Literate code: a note's code blocks written out to source files, and what was edited in those brought back to the blocks.
 - `littests.cpp, littests.hpp`: lit's tests for the Tests tab (LLVM's test runner, and that of projects built on LLVM or that took it up)
 - `livewatch.cpp, livewatch.hpp`: Live watch (milestone 18, the embedded design's E14)
 - `localenvs.cpp, localenvs.hpp`: The Linux environments on a machine beside its containers, for the containers tab (appcontainers.cpp)
@@ -687,6 +689,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `netview.cpp, netview.hpp`: A part of a large netlist, taken out to be drawn
 - `ninjalog.cpp, ninjalog.hpp`: Ninja's log of a build (.ninja_log) and its graph as its own tools print it (ninja -t query, -t deps), read
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
+- `noteblocks.cpp, noteblocks.hpp`: A note's code blocks as parts of each other, as noweb has it
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
 - `notecards.cpp, notecards.hpp`: Cards in notes, to learn by being asked
 - `notecells.cpp, notecells.hpp`: The code in a Markdown file's cells (its fenced blocks), as the code tools take it
@@ -1216,6 +1219,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `applibfuzz.cpp, applibfuzz.hpp`: "Fuzz a target…" and "Debug a fuzzing crash…" (applibfuzz.cpp)
 - `applibrary.cpp, applibrary.hpp`: The document library (applibrary.cpp, over doclib.hpp)
 - `applintwaive.cpp`: "Waive the Verilator warning…" (lintwaive.hpp)
+- `appliterate.cpp, appliterate.hpp`: Literate code in notes (appliterate.cpp, over literate.hpp)
 - `applog.cpp, applog.hpp`: The system log's tab
 - `applsp.cpp, applsp.hpp`: The language servers' part of the editor (applsp.cpp)
 - `applua.cpp, applua.hpp`: What App's scripting code shares (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can call)
