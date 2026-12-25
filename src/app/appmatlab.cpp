@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdlib>
+#include <ctime>
 #include <mutex>
 #include <stop_token>
 #include <thread>
@@ -110,6 +111,8 @@ namespace {
 // given, as it would have been. One that is starting is waited for (a
 // minute at most): it is ready sooner than another would be. Ctrl+C (Stop)
 // interrupts the statement, as Ctrl+C in MATLAB does: MATLAB stays.
+// While one is in it, FOLDER/busy is there, with the run's process number in
+// it (busy_look: one killed outright cannot take it away itself).
 //   blit_matlab_run.sh SESSION_FOLDER MATLAB ARG...
 constexpr const char* kRunScript = R"SH(#!/bin/sh
 # A run of `MATLAB -batch STATEMENT` in the MATLAB blit keeps running (written by blit).
@@ -124,9 +127,14 @@ if [ $# -eq 2 ] && [ "$1" = -batch ] && [ ! -f "$d/interactive" ]; then
     done
 fi
 if [ $# -eq 2 ] && [ "$1" = -batch ] && [ ! -f "$d/interactive" ] && [ -f "$d/ready" ] && [ -p "$d/in" ] && mkdir "$d/busy" 2>/dev/null; then
+    echo $$ >"$d/busy/pid"
+    leave() {
+        [ "$(cat "$d/busy/pid" 2>/dev/null)" != $$ ] || rm -rf "$d/busy"
+    }
     pid=$(cat "$d/ready" 2>/dev/null)
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
         j="$d/run-$$"
+        rm -f "$j.done"
         : >"$j.out"
         stop() {
             kill -INT "$pid" 2>/dev/null
@@ -138,7 +146,7 @@ if [ $# -eq 2 ] && [ "$1" = -batch ] && [ ! -f "$d/interactive" ] && [ -f "$d/re
             done
             [ -f "$j.done" ] || { kill -9 "$pid" 2>/dev/null; rm -f "$d/ready"; }
             rm -f "$j.out" "$j.job" "$j.done"
-            rmdir "$d/busy" 2>/dev/null
+            leave
             echo "Interrupted" >&2
             exit 130
         }
@@ -157,7 +165,7 @@ if [ $# -eq 2 ] && [ "$1" = -batch ] && [ ! -f "$d/interactive" ] && [ -f "$d/re
             [ -n "$fin" ] && break
             if ! kill -0 "$pid" 2>/dev/null; then
                 rm -f "$d/ready" "$j.out" "$j.job"
-                rmdir "$d/busy" 2>/dev/null
+                leave
                 echo "MATLAB ended during the run" >&2
                 exit 1
             fi
@@ -165,10 +173,10 @@ if [ $# -eq 2 ] && [ "$1" = -batch ] && [ ! -f "$d/interactive" ] && [ -f "$d/re
         done
         s=$(cat "$j.done")
         rm -f "$j.out" "$j.done"
-        rmdir "$d/busy" 2>/dev/null
+        leave
         exit "${s:-1}"
     fi
-    rmdir "$d/busy" 2>/dev/null
+    leave
 fi
 exec "$m" "$@"
 )SH";
@@ -366,6 +374,13 @@ void MatlabFeature::fail(const std::string& why) {
     }
 }
 
+namespace {
+void busy_free(const std::string& dir) {
+    std::remove((dir + "/busy/pid").c_str());
+    ::rmdir((dir + "/busy").c_str());
+}
+}  // namespace
+
 void MatlabFeature::stop() {
     MatlabUi& m = ui();
     if (!m.job) return;
@@ -373,7 +388,7 @@ void MatlabFeature::stop() {
         std::remove((m.dir + "/starting").c_str());
         std::remove((m.dir + "/ready").c_str());
         std::remove((m.dir + "/interactive").c_str());
-        ::rmdir((m.dir + "/busy").c_str());
+        busy_free(m.dir);
         m.jobs.stop(m.job);
     }
     m.far_end();
@@ -456,7 +471,7 @@ void MatlabFeature::take() {
                 if (e.stopped && (!was || m.last_sent == 'r')) stopped();
                 if (!e.stopped && was) m.where.clear();
                 if (m.at == MatlabUi::kIdle && m.running.empty() && m.waiting.empty() && m.holding) {
-                    ::rmdir((m.dir + "/busy").c_str());
+                    busy_free(m.dir);
                     m.holding = false;
                 }
                 console_state();
@@ -523,6 +538,41 @@ void MatlabFeature::far_ask(const std::string& id, const std::string& code, cons
     });
 }
 
+// FOLDER/busy looked at, once a second at most: the run that held it gone
+// without taking it away (killed outright), it is ended as its Stop would
+// have: MATLAB interrupted if it is still at it, and once it says the run is
+// over (run-PID.done), and has had a second for its prompt, the run's files
+// and busy go.
+void MatlabFeature::busy_look() {
+    MatlabUi& m = ui();
+    const u64 now = now_ns();
+    if (!m.job || !m.host.empty() || m.holding || now - m.busy_ns < 1'000'000'000) return;
+    m.busy_ns = now;
+    const std::string busy = m.dir + "/busy";
+    struct stat st{};
+    if (::stat(busy.c_str(), &st) != 0) return void(m.busy_dead = m.busy_done = 0);
+    std::string said;
+    const long pid = fs_read(busy + "/pid", &said) ? std::atol(said.c_str()) : 0;
+    if (pid <= 0) {  // (none yet: just made; or killed before it wrote it, and so before it asked anything)
+        if (std::time(nullptr) - st.st_mtime >= 10) busy_free(m.dir);
+        return;
+    }
+    if (::kill(static_cast<pid_t>(pid), 0) == 0 || errno != ESRCH) return void(m.busy_dead = m.busy_done = 0);
+    const std::string run = m.dir + "/run-" + std::to_string(pid);
+    // (Told, and at its prompt again, with nothing said to be over: it had not been given the run.)
+    if (fs_kind(run + ".done") == 1 || (m.busy_dead >= 2 && !m.interrupted_ns)) {
+        if (++m.busy_done < 2) return;
+        for (const char* end : {".out", ".job", ".done"}) std::remove((run + end).c_str());
+        busy_free(m.dir);
+        m.busy_dead = m.busy_done = 0;
+    } else if (++m.busy_dead == 2 && m.pid > 0 && m.in >= 0) {  // (at the first look, it may have been told already)
+        ::kill(static_cast<pid_t>(m.pid), SIGINT);
+        static constexpr std::string_view kOver = "blit_session('interrupted');\n";
+        (void)!::write(m.in, kOver.data(), kOver.size());
+        m.interrupted_ns = now;  // (not heeded: ended, as after Ctrl+C)
+    }
+}
+
 // The next thing asked, written to its input: when it is ready and at its
 // prompt (or stopped in its debugger), and no run is in it (FOLDER/busy:
 // held by blit from then on, until it is idle again).
@@ -534,10 +584,15 @@ void MatlabFeature::pump() {
             m.holding = true;
         }
         std::string err;
-        if (!m.interactive) {  // (blit's own from now on: runs have MATLABs of their own, and it starts in the project's folder)
+        const std::string root = workspace_.build_root();
+        // (blit's own from now on: runs have MATLABs of their own, and it
+        // starts in the project's folder. Another project opened since: on
+        // from that one's, its startup.m run too, unless it is stopped in
+        // its debugger.)
+        if (!m.interactive || (m.at == MatlabUi::kIdle && m.in_root != root)) {
+            if (!m.interactive && m.host.empty()) (void)fs_write(m.dir + "/interactive", "", &err);  // (blit's own temporary folder: a failure there shows as MATLAB's)
             m.interactive = true;
-            if (m.host.empty()) (void)fs_write(m.dir + "/interactive", "", &err);  // (blit's own temporary folder: a failure there shows as MATLAB's; no run there looks for another machine's)
-            const std::string root = workspace_.build_root();
+            m.in_root = root;
             std::string host, there = root;
             if (!root.empty() && (!split_remote(root, &host, &there) || host == m.host)) {
                 const std::string id = "p" + std::to_string(++m.next);
@@ -615,7 +670,7 @@ void MatlabFeature::tick() {
                 std::remove((m.dir + "/starting").c_str());
                 std::remove((m.dir + "/ready").c_str());
                 std::remove((m.dir + "/interactive").c_str());
-                ::rmdir((m.dir + "/busy").c_str());
+                busy_free(m.dir);
             }
             fail(std::string(m.name()) + " has ended");
             if (was_ours) console_said(std::string(m.name()) + " has ended: its workspace is gone (the next command starts it again)", 2);
@@ -662,6 +717,7 @@ void MatlabFeature::tick() {
         return e && std::string_view(e) == "0";
     }();
     // (blit's own features keep it, whatever is open: their workspace is in it.)
+    busy_look();
     const bool need = m.interactive || !m.waiting.empty() || !m.running.empty();
     // (Octave starts at once: one is started when it is used, none kept waiting.)
     const bool want = need || (m.want && workspace_.config().matlab_session && !off && (m.job ? !m.octave : !host.empty() || !matlab_runner().octave));

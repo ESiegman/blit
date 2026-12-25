@@ -3,6 +3,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <set>
 #include <array>
 #include <bit>
 #include <cctype>
@@ -28,7 +29,7 @@ namespace {
 Term::PictureReader g_picture_reader = nullptr;
 // The longest string kept (a picture's data comes as one), and the most a
 // terminal keeps of pictures: their count, and the bytes of kitty's images.
-constexpr size_t kStringMost = 64u << 20, kPicturesMost = 256, kKittyBytesMost = 128u << 20;
+constexpr size_t kStringMost = 64u << 20, kPicturesMost = 256, kPictureBytesMost = 256u << 20, kKittyBytesMost = 128u << 20;
 constexpr u32 kPictureSideMost = 8192;
 // The longest OSC string kept (a title, a link), but for OSC 52's, whose
 // text for the clipboard may be up to a MiB (in base64, a third more); and
@@ -1467,7 +1468,17 @@ void Term::place(TermPicture p, bool move_cursor, bool kitty_cursor) {
         std::erase_if(pictures_, [&](const TermPicture& q) { return q.image == p.image && q.placement == p.placement; });
     const u32 col = p.col, rows = p.rows, cols = p.cols;
     pictures_.push_back(std::move(p));
-    if (pictures_.size() > kPicturesMost) pictures_.erase(pictures_.begin());
+    // (The oldest go first, past so many pictures or so many bytes of them:
+    // one put there twice shares its pixels, which count once. The one just
+    // put there stays whatever its size.)
+    size_t keep = pictures_.size() - 1, bytes = 0;
+    std::set<const void*> counted;
+    for (size_t k = pictures_.size(); k-- > 0; keep = k) {
+        const TermPicture& q = pictures_[k];
+        if (q.rgba && counted.insert(q.rgba.get()).second) bytes += q.rgba->size();
+        if (k + 1 < pictures_.size() && (bytes > kPictureBytesMost || pictures_.size() - k > kPicturesMost)) break;
+    }
+    pictures_.erase(pictures_.begin(), pictures_.begin() + static_cast<std::ptrdiff_t>(keep));
     ++pictures_gen_;
     if (!move_cursor) return;
     for (u32 k = 1; k < rows; ++k) index();  // (scrolling: the picture goes up with the text)

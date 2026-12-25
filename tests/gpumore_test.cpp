@@ -6,6 +6,7 @@
 // shape rocprofv3 (ROCm 7) writes them.
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <string>
 
 #include "arraycmp.hpp"
@@ -48,6 +49,21 @@ int main() {
     NumArray t;
     if (!array_read("ref.csv", "x,y\n1,2\n3,4.5\n", "", &t, &why)) std::printf("FAIL: csv: %s\n", why.c_str()), ++failed;
     check("text: a header skipped, rows and columns", t.what + " " + std::to_string(t.v[3]), "text (2, 2) 4.5");
+    // A byte order mark is no header: the first row counts.
+    if (!array_read("excel.csv", "\xEF\xBB\xBF" "1,2\n3,4\n", "", &t, &why)) std::printf("FAIL: csv: %s\n", why.c_str()), ++failed;
+    check("text with a byte order mark: every row", t.what + " " + std::to_string(t.v[0]), "text (2, 2) 1");
+    {
+        NumArray p, q;
+        const double x[4] = {1, 0.0, -1e300, 5e-324}, y[4] = {std::nextafter(1.0, 2.0), -0.0, std::nextafter(-1e300, 0.0), -5e-324};
+        (void)array_read("p.f64", std::string(reinterpret_cast<const char*>(x), sizeof x), "", &p, &why);
+        (void)array_read("q.f64", std::string(reinterpret_cast<const char*>(y), sizeof y), "", &q, &why);
+        ArrayDiff u;
+        array_compare(p, q, ArrayTolerance{0, 0, 0}, &u, &why);
+        check("float64's ULPs, exact: one each, the zeros none, two around zero", std::to_string(u.differ) + " " + std::to_string(u.max_ulp), "3 2");
+        p.v = {-std::numeric_limits<double>::infinity()}, q.v = {std::numeric_limits<double>::infinity()};
+        array_compare(p, q, ArrayTolerance{0, 0, 0}, &u, &why);
+        check("the furthest apart", std::to_string(u.max_ulp), "18437736874454810624");
+    }
     NumArray r;
     const double raw[2] = {1.5, -2};
     if (!array_read("x.f64", std::string(reinterpret_cast<const char*>(raw), sizeof raw), "", &r, &why)) std::printf("FAIL: raw: %s\n", why.c_str()), ++failed;

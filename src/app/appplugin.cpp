@@ -1466,6 +1466,17 @@ bool PluginsFeature::context_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
+// The item of the menu a point of the window is on, or -1: also in the
+// padding above the first (a division would take that for row 0) and on a
+// line between groups.
+int PluginsFeature::context_row(int wy) const {
+    const ContextMenu& m = *context_;
+    const int top = m.rect.y + frame_.look().pad_y;
+    if (wy < top) return -1;
+    const int row = (wy - top) / frame_.font().cell_h();
+    return row < static_cast<int>(m.items.size()) && !m.items[static_cast<size_t>(row)].label.empty() ? row : -1;
+}
+
 bool PluginsFeature::context_mouse_down(const SDL_MouseButtonEvent& b) {
     if (!context_) return false;
     ContextMenu& m = *context_;
@@ -1476,8 +1487,7 @@ bool PluginsFeature::context_mouse_down(const SDL_MouseButtonEvent& b) {
         return false;  // (the click is the rest's: a right click elsewhere opens another)
     }
     if (b.button == SDL_BUTTON_LEFT && frame_.font_ready()) {
-        const int row = (wy - m.rect.y - frame_.look().pad_y) / frame_.font().cell_h();
-        if (row >= 0 && row < static_cast<int>(m.items.size()) && !m.items[static_cast<size_t>(row)].label.empty()) {
+        if (const int row = context_row(wy); row >= 0) {
             std::function<void()> run = std::move(m.items[static_cast<size_t>(row)].run);
             context_close();
             if (run) run();
@@ -1491,8 +1501,7 @@ bool PluginsFeature::context_mouse_motion(const SDL_MouseMotionEvent& e) {
     ContextMenu& m = *context_;
     const int wx = static_cast<int>(e.x * frame_.density()), wy = static_cast<int>(e.y * frame_.density());
     if (wx < m.rect.x || wx >= m.rect.x + m.rect.w || wy < m.rect.y || wy >= m.rect.y + m.rect.h) return false;
-    const int row = (wy - m.rect.y - frame_.look().pad_y) / frame_.font().cell_h();
-    if (row >= 0 && row < static_cast<int>(m.items.size()) && !m.items[static_cast<size_t>(row)].label.empty() && static_cast<u32>(row) != m.sel) {
+    if (const int row = context_row(wy); row >= 0 && static_cast<u32>(row) != m.sel) {
         m.sel = static_cast<u32>(row);
         status_.redraw();
     }

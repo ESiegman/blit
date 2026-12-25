@@ -535,8 +535,10 @@ MATLAB Coder's messages, each linked to its line, and the files it wrote.
 Its message's **Copy into a firmware** asks for the firmware project and
 copies the C and headers into `<function>_coder/` there (with MATLAB's
 `tmwtypes.h` where the code includes it); a `CMakeLists.txt` there (as
-STM32CubeMX writes) gets the sources and include folder added to the
-project's target.
+STM32CubeMX writes) gets the sources and include folder added to the target
+it makes, asked for when there are several (of an ESP-IDF project, choose
+`main/`). A `CMakeLists.txt` that makes none is left as it is, and blit says
+what to add to the build.
 
 A run that stops on a function of a product that is not installed
 ("'rigidBodyTree' requires Robotics System Toolbox.") says so with an

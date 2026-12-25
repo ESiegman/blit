@@ -124,6 +124,7 @@ bool read_text(std::string_view b, NumArray* out, std::string* why) {
     NumArray a;
     u64 rows = 0, cols = 0;
     bool ragged = false;
+    if (b.starts_with("\xEF\xBB\xBF")) b.remove_prefix(3);  // (a byte order mark, as Excel writes: not part of the first number)
     for (size_t at = 0; at < b.size();) {
         size_t nl = b.find('\n', at);
         if (nl == std::string_view::npos) nl = b.size();
@@ -229,10 +230,10 @@ u64 ulps_apart(double a, double b, u32 size) {
         const i64 x = key(static_cast<float>(a)), y = key(static_cast<float>(b));
         return static_cast<u64>(x > y ? x - y : y - x);
     }
-    auto key = [](double f) -> long double { const i64 i = std::bit_cast<i64>(f); return i < 0 ? -static_cast<long double>(i & 0x7fffffffffffffffLL) : static_cast<long double>(i); };
-    const long double x = key(a), y = key(b);
-    const long double d = x > y ? x - y : y - x;
-    return d > 1.8e19L ? ~u64{0} : static_cast<u64>(d);
+    // (Unsigned, both zeros at the middle: the difference is exact, and fits.)
+    auto key = [](double f) -> u64 { const u64 i = std::bit_cast<u64>(f), half = u64{1} << 63; return i & half ? half - (i & ~half) : half + i; };
+    const u64 x = key(a), y = key(b);
+    return x > y ? x - y : y - x;
 }
 
 }  // namespace

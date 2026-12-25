@@ -54,7 +54,7 @@ int main() {
     check("codegen args from its inputs", codegen_default_args("% FIR\nfunction [y, z] = fir(x, h, varargin)\n"), "{0, 0}");
     check("codegen args: none", codegen_default_args("function y = f()\n"), "{}");
     check("copied", std::to_string(codegen_copied("fir.c")) + std::to_string(codegen_copied("rtwtypes.h")) + std::to_string(codegen_copied("_coder_fir_api.c")) + std::to_string(codegen_copied("fir_mex.c")) + std::to_string(codegen_copied("buildInfo.mat")), "11000");
-    check("cmake", std::to_string(codegen_cmake_block("fir_coder").find("target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${FIR_CODER_SOURCES})") != std::string::npos), "1");
+    check("cmake", std::to_string(codegen_cmake_block("fir_coder", "blinky").find("target_sources(blinky PRIVATE ${FIR_CODER_SOURCES})") != std::string::npos), "1");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("mltbx: all passed\n");
     return failed ? 1 : 0;

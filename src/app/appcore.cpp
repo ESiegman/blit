@@ -1734,6 +1734,8 @@ struct App::Lent final : AppCore {
     CrashOptions crash_options(const BuildTask* config) override { return app.crash_decode().options_of(config); }
     const BuildTask* board_config_on(const SerialPortId& id) override { return app.builds().board_config_on(id); }
     void term_send(const Doc& d, std::string_view bytes) override { app.terms().send(d, bytes); }
+    void term_send_file(const Doc& d, std::string_view bytes) override { app.terms().send_file(d, bytes); }
+    size_t term_file_stop(const Doc& d) override { return app.terms().file_stop(d); }
     void term_sync() override { app.term_sync(); }
     void tab_show_docked(u64 id, bool keys) override {
         Pane* p = nullptr;

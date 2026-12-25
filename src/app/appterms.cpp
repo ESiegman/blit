@@ -221,14 +221,21 @@ void TermsFeature::send(const Doc& d, std::string_view bytes) {
 // or typed there goes to hardware (Status::hardware_armed).
 bool TermsFeature::hardware_tab(const TermView& v) { return TermTabs::serial(v) || TermTabs::link(v) || TermTabs::stream(v); }
 
-i64 TermsFeature::pid(u64 doc) {
-    const Doc* d = docs_.find_doc(doc);
-    return d && d->term ? TermTabs::pid(*d->term) : 0;
+void TermsFeature::send_file(const Doc& d, std::string_view bytes) {
+    if (d.term && status_.hardware_armed("send a file to the serial port")) TermTabs::send_file(*d.term, bytes);
 }
 
-std::string TermsFeature::tty(u64 doc) {
-    const Doc* d = docs_.find_doc(doc);
-    return d && d->term ? TermTabs::tty(*d->term) : std::string();
+size_t TermsFeature::file_stop(const Doc& d) { return d.term ? TermTabs::file_stop(*d.term) : 0; }
+
+// (One in the hidden terminals' split too, as with stop: its program runs all the same.)
+i64 TermsFeature::pid(u64 doc_id) {
+    const Doc* d = doc(doc_id);
+    return d ? TermTabs::pid(*d->term) : 0;
+}
+
+std::string TermsFeature::tty(u64 doc_id) {
+    const Doc* d = doc(doc_id);
+    return d ? TermTabs::tty(*d->term) : std::string();
 }
 
 // A command's program ended from here (the Run button's Stop): its tab

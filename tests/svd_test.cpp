@@ -50,6 +50,11 @@ int main() {
         std::string why;
         check("read", svd_read(xml, &s, &why) ? "ok" : why, "ok");
         check("a UART's DR: not read unasked", clears(s, "USART2"), "SR DR! BRR ");
+        const SvdRegister& dr = s.peripherals[0].registers[1];
+        SvdField field;
+        field.name = "DR", field.width = 9;
+        check("a field of it: not written alone, which would read it", dr.name + (svd_writable(dr, &field, &why) ? " yes" : " " + why), "DR reading DR changes it, so not a field of it alone: F2 on the register writes it whole");
+        check("all of it: written", svd_writable(dr, nullptr, &why) ? "yes" : why, "yes");
         check("(and one derived from it)", clears(s, "UART4"), "SR DR! BRR ");
         check("an ADC's DR", clears(s, "ADC1"), "SR DR! ");
         check("the CRC's DR is read", clears(s, "CRC"), "DR ");

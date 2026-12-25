@@ -8169,14 +8169,8 @@ void Debugger::debug_memory_value(const std::string& expr, const std::string& na
         // (A pointer the GPU's debugger prints in an address space: that one.)
         std::string in = space;
         if (std::string rest; w.gpu && in.empty() && w.gpu->pointer_space(result, &in, &rest)) return debug_memory_open(address_of(rest), name, in);
-        // (A pointer's memory is what it points at, not the slot it is kept
-        // in, which is what lldb-dap's memory reference names.)
-        u64 a = in.empty() ? pointer_value(result) : 0;
-        if (!a && in.empty()) a = address_of(m.body()["memoryReference"].str());
-        if (!a) a = address_of(result);
-        const size_t x = result.find("0x");
-        if (!a && x != std::string_view::npos) a = address_of(result.substr(x));
-        if (!a && (in.empty() || x == std::string_view::npos)) return host_.notify(expr + " is no address");
+        const u64 a = memory_named(result, in.empty() ? m.body()["memoryReference"].str() : std::string_view());
+        if (!a && (in.empty() || result.find("0x") == std::string_view::npos)) return host_.notify(expr + " is no address");
         debug_memory_open(a, name, in);
     });
 }
@@ -8245,9 +8239,7 @@ void Debugger::debug_memory_as(bool picture) {
                 if (w.asking) --w.asking;
                 if (!m.success) return host_.notify(expr + ": " + why_not(m.message));
                 const std::string_view result = m.body()["result"].str();
-                u64 a = address_of(m.body()["memoryReference"].str());
-                if (!a) a = address_of(result);
-                if (const size_t x = result.find("0x"); !a && x != std::string_view::npos) a = address_of(result.substr(x));
+                const u64 a = memory_named(result, m.body()["memoryReference"].str());
                 if (!a) return host_.notify(expr + " is no address");
                 debug_memory_read_whole(a, shape, expr, picture);
             });
@@ -8528,9 +8520,7 @@ void Debugger::debug_disasm_at() {
             if (w.asking) --w.asking;
             if (!m.success) return host_.notify(e + ": " + why_not(m.message));
             const std::string_view result = m.body()["result"].str();
-            u64 a = address_of(m.body()["memoryReference"].str());
-            if (!a) a = address_of(result);
-            if (const size_t x = result.find("0x"); !a && x != std::string_view::npos) a = address_of(result.substr(x));
+            const u64 a = memory_named(result, m.body()["memoryReference"].str());
             if (!a) return host_.notify(e + " is no address");
             w.disasm_at = a & ~u64{1};  // (a Thumb function's address has its low bit set)
             host_.tab(w.disasm_doc, "Disassembly", false);
@@ -11382,7 +11372,7 @@ void Debugger::debug_live_take() {
         }
     }
     if (!samples.empty()) debug_live_sampled(samples);
-    bool changed = false;
+    bool changed = false, probed = false;
     for (State::LiveVar& l : u.live) {
         if (!l.resolved) continue;
         std::string bytes;
@@ -11390,8 +11380,12 @@ void Debugger::debug_live_take() {
             if (l.addr >= a && l.addr + l.size <= a + b.size()) bytes = b.substr(static_cast<size_t>(l.addr - a), l.size);
         l.changed = !l.bytes.empty() && !bytes.empty() && bytes != l.bytes;
         if (bytes != l.bytes) changed = true;
+        if (l.probe && !bytes.empty() && bytes != l.bytes) probed = true;
         if (!bytes.empty()) l.bytes = std::move(bytes);
     }
+    // (A probe's note is of these bytes: a scalar's is drawn again by its
+    // sample, an array's or a struct's has none.)
+    if (probed) ++u.probe_gen, host_.redraw();
     debug_probe_sample(reads);
     if (why != u.live_why && (u.live_why.empty() || !u.live_poller->got.empty() || !why.empty())) u.live_why = why, changed = true;
     if (changed && front) debug_live_refill(), host_.redraw();

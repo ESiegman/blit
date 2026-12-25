@@ -106,6 +106,9 @@ def test_a_menu_by_use(t):
     menu = "frame;rclick:@1,2;"
     written = "menu editor: >Paste | Select all | - | Add or remove a breakpoint"
     t.check("as written", last(t, menu + "contextdump"), written)
+    # The padding above its first item is no item: a click there runs none.
+    # (Its corner is where the right click was.)
+    t.check("a click on its top edge: nothing run, still open", last(t, menu + "frame;click:@1,2;frame;contextdump"), written)
     for _ in range(2):
         lines(t, menu + "contextpick:Add or remove a breakpoint")
     t.check("picked twice: still", last(t, menu + "contextdump"), written)

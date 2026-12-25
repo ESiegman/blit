@@ -188,7 +188,17 @@ static void screens() {
     check("a last line with no end stays with the prompt", shown(e, tail), "$ p|b$");
 }
 
+// A piece of the rows as it is copied: a line the width wrapped is one.
+static void parts() {
+    Term t(10, 5, 100);
+    t.feed("make -j8 all test\r\nok\r\n");
+    check("a wrapped line, copied whole", term_part_text(t, 0, 0, 2, 2), "make -j8 all test\nok");
+    check("part of it, over the wrap", term_part_text(t, 0, 5, 1, 4), "-j8 all t");
+    check("one row", term_part_text(t, 2, 0, 2, 1), "o");
+}
+
 int main() {
+    parts();
     words();
     marks();
     folding();

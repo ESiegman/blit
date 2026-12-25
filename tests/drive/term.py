@@ -243,6 +243,53 @@ def test_the_mouse(t):
     )
 
 
+def test_reading_while_it_prints(t):
+    # Output that comes while its history is read, or text in it is
+    # selected: both stay on their lines. What is copied is the lines as the
+    # program wrote them: one the width wrapped is one line, and a drag to
+    # the left has the cell it started on.
+    k = setup(t)
+    fill = "term;frame;termwait:$;text:%s;key:Return;termwait:row 40;termlast:$;"
+    t.write("work/more.sh", "i=1; while [ $i -le 40 ]; do echo row $i; i=$((i + 1)); done\n(while [ ! -f go ]; do sleep 0.05; done; echo new 1; echo new 2; echo new 3) &\n")
+    go = "lua:io.open('%s', 'w'):close();termwait:new 3;frame;" % t.path("work/go")
+    rows = lambda l: [r for r in l.split("|") if r.startswith("row")]
+    got = lines(t, fill % "sh more.sh" + "mouse:300,300;wheel:3;frame;termrowsdump;termdump;" + go + "termrowsdump;termdump")
+    t.check("scrolled back: the same rows after three more lines", (len(rows(got[-4])) > 5, rows(got[-2])), (True, rows(got[-4])))
+    back = [int(re.search(r" back (\d+)", l).group(1)) for l in (got[-3], got[-1])]
+    t.check("three lines further from the end", back[1] - back[0], 3)
+    os.remove(t.path("work/go"))
+    o = origin(t)
+    # (Its columns and rows in points: found from where a program is told the mouse is.)
+    at = lambda col, row: "%d,%d" % ((col * 100) // 12 + 4, (row * 100) // 4 - 12)
+    copy = "key:%s;text:cat -v <<E;key:Return;termwait:>;key:%s;termlast:>;termtext" % (k["copy"], k["paste"])
+    sel = "termmarks"
+    got = lines(t, pts(o, fill % "sh more.sh" + "click:%s;drag:%s;release;%s;" % (at(0, 5), at(5, 5), sel) + go + sel))
+    where = [int(re.search(r"selected (-?\d+)-", l).group(1)) for l in got[-2:]]
+    t.check("a selection goes up with its line", where[1] - where[0], -3)
+
+
+def test_what_is_copied(t):
+    k = setup(t)
+    word = "".join(chr(97 + i % 26) for i in range(100))
+    say = "term;frame;termwait:$;text:printf '\\033[2J\\033[H%s\\nend\\n';key:Return;termwait:end;termlast:$;" % word
+    put = ";text:cat > out;key:Return;key:%s;key:Return;key:ctrl+d;text:echo do''ne;key:Return;termwait:done" % k["paste"]
+    paste = "lua:blit.opt.terminal.paste_confirm = false;"
+    out = lambda: open(t.path("work/out")).read().split("\n")[0]
+    # (All of the wrapped line, with copy mode's keys: its first row to its second's end.)
+    run(t, paste + say + "key:ctrl+\\;key:ctrl+n;text:g;text:g;text:v;text:j;text:$;text:y;text:i" + put)
+    t.check("a line the width wrapped: copied as one", out(), word)
+    o = origin(t)
+    run(t, pts(o, paste + say + "click:100,40;drag:40,40;release;key:%s" % k["copy"] + put))
+    left = out()
+    run(t, pts(o, paste + say + "click:40,40;drag:100,40;release;key:%s" % k["copy"] + put))
+    t.check("dragged to the left: the same cells as to the right", (left, len(left) > 3), (out(), True))
+    # Lines that end in CR LF, pasted: one Return each.
+    t.write("work/crlf.sh", "printf '\\033]52;c;%s\\007'\n" % base64.b64encode(b"one\r\ntwo\rthree\nfour").decode())
+    raw = "text:stty -icanon -icrnl -echo && echo rea''dy && cat -v;key:Return;termwait:ready;"
+    got = run(t, paste + "term;frame;termwait:$;" + "text:sh crlf.sh;key:Return;termlast:$;" + raw + "key:%s;termwait:four;termdump" % k["paste"])
+    t.check("CR LF pasted is one Return", got.split("ready|")[1].split(" @")[0], "one^Mtwo^Mthree^Mfour")
+
+
 def test_every_key(t):
     # The keyboard protocol, for a program that asks for it (cat -v shows what
     # it is told). (Each run waits for its last key's report, then reads the row.)
@@ -1099,10 +1146,16 @@ def test_the_python_console_reloads(t):
     script = lambda last: "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join(
         "text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, (">>>", "one 1", ">>>", last))) + ";termtext"
     got = py(t, script("two 2"))
-    t.check("changed on disk: imported again", any("two 2" in l for l in got), True)
+    t.check("changed on disk: imported again", any("|two 2|" in l for l in got), True)
+    # (Edited by the very statement after its import: seen at the next.)
+    t.write("ar/mod.py", "def f():\n    return 1\n")
+    steps = ["mod = [__import__('mod'), open('mod.py', 'w').write('def f():\\n    return 22\\n'), print('writ' + 'ten')][0]", 'print("now", mod.f())']
+    got = py(t, "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join("text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, ("written", "now 22"))) + ";termtext")
+    t.check("edited right after its import: imported again too", any("|now 22|" in l for l in got), True)
+    steps = ["import mod", 'print("one", mod.f())', "open('mod.py', 'w').write('def f():\\n    return 2\\n')", 'print("two", mod.f())']
     t.write("ar/mod.py", "def f():\n    return 1\n")
     got = py(t, "lua:blit.opt.python.autoreload = false;" + script("two 1"))
-    t.check("python.autoreload off: as it was", any("two 1" in l for l in got), True)
+    t.check("python.autoreload off: as it was", any("|two 1|" in l for l in got), True)
 
 
 def test_a_matlab_errors_place(t):

@@ -162,9 +162,11 @@ void MatlabStream::feed(std::string_view bytes, std::vector<MatlabSaid>* out) {
         }
         // (A mark written in the middle of a line, a figure's drawn from a
         // timer while the program had written part of one: the line goes on
-        // after it.)
+        // after it. Any other mark there: a command's output that ended
+        // without a newline, which is a line of its own before it.)
         if (const size_t mark = l.find('\x01'); mark != std::string_view::npos && mark > 0) {
             held_ += l.substr(0, mark);
+            if (l.size() > mark + 1 && l[mark + 1] != 'L') line(std::exchange(held_, {}), out);
             line(l.substr(mark), out);
         } else if (!held_.empty() && !l.starts_with('\x01')) {
             line(std::exchange(held_, {}) + std::string(l), out);
@@ -176,11 +178,19 @@ void MatlabStream::feed(std::string_view bytes, std::vector<MatlabSaid>* out) {
     }
     part_.erase(0, at);
     // What is left: a prompt (MATLAB is waiting), or a line not ended yet.
-    bool stopped = false;
-    if (prompt_of(part_, octave_, &stopped)) {
-        out->push_back({MatlabSaid::kPrompt, {}, {}, 0, stopped});
-        part_.clear();
+    // (Or several, one after another: Ctrl+C, and then a line that prints
+    // nothing. Each now: one kept back would seem the end of what is asked next.)
+    std::vector<MatlabSaid> prompts;
+    for (std::string_view rest = part_; !rest.empty();) {
+        const size_t end = std::min(rest.find("> "), rest.size() - 1) + 1;  // (as far as this one's "> ")
+        const std::string_view one = rest.substr(0, std::min(end + 1, rest.size()));
+        bool stopped = false;
+        if (!prompt_of(one, octave_, &stopped)) return;
+        prompts.push_back({MatlabSaid::kPrompt, {}, {}, 0, stopped});
+        rest.remove_prefix(one.size());
     }
+    out->insert(out->end(), prompts.begin(), prompts.end());
+    part_.clear();
 }
 
 std::string matlab_quote(std::string_view s) {

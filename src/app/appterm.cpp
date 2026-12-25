@@ -217,7 +217,7 @@ void App::term_sync() {
                 if (AppWindow* w = p->win ? window_of(p->win) : nullptr) w->dirty = true;
             }
             if (!n.notes.empty() || !n.printed.empty() || !n.notices.empty() || !n.found.empty() || n.found_new || !n.results.empty() || n.outcome ||
-                n.progress || n.steps || n.ended || (!n.title.empty() && n.title != d.title))
+                n.progress || n.steps || (n.ended && !d.term_closed) || (!n.title.empty() && n.title != d.title))
                 shown = true;
             // A program's notifications: the system's, while blit is behind
             // another window (terminal.notify), else the bottom line.
@@ -561,7 +561,21 @@ def _blit_autoreload():
                 except Exception as e:
                     sys.stderr.write("autoreload of %s: %s: %s\n" % (name, type(e).__name__, e))
 
+    # (A module's time as it is run, so that an edit made right after its
+    # import is one at the next statement.)
+    def ran(code):
+        f = getattr(code, "co_filename", "")
+        if getattr(code, "co_name", "") != "<module>" or not f.endswith(".py"):
+            return
+        try:
+            f = os.path.abspath(f)
+            seen[f] = os.stat(f).st_mtime_ns
+        except OSError:
+            pass
+
     def hook(event, args):
+        if event == "exec" and args:
+            return ran(args[0])
         if event != "compile" or busy[0] or len(args) < 2 or not isinstance(args[1], str):
             return
         if not (args[1].startswith("<python-input-") or (basic and args[1] == "<stdin>")):

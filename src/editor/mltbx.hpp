@@ -55,7 +55,7 @@ std::string codegen_default_args(std::string_view source);
 // firmware project: its C and headers, not a MEX's or its examples'.
 bool codegen_copied(std::string_view name);
 // What a firmware's CMakeLists.txt is given for the copied folder ("fir_coder"):
-// its .c files and headers in the project's target (CubeMX's is named for the project).
-std::string codegen_cmake_block(std::string_view folder);
+// its .c files and headers in `target`, one the file has (cmake_targets).
+std::string codegen_cmake_block(std::string_view folder, std::string_view target);
 
 }  // namespace blit

@@ -1276,6 +1276,7 @@ Stop reaching a port on another machine… -- Ends a port forward to another mac
 Stop recording -- Ends the recording and shows the profile.
 Stop recording the PPK2 -- Ends the current recording and keeps what it has.
 Stop rerunning a task when files change… -- Ends the reruns of a task on file changes.
+Stop sending the file to the serial port -- Gives up the file being sent to the serial port; what has not gone is not sent.
 Stop sharing, or leave the shared session -- Ends the shared session at the host, or leaves it as a guest.
 Stop the CAN replay -- Stops sending the CAN log's frames.
 Stop the MPI run -- Stops the MPI program blit is running; what it recorded so far is kept.
