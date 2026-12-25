@@ -481,7 +481,7 @@ def test_json_tree(t):
             ['JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|    ▾ b: {…} 1 key|>        c: 1|  ▾ d.e: {…} 1 key|      f[0]: 2',
              'JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|>    ▸ b: {…} 1 key|  ▾ d.e: {…} 1 key|      f[0]: 2',
              'JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|>    ▾ b: {…} 1 key|        c: 1|  ▾ d.e: {…} 1 key|      f[0]: 2'])
-    got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;key:ctrl+End;key:Up;key:Return;resultsdump;key:Down;key:z;key:c;resultsdump", deep)
+    got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;key:Down;key:Down;key:Down;key:Down;key:Return;resultsdump;key:Down;key:z;key:c;resultsdump", deep)
     t.check("and with dots and brackets in the keys", tree(got)[0], 'JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|    ▾ b: {…} 1 key|        c: 1|>  ▸ d.e: {…} 1 key')
     got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;key:Down;key:Down;key:Down;key:z;key:shift+M;resultsdump", deep)
     t.check("zM from a value: the cursor on the nearest line left", tree(got), ['JSON: deep.json: ▾ deep.json: {…} 2 keys|>  ▸ a: {…} 1 key|  ▸ d.e: {…} 1 key'])

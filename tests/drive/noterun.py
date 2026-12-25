@@ -391,7 +391,7 @@ def test_no_compiler(t):
     p = setup(t, "```cpp\nint x = 1;\n```\n```output run:00000000\n1\n```\n\n```sh\necho on\n```\n")
     out = run(t, at(2) + ";command:Run the cell and stay;noterunwait;" + at(10) + ";command:Run the cell and stay;" + DUMP + ";noterundump:marks", p, env={"CXX": "no-such-compiler"})
     whole = read(p)
-    t.check("named beside the cell, what it gave before kept", ([l for l in out if l.startswith("1: ")], "```output run:00000000\n1\n```\n" in whole), (["1: no-such-compiler is not installed on this machine"], True))
+    t.check("named beside the cell, what it gave before kept", ([l for l in out if l.startswith("1: ")], "```output run:00000000\n1\n```\n" in whole), (["1: no-such-compiler is not installed on " + t.machine], True))
     t.check("the shell's", cell(whole, "sh", 0), "```output run:X\non\n```\n")
 
 

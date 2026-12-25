@@ -331,8 +331,9 @@ void read(const FlowFiles& files, FlowRun* r) {
             if (f.path.ends_with("/outputs/" + manifest) && (!out || f.when > out->when)) out = &f;
         return out;
     };
-    if (!root.exists())  // (being written as it is read)
-        if (const SimDump* f = newest_step()) root = parsed(f->path);
+    i64 begun = files.when(manifest);
+    if (!root.exists())  // (being written as it is read: what was written with the newest step's own is this run's too)
+        if (const SimDump* f = newest_step()) root = parsed(f->path), begun = std::min(begun, f->when);
     if (!root.exists()) return;
     const std::vector<Node> nodes = nodes_of(root);
     r->process = value_of(root["fpga"]["device"]).str();
@@ -344,7 +345,6 @@ void read(const FlowFiles& files, FlowRun* r) {
     const auto status_in = [](json::Value doc, const Node& n) { return doc["record"]["status"]["node"][n.step][n.index]["value"].str(); };
     const auto is_over = [](std::string_view s) { return s == "success" || s == "error" || s == "timeout" || s == "skipped"; };
     std::vector<json::Value> said(nodes.size(), root);
-    const i64 begun = files.when(manifest);
     for (size_t i = nodes.size(); i-- > 0;) {
         const std::string own = nodes[i].dir() + "outputs/" + manifest;
         if (files.when(own) < begun || is_over(status_in(said[i], nodes[i]))) continue;

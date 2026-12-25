@@ -78,6 +78,15 @@ CHECK = "command:Check a log, trace or waves against the specification;settle;"
 DONE = "embwait:spec=o: what the checker;settle;frame;"
 
 
+def over(name):
+    """Until this run's own answer is there (the last one's is shown until then)."""
+    return "settle;embwait:spec=%s does not fit;%s" % (name, DONE)
+
+
+def again(name):
+    return "key:r;" + over(name)
+
+
 def tab(out):
     """The report's lines, as embdump says them."""
     return [l for l in out if l.startswith("emb: ")][-1][5:].split("|")
@@ -101,7 +110,7 @@ def test_a_log(t):
         steps = t.path("p/runs/%s.steps.toml" % name)
         text = open(steps).read()
         t.write("p/runs/%s.steps.toml" % name, text.replace('run = "%s"' % runs[0], 'run = "%s"' % runs[1]))
-        out = b("key:r;settle;wait:300;" + DONE + "embdump:spec;problemsdump")
+        out = b(again(runs[1]) + "embdump:spec;problemsdump")
         lines = tab(out)
         t.check(front + ": the altered one does not, at the right line", re.search(re.escape(runs[1]) + r" does not fit at line (\d+)", lines[0]).group(1), "6" if front == "bank.als" else "5")
         t.check(front + ": in the Problems list, at the log's line", any(runs[1] in l and "does not fit" in l or "does not fit" in l for l in out if not l.startswith("emb: ")), True)
@@ -130,7 +139,7 @@ def test_waves(t):
     t.check("the good dump fits", "fifo.vcd fits" in lines[0], True)
     play(t, "tlc-wave-altered")
     t.write("p/runs/fifo.steps.toml", open(t.path("p/runs/fifo.steps.toml")).read().replace('"fifo.vcd"', '"fifo-altered.vcd"'))
-    lines = tab(b("key:r;settle;wait:300;" + DONE + "embdump:spec"))
+    lines = tab(b(again("fifo-altered.vcd") + "embdump:spec"))
     m = re.search(r"fifo-altered\.vcd does not fit at ([0-9.]+ ?\w+)", lines[0])
     t.check("the altered one does not, at a time", m is not None, True)
     out = b(to(lines, r"^ +\d+  .*" + re.escape(m.group(1)) if m else "none") + "key:Return;settle;frame;wavewait;settle;frame;wavedump")
@@ -143,7 +152,7 @@ def test_a_trace(t):
     t.check("the good trace fits", "clerks.json fits" in tab(b(CHECK + DONE + "embdump:spec"))[0], True)
     play(t, "quint-trace-altered")
     t.write("p/runs/clerks-trace.steps.toml", open(t.path("p/runs/clerks-trace.steps.toml")).read().replace("clerks.json", "clerks-altered.json"))
-    lines = tab(b("key:r;settle;wait:300;" + DONE + "embdump:spec"))
+    lines = tab(b(again("clerks-altered.json") + "embdump:spec"))
     t.check("the altered one does not", "clerks-altered.json does not fit" in lines[0], True)
     out = "\n".join(b(to(lines, r'^ +\d+  look\("bob"\)') + "key:Return;settle;frame;tracewait;settle;frame;tracedump;tracedump:status"))
     t.check("Enter shows its span", ("clerks-altered.json" in out, "bob" in out), (True, True))
@@ -159,7 +168,7 @@ def test_which_run(t):
     out = b("open:%s;open:%s;frame;command:Choose a log, trace or waves to check against the specification…;settle;frame;finddump" % (t.path("p/runs/clerks-altered.log"), t.path("p/bank.qnt")))
     t.check("one steps file for it, and which run asked", any("bank-quint" in l for l in out if l.startswith("pick")), False)
     t.check("the runs there are", [n for n in ("clerks.log", "clerks-altered.log", "Another file") if any(n in l for l in out)], ["clerks.log", "clerks-altered.log", "Another file"])
-    t.check("another run than the file's", "clerks-altered.log does not fit at line 5" in tab(b("text:altered;settle;key:Return;settle;wait:300;" + DONE + "embdump:spec"))[0], True)
+    t.check("another run than the file's", "clerks-altered.log does not fit at line 5" in tab(b("text:altered;settle;key:Return;" + over("clerks-altered.log") + "embdump:spec"))[0], True)
 
 
 def test_steps_begun(t):

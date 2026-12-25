@@ -98,7 +98,7 @@ std::string amount_text(double w, const std::string& unit, bool sign = false) {
     std::string s;
     const double a = std::abs(w);
     auto three = [&](double v, const char* u) {  // (three figures at most)
-        s = std::format("{:.{}f} {}", v, v >= 99.95 ? 0 : v >= 9.995 ? 1 : 2, u);
+        s = (v >= 99.95 ? std::format("{:.0f}", v) : v >= 9.995 ? std::format("{:.1f}", v) : std::format("{:.2f}", v)) + " " + u;
     };
     if (unit == "ns") {
         s = time_text(a);

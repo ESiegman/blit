@@ -49,6 +49,8 @@ def every(d):
     out = {}
     for at, _, files in os.walk(d):
         for name in files:
+            if not name.endswith(".md"):
+                continue  # (blit's own list of recent notes, in "notes" beside it: the same folder where names have no case)
             path = os.path.join(at, name)
             with open(path, "rb") as f:
                 out[os.path.relpath(path, d)] = f.read().decode()

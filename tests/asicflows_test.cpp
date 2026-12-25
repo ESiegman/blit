@@ -359,6 +359,7 @@ static void siliconcompiler(const std::string& samples, const std::string& root)
     check("still going", std::string(going.over ? "over" : "going") + ", " + flow_run_words(going), "going, at 9 floorplan.pin_placement");
     check("what is over so far", line(going, "8"), "OpenROAD floorplan.power_grid, done in 2.8 s: ");
     put(job + "mac.pkg.json", "{\"cut");
+    fs::last_write_time(job + "mac.pkg.json", fs::last_write_time(job + "floorplan.power_grid/0/outputs/mac.pkg.json") + std::chrono::seconds(2));
     check("its manifest half written", flow_run_words(run("dense")), "at 9 floorplan.pin_placement");
 }
 
