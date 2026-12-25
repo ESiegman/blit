@@ -48,6 +48,11 @@ namespace blit {
 bool folder_trusted(const std::string& root);
 // Trusted from now on (its scripts once they are approved, below).
 void folder_trust(const std::string& root);
+// The trusted folders that a folder is trusted by or has in it: itself,
+// those it is inside, those inside it. And all of those not trusted any
+// more, with what was approved of their scripts (false, and why: they still are).
+std::vector<std::string> folder_trust_covers(const std::string& root);
+bool folder_untrust(const std::string& root, std::string* why);
 // A folder's path as trust knows it: with no "." or ".." in it (on this
 // machine as the file system has it, past links), and no slash at its end.
 std::string trust_key(const std::string& path);

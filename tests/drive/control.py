@@ -117,6 +117,31 @@ def test_trust(t):
     t.check("trust.projects off: every folder's run", out[-1:], ["blit: 2"])
 
 
+def test_no_longer_trusted(t):
+    # "Stop trusting this folder": what its init.lua set goes at once, and it
+    # is held back from then on, until it is trusted again.
+    real = {"BLIT_TRUST_PROJECTS": None}
+    t.write("proj/a.txt", "x\n")
+    t.write("proj/.blit/init.lua", "blit.opt.editor.tab_width = 3\nblit.command('Mine', function() print('mine ran') end, { title = 'Mine' })\n")
+    show = "lua:print(blit.opt.editor.tab_width)"
+    go = "workdir:%s;frame;settle;" % t.path("proj")
+    stop = "command:Stop trusting this folder;settle;frame;settle;"
+    f = t.path("proj/a.txt")
+    out = t.once(go + stop + "toastdump", f, env=real)
+    t.check("one that is not", "~/proj is not trusted" in "\n".join(out).replace(t.dir, "~"), True)
+    out = t.once(go + "toastclick;settle;%s;command:Mine;settle;" % show + stop + show + ";command:Mine;settle;asked", f, env=real)
+    t.check("what it set is gone, and its commands", [l for l in out if l in ("blit: 3", "blit: 4", "blit: mine ran")], ["blit: 3", "blit: mine ran", "blit: 4"])
+    t.check("said", any("Stopped trusting" in l for l in out), True)
+    out = t.once(go + show + ";toastdump", f, env=real)
+    t.check("and remembered: offered as a folder never trusted is", (out[-2:-1], "[Trust\u2026]" in out[-1]), (["blit: 4"], True))
+    # Trusted because the folder it is in is: asked first, that one named.
+    os.makedirs(t.path("cache"), exist_ok=True)
+    t.once("workdir:%s;frame;settle;command:Trust this folder;settle" % t.dir, f, env=real)
+    out = t.once(go + show + ";" + stop + "asked;" + show, f, env=real)
+    box = "\n".join(out).replace(t.dir, "~")
+    t.check("inside a trusted folder: that one is named in the question", "It is trusted together with these, which stop being trusted too:\n\n  ~\n" in box, True)
+
+
 def test_trust_each_script(t):
     # Each script of a trusted folder is as it was shown: a local.lua that
     # comes later waits; one saved in blit is trusted, that one alone.

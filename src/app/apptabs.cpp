@@ -383,7 +383,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
         box.buttons = buttons;
         int hit = 0;
 #if BLIT_DEV
-        if (!win_) hit = answer_save_ ? 1 : 2;  // scripted runs have nobody to ask
+        if (!win_) hit = answer_cancel_ ? 0 : answer_save_ ? 1 : 2;  // scripted runs have nobody to ask
         else
 #endif
         SDL_ShowMessageBox(&box, &hit);
@@ -403,7 +403,7 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
             }
             if (i < pane_->docs.size() && (remote().hold_close(*pane_->docs[i]) || script_docs().hold_close(*pane_->docs[i]))) return false;  // (to another machine, or by a script: it closes once that is written)
             if (pane_->doc->ed.modified()) {  // it would not save (or asks first: it closes once saved over what is on disk)
-                if (pane_->doc->disk_moved) close_after_ask_ = pane_->doc->id;
+                if (save_would_ask(*pane_->doc)) close_after_ask_ = pane_->doc->id;
                 return false;
             }
         }
@@ -447,6 +447,66 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     if (notebook) markdown().nb_view_close(notebook);
     dirty_ = true;
     return true;
+}
+
+// Whether a tab that was asked to close is still there because it closes
+// later by itself.
+bool App::tab_close_waits(const Doc& d) {
+    return close_after_ask_ == d.id || (close_after_save_ && naming_file() && pane_ && pane_->doc == &d) || remote().closing(d.id) || script_docs().closing(d.id) || dired().applying(d);
+}
+
+// Several tabs closed. Each is asked about as closing it alone would, and
+// Cancel (or a program left running) leaves it and the rest. One that closes
+// later (it is being named, or written to another machine) holds up those
+// after it until it has gone; if that is called off, they stay too.
+void App::tabs_close(std::vector<std::pair<u64, u64>> tabs, u64 keep) {
+    closing_ = std::move(tabs);
+    closing_asked_ = false;
+    closing_keep_ = keep;
+    tabs_close_on();
+}
+
+void App::tabs_close_on() {
+    while (!closing_.empty()) {
+        const auto [split, doc] = closing_.front();
+        Pane* in = nullptr;
+        size_t at = 0;
+        for (const std::unique_ptr<Pane>& p : panes_)
+            for (size_t i = 0; p->id == split && i < p->docs.size(); ++i)
+                if (p->docs[i]->id == doc) in = p.get(), at = i;
+        if (in && closing_asked_) {
+            if (!tab_close_waits(*in->docs[at])) closing_.clear(), closing_asked_ = false;  // (called off)
+            return;
+        }
+        if (in) {
+            focus_pane(in);
+            closing_asked_ = true;
+            if (!tab_close(at)) continue;  // (looked at again: it waits, or it stays)
+        }
+        if (!closing_.empty()) closing_.erase(closing_.begin());
+        closing_asked_ = false;
+    }
+    Pane* where = nullptr;
+    size_t at = 0;
+    if (const u64 keep = std::exchange(closing_keep_, 0); keep && find_doc(keep, &where, &at)) {
+        focus_pane(where);
+        tab_show(at);
+    }
+}
+
+void App::tabs_close_others() {
+    std::vector<std::pair<u64, u64>> tabs;
+    for (const std::shared_ptr<Doc>& d : pane_->docs)
+        if (d.get() != pane_->doc) tabs.emplace_back(pane_->id, d->id);
+    tabs_close(std::move(tabs), pane_->doc->id);
+}
+
+void App::tabs_close_all() {
+    std::vector<std::pair<u64, u64>> tabs;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (p->win == pane_->win && !p->floating && p.get() != dock_pane() && p.get() != ref_pane())
+            for (const std::shared_ptr<Doc>& d : p->docs) tabs.emplace_back(p->id, d->id);
+    tabs_close(std::move(tabs), 0);
 }
 
 // A file or folder was renamed (in the side panel): open files under the
@@ -498,7 +558,10 @@ bool App::tabs_key(const SDL_KeyboardEvent& k) {
         return true;
     }
     switch (k.key) {
-        case SDLK_T: tab_new(); return true;
+        case SDLK_T:
+            if (shift) break;  // (a command's: "Reopen the closed tab")
+            tab_new();
+            return true;
         case SDLK_W: tab_close(pane_->tab); return true;
         case SDLK_F4:  // (where Vim may have Ctrl+W: closing a tab as browsers do too)
             if (!kCtrlShared || shift) break;
@@ -547,6 +610,9 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
                                  size_t at = 0;
                                  if (find_doc(doc, &where, &at) && where == pane_) tab_close(at);
                              }});
+            if (pane_->docs.size() > 1) items.push_back({"Close the other tabs", command_keys("Close the other tabs"), [this] { tabs_close_others(); }});
+            items.push_back({"Close all tabs", command_keys("Close all tabs"), [this] { tabs_close_all(); }});
+            items.push_back({"Reopen the closed tab", command_keys("Reopen the closed tab"), [this] { tab_reopen(); }});
             plugins().context_open("tab", px, py, std::move(items));
         } else if (b.button == SDL_BUTTON_LEFT) {
             tab_show(i);
@@ -1242,6 +1308,9 @@ BLIT_COMMANDS(Tabs, 600) {
     // (Keys a MacBook has first: it has no Page Up or Page Down.)
     cmds.own("Move the tab left", {key(SDLK_LEFTBRACKET, kP | kA | kS), key(SDLK_PAGEUP, kC | kS)}, [this] { tab_shift(-1); });
     cmds.own("Move the tab right", {key(SDLK_RIGHTBRACKET, kP | kA | kS), key(SDLK_PAGEDOWN, kC | kS)}, [this] { tab_shift(1); });
+    cmds.own("Close the other tabs", {}, [this] { tabs_close_others(); });
+    cmds.own("Close all tabs", {}, [this] { tabs_close_all(); });
+    cmds.own("Reopen the closed tab", {key(SDLK_T, kP | kS)}, [this] { tab_reopen(); });
     cmds.own("New scratch tab", {}, [this] { tab_new(); });
 }
 

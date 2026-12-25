@@ -120,7 +120,7 @@ def test_save_with_sudo_as_any_save(t):
     os.utime(f, (1, 1))
     out = b("command:Save with sudo;settle;frame;finddump")
     t.check("changed on disk: asked, nothing written", ([l for l in out if l.startswith("pick")], open(f).read()),
-            (["pick [] (root.conf changed on disk since it was read here) 2 : >Save over it Compare with disk"], "a = 1 # another program\n"))
+            (["pick [] (root.conf changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk"], "a = 1 # another program\n"))
     b("key:Return;settle;frame")
     t.check("Save over it: written as root", (open(f).read(), os.path.exists(log)), ("a = 1\nb = 2", True))
     t.check("both texts in the local history", b.last("historydump"), "ss")

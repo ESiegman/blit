@@ -1683,7 +1683,9 @@ on; STM32 without Arm's GCC (where its toolchain file looks for it, below)
 or the flasher chosen (dfu-util, probe-rs); ESP-IDF without the IDF (in
 `IDF_PATH`, `~/esp` or `~/.espressif`); MATLAB without MATLAB. Such a
 project is made all the same; a Location of `ssh://host/...` makes it on
-a machine that has them.
+a machine that has them. For those blit knows how to install there
+(Verilator, Icarus Verilog, Arm's GCC, dfu-util, probe-rs), a message has an
+**Install** button, and "Install a missing program…" lists them.
 A Python project's manager is uv where uv is installed, else pip, and the
 Manager row then says so (`uv is not installed on this Mac, so pip is
 used`). On another machine all of this is that machine's: its vcpkg,

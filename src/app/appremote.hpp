@@ -74,6 +74,7 @@ public:
     // over: even if it has changed there since it was read).
     void load(const Doc& d, bool reload);
     void compare(const Doc& d);
+    void revert(const Doc& d);  // (its text there put in the tab, whatever was changed here)
     bool save(Doc& d, bool over = false);  // (false: its encoding cannot hold the text, which is said)
     bool saving(u64 doc) const;       // a save of it is under way
     bool saving_all(const Doc& d) const;  // and nothing but that has changed it
@@ -81,6 +82,7 @@ public:
     // Closing its tab, or quitting, waits for saves in a box that says so
     // (true: it waits; Esc calls the close or quit off).
     bool hold_close(const Doc& d);
+    bool closing(u64 doc) const;  // its tab closes once it is written there
     bool hold_quit(bool asked);
     // Saves made while a machine could not be reached: kept, and made once
     // it is back (asked first if the file changed there meanwhile).

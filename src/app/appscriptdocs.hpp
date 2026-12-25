@@ -32,6 +32,7 @@ public:
     bool saving_all(const Doc& d) const;  // and nothing has been typed in it since
     void closed(u64 doc);
     bool hold_close(const Doc& d);  // a tab, blit, closed: once what is being saved has been (true: it waits)
+    bool closing(u64 doc) const { return hold_ == kHoldClose && hold_doc_ == doc; }  // (its tab closes once it is)
     bool hold_quit(bool asked);
 
     void tick();

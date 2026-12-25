@@ -122,6 +122,10 @@ void RemoteFeature::compare(const Doc& d) {
     if (remote_) remote_->files.compare(d.id, d.ed.path);
 }
 
+void RemoteFeature::revert(const Doc& d) {
+    if (remote_) remote_->files.compare(d.id, d.ed.path, true);
+}
+
 bool RemoteFeature::busy() const { return (remote_ && remote_->files.busy()) || copies_.load() > 0; }
 
 // ---------------------------------------------------------------- saving
@@ -188,6 +192,8 @@ bool RemoteFeature::hold_close(const Doc& d) {
     hold_box(Ui::kHoldClose, d.id);
     return true;
 }
+
+bool RemoteFeature::closing(u64 doc) const { return remote_ && remote_->hold == Ui::kHoldClose && remote_->hold_doc == doc; }
 
 // (asked: what is not saved has been saved, and once the saves are written
 // whatever is still not saved is asked about again; else blit quits then.
@@ -601,7 +607,9 @@ void RemoteFeature::sync() {
         Doc* d = layout_.tab_find(x.doc, &where, &at) ? docs_.find_doc(x.doc) : nullptr;
         if (!d || d->ed.path != x.path) continue;  // closed, or another file now
         if (x.compare) {  // "Compare with disk"
-            if (x.status == 0) session_.disk_compare_show(x.doc, x.bytes);
+            if (x.revert && x.status == 0 && saving(x.doc)) continue;  // (saved since: that is what is there)
+            if (x.revert && x.status == 0) session_.disk_reverted(x.doc, x.bytes, x.modified);
+            else if (x.status == 0) session_.disk_compare_show(x.doc, x.bytes);
             else status_.notify(x.status == 5 ? x.error : "cannot read " + x.path);
             continue;
         }

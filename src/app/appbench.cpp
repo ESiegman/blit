@@ -1065,7 +1065,7 @@ int App::run_bench() {
 //   asked                  print the last question a box would have asked (scripted runs answer yes, or Don't Save)
 //   answer:no              what is asked is answered no from here on (answer:yes: back)
 //   offerclick:N           a click on row N (from 0) of the box a change's mark offers
-//   answer:save            closing a tab or quitting with changes is answered Save from here on (answer:dontsave: back)
+//   answer:save            closing a tab or quitting with changes is answered Save from here on (answer:dontsave: back; answer:cancel: closing a tab, Cancel)
 //   clock; within:MS       start a stopwatch; print whether the main thread got here within MS milliseconds
 //   lap:LABEL              print the milliseconds since the stopwatch started (or the last lap), and start it again
 //   treewait               wait for the side panel's tree to finish reading folders and changing files (20 s at most)
@@ -3351,7 +3351,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "answer") {  // (save or dontsave; keep or end, for jobs on other machines)
             if (arg == "keep" || arg == "end") answer_keep_ = arg == "keep";
             else if (arg == "no" || arg == "yes") answer_no_ = arg == "no";
-            else answer_save_ = arg == "save";
+            else answer_save_ = arg == "save", answer_cancel_ = arg == "cancel";
         } else if (verb == "clangwait") {  // clangwait:TEXT, what the last C and C++ command said (appclang.cpp, appcxxtools.cpp) has TEXT in it (20 s at most), then it
             const auto said = [&] { return clang_tools().dump() + " | " + cxx_tools().cxxtools_dump(); };
             if (!settle_until([&] { return said().find(arg) != std::string::npos; }, 20'000)) std::fprintf(stderr, "clangwait: nothing said with \"%s\" in it\n", arg.c_str());

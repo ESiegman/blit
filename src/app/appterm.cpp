@@ -822,6 +822,32 @@ std::vector<TermView*> App::term_views() const {
     return out;
 }
 
+// A file or folder dropped on a terminal is its path, typed at the prompt as
+// a word of the shell's (a string of Python's in the Python console), with a
+// space after it for the next one. Not to a board's port or stream, a file
+// followed or a program that has ended, nor a name with a line break in it:
+// those open the file, as a drop anywhere else does.
+bool App::term_dropped(const std::string& file, float x, float y) {
+    const int px = static_cast<int>(x * density_), py = static_cast<int>(y * density_);
+    Pane* const p = pane_at(px, py);
+    if (!p || !p->doc || !p->doc->term || py < p->text_y) return false;
+    TermView& v = *p->doc->term;
+    if (TermTabs::ended(v) || TermTabs::follow(v) || TermTabs::stream(v)) return false;
+    if (std::ranges::any_of(file, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; })) return false;
+    std::string word;
+    if (TermTabs::python(v)) {
+        word = "\"";
+        for (const char c : file) word += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
+        word += "\"";
+    } else {
+        word = sh_word(file);
+    }
+    focus_pane(p);
+    terms().tabs().paste_text(v, word + " ");
+    dirty_ = true;
+    return true;
+}
+
 // The terminal tab in front of the pane under a point.
 bool App::term_hit(int px, int py, Pane** pane) {
     u64 line = 0;

@@ -124,6 +124,31 @@ int main() {
     check("so does a long line, as it wraps", yes(trust_box_shows(std::string(3000, ' '))) + yes(trust_box_shows(std::string(5000, ' ') + "shell true")), "yesno");
     check("a Windows file's lines, tabs, and other alphabets", yes(trust_box_shows("break a\r\n\tprint \"\xC3\xA9\"\r\n")), "yes");
     check("what hides or turns text round is not shown", yes(trust_box_shows("a\rb")) + yes(trust_box_shows("a\x1b[8mb")) + yes(trust_box_shows("a\xE2\x80\xAE" "b")) + yes(trust_box_shows(std::string("a\0b", 3))) + yes(trust_box_shows("a\xff")), "nonononono");
+    // ---- no longer trusted
+    {
+        auto listed = [](const std::vector<std::string>& v) {
+            std::string s;
+            for (const std::string& f : v) s += (s.empty() ? "" : " ") + f.substr(f.rfind('/') + 1);
+            return s;
+        };
+        std::string why;
+        const std::string up = tmp + "/up", in = up + "/in", deep = in + "/deep", beside = tmp + "/up2";
+        put(in + "/.blit/init.lua", "x");
+        put(deep + "/f", "");
+        put(beside + "/f", "");
+        for (const std::string& f : {up, deep, beside}) folder_trust(f);
+        folder_scripts_approve(in, folder_scripts(in));
+        check("what a folder is trusted by, and has trusted in it", listed(folder_trust_covers(in)), "up in deep");
+        const bool done = folder_untrust(in, &why);
+        check("no longer trusted: said to be done", yes(done) + why, "yes");
+        check("the folder, the one it is in, the one in it; not one with a name like it", yes(folder_trusted(in)) + yes(folder_trusted(up)) + yes(folder_trusted(deep)) + yes(folder_trusted(beside)), "nononoyes");
+        folder_trust(in);
+        check("trusted again: its scripts wait to be shown", waiting(in), ".blit/init.lua");
+        folder_trust("ssh://box/home/me/p");
+        check("another machine's", yes(folder_untrust("ssh://box/home/me/p/", &why)), "yes");
+        check("and it is not trusted then", yes(folder_trusted("ssh://box/home/me/p")), "no");
+        check("one that was not trusted", listed(folder_trust_covers(a)), "");
+    }
 
     trust_projects_set(false);
     check("trust.projects off: none waits", waiting(c) + yes(folder_scripts_ok(c)), "yes");

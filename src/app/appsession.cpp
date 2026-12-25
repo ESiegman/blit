@@ -1205,6 +1205,7 @@ void App::session_leave(const std::string& was, const std::string& now) {
         }
     }
     pane_ = std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& q) { return q.get() == keep; }) ? keep : panes_.empty() ? nullptr : panes_.front().get();
+    layout_closed_aside();
     dirty_ = true;
 }
 
@@ -1247,6 +1248,7 @@ void App::session_apply(Session& st) {
             p->docs.clear();
             p->doc = nullptr;
         }
+        if (!layout_applying_) layout_closed_aside();
         panes_.clear();
         split_.reset();
         pane_ = nullptr;
@@ -1731,6 +1733,40 @@ void App::trust_here() {
     trust_show(*root);
 }
 
+// No longer trusted: the folder (its work tree), any it was trusted with (a
+// folder it is in) and those trusted inside it. A choice that reaches past
+// this folder is asked about first. What was running by its leave goes: its
+// Lua (blit's own starts again without it), its environment in the language
+// servers and kernels, its Python, git's programs. It is not offered again
+// until blit is started again, or asked for.
+void App::untrust_here() {
+    const std::string* at = panel_root();
+    if (!at || at->empty()) return notify("Open a folder first", kWarn);
+    const std::string root = *at, top = trust_top(root);
+    const std::vector<std::string> all = folder_trust_covers(top);
+    if (all.empty()) return notify(root + " is not trusted" + (cfg_.trust_projects ? "" : ", but trust.projects is off: every folder's own files run"), cfg_.trust_projects ? 0 : kWarn);
+    std::string others;
+    for (const std::string& f : all)
+        if (f != top && f != trust_key(root)) others += "  " + f + "\n";
+    if (!others.empty() && !confirm("Stop trusting " + top + "?\n\nIt is trusted together with these, which stop being trusted too:\n\n" + others, "Stop trusting", "Cancel", false)) return;
+    if (std::string why; !folder_untrust(top, &why)) return notify(top + " is still trusted: " + why, kError);
+    folder_trust_later(top);
+    folder_trust_later(root);
+    project_env_forget(top);
+    project_env_forget(root);
+    if (cfg_.lsp) lsp().lsp_restart();  // (started with its environment, and its compilers to ask)
+    if (cfg_.trust_projects && !project_lua_.empty()) {  // (its settings, and what else its init.lua set up in blit's Lua, until that starts again)
+        project_settings_.clear();
+        project_lua_.clear();
+        script_restart();
+    }
+    build_changed();
+    python().again(true);
+    if (cfg_.git) git_->refresh();
+    if (!cfg_.trust_projects) return notify("Stopped trusting " + top + ", but trust.projects is off: every folder's own files run", kWarn);
+    notify("Stopped trusting " + top + ": none of its own files run from now on (a program already running goes on)");
+}
+
 // .blit/local.lua is the user's own, for this machine: offered to be kept
 // out of git (a line in .blit/.gitignore) when git would commit it.
 void App::local_ignored_check(const std::string& dir) {
@@ -1790,6 +1826,7 @@ BLIT_COMMANDS(Files, 200) {
 
 BLIT_COMMANDS(Session, 1800) {
     cmds.own("Trust this folder", {}, [this] { trust_here(); });
+    cmds.own("Stop trusting this folder", {}, [this] { untrust_here(); });
     cmds.own("Open the project's private settings (.blit/local.lua)", {}, [this] { local_settings_open(); });
 }
 
