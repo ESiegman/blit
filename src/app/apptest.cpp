@@ -222,6 +222,10 @@ def _clean(s):
     return " ".join(str(s).replace("\x1b", " ").replace("\x07", " ").replace("\t", " ").split())[:500]
 
 
+def _id(s):  # (as it is, spaces and all: what blit finds the test by)
+    return str(s).translate({9: " ", 10: " ", 13: " ", 7: " ", 27: " "})
+
+
 def _say(text):
     tr = _config.pluginmanager.get_plugin("terminalreporter") if _config is not None else None
     f = getattr(getattr(tr, "_tw", None), "_file", None) if tr is not None else None
@@ -255,7 +259,7 @@ def pytest_runtest_logreport(report):
         message = lr[2]
     if path:
         path = os.path.abspath(path)
-    _say("\x1b]1337;blit-test;%s\t%s\t%s\t%d\t%.3f\t%s\x07" % (outcome, _clean(report.nodeid), _clean(path), line or 0, report.duration or 0, _clean(message)))
+    _say("\x1b]1337;blit-test;%s\t%s\t%s\t%d\t%.3f\t%s\x07" % (outcome, _id(report.nodeid), _id(path), line or 0, report.duration or 0, _clean(message)))
 )PY";
 
 i64 now_seconds() { return static_cast<i64>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }

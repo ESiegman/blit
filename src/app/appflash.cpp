@@ -516,6 +516,7 @@ struct FlashFeature::FlashUi {
     std::mutex mu;
     std::optional<Prepared> ready;  // (mu)
     bool busy = false;              // an image being found
+    bool builds = false;            // one waits for its build
     // The flash running: its terminal, its board, and what it is remembered
     // as once it has gone well (keep: a write that stays).
     struct Running {
@@ -571,6 +572,11 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
     if (running()) {  // (another would take its terminal, and end the tool in the middle of a write)
         status_.notify("A flash is under way");
+        if (then) then(false);
+        return;
+    }
+    if (flashui_->builds && build_.build_first_busy()) {  // (its go-ahead is another's: F5's session comes after that flash)
+        status_.notify("A flash waits for its build already");
         if (then) then(false);
         return;
     }
@@ -636,6 +642,7 @@ void FlashFeature::prepare_for(BuildTask c, FlashMode mode, bool force, bool mad
     if (at_root != root && fpga && !force && !made && synthesis_failed_.starts_with(root + "\n"))
         return no("Not programmed: " + synthesis_failed_.substr(root.size() + 1) + " failed, so the bitstream there is from before it (\"Flash anyway\" loads it)");
     const auto go = [this, root, c, tool, guessed, mode, force] {
+        flashui_->builds = false;
         if (running()) {  // (one begun while this was being built)
             if (flashui_->may) over(false, "another flash is under way");
             return;
@@ -644,8 +651,10 @@ void FlashFeature::prepare_for(BuildTask c, FlashMode mode, bool force, bool mad
         look(root, c, tool, guessed, mode, force);
     };
     if (made) return go();
+    flashui_->builds = true;
     build_.build_first(std::string(fpga ? "programming " : "flashing ") + who, go, &c, [this](const std::string& why) {
-        if (flashui_->may) over(false, why);
+        flashui_->builds = false;
+        over(false, why);
     });
 }
 

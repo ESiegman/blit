@@ -21,16 +21,16 @@ ROOT = Path(__file__).resolve().parents[2]
 # kept version is read: a regex over its VERSION file's first line, or over
 # a header for those whose version is said there)
 LIBS = [
-    ("harfbuzz", "harfbuzz/harfbuzz", "{v}", r"HarfBuzz (\S+)"),
-    ("lexbor", "lexbor/lexbor", "v{v}", r"lexbor (\S+)"),
-    ("openexr", "AcademySoftwareFoundation/openexr", "v{v}", r"OpenEXR (\S+)"),
-    ("imath", "AcademySoftwareFoundation/Imath", "v{v}", r"Imath (\S+)"),
-    ("tree-sitter", "tree-sitter/tree-sitter", "v{v}", r"tree-sitter (\S+)"),
-    ("hunspell", "hunspell/hunspell", "v{v}", r"Hunspell (\S+)"),
-    ("lua", "lua/lua", "v{v}", r"Lua (\S+)"),
-    ("sqlite", "sqlite/sqlite", "version-{v}", r"SQLite (\S+)"),
-    ("monocypher", "LoupVaillant/Monocypher", "{v}", r"Monocypher (\S+)"),
-    ("vulkan-headers", "KhronosGroup/Vulkan-Headers", "v{v}", r"Vulkan-Headers (\S+)"),
+    ("harfbuzz", "harfbuzz/harfbuzz", "{v}", r"HarfBuzz ([^,\s]+)"),
+    ("lexbor", "lexbor/lexbor", "v{v}", r"lexbor ([^,\s]+)"),
+    ("openexr", "AcademySoftwareFoundation/openexr", "v{v}", r"OpenEXR ([^,\s]+)"),
+    ("imath", "AcademySoftwareFoundation/Imath", "v{v}", r"Imath ([^,\s]+)"),
+    ("tree-sitter", "tree-sitter/tree-sitter", "v{v}", r"tree-sitter ([^,\s]+)"),
+    ("hunspell", "hunspell/hunspell", "v{v}", r"Hunspell ([^,\s]+)"),
+    ("lua", "lua/lua", "v{v}", r"Lua ([^,\s]+)"),
+    ("sqlite", "sqlite/sqlite", "version-{v}", r"SQLite ([^,\s]+)"),
+    ("monocypher", "LoupVaillant/Monocypher", "{v}", r"Monocypher ([^,\s]+)"),
+    ("vulkan-headers", "KhronosGroup/Vulkan-Headers", "v{v}", r"Vulkan-Headers ([^,\s]+)"),
 ]
 # (Those kept by commit, not a release: their advisories asked by commit.)
 COMMITS = [("libfst", "gtkwave/libfst", r"commit ([0-9a-f]{40})"), ("microtex", "NanoMichael/MicroTeX", r"commit ([0-9a-f]{40})"), ("bcdec", "iOrange/bcdec", r"commit ([0-9a-f]{40})")]

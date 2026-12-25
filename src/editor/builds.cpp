@@ -1037,6 +1037,15 @@ void Builds::build_first(const std::string& what, std::function<void()> go, cons
     State& u = *s_;
     const std::string root = host_.root();
     if ((!u.looked || u.root != root) && !is_remote(root) && !(u.looking && is_remote(u.looking_at))) build_settle();
+    // (One waits already, for a build or for what it needs: that one goes on,
+    // and this is not put in its place, whose build may be another's.)
+    if (u.looked && u.root == root && (u.first || u.chain)) {
+        const std::string& waits = u.first ? u.first->what : u.chain->what;
+        const std::string why = waits + " waits for " + (u.first ? u.first->task : "what it needs") + (waits == what ? " already" : ": " + what + " did not start");
+        host_.notify(why);
+        if (no) no(why);
+        return;
+    }
     const BuildTask* const c = config ? config : run_config();
     if (!u.looked || u.root != root || !c || c->needs.empty()) return build_first_now(what, std::move(go), config, std::move(no));
     BuildTask bare = *c, only = *c;
@@ -1065,12 +1074,6 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
     // one there that has not been looked at yet builds nothing first.)
     if ((!u.looked || u.root != root) && !is_remote(root) && !(u.looking && is_remote(u.looking_at))) build_settle();
     if (!u.looked || u.root != root) return go();
-    if (u.first && !u.first->ended && u.running && u.doc == u.first->doc) {  // (one under way: it is this that waits for it now)
-        u.first->what = what;
-        u.first->go = std::move(go);
-        if (const auto before = std::exchange(u.first->no, std::move(no))) before("something else waits for the build now");
-        return;
-    }
     const auto not_begun = [&](const std::string& why, int level = 0) {
         host_.notify(why, level);
         if (no) no(why);
@@ -1115,7 +1118,7 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
             std::string dir = b.cmd.substr(at + 14);
             dir = dir.substr(0, dir.find(' '));
             if (dir.size() > 1 && dir.front() == '\'' && dir.back() == '\'') dir = dir.substr(1, dir.size() - 2);
-            const std::string base = b.cwd.empty() ? u.root : u.root + "/" + b.cwd;
+            const std::string base = folder_in(u.root, b.cwd);
             std::string cache;
             const bool read = fs_read((dir.starts_with('/') ? dir : base + "/" + dir) + "/CMakeCache.txt", &cache, 16u << 20);
             if (!read || cache.find("\nCMAKE_BUILD_TYPE:STRING=\n") != std::string::npos || cache.find("\nCMAKE_BUILD_TYPE:STRING=") == std::string::npos) {
@@ -1126,7 +1129,7 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
     // (What the build itself needs: run in its shell, or started and waited for.)
     if (!task_needs(b).empty()) {
         needs_first(b, what, {}, [this, b, what, go, no](const std::string& first) {
-            const u64 at = build_command(first.empty() && !b.cwd.empty() ? s_->root + "/" + b.cwd : s_->root, with_setup(b, with_vars(first + task_command(b), host_.vars())), b.name, b.problems, &b);
+            const u64 at = build_command(first.empty() ? folder_in(s_->root, b.cwd) : s_->root, with_setup(b, with_vars(first + task_command(b), host_.vars())), b.name, b.problems, &b);
             if (!at) {
                 host_.notify("Cannot run " + b.name + " before " + what);
                 if (no) no("Cannot run " + b.name + " before " + what);
@@ -1138,7 +1141,7 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
         return;
     }
     const std::string cmd = b.system == "CMake" ? cmake_asked(b.cwd.empty() ? u.root : std::string(), with_cmake(b.cmd, type, u.cmake_target, with_gpu_archs(u.root, u.cmake_options), windows_system(remote_system(u.root)))) : b.cmd;
-    const u64 doc = build_command(b.cwd.empty() ? u.root : u.root + "/" + b.cwd, with_setup(b, with_vars(cmd, host_.vars())), b.name, b.problems, &b);
+    const u64 doc = build_command(folder_in(u.root, b.cwd), with_setup(b, with_vars(cmd, host_.vars())), b.name, b.problems, &b);
     if (!doc) return not_begun("Cannot run " + b.name + " before " + what);
     u.last_key = task_key(b);  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
@@ -1147,7 +1150,7 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
 
 bool Builds::build_first_busy() const {
     const State* u = s_.get();
-    return u && (u->chain || (u->first && (u->first->ended || (u->running && u->doc == u->first->doc))));
+    return u && (u->chain || u->first);
 }
 
 // What waited for a build that has ended: run if it went well.
@@ -1314,7 +1317,10 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
     const u64 old = !lasting && u.term && host_.editor_of(u.term) ? u.term : 0;
     const State::Run* prev = u.run_of(old);
     const u64 old_order = prev ? prev->order : 0;  // (its problems' place, which this run's take once it has gone)
-    if (u.first && !u.first->ended && u.first->doc == old) u.first_off("its build was called off");  // (a build that something waited for, ended by this one: it is called off)
+    if (u.first && !u.first->ended && u.first->doc == old) {  // (a build that something waited for, ended by this one: it is called off)
+        host_.notify(title + " runs in place of " + u.first->task + ": " + u.first->what + " did not start");
+        u.first_off("its build was called off");
+    }
     std::vector<BuildProblem> carry;
     if (prev && task && !prev->running && prev->key == task_key(*task) && prev->status >= 0)
         for (const BuildProblem& q : u.problems)
@@ -1322,6 +1328,10 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
     ++u.opening;
     const u64 doc = host_.open_run(near, old, dir, cmd, title, problems, task);
     --u.opening;
+    if (const State::Run* still = doc ? u.run_of(old) : nullptr; still && still->running) {  // (its tab was not there to close: ended all the same)
+        host_.term_stop(old, true);
+        build_forget(old);
+    }
     if (u.chain || !u.watched.empty()) wake();
     u.carry = std::move(carry);
     u.carry_doc = doc;

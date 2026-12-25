@@ -204,8 +204,12 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
                 v.missing = &t.missing;
                 const std::string type(field(j, "type").str());
                 const json::Value command = field(j, "command");
-                if (t.name.empty() || !command.is_string() || command.str().empty()) continue;  // (one of an extension's own, with no command: not blit's to run)
-                const std::string cmd = v.expand(command.str());
+                const json::Value deps = j["dependsOn"];
+                const bool runs = command.is_string() && !command.str().empty();
+                // (One of an extension's own, with no command, is not blit's to run;
+                // one that is only the tasks it depends on is.)
+                if (t.name.empty() || (!runs && !((deps.is_string() || deps.size() > 0) && (type.empty() || type == "shell" || type == "process")))) continue;
+                const std::string cmd = runs ? v.expand(command.str()) : std::string("true");
                 const std::string args = args_of(field(j, "args"), v);
                 const json::Value options = field(j, "options");
                 env_of(options["env"], v, &t.env);
@@ -221,9 +225,12 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
                     else line = "cd " + sh_word(cwd) + " && " + line;
                 }
                 t.cmd = std::move(line);
-                const json::Value deps = j["dependsOn"];
                 if (deps.is_string()) t.before = std::string(deps.str());
-                for (const json::Value d : deps) (t.before.empty() ? t.before : t.needs.emplace_back()) = std::string(d.is_string() ? d.str() : d["task"].str());
+                for (const json::Value d : deps) {
+                    const std::string name(d.is_string() ? d.str() : d["task"].str());
+                    if (!name.empty()) (t.before.empty() ? t.before : t.needs.emplace_back()) = name;
+                    else if (t.missing.empty()) t.missing = "one of the tasks it depends on is an extension's (" + std::string(d["type"].str()) + "), which blit cannot run";
+                }
                 // (One that goes on running, a server or a watching compiler:
                 // what depends on it waits for its matcher's end pattern.)
                 if (field(j, "isBackground").boolean()) {
