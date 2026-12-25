@@ -901,7 +901,7 @@ bool read_otf2_trace(std::string_view anchor, const std::string& stem, const Tra
     if (missing) about->broken += (about->broken.empty() ? "" : "; ") + std::to_string(missing) + " of " + std::to_string(d.locations.size()) + " event files missing";
     about->ranks = rd.ranks();
     out->join(rd.joins());
-    out->finish();
+    if (!out->finish(stop)) return *why = "Stopped", false;
     if (!about->spans && !about->copies && !about->samples && out->length() == 0) return *why = "no events in it", false;
     return true;
 }

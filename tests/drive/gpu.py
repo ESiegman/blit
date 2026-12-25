@@ -260,6 +260,12 @@ def test_the_machine_tabs_gpus(t):
         "     PID  GPU        VRAM   CU  COMMAND",
         "    1783    0    145.0 MB    0  /home/u/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12",
     ])
+    # A card that says how much memory it has, not how much is used: N/A, not 0.
+    with open(fixture(t, "metric.json")) as f:
+        said = f.read().replace('"used_vram": {', '"used_vram": "N/A", "not_asked": {', 1)
+    t.write("bin2/amd-smi", '#!/bin/sh\ncase "$1" in metric) cat "%s";; process) cat "%s";; esac\n' % (t.write("na.json", said), fixture(t, "process.json")), mode=0o755)
+    got = t.once("command:Show the machine;machinewait:2;frame;machinedump:gpu", env={"PATH": t.path("bin2") + os.pathsep + t.env["PATH"]})
+    t.check("what is in use not known: N/A", [l.split("  \u00b7")[0].strip() for l in got[-1].split(" | ") if "VRAM  \u00b7" in l], ["N/A of 20.0 GB VRAM", "25 MB of 512 MB VRAM"])
     got = t.once("command:Show the machine;machinewait:2;frame;machinedump:go:1783", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]})
     t.check("a GPU process's line is its, for K", got[-1], "on 1783")
     sysfs(t, 81, 65 << 30, 192 << 30)

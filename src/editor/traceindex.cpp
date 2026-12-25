@@ -88,7 +88,7 @@ void TraceIndex::counter(u32 track, u64 t, double value) {
     if (track < tracks_.size()) counters_[track].push_back({t, value});
 }
 
-void TraceIndex::finish() {
+bool TraceIndex::finish(std::stop_token stop) {
     u64 lo = std::numeric_limits<u64>::max();
     for (const TraceSpan& s : spans_) lo = std::min(lo, s.t0);
     for (const auto& c : counters_)
@@ -100,10 +100,12 @@ void TraceIndex::finish() {
     end_ = 0;
     for (TraceSpan& s : spans_) s.t0 -= lo, s.t1 -= lo, end_ = std::max(end_, s.t1);
     for (auto& c : counters_) {
+        if (stop.stop_requested()) return false;
         for (auto& [t, v] : c) t -= lo, end_ = std::max(end_, t);
         std::ranges::stable_sort(c, {}, &std::pair<u64, double>::first);
     }
     for (auto& c : instants_) {
+        if (stop.stop_requested()) return false;
         for (auto& [t, n] : c) t -= lo, end_ = std::max(end_, t);
         std::ranges::stable_sort(c, {}, &std::pair<u64, u32>::first);
     }
@@ -125,6 +127,7 @@ void TraceIndex::finish() {
     for (auto& r : rows_) r.clear();
     std::vector<u64> ends;
     for (u32 t = 0; t < tracks_.size(); ++t) {
+        if (stop.stop_requested()) return false;
         const auto first = spans_.begin() + track_first_[t], last = spans_.begin() + track_first_[t + 1];
         if (!std::is_sorted(first, last, before)) std::stable_sort(first, last, before);
         ends.clear();
@@ -147,6 +150,7 @@ void TraceIndex::finish() {
             for (size_t k = 0; k < r.spans.size(); ++k) r.sum[k + 1] = r.sum[k] + (spans_[r.spans[k]].t1 - spans_[r.spans[k]].t0);
         }
     }
+    if (stop.stop_requested()) return false;
     by_corr_.clear();
     for (u32 i = 0; i < spans_.size(); ++i)
         if (spans_[i].corr) by_corr_.emplace(spans_[i].corr, i);
@@ -156,7 +160,7 @@ void TraceIndex::finish() {
     by_name_.resize(spans_.size());
     std::vector<u32> next(name_first_.begin(), name_first_.end() - 1);
     for (u32 i = 0; i < spans_.size(); ++i) by_name_[next[spans_[i].name]++] = i;
-    finished_ = true;
+    return finished_ = true;
 }
 
 const std::vector<u32>& TraceIndex::row(u32 track, u32 r) const {

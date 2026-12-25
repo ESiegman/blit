@@ -110,12 +110,15 @@ public:
     std::string why;
     u64 packets = 0;
     bool zstd = false;
+    std::stop_token stop;
 
     bool trace(std::string_view bytes, int depth = 0) {
         WireReader r(bytes);
         WireField f;
-        while (r.next(&f))
+        while (r.next(&f)) {
+            if (packets % 1024 == 0 && stop.stop_requested()) return false;
             if (f.num == 1 && f.wire == 2) packet(f.bytes, depth);
+        }
         return !r.bad();
     }
 
@@ -388,9 +391,12 @@ bool looks_like_perfetto(std::string_view head) {
     return r.next(&f) && f.num == 1 && f.wire == 2;
 }
 
-bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why) {
+bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop) {
     Perfetto p;
-    if (!p.trace(bytes) && p.events.empty()) return *why = "not a Perfetto trace (its packets could not be read)", false;
+    p.stop = stop;
+    const bool whole = p.trace(bytes);
+    if (stop.stop_requested()) return *why = "Stopped", false;
+    if (!whole && p.events.empty()) return *why = "not a Perfetto trace (its packets could not be read)", false;
     about->kind = "Perfetto trace";
     // The tracks: those described, each under its parent; those only named by events, at the top.
     std::map<u64, u32> made;
@@ -453,7 +459,9 @@ bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* ab
         else if (cat.find("marker") != std::string::npos) ++about->markers;
         else ++spans;
     };
+    u64 seen = 0;
     for (const Ev& e : p.events) {
+        if (++seen % 1024 == 0 && stop.stop_requested()) return *why = "Stopped", false;
         switch (e.type) {
             case 1: open[e.track].push_back(&e); break;
             case 2: {
@@ -473,7 +481,7 @@ bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* ab
         }
     }
     about->spans = spans;
-    out->finish();
+    if (!out->finish(stop)) return *why = "Stopped", false;
     if (p.events.empty()) return *why = p.zstd ? "its packets are zstd-compressed, which blit doesn't read" : "no track events in it", false;
     return true;
 }

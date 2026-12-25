@@ -197,7 +197,7 @@ bool looks_like_strace(std::string_view head) {
     return seen > 0 && good * 2 > seen;
 }
 
-bool read_strace(std::string_view text, const SysClock& clock, TraceIndex* out, TraceAbout* about, std::string* why) {
+bool read_strace(std::string_view text, const SysClock& clock, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop) {
     std::vector<Call> calls;
     std::vector<Mark> marks;
     std::unordered_map<u64, size_t> open;  // a thread's unfinished call
@@ -209,7 +209,7 @@ bool read_strace(std::string_view text, const SysClock& clock, TraceIndex* out, 
         std::string_view line = text.substr(at, nl - at);
         at = nl + 1;
         if (trim(line).empty()) continue;
-        ++lines;
+        if (++lines % 1024 == 0 && stop.stop_requested()) return *why = "Stopped", false;
         u64 tid = 0;
         i64 t = 0;
         bool day = false;
@@ -319,7 +319,7 @@ bool read_strace(std::string_view text, const SysClock& clock, TraceIndex* out, 
         }
     }
     for (const Mark& m : marks) out->instant(tracks[m.tid], static_cast<u64>(m.t), m.name);
-    out->finish();
+    if (!out->finish(stop)) return *why = "Stopped", false;
     about->kind = "strace";
     about->program = order.empty() ? std::string() : name_of(proc(order[0], 0), 0);
     about->spans = spans;
@@ -404,7 +404,7 @@ bool looks_like_fs_usage(std::string_view head) {
     return seen > 0 && good * 2 > seen;
 }
 
-bool read_fs_usage(std::string_view text, const SysClock& clock, TraceIndex* out, TraceAbout* about, std::string* why) {
+bool read_fs_usage(std::string_view text, const SysClock& clock, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop) {
     std::map<std::string, u32> groups;
     std::map<std::pair<std::string, u64>, u32> tracks;
     u64 spans = 0, bad = 0, failed = 0;
@@ -416,6 +416,7 @@ bool read_fs_usage(std::string_view text, const SysClock& clock, TraceIndex* out
         const std::string_view line = text.substr(at, nl - at);
         at = nl + 1;
         if (trim(line).empty()) continue;
+        if ((spans + bad) % 1024 == 1023 && stop.stop_requested()) return *why = "Stopped", false;
         FsLine f;
         if (!fs_usage_line(line, &f)) {
             ++bad;
@@ -432,7 +433,7 @@ bool read_fs_usage(std::string_view text, const SysClock& clock, TraceIndex* out
         ++spans;
     }
     if (!spans) return *why = "no calls in fs_usage's lines (record with fs_usage -w)", false;
-    out->finish();
+    if (!out->finish(stop)) return *why = "Stopped", false;
     about->kind = "fs_usage";
     about->program = first;
     about->spans = spans;

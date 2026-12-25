@@ -66,6 +66,11 @@ int main() {
     check("command_words, nothing expanded", joined(command_words("$HOME *.c \"open end")), "<$HOME><*.c><open end>");
     check("command_words, none", joined(command_words(" \t ")), "");
     check("command_words, then sh_join", sh_join(command_words("--n my\\ app *.c")), "--n 'my app' '*.c'");
+    check("sh_run_folder, a program named from the project", sh_run_folder("build/app --n 3", "/p"), "/p");
+    check("sh_run_folder, by its full path, quoted", sh_run_folder("\"/opt/my apps/app\" -v", "/p"), "/opt/my apps");
+    check("sh_run_folder, variables before it", sh_run_folder("LD_LIBRARY_PATH=/opt/lib N=1 /opt/bin/app", "/p"), "/opt/bin");
+    check("sh_run_folder, a path among the arguments", sh_run_folder("./app /etc/hosts", "/p"), "/p");
+    check("sh_run_folder, nothing", sh_run_folder("", "/p"), "/p");
 
     // strings and paths
     check("str_trim", str_trim("  \tx y\r\n"), "x y");

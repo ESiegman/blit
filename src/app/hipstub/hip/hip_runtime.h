@@ -14,7 +14,10 @@
 #define __shared__ __attribute__((shared))
 #define __constant__ __attribute__((constant))
 #define __managed__ __attribute__((managed))
-#define __launch_bounds__(...) __attribute__((amdgpu_flat_work_group_size(1, __VA_ARGS__)))
+// (Its first argument is the most threads of a block; CUDA's others, the
+// fewest blocks and the most, have no such attribute.)
+#define __blit_first(a, ...) a
+#define __launch_bounds__(...) __attribute__((amdgpu_flat_work_group_size(1, __blit_first(__VA_ARGS__, 0))))
 #define __forceinline__ inline __attribute__((always_inline))
 // (A keyword of clang's for CUDA and HIP since clang 15, as HIP's own
 // headers know: defined over it, libc++'s __attribute__((__noinline__))

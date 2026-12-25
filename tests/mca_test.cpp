@@ -4,12 +4,15 @@
 // Homebrew's llvm-mca 23.1.6 with -mcpu=apple-m1, zen5-pipeline.json
 // perf 7.3.6's `perf stat -j -M PipelineL1` and `-M PipelineL2` on the
 // same Zen 5 (a loop of dependent double adds: backend bound).
+// And two small reports beside them: energy by region, Omniprobe's.
 #include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <string>
 
+#include "energy.hpp"
 #include "mca.hpp"
+#include "omniprobe.hpp"
 #include "topdown.hpp"
 
 using namespace blit;
@@ -85,6 +88,28 @@ int main(int argc, char** argv) {
           "SMT contention        0.0%|");
     check("in one line", topdown_summary(td), "Backend bound 91.5% (memory 58.3%, CPU 33.2%) \xC2\xB7 retiring 8.3% \xC2\xB7 frontend bound 0.1% \xC2\xB7 bad speculation 0.0% \xC2\xB7 SMT contention 0.0%");
     check("none in plain perf stat", std::to_string(topdown_read("{\"counter-value\" : \"5.0\", \"event\" : \"cycles\"}\n").size()), "0");
+
+    check("why there are none: the first line said, after perf's own", topdown_said("blit: groups PipelineL1\n\nblit: said Error: No permission to enable the event.\n"),
+          "Error: No permission to enable the event.");
+    check("nothing said", topdown_said("blit: groups PipelineL1\n{}\n"), "");
+
+    // Energy: a bin of 100 us with D0 high for its first 30 us and D1 for 20
+    // to 50 of it: 50 us are in no region, not none.
+    {
+        const EnergyReport r = energy_regions("$comment blit ppk2 mode=ampere mv=1000 $end\n$var real 64 a current_uA $end\n$var wire 1 d D0 $end\n$var wire 1 e D1 $end\n$enddefinitions $end\n"
+                                              "#90\nr100 a\n#100\n1d\n#120\n1e\n#130\n0d\n#150\n0e\n#190\nr100 a\n",
+                                              3300, {});
+        char said[96];
+        std::snprintf(said, sizeof said, "%zu regions; outside %.0f of %.0f us, %.4f of %.4f uJ", r.regions.size(), r.outside_us, r.span_us, r.outside_uj, r.uj);
+        check("energy outside the regions, in a bin partly in them", said, "2 regions; outside 150 of 200 us, 0.0150 of 0.0200 uJ");
+    }
+
+    // Omniprobe: a place in a file whose name has a bracket in it is still one link.
+    {
+        const OpReport r = omniprobe_read("[{\"kernel\":\"k(int*) [clone .kd]\",\"dispatch_id\":1,\"accesses\":[{\"source_file\":\"/p/a (copy).hip\",\"line\":3,\"column\":5,\"memory_space\":\"global\","
+                                          "\"access_type\":\"read\",\"execution_count\":1,\"cache_lines_needed\":1,\"cache_lines_used\":4}]}]");
+        check("a link to a name with a bracket", omniprobe_report(r, "/p").find("](</p/a (copy).hip#L3>)") != std::string::npos ? "yes" : "no", "yes");
+    }
 
     if (failed) return 1;
     std::printf("mca: all passed\n");

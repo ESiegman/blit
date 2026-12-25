@@ -99,6 +99,37 @@ static size_t g_live_cap, g_live_n;
 static _Atomic(uint64_t) g_filter[1 << 14];
 static __thread long long t_until;  // bytes until the next sample
 static __thread int t_busy;         // (inside the sampler: what it allocates itself is not sampled)
+static __thread volatile sig_atomic_t t_held;    // (how many times over this thread has the lock, waits for it, or writes the profile)
+static __thread volatile sig_atomic_t t_signal;  // (a signal that came meanwhile: taken once it has not)
+
+static void on_signal(int sig);
+
+static void hold(void) { ++t_held; }
+static void release(void) {
+    if (--t_held || !t_signal) return;
+    const int sig = t_signal;
+    t_signal = 0;
+    on_signal(sig);
+}
+static void lock(void) {
+    hold();
+    pthread_mutex_lock(&g_lock);
+}
+static void unlock(void) {
+    pthread_mutex_unlock(&g_lock);
+    release();
+}
+
+// A child of fork has only the thread that forked, and the lock as another
+// may have had it: taken before, it is the child's to begin anew. What the
+// forking thread allocates or frees meanwhile is not looked at (blit_heapmap.c
+// has why).
+static void in_child(void) {
+    static const pthread_mutex_t fresh = PTHREAD_MUTEX_INITIALIZER;
+    memcpy(&g_lock, &fresh, sizeof g_lock);
+    t_signal = 0;  // (one that came meanwhile was for the parent)
+    --t_held;
+}
 
 static void* raw(size_t n) {
     void* p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -212,12 +243,12 @@ static void place_round(void) {
     size_t batch[kBatch / kPages];
     for (size_t at = 0;;) {
         size_t n = 0;
-        pthread_mutex_lock(&g_lock);  // (let go between batches: the program's own threads wait for it)
+        lock();  // (let go between batches: the program's own threads wait for it)
         for (; at < g_count && n < kBatch / kPages; ++at)
             if (g_samples[at].live) batch[n++] = at;
         if (n) place_look(batch, n);
         const int more = at < g_count && !g_place_err;
-        pthread_mutex_unlock(&g_lock);
+        unlock();
         if (!more) return;
     }
 }
@@ -233,17 +264,12 @@ static void* place_watch(void* arg) {
     return NULL;
 }
 
-// (A child of fork has only the thread that forked: the lock is its own again.)
-static void place_fork(void) { pthread_mutex_lock(&g_lock); }
-static void place_forked(void) { pthread_mutex_unlock(&g_lock); }
-
 static void place_start(void) {
     const char* ms = getenv("BLIT_ALLOC_PLACE_MS");
     if (!ms || atoi(ms) <= 0) return;
     g_place_ms = atoi(ms);
     g_page = (size_t)sysconf(_SC_PAGESIZE);
     clock_gettime(CLOCK_MONOTONIC, &g_began);
-    pthread_atfork(place_fork, place_forked, place_forked);
     sigset_t all, was;
     sigfillset(&all);  // (the program's signals are for its own threads)
     pthread_sigmask(SIG_SETMASK, &all, &was);
@@ -339,7 +365,7 @@ static void live_take(uintptr_t p) {
 }
 
 static void note(void* p, size_t size) {
-    if (!p || t_busy || !atomic_load(&g_ready)) return;
+    if (!p || t_busy || t_held || !atomic_load(&g_ready)) return;
     atomic_fetch_add(&g_bytes, size);
     atomic_fetch_add(&g_allocs, 1);
     if (t_until == 0) t_until = (long long)(g_rate / 2 + ((uintptr_t)&t_until >> 4) % g_rate);  // (first in the thread: somewhere in the first stretch)
@@ -353,7 +379,7 @@ static void note(void* p, size_t size) {
     t_busy = 1;
     void* frames[kFrames + 2];
     const int n = backtrace(frames, kFrames + 2);
-    pthread_mutex_lock(&g_lock);
+    lock();
     if (g_count == g_cap) {
         const size_t cap = g_cap ? g_cap * 2 : 4096;
         Sample* s = raw(cap * sizeof(Sample));
@@ -383,7 +409,7 @@ static void note(void* p, size_t size) {
 #endif
         ++g_count;
     }
-    pthread_mutex_unlock(&g_lock);
+    unlock();
     t_busy = 0;
 }
 
@@ -395,12 +421,12 @@ static inline void noted(void* p, size_t size) {
 
 static void forget(void* p) {
     if (g_map) blit_heapmap_forget(p);
-    if (!p || !atomic_load(&g_ready)) return;
+    if (!p || t_held || !atomic_load(&g_ready)) return;
     const uint64_t h = hash_of((uintptr_t)p);
     if (!(atomic_load(&g_filter[(h >> 6) & ((1 << 14) - 1)]) & (1ull << (h & 63)))) return;  // (never sampled: the common case)
-    pthread_mutex_lock(&g_lock);
+    lock();
     live_take((uintptr_t)p);
-    pthread_mutex_unlock(&g_lock);
+    unlock();
 }
 
 // ---------------------------------------------------------------- written out
@@ -418,8 +444,7 @@ static void put(int fd, const char* s, size_t n) {
 
 #define HOOK __attribute__((visibility("hidden")))
 HOOK void blit_alloc_write_out(void);
-HOOK void blit_alloc_write_out(void) {
-    if (atomic_exchange(&g_written, 1)) return;
+static void write_profile(void) {
     const char* path = getenv("BLIT_ALLOC_OUT");
     if (!path || !*path) return;
     t_busy = 1;
@@ -431,7 +456,7 @@ HOOK void blit_alloc_write_out(void) {
     char line[1024];
     int k = snprintf(line, sizeof line, "blit-alloc 1\nrate %zu\ntotal %llu %llu\n", g_rate, (unsigned long long)atomic_load(&g_bytes), (unsigned long long)atomic_load(&g_allocs));
     put(fd, line, (size_t)k);
-    pthread_mutex_lock(&g_lock);
+    lock();
     // Each address once: where it is (its image and that image's base), and its symbol if dladdr has one.
     Dl_info self;
     const int have_self = dladdr((void*)&blit_alloc_write_out, &self);
@@ -462,16 +487,33 @@ HOOK void blit_alloc_write_out(void) {
             seen[h] = at;
             Dl_info info;
             if (!dladdr(g_samples[i].frames[f], &info) || !info.dli_fname) continue;
-            k = snprintf(line, sizeof line, "a %llx %llx %s\t%s\n", (unsigned long long)(uintptr_t)g_samples[i].frames[f], (unsigned long long)(uintptr_t)info.dli_fbase,
-                         info.dli_fname, info.dli_sname ? info.dli_sname : "");
+            const char* const symbol = info.dli_sname ? info.dli_sname : "";
+            k = snprintf(line, sizeof line, "a %llx %llx %s\t%s\n", (unsigned long long)at, (unsigned long long)(uintptr_t)info.dli_fbase, info.dli_fname, symbol);
+            if ((size_t)k < sizeof line) {
+                put(fd, line, (size_t)k);
+                continue;
+            }
+            // (A C++ name can be of any length: in pieces, whole.)
+            k = snprintf(line, sizeof line, "a %llx %llx ", (unsigned long long)at, (unsigned long long)(uintptr_t)info.dli_fbase);
             put(fd, line, (size_t)k);
+            put(fd, info.dli_fname, strlen(info.dli_fname));
+            put(fd, "\t", 1);
+            put(fd, symbol, strlen(symbol));
+            put(fd, "\n", 1);
         }
     if (seen) munmap(seen, cap * sizeof(uintptr_t));
 #if defined(PLACE_PAGES)
     place_write(fd, put);
 #endif
-    pthread_mutex_unlock(&g_lock);
+    unlock();
     close(fd);
+}
+
+HOOK void blit_alloc_write_out(void) {
+    if (atomic_exchange(&g_written, 1)) return;
+    hold();  // (a signal while it is written ends the program once it is whole)
+    write_profile();
+    release();
 }
 
 static void write_out(void) {
@@ -479,7 +521,12 @@ static void write_out(void) {
     blit_alloc_write_out();
 }
 
+// (One that interrupts its thread while that has the lock waits until it is let go.)
 static void on_signal(int sig) {
+    if (t_held) {
+        t_signal = sig;
+        return;
+    }
     write_out();
     signal(sig, SIG_DFL);
     raise(sig);
@@ -492,6 +539,7 @@ __attribute__((constructor)) static void start(void) {
     atexit(write_out);
     const char* out = getenv("BLIT_ALLOC_OUT");
     if (g_map > 0 && (!out || !*out)) return;  // (the map's file is as it was whatever ends the program: no signal is taken)
+    pthread_atfork(lock, unlock, in_child);
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
 #if defined(PLACE_PAGES)
