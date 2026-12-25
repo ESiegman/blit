@@ -66,6 +66,13 @@ inline std::string_view utf8_head(std::string_view s, size_t most) {
         if (!is_cont(static_cast<u8>(s[i])) && n++ == most) return s.substr(0, i);
     return s;
 }
+// How many characters s has; and how many bytes its first `chars` take (all of them, if it has no more).
+inline size_t utf8_count(std::string_view s) {
+    size_t n = 0;
+    for (const char c : s) n += !is_cont(static_cast<u8>(c));
+    return n;
+}
+inline size_t utf8_bytes(std::string_view s, size_t chars) { return utf8_head(s, chars).size(); }
 
 // ---------------------------------------------------------------- widths and clusters
 

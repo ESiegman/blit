@@ -16,7 +16,9 @@ std::string normal_name(std::string s);
 // `name==1.2` lines.
 std::map<std::string, std::string> lock_pins(std::string_view text, bool toml);
 
-// What a module is installed as, where its name is not its distribution's.
+// What a module (dotted, or a name in one) is installed as, where its name
+// is not its distribution's. "": several distributions share its namespace
+// (google), and which one has it is not known.
 std::string distribution_of(std::string module);
 
 }  // namespace blit

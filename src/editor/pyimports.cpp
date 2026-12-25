@@ -1,5 +1,6 @@
 #include "pyimports.hpp"
 
+#include <algorithm>
 #include <cctype>
 
 namespace blit {
@@ -18,40 +19,111 @@ std::string leaf(const std::string& m) { return m.substr(m.rfind('.') == std::st
 // `name` is `from`, or under it ("from.x"): how much of it is `from`'s.
 bool under(std::string_view name, const std::string& from) { return name == from || (name.starts_with(from) && name.size() > from.size() && name[from.size()] == '.'); }
 
-// A line's code: its bytes up to a comment, strings blanked (their quotes
-// kept), so that what is searched is code alone. `quote`: a triple-quoted
-// string open from the line before (its quote), and after.
-std::string code_of(std::string_view l, char* quote) {
-    std::string out(l);
-    for (size_t k = 0; k < out.size(); ++k) {
-        if (*quote) {
-            if (out.compare(k, 3, std::string(3, *quote)) == 0) {
-                *quote = 0;
-                k += 2;
+// A text's code: of the same length, its comments and what its strings say
+// blanked (their quotes and the ends of lines kept), so that what is
+// searched is code alone. An f-string's expressions are code ("{x.y:>{w}}":
+// x.y and w), at any depth.
+class CodeOnly {
+public:
+    explicit CodeOnly(std::string_view text) : s_(text) {
+        while (k_ < s_.size()) code(false, 0);
+    }
+    std::string take() { return std::move(s_); }
+
+private:
+    static constexpr int kDeep = 50;  // (strings in expressions in strings: past this, all of one is text)
+
+    void blank() {
+        if (s_[k_] != '\n') s_[k_] = ' ';
+        ++k_;
+    }
+
+    // Code to its end; or, `in_string`, an expression to the } it ends in
+    // (left there), what is after its ! or : (conversion, format) blanked.
+    void code(bool in_string, int deep) {
+        int open = 0;
+        while (k_ < s_.size()) {
+            const char c = s_[k_];
+            const char next = k_ + 1 < s_.size() ? s_[k_ + 1] : '\0';
+            if (c == '#') {
+                while (k_ < s_.size() && s_[k_] != '\n') blank();
+            } else if (c == '"' || c == '\'') {
+                string(deep);
+            } else if (in_string && open == 0 && c == '}') {
+                return;
+            } else if (in_string && open == 0 && c == '!' && next != '=') {
+                while (k_ < s_.size() && s_[k_] != ':' && s_[k_] != '}' && s_[k_] != '\n') blank();
+            } else if (in_string && open == 0 && c == ':') {
+                ++k_;
+                return text('}', false, deep < kDeep, false, deep);
+            } else if (in_string && open == 0 && c == '=' && shows()) {
+                blank();
             } else {
-                out[k] = ' ';
-            }
-            continue;
-        }
-        const char c = out[k];
-        if (c == '#') {
-            out.resize(k);
-            break;
-        }
-        if (c == '"' || c == '\'') {
-            if (out.compare(k, 3, std::string(3, c)) == 0) {
-                *quote = c;
-                k += 2;
-                continue;
-            }
-            for (++k; k < out.size() && out[k] != c; ++k) {
-                if (out[k] == '\\' && k + 1 < out.size()) out[k++] = ' ';
-                out[k] = ' ';
+                if (c == '(' || c == '[' || c == '{') ++open;
+                else if (c == ')' || c == ']' || c == '}') --open;
+                ++k_;
             }
         }
     }
-    return out;
-}
+
+    // Whether the = here is the last of an expression ("{x=}", "{x = !r}": its text shown with its value).
+    bool shows() const {
+        const size_t e = s_.find_first_not_of(" \t", k_ + 1);
+        return e != std::string::npos && (s_[e] == '}' || s_[e] == ':' || s_[e] == '!') && s_[k_ - 1] != '=';
+    }
+
+    // A string, from its quote (what is before it says which kind).
+    void string(int deep) {
+        bool raw = false, f = false;
+        size_t p = k_;
+        while (p > 0 && k_ - p < 2 && std::isalpha(static_cast<unsigned char>(s_[p - 1]))) --p;
+        if (p == 0 || !ident(s_[p - 1]))
+            for (size_t i = p; i < k_; ++i) {
+                const int c = std::tolower(static_cast<unsigned char>(s_[i]));
+                raw |= c == 'r', f |= c == 'f' || c == 't';  // (t: a template's, 3.14)
+            }
+        const char quote = s_[k_];
+        const bool triple = s_.compare(k_, 3, std::string(3, quote)) == 0;
+        k_ += triple ? 3 : 1;
+        text(quote, triple, f && deep < kDeep, raw, deep);
+    }
+
+    // What a string says, to its closing quote and past it; or a format, to
+    // the } it ends in (`end`: left there).
+    void text(char end, bool triple, bool f, bool raw, int deep) {
+        while (k_ < s_.size()) {
+            const char c = s_[k_];
+            if (c == end && (!triple || s_.compare(k_, 3, std::string(3, end)) == 0)) {
+                k_ += end == '}' ? 0 : triple ? 3 : 1;
+                return;
+            }
+            if (c == '\n' && !triple) return;  // (not closed on its line)
+            if (c == '\\' && k_ + 1 < s_.size()) {
+                blank();
+                if (f && s_[k_] == '{') continue;
+                const bool named = f && !raw && s_[k_] == 'N' && k_ + 1 < s_.size() && s_[k_ + 1] == '{';  // (\N{DASH})
+                blank();
+                while (named && k_ < s_.size() && s_[k_] != '}' && s_[k_] != '\n') blank();
+                if (named && k_ < s_.size()) blank();
+                continue;
+            }
+            if (f && c == '{') {
+                if (end != '}' && k_ + 1 < s_.size() && s_[k_ + 1] == '{') {
+                    blank(), blank();
+                    continue;
+                }
+                ++k_;
+                code(true, deep + 1);
+                if (k_ < s_.size() && s_[k_] == '}') ++k_;
+                continue;
+            }
+            blank();
+        }
+    }
+
+    std::string s_;
+    size_t k_ = 0;
+};
 
 // A dotted name at `at` in `s` (after spaces): where it starts, and it.
 size_t dotted(const std::string& s, size_t at, std::string* name) {
@@ -60,6 +132,12 @@ size_t dotted(const std::string& s, size_t at, std::string* name) {
     while (e < s.size() && (ident(s[e]) || s[e] == '.')) ++e;
     *name = s.substr(at, e - at);
     return at;
+}
+
+// Whether a name that ends at `e` is given a value there ("x = 1", or "x=1" in a call).
+bool assigned(const std::string& s, size_t e) {
+    while (e < s.size() && s[e] == ' ') ++e;
+    return e < s.size() && s[e] == '=' && (e + 1 >= s.size() || s[e + 1] != '=');
 }
 
 }  // namespace
@@ -83,20 +161,17 @@ std::vector<PyImportEdit> python_import_edits(std::string_view text, const std::
     if (from.empty() || to.empty() || from == to) return out;
     const std::string from_parent = parent(from), to_parent = parent(to), from_leaf = leaf(from), to_leaf = leaf(to);
     const std::string self_pkg = parent(self);
-    std::vector<std::string> lines;
-    for (size_t at = 0; at <= text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        lines.emplace_back(text.substr(at, nl - at));
+    const std::string only = CodeOnly(text).take();
+    std::vector<std::string> code;
+    for (size_t at = 0; at <= only.size();) {
+        const size_t nl = std::min(only.find('\n', at), only.size());
+        code.push_back(only.substr(at, nl - at));
         at = nl + 1;
     }
-    std::vector<std::string> code(lines.size());
-    char quote = 0;
-    for (size_t i = 0; i < lines.size(); ++i) code[i] = code_of(lines[i], &quote);
     bool bound = false;  // (it imports `from` by its leaf, not as another name: the leaf's uses follow)
-    bool whole = false;  // (it imports `from` itself, by its whole name: its uses, "from.x", follow)
-    std::vector<bool> imports(lines.size(), false);
-    for (size_t i = 0; i < lines.size(); ++i) {
+    bool whole = false;  // (it imports `from` itself, or one under it, by its whole name: its uses, "from.x", follow)
+    std::vector<bool> imports(code.size(), false);
+    for (size_t i = 0; i < code.size(); ++i) {
         const std::string& s = code[i];
         size_t at = s.find_first_not_of(" \t");
         if (at == std::string::npos) continue;
@@ -110,7 +185,7 @@ std::vector<PyImportEdit> python_import_edits(std::string_view text, const std::
                     out.push_back({static_cast<u32>(i), static_cast<u32>(start), static_cast<u32>(from.size()), to});
                     size_t after = e;
                     while (after < s.size() && s[after] == ' ') ++after;
-                    if (name == from && s.compare(after, 3, "as ") != 0) whole = true;
+                    if (s.compare(after, 3, "as ") != 0) whole = true;
                 }
                 const size_t comma = s.find(',', e);
                 if (comma == std::string::npos) break;
@@ -122,14 +197,22 @@ std::vector<PyImportEdit> python_import_edits(std::string_view text, const std::
             const size_t start = dotted(s, at + 5, &name);
             size_t dots = 0;
             while (dots < name.size() && name[dots] == '.') ++dots;
-            // (from .x import: in the module's own package, where it is known.)
-            const std::string absolute = dots == 0 ? name : dots == 1 && !self.empty() ? (self_pkg.empty() ? name.substr(1) : self_pkg + (name.size() > 1 ? name : std::string())) : std::string();
             if (dots == 0 && under(name, from)) {
                 out.push_back({static_cast<u32>(i), static_cast<u32>(start), static_cast<u32>(from.size()), to});
                 continue;
             }
-            if (dots == 1 && name.size() > 1 && under(absolute, from) && from_parent == to_parent) {  // (.old: .new, the same package's)
-                out.push_back({static_cast<u32>(i), static_cast<u32>(start + 1), static_cast<u32>(from_leaf.size()), to_leaf});
+            // (from .x, from ..x: in the package each dot after the first goes one up from, where the module's own is known.)
+            std::string package = self_pkg;
+            bool known = dots == 0 || !self.empty();
+            for (size_t up = 1; up < dots && known; ++up) known = !package.empty(), package = parent(package);
+            if (!known) continue;
+            const std::string rest = name.substr(dots);
+            const std::string absolute = dots == 0 ? name : package.empty() || rest.empty() ? package + rest : package + "." + rest;
+            if (dots > 0 && under(absolute, from) && !under(package, from)) {  // (.a.old: .a.new; not one within what is renamed, which says nothing of its name)
+                const size_t base = package.empty() ? 0 : package.size() + 1;
+                const u32 len = static_cast<u32>(from.size() - base);
+                if (package.empty() || (under(to, package) && to != package)) out.push_back({static_cast<u32>(i), static_cast<u32>(start + dots), len, to.substr(base)});
+                else out.push_back({static_cast<u32>(i), static_cast<u32>(start), static_cast<u32>(dots) + len, to});  // (it has left the package: by its whole name)
                 continue;
             }
             // from parent import leaf: the leaf renamed, where the parent is the same.
@@ -137,7 +220,7 @@ std::vector<PyImportEdit> python_import_edits(std::string_view text, const std::
             const size_t imp = s.find(" import ", start + name.size());
             if (imp == std::string::npos) continue;
             const bool open = s.find('(', imp) != std::string::npos && s.find(')', imp) == std::string::npos;
-            for (size_t j = i; j < lines.size(); ++j) {
+            for (size_t j = i; j < code.size(); ++j) {
                 const std::string& t = code[j];
                 for (size_t k = j == i ? imp + 8 : 0; k < t.size();) {
                     while (k < t.size() && !ident(t[k])) ++k;
@@ -163,25 +246,25 @@ std::vector<PyImportEdit> python_import_edits(std::string_view text, const std::
             }
         }
     }
-    if (whole)  // its uses: "from." in the code, not part of a longer name
-        for (size_t i = 0; i < lines.size(); ++i) {
+    if (whole)  // its uses: "from." in the code (or `from` itself, not as "from=" in a call), not part of a longer name
+        for (size_t i = 0; i < code.size(); ++i) {
             if (imports[i]) continue;
             const std::string& s = code[i];
-            for (size_t k = s.find(from + "."); k != std::string::npos; k = s.find(from + ".", k + 1))
-                if (k == 0 || (!ident(s[k - 1]) && s[k - 1] != '.')) out.push_back({static_cast<u32>(i), static_cast<u32>(k), static_cast<u32>(from.size()), to});
+            for (size_t k = s.find(from); k != std::string::npos; k = s.find(from, k + 1)) {
+                const size_t e = k + from.size();
+                if ((k == 0 || (!ident(s[k - 1]) && s[k - 1] != '.')) && (e >= s.size() || !ident(s[e])) && !assigned(s, e))
+                    out.push_back({static_cast<u32>(i), static_cast<u32>(k), static_cast<u32>(from.size()), to});
+            }
         }
-    if (bound)  // the leaf's uses: a name of its own (not "x.leaf", nor "leaf=" in a call)
-        for (size_t i = 0; i < lines.size(); ++i) {
+    if (bound && !(whole && from == from_leaf))  // the leaf's uses: a name of its own (not "x.leaf", nor "leaf=" in a call)
+        for (size_t i = 0; i < code.size(); ++i) {
             if (imports[i]) continue;
             const std::string& s = code[i];
             for (size_t k = 0; k < s.size();) {
                 while (k < s.size() && !ident(s[k])) ++k;
                 size_t e = k;
                 while (e < s.size() && ident(s[e])) ++e;
-                size_t after = e;
-                while (after < s.size() && s[after] == ' ') ++after;
-                const bool keyword = after < s.size() && s[after] == '=' && (after + 1 >= s.size() || s[after + 1] != '=');
-                if (e - k == from_leaf.size() && s.compare(k, e - k, from_leaf) == 0 && (k == 0 || s[k - 1] != '.') && !keyword)
+                if (e - k == from_leaf.size() && s.compare(k, e - k, from_leaf) == 0 && (k == 0 || s[k - 1] != '.') && !assigned(s, e))
                     out.push_back({static_cast<u32>(i), static_cast<u32>(k), static_cast<u32>(from_leaf.size()), to_leaf});
                 k = e;
             }

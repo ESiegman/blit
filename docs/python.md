@@ -100,7 +100,9 @@ These are in the `\` leader's **y** (python) group and the command palette:
   `uv add` for a uv project, `poetry add`, `pixi add --pypi`, else `pip
   install` into its Python; the name is the distribution's where it is not
   the module's (`cv2` is `opencv-python`, `yaml` is `PyYAML`, `sklearn` is
-  `scikit-learn`, `PIL` is `pillow`). It runs as a task in the Build tab,
+  `scikit-learn`, `PIL` is `pillow`, `google.protobuf` is `protobuf`; what
+  else is imported from `google`, a name several packages share, is said
+  not to be known). It runs as a task in the Build tab,
   and the project's Python is looked for again after it. It is offered as
   a fix too: on a line whose import the language server could not resolve
   (pyright's and basedpyright's `reportMissingImports`, pylint's
@@ -137,9 +139,9 @@ These are in the `\` leader's **y** (python) group and the command palette:
   many levels as can be drawn), its import cycles with the line of each
   import in them, and the contracts of an import-linter configuration
   (`.importlinter`, `setup.cfg`, or `pyproject.toml`'s
-  `[[tool.importlinter.contracts]]`: `layers` and `forbidden`), each kept
-  or broken. The imports that break one are errors in Problems. The graph
-  opens in a [diagram tab](files.md#diagram-tabs) (a module chosen: its
+  `[[tool.importlinter.contracts]]`: `layers`, in `containers` or not, and
+  `forbidden`), each kept or broken. The imports that break one are errors
+  in Problems. The graph opens in a [diagram tab](files.md#diagram-tabs) (a module chosen: its
   imports, and `Enter` goes to its first), the cycles' imports in red;
   the cycles and contracts are its tables (`t`).
 - **Try a regular expression (Python's re)…** (`\` y R) asks for a
@@ -953,7 +955,7 @@ saved under a name, MATLAB, and a kernel on a Windows machine. Everything
 ends when the machine restarts, and where the system ends an account's
 processes as it logs out (systemd's `KillUserProcesses=yes`).
 
-"Run the cell (# %%)" in any other script with `# %%` cells sends the
+"Run the cell (# %%)" in any other Python script with `# %%` cells sends the
 cell to the [Python console](#the-python-console) instead (started if it
 is not), and what it prints is shown there. "Run the cell in a kernel
 (# %%)" runs it in a kernel of the script's own, as a notebook's cell,

@@ -87,7 +87,20 @@ def _blit_table(x, path):
 // and the start of the value of each name in `ns` (not a module, a
 // function, a class, nor one starting with _) as CSV, to path + ".part"
 // first and then renamed, so that a reader waiting for it sees it whole.
+// (What one of them raises when it is looked at is that one's: the others
+// are listed all the same.)
 inline constexpr const char* kPyVarsWriter = R"PY(import csv, os, types
+def _blit_shape(v):
+    try:
+        shape = getattr(v, 'shape', None)
+        if shape is not None and not isinstance(shape, (str, bytes)):
+            return 'x'.join(str(d) for d in tuple(shape))
+    except Exception:
+        pass
+    try:
+        return str(len(v)) if hasattr(v, '__len__') and not isinstance(v, (str, bytes)) else ''
+    except Exception:
+        return ''
 def _blit_vars(ns, path):
     rows = []
     for k, v in list(ns.items()):
@@ -95,21 +108,11 @@ def _blit_vars(ns, path):
             continue
         t = type(v)
         kind = t.__name__ if t.__module__ == 'builtins' else t.__module__.split('.')[0] + '.' + t.__name__
-        shape = getattr(v, 'shape', None)
-        if shape is not None:
-            shape = 'x'.join(str(d) for d in tuple(shape))
-        elif hasattr(v, '__len__') and not isinstance(v, (str, bytes)):
-            try:
-                shape = str(len(v))
-            except Exception:
-                shape = ''
-        else:
-            shape = ''
         try:
             text = repr(v).replace('\n', ' ')
         except Exception as e:
             text = '<%s>' % type(e).__name__
-        rows.append([k, kind, shape, text[:200]])
+        rows.append([k, kind, _blit_shape(v), text[:200]])
     os.close(os.open(path + '.part', os.O_CREAT | os.O_WRONLY, 0o600))
     with open(path + '.part', 'w', newline='') as f:
         w = csv.writer(f)

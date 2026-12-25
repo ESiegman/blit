@@ -1311,7 +1311,8 @@ void NoteRunFeature::heard(Doc& d, Note& n, Runner& r) {
         if (const auto it = r.past_cells.find(e.cell); it != r.past_cells.end() && e.kind != Kernel::Event::kValue) e.cell = it->second;
         event(d, n, r, e);
     }
-    if (r.kernel && r.kernel->ended()) r.kernel.reset();  // (started again when a cell next runs)
+    const bool gone = std::ranges::any_of(events, [](const Kernel::Event& e) { return e.kind == Kernel::Event::kEnded; });
+    if (gone && r.kernel && r.kernel->ended()) r.kernel.reset();  // (started again when a cell next runs; one that ends just now is heard of next time)
     heard_all(d, n);
 }
 

@@ -51,6 +51,28 @@ int main() {
         check("toml forbidden", t[1].name + " " + t[1].sources[0] + " " + t[1].forbidden[0], "No db shop.util shop.db");
     }
 
+    // Comments, in and after an array; a # in a string.
+    const std::vector<PyContract> noted = py_contracts(
+        "[[tool.importlinter.contracts]]  # one\nname = \"No #db\"  # its name\ntype = 'forbidden'\nsource_modules = [\"shop.util\"]  # \"shop.api\"\n"
+        "forbidden_modules = [  # these\n  \"shop.db\",  # not \"shop.x\"\n  # \"shop.y\",\n  'shop.z', \"shop.w\"]  # all\n",
+        true);
+    check("with comments", std::to_string(noted.size()), "1");
+    if (noted.size() == 1) {
+        std::string all = noted[0].name + "|" + noted[0].type + "|";
+        for (const std::string& m : noted[0].sources) all += m + " ";
+        for (const std::string& m : noted[0].forbidden) all += m + " ";
+        check("with comments: what it says", all, "No #db|forbidden|shop.util shop.db shop.z shop.w ");
+    }
+    // Layers in containers: each container's own, in either form.
+    const std::vector<PyImport> within = {imp("a.low.x", "a.high", "a/low/x.py", 1), imp("b.high", "b.low", "b/high.py", 2), imp("a.low", "b.high", "a/low/__init__.py", 3), imp("b.low", "b.high.y", "b/low.py", 4)};
+    for (const bool as_toml : {false, true}) {
+        const std::vector<PyContract> in = as_toml ? py_contracts("[[tool.importlinter.contracts]]\nname = \"In\"\ntype = \"layers\"\ncontainers = [\"a\", \"b\"]\nlayers = [\"high\", \"low\"]\n", true)
+                                                   : py_contracts("[importlinter:contract:in]\nname = In\ntype = layers\ncontainers =\n    a\n    b\nlayers =\n    high\n    low\n", false);
+        std::string bad;
+        for (const auto& [name, i] : py_graph(within, 0, in).broken) bad += name + ":" + i.from + ">" + i.to + ";";
+        check("layers in containers", bad, "In:a.low.x>a.high;In:b.low>b.high.y;");
+    }
+
     PyGraph g = py_graph(imports, 0, c);
     check("modules", std::to_string(g.modules.size()), "4");
     check("cycles", std::to_string(g.cycles.size()), "1");
