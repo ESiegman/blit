@@ -736,11 +736,6 @@ void Kernel::Link::read_loop(std::stop_token stop) {
         rejoined = true;
         again = true;
     }
-    ended = true;
-    {
-        std::lock_guard lock(ask_mu);
-        ask_cv.notify_all();
-    }
     {
         std::lock_guard lock(mu);
         for (Event& e : past) queue.push_back(std::move(e));
@@ -749,6 +744,11 @@ void Kernel::Link::read_loop(std::stop_token stop) {
         e.text = child.errors();
         e.flag = lost;
         if (!stopping) queue.push_back(std::move(e));
+        ended = true;  // (only now: who sees that it has ended finds that said)
+    }
+    {
+        std::lock_guard lock(ask_mu);
+        ask_cv.notify_all();
     }
     if (notify) notify();
 }

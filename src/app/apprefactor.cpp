@@ -131,7 +131,8 @@ void python_edits(const std::string& root, const FileMoves& moves, const Texts& 
             f.path = d + "/" + e.name;
             std::string text;
             if (!source_text(open, f.path, &text)) continue;
-            const std::string self = python_module_name(root, f.path);
+            std::string self = python_module_name(root, f.path);
+            if (f.path.ends_with("/__init__.py") && !self.empty() && self != "__init__") self += ".__init__";  // (from .x import in it: in the package itself)
             for (const auto& [a, b] : moved)
                 for (const PyImportEdit& x : python_import_edits(text, self, a, b)) f.edits.push_back({x.line, x.col, x.line, x.col + x.len, x.text});
             if (!f.edits.empty()) edit->files.push_back(std::move(f));

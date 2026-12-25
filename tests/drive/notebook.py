@@ -891,6 +891,9 @@ def test_kernel_completion(t):
         t.check("%s: said to be the kernel's" % kind, all("kernel" in r for r in rows[:2]), True)
         out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;vim:5GA<CR>;text:earth.;text:mo;nbwait;frame;key:Return;frame;lsptext" % nb)
         t.check("%s: accepted" % kind, "# %% / earth.moons_known / x = 1" in out[-1], True)
+        # Characters of several bytes before the cursor, in its cell and on its line.
+        out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;vim:5GA<CR>;text:# \u00e9\u00e8\u00ea \u6f22\u5b57 \U0001f600;key:Return;text:s = '\u00e9\u6f22' + earth.;text:mo;nbwait;frame;key:Return;frame;lsptext" % nb)
+        t.check("%s: after characters of several bytes" % kind, "s = '\u00e9\u6f22' + earth.moons_known / " in out[-1], True)
 
 def test_value_at_the_cursor(t):
     # "Show the value at the cursor": the name under the cursor (or the
@@ -1139,6 +1142,57 @@ def test_stale_cells_and_gathering(t):
 
 
 TOTAL = "def total(xs):\n    # example: total([1, 2, 3])\n    s = 0\n    for x in xs:\n        s += x\n    return s\n\n\nif __name__ == \"__main__\":\n    print(total([5]))\n"
+
+
+def test_read_again_as_it_was(t):
+    # A notebook another program has written, read again: its cells are those
+    # that ran (with one put above them, and one changed), so what is stale is
+    # known and a result's code is gathered; and a cell still running gives its
+    # outputs to its own cell, the ones waiting run.
+    setup(t)
+    p = plain(t)
+
+    def write(name, cells):
+        write_json(os.path.join(p, name), {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": src(s)} for s in cells],
+                                           "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+        return os.path.join(p, name)
+
+    cells = ["x = 1\ny = 10", "z = x * 2\nz", "w = y + 1\nw", "x = 5"]
+    nb = write("again.ipynb", cells)
+    b = t.blit(size=SIZE)
+    b("open:%s;mdwait;command:Run all the cells;nbwait;save" % nb)
+    write("again.ipynb", ["# above"] + cells[:3] + ["x = 5  # changed"])
+    out = b("command:Revert to disk;settle;mdwait;nbdump;nbcells")
+    t.check("read again: cell 3 stale still", re.findall(r"\d+: (?:[^|]*)stale: x changed since it ran", " | ".join(out)), ["8: stale: x changed since it ran"])
+    out = b("command:Run the stale cells;nbwait;mdwait;nbdump")
+    t.check("read again: the stale one run", ([l for l in out if l.startswith("blit: Running the stale")], [l for l in out if "stale:" in l]), (["blit: Running the stale cells: 3"], []))
+    out = b("vim:12G;command:Gather the code for this output;lsptext")
+    t.check("read again: a result's code gathered", out[-1].split(" ran. / ")[-1].split(" / ", 2)[-1] if out else "", "# %% cell 2 / y = 10 /  / # %% cell 4 / w = y + 1 / w / ")
+    b.close()
+
+    go = t.path("plain", "go")
+    cells = ["import os, time\nprint('begun', flush=True)\nwhile not os.path.exists(%r):\n    time.sleep(0.05)\nprint('ended')" % go, "print('after')"]
+    nb = write("runs.ipynb", cells)
+    b = t.blit(size=SIZE)
+    b("open:%s;mdwait;command:Run all the cells;nbwait:started" % nb)
+    write("runs.ipynb", ["# above"] + cells)
+    out = b("command:Revert to disk;settle;mdwait;nbcells")
+    t.check("read again while a cell runs: it and the one waiting are busy", [l for l in out if " code " in l], ["1 code [ ] same", "2 code [*] same stream", "3 code [*] same"])
+    t.write("plain/go", "")
+    out = b("nbwait;nbcells;save")
+    t.check("and end in their own cells", [l for l in out if " code " in l], ["1 code [ ] same", "2 code [1] same stream", "3 code [2] same stream"])
+    t.check("saved so", outputs(nb), "None:\n1: stream(begun\nended)\n2: stream(after)")
+    b.close()
+
+
+def test_other_languages_cells(t):
+    # A "# %%" cell of an R or a Julia file is not for the Python console.
+    setup(t)
+    for name, text in (("a.R", "# %%\nx <- 1\n\n# %%\ny <- 2\n"), ("a.jl", "# %%\nx = 1\n\n# %%\ny = 2\n")):
+        f = t.write("other/" + name, text)
+        for how in ("command:Run the cell (# %%)", "command:Run the cell and stay", "command:Run the cell and those below"):
+            out = once(t, "vim:2G;%s;frame;tabsdump" % how, f)
+            t.check("%s, %s: said, and no console" % (name, how), (any("runs Python cells only" in l for l in out), any("Python console" in l for l in grepv(out, "runs Python cells only"))), (True, False))
 
 
 def test_projection_boxes(t):

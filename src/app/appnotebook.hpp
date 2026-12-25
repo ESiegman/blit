@@ -161,6 +161,7 @@ public:
 
 private:
     void complete_answer(Doc& d, const std::string& json);
+    bool console_takes(const Doc& d);
     void outputs_page(const Doc& d, size_t cell, std::shared_ptr<const std::string> outputs);
     bool matlab_here(const Doc& d);  // a MATLAB script with %% sections (run in MATLAB, as a notebook's cells)
     bool matlab_begin(Doc& d);

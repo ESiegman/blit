@@ -45,7 +45,8 @@ static void console_tmp(const std::string& root, std::string* here, std::string*
 }
 
 // The console's Python asked to write a file (the line `code`, which writes
-// `there`), and `done` given its text once it is written (`here`, as blit
+// it), run with names of its own (the helper's imports and functions are
+// not the console's: a csv or an os there stays what it was), and `done` given its text once it is written (`here`, as blit
 // reads it), or "" after 20 seconds.
 void PyConsoleFeature::ask(const std::string& code, const std::string& here, std::function<void(std::string)> done) {
     const std::string* root = workspace_.open_folder();
@@ -58,7 +59,7 @@ void PyConsoleFeature::ask(const std::string& code, const std::string& here, std
     const std::string helper = "/blit-console-" + std::to_string(::getpid()) + ".py";
     if (!fs_write(tmp_here + helper, std::string(kPyVarsWriter) + kPyTableWriter, &err)) return status_.notify("Cannot write blit's helper for the console: " + err, 1);
     std::remove(here.c_str());
-    python_.python_send("exec(open(" + py_lit(tmp_there + helper) + ").read()); " + code);
+    python_.python_send("exec(open(" + py_lit(tmp_there + helper) + ").read() + " + py_lit(code) + ", {})");
     tasks_.job([here, done = std::move(done)](std::stop_token stop) -> std::function<void()> {
         std::string text;
         for (int i = 0; i < 200 && !stop.stop_requested(); ++i) {
