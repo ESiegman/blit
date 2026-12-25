@@ -110,6 +110,8 @@ class NotesHereFeature;
 class PictureLinkFeature;
 class NoteLiveFeature;
 class NoteRunFeature;
+class CellPinsFeature;
+class CellSliderFeature;
 class NoteCardsFeature;
 class NoteMoveFeature;
 class NotePlanFeature;
@@ -2181,6 +2183,8 @@ private:
     NoteLiveFeature& note_live();
     const NoteLiveFeature& note_live() const;
     NoteRunFeature& note_run();
+    CellSliderFeature& cell_sliders();
+    CellPinsFeature& cell_pins();
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();
     NotesHereFeature& notes_here();

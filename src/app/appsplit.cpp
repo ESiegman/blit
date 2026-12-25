@@ -21,6 +21,7 @@
 #include "appdired.hpp"
 #include "apprefactor.hpp"
 #include "appnotebook.hpp"
+#include "appcellpins.hpp"
 #include "appnoterun.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
@@ -200,6 +201,7 @@ void App::forget_doc(Doc* d) {
     wrap_forget(*d);     // (and the soft wrap maps made for it)
     if (d->nb) notebooks().forget(*d);  // (a notebook's kernel ends)
     note_run().forget(d->id);           // (a note's end)
+    cell_pins().forget(*d);             // (its pins stay, in blit's folder)
     build_forget(d->id);  // (a run of a task's: no longer the Build tab's)
     bookmarks().doc_closed(*d);  // (its bookmarks as its file has them)
     modal().doc_closed(*d);   // (its marks kept by its file)

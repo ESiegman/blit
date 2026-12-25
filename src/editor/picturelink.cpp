@@ -106,7 +106,8 @@ std::string picture_source(const std::string& base, std::string_view src, bool w
     std::string path = percent_read(src);
     if (path.empty()) return {};
     static const std::string kept = cache_dir() + "/pictures/";
-    if (path.starts_with(kept)) return path;  // (a notebook's picture, kept here whatever machine it is on)
+    static const std::string pinned = blit_state_dir() + "/pins/";
+    if (path.starts_with(kept) || path.starts_with(pinned)) return path;  // (a notebook's picture, a pinned one: kept here whatever machine it is on)
     std::string host, there;
     const bool remote = split_remote(base, &host, &there);
     if (path.starts_with('/')) return remote ? remote_path(host, path) : path;

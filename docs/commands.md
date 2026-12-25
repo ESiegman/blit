@@ -1113,6 +1113,12 @@ are show.
 | Clear the cell's outputs | `\nc` |  |  | Deletes the cell's output. |
 | Clear all the outputs | `\nC` |  |  | Deletes every output of the notebook. |
 | Open the cell's outputs in the browser | `\nw` |  |  | Opens the cell's output as a web page. |
+| Pin the cell's output | `\nH` |  |  | Keeps what the cell at the cursor gave (text, errors, tables, formulas, pictures), in a notebook, a # %% file or a note, to compare with later runs. Its first line then says whether it still gives the same. Pins are kept by blit, not in the file, and are there after a restart. |
+| Compare the cell's output with the pinned one | `\nD` |  |  | Shows, in a tab beside, what the cell at the cursor gives now against its last pin: changed lines, pictures side by side, the code changed since. It follows each run. Left and Right go to the file's other pins, Return to the cell, X unpins. |
+| Unpin the cell's output | `\nX` |  |  | Lets go of the last pin of the cell at the cursor, or of the one on show in the comparison. |
+| Make the number a slider | `\nl` |  |  | Gives the number that the cursor's line gives a name (n = 5) a range in a comment (# @slider 0..10), which draws a slider after the line. Moving it writes the number and runs the cell again. In a notebook, a # %% file and a note. |
+| Move the slider up | `\n>` |  |  | Moves the slider on the cursor's line, else the first of its cell, up a step and runs the cell again. |
+| Move the slider down | `\n<` |  |  | Moves the slider on the cursor's line, else the first of its cell, down a step and runs the cell again. |
 | Interrupt the kernel | `\ni` |  |  | Stops the cell that is running. |
 | Restart the kernel | `\nR` |  |  | Ends the kernel and starts it again with nothing defined. |
 | Show the value at the cursor | `\nv` |  |  | Shows the value at the cursor in the Inspector: an array, table, picture or object. |

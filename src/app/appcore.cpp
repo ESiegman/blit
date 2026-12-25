@@ -116,6 +116,8 @@
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
 #include "appnoterun.hpp"
+#include "appcellpins.hpp"
+#include "appcellslider.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
 #include "apppackets.hpp"
@@ -2153,7 +2155,7 @@ struct App::Lent final : AppCore {
     std::vector<std::string> matlab_hover(u64 off) override { return app.matlab_code().hover(off); }
     bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) override { return app.markdown().math_at(at, cols, rows, out); }
     u32 math_image(const std::string& picture) override { return app.markdown().math_image(picture); }
-    void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
+    void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves), app.cell_pins().files_moved(moves); }
     bool ir_definition(u64 off, bool clicked) override { return app.ir().definition(off, clicked); }
     bool ir_uses(u64 off) override { return app.ir().uses(off); }
     bool script_sources(bool hover) override { return app.plugins().script_sources(hover); }
@@ -2609,6 +2611,8 @@ struct App::Features {
     HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
     NoteLiveFeature note_live{md_preview, notes, core, core, core, core};
     NoteRunFeature note_run{core, core, core, core, core, core, core, core, notes, notebooks};
+    CellSliderFeature cell_sliders{core, core, core, notebooks, note_run};
+    CellPinsFeature cell_pins{core, core, core, core, core, notebooks, note_run, md_preview};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
@@ -2663,6 +2667,8 @@ SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
 NoteLiveFeature& App::note_live() { return features().note_live; }
 NoteRunFeature& App::note_run() { return features().note_run; }
+CellSliderFeature& App::cell_sliders() { return features().cell_sliders; }
+CellPinsFeature& App::cell_pins() { return features().cell_pins; }
 const NoteLiveFeature& App::note_live() const { return const_cast<App*>(this)->features().note_live; }
 NotesFeature& App::notes() { return features().notes; }
 CiteFeature& App::cites() { return features().citing; }

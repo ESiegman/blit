@@ -481,6 +481,8 @@ target_sources(blit PRIVATE
   noteembed.cpp
   notehealth.cpp
   notelinks.cpp
+  cellpins.cpp
+  cellslider.cpp
   noteoutput.cpp
   notesaid.cpp
   jupyterspecs.cpp

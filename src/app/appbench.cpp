@@ -120,6 +120,8 @@
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
+#include "appcellpins.hpp"
+#include "appcellslider.hpp"
 #include "appnoterun.hpp"
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
@@ -2545,6 +2547,31 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "noterundump") {  // noterundump:cells|kernels|marks of the note in front (appnoterun.cpp)
             frame();
             std::fprintf(stderr, "noterun %s:\n%s", arg.c_str(), note_run().dump(arg).c_str());
+        } else if (verb == "cellswait") {  // until no cell of a notebook, a # %% file or a note runs or is to, a slider's included, and what they gave is read (60 s at most)
+            python().settle();
+            for (int i = 0; i < 2; ++i) {  // (a frame is what asks for the reading)
+                if (!settle_until([&] {
+                        cell_sliders().tick();
+                        return cell_sliders().settled() && note_run().settled() && notebooks().kernels_idle() && cell_pins().settled();
+                    }, 60'000))
+                    std::fprintf(stderr, "cellswait: timed out\n");
+                frame();
+            }
+        } else if (verb == "slidersdump") {  // the sliders on show: LINE NAME=VALUE, and where in the window its ends are (appcellslider.cpp)
+            frame();
+            std::fprintf(stderr, "sliders:\n%s", cell_sliders().dump().c_str());
+        } else if (verb == "slide") {  // slide:LINE,FROM,TO[,STEPS], the slider on that line (from 1) dragged from one part of its length (0 to 1) to another, and let go
+            frame();
+            cell_sliders().slide_for_test(arg, [&](u32 type, float x, float y) {
+                SDL_Event m{};
+                m.type = type;
+                if (type == SDL_EVENT_MOUSE_MOTION) m.motion.x = x, m.motion.y = y, m.motion.state = SDL_BUTTON_LMASK;
+                else m.button.button = SDL_BUTTON_LEFT, m.button.x = x, m.button.y = y, m.button.clicks = 1;
+                handle(m);
+            });
+        } else if (verb == "cellpinsdump") {  // the pins of the file in front, each with its cell's line and whether it gives the same; the marks (appcellpins.cpp)
+            frame();
+            std::fprintf(stderr, "pins:\n%s", cell_pins().dump().c_str());
         } else if (verb == "noteswait") {  // the notes folder read into its index, and what was asked of it answered (60 s at most)
             if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !code_notes().busy() && !note_cards().busy() && !notes_here().busy() && !requirements().busy() && !note_health().busy() && !note_moves().busy() && !note_plan().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
         } else if (verb == "plandump") {  // the notes' time grid; with an argument, where something of it is painted (appnoteplan.cpp)

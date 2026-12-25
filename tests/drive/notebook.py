@@ -212,7 +212,8 @@ def test_what_it_draws(t):
     )
     rows = [re.sub(r"^[0-9]*: *", "", l) for l in grepv(grep(al, r"^(13|16): "), r"In \[")]
     got = re.sub(r"nb-[0-9a-f]*\.png [0-9]*x[0-9]*", "nb-HASH.png", J(l for l in rows if l), count=1)
-    t.check("a picture shown from blit's cache; Markdown, JSON indented, LaTeX's math as text", got, 'picture: nb-HASH.png|bold words|{|"moons": [|1|],|"name": "Earth"|}|E = mc²|Out[4]: 42|')
+    got = re.sub(r"(math: [^|]*?) [0-9]+x[0-9]+", r"\1", got)
+    t.check("a picture shown from blit's cache; Markdown, JSON indented, LaTeX drawn as math", got, 'picture: nb-HASH.png|bold words|{|"moons": [|1|],|"name": "Earth"|}|math: E = mc²|Out[4]: 42|')
     pics = t.path("cache", "pictures")
     names = sorted(os.listdir(pics)) if os.path.isdir(pics) else []
     t.check("the picture written once, named by what is in it", str(sum(1 for n in names if re.match(r"^nb-[0-9a-f]*\.png$", n))), "1")

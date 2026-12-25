@@ -49,6 +49,17 @@ public:
     void variables();      // its variables, in a table that follows its runs
     void choose_kernel();  // for the language of the cursor's cell
 
+    // For what goes with a note's cells (sliders, pins). Whether this runs a
+    // file's; whether a line is in one; that one run again where the cursor
+    // stays (false: it was not); whether a cell runs or is to, the one a line
+    // is in or any (kAnyLine); where a picture it gave is.
+    static constexpr u64 kAnyLine = ~0ull;
+    bool runs(const Doc& d) const;
+    bool in_cell(Doc& d, u64 line);
+    bool rerun(Doc& d, u64 line);
+    bool busy(Doc& d, u64 line = kAnyLine);
+    std::string picture_file(const Doc& d, const std::string& name) const;
+
     // Shift+Enter and Ctrl+Enter (Cmd+Enter) with the cursor in a cell of a note of the notes folders.
     bool key(const SDL_KeyboardEvent& k);
     // A link in what a cell gave clicked ("cell:2:3", "trace:PATH:N"): to

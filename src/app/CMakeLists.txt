@@ -224,6 +224,8 @@ add_executable(blit
   appnoteplan.cpp
   appnoteresults.cpp
   appnoterun.cpp
+  appcellpins.cpp
+  appcellslider.cpp
   appnoteshere.cpp
   appreqtrace.cpp
   appnotes.cpp
