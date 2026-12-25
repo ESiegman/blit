@@ -173,8 +173,8 @@ def test_a_provider_that_never_ends(t):
 
 
 def test_a_provider_that_waits(t):
-    fresh(t, 'blit.marks.add("slow", function(c) blit.async.sleep(500) return { { line = c.first, note = "came" } } end)\nblit.marks.add("dead", function(c) blit.async.sleep(600000) end)\n')
-    got = run(t, "marksdump;wait:900;frame;marksdump")
+    fresh(t, 'blit.marks.add("slow", function(c) while not go do blit.async.sleep(20) end return { { line = c.first, note = "came" } } end)\nblit.marks.add("dead", function(c) blit.async.sleep(600000) end)\n')
+    got = run(t, "marksdump;lua:go = true;wait:300;frame;marksdump")
     t.check("one that waits holds nothing up; its marks come when it has them", [marks(p) for p in got.split(" ; ")], ["marks", "marks 1:[note came]"])
 
 
