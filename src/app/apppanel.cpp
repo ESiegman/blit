@@ -2206,7 +2206,7 @@ void App::panel_layout(int w, int h, FrameDesc& fd) {
             const std::string icon = plugins().script_panel_icon(all[t].second);
             if (!icon.empty() && width_of(icon) <= 2 && ui_icon_named(icon) < 0) return icon;
             const std::string name = tab_name(t);
-            return name.empty() ? std::string("?") : name.substr(0, 1);
+            return name.empty() ? std::string("?") : std::string(utf8_head(name, 1));
         };
         int names = -2;
         for (u32 t = 0; t < n_tabs; ++t) names += static_cast<int>(width_of(tab_name(t))) + 2;

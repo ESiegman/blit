@@ -3193,7 +3193,7 @@ private:
     void plug_list();
     void plug_restore();
     std::string plug_lock_path() const;  // plugins.lock, beside init.lua
-    void plug_lock(const std::string& name, const std::string& url, const std::string& dir, std::function<void(const std::string&)> then);
+    void plug_lock(const std::string& name, const std::string& url, const std::string& dir, std::function<void(const std::string& commit, bool locked)> then);
     std::string script_set(const std::string& key, const std::string& value, const std::string& from);
     void script_set_command(const std::string& arg, bool local = false);
     bool set_complete(int by);  // Tab (1) or Shift+Tab (-1) on a ":set" command line

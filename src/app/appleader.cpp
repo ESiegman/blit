@@ -15,6 +15,7 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <set>
 #include <span>
 #include <tuple>
 #include <string>
@@ -1770,6 +1771,7 @@ void tree_sync(ScriptAccess& a) {
         else if (!m.group && m.command.empty() && m.vim.empty()) continue;
         // (Its groups, where blit has none: named for what is under them.)
         for (size_t n = 1; n < m.keys.size(); ++n) {
+            if (is_cont(static_cast<u8>(m.keys[n]))) continue;  // (inside a character)
             const std::string pre = m.keys.substr(0, n);
             if (std::ranges::none_of(g_tree, [&](const Leaf& x) { return x.keys == pre; })) g_tree.push_back({pre, "more", {}, {}, nullptr});
         }
@@ -1781,6 +1783,31 @@ const Leaf* find_leaf(std::string_view keys) {
     for (const Leaf& l : tree())
         if (l.keys == keys) return &l;
     return nullptr;
+}
+
+// A command whose keys start a plugin's own: it runs before the rest of
+// them is typed, so the plugin's never does. Null for keys that can be typed.
+const Leaf* command_before(const ScriptMenuKey& m) {
+    for (size_t n = 1; n < m.keys.size(); ++n)
+        if (const Leaf* l = find_leaf(std::string_view(m.keys).substr(0, n)); l && !l->group()) return l;
+    return nullptr;
+}
+
+// Whether keys are a path and one key more (a character, which may be several bytes).
+bool one_under(std::string_view keys, std::string_view path) {
+    if (keys.size() <= path.size() || !keys.starts_with(path)) return false;
+    const std::string_view rest = keys.substr(path.size());
+    return utf8_head(rest, 1).size() == rest.size();
+}
+
+// A path's keys, each by itself.
+std::vector<std::string> keys_of(std::string_view path) {
+    std::vector<std::string> out;
+    while (!path.empty()) {
+        out.emplace_back(utf8_head(path, 1));
+        path.remove_prefix(out.back().size());
+    }
+    return out;
 }
 
 // A key as the menu shows it: Space as SPC.
@@ -1829,6 +1856,7 @@ struct LeaderFeature::Ui {
     int page = 0, pages = 1;
     std::string paged;
     int win_h = 0;  // (the tests: the window's height then, px)
+    std::set<std::string> told;  // the plugins' keys already said to be under a command
 };
 
 namespace {
@@ -1842,7 +1870,7 @@ std::string leader_char(const std::string& set) {
     if (s == "space" || s == "spc" || s == " " || s == "<space>") return " ";
     if (s == "<leader>" || s == "backslash") return "\\";
     if (s == "comma") return ",";
-    return set.substr(0, 1);
+    return std::string(utf8_head(set, 1));
 }
 }  // namespace
 
@@ -1904,6 +1932,9 @@ void LeaderFeature::begin() {
     tree_sync(scripts_);
     menu().open = true;
     menu_->path.clear();
+    for (const ScriptMenuKey& m : scripts_.script_menu_keys())
+        if (const Leaf* l = command_before(m); l && !m.group && menu_->told.insert(m.keys).second)
+            status_.notify("The command menu's " + m.keys + ", a plugin's \"" + m.label + "\", can never run: " + l->keys + " is already \"" + l->label + "\"", 1);
     status_.redraw();
 }
 
@@ -1977,7 +2008,7 @@ void LeaderFeature::take(const std::string& key) {
     if (!l) {
         end();
         std::string s;
-        for (char c : keys) s += (s.empty() ? "" : " ") + key_name(std::string(1, c));
+        for (const std::string& k : keys_of(keys)) s += (s.empty() ? "" : " ") + key_name(k);
         status_.notify("Nothing under " + key_name(leader_char(workspace_.config().leader)) + " " + s);
         return;
     }
@@ -2001,12 +2032,16 @@ void LeaderFeature::take(const std::string& key) {
 // that is over one of blit's own, and what the menu's key itself shadows.
 std::string LeaderFeature::conflicts() {
     std::string out;
+    tree_sync(scripts_);
     const std::vector<Leaf> own = own_tree();
     const std::string key = leader_char(workspace_.config().leader);
     const std::string shown = key.empty() ? std::string("(none)") : key_name(key);
     for (const ScriptMenuKey& m : scripts_.script_menu_keys())
         for (const Leaf& l : own)
             if (l.keys == m.keys) out += "  " + shown + " " + m.keys + "  a plugin's \"" + m.label + "\" is over blit's \"" + l.label + "\"\n";
+    for (const ScriptMenuKey& m : scripts_.script_menu_keys())
+        if (const Leaf* l = command_before(m); l && !m.group)
+            out += "  " + shown + " " + m.keys + "  a plugin's \"" + m.label + "\" can never run: " + shown + " " + l->keys + " is already \"" + l->label + "\"\n";
     // (A mapping that starts with the menu's key never runs: the menu opens first.)
     if (!key.empty() && workspace_.config().key_leader != key)
         for (const auto& [lhs, owner] : input_.maps_led_by(key))
@@ -2040,7 +2075,7 @@ bool LeaderFeature::key(const SDL_KeyboardEvent& k) {
     }
     if (k.key == SDLK_BACKSPACE && !mods) {  // up a level, or out
         if (u.path.empty()) end();
-        else u.path.pop_back();
+        else u.path.resize(u.path.size() - keys_of(u.path).back().size());
         status_.redraw();
         return true;
     }
@@ -2063,9 +2098,9 @@ bool LeaderFeature::key(const SDL_KeyboardEvent& k) {
 // For the tests and the screenshots: the leader opened, and keys after it.
 void LeaderFeature::press(const std::string& keys) {
     if (!open()) begin();
-    for (char c : keys) {
+    for (const std::string& k : keys_of(keys)) {
         if (!open()) break;
-        take(std::string(1, c));
+        take(k);
     }
 }
 
@@ -2084,7 +2119,7 @@ std::string LeaderFeature::dump(bool want_box) {
     const std::vector<char> ok = offered_all(input_, workspace_.config().modal);
     for (size_t i = 0; i < tree().size(); ++i) {
         const Leaf& l = tree()[i];
-        if (ok[i] && l.keys.size() == menu_->path.size() + 1 && l.keys.starts_with(menu_->path))
+        if (ok[i] && one_under(l.keys, menu_->path))
             out += " " + l.keys.substr(menu_->path.size()) + "=" + (l.group() ? "+" : "") + l.label;
     }
     return out;
@@ -2106,6 +2141,7 @@ std::string LeaderFeature::check() {
                 out += "twice: " + key_name(l.keys) + " is \"" + it->second->label + "\" and \"" + l.label + "\"\n";
         for (const Leaf& l : tree())
             for (size_t n = 1; n < l.keys.size(); ++n) {
+                if (is_cont(static_cast<u8>(l.keys[n]))) continue;
                 const auto g = seen.find(std::string_view(l.keys).substr(0, n));
                 if (g == seen.end()) out += "no group: " + l.keys.substr(0, n) + " (over " + l.keys + ")\n";
                 else if (!g->second->group()) out += "under a command: " + l.keys + " is under \"" + g->second->label + "\" (" + l.keys.substr(0, n) + ")\n";
@@ -2173,11 +2209,11 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
         const std::vector<char> ok = offered_all(input_, workspace_.config().modal);
         for (size_t i = 0; i < tree().size(); ++i) {
             const Leaf& lf = tree()[i];
-            if (ok[i] && lf.keys.size() == u.path.size() + 1 && lf.keys.starts_with(u.path))
+            if (ok[i] && one_under(lf.keys, u.path))
                 rows.push_back({key_name(lf.keys.substr(u.path.size())), lf.label, lf.group(), lf.keys.substr(u.path.size())});
         }
         trail.push_back(lead);
-        for (char ch : u.path) trail.push_back(key_name(std::string(1, ch)));
+        for (const std::string& k : keys_of(u.path)) trail.push_back(key_name(k));
         const Leaf* here = u.path.empty() ? nullptr : find_leaf(u.path);
         title = here ? here->label : "Commands";
         if (!title.empty()) title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
@@ -2247,8 +2283,8 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
     p.cells = &kNone;
     p.pad_x = p.w;
     p.border_px = static_cast<float>(std::max(1, frame_.pt(1)));
-    p.radius = static_cast<float>(frame_.pt(3));
-    p.shadow = static_cast<float>(frame_.pt(6));
+    p.radius = frame_.look().pill;
+    p.shadow = frame_.look().shadow > 0 ? static_cast<float>(frame_.pt(6)) : 0;
     p.shadow_dy = static_cast<float>(frame_.pt(2));
     ui.over_popups();
     ui.clip(x0, y0, x0 + card_w, y0 + card_h);
@@ -2265,9 +2301,12 @@ void LeaderFeature::layout(int w, int h, FrameDesc& fd) {
         const int y = y0 + pad;
         ui.icon(UiIcon::kKeyboard, x, y + (head_h - frame_.pt(18)) / 2, frame_.pt(18), c.accent);
         x += frame_.pt(28);
+        const std::vector<std::string> typed = u.open ? keys_of(u.path) : std::vector<std::string>();
+        std::string to;  // (the path a cap goes back to)
         for (size_t i = 0; i < trail.size(); ++i) {
+            if (i > 0 && i <= typed.size()) to += typed[i - 1];
             const int cw2 = cap(x, y + (head_h - row_h) / 2, trail[i], i + 1 == trail.size());
-            if (u.open) u.caps.push_back({x, y + (head_h - row_h) / 2, cw2, row_h, u.path.substr(0, i)});
+            if (u.open) u.caps.push_back({x, y + (head_h - row_h) / 2, cw2, row_h, to});
             x += cw2 + frame_.pt(5);
         }
         ui.text(x + frame_.pt(6), y, head_h, title, 15, c.text, true, card_w / 2);

@@ -155,6 +155,21 @@ def test_a_value_in_its_own_view(t):
         t.check(a + "its members", members, ["a", "value", "next", "value", "next", "value", "next", "prev (shown already)", "prev (shown already)", "prev"])
 
 
+def test_a_view_with_strict_rows(t):
+    # Rows by column whose metatable raises for a field they have not: the
+    # field is empty, and blit goes on.
+    setup(t)
+    here(t, "links.c", "cc", "-g", "-O0", "-o", "links", "links.c")
+    t.init(INIT + """blit.debug.view("ring", function(v)
+  local strict = {__index = function(_, k) error("no field " .. k) end}
+  return {kind = "table", columns = {"a", "b"}, rows = {setmetatable({a = "x"}, strict)}}
+end)
+""")
+    out = t.once("debug:program=" + t.path("here/links") + ";break:23;key:F5;debugwait:stopped;key:cmd+P;text::22:17;key:Return;"
+                 "command:Show the value at the cursor in its own view;messagewait:r: ;mdwait;docdump:30", t.path("here/links.c"), size="1600x900")
+    t.check("said, and shown", ([l for l in out if l.startswith("blit: r:")], [l.strip() for l in out if l.strip().startswith("| x")]), (["blit: r: 1 row"], ["| x |  |"]))
+
+
 def test_a_plot_with_commas_in_its_names(t):
     # A view's plot goes through a CSV file: a name and a value with a comma
     # or a quote in it are one field each, so nothing moves a column along.

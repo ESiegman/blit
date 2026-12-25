@@ -60,6 +60,22 @@ def test_keyboard_vim(t):
             "a long enough message that it is a box and not the bottom line, said here")
 
 
+def test_said_again(t):
+    setup(t)
+    wide = lambda script: int(re.search(r" box [0-9]+,[0-9]+ ([0-9]+)x", run(t, script + ";frame;toastboxes")).group(1))
+    say = "lua:blit.notify('hello there')"
+    t.check("said again while it is on show: its box has room for the count", wide(say + ";frame;" + say) > wide(say), True)
+
+
+def test_wide_characters(t):
+    # Wrapped at 60 columns, each of these characters two of them (no toolbar: the text's own boxes).
+    setup(t)
+    t.init(INIT + "blit.opt.editor.toolbar = false\n")
+    out = run(t, "lua:blit.notify(('\u5b57'):rep(100));frame;toastboxes")
+    w, h = map(int, re.search(r" box [0-9-]+,[0-9]+ ([0-9]+)x([0-9]+)", out).groups())
+    t.check("60 columns of 8 points and what is round them, on four lines", (480 <= w <= 530, h > 60), (True, True))
+
+
 def test_held_under_the_pointer(t):
     setup(t)
     t.check("the pointer over a message: its time stands still", run(t, "lua:blit.notify('hello there');frame;toastat:hover;toastboxes").endswith(" held"), True)

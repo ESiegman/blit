@@ -432,7 +432,8 @@ void PluginsFeature::plugin_stop(const std::string& name) {
 
 // The plugin's files run again, after all of it was taken out. What it had
 // on show (its panel) is shown again if the new run makes it again.
-bool PluginsFeature::plugin_reload(const std::string& name, bool announce) {
+// (The name a copy: it is often one of the list of plugins, which loading one may move.)
+bool PluginsFeature::plugin_reload(std::string name, bool announce) {
     if (!script_ui() || !script_ui()->L) return false;
     ScriptUi& s = *script_ui();
     const ScriptUi::PluginInfo* p = s.plugin(name);
@@ -1291,19 +1292,19 @@ void PluginsFeature::script_complete_ask(u64 anchor) {
         lua_pushlstring(L, before.data(), before.size());
         lua_setfield(L, -2, "before");
     };
-    ask_sources(*script_ui(), false, doc, anchor, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(n, r, w, id); });
+    ask_sources(*script_ui(), false, doc, anchor, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(false, n, r, w, id); });
 }
 
 // A completion or hover source called: on the way of typing, so in the
 // shorter time (script.input_timeout_ms); one that keeps failing is turned
 // off (script_strike).
-bool PluginsFeature::script_source_call(int nargs, int nres, const char* what, const std::string& id) {
+bool PluginsFeature::script_source_call(bool hover, int nargs, int nres, const char* what, const std::string& id) {
     const bool ok = scripts_.script_call(nargs, nres, what, workspace_.config().script_input_timeout_ms);
     if (!script_ui() || !script_ui()->L) return ok;
     ScriptUi& s = *script_ui();
-    auto it = std::ranges::find_if(s.sources, [&](const ScriptUi::Source& x) { return x.id == id; });
+    auto it = std::ranges::find_if(s.sources, [&](const ScriptUi::Source& x) { return x.hover == hover && x.id == id; });
     if (it != s.sources.end() && scripts_.script_strike(ok, it->fails, it->owner, (it->hover ? "its hover source " : "its completion source ") + id)) {
-        it = std::ranges::find_if(s.sources, [&](const ScriptUi::Source& x) { return x.id == id; });
+        it = std::ranges::find_if(s.sources, [&](const ScriptUi::Source& x) { return x.hover == hover && x.id == id; });
         if (it != s.sources.end()) {
             luaL_unref(s.L, LUA_REGISTRYINDEX, it->fn);
             s.sources.erase(it);
@@ -1335,7 +1336,7 @@ void PluginsFeature::script_hover_ask(u64 off, u64 w0, u64 w1, bool mouse) {
         lua_pushboolean(L, mouse);
         lua_setfield(L, -2, "mouse");
     };
-    ask_sources(*script_ui(), true, doc, off, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(n, r, w, id); });
+    ask_sources(*script_ui(), true, doc, off, lang, push_ctx, [this](int n, int r, const char* w, const std::string& id) { return script_source_call(true, n, r, w, id); });
 }
 
 // ---------------------------------------------------------------- documents

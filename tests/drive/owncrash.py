@@ -50,6 +50,9 @@ def test_a_crash_kept_and_offered(t):
     t.check("the next start says so, with Open", said[-1].split(":")[0] if said else " ;; ".join(out), "blit crashed the last time it ran (SIGSEGV)")
     t.check("and only once", any("crashed the last time" in l for l in t.once("frame;toastdump", t.path("notes.txt"))), False)
     t.check("the report kept, marked said", (glob.glob(dir + "/*.crash"), len(glob.glob(dir + "/*.seen"))), ([], 1))
+    crash(t, "segv")
+    out = t.once("frame;right:messages;frame;right:level:1;right:?", t.path("notes.txt"))
+    t.check("a warning in the Messages list too, its button or not", [l for l in out if l.startswith("right: ")][-1].split(" | ")[0].endswith("(1 shown)"), True)
     # Open: the report as a person reads it, its frames named.
     crash(t, "segv")
     out = t.once("frame;toastclick;frame;settle;tabsdump", t.path("notes.txt"))
