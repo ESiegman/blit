@@ -13,6 +13,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "vfs.hpp"
 
 namespace blit {
 
@@ -29,12 +30,7 @@ std::string doc_file_stamp(const std::string& path, u64* size) {
     struct stat st{};
     if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return {};
     if (size) *size = static_cast<u64>(st.st_size);
-#if defined(__APPLE__)
-    const timespec& t = st.st_mtimespec;
-#else
-    const timespec& t = st.st_mtim;
-#endif
-    return std::to_string(st.st_size) + " " + std::to_string(t.tv_sec) + "." + std::to_string(t.tv_nsec);
+    return std::to_string(st.st_size) + " " + std::to_string(mtime_ns(st));
 }
 
 std::string DocFinder::wrong() const {

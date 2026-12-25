@@ -15,6 +15,7 @@
 #include "notesall.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 
@@ -154,8 +155,7 @@ bool HighlightFeature::follow(const std::string& link) {
     std::string path;
     PdfPassage p;
     if (!pdf_link_read(link, &path, &p)) return false;
-    if (path.starts_with("~/"))
-        if (const char* home = std::getenv("HOME")) path = home + path.substr(1);
+    path = from_tilde(path);
     wanted_ = false;
     if (is_remote(path) || fs_kind(path) == 1) {
         panels_.pdf_open_passage(path, p);

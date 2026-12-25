@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "missing.hpp"
+#include "paths.hpp"
 
 namespace blit {
 
@@ -25,12 +26,10 @@ constexpr size_t kRecordsMost = 200'000;  // defmt's records kept, at most (the 
 // defmt-print where cargo installs it, when it is not on the PATH:
 // $CARGO_HOME/bin, else ~/.cargo/bin ("" when it is in neither).
 std::string cargo_defmt_print() {
-    std::string dir;
-    if (const char* c = std::getenv("CARGO_HOME"); c && *c) dir = c;
-    else if (const char* h = std::getenv("HOME"); h && *h) dir = std::string(h) + "/.cargo";
-    if (dir.empty()) return {};
+    const char* c = std::getenv("CARGO_HOME");
+    const std::string dir = c && *c ? std::string(c) : home_dir() + "/.cargo";
     const std::string path = dir + "/bin/defmt-print";
-    return ::access(path.c_str(), X_OK) == 0 ? path : std::string();
+    return is_program(path) ? path : std::string();
 }
 
 }  // namespace

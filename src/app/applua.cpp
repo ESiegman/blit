@@ -60,6 +60,7 @@
 #include "folderopts.hpp"
 #include "vfs.hpp"
 #include <sys/stat.h>
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "trust.hpp"
 #include "grammars.hpp"
@@ -815,11 +816,10 @@ bool App::script_file(const std::string& path) {
         return false;
     }
     std::string name = path;
-    const char* home = SDL_getenv("HOME");
     if (path == system_init_path()) {  // (the system's, by its whole path: that is how its settings are said to be its)
     } else if (name.starts_with(s.config_dir + "/")) name.erase(0, s.config_dir.size() + 1);
     else if (name.starts_with(s.data_dir + "/")) name.erase(0, s.data_dir.size() + 1);
-    else if (home && *home && name.starts_with(std::string(home) + "/")) name = "~" + name.substr(std::strlen(home));
+    else name = tilde_path(name);
     s.chunk_files["@" + name] = path;
     if (s.debug && s.debug->on()) dbg().debug_scripts_loading();  // (its lines may have moved since)
     if (luaL_loadbufferx(L, text.data(), text.size(), ("@" + name).c_str(), "t") != LUA_OK) {
@@ -1087,7 +1087,7 @@ void App::script_start() {
     if (!script_ensure()) return;
     ScriptUi& s = *script_;
     s.starting = true;
-    s.init_stamp = stamp_of(s.init_path);
+    s.init_stamp = file_stamp(s.init_path);
     if (!system.empty() && system != s.init_path) script_file(system);
     if (kind_of(s.init_path)) script_file(s.init_path);
     script_plugins();
@@ -2188,7 +2188,7 @@ void App::script_focus(bool gained) {
         if (gained && kind_of(init_path_)) script_restart();  // (an init.lua made since blit started)
         return;
     }
-    if (gained && script_->L && stamp_of(script_->init_path) != script_->init_stamp) {
+    if (gained && script_->L && file_stamp(script_->init_path) != script_->init_stamp) {
         script_restart();
         return;
     }
@@ -2256,7 +2256,7 @@ void App::script_ex(const VimRequest& q) {
     }
     if (is({"luafile", "so", "source"})) {
         std::string path = q.arg.empty() || q.arg == "%" ? pane_->doc->ed.path : q.arg;
-        if (path.starts_with("~/") && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
+        path = from_tilde(path);
         if (!path.empty() && path[0] != '/') {
             const std::string* root = panel_root();
             path = (root ? *root : default_workdir()) + "/" + path;
@@ -3295,8 +3295,7 @@ std::string App::script_store_path(const std::string& name, const std::string& p
     const char* own = std::getenv("BLIT_STATE_DB");
     if (!(own && *own) && !keeps_state()) return {};
     if (!project.empty()) {
-        const char* home = std::getenv("HOME");  // (a file below it is named from ~: script_file)
-        return project_state(project.starts_with("~/") && home ? home + project.substr(1) : project, "scripts.db");
+        return project_state(from_tilde(project), "scripts.db");
     }
     if (own && *own) return parent_of(own) + "/lua/" + name;
     const std::string dir = blit_state_dir();
@@ -3407,10 +3406,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             std::vector<std::string> lines;
             bool more = false;
             // (The home folder as ~, as the status bar has it; said again: how many times.)
-            std::string said = t.text;
-            if (const char* home = SDL_getenv("HOME"); home && std::strlen(home) > 1)
-                for (size_t at = said.find(std::string(home) + "/"); at != std::string::npos; at = said.find(std::string(home) + "/", at + 1))
-                    said.replace(at, std::strlen(home), "~");
+            std::string said = tilde_text(t.text);
             if (t.times > 1) {
                 const size_t nl = said.find('\n');
                 said.insert(nl == std::string::npos ? said.size() : nl, "  (" + std::to_string(t.times) + "\xC3\x97)");
@@ -3469,8 +3465,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
                 std::string said = t.text;
                 if (const std::string* root = panel_root(); root && root->size() > 1)
                     for (size_t at; (at = said.find(*root + "/")) != std::string::npos;) said.erase(at, root->size() + 1);
-                if (const char* home = SDL_getenv("HOME"); home && std::strlen(home) > 1)
-                    for (size_t at = said.find(std::string(home) + "/"); at != std::string::npos; at = said.find(std::string(home) + "/", at + 1)) said.replace(at, std::strlen(home), "~");
+                said = tilde_text(said);
                 if (t.times > 1) said += "  (" + std::to_string(t.times) + "\xC3\x97)";
                 for (const std::string& line : split_lines(said)) {
                     std::string cur;

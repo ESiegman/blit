@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <set>
 
+#include "finder.hpp"
+
 namespace blit {
 
 namespace {
@@ -155,7 +157,7 @@ std::string arch_shown_page(const std::string& root, const std::vector<ArchShown
         md += "## " + arch_md(m.module) + "\n\n";
         for (const ArchShownFile& f : m.files) {
             md += "- " + file_link(root, f.path) + ", used by " + count(f.users.size(), "file", "files") + " of " + list_of(f.modules, 8);
-            if (l && !l->shows.empty() && std::ranges::none_of(l->shows, [&](const std::string& g) { return arch_glob(g, f.path); })) md += " (**not public**)";
+            if (l && !l->shows.empty() && std::ranges::none_of(l->shows, [&](const std::string& g) { return Finder::glob(g, f.path); })) md += " (**not public**)";
             if (!f.used.empty()) md += "\n  - used: " + names_of(f.used, 40);
             if (!f.unused.empty()) md += "\n  - only its own: " + names_of(f.unused, 40);
             md += "\n";

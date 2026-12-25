@@ -226,11 +226,11 @@ void Ppk2Feature::energy() {
     std::string path = ui_ ? ui_->path : std::string();
     if (path.empty()) {
         std::error_code ec;
-        std::filesystem::file_time_type newest{};
+        i64 newest = 0;
         for (const auto& e : std::filesystem::directory_iterator(cache_dir() + "/numbers", ec)) {
             const std::string n = e.path().filename().string();
-            std::error_code e2;
-            if (n.starts_with("ppk2-") && n.ends_with(".vcd") && e.last_write_time(e2) > newest) newest = e.last_write_time(e2), path = e.path().string();
+            if (!n.starts_with("ppk2-") || !n.ends_with(".vcd")) continue;
+            if (const i64 when = file_stamp(e.path().string()); when > newest) newest = when, path = e.path().string();
         }
     }
     if (path.empty()) return status_.notify("No PPK2 recording yet: \"Record the board's current with a PPK2\u2026\" makes one");

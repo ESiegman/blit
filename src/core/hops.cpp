@@ -7,6 +7,7 @@
 
 #include "common.hpp"
 #include "shell.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -69,7 +70,7 @@ Words orbstack_args(const Words& parts, const std::string& user, const Words& co
 // NAME: a flake's folder, with #SHELL for one but its default, or a file
 // (shell.nix, default.nix) a shell is made from.
 Words nix_args(const Words& parts, const std::string&, const Words& command) {
-    const std::string at = hop_name_path(parts[0]);
+    const std::string at = percent_decoded(parts[0]);
     Words w = {"develop", "--extra-experimental-features", "nix-command flakes"};
     if (at.ends_with(".nix")) w.push_back("--file");
     w.insert(w.end(), {at, "--command"});
@@ -131,36 +132,13 @@ const HopKind* hop_scheme(std::string_view path) {
     return k && path.substr(k->scheme.size()).starts_with("://") ? k : nullptr;
 }
 
-std::string hop_name(std::string_view path) {
-    static constexpr char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    for (const char c : path) {
-        const auto u = static_cast<unsigned char>(c);
-        if (std::isalnum(u) || c == '.' || c == '-' || c == '_') out += c;
-        else out += {'%', kHex[u >> 4], kHex[u & 15]};
-    }
-    return out;
-}
-
-std::string hop_name_path(std::string_view name) {
-    auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
-    std::string out;
-    for (size_t i = 0; i < name.size(); ++i) {
-        if (name[i] == '%' && i + 2 < name.size() && digit(name[i + 1]) >= 0 && digit(name[i + 2]) >= 0) {
-            out += static_cast<char>(digit(name[i + 1]) * 16 + digit(name[i + 2]));
-            i += 2;
-        } else {
-            out += name[i];
-        }
-    }
-    return out;
-}
+std::string hop_name(std::string_view path) { return percent_encoded(path, "-._"); }
 
 std::string hop_label(std::string_view host) {
     const HopKind* k = hop_kind(host);
     if (!k || !k->path) return std::string(host);
     const size_t on = host.find('@');
-    std::string at = hop_name_path(host.substr(k->scheme.size() + 1, on == std::string_view::npos ? on : on - k->scheme.size() - 1)), which;
+    std::string at = percent_decoded(host.substr(k->scheme.size() + 1, on == std::string_view::npos ? on : on - k->scheme.size() - 1)), which;
     if (const size_t hash = at.rfind('#'); hash != std::string::npos) which = at.substr(hash), at.resize(hash);
     else if (at.ends_with(".nix")) at.resize(at.rfind('/') == std::string::npos ? 0 : at.rfind('/'));  // (a shell.nix: its folder)
     while (at.size() > 1 && at.back() == '/') at.pop_back();

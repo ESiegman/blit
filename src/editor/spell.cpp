@@ -8,6 +8,8 @@
 #include <mutex>
 
 #include "missing.hpp"
+#include "remote.hpp"
+#include "strutil.hpp"
 
 #if !defined(__APPLE__) && !defined(_WIN32)
 #include <unistd.h>
@@ -90,10 +92,7 @@ bool open_it(Hun& x) {
     x.tried = true;
     // (BLIT_HUNSPELL_DIRS, a list split by ':', in place of all of these, for the tests.)
     std::vector<std::string> dirs = {"/usr/share/hunspell", "/usr/share/myspell", "/usr/share/myspell/dicts", "/usr/local/share/hunspell"};
-    char self[4096];
-    if (const ssize_t n = ::readlink("/proc/self/exe", self, sizeof self - 1); n > 0) {  // (blit's own: installed, or in a build folder)
-        std::string dir(self, static_cast<size_t>(n));
-        dir.resize(dir.rfind('/'));
+    if (const std::string dir(path_dir(program_path())); !dir.empty()) {  // (blit's own: installed, or in a build folder)
         dirs.push_back(dir + "/../share/blit/hunspell");
         dirs.push_back(dir + "/hunspell");
     }

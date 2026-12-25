@@ -9,6 +9,7 @@
 #include "hops.hpp"
 #include "jobnodes.hpp"
 #include "remote.hpp"
+#include "uri.hpp"
 
 using namespace blit;
 
@@ -78,7 +79,7 @@ int main() {
           "nix|develop|--extra-experimental-features|nix-command flakes|/w/a b#ci|--command|sh|-c|a b");
     check("a shell.nix, on another machine", words(hop_exec("nix:%2Fw%2Fshell.nix@box", "", {"x"}, true)),
           "/bin/sh|-c|exec \"${BLIT_NIX:-nix}\" \"$@\"|sh|develop|--extra-experimental-features|nix-command flakes|--file|/w/shell.nix|--command|x");
-    check("a path as a name", hop_name("/w/a b@c#d%") + " " + hop_name_path(hop_name("/w/a b@c#d%")), "%2Fw%2Fa%20b%40c%23d%25 /w/a b@c#d%");
+    check("a path as a name", hop_name("/w/a b@c#d%") + " " + percent_decoded(hop_name("/w/a b@c#d%")), "%2Fw%2Fa%20b%40c%23d%25 /w/a b@c#d%");
     check("a file in a Nix shell", split("nix://%2Fw%2Fa%20b%23ci/w/x.c"), "nix:%2Fw%2Fa%20b%23ci /w/x.c on []");
     check("as it is read", hop_label("nix:%2Fw%2Fa%20b%23ci") + " " + hop_label("nix:%2Fw%2Fapp%2Fshell.nix@box") + " " + hop_label("nix:%2F") + " " + hop_label("docker:dev@box") + " " + hop_label("box"),
           "nix:a b#ci nix:app@box nix:/ docker:dev@box box");

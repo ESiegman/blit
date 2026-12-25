@@ -1,9 +1,10 @@
 // blit_base's helpers, linked alone (so that the library is seen to need
-// no other of blit's): words for sh (shell.hpp), trimming, splitting and
-// paths (strutil.hpp), sizes and times in words (amount.hpp), UTF-8 written
-// (utf8.hpp), CSV records (csv.hpp), JSON strings with control characters in
-// them (json.hpp), starting programs (process.hpp), and work posted to the
-// main thread (mainqueue.hpp).
+// no other of blit's): words for sh and read back (shell.hpp), trimming,
+// splitting and paths (strutil.hpp), the home folder and programs on PATH
+// (paths.hpp), addresses (uri.hpp), sizes and times in words (amount.hpp),
+// UTF-8 written (utf8.hpp), CSV records (csv.hpp), JSON strings with control
+// characters in them (json.hpp), starting programs (process.hpp), and work
+// posted to the main thread (mainqueue.hpp).
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
@@ -13,6 +14,8 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <atomic>
@@ -24,9 +27,11 @@
 #include "csv.hpp"
 #include "json.hpp"
 #include "mainqueue.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 #include "utf8.hpp"
 
 using namespace blit;
@@ -71,6 +76,109 @@ int main() {
     check("sh_run_folder, variables before it", sh_run_folder("LD_LIBRARY_PATH=/opt/lib N=1 /opt/bin/app", "/p"), "/opt/bin");
     check("sh_run_folder, a path among the arguments", sh_run_folder("./app /etc/hosts", "/p"), "/p");
     check("sh_run_folder, nothing", sh_run_folder("", "/p"), "/p");
+    // a command line read back
+    check("command_words: quotes, blanks", joined(command_words(" cc  -DA='a b' \"-I/x y\"\t-o ''")), "<cc><-DA=a b><-I/x y><-o><>");
+    check("command_words: a backslash", joined(command_words(R"(a\ b \"c\" 'd\e')")), R"(<a b><"c"><d\e>)");
+    check("command_words: one in double quotes stays before a letter", joined(command_words(R"("-DP=\"a\\b\"" "C:\dir" "\$x")")), R"(<-DP="a\b"><C:\dir><$x>)");
+    check("command_words: a line that goes on", joined(command_words("cc \\\n -c a\\\nb.c")), "<cc><-c><ab.c>");
+    check("command_words: nothing expanded, no operators", joined(command_words("a;b $X >c #d")), "<a;b><$X><>c><#d>");
+    check("command_words: a quote never closed", joined(command_words("a 'b c")), "<a><b c>");
+    check("command_words, windows", joined(command_words(R"(C:\bin\cl.exe "C:\a b\x.c" -DS=\"it's\" /Fo.\)", true)), R"(<C:\bin\cl.exe><C:\a b\x.c><-DS="it's"></Fo.\>)");
+    for (const std::string w : {"a b", "it's", "", R"(\)", "\"q\"", "a\nb", "$x`y`"})
+        check("what sh_join wrote, read back", joined(command_words(sh_join(std::vector<std::string>{"x", w, "y"}))), "<x><" + w + "><y>");
+    check("sh_words: what stands between commands", joined(sh_words("cd 'a b'&&make -j4|tee x>y 2>&1;(ls)")), "<cd><a b><&&><make><-j4><|><tee><x><>><y><2><>&><1><;><(><ls><)>");
+    check("sh_words: $( ) is in its word", joined(sh_words("a -o$(B)/$(shell ls (c) d) \"$(echo \"x y\")z\" $(e")), "<a><-o$(B)/$(shell ls (c) d)><$(echo \"x y\")z><$><(><e>");
+    check("sh_words: only the words", joined(sh_words("a && b; c", true)), "<a><b><c>");
+    {
+        const std::string line = "cd 'a b' && \"g++\" -c x.cpp > out\nls";
+        std::string at, firsts;
+        for (const ShWord& w : sh_line(line)) {
+            at += "<" + line.substr(w.at, w.end - w.at) + ">";
+            if (w.first) firsts += "<" + w.text + ">";
+        }
+        check("sh_line: where each is", at, "<cd><'a b'><&&><\"g++\"><-c><x.cpp><>><out><ls>");
+        check("sh_line: each command's first", firsts, "<cd><g++><ls>");
+    }
+
+    // patterns
+    check("wild_match", std::string() + (wild_match("*.cp?", "a.cpp") ? "y" : "n") + (wild_match("a*b*c", "a/x/bbc") ? "y" : "n") + (wild_match("a*b", "abc") ? "y" : "n") +
+          (wild_match("", "") ? "y" : "n") + (wild_match("***", "") ? "y" : "n") + (wild_match("?", "") ? "y" : "n") + (wild_match("AB*", "abc") ? "y" : "n") + (wild_match("AB*", "abc", true) ? "y" : "n"), "yynyynny");
+    check("wild_match: many stars are not slow", wild_match("*a*a*a*a*a*a*a*a*a*a*a*a*b", std::string(20000, 'a')) ? "y" : "n", "n");
+
+    // the home folder
+    {
+        const char* was = std::getenv("HOME");
+        const std::string kept = was ? was : "";
+        ::setenv("HOME", "/home/ann/", 1);
+        check("home_dir: no slash at its end", home_dir(), "/home/ann");
+        check("tilde_path", tilde_path("/home/ann") + " " + tilde_path("/home/ann/x") + " " + tilde_path("/home/ann2/x") + " " + tilde_path("pc:/home/ann/x"), "~ ~/x /home/ann2/x pc:/home/ann/x");
+        check("tilde_text", tilde_text("from /home/ann/a to '/home/ann/b', not /home/ann2/c or /mnt/home/ann/d"), "from ~/a to '~/b', not /home/ann2/c or /mnt/home/ann/d");
+        check("from_tilde", from_tilde("~") + " " + from_tilde("~/x") + " " + from_tilde("~bob/x") + " " + from_tilde("a~/x"), "/home/ann /home/ann/x ~bob/x a~/x");
+        const std::string root = "/home/ann/p", none;
+        check("short_path", short_path("/home/ann/p/a/b", &root) + " " + short_path("/home/ann/pq/a", &root) + " " + short_path("/home/ann/p", &root) + " " + short_path("/etc/x", &none) + " " + short_path("/home/ann/p/a", nullptr), "a/b ~/pq/a ~/p /etc/x ~/p/a");
+        ::setenv("HOME", "", 1);
+        check("no home folder", tilde_path("/x") + " " + from_tilde("~/x") + " " + tilde_text("/x /y"), "/x ~/x /x /y");
+        if (was) ::setenv("HOME", kept.c_str(), 1);
+        else ::unsetenv("HOME");
+    }
+
+    // programs
+    {
+        const std::string dir = (std::filesystem::temp_directory_path() / ("blit-base-" + std::to_string(::getpid()))).string();
+        for (const char* d : {"/a", "/b", "/b/dir"}) std::filesystem::create_directories(dir + d);
+        for (const char* f : {"/a/tool", "/b/tool", "/b/other"}) {
+            std::fclose(std::fopen((dir + f).c_str(), "w"));
+            ::chmod((dir + f).c_str(), std::string_view(f) == "/a/tool" ? 0644 : 0755);
+        }
+        std::filesystem::create_directory_symlink(dir + "/b", dir + "/c");
+        const std::string path = ":.:" + dir + "/a:" + dir + "/b:" + dir + "/c";
+        check("program_on_path: one that cannot be run is passed over", program_on_path("tool", path), dir + "/b/tool");
+        check("program_on_path: a folder is no program", program_on_path("dir", path), "");
+        check("program_on_path: none", program_on_path("missing", path) + program_on_path("", path) + program_on_path("tool", ""), "");
+        const std::filesystem::path before = std::filesystem::current_path();
+        std::filesystem::current_path(dir + "/b");
+        check("program_on_path: not the folder blit is in", program_on_path("other", ":.:" + dir + "/a"), "");
+        std::filesystem::current_path(before);
+        check("find_on_path: a folder's other name is not another copy", joined(find_on_path("tool", path)), "<" + dir + "/b/tool>");
+        ::setenv("BLIT_PROGRAM_DIRS", "/x:/y", 1);
+        check("path_with_installs: after it, each once", path_with_installs("/y:/z"), "/y:/z:/x");
+        ::unsetenv("BLIT_PROGRAM_DIRS");
+        check("sh_path_with_installs: has no single quote", sh_path_with_installs().contains('\'') ? "one" : "none", "none");
+        // (As sh runs it: a folder that is there is put on once, one that is not is not.)
+        std::filesystem::create_directories(dir + "/home/.cargo/bin");
+        ProcessSpec spec;
+        spec.argv = {"/bin/sh", "-c", "HOME='" + dir + "/home'; PATH=/usr/bin:/bin; " + sh_path_with_installs() + sh_path_with_installs() + "echo \"$PATH\""};
+        std::string out;
+        (void)process_run(spec, &out);
+        const std::string want = dir + "/home/.cargo/bin\n";
+        check("sh_path_with_installs: run", out.starts_with("/usr/bin:/bin:") && out.ends_with(":" + want) && out.find(want.substr(0, want.size() - 1)) == out.rfind(dir) && !out.contains("/go/bin") ? "right" : out, "right");
+        spec.argv[2] = "BLIT_PROGRAM_DIRS='" + dir + "/a:" + dir + "/none:" + dir + "/b'; PATH=/usr/bin; " + sh_path_with_installs() + "echo \"$PATH\"";
+        out.clear();
+        (void)process_run(spec, &out);
+        check("sh_path_with_installs: the tests' own folders", out, "/usr/bin:" + dir + "/a:" + dir + "/b\n");
+        std::filesystem::remove_all(dir);
+    }
+
+    // addresses
+    check("percent_encoded", percent_encoded("a b/c~%ü") + " " + percent_encoded("a b/ü", kUriPath) + " " + percent_encoded("a b/ü", kUriPath, true), "a%20b%2Fc~%25%C3%BC a%20b/%C3%BC a%20b/ü");
+    check("percent_escaped", percent_escaped("a b(c)%\n", "()"), "a b%28c%29%25%0A");
+    check("percent_decoded", percent_decoded("a%20b%2fc%C3%BC") + " " + percent_decoded("100% %zz %4") + " " + percent_decoded("a+b"), "a b/cü 100% %zz %4 a+b");
+    check("file_uri", file_uri("/a b/#c?.txt"), "file:///a%20b/%23c%3F.txt");
+    check("file_uri_path", file_uri_path("file:///a%20b/%23c") + " " + file_uri_path("file://localhost/x") + " [" + file_uri_path("http://a/b") + file_uri_path("file://pc") + "]", "/a b/#c /x []");
+    {
+        const auto at = [](std::string_view text) { return std::string(web_uri_at(text, std::min(text.find("http"), text.find("www.")))); };
+        check("web_uri_at: the sentence around it", at("see https://a.b/c, and"), "https://a.b/c");
+        check("web_uri_at: its own brackets", at("(see https://a.b/c_(d).)"), "https://a.b/c_(d)");
+        check("web_uri_at: a bracket that is not its own", at("[x](https://a.b/c)."), "https://a.b/c");
+        check("web_uri_at: in quotes", at("'https://a.b/c' x") + " " + at("\"https://a.b/it's\""), "https://a.b/c https://a.b/it's");
+        check("web_uri_at: its name is not written out", at("www.a.b/c."), "www.a.b/c");
+        check("web_uri_at: no address", at("https://") + at("http://. x") + std::string(web_uri_at("x", 5)), "");
+        const std::string_view line = "a https://a.b/c, http://d/?u=http://e/f z";
+        check("web_uri_over: the one there", std::string(web_uri_over(line, 5)) + " " + std::string(web_uri_over(line, line.find("e/f"))), "https://a.b/c http://d/?u=http://e/f");
+        check("web_uri_over: beside them", std::string(web_uri_over(line, 0)) + std::string(web_uri_over(line, line.size() - 1)), "");
+        check("uri_trimmed", std::string(uri_trimmed("(https://a.b/c).")) + " " + std::string(uri_trimmed("https://a.b/c_(d)")) + " " + std::string(uri_trimmed("https://a.b/c_(d)),")), "https://a.b/c https://a.b/c_(d) https://a.b/c_(d)");
+        check("link_close", std::to_string(link_close("[a](b_(c) d) e)", 3)) + " " + (link_close("(a\n)", 0) == std::string_view::npos ? "none" : "one"), "11 none");
+    }
 
     // strings and paths
     check("str_trim", str_trim("  \tx y\r\n"), "x y");

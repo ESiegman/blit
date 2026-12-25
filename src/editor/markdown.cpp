@@ -14,6 +14,7 @@
 #include "diagramlang.hpp"
 #include "fencewords.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -1054,16 +1055,12 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                 continue;
             }
         }
-        if ((c == 'h' || c == 'w') && (i == 0 || s[i - 1] == ' ' || s[i - 1] == '(') && as.link.empty() &&
-            (s.substr(i).starts_with("https://") || s.substr(i).starts_with("http://") || s.substr(i).starts_with("www."))) {
-            size_t end = i;
-            while (end < s.size() && s[end] != ' ' && s[end] != '\t' && s[end] != '\n' && s[end] != '<') ++end;
-            while (end > i && std::strchr(".,:;!?)'\"", s[end - 1])) --end;  // (the sentence's, not the address's)
-            const std::string url(s.substr(i, end - i));
-            link_span(s.substr(i, end - i), url.starts_with("www.") ? "https://" + url : url);
-            i = end;
-            continue;
-        }
+        if ((c == 'h' || c == 'w') && (i == 0 || s[i - 1] == ' ' || s[i - 1] == '(') && as.link.empty())
+            if (const std::string url(web_uri_at(s, i)); !url.empty()) {
+                link_span(s.substr(i, url.size()), url.starts_with("www.") ? "https://" + url : url);
+                i += url.size();
+                continue;
+            }
         keep(i, 1);
         ++i;
     }

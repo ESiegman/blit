@@ -29,6 +29,10 @@
 #include "buildscan.hpp"
 #include "common.hpp"
 
+namespace blit::json {
+class Value;
+}
+
 namespace blit {
 
 // ---------------------------------------------------------------- messages
@@ -61,6 +65,18 @@ bool parse_fixit(std::string_view line, BuildFix* out);
 
 // ---------------------------------------------------------------- commands
 
+// The words of a compile_commands.json entry's command: its "arguments", else
+// its "command" as a shell splits it (as Windows does, for a folder there).
+std::vector<std::string> db_entry_words(const json::Value& entry);
+// How many of a command's words, from words[i], only say what the compile
+// writes beside its object: 1 or 2 for an option of its dependencies (-MD,
+// "-MF x"), 0 for any other word.
+u32 dependency_option(const std::vector<std::string>& words, size_t i);
+// The same for all that it writes and how: its object too (-o), what it makes
+// of the source (-c, -S, -E), and its messages' colors.
+u32 output_option(const std::vector<std::string>& words, size_t i);
+// A command's words without those.
+std::vector<std::string> without_outputs(const std::vector<std::string>& words);
 // A compile command's words made into one that compiles the file and keeps
 // nothing: its object to /dev/null, no dependency file, `extra` added
 // (the problems' fixes written out, a define set).

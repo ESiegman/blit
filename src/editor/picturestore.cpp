@@ -113,11 +113,6 @@ Uint64 SDLCALL frame_due(void* number, SDL_TimerID, Uint64) {
     return 0;
 }
 
-i64 stamp_of(const std::string& path) {
-    SDL_PathInfo info;
-    return !is_remote(path) && SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
-
 bool is_web(std::string_view path) { return path.starts_with("http://") || path.starts_with("https://"); }
 
 }  // namespace
@@ -237,7 +232,7 @@ struct PictureStore::Impl {
             } else if (const i64 there = job.check ? fs_remote_stamp(job.path) : 0; job.check && (!there || there == job.known)) {
                 d.same = true;
             } else {
-                d.stamp = stamp_of(job.path);
+                d.stamp = file_stamp(job.path);
                 std::string bytes;
                 if (is_web(job.path) ? picture_web_read(job.path, &bytes, &d.error, st) : fs_read_whole(job.path, &bytes, &d.error, kMostBytes, st, &d.stamp)) {
                     if (!blit_picture_read(bytes.data(), bytes.size(), kMostSide, &d.pic, why, sizeof why)) d.error = why;
@@ -269,7 +264,6 @@ struct PictureStore::Impl {
 PictureStore::PictureStore(Renderer& gpu) : impl_(std::make_unique<Impl>(gpu)) {}
 PictureStore::~PictureStore() = default;
 
-i64 PictureStore::file_stamp(const std::string& path) { return stamp_of(path); }
 
 
 // The picture of this file: being read (asked for now, the first time),
@@ -514,7 +508,7 @@ void PictureStore::recheck() {
     for (auto& [path, p] : m.known) {
         if (p.state == PictureInfo::kReading || p.again || p.made || is_web(path)) continue;
         const bool there = is_remote(path);
-        if (!there && stamp_of(path) == p.stamp) continue;
+        if (!there && file_stamp(path) == p.stamp) continue;
         p.again = true;
         m.want({path, 0, 0, {}, there, p.stamp});
     }

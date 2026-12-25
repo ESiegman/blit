@@ -41,11 +41,6 @@ std::string url_key(const std::string& url) { return std::to_string(std::hash<st
 
 std::string index_file(const std::string& url) { return packs_dir() + "/index-" + url_key(url) + ".pidx"; }
 
-i64 mtime_of(const std::string& path) {
-    struct stat st{};
-    return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
-}
-
 // A command's output (curl's), or why it failed; on a worker thread.
 bool run_sh(const std::string& script, std::string* why, u64 timeout_ms = 1'800'000) {
     EngineSpec es;
@@ -134,7 +129,7 @@ void PacksFeature::find() {
 void PacksFeature::index(const std::string& chip) {
     if (job_) return status_.notify("A pack is being fetched already", 1);
     const std::string url = index_url(), index = index_file(url);
-    if (const i64 when = mtime_of(index); when > 0 && static_cast<i64>(std::time(nullptr)) - when < 24 * 3600) return list(chip);
+    if (const i64 when = file_stamp(index) / 1'000'000'000; when > 0 && static_cast<i64>(std::time(nullptr)) - when < 24 * 3600) return list(chip);
     auto j = std::make_shared<PackJob>();
     j->what = "index";
     j->chip = chip;

@@ -10,6 +10,7 @@
 #include "fsio.hpp"
 #include "gitclone.hpp"
 #include "netlog.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -21,8 +22,7 @@ std::string GitCloneFeature::start_folder() {
         if (split_remote(*open, &host, &there)) return remote_path(host, parent_of(there));
         return parent_of(*open);
     }
-    const char* home = std::getenv("HOME");
-    const std::string h = home && *home ? home : "";
+    const std::string h = home_dir();
     return fs_kind(h + "/Dev") == 2 ? h + "/Dev" : h;
 }
 

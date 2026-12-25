@@ -5,6 +5,7 @@
 #include <random>
 
 #include "strutil.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -98,22 +99,6 @@ std::string block_text(std::string_view body) {
             if (const size_t at = lines[i].find('*'); at != kNone) lines[i].remove_prefix(at + 1);
     undent(lines, 1);
     return said(std::move(lines));
-}
-
-std::string escaped_path(std::string_view path) {
-    std::string out;
-    for (const char c : path) out += c == '#' ? "%23" : c == '%' ? "%25" : c == '<' ? "%3C" : c == '>' ? "%3E" : std::string(1, c);
-    return out;
-}
-
-std::string read_path(std::string_view s) {
-    const auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size() && hex(s[i + 1]) >= 0 && hex(s[i + 2]) >= 0) out += static_cast<char>(hex(s[i + 1]) * 16 + hex(s[i + 2])), i += 2;
-        else out += s[i];
-    }
-    return out;
 }
 
 // Digits read, and taken off the front of s.
@@ -257,7 +242,7 @@ std::string code_note_entry(std::string_view path, u64 line, std::string_view id
         if (std::strchr("[]\\*_`<", c)) name += '\\';
         name += c;
     }
-    std::string to = escaped_path(path) + "#L" + std::to_string(line + 1) + "&note=" + std::string(id);
+    std::string to = percent_escaped(path, "#<>") + "#L" + std::to_string(line + 1) + "&note=" + std::string(id);
     if (to.find_first_of(" ()\\") != std::string::npos) to = "<" + to + ">";
     return "[" + name + "](" + to + ")\n\n" + std::string(text) + "\n";
 }
@@ -270,7 +255,7 @@ bool code_note_place(std::string_view target, std::string_view heading, CodeNote
     if (!number(&heading, &line) || !heading.starts_with("&note=")) return false;
     heading.remove_prefix(6);
     if (heading.empty() || !std::ranges::all_of(heading, id_char)) return false;
-    out->path = read_path(target);
+    out->path = percent_decoded(target);
     out->line = line ? line - 1 : 0;
     out->id = heading;
     return true;

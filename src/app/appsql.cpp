@@ -34,6 +34,7 @@
 #include "keymods.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "textbox.hpp"
@@ -99,8 +100,7 @@ SqlFeature::Where SqlFeature::where(const std::string& address, const std::strin
     w.kind = sql_kind_of(w.address);
     if (!w.kind) return w;
     if (!*w.kind->typed && !is_remote(w.address)) {  // (a file, from the .sql file's folder)
-        const char* home = std::getenv("HOME");
-        if (w.address.starts_with("~/") && home) w.address = home + w.address.substr(1);
+        w.address = from_tilde(w.address);
         if (!w.address.starts_with('/')) w.address = parent_of(is_remote(path) ? path : full_path(path)) + "/" + w.address;
         if (!is_remote(w.address)) w.address = path_plain(w.address);
     }

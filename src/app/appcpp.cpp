@@ -18,6 +18,7 @@
 #include "coredumps.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
+#include "paths.hpp"
 #include "scripthooks.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
@@ -28,6 +29,7 @@
 #include "profile.hpp"
 #include "profread.hpp"
 #include "remarks.hpp"
+#include "shell.hpp"
 #include "tests.hpp"
 #include "vcpkgstate.hpp"
 #include "remote.hpp"
@@ -86,7 +88,7 @@ void CppDepthFeature::remarks_open(const std::string& given) {
             }
             for (SourceLoop& l : remark_loops(each))
                 if (l.file.starts_with('/')) loops[l.file].push_back(std::move(l));
-            const i64 made = SpeedFeature::file_stamp(f);
+            const i64 made = file_stamp(f);
             oldest = oldest ? std::min(oldest, made) : made;
             for (Remark& r : each)
                 if (!r.step && all.size() < 200000) all.emplace_back(target, std::move(r));
@@ -250,8 +252,7 @@ void CppDepthFeature::tracy_capture(int seconds) {
 // and opened in the debugger with its program.
 void CppDepthFeature::crash_pick() {
 #if defined(__APPLE__)
-    const char* home = std::getenv("HOME");
-    const std::string dir = std::string(home ? home : "") + "/Library/Logs/DiagnosticReports";
+    const std::string dir = home_dir() + "/Library/Logs/DiagnosticReports";
     std::vector<std::pair<std::string, std::string>> reports;  // (sort key: its name's date and time, then its name)
     for (const FsEntry& e : fs_list(dir)) {
         if (e.dir || !e.name.ends_with(".ips")) continue;
@@ -308,12 +309,6 @@ void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
 }
 #endif
 
-// A file's time of change here, in seconds (0: none).
-static i64 mtime_of(const std::string& path) {
-    struct stat st{};
-    return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
-}
-
 // A file's first bytes, where its format is said.
 static std::string file_head(const std::string& path) {
     std::string head(64, '\0');
@@ -341,14 +336,13 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
         for (int tries = 0; tries < 10; ++tries) {
 #if defined(__APPLE__)
             for (const FsEntry& e : fs_list("/cores"))
-                if (!e.dir && e.name.starts_with("core.") && mtime_of("/cores/" + e.name) >= started_at)
+                if (!e.dir && e.name.starts_with("core.") && file_stamp("/cores/" + e.name) >= started_at * 1'000'000'000)
                     return [this, program, file, how, core = "/cores/" + e.name] {
                         status_.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [this, file, core] { debug_.debug_core(file, core); });
                     };
-            const char* home = std::getenv("HOME");
-            const std::string reports = std::string(home ? home : "") + "/Library/Logs/DiagnosticReports";
+            const std::string reports = home_dir() + "/Library/Logs/DiagnosticReports";
             for (const FsEntry& e : fs_list(reports))
-                if (!e.dir && e.name.ends_with(".ips") && e.name.starts_with(program + "-") && mtime_of(reports + "/" + e.name) >= started_at)
+                if (!e.dir && e.name.ends_with(".ips") && e.name.starts_with(program + "-") && file_stamp(reports + "/" + e.name) >= started_at * 1'000'000'000)
                     return [this, program, how, path = reports + "/" + e.name] {
                         status_.notify_act(program + " crashed (" + how + ")", kWarn, "Open the crash report", [this, path] { build_.build_read(path); });
                     };
@@ -370,7 +364,7 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
             }
 #endif
             for (const FsEntry& e : fs_list(dir))
-                if (!e.dir && (e.name == "core" || e.name.starts_with("core.")) && mtime_of(dir + "/" + e.name) >= started_at && core_file(e.name, file_head(dir + "/" + e.name)))
+                if (!e.dir && (e.name == "core" || e.name.starts_with("core.")) && file_stamp(dir + "/" + e.name) >= started_at * 1'000'000'000 && core_file(e.name, file_head(dir + "/" + e.name)))
                     return [this, program, file, how, core = dir + "/" + e.name] {
                         status_.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [this, file, core] { debug_.debug_core(file, core); });
                     };

@@ -11,6 +11,7 @@
 #include "doc.hpp"
 #include "doclib.hpp"
 #include "fsio.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -28,18 +29,6 @@ bool register_like(const std::string& w) {
 
 bool name_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-std::string home() {
-    const char* h = std::getenv("HOME");
-    std::string s = h ? h : "";
-    while (s.size() > 1 && s.back() == '/') s.pop_back();
-    return s;
-}
-
-std::string shown(const std::string& path) {  // ("~" for the home folder)
-    const std::string h = home();
-    return !h.empty() && (path == h || path.starts_with(h + "/")) ? "~" + path.substr(h.size()) : path;
-}
-
 }  // namespace
 
 void LibraryFeature::sync(bool again) {
@@ -47,7 +36,7 @@ void LibraryFeature::sync(bool again) {
     const std::string* root = workspace_.open_folder();
     for (const std::string& f : workspace_.config().docs_pdfs) {
         if (f.empty() || is_remote(f)) continue;  // (this machine's only)
-        if (f == "~" || f.starts_with("~/")) folders.push_back(home() + f.substr(1));
+        if (f == "~" || f.starts_with("~/")) folders.push_back(home_dir() + f.substr(1));
         else if (f[0] == '/') folders.push_back(f);
         else if (root && !is_remote(*root)) folders.push_back(*root + "/" + f);
     }
@@ -85,7 +74,7 @@ void LibraryFeature::search() {
             if (typed.find_first_not_of(' ') == std::string::npos) {
                 for (const DocLibrary::Doc& d : library_->docs()) {
                     hits->push_back({d.path, d.id, 0, {}});
-                    rows.push_back(d.id + "   " + std::to_string(d.pages) + (d.pages == 1 ? " page   " : " pages   ") + shown(parent_of(d.path)));
+                    rows.push_back(d.id + "   " + std::to_string(d.pages) + (d.pages == 1 ? " page   " : " pages   ") + tilde_path(parent_of(d.path)));
                 }
             } else {
                 *hits = library_->search(typed, 200);

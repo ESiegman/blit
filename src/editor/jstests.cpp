@@ -6,6 +6,7 @@
 
 #include "json.hpp"
 #include "jsproject.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -220,12 +221,13 @@ bool frame_of(std::string_view line, std::string* path, u32* row, u32* col) {
         at = at.substr(open + 2, at.size() - open - 3);
     }
     if (at.starts_with("async ")) at.remove_prefix(6);
-    if (at.starts_with("file://")) at.remove_prefix(7);
+    const bool uri = at.starts_with("file://");  // (an ES module's)
+    if (uri) at.remove_prefix(7);
     const size_t c2 = at.rfind(':');
     if (c2 == std::string_view::npos || c2 == 0) return false;
     const size_t c1 = at.rfind(':', c2 - 1);
     if (c1 == std::string_view::npos || !at.starts_with('/')) return false;
-    *path = at.substr(0, c1);
+    *path = uri ? percent_decoded(at.substr(0, c1)) : std::string(at.substr(0, c1));
     *row = static_cast<u32>(std::atoi(std::string(at.substr(c1 + 1, c2 - c1 - 1)).c_str()));
     *col = static_cast<u32>(std::atoi(std::string(at.substr(c2 + 1)).c_str()));
     return *row > 0;

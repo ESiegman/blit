@@ -12,6 +12,7 @@
 #include "common.hpp"
 #include "doc.hpp"
 #include "keptlist.hpp"
+#include "paths.hpp"
 #include "termkeep.hpp"
 #include "termtabs.hpp"
 
@@ -111,7 +112,7 @@ void KeptTermsFeature::fill() {
     };
     // (The names and the folders each in a column, as wide as the widest.)
     size_t names = 0, dirs = 0;
-    for (const Row& r : u.rows) names = std::max(names, std::min<size_t>(columns_of(r.what), 48)), dirs = std::max(dirs, std::min<size_t>(columns_of(home_short(r.dir)), 48));
+    for (const Row& r : u.rows) names = std::max(names, std::min<size_t>(columns_of(r.what), 48)), dirs = std::max(dirs, std::min<size_t>(columns_of(tilde_path(r.dir)), 48));
     auto group = [&](const char* head, auto&& in, const char* none) {
         bool any = false;
         for (size_t i = 0; i < u.rows.size(); ++i) {
@@ -119,7 +120,7 @@ void KeptTermsFeature::fill() {
             if (!in(r)) continue;
             if (!any) line(head, 3);
             any = true;
-            const std::string dir = one_line(home_short(r.dir));
+            const std::string dir = one_line(tilde_path(r.dir));
             line("  " + r.what + std::string(names + 2 - std::min(names, columns_of(r.what)), ' ') + dir + std::string(dirs + 2 - std::min(dirs, columns_of(dir)), ' ') + how(r), 0, i);
         }
         if (!any && *none) line(head, 3), line(none, 4);

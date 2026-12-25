@@ -11,6 +11,7 @@
 #include "fsio.hpp"
 #include "look.hpp"
 #include "panelhost.hpp"
+#include "paths.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "sessionaccess.hpp"
@@ -20,8 +21,6 @@
 #include "workspace.hpp"
 
 namespace blit {
-
-std::string shown_name(const std::string& path, const std::string* root);  // (applsp.cpp)
 
 namespace {
 
@@ -146,7 +145,7 @@ void TestGolden::show(std::vector<GoldenFile> files) {
 // The tab's text made again, the cursor on `line` (-1: where it is).
 void TestGolden::lay(i64 line) {
     const std::string* root = workspace_.open_folder();
-    PickPage p = golden_page(files_, kKeys, [root](const std::string& path) { return shown_name(path, root); });
+    PickPage p = golden_page(files_, kKeys, [root](const std::string& path) { return short_path(path, root); });
     rows_ = std::move(p.rows);
     buttons_ = std::move(p.buttons);
     panels_.view_fill(page_, std::move(p.text), std::move(p.off), std::move(p.style), line, 0);

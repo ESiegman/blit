@@ -23,6 +23,7 @@
 #include "fsio.hpp"
 #include "luavalues.hpp"
 #include "matlab.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
@@ -30,6 +31,7 @@
 #include "strutil.hpp"
 #include "toolchains.hpp"
 #include "trust.hpp"
+#include "vfs.hpp"
 #include "wake.hpp"
 #include "waveline.hpp"
 #include "waveview.hpp"
@@ -74,8 +76,7 @@ std::string file_of(const WaveLine& l, const WaveLinePlace& at, ScriptAccess& sc
         std::string host, there;
         return split_remote(at.root, &host, &there) ? at.root.substr(0, at.root.size() - there.size()) + file : file;
     }
-    if (file.starts_with("~/"))
-        if (const char* home = std::getenv("HOME"); home && !is_remote(at.root)) return home + file.substr(1);
+    if (file.starts_with("~/") && !is_remote(at.root)) return from_tilde(file);
     return at.root + "/" + file;
 }
 
@@ -174,11 +175,7 @@ u64 WaveScriptFeature::stamp(const WaveLine& l, const WaveLinePlace& at) {
     if (is_remote(file)) return 1;  // (another machine's is not asked at every look: "run the tab's scripts and models again")
     struct stat st{};
     if (::stat(file.c_str(), &st) != 0) return 0;
-#ifdef __APPLE__
-    const u64 when = static_cast<u64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + static_cast<u64>(st.st_mtimespec.tv_nsec);
-#else
-    const u64 when = static_cast<u64>(st.st_mtim.tv_sec) * 1'000'000'000 + static_cast<u64>(st.st_mtim.tv_nsec);
-#endif
+    const u64 when = static_cast<u64>(mtime_ns(st));
     const bool held = l.kind != WaveLine::kTiming && file.starts_with(at.root + "/") && folder_held_back(at.root);  // (trusted since: asked again)
     return ((when * 1099511628211ull ^ static_cast<u64>(st.st_size) ^ static_cast<u64>(st.st_ino) << 32) << 2) | (held ? 2 : 0) | 1;
 }

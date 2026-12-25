@@ -27,6 +27,7 @@
 #include "termblocks.hpp"
 #include "termtabs.hpp"
 #include "trust.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -480,17 +481,7 @@ void TermsFeature::compare_pinned() {
 // mail's, by the system's opener; another kind, the same once allowed.
 void TermsFeature::open_uri(const std::string& uri, const std::string& dir) {
     if (uri.starts_with("file://")) {
-        const size_t slash = uri.find('/', 7);
-        std::string path;
-        const std::string raw = slash == std::string::npos ? std::string() : uri.substr(slash);
-        for (size_t i = 0; i < raw.size(); ++i) {  // (%-escapes)
-            if (raw[i] == '%' && i + 2 < raw.size() && std::isxdigit(static_cast<unsigned char>(raw[i + 1])) && std::isxdigit(static_cast<unsigned char>(raw[i + 2]))) {
-                path += static_cast<char>(std::stoi(raw.substr(i + 1, 2), nullptr, 16));
-                i += 2;
-            } else {
-                path += raw[i];
-            }
-        }
+        std::string path = file_uri_path(uri);
         if (path.empty()) return;
         std::string host, there;
         if (split_remote(dir, &host, &there)) path = dir.substr(0, dir.size() - there.size()) + path;

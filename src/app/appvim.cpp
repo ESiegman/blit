@@ -30,6 +30,7 @@
 #include "git.hpp"
 #include "grammars.hpp"
 #include "lsp.hpp"
+#include "paths.hpp"
 #include "safewrite.hpp"
 #include "scripthooks.hpp"
 #include "engine.hpp"
@@ -143,7 +144,7 @@ void App::open_named(std::string name) {
         open_path(full.c_str(), true);
         return;
     }
-    if (!name.empty() && name[0] == '~' && SDL_getenv("HOME")) name = std::string(SDL_getenv("HOME")) + name.substr(1);
+    name = from_tilde(name);
     while (name.size() > 1 && name.back() == ':') name.pop_back();
     u32 at[2] = {0, 0};
     int numbers = 0;
@@ -206,7 +207,7 @@ void App::vim_after(u32 result) {
     // A file named on the command line, as a whole path: ~ is the home
     // folder, and a relative one is from the folder worked in.
     auto typed = [this](std::string path) {
-        if (path.starts_with('~') && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
+        path = from_tilde(path);
         if (path.empty() || script_address(path)) return path;
         if (path[0] != '/' && !is_remote(path)) {
             const std::string* root = panel_root();
@@ -537,11 +538,8 @@ bool App::vim_list(const VimRequest& q) {
         static std::string before;
         const std::string* root = panel_root();
         const std::string now = root ? *root : full_path(".");
-        const char* home = std::getenv("HOME");
-        std::string to = q.arg;
-        if (to.empty() || to == "~") to = home ? home : "";
-        else if (to.starts_with("~/") && home) to = home + to.substr(1);
-        else if (to == "-") to = before;
+        std::string to = from_tilde(q.arg.empty() ? "~" : q.arg);
+        if (to == "-") to = before;
         else if (to[0] != '/' && !is_remote(to)) to = now + (now.ends_with("/") ? "" : "/") + to;
         if (!to.empty()) to = plain_path(to);
         while (to.size() > 1 && to.ends_with("/")) to.pop_back();

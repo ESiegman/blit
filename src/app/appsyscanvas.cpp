@@ -10,6 +10,7 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "keymods.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "sysblocks.hpp"
 
@@ -71,7 +72,7 @@ void SysCanvasFeature::open() {
     status_.ask("Draw a system in", "system.blocks", [this, show](const std::string& typed) {
         if (typed.empty()) return;
         std::string path = typed;
-        if (path[0] == '~') path = full_path(path);
+        if (path[0] == '~') path = from_tilde(path);
         else if (path[0] != '/') path = workspace_.work_root() + "/" + path;
         if (!sys_file(path)) path += ".blocks";
         if (docs_.open_file(path)) show();

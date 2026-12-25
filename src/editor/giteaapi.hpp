@@ -30,9 +30,6 @@ bool gitea_site(std::string_view origin, std::string_view address, GiteaSite* ou
 // as GiteaSite::web has it ("": not an address).
 std::string gitea_address(std::string_view typed);
 
-// A name as a part of an address ("a/b" is "a%2Fb").
-std::string gitea_url_part(std::string_view s);
-
 // A request of the repository's: `what` after /api/v1/repos/OWNER/REPO
 // ("/pulls?state=open"), `json` its body ("": none), signed in by `token`
 // ("": not).

@@ -17,6 +17,7 @@
 #include "layoutaccess.hpp"
 #include "look.hpp"
 #include "panelhost.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
 #include "sessionaccess.hpp"
@@ -26,8 +27,6 @@
 #include "workspace.hpp"
 
 namespace blit {
-
-std::string shown_name(const std::string& path, const std::string* root);  // (applsp.cpp)
 
 namespace {
 
@@ -76,8 +75,7 @@ Doc* RecoveryFeature::tab_of(const std::string& path, bool open) {
 // The change time of a tab's file, to know it is still as it was read.
 i64 RecoveryFeature::stamp_of(const Doc& d) const {
     if (!d.given.empty() || is_remote(d.ed.path)) return d.disk_stamp;
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(d.ed.path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
+    return file_stamp(d.ed.path);
 }
 
 void RecoveryFeature::put_back(const Doc& d, const UnsavedText& was, std::string disk) {
@@ -198,7 +196,7 @@ void RecoveryFeature::review() {
 // The tab's text made again, the cursor on `line` (-1: where it is).
 void RecoveryFeature::lay(i64 line) {
     const std::string* root = workspace_.open_folder();
-    PickPage p = pick_page(files_, {"recovered file", "Discard", "discarded", "not on disk", "", kKeys}, [root](const std::string& path) { return shown_name(path, root); });
+    PickPage p = pick_page(files_, {"recovered file", "Discard", "discarded", "not on disk", "", kKeys}, [root](const std::string& path) { return short_path(path, root); });
     rows_ = std::move(p.rows);
     buttons_ = std::move(p.buttons);
     panels_.view_fill(page_, std::move(p.text), std::move(p.off), std::move(p.style), line, 0);
@@ -431,7 +429,7 @@ void RecoveryFeature::bring_back() {
     if (all.empty()) return status_.notify("No recovered text was discarded in the last " + std::to_string(kDiscardedDays) + " days");
     const std::string* root = workspace_.open_folder();
     std::vector<std::string> names, notes;
-    for (const DiscardedText& t : all) names.push_back(shown_name(t.path, root)), notes.push_back(ago_text(now - t.when) + ", " + size_text(t.size));
+    for (const DiscardedText& t : all) names.push_back(short_path(t.path, root)), notes.push_back(ago_text(now - t.when) + ", " + size_text(t.size));
     status_.choose("Bring back discarded text", std::move(names), [this, all](int n) {
         if (n < 0 || static_cast<size_t>(n) >= all.size()) return;
         const DiscardedText& t = all[static_cast<size_t>(n)];

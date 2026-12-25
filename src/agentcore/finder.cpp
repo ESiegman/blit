@@ -58,7 +58,13 @@ void parse_rule(std::string_view line, std::vector<Rule>* out) {
     } else if (line.find('/') != std::string_view::npos) {
         r.anchored = true;
     }
-    r.pat = std::string(line);
+    // (Only a whole part of the path that is ** goes through folders here: in "a**b" it is a *.)
+    for (size_t i = 0; i < line.size();) {
+        const size_t e = line[i] == '*' ? std::min(line.find_first_not_of('*', i), line.size()) : i + 1;
+        const bool whole = e - i > 1 && (i == 0 || line[i - 1] == '/') && (e == line.size() || line[e] == '/');
+        r.pat += line[i] == '*' ? std::string_view(whole ? "**" : "*") : line.substr(i, 1);
+        i = e;
+    }
     const bool marks = r.pat.find_first_of("*?[\\") != std::string::npos;
     if (!marks) r.kind = Rule::kLiteral;
     else if (r.pat[0] == '*' && r.pat.find_first_of("*?[\\/", 1) == std::string::npos) r.kind = Rule::kEnding;
@@ -150,51 +156,73 @@ std::vector<u32> files_named(const FileIndex& ix, const std::vector<std::string>
 
 // ---------------------------------------------------------------- patterns
 
-// .gitignore's patterns: "*" and "?" stop at a slash, "**" does not,
-// "[a-z]" is one of a set, a backslash takes the next character as it is.
-bool Finder::glob(std::string_view p, std::string_view t) {
-    size_t pi = 0, ti = 0;
-    while (pi < p.size()) {
-        char c = p[pi];
-        if (c == '*') {
-            if (pi + 1 < p.size() && p[pi + 1] == '*') {  // any number of folders
-                size_t rest = pi + 2;
-                if (rest < p.size() && p[rest] == '/') ++rest;
-                if (rest >= p.size()) return true;
-                for (size_t k = ti; k <= t.size(); ++k)
-                    if ((k == ti || t[k - 1] == '/') && glob(p.substr(rest), t.substr(k))) return true;
-                return false;
-            }
-            for (size_t k = ti;; ++k) {  // anything but a slash
-                if (glob(p.substr(pi + 1), t.substr(k))) return true;
-                if (k >= t.size() || t[k] == '/') return false;
-            }
-        }
-        if (ti >= t.size()) return false;
-        if (c == '?') {
-            if (t[ti] == '/') return false;
-        } else if (c == '[' && p.find(']', pi + 2) != std::string_view::npos) {
-            size_t k = pi + 1;
-            const bool negate = p[k] == '!' || p[k] == '^';
-            if (negate) ++k;
-            bool in = false;
-            for (bool first = true; k < p.size() && (first || p[k] != ']'); first = false) {
-                const char lo = p[k];
-                char hi = lo;
-                if (k + 2 < p.size() && p[k + 1] == '-' && p[k + 2] != ']') hi = p[k + 2], k += 2;
-                in = in || (t[ti] >= lo && t[ti] <= hi);
-                ++k;
-            }
-            if (in == negate || t[ti] == '/') return false;
-            pi = k;  // (the closing bracket; stepped over below)
-        } else {
-            if (c == '\\' && pi + 1 < p.size()) c = p[++pi];
-            if (c != t[ti]) return false;
-        }
-        ++pi;
-        ++ti;
+namespace {
+
+// "[a-z]", "[!abc]" at p[0]: whether c is of it, and its length (0: no set, only a bracket).
+size_t set_match(std::string_view p, char c, bool* in) {
+    if (p.find(']', 2) == std::string_view::npos) return 0;
+    const bool negate = p[1] == '!' || p[1] == '^';
+    size_t k = negate ? 2 : 1;
+    bool hit = false;
+    for (bool first = true; k < p.size() && (first || p[k] != ']'); first = false) {
+        const char lo = p[k];
+        char hi = lo;
+        if (k + 2 < p.size() && p[k + 1] == '-' && p[k + 2] != ']') hi = p[k + 2], k += 2;
+        hit = hit || (c >= lo && c <= hi);
+        ++k;
     }
-    return ti == t.size();
+    *in = hit != negate;
+    return std::min(k + 1, p.size());
+}
+
+}  // namespace
+
+// Goes back only to the last "*", and past that to the last "**": what an
+// earlier one could take instead, the later one can too. So a pattern of
+// nothing but stars over a long path is done at once.
+bool Finder::glob(std::string_view p, std::string_view t) {
+    constexpr size_t kNone = std::string_view::npos;
+    size_t pi = 0, ti = 0;
+    size_t star = kNone, star_at = 0;  // what follows the last "*", and where in t it was tried
+    size_t deep = kNone, deep_at = 0;  // the same for the last "**"
+    bool folders = false;              // (that was a "**/": it takes whole folders)
+    for (;;) {
+        if (pi < p.size() && p[pi] == '*') {
+            size_t e = pi;
+            while (e < p.size() && p[e] == '*') ++e;
+            if (e - pi == 1) {
+                star = pi = e, star_at = ti;
+                continue;
+            }
+            folders = e < p.size() && p[e] == '/' && (pi == 0 || p[pi - 1] == '/');
+            deep = pi = e + folders, deep_at = ti;
+            star = kNone;
+            if (pi == p.size() && !folders) return true;
+            continue;
+        }
+        if (pi == p.size() && ti == t.size()) return true;
+        if (pi < p.size() && ti < t.size()) {
+            size_t n = 1;
+            bool same = false;
+            if (p[pi] == '?') same = t[ti] != '/';
+            else if (const size_t set = p[pi] == '[' ? set_match(p.substr(pi), t[ti], &same) : 0; set) n = set, same = same && t[ti] != '/';
+            else if (p[pi] == '\\' && pi + 1 < p.size()) n = 2, same = p[pi + 1] == t[ti];
+            else same = p[pi] == t[ti];
+            if (same) {
+                pi += n, ++ti;
+                continue;
+            }
+        }
+        if (star != kNone && star_at < t.size() && t[star_at] != '/') {
+            pi = star, ti = ++star_at;
+            continue;
+        }
+        if (deep == kNone) return false;
+        if (folders) deep_at = t.find('/', deep_at);
+        if (deep_at >= t.size()) return false;
+        pi = deep, ti = ++deep_at;
+        star = kNone;
+    }
 }
 
 // ---------------------------------------------------------------- what a search looks in

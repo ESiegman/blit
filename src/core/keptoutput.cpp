@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "uri.hpp"
+
 namespace blit {
 
 namespace {
@@ -73,14 +75,7 @@ std::string term_screen_bytes(const Term& t) {
     if (link) s += "\x1b]8;;\x1b\\";
     s += "\x1b[" + std::to_string(t.cursor_row() + 1) + ";" + std::to_string(t.cursor_col() + 1) + "H" + sgr(t.pen());
     if (!t.title().empty()) s += "\x1b]2;" + t.title() + "\x1b\\";
-    if (!t.cwd().empty()) {
-        s += "\x1b]7;file://";
-        for (const char c : t.cwd()) {
-            if (c == '%') s += "%25";
-            else s += c;
-        }
-        s += "\x1b\\";
-    }
+    if (!t.cwd().empty()) s += "\x1b]7;file://" + percent_escaped(t.cwd(), "") + "\x1b\\";
     auto mode = [&](bool on, const char* seq) {
         if (on) s += seq;
     };

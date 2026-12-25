@@ -27,6 +27,7 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "lsp.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 #include "wavetabs.hpp"
@@ -156,7 +157,7 @@ void HdlFeature::hdl_list_check(const std::string& path) {
         }, true);
         return;
     }
-    if (!stamp_of(full)) return file_gone(full);  // (a new one, not saved yet: nothing to say of it)
+    if (!file_stamp(full)) return file_gone(full);  // (a new one, not saved yet: nothing to say of it)
     hdl_list_problems(full, filelist_read(full, local_io()));
 }
 
@@ -215,15 +216,14 @@ std::shared_ptr<const FileList> HdlFeature::hdl_project_list(std::string* path, 
     // (a simulation configuration's lists, the active one's, where the project has them: .blit/sim.json)
     if (std::shared_ptr<const FileList> sim = hdl_tools_.sim_project_list(*root, path)) return sim;
     HdlUi::ListRead& h = added ? u.beside[folder] : u.open;
-    const i64 rs = stamp_of(*root);
+    const i64 rs = file_stamp(*root);
     bool fresh = h.root == *root && h.root_stamp == rs && h.want == workspace_.config().hdl_filelist;
-    for (const auto& [p, st] : h.stamps) fresh = fresh && stamp_of(p) == st;
+    for (const auto& [p, st] : h.stamps) fresh = fresh && file_stamp(p) == st;
     if (!fresh) {
         h.root = *root, h.root_stamp = rs, h.want = workspace_.config().hdl_filelist, h.list.clear(), h.fl = nullptr, h.stamps.clear();
         std::string found;
         if (!h.want.empty()) {  // (the one named: a path, ~/..., or a name in the working folder)
-            std::string want = h.want;
-            if (const char* home = SDL_getenv("HOME"); want.starts_with("~/") && home) want = home + want.substr(1);
+            std::string want = from_tilde(h.want);
             if (want[0] != '/') want = *root + "/" + want;
             if (fs_kind(want) == 1) found = want;
             else status_.notify("blit.opt.hdl.filelist names " + h.want + ", which is not there", 1);
@@ -238,7 +238,7 @@ std::shared_ptr<const FileList> HdlFeature::hdl_project_list(std::string* path, 
         if (!found.empty()) {
             h.list = found;
             auto fl = std::make_shared<FileList>(filelist_read(h.list, local_io()));
-            for (const std::string& l : fl->lists) h.stamps.push_back({l, stamp_of(l)});
+            for (const std::string& l : fl->lists) h.stamps.push_back({l, file_stamp(l)});
             h.fl = std::move(fl);
         }
     }

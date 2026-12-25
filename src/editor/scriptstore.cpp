@@ -3,6 +3,8 @@
 
 #include <algorithm>
 
+#include "uri.hpp"
+
 namespace blit {
 
 namespace {
@@ -11,9 +13,7 @@ constexpr const char* kTable = "blit_store";
 
 std::string script_store_name(std::string_view plugin) {
     if (plugin.empty()) return "init.db";
-    std::string out = "plugins/";
-    for (const char c : plugin) out += c == '/' ? std::string("%2F") : c == '%' ? std::string("%25") : std::string(1, c);
-    return out + ".db";
+    return "plugins/" + percent_escaped(plugin, "/") + ".db";
 }
 
 std::unique_ptr<ScriptStore> ScriptStore::open(const std::string& path, u64 cap, std::string* why, std::string* note) {

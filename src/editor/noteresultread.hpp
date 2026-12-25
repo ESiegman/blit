@@ -55,10 +55,6 @@ struct NoteResultFound {
 };
 std::vector<NoteResultFound> note_results_of(const std::string& project);
 
-// The whole path of what a block names: "~/..." is in the home folder.
-std::string note_result_path(const std::string& path);
-// And a whole path as a block has it, "~" for the home folder.
-std::string note_result_home(const std::string& path);
 // A picture's file, which a "plot:" shows as it is.
 bool note_result_picture(std::string_view path);
 

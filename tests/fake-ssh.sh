@@ -18,6 +18,9 @@ done
 # The host's login shell is a real one, which reads the home's .profile:
 # the drive tests' own SHELL here keeps the PATH it is given (drive.py).
 case "${SHELL:-}" in */login-sh) SHELL=/bin/sh && export SHELL ;; esac
+# Where package managers put programs there: its home's folders, not this
+# machine's (whose git would be the one a host without git has).
+[ -n "${BLIT_PROGRAM_DIRS+x}" ] || { BLIT_PROGRAM_DIRS="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/go/bin"; export BLIT_PROGRAM_DIRS; }
 # Nothing listens on the host: its ss and lsof find no port (the real ones
 # would list this machine's, other suites' servers among them, which blit
 # would offer as ports new on the host). BLIT_FAKE_PORTS=1: the real ones.

@@ -19,6 +19,7 @@
 #include "fsio.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
@@ -1332,7 +1333,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
                 u32 at = put(box, font, r, 2, here ? "\xE2\x97\x8F" : " ", ink::kAccent) + 1;  // ●
                 at = put(box, font, r, at, fit_text(w.branch.empty() ? w.head.substr(0, 7) : w.branch, cols > at ? cols - at : 0), here ? ink::kAccentStrong : ink::kText) + 1;
                 std::string where = w.path;
-                if (const char* home = SDL_getenv("HOME"); home && *home && where.starts_with(home)) where = "~" + where.substr(std::strlen(home));
+                where = tilde_path(where);
                 put(box, font, r, at, fit_text(where + (w.locked ? "  (locked)" : w.prunable ? "  (gone)" : ""), cols > at ? cols - at : 0), ink::kMuted);
                 break;
             }
@@ -1351,7 +1352,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
     if (!g.status.repo && g.status.missing.empty()) {
         // What git follows, under the row that makes the folder a repository.
         std::string dir = g.dir;
-        if (const char* home = SDL_getenv("HOME"); home && *home && dir.starts_with(home)) dir = "~" + dir.substr(std::strlen(home));
+        dir = tilde_path(dir);
         u32 r = kHead + static_cast<u32>(g.rows.size()) + 1;
         for (const std::string& line : wrapped("Git follows the project folder: the folder the Files tab shows, here " + dir + ".", cols))
             if (r < g.foot_row) put(box, font, r++, 0, line, ink::kMuted);

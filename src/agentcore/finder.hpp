@@ -214,6 +214,10 @@ public:
     // The pieces, for tests and benchmarks.
     static std::shared_ptr<FileIndex> walk(const std::string& root, const FinderOptions& o, const std::atomic<u64>* epoch = nullptr, u64 mine = 0,
                                            const FinderHooks* hooks = nullptr);
+    // A path's pattern, for all of blit: "*" and "?" stop at a slash; "**/" is
+    // any folders or none, "**" elsewhere any text, slashes too ("src/**.py");
+    // "[a-z]" and "[!a]" one of a set, never a slash; a backslash takes the
+    // next character as it is. (A name's * and ?: wild_match in strutil.hpp.)
     static bool glob(std::string_view pattern, std::string_view text);
     // `among`, if given: only these files (in the order of the list) are looked at. `matched`, if given, gets every file that matched, in that order.
     // `preferred` (in order): files that come first among equals; `boost`

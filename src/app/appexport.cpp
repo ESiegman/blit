@@ -29,6 +29,7 @@
 #include "pngwrite.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 #include "vfs.hpp"
 
 namespace blit {
@@ -348,7 +349,7 @@ void ExportFeature::done(const Work& w, const Made& made) {
     if (!made.wrong.empty()) said += ": " + made.wrong[0] + (made.wrong.size() > 1 ? " (and " + std::to_string(made.wrong.size() - 1) + " more: see the messages)" : "");
     if (pdf) pdfs_.show_beside(w.to);
     if (pdf || is_remote(w.to) || !made.wrong.empty()) status_.notify(said, made.wrong.empty() ? 0 : 1, all);
-    if (!pdf && !is_remote(w.to)) status_.notify_act(made.wrong.empty() ? said : name + " is written", 0, "Open in the browser", [this, to = w.to] { panels_.open_url("file://" + url_escaped(to)); });
+    if (!pdf && !is_remote(w.to)) status_.notify_act(made.wrong.empty() ? said : name + " is written", 0, "Open in the browser", [this, to = w.to] { panels_.open_url(file_uri(to)); });
     status_.redraw();
     next();
 }

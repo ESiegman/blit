@@ -13,6 +13,7 @@
 #include "finder.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
 #include "sign.hpp"
@@ -234,9 +235,8 @@ std::string sync_path(std::string_view rel) {
 
 std::string sync_folder(const std::string& root, const SyncRules& rules) {
     if (rules.to.empty()) return project_state_here(root, "fetched");
-    if (!rules.to.starts_with("~/")) return rules.to;
-    const char* home = std::getenv("HOME");
-    return home && *home ? home + rules.to.substr(1) : std::string();
+    const std::string to = from_tilde(rules.to);
+    return to.starts_with("~/") ? std::string() : to;
 }
 
 std::string sync_list_command(const SyncRules& rules) {

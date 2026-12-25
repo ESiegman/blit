@@ -13,6 +13,7 @@
 #include "lsp.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 
 namespace blit {
 

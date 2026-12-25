@@ -8,6 +8,7 @@
 #include <set>
 #include <thread>
 
+#include "finder.hpp"
 #include "fsio.hpp"
 #include "pathwatch.hpp"
 #include "strutil.hpp"
@@ -17,64 +18,6 @@ namespace blit {
 namespace {
 
 constexpr u64 kMostRead = 16u << 20;  // (a larger file's change is one, whatever is in it)
-
-// [abc], [a-z], [!a] at g[0]: whether c is of it, and its length (0: no set).
-size_t set_match(std::string_view g, char c, bool* in) {
-    size_t i = 1;
-    const bool no = i < g.size() && (g[i] == '!' || g[i] == '^');
-    if (no) ++i;
-    bool hit = false;
-    for (const size_t from = i; i < g.size() && (g[i] != ']' || i == from); ++i) {
-        if (i + 2 < g.size() && g[i + 1] == '-' && g[i + 2] != ']') {
-            hit |= c >= g[i] && c <= g[i + 2];
-            i += 2;
-        } else {
-            hit |= c == g[i];
-        }
-    }
-    if (i >= g.size()) return 0;
-    *in = hit != no;
-    return i + 1;
-}
-
-// (No braces in it: they are taken apart before.) `steps`: what is left of
-// the tries one match may take, so that ***** over a long path ends.
-bool glob(std::string_view g, std::string_view s, int* steps) {
-    while (!g.empty()) {
-        if (--*steps < 0) return false;
-        if (g[0] == '*') {
-            const bool deep = g.starts_with("**");
-            if (deep && g.size() > 2 && g[2] == '/') {  // (any folders, or none)
-                g.remove_prefix(3);
-                for (;;) {
-                    if (glob(g, s, steps)) return true;
-                    const size_t slash = s.find('/');
-                    if (slash == std::string_view::npos) return false;
-                    s.remove_prefix(slash + 1);
-                }
-            }
-            g.remove_prefix(deep ? 2 : 1);
-            for (;; s.remove_prefix(1)) {
-                if (glob(g, s, steps)) return true;
-                if (s.empty() || (!deep && s[0] == '/')) return false;
-            }
-        }
-        if (s.empty()) return false;
-        bool in = false;
-        if (g[0] == '?') {
-            if (s[0] == '/') return false;
-        } else if (const size_t n = g[0] == '[' ? set_match(g, s[0], &in) : 0; n) {
-            if (!in || s[0] == '/') return false;
-            g.remove_prefix(n - 1);
-        } else {
-            if (g[0] == '\\' && g.size() > 1) g.remove_prefix(1);
-            if (g[0] != s[0]) return false;
-        }
-        g.remove_prefix(1);
-        s.remove_prefix(1);
-    }
-    return s.empty();
-}
 
 // "a{b,c}d" as "abd" and "acd".
 void unbraced(const std::string& g, std::vector<std::string>* out) {
@@ -106,13 +49,12 @@ bool one_match(std::string_view given, std::string_view path) {
     unbraced(std::string(given), &each);
     const std::string_view name = path_base(path);
     for (std::string_view g : each) {
-        int steps = 20'000;
         const bool rooted = g.starts_with('/');
         if (rooted) g.remove_prefix(1);
-        if (!folder && glob(g, rooted || g.contains('/') ? path : name, &steps)) return true;
+        if (!folder && Finder::glob(g, rooted || g.contains('/') ? path : name)) return true;
         // (A folder of that name, whatever is in it.)
         for (size_t slash = path.find('/'); slash != std::string_view::npos; slash = path.find('/', slash + 1))
-            if (steps = 20'000; glob(g, path.substr(0, slash), &steps)) return true;
+            if (Finder::glob(g, path.substr(0, slash))) return true;
     }
     return false;
 }

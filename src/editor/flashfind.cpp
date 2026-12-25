@@ -283,12 +283,6 @@ void find_partitions(const FlashAsk& ask, std::stop_token stop, std::vector<Flas
 
 // ---- the commands that write files at offsets
 
-i64 changed_at(const std::string& path) {
-    if (is_remote(path)) return fs_remote_stamp(path);
-    struct stat st{};
-    return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : -1;
-}
-
 struct Written {
     FlashWrite w;
     std::string path;  // its file, whole
@@ -375,7 +369,7 @@ void find_commands(const FlashAsk& ask, std::stop_token stop, std::vector<FlashL
             const auto better = std::ranges::find_if(placed, [&](const Placed& b) {
                 if (&a == &b || a.piece.at != b.piece.at || a.bits != b.bits || a.piece.path == b.piece.path) return false;
                 if ((a.piece.path == bit) != (b.piece.path == bit)) return b.piece.path == bit;
-                const i64 x = changed_at(a.piece.path), y = changed_at(b.piece.path);
+                const i64 x = fs_stamp(a.piece.path), y = fs_stamp(b.piece.path);
                 return x != y ? y > x : &b < &a;
             });
             if (better == placed.end()) l.pieces.push_back(a.piece);

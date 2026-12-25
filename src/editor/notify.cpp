@@ -13,6 +13,7 @@
 #include <string_view>
 #include <thread>
 
+#include "paths.hpp"
 #include "remote.hpp"
 #include "process.hpp"
 
@@ -37,21 +38,6 @@ void clicked(u64 focus) {
         fn = g_click;
     }
     if (fn) fn(focus);
-}
-
-// A program's path, as a shell's PATH would find it ("": none).
-std::string on_path(const char* name) {
-    const char* path = std::getenv("PATH");
-    std::string_view rest = path ? path : "";
-    while (!rest.empty()) {
-        const size_t colon = rest.find(':');
-        const std::string_view dir = rest.substr(0, colon);
-        rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
-        if (dir.empty()) continue;
-        std::string at = std::string(dir) + "/" + name;
-        if (::access(at.c_str(), X_OK) == 0) return at;
-    }
-    return {};
 }
 
 #if !defined(__APPLE__)
@@ -155,13 +141,13 @@ extern "C" void blit_mac_notification_clicked(unsigned long long focus) { clicke
 std::vector<std::string> notify_command(const std::string& title, const std::string& body) {
 #if defined(__APPLE__)
     // (Its words are argv's, so nothing in them is AppleScript.)
-    if (std::string osa = on_path("osascript"); !osa.empty())
+    if (std::string osa = program_on_path("osascript"); !osa.empty())
         return {osa, "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, body};
 #else
-    if (std::string gdbus = on_path("gdbus"); !gdbus.empty())
+    if (std::string gdbus = program_on_path("gdbus"); !gdbus.empty())
         return {gdbus, "call", "--session", "--dest", "org.freedesktop.Notifications", "--object-path", "/org/freedesktop/Notifications", "--method",
                 "org.freedesktop.Notifications.Notify", "'blit'", "0", "'blit'", gvariant(title), gvariant(body), "[]", "{}", "int32 -1"};  // (typed: a bare -1 is read as an option, and nothing is sent)
-    if (std::string send = on_path("notify-send"); !send.empty()) return {send, "--app-name=blit", "--icon=blit", "--", title, body};
+    if (std::string send = program_on_path("notify-send"); !send.empty()) return {send, "--app-name=blit", "--icon=blit", "--", title, body};
 #endif
     return {};
 }
@@ -186,7 +172,7 @@ void system_notify(const std::string& title, const std::string& body, u64 focus)
         }
 #else
         // (gdbus: shown, and a click on it listened for, on this thread.)
-        if (const std::string gdbus = on_path("gdbus"); !gdbus.empty()) {
+        if (const std::string gdbus = program_on_path("gdbus"); !gdbus.empty()) {
             // (Handed over once it is shown: the listening after is no one's wait.)
             if (notify_and_listen(gdbus, title, body, focus, [] { --g_handing; })) return;
         }
