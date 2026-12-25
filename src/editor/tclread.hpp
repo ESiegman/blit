@@ -24,6 +24,10 @@ struct TclCmd {
 
 // The commands of a Tcl text (comments, continuations and ; taken as Tcl takes them).
 std::vector<TclCmd> tcl_commands(std::string_view s);
+// Where the command that starts at `at` ends: at its newline or its ; (past
+// lines that go on with a backslash, and those in its braces, quotes and
+// brackets), or at the } or ] that closes what it is in.
+size_t tcl_command_end(std::string_view s, size_t at);
 // A Tcl list's elements (braces taken off).
 std::vector<std::string> tcl_words(std::string_view s);
 // A list's element, in braces where it needs them.

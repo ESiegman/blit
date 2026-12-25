@@ -183,6 +183,7 @@ void ClockFeature::write(const ClockWay& w, u64 doc) {
 }
 
 void ClockFeature::write_module(const ClockWay& w, u64 doc) {
+    if (hdl_tools_.hdl_wait_far([this, w, doc] { write_module(w, doc); })) return;
     Doc* const d = doc ? docs_.find_doc(doc) : nullptr;
     const std::string here = d && !d->ed.path.empty() ? full_path(d->ed.path) : std::string();
     const std::string* const root = workspace_.open_folder();
@@ -198,7 +199,9 @@ void ClockFeature::write_module(const ClockWay& w, u64 doc) {
     said += " MHz (the VCO at " + clock_mhz(w.vco) + ")";
     std::string list, text;
     hdl_tools_.hdl_project_list(&list);
-    if (!list.empty() && fs_read(list, &text, 1 << 20) && text.find(name + ".v") == std::string::npos) {
+    if (!list.empty() && !fs_read_whole(list, &text, &err, 64u << 20, {})) {  // (all of it, as all of it is written back)
+        said += "; not added to " + file_name(list) + ": " + err;
+    } else if (!list.empty() && text.find(name + ".v") == std::string::npos) {
         const std::string at = parent_of(list) + "/";
         if (!text.empty() && !text.ends_with('\n')) text += '\n';
         if (!fs_write(list, text + (path.starts_with(at) ? path.substr(at.size()) : path) + "\n", &err)) said += "; not added to " + file_name(list) + ": " + err;

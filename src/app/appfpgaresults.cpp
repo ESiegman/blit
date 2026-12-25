@@ -282,6 +282,11 @@ void FpgaResultsFeature::sync() {
         if (!r.design.empty()) fpgaui_->designs[r.key] = {r.design, r.dir}, fpgaui_->last = r.key;
         const bool open = !fpgaui_->open.empty() && fpgaui_->open == r.name;
         if (open) fpgaui_->open.clear();
+        if (!r.paths.empty()) {  // (a run may write a timing report and nothing else)
+            fpgaui_->paths[r.key] = {r.name, r.dir, std::move(r.paths)};
+            fpgaui_->last = r.key;
+            timing_run_ended();
+        }
         if (r.words.empty()) continue;
         if (open) panels_.open_page("Results: " + r.name, r.page);
         build_.build_results(r.term, r.words);
@@ -289,10 +294,6 @@ void FpgaResultsFeature::sync() {
         pages_.docs_replace("Results: " + r.name, r.page);  // (its page, where it is open, made again)
         fpgaui_->pages[r.key] = {r.name, std::move(r.page)};
         fpgaui_->last = r.key;
-        if (!r.paths.empty()) {
-            fpgaui_->paths[r.key] = {r.name, r.dir, std::move(r.paths)};
-            timing_run_ended();
-        }
     }
 }
 

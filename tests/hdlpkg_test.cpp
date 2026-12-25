@@ -56,6 +56,8 @@ int main(int argc, char** argv) {
     check("and its include folder", list(f.incdirs) + " | " + list(f.cores), "/p/rtl | ::utils:1.0 ::uart:0.1");
     f = hdl_core_files(cores, 0, "sim", "icarus");
     check("another tool: the testbench's fileset not taken", list(f.files), "/p/lib/utils/sync.sv /p/rtl/uart_pkg.sv /p/rtl/uart.sv");
+    HdlCore colons;
+    check("a core named with colons alone: refused", fusesoc_read("CAPI=2:\nname: \"::\"\n", "/p/x.core", &colons, &why) ? "yes" : why, "no name: (a CAPI2 core's VLNV)");
     const HdlCore& b = cores[2];
     check("the package's dependencies and targets", b.name + " | " + list(b.depends) + " | " + (b.targets.empty() ? "" : b.targets[0].name + "," + b.targets.back().name), "axi | common_cells | simulation,test");
     f = hdl_core_files(cores, 2, "", "");

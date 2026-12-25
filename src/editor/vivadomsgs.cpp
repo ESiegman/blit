@@ -2,6 +2,7 @@
 #include "strutil.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <deque>
 
 namespace blit {
@@ -78,6 +79,14 @@ const VivadoMessage* vivado_message(std::string_view id) {
     for (const VivadoMessage& m : vivado_messages())
         if (id == m.id) return &m;
     return nullptr;
+}
+
+bool vivado_id(std::string_view code) {
+    if (code.starts_with("USF-")) return true;  // (its simulator scripts': USF-XSim-62)
+    const size_t space = code.find(' '), dash = code.rfind('-');
+    if (space == std::string_view::npos || space == 0 || dash == std::string_view::npos || dash < space + 2 || dash + 1 >= code.size()) return false;
+    const auto word = [](std::string_view s) { return std::ranges::all_of(s, [](unsigned char c) { return std::isalnum(c) || c == '_'; }); };
+    return word(code.substr(0, space)) && word(code.substr(space + 1, dash - space - 1)) && std::ranges::all_of(code.substr(dash + 1), [](unsigned char c) { return std::isdigit(c) != 0; });
 }
 
 namespace {

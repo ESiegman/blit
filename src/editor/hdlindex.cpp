@@ -1036,6 +1036,90 @@ std::vector<std::pair<std::string, HdlConn>> hdl_connections(const HdlIndex& ix,
     return out;
 }
 
+namespace {
+
+// An attribute's last token, from its first ((* mark_debug = "true" *)); `at` itself where there is none there (@(*) is none).
+size_t attribute_end(const std::vector<Tok>& t, size_t at) {
+    if (at + 2 >= t.size() || t[at].text != "(" || t[at + 1].text != "*" || t[at + 1].off != t[at].end || t[at + 2].text == ")") return at;
+    for (size_t i = at + 2; i + 1 < t.size(); ++i)
+        if (t[i].text == "*" && t[i + 1].text == ")") return i + 1;
+    return at;
+}
+
+// A header's port from t[at] that is its name alone (the b of `input a, b`): declared by what is before it.
+bool name_alone(const std::vector<Tok>& t, size_t at) {
+    if (at >= t.size() || !t[at].ident || keyword(t[at].text)) return false;
+    size_t k = at + 1;
+    while (k < t.size() && t[k].text == "[") k = hdl_skip_group(t, k) + 1;
+    return k >= t.size() || t[k].text == "," || t[k].text == ")" || t[k].text == "=";
+}
+
+}  // namespace
+
+HdlDeclaration hdl_declaration_at(std::string_view src, size_t name) {
+    const std::vector<Tok> t = tokens(src);
+    size_t to = 0;
+    while (to < t.size() && t[to].end <= name) ++to;
+    if (to == t.size()) return {name, false};
+    size_t start = 0;            // the statement's first token
+    size_t port = 0, typed = 0;  // in a header's ports: the one the name is in, and the last one with a direction or a type
+    bool header = false, imports = false, ports = false;
+    int depth = 0;
+    for (size_t i = 0; i < to; ++i) {
+        const std::string& w = t[i].text;
+        if (const size_t end = attribute_end(t, i); end != i) {
+            if (end >= to) break;
+            i = end;
+        } else if (w == "(" || w == "[" || w == "{") {
+            if (w == "(" && header && depth == 0 && t[i - 1].text != "#") ports = true, port = typed = i + 1;
+            ++depth;
+        } else if (w == ")" || w == "]" || w == "}") {
+            depth = std::max(0, depth - 1);
+            if (depth == 0) ports = false;
+        } else if (w == "," && ports && depth == 1) {
+            port = i + 1;
+            if (!name_alone(t, port)) typed = port;
+        } else if (w == ";") {
+            header = header && imports;  // (a header's `import p::*;`, its ports still to come)
+            imports = ports = false;
+            depth = 0;
+            start = i + 1;
+        } else if (w == "module" || w == "macromodule" || w == "interface" || w == "program") {
+            header = true;
+        } else if (w == "import") {
+            imports = header;
+        } else if (w == "begin" || w == "generate" || w == "fork" || w == "join" || w == "join_any" || w == "join_none" || w == "else" || (w.starts_with("end") && keyword(w))) {
+            header = ports = false;
+            depth = 0;
+            if (i + 2 < to && t[i + 1].text == ":") i += 2;  // (its label)
+            start = i + 1;
+        }
+    }
+    if (ports) {
+        size_t next = to;
+        for (int in = 0; next < t.size(); ++next) {
+            const std::string& w = t[next].text;
+            if (w == "(" || w == "[" || w == "{") ++in;
+            else if ((w == ")" || w == "]" || w == "}") && --in < 0) break;
+            else if (w == "," && in == 0) break;
+        }
+        const bool more = next < t.size() && t[next].text == "," && name_alone(t, next + 1);
+        return {t[std::min(typed, to)].off, typed != port || more};
+    }
+    // (A macro's use before it, whose name is left out of the tokens and which has no ; : only its arguments are here.)
+    while (start < to && t[start].text == "(" && attribute_end(t, start) == start) start = hdl_skip_group(t, start) + 1;
+    start = std::min(start, to);
+    bool shared = false;
+    int in = 0;
+    for (size_t i = start; i < t.size() && t[i].text != ";" && !shared; ++i) {
+        const std::string& w = t[i].text;
+        if (w == "(" || w == "[" || w == "{") ++in;
+        else if (w == ")" || w == "]" || w == "}") --in;
+        else shared = w == "," && in == 0;
+    }
+    return {t[start].off, shared};
+}
+
 std::string hdl_instance_text(const HdlModule& m, const std::string& name, const std::string& ind) {
     const std::string in = ind + (ind.find('\t') != std::string::npos ? "\t" : "    ");
     std::string s = ind + m.name;

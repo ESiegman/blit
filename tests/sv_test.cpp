@@ -54,6 +54,10 @@ static void configs() {
     check("and written back", sim_configs_text(c).find("\"waves\": false") != std::string::npos, true);
     check("a bad simulator", sim_configs_read(R"({"configs": [{"name": "x", "simulator": "spice"}]})", &c, &why), false);
     check("why", why.substr(0, 3), "x: ");
+    // A name names the folder its build goes in: no path, nor the folder's own or its parent's.
+    for (const char* name : {"a/b", "/a", "..", "."})
+        check((std::string("a configuration named ") + name + ": refused").c_str(), sim_configs_read("{\"configs\": [{\"name\": \"" + std::string(name) + "\", \"simulator\": \"icarus\"}]}", &c, &why), false);
+    check("one with dots in its name: taken", sim_configs_read(R"({"configs": [{"name": "uart_0.1..sim", "simulator": "icarus"}]})", &c, &why), true);
 
     // Two lists put together, with $VAR, nested -f, +incdir+ and the config's own defines after.
     std::map<std::string, std::string> files = {
@@ -127,6 +131,12 @@ static void configs() {
     const SimConfig before = v;
     v.tool = "verilator", v.waves = false;
     check("verilator counts", sim_run_command(v, "/b/f.f", "/b", job), "/b/obj_dir/Vtb +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke +verilator+error+limit+1000 +verilator+coverage+file+/r/s.7/coverage.dat");
+    job.count = false, v.options = {"--coverage"};
+    check("compiled with coverage: each job's in its own folder", sim_run_command(v, "/b/f.f", "/b", job), "/b/obj_dir/Vtb +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke +verilator+error+limit+1000 +verilator+coverage+file+/r/s.7/coverage.dat");
+    check("not a run that is no job of a regression's", sim_run_command(v, "/b/f.f", "/b", run).find("coverage+file") == std::string::npos, true);
+    v.run_options = {"+verilator+coverage+file+{job}/mine.dat"};
+    check("its own place for it kept", sim_run_command(v, "/b/f.f", "/b", job), "/b/obj_dir/Vtb +verilator+seed+7 +X=1 +UVM_TESTNAME=smoke +verilator+coverage+file+/r/s.7/mine.dat +verilator+error+limit+1000");
+    job.count = true, v.options.clear(), v.run_options.clear();
     check("what counts is compiled in", join(sim_count_options("verilator")) + "|" + join(sim_count_options("vcs"), " ") + "|" + join(sim_count_options("icarus")), "--coverage-user|-assert enable_diag|");
     check("its preprocessor first", sim_preprocess_command(v, "/b/f.f", "/b/pp.sv"), "verilator -E -Wno-fatal -f /b/f.f > /b/pp.sv");
     FileList mixed = fl;
@@ -454,6 +464,8 @@ static void regs() {
     check("regs", got,
           "ctrl@0x0000=0x00000005 RW:en[0+1]RW mode[1+3]RW |status@0x0004=0x00000000 RW:level[0+8]RO irq[8+1]W1C |fifo[0]@0x0010=0x00000000 WO:d[0+8]WO |"
           "fifo[1]@0x0014=0x00000000 WO:d[0+8]WO |rf.a@0x0100=0x00000000 RW:x[0+16]RW |rf.b@0x0104=0x00000000 RW:y[0+16]RW |");
+    check("its name in a file's: as it is", reg_file_name("uart_1.2-a"), "uart_1.2-a");
+    check("one with a path in it: a name alone", reg_file_name("../../x y") + " " + reg_file_name("/a") + " " + reg_file_name(".."), "_._.._x_y _a _.");
     const std::string h = reg_c_header(m);
     check("header", h.find("#define UART_CTRL_MODE_MASK") != std::string::npos && h.find("0x0000000eu") != std::string::npos, 1);
     const std::string p = reg_sv_package(m);

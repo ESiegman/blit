@@ -108,6 +108,14 @@ std::vector<std::string> reg_signal_names(std::string_view signal) {
     return names;
 }
 
+std::string reg_file_name(std::string_view name) {
+    std::string out(name);
+    for (char& c : out)
+        if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-' && c != '.') c = '_';
+    if (out.starts_with('.')) out[0] = '_';
+    return out;
+}
+
 std::string reg_hex(u64 v, u32 bits) {
     char b[32];
     std::snprintf(b, sizeof b, "0x%0*llx", static_cast<int>(std::max<u32>(1, (bits + 3) / 4)), static_cast<unsigned long long>(v));

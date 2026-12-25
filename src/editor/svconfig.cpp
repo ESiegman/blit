@@ -118,6 +118,10 @@ bool sim_configs_read(std::string_view text, SimConfigs* out, std::string* why) 
             *why = "a configuration without its \"name\"";
             return false;
         }
+        if (c.name.find('/') != std::string::npos || c.name == "." || c.name == "..") {  // (it names the folder its build goes in)
+            *why = "\"" + c.name + "\" cannot be a configuration's name: it names a folder in .blit/sim, so no / and not . or ..";
+            return false;
+        }
         if (c.tool.empty() && c.command.empty()) {
             *why = c.name + ": \"simulator\" is one of verilator, icarus, questa, xcelium, vcs, xsim, ghdl, nvc (or give a \"command\")";
             return false;
@@ -342,7 +346,9 @@ std::string sim_run_line(const SimConfig& c, const std::string& flat, const std:
         // (It stops at the first $error otherwise, as the others do not: a
         // job's other assertions would say nothing.)
         if (!run.job.empty() && !mentions(plus, "+verilator+error+limit") && !mentions(c.run_options, "+verilator+error+limit")) ropts += " +verilator+error+limit+1000";
-        if (counts) ropts += " " + sim_word("+verilator+coverage+file+" + run.job + "/coverage.dat");
+        // (Each job's coverage in its own folder: Verilator's own place for it is one file for all of them.)
+        const bool covers = !run.job.empty() && std::ranges::any_of(c.options, [](const std::string& o) { return o.starts_with("--coverage") || o.starts_with("-coverage"); });
+        if (counts || (covers && !mentions(c.run_options, "+verilator+coverage+file"))) ropts += " " + sim_word("+verilator+coverage+file+" + run.job + "/coverage.dat");
         return sim_word(dir + "/obj_dir/V" + (c.top.empty() ? std::string("top") : c.top)) + seed + words(plus) + ropts;
     }
     if (t == "icarus") return "vvp -n " + sim_word(dir + "/sim.vvp") + seed + words(plus) + ropts;

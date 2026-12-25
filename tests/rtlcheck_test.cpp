@@ -176,8 +176,32 @@ static void broken() {
     for (size_t n = 0; n <= v.size(); ++n) (void)rtl_checks("a.vhd", v.substr(0, n));
 }
 
+// Where a name is declared from, which an attribute goes before: "<" is put
+// there, and "+" after it if other names are declared with it.
+static void declarations() {
+    const auto at = [](const std::string& s, const std::string& name) {
+        const HdlDeclaration d = hdl_declaration_at(s, s.find(name));
+        return s.substr(0, d.at) + "<" + (d.shared ? "+" : "") + s.substr(d.at);
+    };
+    check("a header on one line: the port, not the module", at("module m(input a, output reg q1);", "q1"), "module m(input a, <output reg q1);");
+    check("its first port", at("module m(input a1, output reg q);", "a1"), "module m(<input a1, output reg q);");
+    check("ports after parameters", at("module m #(parameter W = 8, K = f(1, 2)) (input [W-1:0] a, b9);", "b9"), "module m #(parameter W = 8, K = f(1, 2)) (<+input [W-1:0] a, b9);");
+    check("one with others after it", at("module m(input wire a7, b, output q);", "a7"), "module m(<+input wire a7, b, output q);");
+    check("a header's import", at("module m import p::*; (input a, output t_t q1);", "q1"), "module m import p::*; (input a, <output t_t q1);");
+    check("one over lines", at("  reg [7:0]\n    count,\n    other1;\n", "other1"), "  <+reg [7:0]\n    count,\n    other1;\n");
+    check("after another on its line", at("wire a; reg q1;", "q1"), "wire a; <reg q1;");
+    check("after a block and its label", at("begin : g1\n  reg q1 = 0;\nend : g1 reg q2;", "q1"), "begin : g1\n  <reg q1 = 0;\nend : g1 reg q2;");
+    check("a ; in a comment", at("reg [3:0] /* a; b */ q1;", "q1"), "<reg [3:0] /* a; b */ q1;");
+    check("its attributes before it", at("(* keep *) reg q1;", "q1"), "<(* keep *) reg q1;");
+    check("a value with commas is no other name", at("reg [1:0] q1 = {a, b};", "q1"), "<reg [1:0] q1 = {a, b};");
+    const std::string all = "module m #(parameter W = 1) import p::*; (input a, b); (* k *) reg [1:0] q = {a, b}, r; begin : g wire z; end endmodule";
+    for (size_t n = 0; n <= all.size(); ++n)
+        for (size_t p = 0; p <= n; ++p) check("cut off: within the text", hdl_declaration_at(std::string_view(all).substr(0, n), p).at <= n ? "yes" : "no", "yes");
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    declarations();
     sensitivity();
     resets();
     clocks();
