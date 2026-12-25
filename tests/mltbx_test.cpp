@@ -42,11 +42,18 @@ int main() {
     check("only MATLAB", std::to_string(d.find("Only MATLAB itself") != std::string::npos), "1");
     check("the project's", std::to_string(d.find("## The project's files (1)\n\n- [lowpass.m](/p/lowpass.m)\n") != std::string::npos), "1");
     check("outside", std::to_string(d.find("## Files outside the project (1)") != std::string::npos && d.find("[/opt/lib/helper.m](/opt/lib/helper.m)") != std::string::npos), "1");
+    const std::string s = mldeps_markdown("/p/run.m", {"/p/run.m", "/p/my lib/low (2).m"}, {}, "/p");
+    check("a path with a space and brackets: whole", std::to_string(s.find("[my lib/low (2).m](</p/my lib/low (2).m>)") != std::string::npos), "1");
     // What a run said it needs and has not got.
     const auto need = matlab_missing_products("Error using foo\n'rigidBodyTree' requires Robotics System Toolbox.\n\nError in main (line 3)\n"
                                               "'rosnode' requires one of the following:\n  ROS Toolbox\n  Robotics System Toolbox\n"
                                               "'x' requires more memory than there is.\n'rigidBodyTree' requires Robotics System Toolbox.\n");
     check("missing products", std::to_string(need.size()) + (need.size() == 2 ? ":" + need[0] + "|" + need[1] : ""), "2:Robotics System Toolbox|ROS Toolbox");
+    std::string others;
+    for (const std::string& n : matlab_missing_products("'a' requires Stateflow.\n'b' requires Simscape Electrical.\n'c' requires Fixed-Point Designer.\n'd' requires Simulink.\n'e' requires Java.\n"
+                                                        "'f' requires one of the following:\n  Simulink Coder\n  HDL Coder\n'g' requires Polyspace Bug Finder.\n'h' requires a license.\n"))
+        others += n + "|";
+    check("products not called a toolbox", others, "Stateflow|Simscape Electrical|Fixed-Point Designer|Simulink|Simulink Coder|Polyspace Bug Finder|");
     check("mpm's name", mpm_product("Signal Processing Toolbox"), "Signal_Processing_Toolbox");
     const std::string mpm = mpm_install_script("R2025b", "/Applications/MATLAB_R2025b.app", {"MATLAB Coder", "Embedded Coder"});
     check("mpm install", std::to_string(mpm.find("install --release='R2025b' --destination='/Applications/MATLAB_R2025b.app' --products 'MATLAB_Coder' 'Embedded_Coder'") != std::string::npos), "1");

@@ -121,6 +121,41 @@ int main() {
     std::string why;
     const bool read = slx_read("not a zip", "x", &none, &why);
     check("not one", std::to_string(read) + " " + why.substr(0, 20), "0 not a Simulink model");
+    // A zip of parts stored as they are, each within a limit, their sum past it.
+    const auto zip = [](const std::vector<std::pair<std::string, std::string>>& parts) {
+        std::string out, dir;
+        const auto le = [](std::string& to, u32 v, int n) {
+            for (int i = 0; i < n; ++i) to += static_cast<char>(v >> (8 * i));
+        };
+        const auto field = [&](std::string& to, const std::string& name, const std::string& data) {
+            le(to, 20, 2), le(to, 0, 2), le(to, 0, 2), le(to, 0, 4), le(to, 0, 4);  // (version, flags, method 0, time and date, no checksum)
+            le(to, static_cast<u32>(data.size()), 4), le(to, static_cast<u32>(data.size()), 4), le(to, static_cast<u32>(name.size()), 2), le(to, 0, 2);
+        };
+        for (const auto& [name, data] : parts) {
+            const u32 at = static_cast<u32>(out.size());
+            le(out, 0x04034b50, 4), field(out, name, data);
+            out += name + data;
+            le(dir, 0x02014b50, 4), le(dir, 20, 2), field(dir, name, data);
+            le(dir, 0, 2), le(dir, 0, 2), le(dir, 0, 2), le(dir, 0, 4), le(dir, at, 4);
+            dir += name;
+        }
+        const u32 at = static_cast<u32>(out.size()), n = static_cast<u32>(parts.size());
+        out += dir;
+        le(out, 0x06054b50, 4), le(out, 0, 4), le(out, n, 2), le(out, n, 2), le(out, static_cast<u32>(dir.size()), 4), le(out, at, 4), le(out, 0, 2);
+        return out;
+    };
+    const std::string model = zip({{"simulink/blockdiagram.xml", "<ModelInformation><Model Name=\"plant\"/></ModelInformation>"}, {"simulink/systems/system_root.xml", kRoot}, {"simulink/systems/system_3.xml", kSub}});
+    why.clear();
+    const bool whole = slx_read(model, "plant", &none, &why);
+    check("a model's file", std::to_string(whole) + why + " " + std::to_string(none.systems.size()), "1 2");
+    const bool over = slx_read(model, "plant", &none, &why, std::string(kRoot).size() + 100);
+    check("more in it than is read: refused", std::to_string(over) + " " + why.substr(0, 26), "0 a Simulink model with more");
+    // A long value is cut between characters, not inside one.
+    std::string degrees = "x";
+    for (int i = 0; i < 100; ++i) degrees += "\u00B0";
+    const SlxModel hot = slx_from_parts({{"simulink/blockdiagram.xml", "<ModelInformation><Model Name=\"hot\"/></ModelInformation>"},
+                                         {"simulink/systems/system_root.xml", "<System><Block BlockType=\"Constant\" Name=\"T\" SID=\"1\"><P Name=\"Value\">" + degrees + "</P></Block></System>"}}, "hot");
+    check("a long value in the table", std::to_string(slx_page(hot, slx_flow(hot), {}, nullptr, "/p/hot.slx").details.find("| Value = " + degrees.substr(0, 1 + 2 * 79) + "\u2026 |") != std::string::npos), "1");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("slx: all passed\n");
     return failed ? 1 : 0;

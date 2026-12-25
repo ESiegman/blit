@@ -149,6 +149,7 @@ private:
         bool ours = false;  // (what it prints is blit's, not the program's output)
         std::function<void(bool stopped, const std::string& text, const std::string& error)> done;
         std::string text, error;
+        bool over = false;  // (its end was said)
     };
 
     void send(const std::string& json);
@@ -305,7 +306,19 @@ void Adapter::heard(std::string_view bytes) {
                 debugging_ = e.stopped;
                 if (std::optional<Job> j = std::move(current_)) {
                     current_.reset();
+                    // (Something evaluated that has not ended: a breakpoint in
+                    // what it calls. The program is somewhere else now.)
+                    const bool inside = e.stopped && !j->id.empty() && !j->over;
+                    if (inside && j->error.empty()) j->error = "stopped in it: it ends once the program goes on";
                     if (j->done) j->done(e.stopped, j->text, j->error);
+                    if (inside && !ended_) {
+                        output(octave_ ? without_stops(j->text, stop_code_) : j->text, "stdout");
+                        reason_ = "breakpoint";
+                        since_ = j->text;
+                        refs_.clear();
+                        frame_ = 1;
+                        stopped_or_ended(true);
+                    }
                 }
                 pump();
                 break;
@@ -324,6 +337,9 @@ void Adapter::heard(std::string_view bytes) {
                     since_ += "Error " + e.text;
                     output(e.text + "\n", "stderr");
                 }
+                break;
+            case MatlabSaid::kEnd:
+                if (current_ && current_->id == e.id) current_->over = true;
                 break;
             case MatlabSaid::kFigure:
                 if (!(current_ && current_->ours)) output("(a figure: " + e.text + ")\n", "console");

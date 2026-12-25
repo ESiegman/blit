@@ -25,14 +25,19 @@ inline bool m_file_is_matlab(std::string_view first_line) {
 
 // The MATLAB on this machine: its folder (what matlabroot says in it), or
 // "" when none is found. The one `matlab` on the PATH is (a link followed
-// to its bin folder), else the newest release in the usual places:
-// /Applications/MATLAB_R*.app on a Mac, /usr/local/MATLAB/R*, /opt/MATLAB/R*
-// and ~/MATLAB/R* elsewhere. Looked for once (a few folders read), kept.
+// to its bin folder; a script, the MATLAB it names), else the first of
+// matlab_installs: the newest release in the usual places. Looked for once
+// (a few folders read), kept.
 std::string matlab_root();
 // The same, looked for again (the tests, and after an install).
 std::string matlab_root_fresh(const std::string& path_env);
 // Its matlab program ("" with none).
 std::string matlab_program();
+// The same looked for on another machine: the command its shell is given,
+// and the program in what that printed ("" none there; false: it did not get
+// to its end, so nothing is known). `pinned`: blit.opt.matlab.release.
+std::string matlab_find_command(const std::string& pinned);
+bool matlab_found(std::string_view out, std::string* program);
 
 // Every MATLAB installed here: the PATH's, then each release in the usual
 // places (/Applications/MATLAB_R*.app and ~/Applications on a Mac;

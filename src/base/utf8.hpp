@@ -2,6 +2,7 @@
 // UTF-8 decoded and written, and Unicode as the layout needs it: how wide each
 // character is, and which join the grapheme cluster before them.
 #include <string>
+#include <string_view>
 
 #include "common.hpp"
 
@@ -57,6 +58,12 @@ inline void append_utf8(std::string* out, u32 cp) {
 inline std::string utf8_of(u32 cp) {
     std::string s;
     append_utf8(&s, cp);
+    return s;
+}
+// The first `most` characters of s (all of it, if it has no more), never cut inside one.
+inline std::string_view utf8_head(std::string_view s, size_t most) {
+    for (size_t i = 0, n = 0; i < s.size(); ++i)
+        if (!is_cont(static_cast<u8>(s[i])) && n++ == most) return s.substr(0, i);
     return s;
 }
 
