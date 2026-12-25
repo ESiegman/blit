@@ -725,6 +725,7 @@ struct App::Lent final : AppCore {
         const BuildTask* c = app.run_config();
         return !c || app.trusted_for(app.build_root(), *c);
     }
+    void run_config_take() override { app.builds().run_config_take(); }
     const RunEnvironment* run_environment() override { return app.run_environment(); }
     i64 run_config_pid() override { return app.builds().run_config_pid(); }
     std::shared_ptr<const HdlIndex> hdl_index_now() override { return app.hdl().hdl_index_now(); }

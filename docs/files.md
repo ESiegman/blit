@@ -1235,8 +1235,11 @@ then beside it: on a Mac whether it ran on battery and in Low Power Mode
 it was on AC. blit reads Google Benchmark's JSON (`--benchmark_out`, each
 repetition a run of its own), hyperfine's `--export-json`,
 pytest-benchmark's `--benchmark-json` and blit's own bench tool's JSONL
-(`bench/run.sh`: each case's timings' means; its "before" and "after"
-sides are two runs).
+(`bench/run.sh`: each case's timings' means, one without a name of its own
+by its file and benchmark, its rates and counts left out; its "before" and
+"after" sides are two runs). A benchmark that failed or was skipped
+(Google Benchmark's `error_occurred`, `skipped`) has no time: blit names
+those that failed, and compares nothing with them.
 
 A task's run (the Build tab's, or `.blit/tasks.json`'s) that ends well
 and wrote benchmark results has them kept the same way by itself, with

@@ -164,7 +164,7 @@ void VariantFeature::bench_keep_text(const std::string& from, const std::string&
     if (!bench_store(root ? *root : workspace_.default_workdir(), from, text, lines || from.ends_with(".jsonl") ? ".jsonl" : ".json", at,
                      bench_variants_.empty() ? std::string() : "variants " + bench_variants_ + "\n", &name, &err))
         return status_.notify(err, 1);
-    status_.notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + at.power + ")");
+    status_.notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + at.power + ")" + bench_failed_words(runs.back()), runs.back().failed.empty() ? 0 : 1);
     // (Its numbers kept at the commit too, for "What changed": the last run's.)
     if (root && !is_remote(*root)) {
         std::vector<FeedMetric> m;

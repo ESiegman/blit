@@ -95,6 +95,40 @@ void tcl_settings(std::string_view path, std::string_view text, std::vector<PinS
 
 }  // namespace
 
+std::vector<PinClock> pins_clocks(std::string_view text) {
+    std::vector<PinClock> out;
+    for (const TclCmd& c : tcl_commands(text)) {
+        const std::vector<std::string>& w = c.words;
+        if (w.empty() || w[0] != "create_clock") continue;
+        PinClock k;
+        std::string on;
+        for (size_t i = 1; i < w.size(); ++i) {
+            if (w[i] == "-period" && i + 1 < w.size()) {
+                const char* const s = w[++i].c_str();
+                char* end = nullptr;
+                const double v = std::strtod(s, &end);
+                if (end != s && !*end && v > 0 && std::isfinite(v)) k.period = v;
+            } else if (w[i] == "-name" && i + 1 < w.size()) {
+                k.name = w[++i];
+            } else if ((w[i] == "-waveform" || w[i] == "-comment") && i + 1 < w.size()) {
+                ++i;
+            } else if (!w[i].starts_with('-')) {
+                on = w[i];
+            }
+        }
+        if (k.name.empty() && !on.empty()) {
+            std::string_view in = on;
+            if (in.starts_with('[') && in.ends_with(']')) in = in.substr(1, in.size() - 2);
+            const std::vector<std::string> named = tcl_words(in);
+            for (size_t i = on.starts_with('[') ? 1 : 0; i < named.size() && k.name.empty(); ++i)
+                if (!named[i].starts_with('-'))
+                    if (const std::vector<std::string> list = tcl_words(named[i]); !list.empty()) k.name = tcl_unescaped(list[0]);
+        }
+        if (!k.name.empty()) out.push_back(std::move(k));
+    }
+    return out;
+}
+
 std::vector<TclCmd> pins_statements(std::string_view text, bool semicolons) {
     std::vector<TclCmd> out;
     u32 line = 1;

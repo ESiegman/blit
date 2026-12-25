@@ -149,6 +149,7 @@ struct DebugFeature::Host final : Debugger::Host {
     i64 term_pid(u64 doc) override { return f.terms_.term_pid(doc); }
     std::string term_tty(u64 doc) override { return f.terms_.term_tty(doc); }
     const BuildTask* run_config() override { return f.build_.run_config(); }
+    void run_config_take() override { f.build_.run_config_take(); }
     bool run_config_trusted() override { return f.build_.run_config_trusted(); }
     std::string build_program() override { return f.build_.build_program(); }
     std::vector<std::string> build_programs() override { return f.build_.build_programs(); }

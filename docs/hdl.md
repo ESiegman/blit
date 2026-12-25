@@ -504,7 +504,11 @@ coverage over time opens as a table plotted, the coverage of the inputs
 kept shows in the sources' gutters, and when an assertion failed (or
 `$error`, `$stop`), the inputs that failed it are kept (`crash-N.bin`)
 and the shortest is run again: its message is said with its place, and
-its waves open. Inputs of a type it cannot size (a struct) are left 0.
+its waves open. An input as wide as a parameter says (`[W-1:0]`) is driven
+with the parameter's default, which is what the build has; inputs it cannot
+size (a struct, an array) are left 0. The build has the
+[file list](#verilog-file-lists)'s defines and include folders. A module with
+nothing to drive (a clock and a reset alone) is not run, and blit says so.
 
 ### Generated testbenches, clocks and IP
 
