@@ -31,7 +31,7 @@ macro(blit_fuzz_targets)
   blit_fuzzer(markdown src/editor/markdown.cpp src/base/strutil.cpp fuzz/nodiagram.cpp)
   blit_fuzzer(math src/editor/mathdraw.cpp src/editor/raster.cpp MATH)
   blit_fuzzer(notemd src/editor/notemd.cpp src/editor/notefolders.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/base/strutil.cpp)
-  blit_fuzzer(notequery src/editor/notequery.cpp src/editor/noteprops.cpp src/editor/notetemplate.cpp src/editor/notefolders.cpp src/editor/notelinks.cpp src/editor/notefiles.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notemd.cpp
+  blit_fuzzer(notequery src/editor/notequery.cpp src/editor/noteoutline.cpp src/editor/noteview.cpp src/editor/noteplan.cpp src/editor/noteprops.cpp src/editor/notetemplate.cpp src/editor/notefolders.cpp src/editor/notelinks.cpp src/editor/notefiles.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notemd.cpp
     src/editor/markdown.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp src/editor/noteembed.cpp src/editor/noteoutput.cpp src/base/strutil.cpp fuzz/nodiagram.cpp)
   blit_fuzzer(notelive src/editor/notelive.cpp src/editor/noteoutput.cpp src/editor/notetemplate.cpp src/editor/noteprops.cpp src/editor/notelists.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp src/base/strutil.cpp fuzz/nodiagram.cpp)
   blit_fuzzer(matlab src/editor/matlabcheck.cpp src/editor/matlabcode.cpp src/editor/matlabflow.cpp src/editor/matlabparfor.cpp src/editor/matlabshape.cpp src/base/strutil.cpp)

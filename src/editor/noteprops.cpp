@@ -339,7 +339,7 @@ std::string note_prop_name_wrong(std::string_view name) {
     const std::string_view s = str_trim(name);
     if (s.empty()) return "A property needs a name";
     if (s.size() > 80) return "That is too long for a property's name";
-    if (s.find_first_of(":\n\r[]{}\"") != kNone || std::strchr("#-'&*!|>%@`,?", s[0])) return "A property's name is a word or a few, without : [ ] { } or quotes";
+    if (s.find_first_of(":\n\r[]{}\"") != kNone || std::strchr("#-'&*!|>%@`,?", s[0]) || s.back() == '\'') return "A property's name is a word or a few, without : [ ] { } or quotes";
     return {};
 }
 

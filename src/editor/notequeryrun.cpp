@@ -5,8 +5,10 @@
 #include <set>
 
 #include "notefiles.hpp"
+#include "notelinks.hpp"
 #include "notesall.hpp"
 #include "notetemplate.hpp"
+#include "noteview.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -37,26 +39,53 @@ std::vector<NotePropTypes> note_types_of(NotesAll* db, const NoteFolders& folder
     return out;
 }
 
-NoteQueryAnswer note_query_ask(NotesAll* db, const NoteQueryAsk& ask) {
+NoteQueryAnswer note_query_ask(NotesAll* db, const NoteQueryAsk& ask, std::vector<NotePropTypes>* types) {
     NoteQueryAnswer none;
     NoteQuery q;
     if (!note_query_read(ask.block, &q, &none.wrong)) return none;
-    none.tasks = q.tasks, none.title = q.title;
+    none.tasks = q.tasks, none.outline = q.outline, none.title = q.title;
     if (!db) return none.remarks.emplace_back("The notes' index cannot be read"), none;
     const NoteFolders& folders = db->folders();
+    if (q.outline) {
+        NoteQueryData data;
+        data.folders = folders, data.in = ask.in, data.today = ask.today, data.most = ask.most, data.any_column = ask.any_column;
+        data.types = note_types_of(db, folders, ask.unsaved.get());
+        if (types) *types = data.types;
+        std::string place = ask.in;
+        i64 modified = 0;
+        const NoteNames names(db->notes(), folders);
+        i32 at = names.at(place);
+        if (!q.find.empty()) {
+            const std::vector<NoteLink> links = note_read("[[" + q.find + "]]").links;
+            at = links.empty() ? -1 : names.find(links[0], ask.in);
+            if (at < 0) {
+                none.wrong = {q.find_line, q.find_from, q.find_to, "No note is called \xE2\x80\x9C" + q.find + "\xE2\x80\x9D"};
+                return none;
+            }
+        }
+        if (at >= 0) place = names.notes()[static_cast<size_t>(at)].path, modified = names.notes()[static_cast<size_t>(at)].modified;
+        const auto unsaved = ask.unsaved ? ask.unsaved->find(place) : std::map<std::string, std::string>::const_iterator();
+        const std::string text = ask.unsaved && unsaved != ask.unsaved->end() ? unsaved->second : db->text(place);
+        NoteRecord note = note_record(place, note_read(text));
+        note.modified = modified;
+        data.notes.push_back(std::move(note));
+        data.outline = note_outline(text);
+        return note_query_run(q, data);
+    }
     const NoteQueryNeeds needs = note_query_needs(q);
     const NotesQuery find = notes_query(q.find + " ");  // (the space: its last word is whole)
     const size_t own = folders.of(ask.in);
     const bool archived = std::ranges::any_of(find.paths, [](const std::string& p) { return p.contains("archive"); });
     const auto passed = [&](const std::string& place) {
         const std::string_view inner = folders.inner(place);
-        return note_is_template(inner) || inner == kNotePropsFile || (!archived && note_is_archived(place, folders));
+        return note_is_template(inner) || inner == kNotePropsFile || inner == kNoteViewsFile || (!archived && note_is_archived(place, folders));
     };
 
     NoteQueryData data;
-    data.folders = folders, data.in = ask.in, data.today = ask.today;
+    data.folders = folders, data.in = ask.in, data.today = ask.today, data.most = ask.most, data.any_column = ask.any_column;
     if (!db->records(find, needs.props, needs.tags || q.tasks, own, &data.notes)) return none.remarks.emplace_back("The notes' index cannot be read"), none;
     data.types = note_types_of(db, folders, ask.unsaved.get());
+    if (types) *types = data.types;
     std::vector<NoteTaskIn> tasks;
     if (q.tasks) tasks = db->tasks(!needs.done);
     std::erase_if(tasks, [&](const NoteTaskIn& t) { return t.task.text.empty() || !folders.sees(own, folders.of(t.path)) || note_is_template(folders.inner(t.path)); });
@@ -94,6 +123,42 @@ NoteQueryAnswer note_query_ask(NotesAll* db, const NoteQueryAsk& ask) {
             if (std::ranges::none_of(all, [&](const NoteTagUse& u) { return str_lower(u.name) == t || str_lower(u.name).starts_with(t + "/"); })) a.remarks.push_back("No note has the tag #" + t);
     }
     return a;
+}
+
+std::string note_query_shows(NotesAll* db, const NoteQueryAsk& ask) {
+    constexpr size_t kLooked = 40, kShown = 6;
+    NoteQuery q;
+    NoteQueryWrong wrong;
+    if (!db || !note_query_read(ask.block, &q, &wrong) || !q.show.empty()) return ask.block;
+    NoteQueryAsk all = ask;
+    all.any_column = true;
+    const auto with = [&](const std::vector<std::string>& names) {
+        std::string says;
+        for (const std::string& n : names) says += (says.empty() ? "" : ", ") + note_view_name(n);
+        return note_view_put(ask.block, "show", says);
+    };
+    if (q.outline) return with(note_query_ask(db, all).props);
+    if (q.tasks) {
+        all.block = with({"due", "at", "effort", "note"});
+    } else {
+        std::vector<NotePropUse> used = db->props(db->folders().of(ask.in));
+        std::ranges::stable_sort(used, std::ranges::greater{}, &NotePropUse::notes);
+        std::vector<std::string> names{"tags"};
+        for (const NotePropUse& u : used)
+            if (names.size() < kLooked && str_lower(u.name) != "tags" && note_prop_name_wrong(u.name).empty()) names.push_back(u.name);
+        all.block = with(names);
+    }
+    const NoteQueryAnswer a = note_query_ask(db, all);
+    std::vector<std::pair<size_t, std::string>> have;  // (how many rows have each)
+    for (size_t c = 0; c < a.columns.size(); ++c) {
+        const size_t n = static_cast<size_t>(std::ranges::count_if(a.rows, [&](const NoteQueryAnswer::Row& r) { return !r.cells[c].empty(); }));
+        const bool always = a.tasks && (a.columns[c].field == NoteQuery::kDue || a.columns[c].field == NoteQuery::kName);
+        if (n || always) have.emplace_back(n, a.columns[c].said);
+    }
+    if (!q.tasks) std::ranges::stable_sort(have, [](const auto& x, const auto& y) { return x.first > y.first; });
+    std::vector<std::string> names;
+    for (size_t k = 0; k < have.size() && k < kShown; ++k) names.push_back(std::move(have[k].second));
+    return with(names);
 }
 
 std::string note_query_page(const NoteQueryAsk& ask, const NoteFolders& folders, const std::string& cache, bool links) {

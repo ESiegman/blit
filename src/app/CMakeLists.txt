@@ -239,6 +239,8 @@ add_executable(blit
   appnoteshere.cpp
   appreqtrace.cpp
   appnotes.cpp
+  appnotetable.cpp
+  appnotetableview.cpp
   appnotetasks.cpp
   appkanban.cpp
   appnumber.cpp

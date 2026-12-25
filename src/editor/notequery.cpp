@@ -34,17 +34,21 @@ std::string quoted(std::string_view s) { return "\xE2\x80\x9C" + std::string(s) 
 struct Builtin {
     const char* name;
     Field field;
-    bool task;   // a task's, not a note's
+    enum Of : u8 { kNote = 0, kTask = 1, kHeading = 2, kEither = 3 } of;  // whose, if not every note's
     Kind kind;   // (kEffort is a number of minutes)
 };
 constexpr Builtin kBuiltins[] = {
-    {"name", NoteQuery::kName, false, NotePropType::kText},       {"note", NoteQuery::kName, false, NotePropType::kText},      {"path", NoteQuery::kPath, false, NotePropType::kText},
-    {"folder", NoteQuery::kFolder, false, NotePropType::kText},   {"changed", NoteQuery::kChanged, false, NotePropType::kDate}, {"tags", NoteQuery::kTags, false, NotePropType::kText},
-    {"tag", NoteQuery::kTags, false, NotePropType::kText},        {"text", NoteQuery::kText, true, NotePropType::kText},       {"due", NoteQuery::kDue, true, NotePropType::kDate},
-    {"at", NoteQuery::kAt, true, NotePropType::kDate},            {"done", NoteQuery::kDone, true, NotePropType::kYesNo},      {"last", NoteQuery::kLast, true, NotePropType::kDate},
-    {"repeat", NoteQuery::kRepeat, true, NotePropType::kText},    {"effort", NoteQuery::kEffort, true, NotePropType::kNumber}, {"id", NoteQuery::kId, true, NotePropType::kText},
-    {"streak", NoteQuery::kStreak, true, NotePropType::kNumber},  {"waiting", NoteQuery::kWaiting, true, NotePropType::kYesNo},
+    {"name", NoteQuery::kName, Builtin::kNote, NotePropType::kText},       {"note", NoteQuery::kName, Builtin::kNote, NotePropType::kText},      {"path", NoteQuery::kPath, Builtin::kNote, NotePropType::kText},
+    {"folder", NoteQuery::kFolder, Builtin::kNote, NotePropType::kText},   {"changed", NoteQuery::kChanged, Builtin::kNote, NotePropType::kDate}, {"tags", NoteQuery::kTags, Builtin::kNote, NotePropType::kText},
+    {"tag", NoteQuery::kTags, Builtin::kNote, NotePropType::kText},        {"text", NoteQuery::kText, Builtin::kEither, NotePropType::kText},       {"due", NoteQuery::kDue, Builtin::kTask, NotePropType::kDate},
+    {"at", NoteQuery::kAt, Builtin::kTask, NotePropType::kDate},            {"done", NoteQuery::kDone, Builtin::kTask, NotePropType::kYesNo},      {"last", NoteQuery::kLast, Builtin::kTask, NotePropType::kDate},
+    {"repeat", NoteQuery::kRepeat, Builtin::kTask, NotePropType::kText},    {"effort", NoteQuery::kEffort, Builtin::kTask, NotePropType::kNumber}, {"id", NoteQuery::kId, Builtin::kTask, NotePropType::kText},
+    {"streak", NoteQuery::kStreak, Builtin::kTask, NotePropType::kNumber},  {"waiting", NoteQuery::kWaiting, Builtin::kTask, NotePropType::kYesNo},
+    {"level", NoteQuery::kLevel, Builtin::kHeading, NotePropType::kNumber},
 };
+
+// Whether a query's rows have it by itself.
+bool has(const NoteQuery& q, const Builtin& b) { return b.of == Builtin::kNote || (q.tasks && b.of & Builtin::kTask) || (q.outline && b.of & Builtin::kHeading); }
 
 Kind builtin_kind(Field f) {
     for (const Builtin& b : kBuiltins)
@@ -119,12 +123,12 @@ public:
             const std::string_view word = str_trim(l.substr(in, colon == kNone ? kNone : colon - in));
             const std::string key = str_lower(word);
             const u32 end = in + static_cast<u32>(word.size());
-            static const std::vector<std::string> kKeys{"notes", "tasks", "title", "where", "sort", "show", "group", "limit"};
+            static const std::vector<std::string> kKeys{"notes", "tasks", "outline", "title", "where", "sort", "show", "group", "limit", "folded"};
             if (colon == kNone || std::ranges::find(kKeys, key) == kKeys.end()) {
                 const std::string near = nearest(key.substr(0, key.find(' ')), kKeys);
                 if (colon == kNone && !near.empty() && key.starts_with(near)) return no(in, end, "A : is missing after " + near);
-                if (first) return no(in, end, "A query starts with what it lists: notes: or tasks:" + meant(near.empty() ? "" : near + ":"));
-                return no(in, end, "A line starts with where:, sort:, show:, group:, limit: or title:" + meant(near.empty() ? "" : near + ":"));
+                if (first) return no(in, end, "A query starts with what it lists: notes:, tasks: or outline:" + meant(near.empty() ? "" : near + ":"));
+                return no(in, end, "A line starts with where:, sort:, show:, group:, folded:, limit: or title:" + meant(near.empty() ? "" : near + ":"));
             }
             size_t at = l.find_first_not_of(" \t", colon + 1);
             if (at == kNone) at = l.size();
@@ -134,18 +138,23 @@ public:
                 q_.title = says;
                 continue;
             }
-            if (key == "notes" || key == "tasks") {
-                if (!first) return no(in, end, "It lists " + std::string(q_.tasks ? "tasks" : "notes") + " already: a second query is a block of its own");
+            if (key == "notes" || key == "tasks" || key == "outline") {
+                if (!first) return no(in, end, "It lists " + std::string(q_.tasks ? "tasks" : q_.outline ? "headings" : "notes") + " already: a second query is a block of its own");
                 first = false;
-                q_.tasks = key == "tasks", q_.find = says;
+                q_.tasks = key == "tasks", q_.outline = key == "outline", q_.find = says;
+                q_.find_line = line_, q_.find_from = from, q_.find_to = static_cast<u32>(l.size());
+                if (q_.outline && !says.empty()) {
+                    if (!says.starts_with("[[") || !says.ends_with("]]") || says.size() < 5) return no(from, q_.find_to, "An outline is of one note: outline: [[Its name]]");
+                    q_.find = str_trim(says.substr(2, says.size() - 4));
+                }
                 continue;
             }
-            if (first) return no(in, end, "A query starts with what it lists: notes: or tasks:");
-            if (says.empty()) return no(in, static_cast<u32>(l.size()), key + ": says nothing" + (key == "where" ? ": rating >= 4, say" : key == "limit" ? ": 20, say" : ": due, say"));
+            if (first) return no(in, end, "A query starts with what it lists: notes:, tasks: or outline:");
+            if (says.empty()) return no(in, static_cast<u32>(l.size()), key + ": says nothing" + (key == "where" ? ": rating >= 4, say" : key == "limit" ? ": 20, say" : key == "folded" ? ": done, say" : ": due, say"));
             if (!tokens(l, from)) return false;
-            if (key == "where" ? !where() : key == "limit" ? !limit() : !names(key)) return false;
+            if (key == "where" ? !where() : key == "limit" ? !limit() : key == "folded" ? !folded() : !names(key)) return false;
         }
-        if (first) return line_ = 0, no(0, 0, "A query starts with what it lists: notes: or tasks:");
+        if (first) return line_ = 0, no(0, 0, "A query starts with what it lists: notes:, tasks: or outline:");
         return true;
     }
 
@@ -227,7 +236,8 @@ private:
         const bool note = key.starts_with("note.");  // (a note's own, where a task has one of the name)
         if (note) key = key.substr(5);
         for (const Builtin& b : kBuiltins)
-            if (key == b.name && (!b.task || (q_.tasks && !note))) out->field = b.field;
+            if (key == b.name && (b.of == Builtin::kNote || (has(q_, b) && !note))) out->field = b.field;
+        out->note = note;
         out->key = std::move(key);
         return true;
     }
@@ -378,6 +388,17 @@ private:
         q_.limit = std::min(n, 5000u);
         return true;
     }
+    // The groups left folded: their names, with commas between.
+    bool folded() {
+        for (;; step()) {
+            Value v;
+            if (now().kind == Token::kText && now().text.empty()) step();
+            else if (!value(&v)) return no(now(), "The name of a group is missing here");
+            q_.folded.push_back(std::move(v.text));
+            if (now().kind == Token::kEnd) return true;
+            if (now().kind != Token::kComma) return no(now(), "A comma is to be between two groups");
+        }
+    }
     bool names(const std::string& key) {
         for (;;) {
             Name n;
@@ -442,6 +463,7 @@ std::string titled(const NoteFolders& folders, std::string_view place, std::stri
 struct Subject {
     const NoteRecord* note = nullptr;
     const NoteTodo* task = nullptr;
+    const NoteOutlineRow* head = nullptr;
 };
 
 class Runner {
@@ -449,7 +471,7 @@ public:
     Runner(const NoteQuery& q, const NoteQueryData& d) : q_(q), d_(d) {}
 
     NoteQueryAnswer run() {
-        a_.tasks = q_.tasks, a_.in = d_.in, a_.title = q_.title, a_.columns = q_.show;
+        a_.tasks = q_.tasks, a_.outline = q_.outline, a_.in = d_.in, a_.title = q_.title, a_.columns = q_.show;
         if (!q_.group.empty()) a_.grouped = q_.group[0].said;
         std::vector<Subject> all;
         if (q_.tasks) {
@@ -457,19 +479,25 @@ public:
             for (const NoteRecord& n : d_.notes) by.emplace(n.path, &n);
             const bool done = note_query_needs(q_).done;
             for (const NoteTodo& t : d_.tasks)
-                if (const auto it = by.find(t.path); it != by.end() && (done || !t.task.done)) all.push_back({it->second, &t});
+                if (const auto it = by.find(t.path); it != by.end() && (done || !t.task.done)) all.push_back({it->second, &t, nullptr});
+        } else if (q_.outline) {
+            for (const NoteOutlineRow& h : d_.outline)
+                for (const NoteProp& p : h.props)
+                    if (std::ranges::none_of(a_.props, [&](const std::string& has) { return str_lower(has) == str_lower(p.name); })) a_.props.push_back(p.name);
+            if (!d_.notes.empty())
+                for (const NoteOutlineRow& h : d_.outline) all.push_back({&d_.notes[0], nullptr, &h});
         } else {
-            for (const NoteRecord& n : d_.notes) all.push_back({&n, nullptr});
+            for (const NoteRecord& n : d_.notes) all.push_back({&n, nullptr, nullptr});
         }
         all_ = &all;
         for (const NoteQuery::Node& n : q_.nodes)
             if (n.op >= NoteQuery::kHas && !name_known(n.name)) return a_;
         for (const NoteQuery::Sort& s : q_.sort)
-            if (!name_known(s.name)) return a_;
+            if (!d_.any_column && !name_known(s.name)) return a_;
         for (const Name& n : q_.show)
-            if (!name_known(n)) return a_;
+            if (!d_.any_column && !name_known(n)) return a_;
         for (const Name& n : q_.group)
-            if (!name_known(n)) return a_;
+            if (!d_.any_column && !name_known(n)) return a_;
         tests_.resize(q_.nodes.size());
         for (size_t k = 0; k < q_.nodes.size(); ++k)
             if (q_.nodes[k].op > NoteQuery::kHas && !test(k)) return a_;
@@ -481,7 +509,7 @@ public:
         order(&found);
         if (found.empty()) nothing();
         passed_over();
-        const size_t most = q_.limit ? q_.limit : kNoteQueryMost;
+        const size_t most = q_.limit ? q_.limit : d_.most;
         if (found.size() > most) found.resize(most);
         for (const Subject& s : found) a_.rows.push_back(row(s));
         if (!q_.group.empty()) groups(found);
@@ -513,12 +541,16 @@ private:
             if (str_lower(u.name) == n.key) return true;
         if (std::ranges::any_of(d_.notes, [&](const NoteRecord& r) { return prop(r, n.key) != nullptr; })) return true;
         std::vector<std::string> all;
+        for (const NoteOutlineRow& h : d_.outline)
+            for (const NoteProp& p : h.props)
+                if (str_lower(p.name) == n.key) return true;
+                else all.push_back(p.name);
         bool task_word = false;
         for (const Builtin& b : kBuiltins)
-            if (!b.task || q_.tasks) all.emplace_back(b.name);
-            else task_word = task_word || n.key == b.name;
+            if (has(q_, b)) all.emplace_back(b.name);
+            else task_word = task_word || (n.key == b.name && b.of & Builtin::kTask);
         for (const NotePropUse& u : d_.known) all.push_back(u.name);
-        std::string said = "No note has a property " + quoted(n.said);
+        std::string said = (q_.outline && !n.note ? "No heading there has a property " : "No note has a property ") + quoted(n.said);
         if (task_word) said += ", and only a task has that by itself: start with tasks: to list tasks";
         else said += meant(nearest(n.key, all));
         return wrong(n, n.from, n.to, said);
@@ -527,6 +559,12 @@ private:
     static const std::vector<std::string>* prop(const NoteRecord& r, const std::string& key) {
         for (const NoteRecord::Prop& p : r.props)
             if (p.key == key) return &p.values;
+        return nullptr;
+    }
+
+    static const std::vector<std::string>* own(const NoteOutlineRow& r, const std::string& key) {
+        for (const NoteProp& p : r.props)
+            if (str_lower(p.name) == key) return &p.values;
         return nullptr;
     }
 
@@ -543,7 +581,7 @@ private:
         const std::string_view inner = d_.folders.size() ? d_.folders.inner(s.note->path) : std::string_view(s.note->path);
         switch (n.field) {
             case NoteQuery::kProp:
-                if (const std::vector<std::string>* v = prop(*s.note, n.key)) {
+                if (const std::vector<std::string>* v = s.head && !n.note ? own(*s.head, n.key) : prop(*s.note, n.key)) {
                     const NotePropType* t = declared(n.key, s.note->path);
                     const Kind k = !t ? NotePropType::kAny : t->kind == NotePropType::kChoice ? NotePropType::kText : t->kind;
                     for (const std::string& one : *v) as(one, k);
@@ -557,7 +595,8 @@ private:
                 for (const NoteRecord::Tag& t : s.note->tags)
                     if ((!s.task || t.front || t.line == s.task->task.line) && std::ranges::none_of(*out, [&](const NoteValue& v) { return v.text == t.key; })) text(t.key);
                 break;
-            case NoteQuery::kText: text(s.task->task.text); break;
+            case NoteQuery::kText: text(s.head ? s.head->heading.text : s.task->task.text); break;
+            case NoteQuery::kLevel: as(std::to_string(s.head->heading.level), NotePropType::kNumber); break;
             case NoteQuery::kDue: as(s.task->task.due, NotePropType::kDate); break;
             case NoteQuery::kAt:
                 if (const auto at = note_at(s.task->task.at)) {
@@ -589,7 +628,7 @@ private:
         std::vector<NoteValue> against;
         std::vector<std::string> low;
         std::vector<bool> timed;     // (a date with a time of day)
-        mutable std::set<std::string_view> odd;  // the notes whose value could not be compared
+        mutable std::set<std::string_view> odd;  // the notes (the headings) whose value could not be compared
     };
 
     // What values of the property are, where nothing declares it: the first
@@ -599,7 +638,7 @@ private:
         std::vector<NoteValue> v;
         const NoteRecord* last = nullptr;
         for (const Subject& s : *all_) {
-            if (s.note == last && n.field == NoteQuery::kProp) continue;
+            if (s.note == last && n.field == NoteQuery::kProp && !s.head) continue;
             last = s.note;
             values(n, s, &v);
             for (const NoteValue& x : v) {
@@ -718,7 +757,7 @@ private:
         for (const NoteValue& x : v) {
             const int c = against(n.name, x, t, s.note->path);
             if (c == 2) {
-                t.odd.insert(s.note->path);
+                t.odd.insert(s.head ? std::string_view(s.head->heading.text) : s.note->path);
                 continue;
             }
             if (n.op == NoteQuery::kLt ? c < 0 : n.op == NoteQuery::kLe ? c <= 0 : n.op == NoteQuery::kGt ? c > 0 : c >= 0) return true;
@@ -774,6 +813,7 @@ private:
                 return a.name < b.name;
             }
             if (a.s.note->path != b.s.note->path) return a.s.note->path < b.s.note->path;
+            if (a.s.head) return a.s.head->heading.line < b.s.head->heading.line;
             return a.s.task && a.s.task->task.line < b.s.task->task.line;
         });
         for (size_t k = 0; k < all.size(); ++k) (*rows)[k] = all[k].s;
@@ -783,8 +823,10 @@ private:
         NoteQueryAnswer::Row r;
         r.place = s.note->path;
         if (s.task) {
-            r.said = s.task->task.text, r.task = s.task->task.line, r.done = s.task->task.done, r.due = s.task->task.due;
+            r.said = s.task->task.text, r.task = r.line = s.task->task.line, r.done = s.task->task.done, r.due = s.task->task.due;
             r.late = !r.done && !r.due.empty() && r.due < d_.today;
+        } else if (s.head) {
+            r.said = s.head->heading.text, r.line = s.head->heading.line, r.level = s.head->heading.level;
         } else {
             r.said = titled(d_.folders, s.note->path, d_.in);
         }
@@ -851,7 +893,7 @@ private:
             std::vector<std::pair<size_t, std::string>> most;
             for (const auto& [text, count] : there) most.emplace_back(count, text);
             std::ranges::stable_sort(most, [](const auto& a, const auto& b) { return a.first > b.first; });
-            std::string said = "No " + std::string(q_.tasks ? "note here" : "note") + " has " + n.name.said + " " + quoted(n.values[0].text) + ". There is: ";
+            std::string said = "No " + std::string(q_.outline ? "heading" : q_.tasks ? "note here" : "note") + " has " + n.name.said + " " + quoted(n.values[0].text) + ". There is: ";
             for (size_t k = 0; k < most.size() && k < 8; ++k) said += (k ? ", " : "") + most[k].second;
             a_.remarks.push_back(said + (most.size() > 8 ? ", and others" : ""));
         }
@@ -861,11 +903,11 @@ private:
         for (size_t k = 0; k < q_.nodes.size(); ++k) {
             const Test& t = tests_[k];
             if (t.odd.empty()) continue;
-            std::string said = std::to_string(t.odd.size()) + (t.odd.size() == 1 ? " note has a " : " notes have a ") + q_.nodes[k].name.said + " that is not " + kind_said(t.against[0].kind) + ", passed over: ";
+            std::string said = std::to_string(t.odd.size()) + (q_.outline ? t.odd.size() == 1 ? " heading has a " : " headings have a " : t.odd.size() == 1 ? " note has a " : " notes have a ") + q_.nodes[k].name.said + " that is not " + kind_said(t.against[0].kind) + ", passed over: ";
             size_t n = 0;
             for (const std::string_view p : t.odd) {
                 if (n == 3) break;
-                said += (n++ ? ", " : "") + titled(d_.folders, p, d_.in);
+                said += (n++ ? ", " : "") + (q_.outline ? std::string(p) : titled(d_.folders, p, d_.in));
             }
             a_.remarks.push_back(said + (t.odd.size() > 3 ? ", and others" : ""));
         }
@@ -923,6 +965,15 @@ NoteQueryNeeds note_query_needs(const NoteQuery& q) {
     return out;
 }
 
+std::vector<NoteQueryBuiltin> note_query_builtins(const NoteQuery& q) {
+    std::vector<NoteQueryBuiltin> out;
+    for (const Builtin& b : kBuiltins)
+        if (has(q, b) && std::ranges::none_of(out, [&](const NoteQueryBuiltin& o) { return o.field == b.field; })) out.push_back({b.name, b.field});
+    const Field own = q.tasks || q.outline ? NoteQuery::kText : NoteQuery::kName;
+    std::ranges::stable_partition(out, [&](const NoteQueryBuiltin& b) { return b.field == own; });
+    return out;
+}
+
 NoteQueryAnswer note_query_run(const NoteQuery& q, const NoteQueryData& data) { return Runner(q, data).run(); }
 
 u32 note_task_mark(std::string_view text) {
@@ -948,18 +999,23 @@ std::string note_query_markdown(const NoteQueryAnswer& a, std::string_view block
         md += "~~~~\n" + shown + "\n" + std::string(wide(0, a.wrong.from), ' ') + std::string(std::max<size_t>(1, wide(a.wrong.from, a.wrong.to)), '^') + "\n~~~~\n\n";
         return md + md_escape(a.wrong.said);
     }
-    const std::string count = std::to_string(a.total) + (a.tasks ? a.total == 1 ? " task" : " tasks" : a.total == 1 ? " note" : " notes");
+    const std::string count = std::to_string(a.total) + (a.tasks ? a.total == 1 ? " task" : " tasks" : a.outline ? a.total == 1 ? " heading" : " headings" : a.total == 1 ? " note" : " notes");
     md = a.title.empty() ? "**" + count + "**\n" : "**" + md_escape(a.title) + "** \xC2\xB7 " + count + "\n";
     const auto note_link = [&](const NoteQueryAnswer::Row& r, const std::string& said) {
-        return link(md_escape(said), "query:open:" + std::to_string(std::max<i64>(r.task, 0)) + ":" + note_file_address(r.place), links);
+        return link(md_escape(said), "query:open:" + std::to_string(r.line) + ":" + note_file_address(r.place), links);
     };
     const auto box = [&](const NoteQueryAnswer::Row& r) {
         const char* const mark = r.done ? "\xE2\x8A\xA0" : "\xE2\x96\xA1";
         return link(mark, "query:tick:" + std::to_string(r.task) + ":" + std::to_string(note_task_mark(r.said)) + ":" + note_file_address(r.place), links);
     };
+    const auto deep = [&](const NoteQueryAnswer::Row& r) {  // (a heading as far in as it is)
+        std::string in;
+        for (u32 k = 1; k < r.level && a.outline; ++k) in += "&nbsp;&nbsp;&nbsp;";
+        return in;
+    };
     const auto rows = [&](const std::vector<size_t>& of, std::string_view under) {  // (under: what they are grouped as, not said again of a task)
         if (!a.columns.empty()) {
-            md += std::string("\n| ") + (a.tasks ? "Task" : "Note") + " |";
+            md += std::string("\n| ") + (a.tasks ? "Task" : a.outline ? "Heading" : "Note") + " |";
             for (const Name& n : a.columns) md += " " + head_said(n) + " |";
             md += "\n|---|";
             for (const Name& n : a.columns) {
@@ -971,7 +1027,7 @@ std::string note_query_markdown(const NoteQueryAnswer& a, std::string_view block
             md += "\n";
             for (const size_t k : of) {
                 const NoteQueryAnswer::Row& r = a.rows[k];
-                md += "| " + (a.tasks ? box(r) + " " : std::string()) + note_link(r, r.said) + " |";
+                md += "| " + (a.tasks ? box(r) + " " : deep(r)) + note_link(r, r.said) + " |";
                 for (size_t c = 0; c < a.columns.size(); ++c) {
                     const std::string said = cell_said(r.cells[c], a.columns[c], today, links);
                     const bool strong = r.late && a.columns[c].field == NoteQuery::kDue && !said.empty();
@@ -985,7 +1041,7 @@ std::string note_query_markdown(const NoteQueryAnswer& a, std::string_view block
         for (const size_t k : of) {
             const NoteQueryAnswer::Row& r = a.rows[k];
             if (!a.tasks) {
-                md += "- " + note_link(r, r.said) + "\n";
+                md += "- " + deep(r) + note_link(r, r.said) + "\n";
                 continue;
             }
             const std::string day = r.due.empty() || r.due == under ? std::string() : md_escape(note_day_text(r.due, today)), of_note = titled(folders, r.place, a.in);

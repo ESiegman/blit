@@ -1,0 +1,21 @@
+outline: [[Paxos]]
+where: status
+show: status, note.tags, level
+sort: status down
+===
+---
+tags: [a]
+---
+# A
+- status: done
+- pages: 4
+
+Text
+
+## B
+- [ ] do it due:2026-01-02 id:x
+
+```query
+title: T
+notes:
+```

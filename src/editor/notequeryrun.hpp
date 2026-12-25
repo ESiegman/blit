@@ -18,9 +18,16 @@ struct NoteQueryAsk {
     std::string in;     // the place of the note it is in
     std::shared_ptr<const std::map<std::string, std::string>> unsaved;  // the notes open with changes, by place (null: none)
     std::string today;
+    size_t most = kNoteQueryMost;  // (NoteQueryData's)
+    bool any_column = false;
 };
-// (null: there is no index to ask.)
-NoteQueryAnswer note_query_ask(NotesAll* db, const NoteQueryAsk& ask);
+// (null: there is no index to ask.) types: what each folder's Properties.md says.
+NoteQueryAnswer note_query_ask(NotesAll* db, const NoteQueryAsk& ask, std::vector<NotePropTypes>* types = nullptr);
+
+// The query with a show: line, where it has none, for a table to be worked in:
+// the properties that most of its notes have; when a task is due and its
+// note; those of an outline's headings.
+std::string note_query_shows(NotesAll* db, const NoteQueryAsk& ask);
 
 // The same as Markdown (`links`: note_query_markdown's), with no index open
 // yet: for a page. cache: where the indexes are kept.
