@@ -7514,7 +7514,7 @@ void Debugger::debug_table(const std::string& expr, std::function<void(const std
     if (dir.empty()) return done({}, "there is no folder for its file (not connected?)");
     std::string path = dir + "/blit-value-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
     // (One expression: exec of the writer, given the value and the path.)
-    const std::string py = "__import__('builtins').exec(" + py_literal(std::string(kPyTableWriter) + "_blit_table(x, path)\n") + ", {'x': (" + expr + "), 'path': " + py_literal(path) + "})";
+    const std::string py = "__import__('builtins').exec(" + py_literal(std::string(kPyValues) + "_blit_file(path, _blit_table, x)\n") + ", {'x': (" + expr + "), 'path': " + py_literal(path) + "})";
     const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
     ++u.asking;
     u.dap->request("evaluate", "{\"expression\":" + json::quoted(py) + frame + ",\"context\":\"repl\"}", [this, path, done](const Dap::Message& m) {

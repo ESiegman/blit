@@ -76,6 +76,7 @@ target_sources(blit PRIVATE
   bitslicevhdl.cpp
   ble.cpp
   blockdesign.cpp
+  blocktable.cpp
   boarddebug.cpp
   boardrun.cpp
   boardsim.cpp

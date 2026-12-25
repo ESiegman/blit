@@ -538,17 +538,20 @@ the cell, and are what saving writes.
 
 ### Running cells
 
-**Show the value at the cursor** (Command search) in a notebook works out
-the expression chosen, else the name under the cursor (with its dots:
-`df.head`), in the notebook's kernel, after the cells before it have run,
-and shows it as a table in the table view, to scroll, sort and filter: a
-pandas or polars DataFrame (pandas's index as columns of its own), a
-Series, a pyarrow table, a NumPy array of one or two dimensions (an index
-column first), a dict of columns, a list of rows (dicts, a column each
-key; or lists) or of values. Its tab is named by the expression and its
-rows; up to a million rows are written (to a CSV in the temporary folder
-of the kernel's machine), more said with a "+". A value that is no table
-is said, with its kind.
+**Show the value at the cursor** (Command search) in a notebook works
+out the expression chosen, else the name under the cursor (with its
+dots: `df.head`), in the notebook's kernel, after the cells before it
+have run, and shows it as a table in the table view, to scroll, sort and
+filter: a pandas or polars DataFrame (pandas's index as columns of its
+own, where it is not only 0, 1, 2), a Series, a pyarrow table, a NumPy
+array of one or two dimensions (an index column first) or a tensor, a
+dict of columns (any other dict: a key and a value a row), a list of
+rows (dicts, a column each key; or lists) or of values. The Python
+console and a program paused in the debugger show a value the same way.
+Its tab is named by the expression and its rows; up to a million rows
+are written (to a CSV in the temporary folder of the kernel's machine;
+100,000 from a Jupyter kernel, whose messages they come in), more said
+with a "+". A value that is no table is said, with its kind.
 
 A DataFrame (pandas's, or what pandas makes one of: a Series, polars's
 and pyarrow's tables, a NumPy array) is not written out: it is kept in
@@ -564,12 +567,13 @@ plots it, as the table view's plot does (the first column across, the
 rest each a line): a NumPy array, a list of numbers, a Series, a
 DataFrame's columns.
 
-"Show the notebook's variables" lists, in a table tab named
-`Variables: NAME (N)`, each name the cells have made (not a module, a
-function or a class, nor one starting with `_`): what it is, its shape
-or length, and the start of its value (a frame's columns, an array's
-dtype). It is asked again after each cell runs, in the same tab. Enter on
-a row shows that value as "Show the value at the cursor" would.
+"Show the notebook's variables" lists, in a table tab named `Variables:
+NAME (N)`, each name the cells have made (not a module, a function or a
+class, nor one starting with `_`): what it is, its shape or length, and
+the start of its value (a frame's columns, an array's dtype and,
+NumPy's, its first numbers). It is asked again after each cell runs, in
+the same tab. Enter on a row shows that value as "Show the value at the
+cursor" would.
 
 #### SQL in a notebook
 
