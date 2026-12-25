@@ -7,6 +7,12 @@
 // (noteoutput.hpp: text, errors, tables, formulas; pictures in files), and
 // is said to be out of date once the cell, or one above it, has changed.
 // Nothing runs but what is asked for: opening a note starts nothing.
+//
+// A SQL cell has no kernel of its own. DuckDB runs it in the kernel that has
+// the data frames it names, where they are; those that other kernels have
+// are shared with that one through buffers both map (kerneldata.hpp), and
+// rows given a name (-- blit: as NAME) are a data frame in every kernel of
+// the note's from then on.
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -69,6 +75,7 @@ public:
     bool rerun(Doc& d, u64 line);
     bool busy(Doc& d, u64 line = kAnyLine);
     std::string picture_file(const Doc& d, const std::string& name) const;
+    void value_at_cursor(bool picture);  // the name at the cursor, in its cell's kernel; in a SQL cell, all the rows it gave
 
     // Shift+Enter and Ctrl+Enter (Cmd+Enter) with the cursor in a cell of a note of the notes folders.
     bool key(const SDL_KeyboardEvent& k);
@@ -94,6 +101,7 @@ private:
     struct Note;
     struct At;
     struct Asked;
+    struct SqlAsked;
     void asked_over();
     Doc* front() const;
     Note& note(Doc& d);
@@ -103,10 +111,19 @@ private:
     std::string kernel_at_cursor(Doc& d, Note& n) const;
     bool queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
     void next(Doc& d, Note& n);
+    std::vector<std::string> begin(Doc& d, Note& n, const std::shared_ptr<Run>& run);
     void send(Doc& d, Note& n, const std::shared_ptr<Run>& run);
+    void sql_plan_for(Doc& d, Note& n, const std::shared_ptr<Run>& run);
+    void sql_send(Doc& d, Note& n, const std::shared_ptr<Run>& run, const SqlAsked& asked);
+    void sql_failed(Doc& d, Note& n, const std::shared_ptr<Run>& run, const std::string& why);
+    static bool sql_here(const Note& n, const std::string& kernel);
+    static std::string runs_in(const Note& n, const std::string& kernel);
+    static std::shared_ptr<Run> let_go(Note& n, Runner& r);
+    void stop_run(Note& n, const std::shared_ptr<Run>& run);
+    static void give_rows(Note& n, Runner& r);
     void finish(Doc& d, Note& n);
     bool ready(Doc& d, Note& n, Runner& r);
-    bool start(Doc& d, Runner& r);
+    bool start(Doc& d, Note& n, Runner& r);
     void look_for_kernel(Doc& d, Runner& r);
     void drop(Note& n, const Runner& r, const std::string& why);
     void heard(Doc& d, Note& n, Runner& r);

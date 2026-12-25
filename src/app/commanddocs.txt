@@ -1193,7 +1193,7 @@ Show the trace's copies that could overlap with work -- Lists the copies between
 Show the type hierarchy -- Shows the type at the cursor between its parents and its children.
 Show the undo tree -- Shows every state the file has been in as a tree, to go back to any of them.
 Show the valid/ready throughput of the handshakes in the waves -- Measures how often each valid/ready handshake in the waves moved data, waited or stood idle.
-Show the value at the cursor -- Shows the value at the cursor in the Inspector: an array, table, picture or object.
+Show the value at the cursor -- Shows the value at the cursor in the Inspector or a table: an array, data frame, picture or object, or a SQL cell's rows.
 Show the value at the cursor as a graph of its links -- Draws the linked list, tree or graph that the value at the cursor points into.
 Show the value at the cursor in its own view -- Shows the value at the cursor whole, with what its pointers point at.
 Show the values beside the function (projection boxes) -- Shows the values each line of the Python function sets, for an example call.

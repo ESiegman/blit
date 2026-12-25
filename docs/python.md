@@ -571,6 +571,25 @@ or length, and the start of its value (a frame's columns, an array's
 dtype). It is asked again after each cell runs, in the same tab. Enter on
 a row shows that value as "Show the value at the cursor" would.
 
+#### SQL in a notebook
+
+A cell whose first line is `%%sql` is a query that DuckDB runs over the
+notebook's data frames, by their names, in the notebook's own kernel:
+
+```python
+%%sql
+-- blit: as totals
+SELECT city, sum(amount) AS total FROM sales GROUP BY city
+```
+
+It works as [a note's SQL cells](notes.md#sql-cells) do: the first 20 rows
+are shown, `-- blit: as NAME` makes them a data frame for the next cells,
+and "Show the value at the cursor" in the cell opens them all. The kernel
+needs `duckdb` and `pyarrow` (or R's `duckdb`, `DBI` and `arrow`). If the
+notebook has loaded an extension with a `%%sql` of its own (ipython-sql,
+JupySQL), that one runs the cell. Jupyter without such an extension does not
+know `%%sql`.
+
 In a notebook whose kernel is running and idle, completion asks the
 kernel too (IPython's completer, else `rlcompleter` over its names): a
 value's attributes after a dot, a DataFrame's columns, a module's names

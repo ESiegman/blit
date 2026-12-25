@@ -63,6 +63,7 @@ struct NoteNotebookCell {
     std::string source;
     std::string lang;    // a code cell's: its kernel (note_kernel)
     std::vector<NoteSaid> said;  // what is saved under it
+    bool marked = false;         // "cell" after its language: in the notebook its metadata says which it is, not a word like %%sql
 };
 std::vector<NoteNotebookCell> note_notebook_cells(std::string_view note, std::string_view lang);
 

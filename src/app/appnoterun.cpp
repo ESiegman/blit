@@ -21,6 +21,7 @@
 #include "json.hpp"
 #include "jupyterspecs.hpp"
 #include "kernel.hpp"
+#include "kernelsql.hpp"
 #include "look.hpp"
 #include "luakernel.hpp"
 #include "matlabsession.hpp"
@@ -71,7 +72,7 @@ std::string took(u64 ns) {
 // A language as it is said.
 std::string said_language(const std::string& kernel) {
     static const std::map<std::string, std::string> kSaid = {{"python", "Python"}, {"julia", "Julia"}, {"r", "R"}, {"javascript", "JavaScript"}, {"typescript", "TypeScript"}, {"cpp", "C++"},
-                                                             {"c", "C"}, {"rust", "Rust"}, {"haskell", "Haskell"}, {"go", "Go"}, {"ruby", "Ruby"}, {"matlab", "MATLAB"}, {"lua", "Lua"}};
+                                                             {"c", "C"}, {"rust", "Rust"}, {"haskell", "Haskell"}, {"go", "Go"}, {"ruby", "Ruby"}, {"matlab", "MATLAB"}, {"lua", "Lua"}, {"sql", "SQL"}};
     const auto it = kSaid.find(kernel);
     return it == kSaid.end() ? kernel : it->second;
 }
@@ -81,6 +82,8 @@ std::string in_a_line(std::string s) {
     return s;
 }
 
+constexpr const char* kSql = "sql";
+constexpr const char* kPython = "python";
 // Those blit runs by itself, with no Python and no Jupyter: a program of
 // the note's own that keeps going (celltalk.hpp), or the MATLAB there is.
 constexpr const char* kMatlab = "matlab";
@@ -121,6 +124,9 @@ struct NoteRunFeature::Runner {
     std::map<i64, u64> counts;        // which cell ran as [N]
     u64 values = 0, vars_doc = 0;
     u64 vars_asked = 0;  // (the last asked for, not answered yet)
+    u64 value_asked = 0;  // (likewise, a value)
+    std::map<std::string, u64> given;  // the named rows it has been given (Note::named), as of which run of theirs
+    std::map<u64, std::string> giving; // (those it has not answered about yet, by what they were asked with)
     std::map<u64, InspectRemote::Done> parts;
 };
 
@@ -135,6 +141,21 @@ struct NoteRunFeature::Note {
     std::map<std::string, Written> pictures;      // the files written for it, by name
     u64 keys = 0, batches = 0, gen = 0;           // (gen: another whenever what marks() says may be)
     u64 trouble = 0;                              // (how often a picture could not be written)
+    // Its SQL cells: the kernel the last ran in, and the one asked for if no
+    // other can; the rows each gave, by its key; those with a name.
+    std::string sql_host;
+    bool sql_python = false;
+    std::stop_source sql_asking;
+    struct Rows {
+        std::string path, title;
+    };
+    std::map<u64, Rows> rows;
+    struct Named {
+        std::string path;
+        u64 run = 0;  // (another each time they are made)
+    };
+    std::map<std::string, Named> named;
+    std::string data;                             // the name its kernels share buffers under
     // The marks, as of a revision and gen, the second they are of, the font.
     u64 marked_rev = ~0ull, marked_gen = ~0ull, marked_second = 0;
     u32 marked_font = ~0u;
@@ -158,6 +179,13 @@ struct NoteRunFeature::At {
         const auto it = std::ranges::find(keys, key);
         return it == keys.end() ? kNoCell : static_cast<size_t>(it - keys.begin());
     }
+};
+
+// What was learnt of the kernels for a SQL cell, on a worker.
+struct NoteRunFeature::SqlAsked {
+    KernelSql query;
+    std::string host;  // the kernel to run it ("": none can)
+    std::string why;   // it cannot be run
 };
 
 NoteRunFeature::NoteRunFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, PythonAccess& python, LayoutAccess& layout,
@@ -352,6 +380,7 @@ bool NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size
         n.wrong.erase(key);
         Runner& of = n.runners[at.cells[k].kernel];
         of.name = at.cells[k].kernel;
+        if (of.name == kSql) chosen_read(d, of);  // (a Jupyter kernel may be chosen for it)
     }
     ++n.gen;
     next(d, n);
@@ -409,48 +438,198 @@ void NoteRunFeature::asked_over() {
 }
 
 // Those waiting whose turn it is, sent: each once its kernel is idle and
-// what was asked for with it, before it, has run.
+// what was asked for with it, before it, has run. A SQL cell reads any
+// kernel's data: it waits for all those before it, and those after wait for it.
 void NoteRunFeature::next(Doc& d, Note& n) {
     for (bool again = true; again;) {
         again = false;
         std::set<u64> held;
         std::set<std::string> busy;
+        const auto sql_first = [&] { return busy.contains(kSql) && sql_here(n, kSql); };
+        const auto data_busy = [&] { return std::ranges::any_of(busy, [](const std::string& k) { return note_frames(k); }); };
         for (const auto& [name, r] : n.runners)
             if (r.running) held.insert(r.running->batch), busy.insert(name);
         for (size_t k = 0; k < n.waiting.size() && !again; ++k) {
             const std::shared_ptr<Run> run = n.waiting[k];
-            const bool turn = !held.contains(run->batch) && !busy.contains(run->kernel);
+            const bool sql = sql_here(n, run->kernel);
+            const bool turn = !held.contains(run->batch) && !busy.contains(run->kernel) && !(sql ? data_busy() : note_frames(run->kernel) && sql_first());
             held.insert(run->batch), busy.insert(run->kernel);
             if (!turn) continue;
             const size_t had = n.waiting.size();
-            if (ready(d, n, n.runners[run->kernel])) n.waiting.erase(n.waiting.begin() + static_cast<std::ptrdiff_t>(k)), send(d, n, run);
+            if (sql) {
+                // (With no kernel to ask, or none of them able: the project's Python started.)
+                const bool any = std::ranges::any_of(n.runners, [](const auto& r) { return r.second.kernel && !r.second.kernel->ended() && note_frames(r.first); });
+                Runner& python = n.runners[kPython];
+                python.name = kPython;
+                if ((any && !n.sql_python) || ready(d, n, python)) {
+                    n.sql_python = false;
+                    std::erase(n.waiting, run);
+                    sql_plan_for(d, n, run);
+                } else if (!python.looking) {
+                    n.sql_python = false;
+                    drop(n, n.runners[kSql], "the kernel could not start");
+                }
+            } else if (ready(d, n, n.runners[run->kernel])) {
+                n.waiting.erase(n.waiting.begin() + static_cast<std::ptrdiff_t>(k)), send(d, n, run);
+            }
             again = n.waiting.size() != had;  // (sent; or it cannot be, and those it was for are gone)
         }
     }
 }
 
-void NoteRunFeature::send(Doc& d, Note& n, const std::shared_ptr<Run>& run) {
-    Runner& r = n.runners[run->kernel];
-    // What it can depend on: the cells of its kernel above it, with the code
-    // they ran with there (the text's, where they have not).
+// A cell about to run: what it can depend on (the cells of its kernel above
+// it, and SQL: note_run_above), with the code they ran with there (the
+// text's, where they have not).
+std::vector<std::string> NoteRunFeature::begin(Doc& d, Note& n, const std::shared_ptr<Run>& run) {
     const At at = aligned(d, n);
     const size_t here = at.find(run->key);
     std::vector<std::string> codes;
-    for (size_t c = 0; c < here && here != kNoCell; ++c)
-        if (at.cells[c].kernel == run->kernel) {
-            const auto ran = r.ran.find(at.keys[c]);
-            codes.push_back(ran == r.ran.end() ? at.cells[c].code : ran->second);
-        }
+    for (const size_t c : note_run_above(at.cells, here)) {
+        const Runner& of = n.runners[at.cells[c].kernel];
+        const auto ran = of.ran.find(at.keys[c]);
+        codes.push_back(ran == of.ran.end() ? at.cells[c].code : ran->second);
+    }
     codes.push_back(run->code);
     run->hash = note_run_hash(codes);
+    Runner& r = n.runners[run->kernel];
     r.ran[run->key] = run->code;
     run->began = now_ns();
     r.running = run;
     n.took.erase(run->key);
     ++n.gen;
+    return codes;
+}
+
+void NoteRunFeature::send(Doc& d, Note& n, const std::shared_ptr<Run>& run) {
+    std::vector<std::string> codes = begin(d, n, run);
+    Runner& r = n.runners[run->kernel];
+    give_rows(n, r);
     if (r.kernel) return r.kernel->run(run->key, run->code, 80, workspace_.config().python_autoreload);
     codes.pop_back();
     matlab_.matlab_eval(matlab_cell(run->code, codes), [this, id = d.id, run](const MatlabSaid& e) { matlab_said(id, run, e); });
+}
+
+// ---------------------------------------------------------------- SQL
+
+// Whether cells of this kernel are SQL that DuckDB runs in another one (not
+// where a Jupyter kernel was chosen for SQL).
+bool NoteRunFeature::sql_here(const Note& n, const std::string& kernel) {
+    if (kernel != kSql) return false;
+    const auto it = n.runners.find(kernel);
+    return it == n.runners.end() || it->second.jupyter.empty();
+}
+
+// The kernel that a command for cells of this one is for.
+std::string NoteRunFeature::runs_in(const Note& n, const std::string& kernel) { return sql_here(n, kernel) ? n.sql_host : kernel; }
+
+// The run a kernel has let go of, a SQL cell's as much as its own.
+std::shared_ptr<NoteRunFeature::Run> NoteRunFeature::let_go(Note& n, Runner& r) {
+    std::shared_ptr<Run> run = std::exchange(r.running, nullptr);
+    if (run)
+        for (auto& [name, other] : n.runners)
+            if (other.running == run) other.running = nullptr;
+    return run;
+}
+
+void NoteRunFeature::stop_run(Note& n, const std::shared_ptr<Run>& run) {
+    run->stopped = true;
+    for (auto& [name, r] : n.runners)
+        if (r.running == run && r.up()) return r.kernel ? r.kernel->interrupt() : matlab_.matlab_interrupt();
+    n.sql_asking.request_stop();  // (which kernel is to run it is still being asked)
+}
+
+// The rows that SQL has given names, given to a kernel that has not got them.
+void NoteRunFeature::give_rows(Note& n, Runner& r) {
+    if (!r.kernel || !note_frames(r.name)) return;
+    for (const auto& [name, rows] : n.named) {
+        u64& has = r.given[name];
+        if (has == rows.run) continue;
+        has = rows.run;
+        r.kernel->bind(++r.values, name, rows.path);
+        r.giving[r.values] = name;
+    }
+}
+
+// Where a SQL cell is to run: each kernel is asked which of the tables it
+// names are data frames there, one is chosen (sql_plan), and what it lacks
+// is shared with it by those that have it. On a worker.
+void NoteRunFeature::sql_plan_for(Doc& d, Note& n, const std::shared_ptr<Run>& run) {
+    begin(d, n, run);
+    SqlAsked asked;
+    if (!kernel_sql_read(run->code, &asked.query, &asked.why)) return sql_failed(d, n, run, asked.why);
+    struct Of {
+        std::string name;
+        Kernel::Ask ask;
+    };
+    std::vector<Of> kernels;
+    i64 last = -1, python = -1;
+    for (auto& [name, r] : n.runners) {
+        if (!r.kernel || r.kernel->ended() || !note_frames(name)) continue;
+        give_rows(n, r);  // (a name given in an earlier query is a frame there)
+        if (name == n.sql_host) last = static_cast<i64>(kernels.size());
+        if (name == kPython) python = static_cast<i64>(kernels.size());
+        kernels.push_back({name, r.kernel->asker()});
+    }
+    n.sql_asking = std::stop_source();
+    tasks_.job([this, asked, kernels, last, python, run, id = d.id, stop = n.sql_asking.get_token()](std::stop_token) mutable -> std::function<void()> {
+        constexpr int kAskMs = 60'000, kShareMs = 600'000;  // (one starting; a frame of many gigabytes written)
+        std::string fields = "\"op\":\"frames\",\"names\":[";
+        for (const std::string& name : asked.query.names) fields += (fields.back() == '[' ? "" : ",") + json::quoted(name);
+        fields += "]";
+        std::vector<SqlHolder> holders;
+        for (const Of& k : kernels) {
+            std::string answer;
+            holders.push_back(k.ask(fields, &answer, kAskMs, stop) ? sql_holder(answer) : SqlHolder());
+        }
+        const SqlPlan plan = sql_plan(holders, asked.query.names, last, python);
+        if (plan.host >= 0) asked.host = kernels[static_cast<size_t>(plan.host)].name;
+        else if (python >= 0) asked.host = kPython;  // (which says what it lacks)
+        for (const SqlPlan::Share& s : plan.shares) {
+            if (asked.host.empty() || !asked.why.empty() || stop.stop_requested()) break;
+            std::string answer;
+            json::Doc doc;
+            const bool ok = kernels[s.from].ask("\"op\":\"share\",\"name\":" + json::quoted(s.name), &answer, kShareMs, stop) && doc.parse(answer);
+            const std::string path(ok ? doc.root()["path"].str() : std::string_view());
+            if (!path.empty()) asked.query.shared.emplace_back(s.name, path);
+            else asked.why = s.name + " could not be shared with " + said_language(asked.host) + ": " + (ok ? std::string(doc.root()["error"].str()) : "its kernel did not answer");
+        }
+        return [this, asked, run, id] {
+            Doc* const x = docs_.find_doc(id);
+            Note* const m = known(id);
+            if (!x || !m || m->runners[kSql].running != run) return;
+            sql_send(*x, *m, run, asked);
+            status_.redraw();
+        };
+    });
+}
+
+void NoteRunFeature::sql_send(Doc& d, Note& n, const std::shared_ptr<Run>& run, const SqlAsked& asked) {
+    if (run->stopped) return sql_failed(d, n, run, "interrupted");
+    if (!asked.why.empty()) return sql_failed(d, n, run, asked.why);
+    if (asked.host.empty()) {  // (none of those that run can: the project's Python, started and asked too)
+        n.sql_python = true;
+        n.runners[kSql].running = nullptr;
+        n.waiting.push_front(run);
+        return next(d, n);
+    }
+    Runner& r = n.runners[asked.host];
+    if (!r.kernel || r.kernel->ended()) return sql_failed(d, n, run, "the kernel stopped");
+    n.sql_host = asked.host;
+    n.runners[kSql].what = said_language(asked.host);
+    r.running = run;
+    ++n.gen;
+    r.kernel->run_sql(run->key, asked.query);
+}
+
+void NoteRunFeature::sql_failed(Doc& d, Note& n, const std::shared_ptr<Run>& run, const std::string& why) {
+    n.wrong[run->key] = why;
+    run->done = true;
+    n.finishing.push_back(let_go(n, n.runners[kSql]));
+    std::erase_if(n.waiting, [&](const auto& w) { return w->batch == run->batch || w->kernel == run->kernel; });
+    ++n.gen;
+    status_.notify("Not run: " + why, 1);
+    finish(d, n);
+    next(d, n);
 }
 
 // Whether a kernel can be sent a cell now. One not started is; what must be
@@ -475,7 +654,7 @@ bool NoteRunFeature::ready(Doc& d, Note& n, Runner& r) {
         return false;
     }
     if (!own && r.name != "python" && r.jupyter.empty()) return look_for_kernel(d, r), false;
-    if (start(d, r)) return true;
+    if (start(d, n, r)) return true;
     drop(n, r, "the kernel could not start");
     return false;
 }
@@ -509,9 +688,12 @@ void NoteRunFeature::look_for_kernel(Doc& d, Runner& r) {
     });
 }
 
-bool NoteRunFeature::start(Doc& d, Runner& r) {
+bool NoteRunFeature::start(Doc& d, Note& n, Runner& r) {
     const std::string folder = d.ed.path.empty() ? workspace_.default_workdir() : parent_of(whole_path(d));
     std::string exports = project_env_exports(project_env(folder, 0).vars), err;
+    if (n.data.empty() || std::ranges::none_of(n.runners, [&](const auto& o) { return &o.second != &r && o.second.kernel && !o.second.kernel->ended(); }))
+        n.data = Kernel::new_data(), n.rows.clear(), n.named.clear();  // (the buffers went with the last kernel)
+    exports += "export BLIT_DATA_ID=" + n.data + "; ";
     auto k = std::make_unique<Kernel>();
     bool ok = false;
     if (r.name == kMatlab && r.jupyter.empty()) {
@@ -546,7 +728,9 @@ bool NoteRunFeature::start(Doc& d, Runner& r) {
     if (!ok) return status_.notify("The kernel for " + said_language(r.name) + " could not start: " + err, 2), false;
     r.kernel = std::move(k);
     r.what.clear(), r.lost.clear();
-    r.ran.clear(), r.counts.clear(), r.vars_asked = 0;
+    r.ran.clear(), r.counts.clear(), r.vars_asked = r.value_asked = 0;
+    r.given.clear(), r.giving.clear();
+    if (r.name == n.sql_host) n.runners[kSql].ran.clear();  // (its DuckDB is another)
     return true;
 }
 
@@ -567,14 +751,11 @@ void NoteRunFeature::interrupt() {
     const std::string here = kernel_at_cursor(*d, *n);
     const auto it = n->runners.find(here);
     const bool one = it != n->runners.end() && it->second.running;
-    bool any = false;
-    for (auto& [name, r] : n->runners) {
-        if (!r.running || (one && name != here)) continue;
-        if (r.kernel) r.kernel->interrupt();
-        else matlab_.matlab_interrupt();
-        r.running->stopped = any = true;
-    }
-    if (!any && n->waiting.empty()) return status_.notify("No cell is running");
+    std::set<std::shared_ptr<Run>> some;  // (a SQL cell's is its host's too)
+    for (const auto& [name, r] : n->runners)
+        if (r.running && (!one || name == here)) some.insert(r.running);
+    for (const std::shared_ptr<Run>& run : some) stop_run(*n, run);
+    if (some.empty() && n->waiting.empty()) return status_.notify("No cell is running");
     if (one) std::erase_if(n->waiting, [&](const auto& w) { return w->kernel == here || w->batch == it->second.running->batch; });
     else n->waiting.clear();
     ++n->gen;
@@ -585,17 +766,18 @@ void NoteRunFeature::restart() {
     Doc* const d = front();
     Note* const n = d ? known(d->id) : nullptr;
     if (!n || std::ranges::none_of(n->runners, [](const auto& r) { return r.second.up(); })) return status_.notify("The note has no kernel running");
-    const std::string here = kernel_at_cursor(*d, *n);
+    const std::string cell = kernel_at_cursor(*d, *n), here = runs_in(*n, cell);
     std::string said;
+    if (here.empty() && !cell.empty()) return status_.notify("No SQL cell has run: no kernel to restart for it");
     for (auto& [name, r] : n->runners) {
         if (!r.up() || (!here.empty() && name != here)) continue;
         if (r.kernel) r.kernel->stop();
         else matlab_.matlab_restart();
         r.kernel.reset(), r.matlab = false;
-        if (r.running) r.running->done = true, n->finishing.push_back(std::exchange(r.running, nullptr));
+        if (r.running) r.running->done = true, n->finishing.push_back(let_go(*n, r));
         drop(*n, r, {});
         for (auto& [id, done] : std::exchange(r.parts, {})) done({}, "the kernel has stopped");
-        if (start(*d, r)) said += (said.empty() ? "" : ", ") + said_language(name);
+        if (start(*d, *n, r)) said += (said.empty() ? "" : ", ") + said_language(name);
     }
     if (said.empty()) return status_.notify("No kernel runs for " + said_language(here) + " here");
     finish(*d, *n);
@@ -607,7 +789,7 @@ void NoteRunFeature::variables() {
     Doc* const d = front();
     if (!d) return status_.notify("Not a Markdown file", 1);
     Note& n = note(*d);
-    std::string name = kernel_at_cursor(*d, n);
+    std::string name = runs_in(n, kernel_at_cursor(*d, n));
     if (name.empty())  // (in none: the one there is)
         for (const auto& [k, r] : n.runners)
             if (r.up()) name = k;
@@ -615,6 +797,7 @@ void NoteRunFeature::variables() {
     if (it == n.runners.end() || !it->second.up()) return status_.notify(name.empty() ? "The note has no kernel running" : "No kernel runs for " + said_language(name) + " here: run a cell first");
     Runner& r = it->second;
     if (r.matlab) return matlab_.matlab_workspace();  // (a panel of its own)
+    give_rows(n, r);
     r.kernel->variables(r.vars_asked = ++r.values);
     if (const Doc* const there = r.vars_doc ? docs_.find_doc(r.vars_doc) : nullptr; there && there->table) {  // (open already: to the front)
         if (layout_.tab_split(r.vars_doc) == input_.keys_split()) layout_.tab_shown_there(r.vars_doc);
@@ -635,6 +818,34 @@ void NoteRunFeature::variables_shown(Doc& d, Runner& r, const std::string& json_
         status_.notify("Working out " + var + "\xE2\x80\xA6");
     };
     r.vars_doc = notebooks_.variables_shown(file_name(d) + ", " + said_language(r.name), json_line, r.vars_doc, std::move(enter));
+}
+
+void NoteRunFeature::value_at_cursor(bool picture) {
+    Doc* const d = front();
+    if (!d) return status_.notify("Not a Markdown file", 1);
+    Note& n = note(*d);
+    const At at = aligned(*d, n);
+    const size_t k = cell_at_cursor(*d, at);
+    if (k == kNoCell) return status_.notify("The cursor is in no cell that can be run", 1);
+    const std::string kernel = at.cells[k].kernel;
+    const bool sql = sql_here(n, kernel);
+    const auto it = n.runners.find(runs_in(n, kernel));
+    Runner* const r = it != n.runners.end() && it->second.kernel && !it->second.kernel->ended() ? &it->second : nullptr;
+    if (sql) {
+        const auto rows = n.rows.find(at.keys[k]);
+        if (rows == n.rows.end()) return status_.notify("Run the SQL cell first: its rows are shown then", 1);
+        if (notebooks_.rows_shown(d->ed.path, rows->second.path, rows->second.title)) return;
+        if (!r) return status_.notify("The rows went with their kernel: run the cell again", 1);
+        return r->kernel->value_of(r->value_asked = ++r->values, rows->second.title, rows->second.path);
+    }
+    if (blits_own(kernel) && (!r || r->jupyter.empty())) return status_.notify("\"Show the notebook's variables\" lists those of the " + said_language(kernel) + " cells");
+    if (!r) return status_.notify("No kernel runs for " + said_language(kernel) + " here: run a cell first", 1);
+    const std::string expr = notebooks_.expr_at_cursor();
+    if (expr.empty()) return status_.notify("No name at the cursor", 1);
+    give_rows(n, *r);
+    if (picture) r->kernel->picture(r->value_asked = ++r->values, expr, r->kernel->remote() ? NotebookFeature::kPictureFit : 0);
+    else r->kernel->value(r->value_asked = ++r->values, expr);
+    status_.notify("Working out " + expr + "\xE2\x80\xA6");
 }
 
 // ---------------------------------------------------------------- which kernel
@@ -692,8 +903,9 @@ void NoteRunFeature::choose_kernel() {
             if (!x || !known(id)) return;
             std::vector<std::string> items;
             std::vector<JupyterSpec> of;
-            if (name == "python" || blits_own(name)) {
-                items.push_back("blit's kernel \xC2\xB7 " + (name == "python" ? "the project's Python" : name == "c" || name == "cpp" ? "a " + said_language(name) + " compiler" : name == "bash" || name == "zsh" ? name : said_language(name)));
+            if (name == kPython || name == kSql || blits_own(name)) {
+                items.push_back(name == kSql ? "DuckDB \xC2\xB7 in the kernel that has the data" :
+                                               "blit's kernel \xC2\xB7 " + (name == kPython ? "the project's Python" : name == "c" || name == "cpp" ? "a " + said_language(name) + " compiler" : name == "bash" || name == "zsh" ? name : said_language(name)));
                 of.emplace_back();
             }
             for (const bool own : {true, false})  // (its language's first)
@@ -713,10 +925,10 @@ void NoteRunFeature::choose_kernel() {
                 chosen_keep(*y, r);
                 if (r.kernel) r.kernel->stop();
                 r.kernel.reset(), r.matlab = false;
-                if (r.running) r.running->done = true, note->finishing.push_back(std::exchange(r.running, nullptr));
+                if (r.running) r.running->done = true, note->finishing.push_back(let_go(*note, r));
                 drop(*note, r, {});
                 finish(*y, *note);
-                status_.notify(said_language(name) + " cells run in " + (jupyter.empty() ? std::string("blit's kernel") : jupyter.starts_with("http") ? "a kernel on the Jupyter server" : "Jupyter's " + jupyter + " kernel"));
+                status_.notify(said_language(name) + " cells run in " + (jupyter.empty() ? std::string(name == kSql ? "DuckDB, in the kernel that has the data" : "blit's kernel") : jupyter.starts_with("http") ? "a kernel on the Jupyter server" : "Jupyter's " + jupyter + " kernel"));
                 status_.redraw();
             };
             status_.choose("Kernel for the " + said_language(name) + " cells of " + file_name(*x), std::move(items), [this, of, use](int i) {
@@ -817,6 +1029,15 @@ void NoteRunFeature::event(Doc& d, Note& n, Runner& r, const Kernel::Event& e) {
             break;
         case Kernel::Event::kValue: {
             if (e.cell == r.vars_asked) r.vars_asked = 0;
+            if (e.cell == r.value_asked) r.value_asked = 0;
+            if (const auto giving = r.giving.find(e.cell); giving != r.giving.end()) {
+                const std::string name = giving->second;
+                r.giving.erase(giving);
+                json::Doc said;
+                if (said.parse(e.text) && !said.root()["ok"].boolean() && r.running && r.running->code.find(name) != std::string::npos)  // (it may be why this one fails)
+                    status_.notify(name + " is not in " + said_language(r.name) + ": " + std::string(said.root()["error"].str()), 1);
+                break;
+            }
             if (e.text.find("\"vars\": true") != std::string::npos) {
                 variables_shown(d, r, e.text);
                 break;
@@ -840,7 +1061,16 @@ void NoteRunFeature::event(Doc& d, Note& n, Runner& r, const Kernel::Event& e) {
             if (e.count >= 0) r.counts[e.count] = run->key;
             run->done = true, run->ok = e.flag;
             if (!e.flag && run->stopped) n.wrong[run->key] = "interrupted";
-            r.running = nullptr;
+            if (sql_here(n, run->kernel)) {
+                n.rows.erase(run->key);
+                json::Doc said;
+                const json::Value rows = said.parse(e.text) ? said.root()["result"] : json::Value();
+                if (const std::string path(rows["path"].str()), name(rows["name"].str()); !path.empty()) {
+                    n.rows[run->key] = {path, sql_rows_title(name, run->code)};
+                    if (!name.empty()) r.given[name] = (n.named[name] = {path, ++n.keys}).run;  // (it has them already)
+                }
+            }
+            (void)let_go(n, r);
             n.took[run->key] = {now_ns() - run->began, e.flag};
             n.finishing.push_back(run);
             if (!e.flag) std::erase_if(n.waiting, [&](const auto& w) { return w->batch == run->batch || w->kernel == run->kernel; });  // (as Jupyter: after an error, nothing more)
@@ -868,13 +1098,13 @@ void NoteRunFeature::ended(Doc& d, Note& n, Runner& r, const std::string& text, 
     const std::string said = "The kernel for " + said_language(r.name) + " has stopped" + (last.empty() ? "" : ": " + last);
     status_.notify(said, r.running || !last.empty() ? 2 : 1, why.find('\n') == std::string::npos ? std::string() : said + "\n" + why);
     for (auto& [id, done] : std::exchange(r.parts, {})) done({}, "the kernel has stopped");
-    r.ran.clear(), r.counts.clear(), r.vars_asked = 0;
+    r.ran.clear(), r.counts.clear(), r.vars_asked = r.value_asked = 0;
     if (r.running && r.what.empty() && r.running->outs.empty()) {  // (it never started: what the cell gave before stays)
-        n.wrong[std::exchange(r.running, nullptr)->key] = last.empty() ? "the kernel could not start" : last;
+        n.wrong[let_go(n, r)->key] = last.empty() ? "the kernel could not start" : last;
     } else if (r.running) {
         n.wrong[r.running->key] = "the kernel stopped";
         r.running->done = true;
-        n.finishing.push_back(std::exchange(r.running, nullptr));
+        n.finishing.push_back(let_go(n, r));
     }
     drop(n, r, last.empty() ? "the kernel stopped" : last);
 }
@@ -1167,7 +1397,7 @@ bool NoteRunFeature::settled() {
     return std::ranges::all_of(open_, [](const auto& o) {
         const Note& n = *o.second;
         return n.waiting.empty() && n.finishing.empty() && std::ranges::none_of(n.pictures, [](const auto& p) { return p.second == Note::kWriting; }) &&
-               std::ranges::none_of(n.runners, [](const auto& r) { return r.second.running || r.second.looking || (r.second.kernel && r.second.vars_asked); });
+               std::ranges::none_of(n.runners, [](const auto& r) { return r.second.running || r.second.looking || (r.second.kernel && (r.second.vars_asked || r.second.value_asked || !r.second.giving.empty())); });
     });
 }
 

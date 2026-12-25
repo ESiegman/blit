@@ -4,7 +4,8 @@
 // read here), and what is read through an engine (engine.hpp) as the
 // design has it (docs/research/blit/native-general.md 6.3 to 6.5):
 // Parquet, Feather and Arrow through DuckDB's command line (Python with
-// pyarrow, polars or pandas where duckdb is not there), spreadsheets
+// pyarrow, polars or pandas where duckdb is not there; an Arrow file here,
+// not compressed, read by blit itself: arrowtable.hpp), spreadsheets
 // through Python's openpyxl (DuckDB's own excel extension where that is
 // already installed), and MATLAB 7.3's MAT-files (HDF5) through a one-shot
 // h5py helper (libhdf5 is not linked). Files of arrays in groups (HDF5,

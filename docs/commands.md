@@ -1146,7 +1146,7 @@ are show.
 | Move the slider down | `\n<` |  |  | Moves the slider on the cursor's line, else the first of its cell, down a step and runs the cell again. |
 | Interrupt the kernel | `\ni` |  |  | Stops the cell that is running. |
 | Restart the kernel | `\nR` |  |  | Ends the kernel and starts it again with nothing defined. |
-| Show the value at the cursor | `\nv` |  |  | Shows the value at the cursor in the Inspector: an array, table, picture or object. |
+| Show the value at the cursor | `\nv` |  |  | Shows the value at the cursor in the Inspector or a table: an array, data frame, picture or object, or a SQL cell's rows. |
 | Show the notebook's variables | `\nV` |  |  | Lists the variables the kernel of the notebook, or of the note's cell, holds. |
 | Run the stale cells | `\nx` |  |  | Runs the cells whose code or inputs changed since they last ran. |
 | Gather the code for this output | `\ng` |  |  | Collects the statements that a result came from into one script. |

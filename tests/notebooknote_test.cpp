@@ -166,6 +166,9 @@ static void changed() {
     back = exported(replaced(note, "\none\n", "\none\n\n```bash\nls\n```\n"), kFull);
     check("a shell's cell", line(cells(back), 4), "c[%%bash/ls]");
     check("is one again", imported(back).find("\n```bash\nls\n```\n") != std::string::npos ? "bash" : imported(back), "bash");
+    back = exported(replaced(note, "\none\n", "\none\n\n```sql\nSELECT 2\n```\n"), kFull);
+    check("a query's cell", line(cells(back), 4), "c[%%sql/SELECT 2]");
+    check("is one again", imported(back).find("\n```sql\nSELECT 2\n```\n") != std::string::npos ? "sql" : imported(back), "sql");
     // The note's own front matter goes along, and comes back.
     back = exported(replaced(note, "---\nnotebook", "---\ntags: dsp\nnotebook"), kFull);
     check("the front matter", imported(back).substr(0, 40), "---\ntags: dsp\nnotebook: Lab 3.ipynb\n---\n");

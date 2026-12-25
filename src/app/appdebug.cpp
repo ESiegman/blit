@@ -426,7 +426,7 @@ void DebugFeature::target(std::string* program, std::string* args, std::string* 
 // in the inspector (inspect.hpp).
 void DebugFeature::array_picture() {
     if (!ui_ || !ui_->dbg.debug_python_paused())
-        return docs_.front_doc()->nb ? notebooks_.nb_value_at_cursor(true) : status_.notify("Not a notebook, and no Python program paused in the debugger", 1);
+        return notebooks_.nb_value_at_cursor(true);
     const std::string expr = notebooks_.nb_expr_at_cursor();
     if (expr.empty()) return status_.notify("No name at the cursor", 1);
     status_.notify("Working out " + expr + "\xE2\x80\xA6");
