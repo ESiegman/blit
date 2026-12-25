@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,8 @@ public:
     // in the place of, when it is to be asked for again. (With no top
     // folder too: an open file outside any project.)
     void file(const std::string& path);
+    // These files, and no other that file() asked for before.
+    void only_files(const std::set<std::string>& paths);
     // What changed since last time (each folder once): the folders
     // something changed in, and those that it and every folder under it are
     // to be looked at again (the system lost track of what changed there:

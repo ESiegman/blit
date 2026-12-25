@@ -234,6 +234,10 @@ public:
     bool ask_statements(const Buffer& buf, u64 at, std::vector<SyntaxStatements>* out, int wait_ms = 500);
     // The whole file's folds and definitions (the outline, folding all).
     bool ask_all(const Buffer& buf, SyntaxStructure* out, int wait_ms = 500);
+    // The same without waiting for it (but `wait_ms`, for the many files it
+    // takes no longer for): false until the worker has it, which works on
+    // meanwhile, so it is asked for again in a moment.
+    bool all_soon(const Buffer& buf, SyntaxStructure* out, int wait_ms = 10);
     // The exits of the innermost function around byte `at` (out->end 0: it is in none).
     bool ask_exits(const Buffer& buf, u64 at, SyntaxExits* out, int wait_ms = 200);
     // What a TextReader found besides, of the text as it is now (null: a
@@ -331,6 +335,7 @@ private:
     Job job_;
     Result result_;
     Ask ask_;  // (kind kNone: none waiting)
+    Ask soon_;  // all_soon's: kept until it is taken, or the text is another
     u64 tree_version_ = 0;  // the text the worker's tree is of
     bool busy_ = false;
     bool quit_ = false;

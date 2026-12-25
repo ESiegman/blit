@@ -548,3 +548,16 @@ def test_several_folders(t):
     t.check("and no longer kept", [l for l in kept_lines(t, W) if l.startswith("root\t")], [])
     got = lines(t, "folder:%s;command:Open a folder in a new window…;text:other;key:Return;key:Return;frame;quit" % W)
     t.check("a folder in a new window: another blit on it", [l for l in got if "new window" in l], ["blit: opens ~/other in a new window"])
+
+
+def test_a_file_of_a_folder_beside(t):
+    # A file of the second folder in front: shown in the Files tab, the rows
+    # down to it opened, the folder's own too.
+    setup(t)
+    W, V = t.path("work"), t.path("other")
+    t.write("other/deep/in/z.txt", "z\n")
+    add = "command:Add a folder beside the project…;text:other;key:Return;key:Return;treewait;frame;"
+    show = "open:%s/deep/in/z.txt;frame;treewait;frame;treewait;frame;treewait;frame;treedump" % V
+    rows = lambda got: re.sub(r"@[0-9]+", "", [l for l in got if l.startswith("tree:")][-1]).split(" ")
+    got = rows(lines(t, "folder:%s;panel;%s;%s;quit" % (W, add, show)))
+    t.check("its rows opened", [r.lstrip(">") for r in got if "deep" in r], ["~/other/deep/", "~/other/deep/in/", "~/other/deep/in/z.txt"])

@@ -319,6 +319,7 @@ void HistoryFeature::put_back(int i) {
     close_tab();
     Doc* d = docs_.find_doc(source);
     if (!d || !read) return;
+    if (d->read_only || !d->has_own_text()) return status_.notify(std::string(base_name(d->ed.path)) + " cannot be changed in this tab: no version was put back", 1);
     if (Pane* p = layout_.tab_split(source); p != input_.keys_split()) input_.keys_back(p);
     if (workspace_.config().modal) docs_.vim_attach();
     const u64 line = d->ed.buf.line_of(d->ed.cursor());

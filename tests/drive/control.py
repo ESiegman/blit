@@ -224,6 +224,38 @@ def test_trust_git(t):
     t.check("trusted: git as the folder has it", os.path.exists(marker), True)
 
 
+def test_trust_git_of_a_worktree(t):
+    # A linked worktree's .git is a file: its hooks and settings are the
+    # repository's, and are named as a repository's own are.
+    t.tool("git")
+    t.write("init.lua", "blit.opt.lsp.enabled = false\n")
+    t.write("repo/a.txt", "x\n")
+    git(t, "init", "-q", t.path("repo"))
+    git(t, "-C", t.path("repo"), "add", "a.txt")
+    git(t, "-C", t.path("repo"), "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "one")
+    git(t, "-C", t.path("repo"), "worktree", "add", "-q", t.path("side"))
+    git(t, "-C", t.path("repo"), "config", "core.pager", "less")
+    t.write("repo/.git/hooks/post-checkout", "#!/bin/sh\n", 0o755)
+    out = t.once("workdir:%s;frame;gitwait;settle;toastdump" % t.path("side"), t.path("side/a.txt"), env={"BLIT_TRUST_PROJECTS": None})
+    said = [l for l in out if "[Trust\u2026]" in l]
+    t.check("its git hooks and programs", "its git hooks and programs its .git/config names" in (said[0] if said else ""), True)
+
+
+def test_trust_says_whose_python(t):
+    # The Python a trusted project is run with, whatever made it: named with
+    # what waits.
+    t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n")
+    for name, files, says in (("pixi", {"pixi.toml": "", ".pixi/envs/default/bin/python": ""}, "pixi's Python"), ("poetry", {"pyproject.toml": "[tool.poetry]\n"}, "Poetry's Python"),
+                              ("hatch", {"hatch.toml": ""}, "Hatch's Python"), ("uv", {"uv.lock": ""}, "uv's Python"),
+                              ("both", {"uv.lock": "", ".venv/bin/python": ""}, ".venv's Python"), ("none", {"pyproject.toml": "[project]\nname = 'x'\n"}, None)):
+        t.write(name + "/a.txt", "x\n")
+        for f, text in files.items():
+            t.write(name + "/" + f, text, 0o755)
+        out = t.once("workdir:%s;frame;settle;toastdump" % t.path(name), t.path(name + "/a.txt"), env={"BLIT_TRUST_PROJECTS": None})
+        said = re.findall(r"its own files: (.*?)\. Trust", "\n".join(out))
+        t.check(name, said[:1], [says] if says else [])
+
+
 def test_trust_a_scripts_git(t):
     # The git a script runs, itself or through a program, keeps to the same
     # trust as blit's own.

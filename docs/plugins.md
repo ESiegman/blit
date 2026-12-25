@@ -149,8 +149,9 @@ machine (which runs as your account there). What waits:
   `.blit/run.json` (as with VS Code's);
 - the scripts and models its [wave tabs](hdl.md#scripts-models-and-timing-violations)
   run, in Python and MATLAB;
-- its `.venv`'s Python (PATH's `python3` is used meanwhile, and no venv
-  goes first on a terminal's PATH);
+- its Python: its `.venv`'s, or the one its pixi, Poetry, Hatch or uv files
+  say (PATH's `python3` is used meanwhile, and no venv goes first on a
+  terminal's PATH);
 - the rules of a [Bazel workspace](build-and-test.md#bazel) and the packages of
   a [Spack environment](build-and-test.md#spack-environments), which Bazel and
   Spack run to answer anything;

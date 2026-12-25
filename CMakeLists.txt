@@ -1162,6 +1162,15 @@ if(BLIT_DEV)
   add_executable(blit_pathwatch_test tests/pathwatch_test.cpp src/editor/pathwatch.cpp src/editor/watch.cpp)
   target_link_libraries(blit_pathwatch_test PRIVATE blit_core)
   add_test(NAME pathwatch COMMAND blit_pathwatch_test)
+  # A working tree's git folders, a command's output apart from its login
+  # shell's, files no longer watched (tests/folders_test.cpp).
+  add_executable(blit_folders_test tests/folders_test.cpp src/editor/watch.cpp)
+  target_link_libraries(blit_folders_test PRIVATE blit_core)
+  add_test(NAME folders COMMAND blit_folders_test)
+  # Names fit for code and PyPI packages as typed on the New project tab (tests/project_test.cpp).
+  add_executable(blit_project_test tests/project_test.cpp src/editor/project.cpp)
+  target_link_libraries(blit_project_test PRIVATE blit_core)
+  add_test(NAME project COMMAND blit_project_test)
   # A USB device's descriptors (tests/usbdesc_test.cpp).
   add_executable(blit_usbdesc_test tests/usbdesc_test.cpp src/editor/usbdesc.cpp)
   target_link_libraries(blit_usbdesc_test PRIVATE blit_core)
