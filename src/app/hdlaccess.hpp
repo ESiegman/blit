@@ -120,8 +120,9 @@ public:
     virtual void netlist_path(size_t which) = 0;
 
     // A simulation's run ended (its terminal tab, folder, the waves it wrote,
-    // when it started): its waves opened as a simulation's are.
-    virtual void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started) = 0;
+    // when it started): its waves opened as a simulation's are, and `again` how it
+    // is run again on a save.
+    virtual void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started, std::function<void()> again) = 0;
     // The last simulation is one a feature runs itself: how it is run again
     // on a save, and the waves it wrote.
     virtual void sim_again_by(std::function<void()> again, const std::string& waves) = 0;

@@ -515,13 +515,17 @@ bool sv_rand_class(const std::vector<SvFile>& files, const std::string& file, u3
         out->name = hit->c.name, out->package = hit->c.package, out->at = hit->c.at;
         // Statements at the class's own level: rand declarations and constraint blocks.
         const std::string_view body(s.data() + hit->from, hit->to - hit->from);
+        static const std::set<std::string_view> kQualifiers = {"extern", "pure", "virtual", "static", "protected", "local", "automatic", "forkjoin"};
         int depth = 0;  // (inside a function, task or nested class: not the class's own)
         for (size_t i = 0; i < body.size(); ++i) {
             if (!word_char(body[i]) || (i > 0 && word_char(body[i - 1]))) continue;
             const std::string w = word_at(body, i);
             if (w == "function" || w == "task") {
-                size_t ws = 0;
-                if (word_before(body, i, &ws) != "extern" && word_before(body, i, &ws) != "pure") ++depth;
+                // (extern virtual function int f();, pure virtual task t();: a prototype, with no body to end)
+                bool prototype = false;
+                size_t at = i;
+                for (std::string q = word_before(body, at, &at); kQualifiers.contains(q); q = word_before(body, at, &at)) prototype = prototype || q == "extern" || q == "pure";
+                if (!prototype) ++depth;
             } else if (w == "endfunction" || w == "endtask") {
                 depth = std::max(0, depth - 1);
             }
@@ -815,7 +819,7 @@ std::vector<std::string> sv_rand_bounds(const SvRandClass& c) {
                     got = true;
                     break;
                 }
-                if (!got && st.starts_with(n) && st.find("inside") != std::string::npos && st.find('!') == std::string::npos) {
+                if (const size_t in = st.find("inside"); !got && in != std::string::npos && trim(st.substr(0, in)) == n) {
                     const size_t ob = st.find('{'), cb = st.rfind('}');
                     if (ob == std::string::npos || cb == std::string::npos) continue;
                     i64 lo = INT64_MAX, hi = INT64_MIN;

@@ -74,15 +74,17 @@ bool open_watch(const Wave& w, const InsnWatchText& t, const std::string& scope,
 bool WaveSampled::read(const Wave& w, const std::string& text, const std::string& scope, std::string* why) {
     std::string err;
     if (!expr_.parse(text, &err)) return *why = "not an expression (" + err + "): " + text, false;
-    lanes_.clear();
+    vars_.clear();
+    wave_ = &w;
     for (const std::string& n : expr_.names()) {
         const i64 whole = scope.empty() ? -1 : w.find(scope + "." + n);
         const i64 var = whole >= 0 ? whole : wave_resolve(w, n, scope);
         if (var < 0) return *why = "no signal " + n + " in the dump", false;
         const Lane& l = w.lanes[w.vars[static_cast<size_t>(var)].lane];
         if (l.kind() != LaneKind::kBits) return *why = n + " is not a signal of bits", false;
-        lanes_.emplace_back(n, &l);
+        vars_.emplace_back(n, static_cast<u32>(var));
     }
+    if (std::string no; !expr_.selects_there([&](const std::string& n, HdlBits* v) { return wave_bits(w, std::ranges::find(vars_, n, &std::pair<std::string, u32>::first)->second, ~0ull, v); }, &no)) return *why = no, false;
     return there_ = true;
 }
 
@@ -91,24 +93,25 @@ bool WaveSampled::at(u64 t, u64* value) {
     const u64 when = t - 1;
     if (when < from_ || when >= until_) {
         from_ = 0, until_ = ~0ull;
-        std::vector<std::pair<bool, u64>> now(lanes_.size());
-        for (size_t i = 0; i < lanes_.size(); ++i) {
-            const Lane& l = *lanes_[i].second;
+        std::vector<std::pair<bool, HdlBits>> now(vars_.size());
+        for (size_t i = 0; i < vars_.size(); ++i) {
+            const Lane& l = wave_->lanes[wave_->vars[vars_[i].second].lane];
             const u64 k = l.size() ? l.at(when) : ~0ull;
             const bool any = k < l.size();
             const u64 next = any ? k + 1 : 0;
             if (any) from_ = std::max(from_, l.time(k));
             if (next < l.size()) until_ = std::min(until_, l.time(next));
-            const u32 bits = std::min<u32>(64, l.width());
-            if (any && bits && !l.xz(k, 0, bits)) now[i] = {true, l.bits(k, 0, bits)};
+            now[i].first = wave_bits(*wave_, vars_[i].second, any ? k : ~0ull, &now[i].second);
         }
-        known_ = expr_.eval(
-            [&](const std::string& n, u64* v) {
-                for (size_t i = 0; i < lanes_.size(); ++i)
-                    if (lanes_[i].first == n) return *v = now[i].second, now[i].first;
+        HdlBits is;
+        known_ = expr_.eval_bits(
+            [&](const std::string& n, HdlBits* v) {
+                for (size_t i = 0; i < vars_.size(); ++i)
+                    if (vars_[i].first == n) return *v = now[i].second, now[i].first;
                 return false;
             },
-            &value_);
+            &is);
+        value_ = is.low, true_ = is.any();
     }
     return *value = value_, known_;
 }

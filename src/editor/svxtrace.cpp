@@ -763,31 +763,25 @@ WhyValue why_value(const HdlIndex& ix, const std::function<bool(const std::strin
             if (in(en)) return true;
         return false;
     };
-    // An expression's value at a time (~x of a one-bit x read as !x: the values are 64 bits wide).
-    auto eval = [&](const std::string& src, u64 at, u64* v) {
-        std::string e = unscoped(src);
-        for (size_t k = 0; k < e.size(); ++k) {
-            if (e[k] != '~' || (k + 1 < e.size() && (e[k + 1] == '&' || e[k + 1] == '|' || e[k + 1] == '^'))) continue;
-            size_t a = k + 1;
-            while (a < e.size() && e[a] == ' ') ++a;
-            size_t b = a;
-            while (b < e.size() && word_char(e[b])) ++b;
-            if (b == a || (b < e.size() && (e[b] == '[' || e[b] == '('))) continue;
-            std::string bits;
-            u64 since = 0;
-            if (value(w.scope + "." + e.substr(a, b - a), at, &bits, &since) && bits.size() == 1) e[k] = '!';
-        }
+    // An expression's value at a time, assigned to something so wide (0: to nothing).
+    auto eval = [&](const std::string& src, u64 at, HdlBits* v, u32 into = 0) {
         HdlExpr x;
-        if (!x.parse(e, nullptr)) return false;
-        return x.eval([&](const std::string& n, u64* r) { return lookup(n, at, r, 0); }, v);
+        if (!x.parse(unscoped(src), nullptr)) return false;
+        return x.eval_bits(
+            [&](const std::string& n, HdlBits* r) {
+                std::string bits;
+                u64 since = 0;
+                return value(w.scope + "." + n, at, &bits, &since) ? r->read(bits) : lookup(n, at, &r->low, 0);
+            },
+            v, into);
     };
     // Each condition on an assignment's way, worked out at a time; whether all held (-1: one could not be worked out).
     auto weigh = [&](std::vector<WhyCond>& cs, u64 at) {
         int all = 1;
         for (WhyCond& c : cs) {
-            u64 v = 0;
+            HdlBits v;
             c.known = eval(c.text, at, &v);
-            c.held = c.known && ((v != 0) == c.want);
+            c.held = c.known && v.any() == c.want;
             if (!c.known) all = -1;
             else if (!c.held) return 0;
         }
@@ -862,9 +856,9 @@ WhyValue why_value(const HdlIndex& ix, const std::function<bool(const std::strin
             sampled = sample_of(ps.blocks[static_cast<size_t>(as.block)], out.since, &s);
             conds = as.conds;
             for (WhyCond& c : conds) {
-                u64 v = 0;
+                HdlBits v;
                 c.known = eval(c.text, sampled, &v);
-                c.held = c.known && ((v != 0) == c.want);
+                c.held = c.known && v.any() == c.want;
             }
             sure = false;
             out.why = "no assignment's conditions all held when it took this value: the first is shown";
@@ -881,17 +875,16 @@ WhyValue why_value(const HdlIndex& ix, const std::function<bool(const std::strin
         for (WhyCond& c : out.conds) {
             c.at.file = m.at.file;
             if (!b.seq) {  // (a combinational one's: as they are now)
-                u64 v = 0;
+                HdlBits v;
                 c.known = eval(c.text, t, &v);
-                c.held = c.known && ((v != 0) == c.want);
+                c.held = c.known && v.any() == c.want;
             }
         }
-        u64 rv = 0, now = 0;
-        if (eval(as.rhs, out.sampled, &rv)) {
-            const size_t wd = out.value.size();
-            if (wd && wd < 64) rv &= (u64{1} << wd) - 1;
-            out.rhs_value = std::to_string(rv);
-            if (bits_number(out.value, &now) && now != rv) sure = false;
+        HdlBits rv, now;
+        if (eval(as.rhs, out.sampled, &rv, static_cast<u32>(out.value.size()))) {
+            rv.keep(static_cast<u32>(out.value.size()));
+            out.rhs_value = rv.text();
+            if (now.read(out.value) && !(now == rv)) sure = false;
         }
         out.sure = sure;
         add_reads(as.rhs, out.sampled);
@@ -925,9 +918,9 @@ WhyValue why_value(const HdlIndex& ix, const std::function<bool(const std::strin
                     std::string failed;
                     std::vector<WhyCond> mine = as.conds;
                     for (WhyCond& c : mine) {
-                        u64 v = 0;
+                        HdlBits v;
                         c.known = eval(c.text, te ? te - 1 : 0, &v);
-                        if (c.known && (v != 0) != c.want) {
+                        if (c.known && v.any() != c.want) {
                             failed = c.shown + " did not hold";
                             break;
                         }

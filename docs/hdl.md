@@ -355,8 +355,9 @@ runs as that configuration says.
 #### Rerun on save
 
 **Rerun the simulation on each save** (`\ h u s`, again
-to turn it off) does the last simulation run again (a testbench's, or a
-task's that simulates) whenever a Verilog source is saved. Just before,
+to turn it off) does the last simulation run again (a testbench's, a
+configuration's with its test and seed, or a task's that simulates) whenever
+a Verilog or VHDL source is saved. Just before,
 the run on show in its wave tab is kept to compare with (as **Waves:
 keep this run to compare** keeps it), so as the new dump is read in the
 same tab, with its view, cursor and markers, each signal that changed is
@@ -972,8 +973,11 @@ bit selects. A name is a signal's path in the dump (`tb.u_rx.state`), or
 its path from the scope of the row chosen (or a scope around that), or
 else the end of a signal's path (`state`; one on the rows first). A name
 that is no signal is one of the names given to a signal's values (`BITS`,
-`S_IDLE`). Values are unsigned, a signal's lowest 64 bits; one with x or
-z in those bits makes what uses it unknown, which is not true (`a || 1`
+`S_IDLE`). Values are unsigned and of any width, each as wide as Verilog
+makes it, so `~rst_n` of a one-bit `rst_n` is one bit; a select counts the
+bits as the signal is declared (`addr[2]` of `[9:2]` is its lowest), and one
+that is not there is an error. A value with x or
+z in it makes what uses it unknown, which is not true (`a || 1`
 is true all the same). Not found, the cursor stays and blit says so; it
 looks through four million changes at most.
 
@@ -1662,7 +1666,8 @@ failures only; `a` shows its [assertions across seeds](#assertions-across-seeds)
 Each run is kept in the project's `.blit/regress/`, its jobs' logs in a
 folder named for when it started and what came of it in a `.json` beside
 it. Each job also has a folder of its own beside its log, for the reports
-it writes. "Show a kept regression run…" (`\huk`) opens one again; compared
+it writes. "Show a kept regression run…" (`\huk`) opens one again, in a tab
+beside the one of the regression going on or run last; compared
 (`c`), two runs are matched job by job: what broke, what was fixed, what
 fails in both, and the jobs only one of them has. In init.lua a
 regression's end is the `User` event `RegressionDone`, with `name`,
@@ -2290,9 +2295,9 @@ a wave tab) adds a row made from an expression over the dump's signals,
 in a scope named `virtual`: `fwd = ex_rd == id_rs1 && ex_we && ex_rd != 0`
 is evaluated wherever what it reads changes; `rose = a && !prev(a) @
 posedge clk` is sampled at the clock's edges as a register would, with
-`prev(x)` the sample before. An X in what it reads makes it X. It is one
-bit wide if it is only ever 0 or 1, else as wide as the widest signal it
-reads. It is kept with the view (its names written whole) and made again
+`prev(x)` the sample before. An X in what it reads makes it X. It is as
+wide as Verilog makes its expression, of any width: a comparison one bit,
+`a + b` as wide as the wider of them, `data[95:64]` 32. It is kept with the view (its names written whole) and made again
 when the dump is opened again; `dd` on its row removes it. A path no
 Verilog name can be (`tb.g[0].q`, in a generate block) is written escaped,
 as Verilog has it: a `\` before it and a space after. This lets a

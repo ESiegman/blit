@@ -290,6 +290,9 @@ inline constexpr const char* kRunConfigs = ".blit/run.json";
 // of run.json, "tasks" of tasks.json), the rest of its text kept as it is
 // written; an empty text becomes a file with it alone. False, and why.
 bool json_list_add(std::string* text, std::string_view list, const std::string& entry, std::string* why);
+// The same of several, each with its name (its `key`: "label", "name"), those
+// the list has by that name already left out: how many were added, or -1, and why.
+int json_list_add_new(std::string* text, std::string_view list, std::string_view key, const std::vector<std::pair<std::string, std::string>>& entries, std::string* why);
 // The run configurations in root's .blit/run.json: { "configurations": [ {
 // "name", "program", "matlab" (in place of "program": a statement for
 // `matlab -batch`, matlab.hpp), "args" (a list, or one line), "env" (an object),

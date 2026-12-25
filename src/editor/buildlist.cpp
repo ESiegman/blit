@@ -3,6 +3,8 @@
 // so what someone wrote there, and how, stays. Pure: text in, text out.
 #include "build.hpp"
 
+#include "json.hpp"
+
 namespace blit {
 
 bool json_list_add(std::string* text, std::string_view list, const std::string& entry, std::string* why) {
@@ -27,6 +29,23 @@ bool json_list_add(std::string* text, std::string_view list, const std::string& 
         if (i > open && c != ' ' && c != '\n' && c != '\t' && c != '\r') any = true;
     }
     return *why = "its " + name + " list does not end", false;
+}
+
+int json_list_add_new(std::string* text, std::string_view list, std::string_view key, const std::vector<std::pair<std::string, std::string>>& entries, std::string* why) {
+    json::Doc d;
+    const std::string was = *text;  // (what d reads)
+    const bool read = d.parse(was);
+    if (!read && was.find_first_not_of(" \t\r\n") != std::string::npos) return *why = "it is not JSON: " + d.error_where(), -1;
+    const json::Value all = read && d.root().is_array() ? d.root() : d.root()[list];
+    int added = 0;
+    for (const auto& [name, entry] : entries) {
+        bool there = false;
+        for (const json::Value x : all) there = there || x[key].str() == name;
+        if (there) continue;
+        if (!json_list_add(text, list, entry, why)) return -1;
+        ++added;
+    }
+    return added;
 }
 
 }  // namespace blit

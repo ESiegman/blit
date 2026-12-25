@@ -2590,7 +2590,7 @@ bool same_value(const Wave& w, const std::vector<WaveItem>& items, const WaveRow
 // IDLE`, `data > 'h10 && valid`. A name is a signal's path, or its path
 // from the scope of the row chosen (or a scope around it), or the end of
 // any signal's path (those on the rows first); else one of the names given
-// to a signal's values (IDLE). Each signal's value is its lowest 64 bits
+// to a signal's values (IDLE). Each signal's value is all its bits,
 // unsigned; one with x or z in them makes what uses it unknown, which is
 // not true. A walk through the changes of the signals it names, from the
 // cursor. False, with why, if it is not an expression, names nothing the
@@ -2612,8 +2612,8 @@ bool find_where(const WaveView& v, const std::string& text, bool forward, u64* o
         for (const WaveSignal& m : it.members) listed.push_back(m.var);
     }
     struct Name {
-        const Lane* lane = nullptr;  // a signal's, or
-        u64 value = 0;               // a constant's (a name given to a value)
+        i64 var = -1;   // a signal's, or
+        u64 value = 0;  // a constant's (a name given to a value)
     };
     std::map<std::string, Name> named;
     for (const std::string& n : e.names()) {
@@ -2634,7 +2634,7 @@ bool find_where(const WaveView& v, const std::string& text, bool forward, u64* o
         if (var >= 0) {
             const Lane& lane = w.lanes[w.vars[static_cast<size_t>(var)].lane];
             if (lane.kind() != LaneKind::kBits) return *why = n + " is not a signal of bits (a real, a string or an event): it cannot be compared", false;
-            named[n].lane = &lane;
+            named[n].var = var;
             continue;
         }
         bool found = false;
@@ -2645,20 +2645,20 @@ bool find_where(const WaveView& v, const std::string& text, bool forward, u64* o
     }
     std::vector<const Lane*> lanes;
     for (const auto& [n, x] : named)
-        if (x.lane && std::ranges::find(lanes, x.lane) == lanes.end()) lanes.push_back(x.lane);
+        if (x.var >= 0)
+            if (const Lane* l = &w.lanes[w.vars[static_cast<size_t>(x.var)].lane]; std::ranges::find(lanes, l) == lanes.end()) lanes.push_back(l);
     if (lanes.empty()) return *why = "It names no signal: " + text, false;
+    auto value_of = [&](const std::string& n, u64 i, HdlBits* x) {
+        const Name& nm = named.at(n);
+        return nm.var >= 0 ? wave_bits(w, static_cast<u32>(nm.var), i, x) : (x->low = nm.value, true);
+    };
+    if (!e.selects_there([&](const std::string& n, HdlBits* x) { return value_of(n, ~0ull, x); }, why)) return false;
     auto truth = [&](u64 t) {
-        u64 r = 0;
-        return e.eval([&](const std::string& n, u64* x) {
-            const Name& nm = named.at(n);
-            if (!nm.lane) return *x = nm.value, true;
-            const u64 i = nm.lane->at(t);
-            if (i == ~0ull) return false;
-            const u32 bits = std::min<u32>(64, nm.lane->width());
-            if (nm.lane->xz(i, 0, bits)) return false;
-            *x = nm.lane->bits(i, 0, bits);
-            return true;
-        }, &r) && r;
+        HdlBits r;
+        return e.eval_bits([&](const std::string& n, HdlBits* x) {
+            const i64 var = named.at(n).var;
+            return value_of(n, var < 0 ? 0 : w.lanes[w.vars[static_cast<size_t>(var)].lane].at(t), x);
+        }, &r) && r.any();
     };
     constexpr u64 kMost = 4'000'000;  // (changes looked through)
     if (forward) {

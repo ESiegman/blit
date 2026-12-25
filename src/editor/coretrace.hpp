@@ -44,12 +44,13 @@ public:
     // Its value before the edge at t (false: x, z, or not yet known). The
     // edges are asked about in order: what does not change is kept.
     bool at(u64 t, u64* value);
-    bool is(u64 t) { u64 v = 0; return there_ && at(t, &v) && v; }
+    bool is(u64 t) { u64 v = 0; return there_ && at(t, &v) && true_; }
 
 private:
     HdlExpr expr_;
-    std::vector<std::pair<std::string, const Lane*>> lanes_;
-    bool there_ = false, known_ = false;
+    std::vector<std::pair<std::string, u32>> vars_;
+    const Wave* wave_ = nullptr;
+    bool there_ = false, known_ = false, true_ = false;
     u64 value_ = 0, from_ = 1, until_ = 0;  // (what is kept holds in [from_, until_))
 };
 

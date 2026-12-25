@@ -37,17 +37,6 @@ bool before(const Lane& l, u64 t, u64* v) {
     return true;
 }
 
-// Its value at t (as it is from t on).
-bool at_time(const Lane& l, u64 t, u64* v) {
-    if (!l.size()) return false;
-    const u64 i = l.at(t);
-    if (i >= l.size()) return false;
-    const u32 n = std::min<u32>(64, l.width());
-    if (!n || l.xz(i, 0, n)) return false;
-    *v = l.bits(i, 0, n);
-    return true;
-}
-
 std::string scope_of(const std::string& path) {
     const size_t d = path.rfind('.');
     return d == std::string::npos ? std::string() : path.substr(0, d);
@@ -523,17 +512,18 @@ WaveExplained wave_explain(const Wave& w, const WaveProperty& p, const std::stri
     if (!ec.parse(cons, &err) || (!ante.empty() && !ea.parse(ante, &err)) || (!dis.empty() && !ed.parse(dis, &err))) return out.why = "Not an expression (" + err + ")", out;
     // A signal at a cycle: before its edge (a concurrent assertion's sampled value), or in it (an always @* block's).
     using Key = std::pair<u32, i64>;  // (var, cycle)
-    std::map<Key, std::pair<u64, bool>> flipped;  // (a flip under test: the value given instead)
-    auto value = [&](u32 var, i64 c, u64* v) {
-        if (c < 0 || static_cast<size_t>(c) >= edges.size()) return false;
-        if (const auto f = flipped.find({var, c}); f != flipped.end()) return *v = f->second.first, true;
+    std::map<Key, HdlBits> flipped;  // (a flip under test: the value given instead)
+    auto value = [&](u32 var, i64 c, HdlBits* v) {
+        if (c < 0 || static_cast<size_t>(c) >= edges.size()) return wave_bits(w, var, ~0ull, v);
+        if (const auto f = flipped.find({var, c}); f != flipped.end()) return *v = f->second, true;
         const Lane& l = lane_of(w, var);
-        return p.comb ? at_time(l, edges[static_cast<size_t>(c)], v) : before(l, edges[static_cast<size_t>(c)], v);
+        const u64 at_edge = edges[static_cast<size_t>(c)];
+        return wave_bits(w, var, !l.size() ? ~0ull : p.comb ? l.at(at_edge) : at_edge ? l.at(at_edge - 1) : ~0ull, v);
     };
     std::set<Key> used;
-    auto eval = [&](const HdlExpr& e, i64 c, u64* r) {
-        return e.eval(
-            [&](const std::string& n, u64* v) {
+    auto eval = [&](const HdlExpr& e, i64 c, HdlBits* r) {
+        return e.eval_bits(
+            [&](const std::string& n, HdlBits* v) {
                 const auto it = refs.find(n);
                 if (it == refs.end()) return false;
                 used.insert({it->second.var, c - it->second.back});
@@ -543,14 +533,14 @@ WaveExplained wave_explain(const Wave& w, const WaveProperty& p, const std::stri
     };
     // An attempt from cycle s: false if it fails (unknown values: it holds).
     auto holds = [&](i64 s) {
-        u64 r = 0;
-        if (!dis.empty() && eval(ed, s, &r) && r) return true;
-        if (!ante.empty() && (!eval(ea, s, &r) || !r)) return true;
+        HdlBits r;
+        if (!dis.empty() && eval(ed, s, &r) && r.any()) return true;
+        if (!ante.empty() && (!eval(ea, s, &r) || !r.any())) return true;
         const i64 e = s + p.delay;
         if (static_cast<size_t>(e) >= edges.size()) return true;
-        if (!dis.empty() && eval(ed, e, &r) && r) return true;
+        if (!dis.empty() && eval(ed, e, &r) && r.any()) return true;
         if (!eval(ec, e, &r)) return true;
-        return r != 0;
+        return r.any();
     };
     // The last attempt to fail that ends at or before `at`.
     i64 last = -1;
@@ -572,12 +562,13 @@ WaveExplained wave_explain(const Wave& w, const WaveProperty& p, const std::stri
     const std::set<Key> read = used;
     // Each value read: flipped (a bit; a bus's bits each), does the attempt then hold?
     for (const Key& k : read) {
-        u64 v = 0;
-        const bool known = value(k.first, k.second, &v);
-        const u32 width = std::min<u32>(64, lane_of(w, k.first).width());
+        HdlBits v;
+        value(k.first, k.second, &v);  // (unknown: as 0)
+        const u32 width = std::min<u32>(4096, v.width);
         bool cause = false;
         for (u32 b = 0; b < width && !cause; ++b) {
-            flipped[k] = {(known ? v : 0) ^ (u64{1} << b), true};
+            HdlBits& f = flipped[k] = v;
+            f.set_word(b / 64, f.word(b / 64) ^ (u64{1} << (b % 64)));
             cause = holds(failed);
             flipped.erase(k);
         }

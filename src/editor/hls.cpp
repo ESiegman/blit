@@ -203,6 +203,9 @@ int depth_of(const std::string& p) { return static_cast<int>(std::ranges::count(
 // A word for sh: as it is when it is plain (= too), else quoted (shell.hpp).
 std::string shq(std::string_view w) { return sh_word(w, "="); }
 
+// A word for Tcl: as it is when it is plain, else in braces.
+std::string tcl_word(const std::string& w) { return w.find_first_of(" \t;$[]\"") == std::string::npos || w.find_first_of("{}\\") != std::string::npos ? w : "{" + w + "}"; }
+
 }  // namespace
 
 bool hls_find(const std::vector<std::string>& files, const std::function<std::string(const std::string&)>& read, HlsProject* out) {
@@ -240,6 +243,13 @@ bool hls_find(const std::vector<std::string>& files, const std::function<std::st
     return true;
 }
 
+std::string hls_place(const std::string& root, HlsProject* p) {
+    if (p->unified || !p->project.empty()) return p->dir.empty() ? root : root + "/" + p->dir;
+    p->project = leaf(root);
+    p->script = p->project + "/.blit-hls.tcl";  // (nothing of blit's outside the folder opened)
+    return parent(root);
+}
+
 std::string hls_command(const HlsProject& p, HlsStep step) {
     if (p.unified) {
         const std::string cfg = " --config " + shq(p.config) + " --work_dir hls";
@@ -251,7 +261,7 @@ std::string hls_command(const HlsProject& p, HlsStep step) {
     }
     const char* what = step == HlsStep::kCsim ? "csim_design" : step == HlsStep::kSynth ? "csynth_design" : "cosim_design";
     // (A script of its own, given to the tool on its standard input: the project and solution opened, the step run.)
-    return "printf '%s\\n' " + shq("open_project " + p.project) + " " + shq("open_solution " + p.solution) + " " + shq(what) + " exit > .blit-hls.tcl && " + p.tool + " -f .blit-hls.tcl";
+    return "printf '%s\\n' " + shq("open_project " + tcl_word(p.project)) + " " + shq("open_solution " + tcl_word(p.solution)) + " " + shq(what) + " exit > " + shq(p.script) + " && " + p.tool + " -f " + shq(p.script);
 }
 
 std::string hls_report_dir(const HlsProject& p) { return p.unified ? std::string("hls") : p.project + "/" + p.solution; }

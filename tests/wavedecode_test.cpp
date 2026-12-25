@@ -618,7 +618,34 @@ static void test_virtual_escaped() {
     check("a scope named prev(1)", kept("same = b == a"), "same = \\tb.prev(1).b  == \\tb.g[0].a: 0=0 10=1");
 }
 
+// Signals wider than 64 bits, and a select by the range they are declared with.
+static void test_virtual_wide() {
+    Wave w;
+    const std::string high = "1" + std::string(99, '0');
+    if (!read("$timescale 1ns $end\n$scope module tb $end\n$var wire 100 ! d [99:0] $end\n$var wire 8 \" a [9:2] $end\n$var wire 1 # n $end\n$upscope $end\n"
+              "$enddefinitions $end\n#0\nb0 !\nb101 \"\n1#\n#10\nb" + high + " !\n0#\n",
+              &w))
+        return;
+    const auto made = [&](const std::string& text) {
+        WaveVirtual v;
+        WaveDecoded out;
+        std::string why;
+        if (!wave_virtual_parse(text, &v, &why) || !wave_virtual_run(w, v, "tb", &out, &why)) return why;
+        const u32 width = out.lane.width();
+        std::string s = std::to_string(width) + " bits:";
+        for (u64 i = 0; i < out.lane.size(); ++i) s += " " + std::to_string(out.lane.time(i)) + "=" + std::to_string(out.lane.bits(i, width > 64 ? width - 64 : 0, std::min(width, 64u)));
+        return s;
+    };
+    check("the top bit of 100", made("top = d[99]"), "1 bits: 0=0 10=1");
+    check("100 bits as they are", made("all = d"), "100 bits: 0=0 10=9223372036854775808");
+    check("compared whole", made("same = d == 0"), "1 bits: 0=1 10=0");
+    check("~ of one bit", made("off = ~n"), "1 bits: 0=0 10=1");
+    check("a bit by its declared range", made("two = a[2]"), "1 bits: 0=1");
+    check("a bit that is not there", made("no = a[0]"), "a has no [0]: it is [9:2]");
+}
+
 int main(int argc, char** argv) {
+    test_virtual_wide();
     test_stopped();
     test_virtual_escaped();
     test_uart();

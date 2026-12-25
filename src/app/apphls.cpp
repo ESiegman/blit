@@ -19,14 +19,18 @@ namespace blit {
 
 namespace {
 
-bool hls_project(const std::string& root, HlsProject* p) {
+// The project in the folder, and where its steps run (hls_place).
+bool hls_project(const std::string& root, HlsProject* p, std::string* place) {
     std::vector<std::string> files = files_under(root, {".cfg", ".app", ".aps"}, 5, 400);
     for (std::string& f : files) f = f.substr(root.size() + 1);
-    return hls_find(files, [&](const std::string& rel) {
+    const auto read = [&](const std::string& rel) {
         std::string text;
         fs_read(root + "/" + rel, &text, 1u << 20);
         return text;
-    }, p);
+    };
+    if (!hls_find(files, read, p)) return false;
+    *place = hls_place(root, p);
+    return true;
 }
 
 // The tools' folders where AMD installs them, put on the PATH when it has
@@ -169,12 +173,12 @@ void HlsFeature::step(int which) {
     reading_ = true;
     tasks_.job([this, root = *root, step = static_cast<HlsStep>(which)](std::stop_token) -> std::function<void()> {
         HlsProject p;
-        const bool any = hls_project(root, &p);
-        return [this, root, step, any, p] {
+        std::string dir;
+        const bool any = hls_project(root, &p, &dir);
+        return [this, dir, step, any, p] {
             reading_ = false;
             if (!any) return status_.notify("No Vitis HLS project here: an hls_config.cfg (v++ --mode hls), or a project's hls.app", 1);
             const char* title = step == HlsStep::kCsim ? "HLS: C simulation" : step == HlsStep::kSynth ? "HLS: synthesis" : "HLS: C/RTL co-simulation";
-            const std::string dir = p.dir.empty() ? root : root + "/" + p.dir;
             tasks_.run_command(dir, kXilinxPath + hls_command(p, step), title, [this, dir, p, step, title](int status) {
                 if (status != 0) return status_.notify(std::string(title) + " failed (exit " + std::to_string(status) + ")", 1);
                 if (step == HlsStep::kCsim) return status_.notify("C simulation passed", 0);
@@ -198,7 +202,8 @@ void HlsFeature::show_in(const std::string& in, bool find) {
     tasks_.job([this, in, find](std::stop_token) -> std::function<void()> {
         const auto said = [this](std::string why) { return [this, why] { reading_ = false, status_.notify(why, 1); }; };
         std::string dir = in;
-        if (HlsProject p; find && hls_project(in, &p)) dir += (p.dir.empty() ? "" : "/" + p.dir) + "/" + hls_report_dir(p);
+        std::string place;
+        if (HlsProject p; find && hls_project(in, &p, &place)) dir = place + "/" + hls_report_dir(p);
         const std::string syn = newest(dir, "csynth.rpt");
         if (syn.empty()) return said("No HLS synthesis report (csynth.rpt) yet: run HLS synthesis");
         std::string text, why;

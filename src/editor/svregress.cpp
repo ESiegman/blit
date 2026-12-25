@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 
 #include "strutil.hpp"
 #include "json.hpp"
@@ -180,95 +182,135 @@ std::vector<RegressJob> regress_jobs(const RegressSpec& s, const std::string& ac
                 out.push_back(std::move(j));
             }
     }
+    regress_own_ids(&out);
     return out;
 }
 
-LogVerdict regress_judge(std::string_view log, int status) {
-    LogVerdict v;
-    bool summary = false;
-    u32 sum_err = 0, sum_fatal = 0, sum_warn = 0, n = 0;
-    u32 line_err = 0, line_fatal = 0, line_warn = 0;
-    u32 own_err = 0, own_fatal = 0;  // (of those, the simulator's own and the testbench's: not UVM's, so not in its summary)
-    std::string own_said;            // (the first of them)
-    u32 own_line = 0;
-    auto own = [&](std::string_view said) {
-        if (!own_line) own_said = std::string(said), own_line = n;
+void regress_own_ids(std::vector<RegressJob>* jobs) {
+    // (Without regard to case, as a Mac's files are named.)
+    auto key = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return s;
     };
-    // (the first alert and how many, and whether the library said at the end that the test passed: those it expected)
-    std::string alert_said;
-    u32 alert_line = 0, alerts = 0;
-    bool passed_said = false, failed_said = false;
-    // The line k lines after `from`.
-    auto later = [&](size_t from, int k) {
-        for (; k > 0 && from < log.size(); --k) {
-            const size_t e = log.find('\n', from);
-            from = e == std::string_view::npos ? log.size() : e + 1;
-        }
-        std::string_view l = log.substr(std::min(from, log.size()), std::min<size_t>(log.find('\n', std::min(from, log.size())), log.size()) - std::min(from, log.size()));
-        l = bare(l);
-        if (l.starts_with("UVVM:")) l = bare(l.substr(5));
-        return l;
-    };
-    for (size_t at = 0; at < log.size();) {
-        size_t nl = log.find('\n', at);
-        if (nl == std::string_view::npos) nl = log.size();
-        const std::string_view raw = log.substr(at, nl - at);
-        at = nl + 1;
-        ++n;
-        std::string_view l = bare(raw);
-        if (l.starts_with("UVVM:")) l = bare(l.substr(5));
-        if (l.starts_with(">> Simulation SUCCESS") || (l.starts_with("%%") && l.find(" DONE ") != std::string_view::npos && l.find(" PASSED ") != std::string_view::npos)) passed_said = true;
-        else if (l.starts_with(">> Simulation FAILED") || (l.starts_with("%%") && l.find(" DONE ") != std::string_view::npos && l.find(" FAILED ") != std::string_view::npos)) failed_said = true, passed_said = false;
-        u32 c = 0;
-        if (summary_count(l, "UVM_ERROR", &c)) {
-            summary = true, sum_err = c;
-            continue;
-        }
-        if (summary_count(l, "UVM_FATAL", &c)) {
-            summary = true, sum_fatal = c;
-            continue;
-        }
-        if (summary_count(l, "UVM_WARNING", &c)) {
-            sum_warn = c;
-            continue;
-        }
-        if (l.starts_with("UVM_WARNING")) ++line_warn;
-        bool fatal = false, alert = false;
-        if (std::string said; vhdl_error(l, later(at, 1), &alert, &said)) {
-            if (alert) {
-                if (!alerts++) alert_said = std::move(said), alert_line = n;
-            } else {
-                ++line_err, ++own_err;
-                own(said);
-                if (v.error.empty()) v.error = std::move(said), v.line = n;
-            }
-            continue;
-        }
-        if (!error_line(l, &fatal)) continue;
-        if (fatal) ++line_fatal;
-        else ++line_err;
-        if (!l.starts_with("UVM_")) {
-            ++(fatal ? own_fatal : own_err);
-            own(l);
-        }
-        if (v.error.empty()) v.error = std::string(l), v.line = n;
+    std::set<std::string> all, given;
+    for (const RegressJob& j : *jobs) all.insert(key(j.id));
+    for (RegressJob& j : *jobs) {
+        if (given.insert(key(j.id)).second) continue;
+        std::string id;
+        for (int n = 2; id.empty() || all.contains(key(id)); ++n) id = j.id + "." + std::to_string(n);
+        j.id = std::move(id);
+        all.insert(key(j.id)), given.insert(key(j.id));
     }
-    if ((alerts && !passed_said) || failed_said) {
-        line_err += std::max(alerts, 1u), own_err += std::max(alerts, 1u);
-        if (alerts && (v.error.empty() || alert_line < v.line)) v.error = alert_said, v.line = alert_line;
+}
+
+void LogJudge::add(std::string_view bytes) {
+    rest_ += bytes;
+    // (A line is judged once the two after it have come whole: an alert of
+    // UVVM's says what it is of in the second.)
+    size_t at = 0;
+    size_t end = rest_.find('\n'), next = end == std::string::npos ? end : rest_.find('\n', end + 1);
+    while (next != std::string::npos) {
+        const size_t last = rest_.find('\n', next + 1);
+        if (last == std::string::npos) break;
+        const std::string_view all = rest_;
+        line(all.substr(at, end - at), all.substr(next + 1, last - next - 1));
+        at = end + 1, end = next, next = last;
+    }
+    rest_.erase(0, at);
+}
+
+void LogJudge::line(std::string_view raw, std::string_view next2) {
+    ++n_;
+    auto own = [&](std::string_view said) {
+        if (!own_line_) own_said_ = std::string(said), own_line_ = n_;
+    };
+    auto plain = [](std::string_view l) {
+        l = bare(l);
+        return l.starts_with("UVVM:") ? bare(l.substr(5)) : l;
+    };
+    const std::string_view l = plain(raw);
+    if (l.starts_with(">> Simulation SUCCESS") || (l.starts_with("%%") && l.find(" DONE ") != std::string_view::npos && l.find(" PASSED ") != std::string_view::npos)) passed_said_ = true;
+    else if (l.starts_with(">> Simulation FAILED") || (l.starts_with("%%") && l.find(" DONE ") != std::string_view::npos && l.find(" FAILED ") != std::string_view::npos)) failed_said_ = true, passed_said_ = false;
+    u32 c = 0;
+    if (summary_count(l, "UVM_ERROR", &c)) {
+        summary_ = true, sum_err_ = c;
+        return;
+    }
+    if (summary_count(l, "UVM_FATAL", &c)) {
+        summary_ = true, sum_fatal_ = c;
+        return;
+    }
+    if (summary_count(l, "UVM_WARNING", &c)) {
+        sum_warn_ = c;
+        return;
+    }
+    if (l.starts_with("UVM_WARNING")) ++line_warn_;
+    bool fatal = false, alert = false;
+    if (std::string said; vhdl_error(l, plain(next2), &alert, &said)) {
+        if (alert) {
+            if (!alerts_++) alert_said_ = std::move(said), alert_line_ = n_;
+        } else {
+            ++line_err_, ++own_err_;
+            own(said);
+            if (v_.error.empty()) v_.error = std::move(said), v_.line = n_;
+        }
+        return;
+    }
+    if (!error_line(l, &fatal)) return;
+    if (fatal) ++line_fatal_;
+    else ++line_err_;
+    if (!l.starts_with("UVM_")) {
+        ++(fatal ? own_fatal_ : own_err_);
+        own(l);
+    }
+    if (v_.error.empty()) v_.error = std::string(l), v_.line = n_;
+}
+
+LogVerdict LogJudge::end(int status) {
+    for (std::string_view left = rest_; !left.empty();) {
+        const auto after = [](std::string_view s) {
+            const size_t nl = s.find('\n');
+            return nl == std::string_view::npos ? std::string_view() : s.substr(nl + 1);
+        };
+        const std::string_view next = after(left), next2 = after(next);
+        line(left.substr(0, left.find('\n')), next2.substr(0, next2.find('\n')));
+        left = next;
+    }
+    rest_.clear();
+    LogVerdict v = v_;
+    u32 line_err = line_err_, own_err = own_err_;
+    if ((alerts_ && !passed_said_) || failed_said_) {
+        line_err += std::max(alerts_, 1u), own_err += std::max(alerts_, 1u);
+        if (alerts_ && (v.error.empty() || alert_line_ < v.line)) v.error = alert_said_, v.line = alert_line_;
         if (v.error.empty()) v.error = "the test's report says that it failed";
     }
     // (UVM's summary has its own errors, less those it demoted; the rest are the lines'.)
-    v.errors = summary ? sum_err + own_err : line_err;
-    v.fatals = summary ? std::max(sum_fatal, line_fatal - own_fatal) + own_fatal : line_fatal;
-    v.warnings = std::max(sum_warn, line_warn);
+    v.errors = summary_ ? sum_err_ + own_err : line_err;
+    v.fatals = summary_ ? std::max(sum_fatal_, line_fatal_ - own_fatal_) + own_fatal_ : line_fatal_;
+    v.warnings = std::max(sum_warn_, line_warn_);
     v.passed = status == 0 && v.errors == 0 && v.fatals == 0;
-    if (summary && !sum_err && !sum_fatal && line_fatal == own_fatal) {  // (UVM says none of its own: lines of its taken as errors were demoted)
-        if (own_line) v.error = std::move(own_said), v.line = own_line;
-        else if (!failed_said && v.passed) v.error.clear(), v.line = 0;
+    if (summary_ && !sum_err_ && !sum_fatal_ && line_fatal_ == own_fatal_) {  // (UVM says none of its own: lines of its taken as errors were demoted)
+        if (own_line_) v.error = own_said_, v.line = own_line_;
+        else if (!failed_said_ && v.passed) v.error.clear(), v.line = 0;
     }
     if (!v.passed && v.error.empty()) v.error = status > 128 ? "ended by signal " + std::to_string(status - 128) : "exited with status " + std::to_string(status);
     return v;
+}
+
+LogVerdict regress_judge(std::string_view log, int status) {
+    LogJudge j;
+    for (size_t at = 0; at < log.size(); at += 1u << 20) j.add(log.substr(at, 1u << 20));
+    return j.end(status);
+}
+
+LogVerdict regress_judge_file(const std::string& path, int status, const std::function<bool()>& stopped) {
+    LogJudge j;
+    if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
+        std::string part(1u << 20, '\0');
+        for (size_t k; !(stopped && stopped()) && (k = std::fread(part.data(), 1, part.size(), f)) > 0;) j.add(std::string_view(part).substr(0, k));
+        std::fclose(f);
+    }
+    return j.end(status);
 }
 
 std::string regress_cause(std::string_view error) {

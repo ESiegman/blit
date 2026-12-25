@@ -1024,7 +1024,7 @@ struct App::Lent final : AppCore {
             if (p.get() == keep) app.focus_pane(keep);
     }
     u64 term_run(const std::string& dir, const std::string& cmd, const std::string& title) override { return app.builds().build_command(dir, cmd, title); }
-    void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started) override { app.sim_runs().ended(term, dir, waves, started); }
+    void sim_ended(u64 term, const std::string& dir, const std::string& waves, i64 started, std::function<void()> again) override { app.sim_runs().ended(term, dir, waves, started, std::move(again)); }
     void sim_again_by(std::function<void()> again, const std::string& waves) override { app.sim_runs().again_by(std::move(again), waves); }
     void script_event(const std::string& pattern, const std::string& file, std::vector<ScriptField> data) override {
         if (!app.script_ || !(app.script_->mask & script::bit(script::kEvUser))) return;
@@ -2480,7 +2480,7 @@ struct App::Features {
     IrqShareFeature irq_share{core, core, core, core};
     FpgaGenFeature fpga_gen{core, core, core, core, core};
     PinsFeature pins{core, core, core, core, core, core, core, core};
-    TclFeature tcl{core, core, core, core, core, core, core};
+    TclFeature tcl{core, core, core, core, core, core, core, core};
     SvFeature sv{core, core, core, core, core, core, core, core, core, core, core};
     HdlFeature hdl{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PythonFeature python{core, core, core, core, core, core};
