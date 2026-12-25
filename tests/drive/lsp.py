@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 import drive
 
@@ -191,6 +192,46 @@ def test_the_projects_environment(t):
     edit = "lua:local f = io.open('%s/.blit/env', 'w') f:write('export BLIT_PROJ_VAR=changed\\n') f:close()" % P
     out = [l for l in t.once("workdir:%s;projenvdump:%s;%s;projenvdump:%s" % (P, P, edit, P), P + "/a.cpp", size="1400x800", env=env) if not l.startswith("blit: ")]
     t.check("its file changed: asked again", [[v for v in l.split(" | ") if v.startswith("BLIT_PROJ_VAR=")] for l in out[-2:]], [["BLIT_PROJ_VAR=from-env"], ["BLIT_PROJ_VAR=changed"]])
+
+
+def test_docked_outline_not_answered(t):
+    # The docked Outline asked of a slow server, and the server restarted,
+    # another file shown or the window hidden before the answer: asked
+    # again, not waited for without end.
+    setup(t)
+    P = t.path("proj")
+    slow = lambda script: [l for l in t.once(script + ";outlinewait;frame;right:?", P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path("slow.lua")}) if l.startswith(("right:", "outlinewait"))]
+    fresh(t)
+    want = slow("lspsettle;right:outline")
+    t.check("its symbols", len(want) and want[0].startswith("right: outline (") and "outlinewait: still waiting" not in want, True)
+    t.check("the server restarted before the answer", slow("lspsettle;right:outline;frame;command:Restart the language server;frame;frame;lspsettle"), want)
+    t.check("another file and back before the answer", slow("lspsettle;right:outline;frame;frame;open:%s/c.cpp;frame;frame;open:%s/a.cpp;frame" % (P, P)), want)
+    t.check("hidden and shown before the answer", slow("lspsettle;right:outline;frame;frame;right:outline;frame;right:outline;frame"), want)
+
+
+def test_the_projects_environment_late(t):
+    # An environment that could not be read is asked for again by itself; a
+    # server started before a slow one came starts again with it.
+    setup(t)
+    P = fresh(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.write("proj/.blit/env", 'if [ ! -e "$HOME/asked" ]; then : >"$HOME/asked"; exit 1; fi\nexport BLIT_PROJ_VAR=second-time\n')
+    t.write("bin/envlsp", '#!/bin/sh\necho "started with ${BLIT_PROJ_VAR:-nothing}" >>"$HOME/started"\nexec "%s" --name c "$@"\n' % fake, 0o755)
+    t.write("envlate.lua", BASE + 'blit.opt.lsp.servers.envc = { command = { "%s" }, languages = { "cpp" }, roots = { ".root" } }\nblit.opt.lsp.servers.clangd = { enabled = false }\n' % t.path("bin/envlsp"))
+    env = {"BLIT_INIT": t.path("envlate.lua"), "SHELL": "/bin/sh", "BLIT_ENV_RETRY_MS": "300", "HOME": t.path("home")}
+    os.makedirs(t.path("home"), exist_ok=True)
+    started = lambda: open(t.path("home/started")).read().split("\n")[:-1] if os.path.exists(t.path("home/started")) else []
+    b = t.blit(P + "/a.cpp", size="1400x800", env=env)
+    b("workdir:%s;frame;lspsettle" % P)
+    for _ in range(100):
+        b("frame;lspsettle")
+        if len(started()) > 1:
+            break
+        time.sleep(0.1)
+    b("diagwait")
+    t.check("failed once: asked again, the server started without it started again with it", started(), ["started with nothing", "started with second-time"])
+    t.check("and works", b.last("lspdump"), "envc proj 1 | a.cpp+ | front followed 3")
+    b.close()
 
 
 ADD_FW = "panel;lua:blit.run('Add a folder beside the project\u2026');text:fw;key:Return;key:Return;treewait;frame"

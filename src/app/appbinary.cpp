@@ -240,10 +240,10 @@ struct BinaryFeature::Tab : BinHost {
         });
     }
     static void take_out(BinaryFeature& feature, const std::shared_ptr<const Archive>& files, const std::string& under, const std::string& dir, std::set<std::string> leave) {
-        feature.job([&feature, files, under, dir, leave = std::move(leave)](std::stop_token) -> std::function<void()> {
+        feature.job([&feature, files, under, dir, leave = std::move(leave)](std::stop_token stop) -> std::function<void()> {
             std::string why;
             u32 n = 0;
-            const bool ok = archive_extract(*files, under, dir, &n, &why, leave);
+            const bool ok = archive_extract(*files, under, dir, &n, &why, leave, stop);
             const auto links = std::ranges::count_if(files->entries, [&](const ArchiveEntry& e) { return !e.link.empty() && e.path.starts_with(under); });
             return [&feature, dir, ok, n, why, links, kept = leave.size()] {
                 if (!ok) return feature.status_.notify("Could not take files out to " + dir, 2, why);

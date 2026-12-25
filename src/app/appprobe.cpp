@@ -297,12 +297,13 @@ void ProbesFeature::sync() {
         }
         std::vector<std::string> items;
         for (const ProbeRow& r : m->rows) items.push_back(r.text);
-        return status_.choose("Which probe is the board's?", std::move(items), [this, rows = m->rows, root = m->root, with, go = m->go](int i) {
+        status_.choose("Which probe is the board's?", std::move(items), [this, rows = m->rows, root = m->root, with, go = m->go](int i) {
             if (i < 0 || static_cast<size_t>(i) >= rows.size()) return go(nullptr);
             const ProbeRow& r = rows[static_cast<size_t>(i)];
             probeui_->picked[root] = {r.usb, r.serial};
             with(r);
         });
+        return status_.choose_dropped([go = m->go] { go(nullptr); });
     }
     if (w) {
         u.busy = false;
@@ -324,6 +325,7 @@ void ProbesFeature::sync() {
         if (i >= 0 && static_cast<size_t>(i) < rows.size()) take(root, rows[static_cast<size_t>(i)]);
         else probeui_->after = {};
     });
+    status_.choose_dropped([this] { probeui_->after = {}; });
 }
 
 void ProbesFeature::take(const std::string& root, const ProbeRow& row) {

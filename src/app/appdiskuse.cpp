@@ -82,6 +82,7 @@ void DiskFeature::open() {
     Doc* d = panels_.view_open(&ui.doc, "Disk use");
     if (!d) return;
     if (!again && !ui.scanning) return;
+    if (ui.root != root) ui.tree.reset(), ui.hits.clear();  // (another folder's sizes are not shown as this one's)
     ui.root = root;
     ui.zoom = 0, ui.hovered = kNone;
     scan();
@@ -96,23 +97,29 @@ void DiskFeature::scan() {
     ui.why.clear();
     fill(0);
     std::shared_ptr<DiskUi> keep = ui_;
-    tasks_.job([keep, root = ui.root, own = ui.stop.get_token()](std::stop_token closing) -> std::function<void()> {
+    tasks_.job([this, keep, root = ui.root, own = ui.stop.get_token()](std::stop_token closing) -> std::function<void()> {
         std::stop_source both;
         std::stop_callback a(own, [&] { both.request_stop(); });
         std::stop_callback b(closing, [&] { both.request_stop(); });
         auto tree = std::make_shared<DiskTree>();
         std::string why;
         const bool ok = disk_scan(root, both.get_token(), tree.get(), &why);
-        if (own.stop_requested()) return [keep, root, why] {  // (stopped: Escape, or another walk began)
-            if (keep->root == root && keep->scanning && keep->stop.stop_requested()) keep->scanning = false, keep->why = why;
+        if (own.stop_requested()) return [this, keep, root, why] {  // (stopped: Escape, or another walk began)
+            if (keep->root == root && keep->scanning && keep->stop.stop_requested()) {
+                keep->scanning = false, keep->why = why;
+                fill(-1);
+                status_.redraw();
+            }
         };
-        return [keep, root, ok, tree, why] {
+        return [this, keep, root, ok, tree, why] {
             if (keep->root != root) return;
             keep->scanning = false;
             ++keep->scans;
-            if (ok) keep->tree = tree, keep->why.clear();
+            if (ok) keep->tree = tree, keep->hits.clear(), keep->hovered = kNone, keep->why.clear();
             else keep->why = why;
             if (keep->tree && keep->zoom >= keep->tree->nodes.size()) keep->zoom = 0;
+            fill(-1);  // (what the walk found, in the tab)
+            status_.redraw();
         };
     });
 }
@@ -244,7 +251,7 @@ bool DiskFeature::key(const SDL_KeyboardEvent& k) {
 }
 
 bool DiskFeature::mouse_down(const SDL_MouseButtonEvent& b) {
-    if (!ui_ || !ui_->tree || ui_->hits.empty() || !panels_.tab_open(ui_->doc)) return false;
+    if (!ui_ || !ui_->tree || ui_->hits.empty() || !panels_.on_show(ui_->doc)) return false;
     DiskUi& ui = *ui_;
     const float density = frame_.density();
     const int x = static_cast<int>(b.x * density), y = static_cast<int>(b.y * density);
@@ -263,7 +270,7 @@ bool DiskFeature::mouse_down(const SDL_MouseButtonEvent& b) {
 }
 
 bool DiskFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
-    if (!ui_ || !ui_->tree || ui_->hits.empty() || !panels_.tab_in_front(ui_->doc)) return false;
+    if (!ui_ || !ui_->tree || ui_->hits.empty() || !panels_.on_show(ui_->doc)) return false;
     DiskUi& ui = *ui_;
     const float density = frame_.density();
     const int x = static_cast<int>(m.x * density), y = static_cast<int>(m.y * density);
@@ -280,7 +287,6 @@ bool DiskFeature::busy() const { return ui_ && ui_->scanning; }
 // (The tests: until the walk is done, or stopped; 30 s at most.)
 void DiskFeature::wait() {
     tasks_.settle_until([&] { return !ui_ || !ui_->scanning; }, 30'000);
-    if (ui_) fill(-1);
 }
 
 // (The tests: the tab's lines; boxes: the treemap's first level in a

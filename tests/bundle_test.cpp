@@ -254,6 +254,10 @@ int main() {
     const std::string to = dir + "/out";
     u32 n = 0;
     check("taken out", archive_extract(a, "", to, &n, &why) && n == 9);
+    std::stop_source closed;  // (its tab closed meanwhile)
+    closed.request_stop();
+    u32 none = 0;
+    check("asked to stop: nothing more written", !archive_extract(a, "", dir + "/not", &none, &why, {}, closed.get_token()) && none == 0 && why == "stopped");
     Bundle b;
     StopRecord r;
     std::string text;

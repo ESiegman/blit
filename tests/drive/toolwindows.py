@@ -45,6 +45,14 @@ def test_messages(t):
     t.check("the messages kept, live", out[-1], "right: messages 2")
 
 
+def test_messages_of_one_level(t):
+    # Up and Down go over the messages on show: with a level chosen, that
+    # level's, each once and none that is not there.
+    say = "".join("lua:blit.notify('%s', '%s');" % m for m in (("warn 1", "warn"), ("info 2", "info"), ("info 3", "info"), ("warn 4", "warn"), ("info 5", "info"), ("warn 6", "warn")))
+    out = run(t, say + "right:messages;frame;right:level:1;right:focus;frame;key:Down;right:?;key:Down;right:?;key:Down;right:?;key:Down;right:?;key:Up;right:?")
+    t.check("the warnings, one after another", [l.split(" | >")[-1] for l in out if l.startswith("right: messages")], ["warn 1", "warn 4", "warn 6", "warn 6", "warn 4"])
+
+
 DEEP = "# Intro\n\n## Setup\n\n### Tools\n\n### Board\n\n## Use\n\nend\n"
 
 

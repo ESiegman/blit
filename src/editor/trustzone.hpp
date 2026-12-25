@@ -6,7 +6,7 @@
 // them as its import library had them when it was linked (absolute
 // symbols: a stale one calls where a veneer no longer is, and faults
 // with INVEP), where each image loads (no overlap; STM32's secure alias,
-// address bit 28, taken as the same memory), and the SAU's regions as a
+// address bit 26 of flash and bit 28 of SRAM, taken as the same memory), and the SAU's regions as a
 // CMSIS partition header sets them up (partition_<device>.h's
 // SAU_INIT_*): each veneer in a non-secure callable region, the
 // non-secure image in non-secure ones.

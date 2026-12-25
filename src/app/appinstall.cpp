@@ -157,6 +157,7 @@ void InstallFeature::done() {
                 ui.busy.erase(install_key(plan->key, plan->host));
                 return;
             }
+            ui.busy.insert(install_key(plan->key, plan->host));  // (let go of if this list was closed, and has been opened again)
             status_.notify("Installing " + plan->title + " on " + machine_name(plan->host) + "\xE2\x80\xA6");
             ++ui.pending;
             std::shared_ptr<InstallUi> keep = install_;
@@ -183,6 +184,9 @@ void InstallFeature::done() {
                 }
                 post_wake(Wake::kInstall);
             });
+        });
+        status_.choose_dropped([this, plan] {
+            if (install_) install_->busy.erase(install_key(plan->key, plan->host));
         });
         status_.find_ask_footer(footer);
     }

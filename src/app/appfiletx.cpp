@@ -283,15 +283,18 @@ bool App::files_step(bool back, bool quiet) {
             if (bytes.empty()) (void)db->exec("UPDATE file_tx SET undone = ? WHERE id = ?", {StateValue(back ? 1 : 0), StateValue(*row)});
             else (void)db->exec("UPDATE file_tx SET undone = ?, tx = ? WHERE id = ?", {StateValue(back ? 1 : 0), StateValue::blob(bytes), StateValue(*row)});  // (and where in the Trash its things are now)
         });
-    // (What went to the Trash where it is not known where: an older agent's,
-    // on another machine. It stays there, and that is said.)
+    // (What went to the Trash where it is not known where, as an older agent
+    // on another machine leaves it. It stays there, and that is said.)
     std::vector<std::string> kept_there;
+    bool here = false;  // (one of them on this machine)
     if (back)
         for (const FileStep& s : u.tx.steps)
-            if (s.kind == FileStep::kTrash && s.to.empty() && is_remote(s.path)) kept_there.push_back(std::string(base_name(s.path)));
+            if (s.kind == FileStep::kTrash && s.to.empty()) kept_there.push_back(std::string(base_name(s.path))), here = here || !is_remote(s.path);
     to.push_back(std::move(u));
     std::string stays;
-    if (!kept_there.empty())
+    if (here)
+        stays = " (" + files_said(kept_there) + (kept_there.size() == 1 ? " stays" : " stay") + " in the Trash: where in it is not known)";
+    else if (!kept_there.empty())
         stays = " (" + files_said(kept_there) + (kept_there.size() == 1 ? " stays" : " stay") + " in the Trash there: blit's agent on that machine is an older one, which did not say where it put " +
                 (kept_there.size() == 1 ? "it)" : "them)");
     if (!quiet) notify(std::string(back ? "Undone: " : "Redone: ") + said + stays, stays.empty() ? 0 : 1);

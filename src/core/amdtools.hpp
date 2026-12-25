@@ -1,0 +1,32 @@
+#pragma once
+// Where AMD's installer puts its FPGA tools (Vivado, Vitis, Vitis HLS), and
+// the newest version there of one: for what runs them when the PATH has not
+// got them (a shell over ssh has no settings64.sh sourced). One list, for
+// the Makefiles blit writes, the steps it runs and the tools it looks for.
+#include <initializer_list>
+#include <span>
+#include <string>
+#include <string_view>
+
+namespace blit {
+
+// The folders it is installed under ($HOME/Xilinx is one more).
+std::span<const std::string_view> amd_folders();
+
+// Every place a tool's file may be, as patterns for sh: FOLDER/VERSION/TOOL/
+// LEAF (2025.1 on) and FOLDER/TOOL/VERSION/LEAF (before), in each folder.
+std::string amd_patterns(std::initializer_list<std::string_view> tools, std::string_view leaf);
+
+// The sh commands that print where the newest one is, by its version as
+// numbers ("" with none). No ' and no # in them: they can go in sh -c '...'.
+std::string amd_newest(std::initializer_list<std::string_view> tools, std::string_view leaf);
+
+// The same for a Makefile's $(shell ...).
+std::string amd_newest_make(std::initializer_list<std::string_view> tools, std::string_view leaf);
+
+// Versions compared as numbers, part by part: 2024.2 before 2025.1, before
+// 2025.1.1 (<0, 0, >0); whether a name is a version at all.
+int amd_version_compare(std::string_view a, std::string_view b);
+bool amd_version(std::string_view name);
+
+}  // namespace blit
