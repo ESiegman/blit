@@ -26,6 +26,8 @@
 
 namespace blit {
 
+struct Svd;  // (svd.hpp)
+
 namespace json {
 class Value;
 }
@@ -64,7 +66,7 @@ struct FrameSpec {
     CrcKind crc;                 // (of 0 bits: none)
     bool crc_big = false;        // its byte order in the frame
     bool crc_with_start = false; // it covers the start bytes too (else from just after them)
-    u32 most = 1024;             // a frame longer than this is none (resynchronised)
+    u32 most = 1024;             // a frame longer than this is none (resynchronised); more by itself for fields that take more
 };
 
 // A decoder of .blit/serial.json's "decoders" object, by its name; false
@@ -170,7 +172,7 @@ std::string h7_ram(u64 addr);
 // ---- Linux permissions for probes and serial ports
 
 // The udev rules blit offers (ST-LINK, J-Link, CMSIS-DAP and the
-// Raspberry Pi Debug Probe, FTDI, Espressif's USB-Serial/JTAG, WCH and
+// Raspberry Pi Debug Probe, Black Magic Probe, FTDI, Espressif's USB-Serial/JTAG, WCH and
 // Silicon Labs' bridges), for /etc/udev/rules.d/60-blit-probes.rules:
 // the serial ports for `serial_group` (dialout; Arch's uucp), the USB
 // devices for plugdev where the machine has it (`plugdev`), and both kept
@@ -198,9 +200,14 @@ struct GpioRegs {
 };
 std::vector<std::string> gpio_lines(char port, const GpioRegs& r);
 // The GPIO ports' base addresses of an STM32 family, by its chip's name
-// (H7: 0x58020000 apart by 0x400; F4/F7/F2: 0x40020000; L4/G4/L5/U5/WB/G0's
-// on AHB2: 0x48000000); 0 none known. F1's are another layout: none.
+// (H7: 0x58020000 apart by 0x400; F4/F7/F2: 0x40020000; L4/G4/WB/WL/F0/F3:
+// 0x48000000; G0/C0/U0/L0: 0x50000000; U5/H5/L5: 0x42020000); 0 none known.
+// F1's are another layout: none.
 u64 gpio_base(std::string_view chip, char port);
+// Each port and where it is: from the board's SVD, for the peripherals named
+// for a GPIO port that have the layout above (ST's, and others' that took it
+// over under names of their own), else from the chip's name.
+std::map<char, u64> gpio_ports(const Svd* svd, std::string_view chip);
 
 // DWT's cycle counter (ARMv7-M, ARMv8-M): DEMCR's TRCENA, DWT_CTRL's
 // CYCCNTENA, DWT_CYCCNT.

@@ -1580,6 +1580,7 @@ struct App::Lent final : AppCore {
 #endif
     }
     bool tab_find(u64 id, Pane** in, size_t* at) override { return id && app.find_doc(id, in, at); }
+    void tab_go(u64 id) override { app.tab_go(id); }
     void clip_set(const std::string& text) override { app.clip_set(text); }
     std::string clip_get() override { return app.clip_get(); }
     void clip_put(const std::string& text) override { app.clip_put(text); }

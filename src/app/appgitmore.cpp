@@ -41,8 +41,6 @@ bool jujutsu_instead(GitAccess& repo, Status& status, const char* instead) {
     return true;
 }
 
-bool is_hash(std::string_view s) { return s.size() == 40 && std::ranges::all_of(s, [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; }); }
-
 }  // namespace
 
 // ---------------------------------------------------------------- the reflog
@@ -150,7 +148,7 @@ void GitMoreFeature::undo() {
             if (from == std::string::npos || to == std::string::npos || to < from + 12) return status_.notify("Cannot tell what to undo: " + what, 1);
             const std::string back = what.substr(from + 12, to - from - 12), there = what.substr(to + 4);
             if (!status_.confirm("Undo the change of branch to " + there + "? " + back + " is checked out again.", "Undo")) return;
-            if (is_hash(back)) repo_.git_act({"checkout", "--detach", back}, "Undo", {});
+            if (is_object_id(back)) repo_.git_act({"checkout", "--detach", back}, "Undo", {});
             else repo_.git_act({"checkout", back}, "Undo", {});
             return;
         }

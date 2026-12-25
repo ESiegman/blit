@@ -42,6 +42,7 @@
 #include "remote.hpp"
 #include "render.hpp"
 #include "serialtab.hpp"
+#include "termblocks.hpp"
 #include "termkeep.hpp"
 #include "termtabs.hpp"
 #include "tokens.hpp"
@@ -98,7 +99,11 @@ u64 App::term_open(const std::string& dir_given, const std::string& command, con
     s.idle_s = keep_idle_s(cfg_);
     s.env = command.empty() && !console ? terms().env(s.dir) : project_env(s.dir, 0).vars;  // (as it has come: asked now if it has not been, for the next)
     if (!command.empty() && !is_remote(s.dir)) s.path_after = known_tool_dirs();  // (a task's, a run's: the programs blit finds by itself found by it too)
-    if (!command.empty() && !console && !is_remote(s.dir)) s.secret_env = token_env(command);  // (wokwi-cli's, gh's token from the keychain: tokens.hpp)
+    if (!command.empty() && !console && !is_remote(s.dir)) {  // (wokwi-cli's, gh's token from the keychain: tokens.hpp)
+        std::string unread;
+        s.secret_env = token_env(command, &unread);
+        if (!unread.empty()) notify(unread, 1);
+    }
     if (!command.empty() && !console) tcl().warm(s.dir, command, &s.path_before, &s.env);  // (a Vivado build in the Tcl console's session: apptcl.cpp)
     // A shell in a project with a venv: activated once its own files have
     // been read (blit's shell integration, at its first prompt), as
@@ -194,6 +199,15 @@ u64 App::term_open_link(LinkSpec spec, const CrashOptions& crash, bool focus) {
     return term_put_monitor(std::move(v), title, focus);
 }
 
+void App::tab_go(u64 id) {
+    if (!find_doc(id) && find_doc_any(id)) dock_show(pane_);
+    Pane* in = nullptr;
+    size_t at = 0;
+    if (!find_doc(id, &in, &at)) return;
+    focus_pane(in);
+    tab_show(at);
+}
+
 // What the terminals have to say: their tabs draw again; a command's
 // problems, results and end go to the build, a monitor's news and crashes
 // to the bottom line and the Problems tab; one whose shell has ended goes
@@ -226,6 +240,27 @@ void App::term_sync() {
                 const std::string head = title.empty() ? d.title : title;
                 if (!front_ && cfg_.term_notify && notify_missing().empty()) system_say(head, body, d.id);  // (a click on it: this terminal)
                 else notify(body.empty() ? head : head + ": " + body);
+            }
+            // A terminal nobody looks at (behind another tab, in the hidden
+            // split, or blit behind another window): a command that ran long
+            // and has ended, else a bell, said the same way. (A build's own
+            // tab says how it went itself: build_ended.)
+            if (const bool behind = !front_ || k == panes_.size() || p->doc != &d || put_away(*p); behind && (n.done || n.bell)) {
+                std::string what;
+                int level = 0;
+                if (n.done && cfg_.term_notify_after > 0 && static_cast<double>(n.done->took_ns) >= cfg_.term_notify_after * 1e9) {
+                    std::string line = n.done->line.empty() ? std::string("A command") : text_cut(n.done->line.substr(0, n.done->line.find('\n')), 60);
+                    const bool bad = n.done->exit > 0;
+                    what = line + (bad ? " failed (exit " + std::to_string(n.done->exit) + ")" : std::string(" ended")) + " after " + term_took_text(n.done->took_ns);
+                    level = bad ? 1 : 0;
+                } else if (n.bell && cfg_.term_bell && TermTabs::bell_new(v)) {
+                    what = "the bell rang";
+                }
+                if (!what.empty()) {
+                    shown = true;
+                    if (!front_ && cfg_.term_notify && notify_missing().empty()) system_say(d.title, what, d.id);
+                    else notify_act(d.title + ": " + what, level, "Show it", [this, id = d.id] { tab_go(id); });
+                }
             }
             if (!n.printed.empty()) forwards().ports_printed(TermTabs::host(v), std::move(n.printed));  // (there: addresses its programs printed, offered)
             if (n.sanitizer)  // (a sanitizer's report in a shell's output: its stacks offered as problems)
@@ -812,6 +847,8 @@ void App::term_layout(FrameDesc& fd, bool drawer) {
         if (pane->doc && pane->doc->term && pane->floating == drawer)  // (the drawer's after everything under it: appdrawer.cpp)
             on_show.push_back({pane->doc->term.get(), pane->x0, pane->text_y, pane->x1 - pane->x0, pane->y1 - pane->text_y, pane.get() == pane_ && !find_open_ && !panel_has_keyboard() && front_, pane->font});
     if (pane_->doc && pane_->doc->term && !TermTabs::keep(*pane_->doc->term) && !TermTabs::follow(*pane_->doc->term)) term_last_ = pane_->doc->id;  // (where sent lines go)
+    if (front_)
+        for (const TermTabs::Placed& s : on_show) TermTabs::seen(*s.view);
     if (!on_show.empty()) terms().tabs().layout(on_show, fd);
     // (A screen held mid-change, synchronized output: drawn by then all the same.)
     if (const u64 held = on_show.empty() ? 0 : terms().tabs().held_until()) terms().guess_due(held);

@@ -202,6 +202,27 @@ int main() {
     check("str_lines, empty", joined(str_owned(str_lines(""))), "");
     check("str_lines, one empty line", joined(str_owned(str_lines("\n"))), "<>");
     check("str_whole_lines", joined(str_owned(str_whole_lines("a\n\nb\r\nc"))), "<a\n><\n><b\r\n><c>");
+    {
+        const auto wrapped = [&](std::string_view line, size_t most = 99) {
+            std::vector<std::string> out;
+            const bool whole = str_wrap(line, most, [](std::string_view s) {
+                size_t n = 0;  // (characters, a mark on one with it)
+                for (size_t i = 0; i < s.size(); ++i) n += (static_cast<u8>(s[i]) & 0xC0) != 0x80 && !(static_cast<u8>(s[i]) == 0xCC);
+                return n <= 10;
+            }, &out);
+            return joined(out) + (whole ? "" : "...");
+        };
+        check("str_wrap: at spaces", wrapped("one two three four"), "<one two><three four>");
+        check("str_wrap: nothing", wrapped(""), "<>");
+        check("str_wrap: a word too wide, from the line it starts on", wrapped("ab 0123456789abcdefghij yz"), "<ab 0123456><789abcdefg><hij yz>");
+        check("str_wrap: a path, at its slashes", wrapped("/home/me/projects/a"), "</home/me/><projects/a>");
+        check("str_wrap: a slash too near the start is no place", wrapped("/a/0123456789012"), "</a/0123456><789012>");
+        check("str_wrap: no space at all, between characters", wrapped("日本語日本語日本語日本語"), "<日本語日本語日本語日><本語>");
+        check("str_wrap: a mark stays on its letter", wrapped("012345678e\u0301xy"), "<012345678e\u0301><xy>");
+        check("str_wrap: after a full line", wrapped("0123456789 0123456789012"), "<0123456789><0123456789><012>");
+        check("str_wrap: cut short, and said", wrapped("one two three four five six", 2), "<one two><three four>...");
+        check("str_wrap: a long one is not slow", std::to_string(wrapped(std::string(200000, 'x')).size() > 99), "1");
+    }
     check("str_words", joined(str_owned(str_words("  a b\t\tc\r\n"))), "<a><b><c>");
     check("str_words, a set", joined(str_owned(str_words(",a b,,c", ","))), "<a b><c>");
     check("str_words, none", joined(str_owned(str_words(" \t"))), "");

@@ -24,8 +24,14 @@ struct JobSpec {
     std::string cwd;                // the folder to run it in; empty: this process's
     std::string input;              // what it reads from its standard input
     std::vector<std::string> env;   // "NAME=value", on top of this process's environment
+    // More of it, asked for on the job's own thread as it starts: what may
+    // have to be waited for (a token from the keychain), given up on once
+    // the job is stopped.
+    std::function<std::vector<std::string>(std::stop_token)> late_env;
     bool stream_out = false;        // report what it prints as it comes (kOut), and not all at once with kExit
     bool stream_err = false;
+    // (It has ended when the program itself has: what one it left in the
+    // background writes a moment later is not waited for.)
     // Given what happens, on the job's own thread, in place of the queue
     // take() reads (its exit last): for a reader that has a thread of its
     // own to be on (engine.cpp).

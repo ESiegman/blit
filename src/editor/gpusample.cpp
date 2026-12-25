@@ -1,10 +1,15 @@
 #include "gpusample.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
+#include <map>
 
+#include "csv.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -135,6 +140,151 @@ std::vector<GpuStat> read_gpu_sysfs(std::string_view text) {
         s.busy = busy;
         s.vram_used = used / (1024.0 * 1024.0), s.vram_total = total / (1024.0 * 1024.0);
         out.push_back(s);
+    }
+    return out;
+}
+
+bool read_nvidia_smi(std::string_view text, std::vector<GpuStat>* gpus, std::vector<GpuProc>* procs) {
+    gpus->clear(), procs->clear();
+    // (Each table by its header: "index, name, utilization.gpu [%], ...". A
+    // message before one, of a field this driver does not know, is passed over.)
+    std::vector<std::string> cols;
+    std::map<std::string, int> by_uuid;
+    for (size_t at = 0; at < text.size();) {
+        size_t nl = text.find('\n', at);
+        if (nl == std::string_view::npos) nl = text.size();
+        const std::string_view line = str_trim(text.substr(at, nl - at));
+        at = nl + 1;
+        if (line.starts_with("index, ") || line.starts_with("gpu_uuid, ")) {
+            cols.clear();
+            for (const std::string& f : csv_fields(line)) cols.emplace_back(str_trim(std::string_view(f).substr(0, f.find('['))));
+            continue;
+        }
+        if (cols.empty() || line.empty()) continue;
+        std::vector<std::string> f = csv_fields(line);
+        if (f.size() < cols.size()) continue;
+        // (A process's name may have commas, and is not quoted: it is asked for last.)
+        for (size_t i = cols.size(); i < f.size(); ++i) f[cols.size() - 1] += "," + f[i];
+        const auto get = [&](std::string_view name) {
+            const auto it = std::ranges::find(cols, name);
+            return it == cols.end() ? std::string() : std::string(str_trim(f[static_cast<size_t>(it - cols.begin())]));
+        };
+        const auto num = [&](std::string_view name) {  // ("[N/A]", "[Not Supported]": -1)
+            const std::string v = get(name);
+            char* end = nullptr;
+            const double d = std::strtod(v.c_str(), &end);
+            return end == v.c_str() ? -1.0 : d;
+        };
+        if (cols.front() == "index") {
+            const double index = num("index");
+            if (index < 0) continue;
+            GpuStat s;
+            s.maker = "nvidia";
+            s.gpu = static_cast<int>(index);
+            s.name = get("name");
+            s.busy = num("utilization.gpu"), s.mem_busy = num("utilization.memory");
+            s.vram_used = num("memory.used"), s.vram_total = num("memory.total");
+            s.power = num("power.draw");
+            s.temp_edge = num("temperature.gpu"), s.temp_mem = num("temperature.memory");
+            s.gfx_clock = num("clocks.current.graphics");
+            by_uuid[get("uuid")] = s.gpu;
+            gpus->push_back(std::move(s));
+        } else {
+            const auto of = by_uuid.find(get("gpu_uuid"));
+            const double pid = num("pid");
+            if (of == by_uuid.end() || pid <= 0) continue;
+            GpuProc p;
+            p.maker = "nvidia";
+            p.gpu = of->second;
+            p.pid = static_cast<i64>(pid);
+            p.name = get("process_name");
+            p.vram = std::max(0.0, num("used_gpu_memory")) * 1048576.0;
+            procs->push_back(std::move(p));
+        }
+    }
+    return !gpus->empty();
+}
+
+// ---------------------------------------------------------------- every maker's
+
+namespace {
+
+constexpr std::string_view kMakerMark = "@@blit-gpus ";  // (before each maker's answer: "@@blit-gpus nvidia")
+constexpr std::string_view kProcessMark = "\n@@blit-process\n";
+
+struct GpuMaker {
+    const char* id;
+    std::string (*look)(bool brief);  // the shell lines
+    void (*read)(std::string_view text, GpuLook* into);
+};
+
+std::string amd_look(bool brief) {
+    const std::string files = "echo blit-sysfs; " + gpu_sysfs_script();
+    if (brief) return files;
+    return "if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --json 2>/dev/null; echo; echo '@@blit-process'; amd-smi process --json 2>/dev/null; "
+           "else " + files + "fi\n";
+}
+
+void amd_read(std::string_view text, GpuLook* into) {
+    std::vector<GpuStat> gpus;
+    std::vector<GpuProc> procs;
+    const bool files = text.starts_with("blit-sysfs");
+    if (files) {
+        gpus = read_gpu_sysfs(text);
+    } else {
+        const size_t mark = text.find(kProcessMark);
+        read_amd_smi_metric(text.substr(0, mark), &gpus);
+        if (mark != std::string_view::npos) read_amd_smi_process(text.substr(mark + kProcessMark.size()), &procs);
+    }
+    if (!gpus.empty()) into->from.emplace_back(files ? "sysfs" : "amd-smi");
+    std::ranges::move(gpus, std::back_inserter(into->gpus));
+    std::ranges::move(procs, std::back_inserter(into->procs));
+}
+
+// (WSL has nvidia-smi in a folder of its own, which only a login shell's
+// PATH has. A driver too old for a field answers with none of them: asked
+// again without the newer ones.)
+std::string nvidia_look(bool brief) {
+    const std::string ask = " --format=csv,nounits 2>/dev/null";
+    const std::string least = "nvidia-smi --query-gpu=index,uuid,name,utilization.gpu,memory.used,memory.total" + ask;
+    std::string s = "PATH=\"$PATH:/usr/lib/wsl/lib\"; if command -v nvidia-smi >/dev/null 2>&1; then ";
+    if (brief) return s + least + "; fi\n";
+    return s + "nvidia-smi --query-gpu=index,uuid,name,utilization.gpu,utilization.memory,memory.used,memory.total,power.draw,temperature.gpu,temperature.memory,clocks.current.graphics" + ask + " || " + least +
+           "; nvidia-smi --query-compute-apps=gpu_uuid,pid,used_gpu_memory,process_name" + ask + "; fi\n";
+}
+
+void nvidia_read(std::string_view text, GpuLook* into) {
+    std::vector<GpuStat> gpus;
+    std::vector<GpuProc> procs;
+    if (!read_nvidia_smi(text, &gpus, &procs)) return;
+    into->from.emplace_back("nvidia-smi");
+    std::ranges::move(gpus, std::back_inserter(into->gpus));
+    std::ranges::move(procs, std::back_inserter(into->procs));
+}
+
+constexpr GpuMaker kMakers[] = {
+    {"amd", amd_look, amd_read},
+    {"nvidia", nvidia_look, nvidia_read},
+};
+
+}  // namespace
+
+std::string gpu_look_script(bool brief, const char* drm) {
+    std::string out;
+    for (const GpuMaker& m : kMakers) out += "echo; echo '" + std::string(kMakerMark) + m.id + "'\n" + m.look(brief);
+    if (drm && *drm)
+        for (size_t at; (at = out.find("/sys/class/drm")) != std::string::npos;) out.replace(at, 14, drm);
+    return out + "true\n";
+}
+
+GpuLook read_gpu_look(std::string_view text) {
+    GpuLook out;
+    for (const GpuMaker& m : kMakers) {
+        const std::string mark = "\n" + std::string(kMakerMark) + m.id + "\n";
+        const size_t at = text.find(mark);
+        if (at == std::string_view::npos) continue;
+        const std::string_view rest = text.substr(at + mark.size());
+        m.read(rest.substr(0, rest.find("\n" + std::string(kMakerMark))), &out);
     }
     return out;
 }

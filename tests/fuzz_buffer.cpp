@@ -68,6 +68,7 @@
 #include "tests.hpp"
 #include "font.hpp"
 #include "git.hpp"
+#include "gitpanel.hpp"
 #include "profile.hpp"
 #include "protocol.hpp"
 #include "remote.hpp"
@@ -5116,6 +5117,10 @@ void script_test() {
     check(keys("a\nb")[1].kind == MapKey::kEnter && keys("<").size() == 1 && keys("<>").size() == 2, "a line break, a < alone");
     std::string err;
     std::vector<MapKey> bad;
+    {
+        std::vector<MapKey> cr;
+        check(parse_keys("\r\n", "\\", &cr) && cr.size() == 2 && cr[0].kind == MapKey::kEnter && !cr[0].ch && cr[1].kind == MapKey::kEnter, "a carriage return is Enter, as a line feed is");
+    }
     check(!parse_keys("<Nope>", "\\", &bad, &err) && err.find("<Nope>") != std::string::npos && !parse_keys("<C-F99>", "\\", &bad), "a name that is no key's");
     for (const char* n : {"<C-x><C-o>", "<D-S-k>", "<M-Left>", "gc<Space>", "<F5>x", "\xC3\xA9t\xC3\xA9"}) check(keys(key_notation(keys(n))) == keys(n), "notation there and back");
     // Mappings.
@@ -6024,6 +6029,33 @@ void remote_test() {
 #else
     const std::string bin = home + "/.local/share/Trash/files";
 #endif
+    // A file there copied to another name there: by the agent, and by an
+    // older one's way; over no read-only file.
+    {
+        const std::string at = "ssh://box" + work;
+        const std::string text(5u << 20, 'c');
+        check(r->write(work + "/large", text, &err) && r->copies_there(), "remote: a file to copy");
+        check(fs_copy(at + "/large", at + "/copied", &err, {}) && r->read(work + "/copied", 8 << 20, &got) == 0 && got == text, "remote: a copy on one machine");
+        check(fs_copy(work + "/large", at + "/sent", &err, {}) && r->read(work + "/sent", 8 << 20, &got) == 0 && got == text, "remote: a copy from here");
+        std::stop_source stop;
+        stop.request_stop();
+        check(!fs_copy(at + "/large", at + "/stopped", &err, stop.get_token()) && r->stat(work + "/stopped", &st) && st.kind == 0, "remote: a copy stopped");
+        chmod((work + "/copied").c_str(), 0444);
+        for (const std::string& from : {at + "/sent", work + "/sent"}) {
+            err.clear();
+            check(!fs_copy(from, at + "/copied", &err, {}) && err.ends_with("it is read-only"), ("remote: a copy over a read-only file (" + err + ")").c_str());
+        }
+        for (const char* f : {"/large", "/copied", "/sent"}) unlink((work + f).c_str());
+    }
+    // A command there that takes too long: nothing is kept here for it.
+    {
+        auto open_here = [] { return fs_list("/dev/fd").size(); };
+        (void)fs_run("ssh://box" + work, "true", &got);
+        const size_t before = open_here();
+        for (int i = 0; i < 3; ++i) check(!fs_run("ssh://box" + work, "sleep 20", &got, 300), "remote: a command out of time");
+        for (int i = 0; i < 3; ++i) check(!fs_run("ssh://box" + work, "sleep 20", &got, 300, std::stop_source().get_token()), "remote: one that may be stopped, too");
+        check(open_here() <= before, "remote: no pipe kept for a command that ran out of time");
+    }
     check(r->trash(work + "/src/deep/d.txt", &err) && r->stat(work + "/src/deep/d.txt", &st) && st.kind == 0 &&
               r->stat(bin + "/d.txt", &st) && st.kind == 1,
           "remote: into the trash");
@@ -8858,6 +8890,23 @@ void git_test(int seeds) {
         const std::vector<GitRef> refs = refs_of("HEAD -> main, origin/main, origin/HEAD, tag: v1, feature/x");
         check(refs.size() == 4 && refs[0].name == "main" && refs[0].head && refs[1].remote && refs[2].tag && refs[2].name == "v1" && refs[3].remote,
               "refs_of: HEAD's branch, the server's (its HEAD left out), a tag");
+        const std::vector<GitRef> detached = refs_of("HEAD, origin/main");
+        check(detached.size() == 2 && detached[0].name == "HEAD" && detached[0].head && detached[1].remote, "refs_of: HEAD with no branch checked out is where you are, not a branch");
+        // The repository of GitHub's a remote is, and what is only like one.
+        for (const auto& [url, want] : std::initializer_list<std::pair<const char*, const char*>>{
+                 {"https://github.com/o/r.git", "o/r"}, {"https://someone@github.com/o/r/", "o/r"}, {"git@github.com:o/r.git", "o/r"}, {"ssh://git@github.com/o/r", "o/r"},
+                 {"ssh://git@ssh.github.com:443/o/r.git", "o/r"}, {"https://GitHub.com/O/r", "O/r"}, {"https://github.com:443/o/r", "o/r"},
+                 {"https://git.example/mirrors/github.com/o/r", ""}, {"https://github.com.example/o/r", ""}, {"git@notgithub.com:o/r.git", ""},
+                 {"https://github.com/o", ""}, {"https://github.com/o/r/tree", ""}, {"/srv/github.com/o/r", ""}, {"", ""}})
+            check(github_repo(url) == want, (std::string("github_repo: ") + url).c_str());
+        // Which files a merge stopped at, whatever kind of conflict each is.
+        using gitui::why_failed;
+        const std::string how = " (Enter on one under Conflicts merges it)";
+        check(why_failed("Auto-merging a in b.txt\nCONFLICT (content): Merge conflict in a in b.txt\nAutomatic merge failed; fix conflicts and then commit the result.\n") == "1 conflict: a in b.txt" + how,
+              "why_failed: a file both changed");
+        check(why_failed("CONFLICT (modify/delete): src/x.c deleted in side and modified in HEAD.  Version HEAD of src/x.c left in tree.\n") == "1 conflict: src/x.c" + how, "why_failed: a file one side deleted");
+        check(why_failed("Rebasing (1/2)\rCONFLICT (rename/delete): old.c renamed to new.c in side, but deleted in HEAD.\nCONFLICT (content): Merge conflict in y\n") == "2 conflicts: old.c, y" + how, "why_failed: a file renamed and deleted");
+        check(why_failed("CONFLICT (file/directory): directory in the way of d from HEAD; moving it to d~HEAD instead.\n") == "1 conflict" + how, "why_failed: one that names no file so is counted");
         // The lanes of a graph, as text.
         auto lanes = [](std::vector<std::pair<std::string, std::vector<std::string>>> commits) {
             std::vector<GitCommit> made;
@@ -8874,6 +8923,8 @@ void git_test(int seeds) {
         };
         check(lanes({{"m", {"a", "b", "c"}}, {"a", {"r"}}, {"b", {"r"}}, {"c", {"r"}}, {"r", {}}}) == "●─╮─╮/● │ │/│ ● │/│ │ ●/●─╯─╯/", "graph: an octopus merge, and the branches meeting");
         check(lanes({{"t1", {"r"}}, {"t2", {"z"}}, {"t3", {"r"}}, {"r", {}}, {"z", {}}}) == "●/│ ●/│ │ ●/●─┼─╯/  ●/", "graph: a lane passing under a branch that meets");
+        // (c: a lane that waited for it ends, and its second parent starts a lane beside that one, not in it.)
+        check(lanes({{"x", {"c"}}, {"y", {"c"}}, {"c", {"p", "q"}}, {"q", {"p"}}, {"p", {}}}) == "●/│ ●/●─╯─╮/│   ●/●───╯/", "graph: a merge where another lane ends");
         check(lanes({{"a", {"b"}}, {"b", {}}}) == "●/●/" && lanes({}).empty(), "graph: one line");
         // Three ways: changes one side made taken; the same change by both once; a conflict open between markers, then taken.
         {
@@ -8940,6 +8991,25 @@ void git_test(int seeds) {
         check(blame.lines[0] == 0 && blame.lines[1] == 0 && blame.lines[2] == 1 && blame.commits[0].author == "Ada" && blame.commits[0].time == 1700000000 &&
                   blame.commits[0].summary == "First" && blame.commits[1].time == 0,
               "blame: who and when, and a line not committed yet");
+        // (A repository of SHA-256 ids, 64 digits; and what each commit's version came from.)
+        const std::string sha256(64, 'b'), was(64, 'c');
+        GitBlame wide;
+        check(parse_blame(sha256 + " 7 1 1\nauthor Bo\nsummary Wide\nprevious " + was + " old name.c\nfilename f\n\tline\n", &wide) && wide.commits.size() == 1 && wide.commits[0].hash == sha256 &&
+                  wide.commits[0].previous == was && wide.commits[0].previous_path == "old name.c" && wide.orig == std::vector<u32>{7},
+              "blame: SHA-256 ids");
+        check(parse_blame(a + " 1 1 1\nprevious " + zero + " x y.c\nfilename f\n\tline\n", &blame) && blame.commits[0].previous == zero && blame.commits[0].previous_path == "x y.c", "blame: what a commit's version came from");
+        check(is_object_id(a) && is_object_id(sha256) && !is_object_id(a + "a") && !is_object_id(std::string(40, 'g')), "is_object_id");
+        // Three versions of a file in Latin-1: merged as the text they are, and which encoding to write it back in.
+        {
+            std::string file = "<<<<<<< a\nd\xE9j\xE0\n=======\n\xE9t\xE9\n>>>>>>> b\n", yours = "d\xE9j\xE0\n", theirs = "\xE9t\xE9\n", base = "x\n";
+            check(merge_as_text(&file, {&yours, &theirs, &base}) == static_cast<u8>(Encoding::kLatin1) && yours == "d\xC3\xA9j\xC3\xA0\n" && theirs == "\xC3\xA9t\xC3\xA9\n" && base == "x\n" &&
+                      file.find("\xC3\xA9t\xC3\xA9") != std::string::npos,
+                  "merge: versions in Latin-1 as text");
+            std::string ascii = "x\n", one = "x\n", other = "\xE9\n";
+            check(merge_as_text(&ascii, {&one, &other}) == static_cast<u8>(Encoding::kLatin1) && other == "\xC3\xA9\n", "merge: an ASCII file, one version in Latin-1");
+            std::string plain = "\xC3\xA9\n", same = plain;
+            check(merge_as_text(&plain, {&same}) == 0 && same == "\xC3\xA9\n", "merge: UTF-8 as it is");
+        }
     }
     // Lines: the same text in one piece and cut anywhere gives the same numbers.
     {
@@ -9545,6 +9615,8 @@ void git_test(int seeds) {
                                                "-c", "credential.helper=", "-c", "credential.helper=store", "-c", "core.sshcommand=ssh",
                                                "-c", "diff.x.textconv=", "-c", "core.pager=less", "-c", "filter.x.process="};
         check(w == want, "git guard: the folder's own settings that run programs set back, the user's own kept");
+        const std::vector<std::string> helper = git_guard_words(git_guard_settings("local\0remote.origin.vcs\nevil\0local\0remote.origin.url\nhttps://x.example/r\0"s));
+        check(helper.size() == 8 && helper.back() == "remote.origin.vcs=", "git guard: the program a remote is fetched with set back too");
         // (A key with a '=' in it, as a URL's may have, whole.)
         std::vector<std::string> env;
         const std::vector<std::string> eq = git_guard_words(git_guard_settings("local\0credential.https://x.example/?a=b.helper\n!evil\0"s), &env);

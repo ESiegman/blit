@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <type_traits>
@@ -272,7 +273,7 @@ bool as_number(std::string_view v, double* out) {
     if (s.empty()) return false;
     char* end = nullptr;
     *out = std::strtod(s.c_str(), &end);
-    return end && *end == '\0';
+    return end && *end == '\0' && !std::isnan(*out);  // (0/0 in an init.lua: no number, and in no range)
 }
 
 bool as_bool(std::string_view v, bool* out) {
@@ -330,6 +331,7 @@ const Plain kPlain[] = {
     {"perf.hud", &Config::perf_hud},
     {"terminal.shell_integration", &Config::term_integration},
     {"terminal.notify", &Config::term_notify},
+    {"terminal.bell", &Config::term_bell},
     {"terminal.command_times", &Config::term_command_times},
     {"terminal.keep", &Config::term_keep},
     {"paths.auto", &Config::path_auto},
@@ -392,6 +394,7 @@ const Plain kPlain[] = {
     {"terminal.split_height", &Config::term_split_height, 0.1, 500},
     {"notebook.keep_idle", &Config::notebook_keep_idle, 0, 8760},
     {"terminal.keep_idle", &Config::term_keep_idle, 0, 8760},
+    {"terminal.notify_after", &Config::term_notify_after, 0, 86400},
     {"flash.rated_erases", &Config::flash_rated_erases, 100, 10'000'000},
     {"farm.coordinator", &Config::farm_coordinator},
     {"farm.lease_minutes", &Config::farm_lease_minutes, 1, 100'000},

@@ -18,6 +18,7 @@
 #include "isa.hpp"
 #include "json.hpp"
 #include "match.hpp"
+#include "nsysfind.hpp"
 
 namespace blit {
 
@@ -741,13 +742,32 @@ std::vector<std::string> gpu_project_vars(const std::string& rocm, const std::st
     return v;
 }
 
-std::vector<std::string> gpu_visible_vars(const std::string& ids) {
+bool read_gpu_choice(std::string_view typed, GpuChoice* out, std::string* why) {
+    std::string s(typed);
+    std::erase(s, ' ');
+    GpuChoice c;
+    c.ids = s;
+    if (const size_t colon = s.find(':'); colon != std::string::npos) c.maker = s.substr(0, colon), c.ids = s.substr(colon + 1);
+    if ((c.maker != "amd" && c.maker != "nvidia") || !std::ranges::all_of(c.ids, [](char ch) { return (ch >= '0' && ch <= '9') || ch == ','; }))
+        return *why = "\"" + s + "\": the GPUs' numbers, with commas between (nvidia: before NVIDIA's)", false;
+    *out = std::move(c);
+    return true;
+}
+
+std::string gpu_choice_text(const std::string& maker, const std::string& ids) { return ids.empty() || maker == "amd" ? ids : maker + ":" + ids; }
+
+std::vector<std::string> gpu_visible_vars(const std::string& chosen) {
+    GpuChoice c;
+    std::string why;
+    if (!read_gpu_choice(chosen, &c, &why) || c.ids.empty()) return {};
+    const std::string& ids = c.ids;
+    if (c.maker == "nvidia") return {"CUDA_DEVICE_ORDER=PCI_BUS_ID", "CUDA_VISIBLE_DEVICES=" + ids};
     int n = 0;
     for (size_t at = 0; at <= ids.size();) {
-        size_t c = ids.find(',', at);
-        if (c == std::string::npos) c = ids.size();
-        if (!trim(std::string_view(ids).substr(at, c - at)).empty()) ++n;
-        at = c + 1;
+        size_t comma = ids.find(',', at);
+        if (comma == std::string::npos) comma = ids.size();
+        if (!trim(std::string_view(ids).substr(at, comma - at)).empty()) ++n;
+        at = comma + 1;
     }
     std::string seen;
     for (int i = 0; i < n; ++i) seen += (i ? "," : "") + std::to_string(i);
@@ -1161,57 +1181,155 @@ std::string sweep_command(const Sweep& s, const std::vector<std::string>& point)
     return c;
 }
 
-std::string sweep_kernels_command(const std::string& command) {
-    const std::string q = sh_quote(command);
-    return "blit_t=$(mktemp -d) || exit 1; PATH=\"$PATH:${ROCM_PATH:-/opt/rocm}/bin\" rocprofv3 --kernel-trace --output-format csv -d \"$blit_t\" -o k -- sh -c " + q +
-           "; blit_s=$?; printf '@@blit-sweep-kernels@@\\n'; find \"$blit_t\" -name '*kernel_trace.csv' -exec cat {} +; rm -rf \"$blit_t\"; exit $blit_s";
+// ---------------------------------------------------------------- a sweep's kernels traced
+
+namespace {
+
+// A tool's CSV, a record at a time, each field found by its column's name (a
+// unit after it left out: "Duration (ns)"). A header is a line that has
+// `named` among its fields; what comes before one is the tool's own words.
+template <typename Fn>
+void each_record(std::string_view csv, std::string_view named, Fn&& fn) {
+    std::map<std::string, size_t> col;
+    each_line(csv, [&](std::string_view line) {
+        if (line.empty() || line == "\r") return;
+        const std::vector<std::string> f = csv_fields(line);
+        if (std::ranges::find(f, named) != f.end()) {
+            col.clear();
+            for (size_t i = 0; i < f.size(); ++i) col[f[i].substr(0, f[i].find(" ("))] = i;
+            return;
+        }
+        if (col.empty()) return;
+        fn([&](const char* name) -> std::string {
+            const auto it = col.find(name);
+            return it != col.end() && it->second < f.size() ? f[it->second] : std::string();
+        });
+    });
 }
 
+int count_of(const std::string& s) { return s.empty() ? -1 : std::atoi(s.c_str()); }
+u64 ns_of(const std::string& s) { return std::strtoull(s.c_str(), nullptr, 10); }
+// (x by y by z, -1 where x is not known)
+int volume_of(int x, int y, int z) { return x > 0 ? x * std::max(1, y) * std::max(1, z) : -1; }
+
+// A dispatch counted to its kernel: `of` says what the kernel's counts are, once.
+template <typename Fn>
+void add_dispatch(std::map<std::string, std::pair<u64, SweepKernel>>* by, const std::string& name, u64 ns, Fn&& of) {
+    auto& [total, k] = (*by)[name];
+    if (!k.dispatches++) k.name = name, of(k);
+    total += ns;
+}
+
+using SweepKernels = std::map<std::string, std::pair<u64, SweepKernel>>;  // by name: its time in ns, and the rest
+
+void rocprof_kernels(std::string_view csv, SweepKernels* by) {
+    each_record(csv, "Kind", [&](const auto& get) {
+        const std::string name = get("Kernel_Name");
+        if (name.empty()) return;
+        const u64 t0 = ns_of(get("Start_Timestamp")), t1 = ns_of(get("End_Timestamp"));
+        add_dispatch(by, name, t1 > t0 ? t1 - t0 : 0, [&](SweepKernel& k) {
+            k.vgprs = count_of(get("VGPR_Count")), k.agprs = count_of(get("Accum_VGPR_Count")), k.sgprs = count_of(get("SGPR_Count"));
+            k.lds = count_of(get("LDS_Block_Size")), k.scratch = count_of(get("Scratch_Size"));
+            k.group = volume_of(count_of(get("Workgroup_Size_X")), count_of(get("Workgroup_Size_Y")), count_of(get("Workgroup_Size_Z")));
+        });
+    });
+}
+
+// (nsys's cuda_gpu_trace has the copies too: a kernel is what has a grid.)
+void nsys_kernels(std::string_view csv, SweepKernels* by) {
+    each_record(csv, "CorrId", [&](const auto& get) {
+        const std::string name = get("Name");
+        if (name.empty() || count_of(get("GrdX")) <= 0) return;
+        add_dispatch(by, name, ns_of(get("Duration")), [&](SweepKernel& k) {
+            k.registers = count_of(get("Reg/Trd"));
+            const int fixed = count_of(get("StcSMem")), asked = count_of(get("DymSMem"));
+            if (fixed >= 0 || asked >= 0) k.shared = std::max(0, fixed) + std::max(0, asked);
+            k.group = volume_of(count_of(get("BlkX")), count_of(get("BlkY")), count_of(get("BlkZ")));
+        });
+    });
+}
+
+constexpr SweepColumn kAmdColumns[] = {
+    {"vgprs", "VGPR", 6, &SweepKernel::vgprs},      {"agprs", nullptr, 0, &SweepKernel::agprs},
+    {"sgprs", "SGPR", 6, &SweepKernel::sgprs},      {"lds", "LDS", 7, &SweepKernel::lds},
+    {"scratch", nullptr, 0, &SweepKernel::scratch}, {"workgroup", "group", 7, &SweepKernel::group},
+    {"occupancy", "occupancy", 26, nullptr},
+};
+constexpr SweepColumn kNvidiaColumns[] = {
+    {"registers", "registers", 11, &SweepKernel::registers},
+    {"shared", "shared", 9, &SweepKernel::shared},
+    {"block", "block", 7, &SweepKernel::group},
+};
+
+// A maker's tool: the sh lines that set $blit_have where it is there, and
+// those that run "$blit_run" under it in the folder $blit_t, print its table
+// after the mark and leave the run's exit status in blit_s.
+struct SweepTracer {
+    const char* maker;
+    const char* tool;
+    const char* find;
+    const char* run;
+    void (*read)(std::string_view csv, SweepKernels* by);
+    std::span<const SweepColumn> columns;
+};
+const SweepTracer kTracers[] = {
+    {"amd", "rocprofv3", "PATH=\"$PATH:${ROCM_PATH:-/opt/rocm}/bin\"; command -v rocprofv3 >/dev/null 2>&1 && blit_have=1\n",
+     "rocprofv3 --kernel-trace --output-format csv -d \"$blit_t\" -o k -- sh -c \"$blit_run\"; blit_s=$?\n"
+     "printf '@@blit-sweep-kernels@@ amd\\n'; find \"$blit_t\" -name '*kernel_trace.csv' -exec cat {} +\n",
+     rocprof_kernels, kAmdColumns},
+    // (What nsys says on its way is not the program's: the program's output
+    // goes by files, and its exit status too, which nsys may put its own for.)
+    {"nvidia", "nsys", "[ -n \"$nsys\" ] && blit_have=1\n",
+     "\"$nsys\" profile --trace=cuda --sample=none --cpuctxsw=none --force-overwrite=true -o \"$blit_t/k\" "
+     "sh -c 'sh -c \"$1\" >\"$2/out\" 2>\"$2/err\"; echo $? >\"$2/status\"' sh \"$blit_run\" \"$blit_t\" >\"$blit_t/log\" 2>&1; blit_s=$?\n"
+     "if [ -s \"$blit_t/status\" ]; then read -r blit_s <\"$blit_t/status\"; cat \"$blit_t/out\"; cat \"$blit_t/err\" >&2; else cat \"$blit_t/log\" >&2; fi\n"
+     "printf '@@blit-sweep-kernels@@ nvidia\\n'\n"
+     "for blit_k in \"$blit_t\"/k.nsys-rep \"$blit_t\"/k.qdrep; do [ -s \"$blit_k\" ] && \"$nsys\" stats --report cuda_gpu_trace --format csv --output - \"$blit_k\" 2>/dev/null; done\n",
+     nsys_kernels, kNvidiaColumns},
+};
+
+const SweepTracer& tracer_of(std::string_view maker) {
+    for (const SweepTracer& t : kTracers)
+        if (maker == t.maker) return t;
+    return kTracers[0];
+}
+
+}  // namespace
+
+std::span<const SweepColumn> sweep_columns(std::string_view maker) { return tracer_of(maker).columns; }
+
+std::string sweep_maker(const std::vector<SweepRow>& rows) {
+    for (const SweepRow& r : rows)
+        if (!r.kernel.maker.empty()) return r.kernel.maker;
+    return kTracers[0].maker;
+}
+
+std::string sweep_kernels_command(const std::string& command, const std::string& maker) {
+    std::vector<const SweepTracer*> order;
+    for (const SweepTracer& t : kTracers) order.insert(maker == t.maker ? order.begin() : order.end(), &t);
+    std::string s = "blit_run=" + sh_quote(command) + "\nblit_t=$(mktemp -d) || exit 1\ntrap 'rm -rf \"$blit_t\"' EXIT\nblit_have=\n" + kFindNsys;
+    std::string tools;
+    for (const SweepTracer* t : order) {
+        s += std::string("if [ -z \"$blit_have\" ]; then\n") + t->find + "if [ -n \"$blit_have\" ]; then\n" + t->run + "fi\nfi\n";
+        tools += (tools.empty() ? "" : " nor ") + std::string(t->tool);
+    }
+    return s + "[ -n \"$blit_have\" ] || { echo 'Neither " + tools + " is there to trace the kernels' >&2; exit 127; }\nexit $blit_s";
+}
 
 std::string sweep_kernels_read(std::string_view output, const GpuArch* arch, SweepKernel* out) {
     const size_t mark = output.find(kSweepKernelsMark);
     if (mark == std::string_view::npos) return std::string(output);
     const std::string said(output.substr(0, mark));
     std::string_view csv = output.substr(mark + std::strlen(kSweepKernelsMark));
-    std::map<std::string, size_t> col;
-    struct K {
-        u64 n = 0;
-        u64 ns = 0;
-        std::vector<std::string> row;
-    };
-    std::map<std::string, K> by;
-    for (size_t at = 0; at < csv.size();) {
-        size_t nl = csv.find('\n', at);
-        if (nl == std::string_view::npos) nl = csv.size();
-        const std::string_view line = csv.substr(at, nl - at);
-        at = nl + 1;
-        if (line.empty() || line == "\r") continue;
-        std::vector<std::string> f = csv_fields(line);
-        if (!f.empty() && f[0] == "Kind") {  // (a header: each file's, found by its names)
-            col.clear();
-            for (size_t i = 0; i < f.size(); ++i) col[f[i]] = i;
-            continue;
-        }
-        const auto get = [&](const char* name) -> std::string { const auto it = col.find(name); return it != col.end() && it->second < f.size() ? f[it->second] : std::string(); };
-        const std::string name = get("Kernel_Name");
-        if (name.empty()) continue;
-        const u64 t0 = std::strtoull(get("Start_Timestamp").c_str(), nullptr, 10), t1 = std::strtoull(get("End_Timestamp").c_str(), nullptr, 10);
-        K& k = by[name];
-        ++k.n;
-        k.ns += t1 > t0 ? t1 - t0 : 0;
-        if (k.row.empty()) {
-            for (const char* c : {"VGPR_Count", "Accum_VGPR_Count", "SGPR_Count", "LDS_Block_Size", "Scratch_Size", "Workgroup_Size_X", "Workgroup_Size_Y", "Workgroup_Size_Z"}) k.row.push_back(get(c));
-        }
-    }
-    const auto best = std::ranges::max_element(by, [](const auto& a, const auto& b) { return a.second.ns < b.second.ns; });
+    const size_t nl = std::min(csv.find('\n'), csv.size());
+    const SweepTracer& t = tracer_of(trim(csv.substr(0, nl)));
+    SweepKernels by;
+    t.read(csv.substr(nl), &by);
+    const auto best = std::ranges::max_element(by, [](const auto& a, const auto& b) { return a.second.first < b.second.first; });
     if (best == by.end()) return said;
-    SweepKernel k;
-    k.name = best->first;
-    k.dispatches = best->second.n;
-    k.gpu_ms = static_cast<double>(best->second.ns) / 1e6;
-    const auto num = [&](size_t i) { return i < best->second.row.size() && !best->second.row[i].empty() ? std::atoi(best->second.row[i].c_str()) : -1; };
-    k.vgprs = num(0), k.agprs = num(1), k.sgprs = num(2), k.lds = num(3), k.scratch = num(4);
-    if (num(5) > 0) k.group = std::max(1, num(5)) * std::max(1, num(6)) * std::max(1, num(7));
+    SweepKernel k = std::move(best->second.second);
+    k.maker = t.maker;
+    k.gpu_ms = static_cast<double>(best->second.first) / 1e6;
     if (arch && k.vgprs >= 0 && k.group > 0) {
         const Occupancy o = occupancy(*arch, k.vgprs, std::max(0, k.agprs), std::max(0, k.sgprs), std::max(0, k.lds), k.group, 0);
         char b[64];
@@ -1247,7 +1365,11 @@ std::string sweep_csv(const Sweep& s, const std::vector<SweepRow>& rows, bool me
     for (const auto& p : s.params) out += csv_field(p.first) + ",";
     out += "seconds";
     if (metric) out += ",metric";
-    if (kernels) out += ",kernel,dispatches,gpu_ms,vgprs,agprs,sgprs,lds,scratch,workgroup,occupancy";
+    const std::span<const SweepColumn> cols = sweep_columns(sweep_maker(rows));
+    if (kernels) {
+        out += ",kernel,dispatches,gpu_ms";
+        for (const SweepColumn& c : cols) out += std::string(",") + c.csv;
+    }
     out += ",status\n";
     char b[32];
     for (const SweepRow& r : rows) {
@@ -1257,9 +1379,9 @@ std::string sweep_csv(const Sweep& s, const std::vector<SweepRow>& rows, bool me
         if (metric) out += "," + csv_field(r.metric);
         if (kernels) {
             const SweepKernel& k = r.kernel;
-            auto n = [](int v) { return v < 0 ? std::string() : std::to_string(v); };
             std::snprintf(b, sizeof b, "%.4f", k.gpu_ms);
-            out += "," + csv_field(k.name) + "," + (k.name.empty() ? std::string() : std::to_string(k.dispatches)) + "," + (k.name.empty() ? std::string() : std::string(b)) + "," + n(k.vgprs) + "," + n(k.agprs) + "," + n(k.sgprs) + "," + n(k.lds) + "," + n(k.scratch) + "," + n(k.group) + "," + csv_field(k.occupancy);
+            out += "," + csv_field(k.name) + "," + (k.name.empty() ? std::string() : std::to_string(k.dispatches)) + "," + (k.name.empty() ? std::string() : std::string(b));
+            for (const SweepColumn& c : cols) out += "," + (c.count ? k.*c.count < 0 ? std::string() : std::to_string(k.*c.count) : csv_field(k.occupancy));
         }
         out += "," + std::to_string(r.status) + "\n";
     }

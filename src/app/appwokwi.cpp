@@ -24,7 +24,9 @@ bool WokwiFeature::ready(std::string* root) {
         status_.notify("wokwi.toml names no firmware or elf in its [wokwi] section", 1);
         return false;
     }
-    if (const TokenKind* t = token_by_id("wokwi"); !t || !token_available(*t)) {
+    std::string unread;
+    if (const TokenKind* t = token_by_id("wokwi"); !t || !token_available(*t, &unread)) {
+        if (!unread.empty()) return status_.notify("WOKWI_CLI_TOKEN could not be read: " + unread, 1), false;
         status_.notify("WOKWI_CLI_TOKEN is not set: wokwi-cli runs the simulation on Wokwi's servers with a token from its CI dashboard (wokwi.com/dashboard/ci); "
                        "keep it with Keep a token in the keychain",
                        1);

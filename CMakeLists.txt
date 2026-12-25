@@ -580,6 +580,10 @@ if(BLIT_DEV)
   add_executable(blit_cellpins_test tests/cellpins_test.cpp src/editor/cellpins.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_cellpins_test PRIVATE blit_core blit_microtex)
   add_test(NAME cellpins COMMAND blit_cellpins_test)
+  # A kernel that ends by itself: said before it is seen to have ended (tests/kernelend_test.cpp).
+  add_executable(blit_kernelend_test tests/kernelend_test.cpp src/editor/kernel.cpp src/editor/kerneldatapy.cpp src/editor/kerneldatar.cpp src/editor/kernelsql.cpp src/editor/sqltext.cpp src/editor/celltalk.cpp src/editor/childlink.cpp)
+  target_link_libraries(blit_kernelend_test PRIVATE blit_core)
+  add_test(NAME kernelend COMMAND blit_kernelend_test)
   # A shell that runs a note's cells: what is written to it and read back, with each shell there is here (tests/shellkernel_test.cpp).
   add_executable(blit_shellkernel_test tests/shellkernel_test.cpp src/editor/shellkernel.cpp src/editor/celltalk.cpp)
   target_link_libraries(blit_shellkernel_test PRIVATE blit_core)
@@ -1249,6 +1253,10 @@ if(BLIT_DEV)
   add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp)
   target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)
   add_test(NAME pyimportgraph COMMAND blit_pyimportgraph_test)
+  # A Python module renamed: the imports and uses of it elsewhere (tests/pyimports_test.cpp).
+  add_executable(blit_pyimports_test tests/pyimports_test.cpp src/editor/pyimports.cpp)
+  target_link_libraries(blit_pyimports_test PRIVATE blit_core)
+  add_test(NAME pyimports COMMAND blit_pyimports_test)
   # A regular expression tried with Python's re (tests/regextest_test.cpp).
   add_executable(blit_regextest_test tests/regextest_test.cpp src/editor/regextest.cpp)
   target_link_libraries(blit_regextest_test PRIVATE blit_core)
@@ -1412,6 +1420,10 @@ if(BLIT_DEV)
   add_executable(blit_proflanes_test tests/proflanes_test.cpp src/editor/proflanes.cpp)
   target_link_libraries(blit_proflanes_test PRIVATE blit_core)
   add_test(NAME proflanes COMMAND blit_proflanes_test)
+  # A profile written as speedscope's JSON and as collapsed stacks (tests/profwrite_test.cpp).
+  add_executable(blit_profwrite_test tests/profwrite_test.cpp src/editor/profwrite.cpp)
+  target_link_libraries(blit_profwrite_test PRIVATE blit_core)
+  add_test(NAME profwrite COMMAND blit_profwrite_test)
   # What keeps a live tab up to date (tests/livelook_test.cpp).
   add_executable(blit_livelook_test tests/livelook_test.cpp src/editor/livelook.cpp)
   target_link_libraries(blit_livelook_test PRIVATE blit_base)
@@ -1632,7 +1644,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_farm_test PRIVATE blit_core)
   add_test(NAME farm COMMAND blit_farm_test)
   # Debug bundles: secrets left out, one made and read again, its stop answered for (tests/bundle_test.cpp).
-  add_executable(blit_bundle_test tests/bundle_test.cpp src/editor/bundle.cpp src/editor/bundleclean.cpp src/editor/bundledap.cpp src/editor/bundlemake.cpp src/editor/stopjson.cpp src/editor/redact.cpp src/editor/secretscan.cpp src/editor/vscode.cpp src/editor/projenv.cpp)
+  add_executable(blit_bundle_test tests/bundle_test.cpp src/editor/bundle.cpp src/editor/bundleclean.cpp src/editor/bundledap.cpp src/editor/bundlemake.cpp src/editor/stopjson.cpp src/editor/redact.cpp src/editor/secretscan.cpp src/editor/patchfiles.cpp src/editor/vscode.cpp src/editor/projenv.cpp)
   target_link_libraries(blit_bundle_test PRIVATE blit_archive blit_core)
   add_test(NAME bundle COMMAND blit_bundle_test)
   # Packets built, and sequences of them against simulated devices (tests/packet_test.cpp).
@@ -1800,11 +1812,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_pydeps_test PRIVATE blit_core)
   add_test(NAME pydeps COMMAND blit_pydeps_test)
   # Keys and tokens in a diff, and gitleaks' report (tests/secretscan_test.cpp).
-  add_executable(blit_secretscan_test tests/secretscan_test.cpp src/editor/secretscan.cpp)
+  add_executable(blit_secretscan_test tests/secretscan_test.cpp src/editor/secretscan.cpp src/editor/patchfiles.cpp)
   target_link_libraries(blit_secretscan_test PRIVATE blit_lsp blit_core)
   add_test(NAME secretscan COMMAND blit_secretscan_test)
   # Secrets drawn masked: what of a line to hide (tests/redact_test.cpp).
-  add_executable(blit_redact_test tests/redact_test.cpp src/editor/redact.cpp src/editor/secretscan.cpp)
+  add_executable(blit_redact_test tests/redact_test.cpp src/editor/redact.cpp src/editor/secretscan.cpp src/editor/patchfiles.cpp)
   target_link_libraries(blit_redact_test PRIVATE blit_lsp blit_core)
   add_test(NAME redact COMMAND blit_redact_test)
   # A file's text as it opens: long lines, mixed line ends, invisible characters (tests/textscan_test.cpp).

@@ -47,6 +47,7 @@
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
+#include "gpukit.hpp"
 #include "gpusample.hpp"
 #include "holders.hpp"
 #include "livelook.hpp"
@@ -81,29 +82,6 @@ std::string strip(const std::deque<float>& v, u32 cells) {
     return out;
 }
 
-// The GPUs' figures, on the machine: amd-smi's metric and process JSON
-// ("blit-process" between), else the driver's files after "blit-sysfs".
-std::string gpu_look_script() {
-    std::string sysfs = gpu_sysfs_script();
-    if (const char* drm = SDL_getenv("BLIT_GPU_SYSFS"); drm && *drm)  // (the tests': a folder in /sys/class/drm's place)
-        for (size_t at; (at = sysfs.find("/sys/class/drm")) != std::string::npos;) sysfs.replace(at, 14, drm);
-    return "if command -v amd-smi >/dev/null 2>&1; then amd-smi metric --json 2>/dev/null; echo; echo blit-process; amd-smi process --json 2>/dev/null; "
-           "else echo blit-sysfs; " + sysfs + "fi; true";
-}
-
-// What that printed: the GPUs, their processes, and where they came from.
-// (A line between the two: a form feed would not come through.)
-void gpu_look_read(const std::string& out, std::vector<GpuStat>* gpus, std::vector<GpuProc>* procs, std::string* from) {
-    if (out.starts_with("blit-sysfs")) {
-        *gpus = read_gpu_sysfs(out);
-        if (!gpus->empty()) *from = "sysfs";
-        return;
-    }
-    const size_t mark = out.find("\nblit-process\n");
-    if (read_amd_smi_metric(std::string_view(out).substr(0, mark), gpus) && !gpus->empty()) *from = "amd-smi";
-    if (mark != std::string::npos) read_amd_smi_process(std::string_view(out).substr(mark + 14), procs);
-}
-
 // Text as one line: what would end it, or move about in it, a space.
 std::string one_line(std::string s) {
     for (char& c : s)
@@ -127,14 +105,13 @@ struct MachineTab {
     std::deque<float> cpu_hist, mem_hist;
     u64 looks = 0;
     // (The GPUs: as last looked at, and each one's busy over time.)
-    std::vector<GpuStat> gpus;
-    std::vector<GpuProc> gpu_procs;
-    std::string gpu_from;  // "amd-smi", "sysfs"; "" none seen
+    GpuLook gpu;
     std::vector<std::deque<float>> gpu_hist;
     struct Row {
         i32 pid = 0;
-        std::string command;
+        std::string command{};
         bool held = false;  // (a line of who holds what was asked)
+        std::string gpu{};  // (a GPU's line: it, as a choice of the runs' GPUs: gpukit.hpp)
     };
     // Who holds a device or a port (H): what was asked ("" nothing), and
     // what came back.
@@ -164,9 +141,7 @@ struct MachineFeature::MachineCame {
     std::string why;
     bool killed = false;  // (a K's answer)
     bool gpu = false;     // (the GPUs were looked at too)
-    std::vector<GpuStat> gpus;
-    std::vector<GpuProc> gpu_procs;
-    std::string gpu_from;
+    GpuLook gpus;
     bool hold = false;  // (who holds what was asked)
     std::string hold_of;  // (what that was)
     std::vector<Holder> holders;
@@ -240,9 +215,9 @@ void MachineFeature::open(const std::string& host) {
         if (gpu_turn++ % 2 == 0) {
             std::string out, err, why;
             int code = 0;
-            if (engine_capture(host, {"sh", "-c", gpu_look_script()}, {}, 15'000, stop, &out, &err, &code, &why)) {
+            if (engine_capture(host, {"sh", "-c", gpu_look_script(false, SDL_getenv("BLIT_GPU_SYSFS"))}, {}, 15'000, stop, &out, &err, &code, &why)) {
                 c.gpu = true;
-                gpu_look_read(out, &c.gpus, &c.gpu_procs, &c.gpu_from);
+                c.gpus = read_gpu_look(out);
             }
         }
         if (!stop.stop_requested()) ui->post(std::move(c));
@@ -320,12 +295,10 @@ void MachineFeature::take(std::vector<MachineCame> came) {
             if (t.cpu_hist.size() > kHistory) t.cpu_hist.pop_front(), t.mem_hist.pop_front();
         }
         if (c.gpu) {
-            t.gpus = std::move(c.gpus);
-            t.gpu_procs = std::move(c.gpu_procs);
-            t.gpu_from = std::move(c.gpu_from);
-            t.gpu_hist.resize(t.gpus.size());
-            for (size_t i = 0; i < t.gpus.size(); ++i) {
-                t.gpu_hist[i].push_back(static_cast<float>(std::max(0.0, t.gpus[i].busy)));
+            t.gpu = std::move(c.gpus);
+            t.gpu_hist.resize(t.gpu.gpus.size());
+            for (size_t i = 0; i < t.gpu.gpus.size(); ++i) {
+                t.gpu_hist[i].push_back(static_cast<float>(std::max(0.0, t.gpu.gpus[i].busy)));
                 if (t.gpu_hist[i].size() > kHistory / 2) t.gpu_hist[i].pop_front();  // (a look every other second)
             }
         }
@@ -426,19 +399,26 @@ void MachineFeature::fill(Doc& d) {
         }
     }
     // The GPUs, each a line of figures and its busy over time, then the processes on them.
-    if (!t.gpus.empty()) {
+    if (!t.gpu.gpus.empty()) {
         put("", 0);
-        const std::string chosen = perf_.gpu_devices_chosen();
-        put(std::string("GPUs") + (t.gpu_from == "sysfs" ? "  \xC2\xB7 the driver's files (amd-smi is not there): busy and VRAM only" : "  \xC2\xB7 amd-smi") +
-                (chosen.empty() ? std::string("  \xC2\xB7 Enter on one: the project's runs see it alone") : "  \xC2\xB7 the project's runs see GPU " + chosen + " (Enter on it again: all)"),
+        std::string from;
+        for (const std::string& f : t.gpu.from) from += "  \xC2\xB7 " + (f == "sysfs" ? std::string("the driver's files (amd-smi is not there): busy and VRAM only") : f);
+        const std::string kept = perf_.gpu_devices_chosen();
+        GpuChoice chosen;
+        std::string why;
+        (void)read_gpu_choice(kept, &chosen, &why);
+        put("GPUs" + from +
+                (chosen.ids.empty() ? std::string("  \xC2\xB7 Enter on one: the project's runs see it alone")
+                                    : "  \xC2\xB7 the project's runs see " + (chosen.maker == "nvidia" ? std::string("NVIDIA ") : std::string()) + "GPU " + chosen.ids + " (Enter on it again: all)"),
             3);
-        for (size_t i = 0; i < t.gpus.size(); ++i) {
-            const GpuStat& g = t.gpus[i];
+        for (size_t i = 0; i < t.gpu.gpus.size(); ++i) {
+            const GpuStat& g = t.gpu.gpus[i];
             char b[64];
             std::snprintf(b, sizeof b, "GPU %-4d ", g.gpu);
             const double busy = std::max(0.0, g.busy);
-            put(meter_line(b, busy, g.busy >= 0 ? pct_text(g.busy) : std::string(" N/A"), i < t.gpu_hist.size() ? &t.gpu_hist[i] : nullptr, ""), 0);
-            std::string more = "         ";
+            put(meter_line(b, busy, g.busy >= 0 ? pct_text(g.busy) : std::string(" N/A"), i < t.gpu_hist.size() ? &t.gpu_hist[i] : nullptr, ""), 0, {.gpu = gpu_choice_text(g.maker, std::to_string(g.gpu))});
+            std::string more = "         " + g.name;
+            if (!g.name.empty() && g.vram_total > 0) more += "  \xC2\xB7 ";
             if (g.vram_total > 0) more += (g.vram_used >= 0 ? size_text(static_cast<u64>(g.vram_used * 1048576.0)) : std::string("N/A")) + " of " + size_text(static_cast<u64>(g.vram_total * 1048576.0)) + " VRAM";
             auto add = [&](double v, const std::string& before, const std::string& after) {
                 if (v < 0) return;
@@ -450,13 +430,17 @@ void MachineFeature::fill(Doc& d) {
             add(g.gfx_clock, "", " MHz");
             put(more, 4);
         }
-        if (!t.gpu_procs.empty()) {
+        if (!t.gpu.procs.empty()) {
+            // (Two makers' GPUs, each numbered from 0: which one's is said.)
+            const bool both = std::ranges::any_of(t.gpu.gpus, [&](const GpuStat& g) { return g.maker != t.gpu.gpus.front().maker; });
+            const int wide = both ? 9 : 3;
             put("", 0);
             put("On the GPUs", 3);
-            put("     PID  GPU        VRAM   CU  COMMAND", 4);
-            for (const GpuProc& p : t.gpu_procs) {
+            put("     PID  " + std::string(static_cast<size_t>(wide - 3), ' ') + "GPU        VRAM   CU  COMMAND", 4);
+            for (const GpuProc& p : t.gpu.procs) {
                 char b[96];
-                std::snprintf(b, sizeof b, "%8lld  %3d  %10s  %3s  ", static_cast<long long>(p.pid), p.gpu, size_text(static_cast<u64>(p.vram)).c_str(),
+                const std::string on = (both ? p.maker + " " : std::string()) + std::to_string(p.gpu);
+                std::snprintf(b, sizeof b, "%8lld  %*s  %10s  %3s  ", static_cast<long long>(p.pid), wide, on.c_str(), size_text(static_cast<u64>(p.vram)).c_str(),
                               p.cu_occupancy >= 0 ? std::to_string(p.cu_occupancy).c_str() : "");
                 put(b + p.name, 0, {static_cast<i32>(p.pid), p.name});
             }
@@ -496,11 +480,10 @@ bool MachineFeature::key(const SDL_KeyboardEvent& k) {
         // Enter on a GPU's line: the project's runs see that GPU alone (again: all of them).
         t.count = 0;
         const u64 line = d->ed.buf.line_of(d->ed.cursor());
-        const std::string l = d->ed.buf.text(d->ed.buf.line_start(line), d->ed.line_end(line) - d->ed.buf.line_start(line));
-        if (!l.starts_with("GPU ") || l.size() < 5 || !std::isdigit(static_cast<unsigned char>(l[4]))) return false;
+        if (line >= t.lines.size() || t.lines[line].gpu.empty()) return false;
         const std::string root = perf_.gpu_choice_root();
         if (root.empty()) return status_.notify("No folder open: the GPU is chosen for a project's runs"), panels_.key_taken(), true;
-        const std::string gpu = std::to_string(std::atoi(l.c_str() + 4));
+        const std::string gpu = t.lines[line].gpu;
         perf_.gpu_devices_set(root, perf_.gpu_devices_chosen() == gpu ? std::string() : gpu);
         panels_.key_taken();
         return true;

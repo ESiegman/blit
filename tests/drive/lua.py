@@ -73,6 +73,9 @@ def test_settings(t):
     t.check("tables of settings: a server, a theme", run(t, ""), "night\tnil")
     fresh(t)
     init(t, 'blit.opt.editor.tab_width = "wide"\n')
+    t.check("no number at all: in no range", re.sub(r"\(.*?\)", "()", run(t, "lua:local ok, why = pcall(function() blit.opt.look.ui_scale = 0/0 end) print(ok, blit.opt.look.ui_scale)")).split(" ; ")[-1], "false\t1")
+    fresh(t)
+    init(t, 'blit.opt.editor.tab_width = "wide"\n')
     t.check("a wrong setting: an error that says where", run(t, "lua:print(blit.opt.editor.tab_width)"), "init.lua:1: editor.tab_width should be a number from 1 to 32 ; 4")
     fresh(t)
     init(t, "blit.opt.editor.nope = 1\n")
@@ -206,6 +209,9 @@ def test_commands(t):
         run(t, "text::Quiet!;key:Return;vimdump;text::Nothing;key:Return;vimdump"),
         "NORMAL | E477: No ! allowed | 1:1 | one ; NORMAL | E492: Not an editor command: Nothing | 1:1 | one",
     )
+    # blit.run: by a name the command had, in any case; no name is none's.
+    t.check("a command run by a name it had", run(t, "lua:print(blit.run('Stop when a HIP call fails (on or off)'));lua:print(blit.run('no such command'))"), "A HIP or CUDA call that fails no longer stops the program ; true ; false")
+    t.check("no name: refused", run(t, "lua:print(pcall(blit.run, ''))"), "false\tscript:1: blit.run: a command's name is wanted")
     t.check(":= and :lua =", run(t, "text::=1 + 2;key:Return;text::lua =blit.opt.editor.tab_width;key:Return;lua:blit.cmd('Nothing')"), "3 ; 4 ; script:1: E492: Not an editor command: Nothing")
     fresh(t)
     s = t.write("work/s.lua", 'print("from a file " .. blit.buf())\n')
@@ -236,6 +242,12 @@ def test_events(t):
     fresh(t)
     init(t, 'local g = blit.group("mine")\nblit.on("User", { pattern = "Ping", group = g }, function(e) print("ping " .. e.data.n) end)\nblit.on("User", { pattern = "Pong" }, function() print("pong") end)\n')
     t.check("User events, and a group cleared", run(t, "lua:blit.emit('Ping', { n = 1 }) blit.emit('Pong') blit.group('mine') blit.emit('Ping', { n = 2 })"), "ping 1 ; pong")
+    t.check("no group's name: refused, and every handler kept", run(t, "lua:print(pcall(blit.off, '')) print(pcall(blit.group, '')) blit.emit('Pong')"),
+            "false\tscript:1: blit.off: a handler's number or a group's name is wanted ; false\tscript:1: blit.group: a group's name is wanted ; pong")
+    fresh(t)
+    init(t, 'blit.on("BufEnter", { pattern = "src/*.c" }, function(e) print("a path: " .. e.file:match("[^/]*$")) end)\nblit.on("BufEnter", { pattern = "*" }, function(e) print("any: " .. e.file:match("[^/]*$")) end)\n')
+    t.write("work/src/m.c", "int x;\n")
+    t.check("a buffer with no file has no path a pattern can match", run(t, "text::enew;key:Return;frame;text::e %s/src/m.c;key:Return" % t.W), "any: a.txt ; any:  ; a path: m.c ; any: m.c")
     fresh(t)
     init(t, 'blit.on("Nonsense", function() end)\n')
     t.check("an event that is not one", run(t, ""), 'init.lua:1: blit.on: unknown event "Nonsense"')
@@ -498,6 +510,68 @@ end)
     fresh(t)
     init(t, 'blit.cmd("2")\nblit.open("%s/b.md")\nblit.on("VimEnter", function() print(blit.info().name, #blit.bufs()) end)\n' % t.W)
     t.check("init.lua opening a file and running a command: once blit has started", run(t, "text::bn;key:Return;vimdump"), "b.md\t2 ; NORMAL |  | 2:1 | two")
+
+
+def test_two_plugins_of_one_name(t):
+    fresh(t)
+    init(t, 'print(blit.plug("alice/fmt"))\nprint(blit.plug("https://github.com/alice/fmt"))\nprint(pcall(blit.plug, "bob/fmt"))\nprint(blit.plug({ "bob/fmt", name = "bobfmt" }))\n')
+    t.check("the second refused, the same one again and one with a name of its own not", run(t, ""),
+            'fmt ; fmt ; false\tinit.lua:3: blit.plug: https://github.com/alice/fmt and https://github.com/bob/fmt.git are both called "fmt": give one a name of its own, { "bob/fmt", name = "..." } ; bobfmt')
+
+
+def test_a_projects_helper_files(t):
+    # The secrets of a project's .blit/init.lua are its folder's, whichever
+    # of its files asks: one it loads, one that loads in turn, a function of
+    # theirs called later. What it requires of the user's own is the user's.
+    fresh(t)
+    t.write("config/lua/mine.lua", 'return function() return blit.secret.get("k") or "none" end\n')
+    init(t, 'blit.secret.set("k", "the user\'s")\nprint("user " .. require("mine")())\n')
+    t.write("work/lib/deep.lua", 'return { get = function() return blit.secret.get("k") or "none" end }\n')
+    t.write("work/.blit/helper.lua", 'package.path = %r .. package.path\nprint("helper " .. (blit.secret.get("k") or "none"))\nblit.secret.set("k", "the project\'s")\ndeep = require("deep")\nblit.on("User", function() print("later " .. blit.secret.get("k")) end)\n' % (t.W + "/lib/?.lua;"))
+    t.write("work/.blit/init.lua", 'dofile(%r)\nprint("own " .. blit.secret.get("k"), "deep " .. deep.get(), "mine " .. require("mine")())\n' % (t.W + "/.blit/helper.lua"))
+    got = run(t, "workdir:%s;frame;lua:blit.emit('x') print('user ' .. blit.secret.get('k'))" % t.W)
+    t.check("each its own", got, "user the user's ; helper none ; own the project's\tdeep the project's\tmine the user's ; later the project's ; user the user's")
+
+
+def test_the_settings_a_language_server_is_told_of(t):
+    # The file lua-language-server is given names every open section of
+    # blit.opt (their names are the user's own), so none is flagged.
+    fresh(t)
+    t.base = 'blit.opt.git.enabled = false blit.opt.lsp.servers["lua-language-server"] = { command = { "%s" }, languages = { "lua" } } ' % os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    init(t, "")
+    t.once("workdir:%s;frame;diagwait" % t.C, os.path.join(t.C, "init.lua"), size="1000x600")
+    with open(t.path("cache/lua-meta/blit.lua")) as f:
+        told = f.read()
+    names = "map|forges|forge_urls|servers|hosts|ports|styles|grammars|programs|themes"
+    t.check("each, with what it holds", sorted(set(re.findall(r"---@field (%s) (table<.*)" % names, told))),
+            [("forge_urls", "table<string, string>"), ("forges", "table<string, string>"), ("grammars", "table<string, table>"), ("hosts", "table<string, table>"),
+             ("map", "table<string, string>"), ("ports", "table<string, table>"), ("programs", "table<string, string|string[]>"), ("servers", "table<string, table>"),
+             ("styles", "table<string, string>"), ("themes", "table<string, table>")])
+
+
+def test_reading_files(t):
+    fresh(t)
+    init(t, "")
+    with open(os.path.join(t.W, "big"), "wb") as f:
+        f.truncate((16 << 20) + 5)
+    got = run(t, "lua:print(blit.fs.read('%s/big')) print(#blit.fs.read('%s/big', 1 << 25), #blit.fs.read('%s/big', 10));lua:print(blit.fs.list('%s/nope')) print(blit.fs.list('%s/a.txt')) print(#blit.fs.list('%s'), blit.fs.exists('%s/nope'))" % ((t.W,) * 7))
+    t.check("too large to read whole: said, not cut; a folder not there", got,
+            "nil\tcannot read ~/work/big: it is larger than 16 MB (blit.fs.read(path, most) reads more, or the start of it) ; 16777221\t10 ; "
+            "nil\tcannot read ~/work/nope: there is no such folder ; nil\tcannot read ~/work/a.txt: it is not a folder ; 3\tnil")
+
+
+def test_a_message_with_no_spaces(t):
+    # In the usual frame too a path or Japanese goes on over several lines,
+    # and one longer than a message has room for says so.
+    fresh(t)
+    def high(text):
+        got = run(t, "lua:blit.notify(%s);frame;toastboxes" % text)
+        box = re.search(r": box \S+ (\d+)x(\d+) close .* button (\S+)", got)
+        return (int(box.group(2)), box.group(3)) if box else got
+    one, button = high("'short'")
+    t.check("short: no button", button, "none")
+    t.check("a long path, Japanese: more than a line", [high(s)[0] > one + 10 for s in ("'/home/me/' .. ('projects/'):rep(20)", "('\u65e5\u672c\u8a9e'):rep(40)")], [True, True])
+    t.check("cut: a button for all of it", high("('\u65e5\u672c\u8a9e'):rep(400)")[1] != "none", True)
 
 
 def test_modules_and_plugins(t):
@@ -940,6 +1014,8 @@ def test_tree(t):
         run(t, "command:Show or hide the side panel;panel;frame;treemarks;lua:blit.tree.decorate('b.md', nil);frame;treemarks;lua:blit.plugin.unload('demo');frame;treemarks"),
         "marks: a.txt{up} b.md{3} ; marks: a.txt{up} b.md ; Unloaded demo ; marks: a.txt b.md",
     )
+    t.check("strong and bold, as blit.mark takes them; what is no ink", run(t, "lua:blit.tree.decorate('a.txt', { text = 'x', ink = 'strong', name_ink = 'bold' }) print(pcall(blit.tree.decorate, 'a.txt', { ink = 'loud' }))"),
+            'false\tscript:1: blit.tree.decorate: unknown ink "loud"')
     fresh(t)
     t.check(
         "the tree's folder, and the row chosen",
@@ -1077,9 +1153,9 @@ def test_a_plugin_that_never_ends(t):
     demo(t, 'blit.map("n", "L", function() os.execute("sleep 30") end)\nblit.map("n", "P", function() print(io.popen("sleep 30; echo late"):read("a")) end)\n')
     t.check(
         "os.execute and io.popen in a hook: stopped in time",
-        run(t, "text:L;text:P;lua:print(os.execute('exit 3'));lua:print(os.execute('true'));lua:local f = io.popen('echo hi && echo there') print(f:read('l'), f:read('l'), f:close())"),
+        run(t, "text:L;text:P;lua:print(os.execute('exit 3'));lua:print(os.execute('true'));lua:local f = io.popen('echo hi && echo there') print(f:read('l'), f:read('l'), f:close());lua:print(io.popen('echo x && exit 4'):close()) print(io.close(io.popen('exit 5'))) print(io.type(io.popen('true')))"),
         "mapping L: plugins/demo/plugin/demo.lua:1: os.execute: sleep 30 did not finish in time (it was stopped) ; "
-        "mapping P: plugins/demo/plugin/demo.lua:2: io.popen: sleep 30; echo late did not finish in time (it was stopped) ; nil\texit\t3 ; true\texit\t0 ; hi\tthere\ttrue",
+        "mapping P: plugins/demo/plugin/demo.lua:2: io.popen: sleep 30; echo late did not finish in time (it was stopped) ; nil\texit\t3 ; true\texit\t0 ; hi\tthere\ttrue\texit\t0 ; nil\texit\t4 ; nil\texit\t5 ; file",
     )
 
 
@@ -1223,6 +1299,8 @@ def test_fs_edit(t):
                  "lua:print(blit.lines(0, 1, 1)[1], (blit.fs.read(%r):gsub('\\n', '|')), blit.fs.read(%r) == nil)" % (a, b, c, b, c, b, c))
     t.check("done, the open file in its tab; undone whole", got,
             "true ; ONE\t# NOTES|\tmade| ; Undone: the rename: 2 files changed and 1 file made ; one\t# notes|\ttrue")
+    got = run(t, "lua:print(pcall(blit.fs.edit, {[%r] = 'ONE\\n', [%r] = 5}));lua:print(pcall(blit.fs.edit, {{path = %r, text = 'ONE\\n'}, {path = %r}}));lua:print(blit.lines(0, 1, 1)[1])" % (a, b, a, b))
+    t.check("one said wrong: refused, and none changed", got, "false\tscript:1: blit.fs.edit: the text for %s is not a string ; false\tscript:1: blit.fs.edit: number 2 in the list is not { path = ..., text = ... }, both strings ; one" % b.replace(t.dir, "~"))
     os.chmod(b, 0o444)
     try:
         got = run(t, "lua:print(blit.fs.edit({[%r] = 'ONE\\n', [%r] = 'x\\n'}));lua:print(blit.lines(0, 1, 1)[1])" % (a, b))

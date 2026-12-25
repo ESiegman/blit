@@ -79,7 +79,9 @@ over the one ssh connection:
   a copy on another machine…" saves one from here (or from a third
   machine) there; the tab keeps its own file. The copy is made on a
   thread, the bottom line says when it is done, and a picture, a PDF or
-  any other file goes as it is, up to 4 GB.
+  any other file goes as it is, up to 4 GB. From one name to another on
+  the same machine it is copied there, with nothing sent here. A
+  read-only file is not written over.
   Files dragged from the system's file manager onto a folder there in the
   tree are copied into it (a folder with all it holds), on a thread,
   said when done; dropped elsewhere they open, as ever. "Download from
@@ -511,7 +513,11 @@ runs it itself, and to a command in a terminal tab that runs it (a task,
 program on another machine. If blit was started with the variable set
 already, that one is used and the keychain is not read. The keychain is
 read once in a session for each token, the first time a tool needs it, so
-the system asks at most once whether blit may read it.
+the system asks at most once whether blit may read it. One that cannot be
+read (the keychain is locked, or you turned the question down) is asked for
+again when a tool needs it five minutes later or more. A terminal tab does
+not wait more than three seconds for the keychain: the command then runs
+without the token, and blit says so.
 
 ### On a cluster's compute node
 

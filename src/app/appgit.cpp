@@ -28,6 +28,7 @@
 #include "conflictread.hpp"
 #include "datafile.hpp"
 #include "font.hpp"
+#include "encoding.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
@@ -2018,7 +2019,10 @@ void GitFeature::merge_open(const std::string& full) {
     if (rel.empty()) {
         std::string text, why;
         if (!merge_file_read(full, &text, &why)) return status_.notify("Cannot read " + full + ": " + why, 2);
-        auto m = std::make_shared<GitMerge>(read_conflicts(text));
+        std::string shown = text;
+        const u8 encoding = merge_as_text(&shown, {});
+        auto m = std::make_shared<GitMerge>(read_conflicts(shown));
+        m->encoding = encoding;
         if (!m->open()) return status_.notify(std::string(name_of(full)) + " has no conflict markers");
         merge_alone(full, std::move(m), key_words("Cmd+S") + " saves", std::move(text));
         return;
@@ -2050,9 +2054,12 @@ u64 GitFeature::merge_files(const std::string& local, const std::string& remote,
         if (text != &was && text != &file && !fs_kind(*path)) return status_.notify("Cannot read " + *path + ": there is no such file", 2), 0;
         if (!merge_file_read(*path, text, &why)) return status_.notify("Cannot read " + *path + ": " + why, 2), 0;
     }
+    std::string disk = file;  // (its bytes, which a save looks for)
+    const u8 encoding = merge_as_text(&file, {&yours, &theirs, &was});
     auto m = std::make_shared<GitMerge>(merge_with_file(was, yours, theirs, file));
+    m->encoding = encoding;
     const bool afresh = merge_leaves_out(*m, yours, theirs, file);
-    return merge_alone(merged, std::move(m), key_words("Cmd+S") + " saves, closing the tab hands it back", std::move(file), afresh);
+    return merge_alone(merged, std::move(m), key_words("Cmd+S") + " saves, closing the tab hands it back", std::move(disk), afresh);
 }
 
 // A merge tab of a file git is not asked about, saved and not staged.
@@ -2236,7 +2243,16 @@ void GitFeature::merge_save() {
     Doc& d = *docs_.front_doc();
     if (!d.merge || !d.merge->m) return;
     MergeView& mv = *d.merge;
-    std::string err, now, result = mv.m->result();
+    std::string err, now;
+    size_t lost = 0;
+    std::string result = encoding_encode(mv.m->result(), static_cast<Encoding>(mv.m->encoding), &lost);
+    if (lost) {  // (the other side has text the file's encoding has no way to write)
+        const std::string in = encoding_name(static_cast<Encoding>(mv.m->encoding));
+        if (!status_.confirm(std::to_string(lost) + (lost == 1 ? " character" : " characters") + " of the merge cannot be written in " + in + ", which " + mv.rel + " is in. Save it as UTF-8?", "Save as UTF-8"))
+            return status_.notify("Not saved: " + mv.rel + " is in " + in + ", which has no way to write all of the merge", 1);
+        mv.m->encoding = static_cast<u8>(Encoding::kUtf8);
+        result = mv.m->result();
+    }
     if (!merge_file_read(mv.full, &now, &err)) return status_.notify("Not saved: " + mv.rel + " could not be looked at first: " + err, 2);
     if ((mv.afresh || now != mv.disk) && now != result) {
         const std::string what = mv.afresh ? " was settled by hand before this merge was opened" : " has changed since this merge was opened";
@@ -2360,7 +2376,7 @@ void GitFeature::browse(const std::string& rev) {
                                        : std::vector<std::string>{"rev-parse", "--verify", "--quiet", rev + "^{commit}"};
     repo_.git_ask(std::move(args), "Find " + rev, [this, rev, root = g.m().status.root](bool ok, const std::string& said) {
         const std::string hash(str_trim(std::string_view(said).substr(0, said.find('\n'))));
-        if (!ok || hash.size() < 40 || hash.find_first_not_of("0123456789abcdef") != std::string::npos) return status_.notify("There is no revision \"" + rev + "\" here", 1);
+        if (!ok || !is_object_id(hash)) return status_.notify("There is no revision \"" + rev + "\" here", 1);
         panels_.browse_tree(git_address(root, hash));
     });
 }
@@ -2704,7 +2720,7 @@ void GitFeature::blame_then(Doc& d) {
 // Enter shows the commit that last changed the line there; "Git: Blame
 // the line's commit's parent" goes back again.
 void GitFeature::blame_open(const std::string& rev, const std::string& rel, u32 line, bool blame) {
-    const std::string shown = rev.size() == 40 ? rev.substr(0, 10) : rev;
+    const std::string shown = vcs_short(rev);
     const std::string title = std::string(name_of(rel)) + " at " + shown + (blame ? " (blame)" : "");
     Pane* in = nullptr;
     size_t at = 0;
@@ -2929,7 +2945,7 @@ std::string GitFeature::dump() {
     bool selected = false;
     frame_.front_laid_out(&cur_line, &selected);
     if (!d.blame_at.empty()) {  // a blame tab: whose version, and the cursor's line's blame
-        out += " | blame tab " + (d.blame_at.size() == 40 ? d.blame_at.substr(0, 10) : d.blame_at) + ":" + d.blame_rel;
+        out += " | blame tab " + vcs_short(d.blame_at) + ":" + d.blame_rel;
         if (d.blame && d.blame_rev == d.ed.revision() && cur_line < d.blame->lines.size()) {
             const GitBlame::Commit& c = d.blame->commits[d.blame->lines[cur_line]];
             out += " | blame " + c.author + ": " + c.summary;

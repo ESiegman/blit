@@ -72,6 +72,20 @@ inline constexpr int kRemoteWaitMs = 30'000;
 // host still connecting fails, and it is told when the host is ready);
 // stop ends the wait sooner.
 std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms = 0, std::stop_token stop = {});
+// While one is there, nothing this thread asks of another machine is waited
+// for past its time (now_ns; 0: as long as usual): the answer is then none,
+// as from a machine that is gone. What a script asks on the main thread
+// (blit.fs) is held to the script's own limit so.
+class RemoteUntil {
+public:
+    explicit RemoteUntil(u64 until_ns);
+    ~RemoteUntil();
+    RemoteUntil(const RemoteUntil&) = delete;
+    RemoteUntil& operator=(const RemoteUntil&) = delete;
+
+private:
+    u64 was_;
+};
 // What the machine `path` is on runs, as `uname -s -m` has it ("Linux
 // x86_64", "Darwin arm64", "Windows x86_64"): "" for one not connected to
 // (but a Windows machine known from before), and for a path here.
@@ -109,6 +123,7 @@ struct RemoteStat {
     int kind = 0;  // 0 nothing there, 1 a file, 2 a folder, 3 something else
     u64 size = 0;
     i64 modified_ns = 0;
+    u32 mode = 0;  // (st_mode there; 0 where it is not said)
 };
 
 // A file on its way from another machine (Remote::fetch), one large
@@ -298,6 +313,11 @@ public:
     // file larger than blit should hold. (An agent older than 3 takes a
     // file whole: there the parts are gathered first.)
     bool write_parts(const std::string& path, const std::function<bool(std::string* part, bool* last)>& next, std::string* err);
+    // A file there copied to another name there, over no read-only file,
+    // with nothing of it sent here (agent 16: kCopy). `unwanted` is looked
+    // at as it goes: once true, it stops.
+    bool copies_there() const { return agent_level() >= 16; }
+    bool copy_there(const std::string& from, const std::string& to, const std::function<bool()>& unwanted, std::string* err);
     bool list(const std::string& path, std::vector<RemoteEntry>* out);
     // What folders hold, with each entry's time and size (kSnapshot, agent
     // 13: false from an older one): the folder, and with deep those under

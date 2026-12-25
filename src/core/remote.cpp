@@ -646,6 +646,19 @@ std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, in
     return nullptr;
 }
 
+namespace {
+thread_local u64 asked_until_ns = 0;  // (RemoteUntil's; 0: none)
+// A wait of `ms` from now, no longer than that leaves.
+int wait_left_ms(int ms) {
+    if (!asked_until_ns) return ms;
+    const u64 now = now_ns();
+    return now >= asked_until_ns ? 0 : static_cast<int>(std::min<u64>(static_cast<u64>(ms), (asked_until_ns - now + 999'999) / 1'000'000));
+}
+}  // namespace
+
+RemoteUntil::RemoteUntil(u64 until_ns) : was_(std::exchange(asked_until_ns, until_ns)) {}
+RemoteUntil::~RemoteUntil() { asked_until_ns = was_; }
+
 std::string remote_error(std::string_view path) {
     std::string host, there;
     if (!split_remote(path, &host, &there)) return "not on another machine: " + std::string(path);
@@ -1592,7 +1605,7 @@ struct Remote::Impl {
         Writer w;
         u32 idle = agent_idle_s;
         if (const char* e = std::getenv("BLIT_AGENT_IDLE"); e && *e) idle = static_cast<u32>(std::max(1, std::atoi(e)));  // (the tests')
-        w.u32(kVersion).u32(kBlitLevel).str(session).u32(idle).u32(agent_keep_s);
+        w.u32(kHelloFirst).u32(kBlitLevel).str(session).u32(idle).u32(agent_keep_s);
         // One that was there already and broke off at once (it could not
         // run, or said what is not a frame): copied afresh next time. (A
         // link that drops is slower to be seen than this.) Looked at with mu
@@ -1848,6 +1861,7 @@ struct Remote::Impl {
     // an agent of level 13 is told to stop it: kCancel.)
     bool call(u8 op, const std::string& payload, std::string* answer, int ms = 60'000, std::string tail = {}, bool bulk = false,
               const std::function<bool()>& unwanted = {}, const std::stop_token& wanted_no_more = {}) {
+        ms = wait_left_ms(ms);
         if (is_tree || wanted_no_more.stop_requested()) return false;  // (nobody is at the other end: what a tree answers is asked of it before this)
         Slot slot;
         u32 id;
@@ -2334,6 +2348,7 @@ bool Remote::stat(const std::string& path, RemoteStat* out) {
     out->kind = r.u8();
     out->size = r.u64();
     out->modified_ns = r.i64();
+    out->mode = r.u32();
     return r.ok;
 }
 
@@ -2435,7 +2450,7 @@ int Remote::fetch(const std::string& path, u64 offset, u64 length, u64 most, std
         // Its answer, waited for (and whether to stop, looked at now and then).
         {
             std::unique_lock lock(m.mu);
-            const u64 until = now_ns() + 300'000'000'000ull;
+            const u64 until = now_ns() + static_cast<u64>(wait_left_ms(300'000)) * 1'000'000;
             for (;;) {
                 if (p.slot.done) break;
                 bool stopped = stop.stop_requested();
@@ -2653,6 +2668,19 @@ bool Remote::write_parts(const std::string& path, const std::function<bool(std::
         }
     }
     return false;
+}
+
+bool Remote::copy_there(const std::string& from, const std::string& to, const std::function<bool()>& unwanted, std::string* err) {
+    Writer w;
+    w.str(from).str(to);
+    std::string a;
+    bool stopped = false;
+    if (!impl_->call(kCopy, w.b, &a, 3'600'000, {}, false, [&] { return stopped = unwanted(); })) return *err = stopped ? std::string("stopped") : std::format("no connection to {}", hop_label(host_)), false;
+    Reader r(a.data(), a.size());
+    const bool ok = r.u8() != 0;
+    std::string why = r.str();
+    if (!ok) *err = r.ok ? std::move(why) : "blit's agent on " + hop_label(host_) + " answered what blit cannot read";
+    return ok;
 }
 
 bool Remote::list(const std::string& path, std::vector<RemoteEntry>* out) {

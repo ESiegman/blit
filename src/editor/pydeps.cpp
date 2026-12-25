@@ -42,14 +42,19 @@ std::map<std::string, std::string> lock_pins(std::string_view text, bool toml) {
 }
 
 std::string distribution_of(std::string module) {
-    module = module.substr(0, module.find('.'));
     static const std::map<std::string, std::string> known = {
         {"cv2", "opencv-python"}, {"PIL", "pillow"}, {"sklearn", "scikit-learn"}, {"skimage", "scikit-image"}, {"yaml", "pyyaml"},
         {"bs4", "beautifulsoup4"}, {"dateutil", "python-dateutil"}, {"dotenv", "python-dotenv"}, {"jwt", "pyjwt"}, {"serial", "pyserial"},
-        {"usb", "pyusb"}, {"Crypto", "pycryptodome"}, {"OpenGL", "pyopengl"}, {"attr", "attrs"}, {"google.protobuf", "protobuf"}, {"zmq", "pyzmq"},
+        {"usb", "pyusb"}, {"Crypto", "pycryptodome"}, {"OpenGL", "pyopengl"}, {"attr", "attrs"}, {"google.protobuf", "protobuf"}, {"google.auth", "google-auth"}, {"google.oauth2", "google-auth"}, {"google.api_core", "google-api-core"},
+        {"google.cloud.storage", "google-cloud-storage"}, {"google.cloud.bigquery", "google-cloud-bigquery"}, {"google.cloud.pubsub", "google-cloud-pubsub"}, {"google.cloud.pubsub_v1", "google-cloud-pubsub"},
+        {"googleapiclient", "google-api-python-client"}, {"google", ""}, {"zmq", "pyzmq"},
         {"magic", "python-magic"}, {"docx", "python-docx"}, {"pptx", "python-pptx"}, {"fitz", "pymupdf"}, {"wx", "wxpython"}, {"gi", "pygobject"}};
-    if (const auto it = known.find(module); it != known.end()) return it->second;
-    std::string d = module;
+    // (The longest name there is an entry for: a namespace's packages, each its own distribution.)
+    for (std::string m = module;; m.resize(m.rfind('.'))) {
+        if (const auto it = known.find(m); it != known.end()) return it->second;
+        if (m.find('.') == std::string::npos) break;
+    }
+    std::string d = module.substr(0, module.find('.'));
     std::ranges::replace(d, '_', '-');
     return d;
 }

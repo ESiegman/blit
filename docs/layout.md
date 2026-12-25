@@ -136,6 +136,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `memview.cpp, memview.hpp`: Memory seen as something (milestone 23)
 - `missing.cpp, missing.hpp`: A program a feature runs that is not on the machine it runs on, said the same way wherever that feature shows what went wrong
 - `netlog.cpp, netlog.hpp`: Every request blit itself makes of the network, kept
+- `nsysfind.hpp`: The sh lines that find Nsight Systems' nsys on a machine, on the PATH or where NVIDIA's packages put it
 - `openmp.cpp, openmp.hpp`: OpenMP in a CPU profile
 - `openwhy.cpp, openwhy.hpp`: Why something opened
 - `overrides.cpp, overrides.hpp`: overrides.conf, beside init.lua
@@ -552,7 +553,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `gpurace.cpp, gpurace.hpp`: Races between the CPU and the GPU ("Find races between the CPU and the GPU")
 - `gpuracerun.cpp`: A run for races between the CPU and the GPU (gpurace.hpp)
 - `gpuracescab.cpp`: The report LLNL's Scabbard writes as a program ends (gpurace.hpp), its rtl/src/ReportWriter.cpp's
-- `gpusample.cpp, gpusample.hpp`: The GPU's figures as amd-smi gives them (`amd-smi metric --json`, and `amd-smi process --json`; 27.x's shapes: {"gpu_data": [...]} once, a banner then an arr...
+- `gpusample.cpp, gpusample.hpp`: The GPUs' figures, for the status bar's GPU word and the Machine tab's GPU section, whoever made them.
 - `gpuspirv.cpp`: SPIR-V (gpucode.hpp's adapter)
 - `gpuuse.hpp`: What a trace says of a GPU's memory, one record whoever wrote the trace
 - `gpuwaves.cpp, gpuwaves.hpp`: The GPU's waves as rocgdb lists them (`info threads`; cuda-gdb's warps are gpudebug.cpp's), for the Waves view (debugger.cpp)
@@ -859,6 +860,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `proflanes.cpp, proflanes.hpp`: The Profile tab's lanes and rows, worked out from its profile
 - `profnames.cpp, profnames.hpp`: A profile's function names as the profiler shows them (appprofile.cpp)
 - `profread.cpp, profread.hpp`: Profiles made elsewhere, read into blit's (profile.hpp), so that the Profile tab's flame graph, bottom-up, callers and callees, timeline and Compare work on...
+- `profwrite.cpp, profwrite.hpp`: A profile (profile.hpp) written for other viewers ("Export the profile…")
 - `project.cpp, project.hpp`: New projects: a kind (a CMake project, a Python package ...), the choices it offers (the language standard, what is built, the libraries it uses, tests, pres...
 - `projenv.cpp, projenv.hpp`: A project's environment
 - `propcase.cpp, propcase.hpp`: A property-based test's failing case

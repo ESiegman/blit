@@ -175,7 +175,7 @@ public:
     void variables(u64 id);
     void doc(u64 id, std::string_view expr);
     // Completions where `pos` is in `code` (a cell's text up to and past
-    // the cursor), from what the kernel holds: IPython's completer, else
+    // the cursor; in characters, not bytes, as "items" has them too), from what the kernel holds: IPython's completer, else
     // rlcompleter's over its names. A kValue event with "complete" and
     // "items" ([start in code, text, type] each).
     void complete(u64 id, std::string_view code, u32 pos);  // (K in a notebook: the value's documentation, pydoc's, as a kValue event with "doc" and "text")
@@ -189,7 +189,7 @@ public:
     // The cell running stopped: Ctrl+C in it (SIGINT to the helper).
     void interrupt();
     std::vector<Event> poll();
-    bool ended() const;
+    bool ended() const;  // (kEnded is then in what poll() gives, or was)
     i64 pid() const;  // the helper's process, as it says (-1: not yet; on another machine, its there)
     bool remote() const;
     // Let go of: its programs ended, and reaped on a thread of their own.

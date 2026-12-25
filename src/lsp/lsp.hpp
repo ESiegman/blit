@@ -588,6 +588,7 @@ public:
     void places(u64 offset, PlaceKind kind);    // the answer, place_list(), comes as kPlaces
     void highlight(u64 offset);                 // highlights(), as kHighlights
     void outline();                             // outline_list(), as kOutline
+    bool outline_asked() const;                 // and not answered yet (a server that stops answers nothing)
     void find_symbols(const std::string& query, const std::string& root = {});  // found_symbols(), as kSymbols: every server's for the project at root
     void switch_header();                       // switch_target(), as kSwitch
     // A call (or type) hierarchy: the items at a place, then those under one

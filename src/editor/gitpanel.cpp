@@ -183,6 +183,9 @@ struct GitPanel::State : GitModel {
     // cherry-pick or a rebase stopped ("": none): taken away again with
     // the field still as it was given when they end without a commit.
     std::string given;
+    // The field as it was when the commit, the amend or the stash under way
+    // took its words: what is typed in it since is not its to clear.
+    std::string sent;
     std::string noticed;  // what the last status had to say of how it was read (said once)
     // The message: where the next letter goes, its rows as the field shows
     // them (broken at `wrap` columns), and which of them are on show.
@@ -439,9 +442,10 @@ std::string GitPanel::take_action(Git::Result& r) {
     }
     if (r.ok && (r.label == "Commit" || r.label == "Amend" || r.label == "Stash with the message")) {
         g.given.clear();
-        set_message({});
-        g.caret = 0;
-        g.field_rows = 1;
+        if (g.message == g.sent) {
+            set_message({});
+            g.field_rows = 1;
+        }
     }
     if (r.ok && r.label == "Describe") g.given = g.message;  // (what the change has now: another's takes its place)
     if (r.label == "New worktree" && !g.new_tree.empty()) {  // made: opened as another tree is (kActOpenTree)
@@ -641,6 +645,7 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 ask_message("Type a message for the commit, then " + key_words("Cmd+Enter"));
                 break;
             }
+            g.sent = arg.empty() ? g.message : arg;
             VcsStep commit = vcs().commit(text, g.status);
             if (commit.args.empty()) {
                 take_step(action, std::move(commit));
@@ -688,6 +693,7 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             if (!g.status.upstream.empty() && g.status.ahead == 0 &&
                 !host_.confirm("The last commit is on " + g.status.upstream + " already. Amend it anyway? (Pushing it again then needs --force: Push offers a force push with a lease.)", "Amend"))
                 break;
+            g.sent = arg.empty() ? g.message : arg;
             auto amend = [this, text] {
                 s_->busy = "Amend";
                 s_->note.clear();
@@ -788,7 +794,13 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             if (!entry || (entry->index != '?' && !taken)) break;
             const std::string file = g.status.root + "/.gitignore";
             std::string text, err;
-            fs_read(file, &text, 4u << 20);
+            // (All of it, as all of it is written back: one that is there and
+            // cannot be read is not taken for a repository with none.)
+            if (!merge_file_read(file, &text, &err)) {
+                g.note = "Could not read .gitignore: " + err;
+                g.note_bad = true;
+                break;
+            }
             if (!text.empty() && text.back() != '\n') text += '\n';
             const std::string line = gitignore_line(name);  // (from the top: this one, not every file of the name, its wildcards escaped)
             if (line.empty()) {
@@ -854,6 +866,7 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             std::string m = g.message;
             while (!m.empty() && (m.back() == ' ' || m.back() == '\n' || m.back() == '\t' || m.back() == '\r')) m.pop_back();
             if (m.find_first_not_of(" \t\n\r") != std::string::npos) {
+                g.sent = g.message;
                 run({"stash", "push", "-q", "-m", m}, "Stash with the message");
             } else {
                 run({"stash", "push", "-q"}, "Stash");

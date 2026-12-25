@@ -7,11 +7,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <optional>
 
 #include "amount.hpp"
 #include "strutil.hpp"
 #include "json.hpp"
+#include "svd.hpp"
 
 namespace blit {
 
@@ -174,6 +176,14 @@ bool frame_spec_read(const json::Value& v, const std::string& name, FrameSpec* o
         s.fields.push_back(std::move(ff));
     }
     if (s.fields.empty()) return *why = name + ": no fields", false;
+    // (The least a frame of it takes: one longer than `most` would never come.)
+    u64 least = s.start.size() + s.crc.size();
+    bool varies = any_length;
+    for (const FrameField& f : s.fields) least += f.rest ? 0 : f.size, varies |= f.rest;
+    if (least > s.most) {
+        if (v["most"].is_number()) return *why = name + ": its fields take " + std::to_string(least) + " bytes, and its most is " + std::to_string(s.most), false;
+        s.most = static_cast<u32>(least) + (varies ? s.most : 0);
+    }
     if (!apart && s.start.empty() && !any_length) return *why = name + ": no start bytes and no length field: frames cannot be told apart", false;
     *out = std::move(s);
     return true;
@@ -202,6 +212,32 @@ i64 FrameDecoder::frame_length() const {
     return buf_.size() >= static_cast<u64>(total) ? total : 0;
 }
 
+namespace {
+
+// A whole number times a field's scale, every digit of it: a double alone
+// has 15 or so, and a u64 has 20.
+std::string scaled_text(u64 raw, bool is_signed, double scale) {
+    const bool minus = is_signed && static_cast<i64>(raw) < 0;
+    const u64 n = minus ? ~raw + 1 : raw;
+    if (scale > 0 && scale < 1e18) {
+        if (u64 whole = 0; scale == std::floor(scale) && !__builtin_mul_overflow(n, static_cast<u64>(scale), &whole)) return (minus && whole ? "-" : "") + std::to_string(whole);
+        // (0.1, 0.01, ... are what most scales are: the point moved.)
+        double ten = 10;
+        for (size_t places = 1; places <= 12; ++places, ten *= 10) {
+            if (scale != 1 / ten) continue;
+            std::string s = std::to_string(n);
+            if (s.size() <= places) s.insert(0, places + 1 - s.size(), '0');
+            s.insert(s.size() - places, 1, '.');
+            s.resize(s.find_last_not_of('0') + 1);
+            if (s.ends_with('.')) s.pop_back();
+            return (minus ? "-" : "") + s;
+        }
+    }
+    return std::format("{:.15g}", (is_signed ? static_cast<double>(static_cast<i64>(raw)) : static_cast<double>(raw)) * scale);
+}
+
+}  // namespace
+
 std::string frame_value(const FrameField& f, std::string_view b) {
     char out[64];
     switch (f.kind) {
@@ -209,28 +245,20 @@ std::string frame_value(const FrameField& f, std::string_view b) {
     case 'i': {
         u64 raw = bytes_value(b, f.big);
         if (f.kind == 'i' && b.size() < 8 && b.size() && (raw >> (8 * b.size() - 1)) & 1) raw |= ~u64{0} << (8 * b.size());
-        const double v = f.kind == 'i' ? static_cast<double>(static_cast<i64>(raw)) : static_cast<double>(raw);
-        if (f.scale == 1) {
-            if (f.kind == 'i') std::snprintf(out, sizeof out, "%lld", static_cast<long long>(raw));
-            else std::snprintf(out, sizeof out, "%llu", static_cast<unsigned long long>(raw));
-        } else {
-            std::snprintf(out, sizeof out, "%g", v * f.scale);
-        }
-        return out;
+        return scaled_text(raw, f.kind == 'i', f.scale);
     }
     case 'f': {
         const u64 raw = bytes_value(b, f.big);
-        double v = 0;
-        if (b.size() == 4) {
+        if (b.size() == 4) {  // (the fewest digits that say this float: 3.3, not 3.29999995)
             float x;
             const u32 r = static_cast<u32>(raw);
             std::memcpy(&x, &r, 4);
-            v = static_cast<double>(x);
-        } else {
-            std::memcpy(&v, &raw, 8);
+            const std::string s = std::format("{}", x);
+            return f.scale == 1 ? s : std::format("{:.9g}", std::strtod(s.c_str(), nullptr) * f.scale);
         }
-        std::snprintf(out, sizeof out, "%g", v * f.scale);
-        return out;
+        double v = 0;
+        std::memcpy(&v, &raw, 8);
+        return f.scale == 1 ? std::format("{}", v) : std::format("{:.15g}", v * f.scale);
     }
     case 'c': {
         std::string s;
@@ -741,6 +769,9 @@ constexpr UdevDevice kUdev[] = {
     {"1a86", "", "WCH CH340/CH343 USB-UART, WCH-Link"},
     {"28e9", "", "GigaDevice GD32 DFU and GD-Link"},
     {"1915", "", "Nordic nRF52/nRF53 USB DFU and PPK2"},
+    // (OpenMoko's vendor id, shared by many projects: these two of it alone.)
+    {"1d50", "6018", "Black Magic Probe"},
+    {"1d50", "6017", "Black Magic Probe's boot loader (DFU)"},
 };
 
 }  // namespace
@@ -760,7 +791,7 @@ std::string udev_rules_text(std::string_view serial_group, bool plugdev) {
         s += "\n# " + std::string(d.name) + "\n";
         s += "SUBSYSTEM==\"usb\", ATTR{idVendor}==\"" + std::string(d.vid) + "\"" + (*d.pid ? ", ATTR{idProduct}==\"" + std::string(d.pid) + "\"" : std::string()) +
              ", MODE=\"0660\"" + (plugdev ? ", GROUP=\"plugdev\"" : "") + ", TAG+=\"uaccess\", ENV{ID_MM_DEVICE_IGNORE}=\"1\"\n";
-        s += "SUBSYSTEM==\"tty\", ATTRS{idVendor}==\"" + std::string(d.vid) + "\", MODE=\"0660\", GROUP=\"" + std::string(serial_group) + "\", TAG+=\"uaccess\", ENV{ID_MM_DEVICE_IGNORE}=\"1\"\n";
+        s += "SUBSYSTEM==\"tty\", ATTRS{idVendor}==\"" + std::string(d.vid) + "\"" + (*d.pid ? ", ATTRS{idProduct}==\"" + std::string(d.pid) + "\"" : std::string()) + ", MODE=\"0660\", GROUP=\"" + std::string(serial_group) + "\", TAG+=\"uaccess\", ENV{ID_MM_DEVICE_IGNORE}=\"1\"\n";
     }
     return s;
 }
@@ -951,12 +982,30 @@ u64 gpio_base(std::string_view chip, char port) {
     const u64 n = static_cast<u64>(port - 'A');
     if (c.starts_with("stm32h7")) return 0x58020000 + 0x400 * n;
     if (c.starts_with("stm32f4") || c.starts_with("stm32f2") || c.starts_with("stm32f7")) return 0x40020000 + 0x400 * n;
-    if (c.starts_with("stm32l4") || c.starts_with("stm32g4") || c.starts_with("stm32l5") || c.starts_with("stm32wb") || c.starts_with("stm32wl") || c.starts_with("stm32f3") ||
+    if (c.starts_with("stm32l4") || c.starts_with("stm32g4") || c.starts_with("stm32wb") || c.starts_with("stm32wl") || c.starts_with("stm32f3") ||
         c.starts_with("stm32f0"))
         return 0x48000000 + 0x400 * n;
     if (c.starts_with("stm32g0") || c.starts_with("stm32c0") || c.starts_with("stm32u0") || c.starts_with("stm32l0")) return 0x50000000 + 0x400 * n;
-    if (c.starts_with("stm32u5") || c.starts_with("stm32h5")) return 0x42020000 + 0x400 * n;
+    if (c.starts_with("stm32u5") || c.starts_with("stm32h5") || c.starts_with("stm32l5")) return 0x42020000 + 0x400 * n;
     return 0;
+}
+
+std::map<char, u64> gpio_ports(const Svd* svd, std::string_view chip) {
+    std::map<char, u64> out;
+    if (svd)
+        for (const SvdPeripheral& p : svd->peripherals) {
+            if (p.name.size() < 5 || !p.name.starts_with("GPIO") || p.name.find_first_not_of('_', 4) != p.name.size() - 1) continue;
+            const char port = static_cast<char>(std::toupper(static_cast<unsigned char>(p.name.back())));
+            if (port < 'A' || port > 'Z') continue;
+            // (This layout and no other: a pin's output type in the second word, as ST, GigaDevice and Artery name it.)
+            for (const SvdRegister& r : p.registers)
+                if (r.address == p.base + 4 && (r.name.ends_with("OTYPER") || r.name.ends_with("OMODE") || r.name.ends_with("OMODER"))) out[port] = p.base;
+        }
+    if (!out.empty()) return out;
+    const char last = str_lower(chip).starts_with("stm32h7") ? 'K' : 'I';
+    for (char port = 'A'; port <= last; ++port)
+        if (const u64 base = gpio_base(chip, port)) out[port] = base;
+    return out;
 }
 
 std::string cycles_words(u64 cycles, double hz) {
@@ -1064,9 +1113,35 @@ std::vector<LdItem> ldscript_items(std::string_view text) {
                     while (c < end && std::isspace(static_cast<unsigned char>(t[c]))) ++c;
                 }
                 if (c >= end || t[c] != ':') continue;
-                // (Its two settings, up to the next line that names a region.)
-                size_t stop = t.find('\n', c);
-                if (stop == std::string::npos || stop > end) stop = end;
+                // (Its two settings, on as many lines as they take: up to the
+                // next region's name, before its colon; an INCLUDE; or a line
+                // of the C preprocessor's.)
+                size_t stop = c + 1;
+                for (;; ++stop) {  // (a colon in "a ? b : c" has no setting after it)
+                    stop = std::min(t.find(':', stop), end);
+                    if (stop >= end) break;
+                    size_t w = stop + 1;
+                    while (w < end && std::isspace(static_cast<unsigned char>(t[w]))) ++w;
+                    size_t w1 = w;
+                    while (w1 < end && ld_ident(t[w1])) ++w1;
+                    const std::string key = t.substr(w, w1 - w);
+                    while (w1 < end && std::isspace(static_cast<unsigned char>(t[w1]))) ++w1;
+                    if (w1 < end && t[w1] == '=' && (key == "ORIGIN" || key == "org" || key == "o" || key == "LENGTH" || key == "len" || key == "l")) break;
+                }
+                if (stop < end) {
+                    auto back = [&](auto&& is) { while (stop > c + 1 && is(t[stop - 1])) --stop; };
+                    const auto space = [](char ch) { return std::isspace(static_cast<unsigned char>(ch)) != 0; };
+                    back(space);
+                    if (t[stop - 1] == ')') {
+                        back([](char ch) { return ch != '('; });
+                        --stop;
+                        back(space);
+                    }
+                    back(ld_ident);
+                }
+                if (const size_t inc = ld_keyword(std::string_view(t).substr(0, stop).substr(c), "INCLUDE"); inc != std::string_view::npos) stop = c + inc;
+                for (size_t nl = t.find('\n', c); nl < stop; nl = t.find('\n', nl + 1))
+                    if (const size_t first = t.find_first_not_of(" \t\r", nl + 1); first < stop && t[first] == '#') stop = nl;
                 std::string_view rest = std::string_view(t).substr(c + 1, stop - c - 1);
                 auto setting = [&](std::initializer_list<std::string_view> keys) -> std::string {
                     for (const std::string_view k : keys) {
@@ -1081,7 +1156,12 @@ std::vector<LdItem> ldscript_items(std::string_view text) {
                             else if (rest[e] == ')') --depth;
                             else if ((rest[e] == ',' || rest[e] == ';') && depth == 0) break;
                         }
-                        return ld_trim(rest.substr(eq + 1, e - eq - 1));
+                        std::string said = ld_trim(rest.substr(eq + 1, e - eq - 1));
+                        for (size_t nl; (nl = said.find_first_of("\r\n")) != std::string::npos;) {  // (on one line, as it is shown)
+                            const size_t on = said.find_first_not_of(" \t\r\n", nl), upto = said.find_last_not_of(" \t", nl - 1) + 1;
+                            said.replace(upto, on - upto, " ");
+                        }
+                        return said;
                     }
                     return {};
                 };

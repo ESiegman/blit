@@ -23,7 +23,7 @@ blit's own functions and values, in the table `blit`. Lines are numbered from 1 
 - `blit.notify(text: string, level?: "info"|"warn"|"error")`: Shows a message at the bottom right, and keeps it for `:messages`.
 - `blit.messages(): string[]`: The last messages, as `:messages` shows them.
 - `blit.cmd(line: string)`: Runs a command line, as typed after `:`.
-- `blit.run(name: string): boolean`: Runs a command of the command search by its name, or by the start of it. False when there is none.
+- `blit.run(name: string): boolean`: Runs a command of the command search by its name (one it had before it was renamed too), or by the start of it. False when there is none.
 - `blit.normal(keys: string)`: Runs keys as Vim's own, with no mappings. An error when Vim's modes are off.
 - `blit.feed(keys: string, remap?: boolean)`: Takes keys as if they were typed; with `remap`, mappings apply to them.
 - `blit.mode(): string`: Vim's mode: `n`, `no` (an operator waits), `i`, `R`, `v`, `V`, `"\x16"` (a block) or `c`.
@@ -36,7 +36,7 @@ blit's own functions and values, in the table `blit`. Lines are numbered from 1 
 - `blit.command(name: string, run: string|fun(args: { args: string, fargs: string[], bang: boolean, line1: integer, line2: integer }), opts?: { nargs?: string|integer, bang?: boolean, range?: boolean, desc?: string, title?: string })`: Adds a command, `:Name`, that runs a command line or a function. `nargs` is `0`, `1`, `?`, `+` or `*`; `title` is its name in the command search, which `blit.run` and the command menu find it by.
 - `blit.delcommand(name: string)`: Takes a script's `:Name` away.
 - `blit.on(events: string|string[], opts: { pattern?: string|string[], once?: boolean, group?: string }|fun(e: blit.Event), fn?: fun(e: blit.Event)): integer`: Calls a function when one of blit's events comes ([the events](plugins.md#scripts-and-plugins)). Its number is for `blit.off`.
-- `blit.off(which: integer|string)`: Takes away the handler with that number, or every handler of a group.
+- `blit.off(which: integer|string)`: Takes away the handler with that number, or every handler of a group. `""` is no group.
 - `blit.group(name: string): string`: Takes away the handlers of that group and gives its name back, so that a file run again does not add its handlers twice.
 - `blit.emit(name: string, data?: any)`: Sends the event `User` now, with `match` the name and `data` as it is given.
 - `blit.defer(ms: integer, fn: fun()): integer`: Calls a function once, after so many milliseconds. Its number is for `blit.stop`.
@@ -66,7 +66,7 @@ blit's own functions and values, in the table `blit`. Lines are numbered from 1 
 - `blit.mark(buf: integer, ns: integer, line: integer, first?: integer, last?: integer, opts?: blit.MarkOptions)`: Marks columns `first` to `last` of a line. The options say how (`kind`), and add words after the line (`note`), text before the column (`inline`; the file does not change) or a sign in the gutter (`sign`; a click on it is the event `SignClick`). A note after a line longer than the split is wide is moved back to a cell after its text and cut at the edge.
 - `blit.clear_marks(buf: integer?, ns: integer)`: Takes away a namespace's marks in a document.
 - `blit.plot(of: blit.Buffer|{ x?: blit.Buffer|{ name?: string, start?: number, step?: number }, title?: string, markers?: boolean, doc?: integer }, opts?: { title?: string, markers?: boolean, doc?: integer }): integer`: Plots a buffer, or several (`{ {"name", buffer}, ..., x = ... }`), in a tab, and gives the tab's number; given back as `doc`, the plot is drawn there again. See [Buffers of numbers and plots](plugins.md#buffers-of-numbers-and-plots).
-- `blit.plug(spec: string|{ [1]: string, name?: string, rev?: string }): string`: Uses a plugin, `"owner/name"` on GitHub or a git URL, and gives its name; `:PlugInstall` fetches it.
+- `blit.plug(spec: string|{ [1]: string, name?: string, rev?: string }): string`: Uses a plugin, `"owner/name"` on GitHub or a git URL, and gives its name; `:PlugInstall` fetches it. Two with one name are refused: `name` gives one of them its own.
 - `blit.reload()`: Runs init.lua and the plugins again from the start.
 - `blit.has(what: string): boolean`: Whether this blit has a table, a function or an event, or is new enough: `blit.has("lsp.request")`, `blit.has("GitStatus")`, `blit.has("version>=1.4")`.
 - `blit.inspect(value: any, depth?: integer): string`: A value as text, its tables written out.
@@ -111,11 +111,11 @@ Boxes over the text, pickers and questions.
 
 ## blit.fs
 
-Files and folders, on this machine or another (`ssh://HOST/path`).
+Files and folders, on this machine or another (`ssh://HOST/path`). Another machine is waited for no longer than the script may run (`blit.opt.script.timeout_ms`).
 
-- `blit.fs.list(dir: string): { name: string, type: "file"|"dir" }[]`: What is in a folder.
-- `blit.fs.exists(path: string): "file"|"dir"|nil`: Whether a path is a file or a folder; nil when there is nothing there.
-- `blit.fs.read(path: string, most?: integer): string?, string?`: A file's text, `most` bytes of it at most, or nil and why.
+- `blit.fs.list(dir: string): { name: string, type: "file"|"dir" }[]?, string?`: What is in a folder, by name, or nil and why it cannot be read.
+- `blit.fs.exists(path: string): "file"|"dir"|nil, string?`: Whether a path is a file or a folder; nil when there is nothing there, nil and why when that cannot be told.
+- `blit.fs.read(path: string, most?: integer): string?, string?`: A file's text, or nil and why. With `most`, no more than its first `most` bytes; without, a file over 16 MB is not read.
 - `blit.fs.write(path: string, text: string): boolean?, string?`: Writes a file, or gives nil and why.
 - `blit.fs.mkdir(path: string): boolean?, string?`: Makes a folder and those above it, or gives nil and why.
 - `blit.fs.edit(files: table<string, string>|{ path: string, text: string }[], what?: string): boolean?, string?`: Sets several files' texts at once, all or none, or gives nil and why. A file that is not there is made, and an open one changes in its tab, in one undo step. "Undo the last change to files" takes it all back; `what` is how it names it.
@@ -345,9 +345,9 @@ The quickfix list, which `]q` and `:cnext` go through.
 
 ## blit.secret
 
-Tokens and passwords, kept by the system: the login keychain on a Mac, the Secret Service (`secret-tool`) elsewhere. Each plugin has keys of its own, and a project's `.blit/init.lua` its folder's, so none reads another's or blit's. Keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused.
+Tokens and passwords, kept by the system: the login keychain on a Mac, the Secret Service (`secret-tool`) elsewhere. Each plugin has keys of its own, and a project's `.blit/init.lua`, with the files it loads, its folder's, so none reads another's or blit's. Keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused.
 
-- `blit.secret.get(key: string): string?, string?`: A secret, or nil; nil and why when the keychain cannot be asked.
+- `blit.secret.get(key: string): string?, string?`: A secret, or nil; nil and why when the keychain cannot be asked, or has not answered in three seconds (it may be asking you first: try again then).
 - `blit.secret.set(key: string, value: string): boolean?, string?`: Keeps a secret, or gives nil and why.
 - `blit.secret.delete(key: string): boolean?, string?`: Forgets a secret, or gives nil and why.
 

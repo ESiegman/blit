@@ -41,6 +41,32 @@ std::vector<std::string> siblings(const std::string& layer) {
     return out;
 }
 
+// A TOML line up to its comment (a # that is in no string).
+std::string_view toml_code(std::string_view l) {
+    char quote = 0;
+    for (size_t k = 0; k < l.size(); ++k) {
+        if (quote == '"' && l[k] == '\\') ++k;
+        else if (quote) quote = l[k] == quote ? 0 : quote;
+        else if (l[k] == '"' || l[k] == '\'') quote = l[k];
+        else if (l[k] == '#') return l.substr(0, k);
+    }
+    return l;
+}
+
+// The strings of an array's line, each given to `each`. Whether the array ends in it.
+template <class F>
+bool toml_strings(std::string_view l, const F& each) {
+    for (size_t k = 0; k < l.size(); ++k) {
+        if (l[k] == ']') return true;
+        if (l[k] != '"' && l[k] != '\'') continue;
+        const size_t e = l.find(l[k], k + 1);
+        if (e == std::string_view::npos) return false;
+        each(trim(l.substr(k + 1, e - k - 1)));
+        k = e;
+    }
+    return false;
+}
+
 std::string mermaid_id(const std::string& m) {
     std::string id = "m";
     for (char c : m) id += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
@@ -53,16 +79,23 @@ std::vector<PyContract> py_contracts(std::string_view text, bool toml) {
     std::vector<PyContract> out;
     PyContract* cur = nullptr;
     std::string key;  // (a multi-line value's: INI's indented lines, TOML's array)
+    auto add = [&](const std::string& v) {
+        if (v.empty()) return;
+        if (key == "layers") cur->layers.push_back(v);
+        else if (key == "containers") cur->containers.push_back(v);
+        else if (key == "source_modules") cur->sources.push_back(v);
+        else if (key == "forbidden_modules") cur->forbidden.push_back(v);
+    };
     size_t at = 0;
     while (at < text.size()) {
         size_t nl = text.find('\n', at);
         if (nl == std::string_view::npos) nl = text.size();
         const std::string raw(text.substr(at, nl - at));
         at = nl + 1;
-        std::string line = trim(raw);
+        std::string line = trim(toml ? toml_code(raw) : std::string_view(raw));
         if (line.empty() || line[0] == '#' || line[0] == ';') continue;
-        if (line[0] == '[') {
-            key.clear();
+        const bool continued = !key.empty() && (toml || raw[0] == ' ' || raw[0] == '\t');
+        if (line[0] == '[' && !continued) {
             const bool contract = toml ? line == "[[tool.importlinter.contracts]]" : line.starts_with("[importlinter:contract:");
             if (contract) {
                 out.emplace_back();
@@ -70,57 +103,28 @@ std::vector<PyContract> py_contracts(std::string_view text, bool toml) {
             } else {
                 cur = nullptr;
             }
+            key.clear();
             continue;
         }
         if (!cur) continue;
-        auto add = [&](const std::string& k, std::string v) {
-            std::erase_if(v, [](char c) { return c == '"' || c == '\'' || c == ','; });
-            v = trim(v);
-            if (v.empty() || v == "[" || v == "]") return;
-            if (k == "layers" || k == "containers") {
-                if (k == "layers") cur->layers.push_back(v);
-            } else if (k == "source_modules") {
-                cur->sources.push_back(v);
-            } else if (k == "forbidden_modules") {
-                cur->forbidden.push_back(v);
-            }
-        };
-        const size_t eq = line.find('=');
-        const bool continued = (raw[0] == ' ' || raw[0] == '\t') && !key.empty();
-        if (eq != std::string::npos && !continued) {
+        if (!continued) {
+            const size_t eq = line.find('=');
+            if (eq == std::string::npos) continue;
             key = trim(std::string_view(line).substr(0, eq));
-            std::string v = trim(std::string_view(line).substr(eq + 1));
-            if (key == "name") cur->name = v;
-            else if (key == "type") cur->type = v;
+            line = trim(std::string_view(line).substr(eq + 1));
             if (key == "name" || key == "type") {
-                std::erase(cur->name, '"');
-                std::erase(cur->type, '"');
+                std::string& to = key == "name" ? cur->name : cur->type;
+                if (toml) toml_strings(line, [&](const std::string& v) { to = v; });
+                else to = line;
                 key.clear();
                 continue;
             }
-            // (A TOML array on one line: its items; else the lines that follow.)
-            if (v.starts_with('[')) {
-                const bool closed = v.ends_with(']');
-                v = v.substr(1, v.size() - (closed ? 2 : 1));
-                size_t s = 0;
-                while (s <= v.size()) {
-                    size_t c = v.find(',', s);
-                    if (c == std::string::npos) c = v.size();
-                    add(key, v.substr(s, c - s));
-                    s = c + 1;
-                }
-                if (closed) key.clear();
-            } else {
-                add(key, v);
-            }
-            continue;
         }
-        if (!key.empty()) {
-            if (line == "]") {
-                key.clear();
-                continue;
-            }
-            add(key, line);
+        if (toml) {  // (an array, on one line or over several)
+            const bool closed = toml_strings(line, add);
+            if (closed || (!continued && !line.starts_with('['))) key.clear();
+        } else {
+            add(line);
         }
     }
     return out;
@@ -175,15 +179,20 @@ PyGraph py_graph(const std::vector<PyImport>& imports, int depth, const std::vec
     // The contracts, on the imports whole (not at the depth).
     for (const PyContract& c : contracts) {
         if (c.type == "layers") {
-            auto layer_of = [&](const std::string& m) -> int {
+            // (With containers, the layers are each container's own: a.high over a.low, b.high over b.low.)
+            const std::vector<std::string> within = c.containers.empty() ? std::vector<std::string>{""} : c.containers;
+            auto layer_of = [&](const std::string& m, const std::string& container) -> int {
                 for (size_t k = 0; k < c.layers.size(); ++k)
                     for (const std::string& s : siblings(c.layers[k]))
-                        if (under(m, s)) return static_cast<int>(k);
+                        if (under(m, container.empty() ? s : container + "." + s)) return static_cast<int>(k);
                 return -1;
             };
             for (const PyImport& i : imports) {
-                const int a = layer_of(i.from), b = layer_of(i.to);
-                if (a >= 0 && b >= 0 && a > b) g.broken.emplace_back(c.name, i);  // (a lower layer importing a higher one)
+                const bool broken = std::ranges::any_of(within, [&](const std::string& container) {
+                    const int a = layer_of(i.from, container), b = layer_of(i.to, container);
+                    return a >= 0 && b >= 0 && a > b;  // (a lower layer importing a higher one)
+                });
+                if (broken) g.broken.emplace_back(c.name, i);
             }
         } else if (c.type == "forbidden") {
             for (const PyImport& i : imports) {

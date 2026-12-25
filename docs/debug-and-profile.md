@@ -1152,6 +1152,13 @@ Each recording opens in a tab of its own:
   profile's tab (the heading says which, and its share); *All threads*
   shows them all together again. Thread names are the program's own
   (`pthread_setname_np`), or what the profiler calls them.
+- **For other viewers.** "Export the profile…" (`\pE`) asks for a file and
+  writes the profile in front there: named `….json`, in
+  [speedscope](https://www.speedscope.app)'s own format, each thread a
+  profile with its samples in order; any other name (`.folded`), as
+  collapsed stacks (`main;step;solve 120`), which `flamegraph.pl`, inferno
+  and speedscope read. All threads and all of the time are written, whatever the
+  tab is zoomed to, and "Open a profile…" reads both back.
 - **Other tools' profiles.** "Open a profile…" reads a file, here or on
   another machine, as whichever of these it is, and opens it as blit's own,
   so every view above works on it, Compare included:
@@ -1700,16 +1707,20 @@ this machine.
 #### Tuning a GPU kernel
 
 "Sweep a GPU kernel over parameters…" (`\dgK`)
-is the same sweep with each run's kernels traced (`rocprofv3
---kernel-trace --output-format csv`, from the PATH or `$ROCM_PATH/bin`):
-beside its time, each point has the kernel that took the most GPU time,
+is the same sweep with each run's kernels traced, by the tool of the GPU's
+maker: `rocprofv3 --kernel-trace --output-format csv` (from the PATH or
+`$ROCM_PATH/bin`) or Nsight Systems' `nsys profile --trace=cuda`, read with
+its `cuda_gpu_trace` report. Where both are there, the GPU the project's
+runs see says which. With rocprofv3, beside its time, each point has the kernel that took the most GPU time,
 its dispatches and GPU milliseconds, its VGPRs, SGPRs, LDS and
 work-group size, and the occupancy they allow (waves a SIMD, and what
 limits them) on the project's architecture (`blit.opt.gpu.arch`, or the
 first the build names). The CSV has them all as columns (`kernel`,
 `dispatches`, `gpu_ms`, `vgprs`, `agprs`, `sgprs`, `lds`, `scratch`,
-`workgroup`, `occupancy`). (Tested with a stand-in for rocprofv3 written
-to its documented CSV columns.)
+`workgroup`, `occupancy`). With nsys, a point has the kernel, its dispatches
+and GPU milliseconds, its registers a thread, its shared memory (static and
+dynamic) and its block's size (`registers`, `shared`, `block`). (Tested with
+stand-ins for both, written to their documented CSV columns.)
 
 #### Comparing two arrays
 

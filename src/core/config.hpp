@@ -312,6 +312,8 @@ struct Config {
     bool term_integration = true;    // a terminal's shell started with blit's shell integration: its prompts and commands marked (shellint.hpp)
     double term_split_height = 0.3;  // the terminals' split's height when it opens: a share of the space under it (below 1), or rows (appterm.cpp)
     bool term_notify = true;         // a program's notification (OSC 9, 777) said by the system while blit is behind another window, else on the bottom line
+    bool term_bell = true;           // a bell rung in a terminal that is not looked at is said (appterm.cpp)
+    double term_notify_after = 10;   // and there, a command that ended after it ran at least so many seconds (0: none)
     // Paths a program printed that are not here (a build in a container,
     // CI's log, another machine's), mapped to the project's files before a
     // file:line is opened: each prefix to its folder (from the project's
