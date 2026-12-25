@@ -27,6 +27,9 @@ struct EspPart {
 // known), for partitions that run past its end. table_offset: where the
 // table itself is (CONFIG_PARTITION_TABLE_OFFSET, 0x8000 by default).
 std::vector<EspPart> esp_parts_csv(std::string_view text, u32 flash, std::vector<std::string>* errors, u32 table_offset = 0x8000);
+// The name of a file kept for a partition: its own, with what a path or a
+// shell would read otherwise (a slash, a dot first) as "_".
+std::string esp_part_file(std::string_view name);
 // The binary table (partition-table.bin, or 0xC00 bytes read at 0x8000).
 std::vector<EspPart> esp_parts_bin(std::string_view bytes);
 // ESP-IDF's built-in tables (CONFIG_PARTITION_TABLE_SINGLE_APP, _LARGE, _TWO_OTA).

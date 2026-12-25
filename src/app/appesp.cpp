@@ -100,19 +100,42 @@ void EspFeature::nvs_read_board() {
     std::string root = workspace_.build_root();
     if (root.empty() && workspace_.open_folder()) root = *workspace_.open_folder();
     if (!is_remote(root)) port = esp_port_here(chip, port);
-    const std::string dir = cache_dir() + "/nvs";
-    std::string why;
-    (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
-    const std::string out = dir + "/" + nvs->name + ".bin";
     char range[64];
     std::snprintf(range, sizeof range, "0x%x 0x%x", nvs->offset, nvs->size);
-    const std::string cmd = "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\"" +
-                            (chip.starts_with("esp32") ? " --chip " + sh_word(chip) : std::string()) + (port.empty() ? std::string() : " -p " + sh_word(port)) + " read_flash " +
-                            range + " " + sh_word(out);
-    ::unlink(out.c_str());
-    device_run(devices_, tasks_, status_, claim(port, "reading its NVS"), root.empty() ? dir : root, cmd, "Read the NVS (" + nvs->name + ")", DeviceAfter::kAsWas, [this, out, name = nvs->name](int status) {
-        if (status != 0) return status_.notify("esptool could not read the " + name + " partition: its output is in its tab", 1);
-        nvs_show_file(out);
+    part_read("Read the NVS (" + nvs->name + ")", *nvs, "nvs", claim(port, "reading its NVS"), [chip, port, range = std::string(range)](const std::string& file) {
+        return "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\"" + (chip.starts_with("esp32") ? " --chip " + sh_word(chip) : std::string()) +
+               (port.empty() ? std::string() : " -p " + sh_word(port)) + " read_flash " + range + " " + sh_word(file);
+    }, [this](const std::string& file) { nvs_show_file(file); });
+}
+
+void EspFeature::part_read(const std::string& what, const EspPart& p, const std::string& kept, DeviceClaim claim, const std::function<std::string(const std::string& file)>& command,
+                           std::function<void(const std::string& file)> then) {
+    std::string root = workspace_.work_root();
+    const std::string dir = cache_dir() + "/" + kept, name = esp_part_file(p.name) + ".bin";
+    std::string why;
+    if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep what is read" + (why.empty() ? std::string() : ": " + why), 1);
+    if (root.empty()) root = dir;
+    // (A project on another machine: esptool runs there, so it writes there,
+    // and the file is fetched, and not left behind: an NVS holds passwords.)
+    const std::string file = dir + "/" + name, out = is_remote(root) ? project_state(root, kept) + "/" + std::to_string(::getpid()) + "-" + name : file;
+    if (is_remote(out) && !fs_mkdirs(parent_of(out), &why)) return status_.notify("Nowhere to keep what is read: " + why, 1);
+    fs_forget(file);
+    device_run(devices_, tasks_, status_, claim, root, command(path_there(out)), what, DeviceAfter::kAsWas, [this, out, file, part = p.name, then = std::move(then)](int status) {
+        if (status == 127) return status_.notify("esptool is not installed", 1);
+        if (status != 0) {
+            if (out != file) fs_forget(out);
+            return status_.notify("esptool could not read the " + part + " partition: its output is in its tab", 1);
+        }
+        if (out == file) return then(file);
+        tasks_.job([this, out, file, then](std::stop_token stop) -> std::function<void()> {
+            std::string err;
+            const bool ok = fs_copy(out, file, &err, stop);
+            fs_forget(out);
+            return [this, ok, err, file, then] {
+                if (!ok) return status_.notify("What esptool read could not be fetched: " + err, 1);
+                then(file);
+            };
+        });
     });
 }
 

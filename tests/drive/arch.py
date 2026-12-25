@@ -15,6 +15,11 @@ import glob
 import os
 import re
 import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import drive  # noqa: E402
 
 INIT = "blit.opt.lsp.enabled = false\n"
 
@@ -79,6 +84,64 @@ def test_what_it_changes_with(t):
     t.init(INIT + "blit.opt.git.change_coupling = false\n")
     got = run(t, "settle;frame;settle;frame;statusdump", p + "/regs.h")
     t.check("git.change_coupling off: not said", "usually changes with" in got[-1], False)
+
+
+def test_together_in_plenty(t):
+    # More linked pairs than a table shows, and one pair with no link: it is
+    # listed all the same. Names git would quote are read as they are.
+    p = project(t)
+    many = ["m%02d.h" % i for i in range(32)]
+    for k in range(6):
+        commit(t, {"many/" + f: "// %d\n" % k + "".join('#include "%s"\n' % g for g in many[:i]) for i, f in enumerate(many)}, "Many %d" % k)
+    for k in range(3):
+        commit(t, {"docs/größe.py": "x = %d\n" % k, "rtl/größe.sv": "module g%d; endmodule\n" % k}, "Sizes %d" % k)
+    got = run(t, "command:Show the files that change together;settle;frame;settle;frame;mdwait", p + "/regs.h")
+    t.check("both pairs with no link", "2 pairs change together with no link between them" in " | ".join(got), True)
+    (path,) = glob.glob(t.path("**", "arch", "coupling.md"), recursive=True)
+    with open(path) as f:
+        hidden, linked = f.read().split("## With a link")
+    t.check("the names as they are", "docs/größe.py" in hidden and "rtl/größe.sv" in hidden and "rtl/regs.sv" in hidden, True)
+    t.check("400 of the others", linked.count("\n| [many/"), 400)
+    got = run(t, "command:Show the hotspot map;settle;frame;settle;frame;mdwait", p + "/regs.h")
+    (path,) = glob.glob(t.path("**", "arch", "hotspots.md"), recursive=True)
+    with open(path) as f:
+        t.check("the hotspots count its commits", re.search(r"größe\.sv\S* *\| *1 *\| *3 *\|", f.read()) is not None, True)
+
+
+def test_another_folder_meanwhile(t):
+    # Another folder opened while the first one's history is read, and the
+    # same asked for there: that one's own history is read for it, and the
+    # first's report is not written into it.
+    p = project(t)
+    q = t.path("q")
+    os.makedirs(q)
+    git(t, "-C", q, "init", "-q", "-b", "main")
+    for k in range(3):
+        for f in ("one.c", "two.c"):
+            t.write("q/" + f, "int x%d;\n" % k)
+        git(t, "-C", q, "add", "-A")
+        git(t, "-C", q, "commit", "-q", "-m", "Change %d" % k)
+    real = t.tool("git")
+    t.write("bin/git", '#!/bin/sh\ncase "$*" in *--name-only*) : >"%s"; i=0; while [ ! -e "%s" ] && [ $i -lt 300 ]; do sleep 0.05; i=$((i+1)); done;; esac\nexec "%s" "$@"\n'
+            % (t.path("reading"), t.path("go"), real), 0o755)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env["PATH"]
+    b = t.blit(p + "/regs.h", cwd=p)
+    b("workdir:%s;command:Show the files that change together" % p)
+    drive.wait_for(lambda: os.path.exists(t.path("reading")))
+    b("workdir:%s;frame;command:Show the files that change together" % q)
+    t.write("go", "")
+    reports = lambda: glob.glob(t.path("**", "arch", "coupling.md"), recursive=True)
+    end = time.time() + 10
+    while time.time() < end and not reports():
+        b("settle;frame")
+        time.sleep(0.05)
+    b.close()
+    got = []
+    for path in reports():
+        with open(path) as f:
+            text = f.read()
+        got.append((os.path.basename(os.path.dirname(os.path.dirname(path))).rsplit("-", 1)[0], "[one.c]" in text and "[two.c]" in text, "regs" in text))
+    t.check("one report: the open folder's, of its own files", got, [("q", True, False)])
 
 
 def test_dependency_matrix(t):
@@ -258,8 +321,11 @@ def test_docs_that_stay_true(t):
     t.write("p/tools/src/load.rs", "pub fn load_config() {}\n")
     t.write("p/tools/watch.go", "package main\n\nfunc watchBoard() {}\n")
     t.write("p/docs/tools.md", "`load_config()` reads what `watchBoard()` wrote, `gone_in_rust()` did not.\n")
+    for d in ("venv", "dist", "target"):  # (what others wrote, or a build)
+        t.write("p/%s/pkg/README.md" % d, "Call `not_ours_%s()`.\n" % d)
     got = run(t, "command:Check the docs' code references;frame;settle;problemsdump", p + "/docs/notes.md")
     flat = re.sub(r"\s+", " ", " | ".join(got))
+    t.check("a README in venv, dist or target: not read", "not_ours" in flat, False)
     t.check("a path that went", "`hal/gone.c`: no such file" in flat, True)
     t.check("a function no source has", "`vanished_function()`: no source file has vanished_function" in flat, True)
     t.check("a function of a Rust or a Go file: found", "load_config" in flat or "watchBoard" in flat, False)

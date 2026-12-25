@@ -171,6 +171,12 @@ struct FlashPlan {
     std::string shown;  // the command as it is shown before it runs (without the shell around it)
     FlashTransport transport = FlashTransport::kPty;
 };
+// What puts a board whose firmware picotool cannot reset (Board::touch) into
+// its boot ROM first, by its serial port, run before `picotool` (as a shell
+// has it); "" for one that needs none.
+std::string bootsel_touch(const Board& b, const std::string& picotool);
+// The options that name the board to dfu-util, as its flash has them.
+std::string dfu_util_device(const Board& b);
 FlashPlan flash_plan(const Board& b, const std::string& tool, const std::string& program, const FlashImage& image, FlashMode mode);
 
 // Whether the chip still holds what blit last flashed into it, read back

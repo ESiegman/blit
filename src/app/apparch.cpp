@@ -46,7 +46,7 @@ struct ArchFeature::ArchUi {
     bool files_reading = false;  // (read_files: one at a time)
     std::vector<std::vector<std::string>> commits;
     std::map<std::string, std::string> notes;  // a file (relative to root) to its status line
-    std::vector<std::function<void()>> after;  // (what waits for the reading)
+    std::vector<std::pair<std::string, std::function<void()>>> after;  // (what waits for the reading, each with its folder)
     // What a report's blit-arch: links name.
     std::vector<std::vector<ArchDep>> cells;  // (the matrix's, r * n + c)
     std::map<std::string, std::vector<ArchDep>> edges;  // (the reflexion's divergent edges, "A>B")
@@ -82,14 +82,14 @@ void ArchFeature::history(std::function<void()> then) {
         if (then) then();
         return;
     }
-    if (then) u.after.push_back(std::move(then));
+    if (then) u.after.emplace_back(*root, std::move(then));
     if (u.reading) return;
     u.reading = true;
     const std::string r = *root;
     const u64 gen = repo_.git_gen();
     tasks_.job([this, r, gen](std::stop_token) -> std::function<void()> {
         std::string out;
-        const bool ok = fs_run(r, git_guard_sh(r) + "git log --relative --no-merges --name-only --format=@@%H -n 3000", &out, 30'000);
+        const bool ok = fs_run(r, git_guard_sh(r) + "git -c core.quotepath=off log --relative --no-merges --name-only --format=@@%H -n 3000", &out, 30'000);
         auto commits = std::make_shared<std::vector<std::vector<std::string>>>(ok ? arch_commits(out) : std::vector<std::vector<std::string>>{});
         return [this, r, gen, commits] {
             ArchUi& a = ui();
@@ -99,9 +99,16 @@ void ArchFeature::history(std::function<void()> then) {
             a.notes.clear();
             ++gen_;
             status_.redraw();
-            std::vector<std::function<void()>> after;
+            // (What was asked for in a folder no longer open is dropped; in
+            // one opened while this was read, its own history is read for it.)
+            std::vector<std::pair<std::string, std::function<void()>>> after;
             after.swap(a.after);
-            for (auto& f : after) f();
+            for (auto& [of, f] : after) {
+                const std::string* open = workspace_.open_folder();
+                if (!open || *open != of) continue;
+                if (of == r) f();
+                else history(std::move(f));
+            }
         };
     });
 }
@@ -167,13 +174,13 @@ void ArchFeature::coupling_show() {
                              " commits (`git log`). A pair changed together in at least three commits, and in at least a third of the commits of the one that changes less.\n\n";
             std::string hidden, seen;
             u32 nh = 0, ns = 0;
+            constexpr u32 kMostRows = 400;  // (of each table: a full one leaves the other its own)
             for (const ArchPair& p : pairs) {
                 const bool link = linked.contains({p.a, p.b});
                 const std::string row = "| [" + arch_md(p.a) + "](" + top + "/" + p.a + ") | [" + arch_md(p.b) + "](" + top + "/" + p.b + ") | " + std::to_string(p.together) +
                                         " | " + std::to_string(p.of_a) + " | " + std::to_string(p.of_b) + " |\n";
-                if (link) seen += row, ++ns;
-                else hidden += row, ++nh;
-                if (nh + ns >= 400) break;
+                if (u32& n = link ? ns : nh; n < kMostRows) (link ? seen : hidden) += row, ++n;
+                if (nh >= kMostRows && ns >= kMostRows) break;
             }
             const std::string head = "| file | file | together | commits of the first | of the second |\n|---|---|---|---|---|\n";
             md += "## With no link between them\n\nNo #include, import, call or instance joins these: the coupling only the history shows (a header and the RTL behind its registers, a model and its port).\n\n";
@@ -352,10 +359,13 @@ void ArchFeature::hotspots_show() {
     const std::string r = *root;
     tasks_.job([this, r](std::stop_token) -> std::function<void()> {
         std::string out;
-        fs_run(r, git_guard_sh(r) + "git log --relative --no-merges --name-only --format=@@%H --since=12.months", &out, 30'000);
+        fs_run(r, git_guard_sh(r) + "git -c core.quotepath=off log --relative --no-merges --name-only --format=@@%H --since=12.months", &out, 30'000);
         auto churn = std::make_shared<std::map<std::string, u32>>(arch_churn(arch_commits(out, 200)));
         auto files = std::make_shared<std::vector<ArchFile>>(arch_files(r));
-        return [this, r, churn, files] { hotspots_draw(r, *files, *churn); };
+        return [this, r, churn, files] {
+            if (const std::string* now = workspace_.open_folder(); now && *now == r) return hotspots_draw(r, *files, *churn);
+            status_.unnotify("Reading the history\xE2\x80\xA6");  // (another folder is open now)
+        };
     });
 }
 
@@ -500,7 +510,7 @@ void ArchFeature::docs_check() {
             if (depth > 8) return;
             for (const FsEntry& e : fs_list(dir)) {
                 if (e.dir) {
-                    if (e.name.starts_with(".") || e.name.starts_with("build") || e.name == "node_modules" || e.name == "third_party" || e.name == "vendor" || e.name == "extern") continue;
+                    if (arch_skips(e.name) || e.name == "third_party" || e.name == "vendor" || e.name == "extern") continue;
                     walk(dir + "/" + e.name, depth + 1);
                     continue;
                 }

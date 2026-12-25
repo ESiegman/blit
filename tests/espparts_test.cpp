@@ -113,6 +113,8 @@ int main() {
     check("the pages", std::to_string(nvs.pages) + " " + std::to_string(nvs.active) + " " + std::to_string(nvs.full) + " " + std::to_string(nvs.empty) + " " +
                            std::to_string(nvs.erased_entries), "3 1 1 1 1");
     check("not NVS", nvs_read(std::string(4096, '\x00')).problem, "no NVS pages in it (the wrong offset, or not an NVS partition)");
+    check("a partition's file: its name", esp_part_file("nvs_key-1.v2"), "nvs_key-1.v2");
+    check("(one that is a path: in its folder all the same)", esp_part_file("../../x/a b") + " " + esp_part_file("..") + " " + esp_part_file(""), "_._.._x_a_b _. partition");
     if (!failed) std::printf("espparts: all passed\n");
     return failed ? 1 : 0;
 }
