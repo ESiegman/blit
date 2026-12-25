@@ -433,6 +433,7 @@ void NoteRunFeature::costs_shown(Doc& d, Note& n, bool asked) {
 // known first (the project's Python, the kernel for a language) is looked
 // for, and next() called again then.
 bool NoteRunFeature::ready(Doc& d, Note& n, Runner& r) {
+    if (r.past) return false;  // (what it did without blit first: heard() goes on once it is all here)
     if (r.kernel && !r.kernel->ended()) return true;
     if (r.looking) return false;
     chosen_read(d, r);
@@ -505,7 +506,7 @@ bool NoteRunFeature::start(Doc& d, Runner& r) {
     if (!ok) return status_.notify("The kernel for " + said_language(r.name) + " could not start: " + err, 2), false;
     r.kernel = std::move(k);
     r.what.clear(), r.lost.clear();
-    r.ran.clear(), r.counts.clear(), r.vars_asked = 0;
+    r.ran.clear(), r.counts.clear(), r.vars_asked = 0, r.past = false;
     return true;
 }
 
@@ -703,6 +704,7 @@ void NoteRunFeature::sync() {
 void NoteRunFeature::heard(Doc& d, Note& n, Runner& r) {
     const std::vector<Kernel::Event> events = r.kernel->poll();
     if (events.empty()) return;
+    std::vector<std::shared_ptr<Run>> older;  // (those that waited there)
     for (Kernel::Event e : events) {
         if (const auto it = r.past_cells.find(e.cell); it != r.past_cells.end() && e.kind != Kernel::Event::kValue) e.cell = it->second;
         const std::shared_ptr<Run> run = r.running && e.cell == r.running->key ? r.running : nullptr;
@@ -779,11 +781,13 @@ void NoteRunFeature::heard(Doc& d, Note& n, Runner& r) {
                 w->at = static_cast<u32>(std::max<i64>(e.count, 0));
                 w->key = cell_before(d, n, r, e.text, w->at);
                 w->kernel = r.name, w->code = e.text, w->batch = r.running ? r.running->batch : n.batches;
-                n.waiting.push_back(std::move(w));
+                if (std::ranges::none_of(n.waiting, [&](const auto& o) { return o->key == w->key; })) older.push_back(std::move(w));
                 break;
             }
             case Kernel::Event::kLive:
                 r.past = false;
+                n.waiting.insert(n.waiting.begin(), older.begin(), older.end());  // (before any asked for since)
+                older.clear();
                 status_.notify("The kernel for " + said_language(r.name) + " is as it was left" + (r.running ? ", still running a cell" : ""));
                 break;
             case Kernel::Event::kCost:

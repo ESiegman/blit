@@ -1260,6 +1260,7 @@ bool NotebookFeature::start(Doc& d) {
     }
     nb.kernel = std::move(k);
     nb.lost.clear();
+    nb.past = false;  // (one joined again and still catching up has gone)
     nb.ipython = false;
     nb.version.clear();
     nb.python.clear();
@@ -1395,6 +1396,7 @@ void NotebookFeature::sync() {
         if (events.empty()) continue;
         bool touched = false;  // (the running cell's outputs, to put in the model)
         size_t before = 0;     // (how many cells it ran that the file has nothing of)
+        std::vector<NotebookTab::Run> older;  // (those that waited there)
         for (Kernel::Event e : events) {
             if (const auto it = nb.past_cells.find(e.cell); it != nb.past_cells.end() && e.kind != Kernel::Event::kValue) e.cell = it->second;
             const bool its = nb.running.key && e.cell == nb.running.key;
@@ -1451,11 +1453,14 @@ void NotebookFeature::sync() {
                 }
                 case Kernel::Event::kWaits: {
                     const u32 at = static_cast<u32>(std::max<i64>(e.count, 0));
-                    nb.waiting.push_back({cell_before(d, e.text, at, true), e.text, at});
+                    const u64 key = cell_before(d, e.text, at, true);
+                    if (std::ranges::none_of(nb.waiting, [&](const NotebookTab::Run& w) { return w.key == key; })) older.push_back({key, e.text, at});
                     break;
                 }
                 case Kernel::Event::kLive:
                     nb.past = false;
+                    nb.waiting.insert(nb.waiting.begin(), older.begin(), older.end());  // (before any asked for since)
+                    older.clear();
                     status_.notify("The kernel is as it was left" + std::string(nb.running.key ? ", still running a cell" : before ? ", with what its cells gave meanwhile" : ""));
                     break;
                 case Kernel::Event::kCost: {

@@ -362,13 +362,15 @@ def test_command_window(t):
 def test_sections_in_place(t):
     # A script's %% sections: Ctrl+Enter runs the one at the cursor in
     # blit's MATLAB, Shift+Enter runs it and goes to the next; what each
-    # printed under it, a figure as its picture, an error as its report.
+    # printed under it, a figure as its picture, an error as its report; and
+    # the time each took.
     setup(t)
     P = project(t)
     t.write("p/sec.m", "%% First\nx = 1:3\n%% Second\nplot(x, x)\n%% Third\nerror('boom')\n")
     got = session(t, "workdir:%s;frame;matlabwait;key:ctrl+Return;matlabanswered;key:Down;key:Down;key:Down;key:shift+Return;matlabanswered;key:shift+Return;matlabanswered;"
                   "mdwait;imagewait;mdwait;nbdump;celldump" % P, P + "/sec.m")
-    t.check("each section's outputs under it; the cursor in the last", got[-2:], ["2:      1     2     3 | 4: [image/png] | 6: MATLAB: boom", "code:x = 1:3 | code:plot(x, x) | *code:error('boom')"])
+    got = [re.sub(r"([135]): [0-9.]+ (?:\u00b5s|ms|s)(?= \|)", r"\1: TIME", l) for l in got]
+    t.check("each section's outputs under it, with its time; the cursor in the last", got[-2:], ["1: TIME | 2:      1     2     3 | 3: TIME | 4: [image/png] | 5: TIME | 6: MATLAB: boom", "code:x = 1:3 | code:plot(x, x) | *code:error('boom')"])
 
 
 def test_workspace(t):
