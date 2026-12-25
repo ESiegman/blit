@@ -1233,7 +1233,7 @@ void App::start_studio(FrameDesc& fd) {
             const float* hues[] = {c.on_accent, c.blue, c.green, c.purple, c.amber};
             static_assert(std::size(hues) == std::size(bigs));
             ui.icon(b.icon, x + pt(14), y + pt(14), pt(18), hues[&b - bigs]);
-            if (i >= 0 && !s.items[static_cast<size_t>(i)].shortcut.empty())
+            if (i >= 0 && !s.items[static_cast<size_t>(i)].shortcut.empty() && ui.text_w(s.items[static_cast<size_t>(i)].shortcut, 11.5f) + pt(12 + 6) <= bw - pt(14 + 18))  // (none where it would lie over the icon)
                 ui.text_end(x + bw - pt(12), y + pt(12), pt(20), s.items[static_cast<size_t>(i)].shortcut, 11.5f, quiet);
             ui.text(x + pt(14), y + pt(40), pt(18), b.title, 13.5f, ink, true, bw - pt(28));
             ui.text(x + pt(14), y + pt(56), pt(16), b.what, 11.5f, quiet, false, bw - pt(28));
@@ -2196,7 +2196,8 @@ void App::project_cells(u32 cols, u32 rows) {
                     std::string names;
                     for (const char c : val) names += c == ' ' ? std::string(", ") : std::string(1, c);
                     const StartUi::Facts& fa = s.facts;
-                    const std::string none = f.source == "vcpkg" && fa.vcpkg_root.empty()       ? "vcpkg not found (VCPKG_ROOT)"
+                    const std::string none = f.source != "pypi" && !fa.unreached.empty()         ? "Not known (not reached)"
+                                             : f.source == "vcpkg" && fa.vcpkg_root.empty()     ? "vcpkg not found (VCPKG_ROOT)"
                                              : f.source == "rocm" && fa.rocm_root.empty()       ? "ROCm not found (ROCM_PATH)"
                                              : f.source == "pkg-config" && fa.pkgconfig.empty() ? (fa.pkgconfig_missing.empty() ? "pkg-config has no modules" : fa.pkgconfig_missing)
                                                                                                  : std::string();

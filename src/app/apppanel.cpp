@@ -3165,6 +3165,13 @@ BLIT_PANEL(Problems, 200) {
                 else put(box, font, r, c + 1, fit_text(shown.substr(0, sl), cols - c - 1, true), ink::kMuted);
             }
         };
+        // The columns a tag at a row's end takes: in the interface's font its
+        // words can be wider than as many cells ("make").
+        const auto cells_of = [&](const std::string& text) {
+            const u32 n = static_cast<u32>(width_of(text));
+            const int cw = font_->cell_w();
+            return ui_names ? std::max(n, static_cast<u32>((ui_->text_w(text, 13, false) + cw - 1) / cw)) : n;
+        };
         u32 r = kHeadRows;
         for (size_t i = s.problem_top; i < pr.size() && r < rows; ++i, ++r) {
             const ProblemRow& row = pr[i];
@@ -3179,7 +3186,7 @@ BLIT_PANEL(Problems, 200) {
                 const std::string_view message = std::string_view(p.message).substr(0, p.message.find('\n'));
                 // (Said again and again, every frame: how many times, at the row's end.)
                 const std::string times = (p.count > 1 ? "\xC3\x97" + std::to_string(p.count) : std::string()) + (s.problems_merged ? (p.count > 1 ? " " : "") + build_tag(groups, row.index) : std::string());
-                const u32 tw = times.empty() ? 0 : width_of(times) + 1;  // (and a space before it)
+                const u32 tw = times.empty() ? 0 : cells_of(times) + 1;  // (and a space before it)
                 words_at(r, c + 1, message, ink::kText, cols > c + 1 + tw ? cols - c - 1 - tw : 0);
                 if (tw && cols > tw) words_at(r, cols - tw + 1, times, ink::kMuted, tw - 1);
                 if (row.index == s.problem && s.problem_note < 0) light_row(box, r, s.focus);
@@ -3220,7 +3227,7 @@ BLIT_PANEL(Problems, 200) {
                 const u32 c = ui_names ? words_at(r, 5, std::to_string(x.line + 1), ink::kMuted, 6) : put(box, font, r, 4, std::to_string(x.line + 1), ink::kMuted);
                 const std::string_view message = std::string_view(x.message).substr(0, x.message.find('\n'));
                 const std::string tag = s.problems_merged ? x.source : std::string();
-                const u32 tw = static_cast<u32>(width_of(tag));
+                const u32 tw = cells_of(tag);
                 words_at(r, c + 1, message, ink::kText, cols > c + 2 + tw ? cols - c - 2 - tw : 0);
                 if (tw && cols > tw + 1) words_at(r, cols - tw, tag, ink::kMuted, tw);
                 if (row.index + bp.size() == s.problem && s.problem_note < 0) light_row(box, r, s.focus);
