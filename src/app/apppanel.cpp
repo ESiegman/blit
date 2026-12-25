@@ -3168,9 +3168,8 @@ BLIT_PANEL(Problems, 200) {
         // The columns a tag at a row's end takes: in the interface's font its
         // words can be wider than as many cells ("make").
         const auto cells_of = [&](const std::string& text) {
-            const u32 n = static_cast<u32>(width_of(text));
-            const int cw = font_->cell_w();
-            return ui_names ? std::max(n, static_cast<u32>((ui_->text_w(text, 13, false) + cw - 1) / cw)) : n;
+            const u32 plain = static_cast<u32>(width_of(text));
+            return ui_names ? std::max(plain, static_cast<u32>((ui_->text_w(text, 13, false) + cw - 1) / cw)) : plain;
         };
         u32 r = kHeadRows;
         for (size_t i = s.problem_top; i < pr.size() && r < rows; ++i, ++r) {

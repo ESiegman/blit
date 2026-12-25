@@ -122,6 +122,10 @@ def test_a_commit(t):
         # Two files of one name: told apart.
         t.check("tabs of one name", (opened(b, top + "/README.md")[0], b.one("tabsdump").split(" | ")[0]), ("work at %s/README.md" % v1[:10], "work/README.md"))
 
+        # The files opened from it are on show in the tree, as the project's are.
+        got = rows(b, top)
+        t.check("down to the files opened", [r for r in got if r.startswith("1/src/")], ["1/src/", "1/src/app.c", "1/src/old.c"])
+
         # Nothing is changed in it.
         x = drive.Layout(b("frame;layoutdump")).panel[0] + 60
         at = "click:%d,%d;settle;" % (x, got["1/README.md"])
