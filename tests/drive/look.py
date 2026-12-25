@@ -38,11 +38,11 @@ def setup(t):
     t.write("map.lua", MAP)
 
 
-def shot(t, name, config, script, settle=True):
+def shot(t, name, config, script, settle=True, size="1300x700"):
     """The frame the script ends on, as NAME.bmp."""
     p = t.path(name + ".bmp")
     end = "frame;settle;frame" if settle else "frame"
-    t.once("workdir:%s;panel;%s;%s;shotnow:%s" % (t.path("work"), script, end, p), t.path("work/a.txt"), size="1300x700", env={"BLIT_INIT": t.path(config + ".lua")})
+    t.once("workdir:%s;panel;%s;%s;shotnow:%s" % (t.path("work"), script, end, p), t.path("work/a.txt"), size=size, env={"BLIT_INIT": t.path(config + ".lua")})
     if not (os.path.exists(p) and os.path.getsize(p) > 0):
         t.check("no frame for " + name, False, True)
 
@@ -67,6 +67,12 @@ def differ(t, a, b, what):
     t.check(what, filecmp.cmp(t.path(a + ".bmp"), t.path(b + ".bmp"), shallow=False), False)
 
 
+def changed(a, b):
+    """How many bytes of two frames of one size differ."""
+    with open(a, "rb") as f, open(b, "rb") as g:
+        return sum(x != y for x, y in zip(f.read(), g.read()))
+
+
 def test_the_settings(t):
     # A scene with most of it in: two tabs, a selection, the view scrolled both ways, a menu open.
     setup(t)
@@ -83,6 +89,17 @@ def test_the_settings(t):
     # (The frame's boxes are rounded 3 points at most: a larger rounding is the default's.)
     shot(t, "rounder", "rounder", scene)
     same(t, "one", "rounder", "a rounding past the frame's most changed the frame")
+    # The command menu, the run chooser and a tooltip too: with neither, no shadow is drawn round them.
+    at = [l for l in t.once("workdir:%s;panel;frame;frame;studiodump" % t.path("work"), t.path("work/a.txt"), size="2000x700", env={"BLIT_INIT": t.path("default.lua")}) if " | commands@" in l][-1]
+    spot = lambda name: at.split(" | %s@" % name)[1].split(" |")[0]
+    for config in ("default", "square"):
+        shot(t, "none-" + config, config, "frame", size="2000x700")
+    for name, does in (("the command menu", "leader:g"), ("the run chooser", "click:" + spot("task")), ("a tooltip", "mouse:" + spot("commands"))):
+        drawn = []
+        for config in ("default", "square"):
+            shot(t, "box-" + config, config, does, size="2000x700")
+            drawn.append(changed(t.path("box-%s.bmp" % config), t.path("none-%s.bmp" % config)))
+        t.check(name + ": on show, and smaller by its shadow without one", (drawn[1] > 1000, drawn[0] - drawn[1] > 300), (True, True))
     # Motion: the cursor glides and the menu fades in; once they are there the frame is the one drawn without.
     shot(t, "moved", "default", "motion;%s;frame;step:1000;step:1000" % scene)
     same(t, "one", "moved", "a frame drawn after the motion had finished differs from one drawn without motion")
@@ -288,6 +305,11 @@ def test_distraction_free_and_presentation(t):
         got += l + "#"
     want = "off | 13pt | chrome#distraction-free | 13pt | tabs 0 status 0 gutter 0 panel 0 crumbs 0#presentation | 21pt | tabs 0 status 0 gutter 0 panel 0 crumbs 0#off | 13pt | chrome#"
     t.check("distraction-free and presentation modes", got, want)
+    # Shown at the size it has already: left as it is, not put back to the settings' size.
+    t.write("same.lua", MAP + "blit.opt.look.presentation_size = 14\n")
+    out = t.once("workdir:%s;frame;command:Make the text bigger;focusdump;command:Presentation mode (on or off);focusdump;command:Presentation mode (on or off);focusdump" % t.path("work"),
+                 t.path("work/long.cpp"), size="1300x700", env={"BLIT_INIT": t.path("same.lua")})
+    t.check("presenting at the size it is", [" ".join(l.split(" | ")[:2]) for l in out[-3:]], ["off 14pt", "presentation 14pt", "off 14pt"])
     # The side panel asked for in either (a tab's command, or showing it): the
     # mode left, the panel there (not given the keyboard unseen).
     out = t.once(

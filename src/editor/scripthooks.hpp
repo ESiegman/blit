@@ -513,6 +513,7 @@ struct ScriptUi {
     };
     std::vector<Doing> doing;
     std::vector<std::string> messages;
+    u64 messages_said = 0;  // how many ever were: the list keeps the last 200
     std::vector<int> message_levels;  // (each one's: kInfo, kWarn, kError)
     std::vector<i64> message_times;   // (when it was said: milliseconds since 1970)
     // An offer a message made (its button's word, and what it does) that

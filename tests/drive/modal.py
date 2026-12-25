@@ -193,6 +193,8 @@ def test_motions_views_and_comments(t):
     t.check("and Space on to the next (Space is Vim's: the menu is on \\)", run(t, "frame;text:$;text: ;vimdump"), "NORMAL |  | 2:1 | second line")
     t.check("\\ opens the command menu by default", run(t, "frame;text:\\;leader:?")[:3], "\\: ")
     t.check("editor.leader none: \\ is Vim's again (the menu does not open)", run(t, 'lua:blit.opt.editor.leader = "none";frame;text:\\;leader:?'), "closed")
+    oe = lambda script: run(t, 'lua:blit.opt.editor.leader = "\u00f6";frame;' + script)
+    t.check("a key past ASCII opens it too", oe("text:\u00f6;leader:?")[:3], "\u00f6: ")
     t.check("the leader's keys are all commands the search has", run(t, "frame;leadercheck"), "leader ok")
     # (With the side panel open, a wide one: the card in the room beside it, not off the window's right edge.)
     box = run(t, "frame;lua:blit.opt.panel.width = 55;command:Show or hide the side panel;frame;text:\\;frame;leader:box")

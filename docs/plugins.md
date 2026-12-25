@@ -363,7 +363,8 @@ terminal tab), a side panel tab by its name (`files` or `tree`, `git`,
 id, or a kind of tab (`image`, `pdf`, `table`, `wave`, `profile`); `text`
 (or none) is the text, in the modes given. A context's mapping takes a
 plain letter too, before the panel or the terminal sees it, so map only
-what you mean to take there. `blit.unmap` takes the same `context`, and
+what you mean to take there. With `buffer` too, it is only while that one is
+in front. `blit.unmap` takes the same `context`, and
 `blit.maps()` says each mapping's.
 
 ### Key conflicts
@@ -373,7 +374,8 @@ each mapping takes from another: a mapping made over one of a plugin's (or
 init.lua's), one that is the start of a longer one (and so waits
 `blit.opt.keys.timeout_ms` before it runs), one over a key of blit's own commands,
 one over a key of Vim's own, a plugin's key in the command menu over
-blit's, and two of blit's commands on one chord, and the desktop's or
+blit's, or one that can never run because its first keys are a command
+already (opening the menu says that too), and two of blit's commands on one chord, and the desktop's or
 IBus's chords that are a command's too (blit never sees those).
 
 It also lists what is wrong in init.lua and the plugins, each with its file
@@ -451,7 +453,9 @@ whatever its branch has by then; `:PlugUpdate` locks the commits it comes
 to and says what changed (`a-plugin: 1c2d3e4 to 5f6a7b8`), and leaves a
 plugin whose `rev` is a tag or a commit where it is; `:PlugRestore`
 puts every plugin back at the commit locked (after an update that broke
-something, or a lock file changed in git). `:PlugLoad
+something, or a lock file changed in git). A `plugins.lock` that is not
+JSON (a merge's marks left in it) is never written over: each of them says so
+and does nothing until it is put right. `:PlugLoad
 NAME` loads one from that folder, and `:PlugLoad ~/Dev/my-plugin` one from
 anywhere (a plugin being written, kept in its own repository). Plugins are
 trusted as init.lua is: they can do anything Lua and blit can.

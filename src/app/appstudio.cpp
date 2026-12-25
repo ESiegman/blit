@@ -45,6 +45,7 @@
 #include "remote.hpp"
 #include "render.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 #include "tabbar.hpp"
 #include "tree.hpp"
 #include "uipaint.hpp"
@@ -541,12 +542,12 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
     const bool board = tk == kStm32 || tk == kEsp32 || tk == kFpga;
     const bool notes = !workspace_.notes_window().empty();  // (the Notes window: nothing to run, so no buttons, chooser or activity for it)
     const bool flash_button = !notes && board && (!build_.lab_scanned() || build_.lab_ready(static_cast<int>(tk)));
-    const int right_fixed = frame_.pt(10) + (notes ? 4 : 7 + (flash_button ? 1 : 0)) * frame_.pt(30) + frame_.pt(8) + frame_.pt(14) + frame_.pt(6);
+    const int right_fixed = frame_.pt(10) + (notes ? 4 : 8 + (flash_button ? 1 : 0)) * frame_.pt(30) + frame_.pt(8) + frame_.pt(14) + frame_.pt(6);
     int search_w = std::clamp(w / 6, frame_.pt(150), frame_.pt(250));
     int left_room = w - right_fixed - search_w - x - frame_.pt(10);
     if (left_room < frame_.pt(200)) search_w = 0, left_room = w - right_fixed - frame_.pt(28) - x - frame_.pt(10);
-    // The project: its name, a click to open another.
-    {
+    // The project: its name, a click to open another. (No room for a few letters of it: left out, not drawn under the buttons.)
+    if (left_room >= frame_.pt(42)) {
         std::error_code ec;
         std::string dir = is_remote(root_dir) ? root_dir : std::filesystem::absolute(root_dir, ec).lexically_normal().string();  // ("." named by the folder it is)
         while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
@@ -556,7 +557,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
         if (welcome) name = "Open a Project";
         // (Where you are, as a path: the project, then its branch, no widgets.
         // The mouse over either rules it underneath: a click changes it.)
-        const int cap = std::clamp(left_room - frame_.pt(12), frame_.pt(40), frame_.pt(200));
+        const int cap = std::min(left_room - frame_.pt(2), frame_.pt(200));
         const int tw = std::min(ui.text_w(name, title_pt, true), cap);
         const int x1 = x + frame_.pt(6) + tw + frame_.pt(6);
         left_room -= x1 - x;
@@ -801,7 +802,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
             const std::string icon = scripts_.script_panel_icon(id), title = scripts_.script_panel_title(id);
             const int iy = named ? y + frame_.pt(6) : y + (bhh - is) / 2;
             if (const int ic = ui_icon_named(icon); ic >= 0) ui.icon(static_cast<UiIcon>(ic), bx + (bw - is) / 2, iy, is, lit ? c.accent : c.muted);
-            else ui.text_mid(bx + bw / 2, iy - frame_.pt(2), is + frame_.pt(2), icon.empty() ? title.substr(0, 1) : icon, 14, lit ? c.accent : c.muted, true);
+            else ui.text_mid(bx + bw / 2, iy - frame_.pt(2), is + frame_.pt(2), icon.empty() ? std::string(utf8_head(title, 1)) : icon, 14, lit ? c.accent : c.muted, true);
             if (named) ui.text_mid(bx + bw / 2, y + frame_.pt(27), frame_.pt(14), title, 9.5f, lit ? c.text : c.muted, lit);
             u32 bink = kInkAccent;
             if (const std::string badge = scripts_.script_panel_badge(id, &bink); !badge.empty()) {
@@ -951,8 +952,8 @@ void StudioFeature::studio_end_layout(int w, int h, FrameDesc& fd) {
         q.border_px = static_cast<float>(std::max(1, frame_.pt(1)));
         copy4(s.shadow_bg, c.chrome);
         q.bg = s.shadow_bg;
-        q.radius = static_cast<float>(frame_.pt(3));
-        q.shadow = static_cast<float>(frame_.pt(6));
+        q.radius = frame_.look().pill;
+        q.shadow = frame_.look().shadow > 0 ? static_cast<float>(frame_.pt(6)) : 0;
         q.shadow_dy = q.shadow * 0.3f;
         ui.over_popups();
         ui.clip(mx, my, mx + mw, my + q.h);
@@ -1008,8 +1009,8 @@ void StudioFeature::studio_end_layout(int w, int h, FrameDesc& fd) {
             q.cells = &kNone;
             q.pad_x = q.w;
             q.border_px = static_cast<float>(std::max(1, frame_.pt(1)));
-            q.radius = static_cast<float>(frame_.pt(3));
-            q.shadow = static_cast<float>(frame_.pt(4));
+            q.radius = frame_.look().pill;
+            q.shadow = frame_.look().shadow > 0 ? static_cast<float>(frame_.pt(4)) : 0;
             q.shadow_dy = static_cast<float>(frame_.pt(2));
             ui.over_popups();
             const int ww = ui.text(bx + frame_.pt(10), by, bh, words, 12, c.text);
@@ -1037,7 +1038,7 @@ void StudioFeature::studio_chooser(int which) {
             else if (t.name.find("Clean") != std::string::npos) icon = UiIcon::kClose;
             else if (t.name.find("onfigure") != std::string::npos) icon = UiIcon::kGear;
             std::string detail = t.config ? t.program.substr(t.program.find_last_of('/') + 1) : t.cmd;
-            if (detail.size() > 48) detail = detail.substr(0, 47) + "\xE2\x80\xA6";
+            if (utf8_head(detail, 48).size() < detail.size()) detail = std::string(utf8_head(detail, 47)) + "\xE2\x80\xA6";
             s.rows.push_back({icon, t.name, detail, key, false, key == chosen});
         }
         if (s.rows.empty()) s.rows.push_back({UiIcon::kWarning, "No build system found", "open a folder with one", "", false, false});
@@ -1297,6 +1298,13 @@ std::string StudioFeature::studio_dump() {
         if (sp.hit == kHTarget) out += " | target@" + mid(sp);
         if (sp.hit == kHCommands) out += " | commands@" + mid(sp);
     }
+    // (What is between the project's name or its branch and the buttons at the right: less than nothing, and they are over it.)
+    int left = -1, right = -1;
+    for (const Studio::Spot& sp : s.spots) {
+        if (sp.hit == kHProject || sp.hit == kHBranch) left = std::max(left, sp.x1);
+        if (sp.hit == kHBuild) right = sp.x0;
+    }
+    if (left >= 0 && right >= 0) out += " | room " + std::to_string(std::lround((right - left) / frame_.density()));
     if (s.menu) {
         out += " | menu " + std::to_string(s.menu) + ":";
         for (const Studio::Spot& sp : s.spots)

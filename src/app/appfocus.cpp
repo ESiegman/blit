@@ -34,7 +34,7 @@ void App::focus_toggle(u8 mode) {
     }
     // The text's size: larger for showing, as it was otherwise.
     const float want = focus_mode_ == kFocusShow ? (cfg_.presentation_size > 0 ? cfg_.presentation_size : std::round(focus_pt_ * 1.6f)) : focus_pt_;
-    if (focus_mode_ == kFocusShow || was == kFocusShow) zoom(want - pt_);
+    if ((focus_mode_ == kFocusShow || was == kFocusShow) && want != pt_) zoom(want - pt_);  // (zoom(0) is the size the settings have)
     // (Presenting, the terminals' split goes: with no tab bar or divider, the
     // build's output read as part of the file. Back as it was after.)
     if (focus_mode_ == kFocusShow && was != kFocusShow) {

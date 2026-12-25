@@ -44,6 +44,7 @@
 #include "imagetabs.hpp"
 #include "scripthooks.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 #include "tabletabs.hpp"
 #include "vim.hpp"
 #if defined(__APPLE__)
@@ -72,8 +73,6 @@ SDL_Keymod keymod_of(u8 mods) {
     return static_cast<SDL_Keymod>(m);
 }
 
-bool word_byte(u8 b) { return std::isalnum(b) || b == '_' || b >= 0x80; }
-
 // A key as the list names it. The bracket, = and - keys go by where they
 // are: with Shift or Option held, a system may report what they type ("{",
 // "“", "+") instead.
@@ -87,10 +86,23 @@ SDL_Keycode key_of(const SDL_KeyboardEvent& k) {
 
 // The word at a place in the text (the one ending there, if it is between two).
 std::string word_at(const Buffer& buf, u64 off) {
-    u64 w0 = off, w1 = off;
-    char b;
-    while (w0 > 0 && off - w0 < 200 && buf.read(w0 - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --w0;
-    while (w1 < buf.size() && w1 - off < 200 && buf.read(w1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) ++w1;
+    // (By code point: an em dash or a curly quote is no part of a word.)
+    auto letter = [&](u64 at, u64* next) {
+        u8 b[4] = {};
+        const u64 n = buf.read(at, reinterpret_cast<char*>(b), 4);
+        if (n == 0) return false;
+        const Decoded d = decode_utf8(b, static_cast<size_t>(n));
+        *next = at + d.len;
+        return word_class(d.cp) >= 2;
+    };
+    u64 w0 = off, w1 = off, next = 0;
+    while (w0 > 0 && off - w0 < 200) {
+        u64 at = w0 - 1;
+        for (char b; at > 0 && w0 - at < 4 && buf.read(at, &b, 1) == 1 && is_cont(static_cast<u8>(b));) --at;
+        if (!letter(at, &next) || next != w0) break;
+        w0 = at;
+    }
+    while (w1 < buf.size() && w1 - off < 200 && letter(w1, &next)) w1 = next;
     return buf.text(w0, w1 - w0);
 }
 

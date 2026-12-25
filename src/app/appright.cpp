@@ -111,7 +111,7 @@ struct App::RightUi {
     std::vector<u8> pv_style;
     // Messages.
     int level = -1;  // -1 every one; else that level only
-    size_t seen = 0;
+    u64 seen = 0;
     u64 doing_key = 0;  // (what was under way when last drawn, as one number)
 };
 
@@ -331,8 +331,8 @@ void App::right_tick() {
         r.hist_doc = d.id;
         r.hist_written = written;  // (as it was before the folder was read: one written meanwhile is read next time)
     }
-    if (r.tool == kRightMessages && script_ && script_->messages.size() != r.seen) {
-        r.seen = script_->messages.size();
+    if (r.tool == kRightMessages && script_ && script_->messages_said != r.seen) {
+        r.seen = script_->messages_said;
         dirty_ = true;
     }
     // (And what is under way, at its top: drawn again as that changes.)
