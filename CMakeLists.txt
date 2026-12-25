@@ -260,9 +260,10 @@ if(BLIT_DEV)
   # The fault report's tables, for what QEMU cannot make (tests/drive/faults.py).
   add_executable(blit_fault_test tests/fault_test.cpp)
   target_link_libraries(blit_fault_test PRIVATE blit_core)
-  # The size view's map reader and treemap (tests/drive/sizes.py).
+  # The size view's map reader and treemap (tests/sizemap_test.cpp).
   add_executable(blit_sizemap_test tests/sizemap_test.cpp)
   target_link_libraries(blit_sizemap_test PRIVATE blit_core)
+  add_test(NAME sizemap COMMAND blit_sizemap_test ${CMAKE_SOURCE_DIR}/tests/sizemap)
   add_executable(blit_livewatch_test tests/livewatch_test.cpp src/editor/livewatch.cpp src/editor/loopback.cpp)
   target_link_libraries(blit_livewatch_test PRIVATE blit_core blit_lsp)
   add_test(NAME livewatch COMMAND blit_livewatch_test)
@@ -2626,18 +2627,41 @@ if(BLIT_DEV)
   endif()
 endif()
 
-# src/app/app.hpp, which about 185 of the editor's files include (each App
-# feature's), parsed once rather than in each (-DBLIT_PCH=ON): its own
-# files, app*.cpp and main.cpp, get it precompiled; the others, which do not
-# all include it, compile as before, as does applsp.cpp, which declares
-# what it needs of app.hpp itself. (ccache is told the sloppiness it
+# src/app/app.hpp, parsed once rather than in each file that includes it
+# (-DBLIT_PCH=ON): those that do, themselves or through a header beside
+# them, get it precompiled; the others compile as before, so that a change
+# to app.hpp does not build them again. (ccache is told the sloppiness it
 # needs to cache them, above.)
 if(BLIT_PCH)
+  # The headers of src/app that reach app.hpp: those that include it, then
+  # those that include one of these, until there are no more.
+  file(GLOB blit_headers ${CMAKE_CURRENT_SOURCE_DIR}/src/app/*.hpp)
+  set(blit_reach app.hpp)
+  set(blit_before 0)
+  list(LENGTH blit_reach blit_now)
+  while(blit_now GREATER blit_before)
+    set(blit_before ${blit_now})
+    string(REPLACE "." "\\." blit_any "${blit_reach}")
+    string(REPLACE ";" "|" blit_any "${blit_any}")
+    foreach(h ${blit_headers})
+      get_filename_component(n ${h} NAME)
+      if(NOT n IN_LIST blit_reach)
+        file(STRINGS ${h} hit LIMIT_COUNT 1 REGEX "^#include \"(${blit_any})\"")
+        if(hit)
+          list(APPEND blit_reach ${n})
+        endif()
+      endif()
+    endforeach()
+    list(LENGTH blit_reach blit_now)
+  endwhile()
   get_target_property(blit_sources blit SOURCES)
   foreach(f ${blit_sources})
-    get_filename_component(n ${f} NAME)
-    if(NOT n MATCHES "^(app[a-z0-9_]*|main)\\.cpp$" OR n STREQUAL "applsp.cpp")
-      get_filename_component(f ${f} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/app)
+    get_filename_component(f ${f} ABSOLUTE BASE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src/app)
+    set(hit)
+    if(f MATCHES "/src/app/[^/]*\\.cpp$" AND EXISTS ${f})
+      file(STRINGS ${f} hit LIMIT_COUNT 1 REGEX "^#include \"(${blit_any})\"")
+    endif()
+    if(NOT hit)
       set_source_files_properties(${f} TARGET_DIRECTORY blit PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
     endif()
   endforeach()

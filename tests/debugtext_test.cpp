@@ -74,6 +74,11 @@ int main() {
     std::string all;
     for (const std::string& c : completions_of("cou", doc.root()["targets"], false)) all += c + "|";
     check("completions", all, "count|counter|");
+    check("the name at the cursor", expr_at("    int n = count + 1;", 13), "count");
+    check("just after it", expr_at("total", 5), "total");
+    check("a member, with what it is of", expr_at("  p->pos.x = 1;", 9), "p->pos.x");
+    check("the one before it alone", expr_at("  p->pos.x = 1;", 6), "p->pos");
+    check("a number, and no word", expr_at("x = 42;", 5) + "|" + expr_at("a + b", 2) + "|" + expr_at("", 0), "||");
     std::string ins;
     for (const DisasmIns& i : disasm_read(doc.root()["instructions"]))
         ins += std::to_string(i.addr) + " " + i.symbol + " " + i.text + " " + i.path + ":" + std::to_string(i.line) + "|";

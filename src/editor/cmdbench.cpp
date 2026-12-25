@@ -254,6 +254,8 @@ bool cmdbench_kept_name(std::string_view file, CmdBenchKept* k) {
     if (file.size() < kShape.size()) return false;
     for (size_t i = 0; i < kShape.size(); ++i)
         if (kShape[i] == '0' ? file[i] < '0' || file[i] > '9' : file[i] != kShape[i]) return false;
+    // (The second kept in one second: NAME_02.)
+    if (const size_t nth = file.rfind('_'); nth != std::string_view::npos) file = file.substr(0, nth);
     const std::string s(file);
     k->when = s.substr(0, 10) + " " + s.substr(11, 2) + ":" + s.substr(13, 2);
     k->commit = s.size() > 18 && s[17] == '-' ? s.substr(18) : "";

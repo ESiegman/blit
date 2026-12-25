@@ -498,6 +498,22 @@ def test_pioasm_check(t):
     t.check("pioasm's error a problem", "E blink.pio:3:5 syntax error, unexpected identifier" in " ".join(got), True)
 
 
+def test_pioasm_that_does_not_run(t):
+    # A check that did not run to its end (pioasm crashed, as here, or took
+    # too long): why is said, and the problems found before stay.
+    p = setup(t)
+    t.write("fw/blink.pio", ".program blink\n    set pins, 1\n    blorp pins, 0\n")
+    t.write("bin/pioasm", "#!/bin/sh\n[ -e \"%s\" ] && { echo 'pioasm: cannot allocate memory' >&2; exit 134; }\n: > \"%s\"\necho \"$3:3.5-9: syntax error, unexpected identifier\" >&2\nexit 1\n" % (t.path("ran"), t.path("ran")), 0o755)
+    b = t.blit(p + "/blink.pio", size="1200x800", cwd=p, env={"PATH": t.path("bin") + ":" + os.environ.get("PATH", "")})
+    try:
+        said(b, "workdir:" + p + ";problemswait:PIO (pioasm);scandump")
+        got = " ".join(said(b, "text: ;key:cmd+s;messagewait:pioasm did not check;frame;scandump"))
+    finally:
+        b.close()
+    t.check("why it did not check, said", "pioasm did not check the file: pioasm: cannot allocate memory" in got, True)
+    t.check("the problem found before still there", "E blink.pio:3:5 syntax error, unexpected identifier" in got, True)
+
+
 def test_the_core_without_an_svd(t):
     # Milestone 18: a Cortex-M board that names no SVD still has its core's
     # peripherals (NVIC, SCB, SysTick, MPU at the architecture's addresses),
