@@ -1,10 +1,11 @@
-"""Chip flows (asicflow.cpp, asiclibrelane.cpp, asicorfs.cpp, appasicflow.cpp):
-LibreLane and OpenROAD-flow-scripts run as tasks, each stage's result in the
-ASIC flow tab, a failing one opened at its cause, and from a stage to its
-layout, its congestion and its timing paths.
+"""Chip flows (asicflow.cpp, asiclibrelane.cpp, asicorfs.cpp,
+asicsiliconcompiler.cpp, appasicflow.cpp): LibreLane, OpenROAD-flow-scripts
+and SiliconCompiler (which takes a design to an FPGA too) run as tasks, each
+stage's result in the ASIC flow tab, a failing one opened at its cause, and
+from a stage to its layout, its congestion and its timing paths.
 
 The runs are tests/asicflow's: a small multiply-accumulate taken through
-sky130A and nangate45 by the real programs, cut down. Here a stand-in of each
+sky130A, nangate45 and an iCE40 by the real programs, cut down. Here a stand-in of each
 program writes one of them out, so no process kit is needed.
 """
 
@@ -24,7 +25,7 @@ PLAN = "floorplanwait;frame;floorplandump"
 # Writes a bundle ("==> path", then the file) into a folder; {run} in its paths and logs is the run's own name.
 UNPACK = r'''
 def unpack(bundle, to, run=None, only=None):
-    import os
+    import gzip, os
     for part in ("\n" + open(bundle, encoding="utf-8").read()).split("\n==> ")[1:]:
         path, _, text = part.partition("\n")
         if only and not path.startswith(only):
@@ -32,7 +33,7 @@ def unpack(bundle, to, run=None, only=None):
         if run:
             text = text.replace("runs/try/", "runs/" + run + "/")
         os.makedirs(os.path.dirname(os.path.join(to, path)), exist_ok=True)
-        with open(os.path.join(to, path), "w", encoding="utf-8") as f:
+        with (gzip.open if path.endswith(".gz") else open)(os.path.join(to, path), "wt", encoding="utf-8") as f:
             f.write(text + "\n")
 '''
 LIBRELANE = """#!%s
@@ -54,6 +55,26 @@ for d in ("logs", "results", "reports", "objects"):
 if sys.argv[1] != "clean_all":
     unpack(%r + "/orfs-" + which + ".txt", ".")
 sys.exit(0 if which == "done" else 2)
+"""
+SMAKE = """#!%s
+import os, sys
+%s
+print("smake " + " ".join(sys.argv[1:]), flush=True)
+which, job = open("which").read().split()
+unpack(%r + "/siliconcompiler-" + which + ".txt", "build/mac/" + job)
+sys.exit(0 if which in ("chip", "fpga") else 1)
+"""
+SCRIPT = """from siliconcompiler import %s
+
+
+def build(density=40):
+    project = %s(Mac())
+    project.constraint.area.set_density(density)
+    project.run()
+
+
+def dense():
+    build(density=98)
 """
 SOURCE = "module mac (input clk, input [7:0] a, b, output reg [15:0] p);\n%salways @(posedge clk) p <= a * bb;\nendmodule\n"
 
@@ -87,6 +108,17 @@ def orfs(t, which):
     t.write("p/config.mk", "export DESIGN_NAME = mac\nexport PLATFORM = nangate45\nexport VERILOG_FILES = ./rtl/mac.v\nexport CORE_UTILIZATION = 90\n")
     t.write("p/bad/mac.v", "module mult8;\n\n;\n")
     return t.write("p/rtl/mac.v", SOURCE % ""), {"FLOW_HOME": t.path("orfs/flow"), "OPENROAD_EXE": None}
+
+
+def siliconcompiler(t, which, project="ASIC"):
+    """A SiliconCompiler project, and a smake that writes out the run and into the job named in the file `which`."""
+    t.init(INIT)
+    t.write("bin/smake", SMAKE % (sys.executable, UNPACK, samples(t)), 0o755)
+    t.write("p/which", which)
+    t.write("p/make.py", SCRIPT % (project, project))
+    t.write("p/mac.pcf", "set_io clk 35\n")
+    with open(os.path.join(samples(t), "siliconcompiler-mac.v"), encoding="utf-8") as f:
+        return t.write("p/mac.v", f.read()), {"PATH": t.path("bin") + os.pathsep + t.env["PATH"]}
 
 
 def start(t, file, env):
@@ -183,13 +215,59 @@ def test_database(t):
     t.check("read by OpenROAD", plan.split(" | ")[0].endswith(".odb") and "u_mult" in plan, True)
 
 
+def test_siliconcompiler_chip(t):
+    """SiliconCompiler's: a task for each function of its make.py, a chip done with its layout, congestion and paths, then one too dense, at its setting."""
+    b = start(t, *siliconcompiler(t, "chip job0"))
+    b("buildrun:ASIC flow: make.py, build;buildwait;resultswait;asicflowwait;frame;")
+    out = b.last(SHOW + "asicflowdump")
+    t.check("the run", (out.split(" | ")[1], out.split(" | ")[2][:8]), ("SiliconCompiler \u00b7 mac on skywater130 \u00b7 run job0", "done in "))
+    t.check("a stage's result", says(out, " route.detailed ", "OpenROAD").split()[2:], "19 route.detailed OpenROAD 1 min 3 s setup -8.182 ns \u00b7 hold +0.324 ns \u00b7 473.4 \u00b5W \u00b7 7.2 mm of wire".split())
+    plan = b.last("command:Show the floorplan;" + PLAN).split(" | ")
+    t.check("its layout, packed as it is", plan[:2], ["Floorplan: mac.def.gz", "SiliconCompiler skywater130, 96 \u00d7 96 \u00b5m 18x18"])
+    t.check("the congestion", b.last("command:Show the routing congestion;" + PLAN).split(" | ")[2], "congestion")
+    paths = b.last(SHOW + "vim:G;key:t;frame;timingdump")
+    t.check("the timing paths", (paths.split(" | ")[0], "acc[1]" in says(paths, "-7.790")), ("Timing: mac, 23 write.views", True))
+    t.write("p/which", "dense job1")
+    b("buildrun:ASIC flow: make.py, dense;buildwait;resultswait;asicflowwait;frame;")
+    out = b.last(SHOW + "asicflowdump")
+    t.check("the next job, too dense", out.split(" | ")[1:3], ["SiliconCompiler \u00b7 mac on skywater130 \u00b7 run job1 (1 of 2)", "failed at 9 floorplan.pin_placement: Utilization 113.018 % exceeds 100%."])
+    said = b.last(WHY + "statusdump")
+    t.check("why: the script's setting", "make.py" in said and " Ln 6," in said, True)
+    t.check("[: the job before", says(b.last(SHOW + "key:[;" + DUMP), "run job"), "SiliconCompiler \u00b7 mac on skywater130 \u00b7 run job0 (2 of 2)")
+
+
+def test_siliconcompiler_fpga(t):
+    """The same flow's for an FPGA, in the same views: its paths and floorplan, one slower than asked for, one with a pin left out."""
+    b = start(t, *siliconcompiler(t, "fpga easy", "FPGA"))
+    b("buildrun:FPGA flow: make.py, build;buildwait;resultswait;asicflowwait;frame;")
+    out = b.last(SHOW + "asicflowdump")
+    t.check("the run", (out.split(" | ")[1], out.split(" | ")[2][:8]), ("SiliconCompiler \u00b7 mac on ice40up5k-sg48 \u00b7 run easy", "done in "))
+    t.check("its place and route", says(out, " apr ", "nextpnr").split()[2:], "3 apr nextpnr 0.4 s 53 cells \u00b7 1% used \u00b7 setup +65.574 ns".split())
+    t.check("its floorplan", b.last("command:Show the floorplan;" + PLAN).split(" | ")[:2], ["Floorplan: mac.placed.json", "nextpnr up5k 26x32"])
+    t.write("p/which", "fpga-slow fast")
+    b("buildrun:FPGA flow: make.py, build;buildwait;resultswait;asicflowwait;frame;")
+    out = b.last(SHOW + "asicflowdump")
+    t.check("the next job, too slow", out.split(" | ")[1:3], ["SiliconCompiler \u00b7 mac on ice40up5k-sg48 \u00b7 run fast (1 of 2)", "failed at 3 apr: Max frequency for clock 'clk$SB_IO_IN_$glb_clk': 56.31 MHz (FAIL at 200.00 MHz)"])
+    paths = b.last(WHY + "timingdump")
+    t.check("why: the paths that fail", (paths.split(" | ")[0], paths.split(" | ")[2], "a_q" in says(paths, "-12.760")), ("Timing: mac, 3 apr", "Setup \u00b7 3 paths, 2 failing", True))
+    t.check("g f: on the floorplan", "path 1 of 3 \u00b7 -12.760 ns, fails: a_q" in b.last("vim:3G;key:g;key:f;" + PLAN), True)
+    said = b.last("key:Escape;key:/;frame;text:a_q_SB_DFFSR_Q_1_DFFLC;key:Return;frame;key:Return;frame;statusdump")
+    t.check("Enter on a cell: the source, not the flow's copy of it", "mac.v" in said and " Ln 15," in said, True)
+    t.write("p/which", "fpga-pins fast")
+    b("buildrun:FPGA flow: make.py, build;buildwait;resultswait;asicflowwait;frame;")
+    t.check("a pin left out: the constraints", "mac.pcf" in b.last(WHY + "statusdump"), True)
+
+
 def test_missing(t):
     """No run, no program: each said, with the rest as it was."""
     t.init(INIT)
     t.write("p/config.yaml", "DESIGN_NAME: mac\nVERILOG_FILES: dir::src/*.v\n")
+    t.write("sc/make.py", SCRIPT % ("ASIC", "ASIC"))
     b = start(t, t.write("p/src/mac.v", SOURCE % ""), {"PATH": "/usr/bin:/bin", "FLOW_HOME": None})
-    t.check("no run", "No chip flow's run here: run LibreLane" in b.last(SHOW + "toastdump"), True)
+    t.check("no run", "No chip flow's run here: run one from the Build tab (LibreLane, OpenROAD-flow-scripts or SiliconCompiler)" in b.last(SHOW + "toastdump"), True)
     t.check("no program", "LibreLane is not installed" in b.last("buildrun:ASIC flow;frame;buildwait;toastdump"), True)
+    b("workdir:%s;buildsettle" % t.path("sc"))
+    t.check("nor the other", "SiliconCompiler is not installed" in b.last("buildrun:ASIC flow: make.py, build;frame;buildwait;toastdump"), True)
 
 
 if __name__ == "__main__":

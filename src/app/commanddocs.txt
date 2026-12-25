@@ -983,7 +983,7 @@ Show or hide the terminal -- Shows the terminals, or hides them while their prog
 Show or hide who changed each line (git blame) -- Shows beside each line who last changed it, when and in which commit.
 Show registers in the source (or hide them) -- Shows the values of the chip's registers beside the lines that use them, or hides them.
 Show sleep, wakes and battery life -- Works out from a current recording when the board slept, what woke it and how long a battery lasts.
-Show the ASIC flow -- Lists each stage of the last LibreLane or OpenROAD run, with its time and result.
+Show the ASIC flow -- Lists each stage of the last LibreLane, OpenROAD or SiliconCompiler run, with its time and result.
 Show the BLE exchange as a sequence diagram -- Draws the reads, writes and notifications between blit and the BLE device.
 Show the C++ module graph -- Draws which C++20 modules import which.
 Show the C++ written out plainly beside the file -- Shows a C++ file with what it leaves unsaid written out: types, conversions, calls the compiler adds.

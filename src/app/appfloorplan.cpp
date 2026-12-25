@@ -189,7 +189,7 @@ void FloorplanFeature::show(bool congestion) {
     if (root.empty()) return status_.notify("No folder open to look for a placed design in", 1);
     if (const std::string found = newest_design(root); !found.empty()) return read(found, root, false);
     if (hdl_tools_.tcl_vivado_there() || !routed_checkpoint(root).empty()) return from_vivado();
-    status_.notify("No placed design found: run nextpnr with --write build/top.json, build with Vivado (its routed checkpoint is read), or run a chip flow (LibreLane, OpenROAD-flow-scripts)", 1);
+    status_.notify("No placed design found: run nextpnr with --write build/top.json, build with Vivado (its routed checkpoint is read), or run a chip flow (" + asic_flow_names() + ")", 1);
 }
 
 // "Read the floorplan from Vivado": its session asked to write the design
@@ -473,7 +473,8 @@ void FloorplanFeature::source() {
         return hdl_tools_.hdl_go_path(c.near.empty() ? c.name : in.empty() ? c.near : in + "." + c.near);
     }
     std::string file = c.file;
-    if (!file.starts_with('/')) {
+    u32 line = c.line;
+    if (!flow_source(u.file, &file, &line) && !file.starts_with('/')) {
         // (As the tool was given it: from where it ran, the design's folder or one above it.)
         std::string dir = u.dir;
         for (int up = 0; up < 4 && dir.size() > 1; ++up, dir = parent_of(dir))
@@ -484,7 +485,7 @@ void FloorplanFeature::source() {
         if (file == c.file) file = u.dir + "/" + c.file;
     }
     if (fs_kind(file) != 1) return status_.notify(c.file + ", which the design was made from, is not here", 1);
-    docs_.go_to(file, c.line, c.col);
+    docs_.go_to(file, line, c.col);
 }
 
 void FloorplanFeature::click(Doc& d, float px, float py) {
