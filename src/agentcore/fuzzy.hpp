@@ -25,7 +25,7 @@ struct FuzzyTerm {
     enum Kind : u8 { kWord, kNot, kExt, kNotExt };
     std::string text;  // in lower case unless exact_case
     bool exact_case = false;
-    bool word = false;  // (find_term: only where it is a whole word, no letter, digit or underscore on either side)
+    bool word = false;  // (find_term: only where it is a whole word: no word_ends before it, no word_starts after)
     Kind kind = kWord;  // (kExt, kNotExt: text is the extensions, "cpp,hpp", with no dot and in lower case)
     bool filter() const { return kind != kWord; }
     bool operator==(const FuzzyTerm&) const = default;
@@ -77,6 +77,12 @@ bool fuzzy_word_starts(const FuzzyTerm& term, std::string_view text);
 // path: "!test/" leaves out a folder, "!*.md" what a glob matches, any other
 // "!word" every path with the word in it.
 int fuzzy_path_score(std::span<const FuzzyTerm> terms, std::string_view path, std::vector<u32>* at = nullptr);
+
+// Whether a word's character (utf8.hpp's word_class: a letter, a digit, an
+// underscore; a curly quote or a dash is none) starts at `at`, or ends just
+// before `end`: false at the text's own ends.
+bool word_starts(std::string_view s, size_t at);
+bool word_ends(std::string_view s, size_t end);
 
 // Where a term is in a piece of text as it stands (no gaps): the first
 // place at or after `from`, or npos. For searching in files.

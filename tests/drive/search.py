@@ -103,6 +103,28 @@ def test_vendored(t):
     t.check("vendor_read_only = false: as any other", run(t, "open:%s/third_party/lib/d.cpp;text:x;vimdump" % w, init=off), "NORMAL |  | 1:1 | nt count = 2;")
 
 
+def test_replacing_in_vendored(t):
+    # A vendored file in a tab is not replaced in either, one match or all,
+    # in the file or in files or through the preview, until it is allowed.
+    t.init(INIT)
+    w = t.path("work")
+    f = w + "/third_party/lib/d.cpp"
+    box = "open:%s;key:cmd+alt+F;text:count;key:Tab;text:total;" % f
+    no = "Nothing is replaced: this file is vendored. \"Allow editing this vendored file\" lets you change it"
+    t.check("Replace", run(t, box + "key:Return;key:Return;key:Escape;vimdump").split(" | ")[3], "int count = 2;")
+    t.check("Replace all, and why", run(t, box + "key:cmd+Return;key:Escape;vimdump").split(" | ")[1::2], [no, "int count = 2;"])
+    t.check("allowed, it is", run(t, "open:%s;command:Allow editing this vendored file;key:cmd+alt+F;text:count;key:Tab;text:total;key:cmd+Return;key:Escape;vimdump" % f).split(" | ")[3], "int total = 2;")
+    fresh(t)
+    files = "open:%s;key:cmd+shift+H;text:count;key:Tab;text:total;findwait;" % f
+    got = run(t, files + "key:cmd+Return;key:Return;settle;vimdump")
+    t.check("in files: nothing is, and why", got.split(" | ")[1::2], ["Nothing replaced, as 1 file cannot be changed: third_party/lib/d.cpp (vendored, read only)", "int count = 2;"])
+    t.check("nor in the others", [line(w + "/src/a.cpp", 1), line(f, 1)], ["int count = 0;", "int count = 2;"])
+    look = "key:alt+Return;settle;key:Escape;vimdump"
+    t.check("nor shown as if it could be", run(t, files + look).split(" | ")[1], "Not shown, as 1 file cannot be changed: third_party/lib/d.cpp (vendored, read only)")
+    got = run(t, "open:%s/src/a.cpp;key:cmd+shift+H;key:alt+G;text:*.hpp a.cpp;key:Tab;text:count;key:Tab;text:total;findwait;key:alt+Return;settle;dump" % w)
+    t.check("another file in a tab is looked over", "Replace count with total" in got, True)
+
+
 def test_scopes(t):
     t.init(INIT)
     w = t.path("work")
@@ -152,6 +174,18 @@ def test_changed_files(t):
         "the changed files: those git says are changed",
         git_run(t, "gitwait;key:cmd+shift+F;text:count;key:alt+S;findwait;finddump"),
         "text [count] {changed} 4 of 4 : >src/a.cpp:1:5 src/a.cpp:2:5 src/a.cpp:3:3 src/a.cpp:4:4",
+    )
+    t.write("work/fresh/f.txt", "count f\n")
+    t.write("work/fresh/deep/g.txt", "count g\n")
+    t.check(
+        "and all that is in a new folder, which git names alone",
+        git_run(t, "gitwait;key:cmd+shift+F;text:count;key:alt+G;text:*.txt;key:Tab;key:alt+S;findwait;finddump"),
+        "text [count] in [*.txt] {changed} 2 of 2 : >fresh/deep/g.txt:1:1 fresh/f.txt:1:1",
+    )
+    t.check(
+        "with the new folder itself open",
+        last(t.once("workdir:%s;frame;gitwait;key:cmd+shift+F;text:count;key:alt+S;findwait;finddump" % t.path("work/fresh/deep"), t.path("work/fresh/deep/g.txt"), size="1400x800")),
+        "text [count] {changed} 1 of 1 : >g.txt:1:1",
     )
 
 

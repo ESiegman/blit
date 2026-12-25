@@ -66,6 +66,7 @@ int main() {
     check("~ a pattern", passing(names, "~ ^a"), "0 1");
     check("~ nothing like it", passing(names, "~ zed"), "");
     check("~ past ASCII", passing("n\nna\xC3\xAFve\nnaive\n", "~ na\xC3\xAF"), "0");
+    check("~ a whole word past ASCII", passing("n\nun caf\xC3\xA9 noir\ncaf\xC3\xA9s\n", "~ \\<caf\xC3\xA9\\>"), "0");
 
     // NaN is empty however it is written; an infinity is more than any number.
     const std::string odd = "v\n1\n-nan\nNAN\ninf\n5\n-inf\nnan\n";
