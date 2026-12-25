@@ -3,7 +3,10 @@
 
 #include <algorithm>
 
+#include "codetext.hpp"
+#include "noteblocks.hpp"
 #include "notemd.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -19,6 +22,12 @@ size_t line_start(std::string_view text, u32 line) {
     return at;
 }
 
+std::vector<std::string> owned_lines(std::string_view text) {
+    std::vector<std::string> out;
+    for (const std::string_view l : str_split(text, '\n')) out.emplace_back(l);
+    return out;
+}
+
 }  // namespace
 
 std::vector<LspCell> note_code_cells(std::string_view text, const std::function<std::string(const std::string& name)>& language) {
@@ -26,7 +35,15 @@ std::vector<LspCell> note_code_cells(std::string_view text, const std::function<
     for (const NoteCell& c : note_read(text).cells) {
         if (c.lang.empty() || c.output()) continue;
         std::string name = language(c.lang);
-        if (!name.empty()) out.push_back({std::move(name), c.line + 1, note_cell_cuts(text, c)});
+        if (name.empty()) continue;
+        out.push_back({std::move(name), c.line + 1, note_cell_cuts(text, c)});
+        const std::string code = note_cell_code(text, c);
+        if (code.find("<<") == std::string::npos) continue;
+        u32 line = 0;
+        for (const std::string_view l : str_split(code, '\n')) {
+            if (!note_code_reference(l).empty() || note_code_plain(l) != l) out.back().held.push_back(line);
+            ++line;
+        }
     }
     return out;
 }
@@ -42,6 +59,50 @@ std::string cell_code(std::string_view text, const LspCell& cell) {
         at = nl + 1;
     }
     return out;
+}
+
+namespace {
+
+// What stands for a held line.
+std::string held_line(const CodeStyle& style, size_t n) {
+    const std::string name = "blit-block-" + std::to_string(n) + "-";
+    return *style.line ? std::string(style.line) + " " + name : *style.open ? std::string(style.open) + " " + name + " " + style.close : std::string();
+}
+
+}  // namespace
+
+std::string cell_code_held(std::string_view text, const LspCell& cell) {
+    const std::string code = cell_code(text, cell);
+    if (cell.held.empty()) return code;
+    const CodeStyle& style = code_style(cell.language);
+    std::vector<std::string> lines = owned_lines(code);
+    for (size_t n = 0; n < cell.held.size(); ++n)
+        if (std::string& l = lines[cell.held[n]]; !held_line(style, n).empty()) l = l.substr(0, std::min(l.find_first_not_of(" \t"), l.size())) + held_line(style, n);
+    std::string out;
+    for (size_t k = 0; k < lines.size(); ++k) out += (k ? "\n" : "") + lines[k];
+    return out;
+}
+
+bool cell_code_unheld(std::string_view text, const LspCell& cell, std::string* code) {
+    if (cell.held.empty()) return true;
+    const std::vector<std::string> was = owned_lines(cell_code(text, cell));
+    size_t next = 0;
+    std::string out;
+    bool first = true;
+    for (const std::string_view l : str_split(*code, '\n')) {
+        const std::string_view said = str_trim(l);
+        if (!first) out += '\n';
+        first = false;
+        if (next < cell.held.size() && said.find("blit-block-" + std::to_string(next) + "-") != std::string_view::npos) {
+            out += l.substr(0, l.find_first_not_of(" \t"));
+            out += str_trim(was[cell.held[next++]]);
+        } else {
+            out += l;
+        }
+    }
+    if (next != cell.held.size() || out.find("blit-block-") != std::string::npos) return false;
+    *code = std::move(out);
+    return true;
 }
 
 bool cell_replaced(std::string_view text, const LspCell& cell, std::string_view code, CellChange* out) {

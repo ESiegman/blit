@@ -189,6 +189,9 @@ static void from_a_note() {
     std::string script;
     std::vector<NotebookCell> read;
     check("Jupyter's own shape", notebook_read(made, &read, &script) ? std::to_string(read.size()) : "no", "5");
+    // Named blocks: in the cells that include them, and themselves as text.
+    check("a block in another", cells(notebook_of_note("```python\n<<sizes>>\nprint(sizes)\n```\n\n```python name=sizes\nsizes = [1, 2]\n```\n", "", "", wiki, read_file)),
+          "c[sizes = [1, 2]/print(sizes)]\nm[```python name=sizes/sizes = [1, 2]/```]\n");
     // Read back by its own copy.
     NotebookNote again;
     (void)note_of_notebook(made, "Lab.ipynb", wiki, &again);

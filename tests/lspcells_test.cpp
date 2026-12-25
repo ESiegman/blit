@@ -141,6 +141,15 @@ int main() {
     check("up to where the next one starts", edited(kNote, kCells, "python", {3, 5, 10, 0, "\n\n"}), kNote);
     check("no cell of it", edited(kNote, kCells, "rust", {0, 0, 0, 0, "x"}), "nothing");
 
+    // A cell with a line that stands for another block.
+    const std::string held = "```c\nint a;\n  <<more>>\nint  b;\n```\n";
+    const std::vector<LspCell> holds = {{"c", 1, {0, 0, 0}, {1}}};
+    check("a held line, for the server", cells_code(held, holds, "c"), "\nint a;\n\nint  b;\n\n");
+    check("after it", edited(held, holds, "c", {3, 3, 3, 5, " "}), "```c\nint a;\n  <<more>>\nint b;\n```\n");
+    check("a line in front of it", edited(held, holds, "c", {2, 0, 2, 0, "int c;\n"}), "```c\nint a;\nint c;\n  <<more>>\nint  b;\n```\n");
+    check("the line taken out", edited(held, holds, "c", {2, 0, 3, 0, ""}), "outside");
+    check("in one of several", edited(held, holds, "c", {1, 0, 4, 0, "int a;\nint b;\n"}), "outside");
+    check("joined to the one before", edited(held, holds, "c", {1, 6, 2, 0, " "}), "outside");
     // A cell in a list: its lines indented, an empty one not.
     const std::string list = "- a\n  ```c\n  int a;\n  int b;\n  ```\n";
     const std::vector<LspCell> in_list = {{"c", 2, {2, 2}}};

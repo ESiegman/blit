@@ -114,6 +114,18 @@ def test_a_slider_reruns_its_cell(t):
         t.check(kind + ": the number in the code", "n = 8  # @slider 0..10\n" in code(path, kind), True)
 
 
+def test_a_slider_in_a_block(t):
+    # In a named block that another cell includes: that cell runs again, not
+    # the block by itself.
+    setup(t)
+    path = t.write("work/blocks.md", "```python name=n\nn = 5  # @slider 0..10\n```\n\n```python\n<<n>>\nprint('n is', n)\n```\n")
+    run(t, path, "slide:2,0.5,0.8,6;cellswait;save;settle:200")
+    with open(path) as f:
+        text = f.read()
+    t.check("the number", "n = 8  # @slider" in text, True)
+    t.check("what ran", re.findall(r"^(.*)\n```\n+```output run:\w+\n(.*)\n```", text, re.M), [("print('n is', n)", "n is 8")])
+
+
 def test_undoing_a_drag(t):
     setup(t)
     for kind in KINDS:

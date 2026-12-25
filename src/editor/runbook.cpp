@@ -141,7 +141,7 @@ Runbook runbook_read(std::string_view text) {
     }
     for (const NoteRunCell& c : note_run_cells(text))
         for (RunbookStep& s : out.steps)
-            if (c.cell.line >= s.line && c.cell.line < s.end) s.cells.emplace_back(c.cell.line, c.cell.end), s.group = false;  // (what it runs itself comes before those under it)
+            if (!c.apart && c.cell.line >= s.line && c.cell.line < s.end) s.cells.emplace_back(c.cell.line, c.cell.end), s.group = false;  // (what it runs itself comes before those under it; a block that is a part of a file or of another is not run)
     for (RunbookStep& s : out.steps) {
         if (s.group) continue;
         s.number = ++out.count;

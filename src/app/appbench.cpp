@@ -197,6 +197,7 @@
 #include "appgitabsorb.hpp"
 #include "apprangediff.hpp"
 #include "appkconfig.hpp"
+#include "appliterate.hpp"
 #include "appstack.hpp"
 #include "builds.hpp"
 #include "debugger.hpp"
@@ -2601,13 +2602,15 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             frame();
             std::fprintf(stderr, "pins:\n%s", cell_pins().dump().c_str());
         } else if (verb == "noteswait") {  // the notes folder read into its index, and what was asked of it answered (60 s at most)
-            if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !note_queries().busy() && !note_props().busy() && !code_notes().busy() && !note_cards().busy() && !notes_here().busy() && !requirements().busy() && !note_health().busy() && !note_moves().busy() && !note_plan().busy() && !note_tables().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
+            if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !note_queries().busy() && !note_props().busy() && !code_notes().busy() && !note_cards().busy() && !notes_here().busy() && !requirements().busy() && !note_health().busy() && !note_moves().busy() && !note_plan().busy() && !note_tables().busy() && !literate().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
         } else if (verb == "plandump") {  // the notes' time grid; with an argument, where something of it is painted (appnoteplan.cpp)
             std::fprintf(stderr, "plan %s\n", note_plan().dump(arg).c_str());
         } else if (verb == "notetabledump") {  // the notes' table in front; with an argument, its query, its top lines, where something of it is painted (appnotetableview.cpp)
             std::fprintf(stderr, "table %s\n", note_tables().dump(arg).c_str());
         } else if (verb == "notesdump") {  // notesdump:status|start|find:TYPED, or links|tags|here: the rows of those tabs
             std::fprintf(stderr, "notes %s\n", arg == "links" ? note_links().dump(NoteLinksFeature::kLinks).c_str() : arg == "tags" ? note_links().dump(NoteLinksFeature::kTags).c_str() : arg == "here" ? notes_here().dump().c_str() : notes().dump(arg).c_str());
+        } else if (verb == "literatedump") {  // where the note in front and the files it writes differ (LINE: HOW), or "from" the note that writes the file in front
+            std::fprintf(stderr, "literate %s\n", literate().dump().c_str());
         } else if (verb == "codenotesdump") {  // the links to notes in the code in front: LINE NAME NOTE:LINE, or "no note"
             std::fprintf(stderr, "codenotes %s\n", code_notes().dump().c_str());
         } else if (verb == "plotswait") {  // plotswait:N, the Plots tab has N figures (20 s at most)

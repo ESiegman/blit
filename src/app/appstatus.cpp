@@ -54,6 +54,7 @@
 #include "appjson.hpp"
 #include "appmessages.hpp"
 #include "appencoding.hpp"
+#include "appliterate.hpp"
 #include "appnoterun.hpp"
 #include "appscriptdocs.hpp"
 #include "builds.hpp"
@@ -68,6 +69,7 @@
 #include "treehost.hpp"
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
 #include "vim.hpp"
@@ -78,7 +80,7 @@ namespace blit {
 
 namespace {
 
-enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown, kProgress, kConfigSync, kMaximized, kSizeLocked };
+enum Action : u8 { kNone, kGitTab, kProblemsTab, kReconnect, kSettings, kGoLine, kIndent, kLineEnds, kLanguage, kPython, kStopFetch, kGrammar, kScript, kServers, kEncoding, kCiChecks, kServerDown, kProgress, kConfigSync, kMaximized, kSizeLocked, kFromNote };
 
 // The bar's tones (Popup::tones), behind Vim's mode: the muted ink's in
 // Normal and Command mode, the accent's in the modes that change the text.
@@ -312,6 +314,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     mix(std::hash<std::string>{}(focus));
     const std::string armed = hardware_word();  // (hardware armed for scripts: the minutes left)
     mix(std::hash<std::string>{}(armed));
+    const std::string from_note = start ? std::string() : literate().note_of(d);  // (a source file a note writes: that note)
+    mix(std::hash<std::string>{}(from_note));
     const std::string locked = split_lock_word(*pane_);  // (the split's size, kept)
     mix(std::hash<std::string>{}(locked));
     mix(pane_->maximized ? 1 : 0);
@@ -555,6 +559,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                     home_short(path);
                 }
                 add_path(path, g.repo ? 3 : 2);  // (a little more between the repository and the file)
+                if (!from_note.empty()) u.left.push_back({"from " + std::string(path_base(from_note)), ink::kMuted, kFromNote, 2});  // (a click: that line of the note)
                 // A large file on its way from another machine (remote_gen_
                 // says when this changes): this one, or the latest of others.
                 const std::vector<RemoteFetch> fetching = Remote::fetches();
@@ -885,6 +890,7 @@ bool App::status_mouse_down(const SDL_MouseButtonEvent& b) {
                 else if (s.action == kProgress) progress_show();
                 else if (s.action == kMaximized) split_maximize(0);
                 else if (s.action == kSizeLocked) split_lock(kLockWidth | kLockHeight, 0);
+                else if (s.action == kFromNote) literate().go();
                 else if (s.action == kConfigSync) config_sync().say();
                 break;
             }

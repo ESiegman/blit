@@ -746,6 +746,10 @@ std::vector<Leaf> leader_tree() {
     cmd("Nc", "capture a note\xE2\x80\xA6", "Capture a note\xE2\x80\xA6");
     cmd("Nm", "move comment to note\xE2\x80\xA6", "Move this comment to a note\xE2\x80\xA6");
     cmd("Ny", "copy comment to note\xE2\x80\xA6", "Copy this comment to a note\xE2\x80\xA6");
+    group("NM", "note's code in files");
+    cmd("NMw", "write the files", "Write the note's code to its files");
+    cmd("NMb", "bring edits back", "Bring edits back to the note");
+    cmd("NMg", "go to the other", "Go between the note and its source file");
     cmd("Ng", "follow the link", "Follow the link to a note");
     cmd("Np", "peek at the linked note", "Peek at the linked note");
     cmd("NL", "copy a link to the block", "Copy a link to this block");

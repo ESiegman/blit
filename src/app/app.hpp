@@ -114,6 +114,7 @@ class NoteResultsFeature;
 class NotesHereFeature;
 class PictureLinkFeature;
 class NoteLiveFeature;
+class LiterateFeature;
 class NoteRunFeature;
 class RunbookFeature;
 class CellPinsFeature;
@@ -2256,6 +2257,7 @@ private:
     CellPinsFeature& cell_pins();
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();
+    LiterateFeature& literate();
     NotesHereFeature& notes_here();
     ReqTraceFeature& requirements();
     NoteMoveFeature& note_moves();
