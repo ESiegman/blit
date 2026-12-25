@@ -197,8 +197,10 @@ namespace {
 // A program sh starts with & has SIGINT and SIGQUIT ignored, and what it
 // starts too: a test that raises one would go another way than it does
 // alone. env --default-signal puts them back; bash's job control never
-// ignores them (a Mac's sh is bash, and has no setsid).
+// ignores them (a Mac's sh is bash, or dash where it was told so, and there
+// is no setsid: its bash is used either way).
 constexpr std::string_view kLib = R"SH(
+if [ -z "$BASH_VERSION" ] && [ -x /bin/bash ] && ! command -v setsid >/dev/null 2>&1; then exec /bin/bash "$0" "$@"; fi
 seed_most=99999
 if command -v setsid >/dev/null 2>&1 && env --default-signal=INT,QUIT true 2>/dev/null; then how=session
 elif [ -n "$BASH_VERSION" ]; then how=jobs
@@ -266,6 +268,7 @@ echo "$i $s $code" >&3
 
 // The clock run.sh is woken by; where run.sh is gone (killed), what it left is ended here.
 constexpr std::string_view kTick = R"SH(
+trap '' HUP
 while sleep 1; do
     if ! kill -0 "$1" 2>/dev/null; then
         sweep
@@ -306,10 +309,11 @@ while [ $i -lt $busy ]; do
 done
 finish() {
     trap '' INT TERM HUP
+    sweep
+    # (The watch last: a closing tab may kill this script part way, and the rest is the watch's then.)
     kill -KILL -- -$tick 2>/dev/null
     kill -KILL $tick 2>/dev/null
     rm -f "$d/tick.pid"
-    sweep
     [ ! -f after.sh ] || sh after.sh
 }
 trap 'stopping=2' INT TERM

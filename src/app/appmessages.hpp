@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "bufferaccess.hpp"
+#include "inputaccess.hpp"
 #include "layoutaccess.hpp"
 #include "msgtree.hpp"
 #include "panelhost.hpp"
@@ -24,7 +25,7 @@ namespace blit {
 
 class MessagesFeature {
 public:
-    MessagesFeature(BufferAccess& docs, PanelHost& panels, LayoutAccess& layout, TaskRunner& tasks, Status& status, Workspace& workspace, ViewAccess& views);
+    MessagesFeature(BufferAccess& docs, PanelHost& panels, LayoutAccess& layout, TaskRunner& tasks, Status& status, Workspace& workspace, ViewAccess& views, InputAccess& input);
     ~MessagesFeature();
     MessagesFeature(const MessagesFeature&) = delete;
     MessagesFeature& operator=(const MessagesFeature&) = delete;
@@ -62,6 +63,7 @@ private:
     Status& status_;
     Workspace& workspace_;
     ViewAccess& views_;
+    InputAccess& input_;
     std::vector<Shared> open_;
     std::string clip_;  // (what y p, y y copied last: the tests')
 };

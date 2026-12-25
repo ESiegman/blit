@@ -93,8 +93,8 @@ struct MessagesFeature::Row {
     std::function<void()> act;
 };
 
-MessagesFeature::MessagesFeature(BufferAccess& docs, PanelHost& panels, LayoutAccess& layout, TaskRunner& tasks, Status& status, Workspace& workspace, ViewAccess& views)
-    : docs_(docs), panels_(panels), layout_(layout), tasks_(tasks), status_(status), workspace_(workspace), views_(views) {}
+MessagesFeature::MessagesFeature(BufferAccess& docs, PanelHost& panels, LayoutAccess& layout, TaskRunner& tasks, Status& status, Workspace& workspace, ViewAccess& views, InputAccess& input)
+    : docs_(docs), panels_(panels), layout_(layout), tasks_(tasks), status_(status), workspace_(workspace), views_(views), input_(input) {}
 
 MessagesFeature::~MessagesFeature() {
     for (const Shared& v : open_) v->stop.request_stop();
@@ -513,7 +513,7 @@ bool MessagesFeature::key(const SDL_KeyboardEvent& k) {
     if (y) {
         if (!shift && on && (k.key == SDLK_P || k.key == SDLK_Y)) {
             clip_ = k.key == SDLK_P ? t.path(node) : t.json(node);
-            if (workspace_.windowed()) SDL_SetClipboardText(clip_.c_str());
+            input_.clip_set(clip_);
             status_.notify(k.key == SDLK_P ? "Copied " + clip_ : std::string("Copied the value as JSON"));
         }
         return took();

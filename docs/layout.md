@@ -32,6 +32,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `tomllines.cpp, tomllines.hpp`: A TOML file read into plain values (1.0: tables, arrays of tables, dotted keys, the four kinds of string, inline tables, arrays over several lines), each wit...
 - `uri.cpp, uri.hpp`: Addresses: %XX written and read, a file's path as a file:// address and back, and a web address found where it is written in a text.
 - `utf8.hpp`: UTF-8 decoded and written, and Unicode as the layout needs it
+- `wakepipe.hpp`: What ends a thread's wait in poll() from another thread
 - `yaml.cpp, yaml.hpp`: The plain part of YAML, as files that people write by hand use it (a regression's list, a FuseSoC core, a Kaitai Struct description), made JSON text for json...
 
 ## src/agentcore

@@ -1378,11 +1378,11 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "panel") {  // let the file tree finish reading folders (10 s at most)
             settle_until([&] { return !panel_busy(); }, 10'000);
             sync_panel();
-        } else if (verb == "rclick") {
+        } else if (verb == "rclick" || verb == "mclick") {  // (the right button, and the middle one)
             float x = 0, y = 0;
             if (!script_at(arg, &x, &y)) std::sscanf(arg.c_str(), "%f,%f", &x, &y);
             e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
-            e.button.button = SDL_BUTTON_RIGHT;
+            e.button.button = verb == "mclick" ? SDL_BUTTON_MIDDLE : SDL_BUTTON_RIGHT;
             e.button.x = x;
             e.button.y = y;
             e.button.clicks = 1;
@@ -2521,6 +2521,11 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             } else {
                 std::fprintf(stderr, "mdclick: no such link on show\n");
             }
+        } else if (verb == "primary") {  // primary:TEXT, another program has selected that (Linux's PRIMARY)
+            clip_own_primary_ = arg;
+        } else if (verb == "primarydump") {  // what the middle button would paste ("none": not here)
+            std::string s;
+            std::fprintf(stderr, "primary %s\n", clip_primary_get(&s) ? s.c_str() : "none");
         } else if (verb == "clippicture") {  // clippicture:PATH, a file's bytes on the clipboard as a picture, and no text
             clip_put("");
             clip_own_picture_.clear();

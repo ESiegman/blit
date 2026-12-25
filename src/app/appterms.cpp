@@ -40,36 +40,24 @@ struct TermsFeature::Host final : TermTabs::Host {
     Host(TermsFeature& feature) : f(feature), tabs(*this, feature.frame_.renderer()) {}
 
     TabLooks looks() override { return f.panels_.tab_looks(); }
-    bool clipboard_set(const std::string& text) override {
-        if (!f.workspace_.windowed()) return false;
-        SDL_SetClipboardText(text.c_str());
-        return true;
-    }
-    bool clipboard_from_program(const std::string& text) override {
-        if (!f.workspace_.windowed()) return false;
+    void clipboard_set(const std::string& text) override { f.input_.clip_set(text); }
+    std::string clipboard_get() override { return f.input_.clip_get(); }
+    void primary_set(const std::string& text) override { f.input_.primary_set(text); }
+    bool primary_get(std::string* text) override { return f.input_.primary_get(text); }
+    void clipboard_from_program(const std::string& text) override {
         const std::string& how = f.workspace_.config().term_osc52;
-        if (how == "off") return true;  // (nothing set)
+        if (how == "off") return;
         size_t chars = 0;
         for (const char c : text) chars += (static_cast<unsigned char>(c) & 0xC0) != 0x80;
         const std::string size = std::to_string(chars) + (chars == 1 ? " character" : " characters");
         if (how == "ask") {
             const bool was = f.status_.answering(true);  // (it waits for the answer: shown while presenting too)
-            f.status_.notify_act("A program in the terminal wants to set the clipboard (" + size + ", terminal.osc52)", 1, "Allow", [text] { SDL_SetClipboardText(text.c_str()); });
+            f.status_.notify_act("A program in the terminal wants to set the clipboard (" + size + ", terminal.osc52)", 1, "Allow", [this, text] { f.input_.clip_put(text); });
             f.status_.answering(was);
-            return true;
+            return;
         }
-        SDL_SetClipboardText(text.c_str());
+        f.input_.clip_put(text);
         f.status_.notify("A program in the terminal set the clipboard (" + size + "; terminal.osc52 says whether it may)");
-        return true;
-    }
-    bool clipboard_get(std::string* text) override {
-        if (!f.workspace_.windowed()) return false;
-        text->clear();
-        if (char* c = SDL_GetClipboardText()) {
-            *text = c;
-            SDL_free(c);
-        }
-        return true;
     }
     u64 find_key(u64 doc) override { return f.terms_.find_term_key(doc); }
     void find_lit(u64 doc, u64 first, u32 rows, u32 cols, bool alt, std::vector<TermLit>* out) override { f.terms_.find_term_lit(doc, first, rows, cols, alt, out); }
@@ -290,11 +278,11 @@ void TermsFeature::lines_tab() {
 // the one given) printed, read as a build's output is (a sanitizer's
 // report, its stacks; a compiler's errors), into the Problems tab under its
 // name, in place of what it gave before.
-void TermsFeature::report_problems(u64 doc) {
+void TermsFeature::report_problems(u64 id) {
     Doc* const front = docs_.front_doc();
-    Doc* from = doc ? docs_.find_doc(doc) : front && front->term ? front : nullptr;
+    Doc* from = id ? doc(id) : front && front->term ? front : nullptr;  // (the one given, in the hidden split too, or none: never another's)
     layout_.each_split([&](Pane*, Doc& d, int, int, int, int) {
-        if (!from && d.term) from = &d;
+        if (!from && !id && d.term) from = &d;
     });
     if (!from || !from->term) return status_.notify("No terminal to read a report from");
     TermLines got;

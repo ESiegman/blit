@@ -100,6 +100,10 @@ public:
     virtual std::string clip_file() = 0;
     virtual void clip_put_picture(std::string png) = 0;  // (a PNG's bytes, in place of what was on it)
     virtual void clip_put(const std::string& text) = 0;  // (put there, not kept in its history: clip_set's)
+    // Linux's PRIMARY selection, what is selected there. False: there is none
+    // (another system, or editor.primary_selection is off).
+    virtual bool primary_set(const std::string& text) = 0;
+    virtual bool primary_get(std::string* text) = 0;
 
     // The box that opens files told that a folder there has been listed.
     virtual void find_listed() = 0;

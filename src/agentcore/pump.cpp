@@ -491,7 +491,8 @@ bool pump_news_parse(std::string_view line, PumpNews* out) {
 
 // ---------------------------------------------------------------- two streams joined
 
-void pump_join(PumpJoin& j, const std::function<bool()>& stop) {
+void pump_join(PumpJoin& j, const std::function<bool()>& stop, int wake) {
+    const int most = stop && wake < 0 ? 200 : -1;  // (what would end it is looked for, or comes by itself)
     for (const int fd : {j.a_in, j.a_out, j.b_in, j.b_out}) no_wait(fd);
     // A side's writing ended: a socket's sending side shut (its reading goes on), a pipe closed.
     auto end_writing = [](int& fd) {
@@ -509,11 +510,12 @@ void pump_join(PumpJoin& j, const std::function<bool()>& stop) {
     char buf[65536];
     while (!(ab_done && ba_done)) {
         if (stop && stop()) return;
-        pollfd p[4] = {{!a_end && ab.size() < kBufMost ? j.a_in : -1, POLLIN, 0},
+        pollfd p[5] = {{!a_end && ab.size() < kBufMost ? j.a_in : -1, POLLIN, 0},
                        {!b_end && ba.size() < kBufMost ? j.b_in : -1, POLLIN, 0},
                        {!ab_done && !ab.empty() ? j.b_out : -1, POLLOUT, 0},
-                       {!ba_done && !ba.empty() ? j.a_out : -1, POLLOUT, 0}};
-        if (::poll(p, 4, 200) < 0 && errno != EINTR) return;
+                       {!ba_done && !ba.empty() ? j.a_out : -1, POLLOUT, 0},
+                       {wake, POLLIN, 0}};
+        if (::poll(p, 5, most) < 0 && errno != EINTR) return;
         auto take = [&](int fd, short ev, Pending& into, bool& end) {
             if (end || !(ev & (POLLIN | POLLHUP | POLLERR))) return;
             const ssize_t k = ::read(fd, buf, sizeof buf);
@@ -666,7 +668,8 @@ int pump_dial(const std::string& target, std::string* why) {
     return s;
 }
 
-void pump_mux(int in, int out, const std::vector<int>& listen, const std::function<int(u32)>& open, const std::function<bool()>& stop) {
+void pump_mux(int in, int out, const std::vector<int>& listen, const std::function<int(u32)>& open, const std::function<bool()>& stop, int wake) {
+    const int most = stop && wake < 0 ? 200 : -1;
     struct Conn {
         int fd = -1;
         std::string to;         // for its socket, not yet taken
@@ -722,7 +725,8 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
             p.push_back({ev ? c.fd : -1, ev, 0});  // (nothing wanted of it: a hang-up it goes on saying would end every wait at once)
             ids.push_back(id);
         }
-        if (::poll(p.data(), static_cast<nfds_t>(p.size()), 200) <= 0) continue;
+        p.push_back({wake, POLLIN, 0});
+        if (::poll(p.data(), static_cast<nfds_t>(p.size()), most) <= 0) continue;
         // What the other side sent.
         if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) {
             const ssize_t k = ::read(in, buf.data(), buf.size());

@@ -676,8 +676,8 @@ TermView* App::py_console(bool keyboard) {
     if (dock_ && dock_->away)
         for (const std::shared_ptr<Doc>& d : dock_->away->docs)
             if (d->term && TermTabs::python(*d->term) && !TermTabs::ended(*d->term)) {
-                dock_show(editing);
-                return py_console(keyboard);
+                if (dock_show(editing)) return py_console(keyboard);
+                break;  // (no room for that split: one in the split in front)
             }
     // The project's Python (the subproject's of the Python file in front, if
     // it is in one), started in its folder; once it is known, if it is not yet.
@@ -743,7 +743,7 @@ static bool python_statement(const std::vector<std::string_view>& lines, size_t 
         const bool blank = ind == std::string_view::npos || l[ind] == '#';
         if (depth == 0 && !cont && !quote && !blank && ind == 0) {
             auto word = [&](std::string_view w) { return l.starts_with(w) && (l.size() == w.size() || !(std::isalnum(static_cast<unsigned char>(l[w.size()])) || l[w.size()] == '_')); };
-            const bool joined = word("elif") || word("else") || word("except") || word("finally") || word("case");
+            const bool joined = word("elif") || word("else") || word("except") || word("finally");
             if (!joined && !deco) starts[i] = true;
             deco = l.starts_with('@') || (deco && joined);
         }
@@ -811,13 +811,14 @@ void App::py_send_lines() {
                 size_t nl = text.find('\n', at);
                 if (nl == std::string::npos) nl = text.size();
                 lines.push_back(std::string_view(text).substr(at, nl - at));
+                if (lines.back().ends_with('\r')) lines.back().remove_suffix(1);
                 at = nl + 1;
             }
             if (size_t a = 0, b = 0; python_statement(lines, static_cast<size_t>(line), &a, &b)) line = a, end = b;
         }
         lo = ed.buf.line_start(line), hi = ed.line_end(end);
         u64 next = end + 1;
-        while (next < ed.buf.line_count() && ed.line_end(next) == ed.buf.line_start(next)) ++next;  // (to the next statement, past blank lines)
+        while (next < ed.buf.line_count() && blank(next)) ++next;  // (to the next statement, past blank lines)
         if (next < ed.buf.line_count()) {
             ed.move_to(ed.buf.line_start(next), false);
             scroll_to_cursor();

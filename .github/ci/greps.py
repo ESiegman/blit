@@ -50,6 +50,10 @@ RULES = [
          "appforward.cpp appfpgaresults.cpp appfpgause.cpp apphistory.cpp appkconfig.cpp appmarkdown.cpp appmatlab.cpp apppackets.cpp "
          "appplots.cpp apppython.cpp apprails.cpp apprtt.cpp appscpi.cpp appsession.cpp appsim.cpp appslurm.cpp appspell.cpp windowmake.cpp").split()},
      "a thread for a feature's work: use TaskRunner::job (taskrunner.hpp); one that goes on is added here", "src/app/"),
+    # What is copied, and what is selected (Linux's PRIMARY): appclip.cpp, which
+    # keeps what blit put on the clipboard to hand it over at quit, and keeps a
+    # blit with no window off the user's.
+    (re.compile(r"\bSDL_(?:Set|Get)(?:Clipboard|PrimarySelection)Text\b"), {"src/app/appclip.cpp"}, "the clipboard by hand: use clip_set, clip_put, clip_get, primary_set or primary_get (inputaccess.hpp)"),
     # What a tab is: Doc::kind and its questions (app.hpp: drawn_over,
     # has_own_text, syntax_wanted, restorable), not a list of the views at
     # each place (lists that each left out a different one).

@@ -68,6 +68,7 @@
 #include "termkeep.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
+#include "wakepipe.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -117,7 +118,7 @@ const u32 kLight16[16] = {0x000000, 0xCD3131, 0x00BC00, 0x949800, 0x0451A5, 0xBC
 // A terminal's tab: the program, its screen, and how it is drawn.
 struct TermView {
     u64 doc = 0;    // its tab's
-    std::mutex mu;  // (the screen: written by the reader, drawn by the main thread)
+    mutable std::mutex mu;  // (the screen: written by the reader, drawn by the main thread)
     Term term{80, 24};
     // The program: here (a pseudo-terminal) or there (through the agent).
     // One kept (termkeep.hpp) is started, or joined, by the reader, which
@@ -134,11 +135,24 @@ struct TermView {
     std::atomic<bool> joining{false};     // what it wrote before is being put on the screen: its size is that of then
     pid_t pid() const { return in >= 0 ? pty.pid : -1; }
     int tty() const { return in >= 0 ? pty.fd : -1; }
+    // (mu: set by the reader, which alone reads them without it.)
     std::shared_ptr<Remote> conn;
     RemoteProc proc;
+    // The connection as it is now, for the other threads, and its program's number there.
+    std::shared_ptr<Remote> far(u32* id = nullptr) const {
+        std::lock_guard lock(mu);
+        if (id) *id = proc.id;
+        return conn;
+    }
+    void far_signal(int sig) const {
+        u32 id = 0;
+        if (const std::shared_ptr<Remote> c = far(&id); c && id) c->kill(id, sig);
+    }
     std::string host;  // empty: here
     std::atomic<int> in{-1};  // (set by the reader once a program on another machine has started)
     int out = -1;
+    std::atomic<u64> running_ns{0};  // when its program started, in now_ns()'s time (0: not yet: a machine still connected to)
+    WakePipe waker;                  // the reader's wait ended: something to write, or it is to stop (nudge)
     std::jthread reader;
     std::atomic<bool> told{false}, ended{false};
     bool unstarted = false;  // (there: it never started, and the screen says why; set before ended)
@@ -419,6 +433,7 @@ struct TermView {
     int mouse_button = -1;
     u32 mouse_row = ~0u, mouse_col = ~0u;
     float wheel_left = 0;
+    float rows_left = 0;  // (and of the view's rows, scrolled through the history)
     // Its pictures on the GPU, one for each picture's pixels (kitty's image
     // put there twice is one), as of the screen's count of pictures.
     Renderer* gpu = nullptr;
@@ -429,23 +444,23 @@ struct TermView {
     ~TermView() {
         link.reset();  // (its link's thread stopped: it draws on the screen here)
         // The program is hung up on (a shell ends), and the reader stops.
-        if (conn && proc.id) conn->kill(proc.id, SIGHUP);
+        far_signal(SIGHUP);
         if (has_kept && !stays) kept->end(false);
         else if (!ended && !has_kept) signal_group(pid(), SIGHUP);
         reader.request_stop();
         if (reader.joinable()) reader.join();
-        if (conn && proc.id) conn->kill(proc.id, SIGHUP);  // (started meanwhile)
+        far_signal(SIGHUP);  // (started meanwhile)
         if (has_kept && !stays) kept->end(false);
         if (in >= 0 && in != out) ::close(in);
         if (far_err >= 0) ::close(far_err);
         if (out >= 0 && serial && !pump) serial_close(out);  // (its hold on the port let go of: serial.hpp)
         else if (out >= 0) ::close(out);
         if (pty.pid > 0 && !ended && !has_kept) {  // (not one the reader has seen end and reaped, nor one kept, its keeper's)
-            int st = 0;
-            if (::waitpid(pty.pid, &st, WNOHANG) == 0) {
+            // (A moment to end by itself: a shell writes its history when it is hung up on.)
+            if (process_wait(pty.pid, 200) == kProcessRunning) {
                 // A shell that ignores the hangup does not get to keep the tab, or its programs, alive.
                 signal_group(pty.pid, SIGKILL);
-                ::waitpid(pty.pid, &st, 0);
+                process_wait(pty.pid);
             }
         }
         if (conn && proc.id && !ended) {
@@ -516,9 +531,13 @@ struct TermView {
         }
         if (p.err >= 0) ::close(p.err);  // (a terminal's errors come with its output)
         ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);
-        conn = c;
-        proc = p;
+        {
+            std::lock_guard lock(mu);
+            conn = c;
+            proc = p;
+        }
         out = p.out;
+        running_ns = now_ns();
         in = p.in;
         if (stopped) conn->kill(proc.id, stop_hard ? SIGKILL : SIGINT);  // (asked as it was being started: stop() had no program yet)
         say("\x1b[K");
@@ -597,6 +616,7 @@ struct TermView {
         std::string typed;
         {
             std::lock_guard lock(out_mu);
+            running_ns = now_ns();
             in = fd;
             starting = false;
             typed.swap(early);
@@ -661,7 +681,7 @@ struct TermView {
             }
             const bool backed_up = backed.load();
             pollfd p[2] = {{out, static_cast<short>(POLLIN | (backed_up ? POLLOUT : 0)), 0}, {s.wake_fd(), POLLIN, 0}};
-            const int r = ::poll(p, 2, s.wait_ms(100));
+            const int r = ::poll(p, 2, WakePipe::most(s.wake_fd(), s.wait_ms()));
             if (r < 0 && errno != EINTR) {
                 port_gone(std::strerror(errno));
                 continue;
@@ -724,8 +744,9 @@ struct TermView {
         // Waited for a while, or until the tab is asked something.
         auto pause = [&](int ms) {
             pollfd w{s.wake_fd(), POLLIN, 0};
-            for (const u64 until = now_ns() + static_cast<u64>(ms) * 1'000'000ull; !stop.stop_requested() && now_ns() < until;)
-                if (::poll(&w, 1, 100) > 0) s.drain();
+            const u64 until = now_ns() + static_cast<u64>(ms) * 1'000'000ull;
+            for (u64 now = now_ns(); !stop.stop_requested() && now < until; now = now_ns())
+                if (::poll(&w, 1, WakePipe::most(w.fd, static_cast<int>((until - now) / 1'000'000ull) + 1)) > 0) s.drain();
         };
         u64 asked = 0;  // (when the connection was last asked for)
         while (!stop.stop_requested()) {
@@ -766,10 +787,13 @@ struct TermView {
             }
             ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);
             {
-                std::lock_guard lock(out_mu);
-                unsent_drop();
+                std::lock_guard lock(mu);
                 conn = c;
                 proc = p;
+            }
+            {
+                std::lock_guard lock(out_mu);
+                unsent_drop();
                 out = p.out;
                 in = p.in;
                 far_err = p.err;
@@ -811,7 +835,7 @@ struct TermView {
                 }
                 const bool backed_up = backed.load();
                 pollfd f[4] = {{out, POLLIN, 0}, {err_open ? far_err : -1, POLLIN, 0}, {s.wake_fd(), POLLIN, 0}, {backed_up ? in.load() : -1, POLLOUT, 0}};
-                const int r = ::poll(f, 4, 100);
+                const int r = ::poll(f, 4, WakePipe::most(s.wake_fd(), -1));
                 if (r < 0 && errno != EINTR) break;
                 if (r <= 0) continue;
                 if (f[2].revents & POLLIN) s.drain();
@@ -846,7 +870,10 @@ struct TermView {
             ::close(far_err);
             far_err = -1;
             const int st = c->end(p.id, 0, 3000);
-            proc = {};
+            {
+                std::lock_guard lock(mu);
+                proc = {};
+            }
             s.far_lost();
             const bool up = c->state() == Remote::kReady;
             const std::string why = up ? "blit's agent on " + far + " stopped reading it" : "connection to " + far + " lost";
@@ -928,6 +955,7 @@ struct TermView {
 
     // What the program writes, onto the screen; what the screen answers, back to it.
     void read_loop(std::stop_token stop) {
+        const std::stop_callback woken(stop, [this] { nudge(); });
         if (serial && pump) return serial_far_loop(stop);
         if (serial) return serial_loop(stop);
         while (read_through(stop)) {}
@@ -956,17 +984,22 @@ struct TermView {
             // (What the program has not yet taken of what was written to it is offered again whenever it can.)
             const bool backed_up = backed.load();
             const int wi = in == out ? 0 : 1;
-            pollfd p[2] = {{out, POLLIN, 0}, {has_kept && !backed_up ? -1 : in.load(), 0, 0}};  // (a kept one's end is said by its output's)
+            pollfd p[3] = {{out, POLLIN, 0}, {wi && backed_up ? in.load() : -1, 0, 0}, {waker.fd(), POLLIN, 0}};  // (its end is said by its output's)
             if (backed_up) p[wi].events |= POLLOUT;
-            int wait = 100;
+            // Until there is something, or the next thing is due: its thread sleeps while the program says nothing.
+            constexpr u64 kQuietNs = 300'000'000ull;
+            u64 due = follow && scan && scan_fed ? scan_fed + kQuietNs : ~0ull;
             {
                 std::lock_guard lock(out_mu);
-                if (!later.empty()) wait = static_cast<int>(std::clamp<i64>((static_cast<i64>(later.front().due) - static_cast<i64>(now_ns())) / 1'000'000, 0, 100));
+                if (!later.empty()) due = std::min(due, later.front().due);
             }
-            const int r = ::poll(p, wi + 1, wait);
+            const u64 now = now_ns();
+            const int wait = due == ~0ull ? -1 : due <= now ? 0 : static_cast<int>(std::min<u64>((due - now) / 1'000'000ull + 1, 60'000));
+            const int r = ::poll(p, 3, WakePipe::most(waker.fd(), wait));
             if (r < 0 && errno != EINTR) break;
+            if (r > 0 && p[2].revents) waker.drain();
             send_due();
-            if (r == 0 && follow && scan && scan_fed && now_ns() - scan_fed > 300'000'000ull) {
+            if (follow && scan && scan_fed && now_ns() - scan_fed >= kQuietNs) {
                 // (a followed file gone quiet: what its scan holds for lines after it handed over, as at a build's end)
                 scan_fed = 0;
                 scan->finish();
@@ -1092,8 +1125,12 @@ struct TermView {
         }
         if (out >= 0) ::close(out);
         out = -1;
-        conn.reset();
-        proc = {};
+        {
+            const std::shared_ptr<Remote> was = conn;  // (let go of outside the lock)
+            std::lock_guard lock(mu);
+            conn.reset();
+            proc = {};
+        }
         const u64 next = follow_from.load() + follow_read.load();
         follow_from = 0;
         follow_read = 0;
@@ -1117,6 +1154,12 @@ struct TermView {
     std::atomic<bool> backed{false};
     std::atomic<bool> starting{false};  // (one kept, until its program runs)
     std::string early;                  // and what was typed until then (out_mu)
+
+    // The reader looks around again: there is something to write, or it is to stop.
+    void nudge() {
+        if (serial) serial->poke();
+        else waker.poke();
+    }
 
     void send(std::string_view s) {
         if (link) {  // (down its link: what it does not take now, its thread writes as it can)
@@ -1147,6 +1190,7 @@ struct TermView {
                 backlog.assign(s);
                 backlog_at = 0;
                 backed = true;
+                nudge();
                 return;
             } else {
                 return;
@@ -1182,6 +1226,7 @@ struct TermView {
         std::lock_guard lock(out_mu);
         const u64 due = l.due;
         later.insert(std::ranges::upper_bound(later, due, {}, &Later::due), std::move(l));
+        nudge();
     }
 
     // 1: the cursor's line is a continuation prompt with nothing on it (but
@@ -1240,6 +1285,7 @@ struct TermView {
             file.append(bytes);
         }
         flush_backlog();
+        nudge();  // (the rest of it is the reader's to write)
     }
     // How much of it had not gone.
     size_t file_stop() {
@@ -1410,6 +1456,7 @@ std::shared_ptr<TermView> TermTabs::open(const Start& s, std::string* why) {
         v->starting = true;
     } else {
         if (!pty_spawn(argv, dir, env, rows, cols, &v->pty, why)) return nullptr;
+        v->running_ns = now_ns();
         v->in = v->out = v->pty.fd;
     }
     static const bool reader = (Term::set_picture_reader(read_picture), true);
@@ -1570,7 +1617,10 @@ u64 TermTabs::memory_bytes(TermView& v) {
     for (size_t i = 0, n = v.term.history(); i < n; ++i) cells += v.term.history_line(i).capacity();
     return cells * sizeof(TermCell);
 }
-bool TermTabs::lasting(const TermView& v) { return (v.conn && v.conn->lasting()) || v.has_kept; }
+bool TermTabs::lasting(const TermView& v) {
+    const std::shared_ptr<Remote> c = v.far();
+    return (c && c->lasting()) || v.has_kept;
+}
 bool TermTabs::joined(const TermView& v) { return v.joins; }
 std::string TermTabs::kept_id(const TermView& v) { return v.has_kept ? v.keep_id : std::string(); }
 void TermTabs::kept_belongs(TermView& v, const std::string& root, u64 idle_s) {
@@ -1612,7 +1662,7 @@ void TermTabs::stop(TermView& v, bool hard) {
     v.stop_hard = hard;
     v.stopped = true;
     const int sig = hard ? SIGKILL : SIGINT;
-    if (v.in >= 0 && v.conn && v.proc.id) v.conn->kill(v.proc.id, sig);  // (there: once it has started, which `in` says)
+    if (v.in >= 0) v.far_signal(sig);  // (there: once it has started, which `in` says)
     signal_group(v.pid(), sig);
 }
 
@@ -1689,7 +1739,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
                 v.news_taken();
             }
         }
-        if (n.clipboard && !host_.clipboard_from_program(clip)) clip_ = std::move(clip);
+        if (n.clipboard) host_.clipboard_from_program(clip);
         for (TermNote& t : notes) n.notes.emplace_back(std::move(t.title), std::move(t.body));
     }
     if (v.printed_news.exchange(false)) {
@@ -1761,7 +1811,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
             }
             if (!shown.empty()) title = shown;
         }
-        if (title.size() > 60) title = "\xE2\x80\xA6" + title.substr(title.size() - 59);
+        if (utf8_head(title, 60).size() < title.size()) title = "\xE2\x80\xA6" + std::string(utf8_tail(title, 59));
         n.title = v.host.empty() ? title : title + " (" + hop_label(v.host) + ")";
     }
     if (!v.ended) return n;
@@ -1769,7 +1819,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
     n.status = v.status;
     n.unstarted = v.unstarted;
     // (One on another machine whose connection went did not fail or exit: it is not known how it went.)
-    n.lost = v.status == -1 && v.conn;  // (-1: the connection went, or the agent there did, with what it ran)
+    n.lost = v.status == -1 && v.far();  // (-1: the connection went, or the agent there did, with what it ran)
     if (!v.end_missing) v.end_missing = missing_of(v);  // (once: its lines read through, and an offer to install said)
     n.missing = *v.end_missing;
     return n;
@@ -1848,7 +1898,7 @@ std::string TermTabs::missing_of(TermView& v) {
 // is done, its exit code said); a shell's that did not exit well, how.
 void TermTabs::say_ended(TermView& v, int status, const std::string& missing) {
     if (v.unstarted) return;  // (why is on the screen already)
-    const bool lost = v.status == -1 && v.conn;
+    const bool lost = v.status == -1 && v.far();
     std::lock_guard lock(v.mu);
     if (v.follow) {
         v.term.feed("\r\n\x1b[2m[no longer followed: tail ended with code " + std::to_string(v.status.load()) + "]\x1b[0m");
@@ -1881,13 +1931,15 @@ void TermTabs::python_code(TermView& v, const std::string& code) {
 }
 
 void TermTabs::flush_python(TermView& v) {
-    if (v.waiting.empty() || v.ended) return;
+    // (Not while its machine is still connected to: there is no program to take it.)
+    const u64 since = v.running_ns;
+    if (v.waiting.empty() || v.ended || !since) return;
     bool bracketed;
     {
         std::lock_guard lock(v.mu);
         bracketed = v.term.bracketed_paste();
     }
-    const bool late = now_ns() - v.started_ns > 5'000'000'000ull;  // (a Python that never asks for pastes: line by line)
+    const bool late = now_ns() - since > 5'000'000'000ull;  // (a Python that never asks for pastes: line by line)
     if (!bracketed && !late) return;
     std::string code = Term::paste_safe(v.waiting);  // (as a paste is: nothing in it ends the paste early)
     v.waiting.clear();
@@ -3158,21 +3210,19 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
 
 // ---------------------------------------------------------------- keys, text, the mouse
 
-void TermTabs::copy(TermView& v) {
-    if (!v.selected) return;
-    std::string text;
-    {
-        std::lock_guard lock(v.mu);
-        v.hold();
-        if (!v.selected) return;  // (its lines have gone from the history)
-        text = term_part_text(v.term, v.sel_line0, v.sel_col0, v.sel_line1, v.sel_col1);
-    }
-    if (!host_.clipboard_set(text)) clip_ = text;
+// What is selected, as text ("": nothing, or its lines have gone from the history).
+std::string TermTabs::selected_text(TermView& v) {
+    if (!v.selected) return {};
+    std::lock_guard lock(v.mu);
+    v.hold();
+    return v.selected ? term_part_text(v.term, v.sel_line0, v.sel_col0, v.sel_line1, v.sel_col1) : std::string();
 }
 
-void TermTabs::paste(TermView& v) {
-    std::string text;
-    if (!host_.clipboard_get(&text)) text = clip_;
+void TermTabs::copy(TermView& v) {
+    if (const std::string text = selected_text(v); v.selected) host_.clipboard_set(text);
+}
+
+void TermTabs::paste(TermView& v, const std::string& text) {
     if (text.empty()) return;
     vi_leave(v);
     // Several lines into a shell that runs each as it comes (no bracketed
@@ -3299,7 +3349,7 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
     // the shell, nor "Copy" Ctrl+C to the program.)
     if (command ? cmd : kCtrlShared ? ctrl && shift : cmd) {
         if (k.key == SDLK_C) return copy(v), Key::kTook;
-        if (k.key == SDLK_V) return paste(v), Key::kTook;
+        if (k.key == SDLK_V) return paste(v, host_.clipboard_get()), Key::kTook;
         if (k.key == SDLK_A && shift && !kCtrlShared) {
             std::string why;
             select_output(v, &why);
@@ -3422,7 +3472,7 @@ TermTabs::Key TermTabs::key(TermView& v, const SDL_KeyboardEvent& k, bool comman
     if (!type_key(v, tk)) return Key::kTook;
     v.scroll = 0;
     v.selected = false;
-    if (v.conn) {  // (the guesses: Return starts again; Backspace takes back the last; any other key leaves the screen to say)
+    if (v.far()) {  // (the guesses: Return starts again; Backspace takes back the last; any other key leaves the screen to say)
         std::lock_guard lock(v.mu);
         if (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER) v.guess_stop(false), v.guess_off = false;
         else if (k.key == SDLK_BACKSPACE && !ctrl && !alt && !v.guesses.empty()) v.guesses.pop_back(), ++v.guess_gen;
@@ -3462,7 +3512,7 @@ bool TermTabs::text(TermView& v, const char* text) {
 // last guess, on its row; none in a full-screen program, past the row's
 // end, or after a wrong guess until Return.
 bool TermTabs::guess(TermView& v, const char* text) {
-    if (!v.conn || v.keep || v.stream() || !host_.predict()) return false;
+    if (v.keep || v.stream() || !v.far() || !host_.predict()) return false;
     std::lock_guard lock(v.mu);
     Term& t = v.term;
     if (t.alt_screen() || v.guess_off) return false;
@@ -3613,7 +3663,11 @@ void TermTabs::mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, in
             if (b.clicks >= 3) {
                 v.sel_col0 = 0, v.sel_col1 = n;
             } else {
-                auto word = [&](u32 c) { const u32 cp = cells[c].cp & kTermCpMask; return cp > ' ' && !std::strchr("\"'`()[]{}<>,;|", static_cast<int>(cp < 0x80 ? cp : 'a')); };
+                auto word = [&](u32 c) {
+                    if (c > 0 && (cells[c].attr & TermCell::kWideTail)) --c;  // (a wide character's right half: as the character is)
+                    const u32 cp = cells[c].cp & kTermCpMask;
+                    return cp > ' ' && !std::strchr("\"'`()[]{}<>,;|", static_cast<int>(cp < 0x80 ? cp : 'a'));
+                };
                 u32 a = std::min(col, n ? n - 1 : 0), e = a;
                 while (a > 0 && word(a - 1)) --a;
                 while (e < n && word(e)) ++e;
@@ -3622,8 +3676,12 @@ void TermTabs::mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, in
             v.selected = true;
             v.selecting = false;
         }
-    } else if (b.button == SDL_BUTTON_MIDDLE || b.button == SDL_BUTTON_RIGHT) {
-        paste(v);
+        if (v.selected) host_.primary_set(selected_text(v));
+    } else if (b.button == SDL_BUTTON_MIDDLE) {  // (Linux: PRIMARY, what was selected last, in any program)
+        std::string primary;
+        paste(v, host_.primary_get(&primary) ? primary : host_.clipboard_get());
+    } else if (b.button == SDL_BUTTON_RIGHT) {
+        paste(v, host_.clipboard_get());
     }
 }
 
@@ -3782,7 +3840,7 @@ void TermTabs::mouse_up(std::span<TermView* const> on_show, int px, int py, SDL_
     const int cw = tl.font->cell_w(), ch = tl.font->cell_h();
     for (TermView* const vp : on_show) {
         TermView& v = *vp;
-        v.selecting = false;
+        if (std::exchange(v.selecting, false) && v.selected) host_.primary_set(selected_text(v));
         if (v.mouse_button < 0) continue;
         // The button let go of, where the mouse is now (on the screen, as the press was).
         const int button = std::exchange(v.mouse_button, -1);
@@ -3814,7 +3872,11 @@ bool TermTabs::wheel(TermView& v, float wy, int px, int py, SDL_Keymod mod) {
         if (!s.empty()) v.send(s);
         return false;
     }
-    const int n = static_cast<int>(std::lround(wy * 3));
+    // (A touchpad's small moves: what is less than a row is kept for the next, unless it turns back.)
+    if (v.rows_left * wy < 0) v.rows_left = 0;
+    v.rows_left += wy * 3;
+    const int n = static_cast<int>(v.rows_left);
+    v.rows_left -= static_cast<float>(n);
     if (n == 0) return false;
     bool alt, app_keys;
     {

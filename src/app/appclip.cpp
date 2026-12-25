@@ -9,8 +9,9 @@
 // where it was made, each moved to where that place is indented, all of it
 // one step to undo (App::paste_other).
 //
-// On Linux, text selected (with the mouse, or in Visual mode) becomes the
-// PRIMARY selection, and a click of the middle button pastes PRIMARY there,
+// On Linux, text selected (with the mouse, in a terminal too, or in Visual
+// mode) becomes the PRIMARY selection, and a click of the middle button
+// pastes PRIMARY there,
 // as X11's programs do (editor.primary_selection; Vim's "* is PRIMARY). An
 // X11 or Wayland clipboard belongs to the program that set it and goes
 // with it: at quit what blit put there is handed to wl-copy (Wayland) or
@@ -32,6 +33,7 @@
 #include "paths.hpp"
 #include "picturelink.hpp"
 #include "process.hpp"
+#include "utf8.hpp"
 #include "vim.hpp"
 
 namespace blit {
@@ -46,13 +48,9 @@ std::string clip_label(const std::string& text) {
     size_t lines = 1;
     for (const char c : text) lines += c == '\n';
     if (!text.empty() && text.back() == '\n') --lines;
-    for (const char c : text) {
-        if (out.size() >= 80) {
-            out += "\xE2\x80\xA6";
-            break;
-        }
-        out += c == '\n' ? ' ' : c == '\t' ? ' ' : c;
-    }
+    const std::string_view head = utf8_head(text, 80);
+    for (const char c : head) out += c == '\n' || c == '\t' ? ' ' : c;
+    if (head.size() < text.size()) out += "\xE2\x80\xA6";
     while (!out.empty() && out.back() == ' ') out.pop_back();
     if (lines > 1) out += "  \xC2\xB7 " + std::to_string(lines) + " lines";
     return out;
@@ -62,7 +60,6 @@ std::string clip_label(const std::string& text) {
 
 void App::clip_set(const std::string& text, std::vector<std::string> pieces) {
     clip_put(text);
-    clip_owned_ = text;
     clip_note(text, !text.empty() && text.back() == '\n');
     if (!clip_hist_.empty() && clip_hist_.front().text == text) clip_hist_.front().pieces = pieces;
     clip_pieces_ = std::move(pieces);
@@ -70,8 +67,11 @@ void App::clip_set(const std::string& text, std::vector<std::string> pieces) {
 
 // The system's clipboard; a blit with no window (a test's, --offscreen) has
 // one of its own, which nothing else reads or writes: the tests run beside
-// the user, and several at once.
+// the user, and several at once. (Everything that copies text comes through
+// here, so that it is handed over at quit: clip_handoff.)
 void App::clip_put(const std::string& text) {
+    clip_owned_ = text;
+    clip_pieces_.clear();
     if (!win_) {
         clip_own_ = text;
         return;
@@ -187,19 +187,43 @@ void App::clip_primary_note() {
     const Editor& ed = pane_->doc->ed;
     if (!vim_selection(&lo, &hi)) lo = ed.sel_min(), hi = ed.sel_max();
     if (hi <= lo || hi - lo > kPrimaryMost) return;
-    std::string text = ed.buf.text(lo, hi - lo);
-    if (text == primary_last_) return;
-    SDL_SetPrimarySelectionText(text.c_str());
-    primary_last_ = std::move(text);
+    clip_primary_set(ed.buf.text(lo, hi - lo));
+#endif
+}
+
+bool App::clip_primary_set(const std::string& text) {
+#if defined(__linux__)
+    if (!cfg_.primary_selection) return false;
+    if (text.empty() || text.size() > kPrimaryMost) return true;
+    // (As it is now: another program may have selected something since.)
+    if (std::string now; clip_primary_get(&now) && now == text) return true;
+    if (win_) SDL_SetPrimarySelectionText(text.c_str());
+    else clip_own_primary_ = text;
+    return true;
+#else
+    (void)text;
+    return false;
+#endif
+}
+
+bool App::clip_primary_get(std::string* text) {
+#if defined(__linux__)
+    if (!cfg_.primary_selection) return false;
+    if (!win_) return *text = clip_own_primary_, true;
+    char* t = SDL_GetPrimarySelectionText();
+    *text = t ? t : "";
+    SDL_free(t);
+    return true;
+#else
+    (void)text;
+    return false;
 #endif
 }
 
 bool App::clip_primary_paste(u64 at) {
 #if defined(__linux__)
-    if (!cfg_.primary_selection || !pane_ || !pane_->doc || pane_->doc->read_only) return false;
-    char* t = SDL_GetPrimarySelectionText();
-    std::string text = t ? t : "";
-    SDL_free(t);
+    std::string text;
+    if (!pane_ || !pane_->doc || pane_->doc->read_only || !clip_primary_get(&text)) return false;
     if (text.empty()) return true;
     Editor& ed = pane_->doc->ed;
     if (cfg_.modal) vim_attach();
