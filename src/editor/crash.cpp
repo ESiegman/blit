@@ -298,7 +298,7 @@ std::string crash_report_why(std::string_view text) {
     return std::string(field(text, "signal"));
 }
 
-std::string crash_report_readable(const std::string& path, std::string* why) {
+std::string crash_report_readable(const std::string& path, std::string* why, std::stop_token stop) {
     std::string text;
     if (!fs_read(path, &text)) {
         if (why) *why = "cannot read " + path;
@@ -309,7 +309,7 @@ std::string crash_report_readable(const std::string& path, std::string* why) {
         return {};
     }
     std::string missing;
-    const auto names = addresses_named(text, &missing);
+    const auto names = addresses_named(text, &missing, stop);
     const auto places = alloc_places(text);
     std::string out = "blit " + std::string(field(text, "version")) + " crashed: " + crash_report_why(text);
     if (const std::string_view a = field(text, "address"); !a.empty()) out += " at address " + std::string(a);

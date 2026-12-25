@@ -1449,6 +1449,9 @@ def test_fake_keys_in_a_terminal(t):
     got = fake(t, "debug:program=%s/prog;key:F5;debugwait:stopped;term:%s;frame;key:F10;debugwait:stopped;key:shift+F5;debugwait:idle;debugdump" % (F, F))
     got += " ;; %d next, %d disconnect" % (len(logged(t, "next")), len(logged(t, "disconnect")))
     check(t, "F10 and Shift+F5 from a terminal tab: the debugger's", got, "idle; output: red plain ;; 1 next, 1 disconnect")
+    # A key of init.lua's own for it: that one is.
+    fake(t, "lua:blit.keys['Step over'] = '<F9>';debug:program=%s/prog;key:F5;debugwait:stopped;term:%s;frame;key:F9;debugwait:stopped;key:shift+F5;debugwait:idle;debugdump" % (F, F))
+    check(t, "a step's key from init.lua, from a terminal tab: the debugger's", str(len(logged(t, "next"))), "1")
 
 
 def test_fake_run_in_terminal(t):

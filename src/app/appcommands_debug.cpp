@@ -26,6 +26,7 @@
 namespace blit {
 
 BLIT_COMMANDS(Debug, 2000) {
+    const size_t first = cmds.list.all.size();
     cmds.own("Save the debug state as a bundle to share\xE2\x80\xA6", {}, [this] { bundles().save(); });
     cmds.own("Open a debug bundle\xE2\x80\xA6", {}, [this] { bundles().choose(); });
     cmds.own("Show the value at the cursor", {}, [this] { debug().value_at_cursor(); });
@@ -154,6 +155,10 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Show memory as bytes or words\xE2\x80\xA6", {}, [this] { dbg().debug_memory_units(); });
     cmds.own("Save the memory shown\xE2\x80\xA6", {}, [this] { dbg().debug_memory_save(); });
     cmds.own("Show the disassembly at\xE2\x80\xA6", {}, [this] { dbg().debug_disasm_at(); });
+    // (The commands blit gives F5 to F7, F10 and F11: App::debug_step_key.)
+    for (size_t i = first; i < cmds.list.all.size(); ++i)
+        for (const Chord& ch : cmds.list.all[i].keys)
+            if (ch.key == SDLK_F5 || ch.key == SDLK_F6 || ch.key == SDLK_F7 || ch.key == SDLK_F10 || ch.key == SDLK_F11) cmds.list.all[i].steps = true;
 }
 
 // The side panel's Debug tab: the session, its threads, stack, values and

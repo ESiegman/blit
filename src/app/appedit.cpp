@@ -724,15 +724,21 @@ bool App::carets_text(std::string* out, std::vector<std::string>* pieces) const 
 }
 
 // Pasted with more carets than one: copied from as many, each has its own
-// back; as many lines as carets, a line each; else all of it at each
-// (`fit`: its lines moved to where each is indented).
+// back; as many lines as carets, a line each; else all of it at each. What
+// is pasted at each as one caret's is (App::paste_prepare): its prompts off,
+// its lines moved to where that caret is indented, where the settings say so
+// (or `fit`).
 void App::carets_paste(const ClipEntry& e, bool fit) {
+    const Doc& d = *pane_->doc;
     Editor& ed = pane_->doc->ed;
-    const std::string& text = e.text;
+    std::string text = e.text;
     const size_t carets = ed.carets().size() + 1;
     std::vector<std::string> lines;
-    if (e.pieces.size() == carets) lines = e.pieces;
-    if (lines.empty()) {
+    if (e.pieces.size() == carets) {
+        lines = e.pieces;
+        for (std::string& l : lines) paste_clean(d, &l);
+    } else {
+        paste_clean(d, &text);
         for (size_t at = 0; at <= text.size();) {
             const size_t nl = std::min(text.find('\n', at), text.size());
             lines.push_back(text.substr(at, nl - at));
@@ -743,9 +749,8 @@ void App::carets_paste(const ClipEntry& e, bool fit) {
     const bool spread = lines.size() == carets;
     size_t k = 0;
     ed.each_caret([&] {
-        if (spread) return ed.insert(lines[k++]);
-        std::string here = text;
-        if (fit) paste_prepare(*pane_->doc, &here, ed.sel_min(), true);
+        std::string here = spread ? lines[k++] : text;
+        paste_fit(d, &here, ed.sel_min(), fit);
         ed.insert(here);
     });
 }

@@ -30,6 +30,7 @@ public:
     bool mouse_down(const SDL_MouseButtonEvent& b);
     bool mouse_motion(const SDL_MouseMotionEvent& m);
     void marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const Font& font, float scale);  // (each frame) the treemap, painted over its blank lines
+    void stop();  // the walk under way, stopped (Escape in its tab; "Stop a background job")
     bool busy() const;
     std::string dump(const std::string& arg);
     void wait();

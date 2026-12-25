@@ -636,8 +636,8 @@ struct App::Lent final : AppCore {
     void show_waves(const std::string& path, bool front, bool again) override { app.wave_show(path, front, again); }
     void waves_changed(const std::string& path) override { app.wave_changed(path); }
     Doc* view_open(u64* id, const char* title) override {
-        u64 fresh = 0;  // (in place of its file: a view of its own, though there is one elsewhere)
-        return app.view_tab(app.preview_here() ? fresh : *id, title);
+        if (app.preview_here()) *id = 0;  // (in place of its file: a view of its own, though there is one elsewhere; from here on it is the one filled)
+        return app.view_tab(*id, title);
     }
     bool view_fill(u64 id, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col) override {
         Doc* d = id ? app.find_doc(id) : nullptr;
@@ -1424,7 +1424,7 @@ struct App::Lent final : AppCore {
     void find_accept() override { app.find_accept(); }
     void scroll_line_third(u64 line) override {
         const double cell = app.text_ch();
-        app.pane_->target_y = std::clamp(static_cast<double>(line) * cell - (app.view_h() - cell) / 3, 0.0, std::max(app.max_scroll_y(), 0.0));
+        app.pane_->target_y = std::clamp(static_cast<double>(app.row_of_line(line)) * cell - (app.view_h() - cell) / 3, 0.0, std::max(app.max_scroll_y(), 0.0));
     }
     void each_tab(const std::function<void(Doc& d, bool in_front)>& each) override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
@@ -2617,7 +2617,7 @@ struct App::Features {
     PyImportsFeature py_imports{core, core, core, core, core, core};
     RegexEnginesFeature regex_engines{core, core, core, core, core, core, core};
     DevDocsFeature dev_docs{core, core, core, core};
-    OwnCrashFeature own_crashes{core, core, core};
+    OwnCrashFeature own_crashes{core, core, core, core};
     CrashFeature crash_decode{core, core, core, core, core};
     RtosFeature rtos{core, core, core, core};
     StreamHealthFeature stream_health{core, core, core, core, core};
@@ -3151,6 +3151,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "hdl nets") return features_->hdl.hdl_net_busy();
     if (which == "python") return features_->python.busy();
     if (which == "machine") return features_->machine.busy();
+    if (which == "crash report") return features_->own_crashes.busy();
     if (which == "diskuse") return features_->disk_use.busy();
     if (which == "profile") return features_->profiling.prof_busy();
     if (which == "pdfs") return features_->pdfs.busy();

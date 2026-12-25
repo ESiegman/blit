@@ -76,6 +76,17 @@ int main() {
     check("a file: no treemap", std::to_string(disk_treemap(t, app, 0, 0, 10, 10, 2, 1, 1).size()), "0");
 
 
+    // A folder by its path, as another walk's tree has it; the nearest above one that is gone.
+    check("the root", std::to_string(t.folder_at("")), "0");
+    const u32 build = [&] {
+        for (const u32 k : t.nodes[0].kids)
+            if (t.nodes[k].name == "build") return k;
+        return 0u;
+    }();
+    check("a folder by its path", build && t.folder_at("build") == build ? "found" : "not", "found");
+    check("gone: the one above", std::to_string(t.folder_at("build/no/such")), std::to_string(build));
+    check("a file is not a folder", t.nodes[t.folder_at(t.rel(app))].dir ? "a folder" : "a file", "a folder");
+
     // A folder walked: a symbolic link to a large file is not followed, a
     // hard link is counted once.
     std::string tmpl_name = scratch_name("blit-diskuse-XXXXXX");

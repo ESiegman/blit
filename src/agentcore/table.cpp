@@ -12,6 +12,7 @@
 #include <cstring>
 #include <unordered_set>
 
+#include "encoding.hpp"
 #include "mapguard.hpp"
 #include "portable.hpp"
 #include "protocol.hpp"
@@ -22,6 +23,7 @@ namespace blit {
 namespace {
 
 constexpr u64 kStepBytes = 64ull << 20;  // (progress said, and a stop looked for, this often while indexing)
+constexpr u64 kDecodeMost = 512ull << 20;   // (a larger file is not decoded: EncodingFeature's limit for a text)
 constexpr u64 kSampleRows = 4096;        // (rows a column's type is guessed from)
 constexpr u64 kDistinctMost = 100'000;   // (distinct values counted up to this many)
 
@@ -173,10 +175,29 @@ TableStats TableSource::stats_there(u32 col, const std::stop_token&) const {
     return s;
 }
 
-CsvSource::~CsvSource() {
+CsvSource::~CsvSource() { unmap(); }
+
+void CsvSource::unmap() {
     if (!mapped_ || !map_) return;
     unguard_mapping(map_);
     ::munmap(const_cast<char*>(map_), size_);
+    map_ = nullptr, mapped_ = false;
+}
+
+// A file in another encoding (a spreadsheet's UTF-16 export, an old one in
+// Latin-1) read as the UTF-8 text it says, as its text in a tab is; UTF-8 is
+// left where it is, and so is one too large to hold twice.
+void CsvSource::to_utf8() {
+    const std::string_view all(map_, size_);
+    const std::string_view head = all.substr(0, 64u << 10);
+    const Encoding e = encoding_guess(head, head.size() == all.size());
+    if (e == Encoding::kUtf8 || e == Encoding::kUtf8Bom || all.size() > kDecodeMost) return;
+    std::string text;
+    if (!encoding_decode(all, e, &text)) return;  // (not that after all: as its bytes are)
+    unmap();
+    owned_ = std::move(text);
+    map_ = owned_.data();
+    size_ = owned_.size();
 }
 
 std::unique_ptr<CsvSource> CsvSource::open_file(const std::string& path, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why) {
@@ -208,6 +229,7 @@ std::unique_ptr<CsvSource> CsvSource::open_file(const std::string& path, std::st
         s->mapped_ = true;
     }
     ::close(fd);
+    s->to_utf8();
     if (!s->index(path, stop, progress, why)) return nullptr;
     if (s->mapped_) ::madvise(const_cast<char*>(s->map_), s->size_, MADV_RANDOM);
     return s;
@@ -218,6 +240,7 @@ std::unique_ptr<CsvSource> CsvSource::from_bytes(std::string bytes, std::string_
     s->owned_ = std::move(bytes);
     s->map_ = s->owned_.data();
     s->size_ = s->owned_.size();
+    s->to_utf8();
     if (!s->index(name, stop, progress, why)) return nullptr;
     return s;
 }

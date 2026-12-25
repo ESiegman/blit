@@ -90,6 +90,21 @@ def test_save_with_sudo(t):
     t.check("as a shell's cat over the file, where it is", ran[:2] + ran[-1:], ["/bin/sh", "-c", f])
     t.check("said", [l for l in out if "as root" in l][-1:], ["blit: Saved root.conf as root (fake-pkexec)"])
     t.check("and the tab saved", [l for l in out if l.startswith("blit: modified")][-1:], ["blit: modified\tfalse"])
+    # The disk full halfway: the file as it was, nothing left beside it.
+    t.write("full/cat", "#!/bin/sh\nprintf 'a'\nexit 1\n", mode=0o755)
+    t.write("bin/fake-pkexec", '#!/bin/sh\nPATH="%s:$PATH"\nexport PATH\nexec "$@"\n' % t.path("full"), mode=0o755)
+    os.chmod(f, 0o640)
+    out = t.once("frame;" + DOCEND + ";text:half;command:Save with sudo;settle;frame", f, env={"BLIT_SUDO": sudo})
+    t.check("written halfway: said, the file as it was, nothing beside it",
+            ([l for l in out if "as root" in l][-1:], open(f).read(), os.listdir(t.path("p"))), (["blit: Not saved as root (fake-pkexec): it ended with 1 and said nothing"], "a = 1\nb = 2", ["root.conf"]))
+    # Its mode kept by the copy that takes its place; every name of a file with two still it.
+    sudo, log = fake_sudo(t)
+    os.link(f, t.path("p/hard.conf"))
+    t.once("frame;" + DOCEND + ";text:0;command:Save with sudo;settle;frame", f, env={"BLIT_SUDO": sudo})
+    t.check("a hard link: written in place", open(t.path("p/hard.conf")).read(), "a = 1\nb = 20")
+    os.unlink(t.path("p/hard.conf"))
+    t.once("frame;" + DOCEND + ";key:BackSpace;command:Save with sudo;settle;frame", f, env={"BLIT_SUDO": sudo})
+    t.check("its mode kept", (open(f).read(), oct(stat.S_IMODE(os.stat(f).st_mode))), ("a = 1\nb = 2", oct(0o640)))
     sudo, log = fake_sudo(t, 126)
     out = t.once("frame;" + DOCEND + ";text:c = 3;command:Save with sudo;settle;frame", f, env={"BLIT_SUDO": sudo})
     t.check("its prompt dismissed: not saved, and said", ([l for l in out if "as root" in l][-1:], open(f).read()), (["blit: Not saved as root (fake-pkexec): called off"], "a = 1\nb = 2"))
@@ -261,6 +276,17 @@ def test_doctor_and_software(t):
         return
     r = subprocess.run([t.binary, "--software", "--doctor"], env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=t.dir)
     line = [l for l in r.stdout.splitlines() if l.startswith("drawing ")]
+    r = subprocess.run([t.binary, "--doctor"], env=dict(t.env, BLIT_SUDO="/opt/my-doas"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=t.dir)
+    t.check("as root: the program BLIT_SUDO names, as a save uses", [" ".join(l.split()) for l in r.stdout.splitlines() if l.startswith("as root")], ["as root /opt/my-doas (Save with sudo)"])
+    # A desktop portal running: Linux keeps only the first 15 characters of its name.
+    t.write("bin/xdg-desktop-portal", "#!/bin/sh\nread x\n", mode=0o755)
+    p = subprocess.Popen([t.path("bin/xdg-desktop-portal")], stdin=subprocess.PIPE)
+    try:
+        r = subprocess.run([t.binary, "--doctor"], env=t.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120, cwd=t.dir)
+        t.check("a portal running: found", [l.split()[1:3] for l in r.stdout.splitlines() if l.startswith("dialogs")], [["xdg-desktop-portal", "running;"]])
+    finally:
+        p.stdin.close()
+        p.wait()
     t.check("--software: drawn with the CPU", line[-1:], ["drawing     with the CPU (lavapipe), as asked"])
 
 

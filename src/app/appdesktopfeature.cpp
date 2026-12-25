@@ -61,9 +61,23 @@ struct DesktopFeature::Ui {
 
 namespace {
 
-// The command that writes `from` over `to` where it is (cat, not cp or mv:
-// the file keeps its owner, its mode and its other names), as a shell's.
-constexpr const char* kCopyOver = "cat -- \"$1\" > \"$2\"";
+// The command that puts what is in `from` in `to`'s place, as a shell's: a
+// copy of `to` made beside it (cp -p: its owner, its mode, its attributes),
+// filled, and renamed over it, so that a full disk or a kill part way leaves
+// the file as it was. A file with other names (hard links) or one that cannot
+// be renamed over (mounted there by itself, as a container's /etc/hosts is) is
+// written where it is; one not there yet is made as any is.
+constexpr const char* kCopyOver =
+    "f=$1 t=$2\n"
+    "[ -e \"$t\" ] || { cat -- \"$f\" > \"$t\" && exit 0; rm -f -- \"$t\"; exit 1; }\n"
+    "if [ -f \"$t\" ] && [ -z \"$(find \"$t\" -prune -links +1)\" ]; then\n"
+    "  n=$(mktemp \"${t%/*}/.${t##*/}.blit-XXXXXX\") || exit 1\n"
+    "  trap 'rm -f -- \"$n\"' EXIT\n"
+    "  trap 'exit 1' HUP INT TERM\n"
+    "  { cp -p --preserve=all -- \"$t\" \"$n\" 2>/dev/null || cp -p -- \"$t\" \"$n\"; } && cat -- \"$f\" > \"$n\" || exit 1\n"
+    "  mv -f -- \"$n\" \"$t\" 2>/dev/null && exit 0\n"
+    "fi\n"
+    "cat -- \"$f\" > \"$t\"";
 
 struct Ran {
     int code = -1;
@@ -86,6 +100,12 @@ std::string last_line(const std::string& out) {
     return out.substr(start == std::string::npos || end == 0 ? 0 : start + 1, end - (start == std::string::npos || end == 0 ? 0 : start + 1));
 }
 
+// Why a run that did not end well did not: the last it said, or how it ended.
+std::string run_why(const Ran& r) {
+    const std::string said = last_line(r.out);
+    return said.empty() ? "it ended with " + std::to_string(r.code) + " and said nothing" : said;
+}
+
 std::string name_of(const std::string& path) { return std::string(path_base(path)); }
 
 void wipe(std::string& s) {
@@ -95,44 +115,44 @@ void wipe(std::string& s) {
 
 }  // namespace
 
-// Writes `from` over `to` as root; empty, or why not. Which way: $BLIT_SUDO
-// if set ("pkexec", "sudo", or a program run as pkexec is, with the command
-// after it), else on a Mac the system's administrator prompt (osascript),
-// elsewhere pkexec where there is a desktop to show its prompt on and sudo
-// otherwise, its password asked in blit's box (none if it needs none).
+std::string sudo_way() {
+    if (const char* e = std::getenv("BLIT_SUDO"); e && *e) return e;
+#if defined(__APPLE__)
+    return "osascript";
+#else
+    const bool desktop = (std::getenv("WAYLAND_DISPLAY") && *std::getenv("WAYLAND_DISPLAY")) || (std::getenv("DISPLAY") && *std::getenv("DISPLAY"));
+    return desktop && !Lsp::find_program("pkexec").empty() ? "pkexec" : "sudo";
+#endif
+}
+
+// Writes `from` over `to` as root; empty, or why not. Which way: sudo_way();
+// sudo's password asked in blit's box (none if it needs none).
 namespace {
 
 std::string sudo_copy(const std::string& from, const std::string& to, const std::string& name, std::string* how, std::stop_token stop) {
-    std::string way;
-    if (const char* e = std::getenv("BLIT_SUDO"); e && *e) way = e;
-#if defined(__APPLE__)
-    if (way.empty()) way = "osascript";
-#else
-    const bool desktop = (std::getenv("WAYLAND_DISPLAY") && *std::getenv("WAYLAND_DISPLAY")) || (std::getenv("DISPLAY") && *std::getenv("DISPLAY"));
-    if (way.empty()) way = desktop && !Lsp::find_program("pkexec").empty() ? "pkexec" : "sudo";
-#endif
+    const std::string way = sudo_way();
     *how = way.substr(way.find_last_of('/') + 1);
     if (way == "osascript") {
         const Ran r = run_local({"osascript", "-e", "on run argv", "-e",
-                                 "do shell script \"cat -- \" & quoted form of item 1 of argv & \" > \" & quoted form of item 2 of argv with administrator privileges",
-                                 "-e", "end run", from, to},
+                                 "do shell script \"/bin/sh -c \" & quoted form of item 3 of argv & \" sh \" & quoted form of item 1 of argv & \" \" & quoted form of item 2 of argv with administrator privileges",
+                                 "-e", "end run", from, to, kCopyOver},
                                 {}, stop);
         if (r.code == 0) return {};
-        return r.out.find("-128") != std::string::npos ? "called off" : last_line(r.out);
+        return r.out.find("-128") != std::string::npos ? "called off" : run_why(r);
     }
     if (way != "sudo") {  // pkexec, or one given by path that is run as it is
         const Ran r = run_local({way, "/bin/sh", "-c", kCopyOver, "sh", from, to}, {}, stop);
         if (r.code == 0) return {};
         if (r.code == 126) return "called off";  // (pkexec: its prompt dismissed)
         if (r.code == 127 && r.out.find("uthoriz") != std::string::npos) return "not allowed";
-        return r.code < 0 && r.out.empty() ? way + " could not be run" : last_line(r.out);
+        return r.code < 0 && r.out.empty() ? way + " could not be run" : run_why(r);
     }
     if (Lsp::find_program("sudo").empty()) return "neither pkexec nor sudo is installed";
     // Without a password first (sudo may need none, or remember one). In
     // English, whatever the system speaks: what it says is read here.
     Ran r = run_local({"env", "LC_ALL=C", "sudo", "-n", "/bin/sh", "-c", kCopyOver, "sh", from, to}, {}, stop);
     if (r.code == 0) return {};
-    if (r.out.find("password") == std::string::npos && r.out.find("authentication is required") == std::string::npos) return last_line(r.out);
+    if (r.out.find("password") == std::string::npos && r.out.find("authentication is required") == std::string::npos) return run_why(r);
     std::optional<std::string> password = Remote::ask("", "sudo's password, to save " + name, true, stop);
     if (!password) return "called off";
     std::string input = *password + "\n";
@@ -141,7 +161,7 @@ std::string sudo_copy(const std::string& from, const std::string& to, const std:
     wipe(input);
     if (r.code == 0) return {};
     if (r.out.find("incorrect password") != std::string::npos || r.out.find("Sorry, try again") != std::string::npos || r.out.find("incorrect authentication") != std::string::npos) return "the password was not right";
-    return last_line(r.out);
+    return run_why(r);
 }
 
 }  // namespace

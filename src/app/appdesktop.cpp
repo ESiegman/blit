@@ -102,7 +102,7 @@ bool running(std::initializer_list<const char*> names) {
             std::fclose(f);
         }
         while (!comm.empty() && comm.back() == '\n') comm.pop_back();
-        for (const char* n : names) found = found || comm == n;
+        for (const char* n : names) found = found || comm == std::string_view(n).substr(0, 15);  // (Linux keeps a name's first 15 characters)
     }
     ::closedir(d);
     return found;
@@ -268,7 +268,8 @@ void App::doctor() {
     std::printf("motion      the desktop %s less motion; look.reduce_motion \"%s\": animations %s\n", motion ? "asks for" : "does not ask for", cfg_.reduce_motion.c_str(),
                 cfg_.reduce_motion == "on" || (cfg_.reduce_motion == "system" && motion) ? "off" : cfg_.look_animations ? "on" : "off (look.animations)");
 #if defined(__linux__)
-    std::printf("as root     %s\n", !Lsp::find_program("pkexec").empty() ? "pkexec (Save with sudo)" : !Lsp::find_program("sudo").empty() ? "sudo, its password asked in blit (Save with sudo)" : "neither pkexec nor sudo");
+    const std::string way = sudo_way();
+    std::printf("as root     %s\n", way != "sudo" ? (way + " (Save with sudo)").c_str() : !Lsp::find_program("sudo").empty() ? "sudo, its password asked in blit (Save with sudo)" : "neither pkexec nor sudo");
     std::printf("dialogs     %s; files.native_dialogs %s\n", running({"xdg-desktop-portal"}) ? "xdg-desktop-portal running" : "no xdg-desktop-portal running (zenity, if installed)",
                 cfg_.native_dialogs ? "on" : "off");
 #endif
@@ -877,6 +878,12 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes, bool raw) {
 
 void App::reread_took(Pane& p, Doc& d) {
     d.ed.crlf_from_text();  // (another program may have made its line ends the other kind)
+    const bool large = d.large;
+    text_note(d);  // (large or not, as it is now)
+    if (d.large != large && !d.large_allowed) {  // (its language server let go of, or asked for)
+        if (lsp().followed() == &d) lsp().stop_lsp(true);
+        lsp_pending_ = true;
+    }
     git_->forget(d.id);
     d.disk_moved = false;  // (what is on disk is what it has now)
     d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = d.widest_rev = d.indent_rev = ~0ull;

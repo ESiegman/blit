@@ -135,6 +135,7 @@ public:
         // terminals' split); a terminal for the program; the debug console.
         virtual void tab(u64& id, const char* title, bool no_numbers) = 0;
         virtual void tab_fill(u64 doc, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line, u64 col, bool errors) = 0;
+        virtual void tab_lanes(u64 doc, u64 line, int current) = 0;  // which of its lines has a GPU wave's lanes as cells (~0: none), and the current lane
         virtual u32 tab_width(u64 doc) = 0;
         virtual void console_line(u64 doc, u64 start, const std::string& input, size_t at) = 0;
         // A file at a line (from 0), in front (beside: from the terminals'

@@ -39,7 +39,6 @@ add_library(blit_core STATIC
   dumpserver.cpp
   elf.cpp
   elfdiff.cpp
-  encoding.cpp
   fault.cpp
   gunzip.cpp
   filewatch.cpp

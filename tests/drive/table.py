@@ -36,6 +36,11 @@ def test_reading(t):
     t.check("a TSV: tab separated, whole numbers", run(t, "tablewait;frame;tabledump", tsv), "k.tsv 2 rows 2 cols tab | cursor 1,1 | cols id# ms# | rows 1:1,10 2:2,20")
     semi = t.write("s.csv", "\ufeffa;b\r\n1;x\r\n2;y\r\n")
     t.check("semicolons found, a byte order mark and CRs left out", run(t, "tablewait;frame;tabledump", semi), "s.csv 2 rows 2 cols ';' | cursor 1,1 | cols a# bT | rows 1:1,x 2:2,y")
+    # (Excel's "Unicode text", and what older programs write.)
+    for name, enc in (("u16.csv", "utf-16"), ("latin.csv", "latin-1")):
+        with open(t.path(name), "wb") as f:
+            f.write("ville,n\nOrl\u00e9ans,1\nParis,2\n".encode(enc))
+        t.check(name + ": read as " + enc, run(t, "tablewait;frame;tabledump", t.path(name)), name + " 2 rows 2 cols ',' | cursor 1,1 | cols villeT n# | rows 1:Orl\u00e9ans,1 2:Paris,2")
     empty = t.write("e.csv", "only,names\n")
     t.check("a header and no rows", run(t, "tablewait;frame;tabledump", empty), "e.csv 0 rows 2 cols ',' | cursor 1,1 | cols onlyT namesT | rows")
     t.check("the tab's kind", run(t, "tablewait;tabsdump", p), "people.csv")
@@ -454,6 +459,9 @@ def test_read_there(t):
     w = "remotewait;frame;tablewait;frame;tablewait;"
     t.check("read there: its columns and first rows", run(t, w + "tabledump", there + "people.csv"),
             "people.csv 4 rows 4 cols ',' | cursor 1,1 | cols nameT score. cityT noteT | rows 1:ada,3.5,Paris, FR,first 2:bob,12,Rome,two\\nlines 3:cy,,Oslo,say \"hi\" 4:dee,7,Rome,src/main.cpp:3")
+    with open(T + "/work/u16.csv", "wb") as f:
+        f.write(("ville,n\nOrl\u00e9ans,1\n" + "Paris,2\n" * 40).encode("utf-16"))
+    t.check("one in UTF-16 read there", run(t, w + "tabledump", there + "u16.csv").split(" 3:")[0], "u16.csv 41 rows 2 cols ',' | cursor 1,1 | cols villeT n# | rows 1:Orl\u00e9ans,1 2:Paris,2")
     got = run(t, w + "key:l;key:s;tablewait;frame;tablewait;tabledump;key:s;tablewait;frame;tablewait;tabledump", there + "people.csv")
     t.check("sorted there, up and down, the cursor kept on its row", " ;; ".join(l.split(" | rows ")[1] for l in got.split(" ;; ")),
             '1:ada,3.5,Paris, FR,first 4:dee,7,Rome,src/main.cpp:3 2:bob,12,Rome,two\\nlines 3:cy,,Oslo,say "hi" ;; 2:bob,12,Rome,two\\nlines 4:dee,7,Rome,src/main.cpp:3 1:ada,3.5,Paris, FR,first 3:cy,,Oslo,say "hi"')

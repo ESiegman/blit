@@ -3,6 +3,7 @@
 // thread too long), what it has asked of the network, and the language
 // servers (each one's state and log, the files they could not read).
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <mach/mach.h>
@@ -207,6 +208,24 @@ void DiagFeature::servers_choose() {
     });
 }
 
+namespace {
+
+// The end of a log, 4 MB of it at most, from its first whole line there
+// (what is said last is what is asked for); where that line starts in *log.
+std::pair<bool, size_t> log_tail(const std::string& path, std::string* log) {
+    constexpr u64 kTail = 4u << 20;
+    struct stat st{};
+    if (::stat(path.c_str(), &st) != 0) return {false, 0};
+    const u64 size = static_cast<u64>(st.st_size), from = size > kTail ? size - kTail : 0;
+    std::string why;
+    if (!fs_read_range(path, from, kTail, kTail, log, &why, {})) return {false, 0};
+    if (!from) return {true, 0};
+    const size_t nl = log->find('\n');
+    return {true, nl == std::string::npos ? log->size() : nl + 1};
+}
+
+}  // namespace
+
 // The files the servers could not read whole (fatal errors), and what
 // their logs say went wrong (clangd's "E[...]" lines, an "error" a server
 // logged), the last of them.
@@ -218,8 +237,8 @@ std::string DiagFeature::failures_text() {
         const std::vector<std::pair<std::string, std::string>> bad = lsp.fatal_files(r.shown);
         std::vector<std::string> said;
         std::string log;
-        if (fs_read(Lsp::log_path(r.name), &log, 4u << 20)) {
-            for (size_t at = 0; at < log.size();) {
+        if (const auto [read, start] = log_tail(Lsp::log_path(r.name), &log); read) {
+            for (size_t at = start; at < log.size();) {
                 size_t nl = log.find('\n', at);
                 if (nl == std::string::npos) nl = log.size();
                 const std::string_view l(log.data() + at, nl - at);

@@ -137,6 +137,9 @@ struct DebugFeature::Host final : Debugger::Host {
         if (errors) d->style_bits[2] = kInkDiagnostic << kCellInkShift;
         f.panels_.view_fill(doc, std::move(text), std::move(off), std::move(style), line, col);
     }
+    void tab_lanes(u64 doc, u64 line, int current) override {
+        if (Doc* d = f.docs_.find_doc(doc)) d->lanes = {line, current};
+    }
     u32 tab_width(u64 doc) override { return f.layout_.tab_wrap_width(doc); }
     void console_line(u64 doc, u64 start, const std::string& input, size_t at) override {
         Doc* d = f.docs_.find_doc(doc);

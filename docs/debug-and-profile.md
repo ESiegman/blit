@@ -414,7 +414,8 @@ window that runs them: [Debugging scripts](plugins.md#debugging-scripts).
   - The function keys stay the debugger's: F10 there steps, with the
     source showing in the split above. So they do in a terminal tab while
     a session runs: F5 to F7, F10 and F11, with Shift or Cmd, are the
-    debugger's, not the terminal's.
+    debugger's, not the terminal's, and so are the keys that init.lua
+    gives those commands in their place.
   - With Vim's keys, Esc leaves the line for the lines above (Vim's keys
     move over them), and `i` or `a` comes back to it.
 - **Exceptions.** The Debug tab lists the exceptions the debugger can stop

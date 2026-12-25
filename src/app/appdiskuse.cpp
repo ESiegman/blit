@@ -79,9 +79,13 @@ void DiskFeature::open() {
     if (root.empty()) return status_.notify("No folder open: the disk use is of the project's folder");
     if (is_remote(root)) return status_.notify("The disk use is of a folder on this machine: " + root + " is on another", 1);
     const bool again = ui.root != root || !ui.tree;
+    const u64 was = ui.doc;
     Doc* d = panels_.view_open(&ui.doc, "Disk use");
     if (!d) return;
-    if (!again && !ui.scanning) return;
+    if (!again && !ui.scanning) {
+        if (ui.doc != was) fill(0);  // (a new tab: what the last walk found)
+        return;
+    }
     if (ui.root != root) ui.tree.reset(), ui.hits.clear();  // (another folder's sizes are not shown as this one's)
     ui.root = root;
     ui.zoom = 0, ui.hovered = kNone;
@@ -115,9 +119,12 @@ void DiskFeature::scan() {
             if (keep->root != root) return;
             keep->scanning = false;
             ++keep->scans;
-            if (ok) keep->tree = tree, keep->hits.clear(), keep->hovered = kNone, keep->why.clear();
-            else keep->why = why;
-            if (keep->tree && keep->zoom >= keep->tree->nodes.size()) keep->zoom = 0;
+            if (ok) {
+                keep->zoom = keep->tree ? tree->folder_at(keep->tree->rel(keep->zoom)) : 0;  // (the nodes are numbered anew)
+                keep->tree = tree, keep->hits.clear(), keep->hovered = kNone, keep->why.clear();
+            } else {
+                keep->why = why;
+            }
             fill(-1);  // (what the walk found, in the tab)
             status_.redraw();
         };
@@ -219,9 +226,7 @@ bool DiskFeature::key(const SDL_KeyboardEvent& k) {
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     if (k.key == SDLK_ESCAPE && ui.scanning) {
         panels_.key_taken();
-        ui.stop.request_stop();
-        ui.scanning = false, ui.why = "stopped";
-        fill(-1);
+        stop();
         return true;
     }
     if (k.key == SDLK_G && !shift) {
@@ -280,6 +285,13 @@ bool DiskFeature::mouse_motion(const SDL_MouseMotionEvent& m) {
             if (x >= h.x && y >= h.y && x < h.x + h.w && y < h.y + h.h) node = h.node;
     hover(node);
     return false;  // (the text under it still sees the mouse: its pointer)
+}
+
+void DiskFeature::stop() {
+    if (!busy()) return;
+    ui_->stop.request_stop();
+    ui_->scanning = false, ui_->why = "stopped";
+    fill(-1);
 }
 
 bool DiskFeature::busy() const { return ui_ && ui_->scanning; }

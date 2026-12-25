@@ -290,7 +290,7 @@ void App::tab_show(size_t i) {
         pane_->scroll_y = pane_->target_y = pane_->doc->scroll_y;
     }
     place_view(pane_);
-    animating_ = dragging_ = dragging_thumb_ = false;
+    dragging_ = dragging_thumb_ = false;
     pane_->cache_rev = ~0ull;
     lsp_pending_ = true;       // after the next frame, like at startup
     grammars_pending_ = true;  // this file's grammar may be one to fetch
