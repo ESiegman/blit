@@ -23,6 +23,7 @@
 //     - name: uart_stress
 //       seeds: [7, 11, 13]
 //       plusargs: [+BURST=16]
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,6 +68,9 @@ struct RegressJob {
 // `count` made up from `base`, the same for the same base), in each
 // configuration (its own, the file's, else `active`).
 std::vector<RegressJob> regress_jobs(const RegressSpec& s, const std::string& active, u64 base);
+// Each job an id of its own, as its log is named by it: of those alike (a test
+// listed again with other plusargs, a seed twice), the second .2, and so on.
+void regress_own_ids(std::vector<RegressJob>* jobs);
 
 // What a job's log and exit status say: passed or failed, and the first
 // error. Failed: a status other than 0, UVM_ERROR or UVM_FATAL reported
@@ -82,6 +86,31 @@ struct LogVerdict {
     u32 errors = 0, fatals = 0, warnings = 0;
 };
 LogVerdict regress_judge(std::string_view log, int status);
+// The same of a log's file, read a part at a time: all of it, however large.
+// A worker's call where it may be large, which ends early once `stopped` says so.
+LogVerdict regress_judge_file(const std::string& path, int status, const std::function<bool()>& stopped = {});
+
+// The same of a log as it comes, a part at a time.
+class LogJudge {
+public:
+    void add(std::string_view bytes);
+    LogVerdict end(int status);
+
+private:
+    void line(std::string_view raw, std::string_view next2);  // (next2: the line after the next)
+    std::string rest_;  // (what is still to be judged)
+    LogVerdict v_;
+    bool summary_ = false;
+    u32 sum_err_ = 0, sum_fatal_ = 0, sum_warn_ = 0, n_ = 0;
+    u32 line_err_ = 0, line_fatal_ = 0, line_warn_ = 0;
+    u32 own_err_ = 0, own_fatal_ = 0;  // (of those, the simulator's own and the testbench's: not UVM's, so not in its summary)
+    std::string own_said_;             // (the first of them)
+    u32 own_line_ = 0;
+    // (the first alert and how many, and whether the library said at the end that the test passed: those it expected)
+    std::string alert_said_;
+    u32 alert_line_ = 0, alerts_ = 0;
+    bool passed_said_ = false, failed_said_ = false;
+};
 
 // A failure's first error made general, for grouping: UVM's place and time
 // and component left off (its id and message kept), and in what is left,

@@ -169,11 +169,14 @@ testbenches find the design; `build.tcl`, the project in non-project mode
 (its part, `read_verilog`, `read_vhdl`, `read_ip` for its IP, `read_xdc`,
 to `build/TOP.bit` with the reports the Build tab reads; block designs
 and other files it names but cannot read that way are listed in it as
-comments); and `.blit/tasks.json` with **Vivado build** (that script),
+comments). To the working folder's `.blit/tasks.json`, which the Build tab
+reads, it adds **Vivado build** (that script),
 **Vivado project's runs** (`open_project`, then `launch_runs impl_1
 -to_step write_bitstream`, the `.xpr` kept as it is and still Vivado's
-to open) and **Simulate TB** (its simulation's top in xsim). A file that
-is there already is kept, and said.
+to open) and **Simulate TB** (its simulation's top in xsim); those of a
+project in a folder further down run there and are named with it
+(**Vivado build (hw/proj)**). A file or a task that is there already is
+kept, and said.
 
 ## Utilization by module
 
@@ -258,7 +261,8 @@ documented layout. Its test report is written by hand, not saved by Vivado.)
 
 A project with Vitis HLS's `hls_config.cfg` (or another `.cfg` with a
 `[hls]` section; the shallowest one), or a classic Vitis HLS or Vivado
-HLS project (its `hls.app` and a solution folder beside it), runs its
+HLS project (its `hls.app` and a solution folder beside it; the folder
+opened may be the project's own), runs its
 steps in the output terminal:
 
 | Command | Unified flow (2024.1 on) | Classic project |

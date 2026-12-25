@@ -312,7 +312,7 @@ def test_rerun_on_save(t):
     t.check("run, then run again on the save, compared with the run before", heads, ["tb.vcd: read, cursor 0 s, view 0 s to 100 s", "tb.vcd: read, cursor 0 s, view 0 s to 100 s, compared with tb.vcd"])
     t.check("the counter's value differs (it counts by 2 now), the clock doesn't", [l.strip() for l in out[out.index(heads[-1]) + 1:] if l.startswith("   ")] if len(heads) == 2 else [],
             ["tb.q[7:0] = 00 hex differs", "tb.clk = 0", "tb.u.q[7:0] = 00 hex differs"])
-    t.check("said", "blit: Rerunning the simulation on each save of a Verilog source, its waves compared with the run before" in out, True)
+    t.check("said", "blit: Rerunning the simulation on each save of an HDL source, its waves compared with the run before" in out, True)
 
 
 LOCK = """module lock(input logic clk, input logic rst, input logic [7:0] in, output logic open);

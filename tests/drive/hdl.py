@@ -976,6 +976,21 @@ def test_tcl_console(t):
     got = run(t, "workdir:%s;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;text:source rep.tcl;key:Return;tclwait;frame;tcldump;timingdump" % P, cwd=P)
     t.check("a report a command wrote: named", "@wrote build/post_route_timing.rpt (its paths in the Timing tab)" in got, True)
     t.check("and its paths in the Timing tab", "Timing" in got.split(" ;; ")[-1] and "no paths" not in got.split(" ;; ")[-1], True)
+    # Lines sent with no session, then no tool chosen: they are not run by the one started later.
+    t.write("tcl/late.tcl", "puts {should not run}\n")
+    got = run(t, "workdir:%s;command:Send the lines to the Tcl console;frame;key:Escape;frame;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;"
+                 "text:puts later;key:Return;tclwait;frame;tcldump" % P, P + "/late.tcl", cwd=P)
+    t.check("lines called off at the chooser are not run later", ("should not run" in got.split(" ;; ")[-1], "later" in got.split(" ;; ")[-1]), (False, True))
+    # A Vivado session with something open is ended by yes alone, not by Return; the routed checkpoint is found on another machine too.
+    t.write("bin/vivado", "#!/bin/sh\nexec tclsh \"$@\"\n", 0o755)
+    t.write("tcl/build/post_route.dcp", "")
+    env = {"PATH": t.path("bin") + ":" + os.environ["PATH"]}
+    got = run(t, "workdir:%s;command:Open the Tcl console…;text:Vivado;key:Return;frame;tclwait;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;askeddefault" % P, cwd=P, env=env)
+    t.check("End it: Return is Cancel's", got.split(" ;; ")[-1], "Cancel")
+    far = "ssh://box" + P
+    got = run(t, "workdir:%s;remotewait;frame;command:Open the routed checkpoint in the Tcl console;settle;frame;tclwait;frame;tcldump;toastdump" % far, cwd=P,
+              env=dict(env, BLIT_SSH=os.path.join(t.here, "fake-ssh.sh"), BLIT_FAKE_HOME=t.path("home")))
+    t.check("another machine's routed checkpoint", '% open_checkpoint "build/post_route.dcp"' in got, True)
     got = run(t, "workdir:%s;command:Open the Tcl console…;text:Radiant;key:Return;frame;tclwait:has ended;frame;tcldump" % P, cwd=P)
     t.check("a tool not installed: said, and where", "!The session has ended: radiantc is not installed on " in got, True)
     # (Its first line: the folder in the home folder as "~", as it is shown elsewhere.)
@@ -1689,6 +1704,20 @@ def test_import_xpr(t):
     got = run(t, "workdir:%s;buildsettle;builddump" % p, cwd=p)
     t.check("the Build tab's tasks", "Tasks: >Vivado build Vivado project's runs Simulate top_tb" in got, True)
     t.check("the project's own runs", "open_project {blinky.xpr}" in open(p + "/.blit/xpr_runs.tcl").read(), True)
+    # The project further down than the working folder: its tasks added to the
+    # working folder's own, run in the project's; imported again, kept.
+    import json
+
+    t.write("w/hw/proj/blinky.xpr", XPR)
+    t.write("w/.blit/tasks.json", '{ "tasks": [\n  { "label": "mine", "command":   "true" }\n] }\n')
+    w = t.path("w")
+    got = run(t, "workdir:%s;command:Import a Vivado project (.xpr)…;frame;toastdump;buildsettle;builddump" % w, cwd=w)
+    t.check("a project further down: its tasks in the Build tab beside those there", "mine Vivado build (hw/proj) Vivado project's runs (hw/proj) Simulate top_tb (hw/proj)" in got, True)
+    text = open(w + "/.blit/tasks.json").read()
+    t.check("they run in its folder; what was there stays", ('"command":   "true"' in text, [x.get("cwd") for x in json.loads(text)["tasks"]]), (True, [None] + ["hw/proj"] * 3))
+    t.check("the script of its runs beside it", os.path.exists(w + "/hw/proj/.blit/xpr_runs.tcl"), True)
+    got = run(t, "workdir:%s;command:Import a Vivado project (.xpr)…;frame;toastdump" % w, cwd=w)
+    t.check("again: nothing twice", (open(w + "/.blit/tasks.json").read() == text, ".blit/tasks.json" in got.split("kept as they were:")[-1]), (True, True))
 
 
 def test_board_view(t):
@@ -2103,6 +2132,15 @@ def test_hls(t):
     open(log, "w").close()
     run(t, "workdir:%s;frame;command:Run the HLS C simulation;diagramwait;buildwait;frame" % P, P + "/fir/fir.cpp", env=env)
     t.check("C simulation: vitis-run --csim", open(log).read(), "vitis-run --mode hls --csim --config hls_config.cfg --work_dir hls\n")
+    # The classic flow's project itself opened: run from the folder it is in.
+    t.write("classic/fir_prj/hls.app", "<project/>\n")
+    t.write("classic/fir_prj/sol1/sol1.aps", "<solution/>\n")
+    t.write("classic/fir_prj/fir.cpp", "void fir(int *y, int x) { *y = x; }\n")
+    t.write("bin/vitis_hls", "#!/bin/sh\n{ pwd; echo \"$*\"; cat \"$2\"; } > \"$HLS_LOG\"\n", 0o755)
+    C = t.path("classic/fir_prj")
+    run(t, "workdir:%s;frame;command:Run the HLS C simulation;diagramwait;buildwait;frame" % C, C + "/fir.cpp", env=env)
+    t.check("the project's own folder open: run from the one it is in", open(log).read().splitlines(),
+            [os.path.realpath(t.path("classic")), "-f fir_prj/.blit-hls.tcl", "open_project fir_prj", "open_solution sol1", "csim_design", "exit"])
 
 
 
@@ -2312,3 +2350,16 @@ def test_vhdl(t):
     t.check("the drivers of state, from its lines", "drives  21: if rst = '1' then state <= IDLE" in got and "q <= d" not in got, True)
     got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;schematicdump" % p, p + "/rtl/top.vhd", cwd=p, env=env)
     t.check("no GHDL plugin: said so", "GHDL's yosys plugin" in got, True)
+    # The clock domains through yosys: the same is said there; and with the
+    # plugin it is loaded, and the top named as GHDL names it.
+    show = "workdir:%s;command:Show the clock domains and their crossings;messagewait:crossing;frame;mdwait"
+    run(t, show % p, p + "/rtl/top.vhd", cwd=p, env=env)
+    page = glob.glob(t.dir + "/**/clock-domains.md", recursive=True)
+    t.check("the clock domains, no GHDL plugin: from the sources alone, and why", "GHDL's yosys plugin" in open(page[0]).read() if page else page, True)
+    t.write("v/rtl/top.vhd", VHDL_TOP.replace("entity top is", "entity Top is").replace("of top is", "of Top is"))
+    said = t.path("yosys.log")
+    t.write("bin/yosys", "#!/bin/sh\necho \"$*\" >> '%s'\ncase \"$*\" in\n*'help ghdl'*) echo 'ghdl [options] unit'; exit 0;;\n*help*) echo 'No such command'; exit 0;;\nesac\n"
+            "echo '{ \"modules\": { \"top\": { \"attributes\": { \"top\": 1 }, \"ports\": {}, \"cells\": {}, \"netnames\": {} } } }'\n" % said, 0o755)
+    run(t, show % p, p + "/rtl/top.vhd", cwd=p, env=env)
+    last = open(said).read().splitlines()[-1]
+    t.check("the clock domains of a VHDL design: GHDL's plugin loaded, its top in lower case", ("-m ghdl" in last, "-e top" in last), (True, True))

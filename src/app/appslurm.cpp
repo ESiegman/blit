@@ -360,7 +360,7 @@ void SlurmFeature::job_dump_waves() {
     auto go = [this, live](int k) {
         if (k < 0 || static_cast<size_t>(k) >= live.size()) return;
         const Live j = live[static_cast<size_t>(k)];
-        if (!status_.confirm("Send job " + j.id + "'s steps SIGQUIT?\nWith ROCm's rocr-debug-agent loaded (HSA_TOOLS_LIB) it writes its GPU's waves to the job's log; without it, the program ends.", "Send it")) return;
+        if (!status_.confirm("Send job " + j.id + "'s steps SIGQUIT?\nWith ROCm's rocr-debug-agent loaded (HSA_TOOLS_LIB) it writes its GPU's waves to the job's log; without it, the program ends.", "Send it", "Cancel", false)) return;
         JobsUi* u = ui_.get();
         {
             std::lock_guard lock(u->mu);

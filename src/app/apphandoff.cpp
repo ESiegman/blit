@@ -106,15 +106,7 @@ void write_steps(const std::string& path, const std::string& text, FileTx* tx) {
 bool list_steps(const std::string& path, std::string_view list, std::string_view name, const std::vector<std::pair<std::string, std::string>>& entries, FileTx* tx, std::string* why) {
     std::string text;
     (void)fs_read(path, &text, 4u << 20);
-    json::Doc d;
-    const bool read = d.parse(text);
-    if (!read && text.find_first_not_of(" \t\r\n") != std::string::npos) return *why = path + " is not JSON: " + d.error_where(), false;
-    const json::Value all = read && d.root().is_array() ? d.root() : d.root()[list];
-    for (const auto& [n, entry] : entries) {
-        bool there = false;
-        for (const json::Value x : all) there = there || x[name].str() == n;
-        if (!there && !json_list_add(&text, list, entry, why)) return *why = path + ": " + *why, false;
-    }
+    if (json_list_add_new(&text, list, name, entries, why) < 0) return *why = path + ": " + *why, false;
     write_steps(path, text, tx);
     return true;
 }

@@ -80,10 +80,9 @@ std::string name_of(const CheckRow& r) {
 std::string times(u32 n) { return n == 1 ? "once" : std::to_string(n) + " times"; }
 
 // A job's results: its log, and what is in its folder.
-CheckResults results_of(const std::string& log, const std::string& dir, std::string* said) {
+CheckResults results_of(const std::string& log, const std::string& dir) {
     std::vector<std::string> texts(1);
     fs_read(log, &texts[0], kMostText);
-    if (said) *said = texts[0];
     for (const std::string& f : files_under(dir, {".log", ".txt", ".dat", ".json", ".yml", ".yaml", ".rpt", ".report"}, 2, 64)) {
         std::string text;
         if (f != log && fs_read(f, &text, kMostText)) texts.push_back(std::move(text));
@@ -172,7 +171,7 @@ void SvFeature::matrix_folder_read(const std::string& dir) {
                 auto res = std::make_shared<CheckResults>(checks_read(own));
                 if (res->rows.empty()) continue;  // (a build's log, a settings file)
                 RegressJob j = r.job;
-                const LogVerdict v = regress_judge(own[0], 0);
+                const LogVerdict v = judge_log(dir + "/" + names[r.files[0]], 0, [&] { return stop.stop_requested(); });
                 const bool bad = !v.passed || std::ranges::any_of(res->rows, [](const AssertRow& x) { return x.fails > 0; });
                 j.state = bad ? JobState::kFailed : JobState::kPassed;
                 j.error = v.error, j.error_line = v.line;
@@ -239,19 +238,18 @@ void SvFeature::matrix_read() {
         std::vector<std::pair<size_t, RegressJob>> now;
         for (const SvUi::Checks::Pending& p : pending) {
             if (stop.stop_requested()) return [] {};
-            std::string text;
-            jobs[p.job] = std::make_shared<CheckResults>(results_of(p.log, p.dir, &text));
+            jobs[p.job] = std::make_shared<CheckResults>(results_of(p.log, p.dir));
             if (!p.again) continue;
             // (Its log kept: the next run of this configuration writes over it.)
             RegressJob j;
-            const LogVerdict v = regress_judge(text, p.status);
+            const LogVerdict v = judge_log(p.log, p.status, [&] { return stop.stop_requested(); });
             j.state = v.passed ? JobState::kPassed : JobState::kFailed;
             j.status = p.status, j.error = v.error, j.error_line = v.line;
             j.cause = v.passed ? std::string() : regress_cause(v.error);
             std::string name = ids[p.job], err;
             std::ranges::replace(name, '/', '_');
             j.log = folder(p.log) + "/again/" + name + ".log";
-            if (!fs_mkdirs(folder(j.log), &err) || !fs_write(j.log, text, &err)) j.log = p.log;
+            if (!fs_mkdirs(folder(j.log), &err) || !fs_copy(p.log, j.log, &err, stop)) j.log = p.log;
             now.push_back({p.job, std::move(j)});
         }
         std::vector<const CheckResults*> all;

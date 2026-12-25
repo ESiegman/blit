@@ -23,9 +23,14 @@ Xpr xpr_read(std::string_view text, const std::string& dir, const std::string& n
 // What importing the project writes beside it (base: NAME.xpr, in dir): each
 // file's path from dir, and its text. A file list of its sources (files.f,
 // the simulation's after them); a build.tcl that builds it in non-project
-// mode; the Build tab's tasks (that build, the project's own runs, its
-// testbench in xsim) and the script of the second. The project's names are
-// words of a shell, Tcl or JSON there, whatever is in them.
+// mode; and the script of its own runs. The project's names are words of a
+// shell, Tcl or JSON there, whatever is in them.
 std::vector<std::pair<std::string, std::string>> xpr_files(const Xpr& x, const std::string& dir, const std::string& base);
+
+// The Build tab's tasks for it, each its label and its JSON, for .blit/tasks.json
+// of the working folder: that build, the project's own runs, its testbench in
+// xsim. `cwd`: the project's folder from the working one, which the tasks run
+// in and are named with ("": the working folder itself).
+std::vector<std::pair<std::string, std::string>> xpr_tasks(const Xpr& x, const std::string& dir, const std::string& cwd);
 
 }  // namespace blit

@@ -78,7 +78,11 @@ v"/><Option Name="VerilogDefine" Val="A=[b] C"/></Config></FileSet>
 </FileSets></Project>)";
     const Xpr o = xpr_read(odd, "/p", "blinky");
     check("one line each", o.top, "t;\"u v");
-    const std::string tcl = written(o, "build.tcl"), tasks = written(o, ".blit/tasks.json");
+    const std::string tcl = written(o, "build.tcl"), tasks = [&] {
+        std::string all;
+        for (const auto& [label, entry] : xpr_tasks(o, "/p", "")) all += entry + "\n";
+        return all;
+    }();
     const auto has = [](const std::string& text, const std::string& want) { return text.find(want) != std::string::npos ? std::string("yes") : "no, in:\n" + text; };
     check("Tcl: a file", has(tcl, "read_verilog -sv {my rtl/a;b $[c].sv}\n"), "yes");
     check("Tcl: a brace in it", has(tcl, "read_verilog \"{x.v\"\n"), "yes");
@@ -87,6 +91,9 @@ v"/><Option Name="VerilogDefine" Val="A=[b] C"/></Config></FileSet>
     check("Tcl: the bitstream", has(tcl, "write_bitstream -force {build/t;\"u v.bit}\n"), "yes");
     check("the shell, in JSON", has(tasks, R"("command": "xvlog --nolog --sv 'my rtl/a;b $[c].sv' '{x.v' ./-y.v 'tb/it'\\''s \"tb\".sv' && xelab --nolog -debug typical 'tb x' -s 'tb x_sim' && xsim --nolog 'tb x_sim' -R")"), "yes");
     check("JSON: its label", has(tasks, "\"label\": \"Simulate tb x\""), "yes");
+    check("no folder said for a project in the working folder", tasks.find("cwd") == std::string::npos ? "none" : tasks, "none");
+    check("a project in a folder of it", xpr_tasks(x, "/w/v/p", "v/p").front().second,
+          R"x({ "label": "Vivado build (v/p)", "command": "vivado -mode batch -nojournal -log build/vivado.log -source build.tcl", "cwd": "v/p", "kind": "synthesis" })x");
     check("the list", has(written(o, "files.f"), "\"my rtl/a;b $[c].sv\"\n{x.v\n./-y.v\n'tb/it's \"tb\".sv'\n"), "yes");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("vivadoproj: all passed\n");

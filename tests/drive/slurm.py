@@ -233,8 +233,9 @@ def test_a_hung_jobs_gpu_waves(t):
     t.write("slurm/show-48211.txt", show("48211", "RUNNING", log))
     queue(t, [{"job_id": 48211, "name": "train", "job_state": ["RUNNING"], "array_job_id": {"set": False, "number": 0}, "array_task_id": {"set": False, "number": 0}}])
     got = steps(t, t.path("proj/job.sh"), [
-        "command:Slurm: Submit the file as a job;jobswait: R;command:Dump a batch job's GPU waves;asked;problemswait:MEMORY_VIOLATION;frame;tabsdump;problemsdump",
+        "command:Slurm: Submit the file as a job;jobswait: R;command:Dump a batch job's GPU waves;askeddefault;asked;problemswait:MEMORY_VIOLATION;frame;tabsdump;problemsdump",
     ])
     t.check("asked first", [l for l in got if l.startswith("Send job")], ["Send job 48211's steps SIGQUIT?"])
+    t.check("Return is Cancel's", "Cancel" in got, True)
     t.check("scancel --signal=QUIT, the job's steps", open(t.path("slurm/signalled")).read().strip(), "--signal=QUIT 48211")
     t.check("its log opened as a GPU dump, its places problems", got[-1].split(" | ")[-3:], ["GPU dump: slurm-48211.out 1", "file @/proj/k_fault.hip", ">E 11 MEMORY_VIOLATION in bad(float*, int): 2 waves"])

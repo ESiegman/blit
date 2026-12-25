@@ -79,6 +79,14 @@ int main(int argc, char** argv) {
     check("classic: project and solution", std::string(c.unified ? "unified " : "classic ") + c.dir + " " + c.project + " " + c.solution + " " + c.tool, "classic hw fir_prj opt vitis_hls");
     check("classic: synthesis", hls_command(c, HlsStep::kSynth), "printf '%s\\n' 'open_project fir_prj' 'open_solution opt' csynth_design exit > .blit-hls.tcl && vitis_hls -f .blit-hls.tcl");
     check("classic: its reports", hls_report_dir(c), "fir_prj/opt");
+    check("classic: where a step runs", hls_place("/w", &c) + " " + c.project + " " + c.script, "/w/hw fir_prj .blit-hls.tcl");
+    // The project's own folder is the one opened: run from the folder it is in, by its name.
+    HlsProject in;
+    if (!hls_find({"hls.app", "sol one/sol one.aps", "fir.cpp"}, read, &in)) std::printf("FAIL: the project's own folder not found\n"), ++failed;
+    check("the project's own folder: where a step runs", hls_place("/w/fir_prj", &in) + " " + in.project, "/w fir_prj");
+    check("the project's own folder: synthesis", hls_command(in, HlsStep::kSynth),
+          "printf '%s\\n' 'open_project fir_prj' 'open_solution {sol one}' csynth_design exit > fir_prj/.blit-hls.tcl && vitis_hls -f fir_prj/.blit-hls.tcl");
+    check("the project's own folder: its reports", hls_report_dir(in), "fir_prj/sol one");
     HlsProject none;
     if (hls_find({"board.cfg", "src/main.c"}, read, &none)) std::printf("FAIL: a .cfg that isn't HLS's taken for one\n"), ++failed;
 

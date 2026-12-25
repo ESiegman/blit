@@ -48,6 +48,24 @@ std::string tcl_list_of(const std::vector<std::string>& all) {
     return std::ranges::all_of(all, tcl_plain) ? "{" + out + "}" : "[list " + out + "]";
 }
 
+// A path from the project's folder: ../rtl/a.sv for one beside it.
+std::string from_project(const std::string& p, const std::string& dir) {
+    std::string r = p;
+    if (p.starts_with(dir + "/")) {
+        r = p.substr(dir.size() + 1);
+    } else {
+        size_t common = 0;
+        for (size_t k = 0; k < std::min(p.size(), dir.size()); ++k)
+            if (p[k] != dir[k]) break;
+            else if (p[k] == '/') common = k;
+        std::string up;
+        for (size_t k = common; k < dir.size(); ++k)
+            if (dir[k] == '/') up += "../";
+        if (common) r = up + p.substr(common + 1);
+    }
+    return r.starts_with('-') || r.starts_with('+') ? "./" + r : r;  // (a file's name, not an option)
+}
+
 std::string json_text(std::string_view s) {
     std::string out;
     json::quote(out, s);
@@ -128,22 +146,7 @@ Xpr xpr_read(std::string_view text, const std::string& dir, const std::string& n
 
 std::vector<std::pair<std::string, std::string>> xpr_files(const Xpr& x, const std::string& dir, const std::string& base) {
     const std::string top = x.top.empty() ? "top" : x.top, shown = one_line(base);
-    auto rel = [&](const std::string& p) {  // (from the project's folder: ../rtl/a.sv for one beside it)
-        std::string r = p;
-        if (p.starts_with(dir + "/")) {
-            r = p.substr(dir.size() + 1);
-        } else {
-            size_t common = 0;
-            for (size_t k = 0; k < std::min(p.size(), dir.size()); ++k)
-                if (p[k] != dir[k]) break;
-                else if (p[k] == '/') common = k;
-            std::string up;
-            for (size_t k = common; k < dir.size(); ++k)
-                if (dir[k] == '/') up += "../";
-            if (common) r = up + p.substr(common + 1);
-        }
-        return r.starts_with('-') || r.starts_with('+') ? "./" + r : r;  // (a file's name, not an option)
-    };
+    auto rel = [&](const std::string& p) { return from_project(p, dir); };
     auto word = [&](const std::string& p) { return tcl_word_of(rel(p)); };
     // The file list: Verilog alone, which blit's index and the simulators read.
     // (a name with a space in it: in quotes, which a list's reader takes off)
@@ -184,26 +187,29 @@ std::vector<std::pair<std::string, std::string>> xpr_files(const Xpr& x, const s
            "write_checkpoint -force build/post_route.dcp\nreport_timing_summary -max_paths 20 -report_unconstrained -file build/timing.rpt\nreport_utilization -file build/utilization.rpt\nreport_utilization -hierarchical -file build/hierarchy.rpt\n"
            "report_power -file build/power.rpt\nreport_methodology -file build/methodology.rpt\nreport_cdc -file build/cdc.rpt\n"
            "write_bitstream -force " + tcl_word_of("build/" + top + ".bit") + "\n";
-    // The Build tab's tasks.
-    std::string tasks = "{ \"tasks\": [\n  { \"label\": \"Vivado build\", \"command\": \"vivado -mode batch -nojournal -log build/vivado.log -source build.tcl\", \"kind\": \"synthesis\" },\n"
-                        "  { \"label\": \"Vivado project's runs\", \"command\": \"vivado -mode batch -nojournal -nolog -source .blit/xpr_runs.tcl\", \"kind\": \"synthesis\" }";
-    if (!x.sim_top.empty()) {
-        std::string srcs;
-        for (const std::string& f : x.sources)
-            if (f.ends_with(".v") || f.ends_with(".sv")) srcs += " " + sh_word(rel(f));
-        for (const std::string& f : x.sim)
-            if ((f.ends_with(".v") || f.ends_with(".sv")) && std::ranges::find(x.sources, f) == x.sources.end()) srcs += " " + sh_word(rel(f));
-        const std::string snapshot = sh_word(x.sim_top + "_sim");
-        tasks += ",\n  { \"label\": " + json_text("Simulate " + x.sim_top) + ", \"command\": " +
-                 json_text("xvlog --nolog --sv" + srcs + " && xelab --nolog -debug typical " + sh_word(x.sim_top) + " -s " + snapshot + " && xsim --nolog " + snapshot + " -R") +
-                 ", \"kind\": \"simulation\" }";
-    }
-    tasks += "\n] }\n";
     return {{"files.f", list},
             {"build.tcl", tcl},
-            {".blit/tasks.json", tasks},
             {".blit/xpr_runs.tcl", "# " + shown + "'s own runs, the project kept as it is (blit's \"Vivado project's runs\" task).\nopen_project " + tcl_braced(base) + "\nreset_run synth_1\n"
                                    "launch_runs impl_1 -to_step write_bitstream -jobs 4\nwait_on_run impl_1\nputs \"Bitstream: [get_property DIRECTORY [get_runs impl_1]]\"\n"}};
+}
+
+std::vector<std::pair<std::string, std::string>> xpr_tasks(const Xpr& x, const std::string& dir, const std::string& cwd) {
+    std::vector<std::pair<std::string, std::string>> out;
+    auto add = [&](std::string label, const std::string& command, const char* kind) {
+        if (!cwd.empty()) label += " (" + cwd + ")";
+        out.emplace_back(label, "{ \"label\": " + json_text(label) + ", \"command\": " + json_text(command) + (cwd.empty() ? "" : ", \"cwd\": " + json_text(cwd)) + ", \"kind\": \"" + kind + "\" }");
+    };
+    add("Vivado build", "vivado -mode batch -nojournal -log build/vivado.log -source build.tcl", "synthesis");
+    add("Vivado project's runs", "vivado -mode batch -nojournal -nolog -source .blit/xpr_runs.tcl", "synthesis");
+    if (x.sim_top.empty()) return out;
+    std::string srcs;
+    for (const std::string& f : x.sources)
+        if (f.ends_with(".v") || f.ends_with(".sv")) srcs += " " + sh_word(from_project(f, dir));
+    for (const std::string& f : x.sim)
+        if ((f.ends_with(".v") || f.ends_with(".sv")) && std::ranges::find(x.sources, f) == x.sources.end()) srcs += " " + sh_word(from_project(f, dir));
+    const std::string snapshot = sh_word(x.sim_top + "_sim");
+    add("Simulate " + x.sim_top, "xvlog --nolog --sv" + srcs + " && xelab --nolog -debug typical " + sh_word(x.sim_top) + " -s " + snapshot + " && xsim --nolog " + snapshot + " -R", "simulation");
+    return out;
 }
 
 }  // namespace blit

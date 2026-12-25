@@ -604,7 +604,7 @@ i64 disk_stamp_of(const std::string& path) {
 // Cancel's, not yes's: Enter pressed by habit never does it.
 bool App::confirm_destructive(std::string_view yes) {
     for (const std::string_view w : {"Discard", "Delete", "Drop", "Remove", "Write over", "Overwrite", "Reset", "Force", "Trust", "Quit", "Close", "Stop", "Undo",
-                                     "Throw", "Clear", "Run again", "Cancel it", "Rebase", "Amend"})
+                                     "Throw", "Clear", "Run again", "Cancel it", "Rebase", "Amend", "End", "Kill"})
         if (yes.starts_with(w)) return true;
     return false;
 }

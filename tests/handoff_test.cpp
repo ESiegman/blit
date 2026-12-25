@@ -244,6 +244,12 @@ void lists() {
     check("a list alone", json_list_add(&t, "tasks", "{}", &why) ? t : why, "[ \n  {}\n]");
     t = "{ \"a\": \"]\", \"tasks\": [ \"x]\" ] }";
     check("a bracket in a string", json_list_add(&t, "tasks", "1", &why) ? t : why, "{ \"a\": \"]\", \"tasks\": [ \"x]\" ,\n  1\n] }");
+    t = "{ \"tasks\": [ { \"label\": \"a\", \"command\": \"mine\" } ] }";
+    const std::vector<std::pair<std::string, std::string>> two = {{"a", "{ \"label\": \"a\" }"}, {"b", "{ \"label\": \"b\" }"}};
+    check("one of two is there", json_list_add_new(&t, "tasks", "label", two, &why) == 1 && t == "{ \"tasks\": [ { \"label\": \"a\", \"command\": \"mine\" } ,\n  { \"label\": \"b\" }\n] }");
+    check("both are there", json_list_add_new(&t, "tasks", "label", two, &why) == 0);
+    std::string bad = "{ tasks";
+    check("not JSON: left as it is", json_list_add_new(&bad, "tasks", "label", two, &why) == -1 && bad == "{ tasks" && has(why, "not JSON"));
     t = "{}";
     check("no list", !json_list_add(&t, "tasks", "1", &why) && has(why, "tasks"));
 }

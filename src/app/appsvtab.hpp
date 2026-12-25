@@ -4,6 +4,7 @@
 // appsvcov.cpp: coverage): a tab's
 // kind, its text as it is made, what each of its lines is, and the
 // feature's own state.
+#include <functional>
 #include <map>
 #include <memory>
 #include <set>
@@ -15,8 +16,10 @@
 #include "engine.hpp"
 #include "filelist.hpp"
 #include "frame.hpp"
+#include "fsio.hpp"
 #include "grid.hpp"
 #include "hdlindex.hpp"
+#include "remote.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 #include "svconfig.hpp"
@@ -118,6 +121,15 @@ struct SvOut {
     }
 };
 
+// What a log says a run came to, all of the file read: a worker's call, which
+// ends early once `stopped` says so.
+inline LogVerdict judge_log(const std::string& path, int status, const std::function<bool()>& stopped) {
+    if (!is_remote(path)) return regress_judge_file(path, status, stopped);
+    std::string text;
+    fs_read(path, &text, 64u << 20);
+    return regress_judge(text, status);
+}
+
 struct SvFeature::SvUi {
     // The configurations, as last read (.blit/sim.json), and why they could not be.
     std::string cfg_path, cfg_why;
@@ -132,6 +144,7 @@ struct SvFeature::SvUi {
     std::string run_log, run_name;
     std::string run_dir, run_waves;  // (the run's folder; the dump blit's run line writes there, its name, if it writes one: opened as the run ends)
     i64 run_started = 0;
+    std::function<void()> run_again;  // (this run, once more: rerun on save's)
     // The dump a run about to start writes (Questa's and xsim's, by blit's
     // run line: sim_waves_file), kept to be opened as it ends.
     void waves_for(const SimConfig& c, const std::string& dir) {
@@ -158,6 +171,7 @@ struct SvFeature::SvUi {
     };
     std::shared_ptr<Regress> reg;
     u64 regress_doc = 0;
+    u64 kept_doc = 0;  // (a kept run's tab, beside it)
     // A job run again: being made ready (its sources given their covers),
     // what it leaves beside its log, and the grid's column it is of.
     std::shared_ptr<Engine> again;

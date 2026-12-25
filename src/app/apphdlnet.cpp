@@ -52,12 +52,88 @@ namespace {
 
 std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
-// yosys's script that reads the design and writes it elaborated and flattened as JSON (none, and why: hdl_yosys_read).
-std::optional<std::string> flat_script(bool slang, const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines, const std::string& top,
-                                       std::string* why) {
-    std::optional<std::string> script = hdl_yosys_read(files, incdirs, defines, top, slang, why);
-    if (script) *script += "proc; flatten; opt_clean; write_json -compat-int";
-    return script;
+// yosys run in `root` on `host` (this machine: ""), ended early when the thread is told to stop.
+YosysRun yosys_runner(std::string host, std::string root, std::stop_token stop) {
+    return [host = std::move(host), root = std::move(root), stop = std::move(stop)](const std::vector<std::string>& argv, std::string* out, std::string* err) {
+        EngineSpec spec;
+        spec.host = host;
+        spec.argv = argv;
+        spec.cwd = root;
+        spec.timeout_ms = 300'000;
+        std::mutex m;
+        EngineExit ex;
+        auto e = Engine::run(
+            std::move(spec),
+            [&](std::string_view l, Engine::Stream st) {
+                std::lock_guard g(m);
+                (st == Engine::kErr ? *err : *out).append(l).push_back('\n');
+            },
+            [&](const EngineExit& x) {
+                std::lock_guard g(m);
+                ex = x;
+            });
+        while (!e->wait(100))
+            if (stop.stop_requested()) e->cancel();
+        return ex;
+    };
+}
+
+// The top as yosys knows it: GHDL names a VHDL design's entities in lower case.
+void name_top(HdlSources* src) {
+    if (!src->files.empty() && std::ranges::all_of(src->files, [](const std::string& f) { return vhdl_source_name(f); }))
+        for (char& c : src->top) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+}
+
+// The design elaborated and flattened by yosys, on a worker: false, and why
+// not. *slang: whether read_slang read it (asked of a host's yosys once, as
+// whether it reads VHDL is).
+bool flat_design(HdlNetUi* keep, const YosysRun& run, const std::string& host, const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines,
+                 const std::string& top, Netlist* nl, int* slang, std::string* why) {
+    *slang = -1;
+    {
+        std::lock_guard l(keep->mu);
+        if (const auto it = keep->slang.find(host); it != keep->slang.end()) *slang = it->second;
+    }
+    if (*slang < 0) {
+        std::string out, err;
+        const EngineExit ex = run({"yosys", "-p", "help read_slang"}, &out, &err);
+        if (!ex.started || ex.code == 127) return *why = not_installed("yosys", host), false;
+        *slang = ex.code == 0 && (out + err).find("No such command") == std::string::npos ? 1 : 0;
+        std::lock_guard l(keep->mu);
+        keep->slang[host] = *slang;
+    }
+    // (VHDL sources: read through GHDL's plugin, where the yosys there has it)
+    int ghdl = -1;
+    if (hdl_has_vhdl(files)) {
+        {
+            std::lock_guard l(keep->mu);
+            if (const auto it = keep->ghdl.find(host); it != keep->ghdl.end()) ghdl = it->second;
+        }
+        if (ghdl < 0) {
+            ghdl = yosys_ghdl(run, host, why);
+            std::lock_guard l(keep->mu);
+            if (ghdl >= 0) keep->ghdl[host] = ghdl;
+        }
+        if (ghdl == 0 && why->empty()) *why = yosys_no_ghdl(host);
+        if (!why->empty()) return false;
+    }
+    std::optional<std::string> script = hdl_yosys_read(files, incdirs, defines, top, *slang == 1, why);
+    if (!script) return false;
+    *script += "proc; flatten; opt_clean; write_json -compat-int";
+    std::vector<std::string> argv = {"yosys", "-q"};
+    if (ghdl == 2) argv.insert(argv.end(), {"-m", "ghdl"});
+    argv.insert(argv.end(), {"-p", *script});
+    std::string out, err, said;
+    const EngineExit ex = run(argv, &out, &err);
+    if (!ex.started) return *why = !ex.error.empty() ? ex.error : not_installed("yosys", host), false;
+    if (ex.code != 0) {
+        const std::string all = err + out;
+        const size_t at = all.find("ERROR:");
+        *why = "yosys could not elaborate the design" + (at == std::string::npos ? std::string() : ": " + all.substr(at + 7, all.find('\n', at) - at - 7));
+        return false;
+    }
+    if (!netlist_parse(std::move(out), nl, &said)) return *why = "yosys's netlist could not be read: " + said, false;
+    return true;
 }
 
 }  // namespace
@@ -83,8 +159,7 @@ void HdlFeature::hdl_drivers(const std::string& module, const std::string& name)
     // else as yosys finds it; never the module of the file in front for its
     // own sake, which would leave out where its signals go.)
     if (!src.listed) src.top = ix->tops.size() == 1 ? ix->tops.front() : std::string();
-    if (!src.files.empty() && std::ranges::all_of(src.files, [](const std::string& f) { return vhdl_source_name(f); }))  // (GHDL names a VHDL design's entities in lower case)
-        for (char& c : src.top) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    name_top(&src);
     if (!hdlnet_) hdlnet_ = std::make_shared<HdlNetUi>();
     std::shared_ptr<HdlNetUi> keep = hdlnet_;
     std::string host, root = src.root;
@@ -105,79 +180,11 @@ void HdlFeature::hdl_drivers(const std::string& module, const std::string& name)
                                 defines = src.defines, top = src.top](std::stop_token stop) {
         HdlNetUi::Done r;
         r.module = module, r.name = name, r.root = show_root;
-        auto run = [&](const std::vector<std::string>& argv, std::string* out, std::string* err) {
-            EngineSpec spec;
-            spec.host = host;
-            spec.argv = argv;
-            spec.cwd = root;
-            spec.timeout_ms = 300'000;
-            std::mutex m;
-            EngineExit ex;
-            auto e = Engine::run(
-                std::move(spec),
-                [&](std::string_view l, Engine::Stream st) {
-                    std::lock_guard g(m);
-                    (st == Engine::kErr ? *err : *out).append(l).push_back('\n');
-                },
-                [&](const EngineExit& x) {
-                    std::lock_guard g(m);
-                    ex = x;
-                });
-            while (!e->wait(100))
-                if (stop.stop_requested()) e->cancel();
-            return ex;
-        };
         int slang = -1;
-        {
-            std::lock_guard l(keep->mu);
-            if (const auto it = keep->slang.find(host); it != keep->slang.end()) slang = it->second;
-        }
-        if (slang < 0) {
-            std::string out, err;
-            const EngineExit ex = run({"yosys", "-p", "help read_slang"}, &out, &err);
-            if (!ex.started || ex.code == 127) {
-                r.why = not_installed("yosys", host);
-            } else {
-                slang = ex.code == 0 && (out + err).find("No such command") == std::string::npos ? 1 : 0;
-                std::lock_guard l(keep->mu);
-                keep->slang[host] = slang;
-            }
-        }
-        // (VHDL sources: read through GHDL's plugin, where the yosys there has it)
-        int ghdl = -1;
-        if (r.why.empty() && hdl_has_vhdl(files)) {
-            {
-                std::lock_guard l(keep->mu);
-                if (const auto it = keep->ghdl.find(host); it != keep->ghdl.end()) ghdl = it->second;
-            }
-            if (ghdl < 0) {
-                ghdl = yosys_ghdl(run, host, &r.why);
-                std::lock_guard l(keep->mu);
-                if (ghdl >= 0) keep->ghdl[host] = ghdl;
-            } else if (ghdl == 0) {
-                r.why = yosys_no_ghdl(host);
-            }
-        }
-        if (const std::optional<std::string> script = r.why.empty() ? flat_script(slang == 1, files, incdirs, defines, top, &r.why) : std::nullopt) {
-            std::string out, err;
-            std::vector<std::string> argv = {"yosys", "-q"};
-            if (ghdl == 2) argv.insert(argv.end(), {"-m", "ghdl"});
-            argv.insert(argv.end(), {"-p", *script});
-            const EngineExit ex = run(argv, &out, &err);
-            if (!ex.started) {
-                r.why = !ex.error.empty() ? ex.error : not_installed("yosys", host);
-            } else if (ex.code != 0) {
-                const std::string all = err + out;
-                const size_t said = all.find("ERROR:");
-                r.why = "yosys could not elaborate the design" + (said == std::string::npos ? std::string() : ": " + all.substr(said + 7, all.find('\n', said) - said - 7));
-            } else {
-                Netlist nl;
-                std::string why;
-                if (!netlist_parse(std::move(out), &nl, &why)) r.why = "yosys's netlist could not be read: " + why;
-                else if (!hdl_net_rows(nl, name, decl, line, col, &r.rows, &why)) r.why = why;
-            }
-            if (slang == 0 && r.why.empty() && !std::ranges::all_of(files, [](const std::string& f) { return vhdl_source_name(f); })) r.said = "read by yosys's own SystemVerilog reader (no read_slang in the yosys here)";
-        }
+        Netlist nl;
+        if (flat_design(keep.get(), yosys_runner(host, root, stop), host, files, incdirs, defines, top, &nl, &slang, &r.why) && hdl_net_rows(nl, name, decl, line, col, &r.rows, &r.why) && slang == 0 &&
+            !std::ranges::all_of(files, [](const std::string& f) { return vhdl_source_name(f); }))
+            r.said = "read by yosys's own SystemVerilog reader (no read_slang in the yosys here)";
         {
             std::lock_guard l(keep->mu);
             keep->done.push_back(std::move(r));
@@ -197,51 +204,13 @@ void HdlFeature::hdl_flat_netlist(std::function<void(const Netlist&)> read, std:
         const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
         src.top = ix && ix->tops.size() == 1 ? ix->tops.front() : std::string();
     }
-    tasks_.job([src, read = std::move(read), then = std::move(then)](std::stop_token stop) -> std::function<void()> {
-        auto run = [&](const std::vector<std::string>& argv, std::string* out, std::string* err) {
-            EngineSpec spec;
-            spec.argv = argv;
-            spec.cwd = src.root;
-            spec.timeout_ms = 300'000;
-            std::mutex m;
-            EngineExit ex;
-            auto e = Engine::run(
-                std::move(spec),
-                [&](std::string_view l, Engine::Stream st) {
-                    std::lock_guard g(m);
-                    (st == Engine::kErr ? *err : *out).append(l).push_back('\n');
-                },
-                [&](const EngineExit& x) {
-                    std::lock_guard g(m);
-                    ex = x;
-                });
-            while (!e->wait(100))
-                if (stop.stop_requested()) e->cancel();
-            return ex;
-        };
+    name_top(&src);
+    if (!hdlnet_) hdlnet_ = std::make_shared<HdlNetUi>();
+    tasks_.job([src, keep = hdlnet_, read = std::move(read), then = std::move(then)](std::stop_token stop) -> std::function<void()> {
         std::string why;
         auto nl = std::make_shared<Netlist>();
-        std::string out, err;
-        EngineExit ex = run({"yosys", "-p", "help read_slang"}, &out, &err);
-        if (!ex.started || ex.code == 127) {
-            why = not_installed("yosys", "");
-        } else {
-            const bool slang = ex.code == 0 && (out + err).find("No such command") == std::string::npos;
-            out.clear(), err.clear();
-            const std::optional<std::string> script = flat_script(slang, src.files, src.incdirs, src.defines, src.top, &why);
-            if (script) ex = run({"yosys", "-q", "-p", *script}, &out, &err);
-            if (!script) {
-                // (why: said by it)
-            } else if (!ex.started) {
-                why = !ex.error.empty() ? ex.error : not_installed("yosys", "");
-            } else if (ex.code != 0) {
-                const std::string all = err + out;
-                const size_t at = all.find("ERROR:");
-                why = "yosys could not elaborate the design" + (at == std::string::npos ? std::string() : ": " + all.substr(at + 7, all.find('\n', at) - at - 7));
-            } else if (std::string w; !netlist_parse(std::move(out), nl.get(), &w)) {
-                why = "yosys's netlist could not be read: " + w;
-            }
-        }
+        int slang = -1;
+        flat_design(keep.get(), yosys_runner("", src.root, stop), "", src.files, src.incdirs, src.defines, src.top, nl.get(), &slang, &why);
         if (why.empty()) read(*nl);
         return [then, nl, why, root = src.root] { then(why.empty() ? nl : nullptr, why, root); };
     });

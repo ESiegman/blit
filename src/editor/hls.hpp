@@ -52,12 +52,17 @@ struct HlsProject {
     std::string project;     // the classic flow's project folder (in dir) and solution
     std::string solution;
     std::string tool = "vitis_hls";  // (vivado_hls for a vivado_hls.app)
+    std::string script = ".blit-hls.tcl";  // (the classic flow's: where a step's script is written, in dir)
 };
 
 // The project's HLS project: the shallowest hls_config.cfg (or a .cfg
 // with a [hls] section), else hls.app or vivado_hls.app; false if none.
 // `files` are the project's files (relative paths), `read` reads one.
 bool hls_find(const std::vector<std::string>& files, const std::function<std::string(const std::string&)>& read, HlsProject* out);
+// The folder a step runs in, the project having been found in `root`. Where
+// `root` is itself the classic flow's project (its hls.app right in it), that is
+// the folder it is in: `project` is then given its name.
+std::string hls_place(const std::string& root, HlsProject* p);
 // The shell command for a step, run in the project's dir.
 std::string hls_command(const HlsProject& p, HlsStep step);
 // What goes before it: the tool's folder put on the PATH where AMD installs

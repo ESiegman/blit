@@ -653,7 +653,7 @@ void FpgaGenFeature::fpga_import_xpr() {
     if (docs_.front_doc() && docs_.front_doc()->ed.path.ends_with(".xpr")) found.push_back(full_path(docs_.front_doc()->ed.path));
     else if (root && !is_remote(*root)) found = files_under(*root, {".xpr"}, 3, 32);
     if (found.empty()) return status_.notify("No Vivado project (.xpr) in the working folder", 1);
-    auto go = [this](const std::string& xpr) {
+    auto go = [this, root = root ? *root : std::string()](const std::string& xpr) {
         std::string text;
         if (!fs_read(xpr, &text, 16u << 20)) return status_.notify("Could not read " + xpr, 1);
         const std::string dir = parent_of(xpr), base = xpr.substr(xpr.rfind('/') + 1), name = base.substr(0, base.size() - 4);
@@ -664,9 +664,18 @@ void FpgaGenFeature::fpga_import_xpr() {
         std::string err;
         for (const auto& [file, body] : xpr_files(x, dir, base)) {
             if (fs_kind(dir + "/" + file) != 0) kept.push_back(file);
-            else if (!fs_mkdirs(parent_of(dir + "/" + file), &err) || !fs_write(dir + "/" + file, body, &err)) status_.notify("Could not write " + file + ": " + err, 1);
+            else if (!fs_mkdirs(parent_of(dir + "/" + file), &err) || !fs_write(dir + "/" + file, body, &err)) status_.notify("Could not write " + file + ": " + err, 1), err.clear();
             else wrote.push_back(file);
         }
+        // (The Build tab reads the working folder's tasks: the project's go
+        // there, those of that name it has already kept.)
+        const bool under = !root.empty() && (dir + "/").starts_with(root + "/");
+        const std::string cwd = under && dir != root ? dir.substr(root.size() + 1) : std::string(), tasks = (under ? root : dir) + "/" + kTasks;
+        std::string list;
+        if (fs_kind(tasks) != 0 && !fs_read(tasks, &list, 4u << 20)) err = "it could not be read";
+        else if (const int added = json_list_add_new(&list, "tasks", "label", xpr_tasks(x, dir, cwd), &err); added == 0) kept.push_back(kTasks);
+        else if (added > 0 && fs_mkdirs(parent_of(tasks), &err) && fs_write(tasks, list, &err)) build_.build_changed();
+        if (!err.empty()) status_.notify("Could not add the project's tasks to " + tasks + ": " + err, 1);
         std::string said = "Imported " + base + " (" + std::to_string(x.sources.size()) + " sources, " + std::to_string(x.constraints.size()) + " constraint files" +
                            (x.ips.empty() ? "" : ", " + std::to_string(x.ips.size()) + " IP") +
                            (x.bds.empty() ? "" : ", " + std::to_string(x.bds.size()) + " block design" + (x.bds.size() == 1 ? "" : "s")) + "; part " + (x.part.empty() ? "not said" : x.part) + ", top " + top + ")";
