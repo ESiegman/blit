@@ -27,7 +27,6 @@
 #include <cstring>
 #include <regex>
 #include <set>
-#include <thread>
 
 #include "amount.hpp"
 #include "appemb.hpp"
@@ -51,7 +50,6 @@
 #include "strutil.hpp"
 #include "textbox.hpp"
 #include "termtabs.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -97,12 +95,8 @@ struct EmbFeature::EmbUi {
     u64 note_font = ~0ull;
     std::vector<GridNote> note_views[kMaxViews];
     // the DMA check, on a worker
-    std::jthread dma_th;
-    std::mutex dma_mu;
-    bool dma_done = false, dma_running = false;
-    bool dma_assumed = false;  // (nothing says which chip: taken for an H7)
-    std::vector<DmaProblem> dma_found;
-    std::string dma_why, dma_said;
+    bool dma_running = false;
+    std::string dma_said;
     u64 dma_id = 0;
     // the GPIO and clock tabs
     u64 gpio_doc = 0, clock_doc = 0;
@@ -124,9 +118,6 @@ struct EmbFeature::EmbUi {
 
     void read_conf(const std::string& root);
     const std::vector<std::pair<u32, u32>>& blocks_for(const Doc& d);
-    ~EmbUi() {  // (its own thread may hold it last, for a moment: then it is let go)
-        if (dma_th.joinable() && dma_th.get_id() == std::this_thread::get_id()) dma_th.detach();
-    }
 };
 
 EmbFeature::EmbUi& EmbFeature::emb() {
@@ -288,44 +279,6 @@ void EmbFeature::tick() {
             for (FrameRow& r : rows) f->rows.push_back(std::move(r));
             if (f->rows.size() > StreamFrames::kKept) f->rows.erase(f->rows.begin(), f->rows.begin() + static_cast<std::ptrdiff_t>(f->rows.size() - StreamFrames::kKept));
         }
-    // (The DMA check's worker done.)
-    if (ui.dma_running) {
-        bool done = false;
-        {
-            std::lock_guard l(ui.dma_mu);
-            done = ui.dma_done;
-        }
-        if (done) {
-            ui.dma_running = false;
-            if (ui.dma_th.joinable()) ui.dma_th.join();
-            if (!ui.dma_why.empty()) {
-                if (ui.dma_id) build_.forget_problems(ui.dma_id);
-                ui.dma_said = ui.dma_why;
-                status_.notify(ui.dma_why, 1);
-            } else {
-                if (ui.dma_assumed) status_.notify("Nothing in the project says which STM32 it is for: its DMA buffers are checked as an STM32H7's", 1);
-                if (!ui.dma_id) ui.dma_id = layout_.new_id();
-                std::vector<BuildProblem> found;
-                for (const DmaProblem& p : ui.dma_found) {
-                    BuildProblem b;
-                    b.path = p.file;
-                    b.line = std::max<u32>(p.line, 1);
-                    b.severity = p.level == 0 ? 1 : 2;
-                    b.message = p.text;
-                    found.push_back(std::move(b));
-                }
-                build_.forget_problems(ui.dma_id);
-                ui.dma_said = found.empty() ? "no problems" : std::to_string(found.size()) + (found.size() == 1 ? " problem" : " problems");
-                for (const DmaProblem& p : ui.dma_found) ui.dma_said += " | " + base_name(p.file) + ":" + std::to_string(p.line) + " " + p.text;
-                if (found.empty()) status_.notify("The DMA buffers are where their DMA reaches them, and the cache and MPU leave them be");
-                else {
-                    const size_t n = found.size();
-                    build_.build_crashes(ui.dma_id, "DMA, caches and MPU", std::move(found));
-                    status_.notify(std::to_string(n) + (n == 1 ? " DMA buffer problem" : " DMA buffer problems") + ": in the Problems tab (F8 goes to each)", 1);
-                }
-            }
-        }
-    }
     if (Doc* front = docs_.front_doc()) cubemx_edited(*front, front->ed.cursor());
 }
 
@@ -338,7 +291,6 @@ int EmbFeature::wait_ms() {
         const i64 ms = p.next_ns > now ? static_cast<i64>((p.next_ns - now) / 1'000'000) : 0;
         if (wait < 0 || ms < wait) wait = ms;
     }
-    if (ui.dma_running && (wait < 0 || wait > 50)) wait = 50;
     return static_cast<int>(wait);
 }
 
@@ -717,16 +669,9 @@ void EmbFeature::dma_check() {
         if (ui.dma_id) build_.forget_problems(ui.dma_id);
         return status_.notify("The check knows only an STM32H7's RAMs and DMAs: " + c->board.chip + "'s buffers are not checked", 1);
     }
-    {
-        std::lock_guard l(ui.dma_mu);
-        ui.dma_done = false;
-        ui.dma_found.clear();
-        ui.dma_why.clear();
-    }
     ui.dma_running = true;
     status_.notify("Checking the DMA buffers in " + base_name(elf) + "\xE2\x80\xA6");
-    std::shared_ptr<EmbUi> keep = embui_;
-    ui.dma_th = std::jthread([keep, root, elf, known = !chip.empty()] {
+    tasks_.job([this, root, elf, known = !chip.empty()](const std::stop_token&) -> std::function<void()> {
         std::vector<DmaProblem> found;
         std::string why;
         bool assumed = false;
@@ -777,13 +722,38 @@ void EmbFeature::dma_check() {
                 for (DmaProblem& p : blit::dma_check(f, uses, syms, mpu, cache, handles)) found.push_back(std::move(p));
             }
         }
-        std::lock_guard l(keep->dma_mu);
-        keep->dma_found = std::move(found);
-        keep->dma_why = std::move(why);
-        keep->dma_assumed = assumed;
-        keep->dma_done = true;
-        post_wake(Wake::kTerm);
+        return [this, found = std::move(found), why = std::move(why), assumed] { dma_checked(found, why, assumed); };
     });
+}
+
+// The check's answer: its problems in the Problems tab, in place of the
+// last check's. (`assumed`: nothing says which chip, and it was taken for an H7.)
+void EmbFeature::dma_checked(const std::vector<DmaProblem>& found, const std::string& why, bool assumed) {
+    EmbUi& ui = emb();
+    ui.dma_running = false;
+    if (!why.empty()) {
+        if (ui.dma_id) build_.forget_problems(ui.dma_id);
+        ui.dma_said = why;
+        return status_.notify(why, 1);
+    }
+    if (assumed) status_.notify("Nothing in the project says which STM32 it is for: its DMA buffers are checked as an STM32H7's", 1);
+    if (!ui.dma_id) ui.dma_id = layout_.new_id();
+    std::vector<BuildProblem> problems;
+    for (const DmaProblem& p : found) {
+        BuildProblem b;
+        b.path = p.file;
+        b.line = std::max<u32>(p.line, 1);
+        b.severity = p.level == 0 ? 1 : 2;
+        b.message = p.text;
+        problems.push_back(std::move(b));
+    }
+    build_.forget_problems(ui.dma_id);
+    const size_t n = problems.size();
+    ui.dma_said = n == 0 ? "no problems" : std::to_string(n) + (n == 1 ? " problem" : " problems");
+    for (const DmaProblem& p : found) ui.dma_said += " | " + base_name(p.file) + ":" + std::to_string(p.line) + " " + p.text;
+    if (n == 0) return status_.notify("The DMA buffers are where their DMA reaches them, and the cache and MPU leave them be");
+    build_.build_crashes(ui.dma_id, "DMA, caches and MPU", std::move(problems));
+    status_.notify(std::to_string(n) + (n == 1 ? " DMA buffer problem" : " DMA buffer problems") + ": in the Problems tab (F8 goes to each)", 1);
 }
 
 // ---------------------------------------------------------------- the clock tree and the GPIO pins

@@ -43,8 +43,7 @@ private:
     struct Data;
     struct Asked;
     void begin(const Asked& a);
-    using OnMain = std::function<void(std::move_only_function<void()>)>;
-    void work(const Asked& a, const OnMain& on_main, const std::stop_token& stop);
+    void work(const Asked& a, const TaskRunner::Tell& tell, const std::stop_token& stop);
     void ended(const std::string& how, bool failed);
     void fill();
     void filter_ask();

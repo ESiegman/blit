@@ -9,7 +9,6 @@
 #include <poll.h>
 
 #include <algorithm>
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <map>
@@ -180,9 +179,7 @@ private:
     void end() {
         uarts_.clear(), ports_.clear(), regions_.clear();
         gdb_.close(), test_.close(), qmp_.close();
-        if (process_.pid <= 0) return;
-        process_kill(process_, SIGTERM);
-        if (process_wait(process_.pid, 1500) == kProcessRunning) process_kill(process_, SIGKILL), process_wait(process_.pid, 2000);
+        if (process_.pid > 0) (void)process_end(process_, 1500);
         process_ = {};
     }
 

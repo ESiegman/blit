@@ -37,6 +37,7 @@
 #include "buildscan.hpp"
 #include "config.hpp"
 #include "crashscan.hpp"
+#include "escapes.hpp"
 #include "finder.hpp"
 #include "findmore.hpp"
 #include "font.hpp"
@@ -210,7 +211,7 @@ struct TermView {
     // on port 8000"): its lines read on the reader's thread with their escape
     // sequences left out, what they named handed over under scan_mu.
     std::string printed_line;  // (the reader's: the line so far)
-    int printed_esc = 0;       // (the reader's: 1 after ESC, 2 in a CSI, 3 in an OSC)
+    EscapeScan printed_esc;    // (the reader's)
     std::vector<PrintedPort> printed;  // (scan_mu)
     // Predictive echo (terminal.predict; a terminal on another machine,
     // after Mosh): each character typed and where it will show, drawn
@@ -258,21 +259,8 @@ struct TermView {
     std::string sanitizer_tail;  // (the reader's: the end of the bytes before, for a header cut between two reads)
     void printed_feed(std::string_view got) {
         for (const char c : got) {
-            if (printed_esc == 1) {
-                printed_esc = c == '[' ? 2 : c == ']' ? 3 : 0;
-                continue;
-            }
-            if (printed_esc == 2) {
-                if (c >= 0x40 && c <= 0x7e) printed_esc = 0;
-                continue;
-            }
-            if (printed_esc == 3) {
-                if (c == '\a' || c == '\x1b') printed_esc = c == '\x1b' ? 1 : 0;
-                continue;
-            }
-            if (c == '\x1b') {
-                printed_esc = 1;
-            } else if (c == '\n' || c == '\r') {
+            if (printed_esc.take(c) != EscapeScan::kText) continue;
+            if (c == '\n' || c == '\r') {
                 if (printed_line.empty()) continue;
                 std::vector<PrintedPort> found = ports_printed(printed_line);
                 printed_line.clear();
@@ -454,10 +442,7 @@ struct TermView {
             // The program there is reaped, on a thread of its own: the connection keeps a record
             // and descriptors for it until it is, and it may be slow to end.
             std::thread([c = conn, id = proc.id] {
-                if (c->wait(id, 2000) == -2) {
-                    c->kill(id, SIGKILL);
-                    c->wait(id, 3000);
-                }
+                c->end(id, 0, 2000);
             }).detach();
         }
         if (gpu)
@@ -849,8 +834,7 @@ struct TermView {
             ::close(p.out);
             ::close(far_err);
             far_err = -1;
-            const int st = c->wait(p.id, 3000);
-            if (st == -2) c->kill(p.id, SIGKILL), c->wait(p.id, 3000);
+            const int st = c->end(p.id, 0, 3000);
             proc = {};
             s.far_lost();
             const bool up = c->state() == Remote::kReady;

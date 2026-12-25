@@ -16,8 +16,6 @@
 #include <format>
 #include <map>
 #include <memory>
-#include <mutex>
-#include <thread>
 #include <unordered_map>
 
 #include <unistd.h>
@@ -317,10 +315,9 @@ struct ProfileFeature::ProfUi {
     ProfileRequest::Kind kind = ProfileRequest::kTime;  // what it records: time, memory, waiting, allocations, the GPU's
     bool kind_chosen = false;  // (by hand: else a program with the GPU's code is recorded on the GPU, its kernels' trace)
     // Whether the program has HIP's code for the GPU in it, asked on a
-    // thread when it changes (-1: not known yet): the GPU's kinds are
+    // worker when it changes (-1: not known yet): the GPU's kinds are
     // offered then.
     struct GpuCode {
-        std::mutex mu;
         std::string program;
         int has = -1;
         // (Its GPU's: what rocprofv3-avail says it cannot do, PC sampling,
@@ -328,7 +325,7 @@ struct ProfileFeature::ProfUi {
         std::string no_samples;
         bool samples_known = false;
     };
-    std::shared_ptr<GpuCode> gpu_code = std::make_shared<GpuCode>();
+    GpuCode gpu_code;
     std::unique_ptr<ProfileJob> job;
     bool finding_python = false;  // (Record pressed, the project's Python still being looked for)
     u64 job_started_ns = 0;  // (for the system's notification when it ends behind another window: job_notify)
@@ -349,14 +346,11 @@ struct ProfileFeature::ProfUi {
     // threads of their own (listing the folder, writing one, reading one),
     // handed back here.
     struct Kept {
-        std::mutex mu;
         std::string folder, listed;  // (listed: the folder whose files these are)
         std::vector<std::string> files;
         int busy = 0;  // listings, saves and readings under way
-        std::vector<std::pair<std::string, std::shared_ptr<Profile>>> read;  // (a file read, to be opened)
-        std::string error;
     };
-    std::shared_ptr<Kept> kept = std::make_shared<Kept>();
+    Kept kept;
     std::string opening;  // a kept one being read
     // The panel: what each row does, and the row chosen.
     enum Act : u8 { kNone, kProgram, kArgs, kCwd, kRecord, kStop, kDwarf, kAnnotate, kOpen, kOpenKept, kThread, kKind };
@@ -1019,88 +1013,74 @@ std::string ProfileFeature::prof_kept_folder() const {
     return dir.empty() ? std::string() : project_state(dir, "profiles");
 }
 
-// The kept profiles' folder listed again (on a thread), if it is another one now.
+// The kept profiles' folder listed again (on a worker), if it is another one now.
 void ProfileFeature::prof_list_kept() {
     ProfUi& u = *profui_;
     const std::string folder = prof_kept_folder();
-    std::shared_ptr<ProfUi::Kept> k = u.kept;
-    {
-        std::lock_guard lock(k->mu);
-        if (folder == k->folder) return;
-        k->folder = folder;
-        k->files.clear();
-        if (folder.empty()) return;
-        ++k->busy;
-    }
-    std::thread([k, folder] {
+    if (folder == u.kept.folder) return;
+    u.kept.folder = folder;
+    u.kept.files.clear();
+    if (folder.empty()) return;
+    ++u.kept.busy;
+    tasks_.job([this, folder](std::stop_token) -> std::function<void()> {
         std::vector<std::string> files;
         for (const FsEntry& e : fs_list(folder))
             if (!e.dir && e.name.ends_with(".blitprofile")) files.push_back(e.name);
         std::ranges::sort(files, [](const std::string& a, const std::string& b) { return kept_when(a) > kept_when(b); });
-        {
-            std::lock_guard lock(k->mu);
-            if (k->folder == folder) {
-                k->files = std::move(files);
-                k->listed = folder;
-            }
-            --k->busy;
-        }
-        wake();
-    }).detach();
+        return [this, folder, files = std::move(files)] {
+            ProfUi::Kept& k = profui_->kept;
+            --k.busy;
+            if (k.folder == folder) k.files = files, k.listed = folder;
+            status_.redraw();
+        };
+    });
 }
 
 // Whether the program has HIP's code for the GPU in it, asked (on a
-// thread) when it is another program now.
+// worker) when it is another program now.
 void ProfileFeature::prof_gpu_check() {
-    ProfUi& u = *profui_;
-    std::shared_ptr<ProfUi::GpuCode> g = u.gpu_code;
+    ProfUi::GpuCode& g = profui_->gpu_code;
     const std::string program = prof_program();
-    {
-        std::lock_guard lock(g->mu);
-        if (g->program == program) return;
-        g->program = program;
-        g->has = program.empty() ? 0 : -1, g->samples_known = program.empty(), g->no_samples.clear();
-        if (program.empty()) return;
-    }
-    std::thread([g, program] {
+    if (g.program == program) return;
+    g.program = program;
+    g.has = program.empty() ? 0 : -1, g.samples_known = program.empty(), g.no_samples.clear();
+    if (program.empty()) return;
+    tasks_.job([this, program](std::stop_token) -> std::function<void()> {
         const bool has = program_has_gpu_code(program);
-        {
-            std::lock_guard lock(g->mu);
-            if (g->program == program) g->has = has, g->no_samples.clear(), g->samples_known = !has;
-        }
-        wake();
-        if (!has) return;
-        std::string no = gpu_no_samples(program);  // (what its GPU cannot record: its kind marked so in the list)
-        {
-            std::lock_guard lock(g->mu);
-            if (g->program == program) g->no_samples = std::move(no), g->samples_known = true;
-        }
-        wake();
-    }).detach();
+        return [this, program, has] {
+            ProfUi::GpuCode& code = profui_->gpu_code;
+            if (code.program != program) return;
+            code.has = has, code.samples_known = !has;
+            status_.redraw();
+            if (!has) return;
+            tasks_.job([this, program](std::stop_token) -> std::function<void()> {
+                return [this, program, no = gpu_no_samples(program)] {  // (what its GPU cannot record: its kind marked so in the list)
+                    ProfUi::GpuCode& of = profui_->gpu_code;
+                    if (of.program == program) of.no_samples = no, of.samples_known = true;
+                    status_.redraw();
+                };
+            });
+        };
+    });
 }
 
 // A profile just made, kept in a folder beside the project (written on a
-// thread): its file ("": there is no folder).
+// worker): its file ("": there is no folder).
 std::string ProfileFeature::prof_keep(const std::shared_ptr<Profile>& p, const std::string& folder) {
-    ProfUi& u = *profui_;
     if (folder.empty()) return {};
     const std::string name = kept_name(*p);
-    std::shared_ptr<ProfUi::Kept> k = u.kept;
-    {
-        std::lock_guard lock(k->mu);
-        ++k->busy;
-    }
-    std::thread([k, p, folder, name] {
+    ++profui_->kept.busy;
+    tasks_.job([this, p, folder, name](std::stop_token) -> std::function<void()> {
         std::string err;
         const bool ok = fs_mkdirs(folder, &err) && fs_write(folder + "/" + name, p->to_json(), &err);
-        {
-            std::lock_guard lock(k->mu);
-            if (ok && k->listed == folder && std::ranges::find(k->files, name) == k->files.end()) k->files.insert(k->files.begin(), name);
-            if (!ok) k->error = "cannot keep the profile: " + err;
-            --k->busy;
-        }
-        wake();
-    }).detach();
+        return [this, folder, name, ok, err] {
+            ProfUi::Kept& k = profui_->kept;
+            --k.busy;
+            if (ok && k.listed == folder && std::ranges::find(k.files, name) == k.files.end()) k.files.insert(k.files.begin(), name);
+            if (!ok) profui_->error = "cannot keep the profile: " + err;
+            status_.redraw();
+        };
+    });
     return folder + "/" + name;
 }
 
@@ -1115,7 +1095,7 @@ void ProfileFeature::prof_open_pick() {
     });
 }
 
-// A kept profile read (on a thread), and opened when it has been.
+// A kept profile read (on a worker), and opened when it has been.
 void ProfileFeature::prof_open_kept(const std::string& path) {
     if (path.ends_with(".coz") || path.ends_with("/profile.jsonl")) return perf_.coz_open(path);  // (a causal profile: Coz's)
     ProfUi& u = *profui_;
@@ -1123,49 +1103,33 @@ void ProfileFeature::prof_open_kept(const std::string& path) {
         if (u.done_files[i] == path) return prof_open(u.done[i]);  // (read already, or made here)
     if (!u.opening.empty()) return;
     u.opening = path;
-    std::shared_ptr<ProfUi::Kept> k = u.kept;
-    {
-        std::lock_guard lock(k->mu);
-        ++k->busy;
-    }
-    std::thread([k, path] {
+    ++u.kept.busy;
+    tasks_.job([this, path](std::stop_token stop) -> std::function<void()> {
         std::string bytes, why;
         auto p = std::make_shared<Profile>();
-        const bool ok = read_profile_file(path, std::stop_token(), p.get(), &why);  // (blit's own, or another tool's: profread.hpp)
+        const bool ok = read_profile_file(path, stop, p.get(), &why);  // (blit's own, or another tool's: profread.hpp)
         if (ok) p->finish();
-        {
-            std::lock_guard lock(k->mu);
-            if (ok) k->read.emplace_back(path, std::move(p));
-            else k->error = "cannot read " + path.substr(path.find_last_of('/') + 1) + ": " + why, k->read.emplace_back(path, nullptr);
-            --k->busy;
-        }
-        wake();
-    }).detach();
+        return [this, path, ok, p, why] {
+            ProfUi& ui = *profui_;
+            --ui.kept.busy;
+            if (ui.opening == path) ui.opening.clear();
+            status_.redraw();
+            if (!ok) {
+                ui.error = "cannot read " + path.substr(path.find_last_of('/') + 1) + ": " + why;
+                return;
+            }
+            if (ui.error.starts_with("cannot read ")) ui.error.clear();  // (an earlier file's failure: this one read)
+            ui.add(p, path);
+            prof_open(p);
+        };
+    });
 }
 
-// The recording has news: it has finished (its tab opens), or failed. And
-// so may the kept profiles: a file read (its tab opens), or one that failed.
+// The recording has news: it has finished (its tab opens), or failed.
 void ProfileFeature::prof_sync() {
     ProfUi& u = *profui_;
     perf_.profile_changed();
     status_.redraw();
-    {
-        std::vector<std::pair<std::string, std::shared_ptr<Profile>>> read;
-        std::string error;
-        {
-            std::lock_guard lock(u.kept->mu);
-            read.swap(u.kept->read);
-            error.swap(u.kept->error);
-        }
-        if (!error.empty()) u.error = error;
-        for (auto& [path, p] : read) {
-            if (u.opening == path) u.opening.clear();
-            if (!p) continue;
-            if (error.empty() && u.error.starts_with("cannot read ")) u.error.clear();  // (an earlier file's failure: this one read)
-            u.add(p, path);
-            prof_open(p);
-        }
-    }
     if (!u.job) return;
     const ProfileJob::State st = u.job->state();
     if (st != ProfileJob::kDone && st != ProfileJob::kFailed) return;
@@ -1483,13 +1447,9 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
     // beside the project that have not been read yet.
     prof_list_kept();
     std::vector<std::string> kept;
-    std::string folder;
-    {
-        std::lock_guard lock(u.kept->mu);
-        folder = u.kept->listed;
-        for (const std::string& f : u.kept->files)
-            if (std::ranges::find(u.done_files, folder + "/" + f) == u.done_files.end()) kept.push_back(f);
-    }
+    const std::string folder = u.kept.listed;
+    for (const std::string& f : u.kept.files)
+        if (std::ranges::find(u.done_files, folder + "/" + f) == u.done_files.end()) kept.push_back(f);
     if (r < rows && (!u.done.empty() || !kept.empty())) {
         const u32 c = put(box, font, r, 0, "Profiles", ink::kHeading);
         put(box, font, r++, c + 1, std::to_string(u.done.size() + kept.size()), ink::kMuted);
@@ -1605,7 +1565,6 @@ void ProfileFeature::prof_do(u32 row) {
         case ProfUi::kStop: prof_stop(); break;
         case ProfUi::kDwarf: u.dwarf = !u.dwarf; break;
         case ProfUi::kKind: {  // (the GPU's three after the four, for a program with the GPU's code in it)
-            std::lock_guard lock(u.gpu_code->mu);
             if (!u.matlab.empty()) break;  // (a MATLAB run configuration's: its time alone)
             u.kind_chosen = true;
             if (const std::string p = prof_program(); python_program(p)) {  // (a Python program's: what its own tools can say)
@@ -1620,8 +1579,8 @@ void ProfileFeature::prof_do(u32 row) {
             }
             // (A list of what can be recorded, the one chosen marked: not a
             // cycle read one Enter at a time.)
-            const int n = u.gpu_code->has == 1 ? 7 : 4;
-            const std::string no_samples = u.gpu_code->no_samples;
+            const int n = u.gpu_code.has == 1 ? 7 : 4;
+            const std::string no_samples = u.gpu_code.no_samples;
             status_.choose("Record", kind_items(n, u.kind, no_samples), [this, n, no_samples](int k) {
                 if (k < 0 || k >= n) return;
                 if (k == ProfileRequest::kGpuSamples && !no_samples.empty()) return status_.notify("This GPU cannot sample its PCs: " + no_samples, 1);
@@ -1641,14 +1600,11 @@ void ProfileFeature::prof_do(u32 row) {
             break;
         case ProfUi::kOpenKept: {  // (the nth of those not read yet, as drawn)
             std::string path;
-            {
-                std::lock_guard lock(u.kept->mu);
-                u32 n = 0;
-                for (const std::string& f : u.kept->files) {
-                    const std::string full = u.kept->listed + "/" + f;
-                    if (std::ranges::find(u.done_files, full) != u.done_files.end()) continue;
-                    if (n++ == it.index) path = full;
-                }
+            u32 n = 0;
+            for (const std::string& f : u.kept.files) {
+                const std::string full = u.kept.listed + "/" + f;
+                if (std::ranges::find(u.done_files, full) != u.done_files.end()) continue;
+                if (n++ == it.index) path = full;
             }
             if (!path.empty()) prof_open_kept(path);
             break;
@@ -2935,26 +2891,19 @@ void ProfileFeature::prof_set(const std::string& what, const std::string& value)
 // another program.
 void ProfileFeature::prof_kind_default() {
     ProfUi& u = *profui_;
-    int gpu_code;
-    {
-        std::lock_guard lock(u.gpu_code->mu);
-        gpu_code = u.gpu_code->has;
-    }
+    const int gpu_code = u.gpu_code.has;
     if (gpu_code == 0 && ProfileRequest::gpu(u.kind)) u.kind = ProfileRequest::kTime;  // (another program, without the GPU's code)
     if (gpu_code == 1 && !u.kind_chosen && u.kind < ProfileRequest::kGpuTrace) u.kind = ProfileRequest::kGpuTrace;  // (a HIP program's: its kernels, unless chosen)
 }
 
 bool ProfileFeature::prof_gpu_known() const {
-    std::lock_guard lock(profui_->gpu_code->mu);
-    return profui_->gpu_code->has >= 0 && profui_->gpu_code->samples_known;  // (and what its GPU cannot record, looked at)
+    return profui_->gpu_code.has >= 0 && profui_->gpu_code.samples_known;  // (and what its GPU cannot record, looked at)
 }
 
 std::string ProfileFeature::prof_kind_word() const { return kind_word(profui_->kind); }
 
 bool ProfileFeature::prof_busy() const {
-    if (!profui_) return false;
-    std::lock_guard lock(profui_->kept->mu);
-    return profui_->job || profui_->finding_python || profui_->kept->busy > 0 || !profui_->kept->read.empty();
+    return profui_ && (profui_->job || profui_->finding_python || profui_->kept.busy > 0);
 }
 
 // What choosing a row of the Profile tab's sections does (profiles: those
@@ -2974,11 +2923,7 @@ bool ProfileFeature::prof_pick(const std::string& section, u32 n) {
                 input_.find_set_rows(python_kind_items(u.kind), (python_kind_at(u.kind) + 1) % std::size(kPythonKinds));
                 input_.find_accept();
             } else if (a == ProfUi::kKind && !was_open && status_.find_open()) {
-                int kinds = 0;
-                {
-                    std::lock_guard lock(u.gpu_code->mu);
-                    kinds = u.gpu_code->has == 1 ? 7 : 4;
-                }
+                const int kinds = u.gpu_code.has == 1 ? 7 : 4;
                 input_.find_set_rows(kind_items(kinds, was), static_cast<size_t>((was + 1) % kinds));
                 input_.find_accept();
             }

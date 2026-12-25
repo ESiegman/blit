@@ -8,12 +8,9 @@
 #include "appdiagramview.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <mutex>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -37,7 +34,6 @@
 #include "memmap.hpp"
 #include "queuemodel.hpp"
 #include "frame.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -70,40 +66,24 @@ struct DiagramView {
     bool next_set = false;
 };
 
+struct DiagramViewFeature::Painted {
+    u64 doc = 0, gen = 0;
+    int w = 0, h = 0;
+    std::vector<u8> rgba;
+    std::vector<DiagramPlaced> placed;
+    float scale = 1;
+    std::string why;
+    DiagramGeometry geo;
+};
+
 struct DiagramViewFeature::Ui {
-    struct Done {
-        u64 doc = 0, gen = 0;
-        int w = 0, h = 0;
-        std::vector<u8> rgba;
-        std::vector<DiagramPlaced> placed;
-        float scale = 1;
-        std::string why;
-        DiagramGeometry geo;
-    };
-    struct Job {
-        u64 doc = 0;
-        std::jthread thread;
-        std::shared_ptr<std::atomic<bool>> over;
-    };
-    std::mutex mu;
-    std::vector<Done> done;
-    std::vector<Job> jobs;
+    std::unordered_map<u64, std::stop_source> painting;  // each tab's last painting
     int busy = 0;  // paintings not yet taken in
     std::vector<GridDeco> decos[kMaxViews];
     u64 lit_tab = 0;    // the diagram tab whose node's lines were lit last,
     std::string lit;    // the node, by its diagram and its lines,
     std::string shown;  // and (for the tests) each split's lines lit
 };
-
-DiagramViewFeature::~DiagramViewFeature() {
-    if (!ui_) return;
-    std::vector<Ui::Job> jobs;
-    {
-        std::lock_guard l(ui_->mu);
-        jobs.swap(ui_->jobs);
-    }
-    jobs.clear();  // (each asked to stop and joined, here, before the state they put results in goes)
-}
 
 DiagramViewFeature::Ui& DiagramViewFeature::ui() {
     if (!ui_) ui_ = std::make_shared<Ui>();
@@ -337,93 +317,73 @@ u64 DiagramViewFeature::follows(std::string* node) {
     return v.follows;
 }
 
-// The tab's diagram laid out and painted on a thread, its chosen node lit;
-// the picture comes back as Wake::kDiagram.
+// The tab's diagram laid out and painted on a worker, its chosen node lit
+// (painted: the picture come back).
 void DiagramViewFeature::paint(Doc& d) {
     DiagramView& v = *d.diagram;
     Ui& u = ui();
     v.look = look_of(panels_.tab_looks());
     v.painting = true;
     const u64 gen = ++v.gen;
-    Look look = look_now();
-    auto over = std::make_shared<std::atomic<bool>>(false);
-    std::lock_guard l(u.mu);
     ++u.busy;
-    // (the threads that are over let go of: joined, as they are done)
-    std::erase_if(u.jobs, [](const Ui::Job& j) { return j.over->load(); });
-    // (An earlier painting of this tab, whose picture would be dropped, gives up.)
-    for (Ui::Job& j : u.jobs)
-        if (j.doc == d.id) j.thread.request_stop();
-    std::weak_ptr<Ui> weak = ui_;
-    u.jobs.push_back({d.id, std::jthread([weak, over, id = d.id, gen, page = v.page, part = v.part, chosen = v.chosen, kept = v.kept, look = std::move(look)](std::stop_token stop) {
-                          Ui::Done r;
-                          r.doc = id, r.gen = gen;
-                          DiagramFont font;
-                          font.open(look.font_path, look.font_index, look.fallbacks);
-                          DiagramStyle st;
-                          st.font = &font;
-                          st.size = look.size;
-                          st.room = 1e6f;  // (as wide as it is: the tab zooms)
-                          st.palette = look.palette;
-                          st.stop = stop;
-                          st.today = diagram_today();
-                          st.canvas = true;
-                          st.kept = kept;
-                          Drawing dr;
-                          (void)diagram_tab_draw(page, part, chosen, st, &dr, &r.placed, &r.why, &r.geo);
-                          if (!stop.stop_requested()) {  // (stopped: only said to be over, as its number is not the last)
-                              // (at the display's density, no side more than a picture may have)
-                              const float scale = std::min({look.density, kDiagramSide / std::max(1.0f, dr.w), kDiagramSide / std::max(1.0f, dr.h)});
-                              RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-                              diagram_paint(dr, scale, font, &img);
-                              diagram_opaque(img, look.palette);
-                              r.w = img.w(), r.h = img.h(), r.scale = scale;
-                              r.rgba = std::move(img.pixels());
-                          }
-                          if (const std::shared_ptr<Ui> owner = weak.lock()) {
-                              std::lock_guard held(owner->mu);
-                              owner->done.push_back(std::move(r));
-                          }
-                          over->store(true);
-                          post_wake(Wake::kDiagram);
-                      }),
-                      over});
+    std::stop_source& last = u.painting[d.id];
+    last.request_stop();  // (an earlier painting of this tab, whose picture would be dropped, gives up)
+    last = tasks_.job([this, id = d.id, gen, page = v.page, part = v.part, chosen = v.chosen, kept = v.kept, look = look_now()](const std::stop_token& stop) -> std::function<void()> {
+        const auto made = std::make_shared<Painted>();
+        Painted& r = *made;
+        r.doc = id, r.gen = gen;
+        DiagramFont font;
+        font.open(look.font_path, look.font_index, look.fallbacks);
+        DiagramStyle st;
+        st.font = &font;
+        st.size = look.size;
+        st.room = 1e6f;  // (as wide as it is: the tab zooms)
+        st.palette = look.palette;
+        st.stop = stop;
+        st.today = diagram_today();
+        st.canvas = true;
+        st.kept = kept;
+        Drawing dr;
+        (void)diagram_tab_draw(page, part, chosen, st, &dr, &r.placed, &r.why, &r.geo);
+        if (!stop.stop_requested()) {  // (stopped: only said to be over, as its number is not the last)
+            // (at the display's density, no side more than a picture may have)
+            const float scale = std::min({look.density, kDiagramSide / std::max(1.0f, dr.w), kDiagramSide / std::max(1.0f, dr.h)});
+            RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
+            diagram_paint(dr, scale, font, &img);
+            diagram_opaque(img, look.palette);
+            r.w = img.w(), r.h = img.h(), r.scale = scale;
+            r.rgba = std::move(img.pixels());
+        }
+        return [this, made] { painted(*made); };
+    });
 }
 
-void DiagramViewFeature::done() {
-    if (!ui_) return;
-    std::vector<Ui::Done> got;
-    {
-        std::lock_guard l(ui_->mu);
-        got.swap(ui_->done);
-        ui_->busy -= static_cast<int>(got.size());
-    }
-    for (Ui::Done& r : got) {
-        Doc* d = docs_.find_doc(r.doc);
-        if (!d || !d->diagram || !d->image) continue;
-        DiagramView& v = *d->diagram;
-        if (r.gen != v.gen) continue;  // (another since)
-        v.painting = false;
-        // (A canvas that grew to its left or its top: what it shows stays where it is.)
-        const auto grid = [](const DiagramGeometry& g, float s) { return std::pair{(g.off_x + g.at_x) * s, (g.off_y + g.at_y) * s}; };
-        const bool held = v.geo.cell > 0 && r.geo.cell > 0 && v.w > 0 && v.h > 0;
-        const auto was = grid(v.geo, v.scale), now = grid(r.geo, r.scale);
-        if (held) ImageTabs::resized(*d->image, v.w, v.h, r.w, r.h, static_cast<double>(now.first - was.first), static_cast<double>(now.second - was.second));
-        v.placed = std::move(r.placed), v.scale = r.scale, v.why = std::move(r.why), v.geo = std::move(r.geo);
-        v.w = r.w, v.h = r.h;
-        v.picture = "diagram:" + std::to_string(d->id) + ":" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
-        panels_.picture_made(v.picture, r.rgba.data(), r.w, r.h, true);
-        ImageTabs::repoint(*d->image, v.picture);
-        // (fitted to the tab, but no smaller than 70% of the size its words
-        // are drawn at: a wide diagram in a narrow split is moved about, not
-        // shrunk past reading; plots are read by their shape, whole)
-        ImageTabs::drawn(*d->image, v.scale, v.part < v.page.diagrams.size() && v.page.diagrams[v.part].plots ? 0.4 : 0.7);
-        if (std::exchange(v.turned, false)) ImageTabs::resized(*d->image, 0, 0, r.w, r.h, 0, 0);
-        footer(*d);
-        if (std::exchange(v.from_top, false)) ImageTabs::reveal(*d->image, 0, 0);
-        if (std::exchange(v.centre, false)) to_view(*d, v);
-        views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("diagram:" + std::to_string(d->id) + ":") || n == v.picture; });
-    }
+void DiagramViewFeature::painted(Painted& r) {
+    --ui_->busy;
+    Doc* const d = docs_.find_doc(r.doc);
+    if (!d || !d->diagram || !d->image) return void(ui_->painting.erase(r.doc));
+    DiagramView& v = *d->diagram;
+    if (r.gen != v.gen) return;  // (another since)
+    v.painting = false;
+    // (A canvas that grew to its left or its top: what it shows stays where it is.)
+    const auto grid = [](const DiagramGeometry& g, float s) { return std::pair{(g.off_x + g.at_x) * s, (g.off_y + g.at_y) * s}; };
+    const bool held = v.geo.cell > 0 && r.geo.cell > 0 && v.w > 0 && v.h > 0;
+    const auto was = grid(v.geo, v.scale), now = grid(r.geo, r.scale);
+    if (held) ImageTabs::resized(*d->image, v.w, v.h, r.w, r.h, static_cast<double>(now.first - was.first), static_cast<double>(now.second - was.second));
+    v.placed = std::move(r.placed), v.scale = r.scale, v.why = std::move(r.why), v.geo = std::move(r.geo);
+    v.w = r.w, v.h = r.h;
+    v.picture = "diagram:" + std::to_string(d->id) + ":" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
+    panels_.picture_made(v.picture, r.rgba.data(), r.w, r.h, true);
+    ImageTabs::repoint(*d->image, v.picture);
+    // (fitted to the tab, but no smaller than 70% of the size its words
+    // are drawn at: a wide diagram in a narrow split is moved about, not
+    // shrunk past reading; plots are read by their shape, whole)
+    ImageTabs::drawn(*d->image, v.scale, v.part < v.page.diagrams.size() && v.page.diagrams[v.part].plots ? 0.4 : 0.7);
+    if (std::exchange(v.turned, false)) ImageTabs::resized(*d->image, 0, 0, r.w, r.h, 0, 0);
+    footer(*d);
+    if (std::exchange(v.from_top, false)) ImageTabs::reveal(*d->image, 0, 0);
+    if (std::exchange(v.centre, false)) to_view(*d, v);
+    views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("diagram:" + std::to_string(d->id) + ":") || n == v.picture; });
     status_.redraw();
 }
 
@@ -871,7 +831,6 @@ void DiagramViewFeature::save_text(const std::string& path, std::string source) 
 
 bool DiagramViewFeature::busy() const {
     if (!ui_) return false;
-    std::lock_guard l(ui_->mu);
     return ui_->busy > 0;
 }
 

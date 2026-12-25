@@ -1268,35 +1268,22 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         if (!lua_isfunction(L, 3)) {  // waited for, here and now
             s.unref(calls.out);
             s.unref(calls.err);
-            const u32 limit = static_cast<u32>(timeout_ms > 0 ? timeout_ms : static_cast<i64>(a.cfg_.script_timeout_ms));
-            spec.timeout_ms = limit;
-            auto out = std::make_shared<std::string>(), err = std::make_shared<std::string>();
-            auto code = std::make_shared<int>(-1);
-            auto why = std::make_shared<std::string>();
-            auto late = std::make_shared<bool>(false);
-            std::shared_ptr<Engine> e = Engine::run(
-                std::move(spec), [out, err](std::string_view line, Engine::Stream st) { (st == Engine::kErr ? *err : *out).append(line).push_back('\n'); },
-                [code, why, late](const EngineExit& x) {
-                    *code = x.started ? x.code : -1;
-                    *why = x.error;
-                    *late = x.timed_out;
-                });
-            while (!e->wait(5)) {
-                if (s.deadline && now_ns() > s.deadline) {
-                    e->cancel();
-                    e->wait(-1);
-                    return fail("blit.system: %s did not finish in time (it was stopped)", program.c_str());
-                }
+            spec.timeout_ms = static_cast<u32>(timeout_ms > 0 ? timeout_ms : static_cast<i64>(a.cfg_.script_timeout_ms));
+            if (s.deadline) {  // (and no longer than the script itself may run)
+                const u64 now = now_ns(), left = s.deadline > now ? (s.deadline - now) / 1'000'000 + 1 : 1;
+                spec.timeout_ms = static_cast<u32>(spec.timeout_ms ? std::min<u64>(spec.timeout_ms, left) : left);
             }
-            if (*late) return fail("blit.system: %s did not finish in time (it was stopped)", program.c_str());
-            if (*code < 0 && !why->empty()) err->append(*why).push_back('\n');
-            a.script_system_done(calls.owner, program, calls.show, *code, *out, *err);
+            EngineSaid said = engine_say(std::move(spec), {});
+            if (said.exit.timed_out) return fail("blit.system: %s did not finish in time (it was stopped)", program.c_str());
+            const int code = said.exit.started ? said.exit.code : -1;
+            if (code < 0 && !said.exit.error.empty()) said.err.append(said.exit.error).push_back('\n');
+            a.script_system_done(calls.owner, program, calls.show, code, said.out, said.err);
             lua_createtable(L, 0, 3);
-            lua_pushinteger(L, *code);
+            lua_pushinteger(L, code);
             lua_setfield(L, -2, "code");
-            lua_pushlstring(L, out->data(), out->size());
+            lua_pushlstring(L, said.out.data(), said.out.size());
             lua_setfield(L, -2, "stdout");
-            lua_pushlstring(L, err->data(), err->size());
+            lua_pushlstring(L, said.err.data(), said.err.size());
             lua_setfield(L, -2, "stderr");
             return 1;
         }

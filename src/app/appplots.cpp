@@ -734,7 +734,7 @@ struct FarSetup {
             out.append(b, static_cast<size_t>(n));
         }
         ::close(p.out);
-        if (r.wait(p.id, 1000) == -2) r.kill(p.id, SIGKILL);
+        r.end(p.id, 0, 1000);
         while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
         return windows && out == "%PYTHONPATH%" ? std::string() : out;
     }
@@ -929,9 +929,8 @@ struct PlotsFeature::Plots {
         if (!r.spawn({"/bin/sh", "-c", "kill -0 \"$1\"", "sh", std::to_string(pid_of(name))}, "/", {}, &p, &err)) return;
         ::close(p.in);
         ::close(p.out);
-        const int code = r.wait(p.id, 10'000);
-        if (code == -2) r.kill(p.id, SIGKILL);
-        if (code <= 0) return;
+        const int code = r.end(p.id, 0, 10'000);
+        if (code <= 0 || code > 128) return;  // (it goes on, or could not be asked)
         {
             std::lock_guard lock(mu);
             gone.push_back(name);

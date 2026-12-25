@@ -74,6 +74,7 @@ struct ServiceWait::Shared {
     mutable std::mutex mu;
     std::condition_variable cv;
     bool leave = false, answered = false;  // (mu)
+    std::stop_source leaving;              // (the same, for the program asked with)
     std::string problem;                   // (mu)
 
     bool pause(int ms) {
@@ -88,17 +89,7 @@ struct ServiceWait::Shared {
         es.cwd = there;
         es.env = vars;
         es.timeout_ms = kAskMs;
-        std::mutex m;
-        EngineExit ex;
-        const std::shared_ptr<Engine> e = Engine::run(std::move(es), [](std::string_view, Engine::Stream) {}, [&](const EngineExit& x) {
-            std::lock_guard l(m);
-            ex = x;
-        });
-        while (!e->wait(50)) {
-            std::lock_guard lock(mu);
-            if (leave) e->cancel();
-        }
-        std::lock_guard l(m);
+        const EngineExit ex = engine_say(std::move(es), leaving.get_token(), {.most = 0, .heard = {}}).exit;
         if (!ex.started && ex.error.empty()) {
             std::lock_guard lock(mu);
             problem = not_installed(program, host);
@@ -158,6 +149,7 @@ ServiceWait::~ServiceWait() {
         s_->notify = nullptr;
     }
     s_->cv.notify_all();
+    s_->leaving.request_stop();
 }
 
 bool ServiceWait::answers() const {

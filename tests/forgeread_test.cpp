@@ -114,7 +114,7 @@ int main() {
     got = tab.text + "|";
     for (const u64 l : tab.line_of) got += std::to_string(l) + " ";
     for (size_t i = 0; i < tab.off.size(); ++i) got += "|" + std::to_string(tab.off[i]) + ":" + std::to_string(tab.style[i]);
-    check("a log's tab: its steps named, no escapes, where each line is", got, "\u25B8 Make\ncc a.c\n7done\n\n\u25B8 Test\nFAIL\nend\n|1 2 5 6 |0:3|9:0|23:3|32:0");
+    check("a log's tab: its steps named, no escapes, where each line is", got, "\u25B8 Make\ncc a.c\ndone\n\n\u25B8 Test\nFAIL\nend\n|1 2 5 6 |0:3|9:0|22:3|31:0");
     const CiLogTab plain = ci_log_tab({{"", "one"}, {"Make", "two"}});
     check("a line before the first step", plain.text + std::to_string(plain.line_of.at(1)), "one\n\n\u25B8 Make\ntwo\n3");
     for (const char* s : {"GET https://gitlab.com/api/v4/user: 401 {message: 401 Unauthorized}", "glab: 401 Unauthorized (HTTP 401)", "failed with status code 401", "run `glab auth login`"})

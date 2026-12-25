@@ -16,7 +16,6 @@
 // the mark, the fields.
 #include <cmath>
 #include <memory>
-#include <thread>
 
 #include <SDL3/SDL.h>
 
@@ -25,7 +24,6 @@
 #include "fsio.hpp"
 #include "gpulinks.hpp"
 #include "look.hpp"
-#include "mainqueue.hpp"
 #include "strutil.hpp"
 #include "gitpanel.hpp"
 #include "diagramtab.hpp"
@@ -55,7 +53,6 @@ struct TraceTab {
 };
 
 struct TraceUi {
-    std::vector<std::jthread> readers;
     float tones[8][4] = {};
 };
 
@@ -207,7 +204,7 @@ void ProfileFeature::trace_open(const std::string& path) {
     docs_.show_doc(d->id);
     const u64 id = d->id;
     status_.redraw();
-    traceui_->readers.emplace_back([this, id, path](std::stop_token stop) {
+    tasks_.telling_job([this, id, path](const std::stop_token& stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         auto ix = std::make_shared<TraceIndex>();
         TraceAbout about;
         std::string why;
@@ -216,12 +213,11 @@ void ProfileFeature::trace_open(const std::string& path) {
             const int percent = static_cast<int>(part * 100);
             if (percent <= told) return;
             told = percent;
-            tasks_.main_queue().post([this, id, percent] {
+            tell([this, id, percent] {
                 if (Doc* tab = docs_.find_doc(id); tab && tab->trace) tab->trace->percent = percent, ++tab->trace->gen, status_.redraw();
             });
         });
-        if (stop.stop_requested()) return;
-        tasks_.main_queue().post([this, id, ok, ix = std::move(ix), about = std::move(about), why = std::move(why)]() mutable {
+        return [this, id, ok, ix = std::move(ix), about = std::move(about), why = std::move(why)]() mutable {
             Doc* tab = docs_.find_doc(id);
             if (!tab || !tab->trace) return;
             TraceTab& t = *tab->trace;
@@ -237,7 +233,7 @@ void ProfileFeature::trace_open(const std::string& path) {
             }
             ++t.gen;
             status_.redraw();
-        });
+        };
     });
 }
 

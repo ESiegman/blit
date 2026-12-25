@@ -4,6 +4,7 @@
 // here, or on the machine the project is made on), and PyPI's packages.
 // For CMake, how each is used comes as the lines of a usage note: its
 // find_package and its target_link_libraries (with "main" for the target).
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,6 @@ std::vector<VcpkgPort> pkgconfig_modules(const std::string& where, bool* install
 // (none fetched, nor kept from before): `why`, curl's own words or that
 // curl is not installed here. (It waits for the fetch: not on the main
 // thread.)
-std::vector<VcpkgPort> pypi_top(const std::string& cache, std::string* why = nullptr);
+std::vector<VcpkgPort> pypi_top(const std::string& cache, std::string* why, const std::stop_token& stop);
 
 }  // namespace blit

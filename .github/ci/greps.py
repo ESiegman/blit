@@ -39,6 +39,17 @@ RULES = [
     # is_program and program_on_path. Besides it: remote.cpp's own file,
     # replaced while it runs, and what the agent has of its own.
     (re.compile(r"\bX_OK\b"), {"src/base/paths.cpp", "src/core/remote.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp"}, "a program looked for by hand: use is_program or program_on_path (paths.hpp)"),
+    # A feature's work on a thread: TaskRunner::job (taskrunner.hpp), which has
+    # the one lock, list and joining for all of them. Besides it: what goes on
+    # for as long as something is open (a server's reader, a ticker, a queue
+    # worked through in order), the program's own start, a window's copy
+    # threads, and the benchmarks.
+    (re.compile(r"\bstd::j?thread\b(?!::)"),
+     {"src/app/" + name for name in (
+         "app.cpp app.hpp appasicflow.cpp appbench.cpp appcontracts.cpp appcore.cpp appdesktop.cpp appdeviceupdate.cpp appdrive.cpp "
+         "appforward.cpp appfpgaresults.cpp appfpgause.cpp apphistory.cpp appkconfig.cpp appmarkdown.cpp appmatlab.cpp apppackets.cpp "
+         "appplots.cpp apppython.cpp apprails.cpp apprtt.cpp appscpi.cpp appsession.cpp appsim.cpp appslurm.cpp appspell.cpp windowmake.cpp").split()},
+     "a thread for a feature's work: use TaskRunner::job (taskrunner.hpp); one that goes on is added here", "src/app/"),
     # What a tab is: Doc::kind and its questions (app.hpp: drawn_over,
     # has_own_text, syntax_wanted, restorable), not a list of the views at
     # each place (lists that each left out a different one).
@@ -87,8 +98,8 @@ def main():
             rel = os.path.relpath(path, top)
             text = open(path, errors="ignore").read()
             code = code_of(text)
-            for pattern, allowed, why in RULES:
-                if rel in allowed:
+            for pattern, allowed, why, *only_in in RULES:
+                if rel in allowed or not rel.startswith(tuple(only_in) or ""):
                     continue
                 for m in pattern.finditer(text if pattern in IN_TEXT else code):
                     line = text.count("\n", 0, m.start()) + 1

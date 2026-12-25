@@ -13,6 +13,8 @@ namespace blit {
 
 struct Board;
 struct ProbeRow;
+struct ProbesFound;
+struct ProbesMatched;
 
 class ProbesFeature {
 public:
@@ -28,12 +30,13 @@ public:
     // nothing is looked for; with null when none was chosen, or the one it
     // needs is not there (said).
     void match(const Board& board, std::function<void(const Board*)> go);
-    void sync();
     void settle();       // (the tests: the listing waited for)
     std::string dump();  // (the tests: the last listing's rows)
 
 private:
     struct ProbeUi;
+    void found(const ProbesFound& f);
+    void matched(const ProbesMatched& m);
     void take(const std::string& root, const ProbeRow& row);
     TaskRunner& tasks_;
     Status& status_;

@@ -8,13 +8,11 @@
 
 #include <atomic>
 #include <mutex>
-#include <thread>
 
 #include "amount.hpp"
 #include "devicelist.hpp"
 #include "fsio.hpp"
 #include "instrument.hpp"
-#include "mainqueue.hpp"
 #include "scopetrace.hpp"
 #include "scpi.hpp"
 #include "timebus.hpp"
@@ -30,20 +28,15 @@ struct OscilloscopeFeature::Job {
     u64 loan = 0;
     std::string note;  // what is said of it while it runs
     std::atomic<bool> stop{false}, quit{false};
-    // The thread's, until it has posted its end:
+    // The worker's, until it has ended:
     ScopeTrace trace;
     std::string path, why;
-    std::thread th;
 };
 
 OscilloscopeFeature::OscilloscopeFeature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, DeviceAccess& devices)
     : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), devices_(devices) {}
 
-OscilloscopeFeature::~OscilloscopeFeature() {
-    if (!job_) return;
-    job_->stop = job_->quit = true;
-    if (job_->th.joinable()) job_->th.join();
-}
+OscilloscopeFeature::~OscilloscopeFeature() = default;
 
 bool OscilloscopeFeature::busy() const { return job_ != nullptr; }
 
@@ -86,7 +79,8 @@ void OscilloscopeFeature::start(const std::string& typed) {
         status_.notify_act(j->note, 0, "Stop", [this, w = std::weak_ptr<Job>(j)] {
             if (const auto x = w.lock(); x && x == job_) stop();
         });
-        j->th = std::thread([this, j, main = tasks_.main_queue().handle()] {
+        tasks_.job([this, j](std::stop_token closing) -> std::function<void()> {
+            const std::stop_callback leave(closing, [&] { j->stop = j->quit = true; });
             const auto run = [&] {
                 std::string idn, bad;
                 if (!j->gate->open()) return j->why = "hardware is not armed for scripts", void();
@@ -99,13 +93,12 @@ void OscilloscopeFeature::start(const std::string& typed) {
                 if (std::string wrong; !fs_write(j->path, scope_vcd(j->trace), &wrong)) j->why = "cannot write " + j->path + ": " + wrong;
             };
             run();
-            main.post([this, j] { ended(j); });
+            return [this, j] { ended(j); };
         });
     });
 }
 
 void OscilloscopeFeature::ended(const std::shared_ptr<Job>& j) {
-    if (j->th.joinable()) j->th.join();
     if (job_ == j) job_.reset();
     devices_.devices().give_back(j->loan, DeviceAfter::kAsWas);
     status_.unnotify(j->note);

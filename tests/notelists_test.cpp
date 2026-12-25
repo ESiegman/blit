@@ -56,6 +56,7 @@ static void test_levels() {
     check("in a quote", list("> - a\n> - b^\n> text", kIn), "> - a\n>   - b^\n>   text");
     check("from a line that goes on", list("- a\n- b\n  mo^re", kIn), "- a\n  - b\n    mo^re");
     check("no list", list("a ^b", kIn), "not here");
+    check("a stray return before its mark", list("- a\n\r- b^", kIn), "not here");
     check("code", list("```\n- a\n- b^\n```", kIn), "not here");
     check("ten and more", list("9. a\n   - x\n   - y\n1. b^\n", kIn), "9. a\n   - x\n   - y\n   - b^\n");
 }
@@ -92,6 +93,7 @@ static void test_enter() {
     check("a quote with no space", list(">a^", kEnter), ">a\n>^");
     check("a quote's end", list("> a\n> ^", kEnter), "> a\n^");
     check("a quote's end, only its sign", list("> a\n>^\nb", kEnter), "> a\n^\nb");
+    check("a quote, from between the two characters its line ends with", list("> a\r^\nb", kEnter), "> a\r\n> ^\r\nb");
     check("a quote in a quote", list("> > a^", kEnter), "> > a\n> > ^");
     check("out of the inner quote", list("> > a\n> > ^", kEnter), "> > a\n> ^");
     check("a callout", list("> [!note] A\n> b^", kEnter), "> [!note] A\n> b\n> ^");

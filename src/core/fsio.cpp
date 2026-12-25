@@ -249,12 +249,12 @@ bool files_there(const std::string& dir, std::initializer_list<std::string_view>
     ::close(p.in);
     process_read_all(p.out, &said, process_now_ms() + 30'000);
     ::close(p.out);
-    if (!said.ends_with(std::string(kEnd) + "\n")) {  // (stopped at the limit: what it found by then)
-        r->kill(p.id, SIGKILL);
+    const bool whole = said.ends_with(std::string(kEnd) + "\n");
+    r->end(p.id, 0, whole ? 1000 : 0);
+    if (!whole) {  // (stopped at the limit: what it found by then)
         said.resize(said.rfind('\n') + 1);
         if (said.empty()) return false;
     }
-    (void)r->wait(p.id, 1000);
     std::vector<std::string> found;
     for (size_t at = 0; at < said.size();) {
         const size_t end = said.find('\n', at);
@@ -624,19 +624,8 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
         ::close(p.in);
         process_read_all(p.out, out, until, stop);
         ::close(p.out);
-        if (!stop.stop_possible()) {
-            const int code = r->wait(p.id, static_cast<int>(std::max<i64>(0, until - process_now_ms())));
-            if (code == -2) r->kill(p.id, SIGKILL);
-            return code == 0;
-        }
-        for (;;) {  // (a little at a time, to see a stop)
-            const int code = r->wait(p.id, 200);
-            if (code != -2) return code == 0;
-            if (stop.stop_requested() || process_now_ms() >= until) {
-                r->kill(p.id, SIGKILL);
-                return false;
-            }
-        }
+        const std::stop_callback off(stop, [&] { r->kill(p.id, SIGKILL); });
+        return r->end(p.id, 0, static_cast<int>(std::max<i64>(0, until - process_now_ms()))) == 0;
     }
     // (One that can be stopped: a process group of its own, which is
     // killed whole, the login shell and what it started.)

@@ -4,6 +4,7 @@
 #include "boardaccess.hpp"
 #include "buildaccess.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 #include "workspace.hpp"
 
 namespace blit {
@@ -12,11 +13,10 @@ struct PackRef;
 
 class PacksFeature {
 public:
-    PacksFeature(Status& status, Workspace& workspace, BuildAccess& build, BoardAccess& board)
-        : status_(status), workspace_(workspace), build_(build), board_(board) {}
+    PacksFeature(Status& status, Workspace& workspace, BuildAccess& build, BoardAccess& board, TaskRunner& tasks)
+        : status_(status), workspace_(workspace), build_(build), board_(board), tasks_(tasks) {}
     void find();
-    void done();
-    bool busy() const;
+    bool busy() const { return busy_; }
 
 private:
     struct PackJob;
@@ -24,11 +24,13 @@ private:
     void list(const std::string& chip);
     std::string index_url() const;
     void take(const PackRef& ref, const std::string& chip, const std::string& root, const std::string& config);
+    void taken(const PackJob& j);
     Status& status_;
     Workspace& workspace_;
     BuildAccess& build_;
     BoardAccess& board_;
-    std::shared_ptr<PackJob> job_;
+    TaskRunner& tasks_;
+    bool busy_ = false;  // (the index or a pack is being fetched)
 };
 
 }  // namespace blit

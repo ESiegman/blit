@@ -12,7 +12,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
-#include <thread>
+#include <stop_token>
 #include <utility>
 #include <vector>
 
@@ -22,7 +22,6 @@
 #include "doc.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
-#include "mainqueue.hpp"
 #include "mpilaunch.hpp"
 #include "mpioutput.hpp"
 #include "mpiwait.hpp"
@@ -45,7 +44,7 @@ std::string read_waits(const std::string& host, const std::string& dir, const st
     const auto sh = [&](const std::string& script) {
         EngineSpec spec;
         spec.host = host, spec.argv = {"/bin/sh", "-c", script};
-        return engine_say(std::move(spec), stop, kMostRecords);
+        return engine_say(std::move(spec), stop, {.most = kMostRecords});
     };
     const EngineSaid said = sh("cd " + sh_word(mpi_records_dir(dir)) + " && cat rank-*");
     std::string why;
@@ -77,7 +76,6 @@ struct MpiFeature::Asked {
 };
 
 struct MpiFeature::Data {
-    std::shared_ptr<bool> here = std::make_shared<bool>(true);  // (gone with the feature: what a thread posts late is dropped)
     bool busy = false, split = false;  // (split: the output is another tab's, taken apart)
     std::optional<Asked> last;
     std::string said;  // (its message in the status bar, gone at its end)
@@ -97,7 +95,7 @@ struct MpiFeature::Data {
         std::vector<std::pair<std::string, bool>> lines;
     };
     std::shared_ptr<Inbox> inbox = std::make_shared<Inbox>();
-    std::jthread thread;
+    std::stop_source job;
 };
 
 MpiFeature::MpiFeature(MpiMapFeature& map, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug)
@@ -157,19 +155,17 @@ void MpiFeature::begin(const Asked& a) {
     d.said = a.record ? "Recording where the MPI ranks wait\xE2\x80\xA6" : std::string();
     if (a.record) status_.notify(d.said);
     show();
-    OnMain on_main = [here = std::weak_ptr<bool>(d.here), main = tasks_.main_queue().handle()](std::move_only_function<void()> go) {
-        main.post([here, go = std::move(go)]() mutable {
-            if (here.lock()) go();
-        });
-    };
-    d.thread = std::jthread([this, a, on_main = std::move(on_main)](const std::stop_token& stop) { work(a, on_main, stop); });
+    d.job = tasks_.telling_job([this, a](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
+        work(a, tell, stop);
+        return {};
+    });
 }
 
-// (On the run's thread.)
-void MpiFeature::work(const Asked& a, const OnMain& on_main, const std::stop_token& stop) {
-    const auto end = [&](const std::string& how, bool failed) { on_main([this, how, failed] { ended(how, failed); }); };
+// (On a worker.)
+void MpiFeature::work(const Asked& a, const TaskRunner::Tell& tell, const std::stop_token& stop) {
+    const auto end = [&](const std::string& how, bool failed) { tell([this, how, failed] { ended(how, failed); }); };
     const auto state = [&](const std::string& s) {
-        on_main([this, s] {
+        tell([this, s] {
             d_->state = s, d_->filled = ~u64{0};
             status_.redraw();
         });
@@ -203,7 +199,7 @@ void MpiFeature::work(const Asked& a, const OnMain& on_main, const std::stop_tok
 
     state(found.launcher ? kRunning : std::string(kRunning) + " (its output cannot be told apart: blit does not know this " + at.launcher + ", " + found.version + ")");
     const u64 from = now_ns();
-    const std::shared_ptr<Data::Inbox> inbox = d_->inbox;  // (another run's is made only once this thread has ended)
+    const std::shared_ptr<Data::Inbox> inbox = d_->inbox;  // (another run's is made only once this one has ended)
     std::mutex mu;
     EngineExit exit;
     const auto take = [this, inbox] {
@@ -224,7 +220,7 @@ void MpiFeature::work(const Asked& a, const OnMain& on_main, const std::stop_tok
                 first = inbox->lines.empty();
                 inbox->lines.emplace_back(line, s == Engine::kErr);
             }
-            if (first) on_main(take);
+            if (first) tell(take);
         },
         [&](const EngineExit& x) {
             const std::lock_guard lock(mu);
@@ -251,7 +247,7 @@ void MpiFeature::work(const Asked& a, const OnMain& on_main, const std::stop_tok
         auto w = std::make_shared<MpiWaits>();
         std::string note;
         const std::string why = read_waits(a.host, a.state, {}, w.get(), &note);
-        on_main([this, w, why, note, command = a.command] {
+        tell([this, w, why, note, command = a.command] {
             if (!why.empty()) return status_.notify("Nothing to show of the ranks' waiting: " + why, 1);
             // (In front where the run was being looked at; else its message leads to it.)
             const bool front = panels_.tab_in_front(d_->tab);
@@ -273,7 +269,7 @@ void MpiFeature::ended(const std::string& how, bool failed) {
 
 void MpiFeature::stop() {
     if (!d_->busy) return status_.notify("No MPI program of blit's is running");
-    d_->thread.request_stop();
+    d_->job.request_stop();
     d_->state = "stopping", d_->filled = ~u64{0};
     status_.redraw();
 }

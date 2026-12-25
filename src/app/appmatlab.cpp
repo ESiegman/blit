@@ -233,8 +233,7 @@ void MatlabFeature::MatlabUi::Far::run(std::shared_ptr<Shared> box) {
         post_wake(Wake::kBuild);
     };
     std::shared_ptr<Remote> c = Remote::get(host);
-    bool up = false;
-    for (int waited = 0; !up && waited < 60'000 && !stop.stop_requested() && c->state() != Remote::kFailed; waited += 200) up = c->wait_ready(200);
+    const bool up = c->wait_ready(60'000, stop);
     if (stop.stop_requested()) return;
     if (!up) return ended(remote_error(remote_prefix(host)));
     const std::string helpers = c->cache() + "/matlab", folder = helpers + "/session-" + std::to_string(::getpid());
@@ -271,9 +270,9 @@ void MatlabFeature::MatlabUi::Far::run(std::shared_ptr<Shared> box) {
         proc = p.id;
     }
     if (stop.stop_requested()) {  // (told to end before it had a number to be ended by)
-        c->kill(p.id, SIGTERM);
         for (const int fd : {p.in, p.out, p.err})
             if (fd >= 0) ::close(fd);
+        c->end(p.id, 1000);
         return;
     }
     {

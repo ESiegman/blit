@@ -334,8 +334,7 @@ bool NoteRunFeature::read_files(Doc& d, Note& n, const std::vector<std::string>&
             status_.redraw();
         };
     };
-    if (!is_remote(folder)) return tasks_.job(std::move(work)), true;
-    if (tasks_.remote_errand(std::move(work))) return true;
+    if (tasks_.job_at(is_remote(folder), std::move(work))) return true;
     --n.reading;
     return false;
 }

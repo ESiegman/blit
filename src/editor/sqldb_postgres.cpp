@@ -158,13 +158,9 @@ Said psql(const std::string& program, const SqlTarget& to, const std::vector<std
     if (p.out >= 0) ::close(p.out);
     if (p.err >= 0) ::close(p.err);
     said.code = process_wait(p.pid, 2000);
-    if (said.code == kProcessRunning) {
-        process_kill(p, SIGKILL);
-        (void)process_wait(p.pid);
-        said.code = kProcessKilled;
-    } else if (told && !said.over) {
-        said.code = kProcessKilled;
-    }
+    const bool lingers = said.code == kProcessRunning;
+    if (lingers) (void)process_end(p, 0);
+    if (lingers || (told && !said.over)) said.code = kProcessKilled;
     return said;
 }
 

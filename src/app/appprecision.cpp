@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <map>
 #include <stop_token>
-#include <thread>
+#include <stop_token>
 #include <utility>
 
 #include "appprecision.hpp"
@@ -16,7 +16,6 @@
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
-#include "mainqueue.hpp"
 #include "precision.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
@@ -47,8 +46,7 @@ struct PrecisionFeature::Asked {
 };
 
 struct PrecisionFeature::Data {
-    std::shared_ptr<bool> here = std::make_shared<bool>(true);  // (gone with the feature: what a thread posts late is dropped)
-    std::jthread thread;
+    std::stop_source check;
     bool busy = false;
     std::string started;  // (its first message: gone from the status bar at the end)
     std::string doing;    // (what the run under way says of itself)
@@ -125,18 +123,13 @@ void PrecisionFeature::begin(const Asked& a, const PrecisionChecker& checker, co
     d.started = "Checking the precision of " + std::string(path_base(a.program)) + " with " + name + " (it runs many times slower than usual)\xE2\x80\xA6";
     status_.notify(d.started);
     std::shared_ptr<PrecisionRun> run = checker.start({valgrind, a.program, a.args});
-    d.thread = std::jthread([this, a, run, name, prefix, here = std::weak_ptr<bool>(d.here), main = tasks_.main_queue().handle()](std::stop_token stop) {
-        const auto on_main = [&](std::move_only_function<void()> work) {
-            main.post([here, work = std::move(work)]() mutable {
-                if (here.lock()) work();
-            });
-        };
+    d.check = tasks_.telling_job([this, a, run, name, prefix](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         std::string why;
         int runs = 0;
         while (!stop.stop_requested()) {
             const std::optional<PrecisionStep> step = run->next();
             if (!step) break;
-            on_main([this, doing = "run " + std::to_string(++runs) + ", " + step->doing] {
+            tell([this, doing = "run " + std::to_string(++runs) + ", " + step->doing] {
                 d_->doing = doing;
                 if (d_->tab && panels_.tab_open(d_->tab)) fill();
             });
@@ -144,13 +137,13 @@ void PrecisionFeature::begin(const Asked& a, const PrecisionChecker& checker, co
             if (!run_step(a.host, a.dir, *step, stop, &out, &why) || !run->take(out, &why)) break;
         }
         if (stop.stop_requested() || !why.empty())
-            return on_main([this, name, why = stop.stop_requested() ? std::string() : why] {
+            return [this, name, why = stop.stop_requested() ? std::string() : why] {
                 d_->busy = false;
                 status_.unnotify(d_->started);
                 if (why.empty()) status_.notify("The precision check was stopped");
                 else status_.notify(name + " could not check the program: " + why, 1);
                 if (d_->tab && panels_.tab_open(d_->tab)) fill();
-            });
+            };
         PrecisionReport r = run->report();
         r.checker = name, r.program = a.program;
         // (Files are looked for in the project, on its machine.)
@@ -181,17 +174,17 @@ void PrecisionFeature::begin(const Asked& a, const PrecisionChecker& checker, co
             for (auto& [line, own] : lines)
                 if (line <= all.size()) own = str_trim(all[line - 1]);
         }
-        on_main([this, r = std::move(r), texts = std::move(texts), root = a.root]() mutable {
+        return [this, r = std::move(r), texts = std::move(texts), root = a.root]() mutable {
             d_->busy = false, d_->root = root, d_->texts = std::move(texts);
             status_.unnotify(d_->started);
             take(std::move(r));
-        });
+        };
     });
 }
 
 void PrecisionFeature::stop() {
     if (!d_->busy) return status_.notify("No precision check is running");
-    d_->thread.request_stop();
+    d_->check.request_stop();
 }
 
 void PrecisionFeature::take(PrecisionReport report) {

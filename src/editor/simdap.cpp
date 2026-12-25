@@ -47,6 +47,7 @@
 #include "hdlexpr.hpp"
 #include "json.hpp"
 #include "process.hpp"
+#include "rpc.hpp"
 #include "shell.hpp"
 #include "simbuild.hpp"
 #include "simdrive.hpp"
@@ -141,7 +142,8 @@ private:
     bool evaluate(const std::string& text, const std::string& scope, std::string* value, std::string* type, i64* ref, int* indexed, std::string* why);
     bool holds(const std::string& condition, bool* yes, std::string* why);
 
-    std::string in_, heard_, log_;
+    FrameReader in_;
+    std::string heard_, log_;
     i64 seq_ = 0;
     SimDebugAsk ask_;
     SimDebugBuild built_;
@@ -169,21 +171,14 @@ private:
 // ---------------------------------------------------------------- the protocol
 
 void Adapter::send(const std::string& body) {
-    const std::string s = "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
-    for (std::string_view left = s; !left.empty();) {
-        const ssize_t k = ::write(1, left.data(), left.size());
-        if (k > 0) left.remove_prefix(static_cast<size_t>(k));
-        else if (k < 0 && errno == EINTR) continue;
-        else return;
-    }
+    (void)write_whole(1, rpc_frame(body));
 }
 
 void Adapter::respond(const json::Value& req, bool ok, const std::string& body, const std::string& message) {
-    send("{\"seq\":" + num(++seq_) + ",\"type\":\"response\",\"request_seq\":" + num(req["seq"].integer()) + ",\"success\":" + (ok ? "true" : "false") + ",\"command\":" + json::quoted(req["command"].str()) +
-         (message.empty() ? std::string() : ",\"message\":" + json::quoted(message)) + (body.empty() ? std::string() : ",\"body\":" + body) + "}");
+    send(dap_response(++seq_, req["seq"].integer(), req["command"].str(), ok, body, message));
 }
 
-void Adapter::event(const char* name, const std::string& body) { send("{\"seq\":" + num(++seq_) + ",\"type\":\"event\",\"event\":\"" + name + "\",\"body\":" + body + "}"); }
+void Adapter::event(const char* name, const std::string& body) { send(dap_event(++seq_, name, body)); }
 
 void Adapter::output(std::string_view text, const char* category) {
     if (!text.empty()) event("output", "{\"category\":\"" + std::string(category) + "\",\"output\":" + json::quoted(text) + "}");
@@ -924,17 +919,9 @@ int Adapter::run() {
                 if (sim_) sim_->quit();
                 return 0;
             }
-            in_.append(b, static_cast<size_t>(k));
-            for (;;) {
-                const size_t head = in_.find("\r\n\r\n"), cl = in_.find("Content-Length:");
-                if (head == std::string::npos) break;
-                const size_t len = cl == std::string::npos || cl > head ? 0 : std::strtoull(in_.c_str() + cl + 15, nullptr, 10);
-                if (in_.size() < head + 4 + len) break;
-                json::Doc doc;
-                const bool ok = doc.parse(in_.substr(head + 4, len));
-                in_.erase(0, head + 4 + len);
-                if (ok) request(doc.root());
-            }
+            in_.feed({b, static_cast<size_t>(k)});
+            for (FrameReader::Got m; (m = in_.next()).kind != FrameReader::Got::kNone;)
+                if (json::Doc doc; m.kind == FrameReader::Got::kMessage && doc.parse(std::string(m.text))) request(doc.root());
         }
         if (making_ != Making::kNo && compiling_.out >= 0 && p.size() > 1 && p[1].fd == compiling_.out && p[1].revents) {
             char b[65536];

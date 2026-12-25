@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
-#include <mutex>
 
 #include <unistd.h>
 
@@ -193,37 +192,17 @@ std::string install_path() {
     return "PATH=\"${PATH:-/usr/bin:/bin}:/usr/sbin:/sbin:/opt/rocm/bin\"; " + sh_path_with_installs();
 }
 
-struct Ran {
-    EngineExit exit;
-    std::string out;  // its output and errors, as they came
-};
-
-Ran run_sh(const std::string& host, const std::string& script, const std::string& input, const std::function<void(std::string_view)>& on_line, std::stop_token stop,
-           u32 timeout_ms) {
-    Ran r;
-    std::mutex mu;
+// (its output and errors, as they came: `out`)
+EngineSaid run_sh(const std::string& host, const std::string& script, const std::string& input, const std::function<void(std::string_view)>& on_line, const std::stop_token& stop,
+                  u32 timeout_ms) {
     EngineSpec spec;
     spec.host = host;
     spec.argv = {"/bin/sh", "-c", script};
     spec.input = input;
     spec.timeout_ms = timeout_ms;
-    auto engine = Engine::run(
-        std::move(spec),
-        [&](std::string_view line, Engine::Stream) {
-            {
-                std::lock_guard lock(mu);
-                r.out.append(line);
-                r.out += '\n';
-            }
-            if (on_line) on_line(line);
-        },
-        [&](const EngineExit& e) {
-            std::lock_guard lock(mu);
-            r.exit = e;
-        });
-    while (!engine->wait(100))
-        if (stop.stop_requested()) engine->cancel();
-    return r;
+    return engine_say(std::move(spec), stop, {.together = true, .heard = [&](std::string_view line, Engine::Stream) {
+        if (on_line) on_line(line);
+    }});
 }
 
 std::string last_lines(const std::string& out, size_t n) {
@@ -346,7 +325,7 @@ bool install_probe(const std::string& host, InstallHost* out, std::string* why) 
     s += "r=$(readlink -f /opt/rocm 2>/dev/null); case $r in */rocm-[0-9]*) echo \"rocm=${r##*/rocm-}\";; esac; ";
     s += "python3 -c 'import ensurepip, venv' >/dev/null 2>&1 && echo pyvenv=1; ";
     s += "echo \"home=$HOME\"; true";
-    const Ran r = run_sh(host, s, "", nullptr, {}, 30'000);
+    const EngineSaid r = run_sh(host, s, "", nullptr, {}, 30'000);
     if (r.exit.code != 0) {
         if (why) *why = !r.exit.error.empty() ? r.exit.error : "cannot ask " + machine_name(host) + " what it installs with" + (r.out.empty() ? "" : ": " + last_lines(r.out, 2));
         return false;
@@ -490,7 +469,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
         s += "( " + all + "[ -n \"$ok\" ] && echo \"" + std::to_string(i) + "|$from|$size\" ); ";
     }
     s += "true";
-    const Ran ran = run_sh(host, s, "", nullptr, {}, 120'000);
+    const EngineSaid ran = run_sh(host, s, "", nullptr, {}, 120'000);
     if (ran.exit.code != 0 && ran.out.empty()) {
         p.why = !ran.exit.error.empty() ? ran.exit.error : "cannot ask " + machine_name(host) + "'s package lists";
         return p;
@@ -570,7 +549,7 @@ std::string install_run(const InstallPlan& p, const InstallHost& h, const std::f
                 input = *password + "\n";
             }
         }
-        const Ran r = run_sh(p.host, script, input, on_line, stop, 0);
+        const EngineSaid r = run_sh(p.host, script, input, on_line, stop, 0);
         volatile char* w = input.data();  // (the password not left lying in memory)
         for (size_t i = 0; i < input.size(); ++i) w[i] = 0;
         if (stop.stop_requested()) return "Stopped";

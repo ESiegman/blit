@@ -13,7 +13,6 @@
 #include <cstring>
 #include <mutex>
 #include <optional>
-#include <thread>
 #include <utility>
 
 #include <SDL3/SDL.h>
@@ -39,17 +38,14 @@
 namespace blit {
 // ---------------------------------------------------------------- saving as root
 
+struct DesktopFeature::SavedAsRoot {
+    u64 doc = 0;
+    std::string path, how, why;  // (how: what it was saved with; why: what went wrong)
+    u64 point = 0;
+};
+
 struct DesktopFeature::Ui {
-    struct Done {
-        u64 doc = 0;
-        std::string path, how, why;  // (how: what it was saved with; why: what went wrong)
-        u64 point = 0;
-        bool ok = false;
-    };
     std::mutex mu;
-    std::vector<Done> done;  // (mu)
-    std::vector<std::jthread> threads;
-    int pending = 0;
     // The system's dialogs' answers (SDL calls back on a thread of its
     // own, or in the event loop): what was chosen, for which.
     struct Answer {
@@ -71,30 +67,16 @@ constexpr const char* kCopyOver = "cat -- \"$1\" > \"$2\"";
 
 struct Ran {
     int code = -1;
-    std::string out;
+    std::string out;  // (and its errors)
 };
 
-Ran run_local(std::vector<std::string> argv, const std::string& input, std::stop_token stop) {
-    Ran r;
-    std::mutex mu;
+Ran run_local(std::vector<std::string> argv, const std::string& input, const std::stop_token& stop) {
     EngineSpec spec;
     spec.argv = std::move(argv);
     spec.input = input;
-    auto engine = Engine::run(
-        std::move(spec),
-        [&](std::string_view line, Engine::Stream) {
-            std::lock_guard lock(mu);
-            r.out.append(line);
-            r.out += '\n';
-        },
-        [&](const EngineExit& e) {
-            std::lock_guard lock(mu);
-            r.code = e.started ? e.code : -1;
-            if (!e.started && !e.error.empty()) r.out += e.error;
-        });
-    while (!engine->wait(100))
-        if (stop.stop_requested()) engine->cancel();
-    return r;
+    EngineSaid said = engine_say(std::move(spec), stop, {.together = true, .heard = {}});
+    if (!said.exit.started) said.out += said.exit.error;
+    return {said.exit.started ? said.exit.code : -1, std::move(said.out)};
 }
 
 std::string last_line(const std::string& out) {
@@ -169,15 +151,9 @@ std::string sudo_copy(const std::string& from, const std::string& to, const std:
 // read it) and that is written over the file, where it is, on a thread, by
 // the system's way of asking for the right to (sudo_copy); the document is
 // saved as it was then once it has been.
-DesktopFeature::DesktopFeature(BufferAccess& docs, Status& status, Workspace& workspace, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+DesktopFeature::DesktopFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
                                SessionAccess& session)
-    : docs_(docs), status_(status), workspace_(workspace), frame_(frame), layout_(layout), input_(input), session_(session) {}
-// (A save still going is stopped and waited for here, on the thread that
-// owns it: were its thread the last to let go of the Ui, the Ui's going
-// would join that thread from itself, and std::terminate.)
-DesktopFeature::~DesktopFeature() {
-    if (ui_) ui_->threads.clear();
-}
+    : docs_(docs), tasks_(tasks), status_(status), workspace_(workspace), frame_(frame), layout_(layout), input_(input), session_(session) {}
 
 DesktopFeature::Ui& DesktopFeature::ui() {
     if (!ui_) ui_ = std::make_shared<Ui>();
@@ -192,7 +168,6 @@ void DesktopFeature::save_sudo() {
     if (is_remote(d.ed.path)) return status_.notify("Save with sudo is for a file on this machine");
     const bool over = std::exchange(d.save_over, false);
     if (!session_.sudo_goes_on(d, over)) return;  // (its file changed on disk: asked about first, as any save does)
-    ui();
     char real[PATH_MAX];
     const std::string path = ::realpath(d.ed.path.c_str(), real) ? std::string(real) : full_path(d.ed.path);
     std::string err, text;
@@ -216,52 +191,35 @@ void DesktopFeature::save_sudo() {
         return status_.notify("Save with sudo: the copy could not be written to " + dir);
     }
     session_.history_before_save(d, over);
-    Ui::Done job;
+    SavedAsRoot job;
     job.doc = d.id;
     job.path = d.ed.path;
     job.point = d.ed.save_point();
-    ++ui_->pending;
+    ++sudo_pending_;
     status_.notify("Saving " + name_of(path) + " as root\xE2\x80\xA6");
-    std::shared_ptr<Ui> keep = ui_;
-    ui_->threads.emplace_back([keep, job, tmp, path](std::stop_token stop) mutable {
-        job.why = sudo_copy(tmp, path, name_of(path), &job.how, stop);
-        job.ok = job.why.empty();
+    tasks_.job([this, job, tmp, path](const std::stop_token& stop) -> std::function<void()> {
+        SavedAsRoot x = job;
+        x.why = sudo_copy(tmp, path, name_of(path), &x.how, stop);
         ::unlink(tmp.c_str());
-        {
-            std::lock_guard lock(keep->mu);
-            keep->done.push_back(std::move(job));
-        }
-        post_wake(Wake::kDesktop);
+        return [this, x = std::move(x)] { sudo_done(x); };
     });
     status_.redraw();
 }
 
-void DesktopFeature::sudo_done() {
-    if (!ui_) return;
-    std::vector<Ui::Done> done;
-    {
-        std::lock_guard lock(ui_->mu);
-        done.swap(ui_->done);
-    }
-    for (Ui::Done& x : done) {
-        --ui_->pending;
-        Doc* d = docs_.find_doc(x.doc);
-        if (!x.ok) {
-            status_.notify("Not saved as root (" + x.how + "): " + x.why, 1);
-            continue;
-        }
-        status_.notify("Saved " + name_of(x.path) + " as root (" + x.how + ")");
-        if (!d || d->ed.path != x.path) continue;
-        d->ed.mark_saved_at(x.point);
-        d->disk_stamp = file_stamp(d->ed.path);
-        d->disk_moved = d->gone = false;
-        session_.saved_as_root(*d);
-    }
-    if (ui_->pending == 0) ui_->threads.clear();  // (each has ended)
+void DesktopFeature::sudo_done(const SavedAsRoot& x) {
+    --sudo_pending_;
     status_.redraw();
+    if (!x.why.empty()) return status_.notify("Not saved as root (" + x.how + "): " + x.why, 1);
+    status_.notify("Saved " + name_of(x.path) + " as root (" + x.how + ")");
+    Doc* const d = docs_.find_doc(x.doc);
+    if (!d || d->ed.path != x.path) return;
+    d->ed.mark_saved_at(x.point);
+    d->disk_stamp = file_stamp(d->ed.path);
+    d->disk_moved = d->gone = false;
+    session_.saved_as_root(*d);
 }
 
-bool DesktopFeature::sudo_busy() const { return ui_ && ui_->pending > 0; }
+bool DesktopFeature::sudo_busy() const { return sudo_pending_ > 0; }
 
 // A save refused for want of permission (the file's, or its folder's, on
 // this machine): saving as root offered.
@@ -509,12 +467,12 @@ std::string DesktopFeature::key_clashes() {
 // front: the setting may have been changed meanwhile), on a thread, as it
 // runs a program on Linux.
 void DesktopFeature::probe() {
-    if (motion_probing_.exchange(true)) return;
-    if (motion_probe_.joinable()) motion_probe_.join();
-    motion_probe_ = std::jthread([this] {
-        const int now = system_reduces_motion();
-        if (system_motion_.exchange(now) != now) post_wake(Wake::kDesktop);
-        motion_probing_ = false;
+    if (std::exchange(motion_probing_, true)) return;
+    tasks_.job([this](const std::stop_token&) -> std::function<void()> {
+        return [this, now = system_reduces_motion()] {
+            motion_probing_ = false;
+            if (std::exchange(system_motion_, now) != now) status_.redraw();
+        };
     });
 }
 

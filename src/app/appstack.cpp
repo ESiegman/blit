@@ -6,9 +6,7 @@
 // / filters by name.
 #include <algorithm>
 #include <memory>
-#include <mutex>
 #include <set>
-#include <thread>
 
 #include "amount.hpp"
 #include "appstack.hpp"
@@ -20,21 +18,14 @@
 #include "stackdepth.hpp"
 #include "strutil.hpp"
 #include "vim.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
 struct StackFeature::StackUi {
-    std::mutex mu;
-    bool done = false;  // (mu: the worker's result is in)
-    std::shared_ptr<StackGraph> got;
-    std::string why;
     // (The stack the linker gave, from the ELF's symbols (0 not found), and
     // whether exceptions stack the FPU's registers too: a hard-float ELF.)
     u64 stack_size = 0;
     bool fpu = false;
-    size_t files_ci = 0, files_su = 0;
-    std::jthread th;
     // The view.
     std::shared_ptr<StackGraph> graph;
     std::string dir;
@@ -47,10 +38,7 @@ struct StackFeature::StackUi {
         std::string path;
     };
     std::vector<Line> lines;
-    bool finished = false;  // (stack_done has taken the worker's result)
-    ~StackUi() {  // (its own thread may hold it last, for a moment: then it is let go)
-        if (th.joinable() && th.get_id() == std::this_thread::get_id()) th.detach();
-    }
+    bool finished = false;  // (it has been read)
 };
 
 namespace {
@@ -99,7 +87,7 @@ void gather(const std::string& dir, int depth, std::vector<std::string>* ci, std
 }  // namespace
 
 void StackFeature::show() {
-    if (ui_ && !ui_->done && ui_->th.joinable()) return status_.notify("The stack depth is being read already");
+    if (busy()) return status_.notify("The stack depth is being read already");
     const BuildTask* c = build_.debug_board_config();
     if (!c) c = build_.run_config();
     const std::string root = workspace_.build_root();
@@ -114,7 +102,7 @@ void StackFeature::show() {
     ui_ = ui;
     ui->dir = dir;
     status_.notify("Reading the stack usage under " + dir + "\xE2\x80\xA6");
-    ui->th = std::jthread([ui, dir, root, elf] {
+    tasks_.job([this, ui, dir, root, elf](std::stop_token) -> std::function<void()> {
         u64 stack_size = 0;
         bool fpu = false;
         if (!elf.empty() && fs_kind(elf) == 1) {
@@ -139,29 +127,20 @@ void StackFeature::show() {
         if (ci.empty() && su.empty() && !is_remote(dir) && files_under(dir, {".o", ".obj"}, 8, 1).empty())
             why = "Nothing is built under " + dir + " yet: build it first (with -fstack-usage, and GCC's -fcallgraph-info=su, it writes each function's frame and calls)";
         else if (ci.empty() && su.empty()) why = "No stack usage files (.su, .ci) under " + dir + ": compile with -fstack-usage (GCC's or clang's) for each function's frame, and GCC's -fcallgraph-info=su (GCC 10 on; clang has none) for the calls between them";
-        std::lock_guard l(ui->mu);
-        ui->got = std::move(g);
-        ui->why = std::move(why);
-        ui->files_ci = ci.size(), ui->files_su = su.size();
-        ui->stack_size = stack_size, ui->fpu = fpu;
-        ui->done = true;
-        post_wake(Wake::kStack);
+        return [this, ui, g, why, files_ci = ci.size(), files_su = su.size(), stack_size, fpu] {
+            ui->graph = g, ui->ci = files_ci, ui->su = files_su;
+            ui->stack_size = stack_size, ui->fpu = fpu;
+            done(why);
+        };
     });
 }
 
-void StackFeature::done() {
-    if (!ui_) return;
+// The stack usage has been read.
+void StackFeature::done(const std::string& why) {
     StackUi& ui = *ui_;
-    {
-        std::lock_guard l(ui.mu);
-        if (!ui.done || !ui.got) return;
-        ui.graph = std::move(ui.got);
-        ui.ci = ui.files_ci, ui.su = ui.files_su;
-    }
-    if (ui.th.joinable()) ui.th.join();
     ui.finished = true;
     status_.unnotify("Reading the stack usage under " + ui.dir + "\xE2\x80\xA6");
-    if (!ui.why.empty()) return status_.notify(ui.why, 1);
+    if (!why.empty()) return status_.notify(why, 1);
     // (The worst entry opened along its worst path.)
     ui.open.clear();
     const std::vector<u32> entries = ui.graph->entries();

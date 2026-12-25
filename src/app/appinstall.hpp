@@ -6,23 +6,26 @@
 #include <memory>
 
 #include "status.hpp"
+#include "taskrunner.hpp"
 
 namespace blit {
 
 class InstallFeature {
 public:
-    explicit InstallFeature(Status& status) : status_(status) {}
+    InstallFeature(Status& status, TaskRunner& tasks) : status_(status), tasks_(tasks) {}
     void sync();                                            // (each turn of the loop: new ones offered)
     void offer(const std::string& key, const std::string& host);
     void list();                                            // the command: every one offered, to choose
-    void done();                                            // (Wake::kInstall: a plan or a run has ended)
     std::string dump();                                     // (tests)
     bool idle() const;                                      // (tests) nothing being asked about or installed
     std::string plan_dump(const std::string& key, const std::string& host);  // (tests) the way there, asked now
 
 private:
     struct InstallUi;
+    void planned(const struct InstallPlan& p, const struct InstallHost& h);  // how it is installed is known: asked first
+    void ran(const InstallPlan& p, const std::string& why, const std::string& log);
     Status& status_;
+    TaskRunner& tasks_;
     std::shared_ptr<InstallUi> install_;
 };
 

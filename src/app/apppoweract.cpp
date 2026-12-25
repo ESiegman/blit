@@ -167,8 +167,7 @@ void PowerActivityFeature::on_worker(std::shared_ptr<Job> job, void (*work)(Job&
             then(job);
         };
     };
-    if (!is_remote(job->root)) return tasks_.job(std::move(run));
-    if (!tasks_.remote_errand(std::move(run))) working_ = false;
+    if (!tasks_.job_at(is_remote(job->root), std::move(run))) working_ = false;
 }
 
 // "Estimate power from activity".

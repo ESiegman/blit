@@ -1,26 +1,19 @@
 #include "dap.hpp"
 
-#include <fcntl.h>
-#include <poll.h>
 #include <signal.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <atomic>
-#include <cerrno>
 #include <charconv>
 #include <chrono>
-#include <cstring>
 #include <deque>
 #include <mutex>
 #include <stop_token>
 #include <thread>
 
-#include "remote.hpp"
-#include "process.hpp"
+#include "childlink.hpp"
 #include "pty.hpp"
-
-extern char** environ;
+#include "rpc.hpp"
 
 namespace blit {
 
@@ -98,40 +91,25 @@ std::string failure(const json::Value& v) {
 // once while the other two finish with it.
 struct Dap::Link {
     std::function<void()> notify;
-    // The adapter: here, a process and its pipes; there, a program the
-    // agent runs (its connection and its number: mu, set by the reader once
-    // it has started).
-    pid_t pid = -1;
-    std::shared_ptr<Remote> conn;
-    RemoteProc proc;
-    int out = -1, err = -1;  // (the reader's)
+    ChildLink child;  // the adapter: a process here, or a program the agent runs there
     // On another machine: where, and what is run there (by the reader).
     std::string remote_dir;
     std::vector<std::string> argv;
-    // Writing, which never waits: what the adapter has not taken yet (and,
-    // until it has started there, all that is sent) waits in `pending`, and
-    // the reader writes it as the adapter takes it (a byte to `wake_w` has
-    // it look). One that stops taking it holds up nothing here.
-    std::mutex write_mu;
-    int in = -1;
-    bool up = false, in_gone = false;
-    std::string pending;
-    int wake_r = -1, wake_w = -1;
     // What it has said, for poll().
     std::mutex mu;
     std::deque<Message> queue;
-    std::string errors;
     std::atomic<bool> ended{false};
     std::atomic<u64> wake_at{0};  // (a steady clock's ns: the client woken then, a request's deadline; 0 none)
     std::function<void(const json::Value&)> serve;  // (an adapter that is part of blit: no process, no reader, none of the rest)
     std::jthread reader;  // (last: it is stopped and joined by end(), never by the Dap)
 
-    bool start_remote(std::stop_token stop);
     void read_loop(std::stop_token stop);
     void take(std::shared_ptr<json::Doc> doc);
-    void send(const std::string& frame);
-    void write_pending();
-    void kill_now(int sig);
+    void took(Message m);
+    void program_wrote(std::string_view text);
+    void heard(std::string_view text);
+    int due();
+    void send(const std::string& body);
     void end(int grace_ms, int ending_ms);
 };
 
@@ -140,10 +118,6 @@ Dap::~Dap() { stop(); }
 bool Dap::start(const std::vector<std::string>& argv, const std::string& dir, std::function<void()> notify, std::string* err, const std::vector<std::string>& env) {
     auto l = std::make_shared<Link>();
     l->notify = std::move(notify);
-    int wake[2];
-    if (!pipe_cloexec(wake)) return *err = "cannot make a pipe", false;
-    for (const int fd : wake) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-    l->wake_r = wake[0], l->wake_w = wake[1];
     std::string host, there;
     if (split_remote(dir, &host, &there)) {
         l->remote_dir = dir;  // (connected to, and started there, on the reader's thread)
@@ -152,71 +126,14 @@ bool Dap::start(const std::vector<std::string>& argv, const std::string& dir, st
         ProcessSpec spec;
         spec.argv = argv;
         spec.cwd = dir;
-        spec.in = spec.out = spec.err = Stdio::kPipe;
         std::vector<std::string> whole;
         if (!env.empty()) whole = merged_env(nullptr, env), spec.env = &whole;
-        Process p;
-        if (std::string why; !process_start(spec, &p, &why)) {
-            ::close(wake[0]), ::close(wake[1]);
-            return *err = "cannot run " + argv[0] + ": " + why, false;
-        }
-        l->pid = p.pid;
-        ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);  // (what it does not take at once waits: send)
-        l->in = p.in, l->out = p.out, l->err = p.err;
-        l->up = true;
+        if (std::string why; !l->child.start(spec, &why)) return *err = "cannot run " + argv[0] + ": " + why, false;
     }
-    ::signal(SIGPIPE, SIG_IGN);
     Link* raw = l.get();  // (alive until end() has joined the reader)
     l->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
     link_ = std::move(l);
     return true;
-}
-
-// On another machine: the connection (waited for, as a worker may, but not
-// once it has failed, nor past a request to stop) and the adapter started
-// there; then what was asked of it meanwhile is sent.
-bool Dap::Link::start_remote(std::stop_token stop) {
-    std::string host, there;
-    split_remote(remote_dir, &host, &there);
-    std::shared_ptr<Remote> c = Remote::get(host);  // (made now if it is not there, or again if it failed a while ago)
-    bool ready = false;
-    for (int waited = 0; !ready && waited < kRemoteWaitMs && !stop.stop_requested() && c->state() != Remote::kFailed; waited += 200) ready = c->wait_ready(200);
-    auto failed = [&](const std::string& why) {
-        std::lock_guard lock(mu);
-        errors += why + "\n";
-        return false;
-    };
-    if (stop.stop_requested()) return false;
-    if (!ready) return failed(remote_error(remote_dir));
-    RemoteProc p;
-    std::string why;
-    if (!c->spawn(argv, there, {}, &p, &why)) return failed("cannot start the debugger there: " + why);
-    {
-        std::lock_guard lock(mu);
-        conn = std::move(c);
-        proc = p;
-    }
-    out = p.out, err = p.err;
-    ::fcntl(p.in, F_SETFL, ::fcntl(p.in, F_GETFL) | O_NONBLOCK);
-    std::lock_guard lock(write_mu);
-    in = p.in;
-    up = true;  // (what was sent meanwhile is written by the reader's loop)
-    return true;
-}
-
-// As much of what waits as the adapter takes now (write_mu held). One that
-// has gone takes nothing more: what waits is dropped.
-void Dap::Link::write_pending() {
-    size_t at = 0;
-    while (at < pending.size() && in >= 0 && !in_gone) {
-        const ssize_t k = ::write(in, pending.data() + at, pending.size() - at);
-        if (k > 0) at += static_cast<size_t>(k);
-        else if (k < 0 && errno == EINTR) continue;
-        else if (k < 0 && would_block(errno)) break;
-        else in_gone = true;
-    }
-    if (in_gone) pending.clear();
-    else pending.erase(0, at);
 }
 
 // A message of the adapter's, for poll().
@@ -230,6 +147,10 @@ void Dap::Link::take(std::shared_ptr<json::Doc> doc) {
     m.success = v["success"].boolean(true);
     m.message = m.success ? std::string(v["message"].str()) : failure(v);
     m.doc = std::move(doc);
+    took(std::move(m));
+}
+
+void Dap::Link::took(Message m) {
     std::lock_guard lock(mu);
     queue.push_back(std::move(m));
 }
@@ -248,175 +169,65 @@ std::function<void(std::string)> Dap::start_local(std::function<void(const json:
     };
 }
 
-// Messages, as they come: a header ("Content-Length: n"), a blank line, n
-// bytes of JSON. (And what it writes as errors, the last of it kept.)
+// Text that is not a message is the program's own (gdb lets the program write
+// where its messages go): it is told as output.
+void Dap::Link::program_wrote(std::string_view text) {
+    auto doc = std::make_shared<json::Doc>();
+    if (doc->parse(dap_event(0, "output", "{\"category\":\"stdout\",\"output\":" + json::quoted(text) + "}"))) take(std::move(doc));
+}
+
+// One message.
+void Dap::Link::heard(std::string_view text) {
+    auto doc = std::make_shared<json::Doc>();
+    if (doc->parse(std::string(text))) return take(std::move(doc));
+    // (Not JSON, an adapter that crashed halfway through one, say: logged;
+    // and where the request it answers can be read, that request has failed,
+    // so that what waits for it is told.)
+    Message m;
+    m.type = "unreadable";
+    m.success = false;
+    m.message = "its answer was not JSON: " + std::string(text.substr(0, 300));
+    if (const size_t q = text.find("\"request_seq\":"); q != std::string_view::npos) {
+        size_t d = q + 14;
+        while (d < text.size() && text[d] == ' ') ++d;
+        std::from_chars(text.data() + d, text.data() + text.size(), m.request_seq);
+        if (m.request_seq > 0) m.type = "response";
+    }
+    if (const size_t c = text.find("\"command\":\""); c != std::string_view::npos) m.name = text.substr(c + 11, text.find('"', c + 11) - (c + 11));
+    took(std::move(m));
+}
+
+// How long until a request's deadline, in ms (-1: none is waited for); one that has come is told of.
+int Dap::Link::due() {
+    u64 at = wake_at.load();
+    if (!at) return -1;
+    if (const u64 now = steady_ns(); now < at) return static_cast<int>((at - now) / 1'000'000) + 1;
+    if (wake_at.compare_exchange_strong(at, 0) && notify) notify();
+    return 0;  // (another may have been set meanwhile)
+}
+
 void Dap::Link::read_loop(std::stop_token stop) {
-    if (!remote_dir.empty() && !start_remote(stop)) {
-        ended = true;
-        if (notify) notify();
-        return;
+    if (remote_dir.empty() || child.start_there(remote_dir, argv, {}, "the debugger", stop)) {
+        FrameReader in;
+        child.read(stop, {.out = [&](std::string_view bytes) {
+            in.feed(bytes);
+            bool any = false;
+            for (FrameReader::Got m; (m = in.next()).kind != FrameReader::Got::kNone; any = true)
+                m.kind == FrameReader::Got::kMessage ? heard(m.text) : program_wrote(m.text);
+            if (any && notify) notify();
+            return true;
+        }, .err = {}, .due = [this] { return due(); }});
+        // What the program wrote last, with no line's end after it, is its
+        // output too once its output has ended (but not a message cut short).
+        if (!stop.stop_requested() && !in.rest().empty()) program_wrote(in.rest());
     }
-    std::string in_text;
-    char buf[65536];
-    bool any = false;
-    // Text that is not a message is the program's own (gdb lets the
-    // program write where its messages go): it is told as output.
-    auto program_wrote = [&](std::string text) {
-        std::string json = "{\"type\":\"event\",\"event\":\"output\",\"body\":{\"category\":\"stdout\",\"output\":";
-        json::quote(json, text);
-        json += "}}";
-        auto doc = std::make_shared<json::Doc>();
-        if (!doc->parse(std::move(json))) return;
-        Message m;
-        m.type = "event";
-        m.name = "output";
-        m.doc = std::move(doc);
-        std::lock_guard lock(mu);
-        queue.push_back(std::move(m));
-        any = true;
-    };
-    // (Its output, its errors, the wake, and its input while something waits
-    // to be written: a descriptor of -1 is not looked at.)
-    pollfd fds[4] = {{out, POLLIN, 0}, {err, POLLIN, 0}, {wake_r, POLLIN, 0}, {-1, POLLOUT, 0}};
-    while (!stop.stop_requested()) {
-        {
-            std::lock_guard lock(write_mu);
-            fds[3].fd = pending.empty() || in_gone ? -1 : in;
-        }
-        const int r = ::poll(fds, 4, 100);
-        if (r < 0 && errno != EINTR) break;
-        if (u64 w = wake_at.load(); w && steady_ns() >= w && wake_at.compare_exchange_strong(w, 0) && notify) notify();  // (a request's deadline)
-        if (r <= 0) continue;
-        if (fds[2].revents)
-            while (::read(wake_r, buf, sizeof buf) > 0) {
-            }
-        if (fds[3].fd >= 0 && fds[3].revents) {
-            std::lock_guard lock(write_mu);
-            write_pending();
-        }
-        if (fds[1].fd >= 0 && fds[1].revents) {
-            const ssize_t k = ::read(err, buf, sizeof buf);
-            if (k <= 0) {
-                fds[1].fd = -1;  // (its errors have ended: its output may not have)
-            } else {
-                std::lock_guard lock(mu);
-                errors.append(buf, static_cast<size_t>(k));
-                if (errors.size() > 4096) errors.erase(0, errors.size() - 4096);
-            }
-        }
-        if (!fds[0].revents) continue;
-        const ssize_t k = ::read(out, buf, sizeof buf);
-        if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)) break;
-        if (k < 0) continue;
-        in_text.append(buf, static_cast<size_t>(k));
-        any = false;
-        for (;;) {
-            const size_t at = in_text.find("Content-Length:");
-            if (at == std::string::npos) {  // (no header yet: whole lines are the program's; what follows the last may be the start of one)
-                if (in_text.find('\n') != std::string::npos) {
-                    size_t cut = in_text.rfind('\n') + 1;
-                    // (The protocol's other headers, Content-Type, before a
-                    // Content-Length still to come: kept for it.)
-                    while (cut > 0) {
-                        const size_t prev = cut >= 2 ? in_text.rfind('\n', cut - 2) : std::string::npos;
-                        const size_t from = prev == std::string::npos ? 0 : prev + 1;
-                        if (!std::string_view(in_text).substr(from, cut - from).starts_with("Content-")) break;
-                        cut = from;
-                    }
-                    if (cut > 0) {
-                        program_wrote(in_text.substr(0, cut));
-                        in_text.erase(0, cut);
-                    }
-                }
-                break;
-            }
-            if (at > 0) {
-                // (The protocol's other headers before it, Content-Type's,
-                // are no one's output: passed over. What is before them is
-                // the program's.)
-                size_t keep = at;
-                while (keep > 0) {
-                    const size_t prev = keep >= 2 ? in_text.rfind('\n', keep - 2) : std::string::npos;
-                    const size_t from = prev == std::string::npos ? 0 : prev + 1;
-                    const std::string_view line = std::string_view(in_text).substr(from, keep - from);
-                    if (!line.starts_with("Content-") || !line.ends_with("\r\n")) break;
-                    keep = from;
-                }
-                if (keep > 0) program_wrote(in_text.substr(0, keep));
-                in_text.erase(0, at);
-                continue;
-            }
-            const size_t head_end = in_text.find("\r\n\r\n");
-            if (head_end == std::string::npos) break;
-            size_t length = 0;
-            size_t num = at + 15;
-            while (num < head_end && in_text[num] == ' ') ++num;
-            std::from_chars(in_text.data() + num, in_text.data() + head_end, length);
-            if (in_text.size() < head_end + 4 + length) break;
-            std::string text = in_text.substr(head_end + 4, length);
-            in_text.erase(0, head_end + 4 + length);
-            auto doc = std::make_shared<json::Doc>();
-            if (std::string copy = text; !doc->parse(std::move(copy))) {
-                // (Not JSON, an adapter that crashed halfway through one, say:
-                // logged; and where the request it answers can be read, that
-                // request has failed, so that what waits for it is told.)
-                Message m;
-                m.type = "unreadable";
-                m.success = false;
-                m.message = "its answer was not JSON: " + text.substr(0, 300);
-                if (const size_t q = text.find("\"request_seq\":"); q != std::string::npos) {
-                    size_t d = q + 14;
-                    while (d < text.size() && text[d] == ' ') ++d;
-                    std::from_chars(text.data() + d, text.data() + text.size(), m.request_seq);
-                    if (m.request_seq > 0) m.type = "response";
-                }
-                if (const size_t c = text.find("\"command\":\""); c != std::string::npos) m.name = text.substr(c + 11, text.find('"', c + 11) - (c + 11));
-                std::lock_guard lock(mu);
-                queue.push_back(std::move(m));
-                any = true;
-                continue;
-            }
-            take(std::move(doc));
-            any = true;
-        }
-        if (any && notify) notify();
-    }
-    // What the program wrote last, with no line's end after it, is its
-    // output too once its output has ended (but not a message cut short).
-    if (!stop.stop_requested() && !in_text.empty() && in_text.find("Content-Length:") == std::string::npos) program_wrote(std::move(in_text));
     ended = true;
     if (notify) notify();
 }
 
 // (On the main thread: what the adapter does not take at once, the reader writes when it does.)
-void Dap::Link::send(const std::string& frame) {
-    std::lock_guard lock(write_mu);
-    if (!up) {  // (not started there yet: sent when it has, unless it never will be)
-        if (!ended) pending += frame;
-        return;
-    }
-    if (in_gone) return;
-    const bool waiting = !pending.empty();
-    pending += frame;
-    if (waiting) return;  // (the reader is writing what waits already: after it)
-    write_pending();
-    if (!pending.empty()) {
-        const char byte = 1;
-        [[maybe_unused]] const ssize_t n = ::write(wake_w, &byte, 1);
-    }
-}
-
-// A signal to the adapter (a call that does not wait).
-void Dap::Link::kill_now(int sig) {
-    pid_t p;
-    std::shared_ptr<Remote> c;
-    u32 id;
-    {
-        std::lock_guard lock(mu);
-        p = pid, c = conn, id = proc.id;
-    }
-    if (p > 0) ::kill(p, sig);
-    if (c && id) c->kill(id, sig);
+void Dap::Link::send(const std::string& body) {
+    if (!ended) child.write(rpc_frame(body));
 }
 
 // Letting go of the adapter (on a thread of its own: each step may wait).
@@ -425,39 +236,15 @@ void Dap::Link::end(int grace_ms, int ending_ms) {
     const bool alive = !ended;
     reader.request_stop();  // (one still connecting stops; one starting the adapter there finishes that first)
     if (reader.joinable()) reader.join();
-    if (alive) kill_now(SIGTERM);
-    {
-        std::lock_guard lock(write_mu);
-        if (in >= 0) ::close(in);
-        in = -1;
-        up = false;
-    }
-    if (out >= 0) ::close(out);
-    if (err >= 0) ::close(err);
-    ::close(wake_r), ::close(wake_w);
-    if (pid > 0) {
-        int st = 0;
-        for (int waited = 0; waited < ending_ms && ::waitpid(pid, &st, WNOHANG) == 0; waited += 10) ::usleep(10'000);
-        if (::waitpid(pid, &st, WNOHANG) == 0) {
-            ::kill(pid, SIGKILL);
-            ::waitpid(pid, &st, 0);
-        }
-    }
-    // The program there is reaped: the connection keeps a record and descriptors for it until it is.
-    if (conn && proc.id && conn->wait(proc.id, 1000) == -2) {
-        conn->kill(proc.id, SIGKILL);
-        conn->wait(proc.id, 3000);
-    }
+    if (alive) child.kill(SIGTERM);
+    child.shut();
+    child.end(0, remote_dir.empty() ? ending_ms : std::max(ending_ms, 1000));
 }
 
 i64 Dap::request(std::string_view command, std::string_view arguments, Done done) {
     const i64 seq = seq_++;
     if (!link_) return seq;
-    std::string json = "{\"seq\":" + std::to_string(seq) + ",\"type\":\"request\",\"command\":";
-    json::quote(json, command);
-    json += ",\"arguments\":";
-    json += arguments;
-    json += "}";
+    std::string json = dap_request(seq, command, arguments);
     if (done) waiting_.emplace_back(seq, std::move(done));
     open_.push_back({seq, std::string(command), steady_ns()});
     wake_for(open_.back());
@@ -468,7 +255,7 @@ i64 Dap::request(std::string_view command, std::string_view arguments, Done done
         if (json::Doc doc; doc.parse(std::move(json))) link->serve(doc.root());
         return seq;
     }
-    link_->send("Content-Length: " + std::to_string(json.size()) + "\r\n\r\n" + json);
+    link_->send(json);
     return seq;
 }
 
@@ -498,13 +285,7 @@ size_t Dap::cancel_open() {
 
 void Dap::respond(const Message& to, bool success, std::string_view body) {
     if (!link_ || link_->serve) return;  // (one that is part of blit asks nothing)
-    std::string json = "{\"seq\":" + std::to_string(seq_++) + ",\"type\":\"response\",\"request_seq\":" + std::to_string(to.seq) + ",\"success\":" +
-                       (success ? "true" : "false") + ",\"command\":";
-    json::quote(json, to.name);
-    json += ",\"body\":";
-    json += body;
-    json += "}";
-    link_->send("Content-Length: " + std::to_string(json.size()) + "\r\n\r\n" + json);
+    link_->send(dap_response(seq_++, to.seq, to.name, success, body));
 }
 
 std::vector<Dap::Message> Dap::poll() {
@@ -553,8 +334,8 @@ void Dap::wake_for(const Open& o) {
     if (!deadline_ns_ || !link_ || !watched(o.command)) return;
     const u64 when = o.sent_ns + deadline_ns_;
     u64 had = link_->wake_at.load();
-    while ((had == 0 || had > when) && !link_->wake_at.compare_exchange_weak(had, when)) {
-    }
+    while (had == 0 || had > when)
+        if (link_->wake_at.compare_exchange_weak(had, when)) return link_->child.wake();
 }
 
 void Dap::deadlines_from_now() {
@@ -582,9 +363,7 @@ bool Dap::overdue(std::string* command, i64* seq) {
 bool Dap::ended() const { return !link_ || link_->ended; }
 
 std::string Dap::errors() const {
-    if (!link_) return {};
-    std::lock_guard lock(link_->mu);
-    return link_->errors;
+    return link_ ? link_->child.errors() : std::string();
 }
 
 std::shared_ptr<const std::atomic<bool>> Dap::stop(int grace_ms, int ending_ms, std::function<void()> after) {
@@ -603,7 +382,7 @@ std::shared_ptr<const std::atomic<bool>> Dap::stop(int grace_ms, int ending_ms, 
     }
     // With no time to end of itself, it is told to at once, from here (a
     // thread just started may not run before blit itself has gone).
-    if (grace_ms <= 0 && !l->ended) l->kill_now(SIGTERM);
+    if (grace_ms <= 0 && !l->ended) l->child.kill(SIGTERM);
     std::thread([l = std::move(l), grace_ms, ending_ms, gone, after = std::move(after)] {
         l->end(grace_ms, ending_ms);
         if (after) after();

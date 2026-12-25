@@ -34,13 +34,10 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
-#include <mutex>
-#include <optional>
 #include <regex>
 #include <set>
 #include <sstream>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
@@ -99,7 +96,6 @@
 #include "uipaint.hpp"
 #include "usb.hpp"
 #include "utf8.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -345,7 +341,7 @@ struct LabSeen {
     bool chip = false;     // a chip flow's settings (asicflow.hpp)
 };
 
-std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const std::vector<std::string>& hosts) {
+std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const std::vector<std::string>& hosts, const std::stop_token& stop) {
     bool* hdl = &seen->hdl;
     bool* hls = &seen->hls;
     std::vector<LabTarget> out;
@@ -356,7 +352,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         std::error_code ec;
         fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
         size_t n = 0;
-        for (; !ec && it != end && n < 20000; it.increment(ec), ++n) {
+        for (; !ec && it != end && n < 20000 && !stop.stop_requested(); it.increment(ec), ++n) {
             const fs::path& p = it->path();
             const std::string name = p.filename().string();
             if (it->is_directory(ec)) {
@@ -370,6 +366,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
             files.push_back(p);
         }
     }
+    if (stop.stop_requested()) return out;  // (blit is closing)
     auto ext = [](const fs::path& p) { return str_lower(p.extension().string()); };
     for (const fs::path& f : files)
         if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl" || e == ".veryl") *hdl = true;  // (an HDL design: its waves, its signals)
@@ -428,7 +425,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         for (const fs::path& dir : look) {
             std::error_code ec;
             fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
-            for (size_t n = 0; !ec && it != end && n < 4000; it.increment(ec), ++n) {
+            for (size_t n = 0; !ec && it != end && n < 4000 && !stop.stop_requested(); it.increment(ec), ++n) {
                 if (it.depth() > 3) it.disable_recursion_pending();
                 if (!it->is_regular_file(ec)) continue;
                 const std::string e = ext(it->path());
@@ -678,27 +675,6 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
 }
 
 
-struct LabShared {
-    std::mutex mu;
-    // (The folder to look through next, with the machines connected, and
-    // whether the one worker that does it is running: a folder changed
-    // again while one is looked through waits its turn, and one changed
-    // past before its turn is never looked through.)
-    std::optional<std::pair<std::string, std::vector<std::string>>> next;
-    bool working = false;
-    bool scanned = false;
-    std::string root;
-    std::vector<LabTarget> targets;
-    bool hdl = false, hls = false;
-    bool hls_run = false;
-    bool chip = false;
-    bool mcu = false;     // another microcontroller's sources: an RP2040's (the Pico SDK), an nRF's, a Cortex-M's (CMSIS)
-    bool matlab = false;  // MATLAB code: .m (not Objective-C), .mlx, .slx
-    bool triton = false;  // Python that uses Triton
-    bool usb_done = false;
-    std::vector<UsbDevice> usb;
-};
-
 // What a target's button does: its words, and the command it runs.
 struct LabAction {
     const char* label;
@@ -864,8 +840,15 @@ struct BinTable {
 
 }  // namespace
 
+// What a folder looked through has.
+struct App::LabFound {
+    std::string root;
+    LabSeen seen;
+    std::vector<LabTarget> targets;
+};
+
 struct App::LabUi {
-    std::shared_ptr<LabShared> shared = std::make_shared<LabShared>();
+    bool looking = false;  // (a folder is being looked through)
     std::string root = "\x01";  // the folder the targets were looked for in
     bool scanning = false, scanned = false;
     bool hdl = false;  // the folder has HDL sources
@@ -873,7 +856,7 @@ struct App::LabUi {
     bool hls_run = false;  // (and one with an HLS tool's schedule)
     bool chip = false;     // the folder has a chip flow's settings
     std::string hls_told;  // the HLS project told clangd cannot read ap_int.h without a .clangd (once)
-    bool mcu = false;     // (LabShared's: another microcontroller's sources)
+    bool mcu = false;     // (LabSeen's: another microcontroller's sources)
     bool matlab = false;  // (and MATLAB code)
     bool triton = false;  // (and Triton's kernels)
     std::vector<LabTarget> targets;
@@ -1024,44 +1007,7 @@ void App::lab_follow() {
         if (!same) u.sel = 0, u.targets.clear(), u.scanned = false, u.built_at = 0, u.built_failed = false, u.failed_errors = 0;  // (another folder: nothing known of it yet, nor built)
         ++u.gen;
         u.scanning = true;
-        std::shared_ptr<LabShared> sh = u.shared;
-        std::vector<std::string> hosts;  // (the machines connected: a GPU target's kernels may run there)
-        for (const std::shared_ptr<Remote>& r : Remote::all())
-            if (r->state() == Remote::kReady) hosts.push_back(r->host());
-        std::lock_guard<std::mutex> g(sh->mu);
-        sh->next.emplace(want, std::move(hosts));
-        if (!std::exchange(sh->working, true))
-            std::thread([sh] {  // (it holds only what it shares with the Targets tab)
-                for (;;) {
-                    std::pair<std::string, std::vector<std::string>> job;
-                    {
-                        std::lock_guard<std::mutex> l(sh->mu);
-                        if (!sh->next) {
-                            sh->working = false;
-                            return;
-                        }
-                        job = std::move(*sh->next);
-                        sh->next.reset();
-                    }
-                    LabSeen seen;
-                    std::vector<LabTarget> t = job.first.empty() ? std::vector<LabTarget>() : lab_scan(job.first, &seen, job.second);
-                    {
-                        std::lock_guard<std::mutex> l(sh->mu);
-                        if (sh->next) continue;  // (another folder wanted since: this one's targets are stale)
-                        sh->hdl = seen.hdl;
-                        sh->mcu = seen.mcu;
-                        sh->matlab = seen.matlab;
-                        sh->triton = seen.triton;
-                        sh->hls = seen.hls;
-                        sh->hls_run = seen.hls_run;
-                        sh->chip = seen.chip;
-                        sh->scanned = true;
-                        sh->root = job.first;
-                        sh->targets = std::move(t);
-                    }
-                    post_wake(Wake::kLab);
-                }
-            }).detach();
+        if (!u.looking) lab_look();  // (else once that one is done: lab_looked)
     }
     const bool live = build_live();
     if (const u64 overs = builds().build_overs(); std::exchange(u.seen_overs, overs) != overs && !live) {  // a run ended (also one too quick to be seen going): when, and how
@@ -1073,77 +1019,86 @@ void App::lab_follow() {
     u.was_live = live;
 }
 
-void App::lab_sync() {
-    lab_ensure();
+// The Targets tab's folder looked through on a worker, one at a time: a
+// folder changed again meanwhile waits its turn, and one changed past before
+// its turn is never looked through.
+void App::lab_look() {
     LabUi& u = *lab_;
-    LabShared& sh = *u.shared;
-    bool changed = false;  // (the USB devices listed again, the same as before: nothing drawn again)
-    {
-        std::lock_guard<std::mutex> g(sh.mu);
-        if (sh.scanned) {
-            changed = true;
-            sh.scanned = false;
-            if (sh.root == u.root) {
-                const std::string was = u.sel < u.targets.size() ? u.targets[u.sel].name : std::string();
-                u.targets = std::move(sh.targets);
-                u.hdl = sh.hdl;
-                u.mcu = sh.mcu;
-                u.matlab = sh.matlab;
-                u.triton = sh.triton;
-                u.hls = sh.hls;
-                u.hls_run = sh.hls_run;
-                u.chip = sh.chip;
-                // (An HLS project with no .clangd: clangd finds no ap_int.h and
-                // marks every HLS type an error. Offered once a folder.)
-                if (u.hls && u.hls_told != u.root && !is_remote(u.root) && fs_kind(u.root + "/.clangd") == 0) {
-                    u.hls_told = u.root;
-                    notify_act("clangd cannot find Vitis HLS's headers (ap_int.h) here: a .clangd points it at them", 0, "Write .clangd", [this] { hls().clangd(); });
-                }
-                // This machine is always one, if the project builds nothing for it yet.
-                if (std::ranges::none_of(u.targets, [](const LabTarget& t) { return t.kind == LabTarget::kHost; })) {
-                    LabTarget t;
-                    t.kind = LabTarget::kHost;
-                    std::string dir = u.root;
-                    while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
-                    t.name = u.root.empty() ? std::string("No project") : dir.substr(dir.find_last_of('/') + 1);
-                    t.sub = kThisMachine;
-                    u.targets.insert(u.targets.begin(), std::move(t));
-                }
-                // The machines it runs on: those named in the settings, and those connected.
-                std::vector<std::string> hosts;
-                for (const auto& [name, h] : cfg_.remote_hosts) hosts.push_back(name);
-                for (const std::shared_ptr<Remote>& r : Remote::all())
-                    if (std::ranges::find(hosts, r->host()) == hosts.end()) hosts.push_back(r->host());
-                for (const std::string& h : hosts) {
-                    LabTarget t;
-                    t.kind = LabTarget::kRemote;
-                    t.name = h;
-                    t.host = h;
-                    t.sub = "ssh \xC2\xB7 remote machine";
-                    u.targets.push_back(std::move(t));
-                }
-                u.scanning = false;
-                u.scanned = true;
-                u.sel = 0;
-                u.board_looked = false;
-                for (size_t i = 0; i < u.targets.size(); ++i)
-                    if (u.targets[i].name == was) u.sel = i, u.board_looked = true;
-            }
-        }
-        if (sh.usb_done) {
-            sh.usb_done = false;
-            const auto same = [](const UsbDevice& a, const UsbDevice& b) {
-                return a.vid == b.vid && a.pid == b.pid && a.cls == b.cls && a.location == b.location && a.serial == b.serial && a.product == b.product &&
-                       a.manufacturer == b.manufacturer && a.interfaces == b.interfaces &&
-                       std::ranges::equal(a.ports, b.ports, [](const UsbPort& x, const UsbPort& y) { return x.path == y.path && x.iface == y.iface && x.name == y.name; });
-            };
-            if (!u.usb_known || !std::ranges::equal(u.usb, sh.usb, same)) changed = true;
-            u.usb = std::move(sh.usb);
-            u.usb_known = true;
-            u.usb_busy = false;
-        }
+    u.looking = true;
+    std::vector<std::string> hosts;  // (the machines connected: a GPU target's kernels may run there)
+    for (const std::shared_ptr<Remote>& r : Remote::all())
+        if (r->state() == Remote::kReady) hosts.push_back(r->host());
+    cpp_job([root = u.root, hosts = std::move(hosts)](const std::stop_token& stop) -> std::function<void(App&)> {
+        const auto found = std::make_shared<LabFound>();
+        found->root = root;
+        if (!root.empty()) found->targets = lab_scan(root, &found->seen, hosts, stop);
+        return [found](App& app) { app.lab_looked(*found); };
+    });
+}
+
+void App::lab_looked(LabFound& found) {
+    LabUi& u = *lab_;
+    u.looking = false;
+    if (found.root != u.root) return lab_look();  // (another folder wanted since: this one's targets are stale)
+    const std::string was = u.sel < u.targets.size() ? u.targets[u.sel].name : std::string();
+    u.targets = std::move(found.targets);
+    u.hdl = found.seen.hdl;
+    u.mcu = found.seen.mcu;
+    u.matlab = found.seen.matlab;
+    u.triton = found.seen.triton;
+    u.hls = found.seen.hls;
+    u.hls_run = found.seen.hls_run;
+    u.chip = found.seen.chip;
+    // (An HLS project with no .clangd: clangd finds no ap_int.h and
+    // marks every HLS type an error. Offered once a folder.)
+    if (u.hls && u.hls_told != u.root && !is_remote(u.root) && fs_kind(u.root + "/.clangd") == 0) {
+        u.hls_told = u.root;
+        notify_act("clangd cannot find Vitis HLS's headers (ap_int.h) here: a .clangd points it at them", 0, "Write .clangd", [this] { hls().clangd(); });
     }
-    if (!changed) return;
+    // This machine is always one, if the project builds nothing for it yet.
+    if (std::ranges::none_of(u.targets, [](const LabTarget& t) { return t.kind == LabTarget::kHost; })) {
+        LabTarget t;
+        t.kind = LabTarget::kHost;
+        std::string dir = u.root;
+        while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
+        t.name = u.root.empty() ? std::string("No project") : dir.substr(dir.find_last_of('/') + 1);
+        t.sub = kThisMachine;
+        u.targets.insert(u.targets.begin(), std::move(t));
+    }
+    // The machines it runs on: those named in the settings, and those connected.
+    std::vector<std::string> hosts;
+    for (const auto& [name, h] : cfg_.remote_hosts) hosts.push_back(name);
+    for (const std::shared_ptr<Remote>& r : Remote::all())
+        if (std::ranges::find(hosts, r->host()) == hosts.end()) hosts.push_back(r->host());
+    for (const std::string& h : hosts) {
+        LabTarget t;
+        t.kind = LabTarget::kRemote;
+        t.name = h;
+        t.host = h;
+        t.sub = "ssh \xC2\xB7 remote machine";
+        u.targets.push_back(std::move(t));
+    }
+    u.scanning = false;
+    u.scanned = true;
+    u.sel = 0;
+    u.board_looked = false;
+    for (size_t i = 0; i < u.targets.size(); ++i)
+        if (u.targets[i].name == was) u.sel = i, u.board_looked = true;
+    ++u.gen;
+    dirty_ = true;
+}
+
+// The USB devices, as just listed: nothing is drawn again for the same as before.
+void App::lab_usb(std::vector<UsbDevice> found) {
+    LabUi& u = *lab_;
+    u.usb_busy = false;
+    const auto same = [](const UsbDevice& a, const UsbDevice& b) {
+        return a.vid == b.vid && a.pid == b.pid && a.cls == b.cls && a.location == b.location && a.serial == b.serial && a.product == b.product &&
+               a.manufacturer == b.manufacturer && a.interfaces == b.interfaces &&
+               std::ranges::equal(a.ports, b.ports, [](const UsbPort& x, const UsbPort& y) { return x.path == y.path && x.iface == y.iface && x.name == y.name; });
+    };
+    if (std::exchange(u.usb_known, true) && std::ranges::equal(u.usb, found, same)) return;
+    u.usb = std::move(found);
     ++u.gen;
     dirty_ = true;
 }
@@ -1215,16 +1170,9 @@ void App::lab_tick() {
     if (lab_watch_usb() && !u.usb_busy && on_screen() && now >= u.usb_ns + 5'000'000'000ull) {
         u.usb_busy = true;
         u.usb_ns = now;
-        std::shared_ptr<LabShared> sh = u.shared;
-        std::thread([sh] {
-            std::vector<UsbDevice> d = usb_list();
-            {
-                std::lock_guard<std::mutex> g(sh->mu);
-                sh->usb = std::move(d);
-                sh->usb_done = true;
-            }
-            post_wake(Wake::kLab);
-        }).detach();
+        cpp_job([](const std::stop_token&) -> std::function<void(App&)> {
+            return [found = usb_list()](App& app) mutable { app.lab_usb(std::move(found)); };
+        });
     }
     // The symbol at the cursor: the language servers asked about it once it
     // has rested there (on a channel of their own: the mouse's hover and F12

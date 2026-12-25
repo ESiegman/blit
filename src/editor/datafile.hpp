@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "engine.hpp"
 #include "table.hpp"
 
 namespace blit {
@@ -118,13 +119,7 @@ bool engine_member(DataKind kind, const std::string& host, const std::string& th
 bool engine_member_npy(const std::string& host, const std::string& there, const std::string& python, const std::string& member, const std::string& out_there, std::stop_token stop,
                        std::string* why, std::string* made = nullptr);
 
-// A program run to its end on `host`, its output and errors kept (the
-// workers' way of asking an engine); false with *why if it could not start
-// or was stopped. *code its exit status.
-[[nodiscard]] bool engine_capture(const std::string& host, std::vector<std::string> argv, const std::string& input, u32 timeout_ms, std::stop_token stop, std::string* out, std::string* err,
-                    int* code, std::string* why);
-
-// The same for a script of Python: false, and why, naming the module it said
+// A script of Python run to its end on `host` (engine_capture): false, and why, naming the module it said
 // was missing ("blit-missing NAME" in its errors, exit 3) or what it said
 // itself ("blit-why ..."); `what`: the files it is for ("HDF5 files").
 [[nodiscard]] bool engine_python(const std::string& host, const std::string& python, const char* script, std::vector<std::string> args, std::stop_token stop, std::string* out,

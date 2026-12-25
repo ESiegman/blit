@@ -366,6 +366,8 @@ struct RecordLayout;
 struct Remark;
 class StackGraph;
 struct Netlist;  // netlist.hpp
+struct UsbDevice;    // probes.hpp
+struct VcpkgPort;    // libraries.hpp
 struct HdlModule;
 struct HdlPlace;
 struct PinnedCell;
@@ -1811,7 +1813,9 @@ private:
     void project_edit(const std::string& typed = {});
     void project_set(const std::string& key, const std::string& value);
     bool project_create();  // (made on a thread: project_created takes it)
-    void project_created();
+    struct ProjectMade;
+    void project_created(const ProjectMade& made);
+    void pypi_listed(std::vector<VcpkgPort> got, std::string why);
     void project_wait();    // (for the tests: until what the form waits for has come)
     std::string project_dump();
     std::string project_note();   // the chosen row's note as drawn under it (for the tests)
@@ -1822,7 +1826,7 @@ private:
     void project_facts();  // what the machine the project goes on has (vcpkg, ROCm, GPUs, uv, pkg-config), looked for on a thread
     void project_facts_wait();  // (for the tests)
     void project_facts_apply();
-    void start_sync();  // a thread of the start screen has found something, or made the project (user event 19)
+    void start_sync();  // what the start screen shows has been found (Wake::kStart)
     void project_libraries(const std::string& typed = {});
     void recent_add(const std::string& path, bool dir);
 
@@ -2925,7 +2929,10 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lab_ensure();
     void lab_rescan();
     void lab_follow();
-    void lab_sync();
+    struct LabFound;
+    void lab_look();
+    void lab_looked(LabFound& found);
+    void lab_usb(std::vector<UsbDevice> found);
     bool lab_can_ask();
     int lab_wait_ms();
     void lab_tick();
@@ -3445,14 +3452,15 @@ private:
     // be done with what it read (on the main thread, Wake::kCpp).
     struct CppWork;
     std::shared_ptr<CppWork> cpp_;
-    void cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job);
+    std::stop_source cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job);
+    using CppTell = std::function<void(std::function<void(App&)>)>;  // (TaskRunner::telling_job)
+    std::stop_source cpp_job_telling(std::function<std::function<void(App&)>(std::stop_token, const CppTell&)> job);
     void cpp_take();
     bool cpp_busy() const;
     // A C or C++ source clangd has without a compile command for it: said
     // once (appsource.cpp).
     void cdb_check(const std::string& path);
     void cdb_forget();
-    void cdb_done();  // (Wake::kCdb)
     struct CdbUi;
     std::shared_ptr<CdbUi> cdb_;
     u64 remote_gen_ = 0;      // counts up whenever a connection or a file on its way has news

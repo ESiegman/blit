@@ -120,8 +120,7 @@ void PictureLinkFeature::put(std::string bytes, const std::string& file, u64 at,
         }
         return [this, doc, rev, at, to, name, why] { link(doc, rev, at, to, name, picture_link(name), why); };
     };
-    if (!is_remote(path)) return tasks_.job(std::move(work));
-    if (!tasks_.remote_errand(std::move(work))) --under_way_;
+    if (!tasks_.job_at(is_remote(path), std::move(work))) --under_way_;
 }
 
 // In a note: a picture into the folder's attachments (one in the notes

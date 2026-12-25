@@ -11,6 +11,8 @@
 #include "bundle.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "process.hpp"
+#include "rpc.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -59,15 +61,11 @@ void BundleSession::read_program() {
 }
 
 std::string BundleSession::respond(const json::Value& req, bool ok, const std::string& body, const std::string& why) {
-    std::string j = "{\"seq\":" + std::to_string(seq_++) + ",\"type\":\"response\",\"request_seq\":" + std::to_string(req["seq"].integer()) + ",\"success\":" + (ok ? "true" : "false") +
-                    ",\"command\":" + json::quoted(req["command"].str());
-    if (!why.empty()) j += ",\"message\":" + json::quoted(why);
-    if (!body.empty()) j += ",\"body\":" + body;
-    return j + "}";
+    return dap_response(seq_++, req["seq"].integer(), req["command"].str(), ok, body, why);
 }
 
 std::string BundleSession::event(const std::string& name, const std::string& body) {
-    return "{\"seq\":" + std::to_string(seq_++) + ",\"type\":\"event\",\"event\":" + json::quoted(name) + ",\"body\":" + body + "}";
+    return dap_event(seq_++, name, body);
 }
 
 const StopFrame* BundleSession::frame(i64 id) const { return id >= 1 && id <= static_cast<i64>(frames_.size()) ? frames_[static_cast<size_t>(id - 1)] : nullptr; }
@@ -278,30 +276,18 @@ int bundle_dap_main(const char* folder) {
     Bundle b;
     if (fs_read(std::string(folder) + "/" + kBundleManifest, &text, 16u << 20) && bundle_parse(text, &b) && !b.program.empty()) (void)fs_read(std::string(folder) + "/" + b.program, &program, 1u << 30);
     BundleSession s(std::move(r), folder, std::move(program));
-    std::string in;
+    FrameReader in;
     while (!s.over()) {
         char buf[65536];
         const ssize_t k = ::read(0, buf, sizeof buf);
         if (k < 0 && errno == EINTR) continue;
         if (k <= 0) break;
-        in.append(buf, static_cast<size_t>(k));
-        for (size_t head = in.find("\r\n\r\n"); head != std::string::npos; head = in.find("\r\n\r\n")) {
-            const size_t cl = in.find("Content-Length:");
-            const size_t len = cl < head ? std::strtoull(in.c_str() + cl + 15, nullptr, 10) : 0;
-            if (in.size() < head + 4 + len) break;
+        in.feed({buf, static_cast<size_t>(k)});
+        for (FrameReader::Got m; (m = in.next()).kind != FrameReader::Got::kNone;) {
             json::Doc doc;
-            const bool ok = doc.parse(in.substr(head + 4, len));
-            in.erase(0, head + 4 + len);
-            if (!ok) continue;
-            for (const std::string& m : s.request(doc.root())) {
-                const std::string out = "Content-Length: " + std::to_string(m.size()) + "\r\n\r\n" + m;
-                for (size_t at = 0; at < out.size();) {
-                    const ssize_t n = ::write(1, out.data() + at, out.size() - at);
-                    if (n < 0 && errno == EINTR) continue;
-                    if (n <= 0) return 0;
-                    at += static_cast<size_t>(n);
-                }
-            }
+            if (m.kind != FrameReader::Got::kMessage || !doc.parse(std::string(m.text))) continue;
+            for (const std::string& answer : s.request(doc.root()))
+                if (!write_whole(1, rpc_frame(answer))) return 0;
         }
     }
     return 0;

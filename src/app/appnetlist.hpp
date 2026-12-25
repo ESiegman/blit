@@ -8,13 +8,16 @@
 // parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 
 #include "bufferaccess.hpp"
 #include "hdlaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 #include "viewaccess.hpp"
 #include "workspace.hpp"
 
@@ -26,16 +29,14 @@ struct NetCell;
 
 class NetlistFeature {
 public:
-    NetlistFeature(FpgaResultsFeature& runs, BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools, ViewAccess& views)
-        : runs_(runs), docs_(docs), panels_(panels), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), views_(views) {}
-    ~NetlistFeature();
+    NetlistFeature(FpgaResultsFeature& runs, BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools, ViewAccess& views)
+        : runs_(runs), docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), views_(views) {}
     NetlistFeature(const NetlistFeature&) = delete;
     NetlistFeature& operator=(const NetlistFeature&) = delete;
 
     void show();                   // the front file's netlist, else the project's newest, or the design open in Vivado
     void from_vivado();            // "Read the schematic from Vivado": the design open there, else the project's newest checkpoint
     void show_path(size_t which);  // one of the Timing tab's paths, its cells alone
-    void done();                   // (Wake::kNetlist: one read, or a part of it drawn)
     void sync();                   // each frame: painted again for a new theme or font, read again after a build
     bool key(const SDL_KeyboardEvent& k);
     bool click(Doc& d, float px, float py);  // (window pixels) on its picture: the cell there chosen
@@ -45,8 +46,11 @@ public:
 
 private:
     struct Ui;
+    struct Made;  // (what a worker read, or painted)
     struct View;
     Ui& ui();
+    std::stop_source make(std::function<Made(const std::stop_token&)> work);
+    void took(Made& r);
     void ask_vivado(const std::string& checkpoint, bool only);
     void read(const std::string& file, const std::string& dir);
     void open(View v);           // shown, what was before it kept for Backspace
@@ -66,6 +70,7 @@ private:
     FpgaResultsFeature& runs_;
     BufferAccess& docs_;
     PanelHost& panels_;
+    TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
     HdlAccess& hdl_tools_;

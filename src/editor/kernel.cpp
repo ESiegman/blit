@@ -1,9 +1,6 @@
 #include "kernel.hpp"
 
-#include <fcntl.h>
-#include <poll.h>
 #include <signal.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -27,6 +24,7 @@
 
 #include "build.hpp"
 #include "celltalk.hpp"
+#include "childlink.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "kerneldata.hpp"
@@ -125,12 +123,9 @@ constexpr const char* kChoose =
 struct Kernel::Link {
     std::function<void()> notify;
     // Here: its process (the leader of a group of its own: uv, the Python
-    // it runs, and what the cells start, end together). There: the
-    // program the agent runs (mu, set by the reader once it has started).
-    pid_t pid = -1;
-    std::shared_ptr<Remote> conn;
-    RemoteProc proc;
-    int out = -1, err = -1;  // (the reader's)
+    // it runs, and what the cells start, end together). There: the program
+    // the agent runs. Or a socket to its keeper here.
+    ChildLink child;
     std::string remote_dir, notebook_dir;  // (on another machine: where it runs, and the notebook's folder there)
     std::string python;                    // (and the Python it runs with there: "", chosen there)
     std::string exports;                   // (the project's environment, as export lines)
@@ -154,11 +149,11 @@ struct Kernel::Link {
         std::function<void(Out& o)> make;  // (a shell's: made as it is sent, numbered in that order)
     };
     std::mutex write_mu;
-    int in = -1;
     bool up = false;
     std::deque<Out> pending, unanswered;
     std::vector<Waiting> waits;  // (as waiting() was last given them)
     u32 waits_columns = 0;
+    bool busies = false;  // (its connection is told of each cell, which counts as work there: a kernel that ends with blit)
     // The reader's: the last record had, what the file has, whether that
     // is all there was, and the events till then; the cells it ran alone.
     u64 last_seq = 0, saved_seq = 0;
@@ -171,7 +166,6 @@ struct Kernel::Link {
     // What it has said, for poll().
     mutable std::mutex mu;
     std::deque<Event> queue;
-    std::string errors;  // (the last of what it wrote as errors before it caught its own)
     std::atomic<i64> helper_pid{-1};  // (as it says)
     // Questions asked by asker(): their answers, by id, as they come.
     std::mutex ask_mu;
@@ -199,9 +193,7 @@ struct Kernel::Link {
     void went_live();
     bool open(std::stop_token stop);
     void read(std::stop_token stop);
-    bool pump_lost();
     void shut();
-    void write_all(std::string_view s);
     void send(Out o);
     void write(Out& o);
     void say(u8 type, KeepFields f);
@@ -254,21 +246,15 @@ bool Kernel::Link::start_here(std::string* why) {
     ProcessSpec spec;
     spec.argv = what.argv;
     spec.cwd = what.cwd;
-    spec.in = spec.out = spec.err = Stdio::kPipe;
     (talk ? spec.session : spec.group) = true;
-    Process p;
-    if (!process_start(spec, &p, why)) return false;
-    pid = p.pid;
-    out = p.out, err = p.err;
+    if (!child.start(std::move(spec), why)) return false;
     std::lock_guard lock(write_mu);
-    in = p.in;
     up = true;
     for (Out& o : std::exchange(pending, {})) write(o);
     return true;
 }
 
 void Kernel::begin(std::shared_ptr<Link> l) {
-    ::signal(SIGPIPE, SIG_IGN);
     // (By chance: a blit started within the second another was killed must not have its numbers. Below 2^48, where asker()'s are.)
     l->base = static_cast<u64>((std::random_device{}() & 0x7FFFFFFu) | 1u) << 20;
     l->ask_ids += l->base;
@@ -321,18 +307,14 @@ void Kernel::rejoin(const KernelKept& k, const std::string& dir, std::function<v
 // once it has failed, nor past a request to stop), the helper written to
 // blit's cache there, and started; then the cells asked for meanwhile are sent.
 bool Kernel::Link::start_remote(std::stop_token stop) {
-    std::string host, there;
-    split_remote(remote_dir, &host, &there);
-    std::shared_ptr<Remote> c = Remote::get(host);
-    bool ready = false;
-    for (int waited = 0; !ready && waited < kRemoteWaitMs && !stop.stop_requested() && c->state() != Remote::kFailed; waited += 200) ready = c->wait_ready(200);
+    std::string there;
+    const std::shared_ptr<Remote> c = remote_for(remote_dir, &there, kRemoteWaitMs, stop);
     auto failed = [&](const std::string& why) {
-        std::lock_guard lock(mu);
-        errors += why + "\n";
+        child.add_error(why + "\n");
         return false;
     };
     if (stop.stop_requested()) return false;
-    if (!ready) return failed(remote_error(remote_dir));
+    if (!c) return failed(remote_error(remote_dir));
     const std::string cache = c->cache(), helper = cache + "/" + helper_name();
     std::string why;
     RemoteStat st;
@@ -357,27 +339,21 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
     if (!what.keep) p.done = what.done;
     const bool can = !no_keeper && c->agent_level() >= kKeepLevel && !remote_system(remote_dir).starts_with("Windows");
     if (can) {  // (a pump of the agent's to its keeper, which is not under the host's wrapper as the kernel is)
-        const std::vector<std::string> under = Remote::host_settings(host).wrap;
+        const std::vector<std::string> under = Remote::host_settings(c->host()).wrap;
         what.argv.insert(what.argv.begin(), under.begin(), under.end());
         p.errors = false;
-        if (!c->spawn({c->agent_path(), "--kernel"}, {}, {}, &p, &why)) return failed("cannot start the kernel's keeper there: " + why);
+        if (!child.start(c, {c->agent_path(), "--kernel"}, {}, p, &why)) return failed("cannot start the kernel's keeper there: " + why);
     } else if (rejoined) {
         return failed("blit's agent there cannot join it");
-    } else if (!c->spawn(what.argv, there, {}, &p, &why)) {
+    } else if (!child.start(c, what.argv, there, p, &why)) {
         return failed(std::string(talk ? "cannot start it there: " : "cannot start the kernel there: ") + why);
     }
-    {
-        std::lock_guard lock(mu);
-        conn = std::move(c);
-        proc = p;
-    }
-    out = p.out, err = p.err;
+    busies = !p.done.empty();
     std::lock_guard lock(write_mu);
-    in = p.in;
     keeper = can;
     if (can) {
         if (rejoined) say(kKeepJoin, {{"id", id}, {"wait", "4000"}, {"after", std::to_string(last_seq)}});
-        else write_all(keep_message(kKeepStart, kernel_keep_pack(what, {}, {})));
+        else child.write(keep_message(kKeepStart, kernel_keep_pack(what, {}, {})));
         return true;
     }
     up = true;
@@ -389,22 +365,20 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
 bool Kernel::Link::open(std::stop_token stop) {
     live = told_end = told_no = false;
     if (!remote_dir.empty()) return start_remote(stop);
-    if (out >= 0) return true;  // (on its pipes: start_here)
+    if (child.open()) return true;  // (on its pipes: start_here)
     std::string why = "it has ended";
     const int fd = rejoined    ? kernel_keep_reach(id)
                    : no_keeper ? -1
                                : kernel_keep_start(keeper_program(), what, start_keeper, &id, &why);
     if (fd >= 0) {
-        out = fd;
+        child.join(fd);
         std::lock_guard lock(write_mu);
-        in = fd;
         keeper = true;
         say(kKeepJoin, {{"wait", "1500"}});
         return true;
     }
     if (!rejoined && start_here(&why)) return true;
-    std::lock_guard lock(mu);
-    errors += why + "\n";
+    child.add_error(why + "\n");
     return false;
 }
 
@@ -425,10 +399,7 @@ void Kernel::Link::talk_heard(std::string_view bytes) {
                 e.kind = Event::kReady;
                 e.text = s.text + "\n";
                 helper_pid = s.pid;
-                {
-                    std::lock_guard lock(mu);
-                    errors.clear();  // (what a shell grumbles when it has no terminal)
-                }
+                child.set_errors({});  // (what a shell grumbles when it has no terminal)
                 break;
             case CellTalk::Said::kStart: e.kind = Event::kStart, e.count = static_cast<i64>(s.cell); break;
             case CellTalk::Said::kText:
@@ -625,8 +596,7 @@ void Kernel::Link::message(u8 type, std::string_view body) {
         }
         case kKeepNo: {
             told_no = true;
-            std::lock_guard lock(mu);
-            errors = keep_field(keep_unpack(body), "why") + "\n";
+            child.set_errors(keep_field(keep_unpack(body), "why") + "\n");
             break;
         }
         case kKeepNow: went_live(); break;
@@ -647,12 +617,7 @@ void Kernel::Link::message(u8 type, std::string_view body) {
                 if (talk) return talk_heard(bytes);
                 return heard(bytes.substr(0, bytes.size() - bytes.ends_with('\n')));
             }
-            if (body[0] == kRecordErr) {
-                std::lock_guard lock(mu);
-                errors += bytes;
-                if (errors.size() > 4096) errors.erase(0, errors.size() - 4096);
-                break;
-            }
+            if (body[0] == kRecordErr) return child.add_error(bytes);
             Event e;
             if (body[0] == kRecordCost) {
                 e.kind = Event::kCost;
@@ -747,23 +712,21 @@ void Kernel::Link::read_loop(std::stop_token stop) {
         }
         if (stop.stop_requested() || stopping || told_end) break;
         if (!keeper) {
-            lost = pump_lost();
+            lost = !stopping && child.lost();
             break;
         }
         was_there = was_there || live;
         if (told_no && !rejoined) {  // (no keeper there: a kernel as they were without)
-            {
-                std::lock_guard lock(mu);
-                errors.clear();
-            }
+            child.set_errors({});
             no_keeper = true;
             shut();
+            child.end(500, 500);  // (what asked for one)
             keeper = false;
             continue;
         }
         lost = !remote_dir.empty() && was_there;
         if (remote_dir.empty() || told_no) break;
-        if (!pump_lost()) break;
+        if (stopping || !child.lost()) break;
         {
             std::lock_guard lock(write_mu);
             up = false;
@@ -783,33 +746,17 @@ void Kernel::Link::read_loop(std::stop_token stop) {
         for (Event& e : past) queue.push_back(std::move(e));
         past.clear();
         Event e;
-        e.text = errors;
+        e.text = child.errors();
         e.flag = lost;
         if (!stopping) queue.push_back(std::move(e));
     }
     if (notify) notify();
 }
 
-// (There: how what is read ended. -1 is no exit of its own: the connection
-// went with it, or the agent there did, which a machine's restart ends.)
-bool Kernel::Link::pump_lost() {
-    if (remote_dir.empty() || stopping) return false;
-    std::shared_ptr<Remote> c;
-    u32 its;
-    {
-        std::lock_guard lock(mu);
-        c = conn, its = proc.id;
-    }
-    return c && its && c->wait(its, 2000) == -1;
-}
-
 // What it was read by, closed.
 void Kernel::Link::shut() {
     std::lock_guard lock(write_mu);
-    if (in >= 0 && in != out) ::close(in);
-    if (out >= 0) ::close(out);
-    if (err >= 0) ::close(err);
-    in = out = err = -1;
+    child.shut();
     up = false;
 }
 
@@ -817,68 +764,35 @@ void Kernel::Link::shut() {
 // it writes as errors, the last of it kept, for why it ended.
 void Kernel::Link::read(std::stop_token stop) {
     std::string text;
-    char buf[65536];
-    pollfd fds[2] = {{out, POLLIN, 0}, {err, POLLIN, 0}};
-    nfds_t watched = err >= 0 ? 2 : 1;
-    while (!stop.stop_requested()) {
-        const int r = ::poll(fds, watched, 1000);  // (idle, it says nothing: seldom woken)
-        if (r < 0 && errno != EINTR) break;
-        if (r <= 0) continue;
-        if (watched == 2 && fds[1].revents) {
-            const ssize_t k = ::read(err, buf, sizeof buf);
-            if (k <= 0) {
-                watched = 1;
-            } else {
-                std::lock_guard lock(mu);
-                errors.append(buf, static_cast<size_t>(k));
-                if (errors.size() > 4096) errors.erase(0, errors.size() - 4096);
-            }
-        }
-        if (!fds[0].revents) continue;
-        const ssize_t k = ::read(out, buf, sizeof buf);
-        if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)) break;
-        if (k < 0) continue;
+    LineCut lines;
+    child.read(stop, {.out = [&](std::string_view bytes) {
+        bool any = true;
         if (keeper) {
-            text.append(buf, static_cast<size_t>(k));
-            if (!keep_messages(&text, [&](u8 type, std::string_view body) { message(type, body); })) break;
-            if (live && notify) notify();
-            continue;
+            text += bytes;
+            if (!keep_messages(&text, [&](u8 type, std::string_view body) { message(type, body); })) return false;
+            any = live;
+        } else if (talk) {
+            talk_heard(bytes);
+        } else {
+            any = false;
+            lines.feed(bytes, [&](std::string_view line) { any = true, heard(line); });
         }
-        if (talk) {
-            talk_heard({buf, static_cast<size_t>(k)});
-            if (notify) notify();
-            continue;
-        }
-        text.append(buf, static_cast<size_t>(k));
-        size_t at = 0;
-        for (size_t nl; (nl = text.find('\n', at)) != std::string::npos; at = nl + 1) heard(std::string_view(text).substr(at, nl - at));
-        text.erase(0, at);
-        if (at && notify) notify();
-    }
+        if (any && notify) notify();
+        return true;
+    }, .err = {}, .due = {}});
 }
 
 // ---------------------------------------------------------------- what is written to it
 
 // (Under write_mu, these: all that is written is written in one order.)
-void Kernel::Link::write_all(std::string_view s) {
-    while (!s.empty() && in >= 0) {
-        const ssize_t k = ::write(in, s.data(), s.size());
-        if (k > 0) s.remove_prefix(static_cast<size_t>(k));
-        else if (k < 0 && errno == EINTR) continue;
-        else break;
-    }
-}
 void Kernel::Link::say(u8 type, KeepFields f) {
-    if (keeper) write_all(keep_message(type, keep_pack(f)));
+    if (keeper) child.write(keep_message(type, keep_pack(f)));
 }
 void Kernel::Link::write(Out& o) {
     if (o.make) o.make(o), o.make = nullptr;
-    if (o.type == kKeepWrite && !what.keep && keep_number(o.f, "works")) {  // (there: it is working until that is done)
-        std::lock_guard lock(mu);
-        if (conn && proc.id && !proc.done.empty()) conn->busy(proc.id);
-    }
+    if (busies && o.type == kKeepWrite && keep_number(o.f, "works")) child.busy();  // (there: it is working until that is done)
     if (keeper) say(o.type, o.f);
-    else if (o.type == kKeepWrite) write_all(keep_field(o.f, "bytes"));
+    else if (o.type == kKeepWrite) child.write(keep_field(o.f, "bytes"));
     if (o.wire && keeper) unanswered.push_back(std::move(o));
 }
 
@@ -953,22 +867,16 @@ void Kernel::Link::waits_no_more(u64 cell) {
 void Kernel::Link::end() {
     reader.request_stop();  // (one still connecting stops; one starting the helper there finishes that first)
     if (reader.joinable()) reader.join();
-    std::shared_ptr<Remote> c;
-    u32 its;
-    {
-        std::lock_guard lock(mu);
-        c = conn, its = proc.id;
-    }
     bool said = false;
     if (keeper) {  // (it may have started since: told now)
         std::lock_guard lock(write_mu);
-        if (ending && in >= 0) say(kKeepEnd, {}), said = true;
-    } else if (c && its) {
-        c->kill(its, SIGKILL);  // (it may have started there since)
+        if (ending && child.open()) say(kKeepEnd, {}), said = true;
     }
+    if (keeper) child.drain(2000);
+    else child.kill(SIGKILL);  // (it may have started there since)
     shut();
-    if (pid > 0) ::waitpid(pid, nullptr, 0);
-    if (c && its && c->wait(its, 3000) == -2 && !keeper) c->wait(its, 3000);
+    if (keeper) child.wait(3000);  // (there, what led to its keeper)
+    else child.end(0);
     // (Its connection was lost, and it goes on there: ended by its number.)
     if (keeper && ending && !said && !remote_dir.empty() && !id.empty()) (void)Kernel::end_kept(remote_dir, id);
 }
@@ -1089,13 +997,10 @@ void Kernel::interrupt() {
             std::lock_guard lock(link_->write_mu);
             return link_->say(kKeepSignal, {{"sig", std::to_string(SIGINT)}});
         }
-        if (link_->pid > 0) ::kill(-link_->pid, SIGINT);
-        std::lock_guard lock(link_->mu);
-        if (link_->conn && link_->proc.id) link_->conn->kill(link_->proc.id, SIGINT);
-        return;
+        return link_->child.kill(SIGINT);
     }
-    if (link_->remote_dir.empty() && (helper > 0 || link_->pid > 0)) {  // (here: Ctrl+C to the helper itself, not to a uv that runs it)
-        ::kill(helper > 0 ? static_cast<pid_t>(helper) : link_->pid, SIGINT);
+    if (const pid_t pid = link_->child.pid(); link_->remote_dir.empty() && (helper > 0 || pid > 0)) {  // (here: Ctrl+C to the helper itself, not to a uv that runs it)
+        ::kill(helper > 0 ? static_cast<pid_t>(helper) : pid, SIGINT);
         return;
     }
     link_->send("{\"op\":\"interrupt\"}\n");  // (there: it sends itself one)
@@ -1203,15 +1108,11 @@ void Kernel::stop() {
     if (l->keeper) {
         std::lock_guard lock(l->write_mu);
         l->say(kKeepEnd, {});
+        l->child.drain(200);
     } else {
-        if (l->pid > 0) ::kill(-l->pid, SIGKILL);
-        {
-            std::lock_guard lock(l->mu);
-            if (l->conn && l->proc.id) l->conn->kill(l->proc.id, SIGKILL);
-        }
+        l->child.kill(SIGKILL);
         std::lock_guard lock(l->write_mu);
-        if (l->in >= 0 && l->in != l->out) ::close(l->in);
-        l->in = -1;
+        l->child.close_in(true);
         l->up = false;
     }
     std::thread([l = std::move(l)] { l->end(); }).detach();

@@ -10,6 +10,7 @@
 #include "buildaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 #include "workspace.hpp"
 
 namespace blit {
@@ -18,20 +19,21 @@ class StackGraph;
 
 class StackFeature {
 public:
-    StackFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), build_(build) {}
+    StackFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build) {}
     std::shared_ptr<const StackGraph> graph() const;  // (the stack depths last worked out, if any)
     void show();
-    void done();
     bool busy() const;
     bool key(const SDL_KeyboardEvent& k);
     std::string dump();
 
 private:
     struct StackUi;
+    void done(const std::string& why);
     void fill(i64 at);
     BufferAccess& docs_;
     PanelHost& panels_;
+    TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
     BuildAccess& build_;

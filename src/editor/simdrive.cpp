@@ -629,23 +629,13 @@ bool SimDriver::launch(const SimRunning& r, bool talks, std::string* why) {
 
 void SimDriver::reap() {
     if (p_.pid <= 0) return;
-    status_ = process_wait(p_.pid, 5000);
-    if (status_ == kProcessRunning) {
-        process_kill(p_, SIGKILL);
-        (void)process_wait(p_.pid);
-    }
+    status_ = process_end(p_, 0, 5000);
     p_.pid = -1;
 }
 
 void SimDriver::quit() {
-    if (p_.pid > 0) {
-        process_kill(p_, SIGTERM);
-        if (process_wait(p_.pid, 2000) == kProcessRunning) {
-            process_kill(p_, SIGKILL);
-            (void)process_wait(p_.pid);
-        }
-        p_.pid = -1;
-    }
+    if (p_.pid > 0) (void)process_end(p_, 2000);
+    p_.pid = -1;
     for (int* fd : {&p_.in, &p_.out}) {
         if (*fd >= 0) ::close(*fd);
         *fd = -1;

@@ -16,6 +16,7 @@
 #include "datafile.hpp"
 #include "doc.hpp"
 #include "docsaccess.hpp"
+#include "escapes.hpp"
 #include "hops.hpp"
 #include "strutil.hpp"
 #include "compute.hpp"
@@ -452,14 +453,7 @@ std::string compute_said(const std::string& text) {
     for (size_t at = 0; at < text.size();) {
         size_t nl = text.find('\n', at);
         if (nl == std::string::npos) nl = text.size();
-        std::string l;
-        for (size_t k = at; k < nl; ++k) {
-            if (text[k] == '\x1b') {
-                while (k < nl && !std::isalpha(static_cast<unsigned char>(text[k]))) ++k;
-                continue;
-            }
-            if (text[k] != '\r') l += text[k];
-        }
+        std::string l = without_escapes(std::string_view(text).substr(at, nl - at), true);
         at = nl + 1;
         const size_t a = l.find_first_not_of(" \t");
         if (a == std::string::npos) continue;

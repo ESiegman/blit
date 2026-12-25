@@ -193,6 +193,32 @@ void process_kill(const Process& p, int sig) {
     if (p.pid > 0) ::kill(p.group ? -p.pid : p.pid, sig);
 }
 
+int process_end(const Process& p, int asked_ms, int alone_ms) {
+    return process_end_by([&](int ms) { return process_wait(p.pid, ms); }, [&](int sig) { process_kill(p, sig); }, asked_ms, alone_ms);
+}
+
+int process_end_by(const std::function<int(int ms)>& wait, const std::function<void(int sig)>& kill, int asked_ms, int alone_ms) {
+    int code = wait(alone_ms);
+    if (code != kProcessRunning) return code;
+    if (asked_ms > 0) {
+        kill(SIGTERM);
+        code = wait(asked_ms);
+        if (code != kProcessRunning) return code;
+    }
+    kill(SIGKILL);
+    return wait(3000);  // (only reaped: and one the system cannot let go of yet holds nobody up for good)
+}
+
+bool write_whole(int fd, std::string_view bytes) {
+    while (!bytes.empty()) {
+        const ssize_t k = ::write(fd, bytes.data(), bytes.size());
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) return false;
+        bytes.remove_prefix(static_cast<size_t>(k));
+    }
+    return true;
+}
+
 void process_read_all(int fd, std::string* out, i64 until_ms, std::stop_token stop, size_t most) {
     char buf[16384];
     for (;;) {

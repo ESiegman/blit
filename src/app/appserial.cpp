@@ -18,9 +18,6 @@
 
 #include <algorithm>
 #include <ctime>
-#include <mutex>
-#include <optional>
-#include <thread>
 
 #include "amount.hpp"
 #include "appserial.hpp"
@@ -40,15 +37,10 @@
 #include "termtabs.hpp"
 #include "uipaint.hpp"
 #include "usb.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
 namespace {
-
-void wake() {
-    post_wake(Wake::kSerialPorts);
-}
 
 std::string base_name(const std::string& path) { return std::string(path_base(path)); }
 
@@ -61,9 +53,6 @@ constexpr const char* kFlows[] = {"No flow control", "RTS/CTS flow control", "XO
 }  // namespace
 
 struct SerialFeature::SerialUi {
-    std::mutex mu;
-    std::optional<std::vector<PortRow>> listed;  // (mu)
-    std::string why;  // (mu) the other machine's could not be listed: why
     bool busy = false;
     std::vector<PortRow> rows;  // the last listing's, for the tests
     // The docked picker (the Serial button with no board's port to open):
@@ -79,8 +68,6 @@ struct SerialFeature::SerialUi {
         int arg;
     };
     std::vector<Spot> spots;
-    // Last, so that it is joined first, while all it uses is still there.
-    std::jthread worker;
 };
 
 namespace {
@@ -112,9 +99,8 @@ void SerialFeature::pick() {
     if (!serialui_) serialui_ = std::make_shared<SerialUi>();
     SerialUi& u = *serialui_;
     if (u.busy) return;
-    if (u.worker.joinable()) u.worker.join();
     u.busy = true;
-    u.worker = std::jthread([&u, root = workspace_.build_root()] {
+    tasks_.job([this, root = workspace_.build_root()](std::stop_token) -> std::function<void()> {
         std::vector<PortRow> rows;
         std::string why, host, there;
         if (split_remote(root, &host, &there)) {  // (the project's machine's first: its agent lists them, as the probe picker's)
@@ -123,12 +109,7 @@ void SerialFeature::pick() {
         }
         std::vector<PortRow> here = port_rows(usb_list(), {});
         rows.insert(rows.end(), std::make_move_iterator(here.begin()), std::make_move_iterator(here.end()));
-        {
-            std::lock_guard lock(u.mu);
-            u.listed = std::move(rows);
-            u.why = std::move(why);
-        }
-        wake();
+        return [this, rows = std::move(rows), why] { listed(rows, why); };
     });
 }
 
@@ -143,30 +124,22 @@ Doc* open_on(const std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>>& tab
 
 }  // namespace
 
-void SerialFeature::sync() {
-    if (!serialui_) return;
+// The ports there are (why: another machine's could not be listed): one of them chosen.
+void SerialFeature::listed(const std::vector<PortRow>& ports, const std::string& why) {
     SerialUi& u = *serialui_;
-    std::optional<std::vector<PortRow>> listed;
-    std::string why;
-    {
-        std::lock_guard lock(u.mu);
-        listed.swap(u.listed);
-        why = u.why;
-    }
-    if (!listed) return;
     u.busy = false;
-    u.rows = *listed;
+    u.rows = ports;
     if (u.for_dock) {  // (the docked picker's: listed there, no box)
         u.for_dock = false;
-        u.dock_rows = std::move(*listed);
+        u.dock_rows = ports;
         u.dock_sel = std::clamp(u.dock_sel, 0, std::max(0, static_cast<int>(u.dock_rows.size()) - 1));
         status_.redraw();
         return;
     }
     const auto tabs = board_.serial_tabs();
     std::vector<std::string> items;
-    for (const PortRow& r : *listed) items.push_back(r.text + (open_on(tabs, r.id) ? "  (open)" : ""));
-    status_.choose("Serial port", std::move(items), [this, rows = *listed](int i) {
+    for (const PortRow& r : ports) items.push_back(r.text + (open_on(tabs, r.id) ? "  (open)" : ""));
+    status_.choose("Serial port", std::move(items), [this, rows = ports](int i) {
         if (i >= 0 && static_cast<size_t>(i) < rows.size()) monitor(rows[static_cast<size_t>(i)].id);
     });
     status_.choose_typed([this](const std::string& typed) {  // (a port that is on no USB device: /dev/ttyAMA0, a path typed)
@@ -176,7 +149,7 @@ void SerialFeature::sync() {
         monitor(port_at(path));
     });
     if (!why.empty()) status_.find_ask_footer(why, true);
-    else if (listed->empty()) status_.find_ask_footer("No USB serial ports are plugged in; a port's path may be typed", true);
+    else if (ports.empty()) status_.find_ask_footer("No USB serial ports are plugged in; a port's path may be typed", true);
 }
 
 void SerialFeature::monitor(const SerialPortId& id) {

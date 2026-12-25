@@ -237,7 +237,7 @@ std::vector<VcpkgPort> pkgconfig_modules(const std::string& where, bool* install
 
 // ---------------------------------------------------------------- PyPI
 
-std::vector<VcpkgPort> pypi_top(const std::string& cache, std::string* why) {
+std::vector<VcpkgPort> pypi_top(const std::string& cache, std::string* why, const std::stop_token& stop) {
     std::vector<VcpkgPort> out;
     const std::string file = cache + "/pypi-top.json";
     struct stat st;
@@ -252,7 +252,7 @@ std::vector<VcpkgPort> pypi_top(const std::string& cache, std::string* why) {
         net_log("Python package list", url);
         if (!fs_run(cache, "command -v curl >/dev/null 2>&1 || { echo blit-no-curl; exit 1; }; curl -fsSL --compressed -o pypi-top.json.part " + sh_quote(url) +
                                " 2>&1 && mv pypi-top.json.part pypi-top.json",
-                    &said, 30000)) {
+                    &said, 30000, stop)) {
             said = said.starts_with("blit-no-curl") ? not_installed("curl", {}) : trim(said);
             said = said.substr(said.find_last_of('\n') + 1);  // (npos + 1: all of it)
             if (said.empty()) said = "curl did not finish";

@@ -4,8 +4,6 @@
 // compile command said once, and Vim's Ctrl-X keys (the path completion
 // they start is the completion list's: LspFeature::complete_path).
 #include <algorithm>
-#include <thread>
-#include <mutex>
 #include <condition_variable>
 #include <array>
 #include <cctype>
@@ -68,7 +66,6 @@
 #include "textbox.hpp"
 #include "utf8.hpp"
 #include "vim.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -84,27 +81,10 @@ bool App::format_with_program() {
     EngineSpec spec;
     if (!format_program_spec(d, &spec)) return false;
     const std::string program = spec.argv[0], host = spec.host;
-    std::string out, err;
-    std::mutex mu;
-    EngineExit ex;
-    auto e = Engine::run(
-        std::move(spec),
-        [&](std::string_view line, Engine::Stream st) {
-            std::lock_guard l(mu);
-            (st == Engine::kErr ? err : out).append(line).push_back('\n');
-        },
-        [&](const EngineExit& x) {
-            std::lock_guard l(mu);
-            ex = x;
-        });
-    if (!e->wait(2'000)) {
-        e->cancel();
-        e->wait(1'000);
-        std::lock_guard l(mu);
-        return notify(program + " took too long to format it: saved unformatted", 1), true;
-    }
-    std::lock_guard l(mu);
-    format_program_take(d, ex, std::move(out), err, program, host);
+    spec.timeout_ms = spec.timeout_ms ? std::min(spec.timeout_ms, 2'000u) : 2'000u;
+    EngineSaid said = engine_say(std::move(spec), {});
+    if (said.exit.timed_out) return notify(program + " took too long to format it: saved unformatted", 1), true;
+    format_program_take(d, said.exit, std::move(said.out), said.err, program, host);
     return true;
 }
 
@@ -305,10 +285,8 @@ void App::line_edits_make(Doc& d, const std::vector<LineEdit>& edits) {
 int compile_command_known(const std::string& file, const std::string& root, std::string* db);
 
 struct App::CdbUi {
-    std::mutex mu;
-    std::vector<std::string> said;  // (under mu) what to say
     std::set<std::string> asked, projects;
-    std::vector<std::jthread> threads;
+    u64 gen = 0;  // (one more as a database appears: what was found before it is no longer so)
 };
 
 void App::cdb_check(const std::string& path) {
@@ -332,19 +310,19 @@ void App::cdb_check(const std::string& path) {
         }
         if (root.empty()) root = repo.empty() ? parent_of(path) : repo;
     }
-    std::shared_ptr<CdbUi> keep = cdb_;
-    cdb_->threads.emplace_back([keep, path, root, project](std::stop_token) {
+    cpp_job([path, root, project, gen = cdb_->gen](const std::stop_token&) -> std::function<void(App&)> {
+        const auto nothing = [](App&) {};
         std::string db;
         const int known = compile_command_known(path, root, &db);
-        if (known == 1) return;
-        if (known < 0 && bazel_workspace(root) && !folder_held_back(root)) return;  // (made of what Bazel says; it says so if it cannot: appbazel.cpp)
+        if (known == 1) return nothing;
+        if (known < 0 && bazel_workspace(root) && !folder_held_back(root)) return nothing;  // (made of what Bazel says; it says so if it cannot: appbazel.cpp)
         // (clangd has its flags another way: a compile_flags.txt, or a
         // .clangd that names where its database is, as blit's own templates
         // write, beside the file or in a folder above it in the project.)
         for (std::string dir = parent_of(path); !dir.empty(); dir = parent_of(dir)) {
-            if (fs_kind(dir + "/compile_flags.txt") == 1) return;
+            if (fs_kind(dir + "/compile_flags.txt") == 1) return nothing;
             std::string conf, why;
-            if (fs_kind(dir + "/.clangd") == 1 && fs_read_whole(dir + "/.clangd", &conf, &why, 1u << 20, {}) && conf.find("CompilationDatabase") != std::string::npos) return;
+            if (fs_kind(dir + "/.clangd") == 1 && fs_read_whole(dir + "/.clangd", &conf, &why, 1u << 20, {}) && conf.find("CompilationDatabase") != std::string::npos) return nothing;
             if (dir == project || parent_of(dir) == dir) break;  // (up to the project's folder; a file outside it, or alone, up to /)
         }
         const std::string name = path.substr(path.rfind('/') + 1);
@@ -357,12 +335,11 @@ void App::cdb_check(const std::string& path) {
                     said += " (the Build tab's compile_commands.json task writes one)";
                     break;
                 }
-        {
-            std::lock_guard l(keep->mu);
-            if (known < 0 && !keep->projects.insert(root).second) return;  // (once for a project)
-            keep->said.push_back(std::move(said));
-        }
-        post_wake(Wake::kCdb);
+        return [none = known < 0, root, gen, said = std::move(said)](App& app) {
+            CdbUi& ui = *app.cdb_;
+            if (none && (gen != ui.gen || !ui.projects.insert(root).second)) return;  // (once for a project)
+            app.notify(said, 1);
+        };
     });
 }
 
@@ -373,20 +350,9 @@ void App::cdb_forget() {
     unnotify_starting("No compile_commands.json for ");
     unnotify_starting("No compile command for ");
     if (!cdb_) return;
-    std::lock_guard l(cdb_->mu);
+    ++cdb_->gen;
     cdb_->asked.clear();
     cdb_->projects.clear();
-    std::erase_if(cdb_->said, [](const std::string& s) { return s.starts_with("No compile_commands.json for "); });
-}
-
-void App::cdb_done() {
-    if (!cdb_) return;
-    std::vector<std::string> said;
-    {
-        std::lock_guard l(cdb_->mu);
-        said.swap(cdb_->said);
-    }
-    for (const std::string& s : said) notify(s, 1);
 }
 
 // Ctrl-X in Vim's Insert mode, then what to complete: Ctrl-F a path,

@@ -330,46 +330,61 @@ namespace blit {
 
 // The jobs the C and C++ tools, and the features through AppCore, run on workers.
 struct App::CppWork {
+    struct Done {
+        u64 id = 0;  // (0: told meanwhile, the job goes on)
+        std::function<void(App&)> then;
+    };
     std::mutex mu;
-    std::vector<std::function<void(App&)>> done;  // (mu) what the jobs finished leave for the main thread
-    size_t running = 0;                           // (the main thread's) jobs started and not yet taken
-    std::vector<std::jthread> threads;            // (last: they end before what they write to goes)
+    std::vector<Done> done;               // (mu) what the jobs finished leave for the main thread
+    u64 last = 0;                         // (the main thread's, as what follows) the last job's number
+    std::map<u64, std::jthread> threads;  // each job's, until what it left is taken (last: they end before what they write to goes)
+    ~CppWork() {
+        for (auto& [id, t] : threads) t.request_stop();  // (all at once, not each as the one before has ended)
+    }
 };
 
-// A job on a worker; what it gives back is run on the main thread.
-void App::cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job) {
+// A job on a worker; what it gives back, and what it tells meanwhile, is run on the main thread.
+std::stop_source App::cpp_job(std::function<std::function<void(App&)>(std::stop_token)> job) {
+    return cpp_job_telling([job = std::move(job)](std::stop_token stop, const CppTell&) { return job(std::move(stop)); });
+}
+
+std::stop_source App::cpp_job_telling(std::function<std::function<void(App&)>(std::stop_token, const CppTell&)> job) {
     if (!cpp_) cpp_ = std::make_shared<CppWork>();
     CppWork* w = cpp_.get();
-    ++w->running;
-    w->threads.emplace_back([w, asked = user_asked_, job = std::move(job)](std::stop_token stop) {
-        std::function<void(App&)> then = job(stop);
-        if (then && asked)  // (what the user asked for: so is what is said of it)
-            then = [then = std::move(then)](App& a) {
-                const AskedScope scope(a.user_asked_, true);
-                then(a);
-            };
-        {
-            std::lock_guard lock(w->mu);
-            w->done.push_back(then ? std::move(then) : [](App&) {});
-        }
-        post_wake(Wake::kCpp);
+    const u64 id = ++w->last;
+    std::jthread& t = w->threads[id];
+    t = std::jthread([w, id, asked = user_asked_, job = std::move(job)](std::stop_token stop) {
+        const auto leave = [&](u64 of, std::function<void(App&)> then) {
+            if (then && asked)  // (what the user asked for: so is what is said of it)
+                then = [then = std::move(then)](App& a) {
+                    const AskedScope scope(a.user_asked_, true);
+                    then(a);
+                };
+            {
+                std::lock_guard lock(w->mu);
+                w->done.push_back({of, std::move(then)});
+            }
+            post_wake(Wake::kCpp);
+        };
+        leave(id, job(stop, [&](std::function<void(App&)> then) { leave(0, std::move(then)); }));
     });
+    return t.get_stop_source();
 }
 
 void App::cpp_take() {
     if (!cpp_) return;
-    std::vector<std::function<void(App&)>> done;
+    std::vector<CppWork::Done> done;
     {
         std::lock_guard lock(cpp_->mu);
         done.swap(cpp_->done);
     }
-    cpp_->running -= std::min(cpp_->running, done.size());
-    if (!cpp_->running) cpp_->threads.clear();  // (each has ended, or is about to)
-    for (auto& f : done) f(*this);
+    for (const CppWork::Done& d : done) cpp_->threads.erase(d.id);  // (joined: it is at its end)
+    for (const CppWork::Done& d : done)
+        if (d.then) d.then(*this);
     dirty_ = true;
 }
 
-bool App::cpp_busy() const { return cpp_ && cpp_->running > 0; }
+bool App::cpp_busy() const { return cpp_ && !cpp_->threads.empty(); }
 
 struct App::Lent final : AppCore {
     App& app;
@@ -1025,11 +1040,13 @@ struct App::Lent final : AppCore {
     void debug_core_kept(const std::string& dir, const std::string& exe, i64 pid) override { app.dbg().debug_core_kept(dir, exe, pid); }
     void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) override { app.remarks_kept_ = std::move(kept); }
     i64 build_problem_here() override { return app.clang_tools().build_problem_here(); }
-    void job(std::function<std::function<void()>(std::stop_token)> work) override {
-        app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
-            std::function<void()> then = work(stop);
-            if (!then) return {};
-            return [then = std::move(then)](App&) { then(); };
+    std::stop_source telling_job(std::function<std::function<void()>(std::stop_token, const Tell&)> work) override {
+        return app.cpp_job_telling([work = std::move(work)](std::stop_token stop, const App::CppTell& tell) -> std::function<void(App&)> {
+            const auto here = [](std::function<void()> then) -> std::function<void(App&)> {
+                if (!then) return {};
+                return [then = std::move(then)](App&) { then(); };
+            };
+            return here(work(std::move(stop), [&](std::function<void()> then) { tell(here(std::move(then))); }));
         });
     }
     void redraw() override { app.dirty_ = true; }
@@ -2499,14 +2516,14 @@ struct App::Features {
     NoteMoveFeature note_moves{notes, core, core, core, core, core};
     NotePlanFeature note_plan{notes, note_moves, core, core, core, core, core};
     NoteTableFeature note_tables{notes, note_moves, core, core, core, core, core, core};
-    HexDiffFeature hexdiffs{core, core, core, core, core};
-    ForwardFeature forwards{core, core, core, core};
+    HexDiffFeature hexdiffs{core, core, core, core, core, core};
+    ForwardFeature forwards{core, core, core, core, core};
     KeptTermsFeature kept_terms{core, core, core, core, core, core};
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
     IocFeature cubemx{core, core, core, core, core};
-    FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core};
+    FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core, core};
     AsicFlowFeature asic_flow{fpga_runs, floorplan, core, core, core, core};
-    NetlistFeature netlist{fpga_runs, core, core, core, core, core, core};
+    NetlistFeature netlist{fpga_runs, core, core, core, core, core, core, core};
     BinaryFeature binary{core, core, core, core, core, core, core, core};
     AudioFeature audio{core, core, core, core, core, core};
     ShaderFeature shaders{core, core, core, core, core, core, core};
@@ -2514,12 +2531,12 @@ struct App::Features {
     HeapMapFeature heap_map{core, core, core, core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     PowerActivityFeature power_activity{fpga_runs, core, core, core, core, core, core};
-    ContainersFeature container_tabs{core, core, core, core, core, core, core};
+    ContainersFeature container_tabs{core, core, core, core, core, core, core, core};
     ThrowawayFeature throwaways{core, core, core, core, core, core};
     SlurmFeature slurm{core, core, core, core, core, core};
     GitLabFeature gitlab{core, core, core, core, core, core, core, core, core};
     GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
-    JsonTreeFeature json_trees{core, core, core, core};
+    JsonTreeFeature json_trees{core, core, core, core, core};
     MessagesFeature messages{core, core, core, core, core, core, core};
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
@@ -2558,7 +2575,7 @@ struct App::Features {
     DatagenFeature datagen{core, core};
     FilterFeature filters{core, core, core, core, core, core, core, core};
     TransformFeature transforms{core, core, core, core, core, core, core};
-    PacksFeature packs{core, core, core, core};
+    PacksFeature packs{core, core, core, core, core};
     CaptureFeature frame_capture{core, core, core, core};
     ValidUsageFeature valid_usage{core, core, core, core};
     FuzzFeature fuzz{core, core, core, core, core};
@@ -2619,7 +2636,7 @@ struct App::Features {
     BleFeature ble{core, core, core, core, core};
     DeviceUpdateFeature device_updates{core, core, core, core, core, core};
     KconfigFeature kconfig{core, core, core, core, core};
-    StackFeature stack_depth{core, core, core, core, core};
+    StackFeature stack_depth{core, core, core, core, core, core};
     FoldersFeature session_folders{core, core, core};
     LfsFeature lfs{core, core, core, core, core};
     EspFeature esp{core, core, core, core, core, core, core};
@@ -2681,7 +2698,7 @@ struct App::Features {
     RangeDiffFeature range_diff{core, core, core, core};
     WorksetFeature workset{core, core, core, core, core};
     UpdateFeature updates{core, core, core, core, core, core, core};
-    InstallFeature installs{core};
+    InstallFeature installs{core, core};
     MachineFeature machine{core, core, core, core, core, core, core, core};
     DiskFeature disk_use{core, core, core, core, core, core};
     PdfFeature pdfs{core, core, core, core, core, core, core, core};
@@ -2694,7 +2711,7 @@ struct App::Features {
     DiredFeature dired{core, core, core, core, core, core, core, core, core};
     RefactorFeature refactors{core, core, core, core, core, core, core, core, core, core};
     HistoryFeature local_history{core, core, core, core, core, core, core, core, core};
-    DocsFeature docs_tab{core, core, core, core, core, core, core, core, core, core};
+    DocsFeature docs_tab{core, core, core, core, core, core, core, core, core, core, core};
     DocSearchFeature doc_searches{docs_tab, dev_docs, docset_pages, doc_library, notes, core, core, core, core, core};
     DiagFeature self_diag{core, core, core, core, core, core, core};
     SerialFeature serial_mon{core, core, core, core, core, core, core, core, core, core, core};
@@ -2722,7 +2739,7 @@ struct App::Features {
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core, core, core};
     NoteNotebookFeature note_notebooks{notes, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
-    DesktopFeature desktop{core, core, core, core, core, core, core};
+    DesktopFeature desktop{core, core, core, core, core, core, core, core};
     LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     PluginsFeature plugin_ui{core, core, core, core, core, core, core, core, core, core, core};
     StudioFeature frame{core, core, core, core, core, core, core, core, core, core, core, core, core, core};

@@ -13,9 +13,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
-#include <mutex>
-#include <optional>
-#include <thread>
 #include <unordered_map>
 
 #include "appvalidusage.hpp"
@@ -30,7 +27,6 @@
 #include "uri.hpp"
 #include "utf8.hpp"
 #include "vfs.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -53,10 +49,15 @@ struct Index {
     std::unordered_map<std::string, Entry> entries;
 };
 
-struct Statement {
+}  // namespace
+
+struct VuidStatement {
     std::string vuid, command, context, text, version, path;
     std::string why;  // (none found: why not)
+    std::shared_ptr<Index> index;  // (the file's, to be kept)
 };
+
+namespace {
 
 bool stamp(const std::string& path, i64* size, i64* mtime) {
     struct stat st;
@@ -305,15 +306,10 @@ std::string wrapped(const std::string& text, size_t width) {
     return out;
 }
 
-void wake() {
-    post_wake(Wake::kValidUsage);
-}
-
-// The thread's work: the file found (fetched, if there is none), indexed
-// if it has not been (or has changed: index is kept, under mu), the
-// statement read from it.
-Statement read_statement(std::mutex& mu, std::shared_ptr<Index>& index, const std::string& vuid, bool fetch) {
-    Statement st;
+// (On a worker.) The file found (fetched, if there is none), indexed if it
+// has not been (`ix`: the last index) or has changed, the statement read from it.
+VuidStatement read_statement(std::shared_ptr<Index> ix, const std::string& vuid, bool fetch, const std::stop_token& stop) {
+    VuidStatement st;
     st.vuid = vuid;
     std::string path = find_file();
     if (path.empty() && fetch) {
@@ -328,7 +324,7 @@ Statement read_statement(std::mutex& mu, std::shared_ptr<Index>& index, const st
         // The protocols quoted: zsh takes a bare =word for the path of a program called word.)
         fs_run(dir, "command -v curl >/dev/null 2>&1 || { echo blit-no-curl; exit 1; }; curl -fsSL --proto '=https,file' --max-time 300 -o " + sh_quote(to + ".part") + " " +
                         sh_quote(url) + " 2>&1 && mv " + sh_quote(to + ".part") + " " + sh_quote(to),
-               &said, 310000);
+               &said, 310000, stop);
         i64 size = 0, mtime = 0;
         if (stamp(to, &size, &mtime)) path = to;
         else {
@@ -342,18 +338,12 @@ Statement read_statement(std::mutex& mu, std::shared_ptr<Index>& index, const st
         st.why = "No validusage.json here";
         return st;
     }
-    std::shared_ptr<Index> ix;
-    {
-        std::lock_guard lock(mu);
-        ix = index;
-    }
     i64 size = 0, mtime = 0;
     if (!ix || ix->path != path || !stamp(path, &size, &mtime) || size != ix->size || mtime != ix->mtime) {
         ix = index_file(path, &st.why);
         if (!ix) return st;
-        std::lock_guard lock(mu);
-        index = ix;
     }
+    st.index = ix;
     st.path = path;
     st.version = ix->version;
     const auto it = ix->entries.find(vuid);
@@ -377,49 +367,30 @@ Statement read_statement(std::mutex& mu, std::shared_ptr<Index>& index, const st
 
 }  // namespace
 
-// The thread's state: kept by it as well (a fetch takes as long as it
-// takes; quitting does not wait for it).
 struct ValidUsageFeature::ValidUsage {
-    std::mutex mu;
-    std::shared_ptr<Index> index;     // (mu) the file indexed
-    std::optional<Statement> done;    // (mu) what the thread found
-    bool busy = false;                // (mu)
-    u64 tab = 0;                      // the tab statements show in
+    std::shared_ptr<Index> index;  // the file last indexed
+    bool busy = false;             // a worker is reading it
+    u64 tab = 0;                   // the tab statements show in
 };
 
 void ValidUsageFeature::show(const std::string& vuid) {
     if (!validusage_) validusage_ = std::make_shared<ValidUsage>();
-    std::shared_ptr<ValidUsage> vu = validusage_;
-    {
-        std::lock_guard lock(vu->mu);
-        if (vu->busy) return status_.notify("Still reading validusage.json");
-        vu->busy = true;
-        if (!vu->index && find_file().empty() && env("BLIT_VALIDUSAGE").empty()) status_.notify(std::string("Fetching validusage.json from Vulkan-Headers ") + kTag + "\xE2\x80\xA6");
-    }
+    ValidUsage& vu = *validusage_;
+    if (vu.busy) return status_.notify("Still reading validusage.json");
+    vu.busy = true;
+    if (!vu.index && find_file().empty() && env("BLIT_VALIDUSAGE").empty()) status_.notify(std::string("Fetching validusage.json from Vulkan-Headers ") + kTag + "\xE2\x80\xA6");
     const bool fetch = env("BLIT_VALIDUSAGE").empty();
-    std::thread([vu, vuid, fetch] {
-        Statement st = read_statement(vu->mu, vu->index, vuid, fetch);
-        {
-            std::lock_guard lock(vu->mu);
-            vu->done = std::move(st);
-            vu->busy = false;
-        }
-        wake();
-    }).detach();
+    tasks_.job([this, index = vu.index, vuid, fetch](const std::stop_token& stop) -> std::function<void()> {
+        return [this, st = read_statement(index, vuid, fetch, stop)] { read(st); };
+    });
 }
 
-// What the thread read, in the tab (made beside the one in front, or the
+// What the worker read, in the tab (made beside the one in front, or the
 // one there is): the VUID, its command, the statement, and where it is from.
-void ValidUsageFeature::sync() {
-    if (!validusage_) return;
+void ValidUsageFeature::read(const VuidStatement& st) {
     ValidUsage& vu = *validusage_;
-    std::optional<Statement> got;
-    {
-        std::lock_guard lock(vu.mu);
-        got.swap(vu.done);
-    }
-    if (!got) return;
-    const Statement& st = *got;
+    vu.busy = false;
+    if (st.index) vu.index = st.index;
     if (!st.why.empty()) return status_.notify(st.why, 1);
     std::string text;
     std::vector<u32> off;
@@ -455,16 +426,9 @@ void ValidUsageFeature::picked() {
     show(bp[i].code);
 }
 
-// (Tests.) The thread done (30 s at most), and what it read shown.
+// (Tests.) The worker done (30 s at most), and what it read shown.
 void ValidUsageFeature::wait() {
-    tasks_.settle_until(
-        [&] {
-            if (!validusage_) return true;
-            std::lock_guard lock(validusage_->mu);
-            return !validusage_->busy;
-        },
-        30'000);
-    sync();
+    tasks_.settle_until([&] { return !validusage_ || !validusage_->busy; }, 30'000);
 }
 
 }  // namespace blit

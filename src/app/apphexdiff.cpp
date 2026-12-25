@@ -21,8 +21,6 @@
 
 #include <cstring>
 #include <memory>
-#include <mutex>
-#include <thread>
 
 #include "apphexdiff.hpp"
 #include "doc.hpp"
@@ -35,7 +33,6 @@
 #include "notebook.hpp"
 #include "picture.h"
 #include "remote.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -176,18 +173,6 @@ struct HexDiffTab {
     char bracket = 0;  // (] or [ typed: c next)
 };
 
-struct HexDiffFeature::HexUi {
-    struct Done {
-        u64 doc = 0;
-        HexDiffText t;
-        std::string why;
-    };
-    std::mutex mu;
-    std::vector<Done> done;
-    std::vector<std::jthread> workers;
-    u32 working = 0;
-};
-
 // "Compare the bytes with another file…" (bytes) and "Compare with another
 // file…" (as suits the file in front): it with one chosen.
 void HexDiffFeature::pick(bool bytes) {
@@ -242,16 +227,14 @@ Doc& HexDiffFeature::tab_for(const std::string& title) {
 // The two read (where they were not given) and compared, on a worker: as
 // bytes, notebooks, PDFs or lines (kind).
 void HexDiffFeature::run(Doc& d, HexSide a, HexSide b, u8 kind) {
-    if (!hex_ui_) hex_ui_ = std::make_shared<HexUi>();
-    std::shared_ptr<HexUi> ui = hex_ui_;
     d.hexdiff = std::make_shared<HexDiffTab>();
     panels_.view_fill(d.id, a.name + " \xE2\x87\x84 " + b.name + "  \xC2\xB7 comparing\xE2\x80\xA6", {0}, {4}, 0, 0);
-    ++ui->working;
-    const u64 doc = d.id;
-    std::erase_if(ui->workers, [](std::jthread& th) { return !th.joinable(); });
-    ui->workers.emplace_back([ui, doc, kind, sa = std::move(a), sb = std::move(b)](std::stop_token stop) mutable {
-        HexUi::Done done;
-        done.doc = doc;
+    ++working_;
+    tasks_.job([this, doc = d.id, kind, sa = std::move(a), sb = std::move(b)](std::stop_token stop) mutable -> std::function<void()> {
+        struct {
+            HexDiffText t;
+            std::string why;
+        } done;
         for (HexSide* s : {&sa, &sb})
             if (!s->have && done.why.empty()) {
                 std::string why;
@@ -295,43 +278,30 @@ void HexDiffFeature::run(Doc& d, HexSide a, HexSide b, u8 kind) {
             done.t.summary = plural(done.t.hunk_lines.size(), "change", "changes");
         } else {
             const std::vector<HexHunk> hunks = hex_diff(sa.bytes, sb.bytes, stop);
-            if (stop.stop_requested()) return;
+            if (stop.stop_requested()) return {};
             done.t = hex_diff_lay(sa.bytes, sb.bytes, hunks, sa.name, sb.name);
         }
-        std::lock_guard lock(ui->mu);
-        ui->done.push_back(std::move(done));
-        post_wake(Wake::kWorkbench);
+        return [this, doc, done = std::move(done)]() mutable { compared(doc, done.t, done.why); };
     });
 }
 
-bool HexDiffFeature::busy() const { return hex_ui_ && hex_ui_->working; }
-
-void HexDiffFeature::done() {
-    if (!hex_ui_) return;
-    HexUi& ui = *hex_ui_;
-    std::vector<HexUi::Done> done;
-    {
-        std::lock_guard lock(ui.mu);
-        done.swap(ui.done);
+// They have been compared: their tab, if it is still open, says how they differ (or why it cannot).
+void HexDiffFeature::compared(u64 doc, HexDiffText& x, const std::string& why) {
+    --working_;
+    Doc* d = docs_.find_doc(doc);
+    if (!d || !d->hexdiff) return;
+    HexDiffTab& t = *d->hexdiff;
+    t.ready = true;
+    t.why = why;
+    if (!why.empty()) {
+        t.summary = why;
+        panels_.view_fill(d->id, why, {0}, {3}, 0, 0);
+        return;
     }
-    for (HexUi::Done& x : done) {
-        ui.working = ui.working ? ui.working - 1 : 0;
-        Doc* d = docs_.find_doc(x.doc);
-        if (!d || !d->hexdiff) continue;
-        HexDiffTab& t = *d->hexdiff;
-        t.ready = true;
-        t.why = x.why;
-        if (!x.why.empty()) {
-            t.summary = x.why;
-            panels_.view_fill(d->id, x.why, {0}, {3}, 0, 0);
-            continue;
-        }
-        t.summary = x.t.summary;
-        t.hunk_lines = x.t.hunk_lines;
-        // (the cursor on the first change)
-        panels_.view_fill(d->id, std::move(x.t.text), std::move(x.t.off), std::move(x.t.style), t.hunk_lines.empty() ? 0 : static_cast<i64>(t.hunk_lines[0]), 0);
-    }
-    std::erase_if(ui.workers, [](std::jthread& th) { return !th.joinable(); });
+    t.summary = x.summary;
+    t.hunk_lines = x.hunk_lines;
+    // (the cursor on the first change)
+    panels_.view_fill(d->id, std::move(x.text), std::move(x.off), std::move(x.style), t.hunk_lines.empty() ? 0 : static_cast<i64>(t.hunk_lines[0]), 0);
 }
 
 bool HexDiffFeature::key(const SDL_KeyboardEvent& k) {

@@ -10,11 +10,13 @@ add_library(blit_base STATIC
   amount.cpp
   confine.cpp
   csv.cpp
+  escapes.cpp
   json.cpp
   mainqueue.cpp
   match.cpp
   paths.cpp
   process.cpp
+  rpc.cpp
   sha256.cpp
   shell.cpp
   squarify.cpp

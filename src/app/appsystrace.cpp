@@ -24,7 +24,6 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
-#include "mainqueue.hpp"
 #include "remote.hpp"
 #include "streamplot.hpp"
 #include "systrace.hpp"
@@ -37,9 +36,8 @@ struct SysUi {
     int pending = 0;               // runs whose trace is yet to open
     std::shared_ptr<StreamPlot> plot;
     std::shared_ptr<std::atomic<bool>> ended;  // (bpftrace's run has: what is left of its file read, then the reader stops)
-    std::atomic<bool> reading{false};
+    bool reading = false;
     u32 made = 0;
-    std::jthread reader;  // (last: stopped and joined first, before what it uses goes)
 };
 
 namespace {
@@ -184,7 +182,7 @@ void ProfileFeature::bpftrace_pick() {
 void ProfileFeature::bpftrace_run(const std::string& program, bool is_file) {
     if (!sysui_) sysui_ = std::make_shared<SysUi>();
     SysUi& u = *sysui_;
-    if (u.reading.load()) return status_.notify("A bpftrace program is running: Ctrl+C in its terminal first", 1);
+    if (u.reading) return status_.notify("A bpftrace program is running: Ctrl+C in its terminal first", 1);
     if (Lsp::find_program("bpftrace").empty()) return status_.notify("bpftrace is not installed (your package manager has it: pacman -S bpftrace, apt install bpftrace)", 1);
     u.program = program;
     std::string why;
@@ -200,8 +198,8 @@ void ProfileFeature::bpftrace_run(const std::string& program, bool is_file) {
     u.line = bpftrace_command(json, program, is_file);
     // (Its output read as it grows: each line timed as it comes. bpftrace
     // writes the file again from its start as root, after blit made it.)
-    u.reading.store(true);
-    u.reader = std::jthread([this, json, plot = u.plot, ended = u.ended, reading = &u.reading](std::stop_token stop) {
+    u.reading = true;
+    tasks_.telling_job([this, json, plot = u.plot, ended = u.ended](const std::stop_token& stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         const int fd = ::open(json.c_str(), O_RDONLY | O_CLOEXEC);
         std::string part;
         off_t at = 0;
@@ -229,7 +227,7 @@ void ProfileFeature::bpftrace_run(const std::string& program, bool is_file) {
             }
             part.erase(0, from);
             if (drew || !news.empty())
-                tasks_.main_queue().post([this, plot, news = std::move(news)] {
+                tell([this, plot, news = std::move(news)] {
                     if (plot->take_written()) panels_.waves_changed(plot->path());
                     for (const auto& [text, level] : news) status_.notify(text, level);
                 });
@@ -238,25 +236,24 @@ void ProfileFeature::bpftrace_run(const std::string& program, bool is_file) {
             else std::this_thread::sleep_for(std::chrono::milliseconds(25));
         }
         if (fd >= 0) ::close(fd);
-        reading->store(false);
-        if (stop.stop_requested()) return;  // (blit is closing)
-        tasks_.main_queue().post([this, plot] {
+        return [this, plot] {
+            sysui_->reading = false;
             if (plot->take_written()) panels_.waves_changed(plot->path());
             const std::vector<std::string> names = plot->names();
             status_.notify(names.empty() ? std::string("bpftrace's program ended with no numbers to plot (print a map, or printf name=value)")
                                          : "bpftrace's program ended: " + std::to_string(names.size()) + (names.size() == 1 ? " variable" : " variables") + " plotted");
-        });
+        };
     });
     tasks_.run_command(run_dir(workspace_), u.line, "bpftrace", [ended = u.ended](int) { ended->store(true); });
     panels_.show_waves(vcd, false, false);
     status_.notify("Plotting bpftrace's numbers as they come (Ctrl+C in its terminal ends it)");
 }
 
-bool ProfileFeature::systrace_busy() const { return sysui_ && (sysui_->pending > 0 || sysui_->reading.load()); }
+bool ProfileFeature::systrace_busy() const { return sysui_ && (sysui_->pending > 0 || sysui_->reading); }
 
 std::string ProfileFeature::systrace_dump() {
     if (!sysui_) return "no runs";
-    std::string out = "line " + sysui_->line + " ;; pending " + std::to_string(sysui_->pending) + (sysui_->reading.load() ? ", reading" : "");
+    std::string out = "line " + sysui_->line + " ;; pending " + std::to_string(sysui_->pending) + (sysui_->reading ? ", reading" : "");
     if (sysui_->plot) {
         out += " ;; plot";
         for (const std::string& n : sysui_->plot->names()) out += " " + n;

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "escapes.hpp"
 #include "json.hpp"
 #include "shell.hpp"
 #include "spec.hpp"
@@ -229,18 +230,7 @@ std::string spec_script(const SpecAsk& ask, const std::string& body) {
            "cd " + sh_word(std::string(path_dir(ask.file))) + " || exit 1\n" + body;
 }
 
-std::string spec_plain(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '\x1b' && i + 1 < s.size() && s[i + 1] == '[') {
-            i += 2;
-            while (i < s.size() && (s[i] < '@' || s[i] > '~')) ++i;
-            continue;
-        }
-        if (s[i] != '\r') out += s[i];
-    }
-    return out;
-}
+std::string spec_plain(std::string_view s) { return without_escapes(s, true); }
 
 u32 spec_defined_at(std::string_view text, const std::vector<std::string_view>& before, std::string_view name) {
     u32 no = 0;

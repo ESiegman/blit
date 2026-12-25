@@ -26,6 +26,7 @@
 
 namespace blit {
 
+struct AsmMade;
 struct GpuVendor;     // (gpucode.hpp)
 struct TritonKernel;  // (triton.hpp)
 
@@ -60,7 +61,6 @@ public:
     void asm_saved(const std::string& path);
     void asm_marks(FrameDesc& fd);
     std::string asm_dump(const std::string& arg = {});
-    void asm_take();
     void isa_marks(FrameDesc& fd);
     bool isa_key(const SDL_KeyboardEvent& k);
     // "Check the file's GPU kernels" (appkernelcheck.cpp): the ISA tab's of
@@ -95,7 +95,6 @@ public:
     void sweep_ask(bool kernels = false);
     void sweep_stop();
     bool sweep_running() const;
-    void sweep_end();  // (as blit goes: stopped, and its thread joined)
     std::string sweep_pareto_dump();
     std::string gpukit_dump(const std::string& what);
     void gpu_run_ended(u64 term, const std::string& dir, const std::string& cmd, int status, bool stopped, i64 started_at);
@@ -148,6 +147,7 @@ private:
     void isa_forget(u64 doc);  // (what its code was before: not one to compare it with)
     BufferAccess& docs_;
     PanelHost& panels_;
+    void asm_taken(AsmMade& m);
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
@@ -163,7 +163,6 @@ private:
     bool sweep_kernels_ = false;  // (the sweep being asked for traces its kernels)
     int stage_bracket_ = 0;  // (] or [ typed in a tab of a kernel's stage: p next)
     int isa_bracket_ = 0;  // (] or [ typed in an ISA tab: s next)
-    std::shared_ptr<struct AsmWork> asm_work_;
     std::vector<GridDeco> asm_decos_[kMaxViews];
     std::array<u64, 4> asm_seen_{};
     std::string lit_;  // (the tests: the nodes and the source's text the last frame lit for a syntax tree)

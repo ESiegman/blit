@@ -25,7 +25,6 @@ public:
     // one, if one does, with what that board does not say from the finder's.
     BuildTask board(const BuildTask& task);
     void monitor(const BuildTask& task);
-    void sync();
     void settle();  // (the tests: the ports listed, waited for)
     // A finder's task run on the board by its own tool (PlatformIO's upload):
     // the board borrowed for it, then `go`; its run (its terminal; 0: it did
@@ -36,6 +35,7 @@ public:
 
 private:
     struct FirmwareUi;
+    void listed(const BuildTask& of, const std::vector<struct ProbeRow>& ports);
     TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;

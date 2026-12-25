@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <unordered_map>
 
+#include "escapes.hpp"
 #include "job.hpp"
 #include "lsp.hpp"
 #include "pty.hpp"
@@ -34,7 +35,7 @@ struct Engine::Lines {
     Stream stream;
     bool term, raw;
     std::string line;
-    enum : u8 { kText, kEsc, kEscMore, kCsi, kString, kStringEsc } esc = kText;
+    EscapeScan esc;
     bool cr = false;
 
     void give(std::string_view l, Stream s) {
@@ -55,32 +56,14 @@ struct Engine::Lines {
             return;
         }
         for (const char ch : bytes) {
+            if (esc.take(ch) != EscapeScan::kText) continue;
             const u8 c = static_cast<u8>(ch);
-            switch (esc) {
-                case kText: break;
-                case kEsc:
-                    esc = c == '[' ? kCsi : (c == ']' || c == 'P' || c == '_' || c == '^' || c == 'X') ? kString : (c >= 0x20 && c <= 0x2F) ? kEscMore : kText;
-                    continue;
-                case kEscMore:
-                    if (c >= 0x30) esc = kText;
-                    continue;
-                case kCsi:
-                    if (c >= 0x40 && c <= 0x7E) esc = kText;
-                    continue;
-                case kString:
-                    if (c == 0x07) esc = kText;
-                    else if (c == 0x1B) esc = kStringEsc;
-                    continue;
-                case kStringEsc: esc = c == '\\' ? kText : kString; continue;
-            }
             if (c == '\n') {
                 give(line, stream);
                 line.clear();
                 cr = false;
             } else if (c == '\r') {
                 cr = true;
-            } else if (c == 0x1B) {
-                esc = kEsc;
             } else if (c >= 0x20 || c == '\t') {
                 if (cr) {
                     if (term && !line.empty()) give(line, kRedrawn);
@@ -123,6 +106,7 @@ void Engine::cancel() {
 
 bool Engine::wait(int ms) {
     std::unique_lock lock(mu_);
+    if (ms < 0) return cv_.wait(lock, [&] { return ended_.load(); }), true;
     return cv_.wait_for(lock, std::chrono::milliseconds(ms), [&] { return ended_.load(); });
 }
 
@@ -360,30 +344,6 @@ void Engine::forget(const std::string& host) {
 
 u64 Engine::which_asked() { return which_count.load(); }
 
-bool engine_script(const std::string& host, const std::string& cwd, const std::string& script, const std::string& input, std::stop_token stop, const std::function<void(std::string_view line)>& on_line, std::string* why) {
-    EngineSpec spec;
-    spec.host = host, spec.cwd = cwd, spec.input = input;
-    spec.argv = {"/bin/sh", "-c", script};
-    std::mutex mu;
-    EngineExit ended;
-    const std::shared_ptr<Engine> e = Engine::run(
-        std::move(spec),
-        [&](std::string_view line, Engine::Stream s) {
-            if (s != Engine::kOut) return;
-            const std::lock_guard lock(mu);
-            on_line(line);
-        },
-        [&](const EngineExit& x) {
-            const std::lock_guard lock(mu);
-            ended = x;
-        });
-    while (!e->wait(50))
-        if (stop.stop_requested()) e->cancel();
-    const std::lock_guard lock(mu);
-    if (!ended.started) *why = ended.error.empty() ? "sh did not start" : ended.error;
-    return ended.started && !ended.cancelled;
-}
-
 std::string EngineSaid::why() const {
     if (!exit.started) return exit.error.empty() ? "it did not start" : exit.error;
     for (size_t end = err.size(); end;) {
@@ -394,24 +354,45 @@ std::string EngineSaid::why() const {
     return "exit status " + std::to_string(exit.code);
 }
 
-EngineSaid engine_say(EngineSpec spec, const std::stop_token& stop, size_t most) {
-    EngineSaid said;
-    std::mutex mu;
+EngineSaid engine_say(EngineSpec spec, const std::stop_token& stop, const EngineHear& how) {
+    EngineSaid said;  // (the run's thread's, until it has ended)
+    if (stop.stop_requested()) return said.exit.cancelled = true, said;
     const std::shared_ptr<Engine> e = Engine::run(
         std::move(spec),
         [&](std::string_view line, Engine::Stream s) {
-            const std::lock_guard lock(mu);
-            std::string& to = s == Engine::kErr ? said.err : said.out;
-            if (to.size() < most) to.append(line).push_back('\n');
+            if (how.heard) how.heard(line, s);
+            std::string& to = s == Engine::kErr && !how.together ? said.err : said.out;
+            if (to.size() < how.most) to.append(line).push_back('\n');
         },
-        [&](const EngineExit& x) {
-            const std::lock_guard lock(mu);
-            said.exit = x;
-        });
-    while (!e->wait(50))
-        if (stop.stop_requested()) e->cancel();
-    const std::lock_guard lock(mu);
+        [&](const EngineExit& x) { said.exit = x; });
+    const std::stop_callback off(stop, [&e] { e->cancel(); });
+    e->wait(-1);
     return said;
+}
+
+bool engine_script(const std::string& host, const std::string& cwd, const std::string& script, const std::string& input, const std::stop_token& stop, const std::function<void(std::string_view line)>& on_line, std::string* why) {
+    EngineSpec spec;
+    spec.host = host, spec.cwd = cwd, spec.input = input;
+    spec.argv = {"/bin/sh", "-c", script};
+    const EngineSaid said = engine_say(std::move(spec), stop, {.most = 0, .heard = [&](std::string_view line, Engine::Stream s) {
+        if (s == Engine::kOut) on_line(line);
+    }});
+    if (!said.exit.started) *why = said.exit.error.empty() ? "sh did not start" : said.exit.error;
+    return said.ran();
+}
+
+bool engine_capture(const std::string& host, std::vector<std::string> argv, const std::string& input, u32 timeout_ms, const std::stop_token& stop, std::string* out, std::string* err,
+                    int* code, std::string* why) {
+    EngineSpec spec;
+    spec.host = host, spec.argv = std::move(argv), spec.input = input, spec.timeout_ms = timeout_ms;
+    EngineSaid said = engine_say(std::move(spec), stop);
+    if (out) *out = std::move(said.out);
+    if (err) *err = std::move(said.err);
+    if (code) *code = said.exit.code;
+    if (said.exit.cancelled) return *why = {}, false;
+    if (!said.exit.started) return *why = said.exit.error.empty() ? "it could not be started" : said.exit.error, false;
+    if (said.exit.timed_out) return *why = "it took too long", false;
+    return true;
 }
 
 }  // namespace blit

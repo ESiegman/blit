@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 
+#include "escapes.hpp"
 #include "graphfold.hpp"
 #include "json.hpp"
 #include "shell.hpp"
@@ -77,20 +78,6 @@ constexpr std::pair<std::string_view, const char*> kPaths[] = {
     {"PIX", "PCIe through one switch"}, {"PXB", "PCIe through several switches"}, {"PHB", "PCIe through the CPU"}, {"NODE", "PCIe through the CPU"}, {"SYS", "PCIe between CPU sockets"},
 };
 
-// Text without a terminal's colours (nvidia-smi underlines its matrix's head).
-std::string uncoloured(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '\x1b' && i + 1 < s.size() && s[i + 1] == '[') {
-            i += 2;
-            while (i < s.size() && !(s[i] >= '@' && s[i] <= '~')) ++i;
-        } else {
-            out += s[i];
-        }
-    }
-    return out;
-}
-
 std::string cell(std::string_view s) {
     std::string out;
     for (const char c : s) out += c == '|' ? std::string("\\|") : std::string(1, c);
@@ -129,7 +116,7 @@ std::string gpu_bus(std::string_view address) {
 }
 
 size_t gpu_links_read(std::string_view given, const std::string& host, GpuTraffic* t) {
-    const std::string text = uncoloured(given);
+    const std::string text = without_escapes(given);
     // The GPUs as the tools number them, joined to the trace's: by their
     // PCI addresses where both have them, else by their numbers (NVIDIA's
     // two agree); AMD's trace counts the machine's processors in, so its are

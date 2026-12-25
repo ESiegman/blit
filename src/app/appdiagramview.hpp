@@ -44,7 +44,6 @@ public:
     DiagramViewFeature(BufferAccess& docs, PanelHost& panels, Status& status, LayoutAccess& layout, InputAccess& input, ViewAccess& views, PerfAccess& perf,
                        TaskRunner& tasks, Workspace& workspace)
         : docs_(docs), panels_(panels), status_(status), layout_(layout), input_(input), views_(views), perf_(perf), tasks_(tasks), workspace_(workspace) {}
-    ~DiagramViewFeature();
     DiagramViewFeature(const DiagramViewFeature&) = delete;
     DiagramViewFeature& operator=(const DiagramViewFeature&) = delete;
 
@@ -68,9 +67,8 @@ public:
     u64 follows(std::string* node);  // the file's tab the front one follows (0: none), the node chosen in it
 
     // Each frame: the files followed that changed, and a new theme or font,
-    // painted again. A picture painted (Wake::kDiagram).
+    // painted again.
     void sync();
-    void done();
     void marks(FrameDesc& fd);  // (the chosen node's lines, in the other splits)
     bool key(const SDL_KeyboardEvent& k);
     bool tables_key(const SDL_KeyboardEvent& k);  // (Enter in its tables' tab: before the other views', which read a word under the cursor)
@@ -94,6 +92,7 @@ public:
 
 private:
     struct Ui;
+    struct Painted;
     // What a diagram is drawn in: the font, the theme's colours.
     struct Look {
         DiagramPalette palette;
@@ -105,6 +104,7 @@ private:
     Look look_now();
     Ui& ui();
     void paint(Doc& d);
+    void painted(Painted& r);
     void choose(Doc& d, int node, bool show);
     void footer(Doc& d);
     void save_text(const std::string& path, std::string source);
