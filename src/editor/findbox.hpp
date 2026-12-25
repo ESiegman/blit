@@ -50,7 +50,7 @@ struct FindBox {
     // What the box is for (App::kFind*, the same), the toggles
     // (App::kToggle*) and Search in files' scopes (App::kScope*).
     enum : int { kFindNames, kFindText, kFindOpen, kFindSave, kFindFolder, kFindPick, kFindInput, kFindAsk, kFindCommand, kFindFile, kFindAll };
-    enum : int { kToggleRegex, kToggleCase, kToggleWord, kToggleKeepCase, kToggleVendor };
+    enum : int { kToggleRegex, kToggleCase, kToggleWord, kToggleKeepCase, kToggleVendor, kToggleSel };
     enum : int { kScopeAll, kScopeChanged, kScopeOpen, kScopeFolder };
     static constexpr u32 kPreviewInks = 16;  // the syntax colours the preview has (the palette's swatch inks)
     static constexpr u32 kInkSwatch = 2, kSwatchInks = kInkSyntaxEnd - kInkSwatch;  // (a list's swatches: inks of the box's palette after the chosen row's muted one)
@@ -222,6 +222,13 @@ struct FindBox {
     std::function<bool(SDL_Keycode)> on_alt;
     std::function<std::string(const std::string&)> filter_by;
 
+    // What was looked for before, kept for each box (App::find_kept,
+    // appcmduse.cpp): Option+Up and Option+Down in a field go through it.
+    // What the box opened with is looked for only once a key goes to a match.
+    std::string opened_with;
+    bool used = false;      // (a match gone to, or replaced)
+    bool has_kept = false;  // (there is something to bring back: the footer says how)
+
     bool beside = false;  // what is chosen opens in the split to the right (Cmd+Enter)
     bool all = false;     // what is typed is selected: typing replaces it
 
@@ -255,6 +262,18 @@ struct FindBox {
     bool with_all = false;   // what is in it is selected
     Vim::Pattern pattern;    // what is typed, read (kFindFile; kFindText's lines lit and previewed)
     u64 file_doc = 0, file_from = 0;  // kFindFile: the document, and where its cursor was when the box opened
+    // Only in the selection (Option+L): what was selected when the box
+    // opened (a match chosen is selected in its place), its end moved as
+    // matches in it are replaced. Off again each time the box opens.
+    bool in_sel = false;
+    u64 sel_lo = 0, sel_hi = 0;
+    // The part of a text of `size` bytes that is searched: a match starts in
+    // [lo, top) and ends at `end` at the latest. (After the line break that a
+    // selection of whole lines ends with, nothing starts.)
+    struct Part {
+        u64 lo, top, end;
+    };
+    Part part(const Buffer& text) const;
     // The match on show, selected in the document, and the text it was found in.
     RegexMatch cur{};
     u64 cur_rev = ~0ull;
@@ -277,7 +296,8 @@ struct FindBox {
     bool asking = false;
     bool show_first = false;     // Cmd+Enter with "Replace with" there shows each change in a tab, to be ticked (apprefactor.cpp)
     u64 ask_hits = 0, ask_files = 0;
-    u32 toggle_col = 0;  // where ".*" is drawn in the field ("Aa" three columns on, "W" six)
+    u32 toggle_col = 0;  // where ".*" is drawn in the field ("Aa" three columns on, "W" six, and finding in a file "Sel" eight)
+    bool toggle_sel = false;  // ("Sel" is drawn too)
     u32 fields() const { return 1 + (replacing && (mode == kFindText || mode == kFindFile) ? 1 : 0) + (globs_shown() ? 1 : 0); }
     bool globs_shown() const { return mode == kFindText && (globs_on || !globs.empty()); }
     u32 globs_row() const { return fields() - 1; }

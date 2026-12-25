@@ -86,6 +86,11 @@ public:
     virtual bool lsp_diagnostics(u64 doc, std::vector<Diagnostic>* out) = 0;
     virtual bool lsp_apply(const LspWorkspaceEdit& e, std::string* said, const EditHow& how = {}) = 0;
 
+    // Files or folders were moved (from, to): the language servers told, and
+    // what they answered when asked of it before (RefactorAccess's
+    // files_moving), edits about the files where they were.
+    virtual std::vector<LspWorkspaceEdit> lsp_files_moved(const std::vector<std::pair<std::string, std::string>>& moves) = 0;
+
     // Whether the language server of the file in front offers a command; it
     // asked to run one (`then` given its result; false: no server asked).
     virtual bool lsp_has_command(const std::string& name) = 0;

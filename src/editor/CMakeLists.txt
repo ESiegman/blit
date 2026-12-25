@@ -192,6 +192,7 @@ target_sources(blit PRIVATE
   dired.cpp
   diskuse.cpp
   doclib.cpp
+  doclinks.cpp
   docpdf.cpp
   docsearch.cpp
   docsources.cpp

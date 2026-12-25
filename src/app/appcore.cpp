@@ -1079,6 +1079,7 @@ struct App::Lent final : AppCore {
             if (n == name) return true;
         return false;
     }
+    std::vector<LspWorkspaceEdit> lsp_files_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { return app.lsp().lsp_files_moved(moves); }
     bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then) override { return app.lsp().lsp_ask_command(name, args, std::move(then)); }
     void find_on_side(std::function<bool(int, bool)> fn) override { app.find_on_side(std::move(fn)); }
     void find_set_rows(std::vector<std::string> items, size_t at) override { app.find_set_rows(std::move(items), at); }
@@ -2071,6 +2072,7 @@ struct App::Lent final : AppCore {
     void files_undo_join(FilesUndo undo, const std::string& from, const std::string& to) override { app.files_join(std::move(undo), from, to); }
     void refactor_show(RefactorAsk ask, size_t file) override { app.refactors().show(std::move(ask), file); }
     void refactor_offer(const std::string& prompt, const std::string& head, RefactorAsk ask) override { app.refactors().offer(prompt, head, std::move(ask)); }
+    void files_moving(const std::vector<std::pair<std::string, std::string>>& moves, std::function<void()> then) override { app.lsp().lsp_files_moving(moves, std::move(then)); }
     void files_moved(std::vector<std::pair<std::string, std::string>> moves) override { app.refactors().files_moved(std::move(moves)); }
     std::string files_said(const std::vector<std::string>& names) override { return App::files_said(names); }
     void right_outline_take(std::vector<LspSymbol> symbols, bool server) override { app.right_outline_take(std::move(symbols), server); }
@@ -2807,7 +2809,7 @@ Debugger& App::dbg() const { return const_cast<App*>(this)->features().debugging
 TermsFeature& App::terms() { return features().terminals; }
 FindFeature& App::finding() {
     static_assert(int{kFindText} == int{FindBox::kFindText} && int{kFindFile} == int{FindBox::kFindFile} && int{kFindAll} == int{FindBox::kFindAll});
-    static_assert(int{kToggleRegex} == int{FindBox::kToggleRegex} && int{kToggleKeepCase} == int{FindBox::kToggleKeepCase} && int{kToggleVendor} == int{FindBox::kToggleVendor});
+    static_assert(int{kToggleRegex} == int{FindBox::kToggleRegex} && int{kToggleKeepCase} == int{FindBox::kToggleKeepCase} && int{kToggleVendor} == int{FindBox::kToggleVendor} && int{kToggleSel} == int{FindBox::kToggleSel});
     static_assert(int{kScopeAll} == int{FindBox::kScopeAll} && int{kScopeOpen} == int{FindBox::kScopeOpen} && int{kScopeFolder} == int{FindBox::kScopeFolder});
     return features().finder;
 }

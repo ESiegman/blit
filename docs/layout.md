@@ -388,6 +388,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `diskuse.cpp, diskuse.hpp`: The disk use of a folder ("Show the disk use")
 - `doc.hpp`: A document: what a tab holds (its text and editor, syntax, folds, git's view of it, and the view of its own a tab may draw over the text area).
 - `doclib.cpp, doclib.hpp`: The document library (milestone 12)
+- `doclinks.cpp, doclinks.hpp`: Links in Markdown and HTML once files were moved or renamed
 - `docpdf.cpp, docpdf.hpp`: A Markdown document set on pages, as a PDF (docpdf.cpp)
 - `docsearch.cpp, docsearch.hpp`: "Search the documentation" as text in and rows out
 - `docsources.cpp, docsources.hpp`: Where "Search the documentation" looks (docsearch.hpp says how what is found is told apart and listed)

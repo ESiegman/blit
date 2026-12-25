@@ -21,6 +21,8 @@
 
 namespace blit {
 
+struct DirEdit;
+
 class DiredFeature {
 public:
     DiredFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, RefactorAccess& refactors,
@@ -36,6 +38,7 @@ public:
     bool busy() const { return busy_.load() > 0; }  // folders being read or changed
 
 private:
+    void apply_now(const std::shared_ptr<DirEdit>& held, u64 id, FileTx todo, size_t total);
     BufferAccess& docs_;
 
     PanelHost& panels_;

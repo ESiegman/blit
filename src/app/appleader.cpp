@@ -1249,6 +1249,7 @@ std::vector<Leaf> leader_tree() {
     cmd("sX", "regex on / off", "Find: regular expressions on or off");
     cmd("sU", "match case on / off", "Find: match case on or off");
     cmd("sW", "whole words on / off", "Find: whole words on or off");
+    cmd("sB", "in the selection on / off", "Find: only in the selection (on or off)");
     cmd("sP", "replace keeps case", "Replace: keep each match's case (on or off)");
     cmd("sv", "vendored code in / out", "Search in files: leave vendored code out (on or off)");
     cmd("sL", "in every file", "Search in files: in every file");

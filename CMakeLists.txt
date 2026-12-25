@@ -641,6 +641,10 @@ if(BLIT_DEV)
     add_executable(blit_headermove_test tests/headermove_test.cpp src/editor/headermove.cpp)
     target_link_libraries(blit_headermove_test PRIVATE blit_agentcore blit_core)
     add_test(NAME headermove COMMAND blit_headermove_test)
+    # And the links in Markdown and HTML that do.
+    add_executable(blit_doclinks_test tests/doclinks_test.cpp src/editor/doclinks.cpp src/editor/headermove.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
+    target_link_libraries(blit_doclinks_test PRIVATE blit_agentcore blit_core)
+    add_test(NAME doclinks COMMAND blit_doclinks_test)
     # C and C++ signatures: read, a declaration paired with its definition,
     # what differs carried from one to the other, the missing one written.
     add_executable(blit_signatures_test tests/signatures_test.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp)

@@ -57,11 +57,12 @@ bool ask_secret(std::string_view answer) {
     return false;
 }
 
-bool AskHistory::add(std::string_view prompt, std::string_view command, std::string_view text) {
+bool AskHistory::add(std::string_view prompt, std::string_view command, std::string_view text, size_t most) {
     if (text.empty() || text.size() > kAskLongest || text.find('\0') != std::string_view::npos || ask_secret(text)) return false;
     const std::string key = ask_key(prompt);
     std::erase_if(all_, [&](const AskAnswer& a) { return a.prompt == key && a.command == command && a.text == text; });
     all_.insert(all_.begin(), {key, std::string(command), std::string(text)});
+    if (most) std::erase_if(all_, [&, n = size_t{0}](const AskAnswer& a) mutable { return a.prompt == key && ++n > most; });
     if (all_.size() > kAskKept) all_.resize(kAskKept);
     return true;
 }
@@ -105,10 +106,12 @@ void ask_history_load(StateDb& db, AskHistory* out) {
     });
 }
 
-bool ask_history_keep(StateDb& db, const AskAnswer& a, i64 now, std::string* why) {
+bool ask_history_keep(StateDb& db, const AskAnswer& a, i64 now, std::string* why, size_t most) {
     return db.transaction([&] {
         return db.exec("DELETE FROM ask_history WHERE prompt = ? AND command = ? AND answer = ?", {StateValue(a.prompt), StateValue(a.command), StateValue(a.text)}, why) &&
-               db.exec("INSERT INTO ask_history(prompt, command, answer, at) VALUES (?, ?, ?, ?)", {StateValue(a.prompt), StateValue(a.command), StateValue(a.text), StateValue(now)}, why);
+               db.exec("INSERT INTO ask_history(prompt, command, answer, at) VALUES (?, ?, ?, ?)", {StateValue(a.prompt), StateValue(a.command), StateValue(a.text), StateValue(now)}, why) &&
+               (!most || db.exec("DELETE FROM ask_history WHERE prompt = ? AND id NOT IN (SELECT id FROM ask_history WHERE prompt = ? ORDER BY at DESC, id DESC LIMIT ?)",
+                                 {StateValue(a.prompt), StateValue(a.prompt), StateValue(static_cast<i64>(most))}, why));
     }, why);
 }
 

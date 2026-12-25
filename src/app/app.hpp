@@ -1237,6 +1237,8 @@ private:
     bool project_heard_ = false;
     int watch_wait_ms() const;
     bool panel_drop(const std::string& path, float x, float y);
+    void panel_move(const std::vector<std::string>& moving, const std::string& dest, const std::string& into_name);
+    void panel_rename(const std::string& at, const std::string& typed, const std::string& to);
     std::string tree_dump();
     std::string tree_marks_dump();  // (tests) the rows on show with their marks: git's letter, problems, a folder's dot, "~" before what .gitignore leaves out
     void panel_marks();   // what the tree marks, made again if git, the problems or the folder have changed
@@ -1555,7 +1557,7 @@ private:
     // (Option+C), whole words (Option+W), the case of each match kept when
     // replacing (Option+P), and in Search in files vendored code left out
     // (Option+V).
-    enum : int { kToggleRegex, kToggleCase, kToggleWord, kToggleKeepCase, kToggleVendor };
+    enum : int { kToggleRegex, kToggleCase, kToggleWord, kToggleKeepCase, kToggleVendor, kToggleSel };
     // Search in files' scope (every file, the changed ones, the open ones,
     // a folder: the box opens with it), the next one (Option+S), and its In
     // files field of globs (Option+G).
@@ -1611,6 +1613,9 @@ private:
     void command_asks(const std::string& prompt, AskKeep keep);  // the box has a question of blit's own
     void command_answered(CommandAnswer a);
     bool command_answer_step(int by, const std::string& typed, std::string* out);
+    void find_kept(const char* field, const std::string& text);  // the find box's own: what was looked for in each of its fields
+    bool find_kept_any(const char* field);
+    bool find_kept_step(const char* field, int by, const std::string& typed, std::string* out);
     void command_key_elsewhere(const SDL_KeyboardEvent& k);  // (appcommands.cpp)
     void command_input(OpenBy by, const std::string& word);  // a key pressed, or a click
     void command_is_careful();  // the command under way asks to be sure, or writes to hardware

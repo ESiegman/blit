@@ -8,8 +8,10 @@
 //
 // A file or folder renamed or moved (in the Files tab, in a folder edited
 // as text) has the #includes that named it looked for here, off the main
-// thread (headermove.hpp), and Python's imports (pyimports.hpp): the edits
-// that make them right are offered, and undone with the move, as one.
+// thread (headermove.hpp), and Python's imports (pyimports.hpp) and the
+// links in Markdown and HTML (doclinks.hpp): the edits that make them right
+// are offered, those the language servers answered with when they were asked
+// of the move among them, and undone with the move, as one.
 #include "apprefactor.hpp"
 
 #include <algorithm>
@@ -22,6 +24,7 @@
 #include "config.hpp"
 #include "cxxtext.hpp"
 #include "doc.hpp"
+#include "doclinks.hpp"
 #include "finder.hpp"
 #include "findmore.hpp"
 #include "fsio.hpp"
@@ -30,6 +33,7 @@
 #include "keymods.hpp"
 #include "lsp.hpp"
 #include "mainqueue.hpp"
+#include "notelinks.hpp"
 #include "pyimports.hpp"
 #include "refactorplan.hpp"
 #include "regex.hpp"
@@ -179,43 +183,68 @@ private:
     std::map<std::string, size_t> of_;
 };
 
-// The #includes of the project's files that the moves broke, as edits to
-// make: the files that name one of the moved files are found by a search
-// (this machine's or another's), then read.
-void include_edits(const std::string& root, const FileMoves& moves, const FinderOptions& how, const Texts& open, const std::function<bool()>& stopped, LspWorkspaceEdit* edit) {
-    Finder finder(&finder_hooks());
-    finder.set_options(how);
-    finder.index(root);
-    auto finished = [&] {
-        while (!finder.wait_idle_for(50))
-            if (stopped()) return false;
-        return !stopped();
-    };
-    if (!finished()) return;
-    const std::shared_ptr<const FileIndex> ix = finder.files();
-    if (!ix) return;
-    std::set<std::string> known, names, look;  // (every file, the moved ones' names, those to read)
-    for (size_t i = 0; i < ix->size(); ++i) {
-        std::string path = index_path(*ix, ix->path(i));
-        for (const auto& [from, to] : moves)
-            if (path == to || in_folder(path, to)) {
-                names.insert(leaf(path == to ? from : path));
-                if (includes_others(path)) look.insert(path);  // (what it includes itself, from where it is now)
-            }
-        known.insert(std::move(path));
+// The project's files once some were moved, searched for what names those
+// (on this machine or another), and read. For a worker thread.
+class MovedProject {
+public:
+    MovedProject(const std::string& top, const FileMoves& those, const FinderOptions& how, const std::function<bool()>& stopped)
+        : root(top), moves(those), finder_(&finder_hooks()), stopped_(stopped) {
+        finder_.set_options(how);
+        finder_.index(root);
+        if (!finished()) return;
+        const std::shared_ptr<const FileIndex> ix = finder_.files();
+        if (!ix) return;
+        for (size_t i = 0; i < ix->size(); ++i) {
+            std::string path = index_path(*ix, ix->path(i));
+            for (const auto& [from, to] : moves)
+                if (path == to || in_folder(path, to)) {
+                    names.insert(leaf(path == to ? from : path));
+                    moved.insert(path);
+                }
+            known.insert(std::move(path));
+        }
     }
-    if (names.empty()) return;
+    // The files of those `wanted` that may name one `of` these: those with
+    // the name in them (in `scope`), those moved, and those open with
+    // changes not saved. (`any`: what is looked for in place of very many names.)
+    std::set<std::string> look(const std::set<std::string>& of, const FindScope& scope, const Texts& open, bool (*wanted)(std::string_view path), std::vector<std::string> any);
+    // What is at a path now (as fs_kind says it).
+    int kind(const std::string& path) {
+        if (known.contains(path)) return 1;
+        const auto [it, fresh] = asked_.try_emplace(path, 0);  // (one left out of the list: ignored by git, outside the project)
+        if (fresh) it->second = fs_kind(path);
+        return it->second;
+    }
+    const std::string& root;
+    const FileMoves& moves;
+    std::set<std::string> known, moved, names;  // (every file, those moved, and their names before)
+
+private:
+    bool finished() {
+        while (!finder_.wait_idle_for(50))
+            if (stopped_()) return false;
+        return !stopped_();
+    }
+    Finder finder_;
+    const std::function<bool()>& stopped_;
+    std::map<std::string, int> asked_;
+};
+
+std::set<std::string> MovedProject::look(const std::set<std::string>& of, const FindScope& scope, const Texts& open, bool (*wanted)(std::string_view path), std::vector<std::string> any) {
+    std::set<std::string> out;
+    for (const std::string& path : moved)
+        if (wanted(path)) out.insert(path);  // (what it names itself, from where it is now)
     for (const auto& [path, _] : open)
-        if (in_folder(path, root) && includes_others(path)) look.insert(path);
+        if (in_folder(path, root) && wanted(path)) out.insert(path);
     const bool far = is_remote(root);
     std::vector<std::string> asks;  // (a pattern for many names at once; another machine is asked for each by itself)
-    if (names.size() > kNamesMost) {
-        asks.emplace_back("include");
+    if (of.size() > kNamesMost) {
+        asks = std::move(any);
     } else if (far) {
-        asks.assign(names.begin(), names.end());
+        asks.assign(of.begin(), of.end());
     } else {
         size_t n = 0;
-        for (const std::string& name : names) {
+        for (const std::string& name : of) {
             if (n++ % kNamesAtOnce == 0) asks.emplace_back();
             else asks.back() += "\\|";
             asks.back() += regex_escape(name, 0);
@@ -224,22 +253,26 @@ void include_edits(const std::string& root, const FileMoves& moves, const Finder
     for (const std::string& ask : asks) {
         TextQuery q;
         q.exact = true;
-        (!far && names.size() <= kNamesMost ? q.regex : q.phrase) = true;
-        finder.find_text(ask, q);
-        if (!finished()) return;
-        const std::shared_ptr<const FindResults> r = finder.results();
+        (!far && of.size() <= kNamesMost ? q.regex : q.phrase) = true;
+        finder_.find_text(ask, q, scope);
+        if (!finished()) return {};
+        const std::shared_ptr<const FindResults> r = finder_.results();
         if (!r || !r->index) continue;
         for (const FindHit& h : r->hits)
-            if (const std::string path = index_path(*r->index, r->index->path(h.file)); includes_others(path)) look.insert(path);
+            if (const std::string path = index_path(*r->index, r->index->path(h.file)); wanted(path)) out.insert(path);
     }
-    std::map<std::string, bool> asked;
+    return out;
+}
+
+// The #includes of the project's files that the moves broke, as edits to
+// make.
+void include_edits(MovedProject& project, const Texts& open, const std::function<bool()>& stopped, LspWorkspaceEdit* edit) {
+    if (project.names.empty()) return;
+    const std::string& root = project.root;
+    const FileMoves& moves = project.moves;
+    const std::set<std::string> look = project.look(project.names, {}, open, includes_others, {"include"});
     IncludeMove m{moves, root, {}, {}};
-    m.there = [&](const std::string& path) {
-        if (known.contains(path)) return true;
-        const auto [it, fresh] = asked.try_emplace(path, false);  // (one left out of the list: ignored by git, outside the project)
-        if (fresh) it->second = fs_kind(path) == 1;
-        return it->second;
-    };
+    m.there = [&](const std::string& path) { return project.kind(path) == 1; };
     std::optional<IncludeFolders> folders;
     m.dirs = [&](const std::string& file) {
         if (!folders) folders.emplace(moves.front().second, root);
@@ -253,6 +286,61 @@ void include_edits(const std::string& root, const FileMoves& moves, const Finder
         for (IncludeEdit& e : include_move_edits(text, path, m)) edits.push_back({e.start, e.end, std::move(e.text), edits.size()});
         if (!edits.empty()) edit->files.push_back({path, plan_places(text, edits)});
     }
+}
+
+// The links in the project's documents that they broke (but in the notes
+// folder `notes`, whose links have followed already).
+void link_edits(MovedProject& project, const std::string& notes, const Texts& open, const std::function<bool()>& stopped, LspWorkspaceEdit* edit) {
+    std::set<std::string> names = project.names;
+    for (const auto& [from, _] : project.moves) names.insert(leaf(from));  // (a folder can be linked to as well)
+    for (const std::string& n : std::set<std::string>(names)) names.insert(link_encoded(n, false)), names.insert(link_encoded(n, true));
+    FindScope documents;
+    documents.include = doc_link_globs();
+    const DocLinkMove how{project.moves, project.root, [&](const std::string& path) { return project.kind(path) != 0; }};
+    for (const std::string& path : project.look(names, documents, open, links_others, {"](", "href", "src"})) {
+        if (stopped()) return;
+        if (in_folder(path, notes)) continue;
+        std::string text;
+        if (!source_text(open, path, &text)) continue;
+        std::vector<PlanEdit> edits;
+        for (IncludeEdit& e : doc_link_edits(text, path, how)) edits.push_back({e.start, e.end, std::move(e.text), edits.size()});
+        if (!edits.empty()) edit->files.push_back({path, plan_places(text, edits)});
+    }
+}
+
+// A language server's edits, made about the files where they were, as edits
+// to them where they are now, by bytes.
+LspWorkspaceEdit server_edits(const std::vector<LspWorkspaceEdit>& answers, const FileMoves& moves, const std::string& notes, const Texts& open) {
+    LspWorkspaceEdit out;
+    out.utf16 = false;
+    for (const LspWorkspaceEdit& e : answers)
+        for (const LspFileEdit& f : e.files) {  // (files it would make or move itself are left: what is moved is moved)
+            const std::string path = moved_to(moves, f.path);
+            if (in_folder(path, notes) && links_others(path)) continue;  // (changed already)
+            std::string text;
+            if (!source_text(open, path, &text)) continue;
+            if (std::vector<LspTextEdit> edits = plan_places(text, plan_edits(text, f.edits, e.utf16)); !edits.empty()) out.files.push_back({path, std::move(edits)});
+        }
+    return out;
+}
+
+// Edits to the same files put together, a file once: of two that change the
+// same text, the one already there stays. False: none was added.
+bool edits_join(LspWorkspaceEdit* all, LspWorkspaceEdit more) {
+    bool any = false;
+    const auto at = [](u32 line, u32 col) { return u64{line} << 32 | col; };
+    for (LspFileEdit& f : more.files) {
+        auto it = std::ranges::find(all->files, f.path, &LspFileEdit::path);
+        if (it == all->files.end()) it = all->files.insert(it, {f.path, {}});
+        const std::vector<LspTextEdit> had = it->edits;
+        for (LspTextEdit& e : f.edits) {
+            if (std::ranges::any_of(had, [&](const LspTextEdit& h) { return at(e.l0, e.c0) <= at(h.l1, h.c1) && at(h.l0, h.c0) <= at(e.l1, e.c1); })) continue;
+            it->edits.push_back(std::move(e));
+            any = true;
+        }
+        std::ranges::stable_sort(it->edits, {}, [&](const LspTextEdit& e) { return at(e.l0, e.c0); });
+    }
+    return any;
 }
 
 }  // namespace
@@ -474,7 +562,9 @@ void RefactorFeature::offer(const std::string& prompt, const std::string& head, 
 void RefactorFeature::files_moved(std::vector<std::pair<std::string, std::string>> moves) {
     std::erase_if(moves, [](const auto& m) { return m.first == m.second; });
     if (moves.empty()) return;
+    std::vector<LspWorkspaceEdit> answers = code_.lsp_files_moved(moves);
     code_.notes_moved(moves);  // (notes: the links to them follow at once, appnotelinks.cpp)
+    const std::string notes = std::ranges::all_of(moves, [&](const auto& m) { return !code_.notes_folder_of(m.first).empty() && !code_.notes_folder_of(m.second).empty(); }) ? code_.notes_folder_of(moves.front().second) : std::string();
     std::string root;
     if (const std::string* open = workspace_.open_folder(); open && in_folder(moves.front().second, *open)) root = *open;
     // (Python's project: its interpreter's, else found by its files.)
@@ -490,25 +580,37 @@ void RefactorFeature::files_moved(std::vector<std::pair<std::string, std::string
     how.ignore = workspace_.config().search_ignore;
     how.gitignore = workspace_.config().search_gitignore;
     ++busy_;
-    session_.copy_thread([this, moves = std::move(moves), root, python, here, open = std::move(open), how](std::stop_token stop) {
+    session_.copy_thread([this, moves = std::move(moves), answers = std::move(answers), notes, root, python, here, open = std::move(open), how](std::stop_token stop) {
         const std::function<bool()> stopped = [&stop] { return stop.stop_requested(); };
-        LspWorkspaceEdit includes, imports;
-        includes.utf16 = imports.utf16 = false;
-        include_edits(root.empty() ? project_root_of(moves.front().second) : root, moves, how, open, stopped, &includes);
+        LspWorkspaceEdit includes, imports, links;
+        includes.utf16 = imports.utf16 = links.utf16 = false;
+        const std::string top = root.empty() ? project_root_of(moves.front().second) : root;
+        MovedProject project(top, moves, how, stopped);
+        include_edits(project, open, stopped, &includes);
+        link_edits(project, notes, open, stopped, &links);
         if (here) python_edits(python.empty() ? python_project_root(up(moves.front().second)) : python, moves, open, stopped, &imports);
         if (stopped()) return;
-        const bool c = !includes.empty(), py = !imports.empty();
-        auto edit = std::make_shared<LspWorkspaceEdit>(std::move(includes));
-        edit->files.insert(edit->files.end(), std::make_move_iterator(imports.files.begin()), std::make_move_iterator(imports.files.end()));
+        // (A language's own server knows best what names a file.)
+        auto edit = std::make_shared<LspWorkspaceEdit>();
+        edit->utf16 = false;
+        const bool uses = edits_join(edit.get(), server_edits(answers, moves, notes, open));
+        const bool c = edits_join(edit.get(), std::move(includes)), py = edits_join(edit.get(), std::move(imports)), doc = edits_join(edit.get(), std::move(links));
+        std::erase_if(edit->files, [](const LspFileEdit& f) { return f.edits.empty(); });
         std::ranges::stable_sort(edit->files, {}, &LspFileEdit::path);
-        tasks_.main_queue().post([this, moves, edit, c, py] {
+        std::vector<std::string> kinds;
+        for (const auto& [any, name] : {std::pair{c, "#includes"}, {py || uses, "imports"}, {doc, "links"}})
+            if (any) kinds.emplace_back(name);
+        std::string what;
+        for (size_t i = 0; i < kinds.size(); ++i) what += (i == 0 ? "" : i + 1 == kinds.size() ? " and " : ", ") + kinds[i];
+        tasks_.main_queue().post([this, moves, edit, what] {
             --busy_;
             if (edit->empty()) return;
             RefactorAsk ask;
-            const std::string what = c && py ? "#includes and imports" : c ? "#includes" : "imports";
             ask.title = "The " + what + " after the move";
             ask.what = "the " + what + " after a move";
-            ask.done = c && py ? "Includes and imports updated" : c ? "Includes updated" : "Imports updated";
+            ask.done = what.starts_with('#') ? "I" + what.substr(2) : what;  // ("Includes and imports updated")
+            ask.done[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(ask.done[0])));
+            ask.done += " updated";
             ask.edit = edit;
             ask.moved_from = moves.front().first, ask.moved_to = moves.front().second;
             const std::string prompt = moves.size() > 1 ? "Files were moved" : leaf(moves.front().first) == leaf(moves.front().second) ? leaf(moves.front().first) + " was moved" : leaf(moves.front().first) + " was renamed";

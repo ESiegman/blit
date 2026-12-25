@@ -2,7 +2,8 @@
 // The answers given to blit's questions (Status::ask's line to type), kept
 // per question and per command, in blit's state.db (ask_history,
 // blitstate.cpp): Up and Down in the box go through them, and "Repeat the
-// last command" gives them again (src/app/appcmduse.cpp). An answer that
+// last command" gives them again (src/app/appcmduse.cpp). What was looked
+// for in the find box is kept with them, each of its fields as a question. An answer that
 // must not be kept says so where it is asked for (AskKeep); one that looks
 // like it has a password or a token in it is not kept either.
 #include <string>
@@ -48,11 +49,13 @@ struct CommandAnswer {
 inline constexpr size_t kAskKept = 2000;        // answers in all
 inline constexpr size_t kAskLongest = 2000;     // bytes of one
 inline constexpr size_t kAskOffered = 100;      // of one question
+inline constexpr size_t kFoundKept = 50;        // of what one of the find box's fields looked for
 
 class AskHistory {
 public:
-    // One given now (moved to the front when it was given before). False: not one to keep.
-    bool add(std::string_view prompt, std::string_view command, std::string_view text);
+    // One given now (moved to the front when it was given before), and with
+    // `most` no more than that many of the question kept. False: not one to keep.
+    bool add(std::string_view prompt, std::string_view command, std::string_view text, size_t most = 0);
     // What this question was answered with, or a like one of the same command, the latest first.
     std::vector<std::string> list(std::string_view prompt, std::string_view command) const;
     void clear() { all_.clear(); }
@@ -79,7 +82,7 @@ private:
 };
 
 void ask_history_load(StateDb& db, AskHistory* out);
-bool ask_history_keep(StateDb& db, const AskAnswer& a, i64 now, std::string* why = nullptr);
+bool ask_history_keep(StateDb& db, const AskAnswer& a, i64 now, std::string* why = nullptr, size_t most = 0);  // (most: as add's)
 bool ask_history_forget(StateDb& db, std::string* why = nullptr);
 
 }  // namespace blit

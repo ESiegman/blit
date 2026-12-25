@@ -1583,6 +1583,29 @@ void App::panel_begin_input(u8 kind, bool from_menu) {
     dirty_ = true;
 }
 
+// A file or folder of the tree at `at` renamed to what was typed, which is the path `to`.
+void App::panel_rename(const std::string& at, const std::string& typed, const std::string& to) {
+    Side& s = *side_;
+    std::string err;
+    FileTree::Node* node = s.tree.find(at);
+    s.touch();
+    dirty_ = true;
+    if (!node || !s.tree.rename(node, typed, &err)) {
+        if (!err.empty()) tell(SDL_MESSAGEBOX_ERROR, err.c_str());
+        return;
+    }
+    if (is_remote(at)) return;  // (another machine's is renamed on the tree's thread: see sync_panel)
+    renamed_on_disk(at, to);    // an open file, or a folder above one, may be what was renamed
+    s.selected = to;
+    auto lower = [](std::string x) {
+        for (char& c : x) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return x;
+    };
+    if (lower(at) != lower(to))  // (a change to files that "Undo the last change to files" takes back, appfiletx.cpp; not one of case alone, one file on some disks)
+        panel_moved({{at, to}}, "the rename in the file tree");
+    else refactors().files_moved({{at, to}});
+}
+
 void App::panel_commit_input() {
     Side& s = *side_;
     const Side::Input kind = s.input;
@@ -1592,24 +1615,13 @@ void App::panel_commit_input() {
     std::string err;
     bool ok = true;
     if (kind == Side::kRename) {
-        FileTree::Node* node = s.tree.find(s.input_at);
         std::string to = s.input_text.starts_with('/') ? s.input_text : parent_of(s.input_at) + "/" + s.input_text;
         if (!is_remote(to) && s.input_text.find('/') != std::string::npos) {  // (a path typed, "../x.c": a move, to where it leads)
             to = std::filesystem::path(to).lexically_normal().string();
             while (to.size() > 1 && to.back() == '/') to.pop_back();
         }
-        ok = node && s.tree.rename(node, s.input_text, &err);
-        if (ok && !is_remote(s.input_at)) {  // (another machine's is renamed on the tree's thread: see sync_panel)
-            renamed_on_disk(s.input_at, to);  // an open file, or a folder above one, may be what was renamed
-            s.selected = to;
-            auto lower = [](std::string x) {
-                for (char& c : x) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                return x;
-            };
-            if (lower(s.input_at) != lower(to))  // (a change to files that "Undo the last change to files" takes back, appfiletx.cpp; not one of case alone, one file on some disks)
-                panel_moved({{s.input_at, to}}, "the rename in the file tree");
-            else refactors().files_moved({{s.input_at, to}});
-        }
+        // (The language servers asked of it first; then renamed.)
+        lsp().lsp_files_moving({{s.input_at, to}}, [this, at = s.input_at, typed = s.input_text, to] { panel_rename(at, typed, to); });
     } else if (kind != Side::kNoInput) {
         ok = s.tree.create(s.tree.find(s.input_at), s.input_text, kind == Side::kNewFolder, &err);
         if (ok) s.selected = s.input_at + "/" + s.input_text;
@@ -1964,6 +1976,16 @@ bool App::panel_drop(const std::string& path, float x, float y) {
     if (!into) return true;
     std::vector<std::string> moving = std::ranges::find(s.chosen, path) != s.chosen.end() ? s.chosen : std::vector<std::string>{path};
     const std::string dest = s.tree.path_of(into), into_name = into->name;
+    std::vector<std::pair<std::string, std::string>> asked;
+    for (const std::string& from : moving)
+        if (parent_of(from) != dest) asked.emplace_back(from, dest + "/" + from.substr(from.find_last_of('/') + 1));
+    lsp().lsp_files_moving(asked, [this, moving, dest, into_name] { panel_move(moving, dest, into_name); });  // (the language servers asked of it first)
+    return true;
+}
+
+// Files and folders of the tree moved into its folder `dest`.
+void App::panel_move(const std::vector<std::string>& moving, const std::string& dest, const std::string& into_name) {
+    Side& s = *side_;
     // Each that can be moved is; those that cannot are said in one notice
     // (with how many were, when some were).
     std::vector<std::string> failed;
@@ -1971,7 +1993,8 @@ bool App::panel_drop(const std::string& path, float x, float y) {
     size_t moved = 0;
     for (const std::string& from : moving) {
         FileTree::Node* node = s.tree.find(from);
-        if (!node || node == into || parent_of(from) == dest) continue;
+        FileTree::Node* into = s.tree.find(dest);
+        if (!node || !into || node == into || parent_of(from) == dest) continue;
         // (One in a folder chosen with it goes with that folder, where it is in it.)
         if (std::ranges::any_of(moving, [&](const std::string& other) { return from.starts_with(other + "/"); })) continue;
         std::string err;
@@ -1994,7 +2017,6 @@ bool App::panel_drop(const std::string& path, float x, float y) {
     }
     s.touch();
     dirty_ = true;
-    return true;
 }
 
 // True while the mouse is the panel's business (resizing, or over it).

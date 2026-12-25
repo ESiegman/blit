@@ -471,7 +471,7 @@ void App::find_in_file(bool replace) {
         vim_after(Vim::kHandled);
         return;
     }
-    finding().file_open(replace, what);
+    finding().file_open(replace, what, lo, hi);
 }
 
 // The commands' keys this file handles (the others are their owners').

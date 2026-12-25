@@ -424,19 +424,23 @@ void NoteLinksFeature::rename() {
         if (!why.empty()) return status_.notify(why, 1);
         if (to.empty() || to == in) return;
         const std::string path = notes_.folder() + "/" + to;
-        FileTx tx{"the rename of a note", 0, {}};
-        std::vector<std::string> made;  // (the folders it needs, the outermost last)
-        for (std::string dir(path_dir(path)); fs_kind(dir) == 0; dir = path_dir(dir)) made.push_back(dir);
-        for (auto it = made.rbegin(); it != made.rend(); ++it) tx.steps.push_back({FileStep::kMakeDir, *it, {}, {}, {}});
-        tx.steps.push_back({FileStep::kMove, was, path, {}, {}});
-        std::vector<std::string> failed;
-        if (!session_.files_do(tx, &failed)) return status_.notify("Not renamed: " + session_.files_said(failed), 2);
-        session_.files_renamed({{was, path}});
-        session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
-        panels_.panel_refresh();
-        refactors_.files_moved({{was, path}});
+        refactors_.files_moving({{was, path}}, [this, was, path] { rename_to(was, path); });  // (the language servers asked of it first)
     });
     status_.find_ask_footer("Its name, or folder/name: every link to it follows");
+}
+
+void NoteLinksFeature::rename_to(const std::string& was, const std::string& path) {
+    FileTx tx{"the rename of a note", 0, {}};
+    std::vector<std::string> made;  // (the folders it needs, the outermost last)
+    for (std::string dir(path_dir(path)); fs_kind(dir) == 0; dir = path_dir(dir)) made.push_back(dir);
+    for (auto it = made.rbegin(); it != made.rend(); ++it) tx.steps.push_back({FileStep::kMakeDir, *it, {}, {}, {}});
+    tx.steps.push_back({FileStep::kMove, was, path, {}, {}});
+    std::vector<std::string> failed;
+    if (!session_.files_do(tx, &failed)) return status_.notify("Not renamed: " + session_.files_said(failed), 2);
+    session_.files_renamed({{was, path}});
+    session_.files_undo_keep(FilesUndo{std::move(tx), {}, {}});
+    panels_.panel_refresh();
+    refactors_.files_moved({{was, path}});
 }
 
 void NoteLinksFeature::moved(const std::vector<std::pair<std::string, std::string>>& moves) {
