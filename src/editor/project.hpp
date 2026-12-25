@@ -81,6 +81,12 @@ struct FpgaBoard {
 };
 
 const std::vector<FpgaBoard>& fpga_boards();
+// The board a constraint file is for, as its name says ("Basys-3-Master"),
+// else the comments at its top ("a general .xdc for the Arty A7-35"); null:
+// neither names one of these.
+const FpgaBoard* fpga_board_in(std::string_view stem, std::string_view text);
+// What each package pin of a board is wired to: "W5" is "CLK100MHZ · 100 MHz oscillator".
+const std::map<std::string, std::string>& fpga_pin_names(const FpgaBoard& b);
 // The part an FPGA project builds for, as its tasks, Vivado project, Tcl
 // scripts or Makefile name it ("xc7a35tcpg236-1"); "" for none (apppins.cpp).
 std::string fpga_project_part(const std::string& root);

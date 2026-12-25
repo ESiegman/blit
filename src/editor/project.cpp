@@ -916,6 +916,83 @@ const std::vector<FpgaBoard>& fpga_boards() {
     return boards;
 }
 
+const FpgaBoard* fpga_board_in(std::string_view stem, std::string_view text) {
+    // (A family by the word its name starts with; its other boards, with other pins, are not in the table.)
+    struct Family {
+        std::string_view word, file;
+        std::vector<std::string_view> others;
+    };
+    static const std::vector<Family> kFamilies = {
+        {"basys", "basys3", {"basys2"}},
+        {"nexys", "nexys_a7", {"nexys2", "nexys3", "nexys4", "nexysvideo"}},
+        {"arty", "arty_a7", {"artys7", "artyz7"}},
+        {"cmod", "cmod_a7", {"cmods6", "cmods7"}},
+        {"zybo", "zybo_z7", {}},
+    };
+    const auto board_of = [](std::string_view said) -> const FpgaBoard* {
+        const auto letter = [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; };
+        const std::string low = str_lower(said);
+        for (const Family& f : kFamilies)
+            for (size_t at = low.find(f.word); at != std::string::npos; at = low.find(f.word, at + 1)) {
+                if (at > 0 && letter(low[at - 1])) continue;  // ("party")
+                std::string name;  // ("Nexys A7-100T": "nexysa7100t")
+                for (size_t k = at; k < low.size() && name.size() < 16; ++k)
+                    if (std::isalnum(static_cast<unsigned char>(low[k]))) name += low[k];
+                const bool same = name.starts_with("nexys4ddr");  // (the Nexys A7's name before)
+                if (!same && std::ranges::any_of(f.others, [&](std::string_view o) { return name.starts_with(o); })) continue;
+                if (f.word == "zybo" && !name.starts_with("zyboz7")) continue;  // (the first Zybo's pins are its own)
+                for (const FpgaBoard& b : fpga_boards())
+                    if (f.file == b.file) return &b;
+            }
+        return nullptr;
+    };
+    if (const FpgaBoard* b = board_of(stem)) return b;
+    for (int lines = 0; lines < 12 && text.starts_with('#'); ++lines) {
+        const size_t nl = text.find('\n');
+        if (const FpgaBoard* b = board_of(text.substr(0, nl))) return b;
+        if (nl == std::string_view::npos) break;
+        text.remove_prefix(nl + 1);
+    }
+    return nullptr;
+}
+
+const std::map<std::string, std::string>& fpga_pin_names(const FpgaBoard& board) {
+    static const std::map<std::string, std::map<std::string, std::string>> kNames = [] {
+        std::map<std::string, std::map<std::string, std::string>> all;
+        for (const FpgaBoard& b : fpga_boards()) {
+            std::map<std::string, std::string>& m = all[b.file];
+            const auto pin = [&](const char* p, const std::string& name, const std::string& what) {
+                if (!p) return;
+                std::string_view at(p);
+                m[std::string(at.substr(0, at.find(':')))] = name + " \xC2\xB7 " + what;  // ("T8:18": a 1.8 V one)
+            };
+            const auto bus = [&](const std::vector<const char*>& pins, const std::string& name, const std::string& what) {
+                for (size_t i = 0; i < pins.size(); ++i) pin(pins[i], name + "[" + std::to_string(i) + "]", what);
+            };
+            const std::string mhz = std::to_string(b.mhz);
+            pin(b.clk, "CLK" + mhz + "MHZ", mhz + " MHz oscillator");
+            bus(b.sw, "sw", "slide switch");
+            bus(b.led, "led", "user LED");
+            if (b.btn.size() == 5) {
+                static constexpr const char* kFive[][2] = {{"btnC", "centre"}, {"btnU", "up"}, {"btnL", "left"}, {"btnR", "right"}, {"btnD", "down"}};
+                for (size_t i = 0; i < 5; ++i) pin(b.btn[i], kFive[i][0], std::string(kFive[i][1]) + " push button");
+            } else {
+                bus(b.btn, "btn", "push button");
+            }
+            for (size_t i = 0; i < b.seg.size(); ++i) pin(b.seg[i], "seg[" + std::to_string(i) + "]", std::string("7-segment C") + static_cast<char>('A' + i));
+            pin(b.dp, "dp", "7-segment point");
+            for (size_t i = 0; i < b.an.size(); ++i) pin(b.an[i], "an[" + std::to_string(i) + "]", "digit " + std::to_string(i) + " anode");
+            pin(b.uart_rx, "RsRx", "USB-UART, to the FPGA");
+            pin(b.uart_tx, "RsTx", "USB-UART, from the FPGA");
+            bus(b.vga_r, "vgaRed", "VGA"), bus(b.vga_g, "vgaGreen", "VGA"), bus(b.vga_b, "vgaBlue", "VGA");
+            pin(b.vga_hs, "Hsync", "VGA"), pin(b.vga_vs, "Vsync", "VGA");
+            for (size_t i = 0; i < b.pmod.size(); ++i) pin(b.pmod[i], b.pmod_name + std::to_string(i < 4 ? i + 1 : i + 3), "Pmod " + std::string(b.pmod_name));
+        }
+        return all;
+    }();
+    return kNames.at(board.file);
+}
+
 namespace {
 
 const FpgaBoard* fpga_board(const std::string& name) {
