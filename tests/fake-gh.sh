@@ -38,8 +38,8 @@ case "$1 $2" in
                 printf '%s\n' '{"displayTitle":"Louder poem","status":"completed","conclusion":"failure","headBranch":"main","headSha":"0123456789abcdef","event":"push","jobs":[{"databaseId":8001,"name":"build","status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"success","number":1},{"name":"Build","status":"completed","conclusion":"failure","number":2}]},{"databaseId":8002,"name":"lint","status":"completed","conclusion":"success","steps":[{"name":"Lint","status":"completed","conclusion":"success","number":1}]}]}' ;;
         esac ;;
     "run rerun"|"run cancel") ;;
-    "api repos/{owner}/{repo}/actions/runs/7001/artifacts")
-        printf '%s\n' '{"total_count":2,"artifacts":[{"id":9001,"name":"reports","size_in_bytes":2048,"expired":false},{"id":9000,"name":"old-logs","size_in_bytes":5000000,"expired":true}]}' ;;
+    "api repos/{owner}/{repo}/actions/runs/7001/artifacts?per_page=100")  # (--paginate --jq .artifacts: each page's list, one after the other)
+        printf '%s\n' '[{"id":9001,"name":"reports","size_in_bytes":2048,"expired":false}]' '[{"id":9000,"name":"old-logs","size_in_bytes":5000000,"expired":true}]' ;;
     "run download")  # (run download 7001 -n reports -D DIR: what gh takes out of the zip)
         dir=$7
         mkdir -p "$dir/sub"

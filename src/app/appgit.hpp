@@ -226,7 +226,7 @@ private:
     // A picture's diff tab: its two versions' files and names, and how many
     // of them git show is still to give.
     struct PicDiff {
-        std::string a, b, name_a, name_b;
+        std::string a, b, name_a, name_b, why;  // (a or b empty: git could not give it, and why)
         int waiting = 0, got = 0;
     };
 
@@ -258,7 +258,7 @@ private:
     void merge_lay(Doc& d, i64 chunk);
     bool merge_key(const SDL_KeyboardEvent& k);
     void merge_save();
-    u64 merge_alone(const std::string& full, std::shared_ptr<GitMerge> m, const char* then, std::string disk = {}, bool afresh = false);
+    u64 merge_alone(const std::string& full, std::shared_ptr<GitMerge> m, const std::string& then, std::string disk = {}, bool afresh = false);
     void offer_take();
     void compare(const std::string& rev, const std::string& rel);
     void blame_then(Doc& d);

@@ -319,6 +319,7 @@ add_executable(blit
   appcelldebug.cpp
   appsecboot.cpp
   appsecrets.cpp
+  secretlook.cpp
   appserial.cpp
   appsession.cpp
   appsettings.cpp

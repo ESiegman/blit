@@ -1,6 +1,7 @@
 #pragma once
 // The provenance log (appprov.cpp keeps it, the runs table of the project's
 // state.db, blitstate.hpp): each run written as a line of JSON, and read back.
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,6 +38,15 @@ std::vector<ProvWord> prov_words(std::string_view cmd);
 // script or a source, edited meanwhile) and not one it wrote: by its name
 // and how it starts.
 bool prov_is_source(std::string_view path, std::string_view head);
+
+// A file's whole content as 16 hex digits (FNV-1a, 64 bits), and its size:
+// "" if it cannot be read, or `stop` came first (a large file takes a
+// while: on a worker). `most`: only its first bytes.
+std::string prov_hash(const std::string& path, u64* size, std::stop_token stop = {}, u64 most = ~0ull);
+
+// A file now against what a run kept of it: "the same", "**changed**",
+// "gone". It is read, but where its size says enough.
+std::string prov_now(const ProvFile& then, std::stop_token stop = {});
 
 // A run as a line of the log (JSON), as prov_runs_read reads it back.
 std::string prov_line(const ProvRun& r);

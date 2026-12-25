@@ -45,7 +45,7 @@ bool IssuesFeature::served() {
 // "Git: Issues…": the open ones, the most lately changed first.
 void IssuesFeature::list() {
     if (!served()) return;
-    forge_.pr_run({"issue", "list", "--limit", "50", "--json", "number,title,author,labels,comments,updatedAt"}, [this](int code, const std::string& out, const std::string& err) {
+    forge_.pr_run({"issue", "list", "--limit", "50", "--search", "sort:updated-desc", "--json", "number,title,author,labels,comments,updatedAt"}, [this](int code, const std::string& out, const std::string& err) {
         if (code != 0) return status_.notify(gh_failed(code, out, err), code < 0 ? 1 : 0);
         std::vector<std::string> rows;
         std::vector<i64> numbers;

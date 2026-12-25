@@ -1,5 +1,10 @@
 #include "provlog.hpp"
 
+#include <sys/stat.h>
+
+#include <cstdio>
+#include <format>
+
 #include <algorithm>
 #include <utility>
 
@@ -56,6 +61,41 @@ bool prov_is_source(std::string_view path, std::string_view head) {
     static constexpr std::string_view kEnds[] = {"py", "m", "R", "r", "jl", "sh", "bash", "zsh", "lua", "tcl", "pl", "rb", "js", "mjs", "ts", "sql", "mk", "cmake", "c", "h", "cc", "hh",
                                                  "cpp", "hpp", "cxx", "hxx", "cu", "rs", "go", "java", "f90", "v", "sv", "svh", "vhd", "vhdl"};
     return std::ranges::contains(kEnds, leaf.substr(dot + 1));
+}
+
+std::string prov_hash(const std::string& path, u64* size, std::stop_token stop, u64 most) {
+    std::FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) return {};
+    u64 h = 1469598103934665603ull, n = 0;
+    std::vector<unsigned char> buf(size_t{1} << 18);
+    bool read = true;
+    while (n < most && read) {
+        const size_t got = std::fread(buf.data(), 1, static_cast<size_t>(std::min<u64>(buf.size(), most - n)), f);
+        if (!got) break;
+        for (size_t i = 0; i < got; ++i) h = (h ^ buf[i]) * 1099511628211ull;
+        n += got;
+        read = !stop.stop_requested();
+    }
+    read = read && !std::ferror(f);
+    std::fclose(f);
+    if (!read) return {};
+    if (size) *size = n;
+    return std::format("{:016x}", h);
+}
+
+std::string prov_now(const ProvFile& then, std::stop_token stop) {
+    // (Older logs kept the hash of a file's first GiB, and that as its size.)
+    constexpr u64 kOnce = 1ull << 30;
+    struct stat st{};
+    if (::stat(then.path.c_str(), &st) != 0) return "gone";
+    if (then.hash.empty()) return "not known (it could not be read then)";
+    const u64 size = static_cast<u64>(st.st_size);
+    const bool part = then.size == kOnce && size > kOnce;
+    if (!part && size != then.size) return "**changed**";
+    const std::string hash = prov_hash(then.path, nullptr, stop, part ? kOnce : ~0ull);
+    if (hash.empty()) return "not known (it cannot be read)";
+    if (hash != then.hash) return "**changed**";
+    return part ? "the same in its first GB (no more of it was kept)" : "the same";
 }
 
 std::string prov_line(const ProvRun& r) {

@@ -28,23 +28,6 @@ namespace blit {
 
 namespace {
 
-// A file's content as 16 hex digits (FNV-1a, 64 bits): "" if it cannot be read.
-std::string hash_of(const std::string& path, u64* size) {
-    std::FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return {};
-    u64 h = 1469598103934665603ull, n = 0;
-    unsigned char buf[65536];
-    for (size_t got; (got = std::fread(buf, 1, sizeof buf, f)) > 0 && n < (1ull << 30);) {
-        for (size_t i = 0; i < got; ++i) h = (h ^ buf[i]) * 1099511628211ull;
-        n += got;
-    }
-    std::fclose(f);
-    if (size) *size = n;
-    char out[17];
-    std::snprintf(out, sizeof out, "%016llx", static_cast<unsigned long long>(h));
-    return out;
-}
-
 // The project's files changed from `since` on (seconds), build folders and
 // tools' own left out.
 std::vector<std::string> changed_since(const std::string& root, i64 since, i64 until) {
@@ -103,7 +86,7 @@ void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, 
         if (const std::string v = variants_active(named.back()); !v.empty()) variants += (variants.empty() ? "" : "; ") + v;
     }
     const i64 ended = static_cast<i64>(std::time(nullptr));
-    tasks_.job([root, dir, cmd, name, status, started, ended, named, outputs, variants](std::stop_token) -> std::function<void()> {
+    tasks_.job([root, dir, cmd, name, status, started, ended, named, outputs, variants](std::stop_token stop) -> std::function<void()> {
         ProvRun r;
         r.name = name, r.cmd = cmd, r.dir = dir, r.status = status, r.started = started, r.ended = ended, r.variants = variants;
         const std::vector<std::string> written = changed_since(root, started, ended + 1);
@@ -117,7 +100,7 @@ void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, 
                 if (prov_is_source(w, head)) continue;
             }
             ProvFile f{w, {}, 0};
-            f.hash = hash_of(w, &f.size);
+            f.hash = prov_hash(w, &f.size, stop);
             r.written.push_back(std::move(f));
         }
         if (r.written.empty()) return nullptr;
@@ -144,7 +127,7 @@ void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, 
         }
         for (const std::string& i : inputs) {
             ProvFile f{i, {}, 0};
-            f.hash = hash_of(i, &f.size);
+            f.hash = prov_hash(i, &f.size, stop);
             r.inputs.push_back(std::move(f));
         }
         std::string out;
@@ -164,15 +147,16 @@ void VariantFeature::prov_ended(const std::string& dir, const std::string& cmd, 
     });
 }
 
-// "Where did this file come from?": the run that last wrote the file in
-// front, what it read then and now, and against the run before that wrote it.
-void VariantFeature::prov_where() {
-    const Doc& d = *docs_.front_doc();
-    if (d.ed.path.empty()) return status_.notify("Where it came from: a file's tab");
-    const std::string path = full_path(d.ed.path);
-    if (is_remote(path)) return status_.notify("Runs are kept on this machine only");
-    const std::string* top = workspace_.open_folder();
-    const std::string root = top && path.starts_with(*top + "/") ? *top : path.substr(0, path.rfind('/'));
+namespace {
+
+// Where a file came from, written as a report: its path, or what is said instead.
+struct ProvReport {
+    std::string out, why;
+    int level = 0;
+};
+
+// (On a worker: what the run read and wrote is read again, however large.)
+ProvReport prov_report(const std::string& root, const std::string& path, std::stop_token stop) {
     std::string text;
     if (const std::shared_ptr<StateDb> db = project_state_db(root))
         (void)db->query("SELECT line FROM runs ORDER BY id", {}, [&](const StateRow& row) {
@@ -184,23 +168,18 @@ void VariantFeature::prov_where() {
     for (const ProvRun& r : runs)
         if (std::ranges::any_of(r.written, [&](const ProvFile& f) { return f.path == path; })) wrote.push_back(&r);
     const std::string leaf = path.substr(path.rfind('/') + 1);
-    if (wrote.empty()) return status_.notify("No run kept wrote " + leaf + " (runs of tasks and scripts from blit are kept as they end)");
+    if (wrote.empty()) return {.out = {}, .why = "No run kept wrote " + leaf + " (runs of tasks and scripts from blit are kept as they end)"};
     const ProvRun& r = *wrote.back();
     auto rel = [&](const std::string& p) { return p.starts_with(root + "/") ? p.substr(root.size() + 1) : p; };
-    auto now_of = [](const ProvFile& f) {
-        std::error_code ec;
-        if (!std::filesystem::exists(f.path, ec)) return std::string("gone");
-        return hash_of(f.path, nullptr) == f.hash ? std::string("the same") : std::string("**changed**");
-    };
     const ProvFile& mine = *std::ranges::find(r.written, path, &ProvFile::path);
     std::string md = "# Where " + leaf + " came from\n\nWritten by **" + (r.name.empty() ? std::string("a run") : r.name) + "**: `" + r.cmd + "` in `" + rel(r.dir) + "`, " + when(r.started) + ", for " +
                      std::to_string(r.ended - r.started) + " s, " + (r.status == 0 ? std::string("ending well") : "ending with status " + std::to_string(r.status)) + ".\n\n";
     md += "- The code: " + (r.commit.empty() ? std::string("not in git") : "commit `" + r.commit + "`" + (r.dirty ? ", with changes not committed" : "")) + "\n";
     if (!r.variants.empty()) md += "- Variants active: " + r.variants + "\n";
-    md += "- The file now: " + now_of(mine) + " as that run wrote it\n";
+    md += "- The file now: " + prov_now(mine, stop) + " as that run wrote it\n";
     if (!r.inputs.empty()) {
         md += "\n## What it read\n\n| File | Then | Now |\n|---|---|---|\n";
-        for (const ProvFile& f : r.inputs) md += "| `" + rel(f.path) + "` | " + f.hash.substr(0, 8) + " | " + now_of(f) + " |\n";
+        for (const ProvFile& f : r.inputs) md += "| `" + rel(f.path) + "` | " + f.hash.substr(0, 8) + " | " + prov_now(f, stop) + " |\n";
     }
     if (r.written.size() > 1) {
         md += "\n## What else it wrote\n\n";
@@ -228,11 +207,34 @@ void VariantFeature::prov_where() {
         if (rows <= 1 && bm->hash != mine.hash) md += "\nNothing kept differs but the file itself: what it depends on that blit does not see (the time, randomness, a file it did not name) changed.\n";
         else if (!rows) md += "| (nothing differs) | | |\n";
     }
+    if (stop.stop_requested()) return {};  // (blit is closing: not all of it was read)
     const std::string dir = project_state(root, "runs");
     std::string err;
     const std::string out = dir + "/where-" + leaf + ".md";
-    if (!fs_mkdirs(dir, &err) || !fs_write(out, md, &err)) return status_.notify("Could not write " + out + ": " + err, 1);
-    if (!panels_.open_report(out, nullptr)) return;
+    if (!fs_mkdirs(dir, &err) || !fs_write(out, md, &err)) return {.out = {}, .why = "Could not write " + out + ": " + err, .level = 1};
+    return {.out = out, .why = {}};
+}
+
+}  // namespace
+
+// "Where did this file come from?": the run that last wrote the file in
+// front, what it read then and now, and against the run before that wrote it.
+void VariantFeature::prov_where() {
+    const Doc& d = *docs_.front_doc();
+    if (d.ed.path.empty()) return status_.notify("Where it came from: a file's tab");
+    const std::string path = full_path(d.ed.path);
+    if (is_remote(path)) return status_.notify("Runs are kept on this machine only");
+    const std::string* top = workspace_.open_folder();
+    const std::string root = top && path.starts_with(*top + "/") ? *top : path.substr(0, path.rfind('/'));
+    const std::string busy = "Looking at what " + path.substr(path.rfind('/') + 1) + " came from\xE2\x80\xA6";
+    status_.notify(busy);
+    tasks_.job([this, root, path, busy](std::stop_token stop) -> std::function<void()> {
+        return [this, busy, r = prov_report(root, path, stop)] {
+            status_.unnotify(busy);
+            if (!r.why.empty()) return status_.notify(r.why, r.level);
+            (void)panels_.open_report(r.out, nullptr);
+        };
+    });
 }
 
 }  // namespace blit
