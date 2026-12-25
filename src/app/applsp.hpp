@@ -151,8 +151,8 @@ public:
     void lsp_show_places(std::vector<LspPlace> list, const std::string& word);
     void lsp_go_place(const std::string& path, u32 line, u32 character, bool utf16);  // a server's place (from 0; its column as it counts)
     void lsp_switch_header();
-    std::string other_half(const std::string& path) const;
-    void other_half_open(const std::string& path);  // (another machine's looked for on an errand there)
+    void other_half_ask(const std::string& path, std::function<void(const std::string& other)> then);  // the other half of the file in front, "" for none: at once, or once a worker has looked
+    void other_half_open(const std::string& path);
     void lsp_outline();
     // The file's outline in the box, `pick` (a symbol's offset; ~0: the one
     // the cursor is in) chosen to start with.

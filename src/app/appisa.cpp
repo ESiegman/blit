@@ -18,6 +18,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "appasm.hpp"
 #include "appgpu.hpp"
@@ -202,6 +203,7 @@ void AsmFeature::isa_fill(Doc& d, i64 to) {
     u64 total = 0;
     std::vector<const InsnSamples*> on(lines, nullptr);
     if (samples) {
+        std::unordered_set<const InsnSamples*> counted;  // (an instruction that comes several times for a line has one count for them all)
         for (size_t k = 0; k < lines; ++k) {
             const u32 line = k < v.line.size() ? v.line[k] : 0;
             std::string file = t.path;
@@ -212,7 +214,9 @@ void AsmFeature::isa_fill(Doc& d, i64 to) {
             std::string_view l = std::string_view(v.text).substr(a, b - a);
             if (const size_t sc = l.find("  ;"); sc != std::string_view::npos) l = l.substr(0, sc);
             const auto it = by_insn->find(insn_key(l));
-            if (it != by_insn->end()) on[k] = &it->second, total += it->second.samples;
+            if (it == by_insn->end()) continue;
+            on[k] = &it->second;
+            if (counted.insert(on[k]).second) total += on[k]->samples;
         }
         if (!total) samples = nullptr;
     }
@@ -377,17 +381,24 @@ void AsmFeature::isa_marks(FrameDesc& fd) {
             nt.gen = u.gen;
             nt.font = font.generation();
             nt.lines.clear();
+            std::map<u32, IsaUi::Said> on;  // (one note a line: two instances of a template are defined on the same one)
             const auto note = [&](u32 line, const std::string& said, bool warns) {
-                TextBox box;
-                box.resize(std::min<u32>(width_of(said) + 2, 160), 1);
-                box.put(font, 0, 0, "\xE2\x96\xA0 " + said, warns ? kInkDiagnostic + 1 : kInkMuted);
-                nt.lines.push_back({line - 1, std::move(box.cells)});
+                IsaUi::Said& one = on[line];
+                if (one.text.empty()) one.text = said;
+                else if (one.text != said && !one.text.starts_with(said + " \xC2\xB7 ") && !one.text.ends_with(" \xC2\xB7 " + said)) one.text += " \xC2\xB7 " + said;
+                one.warns = one.warns || warns;
             };
             if (f != u.by_file.end())
                 for (const KernelResources& r : f->second)
                     if (const std::string said = resource_label(r); !said.empty() && r.line) note(r.line, said, resource_warn(r));
             if (found != u.found.end())
                 for (const auto& [line, one] : found->second) note(line, one.text, one.warns);
+            for (const auto& [line, label] : on) {
+                TextBox box;
+                box.resize(std::min<u32>(width_of(label.text) + 2, 160), 1);
+                box.put(font, 0, 0, "\xE2\x96\xA0 " + label.text, label.warns ? kInkDiagnostic + 1 : kInkMuted);
+                nt.lines.push_back({line - 1, std::move(box.cells)});
+            }
         }
         if (nt.lines.empty()) continue;
         std::vector<GridNote>& notes = u.view_notes[vi];

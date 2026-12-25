@@ -1434,7 +1434,12 @@ struct Lsp::Impl {
     std::vector<LspAction> actions_got_;
     Server* resolve_server_ = nullptr;
     u32 command_id_ = 0;
-    std::map<u32, u64> raw_asked_;  // request_raw()'s under way: each one's tag, by its id
+    struct RawAsked {
+        u64 tag = 0;
+        Server* server = nullptr;
+    };
+    std::map<u32, RawAsked> raw_asked_;  // request_raw()'s under way: each one's tag and server, by its id
+    u32 unanswered_ = 0;                 // (the news of answers a server that stopped still owed: failed, told by poll())
     std::vector<RawAnswer> raw_answers_;
     LspLocation show_;
     bool show_at_ = false, show_utf16_ = false, show_external_ = false;
@@ -4180,6 +4185,20 @@ void Lsp::stop_server(Server* s, bool kill_now) {
     for (Document* d : on) drop_document(d, !kill_now);
     if (impl_->last_ == s) impl_->last_ = nullptr;
     if (impl_->asked_ == s) impl_->asked_ = nullptr;
+    // (Who ran a command, or a script that asked, waits for its answer: it failed.)
+    const std::string gone = s->shown + " stopped before it answered";
+    if (const auto h = impl_->holder_.find(&impl_->command_id_); impl_->command_id_ && h != impl_->holder_.end() && h->second == s) {
+        impl_->command_id_ = 0;
+        impl_->command_result_ = gone;
+        impl_->command_failed_ = true;
+        impl_->unanswered_ |= kCommand;
+    }
+    std::erase_if(impl_->raw_asked_, [&](const auto& r) {
+        if (r.second.server != s) return false;
+        impl_->raw_answers_.push_back({r.second.tag, true, gone});
+        impl_->unanswered_ |= kRaw;
+        return true;
+    });
     std::erase_if(impl_->holder_, [&](const auto& h) { return h.second == s; });
     std::erase_if(impl_->asking_, [&](const Impl::Asking& a) { return a.server == s; });
     std::erase_if(impl_->found_more_, [&](const auto& f) { return f.second == s; });
@@ -5189,6 +5208,7 @@ void Lsp::code_actions(u64 lo, u64 hi, u64 also_lo, u64 also_hi, const std::vect
     if (!can_act()) return;
     Document* d = impl_->front_;
     cancel(d->server, &impl_->actions_id_);
+    cancel(impl_->resolve_server_, &impl_->resolve_id_);  // (one of the last asked, being filled in: its answer is not these)
     for (auto [id, s] : impl_->actions_more_) cancel(s, &id);
     impl_->actions_more_.clear();
     impl_->actions_got_.clear();
@@ -5387,13 +5407,14 @@ void Lsp::send_start(Server* s) {
     }
 }
 
-void Lsp::run_command(const std::string& command, u32 server) {
-    if (!front_ready()) return;
+bool Lsp::run_command(const std::string& command, u32 server) {
+    if (!front_ready()) return false;
     Server* s = server ? server_by_id(server) : impl_->front_->server;
-    if (!s || !s->ready) return;
+    if (!s || !s->ready || !s->conn) return false;
     impl_->command_result_.clear();
     impl_->command_failed_ = false;
     ask_with(s, "workspace/executeCommand", command, kInCommand, &impl_->command_id_);
+    return true;
 }
 
 bool Lsp::request_raw(u64 key, const std::string& method, const std::string& params, u64 tag) {
@@ -5405,7 +5426,7 @@ bool Lsp::request_raw(u64 key, const std::string& method, const std::string& par
     m += R"(,"params":)" + (params.empty() ? std::string("null") : params) + "}";
     send(*d->server->conn, std::move(m), id, kInRaw);
     ++impl_->sent_;
-    impl_->raw_asked_[id] = tag;
+    impl_->raw_asked_[id] = {tag, d->server};
     return true;
 }
 
@@ -6009,7 +6030,7 @@ void Lsp::Impl::home(In& m) const {
 u32 Lsp::poll() {
     if (!impl_->inbox_->any.load(std::memory_order_acquire) && impl_->applies_.empty()) {
         flush_opens();
-        return 0;
+        return std::exchange(impl_->unanswered_, 0);
     }
     std::vector<In> in;
     {
@@ -6139,7 +6160,7 @@ u32 Lsp::poll() {
             case kInRaw: {
                 const auto it = impl_->raw_asked_.find(m.id);
                 if (it == impl_->raw_asked_.end()) break;
-                impl_->raw_answers_.push_back({it->second, m.flag, std::move(m.text)});
+                impl_->raw_answers_.push_back({it->second.tag, m.flag, std::move(m.text)});
                 impl_->raw_asked_.erase(it);
                 news |= kRaw;
                 break;
@@ -6669,6 +6690,7 @@ u32 Lsp::poll() {
     }
     flush_opens();
     if (!impl_->applies_.empty()) news |= kApplyEdit;
+    news |= std::exchange(impl_->unanswered_, 0);
     if (impl_->actions_flush_ && !impl_->actions_id_ && impl_->actions_more_.empty()) {  // (a server beside the file's own went before it answered: the others' actions)
         impl_->actions_ = std::move(impl_->actions_got_);
         impl_->actions_got_.clear();
@@ -6721,6 +6743,19 @@ const std::vector<ProblemFile>& Lsp::problems() {
         std::stable_sort(f.items.begin(), f.items.end(), [](const ProblemFile::Item& a, const ProblemFile::Item& b) { return a.line != b.line ? a.line < b.line : a.col < b.col; });
     std::sort(impl_->problems_.begin(), impl_->problems_.end(), [](const ProblemFile& a, const ProblemFile& b) { return a.path < b.path; });
     return impl_->problems_;
+}
+
+void Lsp::each_problem(const std::function<void(const std::string& path, u32 line, u8 severity)>& see) const {
+    for (const std::unique_ptr<Document>& d : impl_->docs_) {
+        if (d->diags.empty() || d->key == kAttached || system_header(d->path)) continue;
+        const std::string path = d->shown();
+        for (const Diagnostic& x : d->diags) see(path, static_cast<u32>(d->buf->line_of(std::min(x.start, d->buf->size()))), x.severity);
+    }
+    for (const std::unique_ptr<Server>& s : impl_->servers_)
+        for (const auto& [path, items] : s->closed) {
+            if (items.empty() || system_header(path)) continue;
+            for (const ProblemFile::Item& x : items) see(path, x.line, x.severity);
+        }
 }
 
 std::string Lsp::take_message() {

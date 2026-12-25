@@ -48,6 +48,7 @@
 #include "ir.hpp"
 #include "json.hpp"
 #include "remote.hpp"
+#include "signatures.hpp"
 #include "table.hpp"
 #include "termtabs.hpp"
 
@@ -85,12 +86,12 @@ std::string ext_of(const std::string& p) {
 
 bool header_file(const std::string& p) {
     const std::string e = ext_of(p);
-    return e == "h" || e == "hh" || e == "hpp" || e == "hxx" || e == "h++" || e == "inl" || e == "ipp" || e == "tpp" || e == "cuh" || e.empty();
+    return e.empty() || sig_header("." + e);
 }
 
 bool source_file(const std::string& p) {
     const std::string e = ext_of(p);
-    return e == "c" || e == "cc" || e == "cpp" || e == "cxx" || e == "c++" || e == "m" || e == "mm" || e == "cu" || e == "hip";
+    return !e.empty() && std::ranges::find(c_source_endings(), "." + e) != c_source_endings().end();
 }
 
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }

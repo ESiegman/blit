@@ -64,7 +64,8 @@
 // newline after it: a program's prompt, waiting for what is typed.)
 //   evaluate      "<the expression>" (cells: 1000, and 4000 where the process
 //                 attached to is MPI rank 1; one that starts with "fail" fails, as
-//                 lldb-dap 21 answers an expression before the program has stopped)
+//                 lldb-dap 21 answers an expression before the program has stopped;
+//                 one that starts with "late" is 7, said two seconds after)
 //   completions   the words of a fixed list that start with the word before
 //                 the column, each to take that word's place; its start
 //                 counted from 0 whatever the client asked for, as debugpy
@@ -96,6 +97,7 @@
 // as lldb-dap and gdb answer.)
 #include <strings.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <cctype>
 #include <cstdio>
@@ -604,6 +606,9 @@ int main(int argc, char** argv) {
                 respond(v, true, R"({"variables":[{"name":"big","value":"std::vector of length 250","variablesReference":4,"indexedVariables":250},{"name":"df","value":"DataFrame","variablesReference":0},{"name":"total","value":"1","variablesReference":0}]})");
             else
                 respond(v, true, R"({"variables":[{"name":"df","value":"DataFrame","variablesReference":0},{"name":"total","value":"1","variablesReference":0}]})");
+        } else if (command == "evaluate" && a["expression"].str().starts_with("late")) {
+            usleep(2'000'000);
+            respond(v, true, R"({"result":"7","type":"int","variablesReference":0})");
         } else if (command == "evaluate" && a["expression"].str().starts_with("fail")) {
             respond(v, false, R"({"error":{"id":2,"format":"can't evaluate expressions when the process is running."}})");
         } else if (command == "evaluate" && waves && gpu_command(std::string(a["expression"].str())) != "-") {

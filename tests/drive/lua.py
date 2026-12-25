@@ -783,7 +783,7 @@ def test_odd_commands_and_lines(t):
     got = re.sub(r".*stopped: .*script.timeout_ms", "stopped", run(t, "lua:while true do pcall(function() while true do end end) end;lua:print('after')"))
     t.check("a script that catches its own timeout is stopped all the same", got, "stopped ; after")
     fresh(t)
-    t.check("blit.run: a command by its name, whole or its start; false for none", run(t, "lua:print(blit.run('Unfold every block'), blit.run('Fold every'), blit.run('No such command'))"), "true\ttrue\tfalse")
+    t.check("blit.run: a command by its name, whole or its start; false for none", run(t, "lua:print(blit.run('Unfold every block'), blit.run('Unfold every'), blit.run('No such command'))"), "true\ttrue\tfalse")
 
 
 def test_the_harness(t):

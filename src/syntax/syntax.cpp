@@ -1984,7 +1984,7 @@ const struct {
     const char* lang;
 } kByEnding[] = {
     {"c", "c"}, {"h", "cpp"}, {"ino", "cpp"}, {"pde", "cpp"}, {"cc", "cpp"}, {"cpp", "cpp"}, {"cxx", "cpp"}, {"hpp", "cpp"}, {"hh", "cpp"},
-    {"hxx", "cpp"}, {"ipp", "cpp"}, {"inl", "cpp"}, {"hip", "hip"}, {"mm", "cpp"},
+    {"hxx", "cpp"}, {"h++", "cpp"}, {"c++", "cpp"}, {"ipp", "cpp"}, {"tpp", "cpp"}, {"tcc", "cpp"}, {"inl", "cpp"}, {"hip", "hip"}, {"mm", "cpp"},
     {"cppm", "cpp"}, {"ixx", "cpp"}, {"mpp", "cpp"}, {"cxxm", "cpp"}, {"ccm", "cpp"}, {"c++m", "cpp"},  // (C++20 module units)  // (Objective-C++ to clangd; .m below)
     {"py", "python"}, {"pyi", "python"}, {"ipynb", "python"},
     {"cmake", "cmake"}, {"mk", "make"}, {"json", "json"}, {"jsonc", "json"}, {"bd", "json"}, {"toml", "toml"},
@@ -2337,6 +2337,8 @@ bool Syntax::poll() {
                          shape_.scopes.size() != r.shape.scopes.size();
     hl_ = std::move(r.hl);
     shape_ = std::move(r.shape);
+    static u64 made = 0;  // (the main thread's; of every document's, so that another Syntax in this one's place has another)
+    shape_gen_ = ++made;
     facts_ = std::move(r.facts);
     facts_version_ = r.version;
     return changed;

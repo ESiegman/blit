@@ -1239,6 +1239,10 @@ if(BLIT_DEV)
   add_executable(blit_lockorder_test tests/lockorder_test.cpp src/editor/lockorder.cpp)
   target_link_libraries(blit_lockorder_test PRIVATE blit_core)
   add_test(NAME lockorder COMMAND blit_lockorder_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # What is folded in a text, and the rows and lines that leaves (tests/folds_test.cpp).
+  add_executable(blit_folds_test tests/folds_test.cpp src/editor/folds.cpp)
+  target_link_libraries(blit_folds_test PRIVATE blit_core)
+  add_test(NAME folds COMMAND blit_folds_test)
   # A Verilator warning waived in the source or a .vlt (tests/lintwaive_test.cpp).
   add_executable(blit_lintwaive_test tests/lintwaive_test.cpp src/editor/lintwaive.cpp)
   target_link_libraries(blit_lintwaive_test PRIVATE blit_core)

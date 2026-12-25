@@ -1058,6 +1058,35 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
     }
 }
 
+// For the tests: "marks LINE:COL-COL=KIND ... | notes LINE:TEXT ... | signs ROW ...", each
+// from 1, the kinds as grid.hpp has them (1 an error's underline).
+void App::line_marks_read(const FrameDesc& fd) {
+    const GridSpec& g = fd.views[focus_view_].grid;
+    std::string& out = *line_marks_to_;
+    out = "marks";
+    for (const GridDeco& m : g.decos) out += " " + std::to_string(m.line + 1) + ":" + std::to_string(m.col0 + 1) + "-" + std::to_string(m.col1) + "=" + std::to_string(m.kind);
+    out += " | notes";
+    for (const GridNote& n : g.notes) {
+        if (n.row >= 0) continue;  // (the scroll bar's)
+        out += " " + std::to_string(n.line + 1) + ":";
+        for (u32 i = 0; i < n.count; ++i)
+            if (const u32 slot = n.cells[i] & (Font::kWide - 1); slot) out += slot < Font::kFaces * 128 ? static_cast<char>(slot & 127) : '#';
+    }
+    if (const u32 boxes = lsp().lsp_popups_open()) out += " | boxes " + std::to_string(boxes);
+    out += " | signs";
+    if (const auto& bar = pane_->bar; bar && pane_->doc->gutter_signs && gutter_px())
+        for (u32 r = 0; r < bar->gutter.rows; ++r)
+            if (bar->gutter.cells[static_cast<size_t>(r) * bar->gutter.cols]) out += " " + std::to_string(r + 1);
+}
+
+std::string App::line_marks_dump() {
+    std::string said;
+    line_marks_to_ = &said;
+    frame();
+    line_marks_to_ = nullptr;
+    return said;
+}
+
 // For the tests: the line numbers of the split in front as last drawn, a
 // row each: its number (none on a wrapped line's later rows), then its
 // change mark (+ added, ~ changed, - lines taken out), or "." for neither.

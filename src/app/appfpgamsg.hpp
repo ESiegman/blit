@@ -24,7 +24,7 @@ public:
     void rules_tcl();
 
 private:
-    const BuildProblem* problem_here();
+    const BuildProblem* problem_here(bool verilators = false);  // (of Verilator's warnings alone)
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;

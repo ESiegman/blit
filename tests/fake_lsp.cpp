@@ -18,6 +18,8 @@
 //               with an action (window/showMessage, showMessageRequest),
 //               then say what was chosen
 // --items N     pad completion lists to N items
+// --unasked     report no problems, and yet offer a fix wherever actions are asked for
+// --no-answer   never answer a command it is asked to run
 // --quiet       send diagnostics when a document opens, but not on changes
 // --pull        send no diagnostics: they are asked for (textDocument/diagnostic)
 // --workspace   and the whole project's too (workspace/diagnostic): its folder's
@@ -193,6 +195,7 @@ bool say = false;        // --say
 long pad_items = 0;
 bool rename_file = false;
 bool many = false;
+bool unasked = false, no_answer = false;
 bool quiet = false, pull = false, workspace = false, prepare = true, by_changes = false, noise = false, default_rename = false, hints_once = false, log_lines = false;
 bool comment_tokens = false;
 bool postfix_items = false;
@@ -356,6 +359,7 @@ std::string hash_of(const std::string& t) {
 
 // The diagnostics of a text, as a JSON array.
 std::string diagnostics_of(const std::string& t, const std::string& u) {
+    if (unasked) return "[]";
     std::string m = R"([{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}},"severity":4,"source":)";
     json::quote(m, source);
     m += R"(,"message":"text:)" + hash_of(t) + "\"}";
@@ -380,6 +384,14 @@ std::string diagnostics_of(const std::string& t, const std::string& u) {
             }
             m += "}";
         }
+    }
+    // A problem of a whole line, its end where the next one starts.
+    for (size_t at = t.find("WHOLE"); at != std::string::npos; at = t.find("WHOLE", at + 5)) {
+        m += ",{\"range\":";
+        range_json(m, at, std::min(t.size(), t.find('\n', at) + 1), t);
+        m += R"(,"severity":1,"source":)";
+        json::quote(m, source);
+        m += R"(,"message":"the whole line"})";
     }
     // A call no function matches, in clangd's words (as clangd 21 says it),
     // its candidate (the first DECL in the text) a related place.
@@ -1136,6 +1148,10 @@ void code_actions(Value id, Value params) {
         json::dump(r, d["range"]);
         r += R"(,"newText":"NOTE"}]}}})";
     }
+    if (unasked) {
+        first = false;
+        r += "{" + titled("Tidy it") + R"(,"kind":"quickfix"})";
+    }
     if (!w.empty()) {
         if (!first) r += ',';
         first = false;
@@ -1687,6 +1703,8 @@ int main(int argc, char** argv) {
         else if (a == "--crash-once" && i + 1 < argc) crash_once = argv[++i];
         else if (a == "--say") say = true;
         else if (a == "--items" && i + 1 < argc) pad_items = std::atol(argv[++i]);
+        else if (a == "--unasked") unasked = true;
+        else if (a == "--no-answer") no_answer = true;
         else if (a == "--quiet") quiet = true;
         else if (a == "--pull") pull = true;
         else if (a == "--workspace") pull = workspace = true;
@@ -1934,7 +1952,7 @@ int main(int argc, char** argv) {
             if (late_ms > 0) usleep(static_cast<useconds_t>(late_ms) * 1000);
             resolve(id, params);
         } else if (method == "workspace/executeCommand") {
-            execute(id, params);
+            if (!no_answer) execute(id, params);
         } else if (method == "textDocument/documentLink") {
             document_links(id);
         } else if (method == "documentLink/resolve") {

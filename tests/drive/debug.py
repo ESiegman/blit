@@ -842,6 +842,28 @@ def test_a_core_file(t):
     check(t, "a core file: where it stopped, the program's own frame shown with its variables", got, "stopped%s; vars: depth=3 here=21" % sig)
 
 
+def test_a_core_a_run_left(t):
+    # A run that crashes with a core beside it: offered, the program's own
+    # file with it (it is in a folder of its own), and a source named
+    # "core.cpp", written by the same run, is not taken for one.
+    if mac():
+        return t.skip("a Mac's cores are in /cores")
+    setup(t)
+    folder = t.path("left")
+    t.write("left/crash.c", '#include <stdio.h>\n#include <stdlib.h>\nint main(void) {\n    int here = 21;\n    if (getenv("CORE") && system("echo int x\\\\; > core.cpp && cp $CORE core.crash.7")) return 1;\n    printf("%d\\n", here);\n    abort();\n}\n')
+    os.makedirs(folder + "/bin")
+    subprocess.run(["cc", "-g", "-O0", "-o", "bin/crash", "crash.c"], cwd=folder, check=True)
+    core = t.path("kept.core")
+    if shutil.which("gdb"):
+        subprocess.run(["gdb", "-batch", "-ex", "run", "-ex", "generate-core-file " + core, "./bin/crash"], cwd=folder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not os.path.exists(core) or os.path.getsize(core) == 0:
+        t.skip("no gdb to write a core file")
+    t.init(INIT + 'blit.build.add("Mine", {first = true, detect = "crash.c", tasks = {{name = "Run it", cmd = "./bin/crash"}}})\n')
+    out = t.once("workdir:%s;frame;buildrun:Run it;buildwait;messagewait:core dumped;toastdump;toastclick;debugwait:stopped;debugdump" % folder, folder + "/crash.c", size="1600x900", env={"CORE": core})
+    t.check("offered", [l.split("core dumped: ")[1].replace(folder, "~") for l in out if "core dumped" in l and l.endswith("]")], ["~/core.crash.7 [Debug the core]"])
+    t.check("opened with the program's file: its variables", ("stopped" in out[-1], "here=21" in out[-1]), (True, True))
+
+
 def test_restart(t):
     # Restart (Cmd+Shift+F5): the program again from its start, the session's
     # breakpoints kept (lldb-dap restarts it in the same session, as it says
@@ -1201,6 +1223,16 @@ def test_fake_run_configuration(t):
     got = fake(t, "workdir:%s;runconfdump;key:F5;debugwait:stopped;debugdump" % D, D + "/prog")
     got = after_first(got) + " ;; " + read(F + "/ran").rstrip("\n")
     check(t, "a run configuration's own debugger", got, "stopped (breakpoint); stack: main@1; vars: df=DataFrame total=1; output: red plain ;; mydap --verbose")
+
+
+def test_a_hover_left_before_its_value_came(t):
+    # The value under the mouse, asked of the debugger, and the mouse gone
+    # elsewhere before the answer: it is not shown then.
+    F = fake_setup(t)
+    t.write("fake/late.c", "int late_value;\n\n\n\nint x;\n")
+    ask = "frame;debug:program=" + F + "/prog;key:F5;debugwait:stopped;open:" + F + "/late.c;frame;mouse:@0,6;wait:1000;frame;%sdebugwait:answers;frame;hoverdump:text"
+    t.check("its value", fake(t, ask % "").split(" ;; ")[-1], "late_value = 7 / int  \u00b7  the debugger's value now")
+    t.check("the mouse gone before that", fake(t, ask % "mouse:@3,1;").split(" ;; ")[-1], "no hover")
 
 
 def hide(t, *names):

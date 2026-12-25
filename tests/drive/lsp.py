@@ -59,6 +59,10 @@ def setup(t):
         "renamefile": one("fakec", fake, "--rename-file"),
         "slow": one("fakec", fake, "--slow", "400"),
         "hintsonce": one("fakec", fake, "--hints-once") + "blit.opt.lsp.inlay_hints = true\n",
+        "unasked": one("fakec", fake, "--unasked"),
+        "noanswer": one("fakec", fake, "--no-answer"),
+        # A save formats the lines changed alone, once formatting at a save is on.
+        "changedonly": servers(fake).replace("blit.opt.git.enabled = false\n", "") + "blit.opt.editor.modal = false\nblit.opt.format.changed_lines = true\n",
         "closing": one("fakec", fake, "--close-input", "200"),
         # clangd (the test server under its name) indexing the project: for long,
         # or done at once. (For long: ten minutes, longer than any run; the
@@ -449,6 +453,20 @@ def test_the_header_or_source(t):
     t.check("clangd's answer where there is one", got(t, "key:alt+F12;lspwait;vimdump", P + "/src/util.cpp", init="clangd"), "NORMAL |  | 1:1 | // included")
     g, said = run(t, "key:alt+F12;lspwait;dump", P + "/e.cpp")
     t.check("none: it says so", g + " / " + said, ">[e.cpp*] / blit: No header or source found for e.cpp")
+    # A template's body in a file of its own (.tpp, .tcc, .ipp): C++, and its
+    # header's other half; one far from its file is found in the project.
+    fresh(t)
+    t.write("proj/vec.tpp", "int body;\n")
+    t.write("proj/vec.cpp", "int made;\n")
+    t.write("proj/deep/in/here/far.hpp", "// far\n")
+    t.write("proj/src/far.cpp", "int far;\n")
+
+    def other(name, then):
+        return [l for l in t.once("workdir:%s;frame;lspsettle;key:alt+F12;lspwait;settle;frame;%s" % (P, then), P + "/" + name, size="1400x800", env={"BLIT_INIT": t.path("init.lua")}) if not l.startswith("blit: ")][-1]
+
+    t.check("a .tpp from its source", other("vec.cpp", "dump"), ">[vec.cpp vec.tpp*]")
+    t.check("and the source from it, C++ as its header is", other("vec.tpp", "statusdump"), "vec.cpp | Ln 1, Col 1 Spaces: 4 LF C++ \u00b7 fakec")
+    t.check("a header anywhere else in the project", other("src/far.cpp", "vimdump"), "NORMAL |  | 1:1 | // far")
 
 
 def test_outline_and_symbols(t):
@@ -691,6 +709,19 @@ def test_formatting_part_of_a_file(t):
     t.check("the lines changed, of an answer of four edits", [l for l in out if not l.startswith("blit: ")][-1], "/a(1, 1); / b(2,  2); / /c(3, 3); / d(4,  4); / ")
 
 
+def test_formatting_changed_lines_is_for_the_save(t):
+    # format.changed_lines is of the formatting a save does: one that
+    # had nothing to do leaves the next one asked for whole.
+    t.tool("git")
+    setup(t)
+    P = fresh(t)
+    t.write("proj/four.cpp", "a(1,  1);\nb(2,  2);\n")
+    for args in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "Four"]):
+        subprocess.run(["git"] + args, cwd=P, check=True)
+    out = t.once("workdir:%s;frame;gitwait;lspsettle;text:/;save;settle;frame;gitwait;key:alt+shift+F;lspwait;settle;frame;lsptext" % P, P + "/four.cpp", size="1400x800", env={"BLIT_INIT": t.path("changedonly.lua")})
+    t.check("the whole file, asked for after a save that formatted nothing", [l for l in out if not l.startswith("blit: ")][-1], "/a(1, 1); / b(2, 2); / ")
+
+
 def test_hover_far_along_a_line(t):
     # A hover thousands of characters along a line (a minified file's).
     setup(t)
@@ -699,6 +730,18 @@ def test_hover_far_along_a_line(t):
     t.write("proj/far.cpp", "int first = 1;" + " " * 6000 + "shared\n")
     out = t.once("workdir:%s;frame;lspsettle;key:End;key:Left;key:cmd+I;lspwait;frame;hoverdump:text" % P, P + "/far.cpp", size="1400x800", env={"BLIT_INIT": t.path("init.lua")})
     t.check("the word there", out[-1].split(" / ")[0], "int shared")
+
+
+def test_a_list_scrolled_out_of_view(t):
+    # The completions open and their line scrolled away: a click where they
+    # were is a click in the text, not one of them taken.
+    setup(t)
+    P = t.path("proj")
+    ask = "text:al;key:ctrl+space;lspwait;frame;"
+    got_ = got(t, ask + "click:@2,2;release;lspwait;lsptext", P + "/long.cpp")
+    t.check("a click on it: one taken", got_.startswith("alint l1"), False)
+    got_ = got(t, ask + "pan:0,-4000;step:1000;frame;frame;click:@2,2;release;lspwait;lsptext", P + "/long.cpp")
+    t.check("a click there with its line out of view: none", got_[:9], "alint l1 ")
 
 
 def test_formatting_and_completion(t):
@@ -810,6 +853,41 @@ def test_code_actions(t):
     t.check("typed in while a slow server finds them: none can be used, and each says why", got(t, "diagwait;key:Down;key:Down;key:alt+Return;key:End;text:z;lspwait;finddump", init="late"), "pick [] 4 : >Replace WARN with NOTE (the text changed meanwhile) Make it capitals (the text changed meanwhile) Add a comment above (the text changed meanwhile) Not now (it never is)")
     g, said = run(t, on_name + ";key:alt+Return;lspwait;key:Down;key:Return;key:Home;text:z;lspwait;lsptext", init="late")
     t.check("or while one is filled in: it is not made", g + " / " + said, "int shared = 1; // ERROR / call(1,   2, 3);    / zWARN shared   /  / blit: Make it capitals: the text changed meanwhile")
+
+
+def test_actions_asked_while_others_are_awaited(t):
+    # The actions asked for before the answer to Organize imports came: all
+    # of them, not those of that kind (none).
+    setup(t)
+    out = run(t, "diagwait;key:Down;key:Down;command:Organize imports;key:alt+Return;lspwait;frame;finddump", init="late")
+    t.check("the list, whole", out[0], "pick [] 4 : >Replace WARN with NOTE Make it capitals Add a comment above Not now (it never is)")
+
+
+def test_a_fix_where_no_problem_is_reported(t):
+    # A server that reports nothing, and has a fix: the line's sign once the
+    # actions there were asked for.
+    setup(t)
+    marks = "key:alt+Return;lspwait;frame;key:Escape;frame;frame;linemarks"
+    t.check("none before", got(t, "lspwait;frame;linemarks", init="unasked").split(" | signs")[1], "")
+    t.check("the sign beside the line", got(t, "key:Down;" + marks, init="unasked").split(" | signs")[1], " 2")
+
+
+def test_a_problem_that_ends_where_a_line_starts(t):
+    # A whole line's problem, its end the next one's start: marked on its own
+    # line alone, and said there alone.
+    setup(t)
+    fresh(t)
+    P = t.path("proj")
+    t.write("proj/whole.cpp", "int x;\nWHOLE line\nint y;\n")
+
+    def marks(down):
+        out = t.once("workdir:%s;frame;lspsettle;diagwait;%s;frame;linemarks" % (P, down), P + "/whole.cpp", size="1400x800", env={"BLIT_INIT": t.path("nouses.lua")})
+        return out[-1].split(" | signs")[0].split(" | boxes ")
+
+    on, after = marks("key:Down"), marks("key:Down;key:Down")
+    t.check("on its line: marked and said", on[0], "marks 1:1-1=4 2:1-10=1 | notes 2:the whole line")
+    t.check("on the next: neither", after[0], "marks 1:1-1=4 2:1-10=1 | notes")
+    t.check("nor in a box under it", after[1:], on[1:])  # (as many boxes as with the note alone)
 
 
 def test_code_actions_by_use(t):
@@ -1340,6 +1418,12 @@ def test_code_lenses(t):
     t.check("a click on one the server runs: its command, and the edit it asks for", got_[-1] if got_ else "", "int x; / // fake / LENS here / ")
     _, said = lens("lensclick:2;frame")
     t.check("one only another editor runs: said", said[-1] if said else "", "blit: fake.client is a command of another editor's, which blit does not have")
+    # On the cursor's line an error's message takes their place: a click there is no lens's.
+    P = fresh(t)
+    t.write("proj/lens.cpp", "int x;\nLENS ERROR\n")
+    out = t.once("workdir:%s;buildsettle;frame;lspsettle;lspwait;frame;lspwait;frame;lensdump;key:Down;frame;linemarks;clickat:2,16;release;lspwait;frame;lsptext" % P, P + "/lens.cpp", size="1400x800", env={"BLIT_INIT": t.path("init.lua")})
+    t.check("an error said in their place", [l for l in out if l.startswith("marks")][-1].split(" | notes ")[1].split(" | ")[0], "2:found ERROR")
+    t.check("a click on it runs none of them", out[-1], "int x; / LENS ERROR / ")
     got_, _ = lens("frame", init="nocodelens")
     t.check("lsp.code_lenses = false: none", got_[-1] if got_ else "", "no counts")
 
@@ -1374,6 +1458,15 @@ def test_client_commands(t):
     t.check("a server asking for a place to be shown (window/showDocument): there", got_[-1] if got_ else "", "pick.cpp | Ln 2, Col 3 Spaces: 4 LF C++ \u00b7 fakec")
     got_, _ = lens("command:Run a language server command\u2026;text:fake.show;findwait;key:Return;frame;key:Return;lspwait;frame;statusdump", text="int x;\n\u00e9PICK here\n")
     t.check("its column in UTF-16 units, as the server counts", got_[-1] if got_ else "", "pick.cpp | Ln 2, Col 3 Spaces: 4 LF C++ \u00b7 fakec")
+
+
+def test_a_command_never_answered(t):
+    # The server ends before it has answered a command: said, and the next one is run.
+    setup(t)
+    ask = "command:Run a language server command\u2026;text:fake.echo;findwait;key:Return;frame;text:1;key:Return;frame;"
+    said = [l for l in t.once("workdir:%s;frame;lspsettle;%scommand:Restart the language server;frame;lspwait;frame;messagewait:stopped before it answered" % (fresh(t), ask), t.path("proj/a.cpp"), size="1400x800",
+                              env={"BLIT_INIT": t.path("noanswer.lua")}) if "answered" in l]
+    t.check("said", said, ["blit: fake.echo: fakec stopped before it answered"])
 
 
 def test_slang_server_file_list(t):

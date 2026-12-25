@@ -217,6 +217,9 @@ int main() {
     check("in a shell", program_run("sh -c 'exec ./app 1'"), "app");
     check("a script", program_run("bash run.sh"), "bash");
     check("nothing", program_run("A=1"), "");
+    check("as written, with its folder", program_run_as("cd build && sudo ./bin/app 1"), "./bin/app");
+    check("a full path, as written", program_run_as("\"/opt/my tools/app\" x"), "/opt/my tools/app");
+    check("on the PATH: its name", program_run_as("nice app"), "app");
     if (failed) std::printf("%d failed\n", failed);
     return failed ? 1 : 0;
 }

@@ -11,6 +11,7 @@
 #include "builds.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "lintwaive.hpp"
 #include "remote.hpp"
 #include "tclsession.hpp"
 #include "vivadomsgs.hpp"
@@ -39,15 +40,16 @@ u32 FpgaMsgFeature::hide(std::vector<BuildProblem>* found) {
 
 // The problem picked in the Problems tab, else the build's first at the
 // cursor's line in the file in front: its code. Null for none.
-const BuildProblem* FpgaMsgFeature::problem_here() {
+const BuildProblem* FpgaMsgFeature::problem_here(bool verilators) {
+    const auto fits = [verilators](const BuildProblem& p) { return !p.code.empty() && (!verilators || p.code == "cdc" || lint_waivable(p.path, p.code)); };  // (a clock-domain problem: told how it is waived)
     const std::vector<BuildProblem>& bp = build_.build_problems();
     const size_t i = panels_.panel_problem();
-    if (i < bp.size() && !bp[i].code.empty()) return &bp[i];
+    if (i < bp.size() && fits(bp[i])) return &bp[i];
     if (!docs_.front_doc()) return nullptr;
     const std::string path = full_path(docs_.front_doc()->ed.path);
     const u32 line = static_cast<u32>(docs_.front_cursor_line()) + 1;
     for (const BuildProblem& p : bp)
-        if (p.path == path && p.line == line && !p.code.empty()) return &p;
+        if (p.path == path && p.line == line && fits(p)) return &p;
     return nullptr;
 }
 

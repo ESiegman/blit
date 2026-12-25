@@ -664,9 +664,11 @@ public:
     int notify_named(std::string_view name, const std::string& method, const std::string& params);
     // A command ({"command": NAME, "arguments": [...]}) run for its answer,
     // by a server of the document in front (0: its own): the answer as
-    // JSON (or why it failed), as kCommand. The commands its servers run,
-    // each with its server, and a server's name as shown.
-    void run_command(const std::string& command, u32 server = 0);
+    // JSON (or why it failed: the server's word, or that it stopped), as
+    // kCommand. False, and no answer to come: that server is not up. The
+    // commands its servers run, each with its server, and a server's name
+    // as shown.
+    [[nodiscard]] bool run_command(const std::string& command, u32 server = 0);
     // A request of a script's (blit.lsp.request): `method`, with `params`
     // (JSON; "" none), sent to the server of document `key` (0: the one in
     // front). Its answer, as JSON (or why it failed), comes as kRaw with
@@ -707,6 +709,8 @@ public:
     // Every file's problems, open or not, files in the order of their paths.
     const std::vector<ProblemFile>& problems();
     u64 problems_generation() const;
+    // Each of them alone, in no order, for a count: its file, its line (from 0) and its severity.
+    void each_problem(const std::function<void(const std::string& path, u32 line, u8 severity)>& see) const;
     std::vector<CompletionItem>& completions();
     u64 completions_serial() const;  // changes whenever the list is another
     bool completions_incomplete() const;

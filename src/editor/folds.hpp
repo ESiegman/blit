@@ -33,6 +33,8 @@ public:
 
     // Hides lines header + 1 to last. False if there is nothing to hide.
     bool add(const Buffer& b, u64 header, u64 last);
+    // Many at once (a file's every block), each a header and its last line.
+    void add_all(const Buffer& b, const std::vector<std::pair<u64, u64>>& runs);
     // Opens the folds whose header is this line; true if there were any.
     bool open_header(const Buffer& b, u64 line);
     // Opens every fold that hides this line; true if there was one.

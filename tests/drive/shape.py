@@ -5,6 +5,7 @@ under the tabs). Needs the C++ and Python grammars (blit --install-grammar).
 """
 
 import filecmp
+import os
 
 BASE = 'blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.restore = false\nblit.opt.theme.dark = "blit-dark"\nblit.opt.theme.light = "blit-dark"'
 
@@ -123,6 +124,14 @@ def test_breadcrumbs_and_outline(t):
     t.check("a method, in its struct, in its namespace", run(t, "workdir:%s;frame;%s;frame;crumbsdump" % (P, down4), S), "src > s.cpp > geo > Point > len()")
     t.check("a function", run(t, "workdir:%s;frame;%s;%s;frame;crumbsdump" % (P, down4, down4), S), "src > s.cpp > geo > area()")
     t.check("in Python", run(t, "workdir:%s;frame;key:Down;key:Down;key:Down;key:Down;key:Down;frame;crumbsdump" % P, t.path("proj/s.py")), "s.py > make()")
+    # A click on a folder: Go to file, there; one outside the project, Open, there.
+    def click(root, at):
+        return run(t, "workdir:%s;frame;crumbsclick:%d;frame;finddump" % (root, at), S).split(" ")[:2]
+
+    t.check("a click on a folder of the project: Go to file in it", click(P, 0), ["names", "[src/]"])
+    os.makedirs(t.path("other"), exist_ok=True)
+    outside = run(t, "workdir:%s;frame;crumbsdump" % t.path("other"), S)  # (the folders to src, s.cpp, geo)
+    t.check("on one outside it: Open in it", click(t.path("other"), len(outside.split(" > ")) - 3), ["open", "[%s/]" % t.path("proj/src")])
     t.check("editor.breadcrumbs = false", run(t, "workdir:%s;frame;crumbsdump" % P, S, init="nocrumbs"), "none")
     # What is drawn of them, made from frame to frame as the cursor moves and
     # the text changes, against the same drawn only once, at the end.
@@ -201,6 +210,26 @@ def test_folding(t):
     t.check("za, and again, and again", run(t, w + "text:jjj;text:za;text:za;text:za;frame;folddump", S, init="vim"), "folds 4-5 | rows 1 2 3 4 6 7 8 9 10 11 12 13")
     t.check("zM", run(t, w + "text:zM;frame;folddump", S, init="vim"), "folds 1-10 2-6 4-5 8-9 | rows 1 11 12 13 14 15 16 17 18 19 20 21")
     t.check("zR", run(t, w + "text:zM;text:zR;frame;folddump", S, init="vim"), "folds none | rows 1 2 3 4 5 6 7 8 9 10 11 12")
+    # A bracket that pairs with the cursor's and is on show only because lines are folded.
+    t.write("long.cpp", "void g() {\n    if (1) {\n" + "        g();\n" * 80 + "    }\n}\n")
+    got = run(t, "key:Down;%s;key:Up;key:End;frame;linemarks" % fold, t.path("long.cpp"))
+    t.check("past a fold, the bracket that pairs with the cursor's marked", got.split(" | ")[0], "marks 1:10-10=6 84:1-1=6")
+    t.check("no grammar, every block: by indentation too", run(t, "command:Fold every block;frame;folddump", t.path("indent.txt")), "folds 3-4 1-4 | rows 1 5 6")
+    t.check("nothing to fold: said", t.once("frame;command:Fold every block;frame", t.path("plain.txt"), size="1200x800")[-1], "blit: Nothing to fold in this file")
+    # A folded line that is wrapped: how many lines it hides said once, after
+    # its end, which is where a click opens it.
+    t.write("wrap.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.editor.soft_wrap = true\n")
+    t.write("wrapped.txt", "long " * 60 + "\n  hidden\n  too\nend\n")
+
+    def wrapped(script):
+        out = t.once("frame;%s;frame;%s" % (fold, script), t.path("wrapped.txt"), size="700x400", env={"BLIT_INIT": t.path("wrap.lua")})
+        return out[-1]
+
+    t.check("said once", wrapped("linemarks").split(" | notes")[1].split(" | signs")[0], " 1: # 2 lines")
+    rows = [int(r.split("@")[1]) for r in wrapped("wrapdump").split(": ")[1].split(" ") if r.startswith("1@")]
+    last, past = len(rows), 300 - rows[-1] + 4
+    t.check("a click past the end of its text's last row opens it", wrapped("clickat:%d,%d;release;frame;folddump" % (last, past)).split(" | ")[0], "folds none")
+    t.check("one in the text of a row above does not", wrapped("clickat:1,%d;release;frame;folddump" % past).split(" | ")[0], "folds 1-3")
     t.check("no grammar: by indentation", run(t, "key:Down;%s;frame;folddump" % fold, t.path("indent.txt")), "folds 1-4 | rows 1 5 6")
 
 
@@ -213,6 +242,9 @@ def test_the_scroll_bars_marks(t):
     t.check("Find in this file's matches (the cursor on the first)", run(t, "workdir:%s;frame;key:cmd+F;text:return;frame;settle;frame;rulerdump" % P, S), "3:> 7:f")
     t.check("the cursor near the end", run(t, "workdir:%s;frame;key:cmd+P;text::70;key:Return;frame;rulerdump" % P, S), "60:>")
     t.check("a file shorter than the view: none", run(t, "frame;rulerdump", t.path("plain.txt")), "none")
+    t.write("tall.txt", "a\n  tall\n" * 40)
+    out = t.once("frame;rulerdump;key:cmd+A;key:Backspace;frame;rulerdump;key:cmd+Z;key:cmd+Home;frame;rulerdump", t.path("tall.txt"), size="1200x800")
+    t.check("the text taken out, and put back: the marks back", out[-3:], ["0:>", "none", "0:>"])
     # A line wrapped (Markdown's lines are): the marks at the right edge of
     # each row, not on the line's text where the edge's column would fall
     # on its last row.
