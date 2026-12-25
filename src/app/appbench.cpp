@@ -121,6 +121,7 @@
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
 #include "appnoterun.hpp"
+#include "apprunbook.hpp"
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
 #include "appnotemove.hpp"
@@ -2545,6 +2546,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "noterundump") {  // noterundump:cells|kernels|marks of the note in front (appnoterun.cpp)
             frame();
             std::fprintf(stderr, "noterun %s:\n%s", arg.c_str(), note_run().dump(arg).c_str());
+        } else if (verb == "runbookwait") {  // until no step of a runbook's run runs, begins or is written (60 s at most)
+            if (!settle_until([&] { return !runbooks().busy() && note_run().settled(); }, 60'000)) std::fprintf(stderr, "runbookwait: timed out\n");
         } else if (verb == "noteswait") {  // the notes folder read into its index, and what was asked of it answered (60 s at most)
             if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !code_notes().busy() && !note_cards().busy() && !notes_here().busy() && !requirements().busy() && !note_health().busy() && !note_moves().busy() && !note_plan().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
         } else if (verb == "plandump") {  // the notes' time grid; with an argument, where something of it is painted (appnoteplan.cpp)

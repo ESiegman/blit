@@ -1478,6 +1478,16 @@ void carets_test(int seeds) {
     auto check = [](bool ok, const char* what) {
         if (!ok) fail(what, 0, 0);
     };
+    {  // The whole text made another: what differs alone is replaced, the cursor stays on its line, one step to undo.
+        Editor ed;
+        ed.open_bytes({}, "one\ntwo \xC3\xA9\nthree\n");
+        ed.move_to(ed.buf.line_start(2) + 3, false);
+        check(ed.become("zero\none\ntwo \xC3\xA8\nthree\n") && ed.buf.text(0, ed.buf.size()) == "zero\none\ntwo \xC3\xA8\nthree\n" && ed.buf.line_of(ed.cursor()) == 3 && ed.col_of(ed.cursor()) == 3, "become: the cursor with its text");
+        check(!ed.become("zero\none\ntwo \xC3\xA8\nthree\n"), "become: the same text is no edit");
+        ed.undo();
+        check(ed.buf.text(0, ed.buf.size()) == "one\ntwo \xC3\xA9\nthree\n", "become: undone at once");
+        check(ed.become("") && ed.buf.size() == 0 && ed.become("x") && ed.buf.text(0, 1) == "x", "become: to nothing and back");
+    }
     {
         Editor ed;
         ed.open_bytes({}, "abcdefghij");

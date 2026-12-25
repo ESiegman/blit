@@ -1112,6 +1112,23 @@ void Editor::insert(std::string_view text) {
     apply(sel_min(), sel_max() - sel_min(), text, sel ? kOther : kTyping);
 }
 
+bool Editor::become(std::string_view text) {
+    const std::string was = buf.text(0, buf.size());
+    if (was == text) return false;
+    size_t head = 0, tail = 0;
+    const size_t least = std::min(was.size(), text.size());
+    while (head < least && was[head] == text[head]) ++head;
+    while (head && head < was.size() && (static_cast<u8>(was[head]) & 0xC0) == 0x80) --head;
+    while (tail < least - head && was[was.size() - 1 - tail] == text[text.size() - 1 - tail]) ++tail;
+    while (tail && (static_cast<u8>(was[was.size() - tail]) & 0xC0) == 0x80) --tail;
+    const u64 line = buf.line_of(cursor()), col = cursor() - buf.line_start(line), under = buf.line_count() - line;
+    const bool above = cursor() >= was.size() - tail;  // (what changed is over it: it goes with its text)
+    if (!replace(head, was.size() - tail, text.substr(head, text.size() - tail - head))) return false;
+    const u64 to = above ? buf.line_count() - std::min(under, buf.line_count()) : std::min(line, buf.line_count() - 1);
+    move_to(std::min(buf.line_start(to) + col, line_end(to)), false);
+    return true;
+}
+
 bool Editor::replace(u64 start, u64 end, std::string_view text) {
     // As if the range were selected and typed over, but with the cursor
     // from before kept for undo (selecting the range first kept its end:

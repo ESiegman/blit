@@ -430,7 +430,7 @@ bool NotesDb::update(const std::vector<File>& files, Known& have, Look* look) {
                         const size_t nl = t.from ? o.body.rfind('\n', t.from - 1) : std::string::npos;
                         tags.push_back({id, n++, i64{t.line}, static_cast<i64>(t.from - (nl == std::string::npos ? 0 : nl + 1)), t.name, str_lower(t.name)});
                     }
-                    for (i64 n = 0; const NoteTask& t : o.note.tasks) tasks.push_back({id, n++, i64{t.line}, i64{t.mark}, i64{t.indent}, int{t.done}, t.due, t.text, t.repeat, t.last, t.id, joined(t.needs), i64{t.effort}, i64{t.streak}, t.at});
+                    for (i64 n = 0; const NoteTask& t : o.note.front.runbook ? std::vector<NoteTask>() : o.note.tasks) tasks.push_back({id, n++, i64{t.line}, i64{t.mark}, i64{t.indent}, int{t.done}, t.due, t.text, t.repeat, t.last, t.id, joined(t.needs), i64{t.effort}, i64{t.streak}, t.at});
                     for (i64 n = 0; const NoteCard& c : note_cards(o.body, o.note)) cards.push_back({id, n++, i64{c.line}, i64{c.id_from}, i64{c.id_to}, c.id, c.heading, c.question, c.answer});
                     words.push_back({id, std::string(note_title(o.file->path)), std::move(names), std::move(o.body)});
                 }

@@ -31,6 +31,9 @@ struct DocPicture {
 
 struct DocPdfLook {
     float page_w = 612, page_h = 792;  // points
+    float margin = 72;                 // on every side of a page
+    bool title = true;                 // the title block (title, author and date of the front matter)
+    std::string header, footer = "{{page}}";  // over and under each page's text (doc_edge), {{page}} and {{pages}} filled in
     PrintFaces faces;                  // what text is set in
     FontFile code;                     // and code
     std::vector<FontFile> fallbacks;   // for characters those lack
@@ -48,6 +51,11 @@ struct DocPdfMade {
 };
 // False: stopped, or nothing to set text in.
 bool doc_pdf(std::string_view text, const DocPdfLook& look, DocPdfMade* out);
+
+// What a header or footer says at the left, in the middle and at the right:
+// "Draft | Report | {{page}}"; one part alone is in the middle, two are at
+// the sides.
+std::vector<std::string> doc_edge(std::string_view text);
 
 // "letter" or "a4": a page's size in points. False: neither.
 bool paper_size(std::string_view name, float* w, float* h);

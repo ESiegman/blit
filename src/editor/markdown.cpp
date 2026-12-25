@@ -2677,6 +2677,44 @@ bool md_table_row(std::string_view line) { return !blank(line) && line.find('|')
 std::string md_joined(const std::vector<std::string>& text) { return joined(text); }
 void md_inline(std::string_view text, const MdSpan& as, const MdRefs& refs, std::vector<MdSpan>& out) { parse_inline(text, as, refs, out); }
 void md_notes(const std::vector<MdBlock>& blocks, std::vector<const MdBlock*>& out) { gather_notes(blocks, out); }
+
+bool md_callout(std::vector<MdBlock>* kids, std::string* title) {
+    if (kids->empty() || (*kids)[0].kind != MdBlock::kPara || (*kids)[0].text.empty()) return false;
+    std::vector<std::string>& text = (*kids)[0].text;
+    const std::string first(trim(text[0]));
+    const size_t close = first.find(']');
+    if (!first.starts_with("[!") || close == std::string::npos || close < 3) return false;
+    *title = first.substr(2, close - 2);
+    (*title)[0] = static_cast<char>(std::toupper(static_cast<unsigned char>((*title)[0])));
+    std::string_view rest = std::string_view(first).substr(close + 1);
+    if (rest.starts_with('-') || rest.starts_with('+')) rest.remove_prefix(1);
+    if (rest = trim(rest); !rest.empty()) *title += ": " + std::string(rest);
+    text.erase(text.begin());
+    if (text.empty()) kids->erase(kids->begin());
+    return true;
+}
+
+std::string md_html_text(const MdBlock& b) {
+    std::string all;
+    for (const std::string& l : b.text) all += l + "\n";
+    for (const auto& [open, close] : {std::pair<std::string_view, std::string_view>{"<!--", "-->"}, {"<script", "</script>"}, {"<style", "</style>"}})
+        for (size_t c; (c = lower(all).find(open)) != std::string::npos;) {
+            const size_t e = lower(all).find(close, c);
+            all.erase(c, e == std::string::npos ? std::string::npos : e + close.size() - c);
+        }
+    return all;
+}
+
+std::string MdSlugs::of(std::string_view title) {
+    std::string out;
+    for (const char c : title) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<u8>(c) >= 0x80) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        else if (c == ' ' || c == '-') out += '-';
+    }
+    if (const int n = seen_[out]++; n > 0) out += "-" + std::to_string(n);
+    return out;
+}
+
 std::string md_attribute(std::string_view tag, std::string_view name) { return attribute(tag, name); }
 
 MdAlert md_alert(int level) {

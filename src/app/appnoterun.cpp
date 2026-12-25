@@ -132,6 +132,12 @@ struct NoteRunFeature::Note {
     std::vector<std::string> mark_texts;
 };
 
+struct NoteRunFeature::Asked {
+    u64 doc = 0, began = 0;
+    std::vector<u64> keys;
+    std::function<void(bool ok, const std::string& said, u64 ns)> done;
+};
+
 // A note's cells as its text is now, each with its key.
 struct NoteRunFeature::At {
     std::string text;
@@ -283,8 +289,8 @@ void NoteRunFeature::clear(Doc& d, Note& n, const At& at, const std::vector<size
     ++n.gen;
 }
 
-void NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells) {
-    if (std::string why; !workspace_.may_run(whole_path(d), &why)) return status_.notify(why, 1);
+bool NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells) {
+    if (std::string why; !workspace_.may_run(whole_path(d), &why)) return status_.notify(why, 1), false;
     const u64 batch = ++n.batches;
     for (const size_t k : cells) {
         const u64 key = at.keys[k];
@@ -299,6 +305,56 @@ void NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size
     ++n.gen;
     next(d, n);
     status_.redraw();
+    return true;
+}
+
+bool NoteRunFeature::run_lines(u64 doc, u32 from, u32 to, std::function<void(bool ok, const std::string& said, u64 ns)> done) {
+    Doc* const d = docs_.find_doc(doc);
+    if (!d || d->loading) return false;
+    Note& n = note(*d);
+    const At at = aligned(*d, n);
+    std::vector<size_t> some;
+    Asked a;
+    for (size_t k = 0; k < at.cells.size(); ++k)
+        if (at.cells[k].cell.line >= from && at.cells[k].cell.line < to) some.push_back(k), a.keys.push_back(at.keys[k]);
+    if (some.empty()) return false;
+    for (const u64 key : a.keys) n.took.erase(key);  // (what an earlier run of one says is not this one's)
+    a.doc = doc, a.began = now_ns(), a.done = std::move(done);
+    if (!queue(*d, n, at, some)) return false;
+    asked_.push_back(std::move(a));
+    return true;
+}
+
+// Those run_lines started that are over, told so.
+void NoteRunFeature::asked_over() {
+    for (size_t k = 0; k < asked_.size();) {
+        Doc* const d = docs_.find_doc(asked_[k].doc);
+        Note* const n = known(asked_[k].doc);
+        const auto one = [&](const std::shared_ptr<Run>& r) { return r && std::ranges::contains(asked_[k].keys, r->key); };
+        if (d && n && (std::ranges::any_of(n->waiting, one) || std::ranges::any_of(n->finishing, one) || std::ranges::any_of(n->runners, [&](const auto& r) { return one(r.second.running); }))) {
+            ++k;
+            continue;
+        }
+        const Asked a = std::move(asked_[k]);
+        asked_.erase(asked_.begin() + static_cast<std::ptrdiff_t>(k));
+        bool ok = d && n;
+        std::string said;
+        if (ok) {
+            const At at = aligned(*d, *n);
+            for (const u64 key : a.keys) {
+                const auto t = n->took.find(key);
+                const auto wrong = n->wrong.find(key);
+                if (t != n->took.end() && t->second.second && wrong == n->wrong.end()) continue;
+                ok = false;
+                if (const size_t c = at.find(key); wrong != n->wrong.end()) said = wrong->second;
+                else if (c != kNoCell && t != n->took.end())
+                    for (const NoteSaid& s : at.cells[c].said)
+                        if (s.kind == NoteSaid::kError || s.kind == NoteSaid::kText) said += (said.empty() || said.ends_with('\n') ? "" : "\n") + s.text;
+                break;  // (those after it were not run)
+            }
+        }
+        a.done(ok, said, now_ns() - a.began);
+    }
 }
 
 // Those waiting whose turn it is, sent: each once its kernel is idle and
@@ -612,6 +668,7 @@ void NoteRunFeature::sync() {
             if (r.kernel) names.push_back(name);
         for (const std::string& name : names) heard(*d, *n, n->runners[name]);
     }
+    asked_over();
 }
 
 void NoteRunFeature::heard(Doc& d, Note& n, Runner& r) {
@@ -825,6 +882,7 @@ void NoteRunFeature::tick() {
             const std::shared_ptr<Run> run = r.running;
             if (!put(*d, *n, *run)) run->due = true, run->next_put = now + kPutNs;  // (a picture of it is being written)
         }
+    asked_over();
 }
 
 // Its tab closed: its kernels end. The pictures that were its cells', and

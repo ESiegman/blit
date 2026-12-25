@@ -730,6 +730,12 @@ std::vector<Leaf> leader_tree() {
     cmd("NR", "embed a live result\xE2\x80\xA6", "Embed a live result\xE2\x80\xA6");
     cmd("NF", "freeze a result\xE2\x80\xA6", "Freeze a live result at a run\xE2\x80\xA6");
     cmd("Ne", "export to PDF", "Export to PDF");
+    cmd("NX", "export with a profile\xE2\x80\xA6", "Export with a profile\xE2\x80\xA6");
+    group("NS", "runbook's steps");
+    cmd("NSs", "start or continue", "Start or continue the runbook");
+    cmd("NSn", "do the next step", "Do the runbook's next step");
+    cmd("NSk", "skip the step\xE2\x80\xA6", "Skip the runbook's step\xE2\x80\xA6");
+    cmd("NSf", "step failed\xE2\x80\xA6", "Mark the runbook's step as failed\xE2\x80\xA6");
     cmd("Nh", "PDF passage to its note", "Save the PDF passage to its note");
     cmd("NH", "PDF passage to a note\xE2\x80\xA6", "Save the PDF passage to a note\xE2\x80\xA6");
     cmd("N2", "two PDF pages side by side", "Show two PDF pages side by side");

@@ -138,6 +138,7 @@ struct NoteFront {
     std::vector<std::string> aliases;
     std::vector<std::string> code;  // code: ~/Dev/uart, the projects whose code meets its requirements: folders, or their names alone
     std::string date;  // "2026-12-18", "" none (or not a date)
+    bool runbook = false;  // runbook: a runbook, or a run of one (runbook.hpp): its tasks are its steps, not in the lists of what is to be done
     u32 lines = 0;     // how many it takes at the note's top, its ---s with them (0: there is none)
 };
 

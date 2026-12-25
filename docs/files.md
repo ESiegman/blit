@@ -635,6 +635,70 @@ What could not be done (a picture that is not there, a diagram with a
 mistake, a link to nowhere, a key no file has) is said when it is written, and the
 rest is exported. Links to other files are left as they are written.
 
+### Export profiles
+
+A document that goes out in more than one way (a PDF for the class, a page
+for the site without the solutions) keeps how in its own front matter:
+
+```yaml
+export:
+  handout:
+    format: pdf
+    leave out: [code, "# Draft notes"]
+    template: report.md
+  web:
+    format: html
+    leave out: ["[!solution]"]
+    to: site/lab3.html
+```
+
+**Export with a profile…** (`\NX`) lists them, with **Every profile** to make
+all the files at once, and **New profile…**, which asks for a name, the
+format, what to leave out and a template, writes the profile into the document
+and exports it. A document with none starts with that.
+
+| Setting | |
+|---|---|
+| `format` | `pdf`, set as **Export to PDF** does, or `html` |
+| `leave out` | The parts left out: `code`, `outputs`, `pictures`, `diagrams`, `tables`, `tasks`, `callouts`, `title` (the title block); `"# Draft notes"`, the section under that heading; `"#private"`, the sections, paragraphs and list items with that tag; `"[!solution]"`, the callouts of that kind |
+| `template` | A file beside the document, in a folder `templates` there or in the notes folder's |
+| `to` | The file, from the document's folder. Without it, `Lab 3-handout.pdf` |
+| `paper` | `letter` or `a4`, for a PDF |
+
+**HTML** is one file with everything in it: its style, the pictures, the
+diagrams and formulas as shapes. It has no scripts and takes nothing from the
+web to be shown, and HTML in the document comes through without anything that
+could run. The message has a button that opens it in the browser.
+
+**A template** is Markdown, for either format, with `{{body}}` where the
+document goes:
+
+```
+---
+paper: a4
+margin: 2.5cm
+font: Georgia
+header: "{{author}} | {{title}}"
+footer: "Page {{page}} of {{pages}}"
+css: report.css
+---
+# {{title}}
+
+{{contents}}
+
+{{body}}
+```
+
+`{{title}}`, `{{date}}`, `{{author}}`, `{{file}}` and any other key of the
+document's front matter are what it says; the title is else its first heading,
+and the date today. `{{contents}}` is a list of links to the headings. The
+settings at the top are all optional: a header or footer has up to three parts
+between `|`, and `css` is a file of style for HTML. For HTML the template can also be a web page
+(`report.html`), with `{{style}}` for blit's own style.
+
+A template or a format that is not there stops the export and says so. A heading
+to leave out that the document does not have is said, and the rest exported.
+
 ## Pictures
 
 An image file (PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC, AVIF, ICO, PSD and

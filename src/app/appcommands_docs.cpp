@@ -32,6 +32,7 @@
 #include "apppicturelink.hpp"
 #include "appnotecards.hpp"
 #include "appnotes.hpp"
+#include "apprunbook.hpp"
 #include "applog.hpp"
 #include "appregexengines.hpp"
 #include "appmessages.hpp"
@@ -108,6 +109,11 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Embed a live result\xE2\x80\xA6", {}, [this] { note_results().embed(); });
     cmds.own("Freeze a live result at a run\xE2\x80\xA6", {}, [this] { note_results().freeze_here(); }).needs |= kNeedText;
     cmds.own("Export to PDF", {}, [this] { exports().to_pdf(); });
+    cmds.own("Export with a profile\xE2\x80\xA6", {}, [this] { exports().with_profile(); });
+    cmds.own("Start or continue the runbook", {}, [this] { runbooks().start(); }).needs |= kNeedText;
+    cmds.own("Do the runbook's next step", {}, [this] { runbooks().step(); }).needs |= kNeedText;
+    cmds.own("Skip the runbook's step\xE2\x80\xA6", {}, [this] { runbooks().skip(); }).needs |= kNeedText;
+    cmds.own("Mark the runbook's step as failed\xE2\x80\xA6", {}, [this] { runbooks().went_wrong(); }).needs |= kNeedText;
     cmds.own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     cmds.own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });
 }
