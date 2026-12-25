@@ -54,6 +54,7 @@
 #include "flash.hpp"
 #include "fpgaresults.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -116,6 +117,14 @@ struct App::BuildUi final : Builds::Host {
         return d && d->term && app.terms().lines(*d, out);
     }
     void term_sync() override { app.term_sync(); }
+    bool save_file(const std::string&) override {
+        const Doc* d = app.build_file_doc();
+        if (!d || !d->ed.modified()) return true;
+        const u64 id = d->id;
+        app.save_docs({id});  // (to another machine: on its way, still changed here till then)
+        d = app.find_doc(id);
+        return d && !d->ed.modified();
+    }
     bool file_open(const std::string& path) override {
         Pane* p = nullptr;
         size_t i = 0;
@@ -240,16 +249,22 @@ u64 App::build_terminal(u64 near, u64 old, const std::string& dir, const std::st
     return doc;
 }
 
-// What a task's command may name (with_vars), from the file in front (or,
-// with a terminal in front, the first split's that shows a file).
+// The document a task's command takes "the file" from: the one in front, or,
+// with a terminal in front, the first split's that shows a file (null: none).
+const Doc* App::build_file_doc() const {
+    const Doc* d = pane_ && pane_->doc && !pane_->doc->term ? pane_->doc : nullptr;
+    for (size_t i = 0; !d && i < panes_.size(); ++i)
+        if (panes_[i]->doc && !panes_[i]->doc->term) d = panes_[i]->doc;
+    return d;
+}
+
+// What a task's command may name (with_vars), from that file.
 TaskVars App::build_vars() const {
     TaskVars v;
     std::string host, there;
     const std::string root = buildui_ ? buildui_->builds.build_looked_root(build_root()) : build_root();
     v.workdir = split_remote(root, &host, &there) ? there : root;
-    const Doc* d = pane_ && pane_->doc && !pane_->doc->term ? pane_->doc : nullptr;
-    for (size_t i = 0; !d && i < panes_.size(); ++i)
-        if (panes_[i]->doc && !panes_[i]->doc->term) d = panes_[i]->doc;
+    const Doc* d = build_file_doc();
     if (!d || d->ed.path.empty()) return v;
     const std::string full = is_remote(d->ed.path) ? d->ed.path : full_path(d->ed.path);
     v.file = split_remote(full, &host, &there) ? there : full;
@@ -423,6 +438,17 @@ void App::build_first_settle() {
 }
 
 // ---------------------------------------------------------------- the build's own (builds.hpp)
+
+// Whether a loose file at the top of the folder is new to its tasks: the
+// folder has none of a project's, and "Run the file" does not name it.
+bool App::build_loose_unlisted(const std::string& path) {
+    if (!buildui_ || !builds().build_ready_for(std::string(path_dir(path)))) return false;  // (not looked at yet: it will be there)
+    const std::string name(path_base(path));
+    const std::vector<BuildTask> tasks = builds().build_tasks();
+    return only_loose(tasks) && std::ranges::none_of(tasks, [&](const BuildTask& t) {
+        return t.system == kLooseSystem && std::ranges::contains(t.choices, name, &std::pair<std::string, std::string>::first);
+    });
+}
 
 void App::build_changed() {
     if (buildui_) buildui_->builds.build_changed();

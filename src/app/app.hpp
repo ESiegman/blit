@@ -2514,6 +2514,7 @@ private:
     std::unordered_map<u64, std::function<void(int)>> ended_then_;
     void panel_show_tests();
     std::string build_root() const;
+    bool build_loose_unlisted(const std::string& path);  // (a loose file not among the folder's tasks)
     void build_changed();  // look again (init.lua's systems changed, or Cmd+R)
     bool trusted_for(const std::string& root, const BuildTask& t);  // (another tool's task or configuration: run only in a trusted folder)
     // The project's active CMake configuration (appcmake.cpp).
@@ -2534,6 +2535,7 @@ private:
     // task's time on show next changes (-1: none runs, or blit is behind);
     // BuildStart and BuildDone for init.lua (applua.cpp); and (tests) the
     // long runs made older by that many seconds.
+    const Doc* build_file_doc() const;
     TaskVars build_vars() const;
     void build_forget(u64 doc);
     bool build_waiting() const;  // (something waits for the folder's tasks to be read)

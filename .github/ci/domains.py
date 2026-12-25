@@ -98,7 +98,7 @@ DOMAINS = {
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "artifactsync jsproject compiledb build taskfiles taskplan taskwatch servicewait cleanenv cargo hdlbuild bazel spack buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
+    "build": "artifactsync jsproject compiledb build loosefile taskfiles taskplan taskwatch servicewait cleanenv cargo hdlbuild bazel spack buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -163,7 +163,7 @@ DOMAINS = {
     "notebook": "notebook nbview kernel kerneldata kerneldatapy kerneldatar kernelsql shellkernel celltalk cellsplit nativekernel luakernel luacells kerneltable celldebug pyarrays appnotebook appcelldebug",
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
-    "tests": "tests testtally cargotests bazeltests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
+    "tests": "tests testresults testtally cargotests bazeltests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
     "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb gitclone rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
         appgit appgithunk appgitmore appgitabsorb appgitclone apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
         appvulns apparch apparchrules appcallorder appconfigsync apprefactorsteps""",

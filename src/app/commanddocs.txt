@@ -450,7 +450,9 @@ Go to the hardware register -- Goes from a register in the firmware to the signa
 Go to the implementation -- Goes to what implements the interface or virtual function at the cursor.
 Go to the imported module -- Opens the interface unit of the C++20 module imported at the cursor.
 Go to the last tab -- Goes to the last tab of the split.
+Go to the line where the test failed -- Opens the file at the line where the failed test stopped.
 Go to the next bookmark -- Goes to the bookmark after the cursor, on through the folder's files.
+Go to the next breakpoint -- Moves to the file's next breakpoint, and from the last one to the first.
 Go to the next cell -- Goes to the next cell.
 Go to the next hit of Search in files -- Goes to the next search result.
 Go to the next invisible character -- Goes to the next character of the text that cannot be seen.
@@ -463,6 +465,7 @@ Go to the next table cell -- Goes to the next cell of the note's table, and make
 Go to the next write of this name -- Goes to the next place that writes this variable.
 Go to the port's declaration in the RTL -- Goes from a pin or constraint to the port in the design's top module.
 Go to the previous bookmark -- Goes to the bookmark before the cursor, back through the folder's files.
+Go to the previous breakpoint -- Moves to the file's breakpoint before this one, and from the first one to the last.
 Go to the previous cell -- Goes to the cell before.
 Go to the previous hit of Search in files -- Goes to the search result before the last one opened.
 Go to the previous pass that changed something -- Goes to the compiler pass before it that changed the code.
