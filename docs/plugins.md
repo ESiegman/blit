@@ -151,6 +151,8 @@ machine (which runs as your account there). What waits:
   run, in Python and MATLAB;
 - its `.venv`'s Python (PATH's `python3` is used meanwhile, and no venv
   goes first on a terminal's PATH);
+- the variables a [terminal](editing.md#the-shells-environment) takes from
+  its `.env`, its CMake preset and its run configuration;
 - its `.gdbinit` or `.lldbinit`, and the compilers its
   `compile_commands.json` names for clangd;
 - what its own `.git/config` and hooks would run: fsmonitor, hooks, a

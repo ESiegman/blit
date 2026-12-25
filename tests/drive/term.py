@@ -1087,3 +1087,38 @@ def test_the_python_console_reloads(t):
     t.write("ar/mod.py", "def f():\n    return 1\n")
     got = py(t, "lua:blit.opt.python.autoreload = false;" + script("two 1"))
     t.check("python.autoreload off: as it was", any("two 1" in l for l in got), True)
+
+
+def test_a_matlab_errors_place(t):
+    # An error's stack names functions: only one with a file there is a place,
+    # as MATLAB's own (interp1) have none in the project.
+    setup(t)
+    t.write("work/main.m", "x = 1;\ny = 2;\nsmooth(x);\n")
+    t.write("work/said.sh", "printf 'Error using interp1 (line 128)\\nSample points must be unique.\\n\\nError in smooth (line 7)\\n    y = interp1(a, b, c);\\n\\nError in main (line 3)\\nsmooth(x);\\n\\n'; echo all said\n")
+    read = "term;frame;termwait:$;text:sh said.sh;key:Return;termwait:all said;termlast:$;frame;command:Read the terminal's report as problems;messagewait:(terminal);problemsdump"
+    for where, pre in (("here", ""), ("on another machine", "workdir:ssh://box%s;" % t.path("work"))):
+        got = "\n".join(lines(t, pre + read))
+        t.check(where, ("main.m" in got, "Sample points must be unique" in got, "interp1.m" in got, "smooth.m" in got), (True, True, False, False))
+
+
+def test_a_folder_not_trusted_and_its_variables(t):
+    # The variables a folder's own files set reach its terminals once it is
+    # trusted; until then they are left out, which is said once.
+    setup(t)
+    P = t.path("work")
+    t.write("work/.env", "FROM_DOTENV=dot\n")
+    t.write("work/.vscode/launch.json", '{ "configurations": [ { "name": "app", "type": "cppdbg", "request": "launch", "program": "/bin/echo", "environment": [ { "name": "FROM_RUN", "value": "run" } ] } ] }\n')
+    t.write("work/CMakePresets.json", '{"version": 3, "configurePresets": [{"name": "dev", "binaryDir": "${sourceDir}/build/dev", "environment": {"FROM_PRESET": "preset"}}]}\n')
+    os.makedirs(t.env["BLIT_CACHE_DIR"], exist_ok=True)
+    with open(os.path.join(t.env["BLIT_CACHE_DIR"], "cmake-active"), "w") as f:
+        f.write("%s\tbuild/dev\n" % P)
+    echo = "buildsettle;runconfchoose:app;term;frame;termwait:$;text:echo \"[$FROM_DOTENV,$FROM_PRESET,$FROM_RUN]\";key:Return;termwait:];termlast:$;termdump"
+    real = {"BLIT_TRUST_PROJECTS": None}  # (not every folder trusted, as the other tests have it)
+    said = lambda out: re.findall(r"\[([^\]$]*)\]", [l for l in out if "FROM_DOTENV" in l and "|" in l][-1])
+    out = t.once("workdir:%s;%s" % (P, echo), size="1200x600", env=real)
+    t.check("not trusted: none of them", said(out), [",,"])
+    t.check("said", sum("is not trusted, so its terminals start without the variables of its own files (its CMake preset's, .env's and its run configuration's)" in l for l in out), 1)
+    with open(os.path.join(t.env["BLIT_CACHE_DIR"], "trusted-folders"), "w") as f:
+        f.write(os.path.realpath(P) + "\n")
+    out = t.once("workdir:%s;%s" % (P, echo), size="1200x600", env=real)
+    t.check("trusted: all of them", said(out), ["dot,preset,run"])

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "hdlexpr.hpp"
+#include "hdlindex.hpp"
 #include "rtlmodel.hpp"
 
 namespace blit {
@@ -58,6 +59,14 @@ std::optional<RtlBits> rtl_bits(const RtlWidth& w, const RtlTypes& types, const 
 // A number and a range as written; $bits(a type) too. "16", an array's [16], is 0 to 15.
 std::optional<i64> rtl_number(std::string_view text, const RtlTypes& types, const HdlExpr::Lookup& value);
 std::optional<RtlRange> rtl_range(std::string_view text, const RtlTypes& types, const HdlExpr::Lookup& value);
+
+// A module's parameters, each worth its default (what it is as a top).
+// (It keeps a reference to `m`.)
+HdlExpr::Lookup hdl_param_defaults(const HdlModule& m);
+// The bits of a Verilog module's port as a top: every packed range it has
+// ("[W-1:0]", "[3:0][7:0]"). None for one that cannot be told: of a type by
+// name, an array, a range of names that are not the module's parameters.
+std::optional<u32> hdl_port_bits(const HdlModule& m, const HdlPort& p);
 
 // "8 bits", "1 bit", "16 × 8 bits".
 std::string rtl_bits_text(const RtlBits& b);

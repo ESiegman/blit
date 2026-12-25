@@ -135,6 +135,7 @@ private:
     void run_hardware(std::vector<std::string> ids, std::vector<std::string> after, u32 times);  // (then the tests `after`)
     const std::vector<std::pair<u32, int>>& defs(const Doc& d);
     std::vector<size_t> row_tests(u32 row);
+    void row_open(u32 row);  // (Enter, a double click)
     std::vector<size_t> meant(bool in_tab);
     bool junit_read(const std::string& path, bool say);  // a JUnit report's results, under its name
     void failure_show(size_t i, bool next = false);  // (next: shown already, another of its checks)

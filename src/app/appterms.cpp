@@ -25,6 +25,7 @@
 #include "serialtab.hpp"
 #include "termblocks.hpp"
 #include "termtabs.hpp"
+#include "trust.hpp"
 
 namespace blit {
 
@@ -110,7 +111,8 @@ void TermsFeature::gone() { host_.reset(); }
 // project's environment (its .blit/env, direnv's .envrc, mise's), the
 // active CMake configuration's preset's "environment", the folder's .env
 // file, and the run configuration the Run button runs (its env, with its
-// envFile and the environment chosen). The venv is activated after (App::term_open).
+// envFile and the environment chosen). Those the folder's own files set
+// wait until the folder is trusted (trust.hpp). The venv is activated after (App::term_open).
 std::vector<std::string> TermsFeature::env(const std::string& dir) {
     const Config& cfg = workspace_.config();
     std::vector<std::string> env;
@@ -126,13 +128,27 @@ std::vector<std::string> TermsFeature::env(const std::string& dir) {
     const std::string top = layout_.panel_root_dir();
     const bool in_top = !top.empty();
     const std::string root = in_top && (dir == top || dir.starts_with(top + "/")) ? top : dir;
+    // (What the folder's own files set is put in once the folder is trusted, as
+    // .blit/env is: until then it is left out, and said once.)
+    std::vector<std::string> out;
+    auto from_folder = [&](const char* what, bool may, const std::vector<std::string>& more) {
+        if (more.empty()) return;
+        if (may) put(more);
+        else out.emplace_back(what);
+    };
     if (!is_remote(root)) {  // (another machine's files are not read for a shell to start: a round trip each)
+        const bool may = !folder_held_back(root);
         if (cfg.term_env_preset)
-            if (const std::string preset = cmake_preset_of_dir(root, cmake_active(root)); !preset.empty()) put(cmake_preset_env(root, preset));
-        if (std::string text; cfg.term_env_file && fs_kind(root + "/.env") == 1 && fs_read(root + "/.env", &text, 1u << 20)) put(dotenv_parse(text, env));
+            if (const std::string preset = cmake_preset_of_dir(root, cmake_active(root)); !preset.empty()) from_folder("its CMake preset's", may, cmake_preset_env(root, preset));
+        if (std::string text; cfg.term_env_file && fs_kind(root + "/.env") == 1 && fs_read(root + "/.env", &text, 1u << 20)) from_folder(".env's", may, dotenv_parse(text, env));
     }
     if (cfg.term_env_run)
-        if (const BuildTask* rc = build_.run_config(); rc && in_top && root == top) put(rc->env);
+        if (const BuildTask* rc = build_.run_config(); rc && in_top && root == top) from_folder("its run configuration's", !rc->foreign || folder_trusted(root), rc->env);
+    if (!out.empty() && held_said_.insert(root).second) {
+        std::string named;
+        for (size_t i = 0; i < out.size(); ++i) named += (i == 0 ? "" : i + 1 == out.size() ? " and " : ", ") + out[i];
+        status_.notify(root + " is not trusted, so its terminals start without the variables of its own files (" + named + "): \"Trust this folder\" lets them have those", 1);
+    }
     return env;
 }
 
@@ -278,14 +294,23 @@ void TermsFeature::report_problems(u64 doc) {
     lines(*from, &got);
     std::string dir = TermTabs::cwd_now(*from->term);
     if (dir.empty()) dir = TermTabs::folder(*from->term);
-    BuildScan scan(dir);
-    scan.feed(got.text);
-    scan.finish();
-    std::vector<BuildProblem> found = std::move(scan.found());
-    if (found.empty()) return status_.notify("Nothing in " + from->title + "'s lines reads as a problem", 1);
-    const size_t n = found.size();
-    build_.build_given("Terminal: " + from->title, "terminal", std::move(found));
-    status_.notify(std::to_string(n) + (n == 1 ? " problem" : " problems") + " from " + from->title + ", in the Problems tab");
+    // (On another machine, on a worker: a file MATLAB's errors may name is looked for there.)
+    const bool there = is_remote(dir);
+    auto read = [there, dir = std::move(dir), text = std::move(got.text)] {
+        BuildScan scan = there ? BuildScan(dir) : BuildScan(dir, [](const std::string& p) { return fs_kind(p) == 1; });
+        if (there) scan.look_with([](const std::string& p) { return fs_kind(p) == 1; });
+        scan.feed(text);
+        scan.finish();
+        return std::move(scan.found());
+    };
+    auto give = [this, title = from->title](std::vector<BuildProblem> found) {
+        if (found.empty()) return status_.notify("Nothing in " + title + "'s lines reads as a problem", 1);
+        const size_t n = found.size();
+        build_.build_given("Terminal: " + title, "terminal", std::move(found));
+        status_.notify(std::to_string(n) + (n == 1 ? " problem" : " problems") + " from " + title + ", in the Problems tab");
+    };
+    if (!there) return give(read());
+    tasks_.remote_errand([read, give](std::stop_token) -> std::function<void()> { return [give, found = read()] { give(found); }; });
 }
 
 // ---------------------------------------------------------------- its shell's commands

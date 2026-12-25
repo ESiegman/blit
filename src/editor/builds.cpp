@@ -285,6 +285,7 @@ struct Builds::State {
     std::optional<Found> found;  // (mu)
     bool looking = false;
     std::vector<std::function<void()>> when_ready;  // (build_when_ready)
+    std::string python_waits;  // the task run once the project's Python is known (its key)
     std::string looking_at;
     SyncRules sync;  // root's .blit/sync.toml, for a folder on another machine
     // The output terminal of the last run.
@@ -988,12 +989,40 @@ const BuildTask* Builds::run_config() const {
     return nullptr;
 }
 
+// (One that names the file in front, as VS Code's "${file}" does: that file
+// as it is now. F5 and Record take it again as they start.)
 void Builds::run_config_take() {
-    const BuildTask* t = run_config();
-    if (!t || s_->taken == s_->current + "\n" + t->cmd) return;
-    s_->taken = s_->current + "\n" + t->cmd;
-    const std::string cwd = t->cwd.empty() ? s_->root : s_->root + "/" + t->cwd;
-    host_.config_taken(*t, cwd);
+    const BuildTask* c = run_config();
+    if (!c) return;
+    BuildTask t = *c;
+    std::string cwd = folder_in(s_->root, t.cwd), taken = s_->current + "\n" + t.cmd;
+    if ((t.cmd + t.cwd).find("${") != std::string::npos) {
+        const TaskVars vars = host_.vars();
+        t.program = with_vars_plain(t.program, vars);
+        t.args = with_vars(t.args, vars);
+        for (std::string& e : t.env) e = with_vars_plain(e, vars);
+        cwd = with_vars_plain(cwd, vars);
+        taken += "\n" + with_vars(t.cmd, vars) + "\n" + cwd;
+    }
+    if (s_->taken == taken) return;
+    s_->taken = std::move(taken);
+    if (BuildTask p = *c; true) (void)python_put(&p, nullptr);  // (looked for now: known by the time it is run)
+    host_.config_taken(t, cwd);
+}
+
+// The project's Python (its .venv's, uv's, Poetry's, pixi's, conda's or the
+// one chosen: apppython.hpp) into the command of a run configuration that
+// runs it, as F5 has it: the program's folder's, or the project's for a
+// module. False: it is still looked for, and `then` is run once it is known.
+bool Builds::python_put(BuildTask* t, std::function<void()> then) {
+    if (!runs_python(*t)) return true;
+    const std::string program = with_vars_plain(t->program, host_.vars());
+    const size_t slash = program.rfind('/');
+    std::string python;
+    if (!host_.python_for(program.starts_with("-m ") || slash == std::string::npos ? folder_in(s_->root, t->cwd) : program.substr(0, slash), &python, std::move(then))) return false;
+    if (!python.empty()) t->python = std::move(python);
+    run_in_environment(*t, run_environment(), s_->root.empty() ? host_.root() : s_->root);
+    return true;
 }
 
 // ---------------------------------------------------------------- a build first
@@ -1471,7 +1500,11 @@ void Builds::build_run(int index, const std::string& chosen) {
         host_.panel_show_build();
         return;
     }
-    const BuildTask t = u.tasks[static_cast<size_t>(index)];
+    build_run_task(u.tasks[static_cast<size_t>(index)], chosen);
+}
+
+void Builds::build_run_task(BuildTask t, const std::string& chosen) {
+    State& u = *s_;
     // (Only the Run button's own runs it, and Space on a row chooses it: a
     // task run from its row, a configure or the tests leave it as it was.)
     const std::string key = task_key(t);
@@ -1483,6 +1516,16 @@ void Builds::build_run(int index, const std::string& chosen) {
     }
     // (Another tool's: run only in a trusted folder.)
     if (!host_.trusted_for(u.root, t)) return;
+    // (The project's Python, looked for in the background: it waits for that.)
+    if (u.python_waits == key) return;
+    u.python_waits = key;
+    if (!python_put(&t, [this, t, chosen, root = u.root] {
+            if (s_->python_waits != task_key(t)) return;
+            s_->python_waits.clear();
+            if (s_->root == root) build_run_task(t, chosen);
+        }))
+        return;
+    u.python_waits.clear();
     // (Blit's own: the board flashed, its serial monitor.)
     if (t.action == "flash") {
         ++c_.gen;
@@ -1693,9 +1736,9 @@ bool Builds::needs_first(const BuildTask& t, const std::string& what, const std:
         if (first.empty()) return line;
         for (const int i : first) {
             const BuildTask& b = u.tasks[static_cast<size_t>(i)];
-            line += "cd " + sh_word(b.cwd.empty() ? at : at + "/" + b.cwd) + " && " + with_setup(b, clean.empty() ? task_command(b) : clean_task(b)) + " && ";
+            line += "cd " + sh_word(folder_in(at, b.cwd)) + " && " + with_setup(b, clean.empty() ? task_command(b) : clean_task(b)) + " && ";
         }
-        return line + "cd " + sh_word(then.cwd.empty() ? at : at + "/" + then.cwd) + " && ";
+        return line + "cd " + sh_word(folder_in(at, then.cwd)) + " && ";
     };
     const std::string first = joined(plan.first, t, clean.empty() ? root : clean);
     if (plan.services.empty()) return go(first), true;
@@ -1969,7 +2012,7 @@ void Builds::run_clean(int index, const std::string& chosen) {
     r.left = clean_left_out(shell, r);
     chain_off({});
     needs_first(t, t.name, at, [this, t, r, at, root, chosen](const std::string& first) mutable {
-        std::string task = first.empty() && !t.cwd.empty() ? "cd " + sh_word(at + "/" + t.cwd) + " && " : first;
+        std::string task = first.empty() && !t.cwd.empty() ? "cd " + sh_word(folder_in(at, t.cwd)) + " && " : first;
         TaskVars vars = host_.vars();
         const auto moved = [&](std::string s) {  // (the project's folder, as its copy)
             for (size_t i = 0; (i = s.find(root, i)) != std::string::npos; i += at.size()) {
@@ -2070,7 +2113,8 @@ void Builds::build_run_now(const BuildTask& t, const std::string& key, const std
         }
         if (!u.run_of(was)) u.take_order = order;
     }
-    const u64 doc = build_command(t.cwd.empty() || at_root ? u.root : u.root + "/" + t.cwd, with_setup(t, with_vars(cmd, host_.vars())), t.name, t.problems, &t);
+    const TaskVars vars = host_.vars();
+    const u64 doc = build_command(at_root ? u.root : with_vars_plain(folder_in(u.root, t.cwd), vars), with_setup(t, with_vars(cmd, vars)), t.name, t.problems, &t);
     if (on_board) host_.board_run(doc);
     u.last_key = key;  // (how it goes shows on its row)
     if (const auto it = u.sizes.find(u.last_key); it != u.sizes.end()) u.sizes_before = it->second;
@@ -3559,13 +3603,14 @@ std::string Builds::build_wait_left() const {
     add(u.chain.has_value(), "a service");
     add(u.listing, "the targets' list");
     add(u.reading, "a file of problems");
+    add(!u.python_waits.empty(), "the project's Python");
     add(u.first && u.first->ended, "the build first's end");
     return out.empty() ? "nothing" : out;
 }
 
 bool Builds::build_idle() const {
     const State& u = *s_;
-    return !u.running && !u.chain && !u.listing && !u.reading && !u.choosing && !(u.first && u.first->ended);
+    return !u.running && !u.chain && !u.listing && !u.reading && !u.choosing && u.python_waits.empty() && !(u.first && u.first->ended);
 }
 
 bool Builds::build_live() const {
@@ -3574,7 +3619,7 @@ bool Builds::build_live() const {
 
 bool Builds::build_busy() const {
     const State& u = *s_;
-    return u.looking || u.listing || u.reading || u.choosing || !u.when_ready.empty();
+    return u.looking || u.listing || u.reading || u.choosing || !u.when_ready.empty() || !u.python_waits.empty();
 }
 
 }  // namespace blit

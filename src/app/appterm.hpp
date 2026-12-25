@@ -11,6 +11,7 @@
 // a terminal's tab goes, and the mouse on them are App's: appterm.cpp.)
 #include <algorithm>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -157,6 +158,7 @@ private:
         std::string line;
     };
     std::vector<Pinned> pins_;
+    std::set<std::string> held_said_;  // (folders not trusted whose variables a terminal was started without, said)
     TermView* asked_terminal();
     Doc* tab_aside(const std::string& title);
     BufferAccess& docs_;

@@ -859,3 +859,35 @@ def test_a_run_closed(t):
         got = out(t, "workdir:%s;frame;testdump;command:Run the tests;wait:1500;%s;testdump;command:Run the tests;testdump" % (P, how), P + "/a.txt")
         t.check(what + ": the tests run again", last(got, unsaid), "build: +first +second")
         t.check(what + ": the first run not waited for", time.time() - started < 50, True)
+
+
+def test_a_cocotb_test_not_debugged_now(t):
+    # Debug on a cocotb test while others run: it is not started, and leaves
+    # nothing behind, so the next run waits for no debugger.
+    setup(t)
+    t.write("cc/bin/cocotb-config", '#!/bin/sh\necho "%s"\n' % t.path("cc/mk"), 0o755)
+    t.write("cc/mk/Makefile.sim", 'all:\n\t@echo "port $${BLIT_DEBUGPY_PORT:-none}" >> "%s"; sleep 2\n' % t.path("cc/ran.txt"))
+    t.write("cc/p/Makefile", COCOTB_MK)
+    t.write("cc/p/counter.v", COCOTB_V)
+    py = t.write("cc/p/test_counter.py", COCOTB_PY)
+    env = {"PATH": t.path("cc/bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])}
+    script = "workdir:%s;frame;testdump;command:Run the tests;frame;command:Show Tests;frame;key:Down;key:d;frame;testdump;command:Run the tests;testdump" % t.path("cc/p")
+    got = out(t, script, py, env=env)
+    t.check("it says why not", any("Tests are running" in l for l in got), True)
+    t.check("and does not say that it is debugged", any("attaches once" in l for l in got), False)
+    with open(t.path("cc/ran.txt")) as f:
+        t.check("the run after it: an ordinary one", f.read().split("\n")[:-1], ["port none"] * 2)
+
+
+def test_a_double_click_in_the_tests_tab(t):
+    # On a file of the coverage it opens that file; on the coverage's heading
+    # it does nothing (it ran every test before); on a test it runs it.
+    V = venv_project(t)
+    f = t.write("venv/other.txt", "other\n")
+    script = "workdir:%s;frame;builddump;command:Run the tests with coverage;testdump;command:Show Tests;frame;testdump:rows" % V
+    rows = last(out(t, script, f)).split(" | ")
+    at = next(i for i, r in enumerate(rows) if r.startswith("Coverage ")) + 1
+    got = out(t, script + ";testdump:twice:%d;tabsdump" % at, f)
+    t.check("a file's row: the file", "test_v.py" in last(got), True)
+    got = out(t, script + ";lua:print('now');testdump:twice:%d;settle;testdump" % (at - 1), f)
+    t.check("the heading over the files: no run", [l for l in got[got.index("blit: now") + 1:] if "passed" in l or "Running" in l], [])

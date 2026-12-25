@@ -30,6 +30,7 @@
 
 #include "apptcl.hpp"
 #include "doc.hpp"
+#include "flash.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
 #include "highlight.hpp"
@@ -148,8 +149,7 @@ void TclFeature::open() {
     for (const TclTool& t : kTclTools) {
         names.emplace_back(t.name);
         bool here = is_remote(root) || !Lsp::find_program(std::string(t.program)).empty();
-        if (!here && t.program == "vivado")
-            for (const char* dir : {"/tools/Xilinx", "/opt/Xilinx"}) here = here || fs_kind(dir) == 2;
+        if (!here && t.program == "vivado") here = !vivado_installed("").empty();
         notes.push_back(running && u.tool == t.name ? (u.running_since() ? "running a command" : "running") : here ? "" : "not installed");
     }
     status_.choose("Open a Tcl console", std::move(names), [this](int i) {

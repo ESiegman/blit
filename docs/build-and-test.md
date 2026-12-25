@@ -835,13 +835,17 @@ reads it again):
 ```
 
 A Python module is run as `python -m` runs it: `"module": "pkg.tool"` in
-place of `program` (with the [project's Python](python.md#the-projects-python);
-under F5, debugpy's `-m`).
+place of `program` (under F5, debugpy's `-m`). It, and a `.py` file, run with
+the [project's Python](python.md#the-projects-python), the one F5 and the
+tests have.
 
-`program` and `cwd` are from the project's folder (in a project on
-another machine, a whole path for `program` is one there, and it runs
-there); `args` may also be one
-line (`"--steps 100"`), split as a shell splits it; `build`, a task of
+`program` and `cwd` are from the project's folder, or whole paths (in a
+project on another machine, ones there, and it runs there). `${file}` and
+the rest of the [file in front's names](#the-folders-own-tasks) may stand in
+them, in `args` and in `env`, for Run and for F5. `args` may also be one
+line (`"--steps 100"`), split as a shell splits it. A number or `true` in
+`args` or `env` is given as it is written; a `null`, a list or an object
+has no text, and is left out and said. `build`, a task of
 the Build tab's to run first, may be left out; `needs`, other tasks to run
 before it, or [services](#tasks-that-need-others-and-services) to wait for;
 `problems` names the
@@ -992,7 +996,9 @@ debugger blit has not, says so on its row and is not run.
 They are not yours, so none runs before the folder is trusted: the first
 time one is run, debugged, profiled, or built before something that needs
 the build, blit asks. The box shows what it runs, and names what else
-trusting the folder lets run (its hooks, its `.gdbinit`). blit remembers
+trusting the folder lets run (its hooks, its `.gdbinit`). Until then a
+terminal does not have their variables either
+([The shell's environment](editing.md#the-shells-environment)). blit remembers
 the answer for that folder (and those in it) on that machine, in its cache
 (`trusted-folders`). A folder's `.blit/tasks.json` and
 `.blit/run.json` wait the same way until the folder is trusted (see
@@ -1028,7 +1034,7 @@ above pytest's tests when it found some.
 
 ![the Tests tab: pytest's tests run, one failing, with what it said](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/tests.png)
 
-Enter runs the test chosen, **a** all of them,
+Enter, or a double click, runs the test chosen (on a file of the coverage, it opens the file), **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
 it until it fails, **U** (Shift+U) many times at once ([below](#stress-a-test)),
 **e** reviews the [expected files](#expected-files) the failed ones no longer agree with, **w** shows its waves (below), **d** debugs a CTest test (its own command,
@@ -1291,7 +1297,8 @@ they are in. It says how many tests it used. More than 200 are not run:
 those that failed last come first, and it says how many it left out. The
 build needs coverage, as for "Run the tests with coverage". A fault that
 one test alone shows, as when every test runs the same lines, gets no
-clear answer. More tests, each covering less, give a sharper one.
+clear answer. More tests, each covering less, give a sharper one. **s** in
+the Tests tab stops all of it: the rest are not run, and nothing is scored.
 
 ### The lines only one test runs
 

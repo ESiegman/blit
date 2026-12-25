@@ -1456,6 +1456,7 @@ std::vector<std::string> held_files(const std::string& dir) {
         }
     for (const char* f : {".gdbinit", ".lldbinit"})
         if (is_file(f)) out.emplace_back(f);
+    if (here && is_file(".env")) out.emplace_back(".env");  // (a terminal's variables: TermsFeature::env)
     // (Its git's: hooks it would run, and programs its own settings name.)
     if (const std::string top = folder_work_tree(dir); here && !top.empty()) {
         bool hooks = false;

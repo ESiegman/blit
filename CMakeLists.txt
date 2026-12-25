@@ -1044,6 +1044,14 @@ if(BLIT_DEV)
   add_executable(blit_cmdbench_test tests/cmdbench_test.cpp src/editor/cmdbench.cpp src/editor/cmdbenchrun.cpp src/editor/benchres.cpp)
   target_link_libraries(blit_cmdbench_test PRIVATE blit_core)
   add_test(NAME cmdbench COMMAND blit_cmdbench_test)
+  # Benchmark tools' files: those that failed, blit's own suite's lines (tests/benchres_test.cpp).
+  add_executable(blit_benchres_test tests/benchres_test.cpp src/editor/benchres.cpp)
+  target_link_libraries(blit_benchres_test PRIVATE blit_core)
+  add_test(NAME benchres COMMAND blit_benchres_test)
+  # Where a MATLAB error is: only in a file that is there (tests/matlabscan_test.cpp).
+  add_executable(blit_matlabscan_test tests/matlabscan_test.cpp)
+  target_link_libraries(blit_matlabscan_test PRIVATE blit_core)
+  add_test(NAME matlabscan COMMAND blit_matlabscan_test)
   # How far a build has got, from Ninja's [n/m] and CMake's [ 42%] (tests/ninjaprogress_test.cpp).
   add_executable(blit_ninjaprogress_test tests/ninjaprogress_test.cpp src/editor/ninjaprogress.cpp)
   target_link_libraries(blit_ninjaprogress_test PRIVATE blit_core)

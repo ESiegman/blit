@@ -19,6 +19,8 @@
 //   - the Python of its own .venv (venv's, pixi's, Poetry's, Hatch's,
 //     uv's): PATH's python3 meanwhile, and no venv first on a terminal's PATH;
 //   - its .gdbinit or .lldbinit, for the debugger;
+//   - the variables a terminal takes from its .env, its CMake preset and its
+//     run configuration (TermsFeature::env);
 //   - the compilers its compile_commands.json or build folder names, which
 //     clangd would run to ask them (--query-driver);
 //   - what its own .git/config and hooks would run: fsmonitor, a pager,
