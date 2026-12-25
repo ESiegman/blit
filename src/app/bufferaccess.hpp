@@ -22,6 +22,10 @@ struct LspCell;
 struct SyntaxStructure;
 struct Doc;
 
+// What came of reading an open file's syntax tree: it is not open, or there
+// is no grammar for it; the tree took too long to come; it was read.
+enum class SyntaxRead : unsigned char { kNone, kLate, kRead };
+
 class BufferAccess {
 public:
     virtual ~BufferAccess() = default;
@@ -102,10 +106,9 @@ public:
     // first). False: it cannot be changed, and the user was told.
     virtual bool front_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets) = 0;
     // Whether a file is open in a tab; an open file's text, its language
-    // and its definitions as its syntax tree has them (false: not open, or
-    // no grammar for it).
+    // and its definitions as its syntax tree has them.
     virtual bool is_open(const std::string& path) = 0;
-    virtual bool syntax_of(const std::string& path, std::string* lang, std::string* text, SyntaxStructure* defs) = 0;
+    virtual SyntaxRead syntax_of(const std::string& path, std::string* lang, std::string* text, SyntaxStructure* defs) = 0;
 
     // A file opened in a tab (must_exist: not made if it is not there;
     // false: it was not, and the user was told).

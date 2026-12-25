@@ -302,11 +302,19 @@ bool App::paste_other(i64 by) {
 }
 
 void App::paste_prepare(const Doc& d, std::string* text, u64 at, bool fit) {
+    paste_clean(d, text);
+    paste_fit(d, text, at, fit);
+}
+
+void App::paste_clean(const Doc& d, std::string* text) {
     script_pipe("paste", d, text);  // (the scripts' "paste" pipe, blit.pipe: before what blit does to it)
     if (cfg_.paste_strip_prompts) {
         const std::string lang = d.lang.empty() ? Syntax::language_for(d.ed.path, {}, cfg_.grammars) : d.lang;
         paste_strip_prompts(text, lang == "python");
     }
+}
+
+void App::paste_fit(const Doc& d, std::string* text, u64 at, bool fit) {
     if ((!cfg_.paste_reindent && !fit) || text->find('\n') == std::string::npos) return;
     // Lines pasted: each moved in or out to where the cursor's line is indented.
     const Editor& ed = d.ed;

@@ -615,6 +615,13 @@ bool App::command_run_named(std::string_view title, RunBy by) {
     return false;
 }
 
+bool App::debug_step_key(const SDL_KeyboardEvent& k) const {
+    if (!commands_) return false;
+    const u8 m = mods_of(k.mod);
+    const SDL_Keycode key = key_of(k);
+    return std::ranges::any_of(commands_->all, [&](const Commands::Command& c) { return c.steps && std::ranges::any_of(c.keys, [&](const Chord& ch) { return ch.key == key && ch.mods == m; }); });
+}
+
 // For the tests: each chord that two commands have (on this system's list),
 // with the commands' names; "" when there is none.
 std::string App::command_clashes() {

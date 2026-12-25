@@ -46,7 +46,9 @@ void SyntaxDiffFeature::show(const std::string& full, const std::string& rev) {
         if (!docs_.is_open(full)) return status_.notify("Compare by syntax: " + rel + " is no longer open");
         std::string lang, text;
         SyntaxStructure now, then;
-        if (!docs_.syntax_of(full, &lang, &text, &now)) return status_.notify("Compare by syntax: no grammar for " + rel + " (\"Install a grammar\" adds one)");
+        const SyntaxRead read = docs_.syntax_of(full, &lang, &text, &now);
+        if (read == SyntaxRead::kLate) return status_.notify("Compare by syntax: " + rel + " took too long to parse", 1);
+        if (read != SyntaxRead::kRead) return status_.notify("Compare by syntax: no grammar for " + rel + " (\"Install a grammar\" adds one)");
         // The commit's version parsed the same way, beside.
         SyntaxOptions so;
         so.parser_dirs = workspace_.config().parser_dirs;

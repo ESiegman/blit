@@ -39,6 +39,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 blit_agentcore: what blit and its agent are both built with, the same objects for both: text storage and its regular expressions, the finder and the job queue it runs on, files read and trashed, programs under a pseudo-terminal, serial ports and their pumps, tables, the wave readers (sources.txt).
 
 - `buffer.cpp, buffer.hpp`: Text storage: a piece tree.
+- `encoding.cpp, encoding.hpp`: The encodings a text file may be in, besides UTF-8 (appencoding.cpp)
 - `finder.cpp, finder.hpp`: Finding files by name and lines by what is in them, under one folder.
 - `fuzzy.cpp, fuzzy.hpp`: Fuzzy matching of the kind fzf does
 - `jobqueue.cpp, jobqueue.hpp`: One pool of threads for the editor's background work, in place of a thread (or two) of each feature's own
@@ -110,7 +111,6 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `editor.cpp, editor.hpp`: Cursor, selection, movement, edits and undo on top of a Buffer.
 - `elf.cpp, elf.hpp`: ELF files, read natively (the embedded design's F5, evaluation 6.22)
 - `elfdiff.cpp, elfdiff.hpp`: Two ELF files compared as a linker's output is (blit --diff a.elf b.elf)
-- `encoding.cpp, encoding.hpp`: The encodings a text file may be in, besides UTF-8 (appencoding.cpp)
 - `fault.cpp, fault.hpp`: The fault report (the embedded design's E8)
 - `filetx.cpp, filetx.hpp`: A change to many files as one transaction
 - `filewatch.cpp, filewatch.hpp`: Which files were made, changed or taken away, from the folders a watcher (watch.hpp) says something changed in

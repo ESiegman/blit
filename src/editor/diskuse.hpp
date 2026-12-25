@@ -34,6 +34,8 @@ struct DiskTree {
     // A node's path from the root ("src/app"), and in full.
     std::string rel(u32 n) const;
     std::string path(u32 n) const;
+    // The folder at a path from the root; where it is gone, the nearest above it.
+    u32 folder_at(std::string_view rel) const;
 };
 
 // What a folder's walk saw: a file or folder by its path from the root.

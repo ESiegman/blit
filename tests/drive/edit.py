@@ -401,6 +401,15 @@ def test_large_files_and_hidden_characters(t):
     t.check("and it does not wrap", out[-1], "off")
     t.check("allowed: it wraps", re.sub(r"^width .*", "on", wr(t, "command:Use the language server and soft wrap in this large file;frame;wrapdump", mini, "wrapall")[-1]), "on")
     t.check("editor.long_line = 0: none is large by its lines", re.sub(r"^width .*", "on", wr(t, "wrapdump", mini, "short")[-1]), "on")
+    # Large or not goes by what the file holds now, also read again in its place.
+    grown = t.write("grown.js", "var a = 1;\n")
+    b = t.blit(grown, size="900x500", env={"BLIT_INIT": t.path("wrapall.lua")})
+    small = b.last("frame;wrapdump")
+    t.write("grown.js", "var a = 1; " * 1200 + "\n")
+    large = b.last("command:Revert to disk;settle;frame;wrapdump")
+    t.write("grown.js", "var a = 2;\n")
+    t.check("a file that grew a long line, and lost it", (small != "off", large, b.last("command:Revert to disk;settle;frame;wrapdump") != "off"), (True, "off", True))
+    b.close()
     inv = t.write("inv.c", "int a;\nint b\u200b = 1; /* \u202e } \u2066 */\n")
     said = [l for l in t.once("frame", inv, size="900x500", env={"BLIT_INIT": t.path("vim.lua")}) if l.startswith("blit: ")]
     t.check("invisible characters: counted, the first named, bidi said", said[-1:],
@@ -867,6 +876,12 @@ def test_paste_prompts_and_reindent(t):
     t.write("r.py", ">>> x = 1\n... y = 2\nif x:\n    pass\n")
     out = t.once("frame;text:yj;text:G;text:p;lsptext", t.path("r.py"), size="1000x600", env={"BLIT_INIT": t.path("vim.lua")})
     t.check("p: Python's prompts taken off", out[-1] if out else "", ">>> x = 1 / ... y = 2 / if x: /     pass / x = 1 / y = 2 / ")
+    t.write("reindent.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.editor.paste_reindent = true\n")
+    # At several carets: the prompts off, and the lines moved to each caret's indentation.
+    t.write("r2.py", ">>> x = 1\n... y = 2\n... z = 3\nif x:\n    \n        \n")
+    out = t.once("frame;key:shift+Down;key:shift+Down;key:shift+Down;key:cmd+c;key:Down;key:End;%s;key:cmd+v;lsptext" % BELOW, t.path("r2.py"), size="1000x600", env={"BLIT_INIT": t.path("reindent.lua")})
+    t.check("at several carets", out[-1] if out else "",
+            ">>> x = 1 / ... y = 2 / ... z = 3 / if x: /     x = 1 /     y = 2 /     z = 3 /  /         x = 1 /         y = 2 /         z = 3 /      / ")
     t.write("r.c", "int a;\nint b;\nvoid f() {\n    g();\n}\n")
     out = t.once("frame;text:yj;text:3j;text:]p;lsptext", t.path("r.c"), size="1000x600", env={"BLIT_INIT": t.path("vim.lua")})
     t.check("]p: in to the line's indentation", out[-1] if out else "", "int a; / int b; / void f() { /     g(); /     int a; /     int b; / } / ")
@@ -1000,6 +1015,9 @@ def test_secrets_hidden_on_screen(t):
     t.check("masked, but on the cursor's line (the first)", rows("frame;rowsdump:4", ".env"), ["rows | NAME=plain | API_KEY=###### | export DB_PASSWORD=\"#######\"  # old | TOKEN="])
     t.check("the cursor on a line: its secret shown, the others hidden again", rows("frame;key:Down;frame;rowsdump:3", ".env"), ["rows | NAME=plain | API_KEY=abc123 | export DB_PASSWORD=\"#######\"  # old"])
     t.check("a token in any file", rows("frame;key:Down;frame;rowsdump:1", "main.c"), ["rows | const char* k = \"%s\";" % dots])
+    # Far along a line of 200 KB, scrolled there from the line above it.
+    t.write("wide.txt", "y" * 200000 + "\n" + "x" * 199940 + " " + gh + " end\n")
+    t.check("far along a long line", rows("frame;key:End;settle;frame;rowsdump:2", "wide.txt")[0].split("x")[-1], " " + dots + " end")
     t.check("the text itself whole", rows("frame;key:Down;frame;lsptext", ".env"), ['NAME=plain / API_KEY=abc123 / export DB_PASSWORD="hunter2"  # old / TOKEN= / '])
     t.check("shown for the session, then hidden again", rows("frame;command:Show or hide the secrets on screen;frame;rowsdump:2;command:Show or hide the secrets on screen;frame;rowsdump:2", ".env"), [
         "blit: Secrets shown, until blit is closed or this is chosen again",

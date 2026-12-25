@@ -52,6 +52,13 @@ struct OtherViews final : EditWatch {
 // What a tab is (Doc::kind): text, or a view of its own drawn over the text area.
 enum class DocKind : u8 { kText, kTerminal, kProfile, kTrace, kMarkdown, kImage, kPdf, kTable, kPcap, kWave, kTool };
 
+// The line of a tab that has a GPU wave's lanes as cells (the debugger's
+// waves), and which of them is the current one (-1: none).
+struct LaneLine {
+    u64 line = ~0ull;
+    int current = -1;
+};
+
 struct Doc {
     Editor ed;
     std::vector<LspCell> cells;  // the code in a Markdown file's cells, as of cells_rev (BufferAccess::doc_cells)
@@ -182,6 +189,7 @@ struct Doc {
         if (!vendor_locked()) return nullptr;
         return vendored == "generated" ? "generated, read only" : vendored == "binary" ? "binary, read only" : "vendored, read only";
     }
+    LaneLine lanes;            // (its cells drawn as squares: App::glyph_line)
     bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
     bool no_minimap = false;  // drawn with no minimap (the binary inspector: its pages have a picture there)
     bool gutter_debug = false;  // and beside it the column of the tests' debug buttons: one has been drawn (the same)

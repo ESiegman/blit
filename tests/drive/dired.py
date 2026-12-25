@@ -150,6 +150,17 @@ def test_what_is_not_done(t):
     t.check("the folder as it was", tree(t, "work"), [".hidden", "a.txt", "b.txt", "sub/inner.txt"])
 
 
+def test_saved_unchanged_then_renamed(t):
+    # A save with nothing to do (an entry's line moved) lets the marks be
+    # taken again: the next save knows each entry by where it is now.
+    setup(t, "work")
+    w = t.path("work")
+    out = t.once("command:Edit the folder as text;remotewait;frame;vim:3Gdd;vim:p;key:cmd+s;remotewait;frame;lsptext;"
+                 "vim:4Gcccc.txt<Esc>;key:cmd+s;asked;remotewait;frame", w + "/a.txt")
+    t.check("a line moved, saved, then renamed: its file is",
+            ([l for l in out if l.startswith(("Move", "Rename", "Make"))], tree(t, "work")), (["Rename a.txt to cc.txt"], [".hidden", "b.txt", "cc.txt", "sub/inner.txt"]))
+
+
 def test_enter_on_a_line(t):
     setup(t, "work")
     w = t.path("work")
@@ -161,6 +172,8 @@ def test_enter_on_a_line(t):
     t.check("a folder: in the same tab; a file: opened", [l for l in out if l.startswith((">[", "NORMAL"))],
             [">[a.txt sub/*]", ">[a.txt sub/ inner.txt*]", "NORMAL inner.txt | Ln 1, Col 1 Spaces: 4 LF Plain text"])
     t.check("(the folder's text)", [l for l in out if " / " in l], ["inner.txt / "])
+    out = t.once("command:Edit the folder as text;key:Return;remotewait;frame;dump", w + "/a.txt")
+    t.check("Enter before the folder is read: said, nothing opened", (any("still being read" in l for l in out), out[-1]), (True, ">[a.txt work/*]"))
 
 
 def test_a_folder_on_another_machine(t):

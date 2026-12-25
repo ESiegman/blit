@@ -426,8 +426,10 @@ its own and copies it over with `pkexec` (in a desktop session where there
 is one; its own dialog asks for the password), else `sudo`, whose password
 blit asks for in its own box and passes on without keeping it
 (`BLIT_SUDO` names another program that takes the same arguments as
-sudo). On a Mac it is macOS's administrator dialog. The file is copied
-with `cat`, so it keeps its owner, mode and the rest. It is a save like any
+sudo). On a Mac it is macOS's administrator dialog. The text goes into a
+copy beside the file (with its owner, mode and the rest), which then takes
+the file's place, so a disk that fills up leaves the file as it was; a file
+with more than one hard link is written in place. It is a save like any
 other: written in the file's own encoding, and asked about first when
 another program has changed the file since.
 

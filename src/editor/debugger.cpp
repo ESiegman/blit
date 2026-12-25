@@ -5597,7 +5597,9 @@ void Debugger::debug_waves_fill() {
             p = nl + 1;
         }
     }
+    const bool lanes = !u.wave_list.empty() && u.lanes_line != ~0ull && u.lane_for == u.thread && u.lane.count > 0;
     host_.tab_fill(u.waves_doc, std::move(text), std::move(off), std::move(style), at, 0, false);
+    host_.tab_lanes(u.waves_doc, lanes ? u.lanes_line : ~0ull, lanes ? static_cast<int>(u.lane.current) : -1);
 }
 
 // Commands for the GPU's debugger asked in turn, and what each said, once

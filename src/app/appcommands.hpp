@@ -85,6 +85,7 @@ struct App::Commands {
         std::function<int()> state{};    // one that turns something on or off: whether it is on (the command search says)
         std::vector<Chord> builtin{};    // the keys blit gives it (`keys` are init.lua's blit.keys where it set them)
         bool dev = false;               // a Debug build's alone (left out of the manual)
+        bool steps = false;             // it starts, stops or steps a debug session: its keys are its in a terminal too while one is under way
         bool user = false;              // its keys are init.lua's: command_key runs it by them, whoever handled them before
     };
     std::vector<Command> all;

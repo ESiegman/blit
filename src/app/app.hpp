@@ -1137,7 +1137,7 @@ private:
     // The containers tab (appcontainers.cpp).
     // Bars and sparklines of block characters, painted as the Machine tab paints its meters (app.cpp).
     void glyph_marks(FrameDesc& fd);    // (each frame) bars and sparklines of block characters in blit's own reports, painted over their cells
-    void glyph_line(std::string_view text, int x0, int y, int cw, int ch);  // (one line's, from the left of its column 0)
+    void glyph_line(std::string_view text, int x0, int y, int cw, int ch, const LaneLine* lanes = nullptr);  // (one line's, from the left of its column 0; `lanes`: a GPU wave's are on it)
     // An ESP32's partition table and NVS (appesp.cpp).
     // GitLab through glab (appgitlab.cpp): merge requests and pipelines.
     // LaTeX and Typst (apptex.cpp).
@@ -1480,7 +1480,9 @@ private:
     void clip_primary_note();      // what is selected now, as the PRIMARY selection
     bool clip_primary_paste(u64 at);  // the middle button: PRIMARY pasted there
     void clip_handoff();
-    void paste_prepare(const Doc& d, std::string* text, u64 at, bool fit = false);  // (Cmd+V: prompts off, lines to the cursor's indentation where the settings say so, or `fit`)
+    void paste_prepare(const Doc& d, std::string* text, u64 at, bool fit = false);  // (Cmd+V: paste_clean, then paste_fit)
+    void paste_clean(const Doc& d, std::string* text);  // (the scripts' "paste" pipe, and prompts off where the settings say so)
+    void paste_fit(const Doc& d, std::string* text, u64 at, bool fit);  // (lines to the indentation of the place they go to, where the settings say so, or `fit`)
     // Numbers (appnumber.cpp): a literal's bases in the hover, its base cycled, a calculator.
     // Encodings (appencoding.cpp): a file not in UTF-8 read as its encoding
     // says and written back in it; the status bar's encoding, and a change.
@@ -2162,6 +2164,7 @@ private:
     static constexpr u32 kMappingItem = 0x40000000u;  // (a PaletteItem's id: a script's mapping of one chord, by its place)
     void commands_create();
     bool command_key(const SDL_KeyboardEvent& k);
+    bool debug_step_key(const SDL_KeyboardEvent& k) const;  // whether it is a key, now, of a command that steps a debug session (Commands::Command::steps)
     bool command_has_key(const SDL_KeyboardEvent& k) const;
     std::vector<PaletteItem> palette_items(bool all = false);  // (all: those for a kind of tab not in front too)
     // The key that does a command now (its title whole, else the first that

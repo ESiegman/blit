@@ -59,6 +59,7 @@ def setup(t):
         "late": one("fakec", fake, "--late", "300"),
         "renamefile": one("fakec", fake, "--rename-file"),
         "slow": one("fakec", fake, "--slow", "400"),
+        "slowsave": one("fakec", fake, "--slow", "150", "--defs", "all") + "blit.opt.lsp.format_on_save = true\n",
         "hintsonce": one("fakec", fake, "--hints-once") + "blit.opt.lsp.inlay_hints = true\n",
         "unasked": one("fakec", fake, "--unasked"),
         "noanswer": one("fakec", fake, "--no-answer"),
@@ -845,6 +846,29 @@ def test_formatting_and_completion(t):
     t.check("formatted with the file's indentation, not the tab width", got(t, "key:alt+shift+F;lspwait;lsptext", P + "/ind.cpp"), "int f() { /   int k; /   FMTOPTS tabSize 2 spaces / } / ")
     g = got(t, "text:x;key:cmd+S;lspwait;lsptext", init="save") + " / " + read(P + "/a.cpp").replace("\n", "|")
     t.check("with lsp.format_on_save, a save formats first", g, "xint shared = 1; // ERROR / call(1, 2, 3); / WARN shared /  / xint shared = 1; // ERROR|call(1, 2, 3);|WARN shared|")
+    # A definition in another file, asked for just before the save, comes
+    # while the save waits for the formatting: the file asked for is saved.
+    f = P + "/lib/sink.cpp"
+    g = got(t, "open:%s;open:%s;lspsettle;key:End;text: // on   ;key:Home;%s;key:F12;key:cmd+S;lspwait;frame;dump" % (P + "/fmt.cpp", f, right(10)), f, init="slowsave")
+    t.check("gone to a definition while it waits: the file that was saved is formatted and written, the other as it was",
+            (g, read(f), read(P + "/fmt.cpp")), (">[sink.cpp* fmt.cpp]", "int n = format_record(2); // on\n", "int format_record(int n) {\n    return n;\n}\n"))
+
+
+def test_errors_at_the_end_of_a_long_log(t):
+    # "Show the files the language servers could not read": the last errors of
+    # a server's log are what is asked for, however long the log.
+    setup(t)
+    P = fresh(t)
+    t.env["BLIT_CACHE_DIR"] = t.path("cache")
+    b = t.blit(P + "/a.cpp", size="1400x800")
+    b("workdir:%s;buildsettle;frame;lspsettle" % P)
+    logs = [os.path.join(d, f) for d, _, fs in os.walk(t.path("cache")) for f in fs if f == "fakec.log"]
+    t.check("its log", len(logs), 1)
+    with open(logs[0], "a") as f:
+        f.write("E[00:00:01] an old one\n" + "I[00:00:02] indexing one more file of many\n" * 120000 + "E[00:00:03] Failed to compile late.cpp\n")
+    text = b.last("command:Show the files the language servers could not read;frame;lsptext")
+    t.check("the last error, not those of the log's first megabytes", ("late.cpp" in text, "an old one" in text), (True, False))
+    b.close()
 
 
 def test_completing_at_several_carets(t):

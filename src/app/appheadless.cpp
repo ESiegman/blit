@@ -11,8 +11,15 @@
 #include "applua.hpp"
 #include "luaapi.hpp"
 
+#include <sys/stat.h>
+
+#include <algorithm>
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace blit {
@@ -170,13 +177,22 @@ return failed == 0
 bool is_test_file(const std::string& name) { return name.ends_with("_test.lua") && name.size() > 9; }
 
 // The test files under a folder, every level (not in hidden folders, nor
-// in build folders, which have copies).
-void find_tests(const std::string& dir, std::vector<std::string>* out) {
-    for (const DirEntry& e : list_dir(dir)) {
+// in build folders, which have copies). Each folder once, whatever links
+// lead to it (`seen`): a link to a folder above goes round for ever.
+void find_tests(const std::string& dir, std::set<std::pair<dev_t, ino_t>>* seen, std::vector<std::string>* out) {
+    struct stat st{};
+    if (::stat(dir.c_str(), &st) != 0 || !seen->insert({st.st_dev, st.st_ino}).second) return;
+    std::vector<DirEntry> all = list_dir(dir);
+    // (The links last, so that a folder goes by its own name.)
+    std::ranges::stable_partition(all, [&](const DirEntry& e) {
+        struct stat own{};
+        return ::lstat((dir + "/" + e.name).c_str(), &own) == 0 && !S_ISLNK(own.st_mode);
+    });
+    for (const DirEntry& e : all) {
         if (e.name.starts_with(".")) continue;
         const std::string path = dir == "." ? e.name : dir + "/" + e.name;
         if (e.dir) {
-            if (!e.name.starts_with("build") && e.name != "node_modules") find_tests(path, out);
+            if (!e.name.starts_with("build") && e.name != "node_modules") find_tests(path, seen, out);
         } else if (is_test_file(e.name)) {
             out->push_back(path);
         }
@@ -208,13 +224,15 @@ int exit_now(lua_State* L) {
     std::_Exit(code);
 }
 
-bool read_file(const std::string& path, std::string* text) {
+bool read_file(const std::string& path, std::string* text, std::string* why) {
     FILE* f = std::fopen(path.c_str(), "rb");
-    if (!f) return false;
+    if (!f) return *why = std::strerror(errno), false;
     char buf[16384];
     for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) text->append(buf, n);
+    const bool ok = !std::ferror(f);  // (a folder opens on Linux, and fails to be read)
+    if (!ok) *why = std::strerror(errno);
     std::fclose(f);
-    return true;
+    return ok;
 }
 
 }  // namespace
@@ -261,7 +279,8 @@ int App::run_headless() {
             }
             if (std::strcmp(k, "dir") == 0) {
                 std::vector<std::string> found;
-                find_tests(p, &found);
+                std::set<std::pair<dev_t, ino_t>> seen;
+                find_tests(p, &seen, &found);
                 std::sort(found.begin(), found.end());
                 files.insert(files.end(), found.begin(), found.end());
             } else {
@@ -292,9 +311,9 @@ int App::run_headless() {
     // --lua FILE ARG...: arg[0] the script, arg[1..] its arguments (as lua's
     // own command line has them), and the arguments as the chunk's `...`.
     const std::string& path = opt_.lua_script;
-    std::string text;
-    if (!read_file(path, &text)) {
-        std::fprintf(stderr, "blit: cannot read %s\n", path.c_str());
+    std::string text, why;
+    if (!read_file(path, &text, &why)) {
+        std::fprintf(stderr, "blit: cannot read %s: %s\n", path.c_str(), why.c_str());
         return 2;
     }
     const std::vector<std::string>& args = opt_.lua_args;

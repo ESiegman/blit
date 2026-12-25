@@ -32,6 +32,11 @@ struct FrameDesc;
 // in its place). (blit --doctor reports them too.)
 std::string first_output_line(std::vector<std::string> argv);
 int system_reduces_motion();
+// What "Save with sudo" writes a file as root with: $BLIT_SUDO if set
+// ("pkexec", "sudo", or a program run as pkexec is), else on a Mac the
+// system's administrator prompt ("osascript"), elsewhere pkexec where there
+// is a desktop to show its prompt on and sudo otherwise.
+std::string sudo_way();
 
 class DesktopFeature {
 public:

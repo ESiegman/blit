@@ -104,6 +104,7 @@ bool DiredFeature::apply(Doc& d) {
     std::string why;
     if (!dired_plan(e.marks.where(), d.ed.buf.text(0, d.ed.buf.size()), &ops, &why)) return status_.notify(why, 2), false;
     if (ops.empty()) {
+        e.marks.take(&d.ed, d.ed.buf.text(0, d.ed.buf.size()));  // (each entry goes by the line it is on now)
         d.ed.mark_saved();
         status_.redraw();
         return true;
@@ -172,6 +173,10 @@ bool DiredFeature::key(const SDL_KeyboardEvent& k) {
     if (!plain && !primary) return false;
     Doc& d = *docs_.front_doc();
     DirEdit& e = *d.dired;
+    if (e.busy) {  // (the lines are another folder's still, or are about to be renamed)
+        panels_.key_taken();
+        return status_.notify("The folder is still being read"), true;
+    }
     const u64 line = d.ed.buf.line_of(std::min(d.ed.cursor(), d.ed.buf.size()));
     std::string name = d.ed.buf.text(d.ed.buf.line_start(line), d.ed.line_end(line) - d.ed.buf.line_start(line));
     while (!name.empty() && (name.back() == ' ' || name.back() == '\t' || name.back() == '\r')) name.pop_back();

@@ -7,6 +7,7 @@
 // frames named (function, file and line) by atos or addr2line. Nothing is
 // sent anywhere.
 
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,7 +28,9 @@ std::string crash_report_why(std::string_view text);
 // A report as a person reads it: when, what ended it, and its frames named
 // where atos or addr2line can (the system's own left to the names the
 // handler found). Written beside the raw one as .txt: its path ("" with why).
-std::string crash_report_readable(const std::string& path, std::string* why);
+// A worker's call: the program that names them can take a while (`stop`
+// ends it).
+std::string crash_report_readable(const std::string& path, std::string* why, std::stop_token stop = {});
 
 // For the tests: blit crashes now, as asked ("segv", "abort", "throw").
 [[noreturn]] void crash_now(std::string_view how);
