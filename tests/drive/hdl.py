@@ -552,6 +552,16 @@ def test_two_instances(t):
     t.check("the second chosen: top.u_b.q added", ">  top.u_b.q[3:0] = 0 hex" in got.split(" ;; sim.vcd")[-1], True)
 
 
+def test_drivers_after_a_comment_that_is_none(t):
+    # A /* after // or in a string starts no comment: the lines after it are read.
+    t.init(INIT + 'blit.opt.hdl.drivers = "text"\n')
+    t.write("c/m.sv", 'module m(input logic a, output logic q);\n  logic n; // from src/*.sv\n  assign n = a;\n  initial $display("/*");\n  assign q = n; /* n\n  n */ \nendmodule\n')
+    t.write("c/files.f", "m.sv\n")
+    p = t.path("c")
+    got = run(t, "workdir:%s;vim:2Gfn;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump" % p, p + "/m.sv", cwd=p)
+    t.check("driven and read after them, and not in a comment", got.split(" ;; ")[-1].rstrip(), "pick [] 2 : >drives  3: assign n = a; reads   5: assign q = n;")
+
+
 def test_drivers_in_a_state_machine(t):
     t.write("u/uart_rx.sv", UART)
     t.write("u/files.f", "uart_rx.sv\n")
@@ -832,6 +842,13 @@ def test_pins(t):
     got = run(t, clash + "key:Return;frame;pintabdump", p + "/top.sv", cwd=p).split(" ;; ")
     dump = next((l for l in got if l.startswith("Pins: ")), "")
     t.check("a ball another port is on: swapped", re.search(r"\| sw\[1\] +in +A2 .*\| led\[3\] +out +A3 ", dump) is not None, True)
+    # A ball after free ones in its row, each a dot of two bytes: the cursor put on its mark (as a click puts it) is on that ball.
+    t.write("cache/parts/xc7a35tcpg236-1.csv", PINS_CSV.replace("E19,", "A3,15,,,IO_L1N_T0_15\nA4,15,,,IO_L2P_T0_15\nA5,15,,,IO_L2N_T0_15\nE19,"))
+    t.write("pins/top.xdc", PINS_XDC + "set_property PACKAGE_PIN A5 [get_ports {sw[1]}]\n")
+    got = run(t, show + "vim:/ A  ;key:Return;vim:fs;frame;key:Return;frame;statusdump;pintabdump", p + "/top.sv", cwd=p)
+    t.check("the cursor on a mark after free balls: that ball said, and Enter to its line", ("| A5 \u00b7 IO_L2N_T0_15 \u00b7 bank 15 \u00b7 sw[1]" in got, re.search(r"top\.xdc \|.* Ln 12,", got) is not None), (True, True))
+    got = run(t, show + "vim:4G;key:a;frame;vimdump", p + "/top.sv", cwd=p)
+    t.check("a, on a port whose ball is after free ones: the cursor on its mark", re.search(r"\| \d+:17 \|   A  - \u00b7 \u00b7 \u00b7 s", got) is not None, True)
 
 
 
@@ -2031,7 +2048,7 @@ def test_hls(t):
         t.write("bin/" + tool, FAKE_VPP, 0o755)
     log = t.path("hls.log")
     env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "HLS_LOG": log, "HLS_FIXTURES": os.path.join(t.here, "hls")}
-    got = run(t, "workdir:%s;frame;command:Run HLS synthesis;frame;buildwait;frame;frame;docdump:60" % P, P + "/fir/fir.cpp", env=env)
+    got = run(t, "workdir:%s;frame;command:Run HLS synthesis;diagramwait;buildwait;diagramwait;frame;docdump:60" % P, P + "/fir/fir.cpp", env=env)
     t.check("synthesis: v++ in the config's folder", open(log).read(), "v++ -c --mode hls --config hls_config.cfg --work_dir hls\n")
     for what, want in (
         ("its page", "HLS: fir"),
@@ -2040,11 +2057,16 @@ def test_hls(t):
     ):
         t.check("HLS: " + what, want in got, True)
     open(log, "w").close()
-    got = run(t, "workdir:%s;frame;command:Run the HLS C/RTL co-simulation;frame;buildwait;frame;frame;docdump:80" % P, P + "/fir/fir.cpp", env=env)
+    got = run(t, "workdir:%s;frame;command:Run the HLS C/RTL co-simulation;diagramwait;buildwait;diagramwait;frame;docdump:80" % P, P + "/fir/fir.cpp", env=env)
     t.check("co-simulation: vitis-run --cosim", open(log).read(), "vitis-run --mode hls --cosim --config hls_config.cfg --work_dir hls\n")
     t.check("co-simulation: its latency with the synthesis's", "| Verilog | Pass | 4115 | 4115 | 4115 | 4116 | 4116 | 4116 | 16463 |" in got, True)
+    # On another machine: the project and its newest report looked for there.
+    far = "ssh://box" + P
+    got = run(t, "workdir:%s;remotewait;frame;command:Show the HLS report;diagramwait;remotewait;frame;docdump:80" % far, far + "/fir/fir.cpp",
+              env=dict(env, BLIT_SSH=os.path.join(t.here, "fake-ssh.sh"), BLIT_FAKE_HOME=t.path("home")))
+    t.check("another machine's report, both runs in it", ("HLS: fir" in got, "| Verilog | Pass | 4115 |" in got), (True, True))
     open(log, "w").close()
-    run(t, "workdir:%s;frame;command:Run the HLS C simulation;frame;buildwait;frame" % P, P + "/fir/fir.cpp", env=env)
+    run(t, "workdir:%s;frame;command:Run the HLS C simulation;diagramwait;buildwait;frame" % P, P + "/fir/fir.cpp", env=env)
     t.check("C simulation: vitis-run --csim", open(log).read(), "vitis-run --mode hls --csim --config hls_config.cfg --work_dir hls\n")
 
 

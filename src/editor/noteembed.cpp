@@ -10,6 +10,7 @@
 
 #include "fsio.hpp"
 #include "markdown.hpp"
+#include "noteoutput.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -188,6 +189,7 @@ struct Writer {
         if (sites.size() > kDeepest || embeds >= kMostEmbeds || bytes > kMostText) return no("too much is embedded here to show it too");
         std::string text;
         if (!at.read(path, &text)) return no("it cannot be read");
+        text = note_outputs_marked(text);
         const Note note = note_read(text);
         std::vector<u32> starts{0};
         for (size_t nl = text.find('\n'); nl != kNone; nl = text.find('\n', nl + 1)) starts.push_back(static_cast<u32>(nl + 1));
@@ -267,6 +269,7 @@ struct Writer {
             const bool has_size = sized(l.text, &size);
             if (picture) {
                 std::string alt = has_size || l.text.empty() ? l.target : l.text;
+                if (const size_t bar = l.text.rfind('|'); bar != kNone && sized(std::string_view(l.text).substr(bar + 1), &size)) alt = l.text.substr(0, bar);  // (|what it shows|480)
                 std::erase_if(alt, [](char c) { return std::string_view("\"<>&").contains(c); });
                 e->kind = Edit::kPicture;
                 e->text = "<img src=\"" + address(file.empty() ? l.target : file) + "\"" + size + " alt=\"" + alt + "\">";
@@ -386,13 +389,13 @@ struct Writer {
         }
     }
 
-    // The result block that starts on a line, shown in a frame: the line
+    // The result block, or the query, that starts on a line, shown in a frame: the line
     // after it (0: none does). `under`: right under other text.
     size_t result(std::string_view text, const Note& note, size_t line, bool mine, std::string_view whole, const Inside& in, bool under, Body* body) {
         if (!at.result) return 0;
-        const auto c = std::ranges::find_if(note.cells, [&](const NoteCell& k) { return k.line == line && k.lang == "result"; });
+        const auto c = std::ranges::find_if(note.cells, [&](const NoteCell& k) { return k.line == line && (k.lang == "result" || k.lang == "query"); });
         if (c == note.cells.end()) return 0;
-        const std::string block = note_cell_code(text, *c);
+        const std::string block = (c->lang == "query" ? kNoteQueryFence : "") + note_cell_code(text, *c);
         const std::string md = at.result(block, mine ? static_cast<i64>(line) : -1);
         if (md.empty()) return 0;
         if (std::ranges::find(out.results, block) == out.results.end()) out.results.push_back(block);
@@ -585,8 +588,9 @@ struct Writer {
 
 }  // namespace
 
-NoteShown note_shown(std::string_view text, const std::string& in, const NoteLookup& at) {
+NoteShown note_shown(std::string_view as_written, const std::string& in, const NoteLookup& at) {
     Writer w{at, {}};
+    const std::string text = note_outputs_marked(as_written);  // (what its cells said, and whether that is of their code now)
     const Note note = note_read(text);
     Writer::Body body = w.write(text, note, in, 0, kNone, {});
     if (!w.tail.empty()) {
@@ -602,6 +606,7 @@ NoteShown note_shown(std::string_view text, const std::string& in, const NoteLoo
 }
 
 std::string note_file_address(std::string_view path) { return address(path); }
+std::string note_file_unaddress(std::string_view address) { return unaddress(address); }
 
 bool note_shown_link(std::string_view url, NoteLink* out, bool* place) {
     if (!url.starts_with("note:")) return false;

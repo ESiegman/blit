@@ -64,6 +64,7 @@ NotesIndex::~NotesIndex() {
     *gone_ = true;
     asks_.close();
     looks_.close();
+    queries_.close();
 }
 
 void NotesIndex::set(NoteFolders folders) {
@@ -190,6 +191,10 @@ void NotesIndex::ask(std::function<void(NotesAll*)> ask) {
 
 void NotesIndex::look_up(std::function<void(NotesAll*)> ask) {
     looks_.post([this, folders = folders_, shelves = shelves_, ask = std::move(ask)](const CancelToken& token) { answer(looker_, folders, shelves, ask, token); }, {Priority::kInteractive, false, 0});
+}
+
+void NotesIndex::query(std::function<void(NotesAll*)> ask) {
+    queries_.post([this, folders = folders_, shelves = shelves_, ask = std::move(ask)](const CancelToken& token) { answer(answerer_, folders, shelves, ask, token); }, {Priority::kInteractive, false, 0});
 }
 
 namespace {

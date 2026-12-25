@@ -17,7 +17,7 @@
 
 #include "appdebug.hpp"
 #include "apppython.hpp"
-#include "gpukit.hpp"
+#include "shell.hpp"
 #include "rtt.hpp"
 #include "build.hpp"
 #include "builds.hpp"
@@ -149,6 +149,7 @@ struct DebugFeature::Host final : Debugger::Host {
     i64 term_pid(u64 doc) override { return f.terms_.term_pid(doc); }
     std::string term_tty(u64 doc) override { return f.terms_.term_tty(doc); }
     const BuildTask* run_config() override { return f.build_.run_config(); }
+    bool run_config_trusted() override { return f.build_.run_config_trusted(); }
     std::string build_program() override { return f.build_.build_program(); }
     std::vector<std::string> build_programs() override { return f.build_.build_programs(); }
     const BuildTask* board_config() override { return f.build_.board_config(); }
@@ -321,15 +322,25 @@ void DebugFeature::start() {
     if (const BuildTask* c = build_.run_config(); c && c->foreign && !dbg().debug_running() && !build_.trusted_for(workspace_.build_root(), *c)) return;
     // (The folder's .gdbinit or .lldbinit, in a folder not trusted: asked,
     // what it gives the debugger shown; Not now debugs without it, trust.hpp.)
-    if (const std::string root = layout_.panel_root_dir(); !root.empty() && !is_remote(root) && !dbg().debug_running() && folder_held_back(root))
+    // All of both files is shown, or trusting is not offered here: a box
+    // that shows a part of what it would let run asks about something else.
+    if (const std::string root = layout_.panel_root_dir(); !root.empty() && !is_remote(root) && !dbg().debug_running() && folder_held_back(root)) {
+        std::string shown, first;
         for (const char* f : {".gdbinit", ".lldbinit"}) {
             std::string text;
-            if (!fs_read(root + "/" + f, &text, 2048)) continue;
-            const std::string asked = "Trust " + root + "?\n\nIts " + f + " gives the debugger these commands, which can run any program as you:\n\n" + text +
-                                      "\n\nTrusting the folder lets them, and its other files, run, now and from now on. Not now debugs without them.";
-            if (status_.confirm(asked, "Trust and debug", "Not now", false)) session_.trust_folder(root);
-            break;
+            if (fs_kind(root + "/" + f) != 1) continue;
+            shown += std::string(shown.empty() ? "" : "\n\n") + f + ":\n\n" + (fs_read(root + "/" + f, &text, 64u << 10) ? text : std::string(1, '\0'));
+            if (first.empty()) first = root + "/" + f;
         }
+        const std::string held = first.empty() ? std::string() : fs_kind(root + "/.gdbinit") == fs_kind(root + "/.lldbinit") ? "Its .gdbinit and .lldbinit give" : "Its " + first.substr(root.size() + 1) + " gives";
+        if (!first.empty() && !trust_box_shows(shown))
+            status_.notify_act(held + " the debugger commands, which a box cannot show in full: left out. Read what is there, then \"Trust this folder\" lets it run", 1, "Open " + first.substr(root.size() + 1),
+                               [this, first] { docs_.open_file(first); });
+        else if (!first.empty() && status_.confirm("Trust " + root + "?\n\n" + held + " the debugger these commands, which can run any program as you:\n\n" + shown +
+                                                       "\n\n" + session_.trust_lets(root) + "\n\nNot now debugs without them.",
+                                                   "Trust and debug", "Not now", false))
+            session_.trust_folder(root);
+    }
     // F5 in a Python or JavaScript file with breakpoints that the run configuration does
     // not run (a module's, another file's): which, asked, not the
     // configuration's taken without a word while the breakpoints never stop.

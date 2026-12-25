@@ -210,8 +210,13 @@ void HdlFeature::hdl_source_check(const std::string& path) {
                         "); exec ghdl -s --std=08 -frelaxed $others " + sh_word(there);
             } else {  // nvc
                 const std::string fdir = there.substr(0, there.rfind('/'));
-                line += "cd " + sh_word(fdir) + " && mkdir -p ${TMPDIR:-/tmp}/blit-nvc && others=$(ls *.vhd *.vhdl 2>/dev/null | grep -vx " + sh_word(there.substr(there.rfind('/') + 1)) +
-                        "); exec nvc --std=2008 --work=${TMPDIR:-/tmp}/blit-nvc/work -a --messages=compact $others " + sh_word(there);
+                const std::string lib = private_tmp_on(prefix + "/", why);
+                if (lib.empty()) return false;
+                std::string in = lib, h;
+                split_remote(lib, &h, &in);
+                in = sh_word(in + "/nvc");
+                line += "cd " + sh_word(fdir) + " && mkdir -p " + in + " && others=$(ls *.vhd *.vhdl 2>/dev/null | grep -vx " + sh_word(there.substr(there.rfind('/') + 1)) +
+                        "); exec nvc --std=2008 --work=" + in + "/work -a --messages=compact $others " + sh_word(there);
             }
             std::string err;
             int code = 0;

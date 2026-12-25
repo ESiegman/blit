@@ -53,6 +53,9 @@ bool struct_parse(std::string_view text, StructLayout* out, std::string* why);
 // Where a struct of that name is declared in a text: the declaration's
 // bytes, from "struct" or "typedef" to its ";" (empty if it is not there).
 std::string_view struct_find(std::string_view text, std::string_view name);
+// A grep -E pattern that a line of every such text matches (and few others:
+// not one that only uses the struct).
+std::string struct_find_regex(std::string_view name);
 // A field's value in the bytes at `p` (as many as it takes), as text.
 std::string struct_value(const StructField& f, const u8* p, bool big_endian);
 

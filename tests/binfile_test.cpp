@@ -126,6 +126,13 @@ void others() {
     const auto hex = of("fw.hex", ":0400000001020304F2\n:0400100011121314A2\n:00000001FF\n", &why);
     check("an Intel HEX's ranges", hex && hex->ranges && hex->sections.size() == 2 && hex->sections[1].addr == 0x10 && hex->sections[1].bytes == "\x11\x12\x13\x14", why);
     if (hex) check("and as an image again", bin_image(*hex).ranges.size() == 2);
+    // (A segment said to be near the end of all addresses, its end past it: not in the file, the others read.)
+    std::string elf = bytes_of("prog-x64.elf");
+    for (int k = 0; k < 8; ++k) elf[64 + 8 + static_cast<size_t>(k)] = static_cast<char>(k ? 0xFF : 0x00), elf[64 + 32 + static_cast<size_t>(k)] = static_cast<char>(k ? 0x00 : 0xFF);
+    elf[64] = 1;  // (the first program header made a PT_LOAD)
+    elf[64 + 33] = 1;
+    FwImage odd;
+    check("an ELF's segment past every end", fw_read(elf, "elf", &odd, &why), why);
     const auto map = open("prog-rv32.map");
     check("a linker map", map->tree && map->format == "LLD map" && !bin_formats().back().opens);
     check("text is none of them", !of("notes.txt", "hello, world\n", &why) && !why.empty());

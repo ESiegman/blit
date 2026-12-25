@@ -270,10 +270,12 @@ std::vector<std::string> compile_only_command(std::vector<std::string> words, co
     }
     if (out.empty()) return out;
     if (!had_c) out.insert(out.begin() + 1, "-c");
-    // (Before the file, the last word: a command's file is mostly its last.)
-    out.insert(out.end() - 1, extra.begin(), extra.end());
-    out.insert(out.end() - 1, {"-o", "/dev/null"});
-    return out;
+    return with_flags(with_flags(std::move(out), extra), {"-o", "/dev/null"});
+}
+
+std::vector<std::string> with_flags(std::vector<std::string> words, const std::vector<std::string>& flags) {
+    words.insert(std::ranges::find(words, std::string_view("--")), flags.begin(), flags.end());
+    return words;
 }
 
 std::vector<std::string> header_command(std::vector<std::string> words, const std::string& source, const std::string& header) {
@@ -331,6 +333,31 @@ std::string command_line(const std::vector<std::string>& words) { return sh_join
 
 // ---------------------------------------------------------------- includes
 
+void blank_block_comments(std::string* line, bool* inside, bool vhdl) {
+    std::string& l = *line;
+    char quote = 0;  // (in a string)
+    for (size_t i = 0; i < l.size(); ++i) {
+        const char c = l[i], next = i + 1 < l.size() ? l[i + 1] : '\0';
+        if (*inside) {
+            const bool end = c == '*' && next == '/';
+            l[i] = ' ';
+            if (end) l[++i] = ' ', *inside = false;
+        } else if (quote) {
+            if (c == '\\' && !vhdl) ++i;
+            else if (c == quote) quote = 0;
+        } else if (c == '"') {
+            quote = c;
+        } else if (c == '\'') {  // (a character, '"' or '\"'; not a number's: 8'hff, 1'000)
+            const size_t end = i + (next == '\\' && !vhdl ? 3 : 2);
+            if (end < l.size() && l[end] == '\'') i = end;
+        } else if (c == next && c == (vhdl ? '-' : '/')) {
+            return;
+        } else if (c == '/' && next == '*') {
+            l[i] = l[i + 1] = ' ', ++i, *inside = true;
+        }
+    }
+}
+
 std::vector<IncludeLine> include_lines(std::string_view text) {
     std::vector<IncludeLine> out;
     u32 line = 0;
@@ -340,13 +367,12 @@ std::vector<IncludeLine> include_lines(std::string_view text) {
         if (nl == std::string_view::npos) nl = text.size();
         std::string_view l = text.substr(at, nl - at);
         at = nl + 1;
-        if (in_comment) {
-            const size_t end = l.find("*/");
-            if (end == std::string_view::npos) continue;
-            in_comment = false;
-            l = l.substr(end + 2);
+        std::string plain;  // (only where there may be a comment)
+        if (in_comment || l.find("/*") != std::string_view::npos) {
+            plain = l;
+            blank_block_comments(&plain, &in_comment);
+            l = plain;
         }
-        if (const size_t open = l.find("/*"); open != std::string_view::npos && l.find("*/", open) == std::string_view::npos) in_comment = true;
         l = trim(l);
         if (!l.starts_with('#')) continue;
         l = trim(l.substr(1));
@@ -632,6 +658,78 @@ u64 scalar_size(std::string t, u64 pointer, u64 long_size) {
 }
 
 }  // namespace
+
+namespace {
+
+// The name a record's head gives ("template <class T> struct alignas(8) Vec
+// final : Base"): that of the first struct, class or union that is followed
+// by what may come after a record's name, and not by what follows a
+// template's parameter or a function's type; "" none.
+std::string record_name(std::string head) {
+    for (size_t i = 0; (i = head.find('/', i)) != std::string::npos; ++i) {  // (its comments left out)
+        const bool line = head.compare(i, 2, "//") == 0;
+        if (!line && head.compare(i, 2, "/*") != 0) continue;
+        const size_t end = line ? head.find('\n', i) : head.find("*/", i + 2);
+        head.replace(i, end == std::string::npos ? std::string::npos : end + (line ? 0 : 2) - i, " ");
+    }
+    const auto word_at = [&](size_t i) {
+        size_t e = i;
+        while (e < head.size() && ident_char(head[e])) ++e;
+        return std::string_view(head).substr(i, e - i);
+    };
+    const auto blanks = [&](size_t i) {
+        while (i < head.size() && std::isspace(static_cast<unsigned char>(head[i]))) ++i;
+        return i;
+    };
+    for (size_t i = 0; i < head.size();) {
+        const std::string_view key = word_at(i);
+        i += std::max<size_t>(key.size(), 1);
+        if (key != "struct" && key != "class" && key != "union") continue;
+        std::string_view name;
+        for (size_t n = blanks(i); n < head.size();) {
+            const std::string_view word = word_at(n);
+            if (std::string_view(head).substr(n).starts_with("[[")) {  // (attributes)
+                n = blanks(std::min(head.find("]]", n), head.size() - 2) + 2);
+            } else if (word == "alignas" || word == "__attribute__" || word == "__declspec") {
+                n = blanks(n + word.size());
+                int open = 0;
+                do {
+                    open += head[n] == '(' ? 1 : head[n] == ')' ? -1 : 0;
+                } while (++n < head.size() && open > 0);
+                n = blanks(n);
+            } else if (std::string_view(head).substr(n).starts_with("::")) {  // (a nested one, defined outside: its own name comes last)
+                n = blanks(n + 2);
+            } else if (!word.empty()) {
+                if (word != "final" || name.empty()) name = word;  // (a word before the name: an export macro)
+                n = blanks(n + word.size());
+            } else {
+                if (head[n] != ':' && head[n] != '<') name = {};  // (its bases, a specialization's arguments; else no record's)
+                break;
+            }
+        }
+        if (!name.empty()) return std::string(name);
+    }
+    return {};
+}
+
+}  // namespace
+
+std::string enclosing_record(std::string_view text, size_t at) {
+    int depth = 0;
+    for (size_t i = std::min(at, text.size()); i-- > 0;) {
+        if (text[i] == '}') {
+            ++depth;
+        } else if (text[i] == '{' && depth > 0) {
+            --depth;
+        } else if (text[i] == '{') {
+            // (What heads this brace: back to the statement before it.)
+            size_t s = i == 0 ? std::string_view::npos : text.find_last_of(";{}", i - 1);
+            s = s == std::string_view::npos ? 0 : s + 1;
+            if (std::string name = record_name(std::string(text.substr(s, i - s))); !name.empty()) return name;
+        }
+    }
+    return {};
+}
 
 std::vector<RecordLayout> read_record_layouts(std::string_view dump) {
     std::vector<RecordLayout> out;

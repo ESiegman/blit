@@ -20,6 +20,7 @@
 
 #include "appfpgaresults.hpp"
 #include "apptcl.hpp"
+#include "asicflow.hpp"
 #include "doc.hpp"
 #include "floorplan.hpp"
 #include "floorplandraw.hpp"
@@ -27,6 +28,7 @@
 #include "fsio.hpp"
 #include "imagetabs.hpp"
 #include "look.hpp"
+#include "missing.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "tclsession.hpp"
@@ -119,7 +121,44 @@ std::string FloorplanFeature::newest_design(const std::string& root) const {
             if (!fs_read_range(path, 0, 64 << 10, 64 << 10, &head, &why, {}) || !floorplan_file(path, head)) continue;
             best = path, when = at;
         }
+    if (!best.empty()) return best;
+    // (A chip flow's run, wherever under the folder it keeps them.)
+    const std::vector<FlowPlace> runs = asic_runs(root);
+    constexpr size_t kMostRuns = 8;  // (the newest may have failed before it had one)
+    for (size_t i = 0; i < std::min(runs.size(), kMostRuns) && best.empty(); ++i) best = flow_design(asic_run_read(runs[i], root));
     return best;
+}
+
+namespace {
+
+// A design's text, and what is beside it: a chip flow's layout has its
+// process's cells and its router's plan in other files, and OpenROAD's own
+// database is written out as text by OpenROAD.
+bool design_text(const std::string& file, std::string* text, FloorplanBeside* beside, std::string* why, std::stop_token stop) {
+    if (asic_run_of(file).flow >= 0) flow_beside(file, beside);
+    if (!file.ends_with(".odb")) return fs_read_whole(file, text, why, kMostDesign, stop);
+    std::string host, there;
+    if (!split_remote(file, &host, &there)) there = file;
+    if (fs_run(parent_of(file), odb_to_def_command(there), text, 300'000, stop)) return true;
+    const std::string_view said = str_trim(*text);
+    *why = said == "openroad: not found" ? "it is OpenROAD's own database, and OpenROAD, which reads it, is not on " + machine_name(host) + " (not on the PATH, nor in OPENROAD_EXE)"
+                                         : "OpenROAD could not read it: " + std::string(said.substr(said.rfind('\n') + 1));
+    return false;
+}
+
+}  // namespace
+
+// A chip flow's stage's layout.
+void FloorplanFeature::show_design(const std::string& file, const std::string& dir, bool congestion) {
+    ui().wanted_congestion = congestion;
+    if (ui_->plan && ui_->file == file && panels_.tab_open(ui_->doc) && !ui_->reading) {
+        docs_.show_doc(ui_->doc);
+        ui_->shown.show = congestion ? FpShow::kCongestion : FpShow::kModules;
+        ui_->fullest = 0;
+        footer();
+        return paint();
+    }
+    read(file, dir, false);
 }
 
 // "Show the floorplan", "Show the routing congestion".
@@ -150,7 +189,7 @@ void FloorplanFeature::show(bool congestion) {
     if (root.empty()) return status_.notify("No folder open to look for a placed design in", 1);
     if (const std::string found = newest_design(root); !found.empty()) return read(found, root, false);
     if (hdl_tools_.tcl_vivado_there() || !routed_checkpoint(root).empty()) return from_vivado();
-    status_.notify("No placed design found: run nextpnr with --write build/top.json, or build with Vivado (its routed checkpoint is read)", 1);
+    status_.notify("No placed design found: run nextpnr with --write build/top.json, build with Vivado (its routed checkpoint is read), or run a chip flow (LibreLane, OpenROAD-flow-scripts)", 1);
 }
 
 // "Read the floorplan from Vivado": its session asked to write the design
@@ -187,13 +226,17 @@ void FloorplanFeature::show_path(size_t which) {
     u.wanted_path = static_cast<int>(which);
     // (The design read already, and no build since: the path at once.)
     std::string dir;
-    const std::string design = runs_.design(&dir);
-    if (u.plan && panels_.tab_open(u.doc) && (u.vivado || design.empty() || design == u.file) && !u.reading) {
+    const std::string own = runs_.timing_design(&dir), design = own.empty() ? runs_.design(&dir) : own;
+    if (u.plan && panels_.tab_open(u.doc) && ((own.empty() && (u.vivado || design.empty())) || design == u.file) && !u.reading) {
         docs_.show_doc(u.doc);
         u.shown.show = FpShow::kModules;
         u.path = -1;
         u.paths = runs_.timing_now();
         return path_step(0);
+    }
+    if (!own.empty()) {
+        u.wanted_congestion = false;
+        return read(own, dir, false);
     }
     show(false);
     if (!u.busy && !u.asking) u.wanted_path = -1;  // (nothing to read: said)
@@ -217,9 +260,10 @@ void FloorplanFeature::read(const std::string& file, const std::string& dir, boo
         Ui::Done r;
         r.gen = gen;
         std::string text;
-        if (fs_read_whole(file, &text, &r.why, kMostDesign, stop)) {
+        FloorplanBeside beside;
+        if (design_text(file, &text, &beside, &r.why, stop)) {
             auto plan = std::make_shared<Floorplan>();
-            if (floorplan_read(text, plan.get(), &r.why)) r.plan = std::move(plan);
+            if (floorplan_read(text, plan.get(), &r.why, beside)) r.plan = std::move(plan);
         }
         if (!r.plan && r.why.empty()) r.why = "it could not be read";
         if (const std::shared_ptr<Ui> owner = weak.lock()) {
@@ -364,7 +408,7 @@ void FloorplanFeature::footer() {
         if (const std::string s = slack_words(t); !s.empty()) info += " \xC2\xB7 " + s;
         if (u.missing) info += " \xC2\xB7 " + std::to_string(u.missing) + " of its cells not in this design";
     } else {
-        info = p.device + " \xC2\xB7 " + std::to_string(p.cells.size()) + " cells";
+        info = p.device + " \xC2\xB7 " + std::to_string(floorplan_cells(p)) + " cells";
     }
     std::vector<std::pair<std::string, std::string>> keys{{"h j k l", "move"}};
     if (u.shown.cell != kFpNone) keys.push_back({"Enter", "its source"});

@@ -13,7 +13,9 @@
 namespace blit {
 
 bool floorplan_nextpnr_is(std::string_view text);  // (floorplannextpnr.cpp)
-bool floorplan_nextpnr_read(std::string_view text, Floorplan* out, std::string* why);
+bool floorplan_nextpnr_read(std::string_view text, const FloorplanBeside& beside, Floorplan* out, std::string* why);
+bool floorplan_def_is(std::string_view text);  // (floorplandef.cpp)
+bool floorplan_def_read(std::string_view text, const FloorplanBeside& beside, Floorplan* out, std::string* why);
 
 namespace {
 
@@ -53,7 +55,7 @@ constexpr TileType kTileTypes[] = {
 
 bool own_is(std::string_view text) { return text.starts_with(kMagic); }
 
-bool own_read(std::string_view text, Floorplan* out, std::string* why) {
+bool own_read(std::string_view text, const FloorplanBeside&, Floorplan* out, std::string* why) {
     Floorplan& p = *out;
     if (!own_is(text)) return *why = "not a floorplan of blit's", false;
     struct Tile {
@@ -181,6 +183,7 @@ std::string_view floorplan_kind(FpKind k) {
         case FpKind::kIo: return "I/O";
         case FpKind::kRouting: return "routing";
         case FpKind::kOther: return "clocks and others";
+        case FpKind::kMacro: return "macros";
         case FpKind::kNone: break;
     }
     return "";
@@ -190,6 +193,7 @@ const std::vector<FloorplanFormat>& floorplan_formats() {
     static const std::vector<FloorplanFormat> kFormats = {
         {"nextpnr", ".json", floorplan_nextpnr_is, floorplan_nextpnr_read},
         {"blit", ".floorplan", own_is, own_read},
+        {"DEF", ".def", floorplan_def_is, floorplan_def_read},
     };
     return kFormats;
 }
@@ -198,13 +202,13 @@ bool floorplan_file(std::string_view path, std::string_view text) {
     return std::ranges::any_of(floorplan_formats(), [&](const FloorplanFormat& f) { return path.ends_with(f.extension) && f.is(text); });
 }
 
-bool floorplan_read(std::string_view text, Floorplan* out, std::string* why) {
+bool floorplan_read(std::string_view text, Floorplan* out, std::string* why, const FloorplanBeside& beside) {
     for (const FloorplanFormat& f : floorplan_formats())
         if (f.is(text)) {
             *out = {};
-            return f.read(text, out, why);
+            return f.read(text, beside, out, why);
         }
-    *why = "not a placed design blit reads (nextpnr's --write FILE.json, or a .floorplan)";
+    *why = "not a placed design blit reads (nextpnr's --write FILE.json, a chip's DEF, or a .floorplan)";
     return false;
 }
 
@@ -288,7 +292,7 @@ FpWire floorplan_wire(std::string_view n) {
     return FpWire::kNot;
 }
 
-void floorplan_finish(Floorplan* plan, std::vector<std::pair<std::string, std::string>> modules, char sep) {
+void floorplan_finish(Floorplan* plan, std::vector<std::pair<std::string, std::string>> modules, char sep, const std::vector<std::string>* in) {
     Floorplan& p = *plan;
     // The modules, each after the one it is in (a path's parents made where they were not named).
     std::map<std::string, u32, std::less<>> known;
@@ -309,16 +313,18 @@ void floorplan_finish(Floorplan* plan, std::vector<std::pair<std::string, std::s
     for (auto& [path, type] : modules)
         if (!path.empty()) p.modules[module_of(module_of, path)].type = std::move(type);
     // Each cell's: the longest start of its name that is one.
-    std::map<std::string, u32, std::less<>> numbers[8];  // (as slots)
+    std::map<std::string, u32, std::less<>> numbers[kFpKinds];  // (as slots)
     for (size_t i = 0; i < p.cells.size(); ++i) {
         FpCell& c = p.cells[i];
         c.module = 0;
-        for (size_t cut = c.name.rfind(sep); cut != std::string::npos && cut > 0; cut = c.name.rfind(sep, cut - 1))
+        if (in && !(*in)[i].empty()) c.module = module_of(module_of, (*in)[i]);
+        for (size_t cut = c.name.rfind(sep); !in && cut != std::string::npos && cut > 0; cut = c.name.rfind(sep, cut - 1))
             if (const auto it = known.find(std::string_view(c.name).substr(0, cut)); it != known.end()) {
                 c.module = it->second;
                 break;
             }
-        for (u32 m = c.module;; m = p.modules[m].parent) {
+        p.ports += c.port;
+        for (u32 m = c.module; !c.port; m = p.modules[m].parent) {
             ++p.modules[m].cells;
             if (!m) break;
         }
@@ -339,6 +345,7 @@ void floorplan_finish(Floorplan* plan, std::vector<std::pair<std::string, std::s
 
 u32 floorplan_routing_tile(const Floorplan& p, u32 tile) {
     if (tile >= p.tiles.size()) return kFpNone;
+    if (p.own_routing) return tile;
     if (p.tiles[tile].owner != kFpNone) tile = p.tiles[tile].owner;
     // (Where some tiles are for routing alone, the rest have none of their own.)
     const FpTile& t = p.tiles[tile];
@@ -354,14 +361,16 @@ double floorplan_full(const Floorplan& p, u32 tile, FpShow what) {
     const u32 r = floorplan_routing_tile(p, tile);
     if (r == kFpNone) return 0;
     const FpTile& t = p.tiles[r];
-    const double across = p.most_across ? static_cast<double>(t.across) / p.most_across : 0, up = p.most_up ? static_cast<double>(t.up) / p.most_up : 0;
+    const u32 across_of = t.across_of ? t.across_of : p.most_across, up_of = t.up_of ? t.up_of : p.most_up;
+    double across = across_of ? static_cast<double>(t.across) / across_of : 0, up = up_of ? static_cast<double>(t.up) / up_of : 0;
+    if (t.over) across = std::max(across, 1 + static_cast<double>(t.over) / std::max(1u, across_of)), up = std::max(up, 1 + static_cast<double>(t.over) / std::max(1u, up_of));
     return what == FpShow::kAcross ? across : what == FpShow::kUp ? up : std::max(across, up);
 }
 
 std::vector<u32> floorplan_fullest(const Floorplan& p, FpShow what, size_t most) {
     std::vector<std::pair<double, u32>> by;
     for (u32 t = 0; t < p.tiles.size(); ++t)
-        if (p.tiles[t].across || p.tiles[t].up)
+        if (p.tiles[t].across || p.tiles[t].up || p.tiles[t].over)
             if (const double f = floorplan_full(p, t, what); f > 0) by.emplace_back(-f, t);
     std::ranges::sort(by);
     std::vector<u32> out;
@@ -376,7 +385,8 @@ u32 floorplan_group_of(const Floorplan& p, u32 module, u32 depth) {
 
 std::vector<FpGroup> floorplan_groups(const Floorplan& p, u32 depth) {
     std::vector<u32> n(p.modules.size());
-    for (const FpCell& c : p.cells) ++n[floorplan_group_of(p, c.module, depth)];
+    for (const FpCell& c : p.cells)
+        if (!c.port) ++n[floorplan_group_of(p, c.module, depth)];
     std::vector<FpGroup> out;
     for (u32 m = 0; m < n.size(); ++m)
         if (n[m]) out.push_back({m, n[m]});
@@ -394,7 +404,7 @@ u32 floorplan_depth(const Floorplan& p) {
 u32 floorplan_first_depth(const Floorplan& p) {
     const u32 deepest = floorplan_depth(p);
     for (u32 d = 1; d < deepest; ++d)
-        if (const std::vector<FpGroup> g = floorplan_groups(p, d); g.size() > 1 && g[0].cells * 4 < p.cells.size() * 3) return d;
+        if (const std::vector<FpGroup> g = floorplan_groups(p, d); g.size() > 1 && g[0].cells * 4 < floorplan_cells(p) * 3) return d;
     return std::max(deepest, 1u);
 }
 
@@ -415,6 +425,13 @@ std::vector<u32> floorplan_path(const Floorplan& p, const TimingPath& path, u32*
     take(path.to);
     if (missing) *missing = static_cast<u32>(lost.size());
     return out;
+}
+
+std::string floorplan_signal(const Floorplan& p, u32 cell) {
+    const FpCell& c = p.cells[cell];
+    if (c.near.empty()) return {};
+    const std::string& in = p.modules[c.module].path;
+    return in.empty() ? c.near : in + "." + c.near;
 }
 
 u32 floorplan_next(const Floorplan& p, u32 tile, int dx, int dy) {
@@ -458,7 +475,7 @@ std::string floorplan_cell_words(const Floorplan& p, u32 cell) {
     // (Its name as its module has it.)
     std::string name = !m.path.empty() && c.name.size() > m.path.size() + 1 ? c.name.substr(m.path.size() + 1) : c.name;
     if (name.size() > 44) name = name.substr(0, 26) + "\xE2\x80\xA6" + name.substr(name.size() - 15);
-    std::string out = name + " \xC2\xB7 " + (m.path.empty() ? std::string("top") : m.path) + (m.path.empty() || m.type.empty() ? "" : " (" + m.type + ")");
+    std::string out = name + " \xC2\xB7 " + (m.path.empty() ? std::string("top") : m.path) + (m.path.empty() || m.type.empty() ? "" : " (" + m.type + ")") + (c.guessed ? " (by what it feeds)" : "");
     if (!c.file.empty()) out += " \xC2\xB7 " + std::string(path_base(c.file)) + ":" + std::to_string(c.line) + (c.near.empty() ? "" : " (its signal " + c.near + ")");
     else if (!c.near.empty()) out += " \xC2\xB7 its signal " + c.near;
     out += " \xC2\xB7 " + c.type + " \xC2\xB7 " + place_words(p, c.tile) + (c.bel.empty() ? "" : " " + c.bel);
@@ -474,11 +491,13 @@ std::string floorplan_tile_words(const Floorplan& p, u32 tile, FpShow what) {
         out += " \xC2\xB7 " + std::to_string(n) + (p.most_known ? " of " : " wires, the most is ") + std::to_string(most) + (p.most_known ? " wires" : "") + " " + way;
         if (most) out += " (" + std::to_string(static_cast<int>(std::lround(100.0 * n / most))) + "%)";
     };
-    if (what != FpShow::kUp) say(t.across, p.most_across, "across");
-    if (what != FpShow::kAcross) say(t.up, p.most_up, "up and down");
+    if (what != FpShow::kUp) say(t.across, t.across_of ? t.across_of : p.most_across, "across");
+    if (what != FpShow::kAcross) say(t.up, t.up_of ? t.up_of : p.most_up, "up and down");
+    if (t.over) out += " \xC2\xB7 " + std::to_string(t.over) + (t.over == 1 ? " wire" : " wires") + " more than there is room for";
     // (Whose cells are there: what to move or make smaller.)
     std::map<u32, u32> of;
-    for (const u32 c : p.tiles[tile].cells) ++of[p.cells[c].module];
+    for (const u32 c : p.tiles[tile].cells)
+        if (!p.cells[c].port) ++of[p.cells[c].module];
     for (const auto& [m, n] : of) out += " \xC2\xB7 " + (p.modules[m].path.empty() ? std::string("top") : p.modules[m].path) + " " + std::to_string(n) + (n == 1 ? " cell" : " cells");
     return out;
 }

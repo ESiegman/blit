@@ -44,6 +44,7 @@
 #include "flash.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
+#include "asicflow.hpp"
 #include "fpgaresults.hpp"
 #include "grid.hpp"
 #include "keymods.hpp"
@@ -1073,6 +1074,7 @@ void Builds::build_first_now(const std::string& what, std::function<void()> go, 
     if (!t) return go();
     const BuildTask b = *t;
     if (!b.missing.empty()) return not_begun(b.missing + ": " + what + " did not start", 1);  // (its SDK is not there)
+    if (!host_.trusted_for(u.root, b)) return not_begun("Not trusted to run " + b.name + ": " + what + " did not start");
     // (F5 on a CMake project that names no build type: built as Debug, so
     // that the program has its debug information and its breakpoints are
     // met; a build type the project's cache or the Build tab names is kept.)
@@ -2261,7 +2263,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
             host_.run_over(o);
         }
         // (An FPGA build, said or seen: its reports read, appfpgaresults.cpp.)
-        if (!r->key.empty() && !r->stopped && (r->kind == "synthesis" || (r->kind.empty() && (!fpga_tool(r->cmd).empty() || r->timing))))
+        if (!r->key.empty() && !r->stopped && (r->kind == "synthesis" || (r->kind.empty() && (!fpga_tool(r->cmd).empty() || !asic_flow_tool(r->cmd).empty() || r->timing))))
             host_.fpga_ended(doc, r->key, r->name, r->dir, r->started_at, r->errors, r->warnings);
         host_.gpu_run_ended(doc, r->dir, r->cmd, status, r->stopped, r->started_at);
         if (!r->stopped && ended_words(status).starts_with("crashed")) host_.run_crashed(r->cmd, r->dir, ended_words(status).substr(9), r->started_at);
@@ -2335,6 +2337,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
 void Builds::build_forget(u64 doc) {
     State& u = *s_;
     if (State::Run* r = u.run_of(doc); r && r->running) {
+        host_.run_closed(doc);
         host_.flash_ended(doc, false, r->kind);
         host_.board_run_ended(doc, false);
         r->running = false;

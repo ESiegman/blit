@@ -82,23 +82,23 @@ DOMAINS = {
     # (and git's hunks in them), the frame and its painters, the look, text
     # as cells, the rasterizer, the file tree, the folders watched and
     # trusted, the programs driven, what scripts add to the window.
-    "ui": """doc githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
-        notify wake trust hwgate loginpath engine watch pathwatch pathmap shell raster scriptitems editorconfig perfhud framepace
-        viridis seqtrace timebus refslot diagrampage flowpage keyshow splittree layouthistory""",
+    "ui": """doc celloutput githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
+        notify wake livelook trust hwgate loginpath engine watch pathwatch pathmap shell raster scriptitems editorconfig perfhud framepace
+        viridis seqtrace timebus refslot diagrampage graphfold flowpage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,
     # a remote file too large to fetch, charts and diagrams, Markdown and
     # HTML as they are drawn, numbers compared, a regular expression tried.
-    "data": """httpask tcpclient tlsline sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw treemapdraw pdfpassage statemachine flowchart sequence gantt pie mindmap classdiagram
+    "data": """httpask tcpclient tlsline sql sqltext sqldb sqldb_sqlite sqldb_postgres xmltree chart diagram diagramtab diagramsave pngwrite sysblocks sysblocksdraw queuemodel queuesim queuepage queuemeasure treemapdraw pdfpassage statemachine flowchart sequence gantt pie mindmap classdiagram
         diagramlang diagramsay c4 d2 d2parse plantuml plantumlsequence plantumlgraph plantumlactivity plantumlplan
-        markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage fft audiofile audioview picturestore arraycmp arrayformats regextest regexengines regexpcre2 inspect noteresultdraw remotetable viewtext selpipe pipechain pipereads pipepage aligntext colourvalue symbolnames numbercol numformat valuedecode datagen filterquant filterread filterwrite mdtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages
+        markdown mdparse mathdraw htmldoc matfile datafile arraystore arraytable chunkadvice chunkcodec hdfstore netcdf zarrstore texdata gfxcapture gfxxml gfxframe gfxpicture gfxpage fft audiofile audioview picturestore arraycmp arrayformats regextest regexengines regexpcre2 inspect noteresultdraw remotetable viewtext selpipe pipechain pipereads pipepage aligntext threadcalls colourvalue symbolnames numbercol numformat valuedecode datagen filterquant filterread filterwrite mdtable matrixedit tableedit numbuf numplot msgtree msgcbor msgpack msgproto protofile ksyexpr ksyfile ksyread appmessages
         protowire calcpage calcparts calcsyntax units""",
     # Traces read and indexed: Perfetto's, rocprof's, SystemView's, CSV.
-    "traces": "tracecalls traceindex rgpfile sqtt tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
+    "traces": "gpuuse gpuplace gpucopies tracecalls gpulinks traceindex queuetrace rgpfile sqtt tracereaders traceperfetto tracecsv tracerocpd tracensys nsysexport traceotf2 ranklinks traceview traceprofile traceuftrace tracefxt tracecpu tracecpufiles sysview systrace itrace itraceetm itraceinsn itracelist itracemtb itraceriscv itraceunit itracewalk",
     # The build: what the folder builds and runs (run.json, tasks.json,
     # other tools' files, the SDKs, a project's environment), the simulator
     # a task runs.
-    "build": "artifactsync jsproject compiledb build taskfiles taskplan taskwatch servicewait cleanenv cargo bazel spack buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
+    "build": "artifactsync jsproject compiledb build taskfiles taskplan taskwatch servicewait cleanenv cargo hdlbuild bazel spack buildkeep buildlist buildsdk buildzephyr sdkfind zephyrproj boardfind cmakeproj ninjalog ninjaprogress vscode projenv simrun tclread",
     # The board as blit reaches it: its probes, flash tools, serial ports,
     # RTT, SVD and core registers, CMSIS packs, the agent's pumps and
     # loopback sockets.
@@ -114,15 +114,15 @@ DOMAINS = {
         objcode coroframe vtables excost cxxobject appcxxlayout
         bincompare binabi binabigail binabicc binabicommit binabitab bincontents binchecks binparts fwtree
         checksum storedcheck partslist partspackages partsexport appbinary appbinabi appbinsize""",
-    "fpga": """hdllint axicompose appaxicompose vivadoproj hdlblocks hdlexpr hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
+    "fpga": """hdllint axicompose appaxicompose vivadoproj hdlblocks hdlexpr hdlgen hdlgenamaranth hdlgenspinal hdlgenveryl hdlindex hdlnet hdlpkg hdltokens hdlyosys vhdlindex
         checkpointdesign simcheckpoint vcdsplice appcheckpoint
         rtlcheck rtlmodel rtlverilog rtlvhdl vendornet vendornetedif vendornetverilog netview appnetlist
         svpre simprobe simprobevhdl simstop simbuild simdrive simdap appsimdebug wavefollow
-        netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal eqycheck fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr filelist srcplan srcgraph conread constraints pins report fpgapareto
+        netlist regrtl bitlogic rtleval regagree regagreertl regagreefw cosim schematic blockdesign formal eqycheck fsm rtlfuzz timingpaths floorplan floorplandraw floorplannextpnr floorplandef asicflow asiclibrelane asicorfs filelist srcplan srcgraph conread constraints pins report fpgapareto
         fpgaresults fpgahistory fpgatrenddraw poweractivity saif moduleuse moduleusetext moduleuseyosys hls hlsschedule hlsschedvitis hlsschedbambu hlsschedguess hlsscheddraw ila trigseq trigsamples trigwrite tclsession cdc cdcsource cdcwaive rtlwidth bitslice bitsliceverilog bitslicevhdl vivadomsgs simprof svchecks svconfig svcov svcovreport covdb covlines svlog svmatrix svregress svtrigger
-        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow coretrace irqlatency wavedump waveline wavemodel wavescript wavetabs
-        wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlnet apphdlpkg apphdlvhdl apphdlwave
-        appfloorplan appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause apppoweract appfuzz apphls appila apptrig appcustominsn appinsnparts appirqlatency appdesigngraph appbusregs appregagree appcosim appwavescript applintwaive appreport
+        svuvm svxtrace lintwaive wavecapture wavecompare wavedecode wavedrom timingcheck timinglog waveflow queuewaves coretrace irqlatency wavedump waveline wavemodel wavescript wavetabs
+        wavetile waveview wavevirtual apphdl apphdlbits apphdlcdc apphdlcheck apphdlgen apphdlnet apphdlpkg apphdlvhdl apphdlwave
+        appfloorplan appasicflow appfpgagen appfpgamsg appfpgakeep appfpgaresults appfpgause apppoweract appfuzz apphls appila apptrig appcustominsn appinsnparts appirqlatency appdesigngraph appbusregs appregagree appcosim appwavescript applintwaive appreport
         appschematic appsim appsv appsvcov appsvmatrix appsvtab apptcl apptiming appblocks
         tbgen tbreplay apptestbench""",
     # Other machines: their files, a shared session, the files a later blit
@@ -134,15 +134,18 @@ DOMAINS = {
     # stream, the shell's integration.
     "terminal": "termtabs termblocks termkey shellint streamtab serialtab linktab appterm.hpp appterms appkept",
     "embedded": """provlog packet packetlink packetrun bustiming apppackets appbustiming clockcalc appclocks pinouts apppinouts can cankcd canbits canreplay j1939 ble blehelper cbor smp smpsession flashwear flashwearlfs flashwearesp flashweardraw appdeviceupdate appflashwear appflashdump dumpplace usbdesc espparts ulp mcuboot secboot trustzone irqshare
-        energy powertrace powerlife apppower memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad kicadpcb kicadlink boardsketch signalchain fwpins spice wokwi fwlibs appactions appble appcan appcanreplay appemb appesp
+        energy powertrace powerlife apppower memmap memmapdraw memmapld flashlayout flashparts flashfind regionuse handoff handoffxsa handofflitex softcore softproj psinit apphandoff lfs fsimage kicad kicadpcb kicadlink boardsketch boardshapes signalchain fwpins spice wokwi fwlibs appactions appble appcan appcanreplay appemb appesp
         appfirmware appflash appflashlayout appfsimage appfwimage appfwlibs appioc appirqshare appitrace appkconfig appkicad appkicadprobe
         devicetree dtpins dtpinrules dtfind dtschematic dtview appdevicetree applfs appmcuboot appmemmap apppacks apppins apppio appppk2 appprobe appbram appchip appregs apprtos apprtt appscpi apposcilloscope apprails appsecboot appserial appspice appsysview apptrustzone appulp appusbdesc appdevices appfarm apphwscripts appwokwi appcapture simboard simmodels simscript boardrun boardsim simlink simrenode simqemu appboardsim
-        hwlayer hostlogic boardcalls calllink gdbpacket probemem probeserver apphostlogic
+        hwlayer hostlogic boardcalls calllink gdbpacket probemem probeserver apphostlogic gdblink gdbtarget simcompare simcomparerun appsimcompare
         appprov appstreamhealth""",
-    "debug": """valgrind precision precisionherbgrind precisionverrou precisionview stepcheck langdebug debugtext coredumps debugformat heapdraw heapfile heapmap heaptarget debugger vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields bundle bundleclean bundledap bundlemake stoprecord stopjson
+    "debug": """valgrind precision precisionherbgrind precisionverrou precisionview stepcheck langdebug debugtext coredumps debugformat heapdraw heapfile heapmap heaptarget gpumemory debugger vecregs logpoints lockorder dap crash hungstacks heaptrace bitfields bundle bundleclean bundledap bundlemake stoprecord stopjson
         mpilaunch mpioutput mpiwait mpiwaitdraw mpivalues appmpi appmpimap appmpivalues
         appbundle appdebug appdebugdata appprecision appstepcheck appdebugview appcrash appblitcrash appheapmap appheaptrace appstack appqemu applibfuzz libfuzz
         appbitfields""",
+    # Formal specifications (Quint, TLA+, Alloy): an adapter for each checker,
+    # their one report, the runs that break a property as steps and drawn.
+    "specs": "spec specquint spectla specalloy specview appspec",
     # Compilers' IRs and syntax trees: what every one's view is made of, an
     # adapter for each (irllvm, irmlir, irgimple, irrtl, irclangast,
     # irgcctree), the names in them gone to, their functions drawn, and the IR
@@ -151,32 +154,32 @@ DOMAINS = {
     "ir": """ir lineplaces ircompilers irllvm irmlir irgimple irrtl irclangast irgcctree syntaxtree irgraph loopreport appir appirgraph
         irpasses irpassesllvm irpassesmlir irpassesgcc apppasses
         cxxexpand cxxexpandclang cxxexpandgcc cxxshape conceptfail appexpand appconcept""",
-    "gpu": """shaderlang shaderinputs shadermake shaderbox shaderrun appshader gpucheck gpudebug gpucode gpuamd gpumetal gpunvidia gpuspirv gpukit gpusample gpuwaves hipify isa asm asmtab compute ncureport ncusource memchart triton slurm appgpu appgpucheck
-        appgpukit appisa apptriton appasm appmca appmachine appslurm appvalidusage""",
-    "perf": """profnames countergroups cpuroof cpuroofbench memplace importtime coz pgo profread proton pyrun topdown tfevents rapl omniprobe gpurace gpuracerun gpuracescab benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
+    "gpu": """shaderlang shaderinputs shadermake shaderbox shaderrun appshader gpucheck gpudebug gpucode gpugraph gpugraphdot gfxcommands gpuflow gpuamd gpuamdflow gpumetal gpunvidia gpunvidiaflow gpuspirv gpukit bankpattern gpusample gpuwaves hipify isa asm asmtab compute ncureport ncusource memchart triton slurm appgpu appgpucheck
+        appgpukit appisa appkernelcheck apptriton appasm appmca appmachine appslurm appvalidusage""",
+    "perf": """profnames proflanes countergroups cpuroof cpuroofbench memplace importtime coz pgo profread proton pyrun topdown tfevents rapl omniprobe gpurace gpuracerun gpuracescab benchres slowbuild cmdbench cmdbenchrun appcmdbench appcoz apppgo
         appprofile apptrace appsystrace appomniprobe appgpurace appbenchres appslowbuild""",
     "python": """pydeps pyasync pyenvcheck typecheck pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyenv apppyimports apppython apppytools appcython appvariant""",
-    "notebook": "notebook nbview kernel kerneltable appnotebook",
+    "notebook": "notebook nbview kernel shellkernel kerneltable appnotebook",
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
     "tests": "tests testtally cargotests bazeltests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
-    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff gittree workset todos secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync
+    "git": """git changepick conflictread patchedit jj vcs gitrun gitabsorb rangediff sourcestate gitpanel patchfiles syntaxdiff hexdiff gittree workset todos decisions secretscan redact vulnscan archmodel archcycles archrules archnames archlive archpages callorder configsync refactorsteps refactorcount
         appgit appgithunk appgitmore appgitabsorb apprangediff apphexdiff appsyntaxdiff appworkset apphistory apptodos appsecrets
-        appvulns apparch apparchrules appcallorder appconfigsync""",
+        appvulns apparch apparchrules appcallorder appconfigsync apprefactorsteps""",
     "forge": "forgeread giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
-        apppdf appnotelive""",
+        apppdf appnotelive appnoterun""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "cardschedule notecards codenotes notecells notefiles notefolders noteembed notehealth noteresult noteresultread notelinks notelists notelive notemd noteplan noterefile notesall notesdb noteshere notesindex noterepeat notetasks notetemplate reqtrace appnotes appnotefolders appnotehealth appcodenotes appnotelinks appnotemove appnoteplan appnoteshere appnoteresults appnotetasks appreqtrace",
+    "notes": "kanban cardschedule notecards codenotes notecells notefiles notefolders noteembed notehealth noteresult noteresultread notelinks notelists notelive notemd noteoutput noteplan noteprops notequery notequeryrun noterefile notesall notesdb noteshere notesindex noterepeat notetasks notetemplate reqtrace appnotes appnotefolders appnotehealth appcodenotes appnotelinks appnotemove appnoteplan appnoteprops appnotequeries appnoteshere appnoteresults appnotetasks appkanban appreqtrace",
     # A document (Markdown, a note) written: its citations, pictures put into
     # it, its pages as a PDF; every kind of documentation searched at once.
-    "pages": """bibtex citations picturelink docpdf docsearch docsources pdfwrite appdocsearch appexport appnotecards apphighlight
+    "pages": """bibtex notesaid jupyterspecs citations picturelink docpdf docsearch docsources pdfwrite appdocsearch appexport appnotecards apphighlight
         apppicturelink""",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a packet capture, a folder's disk use) and the features that open them.
     "views": """foldercmp diskuse appdiskuse tabletabs imagetabs pdftabs appaudio appgraphics apparraycmp appjson appsql appimage apptable
-        appcompare appdiagramview appdiagramrun appsyscanvas pcapfields pcapfile pcapfilter pcapstream pcaptabs apppcap""",
+        appcompare appdiagramview appdiagramrun appsyscanvas appqueues pcapfields pcapfile pcapfilter pcapstream pcaptabs apppcap""",
     # Network requests written as text (.http files), and their answers.
     "requests": "nettext wsframe nettalk appnetpad",
     # New projects (their kinds and libraries) and what a feature needs
@@ -186,13 +189,13 @@ DOMAINS = {
     # definitions, the code made of them, and what an entry expands to.
     # Code checked against rules: MISRA C, CERT C and C++, and rule files of
     # the project's own (semgrep's, ast-grep's), and what it waives.
-    "rules": "misra appmisra rulecheck rulewaive certrules apprulecheck",
+    "rules": "misra appmisra rulecheck rulewaive certrules apprulecheck appcontracts",
     "compilers": "compdefs compdefs_tablegen compdefs_gccmd compdefsask appcompdefs",
     # The Build tab and the runs of tasks (builds.cpp), and C and C++'s,
     # CMake's and the compilers' features.
-    "runs": "builds appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appcpp appruns appspeed appcounters",
+    "runs": "builds appartifacts appcmake appbazel appspack appcxxtools appcxxmodules appclang appcpp appruns appspeed appdatalayout appcounters",
     "scripts": "luavalues luabuffer luapack scripthooks scriptstore folderopts panelplots luadebug scripttrace appplugin appplugins linecache luamarks scriptdoc appscriptdocs appscriptmarks appscriptdebug",
-    "lsp": "refactorplan headermove signatures signatureedit cacheshare apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
+    "lsp": "refactorplan headermove signatures signatureedit cacheshare contracts contractparts contractread contractcheck contractexpr codetokens layoutplan layoutread layoutedit apprefactor appsigsync applsp appsnippet snippet postfix appspell spell appnumber appdoccomment docstub appencoding appexits symbolfilter usekind",
     # The editor's own tools, beside App's core: the studio frame, Vim's
     # and the find box's sides, the command menu, the folder as text,
     # what blit says of itself, the editorconfig, text transformed.
@@ -210,15 +213,15 @@ DOMAINS = {
 # rests on; "ui" and "iface" are under them all.
 LOGIC_USES = {
     "data": "", "git": "", "ir": "git", "traces": "data", "build": "", "devices": "data build", "binary": "data devices ir", "embedded": "data build devices",
-    "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "data git build devices gpu python",
+    "compilers": "", "rules": "", "gpu": "data build ir", "perf": "data build gpu", "python": "", "debug": "data git build devices gpu python traces", "specs": "data debug",
     "requests": "data binary debug", "notebook": "data build", "matlab": "data", "tests": "git build", "fpga": "data build tests devices git",
     "remote": "devices fpga", "terminal": "traces build devices matlab remote git", "forge": "data", "docs": "", "notes": "data git embedded tests fpga",
-    "pages": "data docs notes", "views": "data gpu", "setup": "matlab embedded fpga", "runs": "build devices fpga terminal",
-    "lsp": "binary", "scripts": "data build tests setup lsp debug", "editor": "terminal",
+    "pages": "data docs notes notebook", "views": "data gpu", "setup": "matlab embedded fpga", "runs": "build devices fpga terminal",
+    "lsp": "data binary", "scripts": "data build tests setup lsp debug", "editor": "terminal",
 }
 FEATURE_USES = {
     "data": "", "ir": "", "traces": "", "build": "", "devices": "", "terminal": "", "python": "", "binary": "",
-    "requests": "", "embedded": "python binary", "views": "python", "fpga": "embedded", "debug": "python embedded views", "perf": "python", "matlab": "",
+    "requests": "", "embedded": "python binary", "views": "python", "fpga": "embedded", "debug": "python embedded views", "specs": "", "perf": "python", "matlab": "",
     "notebook": "python matlab", "tests": "python fpga matlab", "forge": "", "git": "forge",
     "notes": "", "docs": "python notebook git notes", "pages": "docs notes", "remote": "views", "setup": "python", "runs": "tests perf",
     "compilers": "", "rules": "", "gpu": "runs", "lsp": "python embedded fpga notebook docs remote runs gpu", "editor": "python lsp",

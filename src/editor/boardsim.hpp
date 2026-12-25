@@ -30,6 +30,7 @@ struct SimSetup {
     bool wide = false;         // it is a 64-bit one
     std::vector<std::pair<u64, u64>> loaded;  // where its segments go: address, size
     std::string machine;       // QEMU's, as the script says it ("": the board's)
+    std::string platform;      // Renode's own description of the board (a .repl), or a script that makes it and loads the program (a .resc), in place of the devicetree's
     std::string dir;           // a folder of the run's own
     const std::atomic<bool>* stop = nullptr;
 };
@@ -49,6 +50,10 @@ public:
     // The board run, to `until` at the most (ns); it may stop sooner, with what was said meanwhile.
     virtual bool run(u64 until, SimHeard* heard, std::string* why) = 0;
     virtual u64 now() const = 0;
+    // From here on a gdb server of the simulator's runs the board, at this
+    // port of this machine's: called once it is started, in place of run().
+    virtual bool serve_gdb(u16 port, std::string* why) = 0;
+    virtual bool alive() const = 0;
     virtual std::string title() const = 0;  // "Renode 1.17.1"
 };
 std::unique_ptr<BoardDriver> sim_renode();
@@ -61,6 +66,16 @@ struct SimKind {
     const char* from;  // where it is to be had
 };
 const std::vector<SimKind>& sim_kinds();
+bool sim_installed(const std::string& program);  // on the PATH
+
+// A run's own folder, taken away after it.
+struct SimFolder {
+    std::string path;  // ("": none could be made)
+    SimFolder();
+    SimFolder(const SimFolder&) = delete;
+    SimFolder& operator=(const SimFolder&) = delete;
+    ~SimFolder();
+};
 
 // The simulators' own words, made and read apart from any socket.
 

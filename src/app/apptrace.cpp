@@ -23,10 +23,14 @@
 #include "appprofile.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "gpulinks.hpp"
 #include "look.hpp"
 #include "mainqueue.hpp"
 #include "strutil.hpp"
 #include "gitpanel.hpp"
+#include "diagramtab.hpp"
+#include "gpucopies.hpp"
+#include "gpumemory.hpp"
 #include "uipaint.hpp"
 #include "profile.hpp"
 #include "remote.hpp"
@@ -88,17 +92,67 @@ void trace_tones(const Theme& t, float out[8][4]) {
 
 }  // namespace
 
-// "Show the trace's GPU memory": the trace in front's (else the last
-// opened's) memory allocations, its peaks and what was never freed.
-void ProfileFeature::trace_memory() {
-    const TraceTab* t = docs_.front_doc() && docs_.front_doc()->trace ? docs_.front_doc()->trace.get() : nullptr;
-    if (!t)
-        layout_.each_tab([&](Doc& d, bool) {
-            if (d.trace && !d.trace->v.about.memory.empty()) t = d.trace.get();
+PerfAccess::TraceSeen ProfileFeature::trace_seen(u64 tab) {
+    const Doc* d = tab ? docs_.find_doc(tab) : docs_.front_doc();
+    if (!tab && (!d || !d->trace || !d->trace->v.ix))
+        layout_.each_tab([&](Doc& other, bool) {
+            const auto says = [](const Doc* x) { return x && x->trace && x->trace->v.ix && (!x->trace->v.about.use->events.empty() || !x->trace->v.about.use->copies.empty()); };
+            if (says(&other)) d = &other;
         });
-    if (!t) return status_.notify("No trace open: open rocprofv3's CSV output (run with --memory-allocation-trace --output-format csv)", 1);
-    if (t->v.about.memory.empty()) return status_.notify("This trace has no memory allocations: record it with rocprofv3 --memory-allocation-trace --output-format csv", 1);
-    panels_.open_page("GPU memory: " + leaf(t->v.path), t->v.about.memory);
+    if (!d || !d->trace || !d->trace->v.ix) return {};
+    const TraceView& v = d->trace->v;
+    return {d->id, leaf(v.path), v.ix, v.about.use, v.cursor};
+}
+
+void ProfileFeature::trace_cursor_to(u64 tab, double ns) {
+    Doc* const d = docs_.find_doc(tab);
+    if (!d || !d->trace || !d->trace->v.ix) return;
+    d->trace->v.go_time(ns);
+    ++d->trace->gen;
+    status_.redraw();
+}
+
+// "Show the trace's GPU memory": the trace in front's (else the last
+// opened's) allocations over time, plotted, with what was never freed
+// (gpumemory.hpp).
+void ProfileFeature::trace_memory() {
+    const PerfAccess::TraceSeen t = trace_seen(0);
+    if (!t.tab) return status_.notify("No trace open that says what a GPU's memory was used for: open rocprofv3's (--memory-allocation-trace), Nsight Systems' (--cuda-memory-usage=true) or PyTorch's (profile_memory=True)", 1);
+    if (t.use->events.empty()) return status_.notify("This trace has no memory allocations: rocprofv3 --memory-allocation-trace, nsys profile --cuda-memory-usage=true and PyTorch's profile_memory=True record them", 1);
+    tasks_.job([this, t](std::stop_token) -> std::function<void()> {
+        auto page = std::make_shared<DiagramPage>(gpu_memory_page(*t.ix, *t.use, gpu_memory(*t.ix, *t.use), t.name));
+        return [this, page] { panels_.open_diagram(std::move(*page)); };
+    });
+}
+
+// "Show the trace's copies that could overlap with work": where they are
+// asked for, what could be saved the most first, each one gone to in the
+// trace, or all of them as a page (gpucopies.hpp).
+void ProfileFeature::trace_copies() {
+    const PerfAccess::TraceSeen t = trace_seen(0);
+    if (!t.tab) return status_.notify("No trace open that has copies between a GPU and the host", 1);
+    if (t.use->copies.empty()) return status_.notify("This trace has no copies between a GPU and the host: rocprofv3 --memory-copy-trace, nsys profile --trace=cuda and PyTorch's profiler record them", 1);
+    tasks_.job([this, t](std::stop_token) -> std::function<void()> {
+        auto r = std::make_shared<const CopyReport>(gpu_copies(*t.ix, *t.use));
+        return [this, t, r] {
+            const auto page = [this, t, r] {
+                if (!panels_.view_open(&copies_doc_, "GPU copies")) return;
+                DiagramText p = diagram_tables(gpu_copies_page(*t.use, *r, t.name));
+                panels_.view_fill(copies_doc_, std::move(p.text), std::move(p.off), std::move(p.style), 0, 0);
+            };
+            if (r->groups.empty()) return page();
+            u64 saved = 0;
+            for (const CopyDevice& d : r->devices) saved += d.saved;
+            std::vector<std::string> items{"All of them, why, and what to do: up to " + gpu_time(saved)};
+            for (const CopyGroup& g : r->groups) items.push_back(copy_group_words(*t.use, g) + "  \xC2\xB7  " + copy_why(g.why));
+            status_.choose("Copies that could overlap with work (Enter goes to the longest)", std::move(items), [this, t, r, page](int at) {
+                if (at < 0) return;
+                if (at == 0) return page();
+                const i64 span = r->groups[static_cast<size_t>(at) - 1].longest;
+                if (span < 0 || !trace_span_go(t.tab, static_cast<u32>(span))) status_.notify("The trace's tab is closed", 1);
+            });
+        };
+    });
 }
 
 // "Show where the GPU's waves waited": an AMD profile's, the trace in front's
@@ -111,6 +165,25 @@ void ProfileFeature::trace_waits() {
         });
     if (!t || t->v.about.waits.empty()) return status_.notify("No AMD GPU profile is open: open an .rgp file, or a RenderDoc capture that has one", 1);
     panels_.open_page("GPU waits: " + leaf(t->v.path), t->v.about.waits);
+}
+
+// "Show what the trace's GPUs sent each other": who sent whom how much, over
+// which link (gpulinks.hpp), of the trace in front, else the last opened.
+void ProfileFeature::trace_traffic() {
+    const Doc* on = docs_.front_doc() && docs_.front_doc()->trace ? docs_.front_doc() : nullptr;
+    if (!on)
+        layout_.each_tab([&](Doc& d, bool) {
+            if (d.trace && d.trace->v.about.traffic) on = &d;
+        });
+    if (!on) return status_.notify("No trace open: open one of a program on several GPUs (Nsight Systems, rocprofv3, rocprof-sys)", 1);
+    const TraceView& v = on->trace->v;
+    if (!v.ix) return status_.notify(on->trace->loading ? "The trace is still being read" : "Cannot read " + leaf(v.path) + ": " + on->trace->why, 1);
+    if (!v.about.traffic) return status_.notify("This trace has no copy from one GPU to another", 1);
+    double a = 0, b = static_cast<double>(v.ix->length());
+    v.range(&a, &b);
+    tasks_.job([this, ix = v.ix, traffic = v.about.traffic, tab = on->id, name = leaf(v.path), a, b](std::stop_token) -> std::function<void()> {
+        return [this, page = gpu_traffic_page(*ix, *traffic, tab, name, a, b)]() mutable { panels_.open_diagram(std::move(page)); };
+    });
 }
 
 void ProfileFeature::trace_pick() {
@@ -583,6 +656,14 @@ bool ProfileFeature::trace_wheel(const SDL_MouseWheelEvent& w) {
     }
     ++t.gen;
     status_.redraw();
+    return true;
+}
+
+bool ProfileFeature::trace_opened(const Doc& d, TraceOpen* out) {
+    if (!d.trace || d.trace->loading || !d.trace->v.ix || !d.trace->v.about.unit.empty()) return false;
+    const TraceView& v = d.trace->v;
+    out->path = v.path, out->ix = v.ix, out->t0 = 0, out->t1 = static_cast<double>(v.ix->length());
+    (void)v.range(&out->t0, &out->t1);
     return true;
 }
 

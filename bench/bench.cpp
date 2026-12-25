@@ -30,6 +30,7 @@
 #include "noteshere.hpp"
 #include "notesdb.hpp"
 #include "notesindex.hpp"
+#include "notequeryrun.hpp"
 #include "scan.hpp"
 #include "syntax.hpp"
 #if !defined(_WIN32)
@@ -956,7 +957,7 @@ int tree(const char* dir, int argc, char** words) {
 // folder, with what notes have in them, in DIR/notes, made once and used
 // again; the index made from nothing, looked through with nothing changed,
 // a note written by another program and by blit until a search finds what
-// is new in it, searches, and links between notes.
+// is new in it, searches, queries in a note, and links between notes.
 int notes(const char* top, int n) {
     namespace fs = std::filesystem;
     const std::string dir = std::string(top) + "/notes", cache = std::string(top) + "/notes-cache", db = notes_db_path(cache, dir);
@@ -976,7 +977,7 @@ int notes(const char* top, int n) {
             bytes += size;
             continue;
         }
-        std::string t = "---\ntags: [topic/" + std::to_string(k / 100) + "]\naliases: [" + word() + " " + word() + "]\ndate: 2026-12-18\n---\n# " + word() + "\n\n";
+        std::string t = "---\ntags: [topic/" + std::to_string(k / 100) + "]\naliases: [" + word() + " " + word() + "]\ndate: 2026-12-18\nstatus: " + std::string(k % 3 ? "to read" : "done") + "\nrating: " + std::to_string(k % 5 + 1) + "\nyear: " + std::to_string(1960 + k % 60) + "\n---\n# " + word() + "\n\n";
         for (int p = 0; p < 8; ++p) {
             for (int w = 0; w < 45; ++w) t += word() + (w % 12 == 11 ? "\n" : " ");
             t += "[[note " + std::to_string(rnd() % static_cast<u64>(n)) + "]] #" + word() + " and $x_" + std::to_string(p) + "^2$.\n\n";
@@ -1053,6 +1054,29 @@ int notes(const char* top, int n) {
         }
         emit(dir.c_str(), ("notes_find_ms " + name).c_str(), "ms", best);
         emit(dir.c_str(), ("notes_find_lines " + name).c_str(), "count", static_cast<double>(lines));
+    }
+    // Queries in a note, asked and written out as it shows them.
+    for (const auto& [name, block] : {std::pair("all, by rating", "notes:\nwhere: rating >= 4 and status != done\nsort: rating down, year\nshow: rating, year, status\n"),
+                                      std::pair("tag and changed", "notes: tag:topic/7\nwhere: changed > 2020-01-01\nshow: changed\n"),
+                                      std::pair("tasks due, by note", "tasks:\nwhere: due <= 2026-06-30 and rating > 2\ngroup: note\n"), std::pair("by tags", "notes:\nwhere: tags = topic and year < 2000\ngroup: year\n")}) {
+        double best = 1e30;
+        for (int k = 0; k < 5; ++k) {
+            std::mutex mu;
+            std::condition_variable cv;
+            bool done = false;
+            t0 = now_ns();
+            ix.query([&](NotesAll* all) {
+                const std::string md = note_query_markdown(note_query_ask(all, {block, "a.md", nullptr, "2026-06-01"}), block, dir, "2026-06-01", true);
+                std::lock_guard lock(mu);
+                done = md.contains("The first 200 of") || md.contains(" notes\n");
+                if (!done) std::fprintf(stderr, "%s: %s\n", name, md.substr(0, 300).c_str()), done = true;
+                cv.notify_all();
+            });
+            std::unique_lock lock(mu);
+            cv.wait(lock, [&] { return done; });
+            best = std::min(best, ms_since(t0));
+        }
+        emit(dir.c_str(), ("notes_query_ms " + std::string(name)).c_str(), "ms", best);
     }
     // Links between them: the names read, one completed, what links to a
     // note and what only names it, and what a rename finds to change.

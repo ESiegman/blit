@@ -97,6 +97,10 @@ public:
     void trace_pick();
     void trace_open(const std::string& path);
     void trace_memory();
+    void trace_copies();  // "Show the trace's copies that could overlap with work"
+    u64 copies_doc_ = 0;  // (its page)
+    PerfAccess::TraceSeen trace_seen(u64 tab);
+    void trace_cursor_to(u64 tab, double ns);
     // "Show the trace's calls between modules…" (tracecalls.hpp): of the
     // range chosen in the trace in front, or the window it shows, the
     // modules asked for, then a diagram tab. And an arrow of it followed:
@@ -104,6 +108,7 @@ public:
     void trace_calls_pick();
     bool trace_span_go(u64 tab, u32 span);
     void trace_waits();  // "Show where the GPU's waves waited"
+    void trace_traffic();  // "Show what the trace's GPUs sent each other": of the range chosen in it, else of all of it
     bool trace_loading() const;
     void trace_layout(FrameDesc& fd);
     bool trace_key(const SDL_KeyboardEvent& k);
@@ -114,6 +119,7 @@ public:
     // trace's start (false: still being read, or not read); and the cursor
     // moved there.
     static bool trace_cursor(const Doc& d, i64* ns);
+    static bool trace_opened(const Doc& d, TraceOpen* out);  // (false: no trace's tab, still being read, or not of times)
     // And when its time 0 was by the wall clock (Unix ns), where its times
     // were the wall clock's (strace's, fs_usage's): false where not.
     static bool trace_origin(const Doc& d, i64* unix_ns);

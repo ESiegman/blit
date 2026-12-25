@@ -26,9 +26,11 @@ BLIT_COMMANDS(Gpu, 2600) {
     cmds.own("Show the Vulkan spec's statement of the picked problem's VUID", {}, [this] { valid_usage().picked(); });
     cmds.own("Show a program's GPU code (ISA)\xE2\x80\xA6", {}, [this] { assembly().isa_binary_pick(); }).needs |= kNeedGpuCode | kNeedReady;
     cmds.own("Show another form of the GPU code", {}, [this] { assembly().isa_next_form(); }).needs |= kNeedGpuCode;
+    cmds.own("Check the file's GPU kernels (divergence, barriers, spills)", {}, [this] { assembly().kernels_check(); }).needs |= kNeedGpuCode;
     cmds.own("Compare the ISA with its build before", {}, [this] { assembly().isa_compare_before(); });
     cmds.own("Compare two kernels of the ISA\xE2\x80\xA6", {}, [this] { assembly().isa_compare_kernels(); });
     cmds.own("Work out a kernel's occupancy\xE2\x80\xA6", {}, [this] { assembly().isa_occupancy(); });
+    cmds.own("Work out a GPU memory access\xE2\x80\xA6", {}, [this] { assembly().gpu_access(); });
     cmds.own("Show the GPU architectures' figures", {}, [this] { assembly().gpu_specs(); }).needs |= kNeedGpu;
     cmds.own("Choose the project's ROCm\xE2\x80\xA6", {}, [this] { assembly().gpu_rocm_choose(); });
     cmds.own("Choose the GPU architectures to build for\xE2\x80\xA6", {}, [this] { assembly().gpu_archs_choose(); }).needs |= kNeedGpu;
@@ -48,6 +50,7 @@ BLIT_COMMANDS(Gpu, 2600) {
     cmds.own("Stop the sweep", {}, [this] { assembly().sweep_stop(); });
     cmds.own("Capture a frame", {}, [this] { frame_capture().frame(); });
     cmds.own("Open a graphics capture\xE2\x80\xA6", {}, [this] { graphics().choose(); });
+    cmds.own("Show a GPU graph or a frame's commands as a diagram\xE2\x80\xA6", {}, [this] { graphics().graph(); });
     cmds.own("Open a GPU dump\xE2\x80\xA6", {}, [this] { gpu_dumps().dump_pick(); }).needs |= kNeedGpu;
     cmds.own("Dump the GPU's waves", {}, [this] { gpu_dumps().dump_waves(); }).needs |= kNeedGpu;
     cmds.own("Dump a batch job's GPU waves", {}, [this] { slurm().job_dump_waves(); }).needs |= kNeedGpu;

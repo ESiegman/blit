@@ -69,8 +69,9 @@ inline constexpr int kRemoteWaitMs = 30'000;
 // The connection a remote path is on, and the path there. Null if the path
 // is not remote, or if the connection is not ready after waiting no more
 // than wait_ms for it (the main thread waits for nothing: what it asks of a
-// host still connecting fails, and it is told when the host is ready).
-std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms = 0);
+// host still connecting fails, and it is told when the host is ready);
+// stop ends the wait sooner.
+std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms = 0, std::stop_token stop = {});
 // What the machine `path` is on runs, as `uname -s -m` has it ("Linux
 // x86_64", "Darwin arm64", "Windows x86_64"): "" for one not connected to
 // (but a Windows machine known from before), and for a path here.
@@ -253,7 +254,7 @@ public:
     std::string cache() const;       // blit's folder there (~/.cache/blit, or the host table's agent_dir): "" until connected
     std::string agent_path() const;  // blit's agent there (blit-agent --usb lists its USB devices; its pumps: pump.hpp); "" until connected
     u32 agent_level() const;         // what it can do (protocol.hpp's kAgentLevel, as it said it: 6 has the pumps); 0 until connected
-    bool wait_ready(int ms);       // for threads that may wait
+    bool wait_ready(int ms, std::stop_token stop = {});  // for threads that may wait
 
     // Calls: false (with *err where there is one) when they fail or the connection does.
     bool stat(const std::string& path, RemoteStat* out);
@@ -318,7 +319,12 @@ public:
     std::string realpath(const std::string& path);
     std::string which(const std::string& program, bool* answered = nullptr);  // (answered: false where the connection failed the question)
     // A table there (kTable, agent 9: remotetable.hpp): what, as protocol.hpp has it, and what goes with it.
-    bool table(u8 what, const std::string& body, std::string* answer);
+    // (Waited for until a stop is asked for, at the longest: the agent stops what it does for it too.)
+    bool table(u8 what, const std::string& body, std::string* answer, const std::stop_token& stop = {});
+    void table_close(const std::string& body);  // (its number: not waited for)
+    bool reads_tables() const { return agent_level() >= 9; }
+    static u64 table_fetch_most();  // a CSV or TSV is fetched whole up to this many bytes; a larger one is read there
+    bool table_is_large(const std::string& path);  // whether the file there is larger than that (asked: it waits)
     // One look at the machine (kSample, agent 9: sample.hpp), the `most` processes of each kind.
     bool sample(u32 most, MachineSample* out, std::string* why);
     // A dump there read there (kWave, agent 10: wavewire.hpp), within `most`
@@ -337,14 +343,15 @@ public:
     // (wave_lanes: 0, 1 if the file there was written again from its start, 2 and why if it failed.)
     int wave_lanes(u32 wave, const std::vector<std::pair<u32, u64>>& ask, u64 most, std::string* lanes, std::string* why);
     void wave_close(u32 wave);
-    // A SQLite database there asked (kQuery, agent 7): the answer as the agent sends it (sql.cpp reads it).
-    bool query(const std::string& path, const std::string& sql, u64 most, std::string* answer);
+    // A SQLite database there asked (kQuery, agent 7): the answer as the agent sends it (sql.cpp reads it). Stopped as a table's is.
+    bool query(const std::string& path, const std::string& sql, u64 most, std::string* answer, const std::stop_token& stop = {});
     // The finder's work, done there: a folder's files, and text searched for in them.
     bool walk(const std::string& root, const FinderOptions& o, FileIndex* out, u32* walk_id);
     // (stopped: asked as it waits, a search no longer wanted, which the agent
-    // is told to stop (kCancel, agent 13): false at once.)
+    // is told to stop (kCancel, agent 13): false at once. gone: false is
+    // because that walk, one of the last few, is no longer kept there.)
     bool grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
-              std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped = {});
+              std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped = {}, bool* gone = nullptr);
 
     // A program, run in `cwd` there.
     // (rows and cols: on a pseudo-terminal of that size there; its output and

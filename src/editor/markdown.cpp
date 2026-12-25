@@ -10,6 +10,7 @@
 #include <span>
 #include <utility>
 
+#include "celloutput.hpp"
 #include "diagramlang.hpp"
 #include "strutil.hpp"
 #include "utf8.hpp"
@@ -1326,6 +1327,14 @@ void parse_into(const std::vector<Line>& lines, Refs& refs, std::vector<Block>& 
                 b.nos.push_back(lines[i].no);
                 ++i;
             }
+            if (CellOutput of; cell_output(b.info, &of) && of.markdown) {
+                std::vector<Line> sub;
+                for (size_t k = 0; k < b.text.size(); ++k) sub.push_back({b.text[k], b.nos[k]});
+                b.kind = Block::kQuote;
+                b.level = kMdOutput;
+                b.kids = parse_blocks(sub, refs);
+                b.text.clear();
+            }
             out.push_back(std::move(b));
             continue;
         }
@@ -2009,6 +2018,7 @@ struct Layout {
             if (picture && *picture && (*picture)(sp.image, room(), sp.image_w, sp.image_h, &p) && p.cols && p.rows) {
                 p.src = sp.image;
                 p.link = sp.link;
+                p.faint = sp.text.ends_with(kStalePicture) && sp.text.size() == kStalePicture.size() + 4;  // ("▣ " before it)
                 if (!strip.empty() && used + 1 + p.cols > room()) flush();
                 p.col = strip.empty() ? 0 : used + 1;
                 used = p.col + p.cols;
@@ -2041,7 +2051,61 @@ struct Layout {
         for (size_t k = 0; k < lines.size(); ++k) row(lines[k], nos.empty() ? line : nos[std::min(k * nos.size() / std::max<size_t>(1, lines.size()), nos.size() - 1)]);
     }
 
+    // A saved output that is out of date: from this row on, quiet.
+    void fade(size_t from) {
+        for (; from < rows.size(); ++from) {
+            for (MdRun& r : rows[from].runs) r.ink = kMdMuted, r.tone = kMdNoTone;
+            rows[from].fill = kMdNoTone;
+            for (MdPic& p : rows[from].pics) p.faint = true;
+        }
+    }
+
+    // What a note's cell printed, or its error: beside a line (red for an
+    // error), as it was printed but that long lines wrap, the places a
+    // traceback names links; a long one without its middle.
+    void output(const Block& b, const CellOutput& of) {
+        constexpr size_t kMost = 30, kHead = 24, kTail = 4;
+        const size_t began = rows.size(), n = b.text.size();
+        const bool error = of.error;
+        const u8 bar = error ? kMdError : kMdMuted;
+        levels.push_back({{{"\xE2\x96\x8F ", bar}}, {{"\xE2\x96\x8F ", bar}}, false});
+        const u32 room_cols = room();
+        for (size_t k = 0; k < n; ++k) {
+            const u32 line = k < b.nos.size() ? b.nos[k] : b.line;
+            if (n > kMost && k == kHead) {
+                row({{"\xE2\x80\xA6 " + std::to_string(n - kHead - kTail) + " more lines", kMdMuted, kMdItalic}}, line);
+                k = n - kTail - 1;
+                continue;
+            }
+            std::vector<MdRun> runs{{expand_tabs(b.text[k], nullptr, nullptr), kMdText}};
+            md_link_traces(runs);
+            std::vector<MdRun> now;
+            u32 used = 0;
+            for (const MdRun& r : runs)
+                for (size_t at = 0; at < r.text.size();) {
+                    const std::string_view rest = std::string_view(r.text).substr(at);
+                    size_t cut = used < room_cols ? fit(rest, room_cols - used) : 0;
+                    if (!cut && !used) cut = first_char(rest);
+                    if (!cut) {
+                        row(std::exchange(now, {}), line), used = 0;
+                        continue;
+                    }
+                    MdRun piece = r;
+                    piece.text = rest.substr(0, cut);
+                    if (error) piece.tone = kMdErrorTone;
+                    used += cols_of(piece.text);
+                    now.push_back(std::move(piece));
+                    at += cut;
+                }
+            row(std::move(now), line);
+        }
+        if (!n) row({}, b.line);
+        levels.pop_back();
+        if (of.stale) fade(began);
+    }
+
     void code(const Block& b) {
+        if (CellOutput of; cell_output(b.info, &of)) return output(b, of);
         const u32 room_cols = room();
         // A diagram, drawn (a picture, in the middle; one to each of a
         // source's own); or the code, if it cannot be (or is not drawn yet).
@@ -2485,6 +2549,14 @@ struct Layout {
             }
             case Block::kHtml: html(b, ink); break;
             case Block::kQuote: {
+                if (CellOutput of; b.level == kMdOutput && cell_output(b.info, &of)) {  // (a cell's table, its formula)
+                    const size_t began = rows.size();
+                    levels.push_back({{{"\xE2\x96\x8F ", kMdMuted}}, {{"\xE2\x96\x8F ", kMdMuted}}, false});
+                    blocks(b.kids, false, kMdText);
+                    levels.pop_back();
+                    if (of.stale) fade(began);
+                    break;
+                }
                 // An alert is a callout: a heavier bar and a title in its kind's
                 // colour, and what it says under that, in the text's own.
                 const MdAlert alert = md_alert(b.level);
@@ -2610,6 +2682,106 @@ std::string md_attribute(std::string_view tag, std::string_view name) { return a
 MdAlert md_alert(int level) {
     static constexpr MdAlert kAlerts[] = {{"Note", kMdAnsiBlue}, {"Tip", kMdAnsiGreen}, {"Important", kMdAnsiMagenta}, {"Warning", kMdAnsiYellow}, {"Caution", kMdError}};
     return level >= 1 && level <= 5 ? kAlerts[level - 1] : MdAlert{};
+}
+
+// The places a traceback names, made links: Python's `File "path", line N`
+// (and blit's plain kernel's `File "<cell 2>", line 3`), IPython's `File
+// path:N` and `Cell In[2], line 3` (and older IPython's `Input In [2], in
+// <cell line: 3>`), and a warning's `path:N: ...Warning`. A file's link is
+// "trace:path:N", a cell's "cell:COUNT:N" (its line in the cell).
+void md_link_traces(std::vector<MdRun>& runs) {
+    std::string all;
+    for (const MdRun& r : runs) all += r.text;
+    if (all.find("File ") == std::string::npos && all.find("Cell In[") == std::string::npos && all.find("Input In [") == std::string::npos &&
+        all.find("Warning") == std::string::npos)
+        return;
+    struct Place {
+        size_t b, e;
+        std::string link;
+    };
+    std::vector<Place> places;
+    auto digits = [&](size_t at, size_t* end) {
+        size_t k = at;
+        while (k < all.size() && all[k] >= '0' && all[k] <= '9') ++k;
+        *end = k;
+        return k > at ? all.substr(at, k - at) : std::string();
+    };
+    for (size_t at = 0; at < all.size();) {
+        size_t nl = all.find('\n', at);
+        if (nl == std::string::npos) nl = all.size();
+        const std::string_view line = std::string_view(all).substr(at, nl - at);
+        size_t e = 0;
+        if (const size_t f = line.find("File \""); f != std::string_view::npos) {
+            const size_t q = line.find('"', f + 6);
+            const size_t l = q == std::string_view::npos ? q : line.find(", line ", q);
+            if (l == q + 1) {
+                const std::string path(line.substr(f + 6, q - f - 6));
+                const std::string n = digits(at + l + 7, &e);
+                if (!n.empty()) {
+                    if (path.starts_with("<cell ") && path.ends_with('>')) places.push_back({at + f, e, "cell:" + path.substr(6, path.size() - 7) + ":" + n});
+                    else if (!path.starts_with('<')) places.push_back({at + f, e, "trace:" + path + ":" + n});
+                }
+            }
+        } else if (const size_t c = line.find("Cell In["); c != std::string_view::npos) {
+            const std::string count = digits(at + c + 8, &e);
+            if (!count.empty() && all.compare(e, 8, "], line ") == 0) {
+                const std::string n = digits(e + 8, &e);
+                if (!n.empty()) places.push_back({at + c, e, "cell:" + count + ":" + n});
+            }
+        } else if (const size_t c2 = line.find("Input In ["); c2 != std::string_view::npos) {
+            const std::string count = digits(at + c2 + 10, &e);
+            const size_t cl = line.find("<cell line: ");
+            if (!count.empty() && cl != std::string_view::npos) {
+                const std::string n = digits(at + cl + 12, &e);
+                if (!n.empty()) places.push_back({at + c2, e, "cell:" + count + ":" + n});
+            }
+        } else if (const size_t f2 = line.find("File "); f2 != std::string_view::npos && f2 + 5 < line.size() && (line[f2 + 5] == '/' || line[f2 + 5] == '~')) {
+            // (IPython: "File /path/x.py:12, in f()": the last colon before digits)
+            const size_t end = line.find(", in ", f2);
+            const std::string_view where = line.substr(f2 + 5, end == std::string_view::npos ? std::string_view::npos : end - f2 - 5);
+            const size_t colon = where.rfind(':');
+            if (colon != std::string_view::npos) {
+                const std::string n = digits(at + f2 + 5 + colon + 1, &e);
+                if (!n.empty() && e == at + f2 + 5 + where.size()) places.push_back({at + f2, e, "trace:" + std::string(where.substr(0, colon)) + ":" + n});
+            }
+        } else if (const size_t w = line.find("Warning"); w != std::string_view::npos && (line.starts_with('/') || line.starts_with("~/"))) {
+            // ("/path/x.py:12: UserWarning: ...")
+            const size_t colon = line.find(": ");
+            if (colon != std::string_view::npos && colon < w) {
+                const std::string_view head = line.substr(0, colon);
+                const size_t c3 = head.rfind(':');
+                if (c3 != std::string_view::npos) {
+                    const std::string n = digits(at + c3 + 1, &e);
+                    if (!n.empty() && e == at + colon) places.push_back({at, e, "trace:" + std::string(head.substr(0, c3)) + ":" + n});
+                }
+            }
+        }
+        at = nl + 1;
+    }
+    if (places.empty()) return;
+    // The runs cut where a place begins and ends, its own given its link.
+    std::vector<MdRun> out;
+    size_t off = 0, p = 0;
+    for (MdRun& r : runs) {
+        const size_t rb = off, re = off + r.text.size();
+        off = re;
+        size_t cut = rb;
+        while (cut < re) {
+            while (p < places.size() && places[p].e <= cut) ++p;
+            size_t next = re;
+            std::string link;
+            if (p < places.size()) {
+                if (places[p].b > cut) next = std::min(re, places[p].b);
+                else next = std::min(re, places[p].e), link = places[p].link;
+            }
+            MdRun piece = r;
+            piece.text = r.text.substr(cut - rb, next - cut);
+            if (!link.empty()) piece.link = link;
+            out.push_back(std::move(piece));
+            cut = next;
+        }
+    }
+    runs = std::move(out);
 }
 
 std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn& picture, const MdCodeFn& colour, const MdDiagramFn& diagram, u8 glyphs,

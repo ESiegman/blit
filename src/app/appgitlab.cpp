@@ -76,15 +76,6 @@ std::string ago(std::string_view iso) {
     return std::to_string(s / 86400) + " d ago";
 }
 
-// A runner's path (/builds/GROUP/PROJECT/x.c) taken as the repository's here.
-std::string mapped(std::string_view line, const std::string& project, const std::string& root) {
-    std::string out(line);
-    if (project.empty() || root.empty()) return out;
-    const std::string from = "/builds/" + project + "/";
-    for (size_t at = out.find(from); at != std::string::npos; at = out.find(from, at + root.size() + 1)) out.replace(at, from.size(), root + "/");
-    return out;
-}
-
 }  // namespace
 
 // (Origin on a host named gitlab, or one git.forge or git.forges says is GitLab's.)
@@ -143,7 +134,7 @@ void GitLabFeature::mrs() {
                                          });
                                          break;
                                      case 5: pipelines(m.iid); break;
-                                     case 6: panels_.open_url(m.url); break;
+                                     case 6: panels_.open_link_outside(m.url); break;
                                      default: break;
                                  }
                              });
@@ -155,7 +146,7 @@ void GitLabFeature::mrs() {
 void GitLabFeature::mr_diff(i64 iid, const std::string& title) {
     glab_run({"mr", "diff", std::to_string(iid), "--color", "never"}, [this, iid, title](int code, const std::string& out, const std::string& err) {
         if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
-        std::string text = gitlab_log_tidy(out);
+        std::string text = out;
         std::vector<u32> off;
         std::vector<u8> style;
         for (size_t at = 0; at < text.size();) {
@@ -182,36 +173,25 @@ void GitLabFeature::mr_diff(i64 iid, const std::string& title) {
 // Its comments: those on lines in the quickfix list (the new side's line,
 // else the old side's), every one on a page, as threads.
 void GitLabFeature::mr_comments(i64 iid) {
-    glab_run({"api", "projects/:id/merge_requests/" + std::to_string(iid) + "/discussions?per_page=100"}, [this, iid](int code, const std::string& out, const std::string& err) {
+    glab_run({"api", "projects/:id/merge_requests/" + std::to_string(iid) + "/discussions?per_page=100", "--paginate"}, [this, iid](int code, const std::string& out, const std::string& err) {
         if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
-        json::Doc doc;
-        if (!doc.parse(out)) return status_.notify("glab's answer could not be read", 1);
+        std::vector<GitLabNote> notes;
+        if (!gitlab_notes_read(out, &notes)) return status_.notify("glab's answer could not be read", 1);
         const std::string root = workspace_.git_root();
         std::vector<ResultHit> hits;
         std::string md = "# !" + std::to_string(iid) + ": comments\n";
-        size_t count = 0;
-        for (const json::Value d : doc.root()) {
-            bool first = true;
-            for (const json::Value n : d["notes"]) {
-                if (n["system"].boolean()) continue;
-                const std::string who(n["author"]["username"].str()), body(n["body"].str());
-                const json::Value pos = n["position"];
-                const std::string path(pos["new_path"].str().empty() ? pos["old_path"].str() : pos["new_path"].str());
-                const i64 line = pos["new_line"].integer() ? pos["new_line"].integer() : pos["old_line"].integer();
-                if (first) md += "\n---\n\n" + (path.empty() ? std::string() : "**" + path + (line ? ":" + std::to_string(line) : std::string()) + "**\n\n");
-                md += (first ? "" : "> ") + std::string("**") + who + "**: " + body + "\n\n";
-                ++count;
-                if (!path.empty() && line > 0) {
-                    ResultHit h;
-                    h.path = root + "/" + path;
-                    h.line = static_cast<u32>(line - 1);
-                    h.label = who + ": " + body.substr(0, body.find('\n'));
-                    hits.push_back(std::move(h));
-                }
-                first = false;
+        for (const GitLabNote& n : notes) {
+            if (n.first) md += "\n---\n\n" + (n.path.empty() ? std::string() : "**" + n.path + (n.line ? ":" + std::to_string(n.line) : std::string()) + "**\n\n");
+            md += (n.first ? "" : "> ") + std::string("**") + n.author + "**: " + n.body + "\n\n";
+            if (!n.path.empty() && n.line > 0) {
+                ResultHit h;
+                h.path = root + "/" + n.path;
+                h.line = static_cast<u32>(n.line - 1);
+                h.label = n.author + ": " + n.body.substr(0, n.body.find('\n'));
+                hits.push_back(std::move(h));
             }
         }
-        if (!count) return status_.notify("No comments on !" + std::to_string(iid));
+        if (notes.empty()) return status_.notify("No comments on !" + std::to_string(iid));
         panels_.open_page("!" + std::to_string(iid) + " comments", md);
         if (!hits.empty()) {
             const std::string title = "!" + std::to_string(iid) + ": " + std::to_string(hits.size()) + (hits.size() == 1 ? " comment on a line" : " comments on lines");
@@ -242,7 +222,7 @@ void GitLabFeature::pipelines(i64 mr) {
 
 // A pipeline's tab: its jobs by stage, each marked, the cursor on the first that failed.
 void GitLabFeature::pipeline(i64 id, const std::string& title) {
-    glab_run({"api", "projects/:id/pipelines/" + std::to_string(id) + "/jobs?per_page=100"}, [this, id, title](int code, const std::string& out, const std::string& err) {
+    glab_run({"api", "projects/:id/pipelines/" + std::to_string(id) + "/jobs?per_page=100", "--paginate"}, [this, id, title](int code, const std::string& out, const std::string& err) {
         if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
         std::vector<GitLabJob> jobs;
         if (!gitlab_jobs_read(out, &jobs)) return status_.notify("glab's answer could not be read", 1);
@@ -318,7 +298,7 @@ void GitLabFeature::log(i64 job, const std::string& title) {
         status_.unnotify("Reading the log of " + title + "\xE2\x80\xA6");
         if (code != 0) return status_.notify(glab_failed(code, out, err), 1);
         const std::string root = workspace_.git_root(), project = gitlab_project_path(repo_.git_origin());
-        std::string text = mapped(gitlab_log_tidy(out), project, root);
+        std::string text = gitlab_path_map(gitlab_log_tidy(out), project, root);
         BuildScan scan(root, [](const std::string& p) { return fs_kind(p) == 1; });
         scan.feed(text);
         scan.finish();

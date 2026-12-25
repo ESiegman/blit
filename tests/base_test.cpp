@@ -53,6 +53,8 @@ int main() {
     check("sh_join", sh_join(std::vector<std::string>{"cc", "-o", "a b", "it's"}), "cc -o 'a b' 'it'\\''s'");
     check("sh_join, also plain", sh_join(std::vector<std::string>{"-DX=1", "+define"}, "=+"), "-DX=1 +define");
 
+    check("command_words: what sh_join wrote", sh_join(command_words("cc  -o 'a b' 'it'\\''s' \"c \\\"d\\\"\" e\\ f ''")), "cc -o 'a b' 'it'\\''s' 'c \"d\"' 'e f' ''");
+
     // strings and paths
     check("str_trim", str_trim("  \tx y\r\n"), "x y");
     check("str_trim, a set", str_trim("\"x\" ", " \""), "x");

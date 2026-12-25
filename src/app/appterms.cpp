@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <optional>
 
 #include "appterm.hpp"
 #include "build.hpp"
@@ -84,9 +85,7 @@ struct TermsFeature::Host final : TermTabs::Host {
     bool command_times() override { return f.workspace_.config().term_command_times; }
     u64 fold_over() override { return static_cast<u64>(std::max(0, f.workspace_.config().term_fold_over)); }
     void broadcast_key(const TermView& from, const TermKey& k) override {
-        for (Doc* d : f.all())
-            if (d->term.get() != &from && TermTabs::broadcasting(*d->term) && !TermTabs::ended(*d->term)) TermTabs::send_key(*d->term, k);
-        f.status_.redraw();
+        f.each_broadcast(from, [&](TermView& to) { TermTabs::send_key(to, k); });
     }
     size_t scrollback() override { return static_cast<size_t>(f.workspace_.config().term_scrollback); }
     int predict() override { return f.workspace_.config().term_predict == "off" ? 0 : f.workspace_.config().term_predict == "on" ? 2 : 1; }
@@ -225,7 +224,7 @@ void TermsFeature::stop(u64 doc, bool hard) {
 
 // ---------------------------------------------------------------- its lines as text
 
-bool TermsFeature::lines(const Doc& d, TermLines* out) { return d.term && TermTabs::lines(*d.term, out); }
+bool TermsFeature::lines(const Doc& d, TermLines* out, size_t most) { return d.term && TermTabs::lines(*d.term, out, most); }
 
 void TermsFeature::view_line(const Doc& d, u64 line) {
     if (!d.term) return;
@@ -471,19 +470,7 @@ void TermsFeature::open_uri(const std::string& uri, const std::string& dir) {
     if (std::string host, there; split_remote(dir, &host, &there) && (uri.starts_with("http://") || uri.starts_with("https://")))
         if (const std::vector<PrintedPort> ports = blit::ports_printed(uri); ports.size() == 1 && uri.find(ports[0].url) == 0 && !ports[0].url.empty())
             return session_.forward_browse(host, ports[0].port, uri);
-    // Any other scheme is asked about first, the whole address shown: a link
-    // in untrusted output (another machine's, a file cat'ed) can hide one
-    // that starts an app (smb:, vscode:, x-apple.systempreferences:) behind
-    // harmless text.
-    std::string scheme = uri.substr(0, uri.find(':'));
-    for (char& c : scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (scheme == "http" || scheme == "https" || scheme == "mailto") return panels_.open_url(uri);
-    std::string shown = uri.substr(0, 300);
-    for (char& c : shown)
-        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
-    status_.choose("The link is not a web page's: open " + shown + (uri.size() > 300 ? "\xE2\x80\xA6" : "") + "?", {"Open it", "Cancel"}, [this, uri](int i) {
-        if (i == 0) panels_.open_url(uri);
-    });
+    panels_.open_link_outside(uri);
 }
 
 // ---------------------------------------------------------------- pasting, broadcasting
@@ -532,8 +519,22 @@ void TermsFeature::broadcast(int how) {
 }
 
 void TermsFeature::broadcast_to(const TermView& from, std::string_view bytes) {
-    for (Doc* d : all())
-        if (d->term.get() != &from && TermTabs::broadcasting(*d->term) && !TermTabs::ended(*d->term)) tabs().send(*d->term, bytes);
+    each_broadcast(from, [&](TermView& to) { tabs().send(to, bytes); });
+}
+
+// The terminals that what is typed in `from` goes to as well: one that is
+// hardware's only where typing there itself would (hardware_tab).
+void TermsFeature::each_broadcast(const TermView& from, const std::function<void(TermView&)>& to) {
+    std::optional<bool> armed;
+    for (Doc* d : all()) {
+        TermView& v = *d->term;
+        if (&v == &from || !TermTabs::broadcasting(v) || TermTabs::ended(v)) continue;
+        if (hardware_tab(v)) {
+            if (!armed) armed = status_.hardware_armed("type into a serial port");
+            if (!*armed) continue;
+        }
+        to(v);
+    }
     status_.redraw();
 }
 

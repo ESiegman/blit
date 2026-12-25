@@ -9,15 +9,19 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 
+#include "buildscan.hpp"
 #include "process.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "treehost.hpp"
 #include "safewrite.hpp"
 #include "vfs.hpp"
@@ -32,10 +36,63 @@ std::string parent_of(const std::string& path) {
     return dir_of(path);
 }
 
+std::string_view path_inside(std::string_view path, std::string_view folder) {
+    while (folder.ends_with('/')) folder.remove_suffix(1);
+    return path.size() > folder.size() && path.starts_with(folder) && path[folder.size()] == '/' ? path.substr(folder.size()) : path;
+}
+
+namespace {
+
+// A whole path without its "." and ".." and doubled slashes, so that a file
+// has one name however it was typed. ".." after a link goes up from where
+// the link leads, as the system has it: that link is followed here (`here`:
+// a path on this machine), or, on another machine, the ".." stays. What a
+// path ends in is not followed.
+std::string tidy_path(const std::string& path, bool here) {
+    const std::string closed = path + "/";
+    if (!closed.contains("/./") && !closed.contains("/../") && !path.contains("//")) return path;
+    std::string out;
+    bool kept = false;  // (a ".." that stays: those after it do too)
+    for (size_t at = 0; at < path.size();) {
+        const size_t end = std::min(path.find('/', at), path.size());
+        const std::string part = path.substr(at, end - at);
+        at = end + 1;
+        if (part.empty() || part == ".") continue;
+        if (part != "..") {
+            out += "/" + part;
+            continue;
+        }
+        if (!here || kept) {
+            kept = true;
+            out += "/..";
+            continue;
+        }
+        if (struct stat st{}; ::lstat(out.c_str(), &st) == 0 && S_ISLNK(st.st_mode)) {
+            char* real = ::realpath(out.c_str(), nullptr);
+            if (!real) {  // (a link to nothing: left as it was typed)
+                kept = true;
+                out += "/..";
+                continue;
+            }
+            out = real;
+            std::free(real);
+        }
+        out.resize(out.empty() ? 0 : out.find_last_of('/'));
+    }
+    if (out.empty()) return "/";
+    return path.ends_with('/') ? out + "/" : out;
+}
+
+}  // namespace
+
 std::string full_path(const std::string& path) {
     if (path.empty()) return {};
     if (tree_address(path)) return tree_address_whole(path);
-    if (path[0] == '/' || is_remote(path)) return path;
+    if (path[0] == '/') return tidy_path(path, true);
+    if (std::string host, there; split_remote(path, &host, &there)) {
+        const std::string tidied = there.starts_with('/') ? tidy_path(there, false) : there;
+        return tidied == there || !path.ends_with(there) ? path : path.substr(0, path.size() - there.size()) + tidied;
+    }
     // The working directory, asked for once: blit never changes its own
     // (only the programs it starts get others), and asking is a few system
     // calls, which the status bar and the breadcrumbs would make every key.
@@ -47,7 +104,50 @@ std::string full_path(const std::string& path) {
         if (!out.empty() && out.back() != '/') out += '/';
         return out;
     }();
-    return cwd + path;
+    return tidy_path(cwd + path, true);
+}
+
+std::string plain_path(const std::string& path) {
+    const std::string slashed = "/" + path + "/";
+    const bool up = slashed.find("/../") != std::string::npos;
+    if (tree_address(path)) return path;
+    if (std::string host, there; is_remote(path)) {
+        if (!split_remote(path, &host, &there) || !path.ends_with(there)) return path;
+        if (up && (host.ends_with('~') || there.starts_with("/~"))) {  // (above the home folder: only that machine knows)
+            int depth = host.ends_with('~') ? 0 : -1;
+            for (size_t at = 1, end = 0; at <= there.size(); at = end + 1) {
+                end = std::min(there.find('/', at), there.size());
+                const std::string_view name = std::string_view(there).substr(at, end - at);
+                if (name == "..") --depth;
+                else if (!name.empty() && name != ".") ++depth;
+                if (depth < 0) return path;
+            }
+        }
+        return path.substr(0, path.size() - there.size()) + tidy_path(there);
+    }
+    if (path.empty() || (!up && slashed.find("/./") == std::string::npos && slashed.find("//", 1) >= slashed.size() - 2)) return path;
+    std::string tidy = tidy_path(path);
+    if (!up) return tidy;
+    tidy = tidy_path(full_path(path));
+    // (The folder a name after ".." is in, as the disk has it.)
+    const size_t leaf = path.find_last_of('/') + 1;
+    const std::string name = path.substr(leaf);
+    if (name.empty() || name == "." || name == "..") {
+        std::error_code e, e2;
+        const std::filesystem::path real = std::filesystem::canonical(path, e), said = std::filesystem::canonical(tidy, e2);
+        return !e && (e2 || real != said) ? real.string() : tidy;
+    }
+    std::error_code e, e2;
+    const std::filesystem::path real = std::filesystem::canonical(path.substr(0, leaf), e), said = std::filesystem::canonical(dir_of(tidy), e2);
+    return !e && (e2 || real != said) ? (real / name).string() : tidy;
+}
+
+bool is_same_file(const std::string& a, const std::string& b) {
+    const std::string x = full_path(a), y = full_path(b);
+    if (x == y) return true;
+    if (is_remote(x) || is_remote(y)) return false;
+    struct stat s, t;
+    return ::stat(x.c_str(), &s) == 0 && ::stat(y.c_str(), &t) == 0 && s.st_dev == t.st_dev && s.st_ino == t.st_ino;
 }
 
 std::vector<FsEntry> fs_list(const std::string& dir) {
@@ -71,6 +171,22 @@ std::vector<FsEntry> fs_list(const std::string& dir) {
     return out;
 }
 
+bool fs_same_but_case(const std::string& from, const std::string& to) {
+    const size_t a = from.rfind('/'), b = to.rfind('/');
+    if (from == to || a == std::string::npos || a != b || from.compare(0, a, to, 0, b) != 0) return false;
+    const std::string was = from.substr(a + 1), now = to.substr(b + 1);
+    struct stat sa {}, sb {};
+    const bool one = !is_remote(from) && ::lstat(from.c_str(), &sa) == 0 && ::lstat(to.c_str(), &sb) == 0 && sa.st_dev == sb.st_dev && sa.st_ino == sb.st_ino;
+    const bool alike = std::ranges::equal(was, now, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+    if (is_remote(from) ? !alike : !one) return false;
+    bool has_was = false;
+    for (const FsEntry& e : fs_list(from.substr(0, std::max<size_t>(a, 1)))) {
+        if (e.name == now) return false;  // (both listed: two files, or two links to one)
+        has_was |= e.name == was;
+    }
+    return has_was;
+}
+
 int fs_kind(const std::string& path) {
     if (is_remote(path)) {
         std::string there;
@@ -84,8 +200,59 @@ int fs_kind(const std::string& path) {
     return S_ISDIR(st.st_mode) ? 2 : 1;
 }
 
+namespace {
+
+// files_under on another machine: one `find` there, in place of a question a
+// folder (false: it could not be run). The folders are followed as the walk
+// here follows them, links too. `regex`: only files with a line it matches.
+bool files_there(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most, const std::string& regex, std::vector<std::string>* out) {
+    std::string there, names;
+    const std::shared_ptr<Remote> r = remote_for(dir, &there);
+    if (!r) return false;
+    for (const std::string_view end : ends) {
+        std::string pattern = "*";
+        for (const char c : end) {
+            if (c == '*' || c == '?' || c == '[' || c == '\\') pattern += '\\';
+            pattern += c;
+        }
+        names += (names.empty() ? "" : " -o ") + std::string("-name ") + sh_quote(pattern);
+    }
+    // (The last line says that it got to its end: find's own answer is 1 for any folder it may not read.)
+    constexpr std::string_view kEnd = "/@@end";
+    const std::string find = "find -L . -maxdepth " + std::to_string(depth + 1) + " \\( -name '.?*' -o -name node_modules \\) -prune -o ! -type d \\( " + names + " \\) " + (regex.empty() ? std::string("-print") : "-exec grep -lE -e " + sh_quote(regex) + " {} +") + " 2>/dev/null; echo " + std::string(kEnd);
+    RemoteProc p;
+    p.errors = false;
+    std::string err, said;
+    if (!r->spawn({"/bin/sh", "-c", find}, there, {}, &p, &err)) return false;
+    ::close(p.in);
+    process_read_all(p.out, &said, process_now_ms() + 30'000);
+    ::close(p.out);
+    if (!said.ends_with(std::string(kEnd) + "\n")) {  // (stopped at the limit: what it found by then)
+        r->kill(p.id, SIGKILL);
+        said.resize(said.rfind('\n') + 1);
+        if (said.empty()) return false;
+    }
+    (void)r->wait(p.id, 1000);
+    std::vector<std::string> found;
+    for (size_t at = 0; at < said.size();) {
+        const size_t end = said.find('\n', at);
+        if (const std::string_view line = std::string_view(said).substr(at, end - at); line.starts_with("./")) found.emplace_back(line.substr(2));
+        at = end + 1;
+    }
+    // (By folder and then by name, as the walk has them: a '/' before any letter.)
+    std::ranges::sort(found, [](const std::string& a, const std::string& b) {
+        return std::ranges::lexicographical_compare(a, b, {}, [](char c) { return c == '/' ? 0 : static_cast<unsigned char>(c); }, [](char c) { return c == '/' ? 0 : static_cast<unsigned char>(c); });
+    });
+    if (found.size() > most) found.resize(most);
+    for (std::string& f : found) out->push_back(dir + "/" + f);
+    return true;
+}
+
+}  // namespace
+
 std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most) {
     std::vector<std::string> out;
+    if (is_remote(dir) && files_there(dir, ends, depth, most, {}, &out)) return out;
     auto walk = [&](auto& self, const std::string& at, int left) -> void {
         for (const FsEntry& e : fs_list(at)) {
             if (out.size() >= most) return;
@@ -106,6 +273,12 @@ std::vector<std::string> files_under(const std::string& dir, std::initializer_li
     return out;
 }
 
+std::vector<std::string> files_under_with(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most, const std::string& regex) {
+    std::vector<std::string> out;
+    if (is_remote(dir) && files_there(dir, ends, depth, most, regex, &out)) return out;
+    return files_under(dir, ends, depth, most);
+}
+
 bool fs_read(const std::string& path, std::string* text, u64 most) {
     text->clear();
     if (is_remote(path)) {
@@ -117,7 +290,9 @@ bool fs_read(const std::string& path, std::string* text, u64 most) {
     if (!f) return false;
     char buf[65536];
     for (size_t k; text->size() < most && (k = std::fread(buf, 1, sizeof buf, f)) > 0;) text->append(buf, k);
+    const bool failed = std::ferror(f);  // (a part of it is not the file)
     std::fclose(f);
+    if (failed) return text->clear(), false;
     if (text->size() > most) text->resize(most);
     return true;
 }
@@ -222,7 +397,7 @@ bool fs_copy(const std::string& from, const std::string& to, std::string* why, s
             return fs_read_whole(from, &bytes, why, 4ull << 30, stop) && fs_write(to, bytes, why);
         }
     } else {
-        in = ::open(from.c_str(), O_RDONLY | O_CLOEXEC);
+        in = ::open(from.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);  // (a FIFO is refused below, not waited for)
         struct stat st{};
         if (in < 0 || ::fstat(in, &st) != 0 || !S_ISREG(st.st_mode)) {
             if (in >= 0) ::close(in);
@@ -258,32 +433,17 @@ bool fs_copy(const std::string& from, const std::string& to, std::string* why, s
         const std::shared_ptr<Remote> r = remote_for(to, &there);
         ok = r ? r->write_parts(there, next, why) : (*why = remote_error(to), false);
     } else {
-        // (Beside the file, then in its place: never seen half written. A
-        // link is written through to the file it names.)
-        std::error_code ec;
-        const std::filesystem::path real = std::filesystem::exists(to, ec) ? std::filesystem::canonical(to, ec) : std::filesystem::path(to);
-        const std::string target = ec ? to : real.string();
-        const std::string tmp = target + ".blit-tmp";
-        struct stat had{};
-        const bool was = ::stat(target.c_str(), &had) == 0;
-        const int out = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-        ok = out >= 0;
-        if (!ok) *why = errno_text(errno);
-        else if (was) ::fchmod(out, had.st_mode & 07777);  // (the mode the file it takes the place of had)
+        // (As a save: beside it, then in its place; a read-only one refused.)
+        SafeWrite out;
+        ok = out.begin(to) == SafeWrite::kOpen;
         std::string part;
+        bool read = true;  // (else why says why not)
         for (bool last = false; ok && !last;) {
-            ok = next(&part, &last);
-            for (size_t put = 0; ok && put < part.size();) {
-                const ssize_t k = ::write(out, part.data() + put, part.size() - put);
-                if (k < 0 && errno == EINTR) continue;
-                if (k <= 0) ok = false, *why = errno_text(errno);
-                else put += static_cast<size_t>(k);
-            }
+            read = ok = next(&part, &last);
+            ok = ok && out.add(part);
         }
-        if (ok && was && ::fsync(out) != 0) ok = false, *why = errno_text(errno);  // (on disk before it takes another's place)
-        if (out >= 0 && ::close(out) != 0 && ok) ok = false, *why = errno_text(errno);
-        if (ok && ::rename(tmp.c_str(), target.c_str()) != 0) ok = false, *why = errno_text(errno);
-        if (!ok && out >= 0) ::unlink(tmp.c_str());
+        ok = ok && out.commit();
+        if (!ok && read) *why = out.why();
     }
     if (in >= 0) ::close(in);
     if (shown) Remote::transfer_end(shown);
@@ -309,6 +469,50 @@ std::string cache_dir() {
     if (const char* x = std::getenv("XDG_CACHE_HOME"); x && *x) return std::string(x) + "/blit";
     if (const char* home = std::getenv("HOME"); home && *home) return std::string(home) + "/.cache/blit";
 #endif
+    return {};
+}
+
+std::string private_tmp_new(std::string_view name, std::string* why) {
+    std::error_code ec;
+    std::string at = std::filesystem::temp_directory_path(ec).string(), err;
+    while (at.size() > 1 && at.ends_with('/')) at.pop_back();
+    // (No folder for temporary files, or none that can be written: blit's cache.)
+    for (const std::string& in : {at, cache_dir().empty() ? std::string() : cache_dir() + "/tmp"}) {
+        if (in.empty() || (in != at && !fs_mkdirs(in, &err))) continue;
+        std::string made = in + "/blit-" + std::string(name) + (name.empty() ? "" : "-") + "XXXXXX";
+        if (::mkdtemp(made.data())) return made;
+        err = "cannot make a folder in " + in + ": " + errno_text(errno);
+    }
+    if (why) *why = err.empty() ? "there is no folder for temporary files" : err;
+    return {};
+}
+
+std::string private_tmp(std::string* why) {
+    struct Own {
+        std::mutex mu;
+        std::string path;
+        pid_t pid = 0;
+    };
+    static Own& own = *new Own;  // (never freed: a worker may still ask as blit quits)
+    std::lock_guard l(own.mu);
+    if (!own.path.empty() && fs_kind(own.path) == 2) return own.path;  // (else made again: a cleaner of old temporary files took it)
+    const bool first = own.path.empty();
+    own.path = private_tmp_new({}, why);
+    own.pid = ::getpid();
+    if (first && !own.path.empty())
+        std::atexit([] {
+            std::lock_guard g(own.mu);
+            std::error_code ec;
+            if (!own.path.empty() && own.pid == ::getpid()) std::filesystem::remove_all(own.path, ec);
+        });
+    return own.path;
+}
+
+std::string private_tmp_on(const std::string& root, std::string* why) {
+    std::string host, there;
+    if (!split_remote(root, &host, &there)) return private_tmp(why);
+    if (const std::shared_ptr<Remote> r = remote_for(root, &there); r && !r->cache().empty()) return remote_path(host, r->cache());
+    if (why) *why = "not connected to " + host;
     return {};
 }
 
@@ -383,7 +587,7 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
     const i64 until = process_now_ms() + ms;
     std::string host, there;
     if (split_remote(dir, &host, &there)) {
-        const std::shared_ptr<Remote> r = remote_for(dir, &there, kRemoteWaitMs);
+        const std::shared_ptr<Remote> r = remote_for(dir, &there, kRemoteWaitMs, stop);
         RemoteProc p;
         p.errors = false;  // (the shell sends them to /dev/null anyway)
         std::string err;

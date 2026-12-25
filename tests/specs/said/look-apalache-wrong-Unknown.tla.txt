@@ -1,0 +1,20 @@
+
+=== blit spec said
+# Usage statistics is OFF. We care about your privacy.
+# If you want to help our project, consider enabling statistics with config --enable-stats=true.
+
+Output directory: /tmp/blit-spec-ze4vJC/out/Unknown.tla/2026-12-24T13-50-17_6142860125324546609
+# APALACHE version: 0.62.4 | build: 7954daf                       I@13:50:17.671
+Type checking Unknown.tla                                         I@13:50:17.702
+PASS #0: SanyParser                                               I@13:50:18.435
+Parsing error: Semantic errors:
+
+*** Errors: 1
+
+line 4, col 13 to line 4, col 17 of module Unknown
+
+Unknown operator: `first'. E@13:50:18.750
+Type checker [FAILED]                                             I@13:50:18.858
+It took me 0 days  0 hours  0 min  1 sec                          I@13:50:18.859
+Total time: 1.162 sec                                             I@13:50:18.859
+EXITCODE: ERROR (255)

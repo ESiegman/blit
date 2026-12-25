@@ -140,4 +140,8 @@ GitMerge merge_with_file(std::string_view base, std::string_view yours, std::str
     return again;
 }
 
+bool merge_leaves_out(const GitMerge& m, std::string_view yours, std::string_view theirs, std::string_view file) {
+    return !file.empty() && !read_conflicts(file).open() && file != yours && file != theirs && file != m.result();
+}
+
 }  // namespace blit

@@ -27,7 +27,7 @@ struct FolderCompare {
     std::vector<Row> rows;
     std::vector<i64> row_of_line;  // (each line of the tab's: its row, or -1)
     bool running = false;
-    std::string why;  // (diff could not run)
+    std::string why;  // (why the rows, if any, are not all)
 };
 
 namespace {
@@ -106,14 +106,14 @@ u64 FolderCompareFeature::compare(const std::string& a_in, const std::string& b_
         });
         return id;
     }
-    tasks_.host_run(ha, {"diff", "-rq", "-x", ".git", ta, tb}, std::string(), [this, id, ta, tb](int code, const std::string& out, const std::string& err) {
+    tasks_.host_run(ha, {"env", "LC_ALL=C", "diff", "-rq", "-x", ".git", ta, tb}, std::string(), [this, id, ta, tb](int code, const std::string& out, const std::string& err) {
         const auto it = cmps_.find(id);
         Doc* tab = docs_.find_doc(id);
         if (it == cmps_.end() || !tab) return;
         FolderCompare& got = *it->second;
         got.running = false;
-        got.why = code > 1 && out.empty() ? (err.empty() ? std::string("diff failed") : err) : std::string();
         got.rows = folder_diff_read(out, ta, tb);
+        got.why = folder_diff_why(code, out, err, got.rows);
         fill(*tab);
         status_.redraw();
     });
@@ -141,7 +141,7 @@ void FolderCompareFeature::fill(Doc& d) {
     if (fc.running) line("comparing\xE2\x80\xA6", 4, -1);
     else if (!fc.why.empty()) line(fc.why, 0, -1);
     else if (fc.rows.empty()) line("The two folders are the same", 0, -1);
-    else
+    if (!fc.running && !fc.rows.empty())
         line(std::to_string(n[0]) + " differ, " + std::to_string(n[1]) + " only in A, " + std::to_string(n[2]) + " only in B" +
                  (n[3] ? ", " + std::to_string(n[3]) + " a file on one side and a folder on the other" : std::string()) +
                  "  \xC2\xB7 Enter compares or opens, r again",
@@ -191,7 +191,7 @@ std::string FolderCompareFeature::dump() {
     const auto it = cmps_.find(docs_.front_doc()->id);
     if (it == cmps_.end()) return "no folder compare";
     static const char* const kKind[] = {"differ", "a-only", "b-only", "kind"};
-    std::string out = it->second->running ? "running" : "";
+    std::string out = it->second->running ? "running" : it->second->why;
     for (const FolderCompare::Row& r : it->second->rows) out += (out.empty() ? "" : " | ") + std::string(kKind[r.kind]) + " " + r.rel;
     return out.empty() ? "same" : out;
 }

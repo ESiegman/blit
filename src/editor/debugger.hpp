@@ -43,6 +43,7 @@ struct GridSpec;
 struct TextBox;
 struct VecRegs;     // (vecregs.hpp)
 struct RankValue;   // (mpivalues.hpp)
+struct WrittenCore;  // (coredumps.hpp)
 class LogBook;      // (logpoints.hpp)
 class LockRecord;   // (lockorder.hpp)
 namespace json {
@@ -148,6 +149,7 @@ public:
         virtual std::string term_tty(u64 doc) = 0;
         // The build, the board, Python.
         virtual const BuildTask* run_config() = 0;
+        virtual bool run_config_trusted() = 0;  // (another tool's: only in a trusted folder; asked)
         virtual std::string build_program() { return {}; }  // (the program the folder's build made)
         virtual std::vector<std::string> build_programs() { return {}; }  // (every program the build makes that is there: CMake's executables)
         virtual const BuildTask* board_config() = 0;
@@ -236,6 +238,7 @@ public:
     void debug_break_event(const json::Value& body);
     u32 debug_gutter(u64 doc, Editor& ed, u64 line);
     std::string debug_session_text() const;  // (the breakpoints and watches, in the folder's session)
+    std::vector<std::string> debug_breaks_set() const;  // (those that are on, "/whole/path/app.c:42", and the functions')
     void debug_session_take(const std::vector<std::string>& lines);
     std::vector<u64> debug_break_lines(u64 doc, const Editor& ed);  // (the file's breakpoints' lines, from 0: the scroll bar's marks)
     void debug_start();
@@ -457,7 +460,8 @@ public:
     void debug_freeze_toggle();    // the other threads held while the one shown steps or goes on
     void debug_sanitizer_toggle(); // a stop at a sanitizer's report (ASan, UBSan, TSan), before the program goes on or dies
     void debug_core(const std::string& program, const std::string& core);  // (a program's core, or a board's dump: program "" for the one it is of)
-    void debug_core_open(const std::string& program, const std::string& core);
+    void debug_core_open(const std::string& program, const std::string& core, std::shared_ptr<const WrittenCore> written = {});
+    void debug_core_kept(const std::string& dir, const std::string& exe, i64 pid);  // (one systemd keeps: written out, then debugged)
     void debug_core_look(const std::string& file, std::function<void(bool dump)> then);
     void debug_dump(const std::string& program, const std::string& file);
     void debug_dump_open(const std::string& program, const std::string& elf, const std::string& file, const std::string& here, std::shared_ptr<const DumpImage> dump);

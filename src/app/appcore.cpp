@@ -50,6 +50,7 @@
 #include "appmatlabcode.hpp"
 #include "appplots.hpp"
 #include "apparch.hpp"
+#include "apprefactorsteps.hpp"
 #include "apppytools.hpp"
 #include "apppython.hpp"
 #include "apphdl.hpp"
@@ -62,7 +63,9 @@
 #include "appboardsim.hpp"
 #include "appdevicetree.hpp"
 #include "apphostlogic.hpp"
+#include "appsimcompare.hpp"
 #include "appmutation.hpp"
+#include "appspec.hpp"
 #include "appspice.hpp"
 #include "appulp.hpp"
 #include "appwokwi.hpp"
@@ -111,10 +114,12 @@
 #include "appdiagramview.hpp"
 #include "appaxicompose.hpp"
 #include "appsyscanvas.hpp"
+#include "appqueues.hpp"
 #include "diagrampage.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
+#include "appnoterun.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
 #include "apppackets.hpp"
@@ -170,6 +175,7 @@
 #include "appaudio.hpp"
 #include "appshader.hpp"
 #include "appgraphics.hpp"
+#include "appkanban.hpp"
 #include "appbinary.hpp"
 #include "appdoctor.hpp"
 #include "appsysview.hpp"
@@ -222,11 +228,13 @@
 #include "appgitlab.hpp"
 #include "appslurm.hpp"
 #include "appcontainers.hpp"
+#include "appcontracts.hpp"
 #include "appthrowaway.hpp"
 #include "appioc.hpp"
 #include "appitrace.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
+#include "appasicflow.hpp"
 #include "appfloorplan.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
@@ -242,6 +250,8 @@
 #include "appcodenotes.hpp"
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
+#include "appnoteprops.hpp"
+#include "appnotequeries.hpp"
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
 #include "appreqtrace.hpp"
@@ -261,6 +271,7 @@
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
 #include "appcxxlayout.hpp"
+#include "appdatalayout.hpp"
 #include "appcxxtools.hpp"
 #include "appasm.hpp"
 #include "appprofile.hpp"
@@ -295,6 +306,8 @@
 #include "timingpaths.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
+#include "watch.hpp"
+#include "remotewatch.hpp"
 #include "mlx.hpp"
 #include "notebook.hpp"
 #include "serialtab.hpp"
@@ -379,6 +392,11 @@ struct App::Lent final : AppCore {
     std::string default_workdir() override { return app.default_workdir(); }
     std::vector<std::string> extra_folders() override { return app.panel_extras(); }
     std::string front_folder() override { return app.front_folder(); }
+    void hear_folders(const std::vector<std::string>& folders) override {
+        for (const std::string& f : folders)
+            if (is_remote(f) && app.rwatch_) app.rwatch_->add(f);
+            else if (!is_remote(f) && app.watch_ && f.starts_with(app.watch_->root() + "/")) app.watch_->add(f);
+    }
     void set_extra_folders(const std::vector<std::string>& paths, bool show) override {
         app.panel_extras_set(paths);
         if (!show) return;
@@ -415,6 +433,8 @@ struct App::Lent final : AppCore {
     void board_live_job(LiveJob job) override { app.dbg().debug_live_job(std::move(job)); }
     const LiveRegs& board_regs() override { return app.dbg().debug_regs(); }
     std::shared_ptr<const Svd> board_svd(std::string* why) override { return app.dbg().debug_board_svd(why); }
+    std::string chip_svd(const std::string& chip) override { return app.dbg().debug_pack_svd(chip); }
+    std::vector<std::string> breakpoints_on() override { return app.dbg().debug_breaks_set(); }
     const FileCoverage* coverage_of(const std::string& path) override { return app.testing().coverage_file(path); }
     Doc* front_doc() override { return app.pane_ ? app.pane_->doc : nullptr; }
     std::string text_of_file(const Doc& d, const std::string& bytes) override {
@@ -554,7 +574,10 @@ struct App::Lent final : AppCore {
     }
     void run_command(const std::string& dir, const std::string& cmd, const std::string& title, std::function<void(int)> ended) override {
         const u64 term = app.builds().build_command(dir, cmd, title);
-        if (ended && term) app.ended_then_[term] = app.carry_asked(std::move(ended));
+        if (!ended) return;
+        ended = app.carry_asked(std::move(ended));
+        if (term) app.ended_then_[term] = std::move(ended);
+        else app.main_.post([ended = std::move(ended)] { ended(kClosed); });  // (no terminal could be opened: told as one that closed)
     }
     void python_send(std::string code) override { app.py_send(std::move(code)); }
     std::string python_for(const std::string& dir) override {
@@ -673,7 +696,7 @@ struct App::Lent final : AppCore {
         app.builds().build_given(name, kind, std::move(found));
     }
     void watch_live(const std::vector<std::string>& exprs) override { app.dbg().debug_live_add_many(exprs); }
-    bool term_lines(const Doc& d, TermLines* out) override { return app.terms().lines(d, out); }
+    bool term_lines(const Doc& d, TermLines* out, size_t most) override { return app.terms().lines(d, out, most); }
     void table_cell_inks(u64 doc, const std::vector<std::array<u64, 3>>& inks) override { app.tables().cell_inks(doc, inks); }
     bool open_place(const std::string& path, u64 line, u64 col) override { return app.open_place(OpenAsk{path, line, col}); }
     std::vector<std::pair<Doc*, std::shared_ptr<LinkTab>>> term_links() override { return app.terms().links(); }
@@ -697,6 +720,10 @@ struct App::Lent final : AppCore {
     bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
     void build_changed() override { app.build_changed(); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }
+    bool run_config_trusted() override {
+        const BuildTask* c = app.run_config();
+        return !c || app.trusted_for(app.build_root(), *c);
+    }
     const RunEnvironment* run_environment() override { return app.run_environment(); }
     i64 run_config_pid() override { return app.builds().run_config_pid(); }
     std::shared_ptr<const HdlIndex> hdl_index_now() override { return app.hdl().hdl_index_now(); }
@@ -790,7 +817,7 @@ struct App::Lent final : AppCore {
     }
     u64 hex_cursor(u64 tab) override { return app.hex_cursor(tab); }
     void hex_light(u64 tab, const HexLit& lit, bool go) override { app.hex_light(tab, lit, go); }
-    bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why) override { return app.struct_layout(spec, near, out, why); }
+    void struct_layout(const std::string& spec, const std::string& near, std::function<void(const StructLayout* s, const std::string& why)> then) override { app.struct_layout(spec, near, std::move(then)); }
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiffs().files(a, b, std::move(name_a), std::move(name_b)); }
     bool gitlab_origin() override { return app.gitlab().origin(); }
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }
@@ -808,6 +835,7 @@ struct App::Lent final : AppCore {
     u32 test_take_outcomes(const std::vector<TestOutcome>& outcomes) override { return app.testing().take_outcomes(outcomes); }
     bool tcl_vivado() override { return app.tcl().vivado(); }
     void open_url(const std::string& url) override { app.open_url(url); }
+    void open_link_outside(const std::string& url) override { app.open_link_outside(url); }
     std::string git_origin() override { return app.git().origin(); }
     void git_refresh() override { if (app.cfg_.git) app.git_->refresh(); }
     void build_tab_changed() override { ++app.build_counts_.gen; }
@@ -970,15 +998,8 @@ struct App::Lent final : AppCore {
     void open_table_file(const std::string& path, Pane* in, size_t in_at, std::string* bytes) override { app.tables().open(path, in, in_at, bytes); }
     void take_profile(std::shared_ptr<Profile> p) override { app.profiling().prof_take_profile(std::move(p)); }
     void debug_core(const std::string& program, const std::string& core) override { app.dbg().debug_core(program, core); }
+    void debug_core_kept(const std::string& dir, const std::string& exe, i64 pid) override { app.dbg().debug_core_kept(dir, exe, pid); }
     void remarks_kept(std::shared_ptr<const std::vector<std::pair<std::string, Remark>>> kept) override { app.remarks_kept_ = std::move(kept); }
-    void save_in_pane_of(const Doc* d) override {
-        Pane* const keep = app.pane_;
-        for (const std::unique_ptr<Pane>& p : app.panes_)
-            for (const std::shared_ptr<Doc>& x : p->docs)
-                if (x.get() == d) app.pane_ = p.get();
-        app.save();
-        app.keys_back(keep);  // (a script's handler of the save may close what it likes)
-    }
     i64 build_problem_here() override { return app.clang_tools().build_problem_here(); }
     void job(std::function<std::function<void()>(std::stop_token)> work) override {
         app.cpp_job([work = std::move(work)](std::stop_token stop) -> std::function<void(App&)> {
@@ -1130,6 +1151,7 @@ struct App::Lent final : AppCore {
     void python_again(bool full) override { app.python().again(full); }
     std::string python_named(const std::string& python, const std::string& root) override { return App::python_named(python, root); }
     void git_commit() override { app.git().command("commit", {}); }
+    void git_checked(bool staged, const std::string& not_done, std::function<void()> go) override { app.git().checked(staged, not_done, std::move(go)); }
     void git_busy(bool more) override { app.git().busy(more); }
     u64 git_gen() override { return app.git().gen(); }
     void results_show(const std::string& title, std::vector<ResultHit> hits) override { app.results_show(title, std::move(hits), nullptr); }
@@ -1286,7 +1308,9 @@ struct App::Lent final : AppCore {
         app.pane_ = keep;
         return d;
     }
-    bool trace_span_go(u64 tab, u32 span) override { return app.profiling().trace_span_go(tab, span); }
+    bool trace_span_go(u64 tab, u32 span) override { return app.profiling().trace_span_go(tab, span) || app.graphics().event_go(tab, span); }
+    TraceSeen trace_seen(u64 tab) override { return app.profiling().trace_seen(tab); }
+    void trace_cursor_to(u64 tab, double ns) override { app.profiling().trace_cursor_to(tab, ns); }
     void line_shown_beside(u64 id, u64 line) override {
         for (const std::unique_ptr<Pane>& p : app.panes_) {
             if (!p->doc || p->doc->id != id || p.get() == app.pane_) continue;
@@ -1299,6 +1323,13 @@ struct App::Lent final : AppCore {
             }
             app.pane_ = keep;
         }
+    }
+    std::vector<TraceOpen> traces_open() override {
+        std::vector<TraceOpen> out;
+        TraceOpen t;
+        for (const Doc* d : open_docs())
+            if (ProfileFeature::trace_opened(*d, &t)) out.push_back(t);
+        return out;
     }
     const Profile* profile_shown() override { return app.profiling().prof_shown(); }
     bool vim_at_rest() override {const Vim::Mode m = app.vim_->mode();
@@ -1519,11 +1550,14 @@ struct App::Lent final : AppCore {
         app.pane_->target_y = app.pane_->scroll_y = std::clamp(y, 0.0, std::max(0.0, app.max_scroll_y()));
         return true;
     }
-    bool reread_only(u64 id, const std::string& text) override {
+    void encoding_detect(Doc& d) override {
+        if (!d.nb && !d.mlx) app.encodings().detect(d);
+    }
+    bool reread_only(u64 id, const std::string& text, bool bytes) override {
         Pane* where = nullptr;
         Doc* d = id ? app.find_doc(id, &where) : nullptr;
         if (!d || !where) return false;
-        app.reread(*where, *d, &text);
+        app.reread(*where, *d, &text, bytes);
         return true;
     }
     Doc* new_doc_end() override { return app.add_doc(app.pane_->docs.size()); }
@@ -1584,6 +1618,12 @@ struct App::Lent final : AppCore {
     }
     void quit_now() override { app.running_ = false; }
     void quit_called_off() override { app.quit_after_ask_ = false; }
+    void unwritten_back(const std::string& path, std::string text, i64 stamp) override { app.snap_unwritten(path, std::move(text), stamp); }
+    void unwritten_alone(const std::string& path) override { app.snap_remote_refused(path); }
+    void quit_stays() override {
+        app.find_drop_script();
+        app.quit_after_ask_ = false;
+    }
     void doc_named_back(Doc& d, const std::string& path) override {
         if (app.lsp().followed() == &d) app.lsp().stop_lsp();
         d.ed.path = path;
@@ -1854,7 +1894,11 @@ struct App::Lent final : AppCore {
     }
     bool nb_run_cell() override { return app.notebooks().run_cell(); }
     bool nb_cell(CellOp op) override { return app.notebooks().cell(op); }
-    void nb_trace_go(u64 source, const std::string& link) override { app.notebooks().trace_go(source, link); }
+    void nb_trace_go(u64 source, const std::string& link, u32 line) override {
+        const Doc* const d = find_doc(source);
+        if (d && !d->nb) app.note_run().go(source, link, line);
+        else app.notebooks().trace_go(source, link);
+    }
     void arch_link(const std::string& link) override { app.arch().link(link); }
 
     bool keys_free() override { return !app.find_open_ && !app.panel_has_keyboard() && !app.start_shown(); }
@@ -1948,7 +1992,7 @@ struct App::Lent final : AppCore {
     bool script_idle() override { return app.script_ && app.script_->L && app.script_->depth == 0; }
     void script_ask(int fn, const std::function<void(lua_State*)>& push, u64* run, std::function<void(const ScriptAnswer&)> done) override { app.script_ask(fn, push, run, std::move(done)); }
     void script_ask_stop(u64 run) override { app.script_ask_stop(run); }
-    bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what) override { return app.script_strike(ok, fails, owner, what); }
+    bool script_strike(bool ok, u32& fails, std::string owner, const std::string& what) override { return app.script_strike(ok, fails, std::move(owner), what); }
     void script_keys_set(bool on) override { app.script_keys_ = on; }
     void script_status_clear() override { app.script_status_.clear(); }
     void script_settings_forget(const std::vector<std::string>& keys) override {
@@ -2127,6 +2171,7 @@ struct App::Lent final : AppCore {
     bool format_with_program() override { return app.format_with_program(); }
     bool format_soon(bool then_save, bool changed_only) override { return app.format_soon(then_save, changed_only); }
     bool format_only_changed(Doc& d, const std::string& formatted) override { return app.format_only_changed(d, formatted); }
+    void line_edits_make(Doc& d, const std::vector<LineEdit>& edits) override { app.line_edits_make(d, edits); }
     void format_changed_set(bool on) override { app.format_changed_ = on; }
     bool format_changed_take() override { return std::exchange(app.format_changed_, false); }
     bool format_saving() override { return app.format_saving_; }
@@ -2280,6 +2325,7 @@ struct App::Lent final : AppCore {
     }
     void unnotify_starting(const std::string& start) override { app.unnotify_starting(start); }
     void trust_folder(const std::string& root) override { app.trust_folder(root); }
+    std::string trust_lets(const std::string& root) override { return app.trust_lets(root); }
     void packs_find() override { app.packs().find(); }
     bool test_gutter(const Doc& d, u64 line) override { return app.testing().gutter(d, line); }
     bool fold_header(u64 line) override {
@@ -2374,9 +2420,11 @@ struct App::Features {
     DevicetreeFeature devicetree{kicad, core, core, core, core, core, core};
     BoardSimFeature board_sim{core, core, core, core, core, core};
     HostLogicFeature host_logic{core, core, core, core, core, core, core, core, core};
+    SimCompareFeature sim_compare{core, core, core, core, core, core, core, core, core};
     CxxToolsFeature cxx_tools{core, core, core, core, core, core, core, core, core, core};
     ClangFeature clang_tools{core, core, core, core, core, core, core, core, core};
     SpeedFeature speed{core, core, core, core, core, clang_tools};
+    DataLayoutFeature data_layouts{core, core, core, core, core, core, core, clang_tools};
     CppDepthFeature cpp_depth{core, core, core, core, core, core, core, core, core, speed};
     SlowBuildFeature slow_builds{core, core, core, core, core};
     TestsFeature testing{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
@@ -2390,7 +2438,9 @@ struct App::Features {
     CiteFeature citing{core, core, core, core, core, core};
     PictureLinkFeature picture_linking{notes, core, core, core, core};
     NoteLinksFeature note_links{notes, core, core, core, core, core, core, core, core, core, core};
-    NoteResultsFeature note_results{notes, core, core, core, core, core};
+    NotePropsFeature note_props{notes, core, core, core};
+    NoteQueriesFeature note_queries{notes, note_links, core, core, core, core};
+    NoteResultsFeature note_results{notes, note_queries, core, core, core, core, core};
     CodeNotesFeature code_notes{notes, note_links, core, core, core, core, core};
     NotesHereFeature notes_here{notes, core, core, core, core, core, core, core};
     ReqTraceFeature requirements{notes, core, core, core, core, core, core};
@@ -2403,12 +2453,13 @@ struct App::Features {
     FpgaResultsFeature fpga_runs{core, core, core, core, core, core, core, core};
     IocFeature cubemx{core, core, core, core, core};
     FloorplanFeature floorplan{fpga_runs, core, core, core, core, core, core};
+    AsicFlowFeature asic_flow{fpga_runs, floorplan, core, core, core, core};
     NetlistFeature netlist{fpga_runs, core, core, core, core, core, core};
     BinaryFeature binary{core, core, core, core, core, core, core, core};
     AudioFeature audio{core, core, core, core, core, core};
     ShaderFeature shaders{core, core, core, core, core, core, core};
     GraphicsFeature graphics{core, core, core, core, core, core, core, core};
-    HeapMapFeature heap_map{core, core, core, core, core, core, core, core};
+    HeapMapFeature heap_map{core, core, core, core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     PowerActivityFeature power_activity{fpga_runs, core, core, core, core, core, core};
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
@@ -2440,7 +2491,7 @@ struct App::Features {
     McaFeature mca{core, core, core, core};
     SimFeature sim_runs{core, core, core, core, core, core, core};
     LogFeature system_log{core, core, core, core};
-    DocsetsFeature docset_pages{core, core, core};
+    DocsetsFeature docset_pages{core, core, core, core};
     VhdlBenchFeature vhdl_benches{core, core, core, core, core};
     IssuesFeature issues{core, core, core, core, core, core};
     ProbesFeature probe_picker{core, core, core, core};
@@ -2460,7 +2511,7 @@ struct App::Features {
     FuzzFeature fuzz{core, core, core, core, core};
     TestbenchFeature testbenches{core, core, core, core, core};
     RunsFeature recent_runs{core, core, core, core, core, core, core};
-    EncodingFeature encodings{core, core};
+    EncodingFeature encodings{core, core, core};
     FpgaMsgFeature fpga_msgs{core, core, core, core, core, core, core};
     SysviewFeature sysview_rec{core, core, core, core};
     DoctorFeature doctor_tools{core, core, core, core};
@@ -2488,7 +2539,7 @@ struct App::Features {
     PyEnvFeature py_env{core, core, core, core, core, core, core};
     PyImportsFeature py_imports{core, core, core, core, core, core};
     RegexEnginesFeature regex_engines{core, core, core, core, core, core, core};
-    DevDocsFeature dev_docs{core, core, core};
+    DevDocsFeature dev_docs{core, core, core, core};
     OwnCrashFeature own_crashes{core, core, core};
     CrashFeature crash_decode{core, core, core, core, core};
     RtosFeature rtos{core, core, core, core};
@@ -2536,19 +2587,21 @@ struct App::Features {
     CallOrderFeature call_order{core, core, core, core, core};
     PyConsoleFeature py_vars{core, core, core, core, core, core, core};
     SlxFeature slx{core, core, core, core, core, core};
-    CythonFeature cython{core, core, core, core};
+    CythonFeature cython{core, core, core, core, core};
     VulnsFeature vulns{core, core, core, core};
     ArrayCmpFeature array_cmp{core, core, core, core, core};
     PgoFeature pgo{core, core, core, core, core};
     HlsFeature hls{core, core, core, core, core, core};
     GhActionsFeature gh_actions{core, core, core, core};
     TrustZoneFeature trustzone{core, core, core, core};
-    CxxModulesFeature cxx_modules{core, core, core, core};
+    CxxModulesFeature cxx_modules{core, core, core, core, core};
     CompDefsFeature compiler_defs{core, core, core, core};
     TodosFeature todos{core, core, core, core};
+    KanbanFeature kanban{notes, core, core, core, core, core, core, core, core};
     PyAsyncFeature pyasync{core, core, core, core};
     MisraFeature misra{core, core, core, core};
     RuleCheckFeature rule_checks{core, core, core, core, core, core, core};
+    ContractsFeature contracts{core, core, core, core, core, core};
     HdlPkgFeature hdl_pkg{core, core, core, core};
     UsbDescFeature usb_desc{core, core, core};
     SecretsFeature secrets{core, core, core, core};
@@ -2562,6 +2615,7 @@ struct App::Features {
     PythonFeature python{core, core, core, core, core, core};
     PyToolsFeature py_tools{core, core, core, core, core, core, core, core, core};
     ArchFeature arch{core, core, core, core, core, core, core, core, core};
+    RefactorStepsFeature refactor_steps{core, core, core, core, core, core, core};
     PlotsFeature plots{core, core, core, core, core, core, core, core, core};
     MatlabFeature matlab{core, core, core, core, core, core, core, core, core};
     MatlabCodeFeature matlab_code{core, core, core, core, core, core, core, core, matlab_checks};
@@ -2599,10 +2653,12 @@ struct App::Features {
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     AxiComposeFeature axi_compose{core, core, core, core, core};
+    QueuesFeature queue_models{diagram_tabs, core, core, core, core, core, core, core, core};
     DiagramRunFeature diagram_runs{core, core, core, core};
     MarkdownFeature md_preview{citing, note_links, note_results, core, core, core, core, core, core, core, core, core, core, core};
     HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
-    NoteLiveFeature note_live{md_preview, notes, core, core, core, core};
+    NoteLiveFeature note_live{md_preview, notes, note_props, core, core, core, core};
+    NoteRunFeature note_run{core, core, core, core, core, core, core, core, notes, notebooks};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
@@ -2618,6 +2674,7 @@ struct App::Features {
     MpiMapFeature mpi_waits{core, core, core, core, core};
     MpiFeature mpi_runs{mpi_waits, core, core, core, core, core, core, core};
     MpiValuesFeature mpi_compare{debugging, core, core, core, core, core, core};
+    SpecFeature spec_checks{core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2644,6 +2701,7 @@ CxxLayoutFeature& App::cxx_layouts() { return features().cxx_layouts; }
 DevicetreeFeature& App::devicetree() { return features().devicetree; }
 BoardSimFeature& App::board_sim() { return features().board_sim; }
 HostLogicFeature& App::host_logic() { return features().host_logic; }
+SimCompareFeature& App::sim_compare() { return features().sim_compare; }
 CxxToolsFeature& App::cxx_tools() { return features().cxx_tools; }
 CppDepthFeature& App::cpp_depth() { return features().cpp_depth; }
 SlowBuildFeature& App::slow_builds() { return features().slow_builds; }
@@ -2656,6 +2714,7 @@ ProjFeature& App::proj_boxes() { return features().proj_boxes; }
 SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
 NoteLiveFeature& App::note_live() { return features().note_live; }
+NoteRunFeature& App::note_run() { return features().note_run; }
 const NoteLiveFeature& App::note_live() const { return const_cast<App*>(this)->features().note_live; }
 NotesFeature& App::notes() { return features().notes; }
 CiteFeature& App::cites() { return features().citing; }
@@ -2665,6 +2724,8 @@ NoteCardsFeature& App::note_cards() { return features().note_cards; }
 ExportFeature& App::exports() { return features().exporting; }
 NoteHealthFeature& App::note_health() { return features().note_health; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
+NotePropsFeature& App::note_props() { return features().note_props; }
+NoteQueriesFeature& App::note_queries() { return features().note_queries; }
 NoteResultsFeature& App::note_results() { return features().note_results; }
 CodeNotesFeature& App::code_notes() { return features().code_notes; }
 NotesHereFeature& App::notes_here() { return features().notes_here; }
@@ -2679,6 +2740,7 @@ IocFeature& App::cubemx() { return features().cubemx; }
 FpgaUseFeature& App::fpga_use() { return features().fpga_use; }
 PowerActivityFeature& App::power_activity() { return features().power_activity; }
 FloorplanFeature& App::floorplan() { return features().floorplan; }
+AsicFlowFeature& App::asic_flow() { return features().asic_flow; }
 NetlistFeature& App::netlist() { return features().netlist; }
 BinaryFeature& App::binary() { return features().binary; }
 AudioFeature& App::audio() { return features().audio; }
@@ -2760,6 +2822,7 @@ ConceptFeature& App::concept_failures() { return features().concept_failures; }
 SqlFeature& App::sql() { return features().sql; }
 NetPadFeature& App::requests() { return features().requests; }
 SigSyncFeature& App::signatures() { return features().signatures; }
+DataLayoutFeature& App::data_layouts() { return features().data_layouts; }
 SpeedFeature& App::speed() { return features().speed; }
 EditorConfigFeature& App::editorconfig() { return features().editorconfig; }
 PyEnvFeature& App::py_env() { return features().py_env; }
@@ -2782,6 +2845,7 @@ StepCheckFeature& App::step_check() { return features().step_check; }
 MpiFeature& App::mpi() { return features().mpi_runs; }
 MpiMapFeature& App::mpi_map() { return features().mpi_waits; }
 MpiValuesFeature& App::mpi_values() { return features().mpi_compare; }
+SpecFeature& App::specs() { return features().spec_checks; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }
@@ -2831,9 +2895,11 @@ TrustZoneFeature& App::trustzone() { return features().trustzone; }
 CxxModulesFeature& App::cxx_modules() { return features().cxx_modules; }
 CompDefsFeature& App::compiler_defs() { return features().compiler_defs; }
 TodosFeature& App::todos() { return features().todos; }
+KanbanFeature& App::kanban() { return features().kanban; }
 PyAsyncFeature& App::pyasync() { return features().pyasync; }
 MisraFeature& App::misra() { return features().misra; }
 RuleCheckFeature& App::rule_checks() { return features().rule_checks; }
+ContractsFeature& App::contracts() { return features().contracts; }
 HdlPkgFeature& App::hdl_pkg() { return features().hdl_pkg; }
 UsbDescFeature& App::usb_desc() { return features().usb_desc; }
 SecretsFeature& App::secrets() { return features().secrets; }
@@ -2847,6 +2913,7 @@ HdlFeature& App::hdl() { return features().hdl; }
 PythonFeature& App::python() { return features().python; }
 PyToolsFeature& App::py_tools() { return features().py_tools; }
 ArchFeature& App::arch() { return features().arch; }
+RefactorStepsFeature& App::refactor_steps() { return features().refactor_steps; }
 PlotsFeature& App::plots() { return features().plots; }
 MatlabFeature& App::matlab() { return features().matlab; }
 MatlabCodeFeature& App::matlab_code() { return features().matlab_code; }
@@ -2874,6 +2941,7 @@ HwScriptsFeature& App::hw_scripts() { return features().hw_scripts; }
 RttFeature& App::rtt() { return features().rtt; }
 EmbFeature& App::embedded() { return features().embedded; }
 ImagesFeature& App::images() { return features().pictures; }
+QueuesFeature& App::queue_models() { return features().queue_models; }
 DiagramRunFeature& App::diagram_runs() { return features().diagram_runs; }
 SysCanvasFeature& App::sys_canvas() { return features().sys_canvas; }
 AxiComposeFeature& App::axi_compose() { return features().axi_compose; }
@@ -2948,6 +3016,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "saving as root") return features_->desktop.sudo_busy();
     if (which == "captures") return features_->captures.busy();
     if (which == "architecture") return features_->arch.busy();
+    if (which == "refactors") return features_->refactor_steps.busy();
     if (which == "packets") return features_->packets.busy();
     if (which == "can") return features_->can_bus.busy();
     if (which == "scpi") return features_->scpi.busy() || features_->oscilloscope.busy() || features_->rails.busy();
@@ -2973,9 +3042,11 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "shaders") return features_->shaders.busy();
     if (which == "graphics") return features_->graphics.busy();
     if (which == "heap") return features_->heap_map.busy();
+    if (which == "kanban") return features_->kanban.busy();
     if (which == "fpga use") return features_->fpga_use.busy();
     if (which == "power activity") return features_->power_activity.busy();
     if (which == "floorplan") return features_->floorplan.busy();
+    if (which == "ASIC flow") return features_->asic_flow.busy();
     if (which == "netlist") return features_->netlist.busy();
     if (which == "fpga") return features_->fpga_runs.busy();
     if (which == "hexdiff") return features_->hexdiffs.busy();
@@ -2995,7 +3066,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "signatures") return features_->signatures.busy();
     if (which == "documentation") return features_->doc_searches.busy();
     if (which == "man page") return features_->docs_tab.busy();
-    if (which == "devdocs") return features_->dev_docs.busy();
+    if (which == "devdocs") return features_->dev_docs.busy() || features_->docset_pages.searching();
     if (which == "dialogs") return features_->desktop.dialogs_busy();
     if (which == "serial ports") return features_->serial_mon.busy();
     if (which == "firmware") return features_->firmware.busy();
@@ -3009,10 +3080,12 @@ std::vector<const char*> App::features_busy() const {
     if (!features_) return out;
     if (features_->kicad.busy() || features_->kicad_probe.busy()) out.push_back("kicad");
     if (features_->cxx_layouts.busy()) out.push_back("C++ layouts");
+    if (features_->data_layouts.busy()) out.push_back("data layouts");
     if (features_->devicetree.busy()) out.push_back("devicetree");
     if (features_->pipelines.busy()) out.push_back("a pipeline");
     if (features_->rule_checks.busy()) out.push_back("rule checks");
     if (features_->host_logic.busy()) out.push_back("logic run here");
+    if (features_->sim_compare.busy()) out.push_back("a simulator compared with the board");
     if (features_->compiler_defs.busy()) out.push_back("compiler definitions");
     if (features_->mutation.busy()) out.push_back("mutation results");
     if (features_->step_check.busy()) out.push_back("results compared step by step");

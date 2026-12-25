@@ -62,9 +62,13 @@ bool parse_fixit(std::string_view line, BuildFix* out);
 // ---------------------------------------------------------------- commands
 
 // A compile command's words made into one that compiles the file and keeps
-// nothing: its object to /dev/null, no dependency file, `extra` before the
-// file (the problems' fixes written out, a define set).
+// nothing: its object to /dev/null, no dependency file, `extra` added
+// (the problems' fixes written out, a define set).
 std::vector<std::string> compile_only_command(std::vector<std::string> words, const std::vector<std::string>& extra = {});
+// A command with more flags: at its end, where they win over its own and
+// come between no option and its value (the file need not be the last word:
+// Make's "-c a.c -o a.o"), or before a "--", after which all are files.
+std::vector<std::string> with_flags(std::vector<std::string> words, const std::vector<std::string>& flags);
 // A source's command made into a header's, as clangd makes one for a header
 // from a file that includes it: the header in the source's place, read as
 // a header of its language, nothing written.
@@ -76,6 +80,12 @@ std::vector<std::string> include_dirs(const std::vector<std::string>& words, con
 std::string command_line(const std::vector<std::string>& words);
 
 // ---------------------------------------------------------------- includes
+
+// A line of C, C++, Verilog or VHDL with its /* ... */ comments made blanks,
+// as long as it was. `inside`: whether it starts in one, then whether the
+// next line does. One written in quotes or after // starts none (vhdl: --
+// for //, and no backslash takes the character after it).
+void blank_block_comments(std::string* line, bool* inside, bool vhdl = false);
 
 struct IncludeLine {
     std::string name;    // as written between the quotes or brackets
@@ -122,6 +132,9 @@ struct RecordLayout {
     u64 padding() const;       // bytes of holes at depth 0
 };
 std::vector<RecordLayout> read_record_layouts(std::string_view dump);
+// The record whose body byte `at` is in: its name, as the struct, class or
+// union before the brace not yet closed gives it ("" none).
+std::string enclosing_record(std::string_view text, size_t at);
 
 // ---------------------------------------------------------------- CMake
 

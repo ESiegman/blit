@@ -1,0 +1,325 @@
+
+=== blit spec said
+# Usage statistics is OFF. We care about your privacy.
+# If you want to help our project, consider enabling statistics with config --enable-stats=true.
+
+Output directory: /tmp/blit-spec-9Gx7H8/out/Bank.tla/2026-12-24T13-50-07_7623232847953330114
+# APALACHE version: 0.62.4 | build: 7954daf                       I@13:50:07.371
+  > Bank.cfg: Loading TLC configuration                           I@13:50:07.387
+  > Using inv predicate(s) NeverBelowZero from the TLC config     I@13:50:07.677
+Using CHECK_DEADLOCK=false from the TLC configuration.            W@13:50:07.723
+Tuning:                                                           I@13:50:07.724
+PASS #0: SanyParser                                               I@13:50:08.710
+PASS #1: TypeCheckerSnowcat                                       I@13:50:09.834
+ > Running Snowcat .::.                                           I@13:50:09.834
+ > Your types are purrfect!                                       I@13:50:11.225
+ > All expressions are typed                                      I@13:50:11.225
+PASS #2: ConfigurationPass                                        I@13:50:11.240
+  > Bank.cfg: Using SPECIFICATION Spec                            I@13:50:12.641
+  > Bank.cfg: found INVARIANTS: NeverBelowZero                    I@13:50:12.643
+  > Set the initialization predicate to Init                      I@13:50:12.683
+  > Set the transition predicate to Next                          I@13:50:12.684
+  > Set the constant initialization predicate to CInit            I@13:50:12.687
+  > Set an invariant to NeverBelowZero                            I@13:50:12.691
+PASS #3: DesugarerPass                                            I@13:50:12.729
+  > Desugaring...                                                 I@13:50:12.729
+PASS #4: InlinePass                                               I@13:50:12.853
+Leaving only relevant operators: CInit, CInitPrimed, Init, InitPrimed, NeverBelowZero, Next I@13:50:12.854
+PASS #5: TemporalPass                                             I@13:50:13.105
+  > Rewriting temporal operators...                               I@13:50:13.106
+  > No temporal property specified, nothing to encode             I@13:50:13.106
+PASS #6: InlinePass                                               I@13:50:13.106
+Leaving only relevant operators: CInit, CInitPrimed, Init, InitPrimed, NeverBelowZero, Next I@13:50:13.106
+PASS #7: PrimingPass                                              I@13:50:13.135
+  > Introducing CInitPrimed for CInit'                            I@13:50:13.144
+  > Introducing InitPrimed for Init'                              I@13:50:13.149
+PASS #8: VCGen                                                    I@13:50:13.150
+  > Producing verification conditions from the invariant NeverBelowZero I@13:50:13.151
+  > VCGen produced 1 verification condition(s)                    I@13:50:13.187
+PASS #9: PreprocessingPass                                        I@13:50:13.213
+  > Before preprocessing: unique renaming                         I@13:50:13.213
+ > Applying standard transformations:                             I@13:50:13.272
+  > PrimePropagation                                              I@13:50:13.273
+  > Desugarer                                                     I@13:50:13.275
+  > UniqueRenamer                                                 I@13:50:13.297
+  > Normalizer                                                    I@13:50:13.321
+  > SetMembershipSimplifier                                       I@13:50:13.357
+  > Keramelizer                                                   I@13:50:13.360
+  > After preprocessing: UniqueRenamer                            I@13:50:13.374
+PASS #10: TransitionFinderPass                                    I@13:50:13.396
+  > Found 1 initializing transitions                              I@13:50:13.519
+  > Found 3 transitions                                           I@13:50:13.595
+  > Found constant initializer CInit                              I@13:50:13.596
+  > Applying unique renaming                                      I@13:50:13.604
+PASS #11: OptimizationPass                                        I@13:50:13.618
+ > Applying optimizations:                                        I@13:50:13.647
+  > ConstSimplifier                                               I@13:50:13.665
+  > ExprOptimizer                                                 I@13:50:13.668
+  > SetMembershipSimplifier                                       I@13:50:13.682
+  > ConstSimplifier                                               I@13:50:13.683
+PASS #12: AnalysisPass                                            I@13:50:13.698
+ > Marking skolemizable existentials and sets to be expanded...   I@13:50:13.712
+  > Skolemization                                                 I@13:50:13.713
+  > Expansion                                                     I@13:50:13.714
+  > Remove unused let-in defs                                     I@13:50:13.715
+ > Running analyzers...                                           I@13:50:13.749
+  > Introduced expression grades                                  I@13:50:13.752
+PASS #13: BoundedChecker                                          I@13:50:13.753
+State 0: Checking 1 state invariants                              I@13:50:15.389
+State 0: state invariant 0 holds.                                 I@13:50:15.407
+Step 0: picking a transition out of 1 transition(s)               I@13:50:15.444
+Step 1: Transition #1 is disabled                                 I@13:50:15.854
+Step 1: Transition #2 is disabled                                 I@13:50:15.961
+Step 1: picking a transition out of 1 transition(s)               I@13:50:15.969
+Step 2: Transition #1 is disabled                                 I@13:50:16.238
+State 2: Checking 1 state invariants                              I@13:50:16.314
+State 2: state invariant 0 holds.                                 I@13:50:16.315
+Step 2: picking a transition out of 2 transition(s)               I@13:50:16.320
+Step 3: Transition #1 is disabled                                 I@13:50:16.515
+State 3: Checking 1 state invariants                              I@13:50:16.555
+State 3: state invariant 0 holds.                                 I@13:50:16.556
+Step 3: picking a transition out of 2 transition(s)               I@13:50:16.561
+Step 4: Transition #0 is disabled                                 I@13:50:16.635
+State 4: Checking 1 state invariants                              I@13:50:16.699
+Check the trace in: /tmp/blit-spec-9Gx7H8/out/Bank.tla/2026-12-24T13-50-07_7623232847953330114/violation1.tla, /tmp/blit-spec-9Gx7H8/out/Bank.tla/2026-12-24T13-50-07_7623232847953330114/MCviolation1.out, /tmp/blit-spec-9Gx7H8/out/Bank.tla/2026-12-24T13-50-07_7623232847953330114/violation1.json, /tmp/blit-spec-9Gx7H8/out/Bank.tla/2026-12-24T13-50-07_7623232847953330114/violation1.itf.json I@13:50:17.412
+State 4: state invariant 0 violated.                              I@13:50:17.432
+Found 1 error(s)                                                  I@13:50:17.434
+The outcome is: Error                                             I@13:50:17.457
+Checker has found an error                                        I@13:50:17.605
+It took me 0 days  0 hours  0 min 10 sec                          I@13:50:17.606
+Total time: 10.219 sec                                            I@13:50:17.606
+EXITCODE: ERROR (12)
+
+=== blit spec trace
+{
+  "#meta": {
+    "format": "ITF",
+    "format-description": "https://apalache-mc.org/docs/adr/015adr-trace.html",
+    "description": "Created by Apalache on Thu Dec 24 13:50:17 UTC 2026",
+    "varTypes": {
+      "seen": "(Str -> Int)",
+      "balance": "Int",
+      "step": "(Str -> Str)"
+    }
+  },
+  "params": [
+    "Clerks"
+  ],
+  "vars": [
+    "seen",
+    "balance",
+    "step"
+  ],
+  "states": [
+    {
+      "#meta": {
+        "index": 0
+      },
+      "Clerks": {
+        "#set": [
+          "ann",
+          "bob"
+        ]
+      },
+      "balance": {
+        "#bigint": "100"
+      },
+      "seen": {
+        "#map": [
+          [
+            "ann",
+            {
+              "#bigint": "0"
+            }
+          ],
+          [
+            "bob",
+            {
+              "#bigint": "0"
+            }
+          ]
+        ]
+      },
+      "step": {
+        "#map": [
+          [
+            "ann",
+            "look"
+          ],
+          [
+            "bob",
+            "look"
+          ]
+        ]
+      }
+    },
+    {
+      "#meta": {
+        "index": 1
+      },
+      "Clerks": {
+        "#set": [
+          "ann",
+          "bob"
+        ]
+      },
+      "balance": {
+        "#bigint": "100"
+      },
+      "seen": {
+        "#map": [
+          [
+            "ann",
+            {
+              "#bigint": "0"
+            }
+          ],
+          [
+            "bob",
+            {
+              "#bigint": "100"
+            }
+          ]
+        ]
+      },
+      "step": {
+        "#map": [
+          [
+            "ann",
+            "look"
+          ],
+          [
+            "bob",
+            "take"
+          ]
+        ]
+      }
+    },
+    {
+      "#meta": {
+        "index": 2
+      },
+      "Clerks": {
+        "#set": [
+          "ann",
+          "bob"
+        ]
+      },
+      "balance": {
+        "#bigint": "100"
+      },
+      "seen": {
+        "#map": [
+          [
+            "ann",
+            {
+              "#bigint": "100"
+            }
+          ],
+          [
+            "bob",
+            {
+              "#bigint": "100"
+            }
+          ]
+        ]
+      },
+      "step": {
+        "#map": [
+          [
+            "ann",
+            "take"
+          ],
+          [
+            "bob",
+            "take"
+          ]
+        ]
+      }
+    },
+    {
+      "#meta": {
+        "index": 3
+      },
+      "Clerks": {
+        "#set": [
+          "ann",
+          "bob"
+        ]
+      },
+      "balance": {
+        "#bigint": "20"
+      },
+      "seen": {
+        "#map": [
+          [
+            "ann",
+            {
+              "#bigint": "100"
+            }
+          ],
+          [
+            "bob",
+            {
+              "#bigint": "100"
+            }
+          ]
+        ]
+      },
+      "step": {
+        "#map": [
+          [
+            "ann",
+            "done"
+          ],
+          [
+            "bob",
+            "take"
+          ]
+        ]
+      }
+    },
+    {
+      "#meta": {
+        "index": 4
+      },
+      "Clerks": {
+        "#set": [
+          "ann",
+          "bob"
+        ]
+      },
+      "balance": {
+        "#bigint": "-60"
+      },
+      "seen": {
+        "#map": [
+          [
+            "ann",
+            {
+              "#bigint": "100"
+            }
+          ],
+          [
+            "bob",
+            {
+              "#bigint": "100"
+            }
+          ]
+        ]
+      },
+      "step": {
+        "#map": [
+          [
+            "ann",
+            "done"
+          ],
+          [
+            "bob",
+            "done"
+          ]
+        ]
+      }
+    }
+  ]
+}

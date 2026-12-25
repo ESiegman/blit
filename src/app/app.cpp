@@ -1,6 +1,7 @@
 #include <SDL3/SDL.h>
 
 #include "builds.hpp"
+#include "appspec.hpp"
 #include "appstudio.hpp"
 #include "artifactsync.hpp"
 #include "appplugins.hpp"
@@ -28,9 +29,11 @@
 #include "appdiagramview.hpp"
 #include "appaxicompose.hpp"
 #include "appsyscanvas.hpp"
+#include "appqueues.hpp"
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
+#include "appnoterun.hpp"
 #include "appgit.hpp"
 #include "json.hpp"
 #include "notecells.hpp"
@@ -50,6 +53,7 @@
 #include "apprefactor.hpp"
 #include "appprofile.hpp"
 #include "apparch.hpp"
+#include "apprefactorsteps.hpp"
 #include "appasm.hpp"
 #include "apppcap.hpp"
 #include "apptable.hpp"
@@ -85,6 +89,7 @@
 #include "appkept.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
+#include "appasicflow.hpp"
 #include "appfloorplan.hpp"
 #include "appkicadprobe.hpp"
 #include "appboardsim.hpp"
@@ -121,6 +126,7 @@
 #include "appaudio.hpp"
 #include "appshader.hpp"
 #include "appgraphics.hpp"
+#include "appkanban.hpp"
 #include "appbinary.hpp"
 #include "apprecovery.hpp"
 #include "appscratch.hpp"
@@ -171,6 +177,7 @@
 #include "appble.hpp"
 #include "appdeviceupdate.hpp"
 #include "apphostlogic.hpp"
+#include "appsimcompare.hpp"
 #include "appkconfig.hpp"
 #include "appstack.hpp"
 #include "debugger.hpp"
@@ -190,6 +197,7 @@
 #include "doclib.hpp"
 #include "appcite.hpp"
 #include "appnoteplan.hpp"
+#include "appnotequeries.hpp"
 #include "appnotes.hpp"
 #include "appreqtrace.hpp"
 #include "apppicturelink.hpp"
@@ -715,6 +723,7 @@ bool App::init(std::string* err) {
     scratch().restore();  // (the scratch tabs kept at the last quit)
     snap_restore_loose();  // (and what a crash left of them, and of windows with no folder)
     instances().remote_edits();  // (and those of EDITOR in a terminal on another machine)
+    note_live().on_place = [this](u64 doc, const std::string& link, u64 line) { note_run().go(doc, link, line); };
     notes().on_folders = [this](bool stops) {  // (what may run is another now: servers for what they may read)
         if (stops) lsp().lsp_restart();  // (those of the folder that may not run now go with the others, which start again)
         lsp_pending_ = true;
@@ -1393,7 +1402,9 @@ bool App::open_path(const char* p, bool must_exist) {
     std::string why;
     const bool scripted = script_address(p);
     if (scripted && !script_address_read(p, &given, &why)) return notify(why, 1), false;
-    const std::string full = scripted ? given.text() : full_path(p);
+    const std::string plain = scripted ? std::string() : plain_path(p);  // (one name for one file: "./x" is "x")
+    if (!scripted) p = plain.c_str();
+    const std::string full = scripted ? given.text() : full_path(plain);
     remote().unreached_drop(full);
     // (The keyboard in the reference slot: what is pinned there stays, the file opens where the keyboard came from.)
     if (Pane* r = ref_pane(); r && pane_ == r && !ref_filling_)
@@ -1714,8 +1725,9 @@ bool App::save() {
         // from there, then this. One written over a text there that was
         // never read here: once it is written, with that text before it.)
         history().before_save(*pane_->doc, over);
-        if (!over && !pane_->doc->renamed_from) history().saved(*pane_->doc);
-        remote().save(*pane_->doc, over);
+        const bool known = !over && !pane_->doc->renamed_from;
+        if (!remote().save(*pane_->doc, over)) return false;
+        if (known) history().saved(*pane_->doc);
         return true;
     }
     history().before_save(*pane_->doc, over);  // (the first save this session, or over what another program wrote: the text on disk kept first)
@@ -1760,17 +1772,21 @@ bool App::save() {
         custom_insns().saved(path);  // (the custom instructions' description: its faults said, its header written again)
         kicad_probe().saved(path);    // (a board's drawing, a signal's way across it: read again)
         arch().saved(path);           // (a source, the architecture's rules: checked again)
+        refactor_steps().saved(path);  // (what is left of the refactors' steps: counted again)
         board_sim().saved(path);      // (a board script: what is wrong in it said)
         devicetree().saved(path);     // (the devicetree it is a part of: read again)
         host_logic().saved(path);     // (the logic that runs here with its hardware on a board: built, and started again)
+        sim_compare().saved(path);    // (what a simulator and the board are compared by)
         design_graphs().saved(path);  // (what the build reads, what the constraints cover: drawn again)
         lsp().lens_saved();        // (and what refers to what counted again)
         testing().saved(path);    // (the tests run again, when that is on)
         pdfs().tex_saved(path);     // (a LaTeX or Typst document built again, once it has been)
+        specs().saved(path);        // (a specification read for errors again)
         cites().saved(path);        // (a .bib file: the citations of it follow)
         sim_runs().saved(path);     // (and the simulation, when that is on)
         notes().saved(path);        // (a note: read into the notes' index again)
         requirements().saved(path);  // (code, a test or a note: the requirements' report made again)
+        kanban().changed();         // (a TODO, a task, a decision record: the project board read again)
         history().saved(*pane_->doc);  // (a version kept in its local history)
         undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
@@ -2547,11 +2563,14 @@ void App::layout(int w, int h, FrameDesc& fd) {
     bookmarks().sync();  // (a file opened, edited or read again: its bookmarks follow)
     code_notes().sync();  // (and its links to notes)
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
+    specs().sync();         // (a specification come to the front: its errors looked for)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)
     host_logic().sync();    // (the board let go of, once the calls' tab is closed)
     counters().sync();      // (the CPU's roofline, for a new theme)
+    sim_compare().sync();   // (a comparison stopped, once its tab is closed)
     fpga_use().sync();      // (the treemap of a design's modules and its trend's graphs, for a new theme)
+    queue_models().sync();  // (a model of queues whose text was edited: worked out again)
     diagram_tabs().sync();  // (a diagram tab whose file was edited, or a new look: painted again)
     place_panes(w, h);
     preview_claim();  // (a preview asked for in place of its file, come: apppreview.cpp)
@@ -2606,6 +2625,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (ui_ && ui_->ok()) audio().marks(fd, *ui_, theme_, *font_, scale_);     // (a sound's waveform and spectrogram)
     if (ui_ && ui_->ok()) shaders().marks(fd, *ui_, theme_, *font_, scale_);   // (a shader run live: its picture and sliders)
     if (ui_ && ui_->ok()) heap_map().marks(fd, *ui_, theme_, *font_, scale_);  // (a heap's map)
+    if (ui_ && ui_->ok()) kanban().marks(fd, *ui_, theme_, *font_, scale_);    // (the project board's columns)
     glyph_marks(fd);    // (and the block-character bars in blit's own reports)
     if (first) workbench_layout();  // (the live tabs on show: containers, machines)
     wave_layout(fd);   // (and a dump's waves')
@@ -2640,6 +2660,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     hex_marks(fd);      // a struct's fields over a hex view's bytes
     embedded().cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
+    note_run().marks(fd, *font_);        // what a note's cells do, those out of date
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lsp().lens_marks(fd);     // how many references each definition on show has
     requests().marks(fd);    // what a .http file's requests got, and what is wrong with them
@@ -3276,6 +3297,7 @@ void App::handle_event(const SDL_Event& e) {
             if (audio().mouse_down(e.button)) break;     // a sound's waveform and spectrogram
             if (shaders().mouse_down(e.button)) break;   // a live shader's picture and sliders
             if (heap_map().mouse_down(e.button)) break;  // a heap's map
+            if (kanban().mouse_down(e.button)) break;    // the project board's cards
             if (images().mouse_down(e.button)) break;  // an image file's tab
             if (pdfs().mouse_down(e.button)) break;    // a PDF's
             if (tables().mouse_down(e.button)) break;  // a table's
@@ -3582,6 +3604,7 @@ void App::handle_event(const SDL_Event& e) {
             if (e.user.code == static_cast<Sint32>(Wake::kResults)) {  // what an FPGA build came to has been read
                 fpga_runs().sync();
                 fpga_use().runs_kept(fpga_runs().runs_kept());
+                asic_flow().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kFloorplan)) {  // a floorplan read, or painted
@@ -3622,6 +3645,7 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kNotebook)) {  // a notebook's kernel has said something
                 notebooks().sync();
+                note_run().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPython)) {  // a project's Python has been found, or debugpy fetched
@@ -3774,7 +3798,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (flash_wear().key(k)) return; // a flash's wear: h j k l, w, c, t, r (appflashwear.cpp)
         if (kicad_probe().key(k)) return;  // a board's drawing: Tab, /, Enter, t, z, L (appkicadprobe.cpp)
         if (host_logic().key(k)) return;   // the hardware calls' tab: Enter, f, r, k, p, s (apphostlogic.cpp)
+        if (sim_compare().key(k)) return;  // a simulator and the board compared: Enter, x, X, l, a, r, b, k, s (appsimcompare.cpp)
         if (devicetree().key(k)) return;   // the devicetree's tabs: Enter, b, a, o, e, p, t, s (appdevicetree.cpp)
+        if (asic_flow().key(k)) return;  // the ASIC flow: Enter, f, c, t, o, [ ], F8, r (appasicflow.cpp)
         if (floorplan().key(k)) return;  // the floorplan: h j k l, Enter, c, [ ], m, n, b, / (appfloorplan.cpp)
         if (netlist().key(k)) return;  // a vendor's schematic: h j k l, Enter, a, < >, m, n, t, / (appnetlist.cpp)
         if (fpga_reports().key(k)) return; // a report: Enter, a table, or the word's place in the design (appreport.cpp)
@@ -3789,6 +3815,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (container_tabs().key(k)) return;  // the containers tab's: Enter, x, o, s, r, D, i, R (appcontainers.cpp)
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (kept_terms().key(k)) return;  // the kept terminals': Enter, Delete, r (appkept.cpp)
+        if (refactor_steps().key(k)) return;  // the refactors': Enter, l, e, x, w, n (apprefactorsteps.cpp)
         if (machine().key(k)) return;     // the Machine tab's: K, 9K, H, R (appmachine.cpp)
         if (disk_use().key(k)) return;    // the disk use's: Enter, Backspace, r, g, Escape (appdiskuse.cpp)
         if (concept_failures().key(k)) return;  // why a constraint failed: Enter (appconcept.cpp)
@@ -3807,6 +3834,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (hdl().schematic_key(k)) return;  // a schematic's (appschematic.cpp), before its picture's own keys
         if (sys_canvas().key(k)) return;    // a system of blocks' canvas (appsyscanvas.cpp), before its tab's own keys
         if (axi_compose().key(k)) return;   // G there: its HDL (appaxicompose.cpp)
+        if (queue_models().key(k)) return;  // a model of queues' picture: m (appqueues.cpp)
         if (memory_maps().key(k)) return;  // a memory map's picture: a r c x J K w (appmemmap.cpp)
         if (diagram_runs().key(k)) return;  // a state machine's run (appdiagramrun.cpp), before its tab's own keys
         if (diagram_tabs().key(k)) return;  // a diagram tab's (appdiagramview.cpp), before its picture's own keys
@@ -3857,6 +3885,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (mpi_values().key(k)) return;     // a variable across them: e, Enter, p, c (appmpivalues.cpp)
         if (precision().key(k)) return;      // a line of the precision report (appprecision.cpp)
         if (step_check().key(k)) return;     // the first step whose result changes (appstepcheck.cpp)
+        if (specs().key(k)) return;          // a specification's report (appspec.cpp)
         if (script_debug().key(k)) return;   // the scripts' events: a function's line, a pause (appscriptdebug.cpp)
         if (debug_data().key(k)) return;     // the vector registers' lanes, a log point's line (appdebugdata.cpp)
         if (regs().key(k)) return;           // two memory snapshots compared (appregs.cpp)
@@ -3867,6 +3896,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (audio().key(k)) return;          // a sound's (appaudio.cpp)
         if (shaders().key(k)) return;        // a live shader's (appshader.cpp)
         if (heap_map().key(k)) return;       // a heap's map (appheapmap.cpp)
+        if (kanban().key(k)) return;         // the project board's (appkanban.cpp)
     }
     if (script_keys_ && script_key(k)) return;  // a mapping of a script's has it (applua.cpp)
     if (!find_open_ && !panel_has_keyboard() && ctrl_x_key(k)) return;  // Ctrl-X Ctrl-F in Vim's Insert mode: a path completed
@@ -3923,6 +3953,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (snippets().key(k)) return;  // Tab: a snippet's next stop, or one's own put in (appsnippet.cpp)
     if (note_live().key(k)) return;  // Tab and Return in a note's list or table (appnotelive.cpp)
     if (notebooks().key(k)) return;       // Shift+Return in a notebook: its cell run (appnotebook.cpp)
+    if (note_run().key(k)) return;        // and in a note's cell (appnoterun.cpp)
     if (cmd && (k.mod & SDL_KMOD_ALT) && k.key == SDLK_B) return git().command("blame", {});
     if (cfg_.modal) {
         // Tab on a ":set" line completes the setting's name, then its value (applua.cpp).
@@ -4115,6 +4146,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (note_plan().wheel(w)) return;  // or the notes' time grid
     if (audio().wheel(w)) return;   // or a sound's
     if (heap_map().wheel(w)) return;  // or a heap's map
+    if (kanban().wheel(w)) return;  // or the project board's
     if (wave_wheel(w)) return;   // or a dump's waves'
     if (tool_wheel(w)) return;   // or a side panel tab shown as a tab
     if (term_wheel(w)) return;   // or a terminal's
@@ -4288,7 +4320,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), note_run().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), note_queries().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), refactor_steps().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4321,6 +4353,7 @@ bool App::loop_once(int block_ms) {
             snap_tick();   // (typed into a while ago: the unsaved text kept)
         }
         notebooks().tick();     // (a running cell's outputs since the model was last given them)
+        note_run().tick();      // (and a note's)
         proj_boxes().tick();   // (typing paused in a function with projection boxes: its example run again)
         profiles_tick();       // (a profile's time begun or ended)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
@@ -4366,7 +4399,10 @@ bool App::loop_once(int block_ms) {
     mpi().tick();       // (the MPI ranks' output, as it comes)
     mpi_values().tick();  // (a variable across them, at each stop)
     debug_data().tick();  // (the vector registers at each stop, what the log points say, the locks' order)
+    note_queries().tick();  // (the queries in notes on show, and what is wrong in an open note: appnotequeries.cpp)
     arch().tick();      // (the architecture's rules, for what was typed or written since: apparchrules.cpp)
+    refactor_steps().tick();  // (what is left of the refactors' steps, as the code changes: apprefactorsteps.cpp)
+    if (refactor_steps().folders_new()) watch_follow();
     regs().tick();      // (the reset cause's tab, as its registers are read anew: appregs.cpp)
     device_desk().look();   // (a probe or port free again: given back to those waiting for it)
     farm().tick();          // (the Board farm tab on show: its farms asked again)
@@ -4497,7 +4533,9 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("shaders"), "shaders");
     add(feature_busy("graphics"), "graphics");
     add(feature_busy("heap"), "heap map");
+    add(feature_busy("kanban"), "project board");
     add(feature_busy("floorplan"), "floorplan");
+    add(feature_busy("ASIC flow"), "ASIC flow");
     add(feature_busy("netlist"), "netlist");
     add(feature_busy("fwimage"), "images");
     add(feature_busy("block RAM"), "block RAM");
@@ -4508,6 +4546,7 @@ std::vector<std::string> App::busy_now() const {
     add(feature_busy("packets"), "packets");
     add(feature_busy("captures"), "packet captures");
     add(feature_busy("architecture"), "architecture");
+    add(feature_busy("refactors"), "refactors");
     add(feature_busy("scpi"), "instruments");
     add(feature_busy("devices"), "devices");
     add(feature_busy("hardware for scripts"), "hardware for scripts");

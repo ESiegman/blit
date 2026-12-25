@@ -118,6 +118,13 @@ int main() {
                                                    "/a", "/b"))
         got += std::to_string(r.kind) + " " + r.rel + "|";
     check("diff -rq", got, "2 new dir|1 sub/old.txt|0 x and y.c|3 z|");
+    const std::vector<FolderDiffRow> none, one = {{0, "x"}};
+    check("the same", folder_diff_why(0, "", "", none), "");
+    check("they differ", folder_diff_why(1, "Files /a/x and /b/x differ\n", "", one), "");
+    check("they differ, said in other words", folder_diff_why(1, "Dateien /a/x und /b/x sind verschieden.\n", "", none), "The folders differ, but what diff said of it could not be read: Dateien /a/x und /b/x sind verschieden.");
+    check("one could not be read", folder_diff_why(2, "Files /a/x and /b/x differ\n", "diff: /a/y: Permission denied\n", one), "Not everything could be compared: diff: /a/y: Permission denied");
+    check("no such folder", folder_diff_why(2, "", "diff: /b: No such file or directory\n", none), "The folders could not be compared: diff: /b: No such file or directory");
+    check("never run", folder_diff_why(-1, "", "", none), "The folders could not be compared: diff could not be run");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("foldercmp: all passed\n");
     return failed ? 1 : 0;

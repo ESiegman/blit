@@ -45,6 +45,7 @@
 #include <vector>
 
 #include "addrsrc.hpp"
+#include "asicflow.hpp"
 #include "appstudio.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
@@ -62,6 +63,7 @@
 #include "appbinary.hpp"
 #include "apppyimports.hpp"
 #include "appstack.hpp"
+#include "apphdl.hpp"
 #include "apphls.hpp"
 #include "hlsschedule.hpp"
 #include "archmodel.hpp"
@@ -321,6 +323,7 @@ struct LabSeen {
     bool hls = false;     // a Vitis HLS project (hls_config.cfg, hls.app): its C++ is an FPGA's
     bool triton = false;  // Python that uses Triton: GPU kernels of its own
     bool hls_run = false;  // a run of an HLS tool that left its schedule (hlsschedule.hpp), Vitis HLS's or another's
+    bool chip = false;     // a chip flow's settings (asicflow.hpp)
 };
 
 std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const std::vector<std::string>& hosts) {
@@ -350,7 +353,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
     }
     auto ext = [](const fs::path& p) { return lower(p.extension().string()); };
     for (const fs::path& f : files)
-        if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl") *hdl = true;  // (an HDL design: its waves, its signals)
+        if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl" || e == ".veryl") *hdl = true;  // (an HDL design: its waves, its signals)
     // Triton's kernels, in Python (its imports are at its top).
     size_t pythons = 0;
     for (const fs::path& f : files)
@@ -391,6 +394,10 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
             *hls = true;
             break;
         }
+    }
+    for (const fs::path& f : files) {
+        const std::string name = f.filename().string();
+        seen->chip = seen->chip || std::ranges::any_of(asic_flows(), [&](const AsicFlow& a) { return std::ranges::find(a.config, name) != a.config.end() && a.settings(read_head(f, 1 << 16)); });
     }
     // What a build made under a folder, newest first: files with these endings.
     auto made = [&](const fs::path& under, std::initializer_list<const char*> ends, LabTarget& t) {
@@ -478,7 +485,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
     for (const fs::path& f : files) {
         const std::string e = ext(f);
         if (e != ".c" && e != ".h" && e != ".ioc" && e != ".cpp") continue;
-        if (f.string().find("/esp") != std::string::npos) continue;
+        if (path_inside(f.string(), root_s).find("/esp") != std::string_view::npos) continue;  // (a folder of the project's, not one it is in)
         const std::string head = read_head(f, 8192);
         std::smatch m;
         std::string family;
@@ -665,6 +672,7 @@ struct LabShared {
     std::vector<LabTarget> targets;
     bool hdl = false, hls = false;
     bool hls_run = false;
+    bool chip = false;
     bool mcu = false;     // another microcontroller's sources: an RP2040's (the Pico SDK), an nRF's, a Cortex-M's (CMSIS)
     bool matlab = false;  // MATLAB code: .m (not Objective-C), .mlx, .slx
     bool triton = false;  // Python that uses Triton
@@ -832,6 +840,7 @@ struct BinSym {
 struct BinTable {
     std::string path, machine, why;
     std::vector<BinSym> syms;
+    std::unordered_map<std::string, std::vector<u32>> by_last;  // the last part of each one's name (last_name): which they are
 };
 
 }  // namespace
@@ -843,6 +852,7 @@ struct App::LabUi {
     bool hdl = false;  // the folder has HDL sources
     bool hls = false;  // the folder is a Vitis HLS project (hls_config.cfg, hls.app)
     bool hls_run = false;  // (and one with an HLS tool's schedule)
+    bool chip = false;     // the folder has a chip flow's settings
     std::string hls_told;  // the HLS project told clangd cannot read ap_int.h without a .clangd (once)
     bool mcu = false;     // (LabShared's: another microcontroller's sources)
     bool matlab = false;  // (and MATLAB code)
@@ -1018,6 +1028,7 @@ void App::lab_follow() {
                         sh->triton = seen.triton;
                         sh->hls = seen.hls;
                         sh->hls_run = seen.hls_run;
+                        sh->chip = seen.chip;
                         sh->scanned = true;
                         sh->root = job.first;
                         sh->targets = std::move(t);
@@ -1055,6 +1066,7 @@ void App::lab_sync() {
                 u.triton = sh.triton;
                 u.hls = sh.hls;
                 u.hls_run = sh.hls_run;
+                u.chip = sh.chip;
                 // (An HLS project with no .clangd: clangd finds no ap_int.h and
                 // marks every HLS type an error. Offered once a folder.)
                 if (u.hls && u.hls_told != u.root && !is_remote(u.root) && fs_kind(u.root + "/.clangd") == 0) {
@@ -1145,11 +1157,20 @@ bool App::lab_watch_usb() const {
     return false;
 }
 
-int App::lab_wait_ms() const {
+// Whether the servers can be asked about the symbol the cursor rests on:
+// its document in front, and followed by one that answers such questions.
+// lab_wait_ms waits only for what lab_tick would then do.
+bool App::lab_can_ask() {
+    const LabUi& u = *lab_;
+    return u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull && pane_->doc->id == u.word_doc && lsp_ && lsp().followed() == pane_->doc &&
+           (lsp_->can_hover() || lsp_->can_define() || lsp_->can_references());
+}
+
+int App::lab_wait_ms() {
     if (!lab_) return -1;
     const LabUi& u = *lab_;
     int ms = -1;
-    if (u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull) {
+    if (lab_can_ask()) {
         const u64 due = u.word_ns + 350'000'000ull, now = now_ns();
         ms = now >= due ? 0 : static_cast<int>((due - now) / 1'000'000) + 1;
     }
@@ -1182,8 +1203,7 @@ void App::lab_tick() {
     // The symbol at the cursor: the language servers asked about it once it
     // has rested there (on a channel of their own: the mouse's hover and F12
     // do not cancel it, nor it them). Their answers: lab_inspected().
-    if (u.inspector && u.asked_off == ~0ull && u.word_ns && u.word_off != ~0ull && now >= u.word_ns + 350'000'000ull && pane_->doc->id == u.word_doc &&
-        lsp().followed() == pane_->doc && (lsp_->can_hover() || lsp_->can_define() || lsp_->can_references())) {
+    if (lab_can_ask() && now >= u.word_ns + 350'000'000ull) {
         u.asked_off = u.word_off;
         lsp_->inspect(u.word_off);
         ++u.hover_gen;  // ("asking…")
@@ -1336,7 +1356,7 @@ const char* command_family_of(std::string_view title) {
 // open count too (an .xdc or HDL file open is an FPGA's).
 u32 App::lab_have(bool ready, bool guess) const {
     // (init.lua's commands.*: a kind's commands always, or never, whatever the project has.)
-    const std::pair<const std::string*, u32> forced[] = {{&cfg_.cmd_fpga, kNeedFpga | kNeedHls | kNeedHlsRun}, {&cfg_.cmd_hdl, kNeedHdl}, {&cfg_.cmd_mcu, kNeedMcu}, {&cfg_.cmd_esp, kNeedEsp},
+    const std::pair<const std::string*, u32> forced[] = {{&cfg_.cmd_fpga, kNeedFpga | kNeedHls | kNeedHlsRun | kNeedChip}, {&cfg_.cmd_hdl, kNeedHdl}, {&cfg_.cmd_mcu, kNeedMcu}, {&cfg_.cmd_esp, kNeedEsp},
                                                          {&cfg_.cmd_stm, kNeedStm},   {&cfg_.cmd_gpu, kNeedGpu | kNeedGpuCode}, {&cfg_.cmd_matlab, kNeedMatlab}};
     auto force = [&](u32 have) {
         for (const auto& [mode, bit] : forced) have = *mode == "on" ? have | bit : *mode == "off" ? have & ~bit : have;
@@ -1357,6 +1377,7 @@ u32 App::lab_have(bool ready, bool guess) const {
             else if (e == ".hip" || e == ".cu") gpu = true;
             else if (e == ".m" || e == ".mlx" || e == ".slx" || e == ".mdl") matlab = true;
             if (gpu_vendor_of({}, e)) code = true;
+            if (hdl_original(*d)) waves = true;  // (Veryl's, Amaranth's, SpinalHDL's: a design's sources)
             if (d->wave) waves = true;  // (a dump open: its waves)
         }
     if (ready) {  // (doing something with the target: only once it can be, here)
@@ -1367,6 +1388,7 @@ u32 App::lab_have(bool ready, bool guess) const {
     }
     u32 have = 0;
     if (fpga) have |= kNeedFpga;
+    if (fpga || lab_->chip) have |= kNeedChip;
     if (fpga || lab_->hls || lab_->hls_run) have |= kNeedHlsRun;
     if (fpga || lab_->hls) have |= kNeedHls;  // (an HLS project's C++ is an FPGA's, with no .xdc or HDL beside it)
     if (fpga || lab_->hdl || waves) have |= kNeedHdl;
@@ -1389,7 +1411,7 @@ bool App::lab_allows(std::string_view title) const {
         static const std::set<std::string, std::less<>> not_here = [] {
             std::set<std::string, std::less<>> out;
             const std::vector<LeaderFeature::CommandLeaf> tree = LeaderFeature::command_tree();
-            auto theirs = [](const LeaderFeature::CommandLeaf& l) { return std::string_view("rdhpWTC").contains(l.keys.front()); };
+            auto theirs = [](const LeaderFeature::CommandLeaf& l) { return LeaderFeature::kNotInNotes.contains(l.keys.front()); };
             for (const LeaderFeature::CommandLeaf& l : tree)
                 if (!l.group && theirs(l)) out.insert(l.command);
             for (const LeaderFeature::CommandLeaf& l : tree)  // (one in another group too: a notebook's cell run)
@@ -1766,8 +1788,10 @@ std::string qualified_name(std::string_view q) {
 // (GCC's clones) are each "step".
 std::string last_name(std::string_view q) {
     std::string s = qualified_name(q);
-    static const std::regex clone(R"((\.(cold|part|constprop|isra|lto_priv|clone|localalias)(\.\d+)*)+$)");
-    s = std::regex_replace(s, clone, "");
+    if (s.find('.') != std::string::npos) {  // (seldom: a regular expression for each of a program's 100,000 symbols takes a second)
+        static const std::regex clone(R"((\.(cold|part|constprop|isra|lto_priv|clone|localalias)(\.\d+)*)+$)");
+        s = std::regex_replace(s, clone, "");
+    }
     if (const size_t h = s.rfind("::h"); h != std::string::npos && s.size() - h == 19 && s.find_first_not_of("0123456789abcdef", h + 3) == std::string::npos) s.resize(h);
     if (const size_t m = s.find("_MOD_"); m != std::string::npos) s = s.substr(m + 5);
     size_t after = 0;
@@ -1777,6 +1801,8 @@ std::string last_name(std::string_view q) {
     while (!s.empty() && (s.back() == ')' || s.back() == '*')) s.pop_back();  // ("main.(*Body)": the receiver's)
     return s;
 }
+// Whether it is `word` (looked for first: of thousands of names, few have it).
+bool last_is(std::string_view q, const std::string& word) { return q.find(word) != std::string_view::npos && last_name(q) == word; }
 // A server's kind for a declaration that its hover gives only as code:
 // pyright's "(function) def step", TypeScript's "(method) Body.step" or
 // "function step", gopls's "func step", rust-analyzer's "pub fn step".
@@ -3345,6 +3371,7 @@ void App::inspector_bin_ask(const std::string& image) {
                 b.value = s.value, b.size = s.size, b.type = s.type, b.bind = s.bind;
                 if (s.shndx < elf->sections().size()) b.section = std::string(elf->sections()[s.shndx].name);
                 b.file = std::string(s.file);
+                tab->by_last[last_name(b.nice)].push_back(static_cast<u32>(tab->syms.size()));
                 tab->syms.push_back(std::move(b));
             }
         } else {
@@ -3428,7 +3455,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     u64 def_line = def_here ? in.def.line : f.line;
     if (!def_here)
         for (const SyntaxScope& sc : f.d.syntax.structure().scopes)
-            if (sc.name_at <= f.d.ed.buf.size() && f.d.ed.buf.line_of(sc.name_at) == f.line && last_name(sc.name) == f.word) def_here = true, def_line = f.line;
+            if (sc.name_at <= f.d.ed.buf.size() && f.d.ed.buf.line_of(sc.name_at) == f.line && last_is(sc.name, f.word)) def_here = true, def_line = f.line;
     const std::pair<u32, u32> ext = def_here ? body_lines(f.d, def_line, f.lang) : std::pair<u32, u32>{0, 0};
     const bool body = ext.first && ext.second > ext.first;  // (a function's, or a type's, of more than its line)
     const std::string scope_last = [&] {
@@ -3454,7 +3481,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     i64 remark_insns = -1, remark_frame = -1;
     if (remarks_kept_ && f.callable)
         for (const auto& [tgt, r] : *remarks_kept_) {
-            if (r.function.empty() || last_name(r.function) != f.word || (!r.file.empty() && leaf_of(r.file) != leaf_of(f.path))) continue;
+            if (r.function.empty() || !last_is(r.function, f.word) || (!r.file.empty() && leaf_of(r.file) != leaf_of(f.path))) continue;
             const char* digits = r.message.c_str();
             if (!std::isdigit(static_cast<unsigned char>(*digits))) continue;
             const i64 n = std::strtoll(digits, nullptr, 10);
@@ -3580,7 +3607,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
         u32 best = ~0u;
         int best_fit = 0;
         for (u32 k = 0; k < fns.size(); ++k) {
-            const int s = fns[k].name == f.word || last_name(fns[k].name) == f.word ? 1 + (leaf_of(fns[k].file) == leaf_of(f.path) ? 4 : 0) : -1;
+            const int s = last_is(fns[k].name, f.word) || fns[k].name == f.word ? 1 + (leaf_of(fns[k].file) == leaf_of(f.path) ? 4 : 0) : -1;
             if (s > best_fit) best = k, best_fit = s;
         }
         if (best != ~0u) {
@@ -3647,10 +3674,13 @@ void App::inspector_symbol_more(InspectorFacts& f) {
         const BinSym* hit = nullptr;
         int hit_fit = 0;
         if (u.bin && u.bin->path == image)
-            for (const BinSym& b : u.bin->syms) {
-                const int s = fit(b.nice, b.file);
-                if (s > hit_fit) hit = &b, hit_fit = s;
-            }
+            for (const std::string& name : {f.word, f.word + "_"})
+                if (const auto at = u.bin->by_last.find(name); at != u.bin->by_last.end())
+                    for (const u32 k : at->second) {
+                        const BinSym& b = u.bin->syms[k];
+                        const int s = fit(b.nice, b.file);
+                        if (s > hit_fit || (s == hit_fit && hit && &b < hit)) hit = &b, hit_fit = s;  // (the first in the table, of those that fit as well)
+                    }
         if (u.bin && u.bin->path == image && (hit || f.callable)) {
             f.head("In the program", leaf_of(image));
             if (hit) {

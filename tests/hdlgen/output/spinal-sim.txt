@@ -1,0 +1,24 @@
+[Runtime] SpinalHDL v1.15.1    git head : 29acb00d94a438b959655fc7db981ac734c2d27c
+[Progress] at 0.000 : Elaborate components
+SLF4J: Failed to load class "org.slf4j.impl.StaticLoggerBinder".
+SLF4J: Defaulting to no-operation (NOP) logger implementation
+SLF4J: See http://www.slf4j.org/codes.html#StaticLoggerBinder for further details.
+[Progress] at 0.428 : Checks and transforms
+[Progress] at 0.606 : Generate Verilog to ./simWorkspace/tmp/job_1
+[Done] at 0.729
+[Progress] Simulation workspace in /work/./simWorkspace/Top
+[Progress] Verilator compilation started
+[info] Found cached verilator binaries
+[Progress] Verilator compilation done in 879.898 ms
+[Progress] Start Top test simulation with seed 1657363214
+[Error] Simulation failed at time=280
+Exception in thread "main" java.lang.AssertionError: assertion failed: led is wrong
+	at scala.Predef$.assert(Predef.scala:279)
+	at spinal.core.package$.assert(core.scala:548)
+	at counter.TopSim$.$anonfun$new$2(TopSim.scala:10)
+	at counter.TopSim$.$anonfun$new$2$adapted(TopSim.scala:7)
+	at spinal.core.sim.SimCompiled.$anonfun$doSimApi$2(SimBootstraps.scala:626)
+	at spinal.sim.SimManager.threadBody$1(SimManager.scala:251)
+	at spinal.sim.SimManager.$anonfun$run$1(SimManager.scala:254)
+	at spinal.sim.SimThread.$anonfun$jvmThread$1(SimThread.scala:90)
+	at spinal.sim.JvmThread.run(SimManager.scala:51)

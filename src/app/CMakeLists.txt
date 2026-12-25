@@ -96,6 +96,7 @@ add_executable(blit
   appdiagramrun.cpp
   appdiagramview.cpp
   appsyscanvas.cpp
+  appqueues.cpp
   appdiskuse.cpp
   appdoccomment.cpp
   appexits.cpp
@@ -103,6 +104,7 @@ add_executable(blit
   apppicturelink.cpp
   appsigsync.cpp
   appspeed.cpp
+  appdatalayout.cpp
   appdocs.cpp
   appdocsearch.cpp
   appdocsets.cpp
@@ -119,6 +121,7 @@ add_executable(blit
   appforward.cpp
   appkept.cpp
   appfloorplan.cpp
+  appasicflow.cpp
   appnetlist.cpp
   appnetpad.cpp
   appfpgagen.cpp
@@ -136,6 +139,7 @@ add_executable(blit
   appghactions.cpp
   appgit.cpp
   appgitea.cpp
+  forgeserver.cpp
   appgithub.cpp
   appgithunk.cpp
   appgitlab.cpp
@@ -145,6 +149,7 @@ add_executable(blit
   appgpu.cpp
   appgpukit.cpp
   apphdl.cpp
+  apphdlgen.cpp
   apphdlbits.cpp
   apphdlcdc.cpp
   apphdlcheck.cpp
@@ -170,6 +175,7 @@ add_executable(blit
   appir.cpp
   appirgraph.cpp
   appisa.cpp
+  appkernelcheck.cpp
   apptriton.cpp
   appissues.cpp
   appjson.cpp
@@ -179,6 +185,7 @@ add_executable(blit
   appboardsim.cpp
   appdevicetree.cpp
   apphostlogic.cpp
+  appsimcompare.cpp
   appleader.cpp
   applfs.cpp
   applibfuzz.cpp
@@ -187,6 +194,7 @@ add_executable(blit
   applog.cpp
   applsp.cpp
   apprefactor.cpp
+  apprefactorsteps.cpp
   appreference.cpp
   appsource.cpp
   applua.cpp
@@ -209,6 +217,7 @@ add_executable(blit
   appmemmap.cpp
   appmisra.cpp
   apprulecheck.cpp
+  appcontracts.cpp
   appmlapp.cpp
   appmltbx.cpp
   appmutation.cpp
@@ -222,11 +231,15 @@ add_executable(blit
   appnotelive.cpp
   appnotemove.cpp
   appnoteplan.cpp
+  appnoteprops.cpp
+  appnotequeries.cpp
   appnoteresults.cpp
+  appnoterun.cpp
   appnoteshere.cpp
   appreqtrace.cpp
   appnotes.cpp
   appnotetasks.cpp
+  appkanban.cpp
   appnumber.cpp
   apptransform.cpp
   appcolour.cpp
@@ -309,6 +322,7 @@ add_executable(blit
   appsnippet.cpp
   appslowbuild.cpp
   appspack.cpp
+  appspec.cpp
   appspell.cpp
   appspice.cpp
   appsplit.cpp

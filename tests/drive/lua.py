@@ -340,6 +340,69 @@ end)
     )
 
 
+def test_lines_of_a_crlf_text(t):
+    # Lines put in with the text's own line break, and taken out with the
+    # whole of it.
+    fresh(t)
+    init(t, "")
+    show = "print((blit.text():gsub('\\r', '<'):gsub('\\n', '>')))"
+
+    def put(lua):
+        with open(os.path.join(t.W, "a.txt"), "wb") as f:
+            f.write(b"one\r\ntwo\r\nthree")
+        return run(t, "lua:%s %s" % (lua, show))
+
+    t.check("in place of a line", put("blit.set_lines(0, 2, 2, { 'TWO', 'and a half' })"), "one<>TWO<>and a half<>three")
+    t.check("before a line, and after the last", put("blit.set_lines(0, 1, 0, { 'zero', 'half' }) blit.set_lines(0, 6, 5, { 'four' })"), "zero<>half<>one<>two<>three<>four")
+    t.check("the last lines taken away, with the break before them", put("blit.set_lines(0, 2, 3, {})"), "one")
+    t.check("lines as they came from a CRLF program", put("blit.set_lines(0, 1, 2, { 'ONE\\r', 'TWO\\r' })"), "ONE<>TWO<>three")
+
+
+def test_a_character_changed_whole(t):
+    # é for è: they share their first byte. A language server is told of
+    # whole characters, so its copy stays the text's (blit_fakelsp says its
+    # hash of it in a diagnostic at the start).
+    fresh(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.base = 'blit.opt.git.enabled = false blit.opt.lsp.servers.fake = { command = { "%s" }, languages = { "cpp" } } blit.opt.lsp.servers.clangd = { enabled = false } ' % fake
+    init(t, "")
+    t.write("work/a.cpp", "caf\u00e9 \U0001f600 end\n")
+
+    def said(script):
+        out = t.once("workdir:%s;frame;diagwait;%sproblemsdump" % (t.W, script), os.path.join(t.W, "a.cpp"), size="1000x600")
+        return re.findall(r"text:([0-9a-f]+)", out[-1])[:1]
+
+    changed = said("lua:blit.set_lines(0, 1, 1, { 'caf\u00e8 \U0001f601 end' });diagwait;")
+    t.write("work/a.cpp", "caf\u00e8 \U0001f601 end\n")
+    t.check("the server's copy as the text is", (changed, len(changed)), (said(""), 1))
+
+
+def test_what_a_reload_leaves(t):
+    # What init.lua gave the build, the tests and new projects goes with it:
+    # after :Reload there is only what it gives now.
+    fresh(t)
+    init(t, 'blit.build.add("Mine", { detect = function() return true end, tasks = function() return { "echo mine" } end })\nblit.build.remove("Make")\n'
+            'blit.tests.add("Checks", { detect = "*.chk", list = "true", run = "true {junit}" })\n')
+    asked = "lua:print(table.concat(blit.build.systems(), ','), table.concat(blit.tests.runners(), ','), #blit.build.tasks())"
+    before = run(t, asked)
+    t.check("as init.lua has it", ("Mine" in before, ",Make," in before, "Checks" in before), (True, False, True))
+    anew = "lua:local f = io.open('%s/init.lua', 'w') f:write('print(\\'anew\\')') f:close();text::Reload;key:Return;settle;" % t.C
+    after = run(t, anew + asked)
+    t.check("after a :Reload without them", ("anew" in after, "Mine" in after, ",Make," in after, "Checks" in after), (True, False, True, False))
+
+
+def test_a_plugin_that_kept_failing(t):
+    # Ten errors and it is unloaded: its handlers, and only its.
+    fresh(t)
+    init(t, "")
+    on = 'blit.on("CursorMoved", function() %s end)\n'
+    t.write("data/blit/plugins/bad/plugin/bad.lua", (on % 'error("boom")') * 4)
+    t.write("data/blit/plugins/good/plugin/good.lua", "".join(on % ("seen_%d = (seen_%d or 0) + 1" % (i, i)) for i in range(3)))
+    got = run(t, ";".join(["key:Down;frame", "key:Up;frame"] * 3) + ";lua:seen_0 = 0 seen_1 = 0 seen_2 = 0;key:Down;frame;lua:print('seen', seen_0, seen_1, seen_2);luadump")
+    t.check("said", "The plugin bad kept failing" in got, True)
+    t.check("the other plugin's all still there, and called", got.split(" ; ")[-2:], ["seen\t1\t1\t1", re.sub("handlers [0-9]+", "handlers 3", got.split(" ; ")[-1])])
+
+
 def test_pickers_and_boxes(t):
     fresh(t)
     init(
@@ -595,7 +658,7 @@ def test_toolbar_status_and_menu(t):
     t.check(
         "the command menu: a plugin's group and key",
         run(t, "leader:x;leader:?;leader:d;paneldump:demo"),
-        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) R=the project's rules E=CERT C and C++ e=CERT, this file W=waive finding\u2026 v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state h=performance HUD j=stop a job… N=network log l=language servers f=files not read T=toolchains and PATH b=merge build + LSP g=system log L=file as a log G=regex, each engine… u=unmute messages\u2026 c=dismiss messages o=press message's button w=work under way k=+packet capture d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
+        "\\x: x=problems n=next problem p=previous problem t=as a buffer r=read from file\u2026 C=MISRA C (cppcheck) R=the project's rules E=CERT C and C++ e=CERT, this file K=contracts, thread rules i=contracts, this file W=waive finding\u2026 v=vulnerable packages q=as quickfix list m=messages M=mute messages like… s=blit's own state h=performance HUD j=stop a job… N=network log l=language servers f=files not read T=toolchains and PATH b=merge build + LSP g=system log L=file as a log G=regex, each engine… u=unmute messages\u2026 c=dismiss messages o=press message's button w=work under way k=+packet capture d=demo panel ; shown ; demo left shown [Demo] | run 1 | #Machines | >alpha (up) | beta (off) | gamma",
     )
     fresh(t)
     demo(t)

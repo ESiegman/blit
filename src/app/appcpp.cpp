@@ -21,6 +21,7 @@
 #include "build.hpp"
 #include "fsio.hpp"
 #include "gunzip.hpp"
+#include "hwtools.hpp"
 #include "loopreport.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
@@ -299,19 +300,8 @@ void CppDepthFeature::crash_cores(bool listed, const std::string& out) {
     }
     status_.choose("Crash (its core)", std::move(items), [this, cores](int i) {
         if (i < 0 || static_cast<size_t>(i) >= cores.size()) return;
-        const Core c = cores[static_cast<size_t>(i)];
-        const std::string folder = cache_dir() + "/cores";
-        std::string err;
-        (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
-        const std::string core = folder + "/core." + std::to_string(c.pid);
-        status_.notify("Writing out the core of " + c.exe.substr(c.exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
-        tasks_.job([this, dir = workspace_.default_workdir(), c, core](std::stop_token) -> std::function<void()> {
-            std::string said;
-            const bool ok = fs_run(dir, "coredumpctl dump --no-pager -o " + sh_word(core) + " " + std::to_string(c.pid) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
-                            said.starts_with("ok");
-            if (!ok) return [this] { status_.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
-            return [this, c, core] { debug_.debug_core(c.exe, core); };
-        });
+        const Core& c = cores[static_cast<size_t>(i)];
+        debug_.debug_core_kept(workspace_.default_workdir(), c.exe, c.pid);
     });
 }
 #endif
@@ -322,42 +312,12 @@ static i64 mtime_of(const std::string& path) {
     return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
 }
 
-// The program a command runs, by its file's name: behind KEY=VALUE, env,
-// nice and the like ("nice -n 5 ./build/inventory 100" is "inventory").
-static std::string run_program(std::string_view cmd) {
-    static constexpr std::string_view kWrappers[] = {"env", "nice", "nohup", "timeout", "stdbuf", "taskset", "chrt", "ionice", "time", "caffeinate", "exec"};
-    bool after_wrapper = false;
-    while (!cmd.empty()) {
-        while (!cmd.empty() && cmd.front() == ' ') cmd.remove_prefix(1);
-        size_t end = 0;
-        char quote = 0;
-        while (end < cmd.size() && (quote || cmd[end] != ' ')) {
-            if (cmd[end] == '"' || cmd[end] == '\'') quote = quote == cmd[end] ? 0 : quote ? quote : cmd[end];
-            ++end;
-        }
-        std::string word(cmd.substr(0, end));
-        cmd.remove_prefix(end);
-        std::erase(word, '"');
-        std::erase(word, '\'');
-        if (word.empty()) continue;
-        if (word.find('=') != std::string::npos && word.find('/') == std::string::npos) continue;
-        if (after_wrapper && (word.front() == '-' || std::isdigit(static_cast<unsigned char>(word.front())))) continue;
-        const std::string base = word.substr(word.find_last_of('/') + 1);
-        if (std::ranges::find(kWrappers, std::string_view(base)) != std::end(kWrappers)) {
-            after_wrapper = true;
-            continue;
-        }
-        return base;
-    }
-    return {};
-}
-
 // A run that crashed (SIGSEGV, SIGABRT...): its core, where the system
 // kept one (systemd's coredumpctl, a core file in the folder it ran in,
 // the Mac's /cores), offered to debug; on a Mac, else its crash report.
 void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at) {
     if (is_remote(dir)) return;
-    const std::string program = run_program(cmd);
+    const std::string program = program_run(cmd);
     if (program.empty()) return;
     tasks_.job([this, program, dir, how, started_at](std::stop_token) -> std::function<void()> {
         // (The system writes the core as the program dies: a moment for it.)
@@ -386,18 +346,7 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
                     if (pid)
                         return [this, program, how, pid, exe] {
                             status_.notify_act(program + " crashed (" + how + "), core dumped (coredumpctl, pid " + std::to_string(pid) + ")", kWarn, "Debug the core", [this, pid, exe] {
-                                const std::string folder = cache_dir() + "/cores";
-                                std::string err;
-                                (void)fs_mkdirs(folder, &err);  // (what is made in it says if this failed)
-                                const std::string core = folder + "/core." + std::to_string(pid);
-                                status_.notify("Writing out the core of " + exe.substr(exe.find_last_of('/') + 1) + "\xE2\x80\xA6");
-                                tasks_.job([this, dir = workspace_.default_workdir(), pid, exe, core](std::stop_token) -> std::function<void()> {
-                                    std::string said;
-                                    const bool ok = fs_run(dir, "coredumpctl dump --no-pager -o " + sh_word(core) + " " + std::to_string(pid) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
-                                                    said.starts_with("ok");
-                                    if (!ok) return [this] { status_.notify("coredumpctl could not write the core out (it may need your group to read the journal's cores)"); };
-                                    return [this, exe, core] { debug_.debug_core(exe, core); };
-                                });
+                                debug_.debug_core_kept(workspace_.default_workdir(), exe, pid);
                             });
                         };
                 }

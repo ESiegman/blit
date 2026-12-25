@@ -8,7 +8,7 @@ the Build tab, Flash programs it, and F5 debugs it on the chip. ESP-IDF,
 PlatformIO and the rest are used where the project has them. A missing
 tool is named, with an Install button.
 
-On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [The logic here, its hardware on the board](#the-logic-here-its-hardware-on-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [Simulated boards](#simulated-boards) · [TrustZone's two images](#trustzones-two-images) · [Packets, timing and pinouts](#packets-timing-and-pinouts) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [The heap as a map](#the-heap-as-a-map) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
+On this page: [ESP-IDF and PlatformIO](#esp-idf-and-platformio) · [Zephyr](#zephyr) · [The board: probe and port](#the-board-probe-and-port) · [Devices](#devices) · [Flashing the board](#flashing-the-board) · [Debugging the board](#debugging-the-board) · [The logic here, its hardware on the board](#the-logic-here-its-hardware-on-the-board) · [Where the bytes are](#where-the-bytes-are) · [Linker scripts](#linker-scripts) · [A memory map drawn](#a-memory-map-drawn) · [Board actions](#board-actions) · [An ESP32's partition table and NVS](#an-esp32s-partition-table-and-nvs) · [Bench instruments (SCPI)](#bench-instruments-scpi) · [A USB device's descriptors](#a-usb-devices-descriptors) · [BLE devices](#ble-devices) · [Filesystem images](#filesystem-images) · [Flash wear](#flash-wear) · [Signed images and MCUboot's slots](#signed-images-and-mcuboots-slots) · [Device updates](#device-updates) · [Wokwi](#wokwi) · [Simulated boards](#simulated-boards) · [The simulator and the board compared](#the-simulator-and-the-board-compared) · [TrustZone's two images](#trustzones-two-images) · [Packets, timing and pinouts](#packets-timing-and-pinouts) · [A CAN bus](#a-can-bus) · [DMA buffers, caches and the MPU (STM32H7)](#dma-buffers-caches-and-the-mpu-stm32h7) · [Stack depth](#stack-depth) · [A register's number as its fields](#a-registers-number-as-its-fields) · [Which interrupts and tasks share which globals](#which-interrupts-and-tasks-share-which-globals) · [RTOS tasks and queues](#rtos-tasks-and-queues) · [The heap as a map](#the-heap-as-a-map) · [RTOS timeline (SystemView)](#rtos-timeline-systemview) · [Firmware images](#firmware-images) · [Kconfig (ESP-IDF)](#kconfig-esp-idf) · [STM32CubeMX projects (.ioc)](#stm32cubemx-projects-ioc) · [Devicetree](#devicetree) · [Power traces (PPK2)](#power-traces-ppk2) · [One time cursor across tabs](#one-time-cursor-across-tabs) · [Crash dumps decoded](#crash-dumps-decoded) · [Core dumps from a board](#core-dumps-from-a-board) · [Crash dumps kept in flash](#crash-dumps-kept-in-flash) · [The serial monitor](#the-serial-monitor) · [RTT, semihosting and defmt](#rtt-semihosting-and-defmt) · [SWO: ITM text, exception trace, PC sampling](#swo-itm-text-exception-trace-pc-sampling) · [An instruction trace from the chip](#an-instruction-trace-from-the-chip)
 
 ## ESP-IDF and PlatformIO
 
@@ -531,7 +531,9 @@ the Build tab's Build or `make`; when there is none, nothing), and if
 that went well, the board's tool, in the output terminal, as a task of
 kind `flash`: the Run button and the configuration's row show its stage
 and percent as it goes, then what it came to (`Flashed 40.2 KB in 1.8 s,
-verified`), and a failure is a problem in the tool's own words.
+verified`), and a failure is a problem in the tool's own words. One flash
+runs at a time: asked again while the board is being written, blit says "A
+flash is under way" and that one goes on.
 
 The tool is the board's `flash`, else the one its probe's kind says:
 esptool for Espressif's USB-Serial/JTAG (and for a board with no probe
@@ -617,7 +619,8 @@ Linux. It is copied a piece at a time, each flushed, the Run button
 showing the bytes that go into the flash (`Program 52% 16.0/30.8 KB`,
 half the file's: a UF2 block carries 256 bytes of flash), and is done
 when the volume goes, the boot ROM restarting the board once it has every
-block (`Flashed 30.8 KB in 3.0 s`); still there 10 s after, it failed. A
+block (`Flashed 30.8 KB in 3.0 s`); still there 10 s after, or gone before
+its last piece, it failed. A
 `.uf2` that is not a UF2, or that has no block of the RP2040's family
 for an RP2040, is said before anything is copied. With no picotool and no
 volume, blit says so (`picotool is not installed on this Mac, and no
@@ -1949,7 +1952,8 @@ bench supply, multimeter, scope or load that speaks SCPI. Type its address:
 
 The tab asks `*IDN?` first, and keeps a transcript. `i` (or Enter) sends a
 command; a query (one whose header ends with `?`) has its answer shown under
-it, with a 3-second timeout. **Send the lines to the instrument**
+it, with a 3-second timeout (an answer that comes later is thrown away,
+never shown as the next query's). **Send the lines to the instrument**
 (`\ h h s`) sends the editor's selection, or the line the cursor is on
 (the cursor then moves down a line), to the instrument connected last.
 That way a file of SCPI lines is a script you step through; `#` starts a
@@ -2476,6 +2480,132 @@ blit's own, in src/editor/simmodels.cpp, are examples.
 - Dropped replies are for I2C devices and a script's own. On SPI nothing tells an answer from none.
 - In QEMU a stuck bit stops the program for a moment at each write to its byte, so timing changes.
 
+## The simulator and the board compared
+
+A simulator is only as good as its models, and a board can hold a surprise
+of its own. "Compare the simulator with the board" (`\hh==`) runs the same
+program on both, stops each at the same points, and lists where their
+registers and interrupts differ. A driver that waits for a bit the
+simulator never sets, a clock left at its reset value, an interrupt that
+is pending on one side alone are each a line.
+
+Both sides are reached through their gdb servers. The simulator is one
+blit starts: [QEMU or Renode](#simulated-boards), with the machine the run
+configuration, the devicetree or the comparison names. The board is the
+run configuration's, through its [debug probe](#the-board-probe-and-port);
+it is reset first, and what holds the probe (a debug session, a monitor)
+lets go of it until the comparison is over. The board must hold the
+program compared: blit reads it back, and offers to flash it where it is
+another.
+
+| Command | Keys | What it does |
+|---|---|---|
+| Compare the simulator with the board | `\hh==` | runs the program on both, and shows what differs |
+| Compare the simulator with the board as it was | `\hh=b` | the simulator alone, against what the board had the last time |
+| Show what differed between the simulator and the board | `\hh=h` | the last comparison again, nothing run |
+| Edit how the simulator and the board are compared | `\hh=e` | opens `.blit/simcompare.json` |
+
+The points are the breakpoints that are set, or those
+`.blit/simcompare.json` names:
+
+```json
+{
+  "simulator": "qemu:mps2-an385",
+  "board": "probe",
+  "points": ["main", "app.c:42", "UART0_Handler x3"],
+  "registers": ["core", "interrupts", "UART0", "TIM2.CR1", "MODE@0x40020000"],
+  "leave_out": ["TIM2.CNT", "RCC.CR.HSIRDY", "core.r3 at main"]
+}
+```
+
+- **`simulator`**, **`board`**: a side each. `qemu`, `qemu:MACHINE`, `renode`, `renode:FILE` (a `.repl` or `.resc`), `probe` (the run configuration's board), `gdb:HOST:PORT` (a gdb server that runs already), or the file of a record. Without `simulator`: the first one here that has the board. Two simulators can be compared as well.
+- **`points`**: a function, `FILE:LINE` or an address. `x3`: its first three arrivals, each compared.
+- **`registers`**: `core`, `interrupts`, a peripheral, a register, or one of no SVD as `NAME@ADDRESS`; `*` stands for anything. Without it, all of the chip's that can be read with no effect.
+- **`leave_out`**: what is not compared ([below](#what-always-differs)).
+- **`svd`**, **`program`**, **`board_config`**: where they are not the run configuration's: the chip's SVD file, the ELF, and which run configuration is the board's. **`devicetree`**: the files of the simulated board's.
+- **`reset`**: the server's command that starts the board's program anew, halted (`reset halt` for OpenOCD, probe-rs and pyOCD, `reset` for J-Link). `"-"`: none, it goes on from where it is. A `gdb:` side is not reset unless this says how.
+- **`within_ms`**: how long a program may take to the next point (10 s). One that does not come is a difference too, and the tab says where it was.
+
+In the tab:
+
+```
+QEMU 11.0.3 (mps2-an385) and the board (CM3DS_MPS2, openocd)
+app.elf 95358268b28d
+They differ at 3 of 3 points
+61 values compared, 1 is left out
+
+RCC reads as zero in QEMU at every point (2 registers): is it there?
+
+main  app.c:61  2 differ
+                    QEMU                    the board
+    interrupt.IRQ8  off                     off, priority 4
+    UART0.CTRL      0x00000000              0x00000002
+
+step  app.c:12  2 differ
+                    QEMU                    the board
+    interrupt.IRQ8  on, priority 3          on, priority 7
+    UART0.CTRL      0x00000003              0x00000001
+
+TIMER0_Handler  app.c:25  2 differ
+                    QEMU                    the board
+    interrupt.IRQ8  on, priority 3, active  on, priority 7, active
+    1 as at the point before
+```
+
+A value that differs as it did at the point before is only counted. A
+peripheral that reads as zero on one side at every point is one line: most
+likely the simulator has no model of it.
+
+| Key | What it does |
+|---|---|
+| `x` | leaves out the value under the cursor from now on, or puts it back |
+| `X` | leaves it out at this point alone |
+| `l` | lists what is left out too |
+| `a` | shows every difference at each point, also those that were there before |
+| Enter | goes to the point's source |
+| `r` | runs both again |
+| `b` | runs the simulator again, against the board as it was |
+| `k` | keeps the board's record in the project |
+| `s` | stops a run |
+
+### What always differs
+
+Some values never agree: a counter, a chip's serial number, a ready bit
+the simulator does not have. `x` on such a value writes it into
+`leave_out`, by its name: a register (`TIM2.CNT`), a field
+(`RCC.CR.HSIRDY`), a whole peripheral (`RNG.*`), a core register
+(`core.r3`), an interrupt or a part of it (`interrupt.UART0.pending`).
+With ` at POINT` behind it, it is left out there alone. The rest of a
+register whose field is left out is still compared.
+
+Each value is read twice at a point. One that moved while the program
+stood still is not compared, only counted.
+
+### With no board, and in CI
+
+What each side had is kept in `.blit/compare`, as text. `k` copies the
+board's into the project. Named as `"board"`, it is compared with the
+simulator from then on, on a machine with no board:
+
+```bash
+blit --board-compare
+blit --board-compare --simulator renode:board.repl --board recordings/board.record
+blit --board-compare --board gdb:127.0.0.1:3333 --elf build/app.elf --svd chip.svd --at main --at app.c:42 --leave-out 'TIM2.CNT' --keep recordings/board.record
+```
+
+It exits with 0 where the two are the same, 1 where they differ and 2
+where they could not be compared. It reads `.blit/simcompare.json` of the
+folder it is run in (or `--root DIR`), or the file it is given.
+
+### Limits
+
+- Tried on QEMU and Renode, on Arm and RISC-V, with a simulator behind a probe's gdb server in the board's place. No real board has been compared yet.
+- Without an SVD only the core's registers and, on Cortex-M, the interrupt controller are compared.
+- A register whose read has an effect (a FIFO, a flag cleared by reading) is never read.
+- The points are where both programs stop, so a stop changes what depends on time: timers, watchdogs, a peer on a bus.
+- A chip has few breakpoints of its own, and those in flash need one each. A point that has no room waits until another is done with, and the tab says so.
+- A dual-core chip is compared by the core its gdb server serves first.
+
 ## TrustZone's two images
 
 **Check the TrustZone images (secure and non-secure)…** (`\ h V t`)
@@ -2946,7 +3076,7 @@ The buffers' addresses and sizes come from the board's ELF (else the
 newest `.elf` under the folder); the calls (`HAL_xxx_..._DMA(&h, buf,
 n)`, `HAL_DMA_Start`'s source and destination), MPU regions and cache
 calls from the project's own `.c` and `.cpp` files (ST's `Drivers/` and
-`Middlewares/` left out), read off the main thread. The check knows an
+`Middlewares/`, build folders and hidden ones left out), read off the main thread. The check knows an
 H7's memory map; another chip is read as one, which blit says.
 
 ## Stack depth
@@ -3013,7 +3143,8 @@ project's C and C++ and finds its entry points:
 
 - `main`, `app_main`, and Arduino's `setup` and `loop`.
 - Interrupt handlers by name (`*_IRQHandler`, `*_Handler`, `*_isr`), by
-  an interrupt attribute, or by registration (`irq_set_exclusive_handler`,
+  an interrupt attribute, by AVR's `ISR(vector)` (each named by its
+  vector), or by registration (`IRQ_CONNECT`, `irq_set_exclusive_handler`,
   `gpio_set_irq_enabled_with_callback`, `add_repeating_timer_ms`,
   `gpio_isr_handler_add`, `esp_intr_alloc`, `attachInterrupt`, ...).
   STM32 HAL callbacks (`HAL_*Callback`) count too, since they run in the
@@ -3037,7 +3168,9 @@ globals are left out of the candidates.
 These are candidates, not proof. The sources are read by their words,
 with no preprocessor and no types, so code under `#if` counts whichever
 branch it's in, calls through function pointers aren't followed, and a
-local is told from a global only by being declared in the function.
+local is told from a global only by being declared in the function. In
+C++, a call `x.f()` counts as one of every class's `f`, as the type of `x`
+isn't known, and functions written inside a class's body aren't read.
 
 ## RTOS tasks and queues
 

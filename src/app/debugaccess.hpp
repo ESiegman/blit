@@ -64,6 +64,11 @@ public:
     // `run`, no more.
     virtual void board_live_job(LiveJob job) = 0;
     virtual std::shared_ptr<const Svd> board_svd(std::string* why) = 0;
+    // The SVD file of a chip's pack, where its pack has been fetched ("": none),
+    // whether a board is debugged or not; and the breakpoints that are on, by
+    // file and line ("/p/app.c:42") or function.
+    virtual std::string chip_svd(const std::string& chip) = 0;
+    virtual std::vector<std::string> breakpoints_on() = 0;
 
     // The lines the last run with coverage ran in a file (null: none).
     virtual const FileCoverage* coverage_of(const std::string& path) = 0;
@@ -113,6 +118,8 @@ public:
 
     // A core dump debugged with its program.
     virtual void debug_core(const std::string& program, const std::string& core) = 0;
+    // The same for one systemd keeps, of that process on `dir`'s machine.
+    virtual void debug_core_kept(const std::string& dir, const std::string& exe, i64 pid) = 0;
 
     // The folder worked in changed: what Debug ran in the last one forgotten.
     virtual void debug_forget(const std::string& was, const std::string& now) = 0;

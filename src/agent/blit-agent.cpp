@@ -74,9 +74,11 @@
 #include <map>
 #include <set>
 #include <memory>
+#include <random>
 #include <optional>
 #include <span>
 #include <mutex>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -191,11 +193,13 @@ struct Client {
     // thread of their own (made on the main loop when first wanted).
     std::shared_ptr<Writes> writes;
     // Its searches (kGrep, kWalk): no more than kSearchesMost at once, each
-    // waiting its turn; a search it no longer wants (kCancel) stops.
+    // waiting its turn; a search it no longer wants (kCancel) stops, and so
+    // does a query or what is asked of a table.
     std::mutex search_mu;
     std::condition_variable search_cv;
     int searches = 0;
     std::map<uint32_t, std::shared_ptr<std::atomic<bool>>> cancels;
+    std::map<uint32_t, std::stop_source> stops;  // (queries' and tables', by request)
     // What is to go to it, from any thread: a frame goes out whole. What
     // cannot go now waits here, for the main loop to send as it can.
     std::mutex mu;
@@ -364,7 +368,7 @@ void wave_files_gone() {
 
 void wave_read(const std::string& path, uint64_t most, Writer& out) {
     auto fail = [&](const std::string& why) { out.u8(0).str(why).str(std::string()).u64(0); };
-    int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) return fail(std::strerror(errno));
     char head[blit::kDumpHead] = {};
     const ssize_t got = ::pread(fd, head, sizeof head, 0);
@@ -433,7 +437,7 @@ void wave_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer&
         const uint64_t most = r.u64();
         auto fail = [&](const std::string& why) { out.u8(0).str(why).u32(0).str(std::string()); };
         auto o = std::make_shared<WaveOpen>();
-        int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+        int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
         if (fd < 0) return fail(std::strerror(errno));
         char head[blit::kDumpHead] = {};
         const ssize_t got = ::pread(fd, head, sizeof head, 0);
@@ -523,14 +527,15 @@ void wave_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer&
 
 // kTable: a CSV or TSV file here read as blit's table tab reads one
 // (table.hpp), only the rows asked for, and the answers, going back.
-void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer& out) {
+// (Stopped, its answer is no one's: only what it leaves behind matters.)
+void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer& out, const std::stop_token& stop) {
     using Table = Client::Table;
     if (what == kTableOpen) {
         const std::string path = r.str();
         std::string why;
         auto t = std::make_shared<Table>();
-        t->src = blit::CsvSource::open_file(path, {}, {}, &why);
-        if (!t->src) return void(out.u8(0).str(why.empty() ? "it could not be read" : why));
+        t->src = blit::CsvSource::open_file(path, stop, {}, &why);
+        if (!t->src || stop.stop_requested()) return void(out.u8(0).str(why.empty() ? "it could not be read" : why));
         uint32_t number;
         {
             std::lock_guard lock(cl->tables_mu);
@@ -559,6 +564,7 @@ void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer
         return;
     }
     std::lock_guard lock(t->mu);
+    if (stop.stop_requested()) return;
     const blit::CsvSource& src = *t->src;
     if (what == kTableRows) {
         const uint64_t from = r.u64();
@@ -590,13 +596,16 @@ void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer
             t->all = true;
             t->order.clear();
         } else {
+            std::vector<uint32_t> order;
             if (filters.empty()) {
-                t->order.resize(src.rows());
-                for (uint32_t i = 0; i < t->order.size(); ++i) t->order[i] = i;
+                order.resize(src.rows());
+                for (uint32_t i = 0; i < order.size(); ++i) order[i] = i;
             } else {
-                t->order = blit::table_filter(src, filters, {});
+                order = blit::table_filter(src, filters, stop);
             }
-            if (col >= 0) blit::table_sort(src, t->order, static_cast<uint32_t>(col), asc, {});
+            if (col >= 0) blit::table_sort(src, order, static_cast<uint32_t>(col), asc, stop);
+            if (stop.stop_requested()) return;  // (the rows as they were)
+            t->order = std::move(order);
             t->all = false;
         }
         int64_t kept = -1;
@@ -617,10 +626,10 @@ void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer
         const bool forward = r.u8() != 0;
         static const std::vector<uint32_t> none;
         const std::vector<uint32_t>& order = t->all ? none : t->order;
-        out.i64(blit::table_find(src, order, t->all ? src.rows() : order.size(), from, needle, col, forward, {}));
+        out.i64(blit::table_find(src, order, t->all ? src.rows() : order.size(), from, needle, col, forward, stop));
     } else if (what == kTableStats) {
         const uint32_t col = r.u32();
-        out.str(blit::table_stats_encode(blit::table_stats(src, t->order, t->all, col, {})));
+        out.str(blit::table_stats_encode(blit::table_stats(src, t->order, t->all, col, stop)));
     }
 }
 
@@ -629,7 +638,7 @@ void table_op(const std::shared_ptr<Client>& cl, uint8_t what, Reader& r, Writer
 // A SQLite database here asked (kQuery), as blit asks one of its own
 // (sql.cpp): opened read only, one statement that reads, its cells as text
 // (a null empty, a blob's first bytes as hex), each column's kinds of value.
-void run_query(const std::string& path, const std::string& sql, uint64_t most, Writer& out) {
+void run_query(const std::string& path, const std::string& sql, uint64_t most, Writer& out, const std::stop_token& stop) {
     auto fail = [&](const std::string& why) { out.u8(1).str(why); };
     if (FILE* f = std::fopen(path.c_str(), "rb")) {
         char head[16] = {};
@@ -646,6 +655,7 @@ void run_query(const std::string& path, const std::string& sql, uint64_t most, W
         return fail(why);
     }
     sqlite3_busy_timeout(db, 1000);
+    sqlite3_progress_handler(db, 10'000, [](void* asked) { return static_cast<const std::stop_token*>(asked)->stop_requested() ? 1 : 0; }, const_cast<std::stop_token*>(&stop));
     struct Close {
         sqlite3* db;
         ~Close() { sqlite3_close_v2(db); }
@@ -826,6 +836,16 @@ bool search_begin(Client& c, const std::atomic<bool>& stop) {
     return true;
 }
 
+// A query, or what is asked of a table, on a thread of its own: what kCancel stops it by, while it runs.
+std::stop_token asked(Client& c, uint32_t id) {
+    std::lock_guard lock(c.search_mu);
+    return c.stops[id].get_token();
+}
+void answered(Client& c, uint32_t id) {
+    std::lock_guard lock(c.search_mu);
+    c.stops.erase(id);
+}
+
 void search_end(Client& c, uint32_t id, bool began) {
     std::lock_guard lock(c.search_mu);
     if (began) --c.searches;
@@ -839,10 +859,12 @@ void search_priority() {
 #endif
 }
 
-// The latest few folders walked, by number, for searches in them.
+// The latest few folders walked, by number, for searches in them. (The
+// numbers start anywhere: one an agent before this gave is not taken for
+// one of its own.)
 std::mutex walks_mu;
 std::map<uint32_t, std::shared_ptr<const blit::FileIndex>> walks;
-uint32_t next_walk = 1;
+uint32_t next_walk = 1 + (std::random_device{}() >> 2);
 
 
 // ---------------------------------------------------------------- programs
@@ -2023,6 +2045,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             const uint32_t which = r.u32();
             std::lock_guard lock(cl->search_mu);
             if (const auto it = cl->cancels.find(which); it != cl->cancels.end()) it->second->store(true);
+            if (const auto it = cl->stops.find(which); it != cl->stops.end()) it->second.request_stop();
             cl->search_cv.notify_all();
             return;
         }
@@ -2098,10 +2121,11 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
         case kTable: {
             const uint8_t what = r.u8();
             std::string rest(r.p, r.n);  // (what goes with it, for the thread of its own)
-            return on_its_own([cl, id, what, rest = std::move(rest)] {
+            return on_its_own([cl, id, what, rest = std::move(rest), stop = asked(*cl, id)] {
                 Reader rr(rest.data(), rest.size());
                 Writer out;
-                table_op(cl, what, rr, out);
+                table_op(cl, what, rr, out, stop);
+                answered(*cl, id);
                 reply(*cl, id, out, true);
             });
         }
@@ -2119,9 +2143,10 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
         case kQuery: {
             std::string path = r.str(), sql = r.str();
             const uint64_t most = r.u64();
-            return on_its_own([cl, id, path = std::move(path), sql = std::move(sql), most] {
+            return on_its_own([cl, id, path = std::move(path), sql = std::move(sql), most, stop = asked(*cl, id)] {
                 Writer out;
-                run_query(path, sql, most, out);
+                run_query(path, sql, most, out, stop);
+                answered(*cl, id);
                 reply(*cl, id, out, true);
             });
         }
@@ -2370,6 +2395,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                 for (const blit::FindHit& h : hits) out.u32(h.file).u32(h.line).u32(h.col).str(h.text);
                 out.u32(static_cast<uint32_t>(hit_files.size()));
                 for (const uint32_t f : hit_files) out.u32(f);
+                out.u8(!ix);
                 reply(*cl, id, out, true);
             });
         }

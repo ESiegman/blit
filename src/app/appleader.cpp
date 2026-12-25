@@ -99,8 +99,9 @@ bool g_notes = false;  // (LeaderFeature::for_notes)
 
 // The Notes window's: what is done most with notes a key each at the top,
 // the groups and the item that had those keys on their capitals (none is
-// taken there).
+// taken there), and without the groups it has nothing of.
 void tree_for_notes(std::vector<Leaf>& t) {
+    std::erase_if(t, [](const Leaf& l) { return LeaderFeature::kNotInNotes.contains(l.keys[0]); });
     static constexpr std::pair<char, char> moved[] = {{'f', 'F'}, {'l', 'L'}, {'d', 'D'}, {'n', 'J'}};
     for (Leaf& l : t)
         for (const auto& [from, to] : moved)
@@ -530,6 +531,13 @@ std::vector<Leaf> leader_tree() {
     cmd("cQg", "generated code, or back", "Go between a compiler definition and its generated code");
     cmd("cQe", "what it expands to", "Show what the compiler definition expands to");
     cmd("cQf", "find one\xE2\x80\xA6", "Go to a compiler definition\xE2\x80\xA6");
+    group("c!", "specification");
+    cmd("c!c", "check it", "Check the specification");
+    cmd("c!w", "check with\xE2\x80\xA6", "Check the specification with\xE2\x80\xA6");
+    cmd("c!s", "what was found", "Show what the specification's check found");
+    cmd("c!d", "counterexample drawn", "Draw the specification's counterexample");
+    cmd("c!t", "write a TLC configuration", "Write a TLC configuration for this module");
+    cmd("c!x", "stop the check", "Stop the specification's check");
     group("cq", "project shape");
     cmd("cqc", "change together", "Show the files that change together");
     cmd("cqm", "dependency matrix", "Show the dependency structure matrix");
@@ -538,6 +546,8 @@ std::vector<Leaf> leader_tree() {
     cmd("cqb", "save the baseline", "Save the architecture's baseline");
     cmd("cqx", "cut the cycles", "Show what to cut to break the cycles");
     cmd("cqp", "what modules show", "Show what each module shows to the others");
+    cmd("cqf", "refactors' steps", "Show the refactors");
+    cmd("cqn", "plan a refactor\xE2\x80\xA6", "Plan a refactor\xE2\x80\xA6");
     cmd("cqh", "hotspot map", "Show the hotspot map");
     cmd("cqd", "check docs' references", "Check the docs' code references");
     cmd("cqg", "go to decision", "Go to the decision record named here");
@@ -557,6 +567,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Cyc", "coroutine's frame", "Show the coroutine's frame");
     cmd("Cyv", "virtual tables", "Show the class's virtual tables");
     cmd("Cye", "what exceptions add", "Show what exceptions add to each function");
+    cmd("Cyd", "data layouts compared", "Plan the struct's data layout");
+    cmd("Cya", "another layout\xE2\x80\xA6", "Convert the struct to another layout\xE2\x80\xA6");
     cmd("Cw", "who includes this", "Show who includes this file");
     cmd("Ct", "include tree", "Show the file's include tree");
     cmd("Ca", "add #include", "Add the missing #include");
@@ -705,6 +717,7 @@ std::vector<Leaf> leader_tree() {
     cmd("NG", "tasks on a time grid", "Show the tasks on a time grid");
     cmd("Ns", "move task or section\xE2\x80\xA6", "Move the task or section to another note\xE2\x80\xA6");
     cmd("Nz", "archive task or section", "Archive the task or section");
+    cmd("NB", "project board", "Show the project board");
     cmd("Nx", "tick the task", "Tick the task on this line");
     cmd("Nw", "live note editing", "Live note editing (on or off)");
     cmd("N>", "indent the list item", "Indent the list item");
@@ -728,6 +741,8 @@ std::vector<Leaf> leader_tree() {
     cmd("Nv", "paste a picture", "Paste the picture and link it");
     cmd("NR", "embed a live result\xE2\x80\xA6", "Embed a live result\xE2\x80\xA6");
     cmd("NF", "freeze a result\xE2\x80\xA6", "Freeze a live result at a run\xE2\x80\xA6");
+    cmd("NE", "edit the properties\xE2\x80\xA6", "Edit this note's properties\xE2\x80\xA6");
+    cmd("NQ", "query of the notes\xE2\x80\xA6", "Insert a query of the notes\xE2\x80\xA6");
     cmd("Ne", "export to PDF", "Export to PDF");
     cmd("Nh", "PDF passage to its note", "Save the PDF passage to its note");
     cmd("NH", "PDF passage to a note\xE2\x80\xA6", "Save the PDF passage to a note\xE2\x80\xA6");
@@ -898,8 +913,10 @@ std::vector<Leaf> leader_tree() {
     cmd("dgD", "dump waves", "Dump the GPU's waves");
     cmd("dgl", "lane values\xE2\x80\xA6", "Show a value in each GPU lane\xE2\x80\xA6");
     cmd("dgo", "occupancy\xE2\x80\xA6", "Work out a kernel's occupancy\xE2\x80\xA6");
+    cmd("dgB", "memory access\xE2\x80\xA6", "Work out a GPU memory access\xE2\x80\xA6");
     cmd("dgs", "architectures", "Show the GPU architectures' figures");
     cmd("dgc", "ISA before / now", "Compare the ISA with its build before");
+    cmd("dgX", "barriers, spills, divergence", "Check the file's GPU kernels (divergence, barriers, spills)");
     cmd("dgk", "two kernels\xE2\x80\xA6", "Compare two kernels of the ISA\xE2\x80\xA6");
     cmd("dgR", "ROCm\xE2\x80\xA6", "Choose the project's ROCm\xE2\x80\xA6");
     cmd("dga", "build for\xE2\x80\xA6", "Choose the GPU architectures to build for\xE2\x80\xA6");
@@ -921,6 +938,7 @@ std::vector<Leaf> leader_tree() {
     cmd("dgG", "run shader live", "Run the shader live");
     cmd("dgx", "stop sweep", "Stop the sweep");
     cmd("dgf", "capture a frame", "Capture a frame");
+    cmd("dgj", "graph or commands\xE2\x80\xA6", "Show a GPU graph or a frame's commands as a diagram\xE2\x80\xA6");
     cmd("dgF", "open a graphics capture\xE2\x80\xA6", "Open a graphics capture\xE2\x80\xA6");
     cmd("dgu", "open GPU dump\xE2\x80\xA6", "Open a GPU dump\xE2\x80\xA6");
     cmd("dgb", "batch job's waves", "Dump a batch job's GPU waves");
@@ -1076,6 +1094,11 @@ std::vector<Leaf> leader_tree() {
     cmd("hhhc", "choose\xE2\x80\xA6", "Choose the logic that runs here\xE2\x80\xA6");
     cmd("hhhe", "edit", "Edit the logic that runs here");
     cmd("hhhx", "stop", "Stop the logic and let go of the board");
+    group("hh=", "simulator against the board");
+    cmd("hh==", "compare", "Compare the simulator with the board");
+    cmd("hh=b", "board as it was", "Compare the simulator with the board as it was");
+    cmd("hh=h", "what differed", "Show what differed between the simulator and the board");
+    cmd("hh=e", "edit", "Edit how the simulator and the board are compared");
     cmd("hha", "arm hardware for scripts", "Arm hardware for scripts");
     cmd("hhm", "hardware test figures", "Show what the hardware tests measured");
     cmd("hhd", "disarm hardware for scripts", "Disarm hardware for scripts");
@@ -1170,6 +1193,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hvw", "waves", "Open the last run's waves");
     cmd("hva", "signal \xE2\x86\x92 waves", "Add the signal at the cursor to the waves");
     cmd("hvd", "drivers & loads", "Show the drivers and loads of the signal at the cursor");
+    cmd("hv=", "source \xE2\x86\x94 Verilog", "Show the Verilog made from this line, or its source");
     cmd("hvI", "insert instance\xE2\x80\xA6", "Insert an instance of a module\xE2\x80\xA6");
     cmd("hvC", "connect same-named", "Connect the instance's ports to same-named signals");
     cmd("hvM", "missing ports", "Add the instance's missing ports");
@@ -1189,6 +1213,8 @@ std::vector<Leaf> leader_tree() {
     cmd("hvR", "routed design", "Show the routed design");
     cmd("hvF", "floorplan", "Show the floorplan");
     cmd("hvZ", "routing congestion", "Show the routing congestion");
+    cmd("hv.", "ASIC flow", "Show the ASIC flow");
+    cmd("hv,", "why the ASIC flow failed", "Go to why the ASIC flow failed");
     cmd("hvY", "floorplan from Vivado", "Read the floorplan from Vivado");
     cmd("hvN", "name in schematic", "Show the name at the cursor in the schematic");
     cmd("hvW", "copy as WaveDrom", "Copy as WaveDrom");
@@ -1437,6 +1463,8 @@ std::vector<Leaf> leader_tree() {
     cmd("xR", "the project's rules", "Check the code against its rules (semgrep, ast-grep)");
     cmd("xE", "CERT C and C++", "Check the code against CERT C and C++");
     cmd("xe", "CERT, this file", "Check this file against CERT C and C++");
+    cmd("xK", "contracts, thread rules", "Show the contracts and thread rules");
+    cmd("xi", "contracts, this file", "Show this file's contracts and thread rules");
     cmd("xW", "waive finding\xE2\x80\xA6", "Waive the rule's finding\xE2\x80\xA6");
     cmd("xv", "vulnerable packages", "Check the packages for known vulnerabilities");
     cmd("xq", "as quickfix list", "Quickfix: the build's problems");
@@ -1496,6 +1524,9 @@ std::vector<Leaf> leader_tree() {
     cmd("pq", "calls between modules\xE2\x80\xA6", "Show the trace's calls between modules\xE2\x80\xA6");
     cmd("pW", "where GPU waves waited", "Show where the GPU's waves waited");
     cmd("pM", "trace's GPU memory", "Show the trace's GPU memory");
+    cmd("pG", "GPU memory map", "Show the GPU's memory at the trace's cursor as a map");
+    cmd("pV", "copies to overlap", "Show the trace's copies that could overlap with work");
+    cmd("pD", "between GPUs", "Show what the trace's GPUs sent each other");
     cmd("pS", "system calls\xE2\x80\xA6", "Trace a command's system calls\xE2\x80\xA6");
     cmd("pA", "attach: system calls\xE2\x80\xA6", "Trace a running program's system calls\xE2\x80\xA6");
     cmd("pB", "bpftrace plot\xE2\x80\xA6", "Plot a bpftrace program's numbers\xE2\x80\xA6");
@@ -1629,6 +1660,8 @@ std::vector<Leaf> leader_tree() {
     cmd("um", "run state machine", "Run the state machine");
     cmd("uT", "check timing diagram", "Check the timing diagram");
     cmd("uB", "block canvas", "Open the block canvas");
+    cmd("uQ", "queue model", "Open the queue model");
+    cmd("uM", "queue model: run\xE2\x80\xA6", "Set a measured run beside the queue model\xE2\x80\xA6");
     cmd("uP", "save diagram\xE2\x80\xA6", "Save the diagram as a picture or text\xE2\x80\xA6");
     cmd("u+", "bigger text", "Make the text bigger");
     cmd("u-", "smaller text", "Make the text smaller");

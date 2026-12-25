@@ -272,6 +272,14 @@ def test_memory_chart(t):
     got = run(t, "tablewait;tabledump:blocks;tabledump:chart", q)
     t.check("no layout in it: block 3 as a table", got,
             "2 System Speed-of-Light / Speed-of-Light 3 | 3 Memory Chart 10 | 4 Roofline | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2 ;; no memory chart")
+    # (A layout that is no chart: a block whose parents go round without it, one whose parent's parent is not there.)
+    for why, parents in (("its layout's blocks hold each other", {"cu": "vl1d", "vl1d": "lds", "lds": "vl1d"}), ("a block's parent is not in its layout", {"cu": "vl1d", "vl1d": "gone"})):
+        blocks = [dict(b, parent=parents[b["id"]]) if b["id"] in parents else b for b in LAYOUT["blocks"]]
+        db = sqlite3.connect(q)
+        db.execute("UPDATE compute_workload SET memory_chart_layout_extdata = ?", (json.dumps(dict(LAYOUT, blocks=blocks)),))
+        db.commit()
+        db.close()
+        t.check(why + ": block 3 as a table", run(t, "tablewait;tabledump:chart", q), "no memory chart: Block 3 as a table: " + why)
 
 
 def test_schema_2_2(t):
@@ -394,3 +402,13 @@ def test_not_an_nsight_compute_report(t):
     t.init(INIT)
     t.write("bad.ncu-rep", "not one")
     t.check("said, not shown", run(t, "tablewait;frame;tabledump", t.path("bad.ncu-rep")), "bad.ncu-rep: not an Nsight Compute report")
+
+
+def test_a_pane_a_few_rows_high(t):
+    # The kernels' and the blocks' lists in a pane shorter than its heading
+    # and theirs: what fits is drawn, and nothing past it.
+    t.init(INIT)
+    p = make_analysis(t.path("rocprof_compute_vadd.db"))
+    for high in (100, 130, 160, 190, 220, 260):
+        got = run(t, "tablewait;frame;key:j;frame;key:Tab;key:j;frame;key:4;frame;tabledump:kernels", p, size="1000x%d" % high)
+        t.check("a window %d high" % high, got.startswith("All kernels 4 ") or got, True)

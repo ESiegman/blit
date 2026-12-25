@@ -237,6 +237,22 @@ def test_the_projects_own_debugger_commands(t):
     check(t, "a breakpoint the project's file set", got, "stopped (breakpoint); stack: square@8 main@15")
 
 
+def test_an_untrusted_projects_debugger_commands(t):
+    # In a folder not trusted, F5 asks first, with all of what its files give
+    # the debugger; what a box cannot show whole is not offered there.
+    setup(t)
+    untrusted = {"BLIT_TRUST_PROJECTS": None}
+    f5 = "workdir:%s;%s;key:F5;asked;toastdump" % (t.path("here"), program(t))
+    t.write("here/.gdbinit", "\n" * 300 + "break count.c:8\n")
+    got = run(t, f5, env=untrusted)
+    t.check("a long one: no question about a part of it", "nothing asked" in got, True)
+    t.check("said so, and where to read it", "Its .gdbinit gives the debugger commands, which a box cannot show in full: left out" in got and "Open .gdbinit" in got or got, True)
+    t.write("here/.gdbinit", "# the project's\nbreak count.c:8\n")
+    t.write("here/.lldbinit", "# the project's\nbreakpoint set --file count.c --line 8\n")
+    got = run(t, f5, env=untrusted)  # (nobody there to ask: taken as a yes, and trusted from then on)
+    t.check("both files, whole", "Its .gdbinit and .lldbinit give the debugger these commands" in got and "break count.c:8" in got and "breakpoint set --file count.c --line 8" in got or got, True)
+
+
 def test_a_folder_with_a_space(t):
     # (gdb up to 15 takes the program's path apart at its spaces.)
     setup(t)

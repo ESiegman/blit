@@ -88,6 +88,7 @@ class KicadProbeFeature;
 class CxxLayoutFeature;
 class DevicetreeFeature;
 class HostLogicFeature;
+class SimCompareFeature;
 class CxxToolsFeature;
 class CppDepthFeature;
 class SlowBuildFeature;
@@ -105,10 +106,13 @@ class HighlightFeature;
 class CodeNotesFeature;
 class NoteHealthFeature;
 class NoteLinksFeature;
+class NotePropsFeature;
+class NoteQueriesFeature;
 class NoteResultsFeature;
 class NotesHereFeature;
 class PictureLinkFeature;
 class NoteLiveFeature;
+class NoteRunFeature;
 class NoteCardsFeature;
 class NoteMoveFeature;
 class NotePlanFeature;
@@ -119,6 +123,7 @@ class ForwardFeature;
 class KeptTermsFeature;
 struct KeptInfo;
 class FpgaResultsFeature;
+class AsicFlowFeature;
 class FloorplanFeature;
 class NetlistFeature;
 class IocFeature;
@@ -202,6 +207,7 @@ class PassesFeature;
 class ExpandFeature;
 class ConceptFeature;
 class SigSyncFeature;
+class DataLayoutFeature;
 class SpeedFeature;
 class SqlFeature;
 class NetPadFeature;
@@ -264,10 +270,12 @@ class TrustZoneFeature;
 class CxxModulesFeature;
 class CompDefsFeature;
 class TodosFeature;
+class KanbanFeature;
 class PyAsyncFeature;
 class MisraFeature;
 class RuleCheckFeature;
 class MatlabCheckFeature;
+class ContractsFeature;
 class HdlPkgFeature;
 class UsbDescFeature;
 class SecretsFeature;
@@ -281,6 +289,7 @@ class HdlFeature;
 class PythonFeature;
 class PyToolsFeature;
 class ArchFeature;
+class RefactorStepsFeature;
 class PlotsFeature;
 class MatlabFeature;
 class MatlabCodeFeature;
@@ -318,6 +327,8 @@ class DiagramRunFeature;
 class DiagramViewFeature;
 class SysCanvasFeature;
 class AxiComposeFeature;
+class QueuesFeature;
+class SpecFeature;
 class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
@@ -776,6 +787,7 @@ private:
     // Sound files as signals: their waveform and spectrogram (appaudio.cpp).
     // A shader run live, its inputs changed as it runs (appshader.cpp).
     // A program's heap, and a board's, as a live map (appheapmap.cpp).
+    // The project board: TODO comments and notes' tasks in columns, decision records beside them (appkanban.cpp).
     // The flash read back, MCUboot's images, a heap trace's call sites (appfwimage.cpp).
     // Device actions without a debug session (appactions.cpp).
     // Static stack depth from GCC's call graphs and stack usage files (appstack.cpp).
@@ -942,6 +954,7 @@ private:
     // the system's opener, the plugins'
     // signs in the gutter, the servers' problems in the Problems tab.
     void open_url(const std::string& url);  // with the system's opener (a test run says it instead)
+    void open_link_outside(const std::string& url);  // the same, asked first unless a web page's or mail's
     u32 script_gutter(const Doc& d, u64 line);  // a plugin's sign beside the line (blit.mark's sign), 0: none
     u64 script_gutter_gen();              // counts up whenever a sign may have come or gone
     bool script_sign_click(const SDL_MouseButtonEvent& b);  // SignClick, for the line whose sign was clicked
@@ -1057,7 +1070,7 @@ private:
     void find_swatches(const std::vector<std::array<float, 4>>& colours);
     void find_reasons(std::vector<std::string> why);  // (the same list: why each row is where it is, said under it while it is chosen)
     void find_notes(std::vector<std::string> notes);  // (the list just opened: a muted word at the right of each row)
-    void save_named(const std::string& path, u64 doc);
+    void save_named(const std::string& path, u64 doc, bool fresh = false);  // (fresh: nobody was asked about a file that is there already, and one is not written over)
     // Go to file for a split just made: what is chosen opens in it (appfind.cpp).
     void find_for_split(Pane* p);
     // A list of blit's own whose rows are tried out as the choice moves
@@ -1178,8 +1191,9 @@ private:
     void bindings_python_name();
     std::string bindings_dump();
     bool bindings_busy() const;  // (the index being made)
-    void results_fill(Doc& d, i64 near_row);  // its text made again from the hits left, the cursor on the hit nearest that row
-    bool results_lines(const std::string& path, std::vector<std::string>* lines);  // a file's lines: its tab's, else as on disk
+    void results_fill(Doc& d, i64 near_row, i32 near_hit = -1);  // its text made again from the hits left, the cursor on the hit nearest that row
+    void results_read(Doc& d);                // its files' lines read, on a thread, and the tab made again with them
+    static void results_wrote(ResultsTab& t, const FileTx& tx);  // (files written from it: their lines as they are now)
     // Issues, through gh (appissues.cpp): listed, an issue's tab, commented
     // on, closed, opened again, a new one.
     // Dev containers (appcontainer.cpp).
@@ -1438,7 +1452,8 @@ private:
     u64 hex_cursor(u64 doc);
     void hex_light(u64 doc, const HexLit& lit, bool go);  // (viewaccess.hpp)
     void hex_struct(const std::string& spec);
-    bool struct_layout(const std::string& spec, const std::string& near, StructLayout* out, std::string* why);  // (a name looked for in the tabs, then the project)
+    void struct_layout(const std::string& spec, const std::string& near, std::function<void(const StructLayout* s, const std::string& why)> then);  // (a name looked for in the tabs, then the project)
+    void hex_struct_lay(u64 doc, u64 at, const StructLayout& s);
     // "Pipe the selection to…" (apppipe.cpp): the selection to the
     // terminal, a plot, the struct decoder, a Python or MATLAB scratch
     // tab, or a comparison (with the clipboard, or with a selection marked).
@@ -1779,6 +1794,8 @@ private:
     bool snap_put_back(Doc& d, const UnsavedText& was, const std::string& text, bool same, const char* why);
     void snap_restore_loose();  // (as blit starts: those of no project folder)
     void snap_remote_opened(Doc& d);  // (another machine's file come: its snapshot put back, if one waits for it)
+    void snap_remote_refused(const std::string& path);  // (it cannot be read: its snapshot in a new tab)
+    void snap_unwritten(const std::string& path, std::string text, i64 stamp);  // (a save there failed, its tab closed: its text put back)
     static bool state_file_write(const std::string& path, std::string_view text);  // (beside it, then in its place)
     void state_run(std::function<void()> f);           // (on the session's writer thread, in turn)
     void state_write(std::string file, std::string text);  // (a state file written there)
@@ -2089,6 +2106,7 @@ private:
     void trust_show(const std::string& dir);
     void trust_ask(const TrustAsk& a);
     void trust_folder(const std::string& dir);
+    static std::string trust_lets(const std::string& dir);  // (what trusting it lets run, for a box that asks for one thing)
     void trust_here();
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
     void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
@@ -2163,6 +2181,7 @@ private:
     DevicetreeFeature& devicetree();
     BoardSimFeature& board_sim();
     HostLogicFeature& host_logic();
+    SimCompareFeature& sim_compare();
     CxxToolsFeature& cxx_tools();
     CppDepthFeature& cpp_depth();
     SlowBuildFeature& slow_builds();
@@ -2179,6 +2198,9 @@ private:
     NoteLinksFeature& note_links();
     NoteLiveFeature& note_live();
     const NoteLiveFeature& note_live() const;
+    NotePropsFeature& note_props();
+    NoteQueriesFeature& note_queries();
+    NoteRunFeature& note_run();
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();
     NotesHereFeature& notes_here();
@@ -2196,6 +2218,7 @@ private:
     FpgaResultsFeature& fpga_runs();
     IocFeature& cubemx();
     FloorplanFeature& floorplan();
+    AsicFlowFeature& asic_flow();
     NetlistFeature& netlist();
     BinaryFeature& binary();
     AudioFeature& audio();
@@ -2277,6 +2300,7 @@ private:
     ExpandFeature& expander();
     ConceptFeature& concept_failures();
     SigSyncFeature& signatures();
+    DataLayoutFeature& data_layouts();  // a struct's layouts compared, and made (appdatalayout.cpp)
     SpeedFeature& speed();  // slow loops and shared cache lines, marked (appspeed.cpp)
     NetPadFeature& requests();    // (appnetpad.hpp: .http files' requests sent, the answers beside them)
     SqlFeature& sql();            // (appsql.hpp: .sql files run on their databases, checked and completed)
@@ -2303,6 +2327,7 @@ private:
     MpiFeature& mpi();             // MPI programs by rank (appmpi.cpp), where their ranks wait (appmpimap.cpp), a variable across them (appmpivalues.cpp)
     MpiMapFeature& mpi_map();
     MpiValuesFeature& mpi_values();
+    SpecFeature& specs();          // formal specifications (appspec.cpp)
     Ppk2Feature& ppk2();
     PowerFeature& power();
     ScpiFeature& scpi();
@@ -2350,9 +2375,11 @@ private:
     CxxModulesFeature& cxx_modules();
     CompDefsFeature& compiler_defs();
     TodosFeature& todos();
+    KanbanFeature& kanban();
     PyAsyncFeature& pyasync();
     MisraFeature& misra();
     RuleCheckFeature& rule_checks();
+    ContractsFeature& contracts();
     HdlPkgFeature& hdl_pkg();
     UsbDescFeature& usb_desc();
     SecretsFeature& secrets();
@@ -2366,6 +2393,7 @@ private:
     PythonFeature& python();
     PyToolsFeature& py_tools();
     ArchFeature& arch();
+    RefactorStepsFeature& refactor_steps();
     PlotsFeature& plots();
     MatlabFeature& matlab();
     MatlabCodeFeature& matlab_code();  // (appmatlabcode.hpp: its checker's fixes, calls hinted from arguments blocks)
@@ -2402,6 +2430,7 @@ private:
     DiagramRunFeature& diagram_runs();   // (appdiagramrun.hpp: state machines stepped, timing diagrams checked)
     AxiComposeFeature& axi_compose();    // (appaxicompose.hpp: a system of blocks made into HDL)
     SysCanvasFeature& sys_canvas();      // (appsyscanvas.hpp: a system of blocks edited in its diagram tab)
+    QueuesFeature& queue_models();       // (appqueues.hpp: a model of queues worked out, a run beside it)
     DiagramViewFeature& diagram_tabs();  // (appdiagramview.hpp: a feature's diagrams in tabs of their own)
     MarkdownFeature& markdown();  // (appmarkdown.hpp: the Markdown preview, a notebook's view)
     LeaderFeature& leader();      // (appleader.hpp: the command menu, what follows a prefix of Vim's)
@@ -2467,6 +2496,8 @@ private:
     // The project's active CMake configuration (appcmake.cpp).
     const RunEnvironment* run_environment() const;  // (the one chosen, if any)
     void build_ended(u64 doc, int status, const std::string& missing = {});  // (missing: the program the shell could not find, said)
+    void run_closed(u64 doc);  // a run's terminal has closed with its program still going
+    void run_told(u64 doc, int status);  // (what run_command was to do as it ended, done)
     bool build_left(u64 doc) const;  // the flash in that tab told the board to run what it wrote, and it went (BuildScan's kLeft): its exit code no failure
     void build_measure();
     int build_reserve(const Pane& p) const;  // the room the Run button takes from p's tab bar
@@ -2542,7 +2573,7 @@ private:
     // asked in a dialog box (appdesktop.cpp).
     bool blame_shown(const Doc& d) const { return cfg_.git && d.blame_on; }
     void reload_changed();
-    void reread(Pane& p, Doc& d, const std::string* bytes);
+    void reread(Pane& p, Doc& d, const std::string* bytes, bool raw = false);  // (raw: bytes in whatever encoding the file has, not text)
     // A file blit has just written (a report): its tab, if one is open, shows
     // the new text now (a read-only tab is not read again on its own).
     void reread_written(const std::string& path, const std::string& text);
@@ -2813,7 +2844,8 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void lab_rescan();
     void lab_follow();
     void lab_sync();
-    int lab_wait_ms() const;
+    bool lab_can_ask();
+    int lab_wait_ms();
     void lab_tick();
     void value_palette(float out[32][4]) const;  // the theme's palette, with values' inks (look.hpp)
     void lab_inspected();  // (an answer to the Inspector's questions: Lsp::kInspect)
@@ -2940,10 +2972,12 @@ public:
         kNeedMatlab = 1u << 7,  // MATLAB code (.m, .mlx, .slx) in the project or in front
         kNeedHls = 1u << 20,    // a Vitis HLS project (hls_config.cfg, hls.app), or an FPGA project
         kNeedHlsRun = 1u << 22,  // a run of any HLS tool with its schedule, or a kNeedHls project
-        kNeedProject = kNeedFpga | kNeedHdl | kNeedMcu | kNeedEsp | kNeedStm | kNeedGpu | kNeedGpuCode | kNeedMatlab | kNeedHls | kNeedHlsRun,
+        kNeedChip = 1u << 28,    // a design put on a chip: a chip flow's project (LibreLane, OpenROAD-flow-scripts), or an FPGA project
+        kNeedProject = kNeedFpga | kNeedHdl | kNeedMcu | kNeedEsp | kNeedStm | kNeedGpu | kNeedGpuCode | kNeedMatlab | kNeedHls | kNeedHlsRun | kNeedChip,
         kNeedWaves = 1u << 8,    // waves in front
         kNeedTerm = 1u << 9,     // a terminal in front
         kNeedCells = 1u << 10,   // a notebook, or a language with "# %%" cells, in front
+        kNeedRunCells = 1u << 27,  // that, or a Markdown file, whose code blocks run too
         kNeedPdf = 1u << 11,     // a PDF in front
         kNeedHex = 1u << 12,     // a hex view in front
         kNeedJson = 1u << 13,    // a JSON file in front
@@ -3028,7 +3062,7 @@ private:
     // failures in a row): true when it has failed often enough to be
     // turned off now (said); a plugin whose functions keep failing is
     // unloaded.
-    bool script_strike(bool ok, u32& fails, const std::string& owner, const std::string& what);
+    bool script_strike(bool ok, u32& fails, std::string owner, const std::string& what);
     bool script_file(const std::string& path);
     // Whether this run keeps what blit does between runs (one with a window
     // of its own); the file a script's store is in (blit.store, blit.db:
@@ -3284,6 +3318,7 @@ private:
     std::string asked_;               // (scripted runs: the last question there was nobody to ask, for the tests)
     std::string asked_default_;       // (and the button Return would have pressed)
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)
+    bool answer_no_ = false;          // (and what is asked answered no there, not yes)
     bool answer_keep_ = false;        // (and quitting with jobs on other machines answered Keep Running there, not End Them)
     struct RemoteGone {  // (the files on other machines let go here, with their connections: before the documents, whose text a save there reads, and before profiling's recordings there)
         App* app;
@@ -3315,6 +3350,7 @@ private:
     // version, all of it is new, and the whole of it is taken).
     void format_changed();
     bool format_only_changed(Doc& d, const std::string& formatted);
+    void line_edits_make(Doc& d, const std::vector<LineEdit>& edits);
     bool format_changed_ = false;  // (the format asked for is of those lines)
     // C and C++ tools' results read on workers, then put to use here
     // (appcpp.cpp): optimisation remarks, ... A job gives back what is to

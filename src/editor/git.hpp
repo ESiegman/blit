@@ -267,6 +267,9 @@ struct GitMerge {
     // have them): the file's own markers, where it has any.
     std::string yours_name = "yours", theirs_name = "theirs", base_name = "base";
     bool base_markers = false;
+    // What each side is, for its column's title ("": only Theirs and Yours):
+    // the commits a rebase stopped between, where the two are the other way around.
+    std::string yours_is, theirs_is;
     u32 open() const;  // conflicts not resolved
     std::vector<std::string> lines_of(const Chunk& c) const;  // the result's lines for it
     std::string result() const;
@@ -330,6 +333,9 @@ std::vector<u64> line_hashes(std::span<const Piece> pieces);
 // The runs of lines in `now` that differ from `base` (Myers' algorithm).
 // Texts too far apart to be worth comparing come back as one modified run.
 std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> now);
+// Where a line of `base` is in `now` (`changes`: diff_lines' of the two; both
+// from 0): -1 if it is not there as it was.
+i64 line_now(std::span<const GitHunk> changes, u64 line);
 // A formatter's text kept only where it changes lines that differ from
 // the committed text (format.changed_lines): the edits to `now` that make
 // those of its runs of changes that touch a line changed since `base`, each
@@ -339,6 +345,9 @@ struct LineEdit {
     std::string text;
 };
 std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted);
+// The same, kept only within lines `first` to `last` of `now` (from 0): a
+// selection formatted by what formats whole files alone.
+std::vector<LineEdit> line_edits_within(std::string_view now, std::string_view formatted, u32 first, u32 last);
 // "3 days ago", from two times in seconds.
 std::string relative_age(i64 then, i64 now);
 
@@ -355,26 +364,52 @@ GitRan git_ran(const std::string& root, const std::vector<std::string>& args, st
 // every folder is.
 void git_trust_check(std::function<bool(const std::string& root)> held_back);
 bool git_held_back(const std::string& root);
-// The `-c` words for git in a folder that is not trusted: fsmonitor and
+// What git is given in a folder that is not trusted: fsmonitor and
 // hooks off, ext:: transports refused, and every setting `config_z` (`git
 // config --list --show-scope -z` there) shows the folder itself sets
 // (local, worktree) that runs a program (a pager, an editor, ssh, a
 // credential helper, diff and merge drivers, filters, a signing program,
 // git-upload-pack ...) set back to the user's own (global, system) value,
 // else to none.
-std::vector<std::string> git_guard_words(std::string_view config_z);
+struct GitSetting {
+    std::string key, value;
+};
+std::vector<GitSetting> git_guard_settings(std::string_view config_z);
+// Those as git's first words: `-c KEY=VALUE`, or for a key with a '=' in it
+// (a URL's), which `-c` would cut short, --config-env (git 2.31 and later)
+// with its value in a variable, added to `env` ("NAME=value"). Without them
+// in its environment, or an older git, git stops and says so.
+std::vector<std::string> git_guard_words(std::span<const GitSetting> settings, std::vector<std::string>* env = nullptr);
 // Those for a folder: none where it is trusted; else as git there says its
 // settings are (asked, and kept a little while). Here only: for another
-// machine's, git_guard_words({}) (Git's own worker asks there itself).
+// machine's, what is always set (Git's own worker asks there itself).
 std::vector<std::string> git_guard(const std::string& program, const std::string& root);
 // The same as a shell's words to put first ("" where it is trusted): git's
 // GIT_CONFIG_COUNT settings exported (git 2.31 and later), for every git
 // the shell runs, a program's (gitleaks', pre-commit's) too.
 std::string git_guard_sh(const std::string& root);
+// The same for a program a script runs in `folder`: git's own words put
+// first, for the folder it works in (its -C); any other program's git by
+// its environment (`env`, "NAME=value" each).
+void git_guard_program(std::vector<std::string>* argv, std::vector<std::string>* env, const std::string& folder);
+// The folder a git command run in `folder` works in: that, moved by each -C.
+std::string git_folder(const std::vector<std::string>& argv, const std::string& folder);
+
+// A file's path from the top of a repository ("": not in it). (Git names
+// the top by its real path: so is a file here.)
+std::string path_in_repo(const std::string& root, std::string full);
+// That path as git takes it after a "--": itself and no other, where git
+// would read it as a pattern ("a[1].txt" is a1.txt's too).
+std::string git_pathspec(const std::string& path);
+
+// A file read to be merged, and written over by the merge: the whole of it
+// (not there: no text), or false and why.
+[[nodiscard]] bool merge_file_read(const std::string& path, std::string* text, std::string* why);
 
 struct GitResult {
     u32 kind = 0;
     bool ok = false;
+    bool elsewhere = false;     // a command not run: it was asked of a repository no longer the one worked in
     u64 doc = 0, revision = 0;  // which document it is about, and which state of its text
     u64 generation = 0;         // kHunks, kBlame: the generation of the snapshot it was worked out from (Buffer::current)
     std::string label;          // an action: what it was ("Push")
@@ -397,7 +432,7 @@ struct GitResult {
     std::shared_ptr<const std::string> source;
     std::shared_ptr<const GitDiff> diff;
     std::shared_ptr<GitDiffView> view;
-    std::shared_ptr<GitMerge> merge;  // kMerge
+    std::shared_ptr<GitMerge> merge;  // kMerge (base: the file as it was read for it; text: "markers", "afresh": Git::merge)
 };
 
 class Git {
@@ -437,6 +472,9 @@ public:
     // everything with kRefreshAll.
     void refresh(u32 how = 0);
     // Runs `git ARGS` in the repository, then reads the status again.
+    // (The repository the last status polled is of: where another has been
+    // opened by its turn, it is not run, and its result says so (elsewhere).
+    // So too text() and steps().)
     // `input` goes to its standard input.
     void run(std::vector<std::string> args, std::string label, std::string input = {});
     // Stops the command that is running, if it is one started by run().
@@ -468,12 +506,14 @@ public:
     // Stages lines [line0, line1) of a document's text as it is (saved or
     // not), or puts them back in the index as they were committed: the
     // index is written with git's own plumbing, not through a patch.
-    // Reported as an action, then a status.
-    void stage(u64 doc, const std::string& path, std::vector<Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding = 0);
+    // Reported as an action, then a status. The text is copied: what becomes
+    // of the document (forget()) does not stop it.
+    void stage(u64 doc, const std::string& path, std::span<const Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding = 0);
     // A conflicted file's three versions from the index (`path`: its full
     // path), merged, or the file's own markers where it was edited since
     // or git has no conflict there (kMerge, for the document `doc`; its
-    // text is "markers" then).
+    // text is "markers" then; "afresh" where the file was settled by hand,
+    // no marker left, and the merge is git's without that).
     void merge(u64 doc, const std::string& path);
     // The branch whose commits a status lists (empty: the one checked out;
     // "--all": every branch's).

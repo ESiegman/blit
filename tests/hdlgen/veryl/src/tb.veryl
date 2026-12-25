@@ -1,0 +1,13 @@
+#[test(test_counter)]
+embed (inline) sv{{{
+module test_counter;
+    logic clk = 0, rst = 0;
+    logic [3:0] led;
+    counter_Top top (.clk, .rst, .led);
+    always #5 clk = ~clk;
+    initial begin
+        $dumpfile("counter.vcd"); $dumpvars(0, test_counter);
+        #12 rst = 1; #200 $finish;
+    end
+endmodule
+}}}

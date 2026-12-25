@@ -761,7 +761,8 @@ std::vector<std::string> sv_rand_bounds(const SvRandClass& c) {
         size_t i = 0;
         if (t.find('\'') != std::string::npos) {  // (8'd10, 'h1f)
             const size_t q = t.find('\'');
-            const char base = q + 1 < t.size() ? static_cast<char>(std::tolower(static_cast<unsigned char>(t[q + 1]))) : 'd';
+            if (q + 2 >= t.size()) return false;  // (cut short, as while it is typed: 4', 4'h)
+            const char base = static_cast<char>(std::tolower(static_cast<unsigned char>(t[q + 1])));
             const std::string digits = t.substr(q + 2);
             char* end = nullptr;
             const long long r = std::strtoll(digits.c_str(), &end, base == 'h' ? 16 : base == 'b' ? 2 : base == 'o' ? 8 : 10);

@@ -74,7 +74,12 @@ int trash_into(const TrashBin& bin, const std::string& path, const std::string& 
 // .Trash-UID at its top (with its path from the top noted, as the spec
 // has it), whose path and reason are put in `volume` and `volume_why` when
 // that was tried and failed too. 0, or errno's reason; `into`, where it went.
+// (The other file system's own trash is used only if it, and its files/ and
+// info/, are folders of this user's: its top may be one everyone writes in.)
 int trash_freedesktop(const std::string& path, bool plain, std::string* volume = nullptr, int* volume_why = nullptr, std::string* into = nullptr);
+// The second of those: `path` moved into the trash at `top`, the top of the
+// file system it is on (*volume: that trash's folder).
+int trash_on_volume(const std::string& top, const std::string& path, bool plain, std::string* volume = nullptr, std::string* into = nullptr);
 // What a trash holds at `into` (as trash_into said) moved back to `path`,
 // which must be free (EEXIST), and the trash's note of it (info/NAME.trashinfo
 // beside files/NAME), if it has one, let go. 0, or errno's reason.

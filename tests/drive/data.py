@@ -48,6 +48,19 @@ def test_npy_one_dimension(t):
     t.check("big-endian whole numbers", run(t, "tablewait;frame;tabledump", b).split(" | rows ")[1], "1:-2 2:300")
 
 
+def test_npy_shapes(t):
+    """A shape whose product does not fit, or with no elements: said, or an empty table; nothing past the file is read."""
+    t.init(INIT)
+    for name, descr, shape in (("over", "<f8", (2**61, 8)), ("wrap", "<f8", (2**32, 2**32)), ("wrapped", "|u1", (2**32, 2**32 + 1, 3)), ("long", "<U4611686018427387904", (4,)), ("slices", "<f4", (2**62, 2, 4))):
+        p = t.write(name + ".npy", npy(descr, shape, bytes(64)))
+        got = run(t, "tablewait;frame;key:shift+g;frame;tabledump", p)
+        t.check(name + ": said, no rows", got.startswith(name + ".npy") and " rows " not in got.split(" | ")[0], True)
+    for name, shape in (("none", (0,)), ("rows", (0, 5)), ("cols", (5, 0)), ("deep", (0, 480, 640)), ("inner", (3, 0, 5))):
+        p = t.write(name + ".npy", npy("<f8", shape, b""))
+        got = run(t, "tablewait;frame;key:shift+g;key:];frame;key:l;key:y;key:p;frame;tabledump", p)
+        t.check(name + ": empty, still running", got.split(" ;; ")[-1].startswith(name + ".npy"), True)
+
+
 def test_npy_slices(t):
     t.init(INIT)
     p = t.write("c.npy", npy("<i4", (2, 2, 5), struct.pack("<20i", *range(20))))
@@ -62,6 +75,17 @@ def test_npy_slices(t):
     g = t.write("g.npy", npy("|u1", (64, 80), bytes(range(256)) * 20))
     got = run(t, "frame;imagewait;frame;imagedump", g)
     t.check("bytes of a picture's shape: a picture, in the inspector", got.split(" ")[0:3], ["g.npy:", "inspect", "ready"])
+    # Written again at another size while it is open: drawn as if opened so.
+    for what, shape in (("larger", (100, 140)), ("smaller", (40, 50))):
+        n = t.write("n.npy", npy("|u1", shape, bytes((i * 7) % 256 for i in range(shape[0] * shape[1]))))
+        look = "frame;imagewait;frame;settle;key:0;frame;settle;frame;shotnow:%s"
+        t.once("frame;imagewait;frame;settle;lua:blit.fs.write('%s', blit.fs.read('%s'));reload;imagewait;settle;%s" % (g, n, look % t.path("again.bmp")), g, size="800x600")
+        os.rename(g, g + ".was")
+        os.rename(n, g)
+        t.once(look % t.path("fresh.bmp"), g, size="800x600")
+        with open(t.path("again.bmp"), "rb") as a, open(t.path("fresh.bmp"), "rb") as b:
+            t.check("written again %s: the same picture as opened afresh" % what, a.read() == b.read(), True)
+        os.replace(g + ".was", g)
 
 
 def test_npy_text_and_complex(t):

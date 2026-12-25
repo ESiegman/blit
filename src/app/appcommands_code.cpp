@@ -20,6 +20,7 @@
 #include "apppasses.hpp"
 #include "appexpand.hpp"
 #include "appconcept.hpp"
+#include "appcontracts.hpp"
 #include "appclang.hpp"
 #include "appcmake.hpp"
 #include "appbazel.hpp"
@@ -28,6 +29,7 @@
 #include "appcpp.hpp"
 #include "appslowbuild.hpp"
 #include "appcxxlayout.hpp"
+#include "appdatalayout.hpp"
 #include "appcxxmodules.hpp"
 #include "appcxxtools.hpp"
 #include "appdebug.hpp"
@@ -38,6 +40,7 @@
 #include "appmisra.hpp"
 #include "apprulecheck.hpp"
 #include "apprefactor.hpp"
+#include "apprefactorsteps.hpp"
 #include "apptodos.hpp"
 #include "remote.hpp"
 
@@ -129,6 +132,8 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Choose the header's context\xE2\x80\xA6", {}, [this] { clang_tools().header_context_pick(); });
     cmds.own("Choose the preprocessor defines\xE2\x80\xA6", {}, [this] { clang_tools().define_set_pick(); });
     cmds.own("Expand the macro here", {}, [this] { clang_tools().macro_expand_here(); });
+    cmds.own("Plan the struct's data layout", {}, [this] { data_layouts().show(); });
+    cmds.own("Convert the struct to another layout\xE2\x80\xA6", {}, [this] { data_layouts().convert(); });
     cmds.own("Show the struct's layout", {}, [this] { clang_tools().struct_layout_show(); });
     // (A header is compiled through a source that includes it: its context.)
     const auto cxx_layout = [this](CxxLayout what) {
@@ -188,6 +193,8 @@ BLIT_COMMANDS(Cpp, 710) {
     cmds.own("Check the code against its rules (semgrep, ast-grep)", {}, [this] { rule_checks().check_rules(); });
     cmds.own("Check the code against CERT C and C++", {}, [this] { rule_checks().check_cert(true); });
     cmds.own("Check this file against CERT C and C++", {}, [this] { rule_checks().check_cert(false); });
+    cmds.own("Show the contracts and thread rules", {}, [this] { contracts().show(false); });
+    cmds.own("Show this file's contracts and thread rules", {}, [this] { contracts().show(true); });
     cmds.own("Waive the rule's finding\xE2\x80\xA6", {}, [this] { rule_checks().waive(); });
     cmds.own("Read the build's times\xE2\x80\xA6", {}, [this] { cpp_depth().build_times_pick(); });
     cmds.own("Find what makes the build slow", {}, [this] { slow_builds().show(); });
@@ -205,6 +212,8 @@ BLIT_COMMANDS(Architecture, 720) {
     cmds.own("Save the architecture's baseline", {}, [this] { arch().baseline_save(); });
     cmds.own("Show what to cut to break the cycles", {}, [this] { arch().cuts_show(); });
     cmds.own("Show what each module shows to the others", {}, [this] { arch().shown_show(); });
+    cmds.own("Show the refactors", {}, [this] { refactor_steps().show(); });
+    cmds.own("Plan a refactor\xE2\x80\xA6", {}, [this] { refactor_steps().start(); });
     cmds.own("Show the hotspot map", {}, [this] { arch().hotspots_show(); });
     cmds.own("Check the docs' code references", {}, [this] { arch().docs_check(); });
     cmds.own("Go to the decision record named here", {}, [this] { arch().adr_go(); });

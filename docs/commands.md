@@ -878,6 +878,12 @@ are show.
 | Go between a compiler definition and its generated code | `\cQg` |  |  | Goes from a compiler definition to the code generated from it, or back. |
 | Show what the compiler definition expands to | `\cQe` |  |  | Shows what a TableGen or GCC machine definition expands to. |
 | Go to a compiler definition… | `\cQf` |  |  | Finds an entry of the compiler's definition files by a part of its name. |
+| Check the specification | `\c!c` |  |  | Saves the Quint, TLA+ or Alloy file in front and checks it, as it was checked last. |
+| Check the specification with… | `\c!w` |  |  | Asks which checker is to check the specification, and what it is to do, then runs it. |
+| Show what the specification's check found | `\c!s` |  |  | Shows how each property went, and the steps that break it. |
+| Draw the specification's counterexample | `\c!d` |  |  | Draws the steps that break the specification as a diagram, the state where it breaks in red. |
+| Write a TLC configuration for this module | `\c!t` |  |  | Writes a first .cfg for a TLA+ module: its Spec, its constants and what look like its invariants. |
+| Stop the specification's check | `\c!x` |  |  | Stops the checker that is running. |
 | Show the files that change together | `\cqc` |  |  | Lists the files that are often committed together, those with no dependency between them first. |
 | Show the dependency structure matrix | `\cqm` |  |  | Shows how many dependencies each folder has on each other one, as a table. |
 | Check the architecture against its sketch | `\cqa` |  |  | Checks that the project's dependencies follow the diagram in its architecture document. |
@@ -885,6 +891,8 @@ are show.
 | Save the architecture's baseline | `\cqb` |  |  | Saves the breaks of the rules there are now, so that only new ones are reported. |
 | Show what to cut to break the cycles | `\cqx` |  |  | Lists the fewest lines to change so that no layers or files depend on each other in a ring. |
 | Show what each module shows to the others | `\cqp` |  |  | Lists the files and names of each module that others use, and those only it uses. |
+| Show the refactors | `\cqf` |  |  | Shows each refactor's plan with what is left of its steps, counted as the code changes. |
+| Plan a refactor… | `\cqn` |  |  | Writes a plan for a long refactor from where a name is used, a step for each part of the project. |
 | Show the hotspot map | `\cqh` |  |  | Shows which files are both large and often changed. |
 | Check the docs' code references | `\cqd` |  |  | Finds the paths and names in the project's Markdown that no longer exist in the code. |
 | Go to the decision record named here | `\cqg` |  |  | Opens the architecture decision record named at the cursor. |
@@ -906,6 +914,8 @@ are show.
 | Show the coroutine's frame | `\Cyc` |  |  | Shows what the coroutine at the cursor keeps in its frame, byte by byte. |
 | Show the class's virtual tables | `\Cyv` |  |  | Shows each slot of the virtual tables of the class at the cursor, and which function fills it. |
 | Show what exceptions add to each function | `\Cye` |  |  | Lists the code and tables that exceptions add to each function of the file. |
+| Plan the struct's data layout | `\Cyd` |  |  | Compares ways to lay out the struct at the cursor by how many cache lines the loops that use it bring in. |
+| Convert the struct to another layout… | `\Cya` |  |  | Changes the code to lay the struct at the cursor out in another way, after showing every change: its fields in another order, or in several arrays. |
 | Show who includes this file | `\Cw` |  |  | Lists the files that include the one in front, directly or through others. |
 | Show the file's include tree | `\Ct` |  |  | Shows the headers the file in front includes, as a tree. |
 | Add the missing #include | `\Ca` |  |  | Adds the `#include` that the name at the cursor needs, from clangd's fixes. |
@@ -994,7 +1004,7 @@ are show.
 | Look for build systems again | `\rr` |  |  | Looks for the project's build files again. |
 | Slurm: Submit the file as a job | `\rj` |  |  | Submits the file in front to Slurm. |
 | Run the cell (# %%) | `\rn` |  |  | Runs the cell the cursor is in and goes to the next one. |
-| Run all the cells | `\rN` |  |  | Runs every cell of the notebook, in order. |
+| Run all the cells | `\rN` |  |  | Runs every cell of the notebook or note, in order. |
 | Read test results from a JUnit report… | `\rJ` |  |  | Shows the results in a JUnit XML file in the Tests tab. |
 | Test on each save | `\rS` |  |  | Runs the tests each time a file is saved, or stops doing so. |
 | Load coverage from a file… | `\rC` |  |  | Shows the coverage in a file made elsewhere, such as an lcov or Cobertura report. |
@@ -1060,6 +1070,7 @@ are show.
 | Show the tasks on a time grid | `\NG` |  |  | Shows the notes' tasks by day and hour, a week side by side. |
 | Move the task or section to another note… | `\Ns` |  |  | Moves what is at the cursor to a note you pick, and mends the links to it. |
 | Archive the task or section | `\Nz` |  |  | Moves what is at the cursor to the note's archive, and mends the links to it. |
+| Show the project board | `\NB` |  |  | Shows TODO comments and notes' tasks as cards in columns, moved by keyboard, with the decision records beside them. |
 | Tick the task on this line | `\Nx` |  |  | Ticks the task on the cursor's line, or takes the tick away. |
 | Live note editing (on or off) | `\Nw` |  |  | Shows a note finished as you edit it, all but the cursor's line, or as it is written. |
 | Indent the list item | `\N>` |  |  | Moves the list item and what is under it one level in. |
@@ -1083,6 +1094,8 @@ are show.
 | Paste the picture and link it | `\Nv` |  |  | Saves the clipboard's picture beside the note and puts in a link to it. |
 | Embed a live result… | `\NR` |  |  | Puts a build, test run, plot or waveform in the note, which shows the newest run. |
 | Freeze a live result at a run… | `\NF` |  |  | Keeps the embedded result at the cursor on one run you pick. |
+| Edit this note's properties… | `\NE` |  |  | Shows what the note's front matter says as fields, to change, add to or take out. |
+| Insert a query of the notes… | `\NQ` |  |  | Puts a list of matching notes or tasks in the note, which keeps itself current. |
 | Export to PDF | `\Ne` |  |  | Writes the Markdown file or note in front as a PDF beside it. |
 | Save the PDF passage to its note | `\Nh` |  |  | Adds the text chosen in the PDF to the PDF's note as a quote with a link back. |
 | Save the PDF passage to a note… | `\NH` |  |  | Adds the text chosen in the PDF to a note you pick, where the next ones go too. |
@@ -1116,15 +1129,15 @@ are show.
 | Interrupt the kernel | `\ni` |  |  | Stops the cell that is running. |
 | Restart the kernel | `\nR` |  |  | Ends the kernel and starts it again with nothing defined. |
 | Show the value at the cursor | `\nv` |  |  | Shows the value at the cursor in the Inspector: an array, table, picture or object. |
-| Show the notebook's variables | `\nV` |  |  | Lists the variables the notebook's kernel holds. |
-| Run the stale cells | `\nx` |  |  | Runs the cells whose inputs changed since they last ran. |
+| Show the notebook's variables | `\nV` |  |  | Lists the variables the kernel of the notebook, or of the note's cell, holds. |
+| Run the stale cells | `\nx` |  |  | Runs the cells whose code or inputs changed since they last ran. |
 | Gather the code for this output | `\ng` |  |  | Collects the statements that a result came from into one script. |
 | Show the values beside the function (projection boxes) | `\np` |  |  | Shows the values each line of the Python function sets, for an example call. |
 | Wrap the lines in variants | `\nu` |  |  | Makes a second, commented-out version of the selected lines, to switch between. |
 | Switch the variant… | `\nU` |  |  | Chooses which of a block's alternative versions runs; the others are commented out. |
 | Where did this file come from? | `\nW` |  |  | Says which run wrote the file, what that run read, and what has changed since. |
 | Plot the array at the cursor | `\nP` |  |  | Plots the array at the cursor. |
-| Choose the notebook's kernel… | `\nE` |  |  | Chooses the kernel that runs the notebook's cells. |
+| Choose the notebook's kernel… | `\nE` |  |  | Chooses the kernel that runs the notebook's cells, or the note's of the language at the cursor. |
 | Open a folder of arrays (Zarr)… | `\nz` |  |  | Shows the arrays in a Zarr folder. |
 | Show the array's chunks and compression | `\nZ` |  |  | Shows how an array is stored in its file: its chunks, compression and size. |
 | Open TensorBoard's logs… | `\nt` |  |  | Plots the training runs in a folder of TensorBoard logs. |
@@ -1250,8 +1263,10 @@ are show.
 | Dump the GPU's waves | `\dgD` |  |  | Has a running GPU program write all its waves to a dump, and opens it. |
 | Show a value in each GPU lane… | `\dgl` |  |  | Shows the value of expressions in every active lane of the GPU wave. |
 | Work out a kernel's occupancy… | `\dgo` |  |  | Works out how many waves of a kernel fit on the GPU, and what limits them. |
+| Work out a GPU memory access… | `\dgB` |  |  | Works out the stride, the bank conflicts and the cache lines of the array access at the cursor, with nothing run. |
 | Show the GPU architectures' figures | `\dgs` |  |  | Lists the sizes and limits of each GPU architecture blit knows. |
 | Compare the ISA with its build before | `\dgc` |  |  | Shows how a GPU kernel's machine code changed since it was last built. |
+| Check the file's GPU kernels (divergence, barriers, spills) | `\dgX` |  |  | Finds barriers that some threads never reach, lines that need too many registers, and where threads part. |
 | Compare two kernels of the ISA… | `\dgk` |  |  | Compares the machine code of two GPU kernels. |
 | Choose the project's ROCm… | `\dgR` |  |  | Chooses which of the machine's ROCm installs the project uses. |
 | Choose the GPU architectures to build for… | `\dga` |  |  | Chooses the GPU architectures that the project is compiled for. |
@@ -1273,6 +1288,7 @@ are show.
 | Run the shader live | `\dgG` |  |  | Draws the shader in a tab beside it, again at each save, with a line for each of its inputs. |
 | Stop the sweep | `\dgx` |  |  | Stops the sweep after the run under way. |
 | Capture a frame | `\dgf` |  |  | Records one frame of a running Metal program to a file that Xcode opens. |
+| Show a GPU graph or a frame's commands as a diagram… | `\dgj` |  |  | Draws a graph that CUDA, HIP or SYCL printed, or a captured frame's command buffers: what waits for what, and the longest chain. |
 | Open a graphics capture… | `\dgF` |  |  | Opens a RenderDoc or Radeon GPU Profiler capture, with a frame's draws, state and pictures. |
 | Open a GPU dump… | `\dgu` |  |  | Opens a dump of GPU waves, grouped by kernel and place. |
 | Dump a batch job's GPU waves | `\dgb` |  |  | Has a Slurm job's programs write their GPU waves to their log, and opens it. |
@@ -1426,6 +1442,10 @@ are show.
 | Choose the logic that runs here… | `\hhhc` |  |  | Picks which logic of .blit/hostlogic.json the other commands run. |
 | Edit the logic that runs here | `\hhhe` |  |  | Opens .blit/hostlogic.json, which says what runs here and how the board is reached. |
 | Stop the logic and let go of the board | `\hhhx` |  |  | Ends the logic running here and its link to the board. |
+| Compare the simulator with the board | `\hh==` |  |  | Runs the program on a simulator and on the board, and lists the registers and interrupts that differ at the breakpoints. |
+| Compare the simulator with the board as it was | `\hh=b` |  |  | Runs the simulator alone, against what the board had the last time. |
+| Show what differed between the simulator and the board | `\hh=h` |  |  | Shows the last comparison again, with nothing run. |
+| Edit how the simulator and the board are compared | `\hh=e` |  |  | Opens .blit/simcompare.json: the two sides, the points, the registers and what is left out. |
 | Arm hardware for scripts | `\hha` |  |  | Lets Lua scripts write to hardware for some minutes. |
 | Show what the hardware tests measured | `\hhm` |  |  | Shows each hardware test's measurements by board, with their limits. |
 | Disarm hardware for scripts | `\hhd` |  |  | Ends the time in which Lua scripts may write to hardware. |
@@ -1510,6 +1530,7 @@ are show.
 | Show the block design… | `\hvu` |  |  | Draws a Vivado block design's blocks and connections. |
 | Add the signal at the cursor to the waves | `\hva` |  |  | Adds the signal at the cursor to the wave tab. |
 | Show the drivers and loads of the signal at the cursor | `\hvd` |  |  | Lists what drives and what reads the signal at the cursor. |
+| Show the Verilog made from this line, or its source | `\hv=` |  |  | Goes from a line of Veryl, Amaranth or SpinalHDL to the Verilog made from it, and back. |
 | Insert an instance of a module… | `\hvI` |  |  | Puts an instance of a module at the cursor, with its ports connected. |
 | Connect the instance's ports to same-named signals | `\hvC` |  |  | Connects the ports the instance leaves out to signals of the same name. |
 | Add the instance's missing ports | `\hvM` |  |  | Adds the ports the instance leaves out, connected where a signal has the same name and open elsewhere. |
@@ -1529,6 +1550,8 @@ are show.
 | Show the routed design | `\hvR` |  |  | Shows nextpnr's picture of the routed design. |
 | Show the floorplan | `\hvF` |  |  | Draws where on the chip each module's cells were placed. |
 | Show the routing congestion | `\hvZ` |  |  | Draws how full the chip's wiring is, area by area. |
+| Show the ASIC flow | `\hv.` |  |  | Lists each stage of the last LibreLane or OpenROAD run, with its time and result. |
+| Go to why the ASIC flow failed | `\hv,` |  |  | Opens the source line, setting, timing paths or report behind the last chip flow's failure. |
 | Read the floorplan from Vivado | `\hvY` |  |  | Asks Vivado where the design's cells were placed. |
 | Show the name at the cursor in the schematic | `\hvN` |  |  | Goes to the signal or instance at the cursor in the schematic. |
 | Copy as WaveDrom | `\hvW` |  |  | Copies the waves on show as WaveDrom text. |
@@ -1767,6 +1790,8 @@ are show.
 | Check the code against its rules (semgrep, ast-grep) | `\xR` |  |  | Checks the project with the rules it keeps for `semgrep` or `ast-grep`. |
 | Check the code against CERT C and C++ | `\xE` |  |  | Checks the project against the CERT C and C++ rules. |
 | Check this file against CERT C and C++ | `\xe` |  |  | Checks the file in front against the CERT C and C++ rules. |
+| Show the contracts and thread rules | `\xK` |  |  | Gathers what the project's C and C++ functions ask of their callers into one table, and lists the calls that break it in Problems. |
+| Show this file's contracts and thread rules | `\xi` |  |  | Gathers what the functions of the file in front ask of their callers, and lists its calls that break it in Problems. |
 | Waive the rule's finding… | `\xW` |  |  | Accepts a rule's finding, with the reason written in the project. |
 | Check the packages for known vulnerabilities | `\xv` |  |  | Looks the project's packages up in the list of known security problems. |
 | Quickfix: the build's problems | `\xq` |  |  | Fills the quickfix list with the build's problems. |
@@ -1827,7 +1852,10 @@ are show.
 | Open a trace… | `\pt` |  |  | Opens a trace of events over time, such as Chrome's or Perfetto's. |
 | Show the trace's calls between modules… | `\pq` |  |  | Draws the calls between a recorded program's parts as a sequence diagram. |
 | Show where the GPU's waves waited | `\pW` |  |  | Opens a page of the clocks a capture's shaders spent waiting, by kind of instruction and by draw. |
-| Show the trace's GPU memory | `\pM` |  |  | Shows how much GPU memory the traced program used over time. |
+| Show the trace's GPU memory | `\pM` |  |  | Plots the GPU memory in use over a trace, the holes left as blocks were freed, what keeps growing and what was never freed. |
+| Show the GPU's memory at the trace's cursor as a map | `\pG` |  |  | Draws the blocks and holes in a GPU's memory at the trace's cursor, by who allocated them, and follows the cursor. |
+| Show the trace's copies that could overlap with work | `\pV` |  |  | Lists the copies between the GPU and the host that ran with no kernel beside them, why, and what overlapping them could save. |
+| Show what the trace's GPUs sent each other | `\pD` |  |  | Draws which GPU sent which how much, over which link, and how much of the link that took. |
 | Trace a command's system calls… | `\pS` |  |  | Runs a command and shows its system calls over time. |
 | Trace a running program's system calls… | `\pA` |  |  | Records the system calls of a process that is already running. |
 | Plot a bpftrace program's numbers… | `\pB` |  |  | Runs a `bpftrace` program and plots the numbers it prints. |
@@ -1965,6 +1993,8 @@ are show.
 | Run the state machine | `\um` |  |  | Steps through a Mermaid state diagram, event by event. |
 | Check the timing diagram | `\uT` |  |  | Checks a WaveDrom timing diagram against the constraints written in it. |
 | Open the block canvas | `\uB` |  |  | Draws a system as blocks with ports and wires, kept in a `.blocks` file. |
+| Open the queue model | `\uQ` |  |  | Opens the picture of a .queues file beside its text, or starts a new one: throughput, latency and the full queue. |
+| Set a measured run beside the queue model… | `\uM` |  |  | Puts the numbers of the waves or the trace open in a tab next to the model's. |
 | Save the diagram as a picture or text… | `\uP` |  |  | Saves the diagram on show as a picture (PNG, SVG) or as text. |
 | Make the text bigger | `\u+` | `Cmd+=` | `Ctrl+=` | Makes the text one step larger. |
 | Make the text smaller | `\u-` | `Cmd+-` | `Ctrl+-` | Makes the text one step smaller. |

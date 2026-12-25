@@ -604,11 +604,15 @@ def test_vivado_build_in_the_warm_session(t):
     t.check("the log in the task's terminal, said to be the session's", "building in the Tcl console's Vivado session" in text, True)
     t.check("said in the console", any("(a task's build: source build.tcl in ~/w" in l and "(the build ended)" in l for l in got), True)
     got, runs = warm(t, console + "buildrun:Vivado build;buildwait;progressdump", "Command: synth_design -top top\nStart RTL Component Statistics\nerror [Synth 8-439] module 'foo' not found\n")
-    t.check("an error in the session's build: the task failed", got, ["button: ▶ Vivado build · failed (exit 1) · stopped in Synth at 0% | row: failed: exited with code 1 · stopped in Synth at 0%"])
+    t.check("an error in the session's build: the task failed, the error one of its problems", got, ["button: ▶ Vivado build · 1 error · stopped in Synth at 0% | row: failed: exited with code 1 · stopped in Synth at 0%"])
     got, runs = warm(t, console + "buildrun:Vivado build;buildwait;builddump:text", sample, 'blit.opt.fpga.warm_build = "never"\n')
     t.check("fpga.warm_build never: a fresh vivado", runs, ["tcl", "batch"])
     got, runs = warm(t, "buildrun:Vivado build;buildwait;builddump:text", sample)
     t.check("no console running: a fresh vivado (auto)", runs, ["batch"])
+    # The session ended while the build in it says nothing: nothing more can
+    # come of it, so its task has failed, and does not wait on.
+    got, runs = warm(t, console + "buildrun:Vivado build;progresswait:Synth;command:End the Tcl session;buildwait;progressdump", "Command: synth_design -top top\nsilent 90\n")
+    t.check("the session ended under a build: the task failed", got[-1:], ["button: ▶ Vivado build · failed (exit 1) · stopped in Synth | row: failed: exited with code 1 · stopped in Synth"])
 
 
 def test_vivado_writing_the_fpgas_flash(t):

@@ -59,8 +59,9 @@ std::string misra_addon_json(const std::string& rule_texts) {
 }
 
 std::string misra_command(const MisraInputs& in) {
-    // (Said, not piped into the findings: tee's status would hide it.)
-    std::string c = "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; cppcheck --addon=" + qw(in.rule_texts.empty() ? std::string("misra") : in.addon_json) +
+    // (Its exit status kept in a file beside the findings, and given back at
+    // the end: a pipeline's is tee's.)
+    std::string c = "command -v cppcheck >/dev/null 2>&1 || { echo 'cppcheck is not installed' >&2; exit 127; }; { cppcheck --addon=" + qw(in.rule_texts.empty() ? std::string("misra") : in.addon_json) +
                     " --inline-suppr --quiet -j " + std::to_string(std::max(1, in.jobs)) +
                     " --template='{file}:{line}:{column}: warning: {message} [{id}]'";
     if (!in.suppressions.empty()) c += " --suppressions-list=" + qw(in.suppressions);
@@ -74,7 +75,20 @@ std::string misra_command(const MisraInputs& in) {
         c += " --project=" + qw(in.db_dir + "/compile_commands.json");
     else
         c += " " + qw(in.root);
-    return c + " 2>&1 | tee " + qw(in.out);
+    const std::string status = qw(in.out + ".status");
+    return c + " 2>&1; echo $? > " + status + "; } | tee " + qw(in.out) + "; exit $(cat " + status + ")";
+}
+
+std::string misra_failure(std::string_view out) {
+    std::string last;
+    for (size_t at = 0; at < out.size();) {
+        const size_t nl = std::min(out.find('\n', at), out.size());
+        const std::string_view line = out.substr(at, nl - at);
+        at = nl + 1;
+        if (line.starts_with("cppcheck: error: ")) return std::string(line.substr(17));
+        if (line.find_first_not_of(" \t\r") != std::string_view::npos && !line.ends_with(']')) last = line;
+    }
+    return last;
 }
 
 MisraTally misra_tally(std::string_view out, const std::string& root) {
@@ -120,8 +134,11 @@ MisraTally misra_tally(std::string_view out, const std::string& root) {
 std::string misra_markdown(const MisraTally& t, const MisraInputs& in) {
     std::string md = "# MISRA C\n\n";
     char buf[160];
+    if (in.status) {
+        md += "**cppcheck failed** (exit status " + std::to_string(in.status) + ")" + (in.failure.empty() ? std::string() : ": " + in.failure) + "\n\nThe code was not checked, or not all of it.\n\n";
+    }
     if (t.total == 0) {
-        md += "cppcheck's misra addon found nothing";
+        md += in.status ? "No findings before it stopped" : "cppcheck's misra addon found nothing";
     } else {
         std::snprintf(buf, sizeof buf, "%llu findings of %zu rules in %llu files", static_cast<unsigned long long>(t.total), t.rules.size(),
                       static_cast<unsigned long long>(t.files));

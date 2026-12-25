@@ -26,6 +26,7 @@
 #include "docsaccess.hpp"
 #include "dot.hpp"
 #include "fsio.hpp"
+#include "gpugraph.hpp"
 #include "imagetabs.hpp"
 #include "remote.hpp"
 #include "sysblocks.hpp"
@@ -33,6 +34,7 @@
 #include "uipaint.hpp"
 #include "look.hpp"
 #include "memmap.hpp"
+#include "queuemodel.hpp"
 #include "frame.hpp"
 #include "wake.hpp"
 
@@ -46,6 +48,7 @@ struct DiagramView {
     size_t part = 0;           // the diagram shown
     std::vector<size_t> back;  // those gone into from (Backspace)
     int chosen = -1;           // a node of the page, or -1
+    bool from_top = false;     // (the first after a page that said to wait)
     bool centre = false;       // (chosen as it opened: brought into view once it is drawn)
     bool turned = false;       // (another diagram of the page, no node chosen: from its top left once it is drawn)
     u64 follows = 0;           // the file's tab it is the picture of (0: none)
@@ -54,6 +57,7 @@ struct DiagramView {
     u64 look = 0;              // what it was painted in (the theme, the font, the density)
     bool painting = false;
     std::string picture;  // the picture shown
+    std::shared_ptr<DiagramKept> kept = std::make_shared<DiagramKept>();  // (its last layouts: another node lit is drawn in the same places)
     std::vector<DiagramPlaced> placed;
     float scale = 1;  // its picture's pixels to a point
     int w = 0, h = 0;  // its picture's size
@@ -76,6 +80,7 @@ struct DiagramViewFeature::Ui {
         DiagramGeometry geo;
     };
     struct Job {
+        u64 doc = 0;
         std::jthread thread;
         std::shared_ptr<std::atomic<bool>> over;
     };
@@ -136,6 +141,7 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         return p;
     }
     if (sys_file(path)) return sys_page(name, text, path);  // (its ports and wires as nodes too, with a canvas's keys)
+    if (queue_file(path)) return queue_page_wait(name);  // (worked out on a worker: appqueues.cpp)
     p.heading = name;
     if (language) {
         for (DiagramSaid& d : language->read(text)) {
@@ -148,6 +154,12 @@ DiagramPage file_page(const std::string& path, const std::string& text) {
         return p;
     }
     std::string why;
+    if (GpuGraph g; gpu_graph_dot(text, &g, &why) || !why.empty()) {  // (what CUDA, HIP or SYCL printed of a graph for a GPU)
+        if (why.empty()) p = gpu_graph_page(g, path, 0, name);
+        else p.diagrams.push_back({"", "", why, {}});
+        p.title = "Diagram: " + name;
+        return p;
+    }
     std::vector<DotNode> nodes;
     std::string chart = dot_to_mermaid(text, &why, &nodes);
     p.diagrams.push_back({"", std::move(chart), why, {}});
@@ -202,6 +214,7 @@ void take_page(DiagramView& v, DiagramPage page) {
 void page_again(DiagramView& v, DiagramPage page) {
     std::string id = v.chosen >= 0 && static_cast<size_t>(v.chosen) < v.page.nodes.size() ? v.page.nodes[static_cast<size_t>(v.chosen)].id : std::string();
     if (v.next_set) id = std::exchange(v.next, {}), v.next_set = false, v.centre = !id.empty();
+    v.from_top = v.page.waiting && !page.waiting;
     v.page = std::move(page);
     v.chosen = -1;
     const size_t n = v.page.diagrams.size();
@@ -266,7 +279,7 @@ u64 DiagramViewFeature::beside() {
         if (layout_.tab_find(front->diagram->follows, &p, &at)) layout_.tab_focus_at(p, at);
         return 0;
     }
-    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .puml, .d2, .mmd, .c4, .blocks, .wavedrom, .bd, .memmap, .ld)", 1), 0;
+    if (!diagram_file(front->ed.path)) return status_.notify("Not a file drawn as a diagram (.dot, .puml, .d2, .mmd, .c4, .blocks, .queues, .wavedrom, .bd, .memmap, .ld)", 1), 0;
     const u64 id = front->id;
     for (Doc* dp : docs_.open_docs())
         if (!layout_.preview_here() && dp->diagram && dp->diagram->follows == id) {
@@ -337,8 +350,11 @@ void DiagramViewFeature::paint(Doc& d) {
     ++u.busy;
     // (the threads that are over let go of: joined, as they are done)
     std::erase_if(u.jobs, [](const Ui::Job& j) { return j.over->load(); });
+    // (An earlier painting of this tab, whose picture would be dropped, gives up.)
+    for (Ui::Job& j : u.jobs)
+        if (j.doc == d.id) j.thread.request_stop();
     std::weak_ptr<Ui> weak = ui_;
-    u.jobs.push_back({std::jthread([weak, over, id = d.id, gen, page = v.page, part = v.part, chosen = v.chosen, look = std::move(look)](std::stop_token stop) {
+    u.jobs.push_back({d.id, std::jthread([weak, over, id = d.id, gen, page = v.page, part = v.part, chosen = v.chosen, kept = v.kept, look = std::move(look)](std::stop_token stop) {
                           Ui::Done r;
                           r.doc = id, r.gen = gen;
                           DiagramFont font;
@@ -351,15 +367,18 @@ void DiagramViewFeature::paint(Doc& d) {
                           st.stop = stop;
                           st.today = diagram_today();
                           st.canvas = true;
+                          st.kept = kept;
                           Drawing dr;
                           (void)diagram_tab_draw(page, part, chosen, st, &dr, &r.placed, &r.why, &r.geo);
-                          // (at the display's density, no side more than a picture may have)
-                          const float scale = std::min({look.density, kDiagramSide / std::max(1.0f, dr.w), kDiagramSide / std::max(1.0f, dr.h)});
-                          RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-                          diagram_paint(dr, scale, font, &img);
-                          diagram_opaque(img, look.palette);
-                          r.w = img.w(), r.h = img.h(), r.scale = scale;
-                          r.rgba = std::move(img.pixels());
+                          if (!stop.stop_requested()) {  // (stopped: only said to be over, as its number is not the last)
+                              // (at the display's density, no side more than a picture may have)
+                              const float scale = std::min({look.density, kDiagramSide / std::max(1.0f, dr.w), kDiagramSide / std::max(1.0f, dr.h)});
+                              RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
+                              diagram_paint(dr, scale, font, &img);
+                              diagram_opaque(img, look.palette);
+                              r.w = img.w(), r.h = img.h(), r.scale = scale;
+                              r.rgba = std::move(img.pixels());
+                          }
                           if (const std::shared_ptr<Ui> owner = weak.lock()) {
                               std::lock_guard held(owner->mu);
                               owner->done.push_back(std::move(r));
@@ -400,6 +419,7 @@ void DiagramViewFeature::done() {
         ImageTabs::drawn(*d->image, v.scale, v.part < v.page.diagrams.size() && v.page.diagrams[v.part].plots ? 0.4 : 0.7);
         if (std::exchange(v.turned, false)) ImageTabs::resized(*d->image, 0, 0, r.w, r.h, 0, 0);
         footer(*d);
+        if (std::exchange(v.from_top, false)) ImageTabs::reveal(*d->image, 0, 0);
         if (std::exchange(v.centre, false)) to_view(*d, v);
         views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("diagram:" + std::to_string(d->id) + ":") || n == v.picture; });
     }
@@ -414,7 +434,7 @@ void DiagramViewFeature::sync() {
         DiagramView& v = *dp->diagram;
         bool again = v.look != look;
         if (v.follows)
-            if (const Doc* src = docs_.find_doc(v.follows); src && !src->loading && src->ed.revision() != v.follows_rev) {
+            if (const Doc* src = docs_.find_doc(v.follows); src && !src->loading && src->ed.revision() != v.follows_rev && !queue_file(src->ed.path)) {
                 v.follows_rev = src->ed.revision();
                 page_again(v, file_page(src->ed.path, src->ed.buf.text(0, src->ed.buf.size())));
                 tables_again(v);

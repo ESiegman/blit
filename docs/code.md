@@ -8,7 +8,7 @@ On this page:
 - [Syntax highlighting](#syntax-highlighting): [Brackets and quotes close themselves](#brackets-and-quotes-close-themselves) · [More carets than one](#more-carets-than-one) · [A name's case, and text transformed](#a-names-case-and-text-transformed) · [Columns: aligning, sequences, sums](#columns-aligning-sequences-sums) · [Tables and matrices](#tables-and-matrices) · [Generated tables and test data](#generated-tables-and-test-data) · [Snippets](#snippets) · [Postfix templates](#postfix-templates) · [Documentation comments](#documentation-comments) · [Folding and the scroll bar's marks](#folding-and-the-scroll-bars-marks)
 - [Finding files and text](#finding-files-and-text): [Pinned files](#pinned-files) · [Which files](#which-files) · [Vendored and generated code](#vendored-and-generated-code) · [The quickfix list](#the-quickfix-list) · [Structural search](#structural-search) · [Results as a tab](#results-as-a-tab) · [No system file dialogs](#no-system-file-dialogs) · [TODOs](#todos) · [Patterns and their limits](#patterns-and-their-limits)
 - [Side panel](#side-panel)
-- [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [Rules checked as you type](#rules-checked-as-you-type) · [What to cut to break a cycle](#what-to-cut-to-break-a-cycle) · [What each module shows to the others](#what-each-module-shows-to-the-others) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
+- [The project's shape](#the-projects-shape): [What a file changes with](#what-a-file-changes-with) · [The dependency structure matrix](#the-dependency-structure-matrix) · [The architecture against its sketch](#the-architecture-against-its-sketch) · [Rules checked as you type](#rules-checked-as-you-type) · [What to cut to break a cycle](#what-to-cut-to-break-a-cycle) · [What each module shows to the others](#what-each-module-shows-to-the-others) · [Long refactors, step by step](#long-refactors-step-by-step) · [The hotspot map](#the-hotspot-map) · [Docs that stay true](#docs-that-stay-true)
 
 ## Language servers
 
@@ -207,7 +207,8 @@ made); on a Mac, every folder under it.
   Docs and others, and those `blit.opt.docs.hosts` names in Settings. Such a page
   is fetched with curl and kept in blit's cache, so it opens again with no
   network. Enter on a link in the Docs tab follows it there; Shift+Enter,
-  and a link to any other site, opens the browser.
+  and a link to any other site, opens the browser. A link that is neither
+  the web's nor mail's asks first, showing the whole address.
 - **Python's library documentation**: `K` on a name of a package whose
   Sphinx documentation has an inventory (`objects.inv`: NumPy, SciPy,
   pandas, Matplotlib, PyTorch, and those `blit.opt.docs.sphinx` names as
@@ -442,7 +443,8 @@ first few things of each source.
   open that file, or wait for the index.
 - **Formatting** with Option+Shift+F: the whole file, or the lines of the
   selection (Vim's `gq` with a motion, `gqq` for a line, or `gq` on a
-  Visual selection). One undo takes it back. With `blit.opt.lsp.format_on_save`
+  Visual selection), those lines alone even when the server can only
+  format whole files. One undo takes it back. With `blit.opt.lsp.format_on_save`
   the file is formatted before it is written. The server is told the
   file's own indentation (as the bottom line shows it: 2 spaces, a tab),
   not how wide a tab is drawn.
@@ -660,6 +662,8 @@ installed unless you press Install on the message that names a missing one.
 | Lua | `lua-language-server` |
 | SystemVerilog, Verilog | `slang-server`; `verible-verilog-ls` (verible) beside |
 | VHDL | `vhdl_ls` (rust_hdl) |
+| Veryl | `veryl-ls` |
+| Scala (SpinalHDL) | `metals` |
 | LaTeX, BibTeX | `texlab` |
 | Typst | `tinymist` |
 | GLSL | `glsl_analyzer`, `shader-language-server` |
@@ -876,6 +880,8 @@ blit recognises by itself:
 | SystemVerilog | `systemverilog` | `.sv`, `.svh` |
 | Verilog | SystemVerilog's | `.v`, `.vh` |
 | VHDL | `vhdl` | `.vhd`, `.vhdl`, `.vho` |
+| Veryl | `veryl` | `.veryl` |
+| Scala | `scala` | `.scala`, `.sbt`, `.sc`, `.mill` |
 | Tcl (with XDC and SDC constraints) | `tcl` | `.tcl`, `.tk`, `.tm`, `.xdc`, `.sdc`, a `#!` line for `tclsh` |
 | GLSL | `glsl` | `.glsl`, `.vert`, `.frag`, `.comp`, `.geom`, `.tesc`, `.tese`, `.mesh`, `.task`, `.rgen`, `.rint`, `.rahit`, `.rchit`, `.rmiss`, `.rcall`, `.vsh`, `.fsh` |
 | HLSL | `hlsl` | `.hlsl`, `.hlsli`, `.fx`, `.fxh` |
@@ -895,6 +901,9 @@ blit recognises by itself:
 | TableGen | `tablegen` | `.td` |
 | SQL | `sql` (part of blit) | `.sql` ([run on SQLite and PostgreSQL](files.md#sql-files)) |
 | HTTP requests | `http` (part of blit) | `.http`, `.rest` ([sent from the file](files.md#network-requests)) |
+| Quint | `quint` (part of blit) | `.qnt` ([checked](specifications.md)) |
+| TLA+ | `tlaplus` (part of blit) | `.tla`, and a `.cfg` that starts as TLC's do ([checked](specifications.md#tla)) |
+| Alloy | `alloy` (part of blit) | `.als` ([checked](specifications.md#alloy)) |
 | GCC machine description | `gccmd` (part of blit) | a `.md` in GCC's source (see [Compilers' definition files](compilers.md#colours)) |
 
 A `.m` file is MATLAB's or Objective-C's, told apart by its first line:
@@ -1066,7 +1075,9 @@ columns between. Then typing, Backspace, Delete, Enter, Tab and the
 moves happen at every caret, and one undo takes back all of it (and
 leaves one caret). Carets that meet become one. Copying gives what each
 has selected, a line each; pasting as many lines as there are carets
-puts a line at each, and anything else all of it at each. Esc (or a plain
+puts a line at each, and anything else all of it at each. A completion
+goes in at every caret with the same text typed by it, a snippet's stops
+filled in at all of them together. Esc (or a plain
 click) leaves only the caret you were at. The others are thin bars in the
 cursor's colour, and the status bar says how many there are. Brackets
 are not closed for you while there are several. With Vim's modes on, each
@@ -1713,7 +1724,9 @@ file, and `dd` drops it (on a heading, every hit in that file), so that
 **Replace in the hits left** (for a search made with Replace with there)
 replaces only on the lines still listed, asked first, a file open in a tab
 changed in one undo step and saved, as above, all or none; the tab then
-shows what the lines have become.
+shows what the lines have become. If a line is no longer what the tab
+lists (its file was changed since), nothing is replaced, and the bottom
+line says which file: search again.
 
 **Edit the results in place** makes the tab one to type in: change the
 lines (leave their numbers, the headings and the rest as they are), and
@@ -1760,7 +1773,9 @@ own, in capitals, inside a comment (after `//`, `#`, `--`, `;`, `%`, `/*`
 or `<!--`), so a variable named `todo_list` or the word in a string is left
 out. A name in brackets after it (`TODO(eren):`) is shown beside the
 text; FIXME and BUG are marked as errors, the rest as notes. Enter goes to
-one, `]q` and `[q` step through them.
+one, `]q` and `[q` step through them. Those moved to Done on the
+[project board](notes.md#the-project-board), which shows them as cards, are
+left out.
 
 ```lua
 blit.opt.search.ignore = { "*.log", "/dist/" }  -- more to leave out, as in a .gitignore
@@ -1967,7 +1982,7 @@ registers, a MATLAB model and its C port).
 matrix" (`\cqm`) counts the dependencies between folders: C and C++
 `#include`s of the project's own files, Python imports of its modules,
 MATLAB calls of its functions, and Verilog instances of its modules. The
-folders are ordered so that what is depended on comes after what depends
+folders are ordered so that what is depended on comes before what depends
 on it, so dependencies fall below the diagonal; one above it is part of
 a cycle, marked `↻`. A number links to the lines behind it.
 
@@ -2074,6 +2089,79 @@ them the others use, and those that only the module itself does, which could
 move to a header of its own. It reads the names of C, C++ and Python files
 and Verilog's modules. A name counts as used where a file that reaches it
 has the word.
+
+### Long refactors, step by step
+
+A refactor that takes weeks has a plan in the project's `refactors` folder (or
+`.blit/refactors`), a TOML file that is committed with the code. Each step
+says which files it covers and what to search them for, and blit counts what
+is left as the code changes, saved or not.
+
+```toml
+name = "Panels, not widgets"
+why = "two words for one thing"      # shown under the name
+exclude = ["third_party/**"]         # in none of its steps
+
+[[step]]
+name = "The core"
+files = ["src/core/**"]              # no `files`: the whole project
+word = "Widget"                      # each use counts
+was = 120                            # how many there were at the start
+
+[[step]]
+name = "No call of the old functions"
+text = ["widget_new(", "widget_free("]
+done = "2026-12-20"                  # the day it was finished
+
+[[step]]
+name = "The old folder is gone"
+files = ["src/widget/**"]
+gone = true
+
+[[step]]
+name = "Tell the plugin authors"     # nothing to search for: ticked by hand
+```
+
+- **`word`** is a whole word and **`text`** any text, both in the case they
+  are written in. **`pattern`** is a
+  [pattern](#patterns-and-their-limits) as the search box takes one.
+- **`lacks`** counts the files that have none of the texts given, for
+  something every file should get.
+- **`gone = true`** counts the files that are still there.
+- `files` and `exclude` are globs as in [Which files](#which-files). Each
+  search takes one string or a list, and a step's searches are added up.
+  What `.gitignore` leaves out, files over 8 MB and the plans themselves are
+  not counted.
+
+"Plan a refactor…" (`\cqn`) asks for the old name (the one at the cursor, to
+begin with) and writes a plan from where it is used: a step for each part of
+the project, and a last one for the whole of it, which finds new files too.
+Vendored folders are left out. Change the steps to the ones you want.
+
+"Show the refactors" (`\cqf`) opens a tab with every plan: how many steps are
+finished, and for each what is left, with a bar where the plan says how many
+there were. The step at hand is open, with its files, where each first has
+something left and how much. It follows the code while you work. In it:
+
+| Key | Does |
+|---|---|
+| Enter | opens a file at that place, or a plan; folds or unfolds a step |
+| `l` | lists every place of the step in the [quickfix list](#the-quickfix-list) |
+| `x` | writes in the plan that the step is finished, or takes that out |
+| `e` | opens the plan at the step |
+| `w` | writes the count there is now as the step's start (on the plan's name: for every step that has none) |
+| `n` | starts a new plan |
+
+When you save the change that takes a step's last use away, blit writes the
+day in the plan as `done`. It does so only for changes made while the project
+stays at one commit: a branch you check out or a pull brings its own plan,
+and there the tab says "not noted as finished" until you press `x`.
+
+**A finished step that comes back** is marked in red in the tab, and each
+place is a warning in Problems, under "Refactors", with a link to the step.
+As `done` is in the repository, that holds for everyone who opens the project
+in blit, long after the refactor is over. Finish it again, or press `x` to
+open the step again.
 
 ### The hotspot map
 

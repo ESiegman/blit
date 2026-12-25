@@ -25,6 +25,8 @@
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
+#include "appnoteprops.hpp"
+#include "appnotequeries.hpp"
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
 #include "appnotemove.hpp"
@@ -32,6 +34,7 @@
 #include "apppicturelink.hpp"
 #include "appnotecards.hpp"
 #include "appnotes.hpp"
+#include "appkanban.hpp"
 #include "applog.hpp"
 #include "appregexengines.hpp"
 #include "appmessages.hpp"
@@ -73,6 +76,7 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Show the tasks on a time grid", {}, [this] { note_plan().open(); });
     cmds.own("Move the task or section to another note\xE2\x80\xA6", {}, [this] { note_moves().here(false); }).needs |= kNeedText;
     cmds.own("Archive the task or section", {}, [this] { note_moves().here(true); }).needs |= kNeedText;
+    cmds.own("Show the project board", {}, [this] { kanban().open(); });
     cmds.own("Tick the task on this line", {}, [this] { notes().tick_here(); }).needs |= kNeedText;
     cmds.own("Live note editing (on or off)", {}, [this] { note_live().toggle(); }).state = [this] { return pane_->doc && note_live().on(*pane_->doc) ? 1 : 0; };
     using Live = NoteLiveFeature;
@@ -107,6 +111,8 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Paste the picture and link it", {}, [this] { picture_links().paste_here(); }).needs |= kNeedText;
     cmds.own("Embed a live result\xE2\x80\xA6", {}, [this] { note_results().embed(); });
     cmds.own("Freeze a live result at a run\xE2\x80\xA6", {}, [this] { note_results().freeze_here(); }).needs |= kNeedText;
+    cmds.own("Edit this note's properties\xE2\x80\xA6", {}, [this] { note_props().edit(); }).needs |= kNeedText;
+    cmds.own("Insert a query of the notes\xE2\x80\xA6", {}, [this] { note_queries().insert(); }).needs |= kNeedText;
     cmds.own("Export to PDF", {}, [this] { exports().to_pdf(); });
     cmds.own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     cmds.own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });

@@ -14,6 +14,7 @@ On this page:
 - [Daily notes](#daily-notes)
 - [Templates](#templates)
 - [Tasks](#tasks)
+- [The project board](#the-project-board)
 - [Cards](#cards)
 - [The time grid](#the-time-grid)
 - [Moving and archiving](#moving-and-archiving)
@@ -23,11 +24,14 @@ On this page:
 - [Requirements, and the code that meets them](#requirements-and-the-code-that-meets-them)
 - [Checking the notes](#checking-the-notes)
 - [Pictures, files and embeds](#pictures-files-and-embeds)
+- [Properties](#properties)
+- [Queries](#queries)
 - [Live results](#live-results)
 - [Capturing a note from code](#capturing-a-note-from-code)
 - [Comments put into notes](#comments-put-into-notes)
 - [What is written in a note](#what-is-written-in-a-note)
 - [Code in cells](#code-in-cells)
+- [Running cells](#running-cells)
 - [Finding in notes](#finding-in-notes)
 - [The index](#the-index)
 
@@ -136,6 +140,7 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\NG` | Show the tasks on a time grid |
 | | `\Ns` | Move the task or section to another note… |
 | | `\Nz` | Archive the task or section |
+| | `\NB` | Show the project board |
 | | `\NT` | New note from a template… |
 | | `\Ng` | Follow the link to a note |
 | | `\Np` | Peek at the linked note |
@@ -144,6 +149,8 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\Nt` | Show the notes' tags |
 | | `\No` | Show the notes about this place |
 | | `\Nr` | Rename or move this note… |
+| | `\NE` | Edit this note's properties… |
+| | `\NQ` | Insert a query of the notes… |
 | | `\NR` | Embed a live result… |
 | | `\NF` | Freeze a live result at a run… |
 | | `\Nq` | Review the cards in notes |
@@ -178,9 +185,9 @@ is linked to all the same, for a note to come.
 A note is shown finished where you edit it: headings in their colours
 without their `#`s, **bold** and *italic* as such, links as their text,
 quotes and callouts with a bar, boxes for `- [ ]`, math as math, and tables,
-diagrams, pictures and [live results](#live-results) drawn in the place of
-their text. The line the cursor is on shows as it is written; so does all of
-a table, a diagram, a live result, a `$$` formula or a picture's line while
+diagrams, pictures, [live results](#live-results) and [queries](#queries)
+drawn in the place of their text. The line the cursor is on shows as it is written; so does all of
+a table, a diagram, a live result, a query, a `$$` formula or a picture's line while
 the cursor is anywhere in it. Code blocks
 keep their text and their colours, on a ground of their own.
 
@@ -188,8 +195,9 @@ Only the look changes. The text is as it is in the file, and so is all that
 works on it: Vim's motions and operators, selection, search, undo, several
 cursors, git's marks beside the lines. What is copied from a selection is the
 Markdown. A click goes to the character that is under the mouse, one on a
-task's box ticks it (as **Tick the task on this line** does), and one in a
-table goes to that cell.
+task's box ticks it (as **Tick the task on this line** does), one in a
+table goes to that cell, and one on a [property](#properties)'s name opens it
+to be changed.
 
 It is on for the notes in the [notes folder](#the-notes-folder).
 **Live note editing (on or off)** turns it off, or on, for the file in front,
@@ -294,6 +302,7 @@ them out of its text.
 | `id:lexer`, `needs:lexer` | What other tasks call it, and [what has to be done first](#tasks-that-wait-for-others) |
 | `effort:1h30m` | [How long it will take](#effort): `45m`, `2h`, `1.5h` |
 | `at:2026-01-18T14:00` | [When you plan to work on it](#the-time-grid), which can be before it is due |
+| `state:doing` | Its column on [the project board](#the-project-board) |
 
 In a code window the command lists the open tasks to choose from, those due
 first at the top, with what is overdue marked, and without those that wait
@@ -363,6 +372,80 @@ Each heading in the tab adds up the `effort:` of the open tasks under it, so
 `h` gives the total for each day or for each note. The tab's first line has
 the total of them all, without those that wait: they are in the totals of the
 headings only while `w` lists them.
+
+## The project board
+
+**Show the project board** (`\NB`) opens a tab with what there is to do in
+the open folder as cards in columns:
+
+- its `TODO`, `FIXME`, `XXX`, `HACK` and `BUG` [comments](code.md#todos),
+- the tasks (`- [ ]`) in its Markdown files, those in `.github` left out,
+- the tasks in your notes that are about it.
+
+Vendored code (`blit.opt.search.vendor`) and what `.gitignore` leaves out are
+not read. A note is about the project if its name, a folder it is in or one
+of its tags is the name of the project's folder: for `rover`, the notes
+`rover.md` and `projects/rover/motors.md`, and any with the tag `#rover`. So
+is a single task with that tag on its line, or with a link into the folder, as
+[a captured line](#capturing-a-note-from-code) has. `n` shows every note's
+tasks, then none, then these again. In the Notes window the board has the
+tasks of all the notes.
+
+| Key | |
+|---|---|
+| `h` `j` `k` `l`, arrows | Choose a card |
+| `H` `L`, Shift and `←` `→` | Move the card to the column before or after |
+| `m` | Move it to a column by name; a name no column has makes one |
+| `Enter` | Open the file at the card (a double click does too) |
+| `/` | Show only the cards with some words in them; `adr-7` shows those about that decision. `Esc` shows all again |
+| `n` | Change which tasks of the notes are shown |
+| `u` | Undo the last change to files, a move among them |
+| `r` | Read everything again |
+
+### Where a card's column is kept
+
+The board has no file of its own. A card is in the column its own line
+says, and moving it changes that line and nothing else:
+
+```cpp
+// TODO(ada): split this state:doing
+```
+
+```markdown
+- [ ] Order the parts due:2026-01-20 state:review
+- [x] Draw the schematic
+```
+
+A line with no `state:` is in **To do**. In a comment it has to be the last
+word of the line. **Done** ticks a task, and
+[one that repeats](#tasks-that-repeat-and-habits) goes on to its next day
+instead; a comment gets `state:done`, and **Show the TODOs** leaves it out.
+Any other word makes a column: `state:in-lab` is **In lab**.
+
+So a team shares its board by sharing its code. Two people's moves are two
+edits of the text, and git merges them as it does any others. It asks which
+one to keep only where it would for any edits: when both moved the same
+card, or cards on neighbouring lines.
+
+A move in a file that is open with changes not saved is made in its tab, to
+be saved with them. A card that someone else changed since the board was read
+is not moved: the board is read again, and says so.
+
+### Decisions beside the tasks
+
+A project's decision records are the numbered Markdown files in `docs/adr`,
+`doc/adr`, `adr`, `docs/decisions`, `docs/architecture/decisions` or
+`decisions` (`docs/adr/0007-use-dma.md`). They are in a column at the right,
+each with its status and how many open cards are about it. The status is
+read from a `## Status` heading, a line `Status: accepted` or `status:` in
+the front matter. It is green once accepted, yellow while it is proposed, and
+red when it was rejected, deprecated or superseded.
+
+A card is about a decision if its line names it (`ADR-7`) or links to its
+file, if a heading over the task names it, or if the task is written in the
+record. The card then shows the decision's status too, so work that
+rests on something not decided yet, or no longer true, stands out. Choosing
+a decision outlines its cards, and choosing a card outlines its decisions.
 
 ## Cards
 
@@ -769,6 +852,145 @@ then the one at that path from the top of the notes folder, then the one in
 note is moved in blit, or a picture is moved or renamed there, the links
 change where they have to, so that the note keeps its pictures.
 
+## Properties
+
+What a note's front matter says of it, a line each, are its properties:
+
+```markdown
+---
+tags: [paper]
+status: reading
+rating: 4
+printed: 1982-07-01
+after: [[Byzantine generals]]
+read: no
+---
+```
+
+**Edit this note's properties…** (`\NE`) lists them as fields. Choose one to
+change it, then it is back at the list, until `Esc`. What a field offers
+depends on what the property is:
+
+| Type | Its field |
+|---|---|
+| `text`, `list` | The values other notes have, or one typed. A list takes one more each time, and one it has, chosen, is taken away |
+| `number`, `numbers` | A number, typed |
+| `date`, `dates` | Today, tomorrow, in a week, or a day typed: `2026-01-20`, `fri`, `+3d`, `+2w`, `jan 20` |
+| `yes/no` | Yes or no |
+| `choice (to read, reading, done)`, `choices (…)` | One of those, or some of them |
+| `link`, `links` | A note, chosen by its name |
+
+**Add a property…**, at the end of the list, offers the names the other notes
+use, or takes a new one. A field's last rows change what the property is and
+take it out of the note. Each change is one of the note's text, and `u` or
+Undo takes it back.
+
+Where a note is [drawn as you edit it](#live-note-editing), a click on a
+property's name opens its field, and a click on the box in front of a yes or
+no turns it.
+
+**What a property is** can be left out: a value is then what it looks like
+(`4` a number, `2026-01-20` a date, `yes` or `true` a yes). To give it a type,
+choose **Its type** in its field. The types are kept in the note
+`Properties.md`, at the top of the notes folder, which is a list to edit as any
+other:
+
+```markdown
+- status: choice (to read, reading, done)
+- rating: number
+- printed: date
+```
+
+A value that is not of its type is underlined in the note, and in the Problems
+list, with what is wrong: "status: “finished” is not one to choose". Each of
+[several folders](#several-folders-of-notes) has a `Properties.md` of its own.
+
+A link in a property is one of the note's: it is followed, listed and renamed
+as any [other](#links-between-notes).
+
+## Queries
+
+A `query` block in a note lists the notes, or the tasks, that match, and keeps
+the list current. It changes as soon as a note does, saved or not. It is drawn
+where the note is [edited](#live-note-editing), in its
+[preview](files.md#markdown-preview) and its [PDF](files.md#export-to-pdf).
+
+````markdown
+```query
+notes: tag:paper
+where: rating >= 4 and not read
+sort: rating down, name
+show: rating, authors
+```
+
+```query
+tasks: path:classes
+where: due <= today + 7d
+group: note
+```
+````
+
+**Insert a query of the notes…** (`\NQ`) puts one in at the cursor, from a few
+to start with. A click on a row opens its note, at the task if it is one, and a
+click on a task's box ticks it in its note.
+
+| Line | |
+|---|---|
+| `notes:` or `tasks:` | The first line: what to list, and, after it, what [Find in notes](#finding-in-notes) takes: words, `tag:`, `path:`, `folder:`. With nothing after it, all of them |
+| `where:` | What they must have. Several `where:` lines are all to be met |
+| `sort:` | In the order of a property, or of several: `sort: status, rating down`. What has none comes last. Without it, notes are by name and tasks by due day |
+| `show:` | A table, with a column for each |
+| `group:` | In groups, one for each value of a property |
+| `limit:` | How many rows at most (200 without it). It says how many there are in all |
+| `title:` | Shown above it |
+
+A line that starts with `#` is not read.
+
+In `where:`, a property is held against a value, and `and`, `or`, `not` and
+brackets put such tests together:
+
+| | |
+|---|---|
+| `rating >= 4`, `year != 1998` | `=`, `!=`, `<`, `<=`, `>`, `>=`. `is` and `is not` are `=` and `!=` |
+| `status in to read, reading` | One of several |
+| `authors contains lamp` | Has it somewhere in its text |
+| `read`, `not rating` | Has one, and not a no; has none |
+| `due <= today + 7d` | A day: `today`, `tomorrow`, `yesterday`, with days, weeks (`2w`), months (`1m`) or years more or less |
+| `after = [[Groups]]` | Links to that note |
+
+Capital letters make no difference. Of a list, one value that matches is
+enough. A choice is in the order its type gives: with the types above,
+`status < done` is what is still to be read. A value with `and`, `or`, a comma
+or a bracket in it goes in double quotes, as does one to be taken as text.
+
+Beside the properties there is what blit knows of every note, and of every task:
+
+| Name | |
+|---|---|
+| `name`, `path`, `folder` | The note's. `folder = classes` has those in the folders inside it too |
+| `changed` | When its file was last written |
+| `tags` | Its tags, in the text too. Of a task: those on its line and those of its note's front matter |
+| `text` | (from here on, of tasks) What is to be done |
+| `due`, `at`, `last` | The days it is due, is to be worked on, and was last done |
+| `done` | Whether it is. Without this name in a query, it lists open tasks only |
+| `effort`, `streak` | `effort > 1h30m`; a habit's days in a row |
+| `repeat`, `id`, `waiting` | As it is written; whether it waits for another task |
+
+A task has its note's properties too, so `tasks:` with `where: status = reading`
+is what is to be done in the notes being read. Where both have a name,
+`note.due` is the note's.
+
+**A mistake** in a query is shown in its place: the line, what is wrong in it
+marked, and why, with what was likely meant: "No note has a property “ratng”.
+Did you mean rating?" As you write one, it is underlined there. A value that
+cannot be compared (a rating of "high" where others are numbers) does not stop
+a query. The note is passed over, and named under the list.
+
+Not listed: templates, `Properties.md`, and what is in the
+[archive](#moving-and-archiving), unless the first line asks for it with
+`path:archive`. A query sees the folders its note
+[may link to](#several-folders-of-notes).
+
 ## Live results
 
 A note can show what a project last gave: a build with its program's size, a
@@ -910,6 +1132,7 @@ Markdown, and in it:
 | `[text](classes/Compilers.md)` | Markdown's own link does the same |
 | `![[parse-tree.png]]`, `![[parse-tree.png\|480]]` | [A picture](#pictures-files-and-embeds), and one 480 wide |
 | `![[Compilers]]`, `![[Compilers#Parsing]]` | [That note shown here](#pictures-files-and-embeds), or a part of it |
+| ```` ```query ```` | [A query](#queries): the notes or tasks that match, kept current |
 | ```` ```result ```` | [A live result](#live-results): a build, a test run, a plot, waves |
 | `... ^sampling`, `[[Receiver#^sampling]]` | [A block's name](#links-to-one-block), and a link to it |
 | `... ^REQ-7` | [A requirement](#requirements-and-the-code-that-meets-them) |
@@ -918,11 +1141,13 @@ Markdown, and in it:
 | `Q: ...`, then `A: ...` | [A card](#cards): a question and its answer |
 | `$x^2$`, `$$ ... $$` | [Math](files.md#markdown-preview) in a line, and on lines of its own: drawn in the preview, and in a box when the mouse rests on it (or `K`) |
 | `> [!definition] Group` | A callout, up to where the quote ends; `[!definition]-` starts shut |
-| ```` ```python ```` ... ```` ``` ```` | A cell: code, with its language after the fence |
+| ```` ```python ```` ... ```` ``` ```` | A cell: code, with its language after the fence. It [can be run](#running-cells) |
+| ```` ```output ```` under a cell | [What the cell gave](#running-cells) when it ran |
 
 At the very top a note can have front matter: its tags, the other names it
 goes by, its date, and the project its
-[requirements](#requirements-and-the-code-that-meets-them) are for (`code:`).
+[requirements](#requirements-and-the-code-that-meets-them) are for (`code:`),
+and any [property](#properties) of your own.
 
 ```markdown
 ---
@@ -944,7 +1169,7 @@ PDF](files.md#export-to-pdf).
 The code in a note's cells has the tools a file of code has. All the cells
 of one language in a note are one file to its language server, in the order
 they are written, so a name from an earlier cell completes in a later one.
-Nothing is run for it, and no cell has to have been run.
+Nothing is run for it, and no cell has to [have been run](#running-cells).
 
 | In a cell | It is |
 |---|---|
@@ -970,6 +1195,86 @@ nearest the note that has its project file (a `pyproject.toml`, say).
 Some limits: saving a note does not format its cells or organize their
 imports, the outline is the note's headings, and a note over 2 MB has none
 of this but the colours.
+
+## Running cells
+
+A note's cells run where they are, and what each gives is saved in the note
+under it. Every language in a note has a kernel of its own, which keeps what
+its cells defined for as long as the note is open: Python, a shell and R can
+go on side by side, each cell continuing from those of its language that ran
+before it.
+
+| Keys, in a cell | Command | |
+|---|---|---|
+| `Shift+Return` | **Run the cell (# %%)** | Runs it and goes to the next |
+| `Ctrl+Return` (`Cmd+Return` on a Mac) | **Run the cell and stay** | Runs it, and the cursor stays |
+| `\nN` | **Run all the cells** | In the order they are written, whatever their languages |
+| `\na`, `\nb` | **Run the cells above**, **Run the cell and those below** | |
+| `\nx` | **Run the stale cells** | Those whose output is out of date |
+| `\ni` | **Interrupt the kernel** | Ctrl+C in the kernel of the cursor's cell; in no cell, in every one that runs |
+| `\nR` | **Restart the kernel** | Likewise: ended and started again, with nothing defined |
+| `\nV` | **Show the notebook's variables** | What that kernel holds, in a table that follows its runs |
+| `\nE` | **Choose the notebook's kernel…** | Another for that language |
+| `\nc`, `\nC` | **Clear the cell's outputs**, **Clear all the outputs** | |
+
+The two keys are for the notes of [the folders open](#several-folders-of-notes);
+the commands work in any Markdown file.
+
+**Nothing runs by itself.** Opening a note, searching it, or showing it in
+the preview starts no kernel and runs no code, whoever wrote it: only the
+commands above do. In a folder of notes that [may not
+run](#several-folders-of-notes) they say so and do nothing.
+
+| Language after the fence | Its kernel |
+|---|---|
+| `python`, `py` | The Python of the note's folder (its `.venv`, else yours), as [a notebook's](python.md#running-cells) |
+| `sh`, `bash`, `shell`, `zsh` | bash (`sh` where there is none), or zsh for `zsh`, in the note's folder with your environment. A `cd`, a variable or a function is there for the next cell |
+| any other | [Jupyter's](python.md#a-jupyter-kernel) for that language, if it has one: R's IRkernel, Julia's IJulia. Of several versions, the latest |
+| data, markup and diagrams (`json`, `yaml`, `html`, `mermaid`) | None: not code to run |
+
+If there is no kernel for a language, the cell's first line says so and what
+would give it one, and the others run.
+
+### What a cell gives
+
+After a cell's first line stands how it goes: `● running 4 s`, `○ waiting`,
+then `✓ 0.3 s`, or `✗` with the time or the reason it did not run. Its
+outputs come under it as they are printed:
+
+```` text
+```python
+totals.plot(); print(totals.sum())
+```
+```output run:9f3a01c2
+1204
+```
+![[cell-9f3a01c2-51d0e7aa.png]]
+````
+
+Text is an `output` block. An error is one too, in red, and the places it
+names are links: a click on one goes to that line of the note, or of the
+file. A table or a formula is drawn as one. A picture
+is a file in the note's `attachments` folder (beside the file, for one
+outside the notes folders). So the note reads the same in any other program
+that knows Markdown, and what is saved is there with no kernel running. More
+than 30 lines show as their first and last; more than 1,000 are saved
+without their middle.
+
+A cell that runs again puts its new outputs in the place of the old ones,
+and pictures nothing shows any more are deleted when the note is closed.
+Undo passes over what a run writes: it takes back what you typed. An
+`output` block without `run:` is
+your own and stays as it is.
+
+An error ends the run: the cells asked for with it do not run.
+
+### Out of date
+
+What is under a cell came from its code as it was, and from what the cells
+of its language above it had defined. Once one of them has changed, it is
+dimmed and the cell says `⟳ out of date`. That goes by the code alone, so a
+note opened a year later says it too, and it is right again if the code is
+put back. **Run the stale cells** runs them all.
 
 ## Finding in notes
 

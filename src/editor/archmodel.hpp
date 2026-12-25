@@ -13,6 +13,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,9 +38,16 @@ struct ArchFile {
 // Zig, Haskell, Julia, Dart, PHP), not drawn as the architecture.
 // skip: a file or folder (relative) left out, a folder with all under it.
 std::vector<ArchFile> arch_files(const std::string& root, size_t most = 20000, bool every_language = false, const std::function<bool(const std::string&)>& skip = {});
+// The Python files alone, `most` of them, till `stop` is asked for.
+std::vector<ArchFile> arch_python_files(const std::string& root, const std::stop_token& stop, size_t most = 20000);
 // The same files' paths alone, each with what tells whether it was written
 // since (its time and size).
 std::vector<std::pair<std::string, u64>> arch_paths(const std::string& root, size_t most = 20000, const std::function<bool(const std::string&)>& skip = {});
+// A shell command run in a project's folder (another machine's, where each
+// file read is a round trip): the files of these extensions, in the folders
+// arch_files goes into, that have a line of `pattern` (grep -E's), one a line
+// ("./src/main.cpp"). It fails only if it could not look.
+std::string arch_search_command(const std::vector<std::string_view>& extensions, std::string_view pattern);
 // Whether arch_paths would list a file of this name (not the folder it is in).
 bool arch_source(std::string_view path);
 

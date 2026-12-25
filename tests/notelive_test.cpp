@@ -88,7 +88,17 @@ static void test_text() {
     check("tags alone", rows("<details>", 0), "as written");
     check("a footnote", rows("a[^x] b[^y]\n\n[^y]: Y\n[^x]: X", 0) + "|" + rows("a[^x] b[^y]\n\n[^y]: Y\n[^x]: X", 2), "a\xC2\xB9 b\xC2\xB2|\xC2\xB2: Y");
     check("wide characters", places("\xE4\xBD\xA0 **\xE5\xA5\xBD** x", 0), "[\xE4\xBD\xA0 =0-2][\xE5\xA5\xBD=5-5][ x=9-10]");
-    check("front matter, code", rows("---\na: b\n---\n    c", 1) + "|" + rows("---\na: b\n---\n    c", 3), "as written|as written");
+    check("a rule of the front matter's, code", rows("---\na: b\n---\n    c", 0) + "|" + rows("---\na: b\n---\n    c", 3), "as written|as written");
+}
+
+// The front matter's lines: a property's name to click, a yes or no with its box.
+static void test_properties() {
+    const std::string note = "---\nstatus: to read\nread: yes\nlate:  no\nafter: [[Groups]]\nlist:\n  - a\n# why\nwide: " + std::string(100, 'x') + "\n---\n";
+    check("a value", looks(note, 1), "[status|" + std::to_string(kMdMuted) + " prop:][: |" + std::to_string(kMdMuted) + "][to read|0]");
+    check("a yes, a no", rows(note, 2) + "|" + rows(note, 3), "read: \xE2\x8A\xA0 yes|late:  \xE2\x96\xA1 no");
+    check("their places", places(note, 3), "[late=0-3][:  =4-6][\xE2\x96\xA1=7-7][-][no=7-8]");
+    check("a link, a name alone", rows(note, 4) + "|" + rows(note, 5), "after: [[Groups]]|list:");
+    check("as they are written", rows(note, 6) + "|" + rows(note, 7) + "|" + rows(note, 8), "as written|as written|as written");
 }
 
 static void test_front() {
@@ -185,6 +195,7 @@ static void test_long() {
 
 int main() {
     test_text();
+    test_properties();
     test_front();
     test_rows();
     test_blocks();

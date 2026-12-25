@@ -792,6 +792,13 @@ problems: 0""",
     t.check("(the copy, whole; picotool not run)", "same" if filecmp.cmp(P + "/build/blinky.uf2", V + "/RPI-RP2/blinky.uf2", shallow=False) else "different", "same")
     t.write("volumes/RPI-RP2/INFO_UF2.TXT", RPI_RP2)
     os.remove(V + "/RPI-RP2/blinky.uf2")
+    # The volume gone before the last piece (the cable pulled: here dd, asked
+    # for the first of the two, takes INFO_UF2.TXT away and fails): not a
+    # board that restarted.
+    t.write("pulled/dd", '#!/bin/sh\nrm -f "%s/RPI-RP2/INFO_UF2.TXT"\nexit 1\n' % V, 0o755)
+    got = flash(t, "picotool", F + ";buildwait;progressdump", env={"PATH": t.path("pulled") + os.pathsep + t.env["PATH"]})
+    t.check("the volume gone with half of it written: failed", got.split("\n")[-1].startswith("button: ▶ blinky · 1 error | row: failed:"), True)
+    t.write("volumes/RPI-RP2/INFO_UF2.TXT", RPI_RP2)
     # What cannot be copied, said: a .uf2 for another family, a file that is no
     # UF2, no volume, two.
     mkuf2(t, P + "/build/other.uf2", 4, 0xE48BFF59)
@@ -1085,6 +1092,20 @@ def test_failed_or_stopped_not_remembered(t):
         "a stopped flash is not remembered, and the one before it is forgotten: the same image again is flashed",
         got.split("\n")[0] + "\n" + runs(t),
         FLASHED + "\n3 runs",
+    )
+
+
+def test_one_flash_at_a_time(t):
+    # The command again while the board is being written: the flash under way
+    # goes on to its end and is the only one; said, and what was asked of the
+    # first (its row, its button, what is remembered) is not lost.
+    setup(t, "esp", "fwbin", "bits", "pico", "volumes")
+    board(t, "{%s}" % STLINK)
+    got = flash(t, "probe-rs", F + ";progresswait:Program 0%%;command:Flash the board;frame;command:Flash anyway;frame;%s;%s;buildwait;progressdump" % (END, F))
+    t.check(
+        "asked twice more while one runs: refused, and that one finishes and is remembered",
+        got,
+        "blit: A flash is under way\nblit: A flash is under way\n" + FLASHED + "\nbutton: ▶ fw · Not flashed: unchanged since the last flash | row: Not flashed: unchanged since the last flash\n" + PROBE_RS,
     )
 
 

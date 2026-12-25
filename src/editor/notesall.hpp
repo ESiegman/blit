@@ -26,6 +26,11 @@ public:
     bool find(const NotesQuery& q, size_t most_notes, std::vector<NoteHit>* hits);
     std::vector<NoteInfo> notes();
     std::vector<NoteTagUse> tags();
+    // Those of the folders that the folder `from` may link to: the notes a
+    // query in it finds, their properties, and what they have for one.
+    bool records(const NotesQuery& q, const std::vector<std::string>& props, bool tags, size_t from, std::vector<NoteRecord>* out);
+    std::vector<NotePropUse> props(size_t from);
+    std::vector<NotePropUse> prop_values(const std::string& prop, size_t from, size_t most);
     std::vector<NoteTaskIn> tasks(bool open_only);  // (by folder, each's by due day)
     void each_link(const std::function<void(const std::string& path, const NoteLink& link)>& each);
     std::vector<NoteTagAt> tags_at();

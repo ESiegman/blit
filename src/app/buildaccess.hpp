@@ -73,6 +73,10 @@ public:
     // the Run button's configuration runs in (0: none here).
     virtual void build_changed() = 0;
     virtual bool trusted_for(const std::string& root, const BuildTask& t) = 0;
+    // Whether the run configuration chosen may run (none chosen: yes). Asked
+    // before anything runs its program, its arguments or its environment:
+    // debug_target gives another tool's too.
+    virtual bool run_config_trusted() = 0;
     virtual const RunEnvironment* run_environment() = 0;
     virtual i64 run_config_pid() = 0;
 

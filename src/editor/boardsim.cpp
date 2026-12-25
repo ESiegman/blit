@@ -25,6 +25,29 @@ const std::vector<SimKind>& sim_kinds() {
     return k;
 }
 
+SimFolder::SimFolder() {
+    const char* tmp = std::getenv("TMPDIR");
+    std::string p = std::string(tmp && *tmp ? tmp : "/tmp");
+    while (p.size() > 1 && p.back() == '/') p.pop_back();
+    // (A Unix socket's path has room for about a hundred characters.)
+    if (p.size() > 70) p = "/tmp";
+    p += "/blit-sim-XXXXXX";
+    if (::mkdtemp(p.data())) path = p;
+}
+SimFolder::~SimFolder() {
+    std::error_code ec;
+    if (!path.empty()) std::filesystem::remove_all(path, ec);
+}
+
+bool sim_installed(const std::string& program) {
+    const char* const path = std::getenv("PATH");
+    return std::ranges::any_of(str_split(path ? path : "", ':'), [&](std::string_view d) {
+        const std::string at = std::string(d) + "/" + program;
+        std::error_code ec;
+        return !d.empty() && std::filesystem::is_regular_file(at, ec) && ::access(at.c_str(), X_OK) == 0;
+    });
+}
+
 bool board_sim_args(const std::vector<std::string>& args, BoardSimAsk* ask, std::string* why) {
     for (size_t i = 0; i < args.size(); ++i) {
         const std::string& a = args[i];
@@ -85,25 +108,6 @@ std::string whole(const std::string& path, const std::string& dir) {
     return ec ? p.string() : real.string();
 }
 
-struct RunFolder {
-    std::string path;
-    RunFolder() {
-        const char* tmp = std::getenv("TMPDIR");
-        std::string p = std::string(tmp && *tmp ? tmp : "/tmp");
-        while (p.size() > 1 && p.back() == '/') p.pop_back();
-        // (A Unix socket's path has room for about a hundred characters.)
-        if (p.size() > 70) p = "/tmp";
-        p += "/blit-sim-XXXXXX";
-        if (::mkdtemp(p.data())) path = p;
-    }
-    RunFolder(const RunFolder&) = delete;
-    RunFolder& operator=(const RunFolder&) = delete;
-    ~RunFolder() {
-        std::error_code ec;
-        if (!path.empty()) std::filesystem::remove_all(path, ec);
-    }
-};
-
 struct Project {
     BoardSimAsk ask;
     SimScript script;
@@ -144,11 +148,11 @@ bool load_board(Project* p, const std::string& script_dir, std::string* made) {
 
 // One script on one simulator: 0 it passed, 1 it did not, 2 it could not run.
 int run_on(const Project& p, const SimKind& kind, SimPlan plan) {
-    const RunFolder folder;
+    const SimFolder folder;
     if (folder.path.empty()) return std::printf("error: no folder for the run: %s\n", std::strerror(errno)), 2;
     const SimPlan planned = plan;
     SimSetup setup{.tree = &p.dt.tree, .rows = p.rows, .plan = &planned, .elf = p.elf, .elf_machine = p.program->machine(), .wide = p.program->wide(), .loaded = {},
-                   .machine = p.ask.machine.empty() ? p.script.machine : p.ask.machine, .dir = folder.path, .stop = &g_stop};
+                   .machine = p.ask.machine.empty() ? p.script.machine : p.ask.machine, .platform = {}, .dir = folder.path, .stop = &g_stop};
     const u64 began = now_ns();
     const std::unique_ptr<BoardDriver> driver = kind.make();
     std::vector<std::string> notes;
@@ -194,15 +198,6 @@ int run_on(const Project& p, const SimKind& kind, SimPlan plan) {
     std::printf("%s on %s: %.3f s of the board's time, %.1f s here\n", failed || !run.passed() ? "FAILED" : "Passed", driver->title().c_str(), static_cast<double>(driver->now()) / 1e9,
                 static_cast<double>(now_ns() - began) / 1e9);
     return failed || !run.passed() ? 1 : 0;
-}
-
-bool installed(const std::string& program) {
-    const char* const path = std::getenv("PATH");
-    return std::ranges::any_of(str_split(path ? path : "", ':'), [&](std::string_view d) {
-        const std::string at = std::string(d) + "/" + program;
-        std::error_code ec;
-        return !d.empty() && std::filesystem::is_regular_file(at, ec) && ::access(at.c_str(), X_OK) == 0;
-    });
 }
 
 }  // namespace
@@ -263,7 +258,7 @@ int board_sim_main(int argc, char** argv) {
     for (const SimKind& k : sim_kinds()) {
         if (!named.empty() && std::ranges::find(named, k.can.name) == named.end()) continue;
         const std::vector<std::string> programs = k.programs(p.program->machine(), p.program->wide());
-        const bool here = std::ranges::any_of(programs, installed);
+        const bool here = std::ranges::any_of(programs, sim_installed);
         const std::string title(k.can.title);
         std::string no = programs.empty() ? title + " runs no " + p.program->machine_name() + " program"
                          : !here          ? title + " is not here (" + programs[0] + "): " + k.from + ", on the PATH"

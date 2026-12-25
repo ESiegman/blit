@@ -1,0 +1,8 @@
+[info] welcome to sbt 1.10.7 (Eclipse Adoptium Java 21)
+[info] loading settings for project counter from build.sbt...
+[info] compiling 2 Scala sources to @ROOT@/target/scala-2.13/classes ...
+[error] @ROOT@/hw/spinal/counter/Counter.scala:14:22: not found: value totl
+[error]     value := value + totl
+[error]                      ^
+[error] one error found
+[error] (Compile / compileIncremental) Compilation failed

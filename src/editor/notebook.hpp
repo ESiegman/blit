@@ -4,6 +4,8 @@
 // Markdown cell, "# %% [raw]" for a raw one), as the percent format has it.
 // Written back, a cell whose text is as it was keeps its outputs and the
 // rest of what the notebook says of it; the notebook's own metadata stays.
+// A cell's own line that would read as the start of a cell has a backslash
+// before its %% in the script ("# \%% x"), taken off as it is written back.
 //
 // The cells read from a notebook are its model: each code cell's outputs,
 // as Jupyter keeps them, and its count. A script's cells are matched to

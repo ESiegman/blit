@@ -60,6 +60,10 @@ static void test_bytes() {
           plan_made("abcdef", plan_edits("abcdef", {{0, 4, 0, 5, "E"}, {0, 1, 0, 1, "1"}, {0, 1, 0, 3, "2"}, {0, 2, 0, 5, "no"}, {9, 0, 9, 0, "!"}}, false)), "a12dEf!");
     const std::vector<PlanEdit> bytes = {{2, 4, "X", 0}, {6, 6, "Y", 1}};
     const std::string lines = "ab\ncd\nef";
+    // (What the protocol says of several at one place: put in as given, and before a replace from there.)
+    check("two put in at one place, in their order", plan_made("abc", plan_edits("abc", {{0, 1, 0, 1, "1"}, {0, 1, 0, 1, "2"}}, false)), "a12bc");
+    check("a replace at the place of those put in, given before them", plan_made("abc", plan_edits("abc", {{0, 1, 0, 2, "B"}, {0, 1, 0, 1, "1"}, {0, 1, 0, 1, "2"}}, false)), "a12Bc");
+    check("put in where a replace ends", plan_made("abc", plan_edits("abc", {{0, 2, 0, 2, "+"}, {0, 1, 0, 2, "B"}}, false)), "aB+c");
     check("there and back", plan_edits(lines, plan_places(lines, bytes), false) == bytes ? "same" : "not", "same");
 }
 

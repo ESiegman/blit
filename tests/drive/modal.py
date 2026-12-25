@@ -263,6 +263,50 @@ def test_what_vim_asks_of_the_application(t):
     t.check("and the one left behind was left in Normal mode too", run(t, "frame;text:i;text:abc;open:%s/b.txt;key:cmd+1;vimdump" % d), "NORMAL |  | 1:3 | abchello world")
 
 
+def test_a_name_that_is_another_file_s(t):
+    # :w NAME and :saveas NAME do not write over another file without a "!".
+    setup(t)
+    exists = "E13: File exists (add ! to override)"
+
+    def told(command, more=""):
+        out = lines(t, "frame;text:x;text::;text:%s;key:Return;vimdump;settle;%stabsdump" % (command, more))
+        return [l for l in out if l.startswith("NORMAL |")][-1].split(" | ")[1], out[-1], head(t, "b.txt")[0]
+
+    t.check(":w NAME of a file that is there: refused, nothing written", told("w b.txt"), (exists, "a.txt", "other"))
+    t.check(":saveas NAME too", told("saveas b.txt"), (exists, "a.txt", "other"))
+    t.check("and by another way to say its name", told("w ./c/../b.txt"), (exists, "a.txt", "other"))
+    t.check(":w! NAME writes over it", told("w! b.txt"), ("", "b.txt", "ello world"))
+    t.check(":saveas! NAME too", told("saveas! b.txt"), ("", "b.txt", "ello world"))
+    os.makedirs(t.path("folder"), exist_ok=True)
+    t.check("a folder's name", told("w! folder")[1:], ("a.txt", "other"))
+    t.check("its own name: a plain :w", (told("w a.txt"), head(t, "a.txt")[0]), (("", "a.txt", "other"), "ello world"))
+    t.check("or ./ and its own name", (told("w ./a.txt"), head(t, "a.txt")[0]), (("", "a.txt", "other"), "ello world"))
+    fresh(t)
+    b = t.blit(t.path("a.txt"), size="1200x700")
+    b("frame;text:x")
+    t.write("a.txt", "another program's\n")
+    os.utime(t.path("a.txt"), (1, 1))
+    got = b.last("text::;text:w ./a.txt;key:Return;settle;frame;finddump")
+    t.check("which asks, as :w does, where the file changed on disk", (got.split(" 2 :")[0], head(t, "a.txt")[0]), ("pick [] (a.txt changed on disk since it was read here)", "another program's"))
+
+
+def test_one_file_one_tab(t):
+    # However its name is typed: with ./ or ../, or from / with them.
+    setup(t)
+    d = t.dir
+    os.makedirs(t.path("sub"), exist_ok=True)
+    os.makedirs(t.path("far/in"), exist_ok=True)
+    if not os.path.lexists(t.path("link")):
+        os.symlink("far/in", t.path("link"))
+    t.write("far/up.txt", "beside the folder\n")
+    e = "text::;text:e %s;key:Return;"
+    got = run(t, "frame;" + e % "b.txt" + e % "./b.txt" + e % "sub/../b.txt" + e % (d + "//sub/./../b.txt") + e % "../%s/a.txt" % os.path.basename(d) + "dump")
+    t.check(":e", got, ">[a.txt* b.txt]")
+    t.check("a split of it: the same document", run(t, "frame;text:x;text::;text:vs ./a.txt;key:Return;vimdump"), "NORMAL |  | 1:1 | ello world")
+    t.check("link/.. is the folder above the link's own", run(t, "frame;" + e % "link/../up.txt" + "vimdump"), "NORMAL |  | 1:1 | beside the folder")
+    t.check(":cd, then :e from there", run(t, "frame;text::;text:cd sub/..;key:Return;" + e % "./a.txt" + "dump"), ">[a.txt*]")
+
+
 def test_with_modal_off(t):
     # With modal off it is the editor it was.
     setup(t)

@@ -60,6 +60,34 @@ int main() {
     check("simulation", joined(x.sim), "/p/tb/tb_top.sv ");
     check("include folders", joined(x.incdirs), "/inc /p/inc2 ");
     check("defines", joined(x.defines), "SIM=1 FAST ");
+    // What importing it writes: plain names as they are.
+    const auto written = [](const Xpr& of, const char* file) {
+        for (const auto& [path, text] : xpr_files(of, "/p", "blinky.xpr"))
+            if (path == file) return text;
+        return std::string("(no such file)");
+    };
+    check("files.f", written(x, "files.f"),
+          "// blinky.xpr's sources (imported by blit), the simulation's after them.\n+incdir+/inc\n+incdir+inc2\n+define+SIM=1\n+define+FAST\nblinky.srcs/sources_1/new/top.sv\ntb/tb_top.sv\n--top top\n");
+    // Names with a space, a quote, a semicolon, a dollar, a bracket or a new
+    // line in them: each still one word of the list, Tcl, the shell and JSON.
+    const std::string odd = R"(<Project><FileSets>
+<FileSet Name="sources_1" Type="DesignSrcs"><File Path="$PPRDIR/my rtl/a;b $[c].sv"/><File Path="$PPRDIR/{x.v"/><File Path="$PPRDIR/-y.v"/>
+<Config><Option Name="TopModule" Val="t;&quot;u
+v"/><Option Name="VerilogDefine" Val="A=[b] C"/></Config></FileSet>
+<FileSet Name="sim_1" Type="SimulationSrcs"><File Path="tb/it's &quot;tb&quot;.sv"/><Config><Option Name="TopModule" Val="tb x"/></Config></FileSet>
+</FileSets></Project>)";
+    const Xpr o = xpr_read(odd, "/p", "blinky");
+    check("one line each", o.top, "t;\"u v");
+    const std::string tcl = written(o, "build.tcl"), tasks = written(o, ".blit/tasks.json");
+    const auto has = [](const std::string& text, const std::string& want) { return text.find(want) != std::string::npos ? std::string("yes") : "no, in:\n" + text; };
+    check("Tcl: a file", has(tcl, "read_verilog -sv {my rtl/a;b $[c].sv}\n"), "yes");
+    check("Tcl: a brace in it", has(tcl, "read_verilog \"{x.v\"\n"), "yes");
+    check("Tcl: a dash before it", has(tcl, "read_verilog ./-y.v\n"), "yes");
+    check("Tcl: the top and the defines", has(tcl, "synth_design -top {t;\"u v} -part $part -verilog_define [list {A=[b]} C]\n"), "yes");
+    check("Tcl: the bitstream", has(tcl, "write_bitstream -force {build/t;\"u v.bit}\n"), "yes");
+    check("the shell, in JSON", has(tasks, R"("command": "xvlog --nolog --sv 'my rtl/a;b $[c].sv' '{x.v' ./-y.v 'tb/it'\\''s \"tb\".sv' && xelab --nolog -debug typical 'tb x' -s 'tb x_sim' && xsim --nolog 'tb x_sim' -R")"), "yes");
+    check("JSON: its label", has(tasks, "\"label\": \"Simulate tb x\""), "yes");
+    check("the list", has(written(o, "files.f"), "\"my rtl/a;b $[c].sv\"\n{x.v\n./-y.v\n'tb/it's \"tb\".sv'\n"), "yes");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("vivadoproj: all passed\n");
     return failed ? 1 : 0;

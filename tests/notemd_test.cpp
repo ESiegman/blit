@@ -157,6 +157,7 @@ static void test_tasks() {
     check("the words of one", words("- [ ] Scales every:day due:2026-01-20 done:2026-01-19 streak:12 effort:1h30m \r\n"), "Scales | 1<every:day> 0<due:2026-01-20> 2<done:2026-01-19> 3<streak:12> 6<effort:1h30m> 90 min 12 in a row ..30m");
     check("in the middle, and a full stop", words("- [ ] Write id:lexer the needs:a,B/2 lexer (effort:2h), after:3days."), "Write the lexer (effort:2h),. | 4<id:lexer> 5<needs:a,B/2> 1<after:3days> needs a needs B/2 ..ys.");
     check("the first of a kind, but all it needs", words("- [ ] a id:x id:y needs:p needs:q effort:5m effort:6m"), "a id:y effort:6m | 4<id:x> 5<needs:p> 5<needs:q> 6<effort:5m> needs p needs q 5 min ..:6m");
+    check("a state, one of them", words("- [ ] a state:in-lab state:x b state:"), "a state:x b state: | 8<state:in-lab> ..te:");
     check("none of them", words("- [ ] every:fortnight every: after:monday needs:a,,b id:a+b effort:0m effort:long streak:-1 streak: done:today"), "every:fortnight every: after:monday needs:a,,b id:a+b effort:0m effort:long streak:-1 streak: done:today | ..day");
     check("when to work on it", words("- [ ] a at:2026-01-18T14:00 due:2026-01-20\n- [ ] b at:14:00.\n- [ ] c at:2026-01-18"),
           "a | 7<at:2026-01-18T14:00> 0<due:2026-01-20> at 2026-01-18T14:00 ..-20 | b. | 7<at:14:00> at 14:00 ..00. | c | 7<at:2026-01-18> at 2026-01-18 ..-18");

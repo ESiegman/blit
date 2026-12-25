@@ -42,6 +42,38 @@ bool page_of(const std::string& full, const std::string& full_type, const std::v
     *md = formats_markdown(file_name(full), a, results);
     return true;
 }
+
+// What comparing two files came to: why it could not be done, else the
+// report, how many differ, and the difference as a picture (its .npy; "":
+// none).
+struct Compared {
+    std::string why, report, picture;
+    u64 differ = 0, n = 0;
+};
+
+Compared compare(const std::string& pa, const std::string& pb, const ArrayTolerance& tol, const std::string& dtype, std::stop_token stop) {
+    Compared out;
+    auto read = [&](const std::string& path, NumArray* into) {
+        std::string text, why;
+        if (!fs_read_whole(path, &text, &why, 1ull << 31, stop)) return out.why = "Cannot read " + path, false;
+        if (!array_read(path, text, dtype, into, &why)) return out.why = file_name(path) + ": " + why, false;
+        return !stop.stop_requested();
+    };
+    NumArray a, b;
+    if (!read(pa, &a) || !read(pb, &b)) return out;
+    ArrayDiff d;
+    if (!array_compare(a, b, tol, &d, &out.why)) return out;
+    out.differ = d.differ, out.n = d.n;
+    out.report = array_compare_markdown(file_name(pa), a, file_name(pb), b, tol, d);
+    if (d.differ && a.shape.size() >= 2 && !stop.stop_requested()) {
+        const std::string dir = cache_dir() + "/compare";
+        out.picture = dir + "/" + file_name(pa) + "-against-" + file_name(pb) + ".npy";
+        std::string err;
+        if (fs_mkdirs(dir, &err) && fs_write(out.picture, npy_f32(a.shape, d.diff), &err)) out.report += "|A - B| as a picture: `" + out.picture + "`\n";
+        else out.picture.clear();
+    }
+    return out;
+}
 }  // namespace
 
 struct ArrayCmpFeature::Runs {
@@ -85,26 +117,20 @@ void ArrayCmpFeature::compare_run(const std::string& pa, const std::string& pb, 
     ArrayTolerance tol;
     std::string why;
     if (!read_tolerance(rest, &tol, &why)) return status_.notify(why, 1);
-    NumArray a, b;
-    std::string ta, tb;
-    if (!fs_read(pa, &ta, 1ull << 31)) return status_.notify("Cannot read " + pa, 1);
-    if (!fs_read(pb, &tb, 1ull << 31)) return status_.notify("Cannot read " + pb, 1);
-    if (!array_read(pa, ta, dtype, &a, &why)) return status_.notify(file_name(pa) + ": " + why, 1);
-    if (!array_read(pb, tb, dtype, &b, &why)) return status_.notify(file_name(pb) + ": " + why, 1);
-    ArrayDiff d;
-    if (!array_compare(a, b, tol, &d, &why)) return status_.notify(why, 1);
-    std::string md = array_compare_markdown(file_name(pa), a, file_name(pb), b, tol, d);
-    std::string picture;
-    if (d.differ && a.shape.size() >= 2) {
-        const std::string dir = cache_dir() + "/compare";
-        picture = dir + "/" + file_name(pa) + "-against-" + file_name(pb) + ".npy";
-        std::string err;
-        if (fs_mkdirs(dir, &err) && fs_write(picture, npy_f32(a.shape, d.diff), &err)) md += "|A - B| as a picture: `" + picture + "`\n";
-        else picture.clear();
-    }
-    panels_.open_page("Compare: " + file_name(pa), md);
-    status_.notify(d.differ ? std::to_string(d.differ) + " of " + std::to_string(d.n) + " values differ" : "All " + std::to_string(d.n) + " values agree", d.differ ? 1 : 0);
-    if (!picture.empty()) docs_.open_file(picture.c_str());
+    // (Read and compared on a worker: arrays may be gigabytes.)
+    const std::string comparing = "Comparing " + file_name(pa) + " with " + file_name(pb) + "\xE2\x80\xA6";
+    status_.notify(comparing);
+    tasks_.job([this, pa, pb, tol, dtype, comparing](std::stop_token stop) -> std::function<void()> {
+        Compared c = compare(pa, pb, tol, dtype, stop);
+        if (stop.stop_requested()) return {};
+        return [this, pa, comparing, c = std::move(c)] {
+            status_.unnotify(comparing);
+            if (!c.why.empty()) return status_.notify(c.why, 1);
+            panels_.open_page("Compare: " + file_name(pa), c.report);
+            status_.notify(c.differ ? std::to_string(c.differ) + " of " + std::to_string(c.n) + " values differ" : "All " + std::to_string(c.n) + " values agree", c.differ ? 1 : 0);
+            if (!c.picture.empty()) docs_.open_file(c.picture.c_str());
+        };
+    });
 }
 
 // ---- in lower precisions

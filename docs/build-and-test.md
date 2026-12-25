@@ -89,8 +89,9 @@ Those are the files changed while it ran, leaving out build folders and
 dot folders. Each run is kept with its command, the git commit (and
 whether the tree had changes not committed), and the variants its scripts
 had active. It also keeps a hash of each file it read and each file it
-wrote. What it read is the scripts it ran, the files its command names,
-and the files named in quotes in those scripts' text. The last thousand
+wrote. What it read is the scripts it ran, the files its command names
+(but those it wrote, as `app` in `gcc -o app main.c`), and the files named
+in quotes in those scripts' text. The last thousand
 runs are kept in the project's state folder. "Where did this file come
 from?" (`\` n W), on a figure, a CSV or any other file, opens a report.
 It names the run that last wrote the file, and says whether the file is
@@ -342,6 +343,12 @@ places it names as notes:
   `ERROR: [Synth 8-439] message [path:line]` and `CRITICAL WARNING` (as
   warnings), nextpnr's `ERROR:` and `Warning:` (an `(on line 3)` at that line
   of the `.pcf` its command named).
+- **Languages that write Verilog.** Veryl's diagrams (`Error:
+  undefined_identifier`, `╭─[a.veryl:16:22]`, its other labels and `help:`
+  notes) and its failed tests, scalac's and SpinalHDL's errors through sbt or
+  mill (SpinalHDL's at your own code's first line in the stack), and
+  Amaranth's Python tracebacks
+  ([Veryl, Amaranth and SpinalHDL](hdl.md#veryl-amaranth-and-spinalhdl)).
 - **Shader compilers.** glslang's `ERROR: a.frag:12: 'x' : message`, qsb's
   (glslang's, with no file: the one its command named), spirv-val's `error:
   line 12:` (its VUID the code, the instruction a note, the module its
@@ -1059,9 +1066,11 @@ names `${input:...}` or `${command:...}`, or a configuration of a
 debugger blit has not, says so on its row and is not run.
 
 They are not yours, so none runs before the folder is trusted: the first
-time one is run (or F5 debugs one), blit asks, showing what it runs, and
-remembers the answer for that folder (and those in it) on that machine,
-in its cache (`trusted-folders`). A folder's `.blit/tasks.json` and
+time one is run, debugged, profiled, or built before something that needs
+the build, blit asks. The box shows what it runs, and names what else
+trusting the folder lets run (its hooks, its `.gdbinit`). blit remembers
+the answer for that folder (and those in it) on that machine, in its cache
+(`trusted-folders`). A folder's `.blit/tasks.json` and
 `.blit/run.json` wait the same way until the folder is trusted (see
 Trusting a folder in plugins.md).
 

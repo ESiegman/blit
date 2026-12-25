@@ -1,0 +1,24 @@
+
+=== blit spec said
+
+****** SANY2 Version 2.1 created 24 February 2014
+
+Parsing file /p/wrong/Parse.tla
+***Parse Error***
+Was expecting "==== or more Module body"
+Encountered "1" at line 4, column 15 and token "=" 
+
+Residual stack trace follows:
+Module definition starting at line 1, column 1.
+
+
+Fatal errors while parsing TLA+ spec in file Parse.tla
+
+tla2sany.semantic.AbortException
+*** Abort messages: 1
+
+In module Parse
+
+Could not parse module Parse from file Parse.tla
+
+

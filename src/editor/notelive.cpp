@@ -6,6 +6,8 @@
 #include <cstring>
 
 #include "diagramlang.hpp"
+#include "noteprops.hpp"
+#include "noteoutput.hpp"
 #include "strutil.hpp"
 #include "utf8.hpp"
 
@@ -118,6 +120,7 @@ void LiveNote::set(std::string text, bool results) {
     for (size_t k = 0; k < lines_.size(); ++k)
         if (lines_[k].callout >= 0) inks_[k] = looks[static_cast<size_t>(lines_[k].callout)];
     read_refs();
+    mark_outputs();
     find_blocks();
     stamp(was);
 }
@@ -160,6 +163,20 @@ const MdRefs& LiveNote::refs_with(const char* source, const LiveLook& look) cons
     return refs_;
 }
 
+void LiveNote::mark_outputs() {
+    marked_.clear();
+    const std::string now = note_outputs_marked(text_);
+    if (now == text_) return;
+    size_t at = 0;
+    for (u32 k = 0; k < lines_.size() && at <= now.size(); ++k) {
+        const size_t nl = std::min(now.find('\n', at), now.size());
+        std::string_view s = std::string_view(now).substr(at, nl - at);
+        if (s.ends_with('\r')) s.remove_suffix(1);
+        if (s != text_of(k)) marked_.emplace_back(k, s);
+        at = nl + 1;
+    }
+}
+
 void LiveNote::find_blocks() {
     blocks_.clear();
     of_block_.assign(lines_.size(), 0);
@@ -175,8 +192,9 @@ void LiveNote::find_blocks() {
         }
         if (cut == kNone) cut = 0;
         b.indent = live_columns(text_of(first).substr(0, cut), 4).back();
+        const auto stale = std::ranges::lower_bound(marked_, static_cast<u32>(first), {}, &std::pair<u32, std::string>::first);
         for (size_t k = first; k < end; ++k) {
-            const std::string_view s = text_of(k);
+            const std::string_view s = k == first && stale != marked_.end() && stale->first == first ? std::string_view(stale->second) : text_of(k);
             b.text += s.substr(std::min(cut, s.size()));
             b.text += '\n';
         }
@@ -205,7 +223,11 @@ void LiveNote::find_blocks() {
             const std::string_view s = text_of(k);
             const std::string_view info = str_trim(s.substr(std::min(s.find_first_not_of("`~", std::min<size_t>(s.find_first_of("`~"), s.size())), s.size())));
             const std::string lang = str_lower(info.substr(0, info.find_first_of(" \t,{")));
-            if (closed && end > k + 2 && (diagram_fence(lang) || (results_ && lang == "result"))) make(k, end, false);
+            if (closed && end > k + 2 && (diagram_fence(lang) || lang == "output" || (results_ && (lang == "result" || lang == "query")))) {
+                make(k, end, false);
+                CellOutput of;
+                blocks_.back().said = cell_output(info, &of) && !of.markdown;
+            }
         } else if (l.kind == NoteLine::kText || l.kind == NoteLine::kHeading) {
             const std::string_view s = text_of(k);
             if (l.kind == NoteLine::kText && !l.item && k + 1 < lines_.size() && s.find('|') != kNone) {
@@ -354,6 +376,38 @@ const std::vector<MdSpan>& LiveNote::spans(u64 line, const LiveLook& look) const
     return read_;
 }
 
+// A property of the note: its name, which opens it as a field, then what
+// it is, a yes or no with a box before it. A line of a longer one: as it is written.
+bool LiveNote::property(std::string_view s, const LiveLook& look, std::vector<LiveRow>* rows) const {
+    const size_t colon = s.find(':');
+    if (colon == kNone || colon == 0 || s[0] == ' ' || s[0] == '\t' || s[0] == '#' || s[0] == '-') return false;
+    const std::vector<u32> col = live_columns(s, look.tab);
+    if (col.back() + 2 > look.width) return false;  // (it goes on in a second row)
+    LiveRow row;
+    const auto add = [&](size_t from, size_t to, u8 ink) -> LiveRun& {
+        LiveRun& r = row.runs.emplace_back();
+        r.text = s.substr(from, to - from), r.ink = ink;
+        for (size_t k = from; k < to; ++k) r.cols.push_back(col[k]);
+        return r;
+    };
+    add(0, colon, kMdMuted).link = "prop:";
+    const size_t from = std::min(s.find_first_not_of(" \t", colon + 1), s.size());
+    add(colon, from, kMdMuted);
+    if (from == s.size()) return rows->push_back(std::move(row)), true;
+    const NoteValue v = note_value(s.substr(from));
+    if (v.kind == NotePropType::kYesNo) {
+        LiveRun& box = row.runs.emplace_back();
+        box.text = v.num != 0 ? "\xE2\x8A\xA0" : "\xE2\x96\xA1", box.ink = v.num != 0 ? kMdAccent : kMdMuted;
+        box.cols.assign(box.text.size(), col[from]);
+        box.link = "prop-turn:";
+        LiveRun& space = row.runs.emplace_back();
+        space.text = " ", space.cols = {~0u};
+    }
+    add(from, s.size(), v.kind == NotePropType::kLink ? kMdLink : kMdText);
+    rows->push_back(std::move(row));
+    return true;
+}
+
 bool LiveNote::show(u64 n, const LiveLook& look, std::vector<LiveRow>* rows) const {
     rows->clear();
     if (n >= lines_.size() || of_block_[n]) return false;
@@ -367,6 +421,7 @@ bool LiveNote::show(u64 n, const LiveLook& look, std::vector<LiveRow>* rows) con
         case NoteLine::kRule:
         case NoteLine::kFence:
         case NoteLine::kFenceEnd: break;
+        case NoteLine::kFront: return property(s, look, rows);
         case NoteLine::kBlank:
             if (l.quote) break;
             return false;

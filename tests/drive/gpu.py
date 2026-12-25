@@ -135,8 +135,8 @@ def test_a_dump_opened(t):
     dump = open(os.path.join(t.here, "gpu", "rocgdb", "debug-agent-dump.txt")).read().replace("/tmp/blit-m20/", t.path("proj") + "/")
     t.write("proj/dump.txt", dump)
     t.init(INIT)
-    pick = "workdir:%s;frame;command:Open a GPU dump…;key:ctrl+U;text:%s;key:Return;frame" % (t.path("proj"), t.path("proj/dump.txt"))
-    got = t.once(pick + ";docdump:6")
+    pick = "workdir:%s;frame;command:Open a GPU dump…;key:ctrl+U;text:%s;key:Return;settle;frame" % (t.path("proj"), t.path("proj/dump.txt"))
+    got = [l for l in t.once(pick + ";docdump:6") if not l.startswith("blit: ")]
     t.check("the tab named for its file", got[0], "GPU dump: dump.txt")
     t.check("a heading, then the waves grouped by kernel, why and where, then each wave's block", got[1:8], [
         "> |2 waves in dump.txt (rocr-debug-agent) \u00b7 Enter: a group's place, a wave's registers",
@@ -492,6 +492,32 @@ def test_a_kernel_tuning_sweep(t):
              ["256", "void tile<256>(float*)", "0.2560", "128", "256", "4 waves/SIMD (VGPRs)", "0"]])
 
 
+def test_a_memory_access_worked_out(t):
+    # "Work out a GPU memory access\u2026": the access at the cursor, its array's
+    # type and memory, the names in its index followed; what it costs, and
+    # what the code does not say asked for.
+    code = ("#define N 32\n"
+            "__global__ void transpose(const float* in, float* out, int pitch) {\n"
+            "    __shared__ float tile[N][N];\n"
+            "    const int row = threadIdx.y, col = threadIdx.x;\n"
+            "    tile[row][col] = in[row * pitch + col];\n"
+            "    __syncthreads();\n"
+            "    out[row * N + col] = tile[col][row];\n"
+            "}\n")
+    t.write("proj/transpose.cu", code)
+    ask = "workdir:%s;frame;command:Go to line\u2026;findwait;text:%%d:%%d;key:Return;frame;command:Work out a GPU memory access\u2026;frame;" % t.path("proj")
+    # (Read down its columns; a row's 32 threads are a warp's.)
+    out = t.once(ask % (7, 32) + "key:End;text: block=32,32;key:Return;frame;tabsdump;docdump:60", t.path("proj/transpose.cu"))
+    page = "\n".join(out)
+    t.check("the access, from the code", "Shared memory \u00b7 float[x * 32 + y] \u00b7 read \u00b7 NVIDIA" in page or page, True)
+    t.check("its conflicts", "Bank conflicts: 992 passes more than the 32 needed in the block's 32 warps, 31 in each." in page or page, True)
+    t.check("what would cost less", "one element of padding after every 32 (i + i / 32): no conflicts" in page or page, True)
+    # What the code does not say is asked for.
+    out = t.once(ask % (5, 26) + "key:Return;frame;finddump;key:End;key:Backspace;text:1024;key:Return;frame;docdump:60", t.path("proj/transpose.cu"))
+    t.check("a name with no value: asked for again", any("read pitch=?]" in l for l in out) or out, True)
+    t.check("then worked out: a row is a warp's, lines whole", any("Global memory \u00b7 float[y * pitch + x] \u00b7 read \u00b7 NVIDIA" in l for l in out) or out, True)
+
+
 def test_two_arrays_compared(t):
     # A result against a reference (.npy and .csv), with numpy's tolerance:
     # how many differ, the largest and where, the worst listed; for two
@@ -515,7 +541,7 @@ def test_two_arrays_compared(t):
     t.write("proj/cpu.txt", "\n".join(str(v) for v in ref) + "\n")
     t.write("proj/cpu.csv", "\n".join(",".join(str(v) for v in ref[r * 4:r * 4 + 4]) for r in range(3)) + "\n")
     t.init(INIT)
-    ask = "workdir:%s;command:Compare two arrays…;key:ctrl+U;text:%s;key:Return;key:ctrl+U;text:%s;key:Return;key:ctrl+U;key:Return;frame;"
+    ask = "workdir:%s;command:Compare two arrays…;key:ctrl+U;text:%s;key:Return;key:ctrl+U;text:%s;key:Return;key:ctrl+U;key:Return;settle;frame;"
     out = t.once(ask % (p, t.path("proj/gpu.npy"), t.path("proj/cpu.txt")) + "vim:gg;docdump:60")
     text = "\n".join(out)
     t.check("said: one of twelve differs", "1 of 12 values differ" in text, True)

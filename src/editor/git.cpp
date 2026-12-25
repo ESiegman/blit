@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <climits>
 #include <condition_variable>
@@ -609,7 +610,14 @@ std::vector<u64> line_hashes(std::span<const Piece> pieces) {
     return out;
 }
 
-std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted) {
+namespace {
+
+// The runs of lines a formatter changes in `now`, as edits of it: a line for
+// a line each its own, where `line` takes it; a run of another length whole,
+// where `run` takes the lines [a, b) it stands for (of lines only put in: those
+// either side).
+std::vector<LineEdit> formatted_line_edits(std::string_view now, std::string_view formatted, const std::function<bool(u32 line)>& line,
+                                           const std::function<bool(u32 a, u32 b)>& run) {
     // Where each line starts (and, last, where the text ends).
     auto starts = [](std::string_view t) {
         std::vector<u64> at = {0};
@@ -621,11 +629,6 @@ std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view
     };
     const std::vector<u64> nh = line_hashes(now), fh = line_hashes(formatted);
     const std::vector<u64> ns = starts(now), fs = starts(formatted);
-    // The lines of `now` changed since `base` (a run taken away: the lines either side of where it was).
-    std::vector<std::pair<u32, u32>> changed;
-    for (const GitHunk& h : diff_lines(line_hashes(base), nh))
-        changed.emplace_back(h.count ? h.line : (h.line ? h.line - 1 : 0), h.line + std::max<u32>(h.count, 1));
-    auto touches = [&](u32 a, u32 b) { return std::ranges::any_of(changed, [&](const std::pair<u32, u32>& c) { return a < c.second && c.first < b; }); };
     // Lines [o0, o1) of `now` given lines [f0, f1) of the formatted text.
     std::vector<LineEdit> out;
     auto edit = [&](u32 o0, u32 o1, u32 f0, u32 f1) {
@@ -636,14 +639,29 @@ std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view
     for (const GitHunk& f : diff_lines(nh, fh)) {
         if (f.removed == f.count) {  // (a line for a line, as reindenting makes: each its own, taken where it was changed)
             for (u32 k = 0; k < f.count; ++k)
-                if (touches(f.old_line + k, f.old_line + k + 1)) edit(f.old_line + k, f.old_line + k + 1, f.line + k, f.line + k + 1);
+                if (line(f.old_line + k)) edit(f.old_line + k, f.old_line + k + 1, f.line + k, f.line + k + 1);
             continue;
         }
         // (Else all of it or none: in `now`'s lines, those it replaces; lines put in, the lines either side.)
         const u32 a = f.removed ? f.old_line : (f.old_line ? f.old_line - 1 : 0), b = f.old_line + std::max<u32>(f.removed, 1);
-        if (touches(a, b)) edit(f.old_line, f.old_line + f.removed, f.line, f.line + f.count);
+        if (run(a, b)) edit(f.old_line, f.old_line + f.removed, f.line, f.line + f.count);
     }
     return out;
+}
+
+}  // namespace
+
+std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted) {
+    // The lines of `now` changed since `base` (a run taken away: the lines either side of where it was).
+    std::vector<std::pair<u32, u32>> changed;
+    for (const GitHunk& h : diff_lines(line_hashes(base), line_hashes(now)))
+        changed.emplace_back(h.count ? h.line : (h.line ? h.line - 1 : 0), h.line + std::max<u32>(h.count, 1));
+    const auto touches = [&](u32 a, u32 b) { return std::ranges::any_of(changed, [&](const std::pair<u32, u32>& c) { return a < c.second && c.first < b; }); };
+    return formatted_line_edits(now, formatted, [&](u32 l) { return touches(l, l + 1); }, [&](u32 a, u32 b) { return touches(a, b); });
+}
+
+std::vector<LineEdit> line_edits_within(std::string_view now, std::string_view formatted, u32 first, u32 last) {
+    return formatted_line_edits(now, formatted, [&](u32 l) { return l >= first && l <= last; }, [&](u32 a, u32 b) { return a >= first && b <= last + 1; });
 }
 
 std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> now) {
@@ -729,6 +747,16 @@ std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> 
     }
     if (open) emit(a0, a1, b0, b1);
     return out;
+}
+
+i64 line_now(std::span<const GitHunk> changes, u64 line) {
+    i64 shift = 0;
+    for (const GitHunk& h : changes) {
+        if (line < h.old_line) break;
+        if (line < static_cast<u64>(h.old_line) + h.removed) return -1;
+        shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
+    }
+    return static_cast<i64>(line) + shift;
 }
 
 // ---------------------------------------------------------------- diffs, read and laid out
@@ -1271,9 +1299,25 @@ void merge_view(const GitMerge& m, u32 cols, u32 tab_width, GitMergeView* out, b
             s.append(n < w ? w - n : 0, ' ');
         }
     };
-    auto title = [&](const char* t, bool pad) { cell(t, 3, pad); };
-    if (base) title("Common ancestor", true), mark(4), s += " │ ";
-    title("Theirs", true), mark(4), s += " │ ", title("Result", true), mark(4), s += " │ ", title("Yours", false);
+    // (With what the side is, where that is known, as much of it as there is room for.)
+    auto title = [&](std::string t, const std::string& is, bool pad) {
+        if (!is.empty()) t += ": " + is;
+        if (width(t) > w) {
+            u32 n = 0;
+            size_t end = 0;
+            const u8* p = reinterpret_cast<const u8*>(t.data());
+            while (end < t.size()) {
+                const Decoded d = decode_utf8(p + end, t.size() - end);
+                if (n + cp_width(d.cp) >= w) break;
+                n += cp_width(d.cp);
+                end += d.len;
+            }
+            t = t.substr(0, end) + "\xE2\x80\xA6";
+        }
+        cell(t, 3, pad);
+    };
+    if (base) title("Common ancestor", {}, true), mark(4), s += " │ ";
+    title("Theirs", m.theirs_is, true), mark(4), s += " │ ", title("Result", {}, true), mark(4), s += " │ ", title("Yours", m.yours_is, false);
     s += '\n';
     out->chunk_of_row.push_back(~0u);
     using C = GitMerge::Chunk;
@@ -1608,10 +1652,10 @@ bool git_held_back(const std::string& root) {
     return held && !root.empty() && held(root);
 }
 
-std::vector<std::string> git_guard_words(std::string_view config_z) {
+std::vector<GitSetting> git_guard_settings(std::string_view config_z) {
     // Always: fsmonitor and hooks off, and no ext:: transport (a URL that
     // runs a command).
-    std::vector<std::string> out = {"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never"};
+    std::vector<GitSetting> out = {{"core.fsmonitor", "false"}, {"core.hooksPath", "/dev/null"}, {"protocol.ext.allow", "never"}};
     std::vector<std::string> own;                              // (the folder's settings that run a program, each once, in order)
     std::unordered_map<std::string, std::vector<std::string>> users;  // (the user's own values of them)
     std::vector<std::pair<std::string, std::pair<std::string, std::string>>> entries;
@@ -1637,20 +1681,32 @@ std::vector<std::string> git_guard_words(std::string_view config_z) {
         }
     }
     for (const std::string& key : own) {
-        // (A key `-c` cannot carry, a subsection with a '=' in it: passed
-        // over. Only credential URLs could have one.)
-        if (key.find('=') != std::string::npos) continue;
         std::string none;
         runs_a_program(key, &none);
         const auto u = users.find(key);
         const bool listed = key.starts_with("credential.");  // (a list: emptied, then the user's own again)
         if (listed) {
-            out.insert(out.end(), {"-c", key + "="});
+            out.push_back({key, {}});
             if (u != users.end())
-                for (const std::string& v : u->second) out.insert(out.end(), {"-c", key + "=" + v});
+                for (const std::string& v : u->second) out.push_back({key, v});
         } else {
-            out.insert(out.end(), {"-c", key + "=" + (u != users.end() ? u->second.back() : none)});
+            out.push_back({key, u != users.end() ? u->second.back() : none});
         }
+    }
+    return out;
+}
+
+std::vector<std::string> git_guard_words(std::span<const GitSetting> settings, std::vector<std::string>* env) {
+    std::vector<std::string> out;
+    size_t n = 0;
+    for (const GitSetting& s : settings) {
+        if (s.key.find('=') == std::string::npos) {
+            out.insert(out.end(), {"-c", s.key + "=" + s.value});
+            continue;
+        }
+        const std::string var = "BLIT_GUARD_" + std::to_string(n++);
+        out.push_back("--config-env=" + s.key + "=" + var);
+        if (env) env->push_back(var + "=" + s.value);
     }
     return out;
 }
@@ -1729,11 +1785,11 @@ void pump(int in, int out, int err, std::string_view input, Ran& r) {
     if (err_open) close(err);
 }
 
-std::vector<std::string> guard_words_for(const std::string& program, const std::string& root);
+std::vector<GitSetting> guard_settings_for(const std::string& program, const std::string& root);
 
 // The words of every git blit runs, here or on another machine: the
 // program, the options all of them get, in a folder not trusted what keeps
-// its own settings from running anything (guard: guard_words_for), the
+// its own settings from running anything (guard: git_guard_words), the
 // repository (-C), then its own arguments. (One place for what every git
 // is given.)
 std::vector<std::string> git_words(const std::string& program, const std::string& root, const std::vector<std::string>& args, std::vector<std::string> guard = {}) {
@@ -1840,6 +1896,8 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
             std::string_view input, bool guarded = true, const std::vector<std::string>& more = {}) {
     std::vector<std::string> env = git_env();
     env.insert(env.end(), more.begin(), more.end());
+    std::vector<std::string> guard;
+    if (guarded && !root.empty()) guard = git_guard_words(guard_settings_for(is_remote(root) ? "git" : program, root), &env);
     if (is_remote(root)) {
         std::string there;
         const std::shared_ptr<Remote> conn = remote_for(root, &there, kRemoteWaitMs);
@@ -1848,9 +1906,24 @@ Ran run_git(Child& child, const std::string& program, const std::string& root, c
             r.err = remote_error(root);
             return r;
         }
-        return run_words_remote(child, conn, root, there, git_words("git", there, args, guarded ? guard_words_for("git", root) : std::vector<std::string>{}), env, input);
+        return run_words_remote(child, conn, root, there, git_words("git", there, args, std::move(guard)), env, input);
     }
-    return run_words(child, git_words(program, root, args, guarded && !root.empty() ? guard_words_for(program, root) : std::vector<std::string>{}), {}, env, input);
+    return run_words(child, git_words(program, root, args, std::move(guard)), {}, env, input);
+}
+
+// Those settings as git's environment (GIT_CONFIG_COUNT, git 2.31 and
+// later), for the git a program runs; numbered from `first`, after settings
+// it is given so already.
+std::vector<std::string> guard_env(std::span<const GitSetting> guard, size_t first = 0) {
+    std::vector<std::string> env;
+    size_t n = first;
+    for (const GitSetting& s : guard) {
+        env.push_back("GIT_CONFIG_KEY_" + std::to_string(n) + "=" + s.key);
+        env.push_back("GIT_CONFIG_VALUE_" + std::to_string(n) + "=" + s.value);
+        ++n;
+    }
+    if (n > first) env.push_back("GIT_CONFIG_COUNT=" + std::to_string(n));
+    return env;
 }
 
 // Runs jj (jj.hpp) in the repository `root` and waits for it, likewise. The
@@ -1864,16 +1937,8 @@ Ran run_jj(Child& child, const std::string& program, const std::string& root, co
     env.insert(env.end(), {"JJ_EDITOR=true", "PAGER=cat"});
     if (held_back) {
         const std::string git = is_remote(root) ? std::string() : Lsp::find_program("git");
-        const std::vector<std::string> guard = git.empty() ? git_guard_words({}) : guard_words_for(git, gitdir.empty() ? root : gitdir);
-        size_t n = 0;
-        for (size_t i = 0; i + 1 < guard.size(); i += 2) {
-            const size_t eq = guard[i + 1].find('=');
-            if (eq == std::string::npos) continue;
-            env.push_back("GIT_CONFIG_KEY_" + std::to_string(n) + "=" + guard[i + 1].substr(0, eq));
-            env.push_back("GIT_CONFIG_VALUE_" + std::to_string(n) + "=" + guard[i + 1].substr(eq + 1));
-            ++n;
-        }
-        env.push_back("GIT_CONFIG_COUNT=" + std::to_string(n));
+        const std::vector<GitSetting> guard = git.empty() ? git_guard_settings({}) : guard_settings_for(git, gitdir.empty() ? root : gitdir);
+        for (std::string& v : guard_env(guard)) env.push_back(std::move(v));
     }
     if (is_remote(root)) {
         std::string there;
@@ -1892,12 +1957,12 @@ Ran run_jj(Child& child, const std::string& program, const std::string& root, co
 // asked of git 2.26 and later's --show-scope, else (an older git) of the
 // repository's own file alone, its entries taken as the folder's. Kept a
 // little while, and for a folder here until its .git or .git/config changes.
-std::vector<std::string> guard_words_for(const std::string& program, const std::string& root) {
+std::vector<GitSetting> guard_settings_for(const std::string& program, const std::string& root) {
     if (!git_held_back(root)) return {};
     struct Kept {
         std::chrono::steady_clock::time_point at;
         std::string stamp;
-        std::vector<std::string> words;
+        std::vector<GitSetting> settings;
     };
     static std::mutex mu;
     static std::unordered_map<std::string, Kept> kept;
@@ -1910,7 +1975,7 @@ std::vector<std::string> guard_words_for(const std::string& program, const std::
     const auto now = std::chrono::steady_clock::now();
     {
         std::lock_guard l(mu);
-        if (const auto it = kept.find(root); it != kept.end() && it->second.stamp == stamp && now - it->second.at < std::chrono::seconds(30)) return it->second.words;
+        if (const auto it = kept.find(root); it != kept.end() && it->second.stamp == stamp && now - it->second.at < std::chrono::seconds(30)) return it->second.settings;
     }
     Child child;
     Ran r = run_git(child, program, root, {"config", "--list", "--show-scope", "-z"}, {}, false);
@@ -1925,11 +1990,11 @@ std::vector<std::string> guard_words_for(const std::string& program, const std::
             at = z + 1;
         }
     }
-    std::vector<std::string> words = git_guard_words(listed);
+    std::vector<GitSetting> settings = git_guard_settings(listed);
     std::lock_guard l(mu);
     if (kept.size() > 64) kept.clear();
-    kept[root] = {now, stamp, words};
-    return words;
+    kept[root] = {now, stamp, settings};
+    return settings;
 }
 
 // The log a status lists: how many commits at first (History asks for more
@@ -2062,29 +2127,87 @@ GitRan git_ran(const std::string& root, const std::vector<std::string>& args, st
 #endif
 }
 
+namespace {
+
+// What keeps a folder's own settings from running anything (none where it is trusted).
+std::vector<GitSetting> guard_of(const std::string& program, const std::string& root) {
+#if !defined(_WIN32)
+    if (!git_held_back(root)) return {};
+    if (is_remote(root)) return git_guard_settings({});
+    const std::string git = program.find('/') != std::string::npos ? program : Lsp::find_program(program.empty() ? "git" : program);
+    return git.empty() ? git_guard_settings({}) : guard_settings_for(git, root);
+#else
+    return (void)program, (void)root, std::vector<GitSetting>{};
+#endif
+}
+
+}  // namespace
+
 std::string git_guard_sh(const std::string& root) {
-    const std::vector<std::string> guard = git_guard("git", root);
-    const auto word = [](std::string_view w) { return sh_quote(w); };
     std::string env;
     int n = 0;
-    for (size_t i = 0; i + 1 < guard.size(); i += 2, ++n) {
-        const std::string& kv = guard[i + 1];
-        const size_t eq = kv.find('=');
-        env += " GIT_CONFIG_KEY_" + std::to_string(n) + "=" + word(kv.substr(0, eq)) + " GIT_CONFIG_VALUE_" + std::to_string(n) + "=" +
-               word(eq == std::string::npos ? std::string_view() : std::string_view(kv).substr(eq + 1));
+    for (const GitSetting& s : guard_of("git", root)) {
+        env += " GIT_CONFIG_KEY_" + std::to_string(n) + "=" + sh_quote(s.key) + " GIT_CONFIG_VALUE_" + std::to_string(n) + "=" + sh_quote(s.value);
+        ++n;
     }
     return n ? "export GIT_CONFIG_COUNT=" + std::to_string(n) + env + "; " : std::string();
 }
 
-std::vector<std::string> git_guard(const std::string& program, const std::string& root) {
+std::vector<std::string> git_guard(const std::string& program, const std::string& root) { return git_guard_words(guard_of(program, root)); }
+
+std::string path_in_repo(const std::string& root, std::string full) {
+    char real[PATH_MAX];
+    if (!is_remote(full) && ::realpath(full.c_str(), real)) full = real;
+    if (root.empty() || !full.starts_with(root + "/")) return {};
+    return full.substr(root.size() + 1);
+}
+
+bool merge_file_read(const std::string& path, std::string* text, std::string* why) {
+    text->clear();
+    return !path.starts_with("/dev/") && fs_kind(path) != 0 ? fs_read_whole(path, text, why, 256u << 20, {}) : true;
+}
+
+std::string git_pathspec(const std::string& path) {
+    return path.starts_with(':') || path.find_first_of("*?[\\") != std::string::npos ? ":(literal)" + path : path;
+}
+
+std::string git_folder(const std::vector<std::string>& argv, const std::string& folder) {
+    std::string at = folder;
+    for (size_t i = 1; i + 1 < argv.size() && argv[i].starts_with('-'); ++i) {
+        if (argv[i] == "-C") {
+            const std::string& to = argv[++i];
+            if (to.empty()) continue;
+            std::string host, there;
+            if (!split_remote(at, &host, &there)) there = at;
+            there = to[0] == '/' ? to : there + "/" + to;
+            at = (host.empty() ? std::string() : remote_prefix(host)) + there;
+        } else if (argv[i] == "-c" || argv[i] == "--git-dir" || argv[i] == "--work-tree" || argv[i] == "--namespace" || argv[i] == "--config-env") {
+            ++i;  // (its value)
+        }
+    }
+    return at;
+}
+
+void git_guard_program(std::vector<std::string>* argv, std::vector<std::string>* env, const std::string& folder) {
 #if !defined(_WIN32)
-    if (!git_held_back(root)) return {};
-    if (is_remote(root)) return git_guard_words({});
-    const std::string git = program.find('/') != std::string::npos ? program : Lsp::find_program(program.empty() ? "git" : program);
-    return git.empty() ? git_guard_words({}) : guard_words_for(git, root);
+    if (argv->empty()) return;
+    if (const std::string& program = argv->front(); program == "git" || program.ends_with("/git")) {
+        const std::vector<std::string> guard = git_guard_words(guard_of(program, git_folder(*argv, folder)), env);
+        argv->insert(argv->begin() + 1, guard.begin(), guard.end());
+        return;
+    }
+    // (Not git itself: whatever git it runs, by git's environment, after
+    // what settings the caller gave so.)
+    size_t first = 0;
+    constexpr std::string_view kCount = "GIT_CONFIG_COUNT=";
+    for (const std::string& v : *env)
+        if (v.starts_with(kCount)) std::from_chars(v.data() + kCount.size(), v.data() + v.size(), first);
+    const std::vector<std::string> more = guard_env(guard_of("git", folder), first);
+    if (more.empty()) return;
+    std::erase_if(*env, [&](const std::string& v) { return v.starts_with(kCount); });
+    env->insert(env->end(), more.begin(), more.end());
 #else
-    (void)program, (void)root;
-    return {};
+    (void)argv, (void)env, (void)folder;
 #endif
 }
 
@@ -2092,7 +2215,7 @@ struct Git::Worker {
     struct Job {
         u32 kind = 0;
         std::vector<std::string> args;
-        std::string label, input, path;
+        std::string label, input, path;             // (input: kStage, the document's text)
         u64 doc = 0, revision = 0;
         u64 generation = 0;  // (kHunks, kBlame: the snapshot's the pieces are)
         std::vector<Piece> pieces;
@@ -2103,6 +2226,9 @@ struct Git::Worker {
         u8 encoding = 0;  // kHunks, kBlame, kStage: the encoding the document's file is in (encoding.hpp; its text is UTF-8)
         GitSteps steps;   // kSteps (stage: they change the repository)
         u32 how = 0;      // kStatus, kIndex: what else is read (Git::kRefreshIgnored, kRefreshAll)
+        // The repository a command was asked of: the one the last status said
+        // (`root`), or before there is one, that of the folder opened (`dir`).
+        std::string root, dir;
     };
     // (kStage: staging lines of a document is an action, but its own job.
     // kIndex: the index's record of the files' sizes and times brought up
@@ -2159,6 +2285,7 @@ struct Git::Worker {
     std::string log_text;  // and what they are searched for (empty: none)
     u32 log_most = kLogFirst;  // how many (more as History is scrolled to its end)
     std::string found_program, found_root, found_gitdir;  // the repository the reading thread found
+    std::string told_root;  // the one the last status given out is of ("": none yet), which is what the user sees
     std::shared_ptr<const Jujutsu> found_jj;
     // Held while an action changes a Jujutsu repository, and while a status
     // has jj take the files into the change: of two at once each would
@@ -2568,19 +2695,22 @@ struct Git::Worker {
                 const std::string rev = of.empty() ? std::string("HEAD") : of;
                 std::vector<std::vector<std::string>> asks = {{"log", "-n", most_s, "-i", "--fixed-strings", "--grep=" + find, kLogFormat, rev, "--"},
                                                               {"log", "-n", most_s, "-i", "--fixed-strings", "--author=" + find, kLogFormat, rev, "--"}};
-                if (exists(L.root + "/" + find)) asks.push_back({"log", "-n", most_s, kLogFormat, rev, "--", find});
+                if (exists(L.root + "/" + find)) asks.push_back({"log", "-n", most_s, kLogFormat, rev, "--", git_pathspec(find)});
                 std::vector<GitCommit> every;
+                bool cut = false;  // (one that gave as many as it was asked for may have more, whatever the others gave)
                 log.code = 1;
                 for (const std::vector<std::string>& a : asks) {
                     const Ran r = run_git(log_child, L.program, L.root, a, {});
                     if (r.code != 0) continue;
                     log.code = 0;
-                    for (GitCommit& c : parse_log(r.out))
+                    std::vector<GitCommit> some = parse_log(r.out);
+                    cut |= some.size() >= most;
+                    for (GitCommit& c : some)
                         if (std::ranges::none_of(every, [&](const GitCommit& x) { return x.full == c.full; })) every.push_back(std::move(c));
                 }
                 std::ranges::stable_sort(every, [](const GitCommit& x, const GitCommit& y) { return x.time > y.time; });
-                more = every.size() > most;
-                if (more) every.resize(most);
+                more = cut || every.size() > most;
+                if (every.size() > most) every.resize(most);
                 found = std::move(every);
             } else {
                 // (--date-order: no commit is listed below its parents, as
@@ -2740,6 +2870,37 @@ struct Git::Worker {
         if (encoding_decode(text, static_cast<Encoding>(encoding), &utf8)) text = std::move(utf8);
     }
 
+    // Which commits a merge's sides are, where a rebase has stopped at it.
+    // Git's "ours" is then what the branch is rebased onto, and "theirs"
+    // your own commit being made again: the other way around from a merge,
+    // so the columns say so.
+    void rebase_sides(Lane& L, const std::string& top, GitMerge& m) {
+        std::string at_dir = L.gitdir;
+        if (!top.empty() && top != L.root) {  // (a submodule's, or a repository's nested in this one)
+            at_dir = trimmed(git(L, {"rev-parse", "--absolute-git-dir"}, {}, false, top).out);
+            if (std::string host, there; split_remote(top, &host, &there)) at_dir = remote_path(host, at_dir);
+        }
+        // (rebase-apply is git am's folder too, which has no head-name in it.)
+        std::string branch, onto;
+        for (const char* kind : {"/rebase-merge", "/rebase-apply"})
+            if (branch.empty() && read_small(at_dir + kind + "/head-name", &branch)) (void)read_small(at_dir + kind + "/onto", &onto);
+        branch = trimmed(branch), onto = trimmed(onto);
+        if (branch.empty()) return;
+        std::string name;  // (the branch rebased onto: one here before a server's; else its commit)
+        if (!onto.empty()) {
+            const std::string refs = git(L, {"for-each-ref", "--points-at=" + onto, "--format=%(refname:lstrip=2)", "refs/heads", "refs/remotes"}, {}, false, top).out;
+            for (size_t at = 0; at < refs.size() && name.empty();) {
+                const size_t nl = std::min(refs.find('\n', at), refs.size());
+                if (const std::string ref = refs.substr(at, nl - at); !ref.ends_with("/HEAD") && "refs/heads/" + ref != branch) name = ref;
+                at = nl + 1;
+            }
+            if (name.empty()) name = onto.substr(0, 10);
+        }
+        const Ran mine = git(L, {"log", "-1", "--format=%h %s", "REBASE_HEAD", "--"}, {}, false, top);
+        m.yours_is = name.empty() ? std::string("what you rebase onto") : name + ", which you rebase onto";
+        m.theirs_is = "your commit" + (mine.code == 0 && !trimmed(mine.out).empty() ? " " + trimmed(mine.out) : std::string());
+    }
+
     // Lines of a document staged, or put back as they were committed.
     void stage_job(Lane& L, Job& job, Result& res) {
         res.kind = kAction;
@@ -2752,10 +2913,8 @@ struct Git::Worker {
             res.text = "Jujutsu stages nothing: the change being worked on has every edit as it is saved";
             return;
         }
-        if (!reading(L, job.doc)) return;
-        const std::string now = joined(job.pieces);
-        done_reading(L);
-        const Ran ls = git(L, {"ls-files", "-s", "--", rel}, {}, false, top);
+        const std::string& now = job.input;
+        const Ran ls = git(L, {"ls-files", "-s", "--", git_pathspec(rel)}, {}, false, top);
         std::string mode = "100644";
         if (ls.code == 0 && !ls.out.empty()) {
             mode = ls.out.substr(0, ls.out.find(' '));
@@ -2949,7 +3108,7 @@ struct Git::Worker {
                     res.text = "not in a git repository";
                     break;
                 }
-                const Ran r = git(L, job.args);
+                const Ran r = git(L, job.args, {}, goes_out(job.args));  // (one that waits on a server: cancel() stops it)
                 res.ok = r.code == 0;
                 res.text = res.ok ? r.out : trimmed(r.err);
                 break;
@@ -2964,6 +3123,9 @@ struct Git::Worker {
                 if (in_jj(L, top)) {
                     if (!jj_conflict(jj_for(L, 0), rel, L.jj->repo.crlf, &base, &yours, &theirs, &res.text)) break;
                     if (let_go(L)) return false;
+                    std::string file;
+                    if (!merge_file_read(job.path, &file, &res.text)) break;
+                    res.base = std::make_shared<const std::string>(std::move(file));
                     res.merge = std::make_shared<GitMerge>(merge3(base, yours, theirs));
                     res.ok = true;
                     break;
@@ -2972,7 +3134,7 @@ struct Git::Worker {
                 // (The file as it is: edited since git wrote its markers, what was
                 // done there is kept; and markers git has no conflict for are read alone.)
                 std::string file;
-                fs_read(job.path, &file, 64u << 20);
+                if (!merge_file_read(job.path, &file, &res.text)) break;
                 if (!has_yours && !has_theirs) {
                     auto alone = std::make_shared<GitMerge>(read_conflicts(file));
                     if (!alone->open()) {
@@ -2980,6 +3142,7 @@ struct Git::Worker {
                         break;
                     }
                     res.merge = std::move(alone);
+                    res.base = std::make_shared<const std::string>(std::move(file));
                     res.text = "markers";
                     res.ok = true;
                     break;
@@ -2987,6 +3150,9 @@ struct Git::Worker {
                 blob(L, 0, ":1:" + rel, &base, top);  // (none where both sides added it)
                 if (let_go(L)) return false;
                 res.merge = std::make_shared<GitMerge>(merge_with_file(base, yours, theirs, file));
+                if (merge_leaves_out(*res.merge, yours, theirs, file)) res.text = "afresh";
+                rebase_sides(L, top, *res.merge);
+                res.base = std::make_shared<const std::string>(std::move(file));
                 res.ok = true;
                 break;
             }
@@ -3031,7 +3197,6 @@ struct Git::Worker {
             }
             case kStage: {
                 stage_job(L, job, res);
-                if (let_go(L)) return false;
                 stale = true;
                 out.push_back(std::move(res));
                 return true;
@@ -3042,10 +3207,27 @@ struct Git::Worker {
         return false;
     }
 
+    // Whether a job is a command whose words say nothing of the repository
+    // they are for: one asked of the repository that was, and done in the one
+    // that is, would act on what has the same names there.
+    static bool names_no_file(const Job& job) { return job.kind == kAction || job.kind == kStage || job.kind == kSteps || job.kind == kText; }
+
+    // What is said of a job the repository was changed under.
+    static Result not_there(const Job& job) {
+        Result res;
+        res.kind = job.kind == kAction || job.kind == kStage ? kAction : kText;
+        res.doc = job.doc;
+        res.label = job.label;
+        res.elsewhere = true;
+        res.text = "not run: another repository was opened before its turn came";
+        return res;
+    }
+
     // The first of a lane's jobs, done. (Posted, not superseding, for each
     // job pushed, and again after a while for an action that waits.)
     void pump(Lane& L) {
         const bool reader = &L == &reads;
+        bool elsewhere = false;  // (the folder worked in changed since the job was asked for, to another repository)
         Job job;
         {
             std::unique_lock lock(mu);
@@ -3061,8 +3243,8 @@ struct Git::Worker {
             L.jobs.pop_front();
             L.working = true;
             L.dropped = false;
-            if (job.kind == kHunks || job.kind == kBlame || job.kind == kStage) L.working_doc = job.doc;
-            if (job.kind == kAction || job.kind == kStage || (job.kind == kSteps && job.stage)) L.busy = job.label;
+            if (job.kind == kHunks || job.kind == kBlame) L.working_doc = job.doc;
+            if (job.kind == kAction || job.kind == kStage || (job.kind == kSteps && job.stage) || (job.kind == kText && goes_out(job.args))) L.busy = job.label;
             if (reader) {
                 // (A status asked for where no repository was found, or
                 // whose .git has gone: looked for again, as a git init or
@@ -3088,6 +3270,7 @@ struct Git::Worker {
             L.root = found_root;
             L.gitdir = found_gitdir;
             L.jj = found_jj;
+            elsewhere = !L.root.empty() && names_no_file(job) && (job.root.empty() ? job.dir != dir : job.root != L.root);
         }
         if (reader && stale.exchange(false)) {  // (an action changed what is committed or staged, or the submodules)
             bases.clear();
@@ -3095,7 +3278,8 @@ struct Git::Worker {
             subs_kept = Kept{};
         }
         std::vector<Result> results;
-        const bool then_status = work(L, job, results);
+        const bool then_status = !elsewhere && work(L, job, results);
+        if (elsewhere) results.push_back(not_there(job));
         {
             std::lock_guard lock(mu);
             for (Result& r : results) done.push_back(std::move(r));
@@ -3153,6 +3337,8 @@ struct Git::Worker {
         Lane& L = act ? acts : reads;
         {
             std::lock_guard lock(mu);
+            job.root = told_root;
+            job.dir = dir;
             // One status is as good as two (it reads what both asked for),
             // and only the latest look at a document matters.
             for (Job& queued : L.jobs) {
@@ -3311,12 +3497,14 @@ void Git::view(u64 doc, std::vector<std::string> args, std::shared_ptr<const std
     w_->push(std::move(job));
 }
 
-void Git::stage(u64 doc, const std::string& path, std::vector<Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding) {
+void Git::stage(u64 doc, const std::string& path, std::span<const Piece> pieces, u32 line0, u32 line1, bool stage, std::string label, u8 encoding) {
     Worker::Job job;
     job.kind = Worker::kStage;
     job.doc = doc;
     job.path = path;
-    job.pieces = std::move(pieces);
+    // (Its own copy of the text: the file may be read again, or its tab
+    // closed, before the lane of actions comes to it.)
+    job.input = joined(pieces);
     job.line0 = line0;
     job.line1 = line1;
     job.stage = stage;
@@ -3360,7 +3548,7 @@ void Git::forget(u64 doc) {
     bool waits = false;
     for (Worker::Lane* L : {&w_->reads, &w_->acts}) {
         std::erase_if(L->jobs, [doc](const Worker::Job& j) {
-            return (j.kind == kHunks || j.kind == kBlame || j.kind == kView || j.kind == Worker::kStage) && j.doc == doc;
+            return (j.kind == kHunks || j.kind == kBlame || j.kind == kView) && j.doc == doc;
         });
         if (L->working_doc != doc) continue;
         // The job under way for it: its git is stopped rather than waited for
@@ -3388,6 +3576,8 @@ bool Git::idle() const {
 
 std::vector<Git::Result> Git::poll() {
     std::lock_guard lock(w_->mu);
+    for (const Result& r : w_->done)
+        if (r.kind == kStatus && r.ok) w_->told_root = r.status.root;
     return std::exchange(w_->done, {});
 }
 

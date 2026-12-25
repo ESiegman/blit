@@ -81,6 +81,24 @@ def test_where_a_file_came_from(t):
     t.check("a file no run wrote", out[-1] if out else "", "blit: No run kept wrote data.csv (runs of tasks and scripts from blit are kept as they end)")
 
 
+def test_where_a_named_output_came_from(t):
+    # A run's output its command names ("cp in.csv out.csv", "-o out.csv") is
+    # what it wrote, and not what it read; the script it ran is what it read.
+    setup(t)
+    P = t.path("p")
+    t.write("p/in.csv", "a,b\n1,2\n")
+    t.write("p/make.sh", 'cat "$1" >"$3"\n')
+    t.write("p/.blit/tasks.json", '{ "tasks": [ { "label": "Copy", "command": "cp in.csv out.csv" }, { "label": "Make", "command": "sh make.sh in.csv -o out.csv" } ] }\n')
+    old(t, "p/in.csv", "p/make.sh", "p/.blit/tasks.json")
+    for label, cmd, read in (("Copy", "cp in.csv out.csv", ["in.csv"]), ("Make", "sh make.sh in.csv -o out.csv", ["in.csv", "make.sh"])):
+        t.once("workdir:%s;frame;buildrun:%s;buildwait;cppwait" % (P, label), P + "/make.sh")
+        out = t.once("workdir:%s;frame;open:%s/out.csv;command:Where did this file come from?;lsptext" % (P, P), P + "/make.sh")
+        md = out[-1] if out else ""
+        t.check(label + ": the run that wrote it", "Written by **%s**: `%s`" % (label, cmd) in md, True)
+        t.check(label + ": what it read", sorted(r[0] for r in re.findall(r"\| `([^`]*)` \| [0-9a-f]{8} \| ([^|]*) \|", md)), read)
+        time.sleep(1.1)  # (a second later than the first: its files' times tell them apart)
+
+
 def git_in(t, where, *args):
     """git in t.dir/WHERE, as a person with a name: its output."""
     e = dict(t.env)

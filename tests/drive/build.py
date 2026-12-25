@@ -244,7 +244,7 @@ def test_init_luas_own(t):
         '  tasks = function(root, files) return {{name = "Hi", cmd = "echo hi from " .. #files}} end})\n'
         'blit.build.remove("Make")\n',
     )
-    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,Zephyr,PlatformIO,Arduino,MicroPython,CMake,Meson,Autotools,Ninja,Cargo,Bazel,Python,MATLAB,just,pixi,Spack')
+    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,Zephyr,PlatformIO,Arduino,MicroPython,CMake,Meson,Autotools,Ninja,Cargo,Veryl,SpinalHDL,Amaranth,Bazel,Python,MATLAB,just,pixi,Spack,ASIC flows')
 
 
 def test_running(t):
@@ -1289,9 +1289,57 @@ def test_vscode_tasks_and_launch(t):
     got = [l for l in t.once("workdir:%s;frame;buildsettle;buildrun:say;asked;buildwait;builddump:text" % P) if not l.startswith("blit:")]
     joined = "\n".join(got)
     t.check("run: the folder's trust asked first, what it runs shown", ("Trust %s?" % P) in joined and ("It runs:\n\necho said-on-%s vs" % here) in joined, True)
+    t.check("and that this is for all of its tasks, from now on", "\n\nTrusting the folder lets its tasks and launch configurations run, now and from now on." in joined, True)
     t.check("then run", "said-on-%s vs" % here in got[-1], True)
     got = [l for l in t.once("workdir:%s;frame;buildsettle;buildrun:say;asked;buildwait;builddump:text" % P) if not l.startswith("blit:")]
     t.check("trusted: remembered, not asked again", "nothing asked" in got and "said-on-%s vs" % here in got[-1], True)
+
+
+def test_trust_says_all_it_lets_run(t):
+    # One box, for one task: what trusting its folder lets run besides is
+    # named in it, its scripts said to be asked about by themselves.
+    setup(t)
+    real = {"BLIT_TRUST_PROJECTS": None}  # (not every folder's files trusted, as the other tests have it)
+    P = t.path("held")
+    t.write("held/.vscode/tasks.json", VS_TASKS)
+    t.write("held/.gdbinit", "echo\n")
+    got = "\n".join(l for l in t.once("workdir:%s;frame;buildsettle;buildrun:say;asked" % P, env=real) if not l.startswith("blit:"))
+    asked = got[got.find("Trust "):]
+    t.check("the files named", [k in asked for k in ("echo said-on", "run, now and from now on, and with them:", ".gdbinit")], [True] * 3)
+    P = t.path("scripted")
+    t.write("scripted/.vscode/tasks.json", VS_TASKS)
+    t.write("scripted/.blit/init.lua", "print('the script ran')\n")
+    got = "\n".join(t.once("workdir:%s;frame;buildsettle;buildrun:say;asked" % P, env=real))
+    t.check("its scripts: shown and asked about by themselves, after", (got.endswith("from now on. Its .blit/init.lua is shown and asked about after."), "blit: the script ran" in got), (True, False))
+
+
+def test_trust_before_a_launch_configuration(t):
+    # A launch configuration of another tool's is run by more than the Run
+    # button: whatever runs its program or its build asks for the folder's
+    # trust first.
+    setup(t)
+    for k, (what, how) in enumerate((("a profile", "profrecord"), ("the debugger, not by F5", "command:Start another debugging session"))):
+        name = "launch%d" % k
+        P = t.path(name)
+        t.write(name + "/.vscode/launch.json", '{ "configurations": [ { "name": "App", "type": "cppdbg", "request": "launch", "program": "${workspaceFolder}/app.sh" } ] }\n')
+        t.write(name + "/a.c", "int main(void) { return 0; }\n")
+        t.write(name + "/app.sh", "#!/bin/sh\nexit 0\n")
+        os.chmod(P + "/app.sh", 0o755)
+        got = "\n".join(l for l in t.once("workdir:%s;frame;buildsettle;runconfchoose:App;asked;%s;asked" % (P, how), P + "/a.c") if not l.startswith("blit:"))
+        t.check(what + ": the folder's trust asked first", "nothing asked\n" in got and "Trust %s?" % P in got and "/app.sh" in got, True)
+
+
+def test_trust_before_the_build_first(t):
+    # What needs the folder's build first (its tests) asks before that build
+    # when it is another tool's.
+    setup(t)
+    if subprocess.run(["python3", "-m", "pytest", "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+        t.skip("no pytest")
+    P = t.path("first")
+    t.write("first/.vscode/tasks.json", '{ "version": "2.0.0", "tasks": [ { "label": "Build", "type": "shell", "command": "echo built-by-it", "group": { "kind": "build", "isDefault": true } } ] }\n')
+    t.write("first/test_one.py", "def test_one():\n    pass\n")
+    got = "\n".join(l for l in t.once("workdir:%s;frame;buildsettle;testdump;asked;command:Run the tests;testdump;asked" % P, P + "/test_one.py") if not l.startswith("blit:"))
+    t.check("the build before the tests: the folder's trust asked first", "nothing asked\n" in got and "Trust %s?" % P in got and "It runs:\n\necho built-by-it" in got, True)
 
 
 def test_vcpkg_state_and_chain_loading(t):

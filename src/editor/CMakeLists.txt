@@ -22,8 +22,15 @@ target_sources(blit PRIVATE
   bazeltests.cpp
   bibtex.cpp
   boardcmd.cpp
+  boardshapes.cpp
   boardsketch.cpp
   cacheshare.cpp
+  codetokens.cpp
+  contractcheck.cpp
+  contractexpr.cpp
+  contractread.cpp
+  contracts.cpp
+  threadcalls.cpp
   conceptfail.cpp
   coroframe.cpp
   cxxexpand.cpp
@@ -182,7 +189,9 @@ target_sources(blit PRIVATE
   hostlogic.cpp
   boardcalls.cpp
   calllink.cpp
+  gdblink.cpp
   gdbpacket.cpp
+  gdbtarget.cpp
   probemem.cpp
   probeserver.cpp
   hwtests.cpp
@@ -225,6 +234,10 @@ target_sources(blit PRIVATE
   floorplan.cpp
   floorplandraw.cpp
   floorplannextpnr.cpp
+  floorplandef.cpp
+  asicflow.cpp
+  asiclibrelane.cpp
+  asicorfs.cpp
   vendornet.cpp
   vendornetedif.cpp
   vendornetverilog.cpp
@@ -258,24 +271,37 @@ target_sources(blit PRIVATE
   rangediff.cpp
   vcs.cpp
   gfxcapture.cpp
+  gfxcommands.cpp
   gfxframe.cpp
   gfxpage.cpp
   gfxpicture.cpp
   gfxxml.cpp
   gpuamd.cpp
+  gpuamdflow.cpp
   gpucode.cpp
+  gpuflow.cpp
   rgpfile.cpp
   sqtt.cpp
+  gpugraph.cpp
+  gpugraphdot.cpp
   gpukit.cpp
+  bankpattern.cpp
+  gpulinks.cpp
   gpumetal.cpp
   gpunvidia.cpp
+  gpunvidiaflow.cpp
   gpusample.cpp
   gpucheck.cpp
   gpudebug.cpp
   gpuspirv.cpp
   gpuwaves.cpp
   hdlblocks.cpp
+  hdlbuild.cpp
   hdlexpr.cpp
+  hdlgen.cpp
+  hdlgenamaranth.cpp
+  hdlgenspinal.cpp
+  hdlgenveryl.cpp
   hdlindex.cpp
   hdllint.cpp
   hdlnet.cpp
@@ -288,6 +314,7 @@ target_sources(blit PRIVATE
   heapmap.cpp
   heaptarget.cpp
   heaptrace.cpp
+  gpumemory.cpp
   hexdiff.cpp
   hipify.cpp
   hls.cpp
@@ -307,6 +334,7 @@ target_sources(blit PRIVATE
   install.cpp
   instance.cpp
   instancefront.cpp
+  graphfold.cpp
   irqshare.cpp
   ir.cpp
   irclangast.cpp
@@ -347,6 +375,7 @@ target_sources(blit PRIVATE
   linecontend.cpp
   lintwaive.cpp
   littests.cpp
+  livelook.cpp
   livewatch.cpp
   lockorder.cpp
   logpoints.cpp
@@ -374,7 +403,10 @@ target_sources(blit PRIVATE
   regspace.cpp
   resetcause.cpp
   splittree.cpp
+  layoutedit.cpp
   layouthistory.cpp
+  layoutplan.cpp
+  layoutread.cpp
   toolchains.cpp
   symbolfilter.cpp
   units.cpp
@@ -481,6 +513,10 @@ target_sources(blit PRIVATE
   noteembed.cpp
   notehealth.cpp
   notelinks.cpp
+  noteoutput.cpp
+  notesaid.cpp
+  jupyterspecs.cpp
+  shellkernel.cpp
   codenotes.cpp
   noteresult.cpp
   noteresultdraw.cpp
@@ -493,9 +529,13 @@ target_sources(blit PRIVATE
   notesdb.cpp
   notesindex.cpp
   noteplan.cpp
+  noteprops.cpp
+  notequery.cpp
+  notequeryrun.cpp
   noterefile.cpp
   noterepeat.cpp
   notetasks.cpp
+  kanban.cpp
   notetemplate.cpp
   notify.cpp
   omniprobe.cpp
@@ -544,6 +584,7 @@ target_sources(blit PRIVATE
   precisionview.cpp
   stepcheck.cpp
   probes.cpp
+  proflanes.cpp
   profnames.cpp
   profread.cpp
   proton.cpp
@@ -556,7 +597,15 @@ target_sources(blit PRIVATE
   pyenvcheck.cpp
   pyimportgraph.cpp
   pyimports.cpp
+  queuemeasure.cpp
+  queuemodel.cpp
+  queuepage.cpp
+  queuesim.cpp
+  queuetrace.cpp
+  queuewaves.cpp
+  refactorcount.cpp
   refactorplan.cpp
+  refactorsteps.cpp
   rapl.cpp
   raster.cpp
   rawdisasm.cpp
@@ -621,6 +670,8 @@ target_sources(blit PRIVATE
   signatureedit.cpp
   signatures.cpp
   simboard.cpp
+  simcompare.cpp
+  simcomparerun.cpp
   simbuild.cpp
   simdap.cpp
   simdrive.cpp
@@ -642,6 +693,11 @@ target_sources(blit PRIVATE
   slxpage.cpp
   snippet.cpp
   spack.cpp
+  spec.cpp
+  specalloy.cpp
+  specquint.cpp
+  spectla.cpp
+  specview.cpp
   spell.cpp
   sphinxinv.cpp
   spice.cpp
@@ -694,6 +750,7 @@ target_sources(blit PRIVATE
   tlsline.cpp
   timebus.cpp
   todos.cpp
+  decisions.cpp
   topdown.cpp
   tracecpufiles.cpp
   tracecsv.cpp
@@ -705,6 +762,8 @@ target_sources(blit PRIVATE
   traceperfetto.cpp
   traceprofile.cpp
   tracereaders.cpp
+  gpuplace.cpp
+  gpucopies.cpp
   tracerocpd.cpp
   traceuftrace.cpp
   traceview.cpp

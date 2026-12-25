@@ -40,10 +40,10 @@ hash=$2
 shift 2
 jobs=$(nproc 2>/dev/null || echo 2)
 if [ -n "${BLIT_WINDOWS:-}" ]; then
-    # (Its own pty.cpp is windows/programs.cpp. Debian has its zlib with the
+    # (Its own pty.cpp is windows/programs.cpp, and mapguard.hpp does nothing there. Debian has its zlib with the
     # older C library's: only the archive is taken from there, and its header.)
     # shellcheck disable=SC2046
-    set -- $(printf '%s\n' "$@" | grep -v -e /pty.cpp -e /serial_linux.cpp) /src/agent/windows/*.cpp
+    set -- $(printf '%s\n' "$@" | grep -v -e /pty.cpp -e /serial_linux.cpp -e /mapguard.cpp) /src/agent/windows/*.cpp
     mkdir -p /tmp/zlib && cp /usr/x86_64-w64-mingw32/include/zlib.h /usr/x86_64-w64-mingw32/include/zconf.h /tmp/zlib
     export CPATH=/tmp/zlib
     (cd /src/agent/windows && "${WINDRES:-windres}" agent.rc -O coff -o /obj/agent.rc.o)

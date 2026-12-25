@@ -20,6 +20,8 @@
 
 namespace blit {
 
+inline constexpr const char* kNoteQueryFence = "```query\n";
+
 // (Paths of notes here are their places: from the notes folder, with .md;
 // notefolders.hpp.)
 struct NoteLookup {
@@ -33,7 +35,8 @@ struct NoteLookup {
     std::function<bool(std::string_view path)> picture;
     // A ```result block (noteresult.hpp) as Markdown, by its own lines; `line`:
     // where it is in the note shown, from 0 (-1: in one embedded in it).
-    // None: it stays as it is written.
+    // None: it stays as it is written. A ```query block (notequery.hpp) is one
+    // too: its lines after kNoteQueryFence.
     std::function<std::string(const std::string& block, i64 line)> result;
     // Why a link in the note `in` may not go where it says ("" it may; null: they all may).
     std::function<std::string(const NoteLink& link, const std::string& in)> shut = {};
@@ -46,7 +49,7 @@ struct NoteShown {
     std::string text;
     std::vector<u32> lines;           // each line's own in the note, from 0
     std::vector<std::string> embeds;  // the notes shown in it
-    std::vector<std::string> results;  // the result blocks in it and in those, their own lines
+    std::vector<std::string> results;  // the result blocks in it and in those, as NoteLookup::result has them
     std::vector<std::string> wrong;   // what could not be shown, and why
     bool missing = false;             // a file it names was not found
     u32 line_of(u32 line) const { return lines.empty() ? line : lines[std::min<size_t>(line, lines.size() - 1)]; }
@@ -60,6 +63,7 @@ bool note_shown_link(std::string_view url, NoteLink* out, bool* place = nullptr)
 // A file's path as a link's address: nothing in it that means something to a
 // Markdown link, a table or an HTML attribute.
 std::string note_file_address(std::string_view path);
+std::string note_file_unaddress(std::string_view address);
 
 // The notes' folders as a lookup's source (a worker's calls).
 struct NoteSources {

@@ -55,6 +55,7 @@ struct NbPart {
     std::vector<int> align;
     u32 more = 0;  // and how many of its rows were not read (past what is shown)
     u64 lines = 0;  // a text's lines, when it is cut and has more than it says
+    bool error = false;  // a text's: it is an error's traceback (not what was written to stderr)
 };
 struct NbOutput {
     i64 count = -1;
@@ -77,6 +78,9 @@ struct NbCache {
     std::map<std::string, std::vector<MdRow>> rows;  // (by "m", "c" and a cell's text, "o" and its outputs)
     std::set<std::string> drawn;  // (the rows the last drawing has: the rest let go of)
 };
+
+// A cell's outputs (Jupyter's JSON list of them) read, their pictures kept.
+std::vector<NbOutput> nb_outputs(const std::string& outputs, const NbKeepFn& keep);
 
 // The columns a notebook's outputs are drawn in, in a view `width` columns
 // wide (beside the labels, when there is room for them).

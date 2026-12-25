@@ -46,13 +46,13 @@ bool mem_shape(std::string_view spec, MemShape* out, std::string* why) {
     return true;
 }
 
-std::string mem_value(const MemShape& s, const u8* p) {
+std::string mem_value(const MemShape& s, const u8* p, bool exact) {
     u64 raw = 0;
     for (u32 i = 0; i < s.size; ++i) raw |= static_cast<u64>(p[i]) << (8 * i);  // (little-endian)
     if (s.kind == 'f') {
         double v;
+        float f = 0;
         if (s.size == 4) {
-            float f;
             const u32 r = static_cast<u32>(raw);
             std::memcpy(&f, &r, 4);
             v = f;
@@ -61,6 +61,7 @@ std::string mem_value(const MemShape& s, const u8* p) {
         }
         if (std::isnan(v)) return "nan";
         if (std::isinf(v)) return v < 0 ? "-inf" : "inf";
+        if (exact) return s.size == 4 ? std::format("{}", f) : std::format("{}", v);
         return std::format("{:g}", v);
     }
     if (s.kind == 'i') {
@@ -98,7 +99,7 @@ std::string mem_tsv(const MemShape& s, std::string_view bytes, u64 addr) {
         for (u64 k = 0; k < static_cast<u64>(s.w) * s.c; ++k) {
             const u64 at = y * row + k * s.size;
             out += '\t';
-            if (at + s.size <= bytes.size()) out += mem_value(s, reinterpret_cast<const u8*>(bytes.data() + at));
+            if (at + s.size <= bytes.size()) out += mem_value(s, reinterpret_cast<const u8*>(bytes.data() + at), true);
         }
         out += '\n';
     }

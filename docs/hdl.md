@@ -10,7 +10,7 @@ with an Install button.
 
 On this page:
 
-- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [What the build reads](#what-the-build-reads) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [The bits of a slice](#the-bits-of-a-slice) · [Instances](#instances) · [VHDL](#vhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Simulations with checkpoints](#simulations-with-checkpoints) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
+- [Sources: structure, checks, instances and testbenches](#sources-structure-checks-instances-and-testbenches): [SystemVerilog's structure](#systemverilogs-structure) · [Verilog file lists](#verilog-file-lists) · [What the build reads](#what-the-build-reads) · [Checks of HDL sources](#checks-of-hdl-sources) · [Sensitivity lists, resets and clocks](#sensitivity-lists-resets-and-clocks) · [Clock domains](#clock-domains) · [The bits of a slice](#the-bits-of-a-slice) · [Instances](#instances) · [VHDL](#vhdl) · [Veryl, Amaranth and SpinalHDL](#veryl-amaranth-and-spinalhdl) · [Testbenches and rerun on save](#testbenches-and-rerun-on-save) · [Simulations with checkpoints](#simulations-with-checkpoints) · [Fuzzing a design (Verilator)](#fuzzing-a-design-verilator) · [Generated testbenches, clocks and IP](#generated-testbenches-clocks-and-ip)
 - [HDL tests and formal runs](#hdl-tests-and-formal-runs): [Formal runs](#formal-runs) · [Test runners](#test-runners) · [cocotb](#cocotb)
 - [Schematics and state machines](#schematics-and-state-machines)
 - [Waves](#waves): [Values](#values) · [Plots](#plots) · [Two runs compared](#two-runs-compared) · [A value again](#a-value-again) · [Looking for a value](#looking-for-a-value) · [Names from the design](#names-from-the-design) · [Colours](#colours) · [The waves](#the-waves) · [Captures, protocol decoders and spectrum](#captures-protocol-decoders-and-spectrum) · [Scripts, models and timing violations](#scripts-models-and-timing-violations) · [Waves from simulation runs](#waves-from-simulation-runs) · [Limits of the wave reader](#limits-of-the-wave-reader)
@@ -325,6 +325,68 @@ it with `yosys -m ghdl` where it is there, and says so where it is not.
 Formatting a VHDL file uses VSG (`vsg --fix`) where it is installed and
 `format.programs.vhdl` is not set.
 
+### Veryl, Amaranth and SpinalHDL
+
+A design in Veryl (`.veryl`), Amaranth (Python) or SpinalHDL (Scala) is
+worked on in its own source. Its compiler writes Verilog, which
+simulators and yosys read; blit reads there where each part came from,
+and shows and opens the original line instead. Nothing needs setting up:
+a folder is such a project by its `Veryl.toml`, by a `build.sbt`,
+`build.mill` or `build.sc` with SpinalHDL among its libraries, or by
+Python that imports `amaranth`.
+
+**Editing.** Veryl and Scala have grammars (`blit --install-grammar
+veryl`, `scala`) and language servers (`veryl-ls`; `metals` for Scala),
+used where they are installed; Amaranth has Python's.
+
+**Building.** The Build tab lists each project's tasks:
+
+| | Tasks |
+|---|---|
+| Veryl | Build, Check, Test, Format, Documentation, Clean, and each of its tests with waves (`veryl test --wave --test NAME`) |
+| SpinalHDL | each program (an object that `extends App`, or has a `main`) that writes Verilog or VHDL, or simulates; Compile, Test and Clean. Through sbt, or mill where the project is mill's; a `./sbt` or `./mill` in the folder first |
+| Amaranth | each script that writes Verilog or simulates, and **Write NAME as Verilog** for each top component that needs no arguments (into `build/NAME.v`). With uv, the project's `.venv` or `venv`, else `python3` |
+
+An error is a problem at the line it is about: Veryl's own errors and
+warnings, with their other places as notes; Scala's; SpinalHDL's checks
+of the design (`NO DRIVER ON`, `LATCH DETECTED`, `WIDTH MISMATCH`) at the
+first line of your code in their stack; a Python traceback's the same
+way, not in Amaranth's own files. A test of Veryl's that fails is in the Tests tab,
+and a problem at the `$assert` that said so. What Verilator, yosys or
+another tool finds in the generated Verilog is moved to the original
+line too, the Verilog's own line a note under it.
+
+**Waves.** A run that simulates opens its waves ([Simulation
+runs](#simulation-runs)). From there everything goes to the original:
+`g d` on a signal to its declaration, `g D` to what drives and reads it,
+and beside the source's lines are their values at the wave cursor. From
+the source, **Add the signal at the cursor to the waves** (`\ h v a`)
+knows `io.count` as `io_count`, and a class used with several parameters
+as each module made from it. [Rerun on save](#rerun-on-save) runs again
+for these sources as for Verilog.
+
+The design hierarchy, the block diagram, the schematic and the state
+machines go to the original as well. Before the first build the
+hierarchy shows what the sources declare.
+
+**Show the Verilog made from this line, or its source** (`\ h v =`)
+goes from a line to the generated Verilog and back. A line that made
+several places lists them.
+
+How exact a jump is depends on what the compiler wrote:
+
+- Veryl writes a source map beside each file (`target/top.sv.map`): exact
+  to the name. Without the maps nothing is known, so keep
+  `sourcemap_target` as it is.
+- Amaranth writes `src` attributes, which yosys keeps too. With
+  `strip_internal_attrs=True` they are gone.
+- SpinalHDL writes lines only with
+  `SpinalConfig(genLineComments = true)`; without it blit finds each
+  module and signal by its name in the Scala sources.
+
+In a source edited since the last build, a signal is found by its name
+where the line the Verilog says no longer has it.
+
 ### Testbenches and rerun on save
 
 #### Testbenches
@@ -356,7 +418,7 @@ runs as that configuration says.
 
 **Rerun the simulation on each save** (`\ h u s`, again
 to turn it off) does the last simulation run again (a testbench's, or a
-task's that simulates) whenever a Verilog source is saved. Just before,
+task's that simulates) whenever a Verilog source (or one that Verilog is made from) is saved. Just before,
 the run on show in its wave tab is kept to compare with (as **Waves:
 keep this run to compare** keeps it), so as the new dump is read in the
 same tab, with its view, cursor and markers, each signal that changed is
@@ -2346,7 +2408,8 @@ each edge of the nearest clock over the stretch chosen with `v` (else
 the whole run), the cycles it transferred, stalled (valid without
 ready), starved (ready without valid) and idled, with its longest stall
 (Enter goes there). A scope with one handshake held back while another
-starves is named as the one that limits the flow.
+starves is named as the one that limits the flow. A [model of the
+queues](files.md#queues-throughput-and-latency) can be set beside the same waves.
 
 #### A pipeline diagram
 

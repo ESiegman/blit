@@ -218,6 +218,10 @@ public:
         bool sticky = false;
     };
     std::vector<Span> spans;
+    // What a change at the primary replaces, `before` just before it and
+    // `after` just after it, as it is at the cursor now (in each_caret()):
+    // [first, second), or nothing (both the cursor) where the text there is another.
+    std::pair<u64, u64> same_around(std::string_view before, std::string_view after) const;
     // Every caret, the primary among them, in the order of the text; *primary: which it is.
     std::vector<Caret> all_carets(size_t* primary = nullptr) const;
     template <class F>
@@ -341,6 +345,8 @@ public:
     // the other's edit has overlapped (what came before it is let go of).
     // The text counts as changed since it was saved.
     void apply_remote(u64 off, u64 remove_len, std::string_view text);
+    // Whether that would let go of undo steps.
+    bool remote_cuts(u64 off, u64 remove_len) const;
     // The text counts as it is saved, the undo history left as it is (a
     // shared file's copy at a guest, whose saving is the host's).
     void mark_clean() { saved_id_ = state_id(); }

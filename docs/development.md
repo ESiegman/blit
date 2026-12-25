@@ -213,8 +213,13 @@ src/editor/dap.*            the Debug Adapter Protocol: the debugger's process (
 src/app/appdebug.cpp        debugging: breakpoints, the session, the Debug tab, the stopped line
 src/editor/gpucode.*        GPU code from any vendor: the interface each one's adapter fills in (`GpuVendor`), and what they share: a listing's text, a kernel's resources
 src/editor/gpuamd.cpp, gpunvidia.cpp, gpumetal.cpp, gpuspirv.cpp  the adapters: AMD's ISA, CUDA's SASS and PTX, Metal's AIR, SPIR-V from five shading languages
+src/editor/gpuflow.*,       src/app/appkernelcheck.cpp  what a kernel's code says of its threads: where they part, barriers some never reach, the lines whose values are spilled; gpuamdflow.cpp and gpunvidiaflow.cpp say what each instruction does
 src/editor/isa.*,           src/app/appisa.cpp  AMD's assembly, remarks and samples read; the ISA tab: a file's or a program's GPU code, its kernels' resources, PC samples beside it
 src/editor/gpukit.*,        src/app/appgpukit.cpp  the GPU's smaller tools: instructions in words, ISA comparing, occupancy, the project's ROCm and GPUs, hipify shown first, the porting lint, sweeps
+src/editor/bankpattern.*    what a GPU memory access costs with nothing run: bank conflicts, lines, the changes that cost less
+src/editor/gpumemory.*, gpucopies.*  a trace's GPU memory (peaks, holes, leaks) and its copies that could overlap with work, from any vendor's trace
+src/editor/gpugraph.*, gpugraphdot.cpp, gfxcommands.*  CUDA, HIP and SYCL graphs and a frame's command buffers, read into one format and drawn
+src/editor/gpulinks.*       what GPUs sent each other in a trace, over which link (nvidia-smi's and amd-smi's text), and how much of it that took
 src/editor/omniprobe.*,     src/app/appomniprobe.cpp  Omniprobe's memory analysis: accesses not coalesced, LDS bank conflicts, as problems and a report
 src/editor/gpurace*.*,      src/app/appgpurace.cpp  races between the CPU and the GPU: the program built again with a checker (src/editor/gpurace/, or Scabbard) and run, its report as problems and a page
 src/editor/coz.*,           src/app/appcoz.cpp  causal profiles (Coz): run, read as its viewer reads them, the lines by impact
@@ -248,15 +253,20 @@ src/editor/diagramsave.*    a diagram as a PNG's or an SVG's bytes
 src/editor/mathdraw.*       TeX's math as pictures: a formula tidied and checked, laid out by MicroTeX (third_party/microtex), painted, placed among a preview's cells
 src/editor/raster.*         the rasterizer of diagrams and math: exact-area anti-aliased fills, strokes with joins, caps and dashes
 src/editor/memmap.*,        memmapld.cpp, memmapdraw.cpp, src/app/appmemmap.cpp  a chip's memory map: its text read and laid out, a linker script and a C header written, a script read back in, drawn as a diagram
+src/editor/queuemodel.*,    queuesim.cpp, queuepage.cpp, queuemeasure.*, queuewaves.cpp, queuetrace.cpp, src/app/appqueues.cpp  a model of queues: its text read and answered by formula or a simulation, drawn as a diagram, a run's waves or trace set beside it
 src/editor/notemd.*         a note's Markdown read: links, tags, front matter, tasks, math, callouts, cells, each with its place in the text
 src/editor/notefiles.*      the notes blit makes and writes in: a new note's file by the name typed, today's, a captured line, links and tasks as rows
 src/editor/notetemplate.*   a new note from a template, filled in; the daily notes' days, before and after
+src/editor/kanban.*         the project board's cards and columns, and a move as an edit of the card's own line; todos.* reads the comments, decisions.* the records (docs/adr)
 src/editor/notetasks.*      the Tasks tab's rows, by when tasks are due, by day or by note; what waits for what, and loops of it; a task ticked in its note
 src/editor/noterepeat.*     the day a task that repeats is due again
 src/editor/noteplan.*       the tasks laid out on days and hours, and the change to a line that puts one at another time
 src/editor/noterefile.*     a task or section moved to another note: what goes with it, where it is put, the links that follow
 src/editor/notelinks.*      links between notes: the note one names, names completed after [[, mentions without one, the edits a move asks for, the Links and Tags tabs' rows
 src/editor/notelive.*       a note's lines drawn as they mean, for where it is edited, each character with its column in the text; the blocks drawn as one
+src/editor/noteprops.*      a note's properties: their types (Properties.md, or guessed), a value read and checked, dates by words, the change that puts one in or takes it out
+src/editor/notequery.*      ```query blocks: read, a mistake said with its columns, answered from what the index has, written as Markdown with its links
+src/editor/notequeryrun.*   one asked of the notes' index, with the text of open notes not saved yet; the mistakes in a note's blocks and front matter
 src/editor/notelists.*      a note's lists by the keys: an item in or out a level, up or down, a new one, numbers counted again
 src/editor/notefolders.*    several folders of notes: a note's place in them, which may link to which, what a link names, the list as it is kept
 src/editor/sqldb.*          the databases SQL runs on, an adapter each: tables listed, statements checked without being run, run; sqltext.* reads the SQL
@@ -267,8 +277,11 @@ src/editor/notesindex.*     that index kept current off the main thread (the fol
 src/app/appnotes.cpp        "Find in notes…" and the notes' other commands, the notes folder's index started when first asked for, the Notes window opened or handed to
 src/app/appnotefolders.cpp  the folders of notes open, the list of them kept, what each is allowed ("Notes folders…")
 src/app/appnotelinks.cpp    links between notes: completed, followed (the note made), peeked at, rewritten when a note moves; the Links and Tags tabs
+src/app/appkanban.*         the project board: TODO comments and tasks as cards in columns, decision records beside them
 src/app/appnotelive.cpp     a note shown finished as it is edited: which lines are drawn, their rows, the clicks on them, the keys of lists and tables
 src/app/appnoteresults.cpp  a note's live results: read again as their project or file changes, put into a note, frozen at a run
+src/app/appnotequeries.cpp  a note's queries: answered again when a note or the day changes, a row followed, a task ticked, their mistakes in Problems
+src/app/appnoteprops.cpp    "Edit this note's properties…": the fields, each changed by its type
 src/app/appnotehealth.cpp   "Check the notes for problems": its tab, and the fixes handed to the preview of changes
 src/app/appnotetasks.cpp    the Notes window's Tasks tab: every note's tasks, drawn, ticked in their notes
 src/editor/noteshere.*      the notes about where the cursor is: what a note has to say to be listed, the rows, those hidden

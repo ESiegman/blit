@@ -1,6 +1,6 @@
 # C and C++
 
-What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly and IR beside the file, MISRA C, CERT C and C++, and the project's own rules.
+What is particular to C and C++: clangd, CMake's cache, C++20 modules, profile-guided optimization and BOLT, one file on its own, the compiler's assembly and IR beside the file, MISRA C, CERT C and C++, the project's own rules, and what functions ask of their callers.
 
 **Out of the box**, with a compiler, CMake (or Meson, or make) and clangd
 installed: colours, clangd's problems, completions and navigation, the
@@ -273,7 +273,10 @@ sources with its type and what it makes; Enter opens the source. "Add this
 file to a CMake target…" (`\CA`) adds the file in front to the
 `target_sources`, `add_executable` or `add_library` call of the target
 chosen, in the `CMakeLists.txt` nearest the file, on a line of its own
-where the sources are one to a line, named from that file's folder.
+where the sources are one to a line, named from that file's folder. A
+`CMakeLists.txt` open in a tab is changed there (one undo takes it back)
+and saved, unless it has changes of its own not saved yet: then saving it
+is left to you.
 
 A project with `conanfile.txt` or `conanfile.py` has a "Conan install"
 task (`conan install . --output-folder=build --build=missing`, given `-s
@@ -679,6 +682,62 @@ or 128 for most; left at 0 it is this machine's for a file compiled for it,
 and 64 for another's. The struct's hover divides its bytes at the same
 size.
 
+### A struct laid out for its loops
+
+"Plan the struct's data layout" (`\Cyd`) sets the ways the struct at the
+cursor could be laid out side by side, by how many cache lines each loop
+that goes through an array of it brings in:
+
+- as it is written;
+- the largest fields first, where that makes it smaller;
+- the fields that loops use first;
+- those fields apart from the rest, in two arrays;
+- an array for each field.
+
+The page has a row for each loop (which array, which fields it reads and
+writes), the total for this machine's line size and for lines of 64 and 128
+bytes, and a drawing of where each field lies in the lines. Where they lie
+now is the file's own compiler's word, any that writes DWARF debug
+information; the loops are read from the project's C and C++ files (up to
+4,000 of them, else those of the file's folder), through the functions an
+element is given to. Loops over a `std::vector`, `std::array`, span, C array
+or pointer count, by index, by iterator or `for (auto& p : ps)`. One that
+looks its index up (`ps[order[i]]`) or follows an array of pointers takes its
+elements in no order, and brings in all of an element's lines for each.
+
+"Convert the struct to another layout…" (`\Cya`) lists them, and shows the
+one chosen as a change to look over: untick what is not wanted, and
+Cmd+Enter (Ctrl+Enter on Linux) makes it; one undo takes it back.
+
+| Layout | What changes |
+|---|---|
+| Another order | the fields, each with its comments; values given by their places (`{1, 2}`) follow them, in C by name (`.id = 1`) |
+| In several arrays, a `std::vector` | a type is written after the struct (`ParticleArrays`), with `size`, `push_back`, `resize`, `get`, `set` and the like; `ps[i].x` becomes `ps.x[i]`, a `for (auto& p : ps)` goes by index |
+| In several arrays, a C array | `struct S ps[N]` becomes a struct of arrays in place; one that is used in a way blit can't follow stays as it is |
+
+Where blit can't make a change that means the same, it says why and changes
+nothing (a structured binding, for another order; a template, bit fields, a
+base or private fields, for several arrays). A use of a `std::vector` it
+can't follow (an iterator, `std::sort`, an element given on by reference) is
+left as it is, does not compile until it is changed by hand, and is listed
+once the rest is made. Code that takes the struct as bytes (`fwrite`,
+`memcpy`, a cast) compiles as before and means something else in another
+order: the page and the preview name it.
+
+The numbers are a count, not a measurement: they hold for arrays larger than
+the caches, take every loop to run as often as the others, and leave out what
+the processor fetches ahead by itself. Held against a benchmark
+([bench.py](../tests/datalayout/bench.py): four loops over the layouts as
+blit converts them, GCC 16 at `-O2`), they came within 0.07 lines an element
+of the misses Valgrind's cachegrind counted, and in the same order, for lines
+of 64 and of 128 bytes. On a Xeon with lines of 64 bytes the loop that goes
+through all the elements and uses six fields took, in one run, 8.5 ns an element as
+written, 7.2 in two arrays and 2.0 in an array for each field, the order
+predicted (1, 0.63 and 0.38 lines). No processor with lines of 128 bytes was
+timed. blit's layouts come from
+[layoutplan.cpp](../src/editor/layoutplan.cpp), any other compiler's or
+processor's structs through the same debug information.
+
 ## C++20 modules
 
 Module units (`.cppm`, `.ixx`, `.mpp`, `.cxxm`, `.ccm`) are C++ to the
@@ -690,7 +749,8 @@ implementation units, linked, and the files that import it; then any
 cycle between modules (which the build cannot order) and any import no
 unit in the project declares. `import std;` is said to need C++23 and a
 standard library that ships it. "Go to the imported module" (`\CO`) opens
-the interface the import at the cursor names. The project's dependency
+the interface the import at the cursor names, on another machine too
+(looked for there, with `find` and `grep`). The project's dependency
 model counts imports as it counts includes, so "Run the tests the change
 touches" and the architecture views follow a module's importers. Where the
 compile database builds modules (CMake's `.modmap` files, `-fmodule-file`,
@@ -741,7 +801,8 @@ and so are their findings in headers: `Drivers` and `Middlewares`
 finding goes into the Problems tab under its rule (`misra-c2012-10.4`),
 and once cppcheck ends a page lists them by rule, in the rules' order:
 how many, where the first is, in how many files, and what the rule
-says.
+says. If cppcheck itself fails (a database it can't read, say), the page
+says that first, with its reason.
 
 cppcheck can't print a rule's words without MISRA's own rule texts,
 which come with the MISRA C PDF and can't be shipped with blit. Put them
@@ -848,3 +909,51 @@ accepted. There are two ways:
 What is waived leaves the Problems tab at once, and the page counts it with
 its reason. A line of that file with no reason waives nothing and is a
 problem itself, and so is one whose rule no longer finds anything there.
+
+## Contracts and thread rules
+
+**Show the contracts and thread rules** (`\ x K`) gathers what the project's
+C and C++ functions ask of their callers into one table: preconditions,
+postconditions, errors, and which locks and threads they need. The calls that
+break a rule are listed above the table and in the Problems tab. **Show this
+file's contracts and thread rules** (`\ x i`) shows only the rules and the
+broken calls of the file in front; its calls into other files are checked too.
+
+The rules come from:
+
+- C++26 contracts: `pre(...)`, `post(...)`, and `contract_assert` at the top
+  of a body.
+- Annotations: clang's (`GUARDED_BY`, `REQUIRES`, `ACQUIRE`, `EXCLUDES`, with
+  or without a project's prefix, and as `__attribute__`) and the Linux
+  kernel's (`__must_hold`, `__acquires`).
+- Attributes: `noexcept`, `[[nodiscard]]`, `nonnull` and the like.
+- Assertions at the top of a body, `assert`, `CHECK`, `configASSERT` and
+  others.
+- Comments: "Caller must hold mu_", "Call only from the main thread", "Not
+  from an interrupt", "count must be at least 1", "guards head_ and tail_",
+  and Doxygen's `@pre`, `@param`, `@throws`, `@retval`.
+
+What is reported:
+
+| Code | A call that |
+|---|---|
+| contract-precondition | passes a value that a precondition rules out, a number, a named constant or `nullptr` |
+| contract-lock | needs a lock that is not held there, or must not have one that is; also guarded data used without its lock, and two locks taken in the wrong order |
+| contract-thread | is only for one thread, and runs on another or in an interrupt |
+| contract-error | can throw out of a `noexcept` function, or drops a result that must be used |
+
+A missing lock is looked for in the callers first: a function that is only
+ever called with the lock held is fine. A finding marked "worth a look" on
+the page, a note in the Problems tab, may be fine for a reason that can't be
+seen: another object's lock is held, or not all callers are known.
+
+The code is read by its words, not compiled, so it needs no build and works
+on code that doesn't compile yet. In return, a call whose object has a type
+that isn't seen is left alone, and the page counts those. It proves nothing:
+no finding doesn't mean that there is no race. Folders of other people's
+code (`third_party`, `Drivers`, and so on) and build folders are left out.
+
+`// NOLINT(contracts)` on a line, or `// NOLINTNEXTLINE(contracts)` before
+it, waives what is found there. Which globals interrupts and tasks share, with
+no rule written down, is
+[another report](embedded.md#which-interrupts-and-tasks-share-which-globals).

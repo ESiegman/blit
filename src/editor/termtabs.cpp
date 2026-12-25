@@ -20,7 +20,6 @@
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <libproc.h>
-#include <sys/sysctl.h>
 #endif
 
 #include <algorithm>
@@ -49,6 +48,7 @@
 #include "missing.hpp"
 #include "mltbx.hpp"
 #include "picture.h"
+#include "process.hpp"
 #include "projenv.hpp"
 #include "pty.hpp"
 #include "redact.hpp"
@@ -903,12 +903,17 @@ struct TermView {
     void read_loop(std::stop_token stop) {
         if (serial && pump) return serial_far_loop(stop);
         if (serial) return serial_loop(stop);
+        while (read_through(stop)) {}
+    }
+    // Until its output ends. True: it goes on from somewhere else (the file
+    // followed again, the terminal its keeper left), to be read as before.
+    bool read_through(std::stop_token stop) {
         if (!remote_dir.empty() && !std::exchange(started_again, false) && !start_remote(stop)) {
             status = 1;
             unstarted = true;
             ended = true;
             wake();
-            return;
+            return false;
         }
         if (starting && !start_kept(stop)) {
             joining = false;
@@ -916,7 +921,7 @@ struct TermView {
             unstarted = true;
             ended = true;
             wake();
-            return;
+            return false;
         }
         char buf[65536];
         bool first = true;
@@ -958,7 +963,7 @@ struct TermView {
                 break;  // (it has ended: a pseudo-terminal says EIO, a pipe its end)
             }
         }
-        if (stop.stop_requested()) return;
+        if (stop.stop_requested()) return false;
         if (scan) {
             scan->finish();
             if (crash) crash->finish();
@@ -967,17 +972,17 @@ struct TermView {
         int st = 0;
         if (conn) {
             while ((st = conn->wait(proc.id, 100)) == -2) {  // (as below: the tab closing is not held up)
-                if (stop.stop_requested()) return;
+                if (stop.stop_requested()) return false;
             }
-            if (follow && st == -1 && follow_again(stop)) return read_loop(stop);  // (its connection went with tail: tail again from where it had got to, once it is back)
+            if (follow && st == -1 && follow_again(stop)) return true;  // (its connection went with tail: tail again from where it had got to, once it is back)
         } else if (has_kept) {
             st = kept->wait_end(stop);
-            if (st == -2) return;
+            if (st == -2) return false;
             if (st == -1) {  // (its keeper was killed: its terminal is still here, and its program may be)
                 has_kept = false;
                 ::close(out);
                 out = in = pty.fd;
-                return read_loop(stop);
+                return true;
             }
         } else if (pty.pid > 0) {
             // (Looked at now and then: a program that outlives its terminal must not hold up closing the tab.)
@@ -988,7 +993,7 @@ struct TermView {
                     st = 0;
                     break;
                 }
-                if (stop.stop_requested()) return;
+                if (stop.stop_requested()) return false;
                 ::usleep(20'000);
             }
             st = WIFEXITED(st) ? WEXITSTATUS(st) : 128 + (WIFSIGNALED(st) ? WTERMSIG(st) : 0);
@@ -996,6 +1001,7 @@ struct TermView {
         status = st;
         ended = true;
         wake();
+        return false;
     }
 
     // What tail wrote, as the terminal is to be fed it: up to sh's word of
@@ -1819,46 +1825,6 @@ void TermTabs::flush_python(TermView& v) {
 
 namespace {
 
-// A program's arguments, as it was started (none: it is gone, or not ours to see).
-std::vector<std::string> args_of(pid_t pid) {
-    std::vector<std::string> out;
-#if defined(__APPLE__)
-    int max = 0;
-    size_t size = sizeof max;
-    int which[2] = {CTL_KERN, KERN_ARGMAX};
-    if (::sysctl(which, 2, &max, &size, nullptr, 0) != 0 || max <= 0) return out;
-    std::string buf(static_cast<size_t>(max), '\0');
-    int mib[3] = {CTL_KERN, KERN_PROCARGS2, pid};
-    size = buf.size();
-    if (::sysctl(mib, 3, buf.data(), &size, nullptr, 0) != 0 || size < sizeof(int)) return out;
-    buf.resize(size);
-    int argc = 0;
-    std::memcpy(&argc, buf.data(), sizeof argc);
-    size_t at = buf.find('\0', sizeof argc);  // (after the program's path, and the padding after it)
-    while (at < buf.size() && buf[at] == '\0') ++at;
-    for (int i = 0; i < argc && at < buf.size(); ++i) {
-        const size_t end = std::min(buf.find('\0', at), buf.size());
-        out.emplace_back(buf, at, end - at);
-        at = end + 1;
-    }
-#elif defined(__linux__)
-    const int fd = ::open(("/proc/" + std::to_string(pid) + "/cmdline").c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return out;
-    std::string buf;
-    char chunk[4096];
-    for (ssize_t k; (k = ::read(fd, chunk, sizeof chunk)) > 0;) buf.append(chunk, static_cast<size_t>(k));
-    ::close(fd);
-    for (size_t at = 0; at < buf.size();) {
-        const size_t end = std::min(buf.find('\0', at), buf.size());
-        out.emplace_back(buf, at, end - at);
-        at = end + 1;
-    }
-#else
-    (void)pid;
-#endif
-    return out;
-}
-
 // A program in words, as it would have been typed: a script by its own
 // name, not its interpreter's (node .../bin/npm run dev is "npm run dev").
 std::string named(std::vector<std::string> argv) {
@@ -1890,14 +1856,14 @@ bool busy_with_(const TermView& v, std::string* what) {
     if (v.tty() < 0 || v.pid() <= 0) return false;
     const pid_t fg = ::tcgetpgrp(v.tty());
     if (fg <= 0 || fg == v.pid()) return false;
-    *what = named(args_of(fg));
+    *what = named(process_args(fg));
     return true;
 }
 
 }  // namespace
 
 bool TermTabs::busy_with(const TermView& v, std::string* what) { return busy_with_(v, what); }
-std::string TermTabs::process_words(i64 pid) { return named(args_of(static_cast<pid_t>(pid))); }
+std::string TermTabs::process_words(i64 pid) { return named(process_args(static_cast<pid_t>(pid))); }
 
 // ---------------------------------------------------------------- copy mode
 
@@ -4091,24 +4057,32 @@ bool TermTabs::text_at(TermView& v, const std::string& text, float* x, float* y)
 // next (its blanks kept, but not a pad a wide character left), others end
 // with a line break after their last character; blank lines at the end are
 // left off. Nothing is taken while they are as they were.
-bool TermTabs::lines(TermView& v, TermLines* out) {
+bool TermTabs::lines(TermView& v, TermLines* out, size_t most) {
     std::lock_guard lock(v.mu);
     const Term& t = v.term;
     const u64 hist = t.history(), n = hist + t.rows();
-    const u64 last = v.row_index(t.rows() - 1);
-    out->below = last == ~0ull ? n : last + 1;
-    if (t.generation() == out->gen && t.cols() == out->cols && t.alt_screen() == out->alt) return false;
+    const auto width = [&](u64 i) { return i < hist ? static_cast<u32>(t.history_line(i).size()) : t.cols(); };
+    const bool same = t.generation() == out->gen && t.cols() == out->cols && t.alt_screen() == out->alt;
+    u64 from = 0;
+    if (most != ~size_t{0}) {
+        if (same) return false;
+        from = n;
+        for (size_t cells = 0; from > 0 && (cells += width(from - 1) + 1) <= most;) --from;
+    }
+    const u64 last = v.row_index(t.rows() - 1), below = last == ~0ull ? n : last + 1;
+    out->below = below - std::min(from, below);
+    if (same) return false;
     out->gen = t.generation();
     out->cols = t.cols();
     out->alt = t.alt_screen();
-    out->first = t.alt_screen() ? 0 : t.lines_gone();
+    out->first = (t.alt_screen() ? 0 : t.lines_gone()) + from;
     out->text.clear();
-    out->rows.resize(n);
+    out->rows.resize(n - from);
     size_t kept = 0;  // (the text up to the last line with something on it)
-    for (u64 i = 0; i < n; ++i) {
-        out->rows[i] = out->text.size();
+    for (u64 i = from; i < n; ++i) {
+        out->rows[i - from] = out->text.size();
         const TermCell* cells = i < hist ? t.history_line(i).data() : &t.at(static_cast<u32>(i - hist), 0);
-        const u32 w = i < hist ? static_cast<u32>(t.history_line(i).size()) : t.cols();
+        const u32 w = width(i);
         const bool wrapped = w && (cells[w - 1].attr & TermCell::kWrapped);
         size_t end = out->text.size();
         for (u32 c = 0; c < w; ++c) {
@@ -4118,7 +4092,7 @@ bool TermTabs::lines(TermView& v, TermLines* out) {
             if (cells[c].cp != ' ') end = out->text.size();
         }
         if (!wrapped) out->text.resize(end);
-        if (out->text.size() > out->rows[i]) kept = out->text.size();
+        if (out->text.size() > out->rows[i - from]) kept = out->text.size();
         if (!wrapped) out->text += '\n';
     }
     out->text.resize(kept);

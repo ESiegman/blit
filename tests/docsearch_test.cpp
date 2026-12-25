@@ -172,7 +172,23 @@ static void quick() {
     check("400 documents in time", worst_docs < 1000 * kSlowdown);
 }
 
+// A DevDocs set's db.json: each page's place in it.
+static void devdocs() {
+    auto pages = [](const std::string& db) {
+        std::vector<DevDocsPage> got;
+        if (!devdocs_pages(db, &got)) return std::string("no");
+        std::string out;
+        for (const DevDocsPage& p : got) out += (out.empty() ? "" : " | ") + p.path + "=" + db.substr(p.at, p.len);
+        return out;
+    };
+    check("each page and its HTML", pages(R"( {"a/b": "<p>x</p>" ,"c":"\"q\\", "d" :"" } )"), R"(a/b="<p>x</p>" | c="\"q\\" | d="")");
+    check("a path with escapes", pages(R"({"a\u0062\"c":"x"})"), "ab\"c=\"x\"");
+    check("none", pages("{}"), "");
+    for (const char* bad : {"", "[]", "{", "{\"a\"", "{\"a\":", "{\"a\":\"x", "{\"a\":\"x\\", "{\"a\":\"x\"", "{\"a\":\"x\",", "{\"a\":\"x\",}", "{\"a\":1}", "{} x"}) check(bad, pages(bad), "no");
+}
+
 int main() {
+    devdocs();
     words();
     names();
     man();

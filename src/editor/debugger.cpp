@@ -53,6 +53,7 @@
 #include "boarddebug.hpp"
 #include "build.hpp"
 #include "crashscan.hpp"
+#include "coredumps.hpp"
 #include "dap.hpp"
 #include "devicedesk.hpp"
 #include "dumpimage.hpp"
@@ -2210,6 +2211,16 @@ std::string Debugger::debug_session_text() const {
     return out;
 }
 
+std::vector<std::string> Debugger::debug_breaks_set() const {
+    std::vector<std::string> out;
+    if (!s_) return out;
+    for (const auto& [path, lines] : s_->breaks)
+        for (const auto& [l, b] : lines)
+            if (!b.temp && !b.off && b.log.empty()) out.push_back(path + ":" + std::to_string(l + 1));
+    out.insert(out.end(), s_->functions.begin(), s_->functions.end());
+    return out;
+}
+
 // A folder's session come back: its breakpoints and watches take the place
 // of those there were (a session under way is given them).
 void Debugger::debug_session_take(const std::vector<std::string>& lines) {
@@ -2732,25 +2743,31 @@ void Debugger::debug_core_pick() {
             host_.choose_item("Debug a core file (recent cores, newest first)", items, [this, dir, cores, any_file](int i) {
                 if (i < 0) return;
                 if (static_cast<size_t>(i) >= cores.size()) return any_file();
-                // (coredumpctl keeps it compressed, in the journal: written out to a file the debugger reads, there.)
-                const Core c = cores[static_cast<size_t>(i)];
-                std::string host, there;
-                const bool far = split_remote(dir, &host, &there);
-                const char* tmp = std::getenv("TMPDIR");
-                const std::string folder = far || !tmp || !*tmp ? std::string("/tmp") : std::string(tmp);
-                const std::string file = folder + (folder.ends_with('/') ? "" : "/") + "blit-core-" + std::to_string(c.pid);
-                host_.notify("Writing out the core of " + base_name(c.exe) + "\xE2\x80\xA6");
-                host_.job([this, dir, c, file, far, host](std::stop_token) -> std::function<void()> {
-                    std::string said;
-                    const bool wrote = fs_run(dir, "coredumpctl dump " + std::to_string(c.pid) + " --no-pager --output=" + sh_word(file) + " >/dev/null 2>&1 && echo ok", &said, 120000) &&
-                                       said.find("ok") != std::string::npos;
-                    return [this, c, file, far, host, wrote] {
-                        if (!wrote) return host_.notify("coredumpctl could not write out the core of " + base_name(c.exe), 2);
-                        const std::string prefix = far ? remote_prefix(host) : std::string();
-                        debug_core(prefix + c.exe, prefix + file);
-                    };
-                });
+                const Core& c = cores[static_cast<size_t>(i)];
+                debug_core_kept(dir, c.exe, c.pid);
             });
+        };
+    });
+}
+
+// The core systemd keeps of a process that crashed (on `dir`'s machine,
+// `exe` its program's path there) debugged: it is kept compressed, in the
+// journal, so it is written out first to a file the debugger reads, which
+// goes with the session (WrittenCore).
+void Debugger::debug_core_kept(const std::string& dir, const std::string& exe, i64 pid) {
+    const std::string writing = "Writing out the core of " + base_name(exe) + "\xE2\x80\xA6";
+    host_.notify(writing);
+    host_.job([this, dir, exe, pid, writing](std::stop_token stop) -> std::function<void()> {
+        std::string host, there, said;
+        const std::string prefix = split_remote(dir, &host, &there) ? remote_prefix(host) : std::string();
+        fs_run(dir, core_write_command(pid, prefix.empty() ? cache_dir() + "/cores" : std::string()), &said, 120'000, stop);
+        const std::string file = core_written(said);
+        std::shared_ptr<const WrittenCore> core;
+        if (!file.empty()) core = std::make_shared<const WrittenCore>(prefix + file);
+        return [this, exe, prefix, core, writing] {
+            host_.unnotify_starting(writing);
+            if (!core) return host_.notify("coredumpctl could not write out the core of " + base_name(exe) + " (it may need your group to read the journal's cores)", 2);
+            debug_core_open(prefix + exe, core->path, core);
         };
     });
 }
@@ -2854,12 +2871,16 @@ void Debugger::debug_core(const std::string& program, const std::string& core) {
         else debug_core_open(program, core);
     });
 }
-void Debugger::debug_core_open(const std::string& program, const std::string& core) {
+// (written: one blit had written out, let go of with the session.)
+void Debugger::debug_core_open(const std::string& program, const std::string& core, std::shared_ptr<const WrittenCore> written) {
     State& u = *s_;
     if (u.state != State::kIdle) debug_park();
     u.program = full_path(program);
     if (!debug_open(u.program, parent_of(u.program), false)) return;
-    u.again = [this, program, core] { debug_core(program, core); };
+    u.again = [this, program, core, written = std::move(written)] {
+        if (written) debug_core_open(program, core, written);
+        else debug_core(program, core);
+    };
     u.core = true;
     u.name = "core of " + base_name(u.program);
     // (lldb-dap reads coreFile; gdb, core.)
@@ -3084,7 +3105,11 @@ void Debugger::debug_py_listen(const std::string& host, i64 port, int wait_s) {
 static std::string cmake_relay(const std::string& source, const std::string& build) {
     static constexpr std::string_view kRelay =
         "import json, os, socket, subprocess, sys, tempfile, threading, time\n"
-        "path = os.path.join(tempfile.gettempdir(), 'blit-cmake-%d.sock' % os.getpid())\n"
+        "own = tempfile.mkdtemp(prefix='blit-')\n"
+        "if len(own) > 90:\n"  // (a socket's path has little room)
+        "    os.rmdir(own)\n"
+        "    own = tempfile.mkdtemp(prefix='blit-', dir='/tmp')\n"
+        "path = os.path.join(own, 'cmake.sock')\n"
         "log = ['--debugger-dap-log', os.environ['BLIT_CMAKE_DAP_LOG']] if os.environ.get('BLIT_CMAKE_DAP_LOG') else []\n"
         "p = subprocess.Popen(['cmake', '--debugger', '--debugger-pipe', path] + log + ['-S', sys.argv[1], '-B', sys.argv[2]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)\n"
         "lock = threading.Lock()\n"
@@ -3141,6 +3166,10 @@ static std::string cmake_relay(const std::string& source, const std::string& bui
         "time.sleep(0.2)\n"
         "try:\n"
         "    os.unlink(path)\n"
+        "except OSError:\n"
+        "    pass\n"
+        "try:\n"
+        "    os.rmdir(own)\n"
         "except OSError:\n"
         "    pass\n";
     return "exec python3 -c " + sh_word(std::string(kRelay)) + " " + sh_word(source) + " " + sh_word(build);
@@ -4341,6 +4370,8 @@ void Debugger::debug_start() {
     // here at once; on another machine, waited for only when nothing says
     // what to debug yet, else F5 goes on as it was.)
     if (const std::string root = host_.build_root(); !root.empty() && !host_.build_ready_for(root) && u.program.empty()) return host_.build_when_ready([this] { debug_start(); });
+    // (However it is started: F5, the Debug tab's buttons, the next of a chain.)
+    if (const BuildTask* rc = host_.run_config(); rc && rc->foreign && (rc->board.set || u.from.starts_with(rc->name)) && !host_.run_config_trusted()) return;
     if (const BuildTask* rc = host_.run_config(); rc && !rc->debug.chain.empty() && u.chain_back.empty()) {
         u.chain = rc->debug.chain;
         u.chain_back = rc->name;
@@ -6493,6 +6524,7 @@ void Debugger::debug_end() {
     u.vars.clear();
     u.snap_frames.clear(), u.snap_locals.clear();
     if (u.snapshot()) u.how.clear();
+    if (u.core) u.again = {};  // (a core written out for this session: removed with it, but for a restart, which holds it)
     for (State::Watch& w : u.watches) w.value.clear(), w.failed = false;
     u.asking = 0;
     // Another session waiting takes its place (not while one is in it for a moment);
@@ -7463,6 +7495,14 @@ std::string py_literal(std::string_view s) {
     return out + "'";
 }
 
+// The folder on the program's machine (`remote`: its prefix, "" for this
+// one) for a file it writes, as that machine names it.
+std::string debug_tmp(const std::string& remote) {
+    const std::string at = private_tmp_on(remote.empty() ? std::string("/") : remote + "/");
+    std::string host, there;
+    return split_remote(at, &host, &there) ? there : at;
+}
+
 }  // namespace
 
 // A value of the paused Python program (an expression in the frame shown)
@@ -7472,8 +7512,9 @@ void Debugger::debug_table(const std::string& expr, std::function<void(const std
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped || u.python.empty()) return done({}, "the program is not paused under debugpy");
     static u32 count = 0;
-    const std::string dir = u.remote.empty() ? (std::getenv("TMPDIR") && *std::getenv("TMPDIR") ? std::string(std::getenv("TMPDIR")) : std::string("/tmp")) : std::string("/tmp");
-    std::string path = dir + (dir.ends_with('/') ? "" : "/") + "blit-value-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
+    const std::string dir = debug_tmp(u.remote);
+    if (dir.empty()) return done({}, "there is no folder for its file (not connected?)");
+    std::string path = dir + "/blit-value-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
     // (One expression: exec of the writer, given the value and the path.)
     const std::string py = "__import__('builtins').exec(" + py_literal(std::string(kPyTableWriter) + "_blit_table(x, path)\n") + ", {'x': (" + expr + "), 'path': " + py_literal(path) + "})";
     const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
@@ -7504,16 +7545,17 @@ void Debugger::debug_var_table(u32 var) {
 void Debugger::debug_picture(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done) {
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped || u.python.empty()) return done({}, "the program is not paused under debugpy");
-    // Where: this machine's temporary folder, or /tmp on the program's.
     static u32 count = 0;
-    const std::string dir = u.remote.empty() ? (std::getenv("TMPDIR") && *std::getenv("TMPDIR") ? std::string(std::getenv("TMPDIR")) : std::string("/tmp")) : std::string("/tmp");
-    std::string path = dir + (dir.ends_with('/') ? "" : "/") + "blit-picture-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".npy";
+    const std::string dir = debug_tmp(u.remote);
+    if (dir.empty()) return done({}, "there is no folder for its file (not connected?)");
+    std::string path = dir + "/blit-picture-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".npy";
     // One expression (an evaluate takes no statements): numpy's save of it as
     // an array (a torch tensor's from wherever it is), channels first moved
     // last, as the kernel's helper does.
-    const std::string py = "(lambda np, x: np.save(" + json::quoted(path) +
+    // (The file made first, for this user only.)
+    const std::string py = "(lambda np, os, x: os.close(os.open(" + json::quoted(path) + ", os.O_CREAT | os.O_WRONLY, 0o600)) or np.save(" + json::quoted(path) +
                            ", (lambda a: np.moveaxis(a, 0, -1) if a.ndim == 3 and a.shape[0] in (1, 3, 4) and a.shape[2] > 4 else a)"
-                           "(np.asarray(x.detach().cpu() if hasattr(x, 'detach') else x))))(__import__('numpy'), (" +
+                           "(np.asarray(x.detach().cpu() if hasattr(x, 'detach') else x))))(__import__('numpy'), __import__('os'), (" +
                            expr + "))";
     const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
     ++u.asking;

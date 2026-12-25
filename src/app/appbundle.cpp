@@ -30,6 +30,7 @@
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "git.hpp"
 #include "mainqueue.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
@@ -203,6 +204,7 @@ void BundleFeature::write(const std::string& dest, const std::string& steps) {
 void BundleFeature::gather(BundleSource* s) {
     const std::string root = workspace_.build_root();
     s->root = root;
+    if (!root.empty()) s->git_env = git_guard_sh(root);
     char when[32];
     const std::time_t now = std::time(nullptr);
     std::tm tm{};

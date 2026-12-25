@@ -1128,6 +1128,67 @@ def test_decoders(t):
     t.check("a baud rate too fast for the dump: said", "said" if any("shorter than two of the dump's time units" in l for l in lines) else J(lines), "said")
 
 
+def test_two_decoders_at_once(t):
+    # Decoders work off the main loop, one after the other: a second one
+    # added before the first has its row, and both come.
+    W = setup(t)
+    t.write("work/uart.vcd", uart_vcd("Hi"))
+    pick = "command:Waves: decode a protocol…;findwait;text:UART;findwait;key:Return;text:uart rx=tb.tx baud=%s;key:Return;"
+    lines = run(t, "1600x900", "frame;wavewait;" + pick % "1M" + pick % "2M" + "settle;wavedump", W + "/uart.vcd")
+    t.check("both rows", [re.sub(r" = .*", "", l).strip(" >") for l in lines if "decoded." in l], ["decoded.uart:tx", "decoded.uart:tx#2"])
+
+
+FAKE_WLF2VCD = """#!/bin/sh
+# wlf2vcd FILE -o OUT, as a stand-in: where it writes is said, half of it
+# written, and the rest once the file of $WLF_HOLD is there, if it is set.
+echo "$3" > "$WLF_SAID.part"
+echo half > "$3"
+mv "$WLF_SAID.part" "$WLF_SAID"
+while [ -n "$WLF_HOLD" ] && [ ! -e "$WLF_HOLD" ]; do sleep 0.05; done
+cp "$1" "$3"
+"""
+
+
+def test_questa_wlf(t):
+    # Questa's .wlf, through its wlf2vcd (a stand-in: the .wlf is a VCD),
+    # here and on another machine: read, and nothing of it left. Closed while
+    # wlf2vcd is at it: at once, wlf2vcd ended, and nothing left either.
+    setup(t)
+    T = t.path("fake")
+    t.write("bin/wlf2vcd", FAKE_WLF2VCD, 0o755)
+    os.makedirs(T + "/work", exist_ok=True)
+    shutil.copy(os.path.join(t.here, "wave", "verilator.vcd"), T + "/work/sim.wlf")
+    said = t.path("said")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": T, "PATH": t.path("bin") + ":" + os.environ["PATH"], "WLF_SAID": said})
+
+    def left():
+        """What is left of where it wrote: the file, and the folder made for it there."""
+        with open(said) as f:
+            at = f.read().strip()
+        return [p for p in (at, os.path.dirname(at)) if os.path.exists(p) and (p == at or os.path.basename(p).startswith("tmp."))]
+
+    for what, file, wait in (("here", T + "/work/sim.wlf", "frame;"), ("another machine's", "ssh://box" + T + "/work/sim.wlf", "remotewait;frame;")):
+        b = t.blit(file, size="1600x900")
+        try:
+            lines = [l for l in b(wait + "wavewait;wavedump") if not l.startswith("[")]
+            t.check(what + ": read", head1(lines), "sim.wlf: read, cursor 0 ps, view 0 ps to 2.772 us")
+            drive.wait_for(lambda: not left())
+            t.check(what + ": nothing left", left(), [])
+        finally:
+            b.close()
+        os.remove(said)
+        b = t.blit(file, size="1600x900", env={"WLF_HOLD": t.path("never")})
+        try:
+            b(wait + "frame")
+            drive.wait_for(lambda: os.path.exists(said))
+            t.check(what + ": closed under way, at once", b.last("clock;key:cmd+w;frame;within:500"), "within 500 ms")
+            drive.wait_for(lambda: not left())
+            t.check(what + ": closed under way, nothing left", left(), [])
+        finally:
+            b.close()
+        os.remove(said)
+
+
 def test_spectrum(t):
     # "Waves: spectrum of the row": the FFT of a real (or a bus) over the
     # view, in a table tab of its own, plotted (levels in dB against Hz),

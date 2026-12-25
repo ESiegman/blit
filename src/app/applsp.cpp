@@ -61,6 +61,7 @@
 #include "cmakeproj.hpp"
 #include "git.hpp"
 #include "trust.hpp"
+#include "editorder.hpp"
 #include "lsp.hpp"
 #include "projenv.hpp"
 #include "engine.hpp"
@@ -213,9 +214,13 @@ std::vector<Line> wrap(const std::vector<Line>& in, u32 width, size_t max_rows) 
             if (fit < rest.size() && last_space > room / 3) fit = last_space;
             if (fit == 0) fit = rest.size();  // a cell too narrow for even one character
             Line piece = l;
-            piece.mark0 = piece.mark1 = 0;
+            // (What of the marked stretch is in this piece, after its indentation.)
+            const size_t at = static_cast<size_t>(rest.data() - l.text.data()), pre = first ? 0 : indent;
+            const size_t m0 = std::clamp<size_t>(l.mark0, at, at + fit), m1 = std::clamp<size_t>(l.mark1, at, at + fit);
+            piece.mark0 = m1 > m0 ? static_cast<u32>(pre + m0 - at) : 0;
+            piece.mark1 = m1 > m0 ? static_cast<u32>(pre + m1 - at) : 0;
             piece.text = (first ? std::string() : std::string(indent, ' ')) + std::string(rest.substr(0, fit));
-            piece.runs = runs_of(l, first ? 0 : indent, static_cast<size_t>(rest.data() - l.text.data()), fit);
+            piece.runs = runs_of(l, pre, at, fit);
             out.push_back(std::move(piece));
             rest.remove_prefix(fit);
             while (!rest.empty() && rest.front() == ' ') rest.remove_prefix(1);
@@ -361,19 +366,22 @@ bool header_file(std::string_view path) {
 }
 
 // Edits as byte ranges, applied last first so that the earlier ones' places
-// hold; ones that overlap one already made are left out.
+// hold (edits_in_order says which come first at one place).
 struct Change {
     u64 start, end;
     std::string_view text;
 };
 void sort_changes(std::vector<Change>& c) {
-    std::stable_sort(c.begin(), c.end(), [](const Change& x, const Change& y) { return x.start > y.start; });
-    u64 floor = ~0ull;
-    std::erase_if(c, [&](const Change& x) {
-        if (x.end > floor) return true;
-        floor = x.start;
-        return false;
-    });
+    edits_in_order(&c);
+    std::ranges::reverse(c);
+}
+// The text a formatter's edits make of `was`.
+std::string formatted_text(const std::string& was, const std::vector<Lsp::ByteEdit>& edits) {
+    std::vector<PlanEdit> c;
+    for (const Lsp::ByteEdit& e : edits)
+        if (e.end <= was.size()) c.push_back({e.start, e.end, e.text, c.size()});
+    edits_in_order(&c);
+    return plan_made(was, c);
 }
 
 // Where the last part of a qualified name starting at `at` is ("push" in
@@ -533,6 +541,7 @@ struct LspFeature::Assist {
     bool sig_open = false;
     SignatureInfo own_sig;  // (one blit read itself, shown before a server's)
     TextBox sig_box;
+    std::vector<std::string> sig_rows;  // (tests: its rows as drawn, what is marked in [])
 
     // Squiggles and the message at the end of the cursor's line, as last
     // worked out, and what they were worked out for.
@@ -637,6 +646,9 @@ struct LspFeature::Assist {
     std::string rename_to;
     // Formatting asked for (and, before a save, waited for).
     bool format_pending = false, format_quiet = false;
+    // The lines asked for (the first and the last), of a server that formats
+    // whole files alone: of its edits, theirs are made.
+    std::optional<std::pair<u64, u64>> format_lines;
     // Code actions asked for, and one being resolved before it is applied.
     bool actions_pending = false, resolving = false;
     // (Asked for actions of one kind, "source.organizeImports" say, to be
@@ -1354,6 +1366,7 @@ void LspFeature::sync_lsp() {
     if ((news & Lsp::kFormat) && a.format_pending) {
         a.format_pending = false;
         const bool only = code_.format_changed_take();  // (the changed lines only)
+        const auto part = std::exchange(a.format_lines, std::nullopt);
         Doc* d = docs_.find_doc(lsp_->format_key());
         const std::vector<Lsp::ByteEdit>& edits = lsp_->format_edits();
         if (!d) {
@@ -1361,14 +1374,17 @@ void LspFeature::sync_lsp() {
             status_.notify("Not formatted: the file changed meanwhile, or the server would not");
         } else if (edits.empty()) {
             if (!a.format_quiet) status_.notify("Nothing to format");
+        } else if (part) {  // (the server formats whole files alone: of what it did, the lines asked for)
+            const std::string was = d->ed.buf.text(0, d->ed.buf.size());
+            const Buffer& b = d->ed.buf;
+            const u64 lo = b.line_start(std::min(part->first, b.line_count() - 1)), hi = part->second + 1 < b.line_count() ? b.line_start(part->second + 1) : b.size();
+            std::vector<Lsp::ByteEdit> near = edits;
+            std::erase_if(near, [&](const Lsp::ByteEdit& e) { return e.end < lo || e.start > hi; });
+            const std::vector<LineEdit> kept = line_edits_within(was, formatted_text(was, near), static_cast<u32>(part->first), static_cast<u32>(part->second));
+            if (!kept.empty()) code_.line_edits_make(*d, kept);
+            if (!a.format_quiet) status_.notify(kept.empty() ? "Nothing to format in the lines selected" : "Formatted");
         } else if (only && [&] {  // (the changed lines only: the formatted text, and those of it)
-                       std::vector<Change> c;
-                       for (const Lsp::ByteEdit& e : edits) c.push_back({e.start, e.end, e.text});
-                       sort_changes(c);
-                       std::string text = d->ed.buf.text(0, d->ed.buf.size());
-                       for (auto x = c.rbegin(); x != c.rend(); ++x)
-                           if (x->end <= text.size() && x->start <= x->end) text.replace(x->start, x->end - x->start, x->text);
-                       return code_.format_only_changed(*d, text);
+                       return code_.format_only_changed(*d, formatted_text(d->ed.buf.text(0, d->ed.buf.size()), edits));
                    }()) {
             if (!a.format_quiet) status_.notify("Formatted the changed lines");
         } else {
@@ -2635,6 +2651,8 @@ void LspFeature::lsp_format_lines(u64 l0, u64 l1) {
     }
     a.format_pending = true;
     a.format_quiet = false;
+    a.format_lines.reset();
+    if (!whole && !lsp_->can_format_range()) a.format_lines = {std::min(l0, l1), l1};
     const auto [width, spaces] = code_.format_indent();
     lsp_->format(lo, hi, whole, 0, width, spaces);
 }
@@ -2656,6 +2674,7 @@ void LspFeature::lsp_format_on_save() {
     if (!lsp_->can_format(false)) return;
     a.format_pending = true;
     a.format_quiet = true;
+    a.format_lines.reset();
     const auto [width, spaces] = code_.format_indent();
     lsp_->format(0, 0, true, d.id, width, spaces);
     const u64 until = now_ns() + 1'000'000'000ull;
@@ -2801,8 +2820,13 @@ std::string LspFeature::tags_dump() {
     return said.empty() ? "no tags" : said;
 }
 
-std::string LspFeature::signature_dump() {
+std::string LspFeature::signature_dump(bool rows) {
     if (!assist_->sig_open) return "no signature";
+    if (rows) {
+        std::string all;
+        for (const std::string& row : assist_->sig_rows) all += (all.empty() ? "" : " / ") + row;
+        return all;
+    }
     const SignatureInfo& s = assist_->own_sig.empty() ? lsp_->signature_info() : assist_->own_sig;
     std::string out = s.label;
     if (s.param_end > s.param_start && s.param_end <= out.size()) out = out.substr(0, s.param_start) + "[" + out.substr(s.param_start, s.param_end - s.param_start) + "]" + out.substr(s.param_end);
@@ -3206,36 +3230,47 @@ void LspFeature::accept_completion() {
     if (!a.comp_open || a.sel >= a.shown.size()) return;
     const CompletionItem item = comp_items()[a.shown[a.sel].item];  // a copy: the edit below invalidates the list
     lsp_close(kPopCompletion);
-    const u64 cur = docs_.front_doc()->ed.cursor();
+    Editor& ed = docs_.front_doc()->ed;
+    const u64 cur = ed.cursor();
     u64 from = item.replace_from != ~0ull ? std::min(item.replace_from, cur) : a.comp_anchor;
     if (from > cur) from = cur;
     // (and what of the line after the cursor its edit covers: the rest of a word, a closing quote)
-    const u64 to = item.replace_tail ? std::min<u64>(cur + item.replace_tail, docs_.front_doc()->ed.line_end(docs_.front_doc()->ed.buf.line_of(cur))) : cur;
-    if (item.snippet) {  // with its tab stops: the edits elsewhere first (all before it), then it
-        u64 at = from, end = to;
+    const u64 to = item.replace_tail ? std::min<u64>(cur + item.replace_tail, ed.line_end(ed.buf.line_of(cur))) : cur;
+    // Edits elsewhere (an import, say), last first so earlier ones stay put: by how many bytes they moved what is after them.
+    const auto elsewhere = [&] {
         std::vector<CompletionItem::Extra> extra = item.extra;
-        std::sort(extra.begin(), extra.end(), [](const auto& x, const auto& y) { return x.start > y.start; });
-        for (const CompletionItem::Extra& x : extra) {
-            if (x.end > from || x.start > x.end) continue;
-            docs_.front_doc()->ed.replace(x.start, x.end, x.text);
-            at = at + x.text.size() - (x.end - x.start);
-            end = end + x.text.size() - (x.end - x.start);
-        }
-        docs_.snippet(item.insert, at, end, {}, item.own);
-        return;
-    }
-    docs_.front_doc()->ed.replace(from, to, item.insert);
-    // Edits elsewhere (an import, say), last first so earlier ones stay put.
-    if (!item.extra.empty()) {
-        u64 end = docs_.front_doc()->ed.cursor();
-        std::vector<CompletionItem::Extra> extra = item.extra;
-        std::sort(extra.begin(), extra.end(), [](const auto& x, const auto& y) { return x.start > y.start; });
+        edits_in_order(&extra);
+        std::ranges::reverse(extra);
+        u64 moved = 0;
         for (const CompletionItem::Extra& x : extra) {
             if (x.end > from || x.start > x.end) continue;  // not safely before what was just typed
-            docs_.front_doc()->ed.replace(x.start, x.end, x.text);
-            end = end + x.text.size() - (x.end - x.start);
+            ed.replace(x.start, x.end, x.text);
+            moved += x.text.size() - (x.end - x.start);
         }
-        docs_.front_doc()->ed.move_to(end, false);
+        return moved;
+    };
+    if (item.snippet || ed.multi()) {  // with its tab stops, or at every caret: the edits elsewhere first (all before it), then it
+        const bool several = ed.multi();
+        if (several) ed.begin_group(cur);
+        const u64 moved = elsewhere();
+        ed.move_to(cur + moved, false);
+        if (item.snippet) {
+            docs_.snippet(item.insert, from + moved, to + moved, {}, item.own);
+        } else {
+            const std::string before = ed.buf.text(from + moved, cur - from), after = ed.buf.text(cur + moved, to - cur);
+            ed.each_caret([&] {
+                const auto [start, end] = ed.same_around(before, after);
+                ed.replace(start, end, item.insert);
+            });
+        }
+        if (several) ed.end_group();
+        if (item.snippet) return;
+    } else {
+        ed.replace(from, to, item.insert);
+        if (!item.extra.empty()) {
+            const u64 end = ed.cursor();
+            ed.move_to(end + elsewhere(), false);
+        }
     }
     docs_.cursor_shown();
     own_signature(0);
@@ -3252,8 +3287,11 @@ bool LspFeature::periph_hover(u64 off, bool ask) {
     {
         const Buffer& tb = docs_.front_doc()->ed.buf;
         const u64 line = tb.line_of(off), start = tb.line_start(line);
-        const std::string text = tb.text(start, std::min<u64>(docs_.front_doc()->ed.line_end(line) - start, 2000));
-        const size_t at = static_cast<size_t>(off - start);
+        // (The line around it: of a very long one, the thousand bytes either side.)
+        const u64 end = docs_.front_doc()->ed.line_end(line), from = off - start > 1000 ? off - 1000 : start;
+        const std::string text = tb.text(from, std::min<u64>(end - std::min(from, end), 2000));
+        const size_t at = static_cast<size_t>(off - from);
+        if (at > text.size()) return false;  // (past the line's end)
         auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
         size_t a0 = at, a1 = at;
         while (a0 > 0 && ident(text[a0 - 1])) --a0;
@@ -3270,7 +3308,7 @@ bool LspFeature::periph_hover(u64 off, bool ask) {
         }
         const u64 asked = off;
         // (Else named another way: a macro, an offset from a base, Rust's.)
-        if ((periph.empty() || reg.empty() || !debug_.debug_periph_hover(periph, reg, {})) && !debug_.register_at(*docs_.front_doc(), line, at, &periph, &reg)) return false;
+        if ((periph.empty() || reg.empty() || !debug_.debug_periph_hover(periph, reg, {})) && !debug_.register_at(*docs_.front_doc(), line, static_cast<size_t>(off - start), &periph, &reg)) return false;
         if (!ask) return debug_.debug_periph_hover(periph, reg, {});
         return debug_.debug_periph_hover(periph, reg, [this, asked](std::vector<std::string> said) {
                 Assist& h = *assist_;
@@ -4296,7 +4334,10 @@ void LspFeature::lsp_layout(int w, int h, FrameDesc& fd) {
             if (lines.size() >= 4) break;
             lines.push_back({d.text, kInkMuted, 0, false, 0, 0, 0, 0});
         }
-        set_lines(a.sig_box, frame_.font(), wrap(lines, std::min<u32>(max_cols, kInfoCols), 6));
+        const std::vector<Line> rows = wrap(lines, std::min<u32>(max_cols, kInfoCols), 6);
+        a.sig_rows.clear();
+        for (const Line& row : rows) a.sig_rows.push_back(row.mark1 > row.mark0 ? row.text.substr(0, row.mark0) + "[" + row.text.substr(row.mark0, row.mark1 - row.mark0) + "]" + row.text.substr(row.mark1) : row.text);
+        set_lines(a.sig_box, frame_.font(), rows);
         int x, y;
         at_offset(docs_.front_doc()->ed.cursor(), &x, &y);
         place(a.sig_box, x, y, true, nullptr, kFxSignature);
@@ -5289,7 +5330,7 @@ bool LspFeature::client_command(const std::string& command, u32 server) {
         return true;
     }
     if (name == "blit.openRule") {  // (a problem's rule explained: its codeDescription.href)
-        panels_.open_url(std::string(args.at(0).str()));
+        panels_.open_link_outside(std::string(args.at(0).str()));
         return true;
     }
     if (name == "slang.quickPick") {
@@ -5460,6 +5501,7 @@ struct LspFeature::FilesUi {
     std::vector<std::string> seeded;             // (the main thread's: the roots asked for)
     FileSnapshots snaps;                         // (its jobs': they run one at a time)
     bool queued = false;                         // (under mu) a job is posted that has not yet taken what is to be looked at
+    bool later = false;                          // (under mu) one is, for the folders that could not be read
     JobLane lane{"lsp:files"};                   // (last: closed before what its jobs use goes)
 
     // (Under mu.) A job, if none is queued: those posted are not
@@ -5485,6 +5527,14 @@ struct LspFeature::FilesUi {
             for (std::string& d : snaps.under(tr))
                 if (std::ranges::find(dirs_now, d) == dirs_now.end()) dirs_now.push_back(std::move(d));
         std::vector<FileChange> found = snaps.look(dirs_now);
+        if (std::lock_guard l(mu); snaps.missed() && !std::exchange(later, true))
+            lane.post([this](const CancelToken& t2) {
+                {
+                    std::lock_guard l2(mu);
+                    later = false;
+                }
+                look(t2);
+            }, {.priority = Priority::kBackground, .supersede = false, .delay_ms = 5000});
         if (found.empty()) return;
         {
             std::lock_guard l(mu);

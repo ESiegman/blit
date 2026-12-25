@@ -31,6 +31,10 @@ struct PgoPlan {
 };
 // A CMakeCache.txt's value ("CMAKE_CXX_COMPILER:FILEPATH=/usr/bin/c++": its value), "" none.
 std::string cmake_cache_get(std::string_view cache, std::string_view key);
+// The build folder a program is in: the nearest above it with a
+// CMakeCache.txt, its text in *cache; "" for none (a Python module's "-m
+// pkg.main", MATLAB, a program CMake did not make).
+std::string cmake_folder_of(const std::string& program, std::string* cache);
 // The shell script that does it all, in order, saying each step
 // ("== baseline"), the times written to OUT/times.txt ("base NS").
 std::string pgo_script(const PgoPlan& p);

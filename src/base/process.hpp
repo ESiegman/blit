@@ -92,4 +92,8 @@ int process_run(ProcessSpec spec, std::string* out, int ms = 10000, std::stop_to
 // is nobody's zombie). False if it could not be started.
 bool process_start_apart(const std::vector<std::string>& argv, const std::string& cwd = {});
 
+// The arguments a running program was started with, each as it was given
+// (none: it is gone, or not ours to see).
+std::vector<std::string> process_args(pid_t pid);
+
 }  // namespace blit

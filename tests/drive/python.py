@@ -129,6 +129,25 @@ def test_nothing_waits(t):
     check(t, "a Python slow to answer: nothing waits for it", got, "within 2000 ms ;; a.py | Ln 2, Col 1 Spaces: 4 LF Python ;; a.py | Python 3.97 (.venv) Ln 2, Col 1 Spaces: 4 LF Python")
 
 
+def test_quitting_meanwhile(t):
+    # Nor does the end of blit wait for a Python that does not answer (its
+    # half minute is asked for here): the question is stopped.
+    setup(t)
+    S = t.path("stuck")
+    venv(t, S + "/.venv", "3.97.0", "28")
+    t.write("stuck/a.py", "x = 1\n")
+    b = t.blit(S + "/a.py")
+    b._send({"script": "workdir:%s;frame" % S})
+    for _ in range(200):
+        if os.path.exists(t.path("asked")):
+            break
+        time.sleep(0.05)
+    asked, at = os.path.exists(t.path("asked")), time.monotonic()
+    b.close()
+    took = time.monotonic() - at
+    t.check("asked; blit ends at once", [asked, "at once" if took < 14 else "%.0f s" % took], [True, "at once"])
+
+
 def test_looked_at_again(t):
     # Looked at again: a venv made in the folder, and taken away, as the
     # watcher hears; one made in a folder that is not watched, when blit comes
@@ -591,6 +610,12 @@ def test_console_variables(t):
     out = t.once(start + "command:Show the Python console's variables;cppwait;tablewait;frame;key:Down;key:Return;cppwait;tablewait;frame;tabledump;tabsdump", C + "/a.py", size="1400x800")
     dumped = [re.sub(r"blit-console-value-[0-9]+-[0-9]+", "blit-console-value", l) for l in out if l.startswith("blit-console-value")]
     t.check("Enter on rows: its value as a table", dumped[-1] if dumped else out[-4:], "blit-console-value.csv 2 rows 3 cols ',' | cursor 1,1 | cols column 1# 0# 1# | rows 1:0,1,2 2:1,3,4")
+    # A dict of columns, each converted once however many rows there are; the shorter ones end in empty cells.
+    start = "workdir:%s;command:Open the Python console;termwait:>>>;text:cols = {'a': [1, 2, 3], 'b': ('x', 'y'), 'c': range(100000)};key:Return;termlast:>>>;" % C
+    out = t.once(start + "command:Show the Python console's variables;cppwait;tablewait;frame;key:Return;cppwait;tablewait;frame;tabledump", C + "/a.py", size="1400x800")
+    dumped = [re.sub(r"blit-console-value-[0-9]+-[0-9]+", "blit-console-value", l) for l in out if l.startswith("blit-console-value")]
+    t.check("a dict of columns", dumped[-1][:len("blit-console-value.csv 100000 rows 4 cols ',' | cursor 1,1 | cols column 1# a# bT c# | rows 1:0,1,x,0 2:1,2,y,1 3:2,3,,2 4:3,,,3 ")] if dumped else out[-4:],
+            "blit-console-value.csv 100000 rows 4 cols ',' | cursor 1,1 | cols column 1# a# bT c# | rows 1:0,1,x,0 2:1,2,y,1 3:2,3,,2 4:3,,,3 ")
 
 
 def test_debugpy_value_as_a_table(t):
@@ -944,3 +969,24 @@ def test_known_vulnerable_packages(t):
     out = t.once("workdir:%s;frame;command:Check the packages for known vulnerabilities;messagewait:installed" % P, P + "/requirements.txt", env=env)
     t.check("neither installed", [l for l in out if l.startswith("blit: Neither")],
             ["blit: Neither osv-scanner nor pip-audit is installed (brew install osv-scanner, or pip install pip-audit for Python's packages)"])
+
+
+def test_cython_is_the_projects(t):
+    # cython -a by the project's own environment (its cython beside its
+    # Python), once the folder is trusted; until then the PATH's. Run in
+    # blit's own folder, so a module beside the .pyx is not what it imports.
+    setup(t)
+    P = t.path("c")
+    venv(t, P + "/.venv", "3.99.1")
+    fake = '#!/bin/sh\necho "%s in $PWD" >>"' + t.path("cythons") + '"\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && echo "<pre>nothing</pre>" >"${2%%.c}.html"; shift; done\n'
+    t.write("c/.venv/bin/cython", fake % "the project's", mode=0o755)
+    t.write("bin/cython", fake % "the PATH's", mode=0o755)
+    x = t.write("c/fast.pyx", "def f(int x):\n    return x\n")
+    env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
+    go = "workdir:%s;frame;command:Annotate the Cython file (cython -a);messagewait:every line is C" % P
+    for trusted, whose in (("0", "the project's"), (None, "the PATH's")):
+        got = run(t, go, x, env=dict(env, BLIT_TRUST_PROJECTS=trusted))
+        t.check("trusted: annotated" if trusted else "not trusted: too", "fast.pyx: every line is C" in got or got, True)
+        with open(t.path("cythons")) as f:
+            who, where = f.read().splitlines()[-1].split(" in ")
+        t.check("by %s, not in the project's folder" % whose, [who, where.startswith(t.path("cache") + "/")], [whose, True])

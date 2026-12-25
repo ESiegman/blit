@@ -8,15 +8,17 @@
 #include <unordered_map>
 #include <utility>
 
+#include "codetokens.hpp"
 #include "debuginfo.hpp"
 #include "signatures.hpp"
 #include "strutil.hpp"
+#include "threadcalls.hpp"
 
 namespace blit {
 
 namespace {
 
-constexpr size_t kNone = ~size_t{0};
+constexpr size_t kNone = CodeTokens::kNone;
 
 using Words = std::vector<std::string>;
 
@@ -24,60 +26,16 @@ bool has(const Words& all, std::string_view w) { return std::ranges::find(all, w
 void add(Words* to, std::string_view w) {
     if (!has(*to, w)) to->emplace_back(w);
 }
-template <size_t N>
-bool one_of(std::string_view w, const std::string_view (&list)[N]) {
-    return std::ranges::find(list, w) != std::end(list);
-}
-
-// The last word of a type's or a function's name: "Ring" of "net::Ring<int>".
-std::string_view last_word(std::string_view name) {
-    u32 deep = 0;
-    size_t from = 0, to = name.size();
-    for (size_t i = 0; i < name.size(); ++i) {
-        const char c = name[i];
-        if (c == '<') {
-            if (!deep++) to = i;
-        } else if (c == '>') {
-            deep -= deep ? 1 : 0;
-        } else if (c == ':' && !deep) {
-            from = i + 1, to = name.size();
-        }
-    }
-    return name.substr(from, to - from);
-}
 
 // ---------------------------------------------------------------- the code
 
-// What starts a thread, and which of its arguments the thread runs. A new
-// way of starting one is a row.
-struct Starter {
-    std::string_view name;
-    u32 argument = 0;     // (counted from 0)
-    bool declares = false;  // a type: `std::thread t(work, x)` too, and a list of them's emplace_back(work, x)
-    bool many = false;    // starts several at once
-};
-constexpr Starter kStarts[] = {
-    {"thread", 0, true, false},  {"jthread", 0, true, false}, {"async", 0, false, false},
-    {"pthread_create", 2, false, false}, {"thrd_create", 1, false, false}, {"CreateThread", 2, false, false}, {"_beginthreadex", 2, false, false}, {"_beginthread", 0, false, false},
-    {"kthread_run", 0, false, false}, {"kthread_create", 0, false, false}, {"SDL_CreateThread", 0, false, false}, {"g_thread_new", 1, false, false},
-    {"xTaskCreate", 0, false, false}, {"xTaskCreateStatic", 0, false, false}, {"xTaskCreatePinnedToCore", 0, false, false},
-    {"k_thread_create", 3, false, false}, {"K_THREAD_DEFINE", 2, false, false}, {"osThreadNew", 0, false, false}, {"tx_thread_create", 2, false, false},
-    {"parallel_for", 1, false, true}, {"parallel_for_each", 1, false, true},
-};
 constexpr std::string_view kJoins[] = {"join", "pthread_join", "thrd_join", "WaitForMultipleObjects", "kthread_stop", "g_thread_join", "SDL_WaitThread", "k_thread_join"};
 
-const Starter* starter(std::string_view w) {
-    for (const Starter& s : kStarts)
-        if (s.name == w) return &s;
-    return nullptr;
+// (What an interrupt calls is no thread: its lines are the processor's own.)
+const ThreadStart* starter(std::string_view w) {
+    const ThreadStart* const s = thread_start(w);
+    return s && s->kind != ThreadStart::kInterrupt ? s : nullptr;
 }
-
-// Words of a type that say nothing of which one it is.
-constexpr std::string_view kPlainWords[] = {"const", "volatile", "std", "struct", "class", "union", "enum", "typename", "static", "extern", "inline", "mutable", "constexpr", "constinit", "thread_local",
-                                            "register", "restrict", "__restrict", "alignas", "_Alignas", "signed", "unsigned", "auto", "decltype"};
-// Words a statement starts with that declare nothing.
-constexpr std::string_view kNotTypes[] = {"return", "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "goto", "delete", "new", "throw", "try", "catch", "using", "typedef",
-                                          "namespace", "template", "public", "private", "protected", "friend", "operator", "sizeof", "co_await", "co_return", "co_yield", "this", "and", "or", "not"};
 
 // What a method called on a field does to it.
 constexpr std::string_view kWriting[] = {"store", "exchange", "compare_exchange_weak", "compare_exchange_strong", "test_and_set", "clear", "lock", "unlock", "try_lock", "lock_shared", "unlock_shared", "try_lock_shared",
@@ -108,9 +66,9 @@ bool sets_up(std::string_view name) {
     return ends();
 }
 
-class Reader {
+class Reader : CodeTokens {
 public:
-    explicit Reader(std::string_view text) : t_(text) {}
+    explicit Reader(std::string_view text) : CodeTokens(text) {}
 
     ShareFile run() {
         const SigFile file = sig_read(t_);
@@ -136,14 +94,14 @@ public:
         for (const Signature& s : file.sigs) {
             if (!s.defined || !s.brace || s.body.b <= s.brace) continue;
             ShareUnit u;
-            u.name = last_word(s.name), u.scope = last_word(s.scope);
+            u.name = code_last_word(s.name), u.scope = code_last_word(s.scope);
             u.line = line_at(s.named.a);
             u.setup = u.name == u.scope || u.name.starts_with('~') || u.name == "operator=" || sets_up(u.name);
             locals_.clear();
             for (const SigParam& p : s.params) {
                 Words w;
                 for (const std::string& x : p.type)
-                    if (is_name(x) && !one_of(x, kPlainWords)) add(&w, x);
+                    if (code_name(x) && !plain_word(x)) add(&w, x);
                 if (!p.called.empty()) locals_[p.called] = {std::move(w), false};
             }
             k_ = sig_tokens(t_, {s.brace, s.body.b});
@@ -157,106 +115,16 @@ private:
         Words types;
         bool steps = false;  // a loop's own, so that it is another each time round
     };
-    static bool is_name(std::string_view w) { return !w.empty() && (std::isalpha(static_cast<unsigned char>(w[0])) || w[0] == '_'); }
-
-    std::string_view w(size_t i) const { return i < k_.size() ? t_.substr(k_[i].a, k_[i].b - k_[i].a) : std::string_view(); }
-    bool name(size_t i) const { return i < k_.size() && k_[i].kind == SigToken::kName; }
     u32 line_at(u64 at) {
         if (at < line_from_) line_from_ = 0, line_ = 1;
         line_ += static_cast<u32>(std::count(t_.begin() + static_cast<i64>(line_from_), t_.begin() + static_cast<i64>(at), '\n'));
         line_from_ = at;
         return line_;
     }
-    // Whether "++", "--", "+=" or "-=" is at i.
-    bool steps(size_t i) const {
-        const std::string_view x = w(i);
-        return (x == "+" || x == "-") && i + 1 < k_.size() && k_[i].b == k_[i + 1].a && (w(i + 1) == x || w(i + 1) == "=");
-    }
-    // Past the bracket that closes the one at i; at most `end`.
-    size_t closed(size_t i, size_t end) const {
-        i64 deep = 0;
-        for (; i < end; ++i) {
-            const std::string_view x = w(i);
-            if (x == "(" || x == "[" || x == "{") ++deep;
-            else if ((x == ")" || x == "]" || x == "}") && --deep <= 0) return i + 1;
-        }
-        return end;
-    }
-    size_t opened(size_t i, size_t begin) const {  // the bracket that the one at i closes
-        i64 deep = 0;
-        for (;; --i) {
-            const std::string_view x = w(i);
-            if (x == ")" || x == "]" || x == "}") ++deep;
-            else if ((x == "(" || x == "[" || x == "{") && --deep <= 0) return i;
-            if (i <= begin) return begin;
-        }
-    }
-    // Past a template's arguments that open at i (i itself: it opens none).
-    size_t angles(size_t i, size_t end) const {
-        i64 deep = 0;
-        for (size_t j = i; j < end && j < i + 200; ++j) {
-            const std::string_view x = w(j);
-            if (x == "<") ++deep;
-            else if (x == ">") {
-                if (!--deep) return j + 1;
-            } else if (x == ";" || x == "{" || x == "}" || x == "&&" || x == "||") return i;
-        }
-        return i;
-    }
-    // A declaration that starts at i: the name declared, and its type's
-    // words; kNone where it is something else.
-    size_t declared(size_t i, size_t end, Words* types) const {
-        if (!name(i) || one_of(w(i), kNotTypes)) return kNone;
-        size_t last = kNone;
-        bool typed = false;
-        while (i < end) {
-            const std::string_view x = w(i);
-            if (name(i)) {
-                if ((x == "alignas" || x == "_Alignas" || x == "decltype" || x == "__attribute__") && w(i + 1) == "(") {
-                    i = closed(i + 1, end);
-                    typed = typed || x == "decltype";
-                    continue;
-                }
-                if (last != kNone) {
-                    typed = true;
-                    if (!one_of(w(last), kPlainWords)) add(types, w(last));
-                }
-                last = i++;
-                if (w(i) == "<") {
-                    const size_t e = angles(i, end);
-                    if (e == i) return kNone;
-                    for (size_t j = i; j < e; ++j)
-                        if (name(j) && !one_of(w(j), kPlainWords)) add(types, w(j));
-                    i = e;
-                }
-            } else if (x == "::") {
-                if (last != kNone && i + 1 < end) last = kNone;  // (a namespace's or a class's name)
-                ++i;
-            } else if (x == "*" || x == "&" || x == "&&") {
-                if (last == kNone && !typed) return kNone;
-                if (last != kNone) {
-                    typed = true;
-                    if (!one_of(w(last), kPlainWords)) add(types, w(last));
-                }
-                last = kNone;
-                ++i;
-            } else if (x == "[" && w(i + 1) == "[") {
-                i = closed(i, end);
-            } else if (x == "[" && last == kNone) {  // (auto [a, b])
-                return kNone;
-            } else {
-                break;
-            }
-        }
-        const std::string_view x = w(i);
-        const bool ends = i >= end || x == ";" || x == "=" || x == "(" || x == "{" || x == "[" || x == ":" || x == ",";
-        return last != kNone && typed && ends && !one_of(w(last), kNotTypes) ? last : kNone;
-    }
-
     // The words of a stretch: the types of the names in it that are known here, the others as they are.
     void words_of(size_t from, size_t to, Words* out) const {
         for (size_t j = from; j < to; ++j) {
-            if (!name(j) || one_of(w(j), kPlainWords)) continue;
+            if (!name(j) || plain_word(w(j))) continue;
             const auto it = locals_.find(w(j));
             if (it == locals_.end()) add(out, w(j));
             else
@@ -365,7 +233,7 @@ private:
                     size_t open = at + 1;
                     // `std::thread t(work, &ring);`, `std::lock_guard g(m_);`
                     if (w(open) == "(" || w(open) == "{") {
-                        const auto thread = std::ranges::find_if(types, [](const std::string& t) { const Starter* s = starter(t); return s && s->declares; });
+                        const auto thread = std::ranges::find_if(types, [](const std::string& t) { const ThreadStart* s = starter(t); return s && s->declares; });
                         if (thread != types.end() && types.front() == *thread) {
                             locals_[called] = {types, false};
                             for (; i < at && w(i) != *thread;) ++i;
@@ -406,10 +274,10 @@ private:
             if (member) {
                 if (i < from + 3 || w(i - 2) != ")") continue;
                 const size_t open = opened(i - 2, from);
-                if (open == from || !name(open - 1) || one_of(w(open - 1), kNotTypes)) words_of(open + 1, i - 2, &base);
+                if (open == from || !name(open - 1) || not_type_word(w(open - 1))) words_of(open + 1, i - 2, &base);
                 else if (open >= from + 3 && (w(open - 2) == "." || w(open - 2) == "->") && name(open - 3)) words_of(open - 3, open - 2, &base);
             }
-            if (const Starter* s = starter(x); s && i > from && !member) {
+            if (const ThreadStart* s = starter(x); s && i > from && !member) {
                 size_t open = i + 1;
                 if (w(open) == "<") open = angles(open, to);
                 if (w(open) == "(" || (s->declares && w(open) == "{")) {
@@ -417,7 +285,7 @@ private:
                     continue;
                 }
             }
-            if (w(i + 1) == "::" || one_of(x, kNotTypes)) {
+            if (w(i + 1) == "::" || not_type_word(x)) {
                 if (x != "this") continue;
             }
             i = chain(i, from, to, &u, &held, block, in_loop, &last_call, member ? &base : nullptr) - 1;
@@ -500,7 +368,7 @@ private:
 
     // A thread's start at i, its arguments' bracket at `open`: what it runs. Past it.
     size_t started(size_t i, size_t open, size_t to, ShareUnit* u, bool in_loop) {
-        const Starter* const s = starter(w(i));
+        const ThreadStart* const s = starter(w(i));
         const size_t end = closed(open, to);
         std::vector<std::pair<size_t, size_t>> args;
         size_t from = open + 1;
@@ -534,7 +402,7 @@ private:
         if (runs >= args.size()) return end;
         const auto [a, b] = args[runs];
         for (size_t j = a; j < b; ++j) {
-            if (!name(j) || w(j + 1) == "::" || w(j + 1) == "(" || w(j + 1) == "<" || one_of(w(j), kPlainWords)) continue;
+            if (!name(j) || w(j + 1) == "::" || w(j + 1) == "(" || w(j + 1) == "<" || plain_word(w(j))) continue;
             st.what.name = w(j);
             if (j >= a + 2 && w(j - 1) == "::") st.what.scope = w(j - 2);
             break;
@@ -651,7 +519,7 @@ private:
         for (const auto& [a, e] : inside) {
             size_t none = *last_call;
             for (size_t q = a + 1; q + 1 < e; ++q)
-                if (name(q) && w(q - 1) != "." && w(q - 1) != "->" && !one_of(w(q), kNotTypes)) q = chain(q, a, e, u, held, block, in_loop, &none, nullptr) - 1;
+                if (name(q) && w(q - 1) != "." && w(q - 1) != "->" && !not_type_word(w(q))) q = chain(q, a, e, u, held, block, in_loop, &none, nullptr) - 1;
         }
         if (method == kNone) return std::max(end, i + 1);
         // A call.
@@ -688,8 +556,6 @@ private:
         return end + 1;
     }
 
-    std::string_view t_;
-    std::vector<SigToken> k_;
     std::map<std::string, Local, std::less<>> locals_;
     std::set<std::string, std::less<>> mine_;     // locals that are one element of an array
     std::set<std::string, std::less<>> stepped_;  // names counted up or down in the function
@@ -764,11 +630,11 @@ std::vector<ShareRecord> share_records(const DebugInfo& info, std::string_view p
         if (!fresh) continue;
         ShareRecord r;
         r.name = t.name, r.size = t.size, r.align = info.align_of(t), r.line = t.line;
-        if (const std::string_view w = last_word(t.name); !w.empty() && w[0] != '(') r.names.emplace_back(w);
+        if (const std::string_view w = code_last_word(t.name); !w.empty() && w[0] != '(') r.names.emplace_back(w);
         const auto fields = [&](const auto& self, const DebugType& of, u64 at, u32 deep) -> void {
             for (const DebugMember& m : info.members(of)) {
                 if (m.kind == DebugMember::kBase) {
-                    add(&r.bases, last_word(m.type));
+                    add(&r.bases, code_last_word(m.type));
                     if (const DebugType* b = info.type_at(m.of); b && deep < 8) self(self, *b, at + m.at, deep + 1);
                 } else if (m.kind == DebugMember::kMember && !m.name.empty() && m.size) {
                     // (A base's fields come with it from the members too: only its own are kept here.)
@@ -786,7 +652,7 @@ std::vector<ShareRecord> share_records(const DebugInfo& info, std::string_view p
     for (const DebugType& t : info.types()) {
         if (t.kind != DebugType::kTypedef || t.name.find('<') != std::string::npos) continue;
         const DebugType* const of = info.type_at(t.entry);
-        if (const auto it = of ? by.find(of->entry) : by.end(); it != by.end()) add(&out[it->second].names, last_word(t.name));
+        if (const auto it = of ? by.find(of->entry) : by.end(); it != by.end()) add(&out[it->second].names, code_last_word(t.name));
     }
     return out;
 }

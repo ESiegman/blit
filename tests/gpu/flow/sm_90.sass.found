@@ -1,0 +1,102 @@
+13 barrier! in _Z6halvesPf, row 756
+    This barrier can wait for ever: some threads of the block go round it, since the condition on line 12 depends on threadIdx.x.
+    [can deadlock: not every thread gets here]
+    12: threads part here
+    10: threadIdx.x is read here
+23 barrier! in _Z6roundsPKiPf, row 708
+    This barrier can wait for ever: some threads of the block come to it more often than others, since how often the loop on line 21 goes round depends on what line 21 reads from memory at a place that threadIdx.x chooses.
+    [can deadlock: not every thread gets here]
+    21: threads leave this loop at different turns
+    21: read from memory at a place that threadIdx.x chooses
+    20: threadIdx.x is read here
+62 barrier! in _Z5casesPi, row 606
+    This barrier can wait for ever: some threads of the block go round it, since the condition on line 58 depends on what line 58 reads from memory at a place that threadIdx.x chooses.
+    [can deadlock: not every thread gets here]
+    58: threads part here
+    58: read from memory at a place that threadIdx.x chooses
+    57: threadIdx.x is read here
+75 barrier! in _Z7by_warpPKfPf, row 511
+    This barrier can wait for ever: some warps of the block go round it, since the condition on line 73 depends on what line 73 reads from memory at a place that threadIdx.x chooses.
+    [can deadlock: not every warp gets here]
+    73: threads part here
+    73: read from memory at a place that threadIdx.x chooses
+    72: threadIdx.x is read here
+85 barrier! in _Z10first_comePiPf, row 472
+    This barrier can wait for ever: some threads of the block go round it, since the condition on line 84 depends on an atomic's answer.
+    [can deadlock: not every thread gets here]
+    84: threads part here
+    83: an atomic's answer is read here
+99 barrier! in _Z5callsPfi, row 430
+    The barrier in wait_if(int), called here, can wait for ever: some threads of the block go round it, since the condition on line 98 depends on what line 97 reads from memory at a place that threadIdx.x chooses.
+    [can deadlock: not every thread gets here]
+    98: threads part here
+    97: read from memory at a place that threadIdx.x chooses
+    96: threadIdx.x is read here
+110 barrier! in _Z5laterPKfPf, row 383
+    This barrier can wait for ever: some threads of the block go round it, since the condition on line 109 depends on what line 105 reads from memory at a place that threadIdx.x chooses.
+    [can deadlock: not every thread gets here]
+    109: threads part here
+    105: read from memory at a place that threadIdx.x chooses
+    105: threadIdx.x is read here
+36 barrier in _Z5earlyPKfPf, row 673
+    This barrier is never reached by some threads of the block, which have ended by then: the condition on line 33 depends on what line 33 reads from memory at a place that threadIdx.x chooses. GPUs mostly let the others go on then, but a barrier is meant for every thread of the block.
+    [threads can end before this barrier]
+    33: threads part here
+    33: read from memory at a place that threadIdx.x chooses
+    32: threadIdx.x is read here
+45 barrier in _Z5apartPf, row 641
+    This barrier is not every thread's: some threads of the block wait at another one, since the condition on line 43 depends on threadIdx.x. All of the block should come to the same barrier; what happens where they don't is undefined.
+    [not every thread's barrier]
+    43: threads part here
+    42: threadIdx.x is read here
+49 barrier in _Z5apartPf, row 643
+    This barrier is not every thread's: some threads of the block wait at another one, since the condition on line 43 depends on threadIdx.x. All of the block should come to the same barrier; what happens where they don't is undefined.
+    [not every thread's barrier]
+    43: threads part here
+    42: threadIdx.x is read here
+150 spill! in _Z7crowdedPKfPf, row 71
+    Too few registers: 36 are wanted at once here and crowded(float const*, float*) has 24, so 16 values made on lines 149, 150 and 153 go to memory and back.
+    [spills 16 values: 36 registers wanted, 24 there]
+    149: 14 values made here (56 B) kept in memory, read back on lines 150, 153 [14 values spilled, for line 150]
+    150: 1 value made here (4 B) kept in memory, read back on line 150
+    153: 1 value made here (4 B) kept in memory, read back on line 153 [1 value spilled, for line 150]
+153 spill! in _Z7crowdedPKfPf, row 77
+    Too few registers: 36 are wanted at once here and crowded(float const*, float*) has 24, so 4 values made on lines 153 and 149 go to memory and back.
+    [spills 4 values: 36 registers wanted, 24 there]
+    153: 3 values made here (12 B) kept in memory, read back on line 153
+    149: 1 value made here (4 B) kept in memory, read back on line 153 [1 value spilled, for line 153]
+21 divergent in _Z6roundsPKiPf, row 716
+    A warp's threads part here: how often they go round the loop depends on what line 21 reads from memory at a place that threadIdx.x chooses. The warp goes round as often as its slowest, 13 instructions a turn at most, until line 26.
+    [threads part by memory threadIdx.x indexes]
+    21: read from memory at a place that threadIdx.x chooses
+    20: threadIdx.x is read here
+33 divergent in _Z5earlyPKfPf, row 664
+    A warp's threads part here: the condition depends on what line 33 reads from memory at a place that threadIdx.x chooses. The warp takes each way in turn, 16 instructions in all.
+    [threads part by memory threadIdx.x indexes]
+    33: read from memory at a place that threadIdx.x chooses
+    32: threadIdx.x is read here
+58 divergent in _Z5casesPi, row 548
+    A warp's threads part here: the condition depends on what line 58 reads from memory at a place that threadIdx.x chooses. The warp takes each way in turn, 64 instructions in all, until line 60.
+    [threads part by memory threadIdx.x indexes]
+    58: read from memory at a place that threadIdx.x chooses
+    57: threadIdx.x is read here
+98 divergent in _Z5callsPfi, row 426
+    A warp's threads part here: the condition depends on what line 97 reads from memory at a place that threadIdx.x chooses. The warp takes each way in turn, 6 instructions in all, until line 100.
+    [threads part by memory threadIdx.x indexes]
+    97: read from memory at a place that threadIdx.x chooses
+    96: threadIdx.x is read here
+107 divergent in _Z5laterPKfPf, row 377
+    A warp's threads part here: how often they go round the loop depends on what line 105 reads from memory at a place that threadIdx.x chooses. The warp goes round as often as its slowest, 6 instructions a turn at most.
+    [threads part by memory threadIdx.x indexes]
+    105: read from memory at a place that threadIdx.x chooses
+    105: threadIdx.x is read here
+120 divergent in _Z8togetherPfPKii, row 305
+    A warp's threads part here: the condition depends on what line 118 reads from memory at a place that threadIdx.x chooses. The warp takes each way in turn, 19 instructions in all, until line 121.
+    [threads part by memory threadIdx.x indexes]
+    118: read from memory at a place that threadIdx.x chooses
+    117: threadIdx.x is read here
+137 divergent in _Z6partedPKiPf, row 254
+    A warp's threads part here: the condition depends on what line 137 reads from memory at a place that threadIdx.x chooses. The warp takes each way in turn, 26 instructions in all.
+    [threads part by memory threadIdx.x indexes]
+    137: read from memory at a place that threadIdx.x chooses
+    136: threadIdx.x is read here

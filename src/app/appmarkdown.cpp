@@ -50,6 +50,7 @@
 #include "appnoteresults.hpp"
 #include "noteembed.hpp"
 #include "notemd.hpp"
+#include "noteoutput.hpp"
 #include "fsio.hpp"
 #include "keymods.hpp"
 #include "appdocs.hpp"
@@ -674,7 +675,8 @@ struct MarkdownFeature::Worker {
                 if (std::ranges::find(d.results, r) == d.results.end()) d.results.push_back(std::move(r));
             d.missing |= shown.missing;
         }
-        const std::string& text = j.notes ? shown.text : j.text;
+        if (!j.notes) shown.text = note_outputs_marked(j.text);  // (what its cells said, out of date or not)
+        const std::string& text = shown.text;
         // Its citations written out first, and each row's line then the file's own again.
         if (CitedText cited; j.cites.book && citations_write(text, *j.cites.book, j.cites.style, &cited)) {
             d.rows = md_render(cited.text, j.width, size, colour, diagram, j.glyphs, math);
@@ -1262,6 +1264,7 @@ void MarkdownFeature::picture_put(FrameDesc& fd, const MdView& v, const MdPic& p
     d.after = fd.popup_count;
     d.sharp = !p->vector && static_cast<double>(pic.w) / p->w >= 3;
     d.clear = p->clear;
+    if (pic.faint) d.opacity = 0.35f;
 }
 
 // ---------------------------------------------------------------- pieces
@@ -1717,7 +1720,7 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
             }
             if (to != ~0u) v.top = to;
         } else if (link.starts_with("trace:") || link.starts_with("cell:")) {
-            notebooks_.nb_trace_go(v.source, link);  // (a notebook's traceback: the place it names)
+            notebooks_.nb_trace_go(v.source, link, v.top + row < v.rows.size() ? v.rows[v.top + row].line : 0);  // (a notebook's traceback, a note's cell's: the place it names)
         } else if (link.starts_with("blit-arch:")) {
             perf_.arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
         } else if (Doc* src = docs_.find_doc(v.source); src && !(v.page ? v.page->path : src->ed.path).empty()) {
@@ -1727,6 +1730,10 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
                 break;
             }
             if (results_.follow(link, v.source) || notes_.follow_shown(link, of)) break;
+            if (link.find("://") != std::string::npos && !is_remote(link)) {  // (another program's address, not a file's name)
+                layout_.open_link(link, false);
+                break;
+            }
             std::string path = link.substr(0, link.find('#'));
             if (!is_remote(path)) path = picture_source(std::string(parent_of(of)), path, false);  // (its %20s read)
             if (path.empty()) break;

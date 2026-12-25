@@ -160,7 +160,7 @@ int main(int argc, char** argv) {
         return floorplan_read(text, &p, &w) ? "read" : w;
     };
     check("yosys's netlist is not a placed design", !floorplan_file("top.json", R"({"creator": "Yosys 0.66", "modules": {}})"));
-    check("nor is any other text", why("hello"), "not a placed design blit reads (nextpnr's --write FILE.json, or a .floorplan)");
+    check("nor is any other text", why("hello"), "not a placed design blit reads (nextpnr's --write FILE.json, a chip's DEF, or a .floorplan)");
     check("a tile with no place", why("blit-floorplan 1\ntile\tx\t2\tINT_L\tA\t\n"), "line 2: a tile's place is not two numbers");
     check("one too far", why("blit-floorplan 1\ntile\t0\t4000000000\tINT_L\tA\t\n"), "line 2: a tile's place is not two numbers");
     check("a cell nowhere", why("blit-floorplan 1\ntile\t0\t0\tINT_L\tA\t\ncell\ta\tB\tS\tAFF\tFDRE\n"), "line 3: a cell in a tile that is not named before it");

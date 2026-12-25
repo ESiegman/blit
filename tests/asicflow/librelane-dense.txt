@@ -1,0 +1,210 @@
+==> flow.log
+Starting…
+Running 'Verilator.Lint' at 'runs/try/01-verilator-lint'…
+Running 'Checker.LintErrors' at 'runs/try/03-checker-linterrors'…
+Check for Lint errors clear.
+Running 'Yosys.Synthesis' at 'runs/try/06-yosys-synthesis'…
+Parsing synthesis checks…
+Parsing synthesis checks…
+Running 'OpenROAD.Floorplan' at 'runs/try/13-openroad-floorplan'…
+Running 'OpenROAD.TapEndcapInsertion' at 'runs/try/19-openroad-tapendcapinsertion'…
+Running 'Odb.AddPDNObstructions' at 'runs/try/20-odb-addpdnobstructions'…
+'PDN_OBSTRUCTIONS' is not defined. Skipping 'Odb.AddPDNObstructions'…
+Running 'OpenROAD.GlobalPlacementSkipIO' at 'runs/try/24-openroad-globalplacementskipio'…
+[GPL-0301] Utilization 118.182 % exceeds 100%.
+==> error.log
+[GPL-0301] Utilization 118.182 % exceeds 100%.
+==> resolved.json
+{
+  "DESIGN_NAME": "mac",
+  "PDK": "sky130A",
+  "STD_CELL_LIBRARY": "sky130_fd_sc_hd",
+  "DEFAULT_CORNER": "nom_tt_025C_1v80",
+  "VERILOG_FILES": [
+    "/w/dense/src/mac.v"
+  ],
+  "TECH_LEFS": {
+    "nom_*": "/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/techlef/sky130_fd_sc_hd__nom.tlef",
+    "min_*": "/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/techlef/sky130_fd_sc_hd__min.tlef",
+    "max_*": "/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/techlef/sky130_fd_sc_hd__max.tlef"
+  },
+  "CELL_LEFS": [
+    "/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lef/sky130_ef_sc_hd.lef",
+    "/foss/pdks/sky130A/libs.ref/sky130_fd_sc_hd/lef/sky130_fd_sc_hd.lef"
+  ]
+}
+==> 01-verilator-lint/state_out.json
+{
+  "metrics": {
+    "design__lint_error__count": 0,
+    "design__lint_warning__count": 1
+  }
+}
+==> 01-verilator-lint/runtime.txt
+00:00:00.753
+==> 01-verilator-lint/verilator-lint.log
+%Warning-WIDTHEXPAND: /w/dense/src/mac.v:9:33: Operator ADD expects 20 bits on the RHS, but RHS's VARREF 'd' generates 16 bits.
+                                             : ... note: In instance 'mac.u_acc'
+    9 |         else if (en) sum <= sum + d;
+      |                                 ^
+                      ... For warning description see https://verilator.org/warn/WIDTHEXPAND?v=5.054
+                      ... Use "/* verilator lint_off WIDTHEXPAND */" and lint_on around source to disable this message.
+- V e r i l a t i o n   R e p o r t: Verilator 5.054 2026-11-01 rev v5.054
+- Verilator: Built from 0.597 MB sources in 499 modules, into 0.018 MB in 3 C++ files needing 0.000 MB
+- Verilator: Walltime 0.092 s (elab=0.029, cvt=0.019, bld=0.000); cpu 0.055 s on 1 threads; allocated 32.559 MB
+==> 03-checker-linterrors/state_out.json
+{
+  "metrics": {
+    "design__lint_error__count": 0,
+    "design__lint_warning__count": 1
+  }
+}
+==> 03-checker-linterrors/runtime.txt
+00:00:00.001
+==> 06-yosys-synthesis/state_out.json
+{
+  "metrics": {
+    "design__lint_error__count": 0,
+    "design__lint_warning__count": 1,
+    "design__instance__count": 688
+  }
+}
+==> 06-yosys-synthesis/runtime.txt
+00:00:05.933
+==> 06-yosys-synthesis/yosys-synthesis.log
+        5   43.792   sky130_fd_sc_hd__or3b_2
+       53  464.195   sky130_fd_sc_hd__xnor2_1
+        2   32.531   sky130_fd_sc_hd__xnor2_2
+        1   27.526   sky130_fd_sc_hd__xnor2_4
+        4   90.086   sky130_fd_sc_hd__xnor3_1
+       41  359.094   sky130_fd_sc_hd__xor2_1
+        2   32.531   sky130_fd_sc_hd__xor2_2
+        1   23.773   sky130_fd_sc_hd__xor3_1
+        1   25.024   sky130_fd_sc_hd__xor3_2
+   Chip area for module '\mac': 5107.398400
+     of which used for sequential elements: 800.768000 (15.68%)
+125. Executing Verilog backend.
+Dumping module `\mac'.
+126. Executing JSON backend.
+==> 13-openroad-floorplan/state_out.json
+{
+  "metrics": {
+    "design__lint_error__count": 0,
+    "design__lint_warning__count": 1,
+    "design__instance__count": 688,
+    "power__internal__total": 0.0007396875298582017,
+    "power__switching__total": 0.0005178443971090019,
+    "power__leakage__total": 4.062812308802677e-09,
+    "power__total": 0.0012575360015034676,
+    "design__max_slew_violation__count": 6,
+    "timing__hold__ws": 0.10027728931047265,
+    "timing__setup__ws": -0.9264402840439075,
+    "timing__hold__tns": 0,
+    "timing__setup__tns": -3.17011847967387,
+    "timing__hold_vio__count": 0,
+    "timing__setup_vio__count": 7,
+    "design__core__area": 5074.87,
+    "design__instance__count__stdcell": 688,
+    "design__instance__area__stdcell": 5107.4,
+    "design__instance__utilization": 1.00641
+  }
+}
+==> 13-openroad-floorplan/runtime.txt
+00:00:09.952
+==> 13-openroad-floorplan/openroad-floorplan.log
+[INFO] Setting global connections...
+[INFO ODB-0403] 0 connections made, 0 conflicts skipped.
+Updating metrics…
+Cell type report:                       Count       Area
+  Buffer                                   48     252.74
+  Inverter                                 22      82.58
+  Sequential cell                          40     800.77
+  Multi-Input combinational cell          578    3971.31
+  Total                                   688    5107.40
+Writing OpenROAD database to '/w/dense/runs/try/13-openroad-floorplan/mac.odb'…
+Writing netlist to '/w/dense/runs/try/13-openroad-floorplan/mac.nl.v'…
+Writing powered netlist to '/w/dense/runs/try/13-openroad-floorplan/mac.pnl.v'…
+Writing layout to '/w/dense/runs/try/13-openroad-floorplan/mac.def'…
+Writing timing constraints to '/w/dense/runs/try/13-openroad-floorplan/mac.sdc'…
+==> 19-openroad-tapendcapinsertion/state_out.json
+{
+  "metrics": {
+    "design__lint_error__count": 0,
+    "design__lint_warning__count": 1,
+    "design__instance__count": 810,
+    "power__internal__total": 0.0007396875298582017,
+    "power__switching__total": 0.0005178443971090019,
+    "power__leakage__total": 4.062812308802677e-09,
+    "power__total": 0.0012575360015034676,
+    "design__max_slew_violation__count": 6,
+    "timing__hold__ws": 0.10027728931047265,
+    "timing__setup__ws": -0.9264402840439075,
+    "timing__hold__tns": 0,
+    "timing__setup__tns": -3.17011847967387,
+    "timing__hold_vio__count": 0,
+    "timing__setup_vio__count": 7,
+    "design__core__area": 5074.87,
+    "design__instance__count__stdcell": 758,
+    "design__instance__area__stdcell": 5194.98,
+    "design__instance__utilization": 1.02367
+  }
+}
+==> 19-openroad-tapendcapinsertion/runtime.txt
+00:00:00.814
+==> 19-openroad-tapendcapinsertion/openroad-tapendcapinsertion.log
+Updating metrics…
+Cell type report:                       Count       Area
+  Fill cell                                52     195.19
+  Tap cell                                 70      87.58
+  Buffer                                   48     252.74
+  Inverter                                 22      82.58
+  Sequential cell                          40     800.77
+  Multi-Input combinational cell          578    3971.31
+  Total                                   810    5390.17
+Writing OpenROAD database to '/w/dense/runs/try/19-openroad-tapendcapinsertion/mac.odb'…
+Writing netlist to '/w/dense/runs/try/19-openroad-tapendcapinsertion/mac.nl.v'…
+Writing powered netlist to '/w/dense/runs/try/19-openroad-tapendcapinsertion/mac.pnl.v'…
+Writing layout to '/w/dense/runs/try/19-openroad-tapendcapinsertion/mac.def'…
+Writing timing constraints to '/w/dense/runs/try/19-openroad-tapendcapinsertion/mac.sdc'…
+==> 20-odb-addpdnobstructions/state_out.json
+{
+  "metrics": {
+    "design__lint_error__count": 0,
+    "design__lint_warning__count": 1,
+    "design__instance__count": 810,
+    "power__internal__total": 0.0007396875298582017,
+    "power__switching__total": 0.0005178443971090019,
+    "power__leakage__total": 4.062812308802677e-09,
+    "power__total": 0.0012575360015034676,
+    "design__max_slew_violation__count": 6,
+    "timing__hold__ws": 0.10027728931047265,
+    "timing__setup__ws": -0.9264402840439075,
+    "timing__hold__tns": 0,
+    "timing__setup__tns": -3.17011847967387,
+    "timing__hold_vio__count": 0,
+    "timing__setup_vio__count": 7,
+    "design__core__area": 5074.87,
+    "design__instance__count__stdcell": 758,
+    "design__instance__area__stdcell": 5194.98,
+    "design__instance__utilization": 1.02367
+  }
+}
+==> 20-odb-addpdnobstructions/runtime.txt
+00:00:00.001
+==> 24-openroad-globalplacementskipio/config.json
+{}
+==> 24-openroad-globalplacementskipio/openroad-globalplacementskipio.log
+[INFO GPL-0018] Movable instances area:       5663.398 um^2
+[INFO GPL-0019] Utilization:                   118.182 %
+[INFO GPL-0020] Standard cells area:          5663.398 um^2
+[INFO GPL-0021] Large instances area:            0.000 um^2
+[ERROR GPL-0301] Utilization 118.182 % exceeds 100%.
+GPL-0301
+    while executing
+"gpl::replace_initial_place_cmd [array get keys] [array get flags]"
+    (procedure "global_placement" line 27)
+    invoked from within
+"$cmd {*}$args"
+    (procedure "log_cmd" line 3)
+    invoked from within
+"log_cmd global_placement {*}$arg_list"

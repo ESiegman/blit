@@ -10,6 +10,7 @@
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
+#include <unordered_map>
 
 namespace blit {
 
@@ -216,7 +217,7 @@ IsaView read_objdump(std::string_view text) {
             // "; /path/k.hip:12" (where the next instructions are from), "; fn():" (which function's, inlined or not).
             const std::string_view s = trim(t.substr(1));
             const size_t colon = s.rfind(':');
-            if (colon != std::string_view::npos && colon + 1 < s.size() && s.find(' ') == std::string_view::npos) {
+            if (colon != std::string_view::npos && colon + 1 < s.size()) {
                 const int n = number(s.substr(colon + 1));
                 if (n >= 0) {
                     const std::string f(s.substr(0, colon));
@@ -280,6 +281,46 @@ IsaView read_objdump(std::string_view text) {
     });
     if (!v.text.empty()) v.text.pop_back();
     return iv;
+}
+
+std::string code_object_arch(std::string_view notes) {
+    const size_t at = notes.find("amdhsa.target:");
+    if (at == std::string_view::npos) return {};
+    const std::string_view l = trim(notes.substr(at, notes.find('\n', at) - at));
+    const size_t dd = l.rfind("--");
+    return dd == std::string_view::npos ? std::string() : std::string(l.substr(dd + 2));
+}
+
+void add_symbolized(IsaView* iv, std::string_view text) {
+    // "0x3148", then for each call it is in, from the inside out, "wait()" and "/path/k.hip:12:5"; an empty line.
+    std::unordered_map<u64, std::vector<std::pair<std::string_view, u32>>> found;
+    std::vector<std::pair<std::string_view, u32>>* now = nullptr;
+    bool name = false;
+    each_line(text, [&](std::string_view raw) {
+        const std::string_view t = trim(raw);
+        if (t.empty()) return void(now = nullptr);
+        if (!now) {
+            u64 at = 0;
+            if (t.starts_with("0x")) std::from_chars(t.data() + 2, t.data() + t.size(), at, 16);
+            now = &found[at], now->clear(), name = true;
+            return;
+        }
+        name = !name;
+        if (!name) return;
+        const size_t col = t.rfind(':'), line = col == std::string_view::npos || !col ? std::string_view::npos : t.rfind(':', col - 1);
+        if (line == std::string_view::npos) return;
+        if (const int n = number(t.substr(line + 1, col - line - 1)); n > 0) now->emplace_back(t.substr(0, line), static_cast<u32>(n));
+    });
+    LinePlaces all;
+    for (size_t row = 0; row < iv->v.places.ends.size(); ++row) {
+        const auto it = row < iv->addr.size() && iv->addr[row] ? found.find(iv->addr[row]) : found.end();
+        if (it != found.end() && !it->second.empty())
+            for (const auto& [file, line] : it->second) all.add(all.file(file), line);
+        else
+            for (const LinePlaces::Place& p : iv->v.places.of(row)) all.add(all.file(iv->v.places.files[p.file]), p.line);
+        all.line_done();
+    }
+    iv->v.places = std::move(all);
 }
 
 std::vector<std::string> hip_flags_without_rocm(const std::string& stub) { return {"-nogpuinc", "-nogpulib", "-isystem", stub}; }
@@ -436,7 +477,7 @@ std::string isa_from_binary_script() {
     // (No architecture chosen: that of the bundle listed first, the GPU's first then.)
     std::string s = "[ -n \"$a\" ] || a=$( (if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then llvm-objcopy --dump-section=.hip_fatbin=/dev/stdout \"$p\" /dev/null 2>/dev/null; else cat \"$p\"; fi) "
                     "| strings 2>/dev/null | grep -o 'amdgcn-amd-amdhsa--gfx[0-9a-z:+-]*' | head -n 1 | sed 's/.*--//'); [ -n \"$a\" ] || a=gfx; "
-                    "d=$(mktemp -d 2>/dev/null || echo /tmp/blit-isa-$$); mkdir -p \"$d\"; trap 'rm -rf \"$d\"' EXIT; "
+                    "d=$(mktemp -d \"${TMPDIR:-/tmp}/blit-isa.XXXXXX\") || exit 3; trap 'rm -rf \"$d\"' EXIT; "
                     "co=; "
                     "if llvm-readelf -S \"$p\" 2>/dev/null | grep -q '\\.hip_fatbin'; then "
                     "  llvm-objcopy --dump-section=.hip_fatbin=\"$d/fat\" \"$p\" \"$d/copy\" 2>/dev/null || objcopy -O binary --only-section=.hip_fatbin \"$p\" \"$d/fat\" || exit 3; "
@@ -457,8 +498,10 @@ std::string isa_from_binary_script() {
                     "  co=\"$d/co\"; clang-offload-bundler --unbundle --type=o --targets=\"$tg\" --input=\"$in\" --output=\"$co\" || exit 5; "
                     "fi; "
                     "mcpu=${a%%:*}; "
-                    "llvm-objdump -d -l --no-show-raw-insn ${mcpu:+\"--mcpu=$mcpu\"} \"$co\" || exit 6; "
-                    "echo '--- notes'; llvm-readelf --notes \"$co\" 2>/dev/null; exit 0";
+                    "llvm-objdump -d -l --no-show-raw-insn ${mcpu:+\"--mcpu=$mcpu\"} \"$co\" > \"$d/isa\" || exit 6; cat \"$d/isa\"; "
+                    "echo '--- notes'; llvm-readelf --notes \"$co\" 2>/dev/null; "
+                    // (Objdump says only the innermost place, a header's for each barrier: these ones' calls too.)
+                    "echo '--- places'; sed -n -E '/s_barrier|_cmpx?_|saveexec|scratch|offset:.*s32/s/.*\\/\\/ *([0-9A-Fa-f]+):.*/0x\\1/p' \"$d/isa\" | llvm-symbolizer --obj=\"$co\" --inlines --print-address 2>/dev/null; exit 0";
     return s;
 }
 

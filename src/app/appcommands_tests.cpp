@@ -17,6 +17,7 @@
 #include "appmutation.hpp"
 #include "appprofile.hpp"
 #include "appprojbox.hpp"
+#include "appspec.hpp"
 #include "apptest.hpp"
 #include "apptestgolden.hpp"
 
@@ -28,6 +29,12 @@ BLIT_COMMANDS(Tests, 2100) {
     cmds.own("Read test results from a JUnit report\xE2\x80\xA6", {}, [this] { testing().junit_pick(); });
     cmds.own("Fuzz a target\xE2\x80\xA6", {}, [this] { libfuzz().pick(); });
     cmds.own("Debug a fuzzing crash\xE2\x80\xA6", {}, [this] { libfuzz().debug(); });
+    cmds.own("Check the specification", {}, [this] { specs().check(false); });
+    cmds.own("Check the specification with\xE2\x80\xA6", {}, [this] { specs().check(true); });
+    cmds.own("Stop the specification's check", {}, [this] { specs().stop(); });
+    cmds.own("Show what the specification's check found", {}, [this] { specs().show(); });
+    cmds.own("Draw the specification's counterexample", {}, [this] { specs().diagram(); });
+    cmds.own("Write a TLC configuration for this module", {}, [this] { specs().configure(); });
     cmds.own("Test on each save", {}, [this] { testing().on_save_toggle(); });
     cmds.own("Record the test until it fails (rr chaos mode)", {}, [this] { testing().until_fails_recorded(); });
     cmds.own("Run the tests", {}, [this] { testing().run({}); });
@@ -72,6 +79,9 @@ BLIT_COMMANDS(Profile, 2150) {
     cmds.own("Show the trace's calls between modules\xE2\x80\xA6", {}, [this] { profiling().trace_calls_pick(); });
     cmds.own("Show where the GPU's waves waited", {}, [this] { profiling().trace_waits(); });
     cmds.own("Show the trace's GPU memory", {}, [this] { profiling().trace_memory(); }).needs |= kNeedGpu;
+    cmds.own("Show the GPU's memory at the trace's cursor as a map", {}, [this] { heap_map().trace(); }).needs |= kNeedGpu;
+    cmds.own("Show the trace's copies that could overlap with work", {}, [this] { profiling().trace_copies(); }).needs |= kNeedGpu;
+    cmds.own("Show what the trace's GPUs sent each other", {}, [this] { profiling().trace_traffic(); }).needs |= kNeedGpu;
     cmds.own("Trace a command's system calls\xE2\x80\xA6", {}, [this] { profiling().systrace_pick(); });
     cmds.own("Trace a running program's system calls\xE2\x80\xA6", {}, [this] { profiling().systrace_attach_pick(); });
     cmds.own("Plot a bpftrace program's numbers\xE2\x80\xA6", {}, [this] { profiling().bpftrace_pick(); });

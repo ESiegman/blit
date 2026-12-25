@@ -25,6 +25,7 @@
 #include "appfind.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
+#include "appkanban.hpp"
 #include "appimage.hpp"
 #include "appgit.hpp"
 #include "appremote.hpp"
@@ -34,6 +35,7 @@
 #include "apptest.hpp"
 #include "apppython.hpp"
 #include "apparch.hpp"
+#include "apprefactorsteps.hpp"
 #include "apparchive.hpp"
 #include "appbinary.hpp"
 #include "archive.hpp"
@@ -1003,6 +1005,8 @@ void App::watch_follow() {
         for (const FileTree::Row& r : s.tree.rows())
             if (r.node->dir && r.node->open && !r.node->archive) watch_->add(s.tree.path_of(r.node));
         watch_->add(root);
+        for (const std::string& dir : refactor_steps().folders())
+            if (dir.starts_with(root + "/")) watch_->add(dir);  // (their steps counted as other programs write)
         if (const std::string ops = root + "/.jj/repo/op_heads/heads"; cfg_.git && fs_kind(ops) == 2) watch_->add(ops);  // (Jujutsu's: every action of it, a terminal's too, changes this)
     }
     watch_files();
@@ -1134,7 +1138,7 @@ void App::watch_take() {
             }
             const bool looked = !quiet(dir) || open_in(dir, tree);  // (not a build's output: the files' look)
             if (looked) files = true;
-            if (looked && !in_git_dir(dir, root)) arch().heard(dir);  // (the architecture's rules checked again)
+            if (looked && !in_git_dir(dir, root)) arch().heard(dir), refactor_steps().heard(dir);  // (the architecture's rules checked again, what the refactors have left counted)
             if (dir == root || dir == root + "/.blit" || dir == root + "/.vscode" || dir == root + "/build" ||
                 (dir.starts_with(root + "/build/") && dir.find('/', root.size() + 7) == std::string::npos))  // (build/<preset>: a database written there)
                 project_heard_ = true;
@@ -1189,7 +1193,7 @@ void App::watch_tick() {
     }
     if (!watch_due_ns_ || now_ns() < watch_due_ns_) return;
     watch_due_ns_ = 0;
-    if (std::exchange(watch_files_, false)) reload_changed();  // (an open file another program wrote)
+    if (std::exchange(watch_files_, false)) reload_changed(), kanban().changed();  // (an open file another program wrote; what the project board shows)
     if (const u8 g = std::exchange(watch_git_, 0); cfg_.git && g) git_->refresh(g == 2 ? static_cast<u32>(Git::kRefreshIgnored) : 0u);
     if (std::exchange(project_heard_, false)) project_files_check();
 }

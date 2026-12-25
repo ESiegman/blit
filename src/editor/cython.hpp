@@ -20,9 +20,12 @@ struct CythonLine {
 // Every line of the annotation, in order (score 0 included).
 std::vector<CythonLine> cython_annotation(std::string_view html);
 // The command (sh) that annotates `source` into `out_c` (OUT.html beside
-// it): the project's .venv's cython, else cython, else python3 -m cython;
-// C++ where the source says so (# distutils: language = c++).
-std::string cython_command(const std::string& source, std::string_view source_text, const std::string& out_c);
+// it): the cython beside `python` (the interpreter of the project's
+// environment: its path; "": none known), or that Python's module, else
+// the PATH's cython, else python3 -m cython; C++ where the source says so
+// (# distutils: language = c++). To be run in a folder of blit's own, not
+// the source's: Python takes modules from the one it is run in.
+std::string cython_command(const std::string& python, const std::string& source, std::string_view source_text, const std::string& out_c);
 // A page: the lines that call into Python, the worst first.
 std::string cython_markdown(const std::vector<CythonLine>& lines, const std::string& name, const std::string& path);
 

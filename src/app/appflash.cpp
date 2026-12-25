@@ -569,7 +569,8 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
     const std::string root = workspace_.build_root();
     if (root.empty()) return status_.notify("Open a folder first");
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
-    if (flashui_->busy || flashui_->asking) {
+    if (running()) {  // (another would take its terminal, and end the tool in the middle of a write)
+        status_.notify("A flash is under way");
         if (then) then(false);
         return;
     }
@@ -635,7 +636,7 @@ void FlashFeature::prepare_for(BuildTask c, FlashMode mode, bool force, bool mad
     if (at_root != root && fpga && !force && !made && synthesis_failed_.starts_with(root + "\n"))
         return no("Not programmed: " + synthesis_failed_.substr(root.size() + 1) + " failed, so the bitstream there is from before it (\"Flash anyway\" loads it)");
     const auto go = [this, root, c, tool, guessed, mode, force] {
-        if (flashui_->busy || flashui_->asking) {
+        if (running()) {  // (one begun while this was being built)
             if (flashui_->may) over(false, "another flash is under way");
             return;
         }
@@ -737,6 +738,7 @@ void FlashFeature::sync() {
     // (The device borrowed, if it is not yet. The board flashed is the one
     // prepared, which the Run button may no longer name.)
     auto go = [this](const Prepared& q) {
+        if (flashui_->run.doc) return status_.notify("A flash is under way");  // (begun while this one's question was open)
         borrow(q.task, [this, q](const std::string& why) {
             FlashUi& fu = *flashui_;
             if (!why.empty()) {
@@ -747,7 +749,6 @@ void FlashFeature::sync() {
                 over(false, "hardware is not armed for scripts");
                 return status_.notify("Not flashed: hardware is not armed for scripts any more", 1);
             }
-            fu.run = {};  // (one still running is replaced by this: the device stays borrowed)
             const u64 doc = build_.build_run_on(q.row, build_.boards_root(), q.task);
             if (!doc) {
                 over(false, "cannot run " + q.task.name);
@@ -873,7 +874,9 @@ void FlashFeature::debug_under_reset() {
     if (flashui_ && !flashui_->busy && !flashui_->asking) flashui_->under_reset_next = false;
 }
 
-bool FlashFeature::busy() const { return flashui_ && (flashui_->busy || flashui_->asking || flashui_->telling || flashui_->run.doc); }
+bool FlashFeature::running() const { return flashui_ && (flashui_->busy || flashui_->asking || flashui_->run.doc); }
+
+bool FlashFeature::busy() const { return running() || (flashui_ && flashui_->telling); }
 
 bool FlashFeature::settle() {
     // (Its image found, and the build before it, if any, done and taken.)

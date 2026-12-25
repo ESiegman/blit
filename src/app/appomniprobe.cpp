@@ -37,7 +37,7 @@ void OmniprobeFeature::check() {
     std::string start = program.empty() ? std::string() : sh_word(program);
     if (!args.empty()) start += " " + args;
     status_.ask("Check its GPU kernels' memory accesses (the program and its arguments; built with Omniprobe's pass plugin)", start, [this, cwd](const std::string& typed) {
-        if (typed.find_first_not_of(" \t") == std::string::npos) return;
+        if (typed.find_first_not_of(" \t") == std::string::npos || !build_.run_config_trusted()) return;
         run(typed, cwd);
     });
 }

@@ -183,7 +183,7 @@ if(BLIT_DEV)
   endif()
 
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
-  set(BLIT_DIAGRAM_LANGUAGES src/editor/colourvalue.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp src/editor/noteresultdraw.cpp src/editor/chart.cpp src/editor/numbuf.cpp)
+  set(BLIT_DIAGRAM_LANGUAGES src/editor/colourvalue.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp src/editor/noteresultdraw.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/queuemodel.cpp src/editor/queuesim.cpp src/editor/queuepage.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
   add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
@@ -215,22 +215,39 @@ if(BLIT_DEV)
   target_include_directories(blit_exr_fixture SYSTEM PRIVATE third_party/openexr/external/OpenJPH/src/core/openjph)
   add_dependencies(blit blit_exr_fixture)
   # The ISA tab's readers (src/editor/isa.hpp), against llvm-objdump's, clang's and rocprofv3's outputs (tests/drive/isa.py).
-  add_executable(blit_isa_test tests/isa_test.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/gpuwaves.cpp src/editor/gpusample.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp)
+  add_executable(blit_isa_test tests/isa_test.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/gpuwaves.cpp src/editor/gpusample.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp)
   target_link_libraries(blit_isa_test PRIVATE blit_syntax blit_lsp)
   # GPU code from every vendor (src/editor/gpucode.hpp): its commands made, its compilers' and disassemblers' text read (tests/gpucode_test.cpp).
-  add_executable(blit_gpucode_test tests/gpucode_test.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpumetal.cpp src/editor/gpunvidia.cpp src/editor/gpuspirv.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irllvm.cpp)
+  add_executable(blit_gpucode_test tests/gpucode_test.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp src/editor/gpumetal.cpp src/editor/gpunvidia.cpp src/editor/gpunvidiaflow.cpp src/editor/gpuspirv.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irllvm.cpp)
   target_link_libraries(blit_gpucode_test PRIVATE blit_syntax blit_lsp)
   add_test(NAME gpucode COMMAND blit_gpucode_test ${CMAKE_SOURCE_DIR}/tests/gpu/code)
+  # Threads that part, barriers some never reach and spills, found in that code (src/editor/gpuflow.hpp, tests/gpuflow_test.cpp).
+  add_executable(blit_gpuflow_test tests/gpuflow_test.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp src/editor/gpunvidia.cpp src/editor/gpunvidiaflow.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp)
+  target_link_libraries(blit_gpuflow_test PRIVATE blit_syntax blit_lsp)
+  add_test(NAME gpuflow COMMAND blit_gpuflow_test ${CMAKE_SOURCE_DIR}/tests/gpu/flow)
   add_executable(blit_trace_test tests/trace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/traceview.cpp src/editor/sysview.cpp)
   target_link_libraries(blit_trace_test PRIVATE blit_lsp blit_core)
   # A CPU's function traces, uftrace's and magic-trace's (tests/tracecpu_test.cpp), for tests/drive/tracecpu.py.
   add_executable(blit_tracecpu_test tests/tracecpu_test.cpp src/editor/traceuftrace.cpp src/editor/tracefxt.cpp src/editor/tracecpufiles.cpp src/editor/traceprofile.cpp src/editor/traceindex.cpp src/editor/traceview.cpp)
   target_link_libraries(blit_tracecpu_test PRIVATE blit_archive blit_core)
   # A cluster's ranks on one clock: OTF2 archives and Nsight Systems' exports (tests/ranktrace_test.cpp).
-  add_executable(blit_ranktrace_test tests/ranktrace_test.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  add_executable(blit_ranktrace_test tests/ranktrace_test.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
   target_link_libraries(blit_ranktrace_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
   add_test(NAME ranktrace_readers COMMAND blit_ranktrace_test)
   add_dependencies(blit blit_ranktrace_test)
+  # A GPU's memory and copies over one program's trace by each vendor's tools (tests/gpumemory_test.cpp).
+  add_executable(blit_gpumemory_test tests/gpumemory_test.cpp src/editor/gpumemory.cpp src/editor/gpucopies.cpp src/editor/gpuplace.cpp src/editor/heapmap.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  target_link_libraries(blit_gpumemory_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
+  add_test(NAME gpumemory COMMAND blit_gpumemory_test)
+  # GPU memory accesses worked out from their index, against counts taken on real GPUs (tests/bankpattern_test.cpp).
+  add_executable(blit_bankpattern_test tests/bankpattern_test.cpp src/editor/bankpattern.cpp)
+  target_link_libraries(blit_bankpattern_test PRIVATE blit_core)
+  add_test(NAME bankpattern COMMAND blit_bankpattern_test)
+  # What GPUs sent each other, and over which link: Nsight Systems', rocpd's and rocprofv3's traces, nvidia-smi's and amd-smi's links (tests/gpulinks_test.cpp).
+  add_executable(blit_gpulinks_test tests/gpulinks_test.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/tracecsv.cpp src/editor/tracerocpd.cpp src/editor/tracensys.cpp src/editor/nsysexport.cpp src/editor/traceotf2.cpp src/editor/sysview.cpp src/editor/systrace.cpp src/editor/datafile.cpp src/editor/hdfstore.cpp src/editor/engine.cpp)
+  target_link_libraries(blit_gpulinks_test PRIVATE blit_archive blit_lsp blit_core blit_sqlite)
+  add_test(NAME gpulinks_readers COMMAND blit_gpulinks_test)
+  add_dependencies(blit blit_gpulinks_test)
   # A board's core dump read and served to gdb (tests/dump_test.cpp).
   add_executable(blit_dump_test tests/dump_test.cpp)
   target_link_libraries(blit_dump_test PRIVATE blit_core)
@@ -275,7 +292,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_sign_test PRIVATE blit_sign)
   add_test(NAME sign COMMAND blit_sign_test)
   # The wave tab's protocol decoders, spectrum and logic analysers' captures (tests/wavedecode_test.cpp).
-  add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/editor/wavedecode.cpp src/editor/fft.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/wavecapture.cpp)
+  add_executable(blit_wavedecode_test tests/wavedecode_test.cpp src/editor/wavedecode.cpp src/editor/wavevirtual.cpp src/editor/hdlexpr.cpp src/editor/fft.cpp src/editor/regspace.cpp src/editor/svd.cpp src/editor/svreg.cpp src/editor/xmltree.cpp src/editor/wavecapture.cpp)
   target_link_libraries(blit_wavedecode_test PRIVATE blit_archive blit_lsp blit_core)
   add_test(NAME wavedecode COMMAND blit_wavedecode_test ${CMAKE_SOURCE_DIR}/tests/busregs)
   # Files of arrays (netCDF, Zarr): their readers, what chunks are packed with, the advice, the tree and the table (tests/arraystore_test.cpp).
@@ -312,6 +329,10 @@ if(BLIT_DEV)
   add_executable(blit_gfxframe_test tests/gfxframe_test.cpp src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxpage.cpp src/editor/gfxpicture.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_gfxframe_test PRIVATE blit_archive blit_bcdec blit_lsp blit_core blit_openexr ZLIB::ZLIB)
   add_test(NAME gfxframe COMMAND blit_gfxframe_test ${CMAKE_SOURCE_DIR}/tests/graphics)
+  # GPU graphs as CUDA, HIP and SYCL print them, and a frame's command buffers, drawn through one format (tests/gpugraph_test.cpp).
+  add_executable(blit_gpugraph_test tests/gpugraph_test.cpp src/editor/gpugraph.cpp src/editor/gpugraphdot.cpp src/editor/graphfold.cpp src/editor/gfxcommands.cpp src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_gpugraph_test PRIVATE blit_archive blit_bcdec blit_lsp blit_core blit_openexr ZLIB::ZLIB)
+  add_test(NAME gpugraph COMMAND blit_gpugraph_test ${CMAKE_SOURCE_DIR}/tests/gpugraphs ${CMAKE_SOURCE_DIR}/tests/graphics)
   # AMD's RGP profiles as traces, real ones of three generations among them (tests/rgpfile_test.cpp).
   add_executable(blit_rgpfile_test tests/rgpfile_test.cpp src/editor/rgpfile.cpp src/editor/sqtt.cpp src/editor/traceindex.cpp)
   target_link_libraries(blit_rgpfile_test PRIVATE blit_core)
@@ -359,6 +380,10 @@ if(BLIT_DEV)
   add_executable(blit_stackdepth_test tests/stackdepth_test.cpp)
   target_link_libraries(blit_stackdepth_test PRIVATE blit_core)
   add_test(NAME stackdepth COMMAND blit_stackdepth_test)
+  # Variants of a script's lines: wrapped, switched, back as they were.
+  add_executable(blit_variants_test tests/variants_test.cpp src/editor/variants.cpp)
+  target_link_libraries(blit_variants_test PRIVATE blit_core)
+  add_test(NAME variants COMMAND blit_variants_test)
   # Which commands and paths write to hardware (scripts need it armed).
   add_executable(blit_hwtools_test tests/hwtools_test.cpp)
   target_link_libraries(blit_hwtools_test PRIVATE blit_core)
@@ -386,7 +411,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_ir_test PRIVATE blit_syntax)
   add_test(NAME irread COMMAND blit_ir_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # Functions' blocks, dominators and calls out of each IR, and their graphs, laid out (tests/irgraph_test.cpp).
-  add_executable(blit_irgraph_test tests/irgraph_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_irgraph_test tests/irgraph_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/graphfold.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_irgraph_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME irgraph COMMAND blit_irgraph_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/ir)
   # A chip's memory map: laid out, its linker script and header written, scripts read back in (tests/memmap_test.cpp).
@@ -418,17 +443,21 @@ if(BLIT_DEV)
   target_link_libraries(blit_debuginfo_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME debuginfo COMMAND blit_debuginfo_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/debuginfo)
   # What GCC and Clang make of each loop, from their reports (tests/loopreport_test.cpp).
-  add_executable(blit_loopreport_test tests/loopreport_test.cpp src/editor/loopreport.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
+  add_executable(blit_loopreport_test tests/loopreport_test.cpp src/editor/loopreport.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irgraph.cpp src/editor/graphfold.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_loopreport_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME loopreport COMMAND blit_loopreport_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
   # Fields that threads share a cache line on, from debug information and the code (tests/cacheshare_test.cpp).
-  add_executable(blit_cacheshare_test tests/cacheshare_test.cpp src/editor/cacheshare.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
+  add_executable(blit_cacheshare_test tests/cacheshare_test.cpp src/editor/cacheshare.cpp src/editor/codetokens.cpp src/editor/threadcalls.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_cacheshare_test PRIVATE blit_core blit_view blit_lsp)
   add_test(NAME cacheshare COMMAND blit_cacheshare_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/speed)
   # Contended cache lines on the fields of structs, from perf c2c's report for two processors (tests/linecontend_test.cpp).
   add_executable(blit_linecontend_test tests/linecontend_test.cpp src/editor/linecontend.cpp src/editor/markdown.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_linecontend_test PRIVATE blit_core blit_view blit_archive blit_sign)
   add_test(NAME linecontend COMMAND blit_linecontend_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/c2c)
+  # A struct laid out in other ways: the lines its loops bring in, and the code changed to fit (tests/datalayout_test.cpp).
+  add_executable(blit_datalayout_test tests/datalayout_test.cpp src/editor/layoutplan.cpp src/editor/layoutread.cpp src/editor/layoutedit.cpp src/editor/codetokens.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp ${BLIT_BINARY_SOURCES})
+  target_link_libraries(blit_datalayout_test PRIVATE blit_core blit_view blit_lsp)
+  add_test(NAME datalayout_parse COMMAND blit_datalayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/datalayout)
   # Coroutines' frames, virtual tables and what exceptions add, read from the objects of two compilers for four processors (tests/cxxlayout_test.cpp).
   add_executable(blit_cxxlayout_test tests/cxxlayout_test.cpp src/editor/coroframe.cpp src/editor/cxxobject.cpp src/editor/excost.cpp src/editor/ir.cpp src/editor/irclangast.cpp src/editor/ircompilers.cpp src/editor/irgcctree.cpp src/editor/objcode.cpp src/editor/syntaxtree.cpp src/editor/vtables.cpp ${BLIT_BINARY_SOURCES})
   target_link_libraries(blit_cxxlayout_test PRIVATE blit_core blit_view blit_archive blit_sign)
@@ -491,6 +520,18 @@ if(BLIT_DEV)
   add_executable(blit_notecells_test tests/notecells_test.cpp src/editor/notecells.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notecells_test PRIVATE blit_core blit_lsp)
   add_test(NAME notecells COMMAND blit_notecells_test)
+  # What a note's cells said, saved in the note: which run and in what, what is out of date, new outputs put in place (tests/noteoutput_test.cpp).
+  add_executable(blit_noteoutput_test tests/noteoutput_test.cpp src/editor/noteoutput.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_noteoutput_test PRIVATE blit_core blit_microtex)
+  add_test(NAME noteoutput COMMAND blit_noteoutput_test)
+  # A shell that runs a note's cells: what is written to it and read back, with each shell there is here (tests/shellkernel_test.cpp).
+  add_executable(blit_shellkernel_test tests/shellkernel_test.cpp src/editor/shellkernel.cpp)
+  target_link_libraries(blit_shellkernel_test PRIVATE blit_core)
+  add_test(NAME shellkernel COMMAND blit_shellkernel_test)
+  # The Jupyter kernels there are, and which runs a note's language (tests/jupyterspecs_test.cpp).
+  add_executable(blit_jupyterspecs_test tests/jupyterspecs_test.cpp src/editor/jupyterspecs.cpp src/editor/noteoutput.cpp src/editor/notemd.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_jupyterspecs_test PRIVATE blit_core)
+  add_test(NAME jupyterspecs COMMAND blit_jupyterspecs_test)
   # A note's Markdown: links, tags, front matter, tasks, math, callouts, cells (tests/notemd_test.cpp).
   add_executable(blit_notemd_test tests/notemd_test.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notemd_test PRIVATE blit_core)
@@ -523,6 +564,10 @@ if(BLIT_DEV)
   add_executable(blit_codenotes_test tests/codenotes_test.cpp src/editor/codenotes.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_codenotes_test PRIVATE blit_core)
   add_test(NAME codenotes COMMAND blit_codenotes_test)
+  # A note's properties read, their types, values typed and written back (tests/noteprops_test.cpp).
+  add_executable(blit_noteprops_test tests/noteprops_test.cpp src/editor/noteprops.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_noteprops_test PRIVATE blit_core)
+  add_test(NAME noteprops COMMAND blit_noteprops_test)
   # Several folders of notes: a note's place, what a link names, which may see which, the list kept (tests/notefolders_test.cpp).
   add_executable(blit_notefolders_test tests/notefolders_test.cpp src/editor/notefolders.cpp src/editor/notefiles.cpp src/editor/notelinks.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notefolders_test PRIVATE blit_core)
@@ -531,6 +576,10 @@ if(BLIT_DEV)
   add_executable(blit_notetasks_test tests/notetasks_test.cpp src/editor/notetasks.cpp src/editor/notefolders.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
   target_link_libraries(blit_notetasks_test PRIVATE blit_core)
   add_test(NAME notetasks COMMAND blit_notetasks_test)
+  # The project board's cards, columns and moves, the TODO comments and the decision records they are made of (tests/kanban_test.cpp).
+  add_executable(blit_kanban_test tests/kanban_test.cpp src/editor/kanban.cpp src/editor/todos.cpp src/editor/decisions.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp)
+  target_link_libraries(blit_kanban_test PRIVATE blit_core)
+  add_test(NAME kanbancards COMMAND blit_kanban_test)
   # When a card is asked again: the published scheduler's own examples (tests/cardschedule_test.cpp).
   add_executable(blit_cardschedule_test tests/cardschedule_test.cpp src/editor/cardschedule.cpp)
   target_link_libraries(blit_cardschedule_test PRIVATE blit_core)
@@ -556,7 +605,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_notelinks_test PRIVATE blit_core)
   add_test(NAME notelinks COMMAND blit_notelinks_test)
   # A note as it is shown: notes and sections embedded in it, pictures on lines of their own, none that embeds itself without end (tests/noteembed_test.cpp).
-  add_executable(blit_noteembed_test tests/noteembed_test.cpp src/editor/noteembed.cpp src/editor/noteresult.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_noteembed_test tests/noteembed_test.cpp src/editor/noteembed.cpp src/editor/noteresult.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/noteoutput.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_noteembed_test PRIVATE blit_core blit_microtex)
   add_test(NAME noteembed COMMAND blit_noteembed_test)
   # A test run's numbers read from what CTest, pytest, cargo and other runners print (tests/testtally_test.cpp).
@@ -564,7 +613,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_testtally_test PRIVATE blit_core)
   add_test(NAME testtally COMMAND blit_testtally_test)
   # A note's lines drawn as they mean, each character with its place (tests/notelive_test.cpp), and its lists by the keys (tests/notelists_test.cpp).
-  add_executable(blit_notelive_test tests/notelive_test.cpp src/editor/notelive.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_notelive_test tests/notelive_test.cpp src/editor/notelive.cpp src/editor/noteoutput.cpp src/editor/noteprops.cpp src/editor/notetemplate.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_notelive_test PRIVATE blit_core blit_microtex)
   add_test(NAME notelive COMMAND blit_notelive_test)
   add_executable(blit_notelists_test tests/notelists_test.cpp src/editor/notelists.cpp src/editor/notemd.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp)
@@ -664,6 +713,15 @@ if(BLIT_DEV)
     add_executable(blit_safewrite_test tests/safewrite_test.cpp)
     target_link_libraries(blit_safewrite_test PRIVATE blit_core)
     add_test(NAME safewrite COMMAND blit_safewrite_test)
+    # Files carried between machines, reads that fail partway, one name for a
+    # file, and what is not taken for gone (tests/carry_test.cpp); what must
+    # not wait for ever (tests/stall_test.cpp).
+    add_executable(blit_carry_test tests/carry_test.cpp)
+    target_link_libraries(blit_carry_test PRIVATE blit_core ${CMAKE_DL_LIBS})
+    add_test(NAME carry COMMAND blit_carry_test)
+    add_executable(blit_stall_test tests/stall_test.cpp)
+    target_link_libraries(blit_stall_test PRIVATE blit_core)
+    add_test(NAME stall COMMAND blit_stall_test)
     # Unsaved text kept for a crash: two runs in one folder, one that ended
     # (tests/unsaved_test.cpp); which folders and scripts are trusted
     # (tests/trust_test.cpp).
@@ -690,6 +748,10 @@ if(BLIT_DEV)
     add_executable(blit_notesdb_test tests/notesdb_test.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp)
     target_link_libraries(blit_notesdb_test PRIVATE blit_core)
     add_test(NAME notesdb COMMAND blit_notesdb_test)
+    # The queries in notes: read, their mistakes said, answered from an index, shown (tests/notequery_test.cpp).
+    add_executable(blit_notequery_test tests/notequery_test.cpp src/editor/notequery.cpp src/editor/notequeryrun.cpp src/editor/noteprops.cpp src/editor/noteembed.cpp src/editor/noteoutput.cpp src/editor/notefiles.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+    target_link_libraries(blit_notequery_test PRIVATE blit_core blit_microtex)
+    add_test(NAME notequery COMMAND blit_notequery_test)
     # The notes about a place: the names at a cursor, which links go there, what names it, the list's rows, the notes hidden (tests/noteshere_test.cpp).
     add_executable(blit_noteshere_test tests/noteshere_test.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp)
     target_link_libraries(blit_noteshere_test PRIVATE blit_core)
@@ -731,7 +793,7 @@ if(BLIT_DEV)
     target_link_libraries(blit_fpgahistory_test PRIVATE blit_core)
     add_test(NAME fpgahistory COMMAND blit_fpgahistory_test)
     # A note's live results: builds, tests, FPGA timing, plots and waveforms read, kept beside the notes and shown from there where the project is not (tests/noteresult_test.cpp).
-    add_executable(blit_noteresult_test tests/noteresult_test.cpp src/editor/noteresult.cpp src/editor/noteresultread.cpp src/editor/noteembed.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/testtally.cpp src/editor/provlog.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp
+    add_executable(blit_noteresult_test tests/noteresult_test.cpp src/editor/noteresult.cpp src/editor/noteresultread.cpp src/editor/noteembed.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/noteoutput.cpp src/editor/notemd.cpp src/editor/testtally.cpp src/editor/provlog.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp
       src/editor/fpgahistory.cpp src/editor/sourcestate.cpp src/editor/moduleuse.cpp src/editor/moduleuseyosys.cpp src/editor/fpgaresults.cpp src/editor/waveview.cpp src/editor/wavemodel.cpp src/editor/wavescript.cpp src/editor/wavedump.cpp ${BLIT_DIAGRAM_LANGUAGES})
     target_link_libraries(blit_noteresult_test PRIVATE blit_core blit_microtex)
     add_test(NAME noteresult COMMAND blit_noteresult_test ${CMAKE_SOURCE_DIR}/tests/wave)
@@ -824,6 +886,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_timingcheck_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME timingcheck COMMAND blit_timingcheck_test)
 
+  # A kernel's table while the kernel is busy: nothing drawn or let go of waits for it (tests/kerneltable_test.cpp).
+  add_executable(blit_kerneltable_test tests/kerneltable_test.cpp src/editor/kerneltable.cpp)
+  target_link_libraries(blit_kerneltable_test PRIVATE blit_core)
+  add_test(NAME kerneltable COMMAND blit_kerneltable_test)
+
   # A diagram tab's picture: a page's diagram with its words, its nodes placed and lit (tests/diagramtab_test.cpp).
   add_executable(blit_diagramtab_test tests/diagramtab_test.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_diagramtab_test PRIVATE blit_core blit_view blit_syntax)
@@ -839,6 +906,10 @@ if(BLIT_DEV)
   target_compile_definitions(blit_diagramlang_test PRIVATE BLIT_DIAGRAMS="${CMAKE_SOURCE_DIR}/tests/diagrams")
   add_test(NAME diagramlang COMMAND blit_diagramlang_test)
 
+  # Systems of queues: their text, textbook queues' known answers by formula and by simulation, runs read beside them (tests/queuemodel_test.cpp).
+  add_executable(blit_queuemodel_test tests/queuemodel_test.cpp src/editor/diagramtab.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp src/editor/queuemeasure.cpp src/editor/queuetrace.cpp src/editor/queuewaves.cpp src/editor/traceindex.cpp src/editor/waveflow.cpp src/editor/hdlexpr.cpp src/editor/wavevirtual.cpp src/editor/wavedump.cpp)
+  target_link_libraries(blit_queuemodel_test PRIVATE blit_core blit_view blit_syntax)
+  add_test(NAME queuemodel COMMAND blit_queuemodel_test)
   # Systems of blocks: their text, checks, edits, layout, wires and drawing (tests/sysblocks_test.cpp).
   add_executable(blit_sysblocks_test tests/sysblocks_test.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_sysblocks_test PRIVATE blit_core blit_view blit_syntax)
@@ -1006,6 +1077,10 @@ if(BLIT_DEV)
   add_executable(blit_rulecheck_test tests/rulecheck_test.cpp src/editor/rulecheck.cpp src/editor/rulewaive.cpp src/editor/certrules.cpp)
   target_link_libraries(blit_rulecheck_test PRIVATE blit_core)
   add_test(NAME rulecheck_read COMMAND blit_rulecheck_test ${CMAKE_SOURCE_DIR}/tests/rulecheck)
+  # What functions ask of their callers, and the calls that break it, planted ones and others (tests/contracts_test.cpp).
+  add_executable(blit_contracts_test tests/contracts_test.cpp src/editor/contracts.cpp src/editor/contractread.cpp src/editor/contractcheck.cpp src/editor/contractexpr.cpp src/editor/threadcalls.cpp src/editor/signatures.cpp src/editor/signatureedit.cpp src/editor/refactorplan.cpp)
+  target_link_libraries(blit_contracts_test PRIVATE blit_core blit_view blit_lsp)
+  add_test(NAME contracts_read COMMAND blit_contracts_test ${CMAKE_SOURCE_DIR}/tests/contracts)
   # TrustZone's images: the SAU from a CMSIS partition header, the page (tests/trustzone_test.cpp).
   add_executable(blit_trustzone_test tests/trustzone_test.cpp src/editor/trustzone.cpp)
   target_link_libraries(blit_trustzone_test PRIVATE blit_core)
@@ -1045,6 +1120,10 @@ if(BLIT_DEV)
   add_executable(blit_typecheck_test tests/typecheck_test.cpp src/editor/typecheck.cpp)
   target_link_libraries(blit_typecheck_test PRIVATE blit_core)
   add_test(NAME typecheck COMMAND blit_typecheck_test)
+  # A long refactor's plan read, changed and shown, what is left of its steps counted as files change (tests/refactorsteps_test.cpp).
+  add_executable(blit_refactorsteps_test tests/refactorsteps_test.cpp src/editor/refactorsteps.cpp src/editor/refactorcount.cpp src/editor/archrules.cpp src/editor/archmodel.cpp src/editor/archcycles.cpp)
+  target_link_libraries(blit_refactorsteps_test PRIVATE blit_lsp blit_core)
+  add_test(NAME refactorsteps COMMAND blit_refactorsteps_test)
   # A Python project's import graph and import-linter contracts (tests/pyimportgraph_test.cpp).
   add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp)
   target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)
@@ -1172,6 +1251,14 @@ if(BLIT_DEV)
   add_executable(blit_matlabcheck_test tests/matlabcheck_test.cpp src/editor/matlabcheck.cpp src/editor/matlabcode.cpp src/editor/matlabflow.cpp src/editor/matlabparfor.cpp src/editor/matlabshape.cpp)
   target_link_libraries(blit_matlabcheck_test PRIVATE blit_core)
   add_test(NAME matlabcheck COMMAND blit_matlabcheck_test ${CMAKE_SOURCE_DIR}/tests/matlab/checks)
+  # Veryl's, Amaranth's and SpinalHDL's Verilog traced back to their sources, and the sources read (tests/hdlgen_test.cpp).
+  add_executable(blit_hdlgen_test tests/hdlgen_test.cpp src/editor/hdlbuild.cpp src/editor/hdlgen.cpp src/editor/hdlgenveryl.cpp src/editor/hdlgenamaranth.cpp src/editor/hdlgenspinal.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_hdlgen_test PRIVATE blit_core)
+  add_test(NAME hdlgen COMMAND blit_hdlgen_test ${CMAKE_SOURCE_DIR}/tests/hdlgen)
+  # Their projects' tasks, and what their tools print read for problems (tests/hdlbuild_test.cpp).
+  add_executable(blit_hdlbuild_test tests/hdlbuild_test.cpp src/editor/hdlbuild.cpp)
+  target_link_libraries(blit_hdlbuild_test PRIVATE blit_core)
+  add_test(NAME hdlbuild COMMAND blit_hdlbuild_test ${CMAKE_SOURCE_DIR}/tests/hdlgen)
   # blit's own checks of a design's logic, each with a good and a bad example in SystemVerilog and VHDL (tests/rtlcheck_test.cpp).
   add_executable(blit_rtlcheck_test tests/rtlcheck_test.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_rtlcheck_test PRIVATE blit_core)
@@ -1192,6 +1279,18 @@ if(BLIT_DEV)
   add_executable(blit_coredumps_test tests/coredumps_test.cpp src/editor/coredumps.cpp)
   target_link_libraries(blit_coredumps_test PRIVATE blit_core)
   add_test(NAME coredumps COMMAND blit_coredumps_test)
+  # The Profile tab's lanes and rows (tests/proflanes_test.cpp).
+  add_executable(blit_proflanes_test tests/proflanes_test.cpp src/editor/proflanes.cpp)
+  target_link_libraries(blit_proflanes_test PRIVATE blit_core)
+  add_test(NAME proflanes COMMAND blit_proflanes_test)
+  # What keeps a live tab up to date (tests/livelook_test.cpp).
+  add_executable(blit_livelook_test tests/livelook_test.cpp src/editor/livelook.cpp)
+  target_link_libraries(blit_livelook_test PRIVATE blit_base)
+  add_test(NAME livelook COMMAND blit_livelook_test)
+  # A debugger's bytes as typed values (tests/memview_test.cpp).
+  add_executable(blit_memview_test tests/memview_test.cpp)
+  target_link_libraries(blit_memview_test PRIVATE blit_core)
+  add_test(NAME memview COMMAND blit_memview_test)
   # A profile's function names, short, tidied and bare (tests/profnames_test.cpp).
   add_executable(blit_profnames_test tests/profnames_test.cpp src/editor/profnames.cpp)
   target_link_libraries(blit_profnames_test PRIVATE blit_core)
@@ -1305,6 +1404,10 @@ if(BLIT_DEV)
   add_executable(blit_foldercmp_test tests/foldercmp_test.cpp src/editor/foldercmp.cpp)
   target_link_libraries(blit_foldercmp_test PRIVATE blit_core)
   add_test(NAME foldercmp COMMAND blit_foldercmp_test)
+  # One name for one file, however it is typed (tests/fsio_test.cpp).
+  add_executable(blit_fsio_test tests/fsio_test.cpp)
+  target_link_libraries(blit_fsio_test PRIVATE blit_core)
+  add_test(NAME fsio COMMAND blit_fsio_test)
   # Two ELF files compared (blit --diff a.elf b.elf): small ELFs made in the
   # test (tests/elfdiff_test.cpp).
   add_executable(blit_elfdiff_test tests/elfdiff_test.cpp)
@@ -1346,6 +1449,10 @@ if(BLIT_DEV)
   add_executable(blit_forgeread_test tests/forgeread_test.cpp src/editor/forgeread.cpp)
   target_link_libraries(blit_forgeread_test PRIVATE blit_core)
   add_test(NAME forgeread COMMAND blit_forgeread_test)
+  # Which files a run's command says it writes, and which it read (tests/provlog_test.cpp).
+  add_executable(blit_provlog_test tests/provlog_test.cpp src/editor/provlog.cpp)
+  target_link_libraries(blit_provlog_test PRIVATE blit_core)
+  add_test(NAME provlog COMMAND blit_provlog_test)
   # Gitea's and Forgejo's API: requests, answers, addresses, runners' paths (tests/giteaapi_test.cpp).
   add_executable(blit_giteaapi_test tests/giteaapi_test.cpp src/editor/giteaapi.cpp src/editor/forgeread.cpp src/editor/httpask.cpp)
   target_link_libraries(blit_giteaapi_test PRIVATE blit_core)
@@ -1395,7 +1502,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_bram_test PRIVATE blit_core)
   add_test(NAME bram COMMAND blit_bram_test)
   # A placed design read from nextpnr's JSON and from what Vivado is asked to write, and drawn (tests/floorplans_test.cpp).
-  add_executable(blit_floorplans_test tests/floorplans_test.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandraw.cpp src/editor/timingpaths.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_floorplans_test tests/floorplans_test.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandef.cpp src/editor/floorplandraw.cpp src/editor/timingpaths.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_floorplans_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME floorplans COMMAND blit_floorplans_test ${CMAKE_SOURCE_DIR}/tests/floorplan)
   # EQY's equivalence checks read, and what a trace of one shows first (tests/eqycheck_test.cpp).
@@ -1406,6 +1513,10 @@ if(BLIT_DEV)
   add_executable(blit_poweractivity_test tests/poweractivity_test.cpp src/editor/poweractivity.cpp src/editor/saif.cpp src/editor/fpgaresults.cpp src/editor/tclread.cpp src/editor/tclsession.cpp)
   target_link_libraries(blit_poweractivity_test PRIVATE blit_core)
   add_test(NAME poweractivity COMMAND blit_poweractivity_test ${CMAKE_SOURCE_DIR}/tests/power)
+  # Chip flows' runs, LibreLane's and OpenROAD-flow-scripts', read: their stages, a failure's cause, their paths and layouts (tests/asicflows_test.cpp).
+  add_executable(blit_asicflows_test tests/asicflows_test.cpp src/editor/asicflow.cpp src/editor/asiclibrelane.cpp src/editor/asicorfs.cpp src/editor/floorplan.cpp src/editor/floorplannextpnr.cpp src/editor/floorplandef.cpp src/editor/timingpaths.cpp src/editor/fpgaresults.cpp src/editor/simrun.cpp src/editor/engine.cpp)
+  target_link_libraries(blit_asicflows_test PRIVATE blit_core)
+  add_test(NAME asicflows COMMAND blit_asicflows_test ${CMAKE_SOURCE_DIR}/tests/asicflow)
   # A vendor's netlist read into one form: EDIF, a checkpoint, structural Verilog (tests/vendornet_test.cpp).
   add_executable(blit_vendornet_test tests/vendornet_test.cpp src/editor/vendornet.cpp src/editor/vendornetedif.cpp src/editor/vendornetverilog.cpp src/editor/netlist.cpp)
   target_link_libraries(blit_vendornet_test PRIVATE blit_core blit_archive)
@@ -1448,9 +1559,23 @@ if(BLIT_DEV)
   target_link_libraries(blit_hwlink_test PRIVATE blit_core)
   add_test(NAME hwlink COMMAND blit_hwlink_test)
   # A Vivado project's .xpr read (tests/vivadoproj_test.cpp).
-  add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/xmltree.cpp)
+  add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/tclsession.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_vivadoproj_test PRIVATE blit_core)
   add_test(NAME vivadoproj COMMAND blit_vivadoproj_test)
+  # Clock domain crossings in yosys's netlist, and names in yosys's scripts (tests/cdc_test.cpp).
+  add_executable(blit_cdc_test tests/cdc_test.cpp src/editor/cdc.cpp src/editor/netlist.cpp src/editor/hdlyosys.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  target_link_libraries(blit_cdc_test PRIVATE blit_lsp blit_core)
+  add_test(NAME cdc COMMAND blit_cdc_test)
+  # A MAT-file's objects that refer to each other (tests/matobjects_test.cpp).
+  add_executable(blit_matobjects_test tests/matobjects_test.cpp src/editor/matfile.cpp)
+  target_link_libraries(blit_matobjects_test PRIVATE blit_core ZLIB::ZLIB)
+  add_test(NAME matobjects COMMAND blit_matobjects_test)
+  # An animated PNG's frames put together (tests/apng_test.cpp); on a Mac the system does that.
+  if(NOT APPLE)
+    add_executable(blit_apng_test tests/apng_test.cpp)
+    target_link_libraries(blit_apng_test PRIVATE blit_gpu ZLIB::ZLIB)
+    add_test(NAME apng COMMAND blit_apng_test)
+  endif()
   # What a debugger says, read: values, names, signals, threads, DAP's answers (tests/debugtext_test.cpp).
   add_executable(blit_debugtext_test tests/debugtext_test.cpp src/editor/debugtext.cpp src/editor/custominsn.cpp src/editor/custominsnsets.cpp)
   target_link_libraries(blit_debugtext_test PRIVATE blit_core)
@@ -1486,6 +1611,12 @@ if(BLIT_DEV)
   add_executable(blit_mpiranks_test tests/mpiranks_test.cpp src/editor/mpilaunch.cpp src/editor/mpioutput.cpp src/editor/mpiwait.cpp src/editor/mpivalues.cpp)
   target_link_libraries(blit_mpiranks_test PRIVATE blit_core)
   add_test(NAME mpiranks COMMAND blit_mpiranks_test)
+  # Specifications' checkers read: Quint, TLC, Apalache and Alloy played back,
+  # the report's tab and its diagram (tests/spec_test.cpp, tests/specs/).
+  add_executable(blit_spec_test tests/spec_test.cpp src/editor/spec.cpp src/editor/specalloy.cpp src/editor/specquint.cpp src/editor/spectla.cpp
+    src/editor/specview.cpp src/editor/xmltree.cpp src/editor/raster.cpp src/editor/markdown.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_spec_test PRIVATE blit_core)
+  add_test(NAME spec COMMAND blit_spec_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -1579,20 +1710,28 @@ if(BLIT_DEV)
   add_executable(blit_pgo_test tests/pgo_test.cpp src/editor/pgo.cpp)
   target_link_libraries(blit_pgo_test PRIVATE blit_core)
   add_test(NAME pgo COMMAND blit_pgo_test)
+  # CMSIS-Pack: the index, a description, what is taken out of a pack (tests/packs_test.cpp).
+  add_executable(blit_packs_test tests/packs_test.cpp src/editor/packs.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_packs_test PRIVATE blit_core ZLIB::ZLIB)
+  add_test(NAME packs COMMAND blit_packs_test)
+  # blit's own folder for temporary files (tests/privatetmp_test.cpp).
+  add_executable(blit_privatetmp_test tests/privatetmp_test.cpp)
+  target_link_libraries(blit_privatetmp_test PRIVATE blit_core)
+  add_test(NAME privatetmp COMMAND blit_privatetmp_test)
   # SPICE: ngspice's raw files, the VCD, the page (tests/spice_test.cpp).
   add_executable(blit_spice_test tests/spice_test.cpp src/editor/spice.cpp)
   target_link_libraries(blit_spice_test PRIVATE blit_core)
   add_test(NAME spice COMMAND blit_spice_test ${CMAKE_SOURCE_DIR}/tests/spice)
   # KiCad: the schematic's nets as kicad-cli's, the pins against an .ioc (tests/kicad_test.cpp).
-  add_executable(blit_kicad_test tests/kicad_test.cpp src/editor/kicad.cpp src/editor/boardsketch.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_kicad_test tests/kicad_test.cpp src/editor/kicad.cpp src/editor/boardsketch.cpp src/editor/boardshapes.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_kicad_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME kicad COMMAND blit_kicad_test ${CMAKE_SOURCE_DIR}/tests/kicad)
   # KiCad's layout and sheets drawn, a signal's way over them, firmware pins, the link with a running KiCad (tests/kicadprobe_test.cpp).
-  add_executable(blit_kicadprobe_test tests/kicadprobe_test.cpp src/editor/kicad.cpp src/editor/kicadpcb.cpp src/editor/boardsketch.cpp src/editor/signalchain.cpp src/editor/fwpins.cpp src/editor/kicadlink.cpp src/editor/loopback.cpp src/editor/flowpage.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_kicadprobe_test tests/kicadprobe_test.cpp src/editor/kicad.cpp src/editor/kicadpcb.cpp src/editor/boardsketch.cpp src/editor/boardshapes.cpp src/editor/signalchain.cpp src/editor/fwpins.cpp src/editor/kicadlink.cpp src/editor/loopback.cpp src/editor/flowpage.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_kicadprobe_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME kicadprobe COMMAND blit_kicadprobe_test ${CMAKE_SOURCE_DIR}/tests/kicad/led)
   # Devicetrees read, their pins and the clashes of an overlay, the trees of a folder, the pins against a schematic (tests/dtread_test.cpp).
-  add_executable(blit_dtread_test tests/dtread_test.cpp src/editor/devicetree.cpp src/editor/dtpins.cpp src/editor/dtpinrules.cpp src/editor/dtfind.cpp src/editor/dtschematic.cpp src/editor/dtview.cpp src/editor/chipexpr.cpp src/editor/chipviews.cpp src/editor/zephyrproj.cpp src/editor/kicad.cpp src/editor/boardsketch.cpp src/editor/signalchain.cpp src/editor/flowpage.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_dtread_test tests/dtread_test.cpp src/editor/devicetree.cpp src/editor/dtpins.cpp src/editor/dtpinrules.cpp src/editor/dtfind.cpp src/editor/dtschematic.cpp src/editor/dtview.cpp src/editor/chipexpr.cpp src/editor/chipviews.cpp src/editor/zephyrproj.cpp src/editor/kicad.cpp src/editor/boardsketch.cpp src/editor/boardshapes.cpp src/editor/signalchain.cpp src/editor/flowpage.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_dtread_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME dtread COMMAND blit_dtread_test ${CMAKE_SOURCE_DIR}/tests/devicetree)
   # Simulated boards: a board's Renode platform made from its devicetree (tests/simboard_test.cpp), board scripts read
@@ -1648,6 +1787,10 @@ if(BLIT_DEV)
   add_executable(blit_secboot_test tests/secboot_test.cpp src/editor/secboot.cpp)
   target_link_libraries(blit_secboot_test PRIVATE blit_core)
   add_test(NAME secboot COMMAND blit_secboot_test)
+  # Which interrupts and tasks share which globals (tests/irqshare_test.cpp).
+  add_executable(blit_irqshare_test tests/irqshare_test.cpp src/editor/irqshare.cpp src/editor/threadcalls.cpp)
+  target_link_libraries(blit_irqshare_test PRIVATE blit_core)
+  add_test(NAME irqshare COMMAND blit_irqshare_test)
   # LaTeX and Typst: roots, builds, SyncTeX read, their problems (tests/tex_test.cpp).
   add_executable(blit_tex_test tests/tex_test.cpp src/editor/tex.cpp)
   target_link_libraries(blit_tex_test PRIVATE blit_syntax blit_core)
@@ -1661,7 +1804,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_hlsschedule_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME hlsscheduleread COMMAND blit_hlsschedule_test ${CMAKE_SOURCE_DIR}/tests/hls/schedule)
   # Triton's cache, and its kernels' stages for AMD's and NVIDIA's GPUs from a Python line to its instructions (tests/triton_test.cpp).
-  add_executable(blit_triton_test tests/triton_test.cpp src/editor/triton.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpunvidia.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp)
+  add_executable(blit_triton_test tests/triton_test.cpp src/editor/triton.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp src/editor/gpunvidia.cpp src/editor/gpunvidiaflow.cpp src/editor/gpukit.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp)
   target_link_libraries(blit_triton_test PRIVATE blit_syntax blit_lsp)
   add_test(NAME triton COMMAND blit_triton_test ${CMAKE_SOURCE_DIR}/tests/gpu/triton)
   # Proton's profiles, in each form it writes them (tests/proton_test.cpp).
@@ -1669,7 +1812,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_proton_test PRIVATE blit_core)
   add_test(NAME proton COMMAND blit_proton_test)
   # Arrays compared, kernel tuning sweeps, rocprofv3's CSV across ranks (tests/gpumore_test.cpp).
-  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/numformat.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/traceindex.cpp)
+  add_executable(blit_gpumore_test tests/gpumore_test.cpp src/editor/arraycmp.cpp src/editor/numformat.cpp src/editor/gpukit.cpp src/editor/gpucode.cpp src/editor/gpuamd.cpp src/editor/gpuamdflow.cpp src/editor/gpuflow.cpp src/editor/isa.cpp src/editor/asm.cpp src/editor/tracecsv.cpp src/editor/gpulinks.cpp src/editor/graphfold.cpp src/editor/traceview.cpp src/editor/traceindex.cpp src/editor/gpuplace.cpp)
   target_link_libraries(blit_gpumore_test PRIVATE blit_syntax blit_core blit_lsp SDL3::SDL3)
   add_test(NAME gpumore COMMAND blit_gpumore_test)
   # A machine's CPUs, caches and NUMA nodes, and where a profile's threads ran (tests/topology_test.cpp).
@@ -1727,9 +1870,18 @@ if(BLIT_DEV)
   # Board scripts run (blit --board-sim): one fault script for an Arm and a RISC-V board, on a stand-in for Renode
   # and on the simulators there are, with the cross compilers there are (tests/boardsim_runs.py).
   add_test(NAME boardsimruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/boardsim_runs.py $<TARGET_FILE:blit>)
+  # A simulator and a board compared: the records, what is left out, the text (tests/simcompare_test.cpp); and
+  # `blit --board-compare` on QEMU, with a register planted that differs (tests/simcompare_runs.py).
+  add_executable(blit_simcompare_test tests/simcompare_test.cpp src/editor/simcompare.cpp src/editor/gdbtarget.cpp src/editor/gdblink.cpp src/editor/gdbpacket.cpp src/editor/loopback.cpp
+      src/editor/chipviews.cpp src/editor/chipdesc.cpp src/editor/chipexpr.cpp src/editor/chiprules.cpp src/editor/corereg.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_simcompare_test PRIVATE blit_core)
+  target_include_directories(blit_simcompare_test PRIVATE ${CMAKE_BINARY_DIR})
+  add_dependencies(blit_simcompare_test blit_embed_lists)
+  add_test(NAME simcompare COMMAND blit_simcompare_test)
+  add_test(NAME simcompareruns COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/simcompare_runs.py $<TARGET_FILE:blit>)
   # The logic run here with its hardware calls on a board: a header's calls and their C (tests/hwlayer_test.cpp),
   # the links' frames and packets (tests/calllink_test.cpp), the build, the calls and their recordings (tests/hostlogic_test.cpp).
-  set(BLIT_HOSTLOGIC src/editor/hostlogic.cpp src/editor/hwlayer.cpp src/editor/boardcalls.cpp src/editor/calllink.cpp src/editor/gdbpacket.cpp src/editor/probemem.cpp src/editor/livewatch.cpp src/editor/loopback.cpp
+  set(BLIT_HOSTLOGIC src/editor/hostlogic.cpp src/editor/hwlayer.cpp src/editor/boardcalls.cpp src/editor/calllink.cpp src/editor/gdblink.cpp src/editor/gdbpacket.cpp src/editor/probemem.cpp src/editor/livewatch.cpp src/editor/loopback.cpp
       src/editor/hwlink.cpp src/editor/ppk2.cpp src/editor/scpi.cpp src/editor/embcheck.cpp src/editor/simrun.cpp src/editor/chipviews.cpp src/editor/chipdesc.cpp src/editor/chipexpr.cpp
       src/editor/chiprules.cpp src/editor/corereg.cpp src/editor/regsource.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
   foreach(name hwlayer calllink hostlogic)
@@ -1826,6 +1978,7 @@ if(BLIT_DEV)
     blit_drive_test(canvas)
     # Its addresses, and the HDL written from it (appaxicompose.cpp).
     blit_drive_test(axisystem)
+    blit_drive_test(queues)
     blit_drive_test(picking)
     blit_drive_test(colours)
     blit_drive_test(scratchpad)
@@ -1880,6 +2033,8 @@ if(BLIT_DEV)
     blit_drive_test(stepcheck)
     # MPI programs by rank: output split and filtered, a slow rank of eight named by the map of their waiting, a variable compared, by stand-ins for two MPIs and by the real ones where they are (appmpi.cpp).
     blit_drive_test(mpiprograms)
+    # Specifications in Quint, TLA+ and Alloy: the bug of tests/specs found in each by a stand-in checker, its steps and diagram, a text's errors (appspec.cpp).
+    blit_drive_test(specs)
     # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
     blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.
@@ -1901,6 +2056,8 @@ if(BLIT_DEV)
     blit_drive_test(sigsync)
     # Loops not vectorized whole and fields that threads share a cache line on, marked, by stand-ins for GCC and Clang.
     blit_drive_test(speed)
+    # A struct's layouts compared by the cache lines its loops bring in, and the code converted to one, by stand-ins for GCC and Clang.
+    blit_drive_test(datalayout)
     # SQL files: the same join on SQLite, through a stand-in for psql and on a real PostgreSQL, a wrong column marked before it runs, writes asked about, completion.
     blit_drive_test(sql)
     # Requests in a .http file sent to servers of the test's own: HTTP, a WebSocket (over TLS too), TCP, UDP; secrets from a stand-in keychain.
@@ -2012,6 +2169,8 @@ if(BLIT_DEV)
   blit_drive_test(isa)
   # The same tab with NVIDIA's, SPIR-V's and Metal's code (gpunvidia.cpp, gpuspirv.cpp, gpumetal.cpp).
   blit_drive_test(gpucode_tab)
+  # What their kernels' code says of barriers, spills and threads that part (gpuflow.hpp).
+  blit_drive_test(kernelcheck)
   blit_drive_test(gpu)
   blit_drive_test(gpudap)
   blit_drive_test(trace)
@@ -2019,6 +2178,8 @@ if(BLIT_DEV)
   blit_drive_test(tracecpu)
   # Traces of many ranks and of NVIDIA GPUs: OTF2, Nsight Systems (a stand-in for nsys).
   blit_drive_test(ranktrace)
+  # GPU graphs, a frame's command buffers and the traffic between GPUs as diagrams (stand-ins for nvidia-smi and amd-smi).
+  blit_drive_test(gpugraphs)
   blit_drive_test(install)
   blit_drive_test(toasts)
   blit_drive_test(surface)
@@ -2043,6 +2204,8 @@ if(BLIT_DEV)
     blit_drive_test(recording)
     # The project's shape: what changes together, the dependency matrix, the architecture against its sketch, hotspots, docs that stay true.
     blit_drive_test(arch)
+    # Long refactors followed: a step finished, one that comes back.
+    blit_drive_test(longrefactor)
     blit_drive_test(locate)
     blit_drive_test(runs)
     # Find what makes the build slow: a slow header named, by GCC's timings and Clang's.
@@ -2055,6 +2218,8 @@ if(BLIT_DEV)
     blit_drive_test(devicetree)
     # Simulated boards: a script chosen and run on a stand-in Renode, a step that failed at its line, a script read as it is saved, a devicetree's platform written.
     blit_drive_test(boardsim)
+    # A simulator and a board compared: what differs in its tab, left out and put back, through the board's probe too.
+    blit_drive_test(simcompareview)
     # The device manager: an Arm probe and an FPGA cable flashed during a debug (or hardware) session with a serial monitor open, neither closed by hand; the Devices tab.
     blit_drive_test(devices)
     # A board farm's boards reserved, their power and their consoles, through stand-ins for Labgrid's client and Jumpstarter's.
@@ -2085,6 +2250,7 @@ if(BLIT_DEV)
     blit_drive_test(bench)
     # Code checked against the project's own rules and CERT's, through stand-ins for semgrep, ast-grep, clang-tidy and cppcheck; findings waived.
     blit_drive_test(rulecheck)
+    blit_drive_test(contracts)
     # Oscilloscopes' traces as waves, and supply rails set, run and logged, on simulated instruments.
     blit_drive_test(instruments)
     # The project's Python: found for each project and subproject, and what takes it.
@@ -2115,6 +2281,8 @@ if(BLIT_DEV)
     blit_drive_test(simrun)
     # Equivalence checks in the Tests tab: a planted difference found and opened as waves (a stand-in eqy, a real one's files in tests/eqy).
     blit_drive_test(equivalence)
+    # Veryl, SpinalHDL and Amaranth: a counter in each from an edit to its waves and back (stand-in tools, tests/fake-hdlgen.py).
+    blit_drive_test(hdllangs)
     # SystemVerilog verification: simulation configurations, regressions, logs, assertions, coverage, UVM, constraints, register maps, X traced back (stand-in simulators).
     blit_drive_test(sv)
     # The ELF reader and address to source against addr2line (tests/drive/elf.py),
@@ -2143,6 +2311,8 @@ if(BLIT_DEV)
     blit_drive_test(flashdump)
     # A placed design as a floorplan: its modules, congestion and timing paths, from nextpnr and (a stand-in) Vivado.
     blit_drive_test(floorplan)
+    # A chip flow run as a task, its stages, a failed one's cause, layout and paths (stand-ins for LibreLane, OpenROAD-flow-scripts and OpenROAD).
+    blit_drive_test(asicflow)
     # A KiCad board beside its sources: a signal followed to its connector, nets and parts lit, linked with a (stand-in) KiCad.
     blit_drive_test(kicadboard)
     # The vendor's schematic: a checkpoint's and Lattice's netlists by module, path and cell, and (a stand-in) Vivado asked for one.
@@ -2157,6 +2327,8 @@ if(BLIT_DEV)
     blit_drive_test(cxxlayout)
     # The binary inspector (appbinary.cpp): its tabs, and the commands that lead to them.
     blit_drive_test(binaries)
+    # The project board (appkanban.cpp): TODO comments and notes' tasks as cards, moved by keys in the text they came from, merged by git.
+    blit_drive_test(kanban)
     # Sound files as signals (appaudio.cpp): WAVs and raw samples, zoomed, a tone at its frequency.
     blit_drive_test(audio)
     # A shader run live (appshader.cpp): saved, broken, hung, its inputs changed, through stand-ins for the compilers and the ones there are.
@@ -2187,9 +2359,13 @@ if(BLIT_DEV)
     blit_drive_test(manynotes)
     # Live results in notes: a build, tests, a plot and waves shown and followed, frozen, and shown from the saved copy elsewhere.
     blit_drive_test(noteresults)
+    # Queries in notes, answered again as notes change, a task ticked in one, a mistake shown at its place; a note's properties as fields.
+    blit_drive_test(notequeries)
     blit_drive_test(requirements)
     # Code tools in a note's cells: two languages' servers, each with its cells as one file, and snippets, text objects and formatting.
     blit_drive_test(celltools)
+    # A note's cells run: a kernel for each language, their state side by side, outputs saved in the note and out of date, errors, interrupts, pictures; nothing on opening.
+    blit_drive_test(noterun)
     # Documents: citations drawn, completed and gone to, pictures pasted and dropped, "Export to PDF".
     blit_drive_test(documents)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.
@@ -2249,8 +2425,9 @@ if(BLIT_DEV)
 
   # Benchmark tools (POSIX only). See bench/run.sh.
   if(NOT WIN32)
-    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp)
-    target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp)
+    add_executable(blit_bench bench/bench.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesindex.cpp src/editor/notesall.cpp src/editor/notesdb.cpp src/editor/noteshere.cpp src/editor/codenotes.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp src/editor/notelinks.cpp src/editor/notefolders.cpp src/editor/notemd.cpp src/editor/watch.cpp
+      src/editor/noteprops.cpp src/editor/notequery.cpp src/editor/notequeryrun.cpp src/editor/noteembed.cpp src/editor/noteoutput.cpp src/editor/notefiles.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+    target_link_libraries(blit_bench PRIVATE blit_view blit_syntax blit_lsp blit_microtex)
     add_dependencies(blit_bench blit_fakelsp)
     target_compile_definitions(blit_bench PRIVATE BLIT_FAKE_LSP="$<TARGET_FILE:blit_fakelsp>")
 

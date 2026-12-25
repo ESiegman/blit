@@ -4,7 +4,7 @@ Files blit shows as more than text: Markdown, pictures, shaders run live, sound,
 
 On this page:
 
-- [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks)
+- [Markdown preview](#markdown-preview): [Diagram tabs](#diagram-tabs) · [A canvas for systems of blocks](#a-canvas-for-systems-of-blocks) · [Queues: throughput and latency](#queues-throughput-and-latency)
 - [Pictures](#pictures): [Pictures as data: the inspector](#pictures-as-data-the-inspector)
 - [Shaders, run live](#shaders-run-live): [A shader's inputs](#a-shaders-inputs) · [A shader that hangs](#a-shader-that-hangs)
 - [Sound](#sound)
@@ -23,7 +23,9 @@ again brings it to the front; from the preview, it (or Esc) goes back to
 the file. In the preview the arrows, `j` and `k`, Page Up and Page Down
 (or Space and `b`), Home and End (or `g` and `G`) and the wheel scroll it;
 a click on a link opens a web address in the browser, another file beside
-this one in a tab, and `#heading` goes to that heading. In a file that is
+this one in a tab, and `#heading` goes to that heading; an address that is
+neither the web's nor a `mailto:` (an app's own scheme, `smb:`) asks
+first, showing the whole of it. In a file that is
 not Markdown (by its name, or the language chosen in the status bar), a
 notebook or an SVG, it draws nothing and says so on the bottom line; a new
 file of no language yet is taken as Markdown.
@@ -38,7 +40,7 @@ cursor, its undo and its unsaved text as they were. A Markdown preview
 begins at the lines the file showed; read on in it, and the file comes back
 at the lines you got to. It is there for all that has a preview beside its
 file: Markdown, notebooks, SVG pictures, diagrams (`.dot`, `.gv`, `.puml`,
-`.d2`, `.mmd`, `.c4`, `.bd`, `.memmap`, `.ld`), [systems of blocks](#a-canvas-for-systems-of-blocks) (`.blocks`),
+`.d2`, `.mmd`, `.c4`, `.bd`, `.memmap`, `.ld`), [systems of blocks](#a-canvas-for-systems-of-blocks) (`.blocks`), [queues](#queues-throughput-and-latency) (`.queues`),
 JSON as a tree, the other markups and the tables of an FPGA tool's report.
 
 ![the preview of a note: a sequence diagram, a table, coloured code and a pie](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/markdown.png)
@@ -524,6 +526,86 @@ over the drawing, with its number, and the rest is drawn.
 
 A ` ```blocks ` block in a Markdown file is drawn in its preview.
 
+### Queues: throughput and latency
+
+A `.queues` file is a system of queues: what comes in, the stages it goes
+through, each with a rate and a buffer. blit works out how much gets
+through, how long that takes, which stage limits it and which queue is
+full, and draws it. It suits a server's threads, a packet pipeline and a
+chain of hardware blocks alike.
+
+**Open the queue model** (command menu `u` `Q`) asks for a file, a new one
+or one that is there, and opens its picture beside the text; with a
+`.queues` file in front it opens that one's (so does Cmd+Shift+V). A new
+one begins with a small example. The numbers are worked out again as the
+text is edited.
+
+```queues
+queues "Packet pipeline"
+source nic rate 900k/s                 # poisson: at random, unless said
+stage parse "Parser" time 400ns servers 2 buffer 16
+stage crypto time 1us fixed buffer 8 full drop
+stage reply time 200ns delay 2us
+
+nic -> parse -> crypto -> reply
+parse -> reply 10%
+```
+
+A statement a line; `#` begins a comment.
+
+- `source NAME "label"`: `rate 900k/s`, or `every 800ns`, or `rate max`
+  (always one more, as fast as they are taken). `burst 8`: they come eight
+  at once.
+- `stage NAME "label"`: `time T`, what one takes (or `rate R`, how many one
+  server does a second). `servers N`: how many at once (1). `buffer N`: how
+  many can wait besides those (without it, any number). `full wait`: when
+  it is full, what comes is held back where it is, which holds up the stage
+  before; `full drop`: it is lost. `delay T`: time after it in which many
+  are under way, as in a pipeline or on a wire.
+- How times vary: `exp` (a stage's, unless said), `poisson` (a source's),
+  `fixed`, or `cv 0.5` (the standard deviation over the mean).
+- `a -> b -> c` says where they go. `a -> b 10%` sends a part; the rest goes
+  the other ways, in equal parts. `-> out`, or a stage that goes nowhere:
+  they leave. A way back (`check -> work 5%`) is a retry.
+- `clock 100MHz`: times may be in `cycles`, and rates are shown by the
+  cycle (`rate 0.5/cycle`).
+
+The stage that limits the whole is outlined in amber, a queue that is full
+most of the time or grows without end in red. What gets through and the
+latency are said in words over the picture. `t` lists it all: the mean
+time and the 50th, 95th and 99th percentiles, and for each stage how busy it is, how long it is held
+back by the next, how many wait and for how long, how often its buffer is
+full and what is lost. `s` goes to a stage's line.
+
+**Where a formula gives the answer, it is the formula's** (M/M/c with or
+without a limited buffer, M/G/1, Erlang's loss formula, networks of queues
+by Jackson's theorem), and the list names it. The rest is simulated: the
+same text always gives the same numbers, and the mean time says how far
+off it may be. Queues that hold each other up in a circle and lock up are
+said to.
+
+**Beside a measured run**: `m` in the picture, or **Set a measured run
+beside the queue model…** (`u` `M`), takes a run that is open in a tab,
+the stretch chosen in it with `v` or else the whole:
+
+- **Waves** (`.vcd`, `.fst`): a stage's ends are the two valid/ready
+  handshakes in the scope of its name (as [the throughput
+  list](hdl.md#validready-throughput) finds them), what comes in and what
+  goes out. How many it holds, how long each stays and how often it is held up
+  are counted from them.
+- **A trace** (Chrome's JSON, or any other that opens in [a tab of
+  spans](gpu.md#gpu-traces-across-processes-and-gpu-memory)): a stage's
+  spans are those of its name (`parse`, `Parse #12`, `parse(int)`). How
+  many, how long and how many at once come from them.
+
+`measured NAME` on a stage or a source says what the run calls it, where
+that is another name; `measured IN OUT` names two handshakes. Each number
+is then shown beside the model's, with how far apart they are, and the
+picture says what is furthest off. **None** in the same list takes the run
+away.
+
+A ` ```queues ` block in a Markdown file is drawn in its preview, without a run.
+
 ### Running a state machine
 
 **Run the state machine** (command menu `u` `m`) steps a Mermaid
@@ -930,7 +1012,8 @@ the pages it draws; the row says which of how many is the current one, the
 matches on the pages on show are washed in the theme's warning colour and
 the current one in its accent, and the view moves to it. A **link** within
 the document goes to its place; one to the web opens in the browser (the
-system's own opener). The **outline**, when the document has one, is a
+system's own opener), and one to anything else but mail asks first,
+showing the whole address. The **outline**, when the document has one, is a
 list in a box at the left, each entry indented by how deep it is, the one
 the view is in lit; the wheel scrolls it.
 
@@ -1069,7 +1152,8 @@ A CSV or TSV file opens as a table in a tab of its own (here or on another
 machine): the columns' names along the top with a mark for what each
 holds (`#` whole numbers, `.` numbers, `T` text), each row's number in the
 file down the left, numbers to the right in the theme's colour for them,
-and empty cells left blank. The separator is found from the first line (a
+and empty cells left blank. A quote that does not start its field is one
+of its characters (`3.5" disk`). The separator is found from the first line (a
 comma, a tab, a semicolon or a bar outside quotes; a `.tsv` is tab
 separated), and quoted fields may hold separators, quotes written twice
 and line breaks. The row at the bottom says where the cursor is, of how
@@ -1101,9 +1185,11 @@ Another machine's file up to 64 MB is fetched whole, in parts, as its
 text would be. A larger one is read there, by blit's agent: it indexes
 the file, and sorts, filters, finds and counts there, and only the rows
 on show come here, a few hundred at a time as they come into view (a row
-on its way is drawn empty for that moment). A plot or a copied cell
-fetches the rows it needs. An agent from an older blit's build can't do
-that, and the table says so.
+on its way is drawn empty for that moment). A plot, and what is copied,
+waits for the rows it needs and is made of all of them; the bottom row
+says if some cannot be read. For its text, the whole file is fetched. An
+agent from an older blit's build can't read tables, so there a file up
+to 1 GB is fetched whole when it is opened.
 
 ### Plots
 
@@ -1369,6 +1455,9 @@ each value as MATLAB writes it in one (`{'p'}` a cell's). A scalar's value
 is on its row; Enter on an array or a table opens it; inside a struct or a
 cell they read the same. An object of another class opens as its
 properties. Another machine's file is fetched whole first, up to 64 MB.
+Objects that refer to each other (a list linked both ways) open one
+inside the other; one inside itself is said by its first place (`the same
+node object as head`).
 
 ## Packet captures
 
@@ -1800,6 +1889,8 @@ folders are, another machine too, leaving `.git` out) the files that differ,
 those only in A, those only in B, and any name that is a file on one side
 and a folder on the other. Enter on a file that differs compares the two as
 above; on one that is only on one side, opens it. r compares them again.
+What could not be compared (a file you may not read, a folder that is gone) is
+said at the top, with the rest listed under it.
 Either may be [a commit's files](git.md#a-commits-files-as-a-folder)
 (`git://v1.2/src`) or [what is inside an image](binaries.md#its-files-in-the-file-tree)
 (`fw://build/firmware.bin`): blit compares those itself, what the files hold

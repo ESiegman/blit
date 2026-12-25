@@ -1,9 +1,12 @@
 #include "appteststress.hpp"
 
 #include <SDL3/SDL.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <filesystem>
 #include <random>
 #include <utility>
@@ -63,18 +66,7 @@ std::string why_not(const TestCase& t) {
 
 }  // namespace
 
-std::string test_tmp(const std::string& root) {
-    std::string host, there;
-    if (split_remote(root, &host, &there)) {
-        std::string in;
-        const std::shared_ptr<Remote> r = remote_for(root, &in);
-        return remote_path(host, r && !r->cache().empty() ? r->cache() : std::string("/tmp"));
-    }
-    std::error_code ec;
-    std::string t = std::filesystem::temp_directory_path(ec).string();
-    while (t.size() > 1 && t.ends_with('/')) t.pop_back();
-    return t.empty() ? "/tmp" : t;
-}
+std::string test_tmp(const std::string& root) { return private_tmp_on(root); }
 
 TestStress::TestStress(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, TermAccess& terms, StressHooks hooks)
     : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), terms_(terms), hooks_(std::move(hooks)) {}
@@ -149,7 +141,9 @@ void TestStress::begin(StressAsk ask, u32 seed, bool same, int again) {
     g.plan.show = again >= 0;
     g.plan.before = of_.before, g.plan.after = of_.after;
     g.plan.mark = "blit-" + std::to_string(::getpid()) + "-" + std::to_string(++made_);
-    g.dir = tmp() + "/blit-stress-" + std::to_string(::getpid()) + "-" + std::to_string(made_);
+    const std::string in = tmp();
+    if (in.empty()) return status_.notify("The runs were not started: no folder for what they write (not connected?)", 1);
+    g.dir = in + "/blit-stress-" + std::to_string(::getpid()) + "-" + std::to_string(made_);
     g.plan.dir = on_host(g.dir);
     g.again = again;
     const TestCase& t = of_.tests[0];
@@ -252,7 +246,9 @@ void TestStress::write(Going g, std::string program, std::vector<std::string> en
             for (const TestCase& t : there) which.push_back(&t);
             files.emplace_back("CTestTestfile.cmake", stress_ctest_file(which, stress_seed_args(framework, "$ENV{BLIT_TEST_SEED}")));
         }
-        bool ok = fs_mkdirs(g.dir, &err);
+        // (Here, in a folder that others can write in: a new one, never one already there.)
+        bool ok = is_remote(g.dir) ? fs_mkdirs(g.dir, &err) : ::mkdir(g.dir.c_str(), 0700) == 0;
+        if (!ok && err.empty()) err = std::strerror(errno);
         for (const auto& [file, text] : files) ok = ok && fs_write(g.dir + "/" + file, text, &err);
         if (ok && of.tests[0].runner == TestCase::kPytest) ok = fs_mkdirs(plugin, &err) && fs_write(plugin + "/blit_seed.py", kStressPytest, &err);
         return [this, g, ok, err, framework] {

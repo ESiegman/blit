@@ -4,7 +4,8 @@ session (apptcl.cpp): `vivado -mode tcl` reads blit's framed commands
 (tclsession.cpp's tcl_frame) and answers each as Vivado's Tcl would, with
 nothing in the result; a command that sources a script prints the script's
 lines (the test's build.tcl holds the log a build would print), a line
-`error MESSAGE` in it failing the command with that message. `vivado -mode
+`error MESSAGE` in it failing the command with that message, a line `silent N`
+N seconds without a word. `vivado -mode
 batch -source X` (a fresh Vivado) prints "fresh vivado" and then X's lines
 the same way. Each run's mode is added to $FAKE_VIVADO_RUNS, a line each.
 """
@@ -12,6 +13,7 @@ the same way. Each run's mode is added to $FAKE_VIVADO_RUNS, a line each.
 import os
 import re
 import sys
+import time
 
 
 def unquote(s):
@@ -46,6 +48,9 @@ def source(path):
     for l in lines:
         if l.startswith("error "):
             return l[6:]
+        if l.startswith("silent "):
+            time.sleep(float(l[7:]))
+            continue
         if l.startswith("#") or l.startswith("@"):
             continue
         print(l, flush=True)

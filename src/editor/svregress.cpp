@@ -188,6 +188,12 @@ LogVerdict regress_judge(std::string_view log, int status) {
     bool summary = false;
     u32 sum_err = 0, sum_fatal = 0, sum_warn = 0, n = 0;
     u32 line_err = 0, line_fatal = 0, line_warn = 0;
+    u32 own_err = 0, own_fatal = 0;  // (of those, the simulator's own and the testbench's: not UVM's, so not in its summary)
+    std::string own_said;            // (the first of them)
+    u32 own_line = 0;
+    auto own = [&](std::string_view said) {
+        if (!own_line) own_said = std::string(said), own_line = n;
+    };
     // (the first alert and how many, and whether the library said at the end that the test passed: those it expected)
     std::string alert_said;
     u32 alert_line = 0, alerts = 0;
@@ -232,7 +238,8 @@ LogVerdict regress_judge(std::string_view log, int status) {
             if (alert) {
                 if (!alerts++) alert_said = std::move(said), alert_line = n;
             } else {
-                ++line_err;
+                ++line_err, ++own_err;
+                own(said);
                 if (v.error.empty()) v.error = std::move(said), v.line = n;
             }
             continue;
@@ -240,18 +247,26 @@ LogVerdict regress_judge(std::string_view log, int status) {
         if (!error_line(l, &fatal)) continue;
         if (fatal) ++line_fatal;
         else ++line_err;
+        if (!l.starts_with("UVM_")) {
+            ++(fatal ? own_fatal : own_err);
+            own(l);
+        }
         if (v.error.empty()) v.error = std::string(l), v.line = n;
     }
     if ((alerts && !passed_said) || failed_said) {
-        line_err += std::max(alerts, 1u);
+        line_err += std::max(alerts, 1u), own_err += std::max(alerts, 1u);
         if (alerts && (v.error.empty() || alert_line < v.line)) v.error = alert_said, v.line = alert_line;
         if (v.error.empty()) v.error = "the test's report says that it failed";
     }
-    v.errors = summary ? sum_err : line_err;
-    v.fatals = summary ? std::max(sum_fatal, line_fatal) : line_fatal;
+    // (UVM's summary has its own errors, less those it demoted; the rest are the lines'.)
+    v.errors = summary ? sum_err + own_err : line_err;
+    v.fatals = summary ? std::max(sum_fatal, line_fatal - own_fatal) + own_fatal : line_fatal;
     v.warnings = std::max(sum_warn, line_warn);
-    v.passed = status == 0 && v.errors == 0 && v.fatals == 0 && (v.error.empty() || summary);
-    if (summary && v.errors == 0 && v.fatals == 0 && status == 0) v.error.clear(), v.line = 0;  // (UVM says none: lines it took as errors were demoted)
+    v.passed = status == 0 && v.errors == 0 && v.fatals == 0;
+    if (summary && !sum_err && !sum_fatal && line_fatal == own_fatal) {  // (UVM says none of its own: lines of its taken as errors were demoted)
+        if (own_line) v.error = std::move(own_said), v.line = own_line;
+        else if (!failed_said && v.passed) v.error.clear(), v.line = 0;
+    }
     if (!v.passed && v.error.empty()) v.error = status > 128 ? "ended by signal " + std::to_string(status - 128) : "exited with status " + std::to_string(status);
     return v;
 }

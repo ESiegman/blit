@@ -62,6 +62,10 @@ private:
     void modules_page(const char* name, std::function<std::pair<std::string, std::string>(const std::string& root, const Modules&)> page);
     ArchUi& ui();
     void history(std::function<void()> then);
+    // The project's files read, and `work` done with them, off the window's
+    // thread; what it gives back is run in the window, if the folder is still open.
+    void read_files(const std::string& root, std::function<std::function<void()>(std::vector<struct ArchFile> files)> work, bool every_language = false);
+    void reflexion_draw(const std::string& root, const std::string& sketch_path, const struct ArchSketch& s, const struct ArchReflexion& r);
     void hotspots_draw(const std::string& root, const std::vector<struct ArchFile>& files, const std::map<std::string, u32>& churn);
     BufferAccess& docs_;
     PanelHost& panels_;

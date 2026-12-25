@@ -12,6 +12,7 @@
 #include <set>
 
 #include "fsio.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -214,12 +215,16 @@ std::string line_text(std::string_view s, size_t off) {
     return trim(s.substr(from, e == std::string_view::npos ? std::string_view::npos : e - from));
 }
 
+// The folders not gone into: those of these names, those whose name starts
+// or ends so.
+constexpr std::string_view kSkippedDirs[] = {"node_modules", "__pycache__", "venv", "dist", "out", "obj_dir", "target"};
+constexpr std::string_view kSkippedStarts[] = {".", "build", "cmake-build"};
+constexpr std::string_view kSkippedEnd = ".app";
+
 }  // namespace
 
 bool arch_skips(const std::string& n) {
-    static const std::set<std::string> k = {".git", ".blit", ".cache", "node_modules", "__pycache__", ".venv", "venv", ".tox", "dist", "out", "obj_dir", ".pytest_cache",
-                                            ".mypy_cache", ".idea", ".vscode", "target"};
-    return k.contains(n) || n.starts_with("build") || n.starts_with("cmake-build") || n.starts_with(".") || n.ends_with(".app");
+    return std::ranges::find(kSkippedDirs, n) != std::end(kSkippedDirs) || std::ranges::any_of(kSkippedStarts, [&](std::string_view s) { return n.starts_with(s); }) || n.ends_with(kSkippedEnd);
 }
 
 namespace {
@@ -244,6 +249,20 @@ void walk_files(const std::string& root, const std::function<bool(const std::str
 
 }  // namespace
 
+std::string arch_search_command(const std::vector<std::string_view>& extensions, std::string_view pattern) {
+    std::string dirs, files;
+    auto name = [](std::string* to, const std::string& glob) { *to += (to->empty() ? "-name " : " -o -name ") + sh_word(glob); };
+    for (const std::string_view d : kSkippedDirs) name(&dirs, std::string(d));
+    for (const std::string_view s : kSkippedStarts) name(&dirs, std::string(s) + "?*");  // (not "." itself, where it starts)
+    name(&dirs, "build");
+    name(&dirs, "*" + std::string(kSkippedEnd));
+    for (const std::string_view e : extensions) name(&files, "*." + std::string(e));
+    // (find gives grep's "no such line" on as a failure of its own: only a
+    // program that could not be started at all is one here.)
+    const std::string look = "find . -type d \\( " + dirs + " \\) -prune -o -type f \\( " + files + " \\) -exec grep -lE -e " + sh_word(pattern) + " {} +; [ $? -lt 126 ]";
+    return "sh -c " + sh_word(look);  // (whatever shell the machine's user has)
+}
+
 bool arch_source(std::string_view path) {
     const Lang l = lang_of(path);
     return l != kNone && l != kOther;
@@ -251,10 +270,12 @@ bool arch_source(std::string_view path) {
 
 std::string arch_uncommented(const std::string& path, std::string_view text) { return uncommented(text, lang_of(path)); }
 
-std::vector<ArchFile> arch_files(const std::string& root, size_t most, bool every_language, const std::function<bool(const std::string&)>& skip) {
+static std::vector<ArchFile> read_files(const std::string& root, size_t most, const std::function<bool(const std::string&)>& skip, const std::function<bool(std::string_view)>& wanted,
+                                        const std::stop_token& stop) {
     std::vector<ArchFile> out;
     if (!most) return out;
-    walk_files(root, skip, [&](std::string_view p) { return every_language ? lang_of(p) != kNone : arch_source(p); }, [&](const std::string& p) {
+    walk_files(root, skip, wanted, [&](const std::string& p) {
+        if (stop.stop_requested()) return false;
         ArchFile f;
         f.path = p;
         if (!fs_read(root + "/" + p, &f.text, 1u << 20)) return true;
@@ -263,6 +284,14 @@ std::vector<ArchFile> arch_files(const std::string& root, size_t most, bool ever
         return out.size() < most;
     });
     return out;
+}
+
+std::vector<ArchFile> arch_files(const std::string& root, size_t most, bool every_language, const std::function<bool(const std::string&)>& skip) {
+    return read_files(root, most, skip, [&](std::string_view p) { return every_language ? lang_of(p) != kNone : arch_source(p); }, {});
+}
+
+std::vector<ArchFile> arch_python_files(const std::string& root, const std::stop_token& stop, size_t most) {
+    return read_files(root, most, {}, [](std::string_view p) { return p.ends_with(".py"); }, stop);
 }
 
 std::vector<std::pair<std::string, u64>> arch_paths(const std::string& root, size_t most, const std::function<bool(const std::string&)>& skip) {
@@ -713,10 +742,10 @@ ArchDsm arch_dsm(const std::vector<ArchDep>& deps, int depth) {
     for (const auto& [ab, ds] : by) out[ix[ab.first]].push_back(ix[ab.second]);
     int comps = 0;
     const std::vector<int> comp = arch_components(out, &comps);  // (a ring of modules is a cycle)
-    // (Tarjan's numbers a component after those it depends on: higher first is what depends before what it depends on.)
+    // (Tarjan's numbers a component after those it depends on: lower first is what is depended on before what depends on it, so a cell above the diagonal is a cycle's.)
     std::vector<size_t> order(n);
     for (size_t i = 0; i < n; ++i) order[i] = i;
-    std::ranges::stable_sort(order, [&](size_t a, size_t b) { return comp[a] != comp[b] ? comp[a] > comp[b] : all[a] < all[b]; });
+    std::ranges::stable_sort(order, [&](size_t a, size_t b) { return comp[a] != comp[b] ? comp[a] < comp[b] : all[a] < all[b]; });
     std::vector<int> size(static_cast<size_t>(comps), 0);
     for (size_t i = 0; i < n; ++i) ++size[static_cast<size_t>(comp[i])];
     m.names.resize(n), m.cycle.assign(n, -1), m.cells.assign(n, std::vector<u32>(n, 0)), m.why.resize(n * n);

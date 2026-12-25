@@ -20,6 +20,7 @@
 
 #include "app.hpp"
 #include "overrides.hpp"
+#include "appspec.hpp"
 #include "appvim.hpp"
 #include "appruns.hpp"
 #include "appsnippet.hpp"
@@ -77,6 +78,7 @@
 #include "appsql.hpp"
 #include "apphistory.hpp"
 #include "appprofile.hpp"
+#include "appqueues.hpp"
 #include "appgpu.hpp"
 #include "appasm.hpp"
 #include "ir.hpp"
@@ -120,6 +122,9 @@
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
+#include "appnoteprops.hpp"
+#include "appnotequeries.hpp"
+#include "appnoterun.hpp"
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
 #include "appnotemove.hpp"
@@ -134,10 +139,12 @@
 #include "appkept.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
+#include "appasicflow.hpp"
 #include "appfloorplan.hpp"
 #include "appkicadprobe.hpp"
 #include "appdevicetree.hpp"
 #include "apphostlogic.hpp"
+#include "appsimcompare.hpp"
 #include "appnetlist.hpp"
 #include "appfpgaresults.hpp"
 #include "appfpgause.hpp"
@@ -176,6 +183,7 @@
 #include "appaudio.hpp"
 #include "appshader.hpp"
 #include "appgraphics.hpp"
+#include "appkanban.hpp"
 #include "appbinary.hpp"
 #include "appeditorconfig.hpp"
 #include "appcrash.hpp"
@@ -1017,6 +1025,7 @@ int App::run_bench() {
 //   shapedump              print the brackets on show in the file in front (line:column=depth, "-" not the tree's)
 //                          and the pair marked at the cursor
 //   git:ACTION[:ARG]       a git action by name (stage:PATH, commit:MESSAGE, push, switch:BRANCH, ...)
+//                          (menu:NAME opens that row's menu); gitnow:ACTION[:ARG] the same, git not waited for
 //   askwait[:MS]           a question in the box (ssh's, or a program's through the askpass); askgone[:MS] it closed by itself
 //   gitwait                wait for git to finish; gitdump[:LABEL] also prints what it has told the editor
 //   gitview[:LABEL]        print the diff tab in front: its hunks, and its lines with what is coloured added or taken away
@@ -1049,6 +1058,8 @@ int App::run_bench() {
 //   compdump               print the completion list's rows (label and detail), joined by " | "
 //   compwait:TEXT          wait until that list has TEXT in it (10 s at most)
 //   asked                  print the last question a box would have asked (scripted runs answer yes, or Don't Save)
+//   answer:no              what is asked is answered no from here on (answer:yes: back)
+//   offerclick:N           a click on row N (from 0) of the box a change's mark offers
 //   answer:save            closing a tab or quitting with changes is answered Save from here on (answer:dontsave: back)
 //   clock; within:MS       start a stopwatch; print whether the main thread got here within MS milliseconds
 //   lap:LABEL              print the milliseconds since the stopwatch started (or the last lap), and start it again
@@ -1101,6 +1112,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         if (what == "mpi") return mpi().dump();
         if (what == "mpimap") return mpi_map().dump();
         if (what == "mpivalues") return mpi_values().dump();
+        if (what == "spec" || what == "specerrors") return specs().dump(what);
         if (what == "precision" || what == "precisionnotes") return precision().dump(what);
         if (what == "steps") return step_check().dump();
         if (what == "scriptevents") return script_debug().dump();
@@ -1283,8 +1295,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             lsp().lens_run(static_cast<size_t>(std::atoll(arg.c_str())));
         } else if (verb == "tagsdump") {  // the stretches on show faded (code not needed) or struck through (deprecated), as LINE:COL-COL
             std::fprintf(stderr, "%s\n", lsp().tags_dump().c_str());
-        } else if (verb == "sigdump") {  // the signature shown: its label with the argument being typed in [], which overload of how many; or none
-            std::fprintf(stderr, "%s\n", lsp().signature_dump().c_str());
+        } else if (verb == "sigdump") {  // the signature shown: its label with the argument being typed in [], which overload of how many; or none; sigdump:rows, its rows as last drawn
+            std::fprintf(stderr, "%s\n", lsp().signature_dump(arg == "rows").c_str());
         } else if (verb == "compdump") {  // the completion list's rows: label and detail
             std::fprintf(stderr, "%s\n", lsp().completion_dump().c_str());
         } else if (verb == "compwait") {  // compwait:TEXT, the completion list has TEXT in it (10 s at most)
@@ -1456,6 +1468,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             request_quit();
         } else if (verb == "sessiondump") {
             std::fprintf(stderr, "%s\n", session_dump().c_str());
+        } else if (verb == "gitnow") {  // git:, with git not waited for
+            const size_t c2 = arg.find(':');
+            git().command(arg.substr(0, c2), c2 == std::string::npos ? std::string() : arg.substr(c2 + 1));
         } else if (verb == "git" || verb == "gitwait" || verb == "gitdump") {
             // git:ACTION[:ARGUMENT] does what the Git tab would do, by name.
             // Around it, and for gitwait and gitdump, git is waited for (20 s
@@ -1536,10 +1551,11 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", git().note_dump().c_str());
         } else if (verb == "gitbefore") {
             std::fprintf(stderr, "%s\n", git().before_dump().c_str());
-        } else if (verb == "gutterclick" || verb == "breakclick" || verb == "bugclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; or the second, a test's debug button; N,alt: with Alt held)
+        } else if (verb == "gutterclick" || verb == "breakclick" || verb == "bugclick" || verb == "offerclick") {  // (where the gutter last drew that line's mark: its last cell; or its first; or the second, a test's debug button; N,alt: with Alt held)
             const double ch = text_ch(), cw = text_cw();
-            const double py = pane_->text_y + (std::atof(arg.c_str()) - 1) * ch - pane_->scroll_y + ch / 2,
-                         px = verb == "breakclick" ? pane_->x0 + cw / 2 : verb == "bugclick" ? pane_->x0 + cw * 3 / 2 : pane_->text_x - cw / 2;
+            double py = pane_->text_y + (std::atof(arg.c_str()) - 1) * ch - pane_->scroll_y + ch / 2,
+                   px = verb == "breakclick" ? pane_->x0 + cw / 2 : verb == "bugclick" ? pane_->x0 + cw * 3 / 2 : pane_->text_x - cw / 2;
+            if (verb == "offerclick" && !git().offer_row(std::atoi(arg.c_str()), &px, &py)) std::fprintf(stderr, "offerclick: nothing is offered\n");
             e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
             e.button.button = SDL_BUTTON_LEFT;
             e.button.x = static_cast<float>(px / density_);
@@ -2201,6 +2217,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             settle_until([&] { return assembly().gpukit_dump("sweep") != "running"; }, 60'000);
         } else if (verb == "isalabels") {  // the front file's kernels' resource labels, "line: label" each
             std::fprintf(stderr, "%s\n", assembly().isa_labels_dump().c_str());
+        } else if (verb == "kernelsfound") {  // what was found in the front file's GPU kernels, after its lines: "line: label" each
+            std::fprintf(stderr, "%s\n", assembly().kernels_dump().c_str());
         } else if (verb == "isaprogram") {  // isaprogram:PATH[@ARCH], "Show a program's GPU code" on it
             const size_t at = arg.rfind('@');
             assembly().isa_binary_open(full_path(at == std::string::npos ? arg : arg.substr(0, at)), at == std::string::npos ? std::string() : arg.substr(at + 1));
@@ -2508,7 +2526,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges
             std::fputs(markdown().diagram_dump().c_str(), stderr);
         } else if (verb == "diagramwait") {  // every diagram tab painted as it is now, and an IR's or a design's graph asked for drawn (they are painted on a thread; 20 s at most)
-            if (!settle_until([&] { return !ir_graphs().busy() && !design_graphs().busy() && !hls().reading() && !slx().busy() && !diagram_tabs().busy(); }, 20'000)) std::fprintf(stderr, "diagramwait: still at it\n");
+            if (!settle_until([&] { return !ir_graphs().busy() && !design_graphs().busy() && !hls().reading() && !slx().busy() && !queue_models().busy() && !diagram_tabs().busy(); }, 20'000)) std::fprintf(stderr, "diagramwait: still at it\n");
         } else if (verb == "diagramtab") {  // the diagram tab in front: its diagram, its nodes placed (the chosen one >), its picture
             std::fputs(diagram_tabs().dump().c_str(), stderr);
         } else if (verb == "mdtoday") {  // mdtoday:DAYS, the date diagrams are drawn for from now on (days from 1970)
@@ -2538,8 +2556,14 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!settle_until([&] { return !packs().busy() && !doc_library().busy(); }, 120'000)) std::fprintf(stderr, "packwait: still fetching\n");
         } else if (verb == "librarydump") {  // librarydump:status|docs|find:WORDS|name:WORD
             std::fprintf(stderr, "library %s\n", doc_library().dump(arg).c_str());
+        } else if (verb == "noterunwait") {  // until no cell of a note runs, waits or has a picture still to be written (60 s at most); noterunwait:started, until one runs and has given something
+            python().settle();
+            if (!settle_until([&] { return arg == "started" ? note_run().started() : note_run().settled(); }, 60'000)) std::fprintf(stderr, "noterunwait: timed out\n%s", note_run().dump("kernels").c_str());
+        } else if (verb == "noterundump") {  // noterundump:cells|kernels|marks of the note in front (appnoterun.cpp)
+            frame();
+            std::fprintf(stderr, "noterun %s:\n%s", arg.c_str(), note_run().dump(arg).c_str());
         } else if (verb == "noteswait") {  // the notes folder read into its index, and what was asked of it answered (60 s at most)
-            if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !code_notes().busy() && !note_cards().busy() && !notes_here().busy() && !requirements().busy() && !note_health().busy() && !note_moves().busy() && !note_plan().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
+            if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !note_queries().busy() && !note_props().busy() && !code_notes().busy() && !note_cards().busy() && !notes_here().busy() && !requirements().busy() && !note_health().busy() && !note_moves().busy() && !note_plan().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
         } else if (verb == "plandump") {  // the notes' time grid; with an argument, where something of it is painted (appnoteplan.cpp)
             std::fprintf(stderr, "plan %s\n", note_plan().dump(arg).c_str());
         } else if (verb == "notesdump") {  // notesdump:status|start|find:TYPED, or links|tags|here: the rows of those tabs
@@ -2638,6 +2662,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", d.c_str());
         } else if (verb == "heapwait") {  // heapwait:TEXT, the heap map in front read and drawn, with TEXT in its lines (30 s at most)
             if (!settle_until([&] { return heap_map().dump({}).find(arg) != std::string::npos && heap_map().dump("picture") != "not drawn"; }, 30'000)) std::fprintf(stderr, "heapwait: %s\n", heap_map().dump({}).c_str());
+        } else if (verb == "kanbandump") {  // the project board's columns; kanbandump:text, the lines at its top; :at:COLUMN,CARD, where a card is; :drawn, how much was painted (appkanban.cpp)
+            std::fprintf(stderr, "kanban %s\n", kanban().dump(arg).c_str());
+        } else if (verb == "kanbanwait") {  // the project board is read (30 s at most)
+            if (!settle_until([&] { return !kanban().busy(); }, 30'000)) std::fprintf(stderr, "kanbanwait: %s\n", kanban().dump({}).c_str());
         } else if (verb == "audiodump") {  // the sound in front's lines, joined by |; audiodump:picture, what its spectrogram has; :click:PART, a press so far across it (appaudio.cpp)
             std::fprintf(stderr, "%s\n", audio().dump(arg).c_str());
         } else if (verb == "shaderdump") {  // the live shader's lines, joined by |; shaderdump:at:X,Y, the colour there; :state, :clock, :cursor, :device, :pid, :slide:N,PART (appshader.cpp)
@@ -2743,6 +2771,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", bus_regs().dump().c_str());
         } else if (verb == "cosimdump") {  // the co-simulation: which is chosen, and where the design stopped
             std::fprintf(stderr, "%s\n", cosim().dump().c_str());
+        } else if (verb == "simcomparedump") {  // a simulator and the board compared: their tab
+            std::fprintf(stderr, "%s\n", sim_compare().dump().c_str());
+        } else if (verb == "simcomparewait") {  // the comparison asked for made (120 s at most)
+            settle_until([&] { return !sim_compare().busy(); }, 120'000);
         } else if (verb == "hostlogicdump") {  // the logic run here: the tab of its hardware calls
             std::fprintf(stderr, "%s\n", host_logic().dump().c_str());
         } else if (verb == "hostlogicwait") {  // what was asked of it done: a setup, a build, the program started (60 s at most); hostlogicwait:over, the program ended too
@@ -2778,6 +2810,11 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             if (!settle_until([&] { return !fpga_runs().busy() && !fpga_use().busy(); }, 30'000)) std::fprintf(stderr, "usewait: still at it\n");
         } else if (verb == "floorplandump") {  // the Floorplan tab: the chip, what it shows, what is chosen, the path
             std::fprintf(stderr, "%s\n", floorplan().dump().c_str());
+        } else if (verb == "asicflowdump") {  // the ASIC flow tab's lines, joined by |
+            std::fprintf(stderr, "%s\n", asic_flow().dump().c_str());
+        } else if (verb == "asicflowwait") {  // a run read, the builds that ended with it; asicflowwait:TEXT, and TEXT in the tab (30 s at most)
+            if (!settle_until([&] { return !fpga_runs().busy() && !asic_flow().busy() && (arg.empty() || asic_flow().dump().find(arg) != std::string::npos); }, 30'000))
+                std::fprintf(stderr, "asicflowwait: still at it: %s\n", asic_flow().dump().c_str());
         } else if (verb == "floorplanwait") {  // the floorplan read (or written by Vivado) and painted (60 s at most)
             if (!settle_until([&] { return !floorplan().busy(); }, 60'000)) std::fprintf(stderr, "floorplanwait: still at it\n");
         } else if (verb == "kicaddump") {  // the board's tab: its drawing, the sources' chips, what is chosen, the link with KiCad
@@ -2886,8 +2923,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             handle_event(ev);
         } else if (verb == "notifywait") {  // the system's notifications on their way, handed over (5 s at most)
             system_notify_wait();
-        } else if (verb == "tickdump") {  // how long blit would sleep before it draws again for a long task's time (-1: it would not)
-            std::fprintf(stderr, "%d\n", build_wait_ms());
+        } else if (verb == "tickdump") {  // how long blit would sleep before it draws again for a long task's time (-1: it would not); tickdump:inspector, before the Targets window or the Inspector has something to do
+            std::fprintf(stderr, "%d\n", arg == "inspector" ? lab_wait_ms() : build_wait_ms());
         } else if (verb == "serial") {  // serial:PATH[,BAUD], a serial tab on that port (as "Open a serial port…" with a path typed: ssh://host/dev/... there)
             const size_t comma = arg.find(',');
             const SerialPortId id = serial_mon().port_at(arg.substr(0, comma));
@@ -3106,7 +3143,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "progresswait") {  // progresswait:TEXT, the Run button's words or the task row's have TEXT in them (10 s at most)
             if (!settle_until([&] { return build_progress_dump().find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "progresswait: no \"%s\" in %s\n", arg.c_str(), build_progress_dump().c_str());
-        } else if (verb == "enginerun") {  // enginerun:[host=H] [pty] [timeout=MS] [cancel=MS after its first line] [json] [input=TEXT] -- COMMAND, run by /bin/sh as an engine: its lines, then how it ended
+        } else if (verb == "enginerun") {  // enginerun:[host=H] [pty] [timeout=MS] [cancel=MS after its first line] [json] [input=TEXT] [inputlines=N, how many lines came said, not each] -- COMMAND, run by /bin/sh as an engine: its lines, then how it ended
             EngineSpec spec;
             u32 cancel_ms = 0;
             const size_t dashes = arg.starts_with("-- ") ? 0 : arg.find(" -- ");
@@ -3120,23 +3157,29 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 else if (w.starts_with("timeout=")) spec.timeout_ms = static_cast<u32>(std::atoi(w.c_str() + 8));
                 else if (w.starts_with("cancel=")) cancel_ms = static_cast<u32>(std::atoi(w.c_str() + 7));
                 else if (w.starts_with("input=")) spec.input = w.substr(6) + "\n";
+                else if (w.starts_with("inputlines="))
+                    for (long k = std::atol(w.c_str() + 11); k > 0; --k) spec.input += "a line of the text given to it\n";
                 at = sp + 1;
             }
             spec.argv = {"/bin/sh", "-c", dashes == std::string::npos ? arg : arg.substr(dashes + (dashes ? 4 : 3))};
             std::mutex mu;
             std::string out;
             std::atomic<u64> first_ns{0}, end_ns{0};
+            const bool many = opts.find("inputlines=") != std::string::npos;
+            size_t lines = 0;
             static constexpr const char* kStream[] = {"", "out", "err", "redrawn"};
             const std::shared_ptr<Engine> engine = Engine::run(
                 spec,
                 [&](std::string_view line, Engine::Stream s) {
                     std::lock_guard lock(mu);
                     if (!first_ns) first_ns = now_ns();
-                    out += std::string(kStream[s]) + ": " + std::string(line) + "\n";
+                    ++lines;
+                    if (!many) out += std::string(kStream[s]) + ": " + std::string(line) + "\n";
                 },
                 [&](const EngineExit& x) {
                     std::lock_guard lock(mu);
                     end_ns = now_ns();
+                    if (many) out += std::to_string(lines) + " lines\n";
                     out += "exit: " + std::to_string(x.code) + (x.started ? "" : " (not started: " + x.error + ")") + (x.timed_out ? " (timed out)" : "") +
                            (x.cancelled ? " (cancelled)" : "") + (x.started && !x.error.empty() ? " (" + x.error + ")" : "");
                 },
@@ -3263,6 +3306,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             term_end();
         } else if (verb == "answer") {  // (save or dontsave; keep or end, for jobs on other machines)
             if (arg == "keep" || arg == "end") answer_keep_ = arg == "keep";
+            else if (arg == "no" || arg == "yes") answer_no_ = arg == "no";
             else answer_save_ = arg == "save";
         } else if (verb == "clangwait") {  // clangwait:TEXT, what the last C and C++ command said (appclang.cpp, appcxxtools.cpp) has TEXT in it (20 s at most), then it
             const auto said = [&] { return clang_tools().dump() + " | " + cxx_tools().cxxtools_dump(); };

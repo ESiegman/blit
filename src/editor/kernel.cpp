@@ -16,6 +16,7 @@
 #include <map>
 #include <optional>
 #include <mutex>
+#include <set>
 #include <random>
 #include <stop_token>
 #include <thread>
@@ -25,6 +26,7 @@
 #include "json.hpp"
 #include "remote.hpp"
 #include "process.hpp"
+#include "shellkernel.hpp"
 
 extern char** environ;
 
@@ -99,15 +101,34 @@ struct Kernel::Link {
     std::atomic<i64> helper_pid{-1};  // (as it says)
     // Questions asked by asker(): their answers, by id, as they come.
     std::mutex ask_mu;
-    std::condition_variable ask_cv;
+    std::condition_variable_any ask_cv;
     std::map<u64, std::optional<std::string>> asked;  // (an id asked for: its answer once it has come)
+    std::set<u64> let_go;                             // (and those no longer waited for)
     std::atomic<u64> ask_ids{1ull << 48};
     std::atomic<bool> ended{false}, stopping{false};
     std::jthread reader;
+    // A shell's (start_shell; null: the helper's): what is written to it
+    // and what it says (under talk_mu: written on one thread, read on
+    // another), and whether the cell running was interrupted.
+    std::mutex talk_mu, tell_mu;
+    std::unique_ptr<ShellTalk> talk;
+    std::atomic<bool> interrupted{false};
 
+    void shell_heard(std::string_view bytes);
+    template <class F>
+    void tell(F line) {  // (made and sent in one: they are numbered in the order they are written)
+        std::lock_guard lock(tell_mu);
+        std::string l;
+        {
+            std::lock_guard lock_t(talk_mu);
+            l = line(*talk);
+        }
+        send(l);
+    }
     bool start_remote(std::stop_token stop);
     void read_loop(std::stop_token stop);
     void heard(std::string_view line);
+    int works(std::string_view lines) const;
     void send(const std::string& line);
     void end();
 };
@@ -140,10 +161,41 @@ bool Kernel::start(const std::string& python, const std::string& dir, const std:
         l->in = p.in, l->out = p.out, l->err = p.err;
         l->up = true;
     }
+    begin(std::move(l));
+    return true;
+}
+
+void Kernel::begin(std::shared_ptr<Link> l) {
     ::signal(SIGPIPE, SIG_IGN);
     Link* raw = l.get();  // (alive until the reader has been joined)
     l->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
     link_ = std::move(l);
+}
+
+bool Kernel::start_shell(std::string_view shell, const std::string& dir, std::function<void()> notify, std::string* err, const std::string& exports) {
+    auto l = std::make_shared<Link>();
+    l->notify = std::move(notify);
+    l->exports = exports + ShellTalk::command(shell);
+    std::random_device random;
+    char token[20];
+    std::snprintf(token, sizeof token, "%08x%08x", static_cast<unsigned>(random()), static_cast<unsigned>(random()));
+    l->talk = std::make_unique<ShellTalk>(token);
+    if (is_remote(dir)) {
+        l->remote_dir = dir;
+    } else {
+        ProcessSpec spec;
+        spec.argv = {"/bin/sh", "-c", l->exports};
+        spec.cwd = dir;
+        spec.in = spec.out = spec.err = Stdio::kPipe;
+        spec.session = true;  // (no terminal: a program that asks for a password says that it cannot)
+        Process p;
+        if (std::string why; !process_start(spec, &p, &why)) return *err = "cannot run the shell: " + why, false;
+        l->pid = p.pid;
+        l->in = p.in, l->out = p.out, l->err = p.err;
+        l->up = true;
+    }
+    begin(std::move(l));
+    link_->tell([](ShellTalk& t) { return t.hello(); });
     return true;
 }
 
@@ -166,7 +218,7 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
     const std::string cache = c->cache(), helper = cache + "/" + helper_name();
     std::string why;
     RemoteStat st;
-    if (!c->stat(helper, &st) || st.kind != 1) {
+    if (!talk && (!c->stat(helper, &st) || st.kind != 1)) {
         // (Its own .part: another blit, from this machine or another, may be writing it there too.)
         char tag[40];
         std::snprintf(tag, sizeof tag, ".part%d-%08x", static_cast<int>(::getpid()), static_cast<unsigned>(std::random_device{}()));
@@ -178,10 +230,11 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
     // runs: from each run it is sent until the line that says the cell is done.)
     RemoteProc p;
     p.keep = true;
-    p.done = kDone;
+    p.done = talk ? talk->done() : kDone;
     std::string choose = kChoose;  // (none given: chosen there, run under the wrap's words all the same)
     for (size_t at = 0; (at = choose.find("exec ", at)) != std::string::npos; at += 5 + wrap.size()) choose.insert(at + 5, wrap);
-    if (!c->spawn({"/bin/sh", "-c", exports + (python.empty() ? choose : "exec " + wrap + python + " \"$@\""), "sh", helper, notebook_dir}, there, {}, &p, &why))
+    if (talk && !c->spawn({"/bin/sh", "-c", exports}, there, {}, &p, &why)) return failed("cannot start the shell there: " + why);
+    if (!talk && !c->spawn({"/bin/sh", "-c", exports + (python.empty() ? choose : "exec " + wrap + python + " \"$@\""), "sh", helper, notebook_dir}, there, {}, &p, &why))
         return failed("cannot start the kernel there: " + why);
     {
         std::lock_guard lock(mu);
@@ -192,8 +245,7 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
     std::lock_guard lock(write_mu);
     in = p.in;
     up = true;
-    for (size_t at = 0; (at = pending.find(kRunOp, at)) != std::string::npos; at += kRunOp.size())
-        if (at == 0 || pending[at - 1] == '\n') conn->busy(proc.id);
+    for (int k = works(pending); k > 0; --k) conn->busy(proc.id);
     for (size_t at = 0; at < pending.size();) {
         const ssize_t k = ::write(in, pending.data() + at, pending.size() - at);
         if (k > 0) at += static_cast<size_t>(k);
@@ -202,6 +254,73 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
     }
     pending.clear();
     return true;
+}
+
+// How many pieces of work these lines give it, each done with a `done` of
+// its own: the cells (for a shell, whatever is asked of it).
+int Kernel::Link::works(std::string_view lines) const {
+    const std::string_view one = talk ? ShellTalk::kAsk : kRunOp;
+    int n = 0;
+    for (size_t at = 0; (at = lines.find(one, at)) != std::string::npos; at += one.size())
+        if (at == 0 || lines[at - 1] == '\n') ++n;
+    return n;
+}
+
+// What a shell said, as the events the helper's lines are.
+void Kernel::Link::shell_heard(std::string_view bytes) {
+    std::vector<ShellTalk::Said> said;
+    {
+        std::lock_guard lock(talk_mu);
+        said = talk->heard(bytes);
+    }
+    std::vector<Event> events;
+    for (ShellTalk::Said& s : said) {
+        Event e;
+        e.cell = s.cell;
+        json::Writer w;
+        switch (s.kind) {
+            case ShellTalk::Said::kReady:
+                e.kind = Event::kReady;
+                e.text = s.text + "\n";
+                helper_pid = s.pid;
+                {
+                    std::lock_guard lock(mu);
+                    errors.clear();  // (what a shell grumbles when it has no terminal)
+                }
+                break;
+            case ShellTalk::Said::kStart: e.kind = Event::kStart; break;
+            case ShellTalk::Said::kText:
+                e.kind = Event::kOutput;
+                w.begin_object().key("output_type").value("stream").key("name").value("stdout").key("text").value(s.text).end_object();
+                e.text = std::move(w.out);
+                break;
+            case ShellTalk::Said::kDone: {
+                const bool stopped = interrupted.exchange(false);
+                e.kind = Event::kDone;
+                e.flag = s.status == 0 && !stopped;
+                if (e.flag) break;
+                Event why;
+                why.cell = s.cell;
+                why.kind = Event::kOutput;
+                std::string text = "exit status " + std::to_string(s.status);
+                if (stopped) text = "interrupted";
+                else if (const char* name = s.status > 128 && s.status < 160 ? ::strsignal(s.status - 128) : nullptr) text += std::string(" (") + name + ")";
+                w.begin_object().key("output_type").value("error").key("ename").value(text).key("evalue").value("").key("traceback").begin_array().value(text).end_array().end_object();
+                why.text = std::move(w.out);
+                events.push_back(std::move(why));
+                break;
+            }
+            case ShellTalk::Said::kVariables:
+                e.kind = Event::kValue;
+                w.begin_object().key("ok").value(true).key("count").value(static_cast<i64>(s.count)).key("csv").value(s.text).end_object();
+                e.text = "{\"vars\": true, " + w.out.substr(1);  // (as the helper's json.dumps writes it)
+                break;
+        }
+        events.push_back(std::move(e));
+    }
+    if (events.empty()) return;
+    std::lock_guard lock(mu);
+    for (Event& e : events) queue.push_back(std::move(e));
 }
 
 // A line it said, as an event.
@@ -230,6 +349,7 @@ void Kernel::Link::heard(std::string_view line) {
     } else if (type == "value") {  // (value(): its answer, as it is)
         {
             std::lock_guard lock(ask_mu);
+            if (let_go.erase(e.cell)) return;
             if (const auto it = asked.find(e.cell); it != asked.end()) {  // (asker()'s: to whoever waits for it)
                 it->second = std::string(line);
                 ask_cv.notify_all();
@@ -286,6 +406,11 @@ void Kernel::Link::read_loop(std::stop_token stop) {
         const ssize_t k = ::read(out, buf, sizeof buf);
         if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)) break;
         if (k < 0) continue;
+        if (talk) {
+            shell_heard({buf, static_cast<size_t>(k)});
+            if (notify) notify();
+            continue;
+        }
         text.append(buf, static_cast<size_t>(k));
         size_t at = 0;
         for (size_t nl; (nl = text.find('\n', at)) != std::string::npos; at = nl + 1) heard(std::string_view(text).substr(at, nl - at));
@@ -325,9 +450,9 @@ void Kernel::Link::send(const std::string& line) {
         if (!ended) pending += line;
         return;
     }
-    if (line.starts_with(kRunOp)) {  // (there: it is working until that cell is done)
+    if (const int k = works(line); k) {  // (there: it is working until that cell is done)
         std::lock_guard lock_c(mu);
-        if (conn && proc.id) conn->busy(proc.id);
+        for (int i = 0; conn && proc.id && i < k; ++i) conn->busy(proc.id);
     }
     size_t at = 0;
     while (at < line.size() && in >= 0) {
@@ -361,8 +486,16 @@ void Kernel::Link::end() {
     if (c && id && c->wait(id, 3000) == -2) c->wait(id, 3000);
 }
 
+void Kernel::jupyter(std::string_view what) {
+    if (!link_) return;
+    std::string line;
+    json::quote(line, what);
+    link_->send(line + "\n");
+}
+
 void Kernel::run(u64 cell, std::string_view code, u32 columns, bool reload) {
     if (!link_) return;
+    if (link_->talk) return link_->tell([&](ShellTalk& t) { return t.run(cell, code); });
     std::string line = std::string(kRunOp) + ",\"id\":" + std::to_string(cell) + ",\"columns\":" + std::to_string(columns) + (reload ? ",\"reload\":true" : "") + ",\"code\":";
     json::quote(line, code);
     line += "}\n";
@@ -379,6 +512,7 @@ void Kernel::value(u64 id, std::string_view expr) {
 
 void Kernel::variables(u64 id) {
     if (!link_) return;
+    if (link_->talk) return link_->tell([&](ShellTalk& t) { return t.variables(id); });
     link_->send("{\"op\":\"vars\",\"id\":" + std::to_string(id) + "}\n");
 }
 
@@ -417,6 +551,14 @@ void Kernel::picture_part(u64 id, u64 of, int y0, int y1, int x0, int x1, int st
 void Kernel::interrupt() {
     if (!link_ || link_->ended) return;
     const i64 helper = link_->helper_pid;
+    if (link_->talk) {  // (Ctrl+C to the shell and the program it runs: all its group, here and there)
+        if (helper <= 0) return;
+        link_->interrupted = true;
+        if (link_->pid > 0) ::kill(-link_->pid, SIGINT);
+        std::lock_guard lock(link_->mu);
+        if (link_->conn && link_->proc.id) link_->conn->kill(link_->proc.id, SIGINT);
+        return;
+    }
     if (link_->remote_dir.empty() && link_->pid > 0) {  // (here: Ctrl+C to the helper itself, not to a uv that runs it)
         ::kill(helper > 0 ? static_cast<pid_t>(helper) : link_->pid, SIGINT);
         return;
@@ -462,19 +604,22 @@ std::string_view Kernel::helper() { return kHelper; }
 
 Kernel::Ask Kernel::asker() const {
     std::shared_ptr<Link> l = link_;
-    return [l](const std::string& fields, std::string* answer, int ms) {
+    return [l](const std::string& fields, std::string* answer, int ms, const std::stop_token& stop) {
         answer->clear();
-        if (!l || l->ended) return false;
+        if (!l || l->ended || stop.stop_requested()) return false;
         const u64 id = l->ask_ids++;
         {
             std::lock_guard lock(l->ask_mu);
-            l->asked[id];
+            if (ms) l->asked[id];
+            else l->let_go.insert(id);
         }
         l->send("{\"id\":" + std::to_string(id) + "," + fields + "}\n");
+        if (!ms) return true;
         std::unique_lock lock(l->ask_mu);
-        const bool got = l->ask_cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return l->asked[id].has_value() || l->ended.load(); });
-        if (got && l->asked[id]) *answer = std::move(*l->asked[id]);
-        const bool ok = got && !answer->empty();
+        l->ask_cv.wait_for(lock, stop, std::chrono::milliseconds(ms), [&] { return l->asked[id].has_value() || l->ended.load(); });
+        if (l->asked[id]) *answer = std::move(*l->asked[id]);
+        else l->let_go.insert(id);
+        const bool ok = !answer->empty();
         l->asked.erase(id);
         return ok;
     };
@@ -496,6 +641,17 @@ null = os.open(os.devnull, os.O_RDONLY)
 os.dup2(null, 0)  # (the program reads nothing of blit's)
 os.close(null)
 sys.stdin = open(os.devnull)
+
+
+_own = []
+
+
+def own_folder():
+    """A folder only this user may enter, for the files blit reads from here
+    (0700, its name not to be known before)."""
+    if not _own or not os.path.isdir(_own[0]):
+        _own[:] = [tempfile.mkdtemp(prefix="blit-")]
+    return _own[0]
 
 
 def plain(o):  # (what JSON has no word for: bytes as base64, as a notebook keeps a picture)
@@ -543,7 +699,9 @@ def quiet():  # (threads of the helper's own take no Ctrl+C: it goes to the cell
 
 # With BLIT_JUPYTER set, this helper runs no cells itself: it is a bridge to
 # a Jupyter kernel, as blit's protocol in and Jupyter's out. BLIT_JUPYTER
-# is a kernelspec's name (a kernel started here with jupyter_client, in
+# is "-", and what it is bridged to comes as the first line of blit's (the
+# server's token is not then in a command line, which every user can see):
+# a kernelspec's name (a kernel started here with jupyter_client, in
 # the notebook's folder) or a Jupyter server's URL with its token
 # (http://host:8888/?token=..., a kernel started there, BLIT_JUPYTER_KERNEL's
 # kernelspec or the server's default, over its REST API and a websocket of
@@ -631,15 +789,18 @@ def jupyter_bridge(target):
                 if b0 & 128:
                     return parts[0][0], b"".join(d for _, d in parts)
 
-    def after_me(code, *args):
+    def after_me(code, *args, secret=""):
         # (blit ends the helper's group at once, with SIGKILL: a process of
         # its own session waits for the helper to go, then does what
-        # close() would have, so the kernel does not outlive it.)
-        watch = "import os, sys, time\nwhile True:\n    try:\n        os.kill(%d, 0)\n    except OSError:\n        break\n    try:\n        if open('/proc/%d/stat').read().rsplit(')', 1)[1].split()[0] == 'Z':\n            break\n    except OSError:\n        pass\n    time.sleep(0.5)\n" % (os.getpid(), os.getpid())
+        # close() would have, so the kernel does not outlive it. `secret`
+        # is written to it, not put in its command line.)
+        watch = "import os, sys, time\nsecret = sys.stdin.read()\nwhile True:\n    try:\n        os.kill(%d, 0)\n    except OSError:\n        break\n    try:\n        if open('/proc/%d/stat').read().rsplit(')', 1)[1].split()[0] == 'Z':\n            break\n    except OSError:\n        pass\n    time.sleep(0.5)\n" % (os.getpid(), os.getpid())
         try:
             import subprocess
-            subprocess.Popen([sys.executable, "-c", watch + code] + [str(a) for a in args], start_new_session=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            p = subprocess.Popen([sys.executable, "-c", watch + code] + [str(a) for a in args], start_new_session=True,
+                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+            p.stdin.write(secret.encode())
+            p.stdin.close()
         except Exception:
             pass
 
@@ -655,8 +816,8 @@ def jupyter_bridge(target):
                 name = self.http("GET", "/api/kernelspecs").get("default", "python3")
             self.kernel = self.http("POST", "/api/kernels", {"name": name})["id"]
             self.name = name
-            after_me("import urllib.request\ntry:\n    urllib.request.urlopen(urllib.request.Request(sys.argv[1], method='DELETE', headers={'Authorization': 'token ' + sys.argv[2]} if sys.argv[2] else {}), timeout=10)\nexcept Exception:\n    pass\n",
-                     self.base + "/api/kernels/" + self.kernel, self.token)
+            after_me("import urllib.request\ntry:\n    urllib.request.urlopen(urllib.request.Request(sys.argv[1], method='DELETE', headers={'Authorization': 'token ' + secret} if secret else {}), timeout=10)\nexcept Exception:\n    pass\n",
+                     self.base + "/api/kernels/" + self.kernel, secret=self.token)
             self.session = uuid.uuid4().hex
             ws = ("wss" if u.scheme == "https" else "ws") + "://%s%s/api/kernels/%s/channels?session_id=%s" % (u.netloc, self.base[len(u.scheme) + 3 + len(u.netloc):], self.kernel, self.session)
             self.ws = Ws(ws, self.headers)
@@ -759,6 +920,16 @@ def jupyter_bridge(target):
     todo = queue.Queue()
     running = [False]
 
+    def interrupt():
+        quiet()
+        try:
+            k.interrupt()
+        except Exception:
+            pass
+
+    # (Ctrl+C is the kernel's, not the bridge's, which waits for its answer.)
+    signal.signal(signal.SIGINT, lambda signum, frame: running[0] and threading.Thread(target=interrupt, daemon=True).start())
+
     def reader():
         quiet()
         for line in listen:
@@ -768,10 +939,7 @@ def jupyter_bridge(target):
                 continue
             if msg.get("op") == "interrupt":
                 if running[0]:
-                    try:
-                        k.interrupt()
-                    except Exception:
-                        pass
+                    interrupt()
             else:
                 todo.put(msg)
         k.close()
@@ -781,8 +949,9 @@ def jupyter_bridge(target):
 
     def execute(code, silent=False, each=None):
         """A cell run: each iopub message of it given to `each`, until the
-        kernel is idle again; its reply's content."""
-        mid = k.request("execute_request", {"code": code, "silent": silent, "store_history": not silent, "user_expressions": {}, "allow_stdin": False, "stop_on_error": True})
+        kernel is idle again; its reply's content. (IRkernel says nothing of
+        what a silent run prints: R's is one only kept out of the history.)"""
+        mid = k.request("execute_request", {"code": code, "silent": silent and lang.lower() != "r", "store_history": not silent, "user_expressions": {}, "allow_stdin": False, "stop_on_error": True})
         while True:
             m = k.iopub.get()
             if m is None:
@@ -852,14 +1021,14 @@ def jupyter_bridge(target):
                 import re
                 text = re.sub(r"\x1b\[[0-9;]*m", "", c.get("data", {}).get("text/plain", ""))
                 send({"type": "value", "id": cell, "expr": expr, "doc": True, "ok": bool(c.get("found")), "text": text, "error": "the kernel knows nothing of " + expr})
-            elif op in ("vars", "value") and lang == "python":
+            elif (op == "vars" and lang.lower() in JUPYTER_VARS) or (op == "value" and lang == "python"):
                 if op == "vars":
-                    csv_text = caught(JUPYTER_VARS)
+                    csv_text = caught(JUPYTER_VARS[lang.lower()])
                     send({"type": "value", "id": cell, "ok": True, "vars": True, "count": max(0, csv_text.count("\n") - 1), "csv": csv_text})
                 else:
                     expr = msg.get("expr", "")
                     csv_text = caught(JUPYTER_VALUE.replace("BLIT_EXPR", json.dumps(expr)))
-                    path = os.path.join(tempfile.gettempdir(), "blit-value-%d-%d.csv" % (os.getpid(), cell))
+                    path = os.path.join(own_folder(), "blit-value-%d-%d.csv" % (os.getpid(), cell))
                     with open(path, "w", encoding="utf-8") as f:
                         f.write(csv_text)
                     rows = max(0, csv_text.count("\n") - 1)
@@ -876,9 +1045,9 @@ def jupyter_bridge(target):
                 send({"type": "value", "id": cell, "ok": False, "expr": msg.get("expr", ""), "error": "%s: %s" % (type(e).__name__, e)})
 
 
-# (What a Python kernel runs, silently, for blit's Variables and values:
-# CSV printed, which the bridge catches.)
-JUPYTER_VARS = r"""
+# (What a Python kernel runs, silently, for blit's Variables and values, and
+# one of R's or Julia's for the first: CSV printed, which the bridge catches.)
+JUPYTER_VARS = {"python": r"""
 def _blit_vars():
     import csv, sys, types
     ns = get_ipython().user_ns if 'get_ipython' in globals() else globals()
@@ -899,7 +1068,32 @@ def _blit_vars():
     w.writerows(sorted(rows, key=lambda r: r[0].lower()))
 _blit_vars()
 del _blit_vars
-"""
+""", "r": r"""
+local({
+    q <- function(s) paste0('"', gsub('"', '""', substr(gsub("[[:space:]]+", " ", paste(s, collapse = " ")), 1, 120), fixed = TRUE), '"')
+    cat("name,type,shape,value\n")
+    for (n in ls(globalenv())) {
+        v <- tryCatch(get(n, globalenv()), error = function(e) NULL)
+        if (is.function(v)) next
+        size <- if (!is.null(dim(v))) paste(dim(v), collapse = " x ") else if (length(v) != 1) length(v) else ""
+        said <- if (is.atomic(v) && is.null(dim(v))) paste(format(head(v, 20)), collapse = " ") else if (is.list(v) && length(names(v))) paste0("$", names(v), collapse = " ") else trimws(utils::capture.output(utils::str(v, give.attr = FALSE, list.len = 4))[1])
+        cat(q(n), q(class(v)[1]), q(size), q(said), sep = ",")
+        cat("\n")
+    }
+})
+""", "julia": r"""
+let q = s -> "\"" * replace(first(replace(string(s), r"\s+" => " "), 120), "\"" => "\"\"") * "\""
+    println("name,type,shape,value")
+    for n in sort(names(Main; all = false, imported = false), by = n -> lowercase(string(n)))
+        (isdefined(Main, n) && !startswith(string(n), "_") && !(n in (:Base, :Core, :Main, :In, :Out, :ans, :IJulia))) || continue
+        v = getfield(Main, n)
+        (v isa Module || v isa Function || v isa Type) && continue
+        size_of = v isa AbstractArray ? join(size(v), " x ") : v isa Union{AbstractDict, Tuple, AbstractSet} ? length(v) : ""
+        said = try sprint(show, v; context = :limit => true) catch e; string("(", nameof(typeof(e)), ")") end
+        println(join((q(n), q(nameof(typeof(v))), q(size_of), q(said)), ","))
+    end
+end
+"""}
 JUPYTER_VALUE = r"""
 def _blit_value(expr):
     import csv, sys
@@ -949,7 +1143,7 @@ del _blit_value
 
 
 if os.environ.get("BLIT_JUPYTER"):
-    jupyter_bridge(os.environ["BLIT_JUPYTER"])
+    jupyter_bridge(json.loads(listen.readline() or b'""') if os.environ["BLIT_JUPYTER"] == "-" else os.environ["BLIT_JUPYTER"])
     os._exit(0)
 
 
@@ -1705,7 +1899,7 @@ def value_table(msg):
         out.update(ok=False, error="not a table: " + out["kind"], text=repr(value)[:2000])
         return out
     header, rows = shape
-    path = os.path.join(tempfile.gettempdir(), "blit-value-%d-%d.csv" % (os.getpid(), msg.get("id", 0)))
+    path = os.path.join(own_folder(), "blit-value-%d-%d.csv" % (os.getpid(), msg.get("id", 0)))
     n, most, cut = 0, 1000000, False
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
@@ -1898,7 +2092,7 @@ def picture_of(msg):
         a = a[y0:y1:step, x0:x1:step]
     if a.dtype.kind == "f" and a.dtype != numpy.float32:
         a = a.astype(numpy.float32)
-    path = os.path.join(tempfile.gettempdir(), "blit-picture-%d-%d.npy" % (os.getpid(), of if of is not None else msg.get("id", 0)))
+    path = os.path.join(own_folder(), "blit-picture-%d-%d.npy" % (os.getpid(), of if of is not None else msg.get("id", 0)))
     if of is not None:
         path = path[:-4] + "-part.npy"
     numpy.save(path, numpy.ascontiguousarray(a))

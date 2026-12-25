@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 #include "appdocsets.hpp"
 #include "datafile.hpp"
@@ -43,11 +44,11 @@ struct Docsets {
     struct Set {
         std::string dir, name;  // (dir: the .docset folder)
         std::vector<Entry> entries;
-        bool read = false;
         std::string why;
+        std::unique_ptr<SqlDb> index;  // (open, once a name has been looked up in it)
+        bool opened = false;
     };
     std::vector<Set> sets;
-    bool found = false;
 };
 
 namespace {
@@ -93,6 +94,8 @@ std::string docset_name(const std::string& dir) {
     return leaf;
 }
 
+constexpr const char* kReadingDocsets = "Reading the docsets\xE2\x80\xA6";
+
 // (a Dash path's <dash_entry_…> parts taken out)
 std::string clean_path(std::string p) {
     for (size_t a; (a = p.find("<dash_entry_")) != std::string::npos;) {
@@ -103,22 +106,30 @@ std::string clean_path(std::string p) {
     return p;
 }
 
-// A docset's index, read: Dash's table, else the Core Data one.
-void docset_read(Docsets::Set& s) {
-    s.read = true;
-    std::string why;
-    const std::unique_ptr<SqlDb> db = SqlDb::open_file(s.dir + "/Contents/Resources/docSet.dsidx", &why);
-    if (!db) return void(s.why = why.empty() ? "its index cannot be read" : why);
-    std::stop_source never;
+std::unique_ptr<SqlDb> docset_index(const Docsets::Set& s, std::string* why) { return SqlDb::open_file(s.dir + "/Contents/Resources/docSet.dsidx", why); }
+
+// Entries of a docset's index, name, type and path: Dash's table, else the
+// Core Data one; those of these names (SQL's list of them), or all ("").
+std::unique_ptr<SqlTable> docset_entries(SqlDb& db, const std::string& names, const std::stop_token& stop, std::string* why) {
     bool cut = false;
-    std::unique_ptr<SqlTable> t = db->query("SELECT name, type, path FROM searchIndex", 2'000'000, never.get_token(), "docset", &cut, &why);
+    auto of = [&](const char* column) { return names.empty() ? std::string() : std::string(" WHERE ") + column + " IN (" + names + ")"; };
+    std::unique_ptr<SqlTable> t = db.query("SELECT name, type, path FROM searchIndex" + of("name"), 2'000'000, stop, "docset", &cut, why);
     if (!t) {
-        t = db->query("SELECT ZTOKENNAME, ZTYPENAME, ZPATH || CASE WHEN ZANCHOR IS NULL OR ZANCHOR = '' THEN '' ELSE '#' || ZANCHOR END FROM ZTOKEN "
+        t = db.query("SELECT ZTOKENNAME, ZTYPENAME, ZPATH || CASE WHEN ZANCHOR IS NULL OR ZANCHOR = '' THEN '' ELSE '#' || ZANCHOR END FROM ZTOKEN "
                       "JOIN ZTOKENMETAINFORMATION ON ZTOKEN.ZMETAINFORMATION = ZTOKENMETAINFORMATION.Z_PK "
                       "JOIN ZFILEPATH ON ZTOKENMETAINFORMATION.ZFILE = ZFILEPATH.Z_PK "
-                      "JOIN ZTOKENTYPE ON ZTOKEN.ZTOKENTYPE = ZTOKENTYPE.Z_PK",
-                      2'000'000, never.get_token(), "docset", &cut, &why);
+                      "JOIN ZTOKENTYPE ON ZTOKEN.ZTOKENTYPE = ZTOKENTYPE.Z_PK" + of("ZTOKENNAME"),
+                      2'000'000, stop, "docset", &cut, why);
     }
+    return t;
+}
+
+// A docset's whole index, read (a worker's: it may have a million entries).
+void docset_read(Docsets::Set& s, const std::stop_token& stop) {
+    std::string why;
+    const std::unique_ptr<SqlDb> db = docset_index(s, &why);
+    if (!db) return void(s.why = why.empty() ? "its index cannot be read" : why);
+    const std::unique_ptr<SqlTable> t = docset_entries(*db, {}, stop, &why);
     if (!t) return void(s.why = why.empty() ? "its index has no entries this reads" : why);
     s.entries.reserve(t->rows());
     for (u64 r = 0; r < t->rows(); ++r) s.entries.push_back({t->cell(r, 0), t->cell(r, 1), clean_path(t->cell(r, 2))});
@@ -149,18 +160,6 @@ std::vector<Docsets::Set> docsets_there() {
 
 }  // namespace
 
-Docsets& DocsetsFeature::docsets() {
-    if (!docsets_) docsets_ = std::make_shared<Docsets>();
-    Docsets& ds = *docsets_;
-    if (!ds.found) {
-        ds.found = true;
-        ds.sets = docsets_there();
-    }
-    for (Docsets::Set& s : ds.sets)
-        if (!s.read) docset_read(s);
-    return ds;
-}
-
 std::string DocsetsFeature::names_stamp() {
     std::string out;
     for (const Docsets::Set& s : docsets_there()) out += s.dir + " " + doc_file_stamp(s.dir + "/Contents/Resources/docSet.dsidx") + "\n";
@@ -169,7 +168,7 @@ std::string DocsetsFeature::names_stamp() {
 
 void DocsetsFeature::names(DocNames* to, std::string* wrong) {
     for (Docsets::Set& s : docsets_there()) {
-        docset_read(s);
+        docset_read(s, {});
         if (!s.why.empty()) *wrong += (wrong->empty() ? "Docset " : "; docset ") + s.name + ": " + s.why;
         const u32 set = to->add_set(s.name + " docset", s.dir, doc_set_language(s.name));
         for (const Docsets::Entry& e : s.entries) to->add(set, e.name, e.type, e.path);
@@ -194,18 +193,51 @@ bool DocsetsFeature::open_in(const std::string& dir, const std::string& path, co
     return true;
 }
 
-// K's lookup: the name as an entry of a docset (of several, the first's, by docset's name); false if none has it.
+// K's lookup: the name as an entry of a docset (of several, the first's, by
+// docset's name); false if none has it. Each docset is asked for the name
+// alone (Dash's have an index of them), and none for long: K waits.
 bool DocsetsFeature::lookup(const std::string& name) {
-    Docsets& ds = docsets();
-    for (size_t i = 0; i < ds.sets.size(); ++i)
-        for (const Docsets::Entry& e : ds.sets[i].entries)
-            if (e.name == name || e.name == name + "()") return open_in(ds.sets[i].dir, e.path, e.name);
+    if (!docsets_) {
+        docsets_ = std::make_shared<Docsets>();
+        docsets_->sets = docsets_there();
+    }
+    const auto quoted = [](const std::string& s) {
+        std::string q = "'";
+        for (const char c : s) q += c == '\'' ? std::string("''") : std::string(1, c);
+        return q + "'";
+    };
+    const std::string names = quoted(name) + ", " + quoted(name + "()");
+    constexpr u32 kLookMs = 500;
+    for (Docsets::Set& s : docsets_->sets) {
+        std::string why;
+        if (!std::exchange(s.opened, true)) {
+            s.index = docset_index(s, &why);
+            if (s.index) s.index->time_limit(kLookMs);
+        }
+        if (!s.index) continue;
+        const std::unique_ptr<SqlTable> t = docset_entries(*s.index, names, {}, &why);
+        if (t && t->rows()) return open_in(s.dir, clean_path(t->cell(0, 2)), t->cell(0, 0));
+    }
     return false;
 }
 
-// "Search the docsets…": their entries alone.
+// "Search the docsets…": their entries alone, read on a worker.
 void DocsetsFeature::search() {
-    Docsets& ds = docsets();
+    if (std::exchange(searching_, true)) return;
+    status_.notify(kReadingDocsets);
+    tasks_.job([this](std::stop_token stop) -> std::function<void()> {
+        auto ds = std::make_shared<Docsets>();
+        ds->sets = docsets_there();
+        for (Docsets::Set& s : ds->sets) docset_read(s, stop);
+        return [this, ds] {
+            searching_ = false;
+            status_.unnotify(kReadingDocsets);
+            choose(*ds);
+        };
+    });
+}
+
+void DocsetsFeature::choose(const Docsets& ds) {
     if (ds.sets.empty()) {  // (where they were looked for, by the program that downloads them, and what to use meanwhile)
 #if defined(__APPLE__)
         const char* where = "~/Library/Application Support/Dash/DocSets or Zeal's";

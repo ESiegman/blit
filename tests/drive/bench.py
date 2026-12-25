@@ -8,6 +8,7 @@ import os
 import re
 import struct
 import sys
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -244,6 +245,20 @@ def test_mcuboot(t):
     t.check("imgtool sign, guessed", re.sub(r" \S+/proj/", " PROJ/", lines[0]),
             "imgtool sign --key keys/root-ec-p256.pem --header-size 0x200 --pad-header --align 4 --version 1.0.0 --slot-size 0x60000 build/app.bin build/app.signed.bin")
     t.check("then verified with the key", re.sub(r"\S+/proj/", "PROJ/", lines[1]) if len(lines) > 1 else "", "imgtool verify -k PROJ/keys/root-ec-p256.pem PROJ/build/app.signed.bin")
+    # Names sh would split or run: quoted in the line, so that it signs that image, and the signed one is shown.
+    q = t.path("odd")
+    t.write("odd/main.c", "int main(void) { return 0; }\n")
+    t.write("odd/keys/my key.pem", "-----BEGIN EC PRIVATE KEY-----\n-----END EC PRIVATE KEY-----\n")
+    t.write("odd/build/a $(touch ran) b.bin", "x")
+    t.write("odd/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "build/a $(touch ran) b.elf", "board": { "chip": "stm32f411ceux" } } ] }\n')
+    t.write("odd/build/zephyr/zephyr.dts", "/ {\n\tslot0_partition: partition@10000 {\n\t\tlabel = \"image-0\";\n\t\treg = < 0x10000 0x60000 >;\n\t};\n};\n")
+    os.remove(log)
+    out = t.once("workdir:%s;frame;buildsettle;command:Sign the image (MCUboot)…;key:Return;buildwait;settle;frame;docdump:20" % q, q + "/main.c")
+    with open(log) as f:
+        lines = f.read().strip().split("\n")
+    t.check("names with spaces and $( ): signed as they are", re.sub(r"--header-size.*0x60000", "...", lines[0]), "imgtool sign --key keys/my key.pem ... build/a $(touch ran) b.bin build/a $(touch ran) b.signed.bin")
+    t.check("nothing in a name run", os.path.exists(q + "/ran"), False)
+    t.check("and the signed image shown", "Version 1.2.3, 1000 bytes after a 512-byte header." in " / ".join(out), True)
     # The slots: a header in each, the secondary's trailer with the magic and image_ok unset.
     magic = bytes([0x77, 0xC2, 0x95, 0xF3, 0x60, 0xD2, 0xEF, 0x7F, 0x35, 0x52, 0x50, 0x0F, 0x2C, 0xB6, 0x79, 0x80])
     pieces = {"0x10000": mcuboot_image()[:32], "0x6ffd0": b"\xff" * 48, "0x70000": mcuboot_image((1, 3, 0, 0))[:32], "0xcffd0": b"\xff" * 32 + magic}
@@ -265,7 +280,7 @@ def fake_instrument():
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(4)
-    state = {"volt": 0.0, "n": 0, "heard": []}
+    state = {"volt": 0.0, "n": 0, "heard": [], "silent": False, "asked": 0, "ended": 0}
 
     def serve(c):
         buf = b""
@@ -273,16 +288,20 @@ def fake_instrument():
             try:
                 d = c.recv(256)
             except OSError:
-                return
+                d = b""
             if not d:
+                state["ended"] = time.monotonic()
                 return
             buf += d
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
                 l = line.decode().strip()
                 state["heard"].append(l)
+                state["asked"] = time.monotonic()
                 a = None
-                if l == "*IDN?":
+                if state["silent"]:
+                    pass
+                elif l == "*IDN?":
                     a = "BLIT,FAKE-PSU,0001,1.0"
                 elif l.startswith("VOLT "):
                     state["volt"] = float(l.split()[1])
@@ -325,6 +344,13 @@ def test_scpi_instrument(t):
     t.check("a wave of them", re.search(r"scpi-\d+-\d+\.vcd", got) is not None, True)
     out = t.once(connect + "desk;command:Close the tab;desk;wait:300;settle;desk", p + "/setup.scpi")
     t.check("its tab closed, nobody has the instrument", [out[0], out[-1]], ["whole: the instrument's tab", "nothing held"])
+    # Closed while the instrument owes an answer: blit goes on at once, and the
+    # connection ends then, not when the answer is given up (3 s).
+    state["silent"] = True
+    t.once("workdir:%s;command:Connect to an instrument (SCPI)…;text:127.0.0.1:%d;key:Return;wait:300;command:Close the tab;wait:2500;frame" % (p, port), p + "/setup.scpi")
+    asked, ended = state["asked"], state["ended"]
+    t.check("closed while an answer is due: the connection ended soon after", 0 < ended - asked < 2.5, True)
+    state["silent"] = False
     state["heard"].clear()
     out = t.once(connect + "open:%s/setup.scpi;frame;command:Send the lines to the instrument;command:Send the lines to the instrument;command:Send the lines to the instrument;settle" % p, p + "/setup.scpi")
     t.check("a script's lines sent, its comments left out", state["heard"], ["*IDN?", "VOLT 5.0", "VOLT?"])
@@ -622,6 +648,11 @@ def test_misra_check(t):
     t.check("cppcheck as asked", re.sub(r"--addon=\S*misra/misra.json", "--addon=X", re.sub(r"-j \d+", "-j N", run.replace(p, "P"))),
             "cppcheck --addon=" + "X --inline-suppr --quiet -j N --template={file}:{line}:{column}: warning: {message} [{id}] -i P/Drivers --suppress=*:P/Drivers/* "
             "-i P/build --suppress=*:P/build/* --suppress=missingIncludeSystem --project=P/build/compile_commands.json")
+    # cppcheck itself failing is no clean result: said, with why.
+    t.write("bin/cppcheck", '#!/bin/sh\necho "cppcheck: error: Failed to load project \'compile_commands.json\'. An error occurred." >&2\nexit 1\n', 0o755)
+    got = t.once("workdir:%s;command:Check the code against MISRA C (cppcheck);buildwait;settle;frame;docdump:20" % p, p + "/Core/Src/main.c")
+    j = " / ".join(got)
+    t.check("a cppcheck that fails: the page says so, and why", "cppcheck failed (exit status 1): Failed to load project 'compile_commands.json'. An error occurred." in j and "found nothing" not in j, True)
 
 
 def test_secure_boot_check(t):

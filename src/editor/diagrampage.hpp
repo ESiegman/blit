@@ -18,7 +18,7 @@
 namespace blit {
 
 // Lines of an open tab (from 1, to the last of them); or in a trace's
-// tab, a span of it.
+// tab, a span of it, or in a graphics capture's, an event (`span` too).
 struct DiagramPlace {
     u64 tab = 0;
     u32 from = 0, to = 0;
@@ -90,6 +90,7 @@ struct DiagramPage {
     std::string said;
     std::vector<std::pair<std::string, std::string>> keys;
     bool own_keys = false;  // (those are all of them: a canvas's, appsyscanvas.cpp)
+    bool waiting = false;  // (being worked out: what comes in its place is shown from its top left, as one just opened)
     int chosen = -1;      // the node chosen as it opens, on its diagram
     std::string details;  // Markdown: what is not a diagram, opened beside it on "t" (none: no key)
 };

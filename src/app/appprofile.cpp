@@ -38,6 +38,7 @@
 #include "topology.hpp"
 #include "profile.hpp"
 #include "rapl.hpp"
+#include "proflanes.hpp"
 #include "profnames.hpp"
 #include "profread.hpp"
 #include "pyrun.hpp"
@@ -197,7 +198,7 @@ struct ProfView {
     double tl_anchor = 0;
     u32 tl_row = 0, tl_rows = 0, tl_col = 0, tl_cols = 0;
     u32 heap_row = 0;  // the memory lane's row and 1 (0: none)
-    std::vector<u64> lane_ids;
+    ProfLanes lanes;
     double tl_span = 0;
     double time_at(u32 col) const {
         if (!tl_cols) return 0;
@@ -483,6 +484,7 @@ void ProfileFeature::prof_record(bool built) {
     }
     std::string program = u.program;
     if (u.job || u.finding_python || program.empty()) return;
+    if (!built && !build_.run_config_trusted()) return;
     if (!built) return build_.build_first("Record", [this] { prof_record(true); });  // (the folder's build first, where it has one)
     // (A sanitizers' build: its optimized twin where the project has built
     // one, else said, as half of what such a profile shows is theirs.)
@@ -692,6 +694,7 @@ bool ProfileFeature::measure_run(MeasureRun* r) {
     const ProfUi& u = *profui_;
     r->program = prof_program();
     if (r->program.empty()) return status_.notify("Choose what the Profile tab runs first"), false;
+    if (!build_.run_config_trusted()) return false;
     r->there = r->program;
     const bool remote = split_remote(r->program, &r->host, &r->there);
     r->name = r->there.substr(r->there.find_last_of('/') + 1);
@@ -1468,11 +1471,11 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
         const u32 room = cols > 3 ? cols - 3 : 1;
         u32 c = put(box, font, r, 0, running ? "\xE2\x96\xA0 Stop" : "\xE2\x97\x8F Record", running ? ink::kText : ink::kAccentStrong);
         std::string after;
-        if (running) {
+        if (running && u.job) {  // (what is only counted, perf stat's, has no job: the row stops that)
             char t[64];
             std::snprintf(t, sizeof t, "%.1f s", u.job->elapsed());
             after = u.job->state() == ProfileJob::kRecording ? std::string(t) : u.job->status() + "\xE2\x80\xA6";
-        } else if (u.program.empty() && made.empty()) {
+        } else if (!running && u.program.empty() && made.empty()) {
             after = "choose a program first";
         }
         if (!running && !after.empty() && c + 2 + width_of(after) > room) after = "no program";  // (whole, or shorter: never cut)
@@ -2137,44 +2140,31 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
 
             // The timeline: a lane for each thread (the heaviest few), how much
             // it ran in each stretch of time, the stretch chosen lit.
-            v.tl_rows = 0;
-            const Profile& whole = *v.full;
-            if (!v.diff && whole.timeline.size() > 1) {
-                double span = 0;
-                for (const Profile::Sample& s : whole.timeline) span = std::max(span, s.t);
-                if (span > 0) {
-                    v.tl_span = span;
-                    v.lane_ids.clear();
-                    for (size_t k = 0; k < whole.by_thread.size() && k < 6; ++k) v.lane_ids.push_back(whole.by_thread[k].id);
-                    v.tl_row = above - 1;  // (the crumbs go under the lanes, over the graph they are of)
-                    v.tl_rows = static_cast<u32>(v.lane_ids.size());
-                    const u32 label = std::min<u32>(16, cols / 5);
-                    v.tl_col = label + 2;
-                    v.tl_cols = cols > v.tl_col + 2 ? cols - v.tl_col - 1 : 1;
-                    std::vector<std::vector<u64>> lanes(v.tl_rows, std::vector<u64>(v.tl_cols, 0));
-                    for (const Profile::Sample& s : whole.timeline) {
-                        const auto lane = std::ranges::find(v.lane_ids, s.thread);
-                        if (lane == v.lane_ids.end()) continue;
-                        const u32 b = std::min<u32>(v.tl_cols - 1, static_cast<u32>(s.t / span * static_cast<double>(v.tl_cols)));
-                        lanes[static_cast<size_t>(lane - v.lane_ids.begin())][b] += s.w;
-                    }
-                    static const char* const kLevel[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
-                    v.lane_col = v.tl_col;
-                    for (u32 l = 0; l < v.tl_rows; ++l) {
-                        const u32 r = v.tl_row + l;
-                        const ProfileThread& t = whole.by_thread[l];
-                        say(r, 1, clip(t.name, label), kInkMuted);
-                        const u64 most = *std::ranges::max_element(lanes[l]);
-                        if (paint) v.lane_levels.emplace_back(v.tl_cols, -1.0f);
-                        for (u32 b = 0; b < v.tl_cols; ++b) {
-                            const u64 ran = lanes[l][b];
-                            if (paint) {  // (a bar as tall as it ran, drawn over the cells)
-                                if (ran && most) v.lane_levels.back()[b] = static_cast<float>(static_cast<double>(ran) / static_cast<double>(most));
-                            } else if (!ran) box.put(font, r, v.tl_col + b, "\xC2\xB7", kInkMuted);  // (not running)
-                            else box.put(font, r, v.tl_col + b, kLevel[std::min<u64>(7, (ran * 8 + most - 1) / most - 1)], kInkAccent);
-                            const double b0 = static_cast<double>(b) / static_cast<double>(v.tl_cols) * span, b1 = static_cast<double>(b + 1) / static_cast<double>(v.tl_cols) * span;
-                            if (v.t0 >= 0 && b1 > v.t0 && b0 <= v.t1) box.cells[static_cast<size_t>(r) * cols + v.tl_col + b] |= kCellSelected;
-                        }
+            const u32 name_w = std::min<u32>(16, cols / 5);
+            v.tl_col = name_w + 2;
+            v.tl_cols = cols > v.tl_col + 2 ? cols - v.tl_col - 1 : 1;
+            v.lanes.update(v.full, v.tl_cols);
+            const ProfRows at = prof_rows(rows, above, v.diff ? 0 : static_cast<u32>(v.lanes.ids.size()), !v.diff && !v.lanes.heap.empty());
+            v.tl_rows = at.lanes;
+            static const char* const kLevel[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
+            if (v.tl_rows) {
+                const double span = v.tl_span = v.lanes.span;
+                v.tl_row = above - 1;  // (the crumbs go under the lanes, over the graph they are of)
+                v.lane_col = v.tl_col;
+                for (u32 l = 0; l < v.tl_rows; ++l) {
+                    const u32 r = v.tl_row + l;
+                    say(r, 1, clip(v.full->by_thread[l].name, name_w), kInkMuted);
+                    const std::vector<u64>& lane = v.lanes.lanes[l];
+                    const u64 most = v.lanes.most[l];
+                    if (paint) v.lane_levels.emplace_back(v.tl_cols, -1.0f);
+                    for (u32 b = 0; b < v.tl_cols; ++b) {
+                        const u64 ran = lane[b];
+                        if (paint) {  // (a bar as tall as it ran, drawn over the cells)
+                            if (ran && most) v.lane_levels.back()[b] = static_cast<float>(static_cast<double>(ran) / static_cast<double>(most));
+                        } else if (!ran) box.put(font, r, v.tl_col + b, "\xC2\xB7", kInkMuted);  // (not running)
+                        else box.put(font, r, v.tl_col + b, kLevel[std::min<u64>(7, (ran * 8 + most - 1) / most - 1)], kInkAccent);
+                        const double b0 = static_cast<double>(b) / static_cast<double>(v.tl_cols) * span, b1 = static_cast<double>(b + 1) / static_cast<double>(v.tl_cols) * span;
+                        if (v.t0 >= 0 && b1 > v.t0 && b0 <= v.t1) box.cells[static_cast<size_t>(r) * cols + v.tl_col + b] |= kCellSelected;
                     }
                 }
             }
@@ -2182,41 +2172,25 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
             // The memory lane: the heap in use over time (a heap profile's),
             // each column the most in use in its stretch, the peak the lane's height.
             v.heap_row = 0;
-            if (!v.diff && whole.heap.size() > 1) {
-                double hspan = 0;
-                u64 peak = 0;
-                for (const Profile::HeapPoint& pt : whole.heap) hspan = std::max(hspan, pt.t), peak = std::max(peak, pt.bytes);
-                if (hspan > 0 && peak) {
-                    const u32 label = std::min<u32>(16, cols / 5), col0 = label + 2, n = cols > col0 + 2 ? cols - col0 - 1 : 1;
-                    const u32 r = above - 1 + v.tl_rows;
-                    v.heap_row = r + 1;
-                    char text[48];
-                    std::snprintf(text, sizeof text, "heap %.1f MB", static_cast<double>(peak) / 1048576.0);
-                    say(r, 1, clip(text, label), kInkMuted);
-                    std::vector<u64> most(n, 0);
-                    for (size_t k = 0; k < whole.heap.size(); ++k) {  // (held from each point to the next)
-                        const double a = whole.heap[k].t, b = k + 1 < whole.heap.size() ? whole.heap[k + 1].t : a;
-                        const u32 c0 = std::min<u32>(n - 1, static_cast<u32>(a / hspan * n)), c1 = std::min<u32>(n - 1, static_cast<u32>(b / hspan * n));
-                        for (u32 b2 = c0; b2 <= c1; ++b2) most[b2] = std::max(most[b2], whole.heap[k].bytes);
-                    }
-                    static const char* const kHeapLevel[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
+            if (at.heap) {
+                const std::vector<u64>& most = v.lanes.heap;
+                const u64 peak = v.lanes.heap_peak;
+                const u32 r = above - 1 + v.tl_rows;
+                v.heap_row = r + 1;
+                char text[48];
+                std::snprintf(text, sizeof text, "heap %.1f MB", static_cast<double>(peak) / 1048576.0);
+                say(r, 1, clip(text, name_w), kInkMuted);
+                if (paint) v.heap_col = v.tl_col, v.heap_levels.assign(most.size(), -1.0f);
+                for (u32 b = 0; b < most.size(); ++b) {
                     if (paint) {
-                        v.heap_col = col0;
-                        v.heap_levels.assign(n, -1.0f);
-                        for (u32 b2 = 0; b2 < n; ++b2)
-                            if (most[b2]) v.heap_levels[b2] = static_cast<float>(static_cast<double>(most[b2]) / static_cast<double>(peak));
-                    }
-                    for (u32 b2 = 0; b2 < n && !paint; ++b2) {
-                        if (!most[b2]) box.put(font, r, col0 + b2, "\xC2\xB7", kInkMuted);
-                        else box.put(font, r, col0 + b2, kHeapLevel[std::min<u64>(7, (most[b2] * 8 + peak - 1) / peak - 1)], kInkAccent);
-                    }
+                        if (most[b]) v.heap_levels[b] = static_cast<float>(static_cast<double>(most[b]) / static_cast<double>(peak));
+                    } else if (!most[b]) box.put(font, r, v.tl_col + b, "\xC2\xB7", kInkMuted);
+                    else box.put(font, r, v.tl_col + b, kLevel[std::min<u64>(7, (most[b] * 8 + peak - 1) / peak - 1)], kInkAccent);
                 }
             }
 
             // Where in the graph the view is: the frames above the one zoomed into.
-            const u32 lanes_rows = v.tl_rows + (v.heap_row ? 1 : 0);
-            const u32 crumb_row = above - 1 + lanes_rows;  // (right over the flame graph)
-            const u32 top_rows = crumb_row + 1;
+            const u32 crumb_row = at.crumb;  // (right over the flame graph)
             {
                 std::vector<u32> path;
                 for (u32 n = v.zoom; n != v.root; n = p.nodes[n].parent) path.push_back(n);
@@ -2228,10 +2202,6 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
 
             // The flame graph: the root at the bottom, each function above
             // what called it, as wide as its share of the time.
-            // (The list gives up rows before the graph has fewer than four.)
-            u32 list_min = std::min<u32>(8, rows / 3);
-            while (list_min > 2 && rows < top_rows + list_min + 3 + 4) --list_min;
-            const u32 room = rows > top_rows + list_min + 3 ? rows - top_rows - list_min - 3 : 3;
             // The frames a cell wide or more, by depth: as many rows as the deepest of them needs.
             struct Item {
                 u32 node;
@@ -2248,26 +2218,26 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                     placed.push_back(it);
                     levels = std::max<u32>(levels, static_cast<u32>(v.depth[it.node]) + 1);
                     const ProfileNode& n = p.nodes[it.node];
-                    double at = it.x0;
+                    double from = it.x0;
                     for (const u32 k : n.kids) {
                         const double wk = n.total ? (it.x1 - it.x0) * static_cast<double>(p.nodes[k].total) / static_cast<double>(n.total) : 0;
-                        todo.push_back({k, at, at + wk});
-                        at += wk;
+                        todo.push_back({k, from, from + wk});
+                        from += wk;
                     }
                 }
             }
-            v.flame_rows = std::min(levels, room);
-            v.flame_row = top_rows;
+            v.flame_rows = std::min(levels, at.room);
+            v.flame_row = at.flame;
             v.levels = levels;
             if (v.shift_zoom != v.zoom) v.shift_zoom = v.zoom, v.shift_auto = true;
             if (v.shift_auto) {  // (a graph too deep for its rows: the trunk under what it branches into scrolled away)
                 u32 n = v.zoom;
                 for (;;) {
-                    const ProfileNode& at = p.nodes[n];
+                    const ProfileNode& here = p.nodes[n];
                     u32 big = ~0u;
-                    for (const u32 k : at.kids)
+                    for (const u32 k : here.kids)
                         if (big == ~0u || p.nodes[k].total > p.nodes[big].total) big = k;
-                    if (big == ~0u || p.nodes[big].total * 20 < at.total * 19) break;  // (what branches, or spends its own time: kept)
+                    if (big == ~0u || p.nodes[big].total * 20 < here.total * 19) break;  // (what branches, or spends its own time: kept)
                     n = big;
                 }
                 v.shift = v.depth[n];
@@ -2825,15 +2795,7 @@ ProfileFeature::ProfNotes* ProfileFeature::prof_notes(const Doc& d) {
         // (Where each line the profile names is now: none, for one changed.)
         std::vector<GitHunk> changes;
         if (edited) changes = diff_lines(nt.base, line_hashes(text));
-        auto now_at = [&](u64 l) -> i64 {
-            i64 shift = 0;
-            for (const GitHunk& h : changes) {
-                if (l < h.old_line) break;
-                if (l < static_cast<u64>(h.old_line) + h.removed || (h.kind == GitHunk::kModified && l < static_cast<u64>(h.old_line) + std::max(h.removed, 1u))) return -1;
-                shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
-            }
-            return static_cast<i64>(l) + shift;
-        };
+        auto now_at = [&](u64 l) { return line_now(changes, l); };
         std::map<u64, std::pair<std::string, u32>> by_line;  // line -> text, ink
         std::map<u64, u64> hits;
         const u64 min_func = p.weight / 500, min_line = p.weight / 200;  // (0.2% and 0.5%)

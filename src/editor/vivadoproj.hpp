@@ -3,6 +3,7 @@
 // the part, the tops, the files by kind, the include folders and defines.
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace blit {
@@ -18,5 +19,13 @@ struct Xpr {
 
 // What the .xpr's text says, of the project NAME.xpr in the folder dir.
 Xpr xpr_read(std::string_view text, const std::string& dir, const std::string& name);
+
+// What importing the project writes beside it (base: NAME.xpr, in dir): each
+// file's path from dir, and its text. A file list of its sources (files.f,
+// the simulation's after them); a build.tcl that builds it in non-project
+// mode; the Build tab's tasks (that build, the project's own runs, its
+// testbench in xsim) and the script of the second. The project's names are
+// words of a shell, Tcl or JSON there, whatever is in them.
+std::vector<std::pair<std::string, std::string>> xpr_files(const Xpr& x, const std::string& dir, const std::string& base);
 
 }  // namespace blit

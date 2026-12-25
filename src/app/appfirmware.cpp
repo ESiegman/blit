@@ -86,11 +86,14 @@ struct FirmwareFeature::FirmwareUi {
 BuildTask FirmwareFeature::board(const BuildTask& task) {
     BuildTask c = task;
     const BuildTask* user = build_.board_config();  // (the Run button's run configuration if it has a board, else the first that has one)
+    // (The port chosen for its Monitor, from several, where nothing names one:
+    // its Flash's too, so that a serial tab on it lets go of it for the flash.)
+    auto chosen_port = [this](Board* b) {
+        if (!b->port.empty() || !b->probe.empty() || !firmwareui_) return;
+        if (const auto it = firmwareui_->chosen.find(workspace_.build_root()); it != firmwareui_->chosen.end()) b->port = it->second;
+    };
     if (!user || !user->config) {
-        // (The port chosen for its Monitor, from several: its Flash's too,
-        // so that a serial tab on it lets go of it for the flash.)
-        if (c.board.port.empty() && c.board.probe.empty() && firmwareui_)
-            if (const auto it = firmwareui_->chosen.find(workspace_.build_root()); it != firmwareui_->chosen.end()) c.board.port = it->second;
+        chosen_port(&c.board);
         return c;
     }
     Board b = user->board;  // (its word first)
@@ -101,6 +104,7 @@ BuildTask FirmwareFeature::board(const BuildTask& task) {
     if (b.baud <= 0) b.baud = own.baud;
     b.tool_dirs = own.tool_dirs;
     b.touch = own.touch && (b.flash.empty() || b.flash == "picotool");
+    chosen_port(&b);
     c.board = std::move(b);
     c.crash = user->crash;
     return c;

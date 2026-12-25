@@ -1,0 +1,18 @@
+pub module Top (
+    clk: input  clock   ,
+    rst: input  reset   ,
+    led: output logic<4>,
+) {
+    var total: logic<4>;
+
+    inst u_counter: Counter #(
+        WIDTH: 4,
+    ) (
+        clk         ,
+        rst         ,
+        en   : 1    ,
+        count: total,
+    );
+
+    assign led = total;
+}

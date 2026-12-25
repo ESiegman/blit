@@ -134,6 +134,7 @@ struct Doc {
     bool disk_moved = false;               // its file changed on disk under changes of its own: the next save asks first
     bool gone = false;                     // its file is no longer on disk (moved or deleted elsewhere): the tab says so; saving writes it back
     bool save_over = false;                // (and the answer was to save over it)
+    bool save_fresh = false;               // (Save as, a new name on another machine: not written over a file that is there)
     bool save_read_only = false;           // its file is read-only, and the answer was to write it anyway (:w!, Save anyway)
     // A tab that shows something made and not a file (a diff, a commit):
     // what it is called, that it is not to be typed in, and its colours.

@@ -363,6 +363,15 @@ std::string GitPanel::take_action(Git::Result& r) {
         const std::string all = git_trim(r.text);
         if (!all.empty() && r.label + ": " + all != g.note) g.said = r.label + ": " + all;
     }
+    // What git turned down, offered again the way that does it (in this repository).
+    auto offer = [this](const std::string& question, const char* how, std::vector<std::string> args, const char* label) {
+        host_.choose_item(question, {how, "Leave it"}, [this, root = s_->status.root, args = std::move(args), label](int i) {
+            if (i != 0 || s_->status.root != root) return;
+            s_->busy = label;
+            s_->note.clear();
+            git_.run(args, label);
+        });
+    };
     // A push the server turned down because the branch there has commits
     // this one does not (after an amend, a fixup or a rebase here, which
     // made them again): said in words, and a force push offered, with a
@@ -394,13 +403,22 @@ std::string GitPanel::take_action(Git::Result& r) {
         (r.text.find("would be overwritten by merge") != std::string::npos || r.text.find("commit your changes or stash them") != std::string::npos)) {
         g.note = "Merge: changes not committed are in the way of " + g.merging + "'s";
         g.note_bad = true;
-        const std::string branch = g.merging;
-        host_.choose_item("Your changes are in the way of the merge of " + branch, {"Stash them, merge, then put them back", "Leave it"}, [this, branch](int i) {
-            if (i != 0) return;
-            s_->busy = "Merge";
-            s_->note.clear();
-            git_.run({"merge", "--no-edit", "--autostash", branch}, "Merge");
-        });
+        offer("Uncommitted changes in the way", "Stash them, merge, then put them back", {"merge", "--no-edit", "--autostash", g.merging}, "Merge");
+    }
+    // (The same for a rebase: "error: cannot rebase: You have unstaged changes.")
+    const std::string onto = r.label == "Rebase" ? std::exchange(g.rebasing, {}) : std::string();
+    if (!r.ok && !onto.empty() && r.text.find("cannot rebase: ") != std::string::npos &&
+        (r.text.find("You have unstaged changes") != std::string::npos || r.text.find("index contains uncommitted changes") != std::string::npos)) {
+        g.note = "Rebase: changes not committed are in the way";
+        g.note_bad = true;
+        offer("Uncommitted changes in the way", "Stash them, rebase, then put them back", {"rebase", "--autostash", onto}, "Rebase");
+    }
+    // A branch git would not delete, as its commits are not merged: offered again with -D.
+    const std::string gone = r.label == "Delete branch" ? std::exchange(g.deleting, {}) : std::string();
+    if (!r.ok && !gone.empty() && r.text.find("not fully merged") != std::string::npos) {
+        g.note = "Delete branch: " + gone + " has commits that are not merged";
+        g.note_bad = true;
+        offer("Not merged: " + gone, "Delete it anyway: no branch here has its commits then", {"branch", "-D", gone}, "Delete branch");
     }
     if (r.label == "Bisect" || r.label == "Good" || r.label == "Bad" || r.label == "Skip" || r.label == "Bisect run") {
         // What git said of the bisect: what is left; and once the first bad
@@ -525,6 +543,43 @@ bool GitPanel::take_step(u32 action, VcsStep step) {
     return true;
 }
 
+// The changes are read and looked at on a worker (a lockfile or a minified
+// bundle is megabytes of them), and the commit made, or asked about, when
+// they have been (git.secret_scan).
+void GitPanel::secrets_then(bool staged, const std::string& not_done, std::function<void()> go) {
+    State& g = *s_;
+    if (g.scanning) {
+        g.note = "Still looking for secrets in the last commit's changes";
+        g.note_bad = false;
+        return;
+    }
+    const std::string root = g.status.root;
+    const bool looking = host_.secret_in_commit(root, vcs(), staged, [this, root, not_done, go](const std::string& secret, const std::string& unread) {
+        State& h = *s_;
+        h.scanning = false;
+        if (h.note.starts_with("Looking for secrets")) h.note.clear();
+        ++gen_;
+        host_.redraw();
+        if (h.status.root != root) return;  // (another repository since: this commit is not its)
+        if (!unread.empty() && !host_.confirm("The changes could not be looked at for secrets: " + unread + ". Commit them anyway?", "Commit")) {
+            h.note = not_done + ": the changes could not be looked at for secrets (" + unread + ")";
+            h.note_bad = true;
+            return;
+        }
+        if (!secret.empty() && !host_.confirm("This commit has what looks like a secret: " + secret + ". Commit it anyway?", "Commit")) {
+            h.note = not_done + ": " + secret + (vcs().staging() ? " (unstage it, or move it out of the code)" : " (move it out of the code)");
+            h.note_bad = true;
+            return;
+        }
+        go();
+    });
+    if (!looking) return go();
+    g.scanning = true;
+    g.note = "Looking for secrets in the changes\xE2\x80\xA6";
+    g.note_bad = false;
+    host_.redraw();
+}
+
 void GitPanel::git_do(u32 action, const std::string& arg) {
     State& g = *s_;
     if (!host_.git_on()) return;
@@ -573,6 +628,8 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
     // (vcs.hpp); the rest, here.
     const VcsAsk ask = asked(action, arg);
     if (action == kActMerge) g.merging = ask.name;
+    if (action == kActRebase) g.rebasing = ask.name;
+    if (action == kActDeleteBranch) g.deleting = ask.name;
     if (take_step(action, vcs().step(action, ask, g.status))) {
         ++gen_;
         host_.redraw();
@@ -595,38 +652,9 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
                 take_step(action, std::move(commit));
                 break;
             }
-            if (g.scanning) {
-                g.note = "Still looking for secrets in the last commit's changes";
-                g.note_bad = false;
-                break;
-            }
             // (The keyboard stays where it was: in the field, for the next message.)
-            // A key or token in what it takes: asked first (git.secret_scan).
-            // The changes are read and looked at on a worker (a lockfile or
-            // a minified bundle is megabytes of them), and the commit made,
-            // or asked about, when they have been.
-            const std::string root = g.status.root;
             const bool any_staged = std::ranges::any_of(g.status.entries, [](const GitEntry& e) { return e.staged(); });
-            if (host_.secret_in_commit(root, vcs(), any_staged, [this, root, commit](const std::string& secret) mutable {
-                    State& h = *s_;
-                    h.scanning = false;
-                    if (h.note.starts_with("Looking for secrets")) h.note.clear();
-                    host_.redraw();
-                    if (h.status.root != root) return;  // (another repository since: this commit is not its)
-                    if (!secret.empty() && !host_.confirm("This commit has what looks like a secret: " + secret + ". Commit it anyway?", "Commit")) {
-                        h.note = "Not committed: " + secret + (vcs().staging() ? " (unstage it, or move it out of the code)" : " (move it out of the code)");
-                        h.note_bad = true;
-                        return;
-                    }
-                    take_step(kActCommit, std::move(commit));
-                })) {
-                g.scanning = true;
-                g.note = "Looking for secrets in the changes\xE2\x80\xA6";
-                g.note_bad = false;
-                host_.redraw();
-                break;
-            }
-            take_step(action, std::move(commit));
+            secrets_then(any_staged, "Not committed", [this, commit]() mutable { take_step(kActCommit, std::move(commit)); });
             break;
         }
         case kActDescribe: ask_message("Type what the change does, then Describe the change"); break;
@@ -653,8 +681,14 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             if (!g.status.upstream.empty() && g.status.ahead == 0 &&
                 !host_.confirm("The last commit is on " + g.status.upstream + " already. Amend it anyway? (Pushing it again then needs --force: Push offers a force push with a lease.)", "Amend"))
                 break;
-            if (text.empty()) run({"commit", "-q", "--amend", "--no-edit"}, "Amend");
-            else run({"commit", "-q", "--amend", "-F", "-"}, "Amend", text + "\n");
+            auto amend = [this, text] {
+                s_->busy = "Amend";
+                s_->note.clear();
+                if (text.empty()) git_.run({"commit", "-q", "--amend", "--no-edit"}, "Amend");
+                else git_.run({"commit", "-q", "--amend", "-F", "-"}, "Amend", text + "\n");
+            };
+            if (any_staged) secrets_then(true, "Not amended", std::move(amend));
+            else amend();  // (the message alone)
             break;
         }
         // A bisect: started (with the commits named, the bad one first),
@@ -715,8 +749,8 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             if (g.status.upstream.empty() && remote.empty()) {
                 remote = push_remote(g.status);
                 if (remote.empty() && g.status.remotes.size() > 1) {
-                    host_.choose_item(force ? "Force push to which remote" : "Push to which remote", g.status.remotes, [this, action](int i) {
-                        if (i >= 0 && static_cast<size_t>(i) < s_->status.remotes.size()) git_do(action, s_->status.remotes[static_cast<size_t>(i)]);
+                    host_.choose_item(force ? "Force push to which remote" : "Push to which remote", g.status.remotes, [this, action, remotes = g.status.remotes](int i) {
+                        if (i >= 0 && static_cast<size_t>(i) < remotes.size()) git_do(action, remotes[static_cast<size_t>(i)]);
                     });
                     break;
                 }
@@ -1735,10 +1769,20 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
         std::vector<std::string> names;
         std::vector<u32> codes;
         for (auto& [name, act] : acts) names.push_back(std::move(name)), codes.push_back(act);
-        host_.choose_item(g.name_of_row(r).empty() || r.kind == kRowAction ? std::string("Git") : g.name_of_row(r), std::move(names), [this, codes, i](int k) {
+        host_.choose_item(g.name_of_row(r).empty() || r.kind == kRowAction ? std::string("Git") : g.name_of_row(r), std::move(names),
+                          [this, codes, kind = r.kind, side = r.index & kStagedBit, name = g.name_of_row(r), root = g.status.root, branch = g.status.branch](int k) {
             if (k < 0 || static_cast<size_t>(k) >= codes.size()) return;
+            // (Git may have reported while the menu was open, and the rows be
+            // others: the one it was opened on is looked for again.)
             State& g2 = *s_;
-            if (i < g2.rows.size()) g2.pick(static_cast<int>(i));
+            const auto at = std::ranges::find_if(g2.rows, [&](const State::Row& o) { return o.kind == kind && (kind != kRowEntry || (o.index & kStagedBit) == side) && g2.name_of_row(o) == name; });
+            if (at == g2.rows.end() || g2.status.root != root || g2.status.branch != branch) {
+                g2.note = "Not done: the repository changed while the menu was open";
+                g2.note_bad = true;
+                ++gen_;
+                return host_.redraw();
+            }
+            g2.pick(static_cast<int>(at - g2.rows.begin()));
             git_do(codes[static_cast<size_t>(k)]);
             ++gen_;
             host_.redraw();
@@ -1893,6 +1937,16 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
         git_.log_of(g.log_of);
         ++gen_;
         return;
+    }
+    if (name == "menu") {  // (the tests: a right click on the row of that name)
+        const State& g = *s_;
+        const auto at = std::ranges::find_if(g.rows, [&](const State::Row& r) { return r.kind != kRowAction && g.name_of_row(r) == arg; });
+        if (arg.empty() || at == g.rows.end()) return host_.notify("no row " + arg, 1);
+        SDL_MouseButtonEvent b{};
+        b.button = SDL_BUTTON_RIGHT;
+        const auto i = static_cast<u32>(at - g.rows.begin());
+        if (i < g.top || i - g.top + 2 >= g.foot_row) return host_.notify("not on show: " + arg, 1);
+        return git_panel_click(static_cast<int>(i - g.top) + 2, 0, b);
     }
     if (name == "staged") {  // (what is staged of a file, in a diff tab)
         if (s_->status.repo && vcs().staging()) host_.open_view(vcs().file_diff(arg, true), std::string(name_of(arg)) + " (staged)", kViewStaged, arg);

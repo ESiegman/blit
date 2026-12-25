@@ -2,6 +2,7 @@
 #include "pathwatch.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <condition_variable>
 #include <ctime>
@@ -30,6 +31,7 @@ struct Stamp {
     int kind = 0;  // 0 nothing there, 1 a file, 2 a folder
     i64 mtime = 0, size = 0;
     u64 ino = 0;  // (another file put in its place)
+    bool asked = true;  // (false: it could not be asked, its machine away or its disk failing: not that nothing is there)
     bool operator==(const Stamp&) const = default;
 };
 
@@ -39,11 +41,15 @@ Stamp stamp_of_path(const std::string& path) {
         std::string there;
         RemoteStat rs;
         const std::shared_ptr<Remote> r = remote_for(path, &there, kRemoteWaitMs);
-        if (!r || !r->stat(there, &rs) || rs.kind == 0) return s;
+        s.asked = r && r->stat(there, &rs);
+        if (!s.asked || rs.kind == 0) return s;
         return {rs.kind == 2 ? 2 : 1, rs.kind == 2 ? 0 : rs.modified_ns, rs.kind == 2 ? 0 : static_cast<i64>(rs.size), 0};
     }
     struct stat st{};
-    if (::stat(path.c_str(), &st) != 0) return s;
+    if (::stat(path.c_str(), &st) != 0) {
+        s.asked = errno != EIO && errno != ESTALE && errno != ETIMEDOUT;
+        return s;
+    }
     if (S_ISDIR(st.st_mode)) return {2, 0, 0, static_cast<u64>(st.st_ino)};  // (its own time says nothing here)
 #if defined(__APPLE__)
     const i64 mtime = static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
@@ -143,14 +149,16 @@ bool PathWatch::Shared::watch_file(Stamp told) {
     u64 since = 0, first = 0;  // when it last changed, and when it first did since it was told of (0: it has not)
     bool begun = false;
     while (true) {
-        const bool folder = stamp_of_path(dir).kind == 2;
+        const Stamp in = stamp_of_path(dir);
+        const bool folder = in.asked ? in.kind == 2 : !watching.empty();
         if (const std::string want = folder ? dir : std::string(); want != watching) {
             w.watch(want);
             watching = want;
             if (folder) w.file(spec.path);
         }
         (void)w.take();
-        const Stamp now = stamp_of_path(spec.path);
+        Stamp now = stamp_of_path(spec.path);
+        if (!now.asked) now = seen;
         const u64 t = now_ns();
         if (now != seen) {
             seen = now;
@@ -255,7 +263,8 @@ bool PathWatch::Shared::watch_folder(bool made) {
             }
             gather();
         }
-        const bool gone = stamp_of_path(root).kind != 2;
+        const Stamp top = stamp_of_path(root);
+        const bool gone = top.asked && top.kind != 2;
         if (gone) dirs = {root};
         std::vector<FileChange> list = snaps.look(dirs);
         for (const FileChange& c : list)
@@ -276,6 +285,7 @@ bool PathWatch::Shared::watch_folder(bool made) {
 
 void PathWatch::Shared::run() {
     Stamp now = stamp_of_path(spec.path);
+    now.asked = true;  // (not known: nothing there, until it can be asked)
     if (spec.ready) {
         (void)watch_file({});
         return;

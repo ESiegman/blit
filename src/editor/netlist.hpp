@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "common.hpp"
@@ -61,6 +62,20 @@ struct NlModule {
     std::vector<NlCell> cells;
     std::vector<NlNet> nets;
     const NlNet* net_of(i64 bit) const;  // the named net with this bit (one shown before one hidden; null: none)
+};
+
+// A module's net_of, looked up rather than looked for: for what asks it of
+// many bits (the module's nets not to change while it is used).
+class NlNets {
+public:
+    explicit NlNets(const NlModule& m);
+    const NlNet* of(i64 bit) const {
+        const auto it = by_bit_.find(bit);
+        return it == by_bit_.end() ? nullptr : it->second;
+    }
+
+private:
+    std::unordered_map<i64, const NlNet*> by_bit_;
 };
 
 struct Netlist {

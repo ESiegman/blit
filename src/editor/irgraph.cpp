@@ -15,6 +15,8 @@ namespace {
 constexpr u32 kNo = ~u32{0};
 
 using Edges = std::vector<std::vector<u32>>;
+using Item = FoldItem;
+using Way = FoldWay;
 
 // A graph's nodes from a root on, each before those first come to by it.
 void preorder(const Edges& to, u32 root, std::vector<bool>& seen, std::vector<u32>& out) {
@@ -70,26 +72,6 @@ std::vector<u32> tree_order(const std::vector<u32>& up, const Edges& down) {
     return order;
 }
 
-std::string counted(size_t n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
-
-// UTF-8 text no longer than `most` characters.
-std::string cut(std::string_view s, size_t most) {
-    size_t chars = 0;
-    for (size_t i = 0; i < s.size(); ++i)
-        if ((s[i] & 0xC0) != 0x80 && ++chars > most) return std::string(s.substr(0, i)) + "\xE2\x80\xA6";
-    return std::string(s);
-}
-
-// In a Mermaid label: what it would read as its own, by its number.
-std::string label_text(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '#' || c == '"' || c == '<' || c == '>' || c == '&' || c == '`' || c == ';' || c == '\\' || c == '|') out += "#" + std::to_string(static_cast<int>(c)) + ";";
-        else out += static_cast<u8>(c) < ' ' ? ' ' : c;
-    }
-    return out;
-}
-
 // "14-15, 18": lines in order, the first few of their runs.
 std::string runs(const std::set<u32>& lines) {
     std::string out;
@@ -112,155 +94,13 @@ std::vector<u32> line_starts(std::string_view text) {
 }
 u32 row_of(const std::vector<u32>& starts, u32 at) { return static_cast<u32>(std::ranges::upper_bound(starts, at) - starts.begin() - 1); }
 
-// What is drawn: its boxes, the ways between them, and the tree they are grouped by.
-struct Item {
-    std::string name, what;  // the two lines of its box
-    DiagramNode node;        // (what is said of it, and its lines)
-    enum : u8 { kPlain, kStart, kElsewhere } kind = kPlain;
-};
-struct Way {
-    u32 to = 0;
-    std::string when;
-    bool back = false;
-};
-struct Graph {
-    std::vector<Item> items;
-    std::vector<std::vector<Way>> ways;
-    std::vector<u32> up;
-    const char* direction = "TD";
-    const char* one = "block";
-    const char* many = "blocks";
-};
-
-Edges plain(const std::vector<std::vector<Way>>& ways) {
-    Edges to(ways.size());
-    for (size_t v = 0; v < ways.size(); ++v)
-        for (const Way& w : ways[v]) to[v].push_back(w.to);
-    return to;
-}
-
-// The graph on the page: one diagram, or its groups' and one of those.
-void draw(const Graph& g, u32 chosen, DiagramPage* page) {
-    const u32 n = static_cast<u32>(g.items.size());
-    std::vector<u32> rank(n);  // (each box's place in the tree)
-    {
-        const std::vector<u32> order = tree_order(g.up, children(g.up));
-        for (u32 k = 0; k < order.size(); ++k) rank[order[k]] = k;
-    }
-    // The boxes of each level: the first the graph's own, each after it the
-    // groups of the one before.
-    struct Level {
-        std::vector<std::vector<Way>> ways;
-        std::vector<u32> up, group;           // (group: each box's, on the level after)
-        std::vector<std::vector<u32>> holds;  // the graph's own in each
-        size_t groups = 1;
-    };
-    std::vector<Level> levels(1);
-    levels[0].ways = g.ways;
-    levels[0].up = g.up;
-    for (u32 v = 0; v < n; ++v) levels[0].holds.push_back({v});
-    while (levels.back().up.size() > kIrGraphMost) {
-        Level& l = levels.back();
-        l.group = ir_groups(l.up, kIrGraphMost);
-        l.groups = 1 + *std::ranges::max_element(l.group);
-        if (l.groups >= l.up.size()) break;
-        Level next;
-        next.ways.resize(l.groups), next.up.resize(l.groups), next.holds.resize(l.groups);
-        std::vector<bool> known(l.groups);
-        for (u32 v = 0; v < l.up.size(); ++v) {
-            const u32 in = l.group[v], over = l.group[l.up[v]];
-            if (over != in) next.up[in] = over, known[in] = true;
-            else if (!known[in]) next.up[in] = in;
-            next.holds[in].insert(next.holds[in].end(), l.holds[v].begin(), l.holds[v].end());
-            for (const Way& w : l.ways[v])
-                if (const u32 to = l.group[w.to]; to != in && !std::ranges::contains(next.ways[in], to, &Way::to)) next.ways[in].push_back({to, {}, false});
-        }
-        levels.push_back(std::move(next));
-    }
-    if (!levels.back().group.empty()) levels.back().group.clear(), levels.back().groups = 1;
-    // Each level's groups' diagrams, the last level's one first.
-    std::vector<size_t> first(levels.size());
-    size_t diagrams = 0;
-    for (size_t l = levels.size(); l-- > 0;) first[l] = std::exchange(diagrams, diagrams + levels[l].groups);
-    page->diagrams.resize(diagrams);
-    auto group_of = [&](size_t l, u32 v) { return levels[l].group.empty() ? 0 : levels[l].group[v]; };
-    // A group's box: the first in the tree of what it holds, and how many more.
-    auto lead = [&](size_t l, u32 v) { return *std::ranges::min_element(levels[l].holds[v], {}, [&](u32 k) { return rank[k]; }); };
-    auto group_name = [&](size_t l, u32 v) {
-        const size_t more = levels[l].holds[v].size() - 1;
-        return cut(g.items[lead(l, v)].name, 40) + (more ? " and " + std::to_string(more) + " more" : "");
-    };
-    for (size_t l = levels.size(); l-- > 0;) {
-        const Level& level = levels[l];
-        std::vector<std::string> source(level.groups, std::string("flowchart ") + g.direction + "\n    classDef away stroke-dasharray:4 3\n");
-        std::vector<std::vector<u32>> beside(level.groups);  // (the groups that stand on each one's diagram)
-        std::vector<size_t> left_out(level.groups);
-        for (u32 v = 0; v < level.up.size(); ++v) {
-            const u32 in = group_of(l, v);
-            const size_t on = first[l] + in;
-            if (l == 0) {
-                const Item& it = g.items[v];
-                const std::string words = label_text(cut(it.name, 60)) + (it.what.empty() ? "" : "<br>" + label_text(it.what));
-                source[in] += "    n" + std::to_string(v) + (it.kind == Item::kStart ? "([\"" : it.kind == Item::kElsewhere ? "(\"" : "[\"") + words + (it.kind == Item::kStart ? "\"])" : it.kind == Item::kElsewhere ? "\"):::away" : "\"]") + "\n";
-                DiagramNode d = it.node;
-                d.diagram = on, d.id = "n" + std::to_string(v);
-                if (v == chosen) page->chosen = static_cast<int>(page->nodes.size());
-                page->nodes.push_back(std::move(d));
-            } else {
-                const std::string name = group_name(l, v);
-                source[in] += "    n" + std::to_string(v) + "[[\"" + label_text(name) + "\"]]\n";
-                DiagramNode d;
-                d.diagram = on, d.id = "n" + std::to_string(v);
-                d.about = counted(level.holds[v].size(), g.one, g.many) + ": " + name;
-                d.into = static_cast<int>(first[l - 1] + v);
-                page->nodes.push_back(std::move(d));
-            }
-        }
-        // The ways: those to and from another group go to a box that stands for it.
-        std::set<std::pair<std::string, std::string>> drawn;
-        auto stands = [&](u32 on, u32 other) -> std::string {
-            std::vector<u32>& there = beside[on];
-            const std::string id = "s" + std::to_string(other);
-            if (std::ranges::contains(there, other)) return id;
-            if (there.size() >= kIrGraphMost) return ++left_out[on], std::string();
-            there.push_back(other);
-            const std::string name = group_name(l + 1, other);
-            source[on] += "    " + id + "([\"" + label_text(name) + "\"]):::away\n";
-            DiagramNode d;
-            d.diagram = first[l] + on, d.id = id;
-            d.about = "On another diagram: " + name;
-            d.into = static_cast<int>(first[l] + other);
-            page->nodes.push_back(std::move(d));
-            return id;
-        };
-        auto line = [&](u32 on, const std::string& from, const std::string& to, const Way& w) {
-            if (from.empty() || to.empty() || ((from[0] == 's' || to[0] == 's') && !drawn.emplace(std::to_string(on) + from, to).second)) return;
-            const std::string arrow = w.back ? "==>" : "-->";
-            source[on] += "    " + from + " " + arrow + (w.when.empty() ? " " : "|\"" + label_text(cut(w.when, 24)) + "\"| ") + to + "\n";
-        };
-        for (u32 v = 0; v < level.up.size(); ++v)
-            for (const Way& w : level.ways[v]) {
-                const u32 in = group_of(l, v), there = group_of(l, w.to);
-                const std::string from = "n" + std::to_string(v), to = "n" + std::to_string(w.to);
-                if (in == there) {
-                    line(in, from, to, w);
-                } else {
-                    line(in, from, stands(in, there), w);
-                    line(there, stands(there, in), to, {w.to, {}, w.back});
-                }
-            }
-        for (u32 k = 0; k < level.groups; ++k) {
-            DiagramPart& p = page->diagrams[first[l] + k];
-            p.source = std::move(source[k]);
-            if (l + 1 == levels.size()) {
-                p.name = "All " + counted(n, g.one, g.many);
-            } else {
-                p.name = group_name(l + 1, k);
-                p.up = static_cast<int>(first[l + 1] + group_of(l + 1, k));
-                if (left_out[k]) p.about = "More of its neighbours than are drawn.";
-            }
-        }
-    }
+// The graph on the page, its boxes in the order of their tree.
+void fold_draw_tree(FoldGraph& g, u32 chosen, DiagramPage* page) {
+    const std::vector<u32> order = tree_order(g.up, children(g.up));
+    g.rank.resize(order.size());
+    for (u32 k = 0; k < order.size(); ++k) g.rank[order[k]] = k;
+    page->diagrams.resize(1);
+    fold_draw(g, chosen, page, 0);
 }
 
 }  // namespace
@@ -409,7 +249,8 @@ std::vector<u32> ir_functions_of(const IrText& t, std::string_view text, const s
 
 DiagramPage ir_graph_page(IrGraphKind kind, const IrText& t, std::string_view text, u32 function, u64 at, const IrGraphPlace& place) {
     DiagramPage page;
-    Graph g;
+    FoldGraph g;
+    g.groups = [](const FoldLevel& l) { return ir_groups(l.up, kIrGraphMost); };
     const std::vector<u32> starts = line_starts(text);
     std::vector<u32> source_starts;
     if (!place.source_text.empty()) source_starts = line_starts(place.source_text);
@@ -438,7 +279,7 @@ DiagramPage ir_graph_page(IrGraphKind kind, const IrText& t, std::string_view te
         std::string_view l = std::string_view(place.source_text).substr(source_starts[line - 1]);
         l = l.substr(0, l.find_first_of("\r\n"));
         l.remove_prefix(std::min(l.find_first_not_of(" \t"), l.size()));
-        return l.empty() ? std::string() : std::to_string(line) + ": " + cut(l, 40);
+        return l.empty() ? std::string() : std::to_string(line) + ": " + fold_cut(l, 40);
     };
     constexpr const char* kDot = " \xC2\xB7 ";
     u32 chosen = kNo;
@@ -460,8 +301,8 @@ DiagramPage ir_graph_page(IrGraphKind kind, const IrText& t, std::string_view te
             it.name = ir_function_name(fn);
             if (names[it.name] > 1) it.name = full;
             const auto [of, first] = lines_of(fn.at, fn.end, &it.node);
-            it.what = fn.blocks.empty() ? std::string() : counted(fn.blocks.size(), "block", "blocks");
-            if (fn.indirect) it.what += (it.what.empty() ? "" : kDot) + counted(fn.indirect, "call", "calls") + " by pointer";
+            it.what = fn.blocks.empty() ? std::string() : fold_counted(fn.blocks.size(), "block", "blocks");
+            if (fn.indirect) it.what += (it.what.empty() ? "" : kDot) + fold_counted(fn.indirect, "call", "calls") + " by pointer";
             it.node.about = full + (it.what.empty() ? "" : kDot + it.what);
             g.items.push_back(std::move(it));
         }
@@ -473,7 +314,7 @@ DiagramPage ir_graph_page(IrGraphKind kind, const IrText& t, std::string_view te
                     to = e->second;
                     if (fresh) {
                         Item it;
-                        it.kind = Item::kElsewhere;
+                        it.open = "(\"", it.close = "\")", it.css = "away";
                         it.name = ir_function_name({.name = c.name, .blocks = {}, .calls = {}});
                         it.node.about = demangled(c.name) + kDot + "its code is not in this file";
                         if (c.def != kNo) {
@@ -486,26 +327,26 @@ DiagramPage ir_graph_page(IrGraphKind kind, const IrText& t, std::string_view te
                     }
                 }
                 const auto had = std::ranges::find(g.ways[f], to, &Way::to);
-                if (had == g.ways[f].end()) g.ways[f].push_back({to, {}, false}), times[f].push_back(1);
+                if (had == g.ways[f].end()) g.ways[f].push_back({to, {}}), times[f].push_back(1);
                 else ++times[f][static_cast<size_t>(had - g.ways[f].begin())];
             }
         for (u32 f = 0; f < own; ++f)
             for (size_t k = 0; k < g.ways[f].size(); ++k)
                 if (times[f][k] > 1) g.ways[f][k].when = std::to_string(times[f][k]) + " calls";
-        g.up = dominator_forest(plain(g.ways), kNo);
+        g.up = dominator_forest(fold_edges(g.ways), kNo);
         if (function < own) chosen = function;
         if (g.items.empty()) {
             page.diagrams.push_back({"", "", "No function has its code in this " + place.ir + ".", {}});
             return page;
         }
         page.heading = page.title;
-        draw(g, chosen, &page);
+        fold_draw_tree(g, chosen, &page);
         const size_t out = g.items.size() - own;
-        page.diagrams[0].about = counted(own, "function", "functions") + " with their code in this " + place.ir + (out ? ", and " + std::to_string(out) + " that they call from elsewhere (dashed)." : ".");
+        page.diagrams[0].about = fold_counted(own, "function", "functions") + " with their code in this " + place.ir + (out ? ", and " + std::to_string(out) + " that they call from elsewhere (dashed)." : ".");
     } else {
         const bool flow = kind == IrGraphKind::kFlow;
         const IrFunction& fn = t.functions[function];
-        page.title = (flow ? "Control flow: " : "Dominator tree: ") + cut(ir_function_name(fn), 60);
+        page.title = (flow ? "Control flow: " : "Dominator tree: ") + fold_cut(ir_function_name(fn), 60);
         page.heading = demangled(fn.name);
         if (fn.blocks.empty()) {
             page.diagrams.push_back({"", "", "No blocks are known in this function's " + place.ir + ".", {}});
@@ -547,14 +388,14 @@ DiagramPage ir_graph_page(IrGraphKind kind, const IrText& t, std::string_view te
             const IrBlock& block = fn.blocks[b];
             Item it;
             it.name = block.name;
-            if (b == 0) it.kind = Item::kStart;
+            if (b == 0) it.open = "([\"", it.close = "\"])";
             const auto [of, first] = lines_of(block.at, block.end, &it.node);
             const DiagramPlace& own = it.node.lines[0];
             it.what = said(first);
-            if (it.what.empty()) it.what = of.empty() ? counted(own.to - own.from + 1, "line", "lines") : (of.size() == 1 ? "line " : "lines ") + runs(of);
-            std::string& about = it.node.about = block.name + kDot + counted(own.to - own.from + 1, "line", "lines");
+            if (it.what.empty()) it.what = of.empty() ? fold_counted(own.to - own.from + 1, "line", "lines") : (of.size() == 1 ? "line " : "lines ") + runs(of);
+            std::string& about = it.node.about = block.name + kDot + fold_counted(own.to - own.from + 1, "line", "lines");
             if (!of.empty()) about += std::string(" of the source's ") + runs(of);
-            if (loop[b]) about += kDot + std::string("starts a loop of ") + counted(loop[b], "block", "blocks");
+            if (loop[b]) about += kDot + std::string("starts a loop of ") + fold_counted(loop[b], "block", "blocks");
             if (under[b] > 1 && !flow) about += kDot + std::string("dominates ") + std::to_string(under[b] - 1) + " more";
             if (b && from[b].empty()) about += kDot + std::string("no way to it is written");
             if (at >= block.at && at != ~u64{0}) chosen = b;
@@ -565,14 +406,14 @@ DiagramPage ir_graph_page(IrGraphKind kind, const IrText& t, std::string_view te
         g.ways.resize(n);
         for (u32 b = 0; b < n; ++b) {
             if (flow)
-                for (const IrWay& w : fn.blocks[b].ways) g.ways[b].push_back({w.to, w.when, dominates(w.to, b)});
+                for (const IrWay& w : fn.blocks[b].ways) g.ways[b].push_back({w.to, w.when, dominates(w.to, b) ? '=' : '-'});
             else
-                for (const u32 d : down[b]) g.ways[b].push_back({d, {}, false});
+                for (const u32 d : down[b]) g.ways[b].push_back({d, {}});
         }
         if (!flow) g.direction = "LR";
-        draw(g, chosen, &page);
+        fold_draw_tree(g, chosen, &page);
         std::string& about = page.diagrams[0].about;
-        about = counted(n, "block", "blocks") + " of " + place.ir + ". ";
+        about = fold_counted(n, "block", "blocks") + " of " + place.ir + ". ";
         if (!flow) about += "Every path to a block goes through each of those that lead to it here.";
         else if (loops) about += "A thick line goes back to where a loop starts.";
     }

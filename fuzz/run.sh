@@ -38,6 +38,7 @@ seed archive "$top"/tests/*/*.zip
 seed nest "$top"/tests/nest/*.* "$top"/tests/nest/packed/*
 seed markdown "$top"/README.md "$top"/docs/*.md "$top"/tests/markdown/*.md
 seed math
+seed notequery
 seed notelive "$top"/README.md "$top"/docs/*.md "$top"/tests/markdown/*.md
 seed xml "$top"/tests/*/*.svd "$top"/tests/*/*.xml "$top"/tests/*/*.slx
 seed wire

@@ -929,6 +929,11 @@ std::vector<Editor::Caret> Editor::all_carets(size_t* primary) const {
     return all;
 }
 
+std::pair<u64, u64> Editor::same_around(std::string_view before, std::string_view after) const {
+    if (cursor_ < before.size() || buf.text(cursor_ - before.size(), before.size() + after.size()) != std::string(before) + std::string(after)) return {cursor_, cursor_};
+    return {cursor_ - before.size(), cursor_ + after.size()};
+}
+
 // Carets that meet become one: two at one place, or two selections that
 // overlap (or touch, where one is no more than a caret), as their union,
 // the cursor at the end the later of them had it. The primary stays the
@@ -1128,6 +1133,19 @@ bool Editor::replace(u64 start, u64 end, std::string_view text) {
     if (end < start) std::swap(start, end);
     if (start == end && text.empty()) return move_to(start, false), true;
     return apply(start, end - start, text, end > start ? kOther : kTyping);
+}
+
+bool Editor::remote_cuts(u64 off, u64 remove_len) const {
+    u64 o = off;
+    for (size_t i = undo_.size(); i-- > 0;) {
+        const Edit& e = undo_[i];
+        if (o + remove_len <= e.off) continue;
+        if (o < e.off + e.cur_len) return true;
+        u64 stash = 0;
+        for (const Piece& p : e.stash) stash += p.len;
+        o = o - e.cur_len + stash;
+    }
+    return !redo_.empty();
 }
 
 void Editor::apply_remote(u64 off, u64 remove_len, std::string_view text) {

@@ -9,7 +9,6 @@
 // function it is turned on for, the module's own code with it (its
 // `if __name__ == "__main__":` part not), with a five-second limit.
 #include <chrono>
-#include <filesystem>
 #include <memory>
 #include <regex>
 #include <unistd.h>
@@ -181,12 +180,11 @@ public:
         const std::string dir = ask.path.substr(0, ask.path.rfind('/'));
         std::string python = python_.python_for(dir);
         if (python.empty()) python = "python3";
-        std::error_code ec;
-        const std::string tmp = std::filesystem::temp_directory_path(ec).string() + "/blit-proj-" + std::to_string(::getpid());
-        tasks_.job([ask = std::move(ask), done = std::move(done), dir, python, tmp](std::stop_token) -> std::function<void()> {
-            std::string err, out;
-            if (!fs_mkdirs(tmp, &err) || !fs_write(tmp + "/tracer.py", kTracer, &err) || !fs_write(tmp + "/source.py", ask.text, &err))
-                out = "{\"error\": {\"message\": " + json::quoted("cannot write in " + tmp + ": " + err) + "}}";
+        tasks_.job([ask = std::move(ask), done = std::move(done), dir, python](std::stop_token) -> std::function<void()> {
+            std::string err, out, tmp = private_tmp(&err);
+            if (!tmp.empty()) tmp += "/proj";
+            if (tmp.empty() || !fs_mkdirs(tmp, &err) || !fs_write(tmp + "/tracer.py", kTracer, &err) || !fs_write(tmp + "/source.py", ask.text, &err))
+                out = "{\"error\": {\"message\": " + json::quoted("cannot write the example's files: " + err) + "}}";
             else
                 fs_run(dir, python + " " + sh_word(tmp + "/tracer.py") + " " + sh_word(ask.path) + " " + sh_word(tmp + "/source.py") + " " + sh_word(ask.name) + " " + sh_word(ask.example), &out, 8000);
             return [done, v = values(out, static_cast<u32>(ask.line))] { done(v); };

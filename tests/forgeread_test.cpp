@@ -2,6 +2,7 @@
 // their line comments, runs, jobs and artefacts, issues; glab's merge
 // requests, pipelines and jobs; a runner's paths, a GitLab project's path
 // and a job's log tidied.
+#include <chrono>
 #include <cstdio>
 #include <string>
 
@@ -45,6 +46,20 @@ int main() {
     check("artefacts", got, "logs 2048 expired");
     check("a runner's path", ci_path_map("/home/runner/work/blit/blit/src/a.c:3: error", "/me/blit"), "/me/blit/src/a.c:3: error");
     check("not twice its name", ci_path_map("/home/runner/work/blit/other/a.c", "/me"), "/home/runner/work/blit/other/a.c");
+    check("each of a text's, whatever runner's, after one that is not", ci_path_map("/home/runner/work/a/b/x /home/runner/work/blit/blit/a.c /Users/runner/work/r/r/b.c\nD:/a/r/r/c.c /home/runner/work/blit/blit/d.c", "/me"),
+          "/home/runner/work/a/b/x /me/a.c /me/b.c\n/me/c.c /me/d.c");
+    check("a GitLab runner's", gitlab_path_map("/builds/g/p/a.c:1 /builds/g/other/b.c /builds/g/p/c.c", "g/p", "/me"), "/me/a.c:1 /builds/g/other/b.c /me/c.c");
+    {
+        // A report of many paths is read once, not once for each path (which
+        // would be 100,000 times 6 MB here).
+        std::string report, want;
+        for (int i = 0; i < 100'000; ++i) report += "SF:/home/runner/work/r/r/src/file.c\nDA:1,1\nDA:2,0\n", want += "SF:/me/src/file.c\nDA:1,1\nDA:2,0\n";
+        const auto from = std::chrono::steady_clock::now();
+        const bool same = ci_path_map(report, "/me") == want;
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from).count();
+        check("a report of many", same ? "as wanted" : "not", "as wanted");
+        check("in one pass", ms < 2000 ? "soon" : std::to_string(ms) + " ms", "soon");
+    }
     got.clear();
     for (const IssueRow& i : issues_read(R"([{"number":3,"title":"Crash","author":{"login":"bo"},"labels":[{"name":"bug"},{"name":"ui"}],"comments":[{},{}]}])"))
         got += std::to_string(i.number) + " " + i.title + " " + i.author + " " + i.labels + " " + std::to_string(i.comments);
@@ -64,6 +79,24 @@ int main() {
     check("jobs, oldest first", std::string(jok ? "" : "no ") + got, "1 build/build success 0|2 test/test failed 12 may|");
     check("a project's path", gitlab_project_path("git@gitlab.com:group/sub/p.git") + " " + gitlab_project_path("https://gitlab.example.org/g/p/"), "group/sub/p g/p");
     check("a job's log", gitlab_log_tidy("section_start:1700000000:build_script\r\x1b[0K\x1b[32;1m$ make\x1b[0;m\r\nok\n"), "$ make\nok\n");
+    check("a marker after text with no line's end, after a time and with options",
+          gitlab_log_tidy("done\x1b[0Ksection_end:1700000000:step_script\r\x1b[0K\n2026-01-02T03:04:05.123456Z 00O section_start:1700000001:a.b-c[collapsed=true]\r\x1b[0KHeader\n"),
+          "done\n2026-01-02T03:04:05.123456Z 00O Header\n");
+    const std::string words = "+    - echo -e \"\\e[0Ksection_start:`date +%s`:x\\r\\e[0KHi\"\nsection_end: the last\nsection_start:12:x\nsection_start:12:x[\nsection_start:12:x";
+    check("only words that look like one: kept, and what follows", gitlab_log_tidy(words), words);
+    check("with Windows's line ends", gitlab_log_tidy("section_start:12:x\r\nnext\r\n"), "section_start:12:x\nnext\n");
+    check("pages", json_pages("[1,{\"a\":\"]\\\"[\"}][] [ ]\n[[2],3]\n"), "[1,{\"a\":\"]\\\"[\"},[2],3]");
+    check("one page", json_pages("[]") + json_pages("[ 1 ]"), "[][1 ]");
+    check("no pages", json_pages("{\"message\":\"404\"}") + json_pages("") + json_pages("[1") + json_pages("[1]x"), "{\"message\":\"404\"}[1[1]x");
+    std::vector<GitLabNote> notes;
+    const bool nok = gitlab_notes_read(R"([{"notes":[{"system":true,"body":"added 1 commit","author":{"username":"bo"}}]},{"notes":[{"body":"Why?","author":{"username":"ada"},"position":{"new_path":"a.c","new_line":2}},{"body":"So.","author":{"username":"bo"},"position":{"old_path":"b.c","old_line":5}}]}][{"notes":[{"body":"Good.","author":{"username":"cy"}}]}])", &notes);
+    got.clear();
+    for (const GitLabNote& n : notes) got += (n.first ? "*" : "") + n.author + " " + n.body + " " + n.path + ":" + std::to_string(n.line) + "|";
+    check("a merge request's comments, of every page", std::string(nok ? "" : "no ") + got, "*ada Why? a.c:2|bo So. b.c:5|*cy Good. :0|");
+    check("not JSON", gitlab_notes_read("404", &notes) ? "yes" : "no", "no");
+    using enum CheckState;
+    check("checks: those over with nothing to say left out", checks_said({{"a", kPassed}, {"b", kSkipped}, {"c", kFailed}, {"d", kRunning}, {"e", kWaiting}, {"f", kPassed}}), " \u2713" "2 \u2717" "1 \u25CF" "2");
+    check("all skipped", checks_said({{"b", kSkipped}}), "");
     PrView pr;
     const bool pok = pr_view_read(R"({"number":7,"title":"Fix","body":"b","author":{"login":"ada"},"state":"OPEN","isDraft":false,"reviewDecision":"CHANGES_REQUESTED","headRefName":"fix","baseRefName":"main","additions":2,"deletions":1,"mergeable":"UNKNOWN",)"
                                   R"("files":[{"path":"a.c","additions":2,"deletions":1}],"comments":[{"author":{"login":"bo"},"body":"Hi","createdAt":"2026-01-02T03:04:05Z"}],)"

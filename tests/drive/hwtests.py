@@ -294,6 +294,11 @@ def test_nothing_while_not_armed(t, h):
     for what, code in asks:
         got = " ".join(b("lua:local hw = blit.hardware blit.async(function() local ok, why = pcall(function() %s end) print(ok, why) end);luawait" % code.replace(";", " ")))
         t.check(what + ": refused", ("false" in got, "hardware is not armed for scripts" in got), (True, True))
+    # (By a command of the shell's: a tool another program runs, a device written to.)
+    port = "/dev/ttyBLITNONE"  # (there is none: were it let through, the shell would only fail)
+    for command, what in (("echo hi > " + port, "echo > " + port), ("flock %s dfu-util --version" % t.path("lock"), "dfu-util"), ('echo "$(dfu-util --version)"', "dfu-util")):
+        got = " ".join(b("lua:print(pcall(os.execute, [[%s]]))" % command.replace(";", " ")))
+        t.check("os.execute, %s: refused" % what, ("hardware is not armed for scripts" in got, what in got), (True, True))
     # (What goes on for a while, or asks first, is refused as it begins.)
     for name, what in (
         ("Device images and updates…", "talk to a device"),

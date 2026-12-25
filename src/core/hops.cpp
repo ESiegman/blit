@@ -245,7 +245,7 @@ const std::string_view kHopHeld = "i=0; while [ $i -lt 25 ]; do for s in \"$BLIT
 // (Its $0 is blit-hop-stay: by that another knows that one runs. A minute
 // after the last agent has ended, so does it.)
 const std::string_view kHopStay =
-    "d=/tmp/blit-hop-stay-$(id -u); for f in $d.*; do if grep -qs blit-hop-stay \"/proc/${f##*.}/cmdline\"; then exit 0; fi; rm -f \"$f\"; done; : >$d.$$; "
+    "d=/tmp/blit-hop-stay-$(id -u); for f in $d.*; do if grep -qs blit-hop-stay \"/proc/${f##*.}/cmdline\"; then exit 0; fi; rm -f \"$f\"; done; (set -C; : >$d.$$); "
     "n=0; while [ $n -lt 12 ]; do n=$((n+1)); ls -l /proc/[0-9]*/exe 2>/dev/null | grep -q /blit-agent- && n=0; sleep 5; done; rm -f $d.$$";
 
 std::string hop_why(const HopKind&, std::string_view said) {

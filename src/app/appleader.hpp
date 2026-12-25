@@ -6,6 +6,7 @@
 // moment. A feature of its own, through the parts of AppCore it takes.
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <SDL3/SDL_events.h>
@@ -39,6 +40,9 @@ public:
         bool group = false;
     };
     static std::vector<CommandLeaf> command_tree();
+    // The groups the Notes window has not, by their first keys: building,
+    // debugging, profiling, boards (a command in another group too is there).
+    static constexpr std::string_view kNotInNotes = "rdhpWTC";
     // The menu is the Notes window's from now on: a key each at its top for
     // a new note, a link, today's note, finding and the tasks (said once,
     // before it is first asked for).

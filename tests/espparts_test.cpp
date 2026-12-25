@@ -105,6 +105,11 @@ int main() {
     std::string got;
     for (const NvsEntry& e : nvs.entries) got += (got.empty() ? "" : " | ") + e.ns + "." + e.key + " " + e.type + " " + e.value;
     check("the keys: a string, a number, a blob in two chunks (the erased one left out)", got, "wifi.ssid str lab-net | app.boots u32 42 | app.cal blob 0102030405");
+    // (Its index overwritten to name chunks past 255: what is there is shown, and the read ends.)
+    std::string worn = img;
+    worn[4096 + 64 + 4 * 32 + 24 + 4] = '\xFF', worn[4096 + 64 + 4 * 32 + 24 + 5] = 1;
+    for (const NvsEntry& e : nvs_read(worn).entries)
+        if (e.key == "cal") check("a blob's index past 255", e.value, "0405");
     check("the pages", std::to_string(nvs.pages) + " " + std::to_string(nvs.active) + " " + std::to_string(nvs.full) + " " + std::to_string(nvs.empty) + " " +
                            std::to_string(nvs.erased_entries), "3 1 1 1 1");
     check("not NVS", nvs_read(std::string(4096, '\x00')).problem, "no NVS pages in it (the wrong offset, or not an NVS partition)");

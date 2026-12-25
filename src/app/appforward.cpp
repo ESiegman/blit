@@ -75,6 +75,14 @@ void wake() {
     post_wake(Wake::kForward);
 }
 
+// A look that is no longer wanted: told to stop, and not waited for (its
+// machine may be slow to answer, or away). It holds what it uses.
+void let_go(std::jthread& t) {
+    if (!t.joinable()) return;
+    t.request_stop();
+    t.detach();
+}
+
 constexpr int kPortsEveryS = 5;  // (the project's machine's listening ports looked at that often)
 
 std::string trimmed(std::string t) {
@@ -98,6 +106,7 @@ void ForwardFeature::forward_pick() {
     if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
     ForwardUi& u = *forwardui_;
     u.host = remote ? host : std::string();
+    let_go(u.lister);
     {
         std::lock_guard lock(u.mu);
         u.listening.clear();
@@ -105,12 +114,13 @@ void ForwardFeature::forward_pick() {
     }
     if (remote) {  // (the ports listening there, looked for meanwhile)
         auto ui = forwardui_;
-        u.lister = std::jthread([ui, root](std::stop_token) {
+        u.lister = std::jthread([ui, root](std::stop_token stop) {
             std::string out;
-            fs_run(root, std::string(kListeningCommand), &out, 15000);
+            fs_run(root, std::string(kListeningCommand), &out, 15000, stop);
             std::vector<ListeningPort> found = listening_ports(out);
             {
                 std::lock_guard lock(ui->mu);
+                if (stop.stop_requested()) return;  // (another has been asked since)
                 ui->listening = std::move(found);
                 ui->listed = true;
             }
@@ -347,7 +357,12 @@ void ForwardFeature::ports_watch() {
     if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
     ForwardUi& u = *forwardui_;
     if (u.watch_root == root && u.watcher.joinable()) return;
-    u.watcher = {};  // (the last one stopped)
+    let_go(u.watcher);
+    {
+        std::lock_guard lock(u.mu);
+        u.there.clear();  // (the last one's)
+        u.there_new = false;
+    }
     u.watch_root = root, u.watch_host = host;
     u.looked = false;
     u.known.clear();
@@ -363,13 +378,14 @@ void ForwardFeature::ports_watch() {
             bool up = false;
             for (const std::shared_ptr<Remote>& r : Remote::all()) up |= r->host() == host && r->state() == Remote::kReady;
             std::string out;
-            const bool ran = up && fs_run(root, std::string(kListeningCommand), &out, 15000);
+            const bool ran = up && fs_run(root, std::string(kListeningCommand), &out, 15000, stop);
             if (ran) {
                 std::vector<ListeningPort> found = listening_ports(out);
                 const std::shared_ptr<ForwardUi> ui = weak.lock();
                 if (!ui) return;
                 {
                     std::lock_guard lock(ui->mu);
+                    if (stop.stop_requested()) return;  // (it watches another machine now)
                     ui->there = std::move(found);
                     ui->there_new = true;
                 }

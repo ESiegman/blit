@@ -12,6 +12,7 @@
 #include <cstring>
 #include <unordered_set>
 
+#include "mapguard.hpp"
 #include "protocol.hpp"
 #include "regex.hpp"
 
@@ -42,35 +43,41 @@ bool cell_int(std::string_view s) {
     return ec == std::errc{} && end == s.data() + s.size() && !s.empty();
 }
 
+// Quotes, everywhere in this file: one opens only as the first character of
+// a field (elsewhere, 3.5" say, it is text), and in a quoted field "" is a
+// quote and a single one ends the quoting.
+
+// Past the quote that ends a quoted text which goes on at i (npos: it does
+// not end in s), its text put in *f if there is one.
+size_t quote_end(std::string_view s, size_t i, std::string* f) {
+    for (;;) {
+        const size_t q = s.find('"', i);
+        if (f) f->append(s.substr(i, q == std::string_view::npos ? q : q - i));
+        if (q == std::string_view::npos) return q;
+        i = q + 1;
+        if (i >= s.size() || s[i] != '"') return i;
+        if (f) f->push_back('"');
+        ++i;
+    }
+}
+
+// The field that starts at i: the place of the separator after it (npos:
+// it is the line's last), its text, unquoted, put in *f if there is one.
+size_t field_end(std::string_view line, char sep, size_t i, std::string* f) {
+    if (i < line.size() && line[i] == '"') i = std::min(quote_end(line, i + 1, f), line.size());
+    // (up to the separator: a field's text, or what follows a closing quote)
+    const size_t s = line.find(sep, i);
+    if (f) f->append(line.substr(i, s == std::string_view::npos ? s : s - i));
+    return s;
+}
+
 // The fields of one line, unquoted, into out (as many as it has: a
 // separator last has an empty field after it).
 void split(std::string_view line, char sep, std::vector<std::string>& out) {
     out.clear();
-    size_t i = 0;
-    for (;;) {
+    for (size_t i = 0;;) {
         std::string f;
-        if (i < line.size() && line[i] == '"') {
-            ++i;
-            for (;;) {
-                const size_t q = line.find('"', i);
-                if (q == std::string_view::npos) {
-                    f.append(line.substr(i));
-                    i = line.size();
-                    break;
-                }
-                f.append(line.substr(i, q - i));
-                i = q + 1;
-                if (i < line.size() && line[i] == '"') {
-                    f.push_back('"');
-                    ++i;
-                    continue;
-                }
-                break;
-            }
-        }
-        // (up to the separator: a field's text, or what follows a closing quote)
-        const size_t s = line.find(sep, std::min(i, line.size()));
-        f.append(line.substr(std::min(i, line.size()), s == std::string_view::npos ? std::string_view::npos : s - i));
+        const size_t s = field_end(line, sep, i, &f);
         out.push_back(std::move(f));
         if (s == std::string_view::npos) return;
         i = s + 1;
@@ -80,34 +87,28 @@ void split(std::string_view line, char sep, std::vector<std::string>& out) {
 // Field c of a line, unquoted ("" past its last).
 std::string field(std::string_view line, char sep, u32 c) {
     size_t i = 0;
-    for (u32 k = 0;; ++k) {
-        // Where this field ends: the separator after it, outside quotes.
-        size_t end = i;
-        bool quoted = false;
-        while (end < line.size() && (quoted || line[end] != sep)) {
-            if (line[end] == '"') quoted = !quoted;
-            ++end;
-        }
-        if (k == c) {
-            std::vector<std::string> one;
-            split(line.substr(i, end - i), sep, one);
-            return one.empty() ? std::string() : std::move(one.front());
-        }
-        if (end >= line.size()) return {};
-        i = end + 1;
+    for (u32 k = 0; k < c; ++k) {
+        const size_t s = field_end(line, sep, i, nullptr);
+        if (s == std::string_view::npos) return {};
+        i = s + 1;
     }
+    std::string f;
+    field_end(line, sep, i, &f);
+    return f;
 }
 
 char sniff(std::string_view head) {
     const char cands[] = {',', '\t', ';', '|'};
     size_t counts[4] = {};
-    bool quoted = false;
-    for (const char ch : head) {
-        if (ch == '"') quoted = !quoted;
-        if (quoted) continue;
-        if (ch == '\n') break;
+    bool starts = true;  // (a field may start here, whichever of them separates)
+    for (size_t i = 0; i < head.size() && head[i] != '\n'; ++i) {
+        if (head[i] == '"' && starts) {
+            i = quote_end(head, i + 1, nullptr);
+            if (i >= head.size() || head[i] == '\n') break;
+        }
+        starts = false;
         for (int k = 0; k < 4; ++k)
-            if (ch == cands[k]) ++counts[k];
+            if (head[i] == cands[k]) ++counts[k], starts = true;
     }
     int best = 0;
     for (int k = 1; k < 4; ++k)
@@ -143,22 +144,29 @@ std::string TableSource::cell(u64 r, u32 c) const {
     return c < cells.size() ? cells[c] : std::string();
 }
 
-TableStats TableSource::stats_there(u32 col) const {
+TableStats TableSource::stats_there(u32 col, const std::stop_token&) const {
     TableStats s;
     s.col = col;
     return s;
 }
 
 CsvSource::~CsvSource() {
-    if (mapped_ && map_) ::munmap(const_cast<char*>(map_), size_);
+    if (!mapped_ || !map_) return;
+    unguard_mapping(map_);
+    ::munmap(const_cast<char*>(map_), size_);
 }
 
 std::unique_ptr<CsvSource> CsvSource::open_file(const std::string& path, std::stop_token stop, const std::function<void(u64, u64)>& progress, std::string* why) {
-    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);  // (never waiting for a named pipe's other end: it is refused below)
     if (fd < 0) return *why = std::strerror(errno), nullptr;
     struct stat st{};
     if (::fstat(fd, &st) != 0) {
         *why = std::strerror(errno);
+        ::close(fd);
+        return nullptr;
+    }
+    if (!S_ISREG(st.st_mode)) {
+        *why = "it is not a file";
         ::close(fd);
         return nullptr;
     }
@@ -171,6 +179,7 @@ std::unique_ptr<CsvSource> CsvSource::open_file(const std::string& path, std::st
             ::close(fd);
             return nullptr;
         }
+        guard_mapping(m, s->size_);  // (another program may cut the file short while its rows are read)
         ::madvise(m, s->size_, MADV_SEQUENTIAL);
         s->map_ = static_cast<const char*>(m);
         s->mapped_ = true;
@@ -196,8 +205,7 @@ bool CsvSource::index(std::string_view name, std::stop_token stop, const std::fu
     size_t at = n >= 3 && std::memcmp(d, "\xEF\xBB\xBF", 3) == 0 ? 3 : 0;  // (a byte order mark before the header)
     sep_ = ends_with_nocase(name, ".tsv") ? '\t' : sniff(std::string_view(d + at, std::min<size_t>(n - at, 64 * 1024)));
 
-    // The rows' starts: a line break ends one where the quotes before it in
-    // the row are even (a quoted field's line break does not).
+    // The rows' starts: a line break ends one but in a quoted field.
     std::vector<u64> starts;
     starts.reserve(n / 64 + 16);
     bool quoted = false;
@@ -207,7 +215,14 @@ bool CsvSource::index(std::string_view name, std::stop_token stop, const std::fu
     while (at < n) {
         const char* nl = static_cast<const char*>(std::memchr(d + at, '\n', n - at));
         const size_t end = nl ? static_cast<size_t>(nl - d) : n;
-        for (const char* q = d + at; (q = static_cast<const char*>(std::memchr(q, '"', static_cast<size_t>(d + end - q)))); ++q) quoted = !quoted;
+        for (size_t q = at; q < end; ++q) {
+            const char* const found = static_cast<const char*>(std::memchr(d + q, '"', end - q));
+            if (!found) break;
+            q = static_cast<size_t>(found - d);
+            if (!quoted) quoted = q == row_at || d[q - 1] == sep_;
+            else if (q + 1 < end && d[q + 1] == '"') ++q;
+            else quoted = false;
+        }
         at = end + 1;
         if (!quoted && end < n) {
             row_at = at;

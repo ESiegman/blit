@@ -1,8 +1,10 @@
 // Model check: random edits applied to both blit::Buffer and a std::string,
 // with contents, line index and structure compared along the way.
 #include <fcntl.h>
+#include <regex.h>
 #include <dirent.h>
 #include <sys/socket.h>
+#include <poll.h>
 #include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/utsname.h>
@@ -26,6 +28,7 @@
 #include <functional>
 #include <mutex>
 #include <random>
+#include <sstream>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -532,6 +535,67 @@ void notebook_test() {
     std::string fresh_script;
     check(notebook_read(notebook_write("", "# %%\n1 + 1\n"), &fresh, &fresh_script) && fresh_script == "# %%\n1 + 1\n", "notebook: a new one");
     check(!notebook_read("{\"x\": 1}", &fresh, &fresh_script), "notebook: JSON that is not one");
+    // A cell's own lines that read as a cell's start, and numbers as they were written.
+    const std::string marks = R"NB({
+ "cells": [
+  {
+   "cell_type": "code",
+   "execution_count": 1,
+   "id": "a1",
+   "metadata": {
+    "scale": 1.0
+   },
+   "outputs": [
+    {
+     "data": {
+      "application/json": [
+       1.0,
+       12345678901234567890,
+       1E5,
+       -0.10,
+       2
+      ]
+     },
+     "metadata": {},
+     "output_type": "display_data"
+    }
+   ],
+   "source": [
+    "s = \"\"\"\n",
+    "# %% not a cell\n",
+    "#%%\n",
+    "# \\%% nor this\n",
+    "# \\ %%\n",
+    "\"\"\""
+   ]
+  },
+  {
+   "cell_type": "markdown",
+   "id": "b2",
+   "metadata": {},
+   "source": [
+    "%% a comment\n",
+    "\\%% another\n",
+    "%%"
+   ]
+  }
+ ],
+ "metadata": {},
+ "nbformat": 4,
+ "nbformat_minor": 5
+}
+)NB";
+    std::vector<NotebookCell> marked;
+    std::string marked_script;
+    check(notebook_read(marks, &marked, &marked_script) && marked_script == "# %%\ns = \"\"\"\n# \\%% not a cell\n#\\%%\n# \\\\%% nor this\n# \\ %%\n\"\"\"\n\n"
+                                                                             "# %% [markdown]\n# \\%% a comment\n# \\\\%% another\n# \\%%\n",
+          "notebook: a cell's own line that reads as a cell's start, marked in the script");
+    const std::vector<NotebookCell> unmarked = notebook_cells(marked_script);
+    check(unmarked.size() == 2 && unmarked[0].source == marked[0].source && unmarked[1].source == marked[1].source, "notebook: such lines come back as they were");
+    check(notebook_write(marks, marked_script) == marks, "notebook: saved as it was, its numbers (1.0, a long integer) as they were written");
+    const std::string changed = notebook_write(marks, "# %%\nx\n\n" + marked_script);
+    check(changed.find("\"scale\": 1.0") != std::string::npos && changed.find("12345678901234567890") != std::string::npos && changed.find("\"# %% not a cell\\n\"") != std::string::npos,
+          "notebook: and so with a cell put in before it");
 
     // The model: each code cell's outputs as the file has them, and its count.
     check(cells[1].count == 3 && cells[2].count == 4 && cells[0].count == -1 && !cells[0].outputs && cells[1].outputs &&
@@ -1734,6 +1798,10 @@ void config_test() {
               Syntax::language_for("x.md", "(define_insn \"x\"") == "gccmd" && Syntax::language_for("gcc/config/README.md", "# Ports") == "markdown" &&
               Syntax::language_for("notes.md", "(a note)") == "markdown",
           "compiler definition files, and GCC's .md told from Markdown's");
+    check(Syntax::language_for("bank.qnt", "") == "quint" && Syntax::language_for("Bank.tla", "") == "tlaplus" && Syntax::language_for("bank.als", "") == "alloy" &&
+              Syntax::language_for("Bank.cfg", "SPECIFICATION Spec") == "tlaplus" && Syntax::language_for("Bank.cfg", "\\* What is checked") == "tlaplus" &&
+              Syntax::language_for("openocd.cfg", "source [find target/stm32f4x.cfg]") != "tlaplus",
+          "formal specifications, and TLC's .cfg told from others");
     check(Syntax::language_for("app.ts", "") == "typescript" && Syntax::language_for("app.d.mts", "") == "typescript" && Syntax::language_for("App.tsx", "") == "tsx" &&
               Syntax::language_for("a.cjs", "") == "javascript" && Syntax::language_for("App.jsx", "") == "javascript" && Syntax::language_for("s", "#!/usr/bin/env node") == "javascript" &&
               Syntax::language_for("s", "#!/usr/bin/env ts-node") == "typescript",
@@ -5649,6 +5717,21 @@ void profile_test() {
         std::string err;
         check(!blit::parse_perf_script("", "", &p, &err) && !err.empty(), "perf: nothing recorded is an error");
         check(!blit::parse_xctrace("<trace-query-result></trace-query-result>", "", &p, &err), "xctrace: nothing recorded is an error");
+        // Asked to stop, each reader stops: it gives no profile.
+        std::stop_source stop;
+        stop.request_stop();
+        auto stopped = [&](const char* what, auto&& read) {
+            blit::Profile q;
+            std::string why;
+            check(!read(&q, &why) && why == "Stopped" && q.samples == 0, std::string(what) + ": stopped (" + why + ")");
+        };
+        stopped("perf", [&](blit::Profile* q, std::string* why) { return blit::parse_perf_script(slurp("perf-script.txt"), "", q, why, 1, nullptr, stop.get_token()); });
+        stopped("xctrace", [&](blit::Profile* q, std::string* why) { return blit::parse_xctrace(slurp("xctrace-time-profile.xml"), "", q, why, nullptr, stop.get_token()); });
+        stopped("allocations", [&](blit::Profile* q, std::string* why) {
+            blit::Profile held;
+            return blit::parse_alloc("blit-alloc 1\nrate 1\ns 16 16 1 1000\ntotal 16 1\n", {}, q, &held, why, stop.get_token());
+        });
+        check(blit::perf_waits_as_samples(slurp("perf-waits.txt"), stop.get_token()).empty(), "perf's waits: stopped");
     }
     if (failures) std::exit(1);
 #endif
@@ -5883,6 +5966,29 @@ void remote_test() {
             if (!(up = r->wait_ready(500) && r->read(work + "/a.txt", 1 << 20, &got) == 0)) std::this_thread::sleep_for(std::chrono::milliseconds(250));
         check(up, ("remote: made again once it answers (" + r->error() + ")").c_str());
         Remote::set_wanted({});
+    }
+    {
+        // Let go of while the link is down, with a program its agent goes on
+        // keeping: whoever reads it here is told that it has ended (quitting
+        // waited for that, for ever).
+        const std::string agent = r->agent_path(), down = top + "/down";
+        RemoteProc cat;
+        cat.keep = true;
+        check(r->spawn({"cat"}, work, {}, &cat, &err), "remote: a program kept there");
+        if (FILE* f = std::fopen(down.c_str(), "w")) std::fputs("Connection timed out\n", f), std::fclose(f);
+        setenv("BLIT_FAKE_DOWN", down.c_str(), 1);
+        const std::string name = agent.empty() ? "" : agent.substr(0, agent.size() - 1) + "[" + agent.back() + "]";
+        check(!agent.empty() && std::system(("pkill -KILL -f '" + name + " --attach'").c_str()) == 0, "remote: the link cut");
+        for (int k = 0; k < 300 && r->state() != Remote::kFailed; ++k) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        pollfd kept{cat.out, POLLIN, 0};
+        char said_byte[1];
+        check(::poll(&kept, 1, 0) == 0, "remote: the link down, its program waits");
+        Remote::close_all();
+        check(::poll(&kept, 1, 10'000) == 1 && ::read(cat.out, said_byte, 1) == 0, "remote: closed then, its program has ended for whoever reads it");
+        ::close(cat.in), ::close(cat.out);
+        if (cat.err >= 0) ::close(cat.err);
+        unsetenv("BLIT_FAKE_DOWN");
+        [[maybe_unused]] const int gone = std::system(("pkill -KILL -f '" + name + "'").c_str());
     }
     // A host that cannot be reached: ssh's own reason.
     Remote::close_all();
@@ -6828,6 +6934,10 @@ void vim_test() {
         {"|a b a b", ":s/a/X/<CR>:s/b/~~/g<CR>", "|X XX a XX"},
         {"|one two", ":s/\\w\\+/\\u&/g<CR>", "|One Two"},
         {"|one two", ":s/one/\\U&x\\Ey/<CR>", "|ONEXy two"},
+        {"|one two", ":s/one/\\Ucaf\xC3\xA9/<CR>", "|CAF\xC3\x89 two"},  // (letters outside ASCII, whole)
+        {"|one two", ":s/one/\\u\xC3\xA9t\xC3\xA9 \\l\xC3\x89T/<CR>", "|\xC3\x89t\xC3\xA9 \xC3\xA9T two"},
+        {"|one two", ":s/one/\\L\\\xC3\x89\xE2\x82\xAC/<CR>", "|\xC3\xA9\xE2\x82\xAC two"},
+        {"|a\xE9z b", ":s/a.z/\\U&/<CR>", "|A\xE9Z b"},  // (a byte that is no UTF-8 stays)
         {"|a,b", ":s/,/\\r/<CR>", "|a\nb"},
         {"|a\nb\nc", ":%s/\\n\\(b\\)/+\\1/<CR>", "|a+b\nc"},
         {"|A a", ":s/a/x/gi<CR>", "|x x"},
@@ -7118,6 +7228,10 @@ void vim_test() {
         {"|b\nB\na\nA", ":sort i<CR>", "|a\nA\nb\nB"},
         {"|x10\nx9\nx-2\nnone", ":sort n<CR>", "|none\nx-2\nx9\nx10"},
         {"|b\na\nb\na", ":sort u<CR>", "|a\nb"},
+        {"|x 2\nnone\ny 1\nother\nz 1\ny 1", ":sort nu<CR>", "|none\nother\ny 1\nz 1\ny 1\nx 2"},  // (u: lines the same all through)
+        {"|a 1\na 1\nb 1", ":sort nu<CR>", "|a 1\nb 1"},
+        {"|a 3\nb 3\nb 3\nc 2", R"(:sort u /\a /<CR>)", "|c 2\na 3\nb 3"},
+        {"|b\nB\na\nA", ":sort iu<CR>", "|a\nb"},
         {"|0x1f\n0xa\n3", ":sort x<CR>", "|3\n0xa\n0x1f"},
         {"|a 3\nb 1\nc 2", R"(:sort /\a /<CR>)", "|b 1\nc 2\na 3"},
         {"|a3 x\nb1 y\nc2 z", R"(:sort /\d/ r<CR>)", "|b1 y\nc2 z\na3 x"},
@@ -8078,6 +8192,55 @@ void vim_test() {
     auto check = [](bool ok, const char* what) {
         if (!ok) fail(what, 0, 0);
     };
+    // Another document comes to the front: text marked to be exchanged and
+    // carets placed stay with their own, while its text is as it was.
+    {
+        Editor a, b;
+        a.insert("one two\nthree\n");
+        b.insert("left right\n");
+        Vim vim;
+        auto front = [&](Editor& ed, u64 id) {
+            vim.buffer_id = id;
+            vim.resume(ed);
+            ed.watch = &vim;
+        };
+        auto away = [&](Editor& ed) {
+            vim.suspend(ed);
+            ed.watch = nullptr;
+        };
+        auto text = [](const Editor& ed) { return ed.buf.text(0, ed.buf.size()); };
+        auto keys = [&](Editor& ed, const char* k) {  // (each key's carets put in after it, as the application does)
+            vim.keys(ed, k);
+            vim.apply_carets(ed, vim.take_caret_ops());
+        };
+        a.move_to(0, false);
+        b.move_to(0, false);
+        front(a, 1);
+        keys(a, "cxiwQ");
+        away(a);
+        front(b, 2);
+        keys(b, "w");
+        check(!b.multi(), "a caret placed in another document (Q) is not this one's");
+        keys(b, "cxiw");
+        check(text(b) == "left right\n", "text marked in another document (cx) is not exchanged with this one's");
+        away(b);
+        front(a, 1);
+        keys(a, "w");
+        check(a.multi(), "the caret placed is there still, back in its document");
+        keys(a, "<Esc>cxiw");
+        check(text(a) == "two one\nthree\n", "and so is the text marked");
+        away(a);
+        front(b, 2);
+        keys(b, "0cxiw");
+        check(text(b) == "right left\n", "each document's own");
+        keys(b, "0cxiw");
+        away(b);
+        b.replace(0, 5, "");
+        front(b, 2);
+        keys(b, "wcxiw");
+        check(text(b) == " left\n", "text changed meanwhile: nothing marked any more");
+        away(b);
+    }
     // Modes, messages, and what is asked of the application.
     {
         Editor ed;
@@ -8543,6 +8706,12 @@ void git_test(int seeds) {
         const std::string added = "a\nb\nnew\nc\nd\n", split = "A\nb\nne\nw\nc\nd\n";
         check(apply(added, changed_line_edits(base, added, split)) == "a\nb\nne\nw\nc\nd\n", "changed lines: a run of another length taken whole where it touches them");
         check(apply("a\nb", changed_line_edits("a\n", "a\nb", "a\nB")) == "a\nB", "changed lines: a last line without its newline");
+        // Of a whole file formatted, the lines selected.
+        const std::string whole = "a\nb\nc\nd\n";
+        check(apply(whole, line_edits_within(whole, upper, 1, 2)) == "a\nBB\nC\nd\n", "lines selected: only theirs taken");
+        check(line_edits_within(whole, "a\nb\nc\nD\n", 1, 2).empty(), "lines selected: nothing of the others taken");
+        check(apply(whole, line_edits_within(whole, "a\nb1\nb2\nc\nd1\nd2\n", 0, 1)) == "a\nb1\nb2\nc\nd\n", "lines selected: one split in two, and one after them not");
+        check(line_edits_within("a\nb\nc\n", "x\n", 1, 1).empty(), "lines selected: a change that reaches past them is not taken");
     }
     // Archives read as folders: a zip and a tar made here, listed and taken
     // out; then cut short and with bytes changed, which they must survive.
@@ -9021,18 +9190,56 @@ void git_test(int seeds) {
         const std::vector<Git::Result> got = git_wait(git, Git::kStatus);
         check(!got.empty() && got.back().ok && !got.back().status.repo, "git: a folder that is in no repository");
     }
+    // An action waiting its turn as another repository is opened belongs to
+    // the first: it is not run in the second.
+    {
+        const std::string one = dir + "-one", two = dir + "-two";
+        for (const std::string& r : {one, two})
+            check(std::system(("rm -rf '" + r + "' && mkdir -p '" + r + "' && cd '" + r + "' && git init -q -b main . && git config user.name T && git config user.email t@example.invalid && "
+                               "git config commit.gpgsign false && echo x > a.txt && git add a.txt && git commit -q -m First").c_str()) == 0,
+                  "two repositories for the git test");
+        Git git;
+        git.open(one + "/");
+        git_wait(git, Git::kStatus);
+        git.run({"commit", "-q", "--allow-empty", "-m", "Second"}, "Commit");
+        git_wait(git, Git::kStatus);
+        git.open(two + "/");
+        git.run({"tag", "meant-for-one"}, "Tag");
+        const std::vector<Git::Result> got = git_wait(git, Git::kAction);
+        const auto tag = std::ranges::find(got, Git::kAction, &Git::Result::kind);  // (a status may have come with it)
+        check(tag != got.end() && !tag->ok && tag->elsewhere, "git: an action asked of a repository no longer open is not run, and says so");
+        auto tags = [&](const std::string& r) { return git_ran(r, {"tag"}, {}).out; };
+        check(tags(two).empty(), "git: nor in the one opened since");
+        git_wait(git, Git::kStatus);
+        git.run({"tag", "meant-for-two"}, "Tag");
+        git_wait(git, Git::kAction);
+        check(tags(two) == "meant-for-two\n" && tags(one).empty(), "git: once that one is known, its own are");
+        std::system(("rm -rf '" + one + "' '" + two + "'").c_str());
+    }
+    check(git_pathspec("src/a.c") == "src/a.c" && git_pathspec("a[1].txt") == ":(literal)a[1].txt" && git_pathspec(":x") == ":(literal):x", "git: a path that git would read as a pattern, as itself");
+    {
+        const std::string was = "a\nb\nc\nd\n", now = "new\na\nB\nc\nd\n";
+        const std::vector<GitHunk> c = diff_lines(line_hashes(was), line_hashes(now));
+        check(line_now(c, 0) == 1 && line_now(c, 1) == -1 && line_now(c, 2) == 3 && line_now(c, 3) == 4, "git: where a line is now, and a changed one is not");
+    }
     // A folder not trusted (trust.hpp) whose own .git/config and hooks name
     // programs, as a tarball's .git can: none of them runs (git.hpp's guard),
     // and the user's own settings stay. Trusted, they do.
     {
         using namespace std::string_literals;
-        const std::vector<std::string> w = git_guard_words(
+        const std::vector<std::string> w = git_guard_words(git_guard_settings(
             "global\0credential.helper\nstore\0local\0credential.helper\n!evil\0local\0core.sshcommand\nevil\0local\0diff.x.textconv\nevil\0"
-            "global\0core.pager\nless\0local\0core.pager\nevil\0local\0user.name\nTester\0worktree\0filter.x.process\nevil\0command\0core.editor\nmine\0"s);
+            "global\0core.pager\nless\0local\0core.pager\nevil\0local\0user.name\nTester\0worktree\0filter.x.process\nevil\0command\0core.editor\nmine\0"s));
         const std::vector<std::string> want = {"-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "protocol.ext.allow=never",
                                                "-c", "credential.helper=", "-c", "credential.helper=store", "-c", "core.sshcommand=ssh",
                                                "-c", "diff.x.textconv=", "-c", "core.pager=less", "-c", "filter.x.process="};
         check(w == want, "git guard: the folder's own settings that run programs set back, the user's own kept");
+        // (A key with a '=' in it, as a URL's may have, whole.)
+        std::vector<std::string> env;
+        const std::vector<std::string> eq = git_guard_words(git_guard_settings("local\0credential.https://x.example/?a=b.helper\n!evil\0"s), &env);
+        bool whole = false, cut = false;
+        for (const std::string& a : eq) whole |= a.starts_with("--config-env=credential.https://x.example/?a=b.helper="), cut |= a.starts_with("credential.https://x.example/?a=");
+        check(whole && !cut && env.size() == 1 && env[0].ends_with("="), "git guard: a setting whose name has a '=' set back too");
         const std::string tdir = dir + "-untrusted", marker = tdir + "-ran";
         std::system(("rm -rf '" + tdir + "' '" + marker + "' '" + marker + ".hook' && mkdir -p '" + tdir + "'").c_str());
         auto tsh = [&](const std::string& cmd) { return std::system(("cd '" + tdir + "' && " + cmd + " >/dev/null 2>&1").c_str()) == 0; };
@@ -9063,10 +9270,35 @@ void git_test(int seeds) {
             check(guard.starts_with("export GIT_CONFIG_COUNT=") && guard.find("'core.fsmonitor'") != std::string::npos, "git: the guard as a shell's words");
             tsh(guard + "git status --porcelain && sh -c 'git diff HEAD'");
             check(!ran(marker), "git: a shell's git in an untrusted repository runs no fsmonitor");
+            // (A script's: git itself, by the folder its -C names; another program, by its environment.)
+            check(git_folder({"git", "-c", "a.b=c", "-C", "x", "-C", "y", "status"}, "/p") == "/p/x/y" && git_folder({"git", "-C", "/q", "status"}, "/p") == "/q" && git_folder({"git", "status", "-C", "x"}, "/p") == "/p",
+                  "git: the folder a command works in");
+            std::vector<std::string> argv = {"git", "-C", tdir, "status"}, vars;
+            git_guard_program(&argv, &vars, "/");
+            check(argv.size() > 4 && argv[1] == "-c" && argv.back() == "status" && vars.empty(), "git: a script's git guarded by its words");
+            argv = {"sh", "-c", "git status"}, vars = {"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=Me"};
+            git_guard_program(&argv, &vars, tdir);
+            check(argv.size() == 3 && std::ranges::find(vars, std::string("GIT_CONFIG_VALUE_0=Me")) != vars.end() && std::ranges::find(vars, std::string("GIT_CONFIG_KEY_1=core.fsmonitor")) != vars.end() &&
+                      std::ranges::count_if(vars, [](const std::string& v) { return v.starts_with("GIT_CONFIG_COUNT="); }) == 1,
+                  "git: a script's program guarded by its environment, its own settings kept");
             held = false;
+            argv = {"git", "-C", tdir, "status"}, vars.clear();
+            git_guard_program(&argv, &vars, "/");
+            check(argv.size() == 4 && vars.empty(), "git: trusted, a script's git as it was given");
             git.refresh();
             git_wait(git, Git::kStatus);
             check(ran(marker), "git: trusted, its fsmonitor runs");
+        }
+        {
+            // (And git itself takes it so: the folder's helper is not asked.)
+            held = true;
+            const std::string own = tdir + "-helper";
+            tsh("git config 'credential.https://x.example/?a=b.helper' \"!touch '" + own + "'; true\"");
+            git_ran(tdir, {"credential", "fill"}, "url=https://x.example/?a=b\n\n");
+            check(!ran(own), "git: an untrusted repository's helper for an address with a '=' not run");
+            const GitRan set = git_ran(tdir, {"config", "--get-all", "credential.https://x.example/?a=b.helper"}, {});
+            check(set.code == 0 && set.out.ends_with("\n\n"), "git: its setting is set back, last");
+            std::system(("rm -f '" + own + "'").c_str());
         }
         git_trust_check(nullptr);
         std::system(("rm -rf '" + tdir + "' '" + marker + "' '" + marker + ".hook'").c_str());
@@ -9480,6 +9712,22 @@ void editor_parts_test() {
     check(struct_parse("struct packed { u8 a; u32 b; }", &sl, &why) && sl.fields[1].offset == 1 && sl.size == 5, "struct: packed");
     check(!struct_parse("struct { widget w; }", &sl, &why), "struct: a type not known");
     check(struct_find("int x;\ntypedef struct { int a; } thing_t;\nstruct other { int b; };\n", "other") == "struct other { int b; };", "struct: found by name");
+    {  // (the pattern grep looks through another machine's files with: a line of each text it is found in, none of one that only uses it)
+        const auto matches = [](const std::string& lines, const char* name) {
+            regex_t re;
+            if (::regcomp(&re, struct_find_regex(name).c_str(), REG_EXTENDED | REG_NOSUB) != 0) return false;
+            bool any = false;
+            std::istringstream in(lines);
+            for (std::string l; std::getline(in, l);) any = any || ::regexec(&re, l.c_str(), 0, nullptr, 0) == 0;
+            ::regfree(&re);
+            return any;
+        };
+        for (const char* has : {"struct hdr { int b; };\n", "struct hdr {\n    int b;\n};\n", "struct hdr\n{\n    int b;\n};\n", "struct\n  hdr {\n    int b;\n};\n", "typedef struct {\n    int b;\n} hdr;\n",
+                                "typedef struct {\n    int b;\n}\nhdr;\n", "typedef struct { int b; }\nhdr\n;\n"})
+            check(!struct_find(has, "hdr").empty() && matches(has, "hdr"), "struct: the pattern of a text that has it");
+        check(!matches("struct hdr* next;\nvoid f(struct hdr h);\nstruct hdr2 {\n};\nmy_struct_hdr {\n", "hdr"), "struct: not of one that uses it");
+        check(!matches("struct abc {\n", "a.c") && matches("struct a.c {\n", "a.c"), "struct: a name's own characters");
+    }
     check(struct_parse("struct { u16 a; } big", &sl, &why) && sl.big_endian && struct_value(sl.fields[0], reinterpret_cast<const u8*>("\x01\x02"), true).find("258") != std::string::npos,
           "struct: big-endian values");
 

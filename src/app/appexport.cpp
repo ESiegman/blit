@@ -18,6 +18,9 @@
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "noteembed.hpp"
+#include "notefiles.hpp"
+#include "notequeryrun.hpp"
+#include "noteoutput.hpp"
 #include "noteresult.hpp"
 #include "noteresultread.hpp"
 #include "picturelink.hpp"
@@ -144,9 +147,15 @@ void ExportFeature::write(const std::shared_ptr<Work>& w) {
         if (!w->note.empty()) {
             NoteLookup at = note_lookup(w->notes);
             at.links = false;  // (nothing on a page opens a note)
-            at.result = [&](const std::string& block, i64) { return note_result_markdown(note_result_get(block, note_result_home_of(w->notes.folders, w->note), true, stop), -1); };
+            at.result = [&](const std::string& block, i64) {
+                if (block.starts_with(kNoteQueryFence))
+                    return note_query_page({block.substr(std::string_view(kNoteQueryFence).size()), w->note, std::make_shared<const std::map<std::string, std::string>>(w->notes.open), note_today()}, w->notes.folders, cache_dir(), false);
+                return note_result_markdown(note_result_get(block, note_result_home_of(w->notes.folders, w->note), true, stop), -1);
+            };
             NoteShown shown = note_shown(w->text, w->note, at);
             text = std::move(shown.text), made.wrong = std::move(shown.wrong);
+        } else {
+            text = note_outputs_marked(text);
         }
         std::string stamp;
         if (text.contains('@'))

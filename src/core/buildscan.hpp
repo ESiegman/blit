@@ -127,6 +127,9 @@ private:
     void test_end();
     bool rust_line(std::string_view text);        // buildrust.cpp: Rust's test programs, a panic's place
     void rust_panic_end();
+    bool hdlgen_line(std::string_view text);      // buildhdlgen.cpp: Veryl's errors and tests, SpinalHDL's, sbt's and mill's
+    void hdlgen_flush();
+    void hdlgen_end();
     bool suite_line(std::string_view text);       // buildsuites.cpp: compilers' test suites, lit's and DejaGnu's results
     void rust_result(std::string_view name, u8 result, std::string_view message, std::string_view path = {}, u32 line = 0, double seconds = 0);
     bool cmake_line(std::string_view text);
@@ -244,6 +247,19 @@ private:
     std::string rust_program_, rust_test_, rust_path_, rust_message_;
     u32 rust_line_ = 0, rust_col_ = 0, rust_lines_ = 0;
     bool rust_panic_ = false;
+    // buildhdlgen.cpp:
+    // An error being read with the diagram under it (its path as written),
+    // the source line the diagram is at; the name said of it before; a
+    // place whose message is on the next line; and the last line that is no
+    // stack's frame, and whether a frame of the design's own came after it.
+    enum : u8 { kGenNone, kGenDiagram } gen_ = kGenNone;
+    bool gen_framed_ = false;
+    BuildProblem gen_problem_;
+    BuildNote gen_place_;
+    u8 gen_place_severity_ = 0;
+    std::string gen_code_, gen_said_;
+    u64 gen_code_at_ = 0, gen_place_at_ = 0;
+    u32 gen_line_ = 0;
     // buildvalidation.cpp:
     // A validation message being read (its lines go on to its end), what it
     // is so far (its path as written; none: no place), whether it is one to

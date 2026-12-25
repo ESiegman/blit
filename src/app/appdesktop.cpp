@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <climits>
@@ -625,7 +626,7 @@ bool App::confirm(const std::string& what, const char* yes, const char* no, bool
     box.buttons = buttons;
     int hit = 0;
 #if BLIT_DEV
-    if (!win_) return asked_ = what, asked_default_ = careful ? no : yes, true;  // scripted runs have nobody to ask (the tests read what was asked, and what Return would do)
+    if (!win_) return asked_ = what, asked_default_ = careful ? no : yes, !answer_no_;  // scripted runs have nobody to ask (the tests read what was asked, and what Return would do)
 #endif
     SDL_ShowMessageBox(&box, &hit);
     return hit == 1;
@@ -759,7 +760,7 @@ bool reread_lines(Editor& ed, std::string_view now) {
 // outlive another program's change (a formatter's, git checkout's, an
 // agent's), and the language server and the syntax hear of the lines that
 // changed, as they would of typing.
-void App::reread(Pane& p, Doc& d, const std::string* bytes) {
+void App::reread(Pane& p, Doc& d, const std::string* bytes, bool raw) {
     constexpr u64 kInPlaceMost = 8u << 20;
     d.hist_disk = false;  // (another program's text: kept in the local history before a save here takes its place)
     if (!d.nb && !d.mlx && d.encoding == 0 && !d.binary && !d.loading && d.ed.buf.size() <= kInPlaceMost && (bytes || !is_remote(d.ed.path))) {
@@ -797,7 +798,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     bool read = true;
     if (bytes) d.ed.open_bytes(d.ed.path, *bytes);
     else read = d.ed.open(d.ed.path.c_str(), &err);
-    if (read && !bytes && !d.nb && !d.mlx) d.encoding = 0, encodings().detect(d);  // (its encoding, as its bytes are now)
+    if (read && (!bytes || raw) && !d.nb && !d.mlx) d.encoding = 0, encodings().detect(d);  // (its encoding, as its bytes are now)
     if (read && d.nb && !NotebookFeature::script(d)) notebooks().load(d);  // (a notebook: the script of its cells again)
     if (read && d.mlx) matlab().mlx_load(d);  // (a live script: its text again)
     if (read) text_note(d);  // (large or not, as it is now)
@@ -836,6 +837,37 @@ void App::open_url(const std::string& url) {
     const char* e = std::getenv("BLIT_NO_OPEN");
     if (win_ && !(e && *e && std::strcmp(e, "0") != 0)) SDL_OpenURL(url.c_str());
     else std::fprintf(stderr, "blit: opens %s\n", url.c_str());
+}
+
+// A scheme other than the web's and mail's is asked about first, the whole
+// address shown: a link in what others wrote (another machine's output, a
+// PDF, a file cat'ed) can hide one that starts an app (smb:, vscode:,
+// x-apple.systempreferences:) behind harmless text.
+void App::open_link_outside(const std::string& url) {
+    std::string scheme = url.substr(0, url.find(':'));
+    for (char& c : scheme) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (scheme == "http" || scheme == "https" || scheme == "mailto") return open_url(url);
+    // (In rows of its own, as many as it takes: the box's first line has room for the start of one.)
+    constexpr size_t kRow = 60, kRows = 8;
+    std::vector<std::string> rows;
+    size_t at = 0;
+    while (at < url.size() && rows.size() < kRows) {
+        size_t end = std::min(at + kRow, url.size());
+        while (end < url.size() && end > at + 1 && (static_cast<unsigned char>(url[end]) & 0xC0) == 0x80) --end;
+        std::string& row = rows.emplace_back(url.substr(at, end - at));
+        for (char& c : row)
+            if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
+        at = end;
+    }
+    if (at < url.size()) rows.push_back("\xE2\x80\xA6 and " + std::to_string(url.size() - at) + " bytes more");
+    const int heads = static_cast<int>(rows.size());
+    rows.insert(rows.end(), {"Open it", "Cancel"});
+    std::vector<bool> is_head(rows.size(), false);
+    std::fill_n(is_head.begin(), heads, true);
+    find_choose_item("Not a web page: open it?", std::move(rows), [this, url, heads](int i) {
+        if (i == heads) open_url(url);
+    });
+    find_headings(std::move(is_head));
 }
 
 // ---------------------------------------------------------------- drawing

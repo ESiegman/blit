@@ -439,6 +439,7 @@ bool BoardActionsFeature::table_key(const SDL_KeyboardEvent& k) {
             const Board& bb = u.config.board;
             std::string word = typed;
             while (!word.empty() && word.back() == ' ') word.pop_back();
+            if (word.empty()) return status_.notify("Nothing written: no value for " + r.name, 1);
             if (word.find_first_of(" \t;&|`$'\"\\") != std::string::npos) return status_.notify("A value is one word: " + typed, 1);
             std::string effect, cmd, shown;
             const std::string pre = board_prelude(bb);

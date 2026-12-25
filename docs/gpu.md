@@ -1,6 +1,6 @@
 # GPUs: GPU code from every vendor, ROCm and Triton
 
-Each kernel's GPU code beside its source, AMD's, NVIDIA's, Metal's and SPIR-V, with the registers and memory it takes. For HIP and ROCm: occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, memory access checks with Omniprobe. NVIDIA's Nsight Systems and Nsight Compute reports and a cluster's OTF2 traces open too. CUDA programs are debugged with cuda-gdb and checked with compute-sanitizer. Omniprobe, and races between the CPU and the GPU found.
+Each kernel's GPU code beside its source, AMD's, NVIDIA's, Metal's and SPIR-V, with the registers and memory it takes. For HIP and ROCm: occupancy, the project's GPUs, traces across processes and ranks, rocprof-compute's analysis, memory access checks with Omniprobe. NVIDIA's Nsight Systems and Nsight Compute reports and a cluster's OTF2 traces open too. CUDA programs are debugged with cuda-gdb and checked with compute-sanitizer. Omniprobe, and races between the CPU and the GPU found. CUDA, HIP and SYCL graphs and a frame's command buffers as diagrams, and what the GPUs sent each other over which link.
 
 **Out of the box**, with ROCm installed: clangd reads host and device
 code, a HIP project builds from the Build tab, F5 debugs with rocgdb, and
@@ -253,6 +253,42 @@ blit.gpu.insns.s_sleep = "The spin-wait in our queue's back-off."
   shown, its stalls.
 - **]s** and **[s** the next and the previous hottest instruction, by PC
   samples.
+- **]w** and **[w** the next and the previous thing found in the kernels
+  ([below](#deadlocks-spills-and-threads-that-part)), said in full.
+
+### Deadlocks, spills and threads that part
+
+blit reads the code in an ISA tab (AMD's, and NVIDIA's SASS and PTX) and
+follows which registers differ between a kernel's threads. It marks three
+things there and after the source's lines, while the tab is open:
+
+- **A barrier that some threads never reach**, so that the others wait for
+  ever: one inside an `if` that depends on `threadIdx`, in a loop that some
+  threads leave earlier, or in a function that only some of them call. A
+  barrier that threads can end before, and two halves of a block that each
+  wait at a barrier of their own, are marked in words of their own.
+- **A line that needs more registers than the kernel has**, so that values
+  are kept in memory and read back: how many are wanted there and how many
+  there are, and at which lines the values were made. A mark is on those
+  lines too. (PTX has registers without end, so spills are in SASS only.)
+- **Where a warp's threads part** (AMD: a wave's lanes), in a quieter
+  colour: what the condition depends on, and how many instructions the warp
+  then takes one after the other. This is often as it should be, so it is
+  no warning after the line.
+
+"Check the file's GPU kernels (divergence, barriers, spills)" (`\dgX`)
+opens the tab if there is none and lists all of them in the Problems tab,
+the lines they depend on as notes under each. The list is made again each
+time you save the file. With the ISA tab of a program in front, it checks
+the program's kernels.
+
+A branch that all threads of a block take alike (on an argument, or on
+`blockIdx`) is not marked. What a value read from memory depends on is
+judged by its address alone, so two threads that read different places
+count as different even where your data makes them equal. AMD code
+compiled with `-O0` keeps its variables in memory, where they cannot be
+followed: blit says which kernels it did not check. Code of SPIR-V and
+Metal is not the GPU's own yet and is not checked.
 
 ### PC samples beside the instructions
 
@@ -417,6 +453,40 @@ how many.
 The same reports are problems wherever a task or a run configuration prints
 them, as one that runs `compute-sanitizer` by itself.
 
+### A memory access worked out
+
+**Work out a GPU memory access…** (`\dgB`) says what an array access costs
+with nothing run and no GPU needed. With the cursor on one (`tile[col][row]`),
+it reads the array's type and memory from its declaration and follows the
+names in its index to where they are set, in CUDA, HIP, OpenCL, SYCL, GLSL,
+HLSL and Metal. What it found is shown to be changed before it is worked out:
+
+```
+nvidia shared float[x * 32 + y] block=32,32 read
+```
+
+- the GPU: `nvidia`, `cdna3` (MI100 to MI300), `cdna4` (MI350), `rdna`,
+  `intel`, or an architecture (`gfx942`);
+- `shared` (LDS, SLM, threadgroup memory) or `global`;
+- the type (or its bytes) and the index, where `x`, `y` and `z` are the
+  thread's place in its block, and `dx`, `dy`, `dz` the block's size;
+- `block=` the block's size, `read`, `write`, `atomic` or `swap` (a compare
+  and swap), `base=` the array's first byte, and a value for each other name
+  (`N=1024`). A name the code does not set is left as `N=?` to fill in.
+
+For shared memory it gives the bank conflicts of each warp (wavefront,
+sub-group): the passes more than the least, as NVIDIA's Nsight Compute, AMD's
+`SQ_LDS_BANK_CONFLICT` and Omniprobe count them. For global memory it gives
+the cache lines and sectors touched and how many would do. Then the stride,
+how many lanes want each bank, the changes that would cost less, each worked
+out the same way (a row one element longer, padding, x and y turned round), and
+what other strides cost on that GPU.
+
+The model gives the counts measured on an MI210, an MI350X and NVIDIA's GPUs
+for the patterns published. For RDNA and Intel only the banks are published;
+how they serve accesses over 4 bytes is assumed, and the page says so, as it does for
+atomics, which are known for AMD's CDNA alone.
+
 ### Memory accesses (Omniprobe)
 
 "Check the GPU kernels' memory
@@ -520,8 +590,10 @@ find the first kernel whose result changes
 `\dg` in the command menu has these: `R` ROCm, `a` the architectures,
 `p` clangd's view, `g` the GPUs, and `o` the occupancy calculator, `s`
 the architectures' figures, `i` a program's code, `n` its other form,
-`c` and `k` the ISA compared, `H` hipify
-shown first, `F` a [graphics capture](#graphics-captures), `L` the porting lint, `e` memory errors and races, `M` Omniprobe's memory accesses (`O`
+`B` a memory access worked out, `c` and `k` the ISA compared, `X` its
+deadlocks, spills and divergence, `H` hipify shown first, `F` a
+[graphics capture](#graphics-captures), `L` the porting lint, `e` memory
+errors and races, `M` Omniprobe's memory accesses (`O`
 opens a report), `C` races between the CPU and the GPU (`W` with a
 checker you choose, `V` those found, `E` a report opened), `S` a sweep, `l` a value in each lane.
 
@@ -542,27 +614,160 @@ multi-GPU job run as `mpirun -np 8 rocprofv3 --kernel-trace
 - **RCCL collectives**, first: a lane for each process with its RCCL
   calls (`ncclAllReduce`, `ncclAllGather`...), so a rank that comes late
   to a collective, or spends longer in it, stands out against the
-  others. The link traffic between GPUs is not in rocprofv3's CSV, and is
-  not shown.
+  others. What the GPUs copied to each other is [a track for each
+  pair](#what-the-gpus-sent-each-other).
 - **Each process**: its threads' HIP, RCCL and marker calls, its GPUs'
   queues with their kernels (a kernel's VGPRs, SGPRs, LDS, scratch,
   work-group and grid in its fields), its copies, and a counter lane for
   each GPU's memory in use (MiB) over time, from its allocations and
   frees.
 
-**Show the trace's GPU memory** (`\pM`) opens what the allocations came
-to in the Docs tab: for each process, its allocations and frees, each
-GPU's peak in use and what was left at exit, and what was never freed,
-largest first, with its address, size, GPU and the call that allocated it
-(`hipMalloc`, `hipMallocManaged`..., by its correlation id). (Read from
-CSV files written to rocprofv3's documented columns, not from a real
-multi-GPU run.)
+What those allocations and copies came to is worked out from any trace that
+has them: [GPU memory over a trace](#gpu-memory-over-a-trace).
 
 A trace tab's time cursor can be shared with the other tabs that show
 time (waves, other traces, a board's serial and RTT logs): **Align this
 tab's time with the shared cursor** or **Link this tab's time cursor (on
 or off)**, as [One time cursor across
 tabs](embedded.md#one-time-cursor-across-tabs) says.
+
+### GPU memory over a trace
+
+Three commands say the same of a trace whoever wrote it. They need its
+allocations and copies recorded:
+
+| Trace | Allocations | Copies |
+|---|---|---|
+| rocprofv3, as CSV files or a rocpd database | `--memory-allocation-trace` | `--memory-copy-trace` |
+| Nsight Systems | `--cuda-memory-usage=true` | `--trace=cuda` |
+| PyTorch's profiler, on either | `profile_memory=True` | always there |
+
+With `--hip-trace` (or `--trace=cuda,nvtx`) too, each is named by the call
+that made it, and by the marked ranges (ROCTx, NVTX) around that call.
+
+**Show the trace's GPU memory** (`\pM`) plots each GPU's memory in use, with
+where the most was, and under it the holes: memory freed between two
+blocks still held, all of them together and the largest one. The lines above
+say what was never freed and what keeps growing. `t` opens the details
+in a tab: the peaks, who keeps growing (a call in `step 3` and in `step 4`
+is one place), and each block that was never freed, largest first, with its
+address, size and the call that allocated it. `]` and `[` go to the next GPU's
+memory and back, where there are several.
+
+An allocator that keeps its memory can fill a hole only with something
+smaller, so holes that add up while the largest stays small are memory it
+cannot use. PyTorch's traces show that of its own allocator. What `hipFree`
+or `cudaFree` gives back to the driver is not lost that way.
+
+**Show the GPU's memory at the trace's cursor as a map** (`\pG`) draws the
+blocks and holes by address, as [the live heap
+map](debug-and-profile.md#a-live-heap-map) does, with its keys: each block in the
+colour of who allocated it, what keeps growing in red. It follows the
+trace's cursor, so with the two side by side it changes as you move. `,` and
+`.` move the cursor to the change before and after, `m` to where the most
+was in use, and `p` shows the next GPU's memory (or the host's).
+
+**Show the trace's copies that could overlap with work** (`\pV`) lists the
+copies between the GPU and the host that ran while no kernel did, by the
+call that asked for them, with what could be saved at most. A GPU copies
+with engines of its own, in both directions, while it computes: the next
+step's data can come over while this step runs. The first row opens
+all of them as a page, with why each ran alone (the call waits for the copy,
+the host's memory is not pinned, the kernels are behind it in its stream,
+nothing was launched until it was over) and what to do about it. Any other
+row goes to the longest of its copies in the trace. A copy to the GPU is held
+against the kernels before it and one from it against those after, so
+the figure is the most there is to save: whether they use the same data, only
+the program knows.
+
+## What the GPUs sent each other
+
+A trace of a program on several GPUs has a group **GPU links**: a track for
+each pair and direction that copied anything, named with the link that joins
+the two (`0 → 1 · NVLink ×12`), and under it the GB/s over time,
+all copies under way at once added up. A copy's fields say its size, its
+speed and how much of the link that is. `f` on the call that started a copy
+goes to it there too. (Speeds are in 10⁹ bytes a second, as the links' makers count
+them; sizes in units of 1,024.)
+
+**Show what the trace's GPUs sent each other** (`\pD`) draws the whole of
+it, or of the range chosen in the trace (`v`): the GPUs, the link between
+each two, and what went each way over it, how fast while a copy was under
+way and what share of the link that took (red from 80%). Enter on a link
+goes to its largest copy in the trace. `t` opens the numbers as a table:
+sizes, copies, busy time, mean and peak.
+
+These traces have it:
+
+| | Copies between GPUs | The links' own counters |
+|---|---|---|
+| Nsight Systems | yes, and unified memory's page migrations | NVLink, with `--gpu-metrics-devices=all` |
+| rocprofv3's rocpd database (`--output-format rocpd`) | yes | no |
+| rocprof-sys's rocpd database | yes | XGMI, as GB/s |
+| rocprofv3's CSV | when, but not how large | no |
+
+A collective library's kernels (NCCL's, RCCL's) write to the other GPU
+themselves, with no copy: that shows in the counters alone.
+
+**Which link** joins two GPUs, and what it carries, is taken from the first
+of these that says it:
+
+1. The trace: a rocpd database lists each GPU's XGMI and PCIe links.
+2. `gpu-links.HOST.txt` or `gpu-links.txt` beside the trace: what NVIDIA's
+   or AMD's tool printed on the machine it ran on.
+3. The tools themselves, where blit has the trace on the machine it ran on.
+
+For a trace looked at somewhere else, save the links once:
+
+```bash
+# NVIDIA
+(nvidia-smi topo -m; nvidia-smi nvlink -s;
+ nvidia-smi --query-gpu=index,pci.bus_id,pcie.link.gen.max,pcie.link.width.max --format=csv,noheader) > gpu-links.txt
+# AMD
+amd-smi topology --json > gpu-links.txt
+```
+
+Where none says it, the copies are shown without their link, and the page
+says so. The readers were written to the tools' documented output and
+their source, not tried on a machine with several GPUs.
+
+## GPU graphs and command buffers
+
+Work that a program hands a GPU as a whole, a graph or command buffers, as a
+diagram: what must wait for what, and what may run at the same time.
+
+- **CUDA, HIP and SYCL graphs**: the `.dot` file each prints.
+- **A frame's command buffers**: a RenderDoc capture's, Vulkan's (`.rdc`)
+  and Direct3D 12's (`.zip.xml`).
+
+**Show a GPU graph or a frame's commands as a diagram…** (`\dgj`) draws the
+`.dot` file or the capture in front, or asks for one. In a capture's tabs
+`g` does it. A `.dot` of any of the three is drawn this way by **the
+preview** too, and again as the file changes. To print one:
+
+```cpp
+cudaGraphDebugDotPrint(graph, "graph.dot", cudaGraphDebugDotFlagsVerbose);  // CUDA
+hipGraphDebugDotPrint(graph, "graph.dot", hipGraphDebugDotFlagsVerbose);    // HIP
+graph.print_graph("graph.dot", true);  // SYCL's command_graph, before finalize()
+```
+
+All are drawn the same way: a box for each kernel, copy, fill, draw, wait
+and host function, its shape its kind, with its size (a kernel's grid, a
+copy's bytes); a frame around each queue and command buffer. The thick
+arrows are the longest chain: no GPU runs the graph in fewer steps. A dotted
+arrow says what the others already say. Under the name are how many of each
+there are, and the most that are equally far from the start, about how many can
+run at once. Enter goes into a graph that is a node of another, else to the
+node's line in the file, or to the event in the Capture tab; Backspace goes
+back out. A graph of more than thirty nodes is drawn as groups to go
+into.
+
+A frame's arrows are what the program said: pipeline barriers, events,
+semaphores, fences, waits for a queue to be idle, and a render pass's own
+dependencies. Two passes with no arrow between them may run
+at the same time or in either order, whatever the order they were recorded in.
+OpenGL and Direct3D 11 have no command buffers (the driver keeps the order),
+and blit says so.
 
 ## Nsight Systems traces
 
@@ -578,7 +783,8 @@ tabs](embedded.md#one-time-cursor-across-tabs) says.
   domains and categories.
 - **The GPUs**: each stream's kernels (with their grid, work-group and
   memory), copies with their sizes and directions, fills, and page
-  faults, and the memory in use over time.
+  faults, and the memory in use over time
+  ([more of it](#gpu-memory-over-a-trace)).
 - **CPU samples**, each thread's, and the GPU, SoC and network card
   metrics nsys sampled, as counters.
 
@@ -661,6 +867,7 @@ In both:
 | `m`, `f` | the picture's next level, its next layer or face |
 | `s` | the shader on the line: its GLSL, the source kept in its SPIR-V, else SPIR-V Tools' disassembly (`spirv-dis`), else its bytes |
 | `a` | the AMD profile taken with the capture ([below](#amds-gpu-profiles-rgp)) |
+| `g` | the frame's command buffers [as a diagram](#gpu-graphs-and-command-buffers) |
 | `yy` | copy the line's value |
 
 What a capture has depends on its API:

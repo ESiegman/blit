@@ -1,0 +1,15 @@
+notes: tag:paper
+where: (rating >= 4 or not read) and due < today+7d
+sort: rating down, name
+show: rating, authors, due
+limit: 10
+===
+---
+tags: [paper, "a b"]
+rating: 4
+authors:
+  - Lamport
+  - "[[Someone]]"
+due: 2026-12-20  # soon
+---
+# Paxos

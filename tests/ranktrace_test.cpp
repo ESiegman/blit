@@ -421,7 +421,7 @@ void nsys_ranks(const std::string& dir) {
           "Nsight Systems 2026.5.2, halo on 2 machines, Test GPU, 2 ranks, clocks 2");
     check("counts", std::to_string(about.api) + " " + std::to_string(about.dispatches) + " " + std::to_string(about.copies) + " " + std::to_string(about.markers) + " " + std::to_string(about.samples) + " " + std::to_string(about.messages) + " " + std::to_string(about.collectives), "19 2 2 4 4 3 1");
     const std::string all = tree(x), r0 = "Rank 0 \xC2\xB7 halo 4000 \xC2\xB7 node0", gpu = "/GPU 0 \xC2\xB7 Test GPU";
-    for (const std::string& t : std::initializer_list<std::string>{"|" + r0 + "/Main thread 4000|", "|" + r0 + "/NVTX \xC2\xB7 Main thread 4000|", "|" + r0 + "/cuda-worker 4001|", "|" + r0 + "/CPU samples \xC2\xB7 Main thread 4000|", "|" + r0 + gpu + "|", "|GPU 0 \xC2\xB7 Test GPU/Stream 7|", "|GPU 0 \xC2\xB7 Test GPU/Host to device|", "|GPU 0 \xC2\xB7 Test GPU/Device memory in use (bytes)|", "|node0/GPU 0 metrics \xC2\xB7 Test GPU|", "|GPU 0 metrics \xC2\xB7 Test GPU/GPU Active [Throughput %]|"})
+    for (const std::string& t : std::initializer_list<std::string>{"|" + r0 + "/Main thread 4000|", "|" + r0 + "/NVTX \xC2\xB7 Main thread 4000|", "|" + r0 + "/cuda-worker 4001|", "|" + r0 + "/CPU samples \xC2\xB7 Main thread 4000|", "|" + r0 + gpu + "|", "|GPU 0 \xC2\xB7 Test GPU/Stream 7|", "|GPU 0 \xC2\xB7 Test GPU/Host to device|", "|GPU 0 \xC2\xB7 Test GPU/GPU 0 memory in use (MiB)|", "|node0/GPU 0 metrics \xC2\xB7 Test GPU|", "|GPU 0 metrics \xC2\xB7 Test GPU/GPU Active [Throughput %]|"})
         check("a track " + t, ("|" + all).find(t) != std::string::npos);
     check("the wall clock's times", about.wall_clock && x.start() == static_cast<u64>(kEpoch));
     // The same moment of the run on both ranks, whose nsys started 3 ms apart.
@@ -442,8 +442,8 @@ void nsys_ranks(const std::string& dir) {
     check("a receive from any rank joined to none", said(x, span(x, "Rank 0 ", "MPI_Recv")) + joined(x, span(x, "Rank 0 ", "MPI_Recv")), "4500+100 MPI \xC2\xB7 from any rank \xC2\xB7 0 B \xC2\xB7 tag 9");
     check("a collective", joined(x, span(x, "Rank 1 ", "MPI_Allreduce")), "Rank 0 MPI_Allreduce; ");
     for (u32 t = 0; t < x.tracks().size(); ++t)
-        if (x.tracks()[t].name == "Device memory in use (bytes)") {
-            check("memory in use: allocations less frees", x.samples(t).size() == 2 && x.samples(t)[1].second == 3072);
+        if (x.tracks()[t].name == "GPU 0 memory in use (MiB)") {
+            check("memory in use: allocations less frees", x.samples(t).size() == 2 && x.samples(t)[1].second * 1048576 == 3072);
             break;
         }
 

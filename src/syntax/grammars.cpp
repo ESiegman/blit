@@ -78,6 +78,9 @@ const std::vector<GrammarSource>& builtin_grammars() {
          .queries = "jpt13653903/tree-sitter-vhdl@9227191efb27264fd10544936126a26cb21522da:queries/Neovim"},  // v2.1.0
         // (No release yet: the commit is main's latest when this was written, 2026-11-09.)
         {.name = "tcl", .repo = "tree-sitter-grammars/tree-sitter-tcl", .rev = "90e87ed495a04fd0bf18db4be12b7033cd7402f6", .display = "Tcl"},
+        // The languages that write Verilog: Veryl's own, and Scala for SpinalHDL.
+        {.name = "veryl", .repo = "veryl-lang/tree-sitter-veryl", .rev = "f38156e6fa97e7386cdfbcbcc537dc970a13c3ce", .display = "Veryl"},  // (no release: its main at 2026-12-24)
+        {.name = "scala", .repo = "tree-sitter/tree-sitter-scala", .rev = "854efe86bd888c11f3eef8c8a3c0a805555b7802", .display = "Scala"},  // v0.26.9
         // Shaders. Metal's language is C++ with more to it: C++'s grammar
         // under its own name. HLSL and Slang keep no highlight query of
         // their own; Neovim's are used (nvim-treesitter has made no release
@@ -122,6 +125,11 @@ const std::vector<GrammarSource>& builtin_grammars() {
         // Network requests as text (nettext.hpp): blit's own, as it reads
         // WebSocket, TCP and UDP ones too.
         {.name = "http", .comment = "#", .display = "HTTP requests"},
+        // Formal specifications, blit's own as well: their words, so that a
+        // half-typed one keeps its colours.
+        {.name = "quint", .comment = "//", .display = "Quint"},
+        {.name = "tlaplus", .comment = "\\*", .display = "TLA+"},
+        {.name = "alloy", .comment = "//", .display = "Alloy"},
         // MATLAB (.m, told from Objective-C's by its first line). Its own
         // queries are in folders for each editor, with Neovim's old capture
         // names: nvim-treesitter's, which pins this same commit.
@@ -186,6 +194,12 @@ std::vector<std::pair<std::string, std::string>> grammar_parsers(const std::vect
     std::vector<std::pair<std::string, std::string>> out;
     for (const GrammarSource& g : list)
         if (!g.parser.empty()) out.emplace_back(g.name, grammar_parser(list, g.name));
+    return out;
+}
+
+std::string grammar_symbol(std::string_view name) {
+    std::string out = "tree_sitter_" + std::string(name);
+    std::ranges::replace(out, '-', '_');
     return out;
 }
 
@@ -449,11 +463,12 @@ bool install_one(const GrammarSource& g, std::string* err, const std::function<v
         return false;
     }
     using Entry = const TSLanguage* (*)();
-    const Entry entry = reinterpret_cast<Entry>(dlsym(lib, ("tree_sitter_" + g.name).c_str()));
+    const std::string symbol = grammar_symbol(g.name);
+    const Entry entry = reinterpret_cast<Entry>(dlsym(lib, symbol.c_str()));
     const u32 abi = entry ? ts_language_abi_version(entry()) : 0;
     dlclose(lib);
     if (!entry) {
-        *err = "the built grammar has no tree_sitter_" + g.name + "()";
+        *err = "the built grammar has no " + symbol + "()";
         return false;
     }
     if (abi < TREE_SITTER_MIN_COMPATIBLE_LANGUAGE_VERSION || abi > TREE_SITTER_LANGUAGE_VERSION) {

@@ -164,10 +164,17 @@ public:
         return true;
     }
     u64 now() const override { return began_ ? now_ns() - began_ : 0; }
+    bool serve_gdb(u16 port, std::string* why) override {
+        json::Doc d;
+        const std::string at = "tcp:127.0.0.1:" + std::to_string(port);
+        if (!qmp("human-monitor-command", "\"command-line\":" + json::quoted("gdbserver " + at), &d)) return *why = "QEMU: " + error_, false;
+        if (const std::string_view said = d.root()["return"].str(); !said.contains(at)) return *why = "QEMU does not serve gdb: " + std::string(str_trim(said)), false;
+        return true;
+    }
+    bool alive() const override { return process_.pid > 0 && process_wait(process_.pid, 0) == kProcessRunning; }
     std::string title() const override { return "QEMU " + version_ + " (" + machine_ + ")"; }
 
 private:
-    bool alive() const { return process_.pid > 0 && process_wait(process_.pid, 0) == kProcessRunning; }
     std::string last_words() const {
         std::string log;
         fs_read(setup_->dir + "/qemu.log", &log);

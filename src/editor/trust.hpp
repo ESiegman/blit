@@ -37,6 +37,7 @@
 // is not in /p/proj.
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace blit {
@@ -74,5 +75,9 @@ void trust_projects_set(bool on);  // (trust.projects, as the settings have it n
 // "Not now", for as long as blit runs: not asked again.
 void folder_trust_later(const std::string& root);
 bool folder_trust_asked(const std::string& root);
+// Whether a box that asks can show this text whole, and as it is: some
+// forty rows of it, and no character that hides or turns round what is
+// beside it. What cannot be is not trusted from that box.
+bool trust_box_shows(std::string_view text);
 
 }  // namespace blit

@@ -170,6 +170,7 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
     const float sz = style.size, small = sz * 0.8f;
     const float pitch = sz * 1.5f, pad = sz * 0.6f;
 
+    const NlNets named(m);
     // Where each bit is driven from: a node's out pin, and the bit's place in it.
     struct Drive {
         int node = -1, pin = 0;
@@ -205,7 +206,7 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
         n.index = static_cast<i64>(i);
         n.src = m.src;
         const u32 w = static_cast<u32>(p.bits.size());
-        if (const NlNet* net = m.net_of(p.bits.empty() ? 0 : p.bits[0]); net) n.src = net->src;
+        if (const NlNet* net = named.of(p.bits.empty() ? 0 : p.bits[0]); net) n.src = net->src;
         const int me = static_cast<int>(s.nodes.size());
         if (p.dir != NlDir::kOut) {  // (drives what it is wired to inside)
             n.outs.push_back({p.name, w, true});
@@ -244,7 +245,7 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             if (so.sym == SchNode::kFlop && n.name.empty())
                 for (const NlConn& q : c.conns)
                     if (q.port == "Q" && !q.bits.empty())
-                        if (const NlNet* net = m.net_of(q.bits[0]); net && !net->hidden) {
+                        if (const NlNet* net = named.of(q.bits[0]); net && !net->hidden) {
                             n.name = net->name.starts_with('\\') ? net->name.substr(1) : net->name;
                             if (const size_t b = n.name.find('['); b != std::string::npos && b > 0) n.name.resize(b);
                         }
@@ -311,10 +312,10 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             if (cut.contains(bits[i]) && !driver.contains(bits[i])) {  // (from a cell out of the cone: the net's name, and more behind it)
                 size_t j = i;
                 while (j < bits.size() && bits[j] >= 0 && cut.contains(bits[j]) && !driver.contains(bits[j])) ++j;
-                const NlNet* net = m.net_of(bits[i]);
+                const NlNet* net = named.of(bits[i]);
                 std::string name = net && !net->hidden ? net->name : net ? net->name : std::string("net");
                 // (some of a bus, a net a bit: from its last to its first, data[7:0])
-                if (const NlNet* last = j - i > 1 ? m.net_of(bits[j - 1]) : nullptr; net && last && last != net) {
+                if (const NlNet* last = j - i > 1 ? named.of(bits[j - 1]) : nullptr; net && last && last != net) {
                     const size_t a = net->name.rfind('['), b = last->name.rfind('[');
                     if (a != std::string::npos && b == a && net->name.find(']', a) + 1 == net->name.size() && last->name.find(']', b) + 1 == last->name.size() && net->name.compare(0, a, last->name, 0, b) == 0)
                         name = last->name.substr(0, last->name.size() - 1) + ":" + net->name.substr(a + 1);
@@ -343,7 +344,7 @@ bool schematic_build(const Netlist& nl, const NlModule& m, const SchOptions& opt
             w.width = static_cast<u32>(j - i);
             const u32 dw = s.nodes[static_cast<size_t>(w.from)].outs[static_cast<size_t>(w.from_pin)].width;
             if (w.width != dw) w.slice = part(w.from, d->second.at, d->second.at + (j - i) - 1);
-            if (const NlNet* net = m.net_of(bits[i]); net && !net->hidden) w.net = net->name;
+            if (const NlNet* net = named.of(bits[i]); net && !net->hidden) w.net = net->name;
             s.wires.push_back(std::move(w));
             i = j;
         }

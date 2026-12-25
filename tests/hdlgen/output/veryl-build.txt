@@ -1,0 +1,14 @@
+Error:   × veryl check failed
+
+Error: ParserError::SyntaxError
+
+  × Unexpected token: 'identifier'
+    ╭─[/work/src/counter.veryl:14:13]
+ 13 │         if_reset 
+ 14 │             value = 0;
+    ·             ──┬──
+    ·               ╰── Error location
+ 15 │         } else if en {
+    ╰────
+  help: 
+

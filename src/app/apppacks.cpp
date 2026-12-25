@@ -72,7 +72,7 @@ bool fetch(const std::string& url, const std::string& to, std::string* why) {
     (void)fs_mkdirs(parent_of(to), &err);  // (what is made in it says if this failed)
     const std::string part = to + ".part";
     net_log("chip pack", url);
-    if (!run_sh("curl -fsSL --max-time 1800 -A blit -o " + sh_word(part) + " " + sh_word(url) + " && mv -f " + sh_word(part) + " " + sh_word(to), why)) {
+    if (!run_sh("curl -fsSL --max-time 1800 -A blit -o " + sh_word(part) + " --url " + sh_word(url) + " && mv -f " + sh_word(part) + " " + sh_word(to), why)) {
         ::remove(part.c_str());
         *why = url + ": " + *why;
         return false;
@@ -187,7 +187,7 @@ void PacksFeature::take(const PackRef& ref, const std::string& chip, const std::
             // (The files in the pack: its books that are not web addresses, and the SVD.)
             std::vector<std::string> inside;
             for (const PackBook& b : d->books)
-                if (!b.name.starts_with("http://") && !b.name.starts_with("https://")) inside.push_back(b.name);
+                if (!b.web()) inside.push_back(b.name);
             if (!d->svd.empty()) inside.push_back(d->svd);
             if (!inside.empty()) {
                 const std::string file = dir + "/" + r.vendor + "." + r.name + "." + r.version + ".pack";
@@ -213,7 +213,7 @@ void PacksFeature::take(const PackRef& ref, const std::string& chip, const std::
             }
             for (const PackBook& b : d->books) {
                 if (!why.empty()) break;
-                if (!b.name.starts_with("http://") && !b.name.starts_with("https://")) continue;
+                if (!b.web()) continue;
                 std::string leaf = b.name.substr(b.name.rfind('/') + 1);
                 leaf = leaf.substr(0, leaf.find_first_of("?#"));
                 if (leaf.empty()) continue;

@@ -635,11 +635,11 @@ int remote_askpass(const char* socket_path, const char* prompt) {
     return ok ? 0 : 1;
 }
 
-std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms) {
+std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms, std::stop_token stop) {
     std::string host;
     if (!split_remote(path, &host, there)) return nullptr;
     std::shared_ptr<Remote> r = Remote::get(host);
-    if (r->state() == Remote::kReady || (wait_ms > 0 && r->wait_ready(wait_ms))) return r;
+    if (r->state() == Remote::kReady || (wait_ms > 0 && r->wait_ready(wait_ms, std::move(stop)))) return r;
     return nullptr;
 }
 
@@ -1854,11 +1854,12 @@ struct Remote::Impl {
     // went). tail: bytes that end the request, as they are (a file's text);
     // bulk: it goes behind what is small (enqueue). (Until the agent has said
     // hello and given back what it kept, only those go.)
-    // (unwanted: looked at as it waits; once true, the request is no longer
-    // waited for, and an agent of level 13 is told to stop it: kCancel.)
+    // (unwanted: looked at as it waits; once true, or once a stop is asked
+    // for, which it sees at once, the request is no longer waited for, and
+    // an agent of level 13 is told to stop it: kCancel.)
     bool call(u8 op, const std::string& payload, std::string* answer, int ms = 60'000, std::string tail = {}, bool bulk = false,
-              const std::function<bool()>& unwanted = {}) {
-        if (is_tree) return false;  // (nobody is at the other end: what a tree answers is asked of it before this)
+              const std::function<bool()>& unwanted = {}, const std::stop_token& wanted_no_more = {}) {
+        if (is_tree || wanted_no_more.stop_requested()) return false;  // (nobody is at the other end: what a tree answers is asked of it before this)
         Slot slot;
         u32 id;
         {
@@ -1869,9 +1870,13 @@ struct Remote::Impl {
         }
         const size_t more = tail.size();
         const bool sent = enqueue(frame_head(op, id, payload, more), std::move(tail), bulk, bulk);
+        const std::stop_callback woken(wanted_no_more, [this] {
+            { std::lock_guard held(mu); }  // (it is waiting by now, or has yet to look)
+            cv.notify_all();
+        });
         std::unique_lock lock(mu);
-        if (sent && !unwanted) cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return slot.done; });
-        bool given_up = false;
+        if (sent && !unwanted) cv.wait_for(lock, std::chrono::milliseconds(ms), [&] { return slot.done || wanted_no_more.stop_requested(); });
+        bool given_up = wanted_no_more.stop_requested();
         if (sent && unwanted)
             for (const u64 until = now_ns() + static_cast<u64>(ms) * 1'000'000; !slot.done && now_ns() < until;) {
                 cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return slot.done; });
@@ -1942,6 +1947,16 @@ struct Remote::Impl {
             if (closing) return;
             closing = true;
             goodbye = up && lasting;
+            // (Gone already, with programs its agent goes on keeping: nobody
+            // hears of them again, so whoever reads or waits for one is told
+            // here that it has ended. fail() does so for a link still there.)
+            if (gone)
+                for (auto& [id, p] : procs)
+                    if (!p->exited) {
+                        p->exited = true;
+                        p->status = -1;
+                        p->queue.push_back({0, {}});
+                    }
             if (!up && ssh > 0) ::kill(ssh, SIGTERM);  // (still connecting: a password may be waited for)
             if (!up && carrier && carried) carrier->kill(carried, SIGTERM);
         }
@@ -2302,13 +2317,13 @@ bool Remote::stop_agent() {
 
 // Ready, or (while it is being made again by itself, and the next try is
 // soon) once it is back: a save just after a drop waits for that.
-bool Remote::wait_ready(int ms) {
+bool Remote::wait_ready(int ms, std::stop_token stop) {
     Impl& m = *impl_;
     const u64 until = now_ns() + static_cast<u64>(std::max(ms, 0)) * 1'000'000;
     std::unique_lock lock(m.mu);
     for (;;) {
         if (m.up && m.state == kReady) return true;
-        if (m.closing || !m.coming_locked() || now_ns() >= until) return false;
+        if (m.closing || !m.coming_locked() || stop.stop_requested() || now_ns() >= until) return false;
         m.cv.wait_for(lock, std::chrono::nanoseconds(std::min<u64>(until - now_ns(), 100'000'000)));
     }
 }
@@ -2747,16 +2762,34 @@ std::string Remote::realpath(const std::string& path) {
     return r.str();
 }
 
-bool Remote::query(const std::string& path, const std::string& sql, u64 most, std::string* answer) {
+bool Remote::query(const std::string& path, const std::string& sql, u64 most, std::string* answer, const std::stop_token& stop) {
     Writer w;
     w.str(path).str(sql).u64(most);
-    return impl_->call(kQuery, w.b, answer, 600'000);
+    return impl_->call(kQuery, w.b, answer, 600'000, {}, false, {}, stop);
 }
 
-bool Remote::table(u8 what, const std::string& body, std::string* answer) {
+u64 Remote::table_fetch_most() {
+#if BLIT_DEV
+    if (const char* e = std::getenv("BLIT_TABLE_FETCH_MOST"); e && *e) return std::strtoull(e, nullptr, 10);  // (the tests': a small file read there)
+#endif
+    return 64ull << 20;
+}
+
+bool Remote::table_is_large(const std::string& path) {
+    RemoteStat st;
+    return stat(path, &st) && st.kind == 1 && st.size > table_fetch_most();
+}
+
+bool Remote::table(u8 what, const std::string& body, std::string* answer, const std::stop_token& stop) {
     std::string b(1, static_cast<char>(what));
     b += body;
-    return impl_->call(kTable, b, answer, 600'000);
+    return impl_->call(kTable, b, answer, 600'000, {}, false, {}, stop);
+}
+
+void Remote::table_close(const std::string& body) {
+    std::string b(1, static_cast<char>(blit_wire::kTableClose));
+    b += body;
+    impl_->send(kTable, b);
 }
 
 bool Remote::sample(u32 most, MachineSample* out, std::string* why) {
@@ -2844,13 +2877,21 @@ bool Remote::snapshot(const std::string& path, bool deep, u32 most, const std::v
 }
 
 bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
-                  std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped) {
+                  std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped, bool* gone) {
+    if (gone) *gone = false;
+    if (only && only->empty()) {  // (no file to look in: asked there, none named means every one)
+        hits->clear(), hit_files->clear(), *capped = false;
+        return true;
+    }
     if (impl_->is_tree) {
         Impl::TreeWalk w;
         {
             std::lock_guard lock(impl_->mu);
             const auto it = std::ranges::find(impl_->walks, walk_id, &Impl::TreeWalk::id);
-            if (it == impl_->walks.end()) return false;
+            if (it == impl_->walks.end()) {
+                if (gone) *gone = true;
+                return false;
+            }
             w = *it;
         }
         impl_->used_ns = now_ns();
@@ -2875,7 +2916,12 @@ bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& 
     }
     hit_files->resize(r.u32());
     for (u32& f : *hit_files) f = r.u32();
-    return r.ok;
+    if (!r.ok) return false;
+    if (r.n > 0 && r.u8() != 0) {  // (an older agent does not say)
+        if (gone) *gone = true;
+        return false;
+    }
+    return true;
 }
 
 // ---------------------------------------------------------------- programs

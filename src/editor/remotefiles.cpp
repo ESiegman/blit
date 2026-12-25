@@ -12,6 +12,7 @@
 #include <mutex>
 
 #include "qos.hpp"
+#include "table.hpp"
 #include "wake.hpp"
 #include "wave.hpp"
 #include "wavetabs.hpp"
@@ -20,7 +21,6 @@ namespace blit {
 
 namespace {
 
-constexpr u64 kKeepMost = 16u << 20;  // (Save::keep: as large as the local history keeps)
 
 void wake() {
     post_wake(Wake::kRemote);
@@ -57,6 +57,7 @@ struct RemoteFiles::Impl {
         bool reload = false;  // only if it has changed there since known
         i64 known = 0;
         bool compare = false;  // (read for "Compare with disk")
+        bool as_text = false;  // (a CSV or TSV: its text, not its table)
     };
     std::mutex mu;
     std::condition_variable_any cv;
@@ -73,6 +74,8 @@ struct RemoteFiles::Impl {
     // copy, or has a save still waiting its turn take its own (forget).
     std::deque<Save> saves;    // waiting their turn
     std::vector<Saved> saved;  // written (or not), for the main thread
+    std::optional<Unwritten> writing;  // the one being written
+    u64 next_id = 0;           // (main thread)
     u64 copying = 0;           // the document whose text the saver is copying now
     std::condition_variable_any copied;
     // (Main thread.) The documents with saves under way: how many, and the
@@ -160,6 +163,10 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
                 if (std::string head; !j.reload && !j.compare && WaveTabs::is_csv_path(j.path) &&
                                       r->fetch(there, 0, kDumpHead, kDumpHead, &head, halt.get_token()) == 0 && dump_kind(head) == DumpKind::kIlaCsv)
                     d.status = kCapture;
+                // (A large CSV or TSV is not fetched to be shown as a table: the table
+                // tab has blit's agent read it there. An older agent can't: fetched.)
+                else if (!j.reload && !j.compare && !j.as_text && is_table_path(j.path) && r->reads_tables() && r->table_is_large(there))
+                    d.status = kTable;
                 else
                     d.status = r->fetch(there, 0, ~0ull, kMost, &d.bytes, halt.get_token(), {}, &d.modified);
                 if (d.status == 2 && r->stat(there, &st) && st.kind == 2) d.status = 6;
@@ -189,31 +196,38 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
                 s = std::move(u->saves.front());
                 u->saves.pop_front();
                 if (!s.pieces.empty()) u->copying = s.doc;
+                u->writing = Unwritten{s.id, s.doc, s.path, s.stamp, s.text};
             }
             if (!s.pieces.empty()) {  // (memory speed: the document may go once this is done)
-                s.text = copy_of(s.pieces);
+                s.text = std::make_shared<const std::string>(copy_of(s.pieces));
                 s.pieces = {};
                 {
                     std::lock_guard lock(u->mu);
+                    u->writing->text = s.text;
                     u->copying = 0;
                 }
                 u->copied.notify_all();
             }
             Saved d;
-            d.doc = s.doc, d.path = s.path, d.point = s.point, d.was = std::move(s.was);
+            if (!s.text) s.text = std::make_shared<const std::string>();  // (an empty file)
+            d.id = s.id, d.doc = s.doc, d.path = s.path, d.point = s.point, d.was = std::move(s.was);
+            d.text = s.text, d.bytes = s.bytes, d.known = s.known, d.stamp = s.stamp;
             std::string there;
             RemoteStat st;
             if (const std::shared_ptr<Remote> r = connection(s.path, &there, stop); !r) d.error = remote_error(s.path), d.offline = true;
+            else if (s.fresh && r->stat(there, &st) && st.kind)
+                d.error = "a file of that name is there already (:w! NAME writes over it)";
             else if (s.known && r->stat(there, &st) && st.kind == 1 && st.modified_ns != s.known && st.modified_ns != written[s.path])
                 d.moved = true, d.modified = st.modified_ns;  // (asked about first)
             else {
-                if (s.keep && s.text.size() <= kKeepMost && (!r->stat(there, &st) || st.kind != 1 || r->fetch(there, 0, ~0ull, kKeepMost, &d.there_was, stop) != 0)) d.there_was.clear();
-                if (s.keep) d.kept = true, d.text = s.text.size() <= kKeepMost ? s.text : std::string();
-                if ((d.ok = r->write(there, std::move(s.text), &d.error, &d.modified))) written[s.path] = d.modified;
+                if (s.keep && s.text->size() <= kKeepMost && (!r->stat(there, &st) || st.kind != 1 || r->fetch(there, 0, ~0ull, kKeepMost, &d.there_was, stop) != 0)) d.there_was.clear();
+                d.kept = s.keep;
+                if ((d.ok = r->write(there, s.bytes ? *s.bytes : *s.text, &d.error, &d.modified))) written[s.path] = d.modified;
                 else if (r->state() != Remote::kReady) d.offline = true;  // (the connection went as it was written)
             }
             {
                 std::lock_guard lock(u->mu);
+                u->writing.reset();
                 u->saved.push_back(std::move(d));
             }
             wake();
@@ -276,12 +290,12 @@ void RemoteFiles::errand(RemoteErrand work) {
     impl_->cv.notify_all();  // (the others wait on it too)
 }
 
-void RemoteFiles::load(u64 doc, const std::string& path, bool reload, i64 known) {
+void RemoteFiles::load(u64 doc, const std::string& path, bool reload, i64 known, bool as_text) {
     {
         std::lock_guard lock(impl_->mu);
         for (const Impl::Job& j : impl_->jobs)
             if (j.doc == doc && !j.compare) return;  // (asked for already)
-        impl_->jobs.push_back({doc, path, reload, known});
+        impl_->jobs.push_back({doc, path, reload, known, false, as_text});
     }
     impl_->cv.notify_all();  // (the saver and the lister wait on it too)
 }
@@ -305,6 +319,7 @@ void RemoteFiles::save(Save s) {
     Impl& u = *impl_;
     const u64 doc = s.doc, revision = s.revision;
     const std::string path = s.path;
+    s.id = ++u.next_id;
     bool instead = false;
     {
         std::lock_guard lock(u.mu);
@@ -352,9 +367,27 @@ void RemoteFiles::forget(u64 doc) {
     u.copied.wait(lock, [&] { return u.copying != doc; });
     for (Save& s : u.saves)
         if (s.doc == doc && !s.pieces.empty()) {
-            s.text = copy_of(s.pieces);
+            s.text = std::make_shared<const std::string>(copy_of(s.pieces));
             s.pieces = {};
         }
+}
+
+std::vector<RemoteFiles::Unwritten> RemoteFiles::unwritten(bool copies) {
+    Impl& u = *impl_;
+    std::vector<Unwritten> out;
+    std::unique_lock lock(u.mu);
+    if (copies) u.copied.wait(lock, [&] { return !u.copying; });  // (memory speed)
+    for (const Saved& x : u.saved)
+        if (!x.ok) out.push_back({x.id, x.doc, x.path, x.stamp, x.text});
+    if (u.writing) out.push_back(*u.writing);
+    for (Save& s : u.saves) {
+        if (copies && !s.pieces.empty()) {
+            s.text = std::make_shared<const std::string>(copy_of(s.pieces));
+            s.pieces = {};
+        }
+        out.push_back({s.id, s.doc, s.path, s.stamp, s.text});
+    }
+    return out;
 }
 
 bool RemoteFiles::listing(const std::string& dir, std::vector<RemoteEntry>* out) {

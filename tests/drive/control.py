@@ -196,6 +196,28 @@ def test_trust_git(t):
     t.check("trusted: git as the folder has it", os.path.exists(marker), True)
 
 
+def test_trust_a_scripts_git(t):
+    # The git a script runs, itself or through a program, keeps to the same
+    # trust as blit's own.
+    t.tool("git")
+    real = {"BLIT_TRUST_PROJECTS": None}
+    marker = t.path("fsmonitor-ran")
+    t.write("init.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
+            "function status(how, opts) local r = blit.system(how, opts) print(r.code, (r.stdout:gsub('%s+', ' '))) end\n")
+    t.write("repo/a.txt", "x\n")
+    git(t, "init", "-q", t.path("repo"))
+    git(t, "-C", t.path("repo"), "config", "core.fsmonitor", "touch '%s'; true" % marker)
+    ways = (("git in the folder", "status({ 'git', 'status', '--porcelain' }, { cwd = '%s' })" % t.path("repo")),
+            ("git with -C", "status({ 'git', '-C', '%s', 'status', '--porcelain' }, { cwd = '/' })" % t.path("repo")),
+            ("a program that runs git", "status({ 'sh', '-c', 'git status --porcelain' }, { cwd = '%s' })" % t.path("repo")),
+            ("one given git settings of its own", "status({ 'sh', '-c', 'git status --porcelain && git config my.own' }, { cwd = '%s', env = { GIT_CONFIG_COUNT = '1', GIT_CONFIG_KEY_0 = 'my.own', GIT_CONFIG_VALUE_0 = 'kept' } })" % t.path("repo")))
+    for what, lua in ways:
+        out = t.once("frame;lua:%s" % lua, t.path("work.txt"), env=real)
+        t.check(what + ": what it says, and nothing of the folder's run", (out[-1:], os.path.exists(marker)), (["blit: 0\t?? a.txt " + ("kept " if "own" in what else "")], False))
+    t.once("frame;lua:%s" % ways[0][1], t.path("work.txt"))
+    t.check("in a folder trusted: git as the folder has it", os.path.exists(marker), True)
+
+
 def test_local_settings(t):
     # .blit/local.lua runs after .blit/init.lua; one git would commit is
     # offered to be ignored.
@@ -307,4 +329,19 @@ def test_difftool_and_mergetool(t):
     )
     b("command:Close the tab")
     t.check("and its closing ends the wait", until_ended(p), 0)
+    if os.geteuid() != 0:
+        # One of the files cannot be read: said, with what diff did find.
+        t.write("left/secret.txt", "s\n")
+        t.write("right/secret.txt", "s\n")
+        os.chmod(t.path("left/secret.txt"), 0)
+        p = start(["--diff", t.path("left"), t.path("right")])
+        for _ in range(50):
+            if "(folders)" in b.one("tabsdump"):
+                break
+            b("wait:100")  # (kept: blit's loop run in steps until the asker's tab is open)
+        got = b.one("foldercmpwait;foldercmpdump").split(" | ")
+        t.check("a file that cannot be read: not all compared, why, and the rest", (got[0].startswith("Not everything could be compared: diff: "), "secret.txt" in got[0], got[1:]),
+                (True, True, ["b-only added.txt", "differ changed.txt", "b-only sub/.keep", "a-only sub/gone.txt"]))
+        b("command:Close the tab")
+        until_ended(p)
     t.check("--diff with one file: said, exit 2", subprocess.run([t.binary, "--diff", "old.c"], env=t.env, cwd=t.path("work"), capture_output=True, text=True, timeout=30).returncode, 2)

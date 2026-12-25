@@ -121,7 +121,7 @@ These are in the `\` leader's **y** (python) group and the command palette:
 - **Strip notebook outputs in commits** (`\` y s): see
   [Notebooks](#notebooks).
 - **Annotate the Cython file (cython -a)** (`\` y C) runs `cython -a` (the
-  project's `.venv`'s, else the one on the PATH; `--cplus` for a file that
+  project's Python's, so its `.venv`'s once the folder is trusted, else the one on the PATH; `--cplus` for a file that
   says `# distutils: language = c++`) on the `.pyx`, or `.py` in Cython's
   pure Python mode, in front, into blit's cache, and puts each line that calls into Python
   in Problems as a warning with Cython's score, the worst first on a page.
@@ -416,7 +416,9 @@ steps.mean()
 
 A Markdown cell's lines are commented, under `# %% [markdown]`; a raw
 cell is under `# %% [raw]`. A blank line separates the cells, and is not
-part of them. Text before the first `# %%` is a code cell. Cells are
+part of them. Text before the first `# %%` is a code cell. A line of a
+cell's own that would read as such a line has a backslash there
+(`# \%% x`), which is not saved. Cells are
 added, moved and taken away by typing the lines. The language server
 sees the script; its word that the expression a cell ends with is unused
 (basedpyright's `reportUnusedExpression`, Ruff's `B018`) is left out,
@@ -697,7 +699,7 @@ y = fast(x)
 
 "Switch the variant…" (`\` n U), in a block, lists its variants with
 the active one marked. The chosen one is commented in and the others
-out, with indentation kept. Rename one on its `@variant` line, or add one
+out, with indentation and the code's own comments kept. Rename one on its `@variant` line, or add one
 with another `@variant` line. A notebook cell's output line names the
 variants it ran with ("→ 42 · variant fast"). Benchmark results a task
 keeps note them in their `.meta` file. Each kept run notes them too
@@ -749,10 +751,11 @@ as a bridge: it starts the kernelspec through `jupyter_client`, or a
 kernel on the server through its REST API and talks to it over its
 websocket (Python's own library alone: nothing to install for a server),
 and the notebook runs as it does in blit's kernel: outputs, pictures,
-errors, interrupting, restarting. Completion and `K` ask that kernel; the
-value at the cursor and the notebook's variables are asked of a Python
-kernel only. The choice is kept in blit's cache by the notebook's path,
-not in the notebook (a server's token stays out of the file), and the
+errors, interrupting, restarting. Completion and `K` ask that kernel; its
+variables are asked of a Python, R or Julia one, and the value at the cursor
+of a Python kernel only. The choice is kept in blit's cache by the notebook's path,
+not in the notebook (a server's token stays out of the file, and out of
+every command line), and the
 status bar reads `Jupyter NAME (LANGUAGE)`, with `on the server` for a
 server's. A kernel on a server is shut down when the notebook's tab
 closes; one blit did not start (a server's other sessions) is not

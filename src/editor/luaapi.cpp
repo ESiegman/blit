@@ -12,6 +12,7 @@
 #include <set>
 
 #include "calc.hpp"
+#include "git.hpp"
 #include "appscriptdocs.hpp"
 #include "loginpath.hpp"
 #include "luamarks.hpp"
@@ -1457,7 +1458,10 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         }
         lua_pop(L, 1);
         const i64 timeout_ms = field_int(L, 2, "timeout", 0);
-        const std::string program = spec.argv.front();
+        const std::string program = spec.argv.front(), host = field_str(L, 2, "host");
+        // (git in a folder not trusted, and what a program there has git do:
+        // none of what its own .git/config and hooks name run, git.hpp.)
+        git_guard_program(&spec.argv, &spec.env, host.empty() ? full_path(spec.cwd.empty() ? "." : spec.cwd) : remote_prefix(host) + (spec.cwd.starts_with('/') ? "" : "/") + spec.cwd);
         ScriptUi::JobCalls calls;
         calls.owner = owner(L);
         calls.program = program;
@@ -1466,7 +1470,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         else lua_pop(L, 1);
         if (field(L, 2, "stderr") == LUA_TFUNCTION) calls.err = luaL_ref(L, LUA_REGISTRYINDEX), spec.stream_err = true;
         else lua_pop(L, 1);
-        if (const std::string host = field_str(L, 2, "host"); !host.empty()) return system_there(L, a, s, host, std::move(spec), timeout_ms, calls);
+        if (!host.empty()) return system_there(L, a, s, host, std::move(spec), timeout_ms, calls);
         (void)programs(L);
         if (lua_isfunction(L, 3)) {
             lua_pushvalue(L, 3);
@@ -1616,7 +1620,10 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         if (first < 0) first = count + 1 + first;
         if (last < 0) last = count + 1 + last;
         if (first < 1 || first > count + 1 || last < first - 1 || last > count) return fail("blit.set_lines: lines %lld to %lld are not in a text of %lld lines", static_cast<long long>(first), static_cast<long long>(last), static_cast<long long>(count));
-        // The lines joined, straight from the table (what is not a string or a number is passed over).
+        // The lines joined by the text's own line break, straight from the
+        // table (what is not a string or a number is passed over; a "\r" a
+        // line of a CRLF text still ends in is part of its break).
+        const std::string_view brk = ed.crlf() ? "\r\n" : "\n";
         std::string text;
         bool none = true;
         for (lua_Unsigned i = 1, n = lua_rawlen(L, 4); i <= n; ++i) {
@@ -1624,7 +1631,8 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             if (type == LUA_TSTRING || type == LUA_TNUMBER) {
                 size_t len = 0;
                 const char* p = lua_tolstring(L, -1, &len);
-                if (!none) text += '\n';
+                if (!none) text += brk;
+                if (ed.crlf() && len && p[len - 1] == '\r') --len;
                 text.append(p, len);
                 none = false;
             }
@@ -1637,19 +1645,19 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             start = ed.buf.line_start(f0);
             if (l1 + 1 < ed.buf.line_count()) {
                 end = ed.buf.line_start(l1 + 1);
-                if (!none) text += '\n';
+                if (!none) text += brk;
             } else {
                 end = ed.buf.size();
-                if (none && f0 > 0) start -= 1;  // the last lines go, with the line break before them
+                if (none && f0 > 0) start = ed.line_end(f0 - 1);  // the last lines go, with the line break before them
             }
         } else if (f0 < ed.buf.line_count()) {  // put in before line `first`
             start = end = ed.buf.line_start(f0);
             if (none) return 0;
-            text += '\n';
+            text += brk;
         } else {  // after the last line
             start = end = ed.buf.size();
             if (none) return 0;
-            text = '\n' + text;
+            text.insert(0, brk);
         }
         a.script_put(*d, start, end, text);
         return 0;

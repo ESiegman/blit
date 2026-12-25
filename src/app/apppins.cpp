@@ -98,6 +98,8 @@ struct PinsFeature::PinsUi {
     u64 first_row = 0, grid_line = 0, info_line = 0;
     u32 grid_rows = 0, grid_cols = 0;
     std::map<std::pair<u32, u32>, size_t> balls;  // (row, col) to the package's pin
+    std::vector<u32> marks;  // (each cell's mark's byte in its line, row by row: a free pin's dot is two bytes)
+    u64 mark_at(u32 row, u32 col) const { return marks[static_cast<size_t>(row) * grid_cols + col]; }
     // The board the project is for (its run configuration's, its constraint
     // file's name, else the first with its part), drawn above the package:
     // each element a cell (u.cells), by the line it is on and its column.
@@ -392,7 +394,7 @@ void PinsFeature::fill(i64 line) {
         nl();
     }
     // The package: a BGA's grid, rows lettered, columns numbered.
-    u.balls.clear();
+    u.balls.clear(), u.marks.clear();
     u.grid_rows = u.grid_cols = 0;
     u.grid_line = u.info_line = 0;
     std::map<std::string, const PinRow*> on;
@@ -431,7 +433,9 @@ void PinsFeature::fill(i64 line) {
         for (u32 r = 0; r < u.grid_rows; ++r) {
             const std::string name = pins_row_name(r);
             add(std::string(3 - std::min<size_t>(3, name.size()), ' ') + name + " ", 4);
+            const size_t row_at = text.rfind('\n') + 1;
             for (u32 c = 0; c < u.grid_cols; ++c) {
+                u.marks.push_back(static_cast<u32>(text.size() - row_at) + 1);  // (after its space)
                 const auto it = u.balls.find({r, c});
                 if (it == u.balls.end()) {
                     add("  ", 0);
@@ -470,9 +474,14 @@ bool PinsFeature::ball_here(u32* row, u32* col) {
     const Doc* d = docs_.find_doc(u.doc);
     if (!d || !u.grid_line) return false;
     const u64 at = d->ed.cursor(), line = d->ed.buf.line_of(at), c = at - d->ed.buf.line_start(line);
-    if (line < u.grid_line || line >= u.grid_line + u.grid_rows || c < 4) return false;
-    *row = static_cast<u32>(line - u.grid_line), *col = static_cast<u32>((c - 4) / 2);
-    return *col < u.grid_cols;
+    if (line < u.grid_line || line >= u.grid_line + u.grid_rows || at >= d->ed.line_end(line)) return false;
+    // (The last cell that starts, with the space before its mark, at the cursor or before it.)
+    const u32 r = static_cast<u32>(line - u.grid_line);
+    u32 k = 0;
+    while (k < u.grid_cols && u.mark_at(r, k) <= c + 1) ++k;
+    if (!k) return false;
+    *row = r, *col = k - 1;
+    return true;
 }
 
 // The board's element at a place in the tab (its cell, or the space before it), or null.
@@ -606,7 +615,7 @@ bool PinsFeature::key(const SDL_KeyboardEvent& k) {
     u32 br = 0, bc = 0;
     const bool on_ball = ball_here(&br, &bc);
     auto to_ball = [&](u32 r, u32 c) {
-        ed.move_to(ed.buf.line_start(u.grid_line + r) + 4 + 2 * c + 1, false);
+        ed.move_to(ed.buf.line_start(u.grid_line + r) + u.mark_at(r, c), false);
         docs_.cursor_shown();
         info();
     };

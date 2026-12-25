@@ -5,6 +5,7 @@
 // Verilog and SystemVerilog with read_slang where the yosys there has it,
 // else its own read_verilog -sv.
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,10 +13,17 @@
 
 namespace blit {
 
-// yosys's commands that read these sources, each ended with "; " (the
-// hierarchy and what follows are the caller's).
-std::string hdl_yosys_read(const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines, const std::string& top,
-                           bool slang);
+// A word as yosys's command line (-p) reads it back as one: as it is where
+// it is plain, else in double quotes. None where yosys has no way to write
+// it: its quotes have no escape, so a word with a quote or a new line in it
+// would end early and what follows be read as commands.
+std::optional<std::string> yosys_word(const std::string& s);
+
+// yosys's commands that read these sources and work out the hierarchy under
+// `top` (""  the top yosys finds), each ended with "; " (what follows is the
+// caller's). None, and why, where a name cannot be written in them.
+std::optional<std::string> hdl_yosys_read(const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines,
+                                          const std::string& top, bool slang, std::string* why);
 
 // Whether any of them is VHDL.
 bool hdl_has_vhdl(const std::vector<std::string>& files);

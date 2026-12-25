@@ -1,0 +1,150 @@
+// What a note's cells said, saved in the note (src/editor/noteoutput.hpp,
+// notesaid.hpp): which cells run and in which kernel, the outputs under
+// each, when they are out of date, and new ones put in their place.
+#include <cstdio>
+#include <string>
+
+#include "noteoutput.hpp"
+#include "notesaid.hpp"
+
+using namespace blit;
+
+static int failed = 0;
+
+static void check(const std::string& what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what.c_str(), want.c_str(), got.c_str());
+    ++failed;
+}
+
+// The cells in a line each: kernel, which, lines, outputs.
+static std::string cells(const std::string& text) {
+    std::string out;
+    for (const NoteRunCell& c : note_run_cells(text)) {
+        out += (out.empty() ? "" : " | ") + c.kernel + std::to_string(c.nth) + " " + std::to_string(c.cell.line) + "-" + std::to_string(c.cell.end);
+        for (const NoteSaid& s : c.said) out += " " + std::string(1, "TEMP"[s.kind]) + std::to_string(s.line) + "-" + std::to_string(s.end) + "[" + s.text + "]";
+        if (!c.said.empty()) out += c.stale ? " stale" : " fresh";
+    }
+    return out;
+}
+
+static std::string link(const std::string& name, u32 width) { return "![[" + name + (width ? "|" + std::to_string(width) : "") + "]]"; }
+
+// Its n-th cell given these outputs, as if it had just run.
+static std::string put(std::string text, size_t n, const std::vector<NoteSaid>& said, bool* same = nullptr) {
+    const std::vector<NoteRunCell> all = note_run_cells(text);
+    std::vector<std::string> codes;
+    for (size_t k = 0; k <= n; ++k)
+        if (all[k].kernel == all[n].kernel) codes.push_back(all[k].code);
+    NoteEdit e;
+    const bool changed = note_said_put(text, all[n], said, note_run_hash(codes), link, &e);
+    if (same) *same = !changed;
+    return changed ? text.replace(e.from, e.to - e.from, e.text) : text;
+}
+
+static std::string hash(const std::vector<std::string>& codes) { return note_run_hash(codes); }
+
+static void kernels() {
+    std::string all;
+    for (const char* l : {"python", "py", "Python3", "{python}", "{r}", "sh", "bash", "zsh", "shell", "julia", "jl", "R", "js", "C++", "lua", "", "text", "json", "mermaid", "console", "output", "math", "dot"})
+        all += note_kernel(l) + ",";
+    check("each language's kernel", all, "python,python,python,python,r,bash,bash,zsh,bash,julia,julia,r,javascript,cpp,lua,,,,,,,,,");
+}
+
+static void saved() {
+    const std::string note = "# A\n\n```python\nx = 5\n```\n\nText.\n\n```sh\necho hi\n```\n\n```py\nprint(x)\n```\n\nAfter.\n";
+    check("cells, by kernel", cells(note), "python1 2-5 | bash1 8-11 | python2 12-15");
+    const std::string one = put(note, 2, {{NoteSaid::kText, "5"}});
+    check("a text saved", one, "# A\n\n```python\nx = 5\n```\n\nText.\n\n```sh\necho hi\n```\n\n```py\nprint(x)\n```\n```output run:" + hash({"x = 5", "print(x)"}) + "\n5\n```\n\nAfter.\n");
+    check("and read", cells(one), "python1 2-5 | bash1 8-11 | python2 12-15 T15-18[5] fresh");
+    bool same = false;
+    check("the same again changes nothing", put(one, 2, {{NoteSaid::kText, "5"}}, &same), one);
+    check("and says so", std::to_string(same), "1");
+    std::string other = one;
+    other.replace(other.find("print(x)"), 8, "print(y)");
+    check("its code changed: out of date", cells(other), "python1 2-5 | bash1 8-11 | python2 12-15 T15-18[5] stale");
+    other = one, other.replace(other.find("x = 5"), 5, "x = 6");
+    check("a cell above it changed: out of date", cells(other), "python1 2-5 | bash1 8-11 | python2 12-15 T15-18[5] stale");
+    other = one, other.replace(other.find("echo hi"), 7, "echo no");
+    check("another kernel's did: it is not", cells(other), "python1 2-5 | bash1 8-11 | python2 12-15 T15-18[5] fresh");
+    other = one, other.replace(other.find("x = 5"), 5, "x = 5  \n");
+    check("spaces at its end alone: it is not", cells(other), "python1 2-6 | bash1 9-12 | python2 13-16 T16-19[5] fresh");
+    check("nothing said: nothing is left", put(one, 2, {}), note);
+
+    const std::string pic = note_said_picture(hash({"plot()"}), "PNG...", "png");
+    check("a picture's name", std::to_string(note_said_picture(pic)) + std::to_string(note_said_picture("cell-of-mine.png")) + std::to_string(note_said_picture(pic + ".md")), "100");
+    const std::string plot = "```python\nplot()\n```\nNext.\n";
+    const std::string all = put(plot, 0, {{NoteSaid::kError, "E: ``` in it\n\nmore"}, {NoteSaid::kPicture, pic, 480}, {NoteSaid::kPicture, pic}, {NoteSaid::kMarkdown, "$$\nx\n$$"}, {NoteSaid::kPicture, pic}});
+    check("each kind, one after another", all,
+          "```python\nplot()\n```\n````output error run:" + hash({"plot()"}) + "\nE: ``` in it\n\nmore\n````\n![[" + pic + "|480]]\n\n![[" + pic + "]]\n```output md\n$$\nx\n$$\n```\n![[" + pic + "]]\n\nNext.\n");
+    check("and read", cells(all), "python1 0-3 E3-8[E: ``` in it\n\nmore] P8-9[" + pic + "] P10-11[" + pic + "] M11-16[$$\nx\n$$] P16-17[" + pic + "] fresh");
+    check("a picture first: the run is in its name", cells(put(plot, 0, {{NoteSaid::kPicture, pic}})), "python1 0-3 P3-4[" + pic + "] fresh");
+    const std::string sized = "```python\nplot()\n```\n![[" + pic + "|300]]\n";
+    check("a width given to a picture stays", put(sized, 0, {{NoteSaid::kPicture, pic}}), sized);
+    check("one line of many changed: that alone", [] {
+        const std::string t = "```python\na\n```\n```output run:00000000\n1\n2\n3\n```\n";
+        NoteEdit e;
+        note_said_put(t, note_run_cells(t)[0], {{NoteSaid::kText, "1\nh\xC3\xA9\n3"}}, "00000000", link, &e);
+        return std::to_string(e.from) + "-" + std::to_string(e.to) + "[" + e.text + "]";
+    }(), "41-42[h\xC3\xA9]");
+
+    check("in a quote", put("> ```sh\n> ls\n> ```\n> Text\n", 0, {{NoteSaid::kText, "a\n\nb"}}), "> ```sh\n> ls\n> ```\n> ```output run:" + hash({"ls"}) + "\n> a\n>\n> b\n> ```\n> Text\n");
+    const std::string list = put("- item\n\n  ```sh\n  ls\n  ```\n- two\n", 0, {{NoteSaid::kText, "a"}, {NoteSaid::kPicture, pic}});
+    check("in a list", list, "- item\n\n  ```sh\n  ls\n  ```\n  ```output run:" + hash({"ls"}) + "\n  a\n  ```\n  ![[" + pic + "]]\n\n- two\n");
+    check("and read there", cells(list), "bash1 2-5 T5-8[a] P8-9[" + pic + "] fresh");
+    check("at the text's end", put("```sh\nls\n```", 0, {{NoteSaid::kText, "a"}}), "```sh\nls\n```\n```output run:" + hash({"ls"}) + "\na\n```");
+    check("an output of someone's own is left", put("```sh\nls\n```\n```output\nmine\n```\n", 0, {{NoteSaid::kText, "a"}}), "```sh\nls\n```\n```output run:" + hash({"ls"}) + "\na\n```\n```output\nmine\n```\n");
+    check("and is no cell of its own, nor is one not closed", cells("```output\nmine\n```\n\n```sh\nls\n"), "");
+    check("one blank line between is no end", cells("```sh\nls\n```\n\n```output run:00000000\na\n```\n\n\n```output run:00000000\nb\n```\n"), "bash1 0-3 T4-7[a] stale");
+}
+
+static void marked() {
+    const std::string pic = "cell-00000000-12345678.png";
+    check("those out of date marked", note_outputs_marked("```sh\nls\n```\n```output run:00000000\na\n```\n![[" + pic + "]]\n\n![[" + pic + "|480]]\n![](attachments/" + pic + ")\n"),
+          "```sh\nls\n```\n```output run:00000000 stale\na\n```\n![[" + pic + "|out of date]]\n\n![[" + pic + "|out of date|480]]\n![out of date](attachments/" + pic + ")\n");
+    const std::string fresh = "```sh\nls\n```\n```output run:" + hash({"ls"}) + "\na\n```\n";
+    check("those of the code now left", note_outputs_marked(fresh), fresh);
+    CellOutput info;
+    const bool its = cell_output("output error run:12 stale", &info);
+    check("the words", std::to_string(its) + std::to_string(info.error) + std::to_string(info.markdown) + std::to_string(info.stale) + info.run, "110112");
+    check("no output", std::to_string(cell_output("python", &info)), "0");
+}
+
+// Jupyter's outputs, as they are saved.
+static std::string said(const std::string& json) {
+    const std::vector<NbOutput> all = nb_outputs(json, [](std::string_view bytes, std::string_view kind) { return "/x/" + note_said_picture("11111111", bytes, kind); });
+    std::string out;
+    for (const NoteSaid& s : note_said(all, [](i64 n) { return n == 7 ? 2u : 0u; })) out += std::string(1, "TEMP"[s.kind]) + (s.width ? std::to_string(s.width) : "") + "[" + s.text + "]";
+    return out;
+}
+
+static void outputs() {
+    check("text, then the value", said(R"([{"output_type":"stream","name":"stdout","text":"a\u001b[31mred\u001b[0m\r\nb  \n\n"},{"output_type":"execute_result","execution_count":1,"data":{"text/plain":"42"}}])"), "T[ared\nb\n42]");
+    check("an error, by the note's own cells",
+          said(R"([{"output_type":"error","ename":"E","evalue":"v","traceback":["Traceback","Cell In[7], line 2","File \"<cell 7>\", line 3","Cell In[9], line 1"]}])"),
+          "E[Traceback\nCell In[2], line 2\nFile \"<cell 2>\", line 3\nCell In[9], line 1]");
+    check("what is written to stderr is no error", said(R"([{"output_type":"stream","name":"stderr","text":"warned"}])"), "T[warned]");
+    check("a picture", said(R"([{"output_type":"display_data","data":{"image/png":"aGk="},"metadata":{"image/png":{"width":320}}}])"), "P320[" + note_said_picture("11111111", "hi", "png") + "]");
+    check("an error of IPython's: without its rule", said(R"x([{"output_type":"error","ename":"E","evalue":"v","traceback":["------------------------------","E               Traceback (most recent call last)","E: v"]}])x"),
+          "E[E  Traceback (most recent call last)\nE: v]");
+    check("a number in a table", said(R"([{"output_type":"execute_result","data":{"text/html":"<table><tr><th>a</th></tr><tr><td>80.0</td></tr><tr><td>-1</td></tr></table>","text/plain":"x"}}])"),
+          "M[| a |\n| ---: |\n| 80.0 |\n| -1 |]");
+    check("a table", said(R"([{"output_type":"execute_result","data":{"text/html":"<table><tr><th></th><th>a|b</th></tr><tr><td>0</td><td align=\"right\">1</td></tr></table>","text/plain":"x"}}])"),
+          "M[|  | a\\|b |\n| ---: | ---: |\n| 0 | 1 |]");
+    check("math", said(R"([{"output_type":"execute_result","data":{"text/latex":"$\\displaystyle x^{2}$","text/plain":"x**2"}}])"), "M[$$\n\\displaystyle x^{2}\n$$]");
+    std::string lines;
+    for (int k = 1; k <= 3000; ++k) lines += std::to_string(k) + "\\n";
+    const std::string cut = said(R"([{"output_type":"stream","name":"stdout","text":")" + lines + "\"}]");
+    check("a long text without its middle", std::to_string(cut.find("\n500\n\xE2\x80\xA6 2000 lines left out\n2501\n") != std::string::npos), "1");
+    const std::string wide = said(R"([{"output_type":"stream","name":"stdout","text":")" + std::string(200'000, 'x') + "\"}]");
+    check("a long line cut", std::to_string(wide.size() < 70'000 && wide.ends_with("(134464 bytes left out)]")), "1");
+}
+
+int main() {
+    kernels();
+    saved();
+    marked();
+    outputs();
+    std::printf(failed ? "%d FAILED\n" : "all passed\n", failed);
+    return failed ? 1 : 0;
+}

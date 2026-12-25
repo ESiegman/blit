@@ -7,7 +7,6 @@
 // on screen.
 #include <algorithm>
 #include <atomic>
-#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -71,15 +70,6 @@ Doc* show_tab(LayoutAccess& layout, PanelHost& panels, BufferAccess& docs, const
     return docs.find_doc(id);
 }
 
-// The file a path names, from the top of a repository; empty if it is not
-// in it. (Git names the top by its real path: so is a file here.)
-std::string in_repo(const std::string& root, std::string full) {
-    char real[PATH_MAX];
-    if (!is_remote(full) && realpath(full.c_str(), real)) full = real;
-    if (root.empty() || !full.starts_with(root + "/")) return {};
-    return full.substr(root.size() + 1);
-}
-
 }  // namespace
 
 // A merge tab: a conflicted file's three versions, merged (GitMerge), what
@@ -91,6 +81,8 @@ struct MergeView {
     u32 cols = 0;
     bool asked = false;
     bool alone = false;  // (blit --merge: three files given, nothing staged)
+    std::string disk;        // the file as it was when it was merged, or last saved from here
+    bool afresh = false;     // and it had been settled by hand, which the merge is without (Git::merge)
 };
 
 // An interactive rebase's tab: the commits since the base, oldest first,
@@ -197,7 +189,7 @@ struct GitFeature::Ui final : GitPanel::Host {
     // (git diff, or jj's, read straight, not through a login shell, on a worker; on
     // the machine the repository is on. In a folder not trusted, with what
     // keeps its own git settings from running anything: git.hpp.)
-    bool secret_in_commit(const std::string& root, const Vcs& vcs, bool staged, std::function<void(const std::string&)> then) override {
+    bool secret_in_commit(const std::string& root, const Vcs& vcs, bool staged, std::function<void(const std::string&, const std::string&)> then) override {
         if (!git.workspace_.config().secret_scan || root.empty()) return false;
         std::string host, dir = root;
         if (is_remote(root) && !split_remote(root, &host, &dir)) return false;
@@ -205,15 +197,20 @@ struct GitFeature::Ui final : GitPanel::Host {
         git.tasks_.job([host, root, dir, &vcs, staged, ui, then = std::move(then)](std::stop_token stop) mutable -> std::function<void()> {
             VcsWords argv = vcs.uncommitted(root, dir, staged);
             std::string diff, err, why;
-            std::string said;
-            if (engine_capture(host, std::move(argv), "", 10'000, stop, &diff, &err, nullptr, &why)) {
+            std::string said, unread;
+            int code = 0;
+            if (!engine_capture(host, std::move(argv), "", 10'000, stop, &diff, &err, &code, &why)) {
+                unread = why.empty() ? std::string("it was stopped") : why;
+            } else if (code != 0) {
+                unread = err.empty() ? std::string(vcs.name()) + " diff failed" : gitui::why_failed(err);
+            } else {
                 const std::vector<SecretHit> hits = secret_scan_diff(diff);
                 if (!hits.empty())
                     said = hits[0].rule + " in " + hits[0].path + ":" + std::to_string(hits[0].line) + " (" + hits[0].shown + ")" +
                            (hits.size() > 1 ? " and " + std::to_string(hits.size() - 1) + " more" : std::string());
             }
-            return [ui, then = std::move(then), said = std::move(said)]() {
-                if (ui.lock()) then(said);
+            return [ui, then = std::move(then), said = std::move(said), unread = std::move(unread)]() {
+                if (ui.lock()) then(said, unread);
             };
         });
         return true;
@@ -352,7 +349,8 @@ void GitFeature::sync() {
                 const bool was = status_.answering(true);  // (a command of the user's, come to its end)
                 // (A commit its pre-commit hook stopped: what the hook said, in a
                 // tab, and the files it was of kept, to stage its fixes again.)
-                if (!r.ok && r.label == "Commit") {
+                if (r.elsewhere) status_.notify(r.label + ": " + r.text, 1);  // (the Git tab shows the other one: said here)
+                else if (!r.ok && r.label == "Commit") {
                     const GitStatus& st = g.m().status;
                     const bool any_staged = std::ranges::any_of(st.entries, [](const GitEntry& e) { return e.staged(); });
                     std::vector<std::string> files;
@@ -471,9 +469,10 @@ void GitFeature::sync() {
                                    ": this rebase flattens " + (merges == 1 ? "it" : "them") + " into the commits listed, and their conflicts' resolutions are lost (git rebase --rebase-merges keeps them)",
                                1);
                     if (!r.ok || rv.items.empty()) {
+                        const std::string base = rv.base;  // (rv goes with it)
                         d->rebase.reset();
                         d->measurer = {};
-                        d->ed.open_bytes({}, r.ok ? std::string("Nothing to rebase onto ") + rv.base + "\n" : "git: " + r.text + "\n");
+                        d->ed.open_bytes({}, r.ok ? std::string("Nothing to rebase onto ") + base + "\n" : "git: " + r.text + "\n");
                         d->ed.mark_saved();
                         layout_.split_stale(where);
                     } else {
@@ -521,6 +520,9 @@ void GitFeature::sync() {
                     break;
                 }
                 d->merge->m = std::move(r.merge);
+                d->merge->disk = r.base ? *r.base : std::string();
+                d->merge->afresh = r.text == "afresh";
+                if (d->merge->afresh) status_.notify(d->merge->rel + " was settled by hand and not staged: this is git's merge without that, and saving asks before it takes its place", 1);
                 if (r.text == "markers") {  // (git has no conflict there: the file's own markers, and nothing to stage)
                     d->merge->alone = true;
                     status_.notify("Read from the conflict markers in the file");
@@ -1004,7 +1006,7 @@ void GitFeature::stage_here(bool stage) {
                 d.git = &git_;
                 g.m().busy = label;
                 g.m().note.clear();
-                git_.stage(d.id, full_path(d.ed.path), std::move(pieces), h.line, h.line + h.count, stage, label, d.encoding);
+                git_.stage(d.id, full_path(d.ed.path), pieces, h.line, h.line + h.count, stage, label, d.encoding);
                 ++gen_;
                 status_.redraw();
                 return;
@@ -1015,7 +1017,8 @@ void GitFeature::stage_here(bool stage) {
     GitView& v = *d.gitview;
     // ("All changes", git diff HEAD: what has not been committed, which is
     // staged as the changes' tab's is, where nothing of the file is staged yet.)
-    const bool all = v.kind == kViewOther && d.title == "All changes";
+    // (Known by what it shows: on another machine its title has that machine's name after it.)
+    const bool all = v.kind == kViewOther && (v.args == vcs().project_since(std::string(vcs().base()), false) || v.args == vcs().project_since("HEAD", false));
     if (all && !stage) return status_.notify("Unstage from the Git tab's staged files, or their (staged) diff: All changes shows staged and not as one");
     if (!v.diff || (v.kind == kViewOther && !all) || (!all && (v.kind == kViewChanges) != stage))
         return status_.notify(std::string("Nothing to ") + (stage ? "stage" : "unstage") + " in this tab: a file's changes, or its (changes) or (staged) diff, can be");
@@ -1386,39 +1389,45 @@ bool GitFeature::boxes_key(const SDL_KeyboardEvent& k) {
             case SDLK_UP: o.sel = (o.sel + o.count - 1) % o.count; return true;
             case SDLK_DOWN: o.sel = (o.sel + 1) % o.count; return true;
             case SDLK_RETURN:
-            case SDLK_KP_ENTER: {
-                o.open = false;
-                const u32 a = o.items[o.sel];
-                if (Doc* d = docs_.find_doc(o.doc); d && d == docs_.front_doc()) {
-                    const GitHunk h = o.hunk;
-                    if (a == kActBeforeHere || a == kActRevertHere) {
-                        d->ed.move_to(d->ed.buf.line_start(std::min<u64>(h.line, d->ed.buf.line_count() - 1)), false);
-                        if (a == kActBeforeHere) before_show();
-                        else revert_here();
-                    } else if (a == kActShowHere) {
-                        const std::string rel = in_repo(g.m().status.root, full_path(d->ed.path));
-                        if (!rel.empty())
-                            open_view(vcs().file_diff(rel, h.staged), std::string(name_of(rel)) + (h.staged ? " (staged)" : " (changes)"), h.staged ? kViewStaged : kViewChanges,
-                                          rel, h.line + 1);
-                    } else {
-                        std::vector<Piece> pieces;
-                        d->ed.buf.snapshot(&pieces);
-                        d->git = &git_;
-                        const bool stage = a == kActStageHere;
-                        g.m().busy = stage ? "Stage" : "Unstage";
-                        g.m().note.clear();
-                        git_.stage(d->id, full_path(d->ed.path), std::move(pieces), h.line, h.line + h.count, stage, g.m().busy, d->encoding);
-                        ++gen_;
-                    }
-                }
+            case SDLK_KP_ENTER:
+                offer_take();
                 panels_.key_taken();
                 return true;
-            }
             case SDLK_ESCAPE: o.open = false; return true;
             default: o.open = false; break;  // (any other key: the box goes, and the key does what it does)
         }
     }
     return false;
+}
+
+// What is picked in the box a change's mark offers, done.
+void GitFeature::offer_take() {
+    Ui& g = *ui_;
+    Ui::Offer& o = g.offer;
+    o.open = false;
+    Doc* d = docs_.find_doc(o.doc);
+    if (!d || d != docs_.front_doc()) return;
+    const u32 a = o.items[o.sel];
+    const GitHunk h = o.hunk;
+    if (a == kActBeforeHere || a == kActRevertHere) {
+        d->ed.move_to(d->ed.buf.line_start(std::min<u64>(h.line, d->ed.buf.line_count() - 1)), false);
+        if (a == kActBeforeHere) before_show();
+        else revert_here();
+    } else if (a == kActShowHere) {
+        const std::string rel = path_in_repo(g.m().status.root, full_path(d->ed.path));
+        if (!rel.empty())
+            open_view(vcs().file_diff(rel, h.staged), std::string(name_of(rel)) + (h.staged ? " (staged)" : " (changes)"), h.staged ? kViewStaged : kViewChanges, rel,
+                      h.line + 1);
+    } else {
+        std::vector<Piece> pieces;
+        d->ed.buf.snapshot(&pieces);
+        d->git = &git_;
+        const bool stage = a == kActStageHere;
+        g.m().busy = stage ? "Stage" : "Unstage";
+        g.m().note.clear();
+        git_.stage(d->id, full_path(d->ed.path), pieces, h.line, h.line + h.count, stage, g.m().busy, d->encoding);
+        ++gen_;
+    }
 }
 
 // The keys of a merge, a rebase, a blame or a diff tab in front (where the
@@ -1517,6 +1526,14 @@ bool GitFeature::view_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
+bool GitFeature::offer_row(int row, double* px, double* py) const {
+    const Ui::Offer& o = ui_->offer;
+    if (!o.open || row < 0 || static_cast<u32>(row) >= o.count) return false;
+    *px = o.rect.x + o.rect.w / 2.0;
+    *py = o.rect.y + panels_.tab_looks().look.pad_y + (row + 0.5) * frame_.font().cell_h();
+    return true;
+}
+
 // A click on a change's mark beside the line numbers: a small box beside it
 // offers to stage the change (or unstage it, if it is staged) and to show
 // the file's diff there. A click anywhere else puts the box away.
@@ -1533,10 +1550,7 @@ bool GitFeature::gutter_click(const SDL_MouseButtonEvent& b) {
             const int row = (py - r.y - panels_.tab_looks().look.pad_y) / frame_.font().cell_h();
             if (row >= 0 && static_cast<u32>(row) < o.count) {
                 o.sel = static_cast<u32>(row);
-                o.open = true;
-                SDL_KeyboardEvent enter{};
-                enter.key = SDLK_RETURN;
-                boxes_key(enter);
+                offer_take();
             }
             return true;
         }
@@ -1561,6 +1575,7 @@ bool GitFeature::gutter_click(const SDL_MouseButtonEvent& b) {
         if (hit) break;
     }
     if (!hit) return false;
+    g.before.open = false;  // (another change's old text: its keys would come before this box's)
     Ui::Offer& o = g.offer;
     o.open = true;
     o.doc = d.id;
@@ -1671,7 +1686,7 @@ void GitFeature::hunk_edit() {
     if (!vcs().staging()) return status_.notify("Jujutsu stages nothing: the file itself is edited, and its change with it");
     const Doc& d = *docs_.front_doc();
     if (!d.gitview) {
-        const std::string rel = d.ed.path.empty() ? std::string() : in_repo(g.m().status.root, full_path(d.ed.path));
+        const std::string rel = d.ed.path.empty() ? std::string() : path_in_repo(g.m().status.root, full_path(d.ed.path));
         const u64 line = d.ed.buf.line_of(d.ed.cursor());
         const GitHunk* h = rel.empty() ? nullptr : hunk_on(d.hunks, line, d.ed.buf.line_count());
         if (!h) return status_.notify("No change at the cursor to edit");
@@ -1972,6 +1987,7 @@ void GitFeature::rebase_start() {
     if (todo.empty()) todo = "noop\n";  // (every line taken out: every commit dropped, as git's own empty to-do would not)
     Ui& g = *ui_;
     g.m().busy = "Rebase";
+    g.m().rebasing.clear();  // (not the last Rebase onto, to be offered again)
     g.m().note.clear();
     git_.run({"-c", "sequence.editor=cat >", "rebase", "-i", rv.base}, "Rebase", todo);
     ++gen_;
@@ -2006,13 +2022,13 @@ std::string GitFeature::rebase_dump() {
 void GitFeature::merge_open(const std::string& full) {
     Ui& g = *ui_;
     if (show_tab(layout_, panels_, docs_, [&](const Doc& d) { return d.merge && d.merge->full == full; })) return;
-    const std::string rel = cfg().git && g.m().status.repo ? in_repo(g.m().status.root, full) : std::string();
+    const std::string rel = cfg().git && g.m().status.repo ? path_in_repo(g.m().status.root, full) : std::string();
     if (rel.empty()) {
-        std::string text;
-        if (!fs_read(full, &text, 64u << 20)) return status_.notify("Cannot read " + full, 2);
+        std::string text, why;
+        if (!merge_file_read(full, &text, &why)) return status_.notify("Cannot read " + full + ": " + why, 2);
         auto m = std::make_shared<GitMerge>(read_conflicts(text));
         if (!m->open()) return status_.notify(std::string(name_of(full)) + " has no conflict markers");
-        merge_alone(full, std::move(m), "Cmd+S saves");
+        merge_alone(full, std::move(m), "Cmd+S saves", std::move(text));
         return;
     }
     // (Three columns want the room: in a split of the files', not the
@@ -2035,16 +2051,20 @@ void GitFeature::merge_open(const std::string& full) {
 // result, yours). Cmd+S writes the result there; nothing is staged (git
 // mergetool does that). The tab's document, 0 when a file cannot be read.
 u64 GitFeature::merge_files(const std::string& local, const std::string& remote, const std::string& base, const std::string& merged) {
-    std::string yours, theirs, was, file;
-    if (!fs_read(local, &yours)) return status_.notify("Cannot read " + local, 2), 0;
-    if (!fs_read(remote, &theirs)) return status_.notify("Cannot read " + remote, 2), 0;
-    fs_read(base, &was);  // (none where both sides added the file)
-    fs_read(merged, &file);  // (what git wrote there, its markers in it)
-    return merge_alone(merged, std::make_shared<GitMerge>(merge_with_file(was, yours, theirs, file)), "Cmd+S saves, closing the tab hands it back");
+    std::string yours, theirs, was, file;  // (was: none where both sides added the file; file: what git wrote there, its markers in it)
+    const std::pair<const std::string*, std::string*> read[] = {{&local, &yours}, {&remote, &theirs}, {&base, &was}, {&merged, &file}};
+    for (const auto& [path, text] : read) {
+        std::string why;
+        if (text != &was && text != &file && !fs_kind(*path)) return status_.notify("Cannot read " + *path + ": there is no such file", 2), 0;
+        if (!merge_file_read(*path, text, &why)) return status_.notify("Cannot read " + *path + ": " + why, 2), 0;
+    }
+    auto m = std::make_shared<GitMerge>(merge_with_file(was, yours, theirs, file));
+    const bool afresh = merge_leaves_out(*m, yours, theirs, file);
+    return merge_alone(merged, std::move(m), "Cmd+S saves, closing the tab hands it back", std::move(file), afresh);
 }
 
 // A merge tab of a file git is not asked about, saved and not staged.
-u64 GitFeature::merge_alone(const std::string& full, std::shared_ptr<GitMerge> m, const char* then) {
+u64 GitFeature::merge_alone(const std::string& full, std::shared_ptr<GitMerge> m, const char* then, std::string disk, bool afresh) {
     input_.keys_to_files();
     Doc* d = docs_.new_doc();
     const std::string name(name_of(full));
@@ -2055,6 +2075,8 @@ u64 GitFeature::merge_alone(const std::string& full, std::shared_ptr<GitMerge> m
     d->merge->rel = name;
     d->merge->alone = true;
     d->merge->m = std::move(m);
+    d->merge->disk = std::move(disk);
+    d->merge->afresh = afresh;
     docs_.show_doc(d->id);
     panels_.panel_focus(false);
     i64 first = -1;
@@ -2202,13 +2224,22 @@ void GitFeature::merge_base_toggle() {
     });
 }
 
-// The result written to the file; staged once no conflict is open.
+// The result written to the file; staged once no conflict is open. Asked
+// first where the file has what someone did by hand and the result has not.
 void GitFeature::merge_save() {
     Doc& d = *docs_.front_doc();
     if (!d.merge || !d.merge->m) return;
-    const MergeView& mv = *d.merge;
-    std::string err;
-    if (!fs_write(mv.full, mv.m->result(), &err)) return status_.notify("Cannot write " + mv.rel + ": " + err);
+    MergeView& mv = *d.merge;
+    std::string err, now, result = mv.m->result();
+    if (!merge_file_read(mv.full, &now, &err)) return status_.notify("Not saved: " + mv.rel + " could not be looked at first: " + err, 2);
+    if ((mv.afresh || now != mv.disk) && now != result) {
+        const std::string what = mv.afresh ? " was settled by hand before this merge was opened" : " has changed since this merge was opened";
+        if (!status_.confirm(mv.rel + what + ", and the merge does not have that. Write the merge over it?", "Overwrite"))
+            return status_.notify("Not saved: " + mv.rel + " is as it was" + (mv.afresh ? "" : ". Close this tab and open the merge again to go on from it"));
+    }
+    if (!fs_write(mv.full, result, &err)) return status_.notify("Cannot write " + mv.rel + ": " + err);
+    mv.disk = std::move(result);
+    mv.afresh = false;
     session_.reload_changed();  // (the file, where it is open)
     const u32 open = mv.m->open();
     if (mv.alone) return status_.notify(open ? "Saved " + mv.rel + ", with " + std::to_string(open) + (open == 1 ? " conflict" : " conflicts") + " open" : "Saved " + mv.rel);
@@ -2221,7 +2252,7 @@ void GitFeature::merge_save() {
     }
     g.m().busy = "Stage";
     g.m().note.clear();
-    git_.run({"add", "--", mv.rel}, "Stage");
+    git_.run({"add", "--", git_pathspec(mv.rel)}, "Stage");
     ++gen_;
     status_.notify("Saved and staged " + mv.rel);
 }
@@ -2258,7 +2289,7 @@ void GitFeature::compare_pick() {
     if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
     Doc& d = *docs_.front_doc();
     if (d.file().empty() || d.gitview || d.term || d.prof || d.loading) return status_.notify("Not a file in the repository");
-    const std::string rel = in_repo(g.m().status.root, full_path(d.file()));
+    const std::string rel = path_in_repo(g.m().status.root, full_path(d.file()));
     if (rel.empty()) return status_.notify("Not in the repository");
     std::vector<std::string> revs, rows;
     for (const GitBranch& b : g.m().branches) {
@@ -2509,7 +2540,7 @@ void GitFeature::history(bool lines) {
     if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
     Doc& d = *docs_.front_doc();
     if (d.file().empty() || d.gitview || d.term || d.prof || d.loading) return status_.notify("Not a file in the repository");
-    const std::string rel = in_repo(g.m().status.root, full_path(d.file()));
+    const std::string rel = path_in_repo(g.m().status.root, full_path(d.file()));
     if (rel.empty()) return status_.notify("Not in the repository");
     if (lines && d.page_of.empty()) {
         const u64 a = std::min(d.ed.cursor(), d.ed.anchor()), b = std::max(d.ed.cursor(), d.ed.anchor());
@@ -2525,7 +2556,7 @@ void GitFeature::history_of(const Doc& d, u64 first, u64 last) {
     Ui& g = *ui_;
     if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
     if (d.ed.path.empty()) return status_.notify("Not a file in the repository");
-    const std::string rel = in_repo(g.m().status.root, full_path(d.ed.path));
+    const std::string rel = path_in_repo(g.m().status.root, full_path(d.ed.path));
     if (rel.empty()) return status_.notify("Not in the repository");
     // (jj has no history of lines: git has it, where its folder is there too.)
     if (g.m().status.kind == VcsKind::kJj && !g.m().status.change.colocated) {
@@ -2554,7 +2585,7 @@ void GitFeature::permalink() {
     std::string sha = d.blame_at.empty() ? st.head_full : d.blame_at;
     if (rel.empty()) {
         if (d.file().empty() || d.gitview || d.term || d.loading) return status_.notify("Not a file in the repository");
-        rel = in_repo(st.root, full_path(d.file()));
+        rel = path_in_repo(st.root, full_path(d.file()));
     }
     if (rel.empty()) return status_.notify("Not in the repository");
     if (sha.empty()) return status_.notify("Nothing committed yet");
@@ -2742,6 +2773,7 @@ void GitFeature::follow() { ui_->panel.git_follow(); }
 void GitFeature::action(u32 what, const std::string& arg) { ui_->panel.git_do(what, arg); }
 void GitFeature::command(std::string_view name, const std::string& arg) { ui_->panel.git_command(name, arg); }
 void GitFeature::rows() { ui_->panel.git_rows(); }
+void GitFeature::checked(bool staged, const std::string& not_done, std::function<void()> go) { ui_->panel.secrets_then(staged, not_done, std::move(go)); }
 void GitFeature::panel_draw(TextBox& box, bool focused) { ui_->panel.git_panel_draw(box, focused); }
 bool GitFeature::panel_key(const SDL_KeyboardEvent& k) { return ui_->panel.git_panel_key(k); }
 bool GitFeature::panel_text(std::string_view text) { return ui_->panel.git_panel_text(text); }
@@ -2877,7 +2909,7 @@ std::string GitFeature::dump() {
     }
     out += " | commits " + std::to_string(g.m().log.size());
     if (!g.m().log_of.empty()) out += " of " + g.m().log_of;
-    if (!g.m().log_find.empty()) out += " found \"" + g.m().log_find + "\"";
+    if (!g.m().log_find.empty()) out += " found \"" + g.m().log_find + "\"" + (g.m().log_more ? " and more" : "");
     if (!g.m().log.empty()) out += " \"" + g.m().log[0].subject + "\"";
     const Doc& d = *docs_.front_doc();
     u64 cur_line = 0;

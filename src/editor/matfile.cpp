@@ -1347,15 +1347,37 @@ std::string chars_of(const MatValue& v) {
     return char_row(v, 0);
 }
 
-void decode(const Mcos& m, MatValue& v, int depth);
+// The objects made what they hold so far. Handle objects refer to each
+// other, back and forth (a list's nodes, a tree's parents): each is shown
+// whole where it is first met, one inside itself as the name it was first
+// met by, and one met again somewhere else whole too while there is room.
+struct Met {
+    std::vector<std::string> first;  // by object: where it was first met ("list.head"; empty: not yet)
+    std::vector<u8> open;            // by object: being shown now, around this one
+    std::string at;                  // the name of what is being made
+    u64 room = u64{4} << 20;         // values that objects met again may still take
+};
 
-void decode_all(const Mcos& m, MatValue& v, int depth) {
-    if (depth > kMostDepth) return;
-    if (v.cls == mxOPAQUE && !v.object.empty()) decode(m, v, depth);
-    for (MatValue& k : v.kids) decode_all(m, k, depth + 1);
+// About how many values it holds (counted no further than `most`).
+u64 size_of(const MatValue& v, u64 most) {
+    u64 n = 16 + v.re.size() + v.im.size() + v.ints.size();
+    for (size_t i = 0; i < v.kids.size() && n < most; ++i) n += size_of(v.kids[i], most - n);
+    return n;
 }
 
-void decode(const Mcos& m, MatValue& v, int depth) {
+void decode(const Mcos& m, MatValue& v, int depth, Met& met);
+
+void decode_all(const Mcos& m, MatValue& v, int depth, Met& met) {
+    if (depth > kMostDepth) return;
+    const size_t was = met.at.size();
+    if (!v.name.empty()) met.at += (was && v.name[0] != '{' && v.name[0] != '(' ? "." : "") + v.name;
+    if (v.cls == mxOPAQUE && !v.object.empty()) decode(m, v, depth, met);  // (what it holds too)
+    else
+        for (MatValue& k : v.kids) decode_all(m, k, depth + 1, met);
+    met.at.resize(was);
+}
+
+void decode(const Mcos& m, MatValue& v, int depth, Met& met) {
     if (v.object.size() < 2) return;
     if (v.object.size() > 2) {
         v.note = "an array of " + std::to_string(v.object.size() - 1) + " " + v.class_name + " objects (not read)";
@@ -1365,14 +1387,19 @@ void decode(const Mcos& m, MatValue& v, int depth) {
     if (oid >= m.objects.size()) return;
     const Mcos::Obj& o = m.objects[oid];
     if (v.class_name.empty() && o.cls < m.class_names.size()) v.class_name = m.name(m.class_names[o.cls]);
+    const bool again = !met.first[oid].empty();
+    if (met.open[oid] || (again && !met.room)) return void(v.note = "the same " + v.class_name + " object as " + met.first[oid]);
+    if (!again) met.first[oid] = met.at.empty() ? "one above" : met.at;
     // Its properties: the class's defaults, then its own.
     std::vector<std::pair<std::string, MatValue>> props;
     auto set = [&](const std::string& name, MatValue val) {
         val.name = name;
+        if (again) met.room -= std::min(met.room, size_of(val, met.room));
         for (auto& p : props)
             if (p.first == name) return void(p.second = std::move(val));
         props.emplace_back(name, std::move(val));
     };
+    if (again) met.room -= std::min<u64>(met.room, 16);
     if (o.cls < m.defaults.size() && m.defaults[o.cls]) {
         const MatValue& d = *m.defaults[o.cls];
         for (size_t f = 0; f < d.fields.size() && f < d.kids.size(); ++f) set(d.fields[f], d.kids[f]);
@@ -1397,6 +1424,11 @@ void decode(const Mcos& m, MatValue& v, int depth) {
         return nullptr;
     };
     const std::string& cls = v.class_name;
+    met.open[oid] = 1;
+    struct Shut {
+        u8& open;
+        ~Shut() { open = 0; }
+    } shut{met.open[oid]};
     v.object.clear();
     v.note.clear();
     v.texts.clear();
@@ -1490,7 +1522,7 @@ void decode(const Mcos& m, MatValue& v, int depth) {
             col.name = c < varnames->kids.size() ? chars_of(varnames->kids[c]) : "Var" + std::to_string(c + 1);
             v.fields.push_back(col.name);
             if (is_reference(col)) as_object(col, {});
-            decode_all(m, col, depth + 1);
+            decode_all(m, col, depth + 1, met);
             v.kids.push_back(std::move(col));
         }
         if (rownames)
@@ -1502,7 +1534,7 @@ void decode(const Mcos& m, MatValue& v, int depth) {
     v.dims = {1, 1};
     for (auto& [name, val] : props) {
         if (is_reference(val)) as_object(val, {});
-        decode_all(m, val, depth + 1);
+        decode_all(m, val, depth + 1, met);
         v.fields.push_back(name);
         v.kids.push_back(std::move(val));
     }
@@ -1535,7 +1567,10 @@ void read_objects(MatFile* out, bool swap, u64 most) {
     m.cells = &cells;
     const MatValue& defaults = cells.back();
     for (const MatValue& d : defaults.kids) m.defaults.push_back(d.cls == mxSTRUCT && d.count() == 1 ? &d : nullptr);
-    for (MatValue& v : out->vars) decode_all(m, v, 0);
+    Met met;
+    met.first.resize(m.objects.size());
+    met.open.resize(m.objects.size());
+    for (MatValue& v : out->vars) decode_all(m, v, 0, met);
 }
 
 }  // namespace

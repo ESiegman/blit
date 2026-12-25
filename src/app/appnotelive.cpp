@@ -10,6 +10,7 @@
 #include <SDL3/SDL_keycode.h>
 
 #include "appmarkdown.hpp"
+#include "appnoteprops.hpp"
 #include "appnotes.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
@@ -58,6 +59,14 @@ struct NoteLiveFeature::View final : public LineLook {
     // The rows of the lines on show, kept until something they are made of changes.
     mutable std::map<u64, Drawn> kept;
     mutable u64 kept_key = 0;
+    // What a cell printed, drawn here (not by the preview's worker, so that
+    // it is there at once while the cell runs): the last of them.
+    struct SaidRows {
+        u64 gen = ~0ull;
+        u32 first = 0, width = 0;
+        std::vector<MdRow> rows;
+    };
+    mutable SaidRows said_rows;
     std::vector<GridShown> shown;
 
     bool revealed(u64 line) const {
@@ -74,6 +83,12 @@ struct NoteLiveFeature::View final : public LineLook {
             if (folds)
                 for (u64 l = b->first; l < b->end; ++l)
                     if (folds->hidden(l)) return false;  // (folded: its lines are what is folded)
+            if (b->said) {
+                if (said_rows.gen != note.gen() || said_rows.first != b->first || said_rows.width != width)
+                    said_rows = {note.gen(), b->first, width, md_render(b->text, width > b->indent ? width - b->indent : 1)};
+                *block = &said_rows.rows;
+                return !said_rows.rows.empty();
+            }
             *block = app.preview_.piece(split, b->text, b->indent, later);
             return *block && !(*block)->empty();
         }
@@ -101,8 +116,8 @@ struct NoteLiveFeature::View final : public LineLook {
     }
 };
 
-NoteLiveFeature::NoteLiveFeature(MarkdownFeature& preview, NotesFeature& notes, BufferAccess& docs, FrameAccess& frame, Status& status, Workspace& workspace)
-    : preview_(preview), notes_(notes), docs_(docs), frame_(frame), status_(status), workspace_(workspace) {}
+NoteLiveFeature::NoteLiveFeature(MarkdownFeature& preview, NotesFeature& notes, NotePropsFeature& props, BufferAccess& docs, FrameAccess& frame, Status& status, Workspace& workspace)
+    : preview_(preview), notes_(notes), props_(props), docs_(docs), frame_(frame), status_(status), workspace_(workspace) {}
 NoteLiveFeature::~NoteLiveFeature() = default;
 
 bool NoteLiveFeature::on(const Doc& d) const {
@@ -466,7 +481,18 @@ bool NoteLiveFeature::click(u64 split, const Wrap& w, u64 row, double x) {
         u32 c = b->indent;
         for (const MdRun& r : (*block)[k].runs) {
             const u32 wide = width_of(r.text);
+            if (x >= c && x < c + wide && (r.link.starts_with("cell:") || r.link.starts_with("trace:"))) return on_place ? on_place(v.doc, std::string(r.link), b->first), true : false;
             if (x >= c && x < c + wide && !r.link.empty()) return preview_.piece_follow(split, r.link, b->first);
+            c += wide;
+        }
+        return false;
+    }
+    if (v.note.line(at).kind == NoteLine::kFront) {  // (a property's name, or its box)
+        if (!v.rows_of(at, &rows, &block, &later) || rows.empty()) return false;
+        u32 c = 0;
+        for (const LiveRun& r : rows[0].runs) {
+            const u32 wide = width_of(r.text);
+            if (x >= c && x < c + wide && !r.link.empty()) return r.link == "prop-turn:" ? props_.turn(static_cast<u32>(at)) : props_.field(static_cast<u32>(at)), true;
             c += wide;
         }
         return false;

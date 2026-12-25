@@ -264,16 +264,19 @@ std::string fw_kind(std::string_view name, std::string_view head) {
     return {};
 }
 
+namespace {
+
 // An Arm ELF's build attributes (.ARM.attributes, the "aeabi" vendor's,
-// as Arm's ABI addenda lay them out): the CPU it is built for, its
-// instruction set and how floats are passed, in words ("Cortex-M7,
-// Thumb-2, hard-float (FPv5-D16)"); "" for none.
-std::string arm_attributes(const Elf& e) {
-    const std::string_view a = e.machine() == 40 ? e.data(".ARM.attributes") : std::string_view();
-    if (a.size() < 6 || a[0] != 'A') return {};
-    std::string cpu;
-    u64 arch = ~0ull, thumb = 0, fp = 0, vfp_args = 0;
+// as Arm's ABI addenda lay them out).
+struct ArmBuild {
     bool any = false;
+    std::string cpu;
+    u64 arch = ~0ull, profile = 0, thumb = 0, fp = 0, vfp_args = 0;
+};
+ArmBuild arm_build(const Elf& e) {
+    ArmBuild out;
+    const std::string_view a = e.machine() == 40 ? e.data(".ARM.attributes") : std::string_view();
+    if (a.size() < 6 || a[0] != 'A') return out;
     auto u32_at = [&](size_t at) {
         u32 v = 0;
         for (int i = 0; i < 4; ++i) v |= static_cast<u32>(static_cast<u8>(a[at + (e.little() ? i : 3 - i)])) << (8 * i);
@@ -311,26 +314,38 @@ std::string arm_attributes(const Elf& e) {
                 };
                 while (i < t.size()) {
                     const u64 k = uleb();
-                    any = true;
+                    out.any = true;
                     if (k == 4 || k == 5 || k == 65 || k == 67) {  // (strings: the CPU's raw and own names, and others)
                         const std::string_view v = ntbs();
-                        if (k == 5 || (k == 4 && cpu.empty())) cpu = std::string(v);
+                        if (k == 5 || (k == 4 && out.cpu.empty())) out.cpu = std::string(v);
                     } else if (k == 32) {  // (Tag_compatibility: a flag, then a string)
                         uleb(), ntbs();
                     } else if (k > 32 && (k & 1)) {  // (unknown odd tags past 32: strings)
                         ntbs();
                     } else {
                         const u64 v = uleb();
-                        if (k == 6) arch = v;
-                        else if (k == 9) thumb = v;
-                        else if (k == 10) fp = v;
-                        else if (k == 28) vfp_args = v;
+                        if (k == 6) out.arch = v;
+                        else if (k == 7) out.profile = v;
+                        else if (k == 9) out.thumb = v;
+                        else if (k == 10) out.fp = v;
+                        else if (k == 28) out.vfp_args = v;
                     }
                 }
             }
             at += n;
         }
     }
+    return out;
+}
+
+}  // namespace
+
+bool arm_m_profile(const Elf& e) { return arm_build(e).profile == 'M'; }
+
+// Its CPU, its instruction set and how floats are passed, in words
+// ("Cortex-M7, Thumb-2, hard-float (FPv5-D16)"); "" for none.
+std::string arm_attributes(const Elf& e) {
+    const auto [any, cpu, arch, profile, thumb, fp, vfp_args] = arm_build(e);
     if (!any) return {};
     static constexpr const char* kArch[] = {"Armv4 (before)", "Armv4", "Armv4T", "Armv5T", "Armv5TE", "Armv5TEJ", "Armv6", "Armv6KZ", "Armv6T2", "Armv6K", "Armv7",
                                             "Armv6-M", "Armv6S-M", "Armv7E-M", "Armv8-A", "Armv8-R", "Armv8-M baseline", "Armv8-M mainline", "Armv8.1-A", "Armv8.2-A",
@@ -380,7 +395,7 @@ bool fw_read(std::string bytes, const std::string& kind, FwImage* out, std::stri
         // (What it loads: its PT_LOAD segments' bytes in the file, at their physical addresses, as a flasher writes them.)
         Filler f;
         for (const ElfSegment& s : e->segments())
-            if (s.type == 1 && s.filesz && s.offset + s.filesz <= e->bytes().size()) f.put(s.paddr, e->bytes().substr(s.offset, s.filesz));
+            if (s.type == 1 && s.filesz && s.offset <= e->bytes().size() && s.filesz <= e->bytes().size() - s.offset) f.put(s.paddr, e->bytes().substr(s.offset, s.filesz));
         out->ranges = f.ranges();
         out->elf = std::move(e);
         return true;

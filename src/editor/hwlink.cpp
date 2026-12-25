@@ -232,11 +232,7 @@ void HwLink::Shared::instrument() {
             answers.push_back(a);
         }
         did(1);
-        if (!a.ok) {  // (what is left of the answer would be the next one's: a new link)
-            link.reset();
-            link = scpi_open(spec.address, spec.timeout_ms, &no);
-            if (!link) return fail(no);
-        }
+        if (!a.ok && !link->in_step(&no)) return fail(no);  // (what is left of the answer would be the next one's)
     }
 }
 

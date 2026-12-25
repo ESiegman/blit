@@ -37,17 +37,38 @@ struct FsEntry {
 };
 
 // A path's folder (another machine's: its folder there), and a path made
-// whole (from the current directory; another machine's as it is).
+// whole: from the current directory, without its "." and ".." (another
+// machine's keeps its "..", whose links only it knows).
 std::string parent_of(const std::string& path);
+// A path as the folder it is in has it, its slash kept ("/src/a.c" of
+// "/home/me/p/src/a.c" in "/home/me/p"), to look for a folder's name in what
+// a project has and not in where the project is; one not in it, as it is.
+std::string_view path_inside(std::string_view path, std::string_view folder);
 std::string full_path(const std::string& path);
+// A path with no "./", "../" or "//" in it, so that one file has one name,
+// however it was typed. (Where a link to a folder makes "link/.." another
+// folder than the text says, that folder's own path.)
+std::string plain_path(const std::string& path);
+// Whether two paths name one file: the same path, or (here) one file on
+// disk under two names (a link, letters of another case where that is one).
+bool is_same_file(const std::string& a, const std::string& b);
 // The folder's entries, sorted by name (none if it cannot be read).
 std::vector<FsEntry> fs_list(const std::string& dir);
 // 0: nothing there, 1: a file, 2: a folder.
 int fs_kind(const std::string& path);
+// Whether two names in one folder that differ in case are one file there (a
+// disk that does not tell them apart): `from` is what the folder lists, and
+// `to` is not in its list, though something answers to it.
+bool fs_same_but_case(const std::string& from, const std::string& to);
 // The files under a folder here whose names end with one of `ends`, as far
 // as `depth` folders in (hidden ones and node_modules left out), at most
-// `most` of them, in order of their paths.
+// `most` of them, in order of their paths. On another machine they are
+// found by one command there: still not for the UI's thread.
 std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most);
+// The same, for a search through what is in them: on another machine only
+// those with a line that `regex` (grep -E's) matches, looked through there
+// by the same command; here all of them, for the caller to read.
+std::vector<std::string> files_under_with(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most, const std::string& regex);
 // The file's text (at most `most` bytes); false if it cannot be read.
 // (Not [[nodiscard]], unlike the writes: a file that may not be there is
 // read as empty text, which is often the answer wanted.)
@@ -89,13 +110,28 @@ i64 fs_remote_stamp(const std::string& path);
 // beside the file named and put in its place once all of it is there. One
 // larger than a few MB is shown on the bottom row as it goes, where a click
 // stops it, as `stop` does. False, and why, if it could not be (the file
-// named is then as it was). A worker's call.
+// named is then as it was, but for one that safewrite.hpp has to write
+// where it is: a hard link, say; a read-only file is refused). A worker's
+// call.
 [[nodiscard]] bool fs_copy(const std::string& from, const std::string& to, std::string* why, std::stop_token stop);
 // The folder and those above it that are not there yet.
 [[nodiscard]] bool fs_mkdirs(const std::string& path, std::string* err);
 // blit's cache folder, here ("" if there is none): the GPU's compiled
 // pipelines, pictures fetched from the web and a notebook's pictures.
 std::string cache_dir();
+// A folder for temporary files, this run of blit's own: made the first time
+// it is asked for, by a name nobody can know before and for this user alone
+// (0700), as other users share the system's; gone as blit quits. What blit
+// runs or reads again from a temporary folder goes in here (a script, a
+// report). "" and why if none could be made. Any thread.
+std::string private_tmp(std::string* why = nullptr);
+// The same on the machine `root` is on (a path, another machine's with its
+// prefix), as blit names it: there, the folder of blit's agent. "" and why
+// when that machine is not connected.
+std::string private_tmp_on(const std::string& root, std::string* why = nullptr);
+// The same, another folder each time, which stays until it is removed: for
+// what must outlive blit ("reduce": /tmp/blit-reduce-Xb3k9Q).
+std::string private_tmp_new(std::string_view name, std::string* why);
 // blit's own data (grammars, fetched helpers, sessions): $XDG_DATA_HOME/blit,
 // else ~/.local/share/blit (a Mac's too, as blit has always kept it there).
 std::string blit_data_dir();

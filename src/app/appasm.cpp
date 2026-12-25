@@ -38,6 +38,7 @@
 #include "doc.hpp"
 #include "gpucode.hpp"
 #include "gpukit.hpp"
+#include "shell.hpp"
 #include "ir.hpp"
 #include "isa.hpp"
 #include "mainqueue.hpp"
@@ -59,6 +60,7 @@ struct AsmMade {
     std::vector<IrSpan> span;  // (a syntax tree's)
     std::vector<KernelResources> res;
     std::string arch;          // (a GPU's code: the architecture it says it is for)
+    GpuChecked checked;        // (and what there is to say of its kernels)
 };
 struct AsmWork {
     std::mutex mu;
@@ -604,6 +606,8 @@ void AsmFeature::asm_said(Doc& d, const std::string& why) {
     t.asking = false;
     status_.unnotify(compiling(t));
     t.line.clear();
+    t.checked = {}, ++t.checked_gen;
+    if (std::exchange(t.check, AsmTab::kNoCheck) == AsmTab::kAsked) status_.notify("The GPU kernels were not checked: their code could not be made (its tab says why)", 1);
     t.places = {};
     t.span.clear();
     panels_.view_fill(d.id, why, {0}, {4}, 0, 0);
@@ -762,6 +766,12 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
                 // (A program's lines are of any file: the tab's are the Python's.)
                 for (size_t k = 0; k < l.code.v.line.size() && !l.code.files.empty(); ++k)
                     if (l.code.file[k] < 0 || !same_source(l.code.files[static_cast<size_t>(l.code.file[k])], path)) l.code.v.line[k] = 0;
+                m.checked = gpu_check_code(l, *vendor, form, path);
+                for (GpuFinding& g : m.checked.findings) {
+                    if (!g.place.file.empty()) g.place.file = LinePlaces::settled(g.place.file, path, dir, prefix);
+                    for (GpuFinding::Note& n : g.notes)
+                        if (!n.place.file.empty()) n.place.file = LinePlaces::settled(n.place.file, path, dir, prefix);
+                }
                 m.v = std::move(l.code.v), m.res = std::move(l.res), m.arch = std::move(l.arch);
                 for (KernelResources& r : m.res)
                     if (kernel && !r.line && r.name == kernel->name) r.file = path, r.line = kernel->line;
@@ -819,11 +829,14 @@ void AsmFeature::asm_take() {
             }
             isa_resources_seen(a.res);
             a.made = std::move(v);
+            a.checked = std::move(m.checked), ++a.checked_gen;
             a.samples = nullptr;
             isa_fill(*tab, row);
+            if (a.check) kernels_said(*tab);
         } else {
             a.line = std::move(v.line);
             a.span = std::move(m.span);
+            if (std::exchange(a.check, AsmTab::kNoCheck)) status_.notify(std::string(path_base(a.path)) + " is not compiled for a GPU: it has no kernels to check", 1);
             panels_.view_fill(tab->id, std::move(v.text), std::move(v.off), std::move(v.style), row, 0);
             if (plain) {  // (coloured as its language, not by marks of its own)
                 tab->marks.reset();
@@ -1093,14 +1106,20 @@ void AsmFeature::analyze(bool whole) {
 #else
     constexpr bool apple = false;
 #endif
-    std::vector<std::string> files = whole && !where.empty() ? compile_files(db) : std::vector<std::string>{path};
+    const CompileDatabase all = where.empty() ? CompileDatabase() : CompileDatabase(db);
+    std::vector<std::string> files{path};
+    if (whole && !where.empty()) {
+        files.clear();
+        for (const CompileCommand& c : all.commands()) files.push_back(c.file);
+    }
     std::string script;
     u32 n = 0;
     for (const std::string& f : files) {
-        std::vector<std::string> words, argv;
+        std::vector<std::string> argv;
         std::string dir;
-        if (!where.empty() && compile_entry(db, f, &words, &dir)) {
-            argv = analyzer_command(std::move(words), apple);
+        if (const CompileCommand* c = all.find(f)) {
+            dir = c->dir;
+            argv = analyzer_command(c->words, apple);
         } else {
             if (!command_for(f, workspace_.build_root(), &argv, &dir)) continue;  // (no database: the plain compiler's, made the analyzer's)
             std::erase_if(argv, [](const std::string& w) { return w == "-S" || w == "-g" || w == "-fno-asynchronous-unwind-tables"; });

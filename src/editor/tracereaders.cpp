@@ -140,6 +140,14 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         return 0;
     };
     auto cat_of = [&](json::Value e) { return out->name(e["cat"].str()); };
+    // PyTorch's profiler: a GPU's kernels and copies by their categories, and
+    // "[memory]", an instant for each block its allocator hands out (Bytes
+    // over 0) or takes back.
+    GpuUse& use = *about->use;
+    const u32 kernels = out->name("kernel"), copies = out->name("gpu_memcpy");
+    auto device_of = [&](const json::Value a, const std::string& pid) { return use.device("GPU " + (a["device"].exists() ? id_text(a["device"]) : pid)); };
+    auto stream_of = [](const json::Value a) { return a["stream"].exists() ? a["stream"].integer() : -1; };
+    std::vector<size_t> copied;  // (the span of each of use.copies)
     u64 n = 0;
     for (const json::Value e : events) {
         const std::string_view ph = e["ph"].str();
@@ -151,6 +159,11 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         if (ph == "X") {
             const u32 tr = thread(pid, tid);
             spans.push_back({tr, t, t + ns_of(e["dur"].number()), name, out->detail(args_of(e)), 0, cat_of(e), place_of(e)});
+            if (const u32 cat = spans.back().cat; cat && (cat == kernels || cat == copies)) {
+                const json::Value a = e["args"];
+                if (cat == kernels) use.queue(tr, device_of(a, pid), kernels, stream_of(a));
+                else if (GpuUse::Way way; GpuUse::way_of(name, &way)) copied.push_back(spans.size() - 1), use.copies.push_back({t, spans.back().t1, static_cast<u64>(std::max<i64>(0, a["bytes"].integer())), 0, device_of(a, pid), tr, way, name.find("Pageable") != std::string::npos, stream_of(a)});
+            }
             if (std::string at; viz.exists() && viztracer_name(&spans.back().name, &at) && !at.empty()) spans.back().place = out->name(at);
         } else if (ph == "B") {
             stacks[thread(pid, tid)].push_back({t, name, args_of(e), cat_of(e), place_of(e)});
@@ -201,6 +214,12 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         } else if (ph == "i" || ph == "I" || ph == "n" || ph == "R") {
             const std::string_view scope = e["s"].str();
             out->instant(scope == "p" || scope == "g" ? proc(pid) : thread(pid, tid), t, name);
+            if (const json::Value a = e["args"]; name == "[memory]" && a["Bytes"].exists() && a["Addr"].exists()) {
+                const i64 bytes = a["Bytes"].integer(), id = a["Device Id"].integer();
+                const bool host = a["Device Type"].integer() == 0;
+                const u32 of = proc(pid), pool = use.pool(out->tracks()[of].name, host ? "Host" : "GPU " + std::to_string(id), "", static_cast<i32>(of), 900000 + static_cast<u32>(id + 1));
+                use.events.push_back({t, static_cast<u64>(a["Addr"].integer()), static_cast<u64>(bytes < 0 ? -bytes : bytes), 0, pool, static_cast<i32>(thread(pid, tid)), 0, bytes < 0, -1});
+            }
         } else if (ph == "C") {
             const json::Value a = e["args"];
             for (const json::Value m : a) {
@@ -248,11 +267,13 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
         while (at >= 0 && spans[static_cast<size_t>(at)].t1 < f.t) at = outer[static_cast<size_t>(at)];
         if (at >= 0 && !spans[static_cast<size_t>(at)].corr) spans[static_cast<size_t>(at)].corr = (1ull << 62) | f.id;
     }
+    for (size_t i = 0; i < copied.size(); ++i) use.copies[i].corr = spans[copied[i]].corr;
     for (Pending& s : spans) {
         out->span_with(s.track, s.t0, s.t1, s.name, s.corr, s.args);
         out->span_of(out->name_of(s.cat), out->name_of(s.place));
     }
     about->spans = spans.size();
+    use.settle(out);
     out->finish();
     if (!n) return *why = "no events in it", false;
     return true;

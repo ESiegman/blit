@@ -131,6 +131,11 @@ const std::vector<LspServer>& builtin_lsp_servers() {
         // vhdl_ls.toml, else the project's VHDL files as library work
         // (apphdl.cpp, hdl_server_args).
         {"vhdl_ls", {"vhdl_ls"}, {"vhdl"}, {"vhdl_ls.toml", ".git"}, "", "", true, {}, {}, {}},
+        // The languages that write Verilog (hdlgen.hpp): Veryl's own server
+        // (which formats too), and Scala's for SpinalHDL. Amaranth is
+        // Python: its servers.
+        {"veryl-ls", {"veryl-ls"}, {"veryl"}, {"Veryl.toml", ".git"}, "", "", true, {}, {}, {}},
+        {"metals", {"metals"}, {"scala"}, {"build.sbt", "build.mill", "build.sc", ".git"}, "", "", true, {}, {}, {}},
         // Documents: texlab for LaTeX and BibTeX (its own build and forward
         // search left off: blit builds, apptex.cpp), tinymist for Typst.
         {"texlab", {"texlab"}, {"latex", "bibtex"}, {".latexmkrc", "latexmkrc", ".texlabroot", "texlabroot", "Tectonic.toml", ".git"}, "",
@@ -4753,6 +4758,10 @@ Lsp::Server* Lsp::server_by_id(u32 id) const {
 }
 
 bool Lsp::can_format(bool range) const { return front_ready() && formatter(impl_->front_, range); }
+bool Lsp::can_format_range() const {
+    const Document* d = front_ready() ? formatter(impl_->front_, true) : nullptr;
+    return d && d->server->caps.range_formatting;
+}
 bool Lsp::can_act() const {
     if (!front_ready()) return false;
     if (impl_->front_->server->caps.actions) return true;

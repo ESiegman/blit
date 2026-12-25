@@ -282,6 +282,8 @@ W /work/fpga/src/top.v:12 [Synth 8-7071] port 'q' of module 'child' is unconnect
 W /work/fpga/constrs/top.xdc:3 [Constraints 18-619] A clock with name 'clk' already exists, overwriting the previous clock with the same name.
 E (no file) [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details"""
     t.check('Vivado: its ids, its critical warnings; INFO not', got, expected)
+    # (Its build, each command echoed, is shown as progress too: its errors are all problems still.)
+    t.check('Vivado: the same in the log of its build', scan(t, 'vivado-build'), expected)
     t.write("proj/build.tcl", "# The build.\nset part xc7a35tcpg236-1\nread_verilog top.v\nsynth_design -top top -part $part\nwrite_bitstream -force top.bit\n")
     got = scan(t, 'vivado-echo', "vivado -mode batch -source build.tcl")
     t.check('Vivado: a message with no file at the line of its script whose command it echoed last', got,

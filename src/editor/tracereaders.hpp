@@ -13,11 +13,13 @@
 #include <utility>
 #include <vector>
 
+#include "gpuuse.hpp"
 #include "traceindex.hpp"
 
 namespace blit {
 
 class SqlDb;
+struct GpuTraffic;
 
 struct TraceAbout {
     std::string program, host, gpu, kind;  // kind: "Chrome JSON", "rocpd 3.0.4", ...
@@ -29,11 +31,15 @@ struct TraceAbout {
     u32 ranks = 0;            // MPI's
     u32 clocks = 0;           // the tracks whose times were moved onto one clock (0: none needed to be)
     std::string broken;       // what of it was damaged or not there: said
-    std::string memory;  // (GPU memory's peaks and what was never freed, as Markdown: rocprofv3's memory allocation trace)
+    std::shared_ptr<GpuUse> use = std::make_shared<GpuUse>();  // (the GPU memory allocated and freed, the copies: gpuuse.hpp)
     std::string said;    // (what of the recording is not shown, in words, for the heading)
     std::string no_source;  // (why a span has no source place, in words)
     std::string waits;   // (where a GPU's waves waited, as Markdown: an AMD RGP profile's)
     std::string unit;    // (what its times count, where that is no ns: "instructions")
+    std::shared_ptr<GpuTraffic> traffic;  // (what the GPUs sent each other: gpulinks.hpp; null: nothing)
+    // How a reader asks for a machine's links between its GPUs, where the
+    // trace has none (its tools' text, and where it is from); read_trace_file's.
+    std::function<std::string(const std::string& host, std::string* from)> links_of;
     bool wall_clock = false;  // (its times were the wall clock's, Unix ns: the index's start() is when its time 0 was; strace's, fs_usage's)
 };
 

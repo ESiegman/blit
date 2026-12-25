@@ -7,6 +7,7 @@
 #include <cstdlib>
 
 #include "diagramsay.hpp"
+#include "queuemodel.hpp"
 #include "sysblocks.hpp"
 
 namespace blit {
@@ -31,6 +32,7 @@ constexpr DiagramLanguage kLanguages[] = {
     {"C4", "c4", ".c4", c4_read},
     {"blocks", "blocks", ".blocks", sys_said},  // (blit's own: sysblocks.hpp)
     {"Live result", "noteresult", "", as_it_is},  // (what a note's ```result block shows: noteresultdraw.hpp)
+    {"queues", "queues", ".queues", queue_said},  // (blit's own: queuemodel.hpp)
     {"Memory map", "memmap", ".memmap .ld .lds", as_it_is},  // (a linker script's made of it by its tab: memmap_from_ld)
 };
 

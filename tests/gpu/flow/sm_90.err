@@ -1,0 +1,75 @@
+ptxas info    : Overriding maximum register limit 256 for '_Z7crowdedPKfPf' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z6partedPKiPf' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z8togetherPfPKii' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z5laterPKfPf' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z5callsPfi' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z10first_comePiPf' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z7by_warpPKfPf' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z5casesPi' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z5apartPf' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z5earlyPKfPf' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z6roundsPKiPf' with  24 of maxrregcount option
+ptxas info    : Overriding maximum register limit 256 for '_Z6halvesPf' with  24 of maxrregcount option
+ptxas info    : 0 bytes gmem
+ptxas info    : Compiling entry function '_Z7crowdedPKfPf' for 'sm_90'
+ptxas info    : Function properties for _Z7crowdedPKfPf
+    80 bytes stack frame, 80 bytes spill stores, 88 bytes spill loads
+ptxas info    : Used 24 registers, used 0 barriers, 80 bytes cumulative stack size
+ptxas info    : Compile time = 27.271 ms
+ptxas info    : Compiling entry function '_Z6partedPKiPf' for 'sm_90'
+ptxas info    : Function properties for _Z6partedPKiPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 10 registers, used 0 barriers
+ptxas info    : Compile time = 7.228 ms
+ptxas info    : Compiling entry function '_Z8togetherPfPKii' for 'sm_90'
+ptxas info    : Function properties for _Z8togetherPfPKii
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 1 barriers, 256 bytes smem
+ptxas info    : Compile time = 6.490 ms
+ptxas info    : Compiling entry function '_Z5laterPKfPf' for 'sm_90'
+ptxas info    : Function properties for _Z5laterPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 12 registers, used 1 barriers
+ptxas info    : Compile time = 2.699 ms
+ptxas info    : Compiling entry function '_Z5callsPfi' for 'sm_90'
+ptxas info    : Function properties for _Z5callsPfi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 8 registers, used 1 barriers
+ptxas info    : Compile time = 3.142 ms
+ptxas info    : Function properties for _Z7wait_ifi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Compiling entry function '_Z10first_comePiPf' for 'sm_90'
+ptxas info    : Function properties for _Z10first_comePiPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 1 barriers
+ptxas info    : Compile time = 4.699 ms
+ptxas info    : Compiling entry function '_Z7by_warpPKfPf' for 'sm_90'
+ptxas info    : Function properties for _Z7by_warpPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 1 barriers
+ptxas info    : Compile time = 2.511 ms
+ptxas info    : Compiling entry function '_Z5casesPi' for 'sm_90'
+ptxas info    : Function properties for _Z5casesPi
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 14 registers, used 1 barriers
+ptxas info    : Compile time = 8.151 ms
+ptxas info    : Compiling entry function '_Z5apartPf' for 'sm_90'
+ptxas info    : Function properties for _Z5apartPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 1 barriers
+ptxas info    : Compile time = 2.279 ms
+ptxas info    : Compiling entry function '_Z5earlyPKfPf' for 'sm_90'
+ptxas info    : Function properties for _Z5earlyPKfPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 12 registers, used 1 barriers, 256 bytes smem
+ptxas info    : Compile time = 2.032 ms
+ptxas info    : Compiling entry function '_Z6roundsPKiPf' for 'sm_90'
+ptxas info    : Function properties for _Z6roundsPKiPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 16 registers, used 1 barriers, 256 bytes smem
+ptxas info    : Compile time = 3.239 ms
+ptxas info    : Compiling entry function '_Z6halvesPf' for 'sm_90'
+ptxas info    : Function properties for _Z6halvesPf
+    0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads
+ptxas info    : Used 10 registers, used 1 barriers, 256 bytes smem
+ptxas info    : Compile time = 1.660 ms

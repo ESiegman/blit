@@ -5,6 +5,7 @@
 // of (from the .file and .loc directives GCC and Clang write).
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "common.hpp"
@@ -51,6 +52,19 @@ struct CompileCommand {
     std::vector<std::string> words;
 };
 std::vector<CompileCommand> compile_commands_read(std::string_view compile_commands);
+// The same, read once to be asked about many files: each file's command
+// (its first, where it has several), in the database's order and by its path.
+class CompileDatabase {
+public:
+    CompileDatabase() = default;
+    explicit CompileDatabase(std::string_view compile_commands);
+    const std::vector<CompileCommand>& commands() const { return commands_; }
+    const CompileCommand* find(const std::string& file) const;  // (null: no command for it)
+
+private:
+    std::vector<CompileCommand> commands_;
+    std::unordered_map<std::string, size_t> by_file_;  // (which of commands_)
+};
 // Every file a compile_commands.json has a command for (full paths), in its order.
 std::vector<std::string> compile_files(std::string_view compile_commands);
 // A compile command's words turned into one that writes the file's

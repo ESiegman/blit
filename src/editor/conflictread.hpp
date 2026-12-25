@@ -24,4 +24,9 @@ GitMerge read_conflicts(std::string_view text);
 // markers leave it out then comes from `base`.
 GitMerge merge_with_file(std::string_view base, std::string_view yours, std::string_view theirs, std::string_view file);
 
+// Whether that merge `m` has nothing of a file someone settled by hand: no
+// marker is left in it, and it is neither side's version (which git leaves
+// there where one side deleted it) nor what the merge comes to.
+bool merge_leaves_out(const GitMerge& m, std::string_view yours, std::string_view theirs, std::string_view file);
+
 }  // namespace blit

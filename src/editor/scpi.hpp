@@ -26,7 +26,8 @@ struct ScpiAddress {
 // through PyVISA. kNone (and why) if it is none of them.
 ScpiAddress scpi_address(std::string_view text, std::string* why);
 
-// A query is a command whose header ends with '?' ("*IDN?", "MEAS:VOLT? CH1").
+// A query is a command whose header ends with '?' ("*IDN?", "MEAS:VOLT? CH1"),
+// or a line of several with one among them ("VOLT 3.3;VOLT?"): it is answered.
 bool scpi_is_query(std::string_view cmd);
 
 // The first number in an answer ("+1.23456E+00", "1.5,2.5", "VOLT 3.3"),
@@ -44,12 +45,17 @@ class ScpiLink {
 public:
     virtual ~ScpiLink() = default;
     // Sends the command; with `answer`, reads a line back (its newline off).
-    // False, and why, if it could not (and the link is no good after a
-    // write that failed).
+    // False, and why, if it could not in the link's timeout. An answer that
+    // comes after that is never taken for the next command's: the next send
+    // brings the link in step first.
     virtual bool send(const std::string& cmd, std::string* answer, std::string* why) = 0;
     // Sends a query whose answer is a block of bytes (a scope's samples), and
     // reads them, however long that takes while they keep coming.
     virtual bool read_block(const std::string& cmd, std::string* bytes, std::string* why) = 0;
+    // After a failure: the link as good as new (a socket opened again, a
+    // serial port's late answer waited for once more and thrown away), or
+    // false and why. At once when nothing had failed.
+    virtual bool in_step(std::string* why) = 0;
 };
 // The link opened (a connect, an open, PyVISA's helper started), or null and
 // why. `quit`, if given: once it is set, what the link waits for is given up

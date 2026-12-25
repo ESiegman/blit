@@ -21,6 +21,7 @@ import sqlite3
 import json
 import struct
 import subprocess
+import sys
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -136,6 +137,24 @@ def looks(line):
     return int(m.group(1)) if m else -1
 
 
+def test_processes_with_lines_in_their_commands(t):
+    # Processes whose arguments hold new lines (python3 -c with a script): one
+    # line each still, so a process's line is the one its keys act on, with
+    # another such above it. (Busy, to be among the ones shown.)
+    t.init(INIT)
+    x = t.write("x.txt", "x\n")
+    procs = [subprocess.Popen([sys.executable, "-c", "a = %d\nb = 2\nwhile a:\n    pass\n" % n], stdin=subprocess.DEVNULL) for n in (1, 2)]
+    try:
+        got = t.once("command:Show the machine;machinewait:3;" + ";".join("machinedump:go:%d;docdump:0" % p.pid for p in procs), x)
+        for n, p in enumerate(procs, 1):
+            line = [l for l in got if "a = %d b = 2 while a:" % n in l]
+            t.check("the process's own line, its command on it", bool(line) and re.search(r"\b%d\b" % p.pid, line[0]) is not None or got, True)
+    finally:
+        for p in procs:
+            p.kill()
+            p.wait()
+
+
 def test_machine(t):
     t.init(INIT)
     x = t.write("x.txt", "x\n")
@@ -174,7 +193,11 @@ exit 0
 """
 PS = r"""#!/bin/sh
 echo "ps $*" >>"$LOG"
-echo "echo restarted-openocd"
+echo "echo restarted-openocd  (it's one)"
+"""
+# (Its arguments, as /proc has them: two, and the second holds spaces and a quote.)
+OD = r"""#!/bin/sh
+printf " 65 63 68 6f 00 72 65 73 74 61 72 74 65 64 2d 6f\n 70 65 6e 6f 63 64 20 20 28 69 74 27 73 20 6f 6e\n 65 29 00\n"
 """
 
 
@@ -183,7 +206,7 @@ def holders_env(t):
     os.makedirs(t.path("state"), exist_ok=True)
     t.write("state/alive", "")
     t.write("log", "")
-    for name, text in (("lsof", LSOF), ("kill", KILL), ("ps", PS)):
+    for name, text in (("lsof", LSOF), ("kill", KILL), ("ps", PS), ("od", OD)):
         t.write("bin/" + name, text, mode=0o755)
     env = dict(t.env)
     env.update({"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", "")), "STATE": t.path("state"), "LOG": t.path("log"), "HERE": t.dir})
@@ -222,12 +245,12 @@ def test_who_holds_restart(t):
     got = [l for l in t.once("command:Who holds a port or device…;text::3333;key:Return;holdwait;machinedump:go:4242;key:shift+R;holdwait;"
                              "machinedump:relaunched;machinedump:holders;buildtextwait:restarted-openocd;builddump:text;machinedump:top;key:shift+R", x, env=env)
            if not l.startswith("[")]
-    t.check("R: what it was started as, in its folder", [l for l in got if l.startswith("relaunched")], ["relaunched: echo restarted-openocd @ " + t.dir])
+    t.check("R: what it was started as, in its folder", [l for l in got if l.startswith("relaunched")], ["relaunched: echo 'restarted-openocd  (it'\\''s one)' @ " + t.dir])
     with open(t.path("log")) as f:
         log = [l.strip() for l in f]
     t.check("ended first, then waited for", [l for l in log if l.startswith("kill")][:2], ["kill -TERM 4242", "kill -0 4242"])
     t.check("asked first", [l for l in got if l.startswith("asked")] or "(scripted: yes)", "(scripted: yes)")
-    t.check("started again in a terminal tab, as it was", [l.split("|[")[0] for l in got if "restarted-openocd" in l and not l.startswith("relaunched")][:1], ["|restarted-openocd"])
+    t.check("started again in a terminal tab, as it was", [l.split("|[")[0] for l in got if "restarted-openocd" in l and not l.startswith("relaunched")][:1], ["|restarted-openocd  (it's one)"])
     t.check("asked again once it was started", [l for l in got if l.startswith("Who holds")],
             ["Who holds :3333 · lsof · K ends one, R restarts it, H asks of another | PID USER FD COMMAND HOLDS | "
              "4300 eren 9u arm-none-eabi-gdb TCP 127.0.0.1:51234->127.0.0.1:3333 (ESTABLISHED)"])
@@ -453,13 +476,13 @@ def test_docsets(t):
            [("vec.html", "<html><head><title>The vec page</title></head><body><h1 id=vecfunc>vecfunc</h1><p>Makes a vector.</p></body></html>")])
     env = dict(t.env, BLIT_DOCSETS=t.path("docsets"))
     c = t.write("a.c", "int main(void) { vecfunc(1); }\n")
-    got = [l for l in t.once("command:Search the docsets\u2026;frame;finddump;text:Vec;frame;key:Return;settle;frame;tabsdump", c, env=env) if not l.startswith("[")]
+    got = [l for l in t.once("command:Search the docsets\u2026;settle;frame;finddump;text:Vec;frame;key:Return;settle;frame;tabsdump", c, env=env) if not l.startswith("[")]
     t.check("Search the docsets: their entries (name, type, docset)", [l for l in got if l.startswith("pick")][:1], ["pick [] 2 : >vecfunc  \u00b7 Function  \u00b7 Vectors Vec  \u00b7 Type  \u00b7 Vectors"])
     t.check("one chosen: its page in the Docs tab", got[-1:], ["Docs: The vec page"])
     got = [l for l in t.once("frame;vim:/vecfunc<CR>;vim:K;settle;frame;tabsdump", c, env=env) if not l.startswith(("[", "blit: "))]
     t.check("K in C: the name's entry, after DevDocs' sets (none here)", got[-1:], ["Docs: vecfunc"])
-    got = [l for l in t.once("command:Search the docsets\u2026;frame", c) if l.startswith("blit: ")]
-    t.check("none: said, where they were looked for and what to use meanwhile", [l.startswith("blit: No docsets in ") and "Search the documentation" in l for l in got], [True])
+    got = [l for l in t.once("command:Search the docsets\u2026;settle;frame", c) if l.startswith("blit: ")]
+    t.check("none: said, where they were looked for and what to use meanwhile", [l.startswith("blit: No docsets in ") and "Search the documentation" in l for l in got if "Reading the docsets" not in l], [True])
 
 
 def test_markups(t):

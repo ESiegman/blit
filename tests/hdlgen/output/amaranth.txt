@@ -1,0 +1,30 @@
+Traceback (most recent call last):
+  File "/work/bad.py", line 24, in <module>
+    print(verilog.convert([Bad, Bad2][int(sys.argv[1])](), ports=[]))
+          ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/work/.venv/lib/python3.13/site-packages/amaranth/back/verilog.py", line 60, in convert
+    fragment = _ir.Fragment.get(elaboratable, platform)
+  File "/work/.venv/lib/python3.13/site-packages/amaranth/hdl/_ir.py", line 63, in get
+    new_obj = obj.elaborate(platform)
+  File "/work/bad.py", line 8, in elaborate
+    m.d.comb += a.eq(b)
+                     ^
+NameError: name 'b' is not defined
+Traceback (most recent call last):
+  File "/work/bad.py", line 24, in <module>
+    print(verilog.convert([Bad, Bad2][int(sys.argv[1])](), ports=[]))
+          ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/work/.venv/lib/python3.13/site-packages/amaranth/back/verilog.py", line 60, in convert
+    fragment = _ir.Fragment.get(elaboratable, platform)
+  File "/work/.venv/lib/python3.13/site-packages/amaranth/hdl/_ir.py", line 63, in get
+    new_obj = obj.elaborate(platform)
+  File "/work/bad.py", line 17, in elaborate
+    m.d.sync += a.eq(1)
+  File "/work/.venv/lib/python3.13/site-packages/amaranth/hdl/_dsl.py", line 108, in __iadd__
+    self._builder._add_statement(assigns, domain=self._domain, depth=self._depth)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/work/.venv/lib/python3.13/site-packages/amaranth/hdl/_dsl.py", line 649, in _add_statement
+    raise SyntaxError(
+        f"Driver-driver conflict: trying to drive {sig!r} bit {bit} from d.{domain}, but it is "
+        f"already driven from d.{sig_domain[bit]}")
+amaranth.hdl._ast.SyntaxError: Driver-driver conflict: trying to drive (sig a) bit 0 from d.sync, but it is already driven from d.comb
