@@ -1877,16 +1877,19 @@ window is, and not at all otherwise. `K` on a process's line ends it
 named; on a host, through `kill` there. `H` asks who holds a port or a
 device ([below](#who-holds-a-port-or-device)).
 
-Where the machine has AMD GPUs, a **GPUs** section comes after the disk:
-each GPU's busy (and the last ten minutes of it as a strip), memory busy,
-VRAM used of all, power, temperature and clock, from `amd-smi metric
---json`, then the processes on the GPUs (pid, GPU, VRAM, CU occupancy,
-command) from `amd-smi process --json`, looked at every other second;
+Where the machine has AMD or NVIDIA GPUs, a **GPUs** section comes after
+the disk: each GPU's busy (and the last ten minutes of it as a strip),
+memory busy, VRAM used of all, power, temperature and clock, then the
+processes on the GPUs (pid, GPU, VRAM, command; CU occupancy on AMD's),
+looked at every other second. AMD's come from `amd-smi metric --json` and
+`amd-smi process --json`, NVIDIA's from `nvidia-smi --query-gpu` and
+`--query-compute-apps`; a figure the driver does not give is left out.
 `K` ends one of those as it does any process, for the forgotten kernel
 holding the GPU. **Enter** on a GPU's line makes it the one the project's
 runs see ([the project's ROCm and GPUs](gpu.md#the-projects-rocm-and-gpus)).
-Where amd-smi is not there, the driver's own files say
-the busy and VRAM. A machine with neither (a Mac) has no such section.
+Where amd-smi is not there, AMD's driver's own files say
+the busy and VRAM. A machine with no such GPU (a Mac) has no such section.
+(Tested with nvidia-smi's documented output, not on an NVIDIA GPU.)
 
 "Show the GPU machine's report" looks at the project's machine once, for
 telling a changed machine from a regression: ROCm's version (`$ROCM_PATH/.info/version`),

@@ -249,11 +249,21 @@ public:
         std::string missing;  // (a command whose program the shell could not find: which, on which machine)
         bool follow = false;  // (a follow-file tab's: problems and crashes found, and its end)
         std::vector<std::pair<std::string, std::string>> notes;  // notifications its programs asked for (OSC 9, 777): title, text
+        bool bell = false;  // it has rung its bell
+        struct Done {  // a command of its shell that has ended (the last, of several)
+            std::string line;
+            int exit = -1;
+            u64 took_ns = 0;
+        };
+        std::optional<Done> done;
         bool clipboard = false;  // its program put text on the clipboard (OSC 52): done
         std::vector<PrintedPort> printed;  // (on another machine) ports its programs printed they listen on (forward.hpp)
         bool sanitizer = false;  // a shell's: a sanitizer's report has begun in what it printed
     };
     News sync(TermView& v);
+    // Whether a bell is to be said: the first since it was last looked at (seen).
+    static bool bell_new(TermView& v);
+    static void seen(TermView& v);
     // Its end written on its screen: a command's (status: as the build takes it), or a shell's that did not exit well.
     void say_ended(TermView& v, int status, const std::string& missing);
 

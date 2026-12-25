@@ -94,6 +94,26 @@ int main() {
     const std::string csv = sweep_csv(sw, {row}, false, true);
     check("the sweep's CSV with the kernels' columns", csv.substr(0, csv.find('\n')), "B,seconds,kernel,dispatches,gpu_ms,vgprs,agprs,sgprs,lds,scratch,workgroup,occupancy,status");
 
+    // The same of an NVIDIA GPU: nsys's cuda_gpu_trace, after what nsys says itself, its copies left out.
+    const std::string nsys = std::string("rate 9\n") + kSweepKernelsMark + " nvidia\n"
+                             "Generating SQLite file /tmp/x/k.sqlite from /tmp/x/k.nsys-rep\n"
+                             "Start (ns),Duration (ns),CorrId,GrdX,GrdY,GrdZ,BlkX,BlkY,BlkZ,Reg/Trd,StcSMem,DymSMem,Bytes,Throughput,SrcMemKd,DstMemKd,Device,Ctx,GreenCtx,Strm,Name\n"
+                             "100,9000000,11,,,,,,,,,,4096,512,Pageable,Device,NVIDIA H100 PCIe (0),1,,7,[CUDA memcpy Host-to-Device]\n"
+                             "200,1500000,12,64,2,1,128,1,1,24,1024,512,,,,,NVIDIA H100 PCIe (0),1,,7,\"void halo<float, 3>(float *, int)\"\n"
+                             "300,500000,13,64,2,1,128,1,1,24,1024,512,,,,,NVIDIA H100 PCIe (0),1,,7,\"void halo<float, 3>(float *, int)\"\n"
+                             "400,700000,14,8,1,1,32,2,1,10,0,0,,,,,NVIDIA H100 PCIe (0),1,,7,tiny\n";
+    SweepKernel nk;
+    check("nsys's: the program's own output, apart", sweep_kernels_read(nsys, nullptr, &nk), "rate 9\n");
+    check("its busiest kernel, not a copy: dispatches, GPU time, registers, shared memory, block",
+          nk.maker + " " + nk.name + " " + std::to_string(nk.dispatches) + " " + std::to_string(nk.gpu_ms) + " " + std::to_string(nk.registers) + " " + std::to_string(nk.shared) + " " + std::to_string(nk.group),
+          "nvidia void halo<float, 3>(float *, int) 2 2 24 1536 128");
+    SweepRow untraced = row;
+    untraced.kernel = {};
+    row.kernel = nk;
+    const std::string ncsv = sweep_csv(sw, {untraced, row}, false, true);
+    check("the CSV in NVIDIA's words, a run that was not traced too", ncsv,
+          "B,seconds,kernel,dispatches,gpu_ms,registers,shared,block,status\n1,1.0000,,,,,,,0\n1,1.0000,\"void halo<float, 3>(float *, int)\",2,2.0000,24,1536,128,0\n");
+
     // ---- rocprofv3's CSV, two ranks
     auto hip = [](int pid) {
         return std::string("\"Domain\",\"Function\",\"Process_Id\",\"Thread_Id\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n\"HIP_RUNTIME_API\",\"hipMalloc\",\"") + std::to_string(pid) + "\",\"" + std::to_string(pid) + "\",\"1\",\"100\",\"200\"\n";

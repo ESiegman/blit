@@ -203,6 +203,7 @@ src/app/appslurm.cpp        batch jobs submitted from blit, watched while they a
 src/app/appremote.cpp       files from another machine in the editor: read on a thread, the tab there at once
 src/core/profile.*          profiles: recording with perf or xctrace (here or on another machine), reading what they record
 src/app/appprofile.cpp      the Profile tab, a profile's tab (flame graph, functions), inline performance labels
+src/editor/profwrite.*       a profile written as speedscope's JSON or collapsed stacks, for other viewers
 src/core/term.*             a terminal's screen: an xterm-compatible parser, colours, the history
 src/core/termkeep.*         terminals that outlive blit: the process each one's program runs under (`blit --keep-terminal`), started, joined, ended
 src/agentcore/kernelkeep.*  kernels that outlive blit: the process each runs under (`blit --keep-kernel`, or the agent there), what its cells gave held for the blit that joins, the cells still to run

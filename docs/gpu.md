@@ -419,13 +419,16 @@ have them.
   configuration's, else the project's own `compile_commands.json` (or
   `build/`'s).
 - **"Choose the GPUs the runs see…"** lists the project machine's GPUs
-  (rocminfo's), all of them, or several typed (`0,2`); in the Machine
+  (rocminfo's and nvidia-smi's), all of them, or several typed (`0,2` for
+  AMD's, `nvidia:0,2` for NVIDIA's); in the Machine
   tab, **Enter** on a GPU's line chooses it alone, and Enter on it again
-  all of them. The runs then have `ROCR_VISIBLE_DEVICES` (ROCm's own
+  all of them. For AMD's, the runs then have `ROCR_VISIBLE_DEVICES` (ROCm's own
   filter, by the GPUs' numbers on the machine) and `HIP_VISIBLE_DEVICES`
-  and `CUDA_VISIBLE_DEVICES` numbering what is left from 0, so that a
-  program that asks for device 0 gets the GPU chosen; the Machine tab's
-  GPUs heading says which.
+  and `CUDA_VISIBLE_DEVICES` numbering what is left from 0; for NVIDIA's,
+  `CUDA_VISIBLE_DEVICES` with nvidia-smi's numbers and
+  `CUDA_DEVICE_ORDER=PCI_BUS_ID`, which makes CUDA number them the same
+  way. Either way a program that asks for device 0 gets the (first) GPU
+  chosen; the Machine tab's GPUs heading says which.
 
 ### Memory errors and races
 
