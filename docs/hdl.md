@@ -833,7 +833,8 @@ back from its outputs.
 no other instantiates) down through its instances, `instance : module`,
 read from the sources' text (the file list's, else the files beside the
 one in front, open tabs as they are), as a tree in the find box: each
-top's first level open, **Right** on an instance making its level (▸ not
+top's first level open (the first reading of a design of 200 files or more
+goes on in the background, and what needs it comes when it is done), **Right** on an instance making its level (▸ not
 made yet, ▾ open), **Left** closing an open one or going to the row it
 is under. Where slang-server runs for the file in front, the levels are
 its elaborated ones (`slang.getScope`): a generate loop's blocks each a
@@ -1572,7 +1573,9 @@ A project says how it is simulated in
 simulator (`verilator`, `icarus`, `questa`, `xcelium`, `vcs`, `xsim`,
 or for VHDL `ghdl` or `nvc`;
 `modelsim`, `vsim`, `xrun` and `iverilog` are taken for theirs), and
-which of them is active. "Edit the simulation configurations" (`\huC`)
+which of them is active. A name may hold no `/` (it names the folder its
+build goes in). They run on this machine: in a project on another machine
+the commands here say so. "Edit the simulation configurations" (`\huC`)
 opens it, made first with one to fill in from the project's file list;
 "Choose the simulation configuration…" (`\huc`) picks the active one.
 
@@ -1611,7 +1614,9 @@ to the simulator as its `-f`, the build goes in that folder, the test is
 `+UVM_TESTNAME=` and the seed is said as that simulator takes it
 (`+verilator+seed+`, `-sv_seed`, `-svseed`, `+ntb_random_seed=`). Its
 output is kept as the run's log (`last.log` there): as it ends, its
-failed assertions are read from it, and what failed is said.
+failed assertions are read from it, and what failed is said. While a
+regression runs with the same configuration, whose build its jobs run
+from, it is refused.
 
 "Profile the simulation (Verilator)" (`\hu o`) builds the active Verilator
 configuration again in a folder of its own (`.blit/sim/NAME-profile`) with
@@ -1815,7 +1820,9 @@ worse; errors), `c` shows one UVM component's lines, `i` one id's, `F`
 all again. Enter opens the place a line names (UVM's `file(line)`,
 Questa's `tb.sv(12)`, Verilator's `tb.sv:12`, Xcelium's `(./tb.sv,12)`,
 VCS's `"tb.sv", 12`), found beside the log, in the project, or by name
-in its file list; `t` moves the wave tab's cursor to the line's time.
+in its file list; `t` moves the wave tab's cursor to the line's time. Of
+a log of over a million lines, or 256 MiB, the start is read, which the
+tab says at its top.
 `d` compares the log with another (see [Comparing files](files.md#comparing-files)) with
 their times, seeds, dates and run times masked, so that only what the
 runs did differently is left.
@@ -1957,7 +1964,9 @@ its runs would count twice.
 
 `v` in a [regression](#regressions)'s tab merges the coverage its jobs
 saved in their folders, named by test and seed. Verilator's jobs save
-theirs when the configuration counts triggers. For the others, compile
+theirs when the configuration counts triggers or has a `--coverage` in its
+`options` (a `+verilator+coverage+file+` in `run_options` says another
+place). For the others, compile
 with coverage in `options` and put this in `run_options`, where `{job}`
 is the job's folder:
 
@@ -2007,7 +2016,8 @@ fields) into a table: each register's address, name, access and reset,
 its fields under it. Enter opens its place in the file, `s` writes a SV
 package of UVM register classes (`NAME_ral_pkg.sv`, a `uvm_reg` for
 each register and a `uvm_reg_block` for the map) and `h` a C header of
-offsets, shifts, masks and resets (`NAME_regs.h`), beside the map.
+offsets, shifts, masks and resets (`NAME_regs.h`), beside the map
+(`NAME` the map's, whatever no file's name should have in it a `_`).
 
 #### Registers on the bus
 

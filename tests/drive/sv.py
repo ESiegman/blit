@@ -236,6 +236,33 @@ def test_a_kept_run_in_a_tab_of_its_own(t):
     t.check("compared: the kept one in front with the newer", "Failing now, passed then (2) |  stress.1.v " in got[-1], True)
 
 
+def test_a_run_while_a_regression_goes_on(t):
+    # "Run the simulation…" builds in its configuration's folder, which a
+    # regression's jobs run from: refused till that has ended, and said.
+    setup(t)
+    design(t)
+    configs(t, "v")
+    t.write("bin/Vslow", "#!/bin/sh\nsleep 2\n", 0o755)
+    t.write("fake/verilator.files", "%s .blit/sim/v/obj_dir/Vtb\n" % t.path("bin", "Vslow"))
+    t.write("p/regress.yaml", "tests: [smoke]\nseeds: [5]\n")
+    ask = "command:Run the simulation…;frame;text:smoke 7;key:return;frame;toastdump;"
+    got = run(t, "command:Run a regression…;frame;key:return;frame;%ssvwait;frame;svdump;%sbuildwait" % (ask, ask))
+    t.check("said while it runs", "A regression is running with v's build" in "".join(got), True)
+    t.check("the regression's job as it was", "1 jobs: 1 passed, 0 failed" in "".join(got), True)
+    t.check("run once it has ended", os.path.exists(t.path("p/.blit/sim/v/last.log")), True)
+
+
+def test_a_project_on_another_machine(t):
+    # Its .blit/sim.json is there: not said to be missing, but that simulations run on this machine alone.
+    setup(t)
+    design(t)
+    configs(t, "v")
+    t.write("home/.keep", "")
+    p = "ssh://box" + t.path("p")
+    got = t.once("workdir:%s;remotewait;frame;command:Run the simulation…;frame;toastdump" % p, size="1600x900", env={"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("home")})
+    t.check("said", ("run on this machine" in got[-1], "No .blit/sim.json" in "".join(got)), (True, False))
+
+
 def test_the_error_at_a_long_logs_end(t):
     # A job that prints more than 64 MB before its error: failed, by that error.
     setup(t)
@@ -308,6 +335,29 @@ def test_log(t):
     t.check("one component", got[-1].split(" | ")[3:], ["UVM_INFO tb/env.sv(30) @ 100: uvm_test_top.env.agent [CFG] agent ready, seed=4242"])
     got = run(t, "command:Open a simulation log…;frame;key:return;frame;vim:6G;key:return;frame;tabsdump;vimdump")
     t.check("Enter: its file(line)", "scb.sv" in got[-2] and "uvm_error" in got[-1], True)
+
+
+def test_a_log_longer_than_is_read(t):
+    # A log of more lines than its tab takes: said at its top, by its count.
+    setup(t)
+    t.write("p/sim.log", "x\n" * 999_999 + "UVM_ERROR tb.sv(1) @ 5: a [A] in\nUVM_ERROR tb.sv(1) @ 9: a [A] out\n")
+    show = "command:Open a simulation log…;frame;key:return;frame;key:v;key:v;key:v;frame;svdump"
+    got = run(t, show)[-1].split(" | ")
+    t.check("said", got[2], "Only its first 1000000 lines are read: the log is longer, and what comes after them is not counted here")
+    t.check("those read", got[4:], ["UVM_ERROR tb.sv(1) @ 5: a [A] in"])
+    t.write("p/sim.log", "x\n" * 999_999 + "UVM_ERROR tb.sv(1) @ 5: a [A] in\n")
+    t.check("one that is read whole: nothing said", "Only its first" in run(t, show)[-1], False)
+
+
+def test_a_source_by_its_name_alone(t):
+    # A log's line names its source with no folder: found among files whose names end the same.
+    setup(t)
+    for name in ("a/my_scb.sv", "b/an_scb.sv", "c/the_scb.sv"):
+        t.write("p/tb/" + name, "// not it\n")
+    t.write("p/tb/d/scb.sv", "\n" * 39 + "    `uvm_error(\"MISMATCH\", ...)\n")
+    t.write("p/sim.log", LOG.replace("tb/scb.sv", "scb.sv"))
+    got = run(t, "command:Open a simulation log…;frame;key:return;frame;vim:6G;key:return;frame;tabsdump")
+    t.check("Enter: the source of that name", (" scb.sv" in got[-1], "_scb.sv" in got[-1]), (True, False))
 
 
 def test_log_compared(t):
@@ -773,6 +823,22 @@ def test_constraints(t):
     t.check("the test made", "import env_pkg::*;" in test and "obj.addr, obj.len" in test, True)
 
 
+def test_a_preview_for_the_class_it_was_asked_for(t):
+    # Another class's constraints opened while a preview is made: its samples
+    # are not shown under that one, whose own preview shows its own.
+    setup(t)
+    t.write("p/tb/env.sv", UVM_TB.replace("class fast_drv extends drv;", "class pkt extends uvm_sequence_item;\n  rand int size;\nendclass\nclass fast_drv extends drv;"))
+    configs(t, "v")
+    t.write("p/rtl.f", "")
+    t.write("p/tb/tb.f", "tb/env.sv\n")
+    t.write("bin/Vslow", "#!/bin/sh\nsleep 1\nexec \"%s\" \"$@\"\n" % t.path("bin", "Vtb"), 0o755)
+    t.write("fake/verilator.files", "%s .blit/sim/rand-v/obj_dir/Vblit_rand_preview\n" % t.path("bin", "Vslow"))
+    t.write("fake/Vtb.out", sample(t, "rand", "BLIT_RAND 0 addr=3 len=4\nBLIT_RAND 1 addr=9 len=1\n") + "\n")
+    env = t.path("p/tb/env.sv")
+    got = run(t, "vim:4G;command:Show the constraints of the class at the cursor;frame;key:p;frame;open:%s;frame;vim:16G;command:Show the constraints of the class at the cursor;frame;svwait;settle;frame;svdump" % env, env)
+    t.check("the other class, no samples of the first's", (got[-1].startswith("Constraints: pkt"), "Samples" in got[-1]), (True, False))
+
+
 RDL = """addrmap uart {
   reg { field { sw = rw; } en[0:0] = 1; field { sw = r; } busy[1:1]; } ctrl @ 0x0;
   reg { field { onwrite = woclr; } irq[7:0] = 0; } status @ 0x4;
@@ -789,6 +855,25 @@ def test_registers(t):
     t.check("its registers", " 0x00000000 ctrl RW reset 0x00000001 | [0] en RW reset 0x1 | [1] busy RO no reset | 0x00000004 status W1C reset 0x00000000 | [7:0] irq W1C reset 0x00" in dump, True)
     t.check("a package", "class uart_status_reg extends uvm_reg;" in open(t.path("p/uart_ral_pkg.sv")).read(), True)
     t.check("a header", "#define UART_STATUS_IRQ_MASK" in open(t.path("p/uart_regs.h")).read(), True)
+
+
+IPXACT = """<?xml version="1.0"?>
+<spirit:component xmlns:spirit="http://www.spiritconsortium.org/XMLSchema/SPIRIT/1.5">
+<spirit:name>../up/uart</spirit:name>
+<spirit:memoryMaps><spirit:memoryMap><spirit:name>m</spirit:name><spirit:addressBlock><spirit:name>b</spirit:name><spirit:baseAddress>0</spirit:baseAddress><spirit:range>16</spirit:range><spirit:width>32</spirit:width>
+<spirit:register><spirit:name>ctrl</spirit:name><spirit:addressOffset>0</spirit:addressOffset><spirit:size>32</spirit:size></spirit:register>
+</spirit:addressBlock></spirit:memoryMap></spirit:memoryMaps>
+</spirit:component>
+"""
+
+
+def test_a_register_maps_header_is_beside_it(t):
+    # What is written goes beside the map, whatever the map is named.
+    setup(t)
+    t.write("p/regs/uart.xml", IPXACT)
+    os.makedirs(t.path("p/up"))
+    run(t, "command:Open a register map…;frame;key:return;frame;command:Write the register map as a C header;frame")
+    t.check("its header", (os.listdir(t.path("p/up")), sorted(os.listdir(t.path("p/regs")))), ([], ["_._up_uart_regs.h", "uart.xml"]))
 
 
 X_VCD = """$timescale 1ns $end
@@ -1034,6 +1119,15 @@ def test_pipeline_diagram(t):
     kanata = open(t.path("p/pipe.kanata.log")).read().split("\n")
     t.check("k: written as Kanata's log", kanata[:6], ["Kanata\t0004", "C=\t0", "I\t0\t0\t0", "L\t0\t0\t0", "S\t0\t0\tF", "C\t1"])
     t.check("its stages and retirements", "R\t0\t0\t0" in kanata and "R\t4\t0\t1" in kanata, True)
+    # Ids of 64 bits, wider than the column was: every row starts where the ruler does.
+    far = 0xFFFFFFFF80000000
+    rows = [[v + far if k % 2 and row[k - 1] else v for k, v in enumerate(row)] for row in PIPE]
+    t.write("p/far.vcd", cycles_vcd("tb.cpu", [("f_valid", 1), ("f_pc", 64), ("d_valid", 1), ("d_pc", 64), ("e_valid", 1), ("e_pc", 64)], rows))
+    got = t.once("workdir:%s;frame;wavewait;command:Show the pipeline diagram from the waves;frame;vim:ggVG;frame;seldump" % t.path("p"), t.path("p/far.vcd"), size="1600x900", cwd=t.path("p"))
+    rows = got[-1].strip("[]").split(" / ")
+    ruler = next(l for l in rows if re.match(r" *0 +5", l))
+    first = next(l for l in rows if "0xffffffff80000000" in l)
+    t.check("a row of a wide id under the ruler", first[ruler.index("0"):].split()[0], "F")
 
 
 HS = """module hs(input logic clk, input logic req, input logic gnt, output logic ack);

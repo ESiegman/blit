@@ -24,7 +24,7 @@ public:
     void rules_tcl();
 
 private:
-    const BuildProblem* problem_here();
+    const BuildProblem* problem_here(bool vivado);
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;

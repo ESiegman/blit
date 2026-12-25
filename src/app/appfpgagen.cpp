@@ -19,6 +19,7 @@
 #include <cstring>
 #include <map>
 #include <memory>
+#include <utility>
 
 #include "appfpgagen.hpp"
 #include "apphdlvhdl.hpp"
@@ -32,6 +33,7 @@
 #include "lsp.hpp"
 #include "remote.hpp"
 #include "svconfig.hpp"
+#include "tclread.hpp"
 #include "vivadoproj.hpp"
 
 namespace blit {
@@ -137,6 +139,7 @@ void FpgaGenFeature::hdl_mark_debug() {
     const std::string here = ed.buf.text(ed.buf.line_start(line), ed.line_end(line) - ed.buf.line_start(line));
     const std::string word = word_at(here, ed.cursor() - ed.buf.line_start(line));
     if (word.empty()) return status_.notify("Put the cursor on a signal's name", 1);
+    if (hdl_tools_.hdl_wait_far([this] { hdl_mark_debug(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
     const std::string full = full_path(ed.path);
     const HdlModule* in = nullptr;
@@ -146,26 +149,21 @@ void FpgaGenFeature::hdl_mark_debug() {
     if (!in) return status_.notify("The cursor is in no module the design's index has", 1);
     const auto s = in->signals.find(word);
     if (s == in->signals.end() || s->second.file != full) return status_.notify(in->name + " declares no " + word, 1);
-    const u64 dl = s->second.line - 1;
-    const u64 ls = ed.buf.line_start(dl);
-    const std::string decl = ed.buf.text(ls, ed.line_end(dl) - ls);
-    const size_t name_col = std::min<size_t>(s->second.col ? s->second.col - 1 : 0, decl.size());
-    // (the statement the name is in: after the last ; before it on its line)
-    const size_t semi = decl.rfind(';', name_col);
-    size_t st = decl.find_first_not_of(" \t", semi == std::string::npos ? 0 : semi + 1);
-    if (st == std::string::npos || st > name_col) st = name_col;
-    if (const size_t had = decl.rfind("(* mark_debug", name_col); had != std::string::npos && (semi == std::string::npos || had > semi)) {
-        size_t end = decl.find("*)", had);
+    const std::string text = ed.buf.text(0, ed.buf.size());
+    const size_t name = std::min<size_t>(ed.buf.line_start(s->second.line - 1) + (s->second.col ? s->second.col - 1 : 0), text.size());
+    const HdlDeclaration decl = hdl_declaration_at(text, name);
+    if (const size_t had = text.substr(0, name).rfind("(* mark_debug"); had != std::string::npos && had >= decl.at) {
+        size_t end = text.find("*)", had);
         if (end == std::string::npos) return;
         end += 2;
-        while (end < decl.size() && decl[end] == ' ') ++end;
-        ed.replace(ls + had, ls + end, "");
+        while (end < text.size() && text[end] == ' ') ++end;
+        ed.replace(had, end, "");
         status_.redraw();
         return status_.notify(word + " is no longer marked for debug");
     }
-    ed.replace(ls + st, ls + st, std::string(kMark));
+    ed.replace(decl.at, decl.at, std::string(kMark));
     status_.redraw();
-    status_.notify(word + " marked for debug" + (decl.find(',', name_col) != std::string::npos || decl.rfind(',', name_col) != std::string::npos ? " (with the others its line declares)" : ""));
+    status_.notify(word + " marked for debug" + (decl.shared ? " (with the others declared with it)" : ""));
 }
 
 // "Set up an ILA for the signals marked for debug": ila.tcl beside the
@@ -176,6 +174,7 @@ void FpgaGenFeature::hdl_mark_debug() {
 void FpgaGenFeature::hdl_ila_setup() {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("Open the project's folder first", 1);
+    if (hdl_tools_.hdl_wait_far([this] { hdl_ila_setup(); })) return;
     // (the top's clock input: one named clk, clock, ...; else clk)
     std::string clock = "clk";
     if (const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now())
@@ -243,21 +242,28 @@ puts "ila.tcl: an ILA of $i probes ([dict keys $probes]) on $clk"
         const std::string text = ed.buf.text(0, ed.buf.size());
         // (after the synth_design line; the probes file after write_bitstream's, named as the bitstream is)
         std::vector<std::pair<u64, std::string>> adds;
-        u32 line = 0;
-        for (size_t at = 0; at < text.size(); ++line) {
+        for (size_t at = 0; at < text.size();) {
             const size_t nl = std::min(text.find('\n', at), text.size());
             const std::string l = text.substr(at, nl - at);
-            at = nl + 1;
-            const size_t w = l.find_first_not_of(" \t");
+            const size_t start = std::exchange(at, nl + 1), w = l.find_first_not_of(" \t");
             if (w == std::string::npos) continue;
+            const bool synth = l.compare(w, 12, "synth_design") == 0;
+            const bool bits = l.compare(w, 15, "write_bitstream") == 0 && text.find("write_debug_probes") == std::string::npos;
+            if (!synth && !bits) continue;
+            // (after the whole command, which may go on over the lines after it)
+            const size_t end = tcl_command_end(text, start + w);
+            at = std::min(text.find('\n', end), text.size()) + 1;
+            const u64 line = ed.buf.line_of(end) + 1;
             const std::string ind = l.substr(0, w);
-            if (l.compare(w, 12, "synth_design") == 0) adds.emplace_back(line + 1, ind + "source ila.tcl\n");
-            if (l.compare(w, 15, "write_bitstream") == 0 && text.find("write_debug_probes") == std::string::npos) {
-                std::string bit = l.substr(l.rfind(' ') + 1);
-                if (bit.ends_with(".bit")) bit.replace(bit.size() - 4, 4, ".ltx");
-                else bit = "build/top.ltx";
-                adds.emplace_back(line + 1, ind + "write_debug_probes -force " + bit + "\n");
+            if (synth) {
+                adds.emplace_back(line, ind + "source ila.tcl\n");
+                continue;
             }
+            std::string probes = "build/top.ltx";
+            if (const std::vector<TclCmd> cmd = tcl_commands(std::string_view(text).substr(start + w, end - start - w)); !cmd.empty())
+                for (const std::string& x : cmd.front().words)
+                    if (x.ends_with(".bit")) probes = x.substr(0, x.size() - 4) + ".ltx";
+            adds.emplace_back(line, ind + "write_debug_probes -force " + tcl_element(probes) + "\n");
         }
         for (auto it = adds.rbegin(); it != adds.rend(); ++it) {  // (from the end, so the lines before stay where they are)
             const u64 at = it->first < ed.buf.line_count() ? ed.buf.line_start(it->first) : ed.buf.size();
@@ -282,6 +288,7 @@ puts "ila.tcl: an ILA of $i probes ([dict keys $probes]) on $clk"
 // the place for its checks. It is added to the file list where there is
 // one, and opened.
 void FpgaGenFeature::hdl_testbench() {
+    if (hdl_tools_.hdl_wait_far([this] { hdl_testbench(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
     if (!ix || ix->modules.empty()) return status_.notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     std::vector<std::string> names, items;

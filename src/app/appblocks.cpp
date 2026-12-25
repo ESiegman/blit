@@ -34,6 +34,7 @@ std::string place_link(const HdlPlace& p, const std::string& root) {
 }  // namespace
 
 void HdlFeature::hdl_blocks_show(const std::string& want) {
+    if (hdl_wait_far([this, want] { hdl_blocks_show(want); })) return;
     const HdlView view = hdl_view();
     const std::shared_ptr<const HdlIndex> ix = view.ix;
     auto original = [&](HdlPlace at) {  // (of a design other sources made: the place there)

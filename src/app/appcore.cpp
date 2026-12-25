@@ -3117,7 +3117,7 @@ bool App::feature_busy(std::string_view which) const {
     if (which == "fpga") return features_->fpga_runs.busy();
     if (which == "hexdiff") return features_->hexdiffs.busy();
     if (which == "tcl") return features_->tcl.busy();
-    if (which == "design there") return features_->hdl.hdl_far_busy();
+    if (which == "design there") return features_->hdl.hdl_far_busy() || features_->hdl.hdl_index_coming();
     if (which == "hdl nets") return features_->hdl.hdl_net_busy();
     if (which == "python") return features_->python.busy();
     if (which == "machine") return features_->machine.busy();

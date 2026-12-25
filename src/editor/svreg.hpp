@@ -62,6 +62,10 @@ std::string reg_c_header(const RegMap& m);
 // (_q, _d, _reg, r_, LiteX's _storage and _status, ...).
 std::vector<std::string> reg_signal_names(std::string_view signal);
 
+// A register map's name as part of a file's name: what a name in a register
+// language can have, anything else (a / among them) an underscore.
+std::string reg_file_name(std::string_view name);
+
 // "0x1f" with as many hex digits as `bits` needs.
 std::string reg_hex(u64 v, u32 bits);
 

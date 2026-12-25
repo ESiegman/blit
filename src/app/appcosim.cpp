@@ -300,6 +300,7 @@ std::string CosimFeature::dump() const {
 
 void CosimFeature::set_up() {
     if (local_root().empty()) return;
+    if (hdl_tools_.hdl_wait_far([this] { set_up(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
     if (!ix || ix->modules.empty()) return status_.notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     // The modules with a bus blit can drive, the one the cursor is in first.

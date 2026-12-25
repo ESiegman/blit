@@ -66,6 +66,8 @@ struct SvAct {
     i64 at = -1;       // and at what time
 };
 
+inline constexpr size_t kSvLogLines = 1'000'000;  // of a log, the most read into its tab
+
 struct SvTab {
     u8 kind = 0;
     // A why's: the signal and time shown, and those shown before it (b goes back).
@@ -81,6 +83,7 @@ struct SvTab {
     std::string path;
     std::vector<std::string> lines;
     std::vector<LogLine> parsed;
+    bool cut = false;  // the log is longer than what is read of it
     LogSev least = LogSev::kNone;
     std::string component, id;
     // A regression's: the run shown (the one going on, or one kept).
@@ -235,6 +238,7 @@ struct SvFeature::SvUi {
     u64 cov_gen = 1;
     // A constraint preview's run, and whether what it printed is still to be
     // taken in (its engine has ended a moment before that happens here).
+    u64 rand_made = 0;  // (previews begun: the last one's number)
     std::shared_ptr<Engine> rand_engine;
     bool rand_pending = false;
     u64 tab_ids[24] = {};

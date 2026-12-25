@@ -38,6 +38,7 @@ FuzzLast& fuzz_last() {
 }  // namespace
 
 void FuzzFeature::hdl_fuzz() {
+    if (hdl_tools_.hdl_wait_far([this] { hdl_fuzz(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
     if (!ix || ix->modules.empty()) return status_.notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     if (Lsp::find_program("verilator").empty()) return status_.notify("Fuzzing builds the design with Verilator, which is not on the PATH", 1);

@@ -23,6 +23,9 @@ const std::vector<VivadoMessage>& vivado_messages();
 void vivado_message_add(const std::string& id, const std::string& says, const std::string& why);
 // The one with this ID (as a problem's code has it: "Synth 8-327"), or null.
 const VivadoMessage* vivado_message(std::string_view id);
+// Whether a problem's code is an ID as Vivado writes them, a tool and a
+// number ("Synth 8-327", "DRC NSTD-1"): not GCC's -Wunused or Verilator's WIDTH.
+bool vivado_id(std::string_view code);
 
 // A project's rules for hiding messages: each an ID, and words its message
 // must have ("" for any), as the file has them (`Synth 8-7080`, `Synth

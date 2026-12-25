@@ -86,8 +86,8 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     if (full.empty()) return;
     const bool remote = is_remote(full);
     const bool vhdl = full.ends_with(".vhd") || full.ends_with(".vhdl");
-    // (Another machine's file: once its design has been read there, said while it is.)
-    if (remote && hdl_wait_far([this, full] { hdl_source_check(full); })) return;
+    // (Another machine's file, or one of a large design: once its design has been read, said while it is.)
+    if (hdl_wait_far([this, full] { hdl_source_check(full); })) return;
     if (!hdlcheck_) hdlcheck_ = std::make_shared<HdlCheckUi>();
     HdlCheckUi& u = *hdlcheck_;
     // (Its text: as it is in its tab, else from the disk, or as another machine's design was read there.)
@@ -289,6 +289,7 @@ void HdlFeature::hdl_insert_instance() {
     const bool vhdl = d && vhdl_source_name(d->ed.path);
     if (!d || d->read_only || !(vhdl || d->ed.path.ends_with(".sv") || d->ed.path.ends_with(".v") || d->ed.path.ends_with(".svh") || d->ed.path.ends_with(".vh")))
         return status_.notify("Insert an instance in a Verilog, SystemVerilog or VHDL source", 1);
+    if (hdl_wait_far([this] { hdl_insert_instance(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     if (!ix || ix->modules.empty()) return status_.notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     std::vector<std::string> names, items;
@@ -350,6 +351,7 @@ void HdlFeature::hdl_insert_instance() {
 void HdlFeature::hdl_connect_ports(bool all) {
     Doc* d = docs_.front_doc();
     if (!d || d->read_only) return;
+    if (hdl_wait_far([this, all] { hdl_connect_ports(all); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     if (!ix) return status_.notify("No Verilog or VHDL modules found", 1);
     Editor& ed = d->ed;
