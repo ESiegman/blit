@@ -203,9 +203,11 @@ def test_packs(t):
                     '<family Dfamily="STM32F4 Series" Dvendor="STMicroelectronics:13"><book name="Documents\\RM0090.pdf" title="Reference manual"/>\n'
                     '<subFamily DsubFamily="STM32F407"><debug svd="SVD/STM32F407.svd"/>\n'
                     '<device Dname="STM32F407VE"><book name="%sds-ve.pdf" title="Datasheet"/></device>\n'
-                    '<device Dname="STM32F407VG"><book name="%sds8626.pdf" title="Datasheet"/><variant Dvariant="STM32F407VGTx"/></device>\n'
-                    '</subFamily></family></devices></package>\n' % (base, base))
+                    '<device Dname="STM32F407VG"><book name="%sds8626.pdf" title="Datasheet"/><book name="%serrata/ds8626.pdf" title="Errata"/><variant Dvariant="STM32F407VGTx"/></device>\n'
+                    '</subFamily></family></devices></package>\n' % (base, base, base))
         pdf(os.path.join(web, "ds8626.pdf"), DATASHEET)
+        os.makedirs(os.path.join(web, "errata"))
+        pdf(os.path.join(web, "errata", "ds8626.pdf"), [["Errata"]])  # (another book of the same name)
         pdf(t.path("rm.pdf"), MANUAL)
         with zipfile.ZipFile(os.path.join(web, "Acme.STM32F4xx_DFP.1.0.0.pack"), "w") as z:
             z.write(t.path("rm.pdf"), "Documents/RM0090.pdf", compress_type=zipfile.ZIP_DEFLATED)
@@ -214,12 +216,20 @@ def test_packs(t):
         proj = t.path("proj")
         t.write("proj/.blit/run.json", '{\n  "configurations": [\n    {\n      "name": "fw",\n      "program": "build/fw.elf",\n      "board": {"chip": "STM32F407VGT6"}\n    }\n  ]\n}\n')
         t.init(INIT + 'blit.opt.docs.pdfs = {}\nblit.opt.docs.packs = "%sindex.pidx"\n' % base)
+        # What came for the index is no index (a sign-in page): said, and not kept.
+        with open(os.path.join(web, "index.pidx")) as f:
+            index = f.read()
+        with open(os.path.join(web, "index.pidx"), "w") as f:
+            f.write("<html>Sign in to this network</html>\n")
+        t.once("workdir:%s;command:Find the pack for this chip…;packwait;frame;finddump" % proj)
+        with open(os.path.join(web, "index.pidx"), "w") as f:
+            f.write(index)
         out = t.once("workdir:%s;command:Find the pack for this chip…;packwait;frame;finddump;key:Return;packwait;librarywait;librarydump:docs;librarydump:name:RCC_AHB1ENR" % proj)
         picks = [l for l in out if l.startswith("pick ")]
         t.check("the packs, the chip's family typed", re.sub(r"\(.*?\) ", "", picks[-1]) if picks else out, "pick [STM32F4] 1 : >Acme.STM32F4xx_DFP   1.0.0")
-        t.check("its books in the library", lines(out, "library ")[0], "ds8626 2 | RM0090 4")
+        t.check("its books in the library, both of the one name", sorted(lines(out, "library ")[0].split(" | ")), ["RM0090 4", "ds8626 1", "ds8626 2"])
         t.check("K finds the register in them", lines(out, "library ")[1].split(" | ")[0], "RM0090 p3")
-        t.check("said", [l for l in out if "Acme.STM32F4xx_DFP:" in l], ["blit: Acme.STM32F4xx_DFP: STM32F407VGTx, 2 books in the document library; fw's board.svd: STM32F407.svd"])
+        t.check("said", [l for l in out if "Acme.STM32F4xx_DFP:" in l], ["blit: Acme.STM32F4xx_DFP: STM32F407VGTx, 3 books in the document library; fw's board.svd: STM32F407.svd"])
         with open(os.path.join(proj, ".blit", "run.json")) as f:
             run = f.read()
         svd = os.path.join(t.path("cache"), "docs", "packs", "Acme.STM32F4xx_DFP", "SVD", "STM32F407.svd")

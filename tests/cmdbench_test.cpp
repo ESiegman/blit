@@ -130,6 +130,8 @@ int main() {
     CmdBenchKept k;
     check("a kept name", cmdbench_kept_name("2026-12-22-140205-1a2b3c4d5e+dirty.json", &k) && k.when == "2026-12-22 14:02" && k.commit == "1a2b3c4d5e" && k.dirty);
     check("in no commit", cmdbench_kept_name("2026-12-22-140205.json", &k) && k.commit.empty() && !k.dirty);
+    check("the second of one second", cmdbench_kept_name("2026-12-22-140205-1a2b3c4d5e+dirty_02.json", &k) && k.when == "2026-12-22 14:02" && k.commit == "1a2b3c4d5e" && k.dirty);
+    check("in no commit, the third", cmdbench_kept_name("2026-12-22-140205_03.json", &k) && k.commit.empty() && !k.dirty);
     check("other names", !cmdbench_kept_name("notes.json", &k) && !cmdbench_kept_name("2026-12-22-140205-1a.meta", &k));
 
     // The commits before: the newest of each, not the one it is at.

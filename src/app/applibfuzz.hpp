@@ -1,7 +1,11 @@
 #pragma once
+#include <string>
+#include <vector>
+
 // "Fuzz a target…" and "Debug a fuzzing crash…" (applibfuzz.cpp): a feature of
 // its own, through the parts of AppCore it takes.
 #include "debugaccess.hpp"
+#include "libfuzz.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
@@ -17,7 +21,13 @@ public:
     void debug();  // "Debug a fuzzing crash…": the target run on a crash's input in the debugger
 
 private:
-    void run(const std::string& bin, const std::string& root, int seconds);
+    struct Target {
+        std::string path, shown;  // (its whole path, and from the project's folder)
+        FuzzKind kind;
+    };
+    void choose(const std::string& root, const std::vector<Target>& found);
+    void ask_seconds(const std::string& root, const Target& target, const std::string& typed);
+    void run(const Target& target, const std::string& root, int seconds);
     PanelHost& panels_;
     TaskRunner& tasks_;
     Status& status_;

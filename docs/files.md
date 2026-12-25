@@ -1177,7 +1177,7 @@ its CMSIS-Pack (the packs Arm's index lists, which chip makers publish
 their datasheets, reference manuals and register descriptions in). The
 chip is the board's of the run configuration the Run button runs (or the
 folder's first; see Debugging), else it is asked for. The index is
-fetched (and kept a day), and its packs are listed with the start of the
+fetched (and kept a day, for each address its own), and its packs are listed with the start of the
 chip's name typed (`STM32F4` for `STM32F407VGT6`). The one chosen: its
 description is fetched and the chip found in it (its device, or the
 variant whose name it fits, an `x` there standing for any character);

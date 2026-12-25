@@ -17,7 +17,15 @@ namespace blit {
 
 namespace {
 
-const char* kFindMutmut = "M=$(command -v mutmut 2>/dev/null || ls .venv/bin/mutmut venv/bin/mutmut 2>/dev/null | head -n 1); ";
+// $M set to mutmut: the one installed for the project's Python (`python`:
+// the words that run it, "" when it is not known), else the PATH's, else a
+// venv's in the folder. (Its script, not `python -m mutmut`, which would
+// load the module its mutants call back into a second time.)
+std::string find_mutmut(const std::string& python) {
+    const std::string others = "M=$(command -v mutmut 2>/dev/null || ls .venv/bin/mutmut venv/bin/mutmut 2>/dev/null | head -n 1); ";
+    if (python.empty()) return others;
+    return "M=$(" + python + " -c " + sh_quote("import os, sysconfig; p = os.path.join(sysconfig.get_path(\"scripts\"), \"mutmut\"); print(p if os.path.isfile(p) else \"\")") + " 2>/dev/null); [ -n \"$M\" ] || " + others;
+}
 
 }  // namespace
 
@@ -31,8 +39,7 @@ void MutationFeature::show_report(const MutationReport& r, const std::string& ro
         b.path = m.file.starts_with("/") ? m.file : root + "/" + m.file;
         b.line = m.line, b.col = m.col;
         b.severity = m.status == "Survived" ? 2 : 3;
-        b.message = (m.status == "Survived" ? "no test noticed this change: " : "no test runs this: changed to ") + (m.replacement.empty() ? m.mutator : m.replacement) +
-                    (m.mutator.empty() || m.replacement.empty() ? "" : " (" + m.mutator + ")");
+        b.message = mutant_message(m);
         b.code = r.tool.empty() ? "mutation" : r.tool;
         problems.push_back(std::move(b));
     }
@@ -47,24 +54,25 @@ void MutationFeature::run() {
     if (root.empty() || is_remote(root)) return status_.notify("Mutation testing runs on a project here, on this machine", 1);
     const std::string name = root.substr(root.rfind('/') + 1);
     const bool python = fs_kind(root + "/pyproject.toml") == 1 || fs_kind(root + "/setup.cfg") == 1 || fs_kind(root + "/setup.py") == 1;
-    if (python) {
+    if (python) return python_.python_when(root, [this, root, name] {
+        const std::string find = find_mutmut(python_.python_for(root));
         // (mutmut writes its mutants and results into mutants/ of the project.)
-        const std::string run = std::string(kFindMutmut) + "if [ -z \"$M\" ]; then echo 'mutmut is not installed: pip install mutmut (in the project'\\''s environment)'; exit 127; fi; \"$M\" run";
-        tasks_.run_command(root, run, "Mutation testing: " + name, [this, root, name](int status) {
+        const std::string run = find + "if [ -z \"$M\" ]; then echo 'mutmut is not installed: pip install mutmut (in the project'\\''s environment)'; exit 127; fi; \"$M\" run";
+        tasks_.run_command(root, run, "Mutation testing: " + name, [this, root, name, find](int status) {
             if (status == TaskRunner::kClosed) return status_.notify("Mutation testing stopped: its terminal was closed", 1);
             if (status == 127) return status_.notify("mutmut is not installed: pip install mutmut (in the project's environment)", 1);
-            const std::string collect = std::string(kFindMutmut) +
+            const std::string collect = find +
                                         "find mutants -name '*.meta' 2>/dev/null | sort | while read -r f; do s=${f#mutants/}; echo \"== meta ${s%.meta}\"; cat \"$f\"; echo; done; "
                                         "echo '== stats'; cat mutants/mutmut-stats.json 2>/dev/null; echo; "
-                                        "\"$M\" results 2>/dev/null | sed -n 's/^ *\\([^ :]*\\): survived$/\\1/p' | head -n 200 | while read -r k; do echo '== show'; \"$M\" show \"$k\" 2>/dev/null; done";
+                                        // (What the first 200 not caught were changed to, the survivors first: a run of mutmut each.)
+                                        "R=$(\"$M\" results 2>/dev/null); for s in survived 'no tests'; do printf '%s\\n' \"$R\" | sed -n \"s/^ *\\([^ :]*\\): $s\\$/\\1/p\"; done | head -n 200 | while read -r k; do echo '== show'; \"$M\" show \"$k\" 2>/dev/null; done";
             ++busy_;
             tasks_.host_run({}, {"sh", "-c", collect}, root, [this, root, name](int, const std::string& out, const std::string&) {
                 --busy_;
                 show_report(mutmut_collect(out), root, name);
             });
         });
-        return;
-    }
+    });
     build_.when_built([this, root, name] {
         const BuildTask* rc = build_.run_config();
         if (!rc || rc->program.empty()) return status_.notify("Mutation testing: a Python project (mutmut), or a run configuration whose program is a test built with mull's plugin (mull)", 1);
@@ -73,7 +81,7 @@ void MutationFeature::run() {
         const std::string program = rc->program, dir = cache_dir() + "/mull";
         std::string why;
         if (!fs_mkdirs(dir, &why) || !fs_write(dir + "/mull.json", "", &why)) return status_.notify("Mutation testing: cannot write " + dir + "/mull.json: " + why, 1);
-        const std::string run = "R=$(command -v mull-runner 2>/dev/null || ls /usr/bin/mull-runner-* /usr/local/bin/mull-runner-* /opt/homebrew/bin/mull-runner-* 2>/dev/null | tail -n 1); "
+        const std::string run = "R=$(command -v mull-runner 2>/dev/null || ls /usr/bin/mull-runner-* /usr/local/bin/mull-runner-* /opt/homebrew/bin/mull-runner-* 2>/dev/null | sort -t- -k3,3n | tail -n 1); "  // (mull-runner-9 before mull-runner-18)
                                 "if [ -z \"$R\" ]; then echo 'mull is not installed (its packages: github.com/mull-project/mull)'; exit 127; fi; \"$R\" --reporters Elements --reporters IDE --report-dir " +
                                 sh_word(dir) + " --report-name mull --allow-surviving " + sh_word(program) + (rc->args.empty() ? std::string() : " " + rc->args);
         tasks_.run_command(root, run, "Mutation testing (mull): " + program.substr(program.rfind('/') + 1), [this, root, name, dir](int status) {

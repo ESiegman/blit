@@ -17,6 +17,7 @@ public:
     void ended(const std::string& dir, const std::string& name, int status);
 
 private:
+    void hdl_fuzz_ask(const std::string& top, const std::string& start);
     void hdl_fuzz_run(const std::string& top, double seconds);
     BufferAccess& docs_;
     Status& status_;
