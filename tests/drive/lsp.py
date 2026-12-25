@@ -218,13 +218,17 @@ def test_docked_outline_not_answered(t):
     # again, not waited for without end.
     setup(t)
     P = t.path("proj")
-    slow = lambda script: [l for l in t.once(script + ";outlinewait;frame;right:?", P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path("slow.lua")}) if l.startswith(("right:", "outlinewait"))]
+    slow = lambda script, init="slow.lua": [l for l in t.once(script + ";outlinewait;frame;right:?", P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path(init)}) if l.startswith(("right:", "outlinewait"))]
     fresh(t)
     want = slow("lspsettle;right:outline")
     t.check("its symbols", len(want) and want[0].startswith("right: outline (") and "outlinewait: still waiting" not in want, True)
     t.check("the server restarted before the answer", slow("lspsettle;right:outline;frame;command:Restart the language server;frame;frame;lspsettle"), want)
     t.check("another file and back before the answer", slow("lspsettle;right:outline;frame;frame;open:%s/c.cpp;frame;frame;open:%s/a.cpp;frame" % (P, P)), want)
     t.check("hidden and shown before the answer", slow("lspsettle;right:outline;frame;frame;right:outline;frame;right:outline;frame"), want)
+    # With no syntax tree there is nothing to show while the server is away.
+    with open(t.path("slow.lua"), encoding="utf-8") as f:
+        t.write("slowplain.lua", f.read() + "blit.opt.syntax.enabled = false\n")
+    t.check("restarted, with no syntax tree", slow("lspsettle;right:outline;frame;command:Restart the language server;frame;frame;lspsettle", "slowplain.lua"), want)
 
 
 def test_the_projects_environment_late(t):

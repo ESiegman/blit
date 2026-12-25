@@ -4917,6 +4917,8 @@ void Lsp::outline() {
     ask_with(asked_doc(caps_outline)->server, "textDocument/documentSymbol", p, kInOutline, &impl_->outline_id_);
 }
 
+bool Lsp::outline_asked() const { return impl_->outline_id_ != 0; }
+
 // Asked of every server that finds a project's symbols and is for this
 // project (`root`: its folder, else every one), not the front file's alone:
 // from a Python file, the C++ class of a pybind11 project; with no file

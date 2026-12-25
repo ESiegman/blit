@@ -302,8 +302,9 @@ const std::vector<std::pair<u64, u64>>* App::outline_lit(Doc& d) {
 // has changed (a pause after an edit); the history read again when a version is written.
 void App::right_tick() {
     // (An outline asked of a server that has gone, or is no longer the one of
-    // the file in front, is not answered: not waited for, whatever is on show.)
-    if (right_ && right_->waiting && (!pane_->doc || pane_->doc->id != right_->asked_doc || !lsp_->ready() || lsp().followed() != pane_->doc)) {
+    // the file in front, is not answered: not waited for, whatever is on show.
+    // One started again may be ready before this has seen it gone.)
+    if (right_ && right_->waiting && (!pane_->doc || pane_->doc->id != right_->asked_doc || !lsp_->ready() || !lsp_->outline_asked() || lsp().followed() != pane_->doc)) {
         right_->waiting = false;
         right_->rev = ~0ull;
     }
@@ -354,9 +355,9 @@ int App::right_cursor_symbol() const {
     return cur;
 }
 
-// The tree's symbols are on show, and its server has come up since.
+// The tree's symbols are on show (or none, for want of a grammar), and its server has come up since.
 bool App::right_outline_late() const {
-    return right_->from == "the syntax tree" && lsp_->ready() && const_cast<App*>(this)->lsp().followed() == pane_->doc && lsp_->can_outline();
+    return (right_->from == "the syntax tree" || right_->from.empty()) && lsp_->ready() && const_cast<App*>(this)->lsp().followed() == pane_->doc && lsp_->can_outline();
 }
 
 // (The tests: the Outline on show has the file in front's symbols as its
