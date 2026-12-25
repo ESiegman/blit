@@ -9,7 +9,8 @@
 #include <set>
 
 #include "fsio.hpp"
-#include "gunzip.hpp"
+#include "inflate.hpp"
+
 #include <sys/stat.h>
 
 namespace blit {
@@ -289,34 +290,9 @@ bool archive_take(const Archive& a, const ArchiveEntry& e, std::string* out, std
     }
     if (e.method != 8) return *why = e.path + " is packed a way blit does not unpack (method " + std::to_string(e.method) + ")", false;
     // (The size the directory says is not believed: no more than deflate
-    // can make of what is packed (1032 to 1), nor than blit takes out, and
-    // unpacked a piece at a time, so that a lie costs nothing.)
+    // can make of what is packed (1032 to 1), nor than blit takes out.)
     if (e.size > kMostTaken || e.size / 1032 > e.packed + 1) return *why = e.path + " is larger than blit takes out of an archive", false;
-    z_stream z{};
-    if (inflateInit2(&z, -MAX_WBITS) != Z_OK) return *why = "zlib could not start", false;
-    out->reserve(static_cast<size_t>(std::min<u64>(e.size, 64u << 20)));
-    u64 in_left = e.packed;
-    const char* in_at = b.data() + data;
-    char buf[1 << 16];
-    int r = Z_OK;
-    while (r != Z_STREAM_END) {
-        if (z.avail_in == 0 && in_left > 0) {
-            const uInt n = static_cast<uInt>(std::min<u64>(in_left, 1u << 30));
-            z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in_at));
-            z.avail_in = n;
-            in_at += n, in_left -= n;
-        }
-        z.next_out = reinterpret_cast<Bytef*>(buf);
-        z.avail_out = sizeof buf;
-        r = inflate(&z, Z_NO_FLUSH);
-        if (r != Z_OK && r != Z_STREAM_END) break;
-        const size_t made = sizeof buf - z.avail_out;
-        if (out->size() + made > e.size) break;  // (more than it said: damaged)
-        out->append(buf, made);
-        if (made == 0 && z.avail_in == 0 && in_left == 0 && r != Z_STREAM_END) break;  // (its bytes ended first)
-    }
-    inflateEnd(&z);
-    if (r != Z_STREAM_END || out->size() != e.size) return out->clear(), *why = "damaged at " + e.path, false;
+    if (!inflate_exact(std::string_view(b).substr(data, e.packed), Packed::kRaw, e.size, out)) return *why = "damaged at " + e.path, false;
     return true;
 }
 

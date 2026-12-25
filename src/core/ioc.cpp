@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <set>
 
+#include "entities.hpp"
 #include "paths.hpp"
 #include "utf8.hpp"
 
@@ -298,30 +299,6 @@ std::string hz_words(double hz) {
 
 namespace {
 
-std::string entities(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] != '&') {
-            out += s[i];
-            continue;
-        }
-        const size_t semi = s.find(';', i);
-        if (semi == std::string_view::npos) {
-            out += s[i];
-            continue;
-        }
-        const std::string_view e = s.substr(i + 1, semi - i - 1);
-        if (e == "amp") out += '&';
-        else if (e == "lt") out += '<';
-        else if (e == "gt") out += '>';
-        else if (e == "quot") out += '"';
-        else if (e == "apos") out += '\'';
-        else out += std::string(s.substr(i, semi - i + 1));
-        i = semi;
-    }
-    return out;
-}
-
 // An attribute of the tag that starts at `tag` (up to its >).
 std::string attr(std::string_view xml, size_t tag, std::string_view name) {
     const size_t end = xml.find('>', tag);
@@ -337,7 +314,7 @@ std::string attr(std::string_view xml, size_t tag, std::string_view name) {
         const char q = t[e];
         const size_t close = t.find(q, e + 1);
         if (close == std::string_view::npos) return {};
-        return entities(t.substr(e + 1, close - e - 1));
+        return entities_read(t.substr(e + 1, close - e - 1));
     }
     return {};
 }

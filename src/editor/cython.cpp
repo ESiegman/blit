@@ -1,4 +1,5 @@
 #include "cython.hpp"
+#include "entities.hpp"
 #include "shell.hpp"
 
 #include <algorithm>
@@ -19,25 +20,8 @@ std::string plain(std::string_view h) {
             i = gt;
             continue;
         }
-        if (h[i] == '&') {
-            const size_t semi = h.find(';', i);
-            if (semi != std::string_view::npos && semi - i <= 8) {
-                const std::string_view e = h.substr(i + 1, semi - i - 1);
-                char c = 0;
-                if (e == "lt") c = '<';
-                else if (e == "gt") c = '>';
-                else if (e == "amp") c = '&';
-                else if (e == "quot" || e == "#34") c = '"';
-                else if (e == "#39" || e == "apos" || e == "#x27") c = '\'';
-                else if (e == "#xA0" || e == "nbsp" || e == "#160") c = ' ';
-                if (c) {
-                    out += c;
-                    i = semi;
-                    continue;
-                }
-            }
-        }
-        out += h[i];
+        if (const size_t n = entity_at(h.substr(i), &out, " ")) i += n - 1;
+        else out += h[i];
     }
     return out;
 }

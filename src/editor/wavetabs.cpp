@@ -29,13 +29,14 @@
 //
 // The tabs, their splits and the main loop are the app's (appwave.cpp);
 // what is asked of it is WaveTabs::Host (wavetabs.hpp).
+#include "fnv.hpp"
+#include "inflate.hpp"
 #include "strutil.hpp"
 #include "wavetabs.hpp"
 #include "wavevirtual.hpp"
 
 #include <SDL3/SDL.h>
 #include <sys/stat.h>
-#include <zlib.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -108,7 +109,7 @@ std::string fit_middle(std::string_view s, u32 cols) {
 
 std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
-u64 mix(u64 h, u64 v) { return (h ^ v) * 1099511628211ull; }
+u64 mix(u64 h, u64 v) { return fnv1a_step(h, v); }
 u64 mix_text(u64 h, std::string_view s) {
     for (const char c : s) h = mix(h, static_cast<u8>(c));
     return mix(h, s.size());
@@ -826,26 +827,10 @@ WaveLoad::Fetch gz_dump(const std::string& path, u64 most, u64 fetch_most) {
             *why = err.starts_with("the file is too big") ? "gzipped dumps larger than " + std::to_string(fetch_most >> 20) + " MB are not shown" : err;
             return false;
         }
-        z_stream z{};
-        if (inflateInit2(&z, 16 + MAX_WBITS) != Z_OK) return *why = "zlib could not start", false;
-        z.next_in = reinterpret_cast<Bytef*>(packed.data());
-        z.avail_in = static_cast<uInt>(std::min<size_t>(packed.size(), 0xFFFFFFFFu));
         bytes->clear();
-        int r = Z_OK;
-        char buf[1 << 16];
-        while (r == Z_OK && !stop.stop_requested()) {
-            z.next_out = reinterpret_cast<Bytef*>(buf);
-            z.avail_out = sizeof buf;
-            r = inflate(&z, Z_NO_FLUSH);
-            bytes->append(buf, sizeof buf - z.avail_out);
-            if (most && bytes->size() > most) {
-                inflateEnd(&z);
-                return *why = "its VCD, unpacked, needs more memory than timeline.max_mb allows", false;
-            }
-            if (r == Z_BUF_ERROR && z.avail_in == 0) break;  // (cut short: what came is read)
-        }
-        inflateEnd(&z);
-        if (r != Z_STREAM_END && r != Z_BUF_ERROR && r != Z_OK) return *why = "not a gzipped file, or a damaged one", false;
+        const Unpacked u = inflate_to(packed, Packed::kGzip, most ? most : ~u64{0}, bytes, stop);  // (cut short: what came is read)
+        if (u == Unpacked::kLarge) return *why = "its VCD, unpacked, needs more memory than timeline.max_mb allows", false;
+        if (u == Unpacked::kDamaged) return *why = "not a gzipped file, or a damaged one", false;
         return true;
     };
 }
@@ -1755,10 +1740,10 @@ const WaveView::Counterpart* counterpart(WaveView& v, const WaveRow& row, const 
     // (Which runs, which lanes, lined up how, which bit: not their sizes, so
     // that a run being read is not compared again at every frame. How far
     // a followed one has come, as it grows.)
-    u64 key = 1469598103934665603ull;
+    u64 key = kFnvStart;
     for (const u64 x : {static_cast<u64>(reinterpret_cast<uintptr_t>(&w)), static_cast<u64>(reinterpret_cast<uintptr_t>(&k)), static_cast<u64>(la), static_cast<u64>(lb),
                         static_cast<u64>(off), static_cast<u64>(static_cast<i64>(f.bit)), w.done ? 0 : w.reached, k.done ? 0 : k.reached})
-        key = (key ^ x) * 1099511628211ull;
+        key = fnv1a_step(key, x);
     key |= 1;  // (0 is "not known")
     if (c.key == key) return &c;
     u64 lo = 0, hi = 0;
@@ -2028,7 +2013,7 @@ void WaveTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
     for (u32 c = 1; c <= kWaveColours; ++c) std::copy(m.colours[c], m.colours[c] + 4, m.palette[kColourInk + c]);
     // How tiles look (made again when the theme, the font or the density change).
     {
-        u64 h = mix(mix(1469598103934665603ull, font.generation()), static_cast<u64>(lk.scale * 1000));
+        u64 h = mix(mix(kFnvStart, font.generation()), static_cast<u64>(lk.scale * 1000));
         for (const u32 ink : {static_cast<u32>(kInkAdded), kInkDiagnostic + 1, kInkDiagnostic + 2, static_cast<u32>(kInkChanged), 0u})
             for (int c = 0; c < 4; ++c) h = mix(h, static_cast<u64>(theme.palette[ink][c] * 1000));
         for (u32 k = 1; k <= kWaveColours; ++k)
@@ -2133,7 +2118,7 @@ void WaveTabs::Impl::layout(WaveView& v, int x, int y, int w, int h, FrameDesc& 
     const Wave& wv = *v.wave;
     plots_again(v);
     // The cells: made again only when something they show has changed.
-    u64 key = 1469598103934665603ull;
+    u64 key = kFnvStart;
     key = mix(key, v.gen), key = mix(key, v.plots_gen), key = mix(key, cols), key = mix(key, rows), key = mix(key, font.generation());
     key = mix(key, std::bit_cast<u64>(v.left)), key = mix(key, std::bit_cast<u64>(v.tpp)), key = mix(key, v.fail_row);
     if (key != v.key) {
@@ -3750,9 +3735,9 @@ i64 WaveTabs::chosen_var(const WaveView& v) {
 }
 
 u64 WaveTabs::change_key(const WaveView& v) {
-    u64 h = 1469598103934665603ull;
+    u64 h = kFnvStart;
     for (const u64 x : {v.cursor, static_cast<u64>(v.sel), static_cast<u64>(v.rows.size()), v.now.changes, v.now.reached, static_cast<u64>(v.now.done), static_cast<u64>(v.started)})
-        h = (h ^ x) * 1099511628211ull;
+        h = fnv1a_step(h, x);
     return h;
 }
 

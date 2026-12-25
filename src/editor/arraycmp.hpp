@@ -69,7 +69,5 @@ struct ArrayReport {
 };
 std::string array_report_markdown(const ArrayReport& r, const ArrayTolerance& tol);
 std::string array_compare_markdown(const std::string& a_name, const NumArray& a, const std::string& b_name, const NumArray& b, const ArrayTolerance& tol, const ArrayDiff& d);
-// float32 values as a .npy of that shape.
-std::string npy_f32(const std::vector<u64>& shape, const std::vector<float>& v);
 
 }  // namespace blit

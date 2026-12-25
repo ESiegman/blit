@@ -2,10 +2,11 @@
 #include "arraytable.hpp"
 
 #include <algorithm>
-#include <bit>
 #include <cstdio>
 #include <cstring>
 #include <limits>
+
+#include "npy.hpp"
 
 namespace blit {
 
@@ -356,7 +357,6 @@ bool array_picture(const ArrayView& v, u64 row, u32 col, std::stop_token stop, s
     }
     ArrayCells cells;
     if (!v.store->read(v.node, b, stop, &cells, why)) return false;
-    std::string descr, body;
     if (!v.stored && v.numbers_change()) {  // (as they are shown: worked out, the missing ones no number)
         std::vector<float> f(b.cells());
         for (u64 i = 0; i < f.size(); ++i) {
@@ -364,19 +364,10 @@ bool array_picture(const ArrayView& v, u64 row, u32 col, std::stop_token stop, s
             cells.number(i, &x);
             f[i] = n.missing && x == *n.missing ? std::numeric_limits<float>::quiet_NaN() : static_cast<float>(x * n.scale + n.offset);
         }
-        descr = std::endian::native == std::endian::little ? "<f4" : ">f4";
-        body.assign(reinterpret_cast<const char*>(f.data()), f.size() * sizeof(float));
+        *npy = npy_write(shape, f);
     } else {
-        const bool little = (std::endian::native == std::endian::little) != cells.type.swap;
-        descr = std::string(cells.type.size == 1 ? "|" : little ? "<" : ">") + cells.type.kind + std::to_string(cells.type.size);
-        body = std::move(cells.bytes);
+        *npy = npy_write(npy_descr(cells.type.kind, cells.type.size, cells.type.swap), shape, cells.bytes);
     }
-    std::string head = "{'descr': '" + descr + "', 'fortran_order': False, 'shape': (";
-    for (size_t k = 0; k < shape.size(); ++k) head += (k ? ", " : "") + std::to_string(shape[k]);
-    head += "), }";
-    while ((10 + head.size() + 1) % 64) head += ' ';
-    head += '\n';
-    *npy = std::string("\x93NUMPY\x01\x00", 8) + static_cast<char>(head.size() & 0xff) + static_cast<char>(head.size() >> 8) + head + body;
     return true;
 }
 

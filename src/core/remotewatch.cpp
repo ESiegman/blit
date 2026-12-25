@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "fnv.hpp"
 #include "protocol.hpp"
 #include "remote.hpp"
 
@@ -49,8 +50,8 @@ i64 file_stamp(i64 modified_ns, i64 size) { return modified_ns ^ static_cast<i64
 // All a folder holds as one number: its own time does not change when a
 // file in it is written.
 i64 held_stamp(const Held& held) {
-    u64 h = 14695981039346656037ull;
-    const auto mix = [&](u64 v) { h = (h ^ v) * 1099511628211ull, h ^= h >> 32; };
+    u64 h = kFnvStart;
+    const auto mix = [&](u64 v) { h = fnv1a_step(h, v), h ^= h >> 32; };
     for (const Remote::Stamped& e : held) {
         for (const char c : e.name) mix(static_cast<u8>(c));
         mix(e.dir ? 256 : 257);

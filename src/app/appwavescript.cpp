@@ -20,6 +20,7 @@
 #include <cstring>
 
 #include "build.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "luavalues.hpp"
 #include "matlab.hpp"
@@ -51,8 +52,7 @@ std::string leaf(const std::string& path) { return std::string(path_base(path));
 // terminal is here).
 std::string run_log_of(const WaveLinePlace& at) {
     if (is_remote(at.root)) {
-        u64 h = 0xcbf29ce484222325ull;  // (FNV-1a's, of the whole path)
-        for (const char c : at.dump) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+        const u64 h = fnv1a(at.dump);  // (of the whole path)
         return blit_state_dir() + "/waves/" + leaf(at.dump) + "-" + std::to_string(h) + ".timing.log";
     }
     const std::string view = wave_view_path(at.root, at.dump);
@@ -177,7 +177,7 @@ u64 WaveScriptFeature::stamp(const WaveLine& l, const WaveLinePlace& at) {
     if (::stat(file.c_str(), &st) != 0) return 0;
     const u64 when = static_cast<u64>(mtime_ns(st));
     const bool held = l.kind != WaveLine::kTiming && file.starts_with(at.root + "/") && folder_held_back(at.root);  // (trusted since: asked again)
-    return ((when * 1099511628211ull ^ static_cast<u64>(st.st_size) ^ static_cast<u64>(st.st_ino) << 32) << 2) | (held ? 2 : 0) | 1;
+    return (fnv1a_step(fnv1a_step(fnv1a_step(kFnvStart, when), static_cast<u64>(st.st_size)), static_cast<u64>(st.st_ino)) << 2) | (held ? 2 : 0) | 1;
 }
 
 std::vector<WaveLineChoice> WaveScriptFeature::choices(const WaveLine& like, const WaveLinePlace& at) {

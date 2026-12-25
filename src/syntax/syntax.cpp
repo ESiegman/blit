@@ -1,4 +1,5 @@
 #include "syntax.hpp"
+#include "fnv.hpp"
 #include "owngrammars.hpp"
 
 #include <tree_sitter/api.h>
@@ -1052,9 +1053,9 @@ static std::shared_ptr<const Injections> get_injections(const std::string& lang,
 
 namespace {
 u64 fnv(std::string_view a, std::string_view b) {
-    u64 h = 1469598103934665603ull;
+    u64 h = kFnvStart;
     for (const std::string_view s : {a, std::string_view("\0", 1), b})
-        for (const char c : s) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+        h = fnv1a(s, h);
     return h;
 }
 }  // namespace

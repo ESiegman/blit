@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "fnv.hpp"
 #include "json.hpp"
 #include "shell.hpp"
 
@@ -54,13 +55,13 @@ bool prov_is_source(std::string_view path, std::string_view head) {
 std::string prov_hash(const std::string& path, u64* size, std::stop_token stop, u64 most) {
     std::FILE* f = std::fopen(path.c_str(), "rb");
     if (!f) return {};
-    u64 h = 1469598103934665603ull, n = 0;
+    u64 h = kFnvShortStart, n = 0;
     std::vector<unsigned char> buf(size_t{1} << 18);
     bool read = true;
     while (n < most && read) {
         const size_t got = std::fread(buf.data(), 1, static_cast<size_t>(std::min<u64>(buf.size(), most - n)), f);
         if (!got) break;
-        for (size_t i = 0; i < got; ++i) h = (h ^ buf[i]) * 1099511628211ull;
+        h = fnv1a(std::string_view(reinterpret_cast<const char*>(buf.data()), got), h);
         n += got;
         read = !stop.stop_requested();
     }

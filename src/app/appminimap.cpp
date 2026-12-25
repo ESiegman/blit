@@ -14,6 +14,7 @@
 
 #include "app.hpp"
 #include "applsp.hpp"
+#include "fnv.hpp"
 #include "render.hpp"
 #include "symbolfilter.hpp"
 
@@ -239,8 +240,8 @@ void App::minimap_layout(FrameDesc& fd) {
         // same ones): the background and each syntax style's.
         if (m.theme_gen != theme_gen_) {
             m.theme_gen = theme_gen_;
-            u64 h = 1469598103934665603ull;
-            auto mix = [&](float v) { h = (h ^ std::bit_cast<u32>(v)) * 1099511628211ull; };
+            u64 h = kFnvStart;
+            auto mix = [&](float v) { h = fnv1a_step(h, std::bit_cast<u32>(v)); };
             for (int c = 0; c < 3; ++c) mix(theme_.bg[c]);
             for (const u32 bits : d.style_bits)
                 for (int c = 0; c < 3; ++c) mix(theme_.palette[(bits >> kCellInkShift) & 31][c]);

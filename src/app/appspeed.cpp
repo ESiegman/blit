@@ -35,6 +35,7 @@
 #include "debuginfo.hpp"
 #include "doc.hpp"
 #include "findmore.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "headermove.hpp"
 #include "loopreport.hpp"
@@ -425,8 +426,8 @@ void SpeedFeature::take(Kind k, std::map<std::string, std::vector<Mark>> by, i64
 }
 
 void SpeedFeature::adopt() {
-    u64 tabs = 1469598103934665603ull;
-    for (const Doc* d : docs_.open_docs()) tabs = (tabs ^ d->id) * 1099511628211ull;
+    u64 tabs = kFnvStart;
+    for (const Doc* d : docs_.open_docs()) tabs = fnv1a_step(tabs, d->id);
     if (tabs == tabs_) return;
     tabs_ = tabs;
     std::map<std::string, const Doc*> open;

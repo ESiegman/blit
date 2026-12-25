@@ -499,4 +499,61 @@ Writer& Writer::value(double n) {
     return *this;
 }
 
+std::string plain(std::string_view s, bool script) {
+    std::string out;
+    out.reserve(s.size() + (script ? 64 : 0));
+    const auto space = [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; };
+    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '$'; };
+    // Where the comment at `i` ends; `i` where there is none.
+    const auto past_comment = [&](size_t i) {
+        if (s.substr(i, 2) == "//") return std::min(s.find('\n', i), s.size());
+        if (s.substr(i, 2) != "/*") return i;
+        const size_t end = s.find("*/", i + 2);
+        return end == std::string_view::npos ? s.size() : end + 2;
+    };
+    for (size_t i = 0; i < s.size();) {
+        const char c = s[i];
+        if (const size_t e = past_comment(i); e != i) {
+            out += ' ';
+            i = e;
+        } else if (c == '"' || (script && c == '\'')) {
+            out += '"';
+            for (++i; i < s.size() && s[i] != c; ++i) {
+                if (s[i] == '\\' && i + 1 < s.size()) {
+                    if (!script || s[i + 1] != '\'') out += '\\';  // (JSON has no \')
+                    out += s[++i];
+                } else if (script && s[i] == '"') {
+                    out += "\\\"";
+                } else if (script && s[i] == '\n') {
+                    out += "\\n";
+                } else {
+                    out += s[i];
+                }
+            }
+            if (i < s.size()) out += '"', ++i;
+        } else if (c == ',') {
+            size_t j = i + 1;
+            for (size_t from = 0; j != from;) {  // (past spaces and comments)
+                from = j;
+                while (j < s.size() && space(s[j])) ++j;
+                j = past_comment(j);
+            }
+            if (j >= s.size() || (s[j] != '}' && s[j] != ']')) out += c;
+            ++i;
+        } else if (script && letter(c)) {  // a bare word: a key, or true, false, null
+            size_t end = i;
+            while (end < s.size() && (letter(s[end]) || (s[end] >= '0' && s[end] <= '9'))) ++end;
+            size_t j = end;
+            while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) ++j;
+            const char* const quote = j < s.size() && s[j] == ':' ? "\"" : "";
+            out.append(quote).append(s.substr(i, end - i)).append(quote);
+            i = end;
+        } else {
+            out += c;
+            ++i;
+        }
+    }
+    return out;
+}
+
 }  // namespace blit::json

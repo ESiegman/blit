@@ -213,6 +213,9 @@ static void outputs() {
           "M[| a |\n| ---: |\n| 80.0 |\n| -1 |]");
     check("a table", said(R"([{"output_type":"execute_result","data":{"text/html":"<table><tr><th></th><th>a|b</th></tr><tr><td>0</td><td align=\"right\">1</td></tr></table>","text/plain":"x"}}])"),
           "M[|  | a\\|b |\n| ---: | ---: |\n| 0 | 1 |]");
+    check("around a table: its headings, words, links and lists, as the Docs tab shows a page's",
+          said(R"x([{"output_type":"execute_result","data":{"text/html":"<style>b{}</style><h3>Fit</h3><p>A <b>good</b> one &eacute;&#8594; <a href=\"https://a.invalid/x\">more</a></p><table><tr><th>a</th></tr><tr><td>1</td></tr></table><ul><li>one</li><li>two <code>x*y</code></li></ul>","text/plain":"x"}}])x"),
+          "M[### Fit\n\nA **good** one é→ [more](https://a.invalid/x)]M[| a |\n| ---: |\n| 1 |]M[- one\n- two `x*y`]");
     check("math", said(R"([{"output_type":"execute_result","data":{"text/latex":"$\\displaystyle x^{2}$","text/plain":"x**2"}}])"), "M[$$\n\\displaystyle x^{2}\n$$]");
     check("math before its picture", said(R"([{"output_type":"execute_result","data":{"image/png":"aGk=","text/latex":"$\\displaystyle x$","text/plain":"x"}}])"), "M[$$\n\\displaystyle x\n$$]");
     check("Markdown before both", said(R"([{"output_type":"execute_result","data":{"image/png":"aGk=","text/latex":"$x$","text/markdown":"*x*"}}])"), "P[" + note_said_picture("11111111", "hi", "png") + "]");

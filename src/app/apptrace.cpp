@@ -21,6 +21,7 @@
 
 #include "appprofile.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "gpulinks.hpp"
 #include "look.hpp"
@@ -261,8 +262,8 @@ void ProfileFeature::trace_layout(FrameDesc& fd) {
         t.x = x, t.y = y, t.cols = cols, t.rows = rows;
         t.pad_x = (w - static_cast<int>(cols) * cw) / 2;
         t.pad_y = (h - static_cast<int>(rows) * ch) / 2;
-        u64 key = 1469598103934665603ull;
-        auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
+        u64 key = kFnvStart;
+        auto mix = [&](u64 k) { key = fnv1a_step(key, k); };
         mix(cols), mix(rows), mix(font.generation()), mix(t.gen);
         if (key != t.key) {
             t.key = key;

@@ -18,69 +18,6 @@ namespace {
 constexpr double kNone = std::numeric_limits<double>::infinity();
 constexpr double kSlack = 1e-9;  // (cells: times worked out in floating point)
 
-// WaveDrom's JSON as JSON: keys quoted, single-quoted strings double, comments and trailing commas gone.
-std::string strict_json(std::string_view s) {
-    std::string out;
-    out.reserve(s.size() + 64);
-    auto ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$'; };
-    for (size_t i = 0; i < s.size();) {
-        const char c = s[i];
-        if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-            continue;
-        }
-        if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            const size_t e = s.find("*/", i + 2);
-            i = e == std::string_view::npos ? s.size() : e + 2;
-            continue;
-        }
-        if (c == '"' || c == '\'') {
-            out += '"';
-            for (++i; i < s.size() && s[i] != c; ++i) {
-                if (s[i] == '\\' && i + 1 < s.size()) {
-                    if (s[i + 1] == '\'') out += '\'';
-                    else out += s.substr(i, 2);
-                    ++i;
-                    continue;
-                }
-                if (s[i] == '"') out += "\\\"";
-                else if (s[i] == '\n') out += "\\n";
-                else out += s[i];
-            }
-            out += '"';
-            ++i;
-            continue;
-        }
-        if (c == ',') {  // (a comma before a closing bracket: gone)
-            size_t j = i + 1;
-            for (;;) {  // (past spaces and comments)
-                while (j < s.size() && std::isspace(static_cast<unsigned char>(s[j]))) ++j;
-                if (s.substr(j).starts_with("//")) j = std::min(s.find('\n', j), s.size());
-                else if (s.substr(j).starts_with("/*")) j = s.find("*/", j) == std::string_view::npos ? s.size() : s.find("*/", j) + 2;
-                else break;
-            }
-            if (j < s.size() && (s[j] == '}' || s[j] == ']')) {
-                ++i;
-                continue;
-            }
-        }
-        if (ident(c) && !(std::isdigit(static_cast<unsigned char>(c)) || c == '-')) {  // a bare word: a key (quoted), or true, false, null
-            size_t e = i;
-            while (e < s.size() && ident(s[e])) ++e;
-            const std::string_view w = s.substr(i, e - i);
-            size_t j = e;
-            while (j < s.size() && (s[j] == ' ' || s[j] == '\t')) ++j;
-            if (j < s.size() && s[j] == ':') out += "\"" + std::string(w) + "\"";
-            else out += w;
-            i = e;
-            continue;
-        }
-        out += c;
-        ++i;
-    }
-    return out;
-}
-
 // The rows of signal's list: an object a signal (or a gap, {}); a list a group, its name first.
 void rows_of(const json::Value& e, u32 depth, std::vector<TimingRow>* out) {
     if (e.is_array()) {
@@ -399,7 +336,7 @@ bool TimingCheck::broken() const {
 bool wavedrom_read(std::string_view src, WaveDiagram* out, std::string* err) {
     *out = {};
     json::Doc doc;
-    if (!doc.parse(strict_json(src)) || !doc.root().is_object()) {
+    if (!doc.parse(json::plain(src, true)) || !doc.root().is_object()) {
         *err = "not WaveJSON: its JSON does not read";
         return false;
     }

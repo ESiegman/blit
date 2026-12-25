@@ -18,9 +18,6 @@
 
 namespace blit {
 
-// JSON with comments (// and /* */) and trailing commas, as plain JSON.
-std::string jsonc_plain(std::string_view text);
-
 // The folder's .vscode/tasks.json and launch.json read; `problem` says what
 // is wrong with either, if anything is.
 std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem);

@@ -6,57 +6,14 @@
 #include <vector>
 
 #include "archive.hpp"
+#include "entities.hpp"
 #include "strutil.hpp"
-#include "utf8.hpp"
 
 namespace blit {
 
 namespace {
 
 // ---------------------------------------------------------------- the XML
-
-std::string unescaped(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        const size_t semi = s[i] == '&' ? s.find(';', i) : std::string_view::npos;
-        if (semi == std::string_view::npos || semi - i > 10) {
-            out += s[i];
-            continue;
-        }
-        const std::string_view e = s.substr(i + 1, semi - i - 1);
-        if (e == "lt") out += '<';
-        else if (e == "gt") out += '>';
-        else if (e == "amp") out += '&';
-        else if (e == "quot") out += '"';
-        else if (e == "apos") out += '\'';
-        else if (e.starts_with('#')) {
-            const bool hex = e.size() > 1 && (e[1] == 'x' || e[1] == 'X');
-            u32 cp = 0;
-            for (const char c : e.substr(hex ? 2 : 1)) {
-                const int d = c >= '0' && c <= '9' ? c - '0' : hex && c >= 'a' && c <= 'f' ? c - 'a' + 10 : hex && c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-                if (d < 0) break;
-                cp = cp * (hex ? 16 : 10) + static_cast<u32>(d);
-            }
-            append_utf8(&out, cp);
-        } else {
-            out += s.substr(i, semi - i + 1);
-        }
-        i = semi;
-    }
-    return out;
-}
-
-std::string escaped(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '&') out += "&amp;";
-        else if (c == '<') out += "&lt;";
-        else if (c == '>') out += "&gt;";
-        else if (c == '"') out += "&quot;";
-        else out += c;
-    }
-    return out;
-}
 
 std::string_view local_name(std::string_view tag) {
     const std::string_view n = tag.substr(0, tag.find_first_of(" \t\r\n/>"));
@@ -101,7 +58,7 @@ bool nodes(std::string_view s, size_t* at, int depth, std::vector<Node>* out) {
             const size_t lt = std::min(s.find('<', *at), s.size());
             Node n;
             n.raw = s.substr(*at, lt - *at);
-            n.text = unescaped(n.raw);
+            n.text = entities_read(n.raw);
             out->push_back(std::move(n));
             *at = lt;
             continue;
@@ -154,7 +111,7 @@ const Node* kid(const Node& n, std::string_view name) {
 std::string property(const Node& n, std::string_view name) {
     if (const Node* pr = kid(n, "customXmlPr"))
         for (const Node& a : pr->kids)
-            if (a.name == "attr" && attr(a.tag, "name") == name) return unescaped(attr(a.tag, "val"));
+            if (a.name == "attr" && attr(a.tag, "name") == name) return entities_read(attr(a.tag, "val"));
     return {};
 }
 
@@ -251,7 +208,7 @@ std::string inline_text(const std::vector<Node>& kids, Look* look) {
             continue;
         }
         flush();
-        const std::string url = n.name == "hyperlink" ? unescaped(attr(n.tag, "docLocation")) : std::string();
+        const std::string url = n.name == "hyperlink" ? entities_read(attr(n.tag, "docLocation")) : std::string();
         if (!url.empty() && url.find_first_of("() \n") == std::string::npos) {
             out += "[" + inline_text(n.kids, look) + "](" + url + ")";
         } else if (n.name == "customXml" && attr(n.tag, "element") == "equation" && all_text(n).find('\n') == std::string::npos && !str_trim(all_text(n)).empty()) {
@@ -389,7 +346,7 @@ std::string run_xml(std::string_view text, u8 flags) {
         if (flags & kUnder) out += "<w:u/>";
         out += "</w:rPr>";
     }
-    return out + "<w:t>" + escaped(text) + "</w:t></w:r>";
+    return out + "<w:t>" + entities_written(text) + "</w:t></w:r>";
 }
 
 // Where `mark` next closes what it opened before `from` (npos: nowhere, and
@@ -459,7 +416,7 @@ std::string inline_xml(std::string_view s, const Look& look, int depth = 0) {
             if (end != std::string_view::npos && !(by == "$" && end + 1 < s.size() && s[end + 1] >= '0' && s[end + 1] <= '9')) {
                 flush();
                 out += "<w:customXml w:element=\"equation\"><w:customXmlPr><w:attr w:name=\"displayStyle\" w:val=\"" + std::string(by == "$$" ? "true" : "false") +
-                       "\"/></w:customXmlPr><w:r><w:t>" + escaped(md_unescaped(s.substr(i + by.size(), end - i - by.size()))) + "</w:t></w:r></w:customXml>";
+                       "\"/></w:customXmlPr><w:r><w:t>" + entities_written(md_unescaped(s.substr(i + by.size(), end - i - by.size()))) + "</w:t></w:r></w:customXml>";
                 i = end + by.size();
                 continue;
             }
@@ -479,7 +436,7 @@ std::string inline_xml(std::string_view s, const Look& look, int depth = 0) {
                 }
                 if (!mark && depth < 4 && !to.empty()) {
                     flush();
-                    out += "<w:hyperlink w:docLocation=\"" + escaped(to) + "\">" + inline_xml(words, look, depth + 1) + "</w:hyperlink>";
+                    out += "<w:hyperlink w:docLocation=\"" + entities_written(to) + "\">" + inline_xml(words, look, depth + 1) + "</w:hyperlink>";
                     i += end + 1;
                     continue;
                 }

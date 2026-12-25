@@ -40,6 +40,7 @@
 #include "escapes.hpp"
 #include "finder.hpp"
 #include "findmore.hpp"
+#include "fnv.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
 #include "hops.hpp"
@@ -2993,7 +2994,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             v.guess_shown = guesses;
             u64 key = (guesses ? (v.guess_gen + 1) * 0xD6E8FEB86659FD93ull : 0) ^ lit * 0x9E3779B97F4A7C15ull ^ t.generation() * 1000003ull ^ v.scroll * 7919 ^ font.generation() * 31 ^ (focused ? 1 : 0) ^ static_cast<u64>(cols) << 40 ^
                       (v.selected ? v.sel_line0 * 131 + v.sel_line1 * 137 + v.sel_col0 * 139 + v.sel_col1 * 149 + 1 : 0) ^ static_cast<u64>(pack(theme.fg)) << 8 ^
-                      static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * 0x100000001B3ull ^ (v.vi.on ? (v.vi.gen + 1) * 0xC2B2AE3D27D4EB4Full : 0) ^ (v.broadcast ? 0x5bd1e995ull : 0) ^ (tl.redact ? 0x27D4EB2Full : 0) ^
+                      static_cast<u64>(pack(theme.bg)) << 20 ^ tl.theme_gen * kFnvPrime ^ (v.vi.on ? (v.vi.gen + 1) * 0xC2B2AE3D27D4EB4Full : 0) ^ (v.broadcast ? 0x5bd1e995ull : 0) ^ (tl.redact ? 0x27D4EB2Full : 0) ^
                       (t.commands().empty() ? 0 : (v.blocks.generation() * 0xFF51AFD7ED558CCDull ^ t.commands_generation() * 0x9FB21C651E98DF25ull ^ static_cast<u64>(v.chosen + 2) * 0x2545F491ull ^ (host_.command_times() ? 0x1F35ull : 0)));
             if (key != v.drawn || v.cols != cols || v.rows != rows) {
                 v.drawn = key;

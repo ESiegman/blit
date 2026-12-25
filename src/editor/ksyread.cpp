@@ -8,9 +8,8 @@
 #include <deque>
 #include <unordered_map>
 
-#include <zlib.h>
-
 #include "encoding.hpp"
+#include "inflate.hpp"
 #include "ksyfile.hpp"
 #include "msgtree.hpp"
 #include "strutil.hpp"
@@ -990,21 +989,9 @@ private:
     bool unpacked(const Around& in, const KsProcess& p, std::string_view s, std::string* out) {
         if (p.kind == KsProcess::kOther) return fail("it is packed by " + p.name + ", which only a program of its own can undo");
         if (p.kind == KsProcess::kZlib) {
-            z_stream z{};
-            if (inflateInit(&z) != Z_OK) return fail("zlib could not be started");
-            z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(s.data()));
-            z.avail_in = static_cast<uInt>(s.size());
-            std::vector<char> buf(65536);
-            int rc = Z_OK;
-            while (rc == Z_OK && out->size() < kUnpackMost && !stop_.stop_requested()) {
-                z.next_out = reinterpret_cast<Bytef*>(buf.data());
-                z.avail_out = static_cast<uInt>(buf.size());
-                rc = inflate(&z, Z_NO_FLUSH);
-                out->append(buf.data(), buf.size() - z.avail_out);
-            }
-            inflateEnd(&z);
-            if (rc == Z_STREAM_END) return true;
-            return fail(rc == Z_OK ? "it unpacks to more than 256 MB" : "its zlib data is damaged " + std::to_string(out->size()) + " bytes in");
+            const Unpacked u = inflate_to(s, Packed::kZlib, kUnpackMost, out, stop_);
+            if (u == Unpacked::kWhole) return true;
+            return fail(u == Unpacked::kLarge ? "it unpacks to more than 256 MB" : "its zlib data is damaged " + std::to_string(out->size()) + " bytes in");
         }
         Val v;
         if (!eval(p.args[0], in, &v)) return false;

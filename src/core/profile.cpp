@@ -1,6 +1,8 @@
 #include "profile.hpp"
 #include "addrsrc.hpp"
+#include "entities.hpp"
 #include "escapes.hpp"
+#include "fnv.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
@@ -36,7 +38,6 @@
 #include "missing.hpp"
 #include "paths.hpp"
 #include "remote.hpp"
-#include "utf8.hpp"
 #include "windowshost.hpp"
 #include "process.hpp"
 
@@ -784,39 +785,7 @@ namespace {
 constexpr std::string_view kUnnamedFrame = "<deduplicated_symbol>";
 
 // Just enough XML for xctrace's export: elements, their attributes, their
-// text; entities decoded.
-std::string decode(std::string_view s) {
-    if (s.find('&') == std::string_view::npos) return std::string(s);
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] != '&') {
-            out += s[i];
-            continue;
-        }
-        const size_t semi = s.find(';', i);
-        if (semi == std::string_view::npos) {
-            out += s[i];
-            continue;
-        }
-        const std::string_view e = s.substr(i + 1, semi - i - 1);
-        if (e == "amp") out += '&';
-        else if (e == "lt") out += '<';
-        else if (e == "gt") out += '>';
-        else if (e == "quot") out += '"';
-        else if (e == "apos") out += '\'';
-        else if (!e.empty() && e[0] == '#') {
-            u32 c = 0;
-            if (e.size() > 1 && (e[1] == 'x' || e[1] == 'X')) std::from_chars(e.data() + 2, e.data() + e.size(), c, 16);
-            else std::from_chars(e.data() + 1, e.data() + e.size(), c);
-            append_utf8(&out, c);
-        } else {
-            out.append(s.substr(i, semi - i + 1));
-        }
-        i = semi;
-    }
-    return out;
-}
-
+// text.
 struct Tag {
     std::string_view name;
     std::string_view attrs;
@@ -830,7 +799,7 @@ struct Tag {
                 const char q = attrs[eq + 1];
                 const size_t end = attrs.find(q, eq + 2);
                 if (end == std::string_view::npos) return {};
-                return decode(attrs.substr(eq + 2, end - eq - 2));
+                return entities_read(attrs.substr(eq + 2, end - eq - 2));
             }
             at = eq;
         }
@@ -907,7 +876,7 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
 
         if (t.close) {
             if (!text_of.empty() && (t.name == weight_tag || t.name == "path" || t.name == "sample-time" || t.name == "start-time" || t.name == "vm-op")) {
-                const std::string value = decode(text);
+                const std::string value = entities_read(text);
                 if (text_of.starts_with("op:")) {
                     ops[text_of.substr(3)] = value;
                     if (in_row) row_op = value;
@@ -1395,8 +1364,7 @@ bool ours_as_written(const std::string& path, std::string_view bytes) {
 std::string alloc_library(std::string* err) {
 #if defined(BLIT_ALLOC_EMBEDDED)
     const std::string_view bytes(reinterpret_cast<const char*>(kAllocLib), sizeof kAllocLib);
-    u64 h = 1469598103934665603ull;
-    for (const char c : bytes) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(bytes, kFnvShortStart);
     // (Read back before it is put into a program: a file there that is not
     // as blit wrote it is written again, to a new file moved into its place.)
     const std::string cache = cache_dir();

@@ -3,13 +3,14 @@
 // and LZO's read here.
 #include "unpack.hpp"
 
-#include <zlib.h>
 #include <zstd.h>
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <utility>
+
+#include "inflate.hpp"
 
 namespace blit {
 
@@ -18,48 +19,19 @@ namespace {
 bool too_large(std::string* why) { return *why = "larger than blit unpacks", false; }
 bool cut_short(std::string* why) { return *why = "cut short", false; }
 
-// zlib's streams, by the window bits inflateInit2 takes.
-bool inflated(std::string_view in, int bits, u64 most, std::string* out, u64* used, std::string* why) {
-    z_stream z{};
-    if (inflateInit2(&z, bits) != Z_OK) return *why = "zlib could not start", false;
-    const size_t start = out->size();
-    size_t given = 0;
-    std::string buf(1u << 16, '\0');
-    int r = Z_OK;
-    bool large = false;
-    while (r != Z_STREAM_END) {
-        if (!z.avail_in && given < in.size()) {
-            const size_t n = std::min<size_t>(in.size() - given, 1u << 30);
-            z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data() + given));
-            z.avail_in = static_cast<uInt>(n), given += n;
-        }
-        z.next_out = reinterpret_cast<Bytef*>(buf.data());
-        z.avail_out = static_cast<uInt>(buf.size());
-        r = inflate(&z, Z_NO_FLUSH);
-        if (r != Z_OK && r != Z_STREAM_END) break;
-        const size_t made = buf.size() - z.avail_out;
-        if (made > most - (out->size() - start)) {
-            large = true;
-            break;
-        }
-        out->append(buf.data(), made);
-    }
-    *used = given - z.avail_in;
-    inflateEnd(&z);
-    if (large) return too_large(why);
-    if (r == Z_BUF_ERROR) return cut_short(why);
-    if (r != Z_STREAM_END) return *why = "damaged", false;
-    return true;
+bool inflated(std::string_view in, Packed how, u64 most, std::string* out, u64* used, std::string* why) {
+    const Unpacked u = inflate_to(in, how, most, out, {}, used);
+    return u == Unpacked::kWhole || (*why = unpacked_why(u), false);
 }
 
 bool unpack_gzip(std::string_view in, u64 most, std::string* out, u64* used, std::string* why) {
     const size_t start = out->size();
     u64 n = 0;
-    if (!inflated(in, 16 + MAX_WBITS, most, out, &n, why)) return false;
+    if (!inflated(in, Packed::kGzipMember, most, out, &n, why)) return false;
     *used = n;
     while (in.substr(static_cast<size_t>(*used)).starts_with("\x1F\x8B\x08")) {  // (members one after another are one file)
         const size_t kept = out->size();
-        if (!inflated(in.substr(static_cast<size_t>(*used)), 16 + MAX_WBITS, most - (kept - start), out, &n, why)) {
+        if (!inflated(in.substr(static_cast<size_t>(*used)), Packed::kGzipMember, most - (kept - start), out, &n, why)) {
             out->resize(kept);
             break;
         }
@@ -340,7 +312,7 @@ bool unpack_bzip2(std::string_view in, u64 most, std::string* out, u64* used, st
 
 }  // namespace
 
-bool unpack_zlib(std::string_view in, u64 most, std::string* out, u64* used, std::string* why) { return inflated(in, MAX_WBITS, most, out, used, why); }
+bool unpack_zlib(std::string_view in, u64 most, std::string* out, u64* used, std::string* why) { return inflated(in, Packed::kZlib, most, out, used, why); }
 
 bool unpack_zstd(std::string_view in, u64 most, std::string* out, u64* used, std::string* why) {
     ZSTD_DStream* const z = ZSTD_createDStream();

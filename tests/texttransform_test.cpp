@@ -131,7 +131,7 @@ int main() {
     check("no escape", made("Unescape a JSON or C string", "\\q"), "error: \\q is no escape");
     check("cut short", made("Unescape a JSON or C string", "\\u12"), "error: \\u wants 4 hex digits");
     both("Escape for HTML or XML", "Unescape HTML or XML", "<a href=\"x\">&'", "&lt;a href=&quot;x&quot;&gt;&amp;&#39;");
-    check("entities", made("Unescape HTML or XML", "&#x41;&#66;&copy;&amp;lt; & b"), "AB&copy;&lt; & b");
+    check("entities", made("Unescape HTML or XML", "&#x41;&#66;&copy;&amp;lt; & b &nosuch;"), "AB\xC2\xA9&lt; & b &nosuch;");
     check("regex", made("Escape for a regular expression", "a.b[0]*"), "a\\.b\\[0\\]\\*");
     check("shell", made("Quote for the shell", "it's"), "'it'\\''s'");
     both("Encode as Base64", "Decode Base64", "hello", "aGVsbG8=");

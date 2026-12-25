@@ -166,6 +166,7 @@ int main() {
 
     // Words with marks of Mermaid's own in them, as they are.
     has("awkward words", words(diagram_fence("d2")->read("a: \"50% ; | <b> #1; \\\"q\\\" `x` [y] {z} & &amp; end\"\na -> b: \"--> |x| %% no\"\n").front()), {"50% ; | <b> #1; \"q\" `x`|[y] {z} & &amp; end|", "--> |x| %% no|"});
+    has("Mermaid's entities, each read once", words(diagram_fence("mermaid")->read("flowchart TD\n  a[\"1 &amp;lt; 2 #rarr; &eacute; #9829; &#x3BB; #quot;x#quot; #5\"] --> b; c[#hearts;] --> b\n").front()), {"1 &lt; 2 → é ♥ λ \"x\" #5|", "♥|"});
     has("in a message", words(diagram_fence("puml")->read("A -> B : 50% ; #1 : \"q\"\n").front()), {"50% ; #1 : \"q\"|"});
 
     // Broken: cut short at each line, and with bytes changed: a mistake or a picture, never more.

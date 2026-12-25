@@ -178,8 +178,6 @@ struct TestOutcome {
     std::string failure_output;  // (as TestCase's)
 };
 std::vector<TestOutcome> parse_junit(std::string_view xml);
-// XML text with its entities as the characters they stand for (&lt; &#10;).
-std::string xml_text(std::string_view s);
 
 // The two values an assertion compared, as a failure's text says them:
 // pytest's `assert L == R` (its "E" lines), unittest's "X != Y",

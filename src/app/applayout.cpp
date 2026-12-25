@@ -20,6 +20,7 @@
 #include "applsp.hpp"
 #include "appterm.hpp"
 #include "datafile.hpp"
+#include "fnv.hpp"
 #include "layouthistory.hpp"
 
 namespace blit {
@@ -32,8 +33,8 @@ constexpr size_t kClosedKept = 200;  // files closed whose place is remembered
 bool blank(const Doc& d) { return d.ed.path.empty() && !d.ed.modified() && d.ed.buf.size() == 0 && d.has_own_text() && d.title.empty(); }
 
 struct Mix {
-    u64 key = 1469598103934665603ull;
-    void operator()(u64 v) { key = (key ^ v) * 1099511628211ull; }
+    u64 key = kFnvStart;
+    void operator()(u64 v) { key = fnv1a_step(key, v); }
 };
 
 template <typename F>

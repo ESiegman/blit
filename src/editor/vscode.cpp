@@ -130,53 +130,6 @@ std::string background_ready(const json::Value& m) {
 
 }  // namespace
 
-std::string jsonc_plain(std::string_view t) {
-    // Comments out (outside strings), then the commas before a } or ].
-    std::string s;
-    s.reserve(t.size());
-    for (size_t i = 0; i < t.size(); ++i) {
-        const char c = t[i];
-        if (c == '"') {
-            const size_t start = i;
-            for (++i; i < t.size() && t[i] != '"'; ++i)
-                if (t[i] == '\\') ++i;
-            s += t.substr(start, std::min(i, t.size() - 1) - start + 1);
-            continue;
-        }
-        if (c == '/' && i + 1 < t.size() && t[i + 1] == '/') {
-            while (i < t.size() && t[i] != '\n') ++i;
-            s += '\n';
-            continue;
-        }
-        if (c == '/' && i + 1 < t.size() && t[i + 1] == '*') {
-            const size_t end = t.find("*/", i + 2);
-            i = end == std::string_view::npos ? t.size() : end + 1;
-            s += ' ';
-            continue;
-        }
-        s += c;
-    }
-    std::string out;
-    out.reserve(s.size());
-    for (size_t i = 0; i < s.size(); ++i) {
-        const char c = s[i];
-        if (c == '"') {
-            const size_t start = i;
-            for (++i; i < s.size() && s[i] != '"'; ++i)
-                if (s[i] == '\\') ++i;
-            out += s.substr(start, std::min(i, s.size() - 1) - start + 1);
-            continue;
-        }
-        if (c == ',') {
-            size_t j = i + 1;
-            while (j < s.size() && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r')) ++j;
-            if (j < s.size() && (s[j] == '}' || s[j] == ']')) continue;
-        }
-        out += c;
-    }
-    return out;
-}
-
 std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem) {
     std::vector<BuildTask> out;
     std::string host, there;
@@ -194,7 +147,7 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
     // tasks.json: each a task under "VS Code".
     if (const std::string text = read_text(root + "/.vscode/tasks.json"); !text.empty()) {
         json::Doc doc;
-        if (!doc.parse(jsonc_plain(text))) {
+        if (!doc.parse(json::plain(text))) {
             *problem = ".vscode/tasks.json is not JSON";
         } else {
             for (const json::Value j : doc.root()["tasks"]) {
@@ -247,7 +200,7 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
     // launch.json: each a run configuration F5 debugs.
     if (const std::string text = read_text(root + "/.vscode/launch.json"); !text.empty()) {
         json::Doc doc;
-        if (!doc.parse(jsonc_plain(text))) {
+        if (!doc.parse(json::plain(text))) {
             if (problem->empty()) *problem = ".vscode/launch.json is not JSON";
             return out;
         }

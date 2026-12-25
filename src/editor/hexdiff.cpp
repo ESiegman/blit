@@ -4,15 +4,16 @@
 #include <cstdio>
 #include <map>
 #include <memory>
-#include <unordered_map>
 
 #include "elf.hpp"
+#include "elfdiff.hpp"
+#include "fnv.hpp"
 
 namespace blit {
 
 namespace {
 
-constexpr u64 kPrime = 0x100000001b3ull;  // (the rolling hash's base)
+constexpr u64 kPrime = kFnvPrime;  // (the rolling hash's base)
 constexpr u64 kMerge = 8;                 // (changes closer than this are one)
 constexpr u64 kShift = 64;                // (bytes changed, put in or taken out, tried first)
 constexpr u64 kConfirm = 32;              // (bytes after them that must be the same)
@@ -185,14 +186,15 @@ HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vect
         std::vector<std::string> order;
         for (const ElfSection& s : ea->sections())
             if (!s.name.empty()) {
-                if (!secs.contains(std::string(s.name))) order.emplace_back(s.name);
-                secs[std::string(s.name)] = {static_cast<i64>(s.size), -1};
+                auto [it, made] = secs.try_emplace(std::string(s.name), std::pair<i64, i64>{-1, -1});
+                if (made) order.emplace_back(s.name);
+                it->second.first = std::max<i64>(it->second.first, 0) + static_cast<i64>(s.size);  // (several of one name: added up)
             }
         for (const ElfSection& s : eb->sections())
             if (!s.name.empty()) {
                 auto [it, made] = secs.try_emplace(std::string(s.name), std::pair<i64, i64>{-1, -1});
                 if (made) order.emplace_back(s.name);
-                it->second.second = static_cast<i64>(s.size);
+                it->second.second = std::max<i64>(it->second.second, 0) + static_cast<i64>(s.size);
             }
         size_t changed = 0;
         for (const std::string& n : order) {
@@ -205,12 +207,8 @@ HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vect
             put(row, 0);
         }
         if (!changed) put("  each of the " + std::to_string(order.size()) + " sections the same size\n", 4);
-        // (symbols by name: of several of one name, the first)
-        std::unordered_map<std::string_view, const ElfSymbol*> syms_a, syms_b;
-        for (const ElfSymbol& s : ea->symbols())
-            if (!s.name.empty()) syms_a.try_emplace(s.name, &s);
-        for (const ElfSymbol& s : eb->symbols())
-            if (!s.name.empty()) syms_b.try_emplace(s.name, &s);
+        // (One made from another file with the same name is another symbol.)
+        const std::map<std::string, ElfSymbolSize> syms_a = elf_symbol_sizes(*ea), syms_b = elf_symbol_sizes(*eb);
         struct Change {
             std::string_view name;
             i64 sa, sb;
@@ -218,11 +216,11 @@ HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vect
         std::vector<Change> ch;
         for (const auto& [n, s] : syms_a) {
             const auto it = syms_b.find(n);
-            if (it == syms_b.end()) ch.push_back({n, static_cast<i64>(s->size), -1});
-            else if (it->second->size != s->size) ch.push_back({n, static_cast<i64>(s->size), static_cast<i64>(it->second->size)});
+            if (it == syms_b.end()) ch.push_back({n, static_cast<i64>(s.size), -1});
+            else if (it->second.size != s.size) ch.push_back({n, static_cast<i64>(s.size), static_cast<i64>(it->second.size)});
         }
         for (const auto& [n, s] : syms_b)
-            if (!syms_a.contains(n)) ch.push_back({n, -1, static_cast<i64>(s->size)});
+            if (!syms_a.contains(n)) ch.push_back({n, -1, static_cast<i64>(s.size)});
         auto by = [](const Change& c) { return c.sa < 0 ? c.sb : c.sb < 0 ? c.sa : c.sb > c.sa ? c.sb - c.sa : c.sa - c.sb; };
         std::sort(ch.begin(), ch.end(), [&](const Change& x, const Change& y) { return by(x) != by(y) ? by(x) > by(y) : x.name < y.name; });
         put("\n", 0);
@@ -231,7 +229,11 @@ HexDiffText hex_diff_lay(std::string_view a, std::string_view b, const std::vect
         for (size_t i = 0; i < ch.size() && i < kSymbolsMost; ++i) {
             const Change& c = ch[i];
             char row[200];
-            std::string n(c.name.substr(0, 34));
+            std::string n(c.name);
+            if (n.size() > 34) {  // (its file kept)
+                const size_t file = n.ends_with(')') ? std::min<size_t>(n.size() - std::min(n.rfind(" ("), n.size()), 20) : 0;
+                n = n.substr(0, 32 - file) + ".." + n.substr(n.size() - file);
+            }
             std::snprintf(row, sizeof row, "  %-34s %10s  %10s  %s\n", n.c_str(), c.sa < 0 ? "(none)" : std::to_string(c.sa).c_str(), c.sb < 0 ? "(none)" : std::to_string(c.sb).c_str(),
                           c.sa < 0 ? "new" : c.sb < 0 ? "gone" : signed_text(c.sb - c.sa).c_str());
             put(row, 0);

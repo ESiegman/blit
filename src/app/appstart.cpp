@@ -39,6 +39,7 @@
 #include "build.hpp"
 #include "builds.hpp"
 #include "flash.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "grammars.hpp"
@@ -899,8 +900,8 @@ void App::start_layout(FrameDesc& fd) {
     }
     if (!s.root_known || root != s.root_seen) s.root_seen.assign(root), s.root_known = true;
 
-    u64 key = 1469598103934665603ull;
-    auto mix = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
+    u64 key = kFnvStart;
+    auto mix = [&](u64 v) { key = fnv1a_step(key, v); };
     mix(cols);
     mix(rows);
     mix(font.generation());

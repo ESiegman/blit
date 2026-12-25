@@ -5,9 +5,9 @@
 #include <functional>
 
 #include "archive.hpp"
+#include "entities.hpp"
 #include "json.hpp"
 #include "mlxedit.hpp"
-#include "utf8.hpp"
 
 namespace blit {
 
@@ -21,41 +21,6 @@ bool ends_nocase(std::string_view s, std::string_view end) {
         if (c != end[i]) return false;
     }
     return true;
-}
-
-// Text between tags, its entities read (the five, and &#N; &#xN;).
-void unescape_into(std::string& out, std::string_view s) {
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] != '&') {
-            out += s[i];
-            continue;
-        }
-        const size_t semi = s.find(';', i);
-        if (semi == std::string_view::npos || semi - i > 10) {
-            out += '&';
-            continue;
-        }
-        const std::string_view e = s.substr(i + 1, semi - i - 1);
-        if (e == "lt") out += '<';
-        else if (e == "gt") out += '>';
-        else if (e == "amp") out += '&';
-        else if (e == "quot") out += '"';
-        else if (e == "apos") out += '\'';
-        else if (e.starts_with('#')) {
-            uint32_t cp = 0;
-            const bool hex = e.size() > 1 && (e[1] == 'x' || e[1] == 'X');
-            for (size_t k = hex ? 2 : 1; k < e.size(); ++k) {
-                const char c = e[k];
-                const int d = c >= '0' && c <= '9' ? c - '0' : hex && c >= 'a' && c <= 'f' ? c - 'a' + 10 : hex && c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
-                if (d < 0) break;
-                cp = cp * (hex ? 16 : 10) + static_cast<uint32_t>(d);
-            }
-            append_utf8(&out, cp);
-        } else {
-            out.append(s.substr(i, semi - i + 1));
-        }
-        i = semi;
-    }
 }
 
 // A tag's name, its namespace's prefix left off ("w:pStyle": "pStyle").
@@ -101,7 +66,7 @@ void paragraphs(std::string_view xml, const std::function<void(const std::string
     while (i < xml.size()) {
         const size_t lt = xml.find('<', i);
         if (lt == std::string_view::npos) break;
-        if (in_text && lt > i) unescape_into(para, xml.substr(i, lt - i));
+        if (in_text && lt > i) para += entities_read(xml.substr(i, lt - i));
         if (xml.substr(lt).starts_with("<![CDATA[")) {
             const size_t end = xml.find("]]>", lt + 9);
             const size_t stop = end == std::string_view::npos ? xml.size() : end;
@@ -227,7 +192,7 @@ std::vector<std::string> mlx_outputs(std::string_view xml) {
             if (end == std::string_view::npos || in[gt - 1] == '/') break;
             const std::string_view body = in.substr(gt + 1, end - gt - 1);
             if (body.starts_with("<![CDATA[")) t = std::string(body.substr(9, body.size() >= 12 ? body.size() - 12 : 0));
-            else unescape_into(t, body);
+            else t += entities_read(body);
             break;
         }
         return t;

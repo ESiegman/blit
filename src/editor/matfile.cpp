@@ -1,7 +1,6 @@
 #include "matfile.hpp"
+#include "inflate.hpp"
 #include "utf8.hpp"
-
-#include <zlib.h>
 
 #include <algorithm>
 #include <cctype>
@@ -171,29 +170,11 @@ bool matrix(const Reader& r, std::string_view body, MatValue* v, int depth, u64 
 bool value(const Reader& r, const Element& e, MatValue* v, int depth, u64 most, std::string* why) {
     if (e.type == miMATRIX) return matrix(r, e.data, v, depth, most, why);
     if (e.type != miCOMPRESSED) return *why = "a value of an unknown kind", false;
-    // Unpacked a piece at a time, up to `most`.
-    z_stream z{};
-    if (inflateInit(&z) != Z_OK) return *why = "zlib could not start", false;
     auto own = std::make_shared<std::string>();
     std::string& out = *own;
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(e.data.data()));
-    z.avail_in = static_cast<uInt>(e.data.size());
-    int rc = Z_OK;
-    const u64 cap = r.left ? std::min(most, *r.left) : most;
-    while (rc == Z_OK) {
-        if (out.size() >= cap) {
-            inflateEnd(&z);
-            return *why = "a compressed value is larger than can be read here", false;
-        }
-        const size_t had = out.size();
-        out.resize(had + std::max<size_t>(1u << 16, std::min<size_t>(had, 64u << 20)));
-        z.next_out = reinterpret_cast<Bytef*>(out.data() + had);
-        z.avail_out = static_cast<uInt>(out.size() - had);
-        rc = inflate(&z, Z_NO_FLUSH);
-        out.resize(out.size() - z.avail_out);
-    }
-    inflateEnd(&z);
-    if (rc != Z_STREAM_END && out.size() < 8) return *why = "a compressed value is damaged", false;
+    const Unpacked u = inflate_to(e.data, Packed::kZlib, r.left ? std::min(most, *r.left) : most, &out);
+    if (u == Unpacked::kLarge) return *why = "a compressed value is larger than can be read here", false;
+    if (u != Unpacked::kWhole && out.size() < 8) return *why = "a compressed value is damaged", false;
     // (The unpacked bytes count while they are read, and are given back after.)
     const u64 held = out.size();
     if (!r.take(held)) return *why = "the file holds more than can be read here", false;

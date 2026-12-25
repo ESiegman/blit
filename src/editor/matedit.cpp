@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "inflate.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -119,20 +120,8 @@ bool parse(std::string_view b, size_t at, size_t end, int depth, MatNode* n, std
 }
 
 bool unpack(std::string_view in, std::string* out, std::string* why) {
-    z_stream z{};
-    if (inflateInit(&z) != Z_OK) return *why = "zlib could not start", false;
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
-    z.avail_in = static_cast<uInt>(in.size());
-    char buf[1 << 15];
-    int r = Z_OK;
-    while (r == Z_OK && out->size() <= kMostBytes) {
-        z.next_out = reinterpret_cast<Bytef*>(buf);
-        z.avail_out = sizeof buf;
-        r = inflate(&z, Z_NO_FLUSH);
-        out->append(buf, sizeof buf - z.avail_out);
-    }
-    inflateEnd(&z);
-    if (r != Z_STREAM_END) return *why = out->size() > kMostBytes ? "the model is larger than can be read here" : "the model is damaged", false;
+    const Unpacked u = inflate_to(in, Packed::kZlib, kMostBytes, out);
+    if (u != Unpacked::kWhole) return *why = u == Unpacked::kLarge ? "the model is larger than can be read here" : "the model is damaged", false;
     return true;
 }
 

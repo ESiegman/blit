@@ -7,6 +7,7 @@
 #include <set>
 
 #include "compat.hpp"
+#include "fnv.hpp"
 #include "hdlindex.hpp"
 #include "hdltokens.hpp"
 #include "shell.hpp"
@@ -399,9 +400,9 @@ bool checkpoint_run(const SimConfig& given, const FileList& list, const Checkpoi
     };
     c = "simulator " + given.tool + "\ntop " + d.top + "\n";
     line("bin", {given.bin}), line("option", given.options), line("run option", given.run_options), line("plusarg", given.plusargs), line("define", list.defines), line("folder", list.incdirs);
-    u64 sum = 0xcbf29ce484222325ull;
+    u64 sum = kFnvStart;
     for (const std::string_view s : {std::string_view(kCut), std::string_view(kShared), std::string_view(kVpi), std::string_view(kMain)})
-        for (const char ch : s) sum = (sum ^ static_cast<unsigned char>(ch)) * 0x100000001b3ull;
+        sum = fnv1a(s, sum);
     c += "blit " + hex_u64(sum, 16) + "\n";
     return true;
 }

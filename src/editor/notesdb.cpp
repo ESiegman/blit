@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "codenotes.hpp"
 #include "notelinks.hpp"
@@ -210,8 +211,7 @@ NotesQuery notes_query(std::string_view typed) {
 
 std::string notes_db_path(const std::string& cache, const std::string& folder) {
     if (cache.empty()) return {};
-    u64 h = 0xcbf29ce484222325ull;  // (FNV-1a's)
-    for (const char c : folder) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+    const u64 h = fnv1a(folder);
     std::string name(path_base(folder));
     for (char& c : name)
         if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_' && c != '.') c = '_';

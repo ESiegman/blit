@@ -1,4 +1,5 @@
 #include "remote.hpp"
+#include "fnv.hpp"
 #include "treehost.hpp"
 #include "netlog.hpp"
 
@@ -199,8 +200,7 @@ std::vector<AgentBinary> agent_binaries() {
 // A name for an agent that changes when the agent does (so that an old one
 // on a machine is never used by a newer blit, nor the other way round).
 std::string agent_name(std::string_view bytes, std::string_view system) {
-    u64 h = 1469598103934665603ull;
-    for (const char c : bytes) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(bytes, kFnvShortStart);
     std::string sys(system);
     for (char& c : sys)
         if (c == ' ') c = '-';

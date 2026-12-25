@@ -5,6 +5,7 @@
 #include <string>
 
 #include "binabi.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -49,8 +50,7 @@ AbiCommitBuild abi_commit_build(const std::string& top, const std::string& root,
     AbiCommitBuild b;
     b.top = top;
     // (One clone a repository: named for a person, told apart by its whole path.)
-    u64 h = 14695981039346656037ull;
-    for (const char c : top) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(top);
     b.copy = cache_dir + "/abi/" + std::string(path_base(top)) + "-" + hex_u64(h, 16);
     // The build folder the file is in, up to the repository (or anywhere,
     // for one built outside it).

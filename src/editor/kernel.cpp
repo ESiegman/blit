@@ -25,6 +25,7 @@
 #include "build.hpp"
 #include "celltalk.hpp"
 #include "childlink.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "kerneldata.hpp"
@@ -58,8 +59,7 @@ const std::string& helper_text() {
 // The helper's file's name: named by what is in it, so that another blit's
 // (an older one's) is never this one's.
 std::string helper_name() {
-    u64 h = 1469598103934665603ull;
-    for (const char c : helper_text()) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(helper_text(), kFnvShortStart);
     char name[40];
     std::snprintf(name, sizeof name, "kernel-%016llx.py", static_cast<unsigned long long>(h));
     return name;

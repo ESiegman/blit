@@ -282,6 +282,15 @@ void compare() {
     check("as a table", t.w.tabled.find("Kind\tName\tBefore\tAfter\tChange") != std::string::npos && t.w.tabled.find("symbol\tkTable\t-\t600\t+600") != std::string::npos, t.w.tabled);
     t.press(kEnter, "kTable");
     check("a symbol gone to", t.v.front() == "Symbols" && t.v.page().line == static_cast<i64>(t.line_of("kTable")), std::string(t.v.front()) + std::to_string(t.v.page().line) + t.text());
+    // A local symbol, known by its source file too: another file's of the same name is not it.
+    std::string text = *file("prog-x64.elf")->bytes, why;
+    const std::string entry("\x51\x16\0\0\0\0\0\0\x14\0\0\0\0\0\0\0", 16);  // (hidden's address and size, in .symtab)
+    if (const size_t at = text.rfind(entry); at != std::string::npos) text[at + 8] = '\x18';
+    const std::string grown = t.w.scratch() + "/grown.elf";
+    check("a build of another size", fs_write(grown, text, &why), why);
+    static_cast<BinCompareTab*>(t.v.tab("Compare"))->put_file(grown);
+    t.v.show("Compare");
+    t.want("a static function's size", {"hidden (prog.c)"});
     t.press('7');
     t.w.picked = dir + "/prog.c";
     t.press('c');

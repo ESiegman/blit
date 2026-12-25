@@ -22,6 +22,7 @@
 #include "config.hpp"
 #include "doc.hpp"
 #include "finder.hpp"
+#include "fnv.hpp"
 #include "keymods.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -222,8 +223,8 @@ void FindFeature::file_select(const RegexMatch& m) {
 void FindFeature::file_count() {
     FindBox& f = box();
     const Doc& d = front();
-    u64 key = 1469598103934665603ull;
-    auto mix = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
+    u64 key = kFnvStart;
+    auto mix = [&](u64 v) { key = fnv1a_step(key, v); };
     mix(d.id);
     mix(d.ed.revision());
     mix(d.term ? f.term_rev : 0);

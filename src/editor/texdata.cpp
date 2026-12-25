@@ -9,8 +9,8 @@
 #include <cstring>
 #include <limits>
 
-#include <zlib.h>
-
+#include "inflate.hpp"
+#include "npy.hpp"
 #include "openexr.h"
 #include "viridis.hpp"
 
@@ -155,47 +155,21 @@ bool texture_read_hdr(std::string_view b, TextureData* out, std::string* why) {
 }
 
 bool texture_read_npy(std::string_view b, TextureData* out, std::string* why) {
-    if (b.size() < 10 || std::memcmp(b.data(), "\x93NUMPY", 6) != 0) return *why = "not a NumPy array (.npy)", false;
-    const int major = static_cast<u8>(b[6]);
-    size_t hlen = 0, at = 0;
-    if (major == 1) hlen = static_cast<u8>(b[8]) | static_cast<size_t>(static_cast<u8>(b[9])) << 8, at = 10;
-    else if (b.size() >= 12) hlen = static_cast<u8>(b[8]) | static_cast<size_t>(static_cast<u8>(b[9])) << 8 | static_cast<size_t>(static_cast<u8>(b[10])) << 16 | static_cast<size_t>(static_cast<u8>(b[11])) << 24, at = 12;
-    if (at + hlen > b.size()) return *why = "the .npy's header is cut short", false;
-    const std::string header(b.substr(at, hlen));
-    at += hlen;
-    // {'descr': '<f4', 'fortran_order': False, 'shape': (480, 640, 3), }
-    auto value_of = [&](const char* key) -> std::string {
-        const size_t k = header.find(key);
-        if (k == std::string::npos) return {};
-        const size_t colon = header.find(':', k);
-        size_t s = colon + 1;
-        while (s < header.size() && header[s] == ' ') ++s;
-        if (header[s] == '\'') return header.substr(s + 1, header.find('\'', s + 1) - s - 1);
-        if (header[s] == '(') return header.substr(s + 1, header.find(')', s) - s - 1);
-        return header.substr(s, header.find_first_of(",}", s) - s);
-    };
-    const std::string descr = value_of("'descr'"), shape = value_of("'shape'");
-    const bool fortran = value_of("'fortran_order'").starts_with("True");
-    std::vector<long> dims;
-    for (size_t s = 0; s < shape.size();) {
-        while (s < shape.size() && (shape[s] == ' ' || shape[s] == ',')) ++s;
-        if (s >= shape.size()) break;
-        dims.push_back(std::strtol(shape.c_str() + s, nullptr, 10));
-        while (s < shape.size() && shape[s] != ',') ++s;
-    }
-    if (dims.empty() || dims.size() > 3 || descr.size() < 3) return *why = "an array of shape (" + shape + "): not a picture's", false;
-    int h = dims.size() == 1 ? 1 : static_cast<int>(dims[0]), w = static_cast<int>(dims.size() == 1 ? dims[0] : dims[1]);
-    const int ch = dims.size() == 3 ? static_cast<int>(dims[2]) : 1;
-    if (w <= 0 || h <= 0 || ch < 1 || ch > 4 || w > 65536 || h > 65536) return *why = "an array of shape (" + shape + "): not a picture's (rows, columns, and 1 to 4 channels)", false;
-    const char order = descr[0], kind = descr[1];
-    const int size = std::atoi(descr.c_str() + 2);
-    const bool swap = (order == '>' && little_endian_host()) || (order == '<' && !little_endian_host());
-    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h) * static_cast<size_t>(ch);
-    if (size <= 0 || (b.size() - at) / static_cast<size_t>(size) < n) return *why = "the .npy is cut short", false;
+    NpyHeader a;
+    if (!npy_header(b, &a, why)) return false;
+    const std::vector<u64>& dims = a.shape;
+    if (dims.empty() || dims.size() > 3) return *why = "an array of shape " + a.shape_text() + ": not a picture's", false;
+    const u64 rows = dims.size() == 1 ? 1 : dims[0], cols = dims.size() == 1 ? dims[0] : dims[1], channels = dims.size() == 3 ? dims[2] : 1;
+    if (!cols || !rows || !channels || channels > 4 || cols > 65536 || rows > 65536) return *why = "an array of shape " + a.shape_text() + ": not a picture's (rows, columns, and 1 to 4 channels)", false;
+    const int w = static_cast<int>(cols), h = static_cast<int>(rows), ch = static_cast<int>(channels);
+    const char kind = a.kind;
+    const u32 size = a.size;
+    const bool swap = a.swap;
+    const size_t n = static_cast<size_t>(a.count());
     out->w = w, out->h = h, out->channels = ch;
     out->px.resize(n);
     for (size_t i = 0; i < n; ++i) {
-        const char* p = b.data() + at + i * static_cast<size_t>(size);
+        const char* p = b.data() + a.data_at + i * size;
         float v = 0;
         if (kind == 'f' && size == 4) v = read_as<float>(p, swap);
         else if (kind == 'f' && size == 8) v = static_cast<float>(read_as<double>(p, swap));
@@ -207,12 +181,12 @@ bool texture_read_npy(std::string_view b, TextureData* out, std::string* why) {
         else if (kind == 'i' && size == 4) v = static_cast<float>(read_as<i32>(p, swap));
         else if (kind == 'i' && size == 8) v = static_cast<float>(read_as<i64>(p, swap));
         else if (kind == 'b' && size == 1) v = *p ? 1.0f : 0.0f;
-        else return *why = "an array of " + descr + ", which is not read", false;
+        else return *why = "an array of " + a.descr + ", which is not read", false;
         // (Fortran's order: its columns first)
-        const size_t idx = fortran ? ((i % static_cast<size_t>(h)) * static_cast<size_t>(w) + (i / static_cast<size_t>(h)) % static_cast<size_t>(w)) * static_cast<size_t>(ch) + i / (static_cast<size_t>(w) * static_cast<size_t>(h)) : i;
+        const size_t idx = a.fortran ? ((i % static_cast<size_t>(h)) * static_cast<size_t>(w) + (i / static_cast<size_t>(h)) % static_cast<size_t>(w)) * static_cast<size_t>(ch) + i / (static_cast<size_t>(w) * static_cast<size_t>(h)) : i;
         out->px[idx] = v;
     }
-    out->format = "npy " + descr + " (" + shape + ")";
+    out->format = "npy " + a.descr + " " + a.shape_text();
     texture_stats(out);
     return true;
 }
@@ -382,15 +356,9 @@ bool texture_read_png(std::string_view b, TextureData* out, std::string* why) {
         if (pw && ph) need += ph * (1 + (pw * static_cast<u64>(samples * depth) + 7) / 8);
     }
     if (need / kDeflateMost > idat.size()) return *why = "the PNG's pixels are cut short or damaged", false;  // (before room is made for them)
-    std::string raw(need, '\0');
-    z_stream z{};
-    if (inflateInit(&z) != Z_OK) return *why = "zlib could not start", false;
-    z.next_in = reinterpret_cast<Bytef*>(idat.data()), z.avail_in = static_cast<uInt>(idat.size());
-    z.next_out = reinterpret_cast<Bytef*>(raw.data()), z.avail_out = static_cast<uInt>(raw.size());
-    const int zr = inflate(&z, Z_FINISH);
-    const size_t got = raw.size() - z.avail_out;
-    inflateEnd(&z);
-    if ((zr != Z_STREAM_END && zr != Z_BUF_ERROR && zr != Z_OK) || got < need) return *why = "the PNG's pixels are cut short or damaged", false;
+    std::string raw;
+    raw.reserve(need);
+    if (inflate_to(idat, Packed::kZlib, need, &raw) == Unpacked::kDamaged || raw.size() < need) return *why = "the PNG's pixels are cut short or damaged", false;
 
     // Channels: a palette's RGB (and A where tRNS has alphas); grey or RGB gain an alpha where tRNS names a colour.
     const bool key = !trns.empty() && (type == 0 || type == 2);
@@ -466,16 +434,9 @@ bool texture_read_png(std::string_view b, TextureData* out, std::string* why) {
 bool texture_png_deep(std::string_view b) { return b.size() >= 26 && std::memcmp(b.data(), "\x89PNG\r\n\x1a\n", 8) == 0 && b.substr(12, 4) == "IHDR" && static_cast<u8>(b[24]) == 16; }
 
 std::string texture_write_npy(const TextureData& t) {
-    static_assert(std::endian::native == std::endian::little);
-    std::string head = "{'descr': '<f4', 'fortran_order': False, 'shape': (" + std::to_string(t.h) + ", " + std::to_string(t.w) + (t.channels > 1 ? ", " + std::to_string(t.channels) : "") + "), }";
-    head.append(63 - (10 + head.size()) % 64, ' ');
-    head += '\n';
-    std::string out("\x93NUMPY\x01\x00", 8);
-    out += static_cast<char>(head.size() & 255);
-    out += static_cast<char>(head.size() >> 8);
-    out += head;
-    out.append(reinterpret_cast<const char*>(t.px.data()), t.px.size() * sizeof(float));
-    return out;
+    std::vector<u64> shape{static_cast<u64>(t.h), static_cast<u64>(t.w)};
+    if (t.channels > 1) shape.push_back(static_cast<u64>(t.channels));
+    return npy_write(shape, t.px);
 }
 
 bool texture_path(std::string_view path) {

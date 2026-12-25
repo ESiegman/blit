@@ -54,6 +54,18 @@ RULES = [
     # keeps what blit put on the clipboard to hand it over at quit, and keeps a
     # blit with no window off the user's.
     (re.compile(r"\bSDL_(?:Set|Get)(?:Clipboard|PrimarySelection)Text\b"), {"src/app/appclip.cpp"}, "the clipboard by hand: use clip_set, clip_put, clip_get, primary_set or primary_get (inputaccess.hpp)"),
+    # A hash of bytes or numbers: fnv.hpp's fnv1a, fnv1a_step and fnv1a32.
+    # Besides it: what is C or Objective-C, and what the agent is built from
+    # (a change there is a new release of the agents).
+    (re.compile(r"\b(?:1099511628211|0x100000001b3|16777619|0x0*1000193)(?:u?l{0,2})\b", re.I),
+     {"src/base/fnv.hpp", "src/agentcore/vfs.cpp", "src/agentcore/keepwire.cpp", "src/agent/blit-agent.cpp", "src/alloc/blit_heapmap.c", "src/gpu/gpu_metal.m"},
+     "FNV-1a by hand: use fnv1a, fnv1a_step or fnv1a32 (fnv.hpp)"),
+    # What zlib or gzip packed is never unpacked past a size: inflate.hpp's.
+    (re.compile(r"\b(?:inflateInit2?|uncompress2?|inflateBack\w*)\s*\("), {"src/core/inflate.cpp"},
+     "zlib's inflate: use inflate_to or inflate_exact (inflate.hpp)"),
+    # A .npy's header, read and written in one place.
+    (re.compile(r"\\x93NUMPY"), {"src/core/npy.cpp", "src/app/app.cpp"},
+     "a .npy's header by hand: use npy_header or npy_write (npy.hpp)"),
     # What a tab is: Doc::kind and its questions (app.hpp: drawn_over,
     # has_own_text, syntax_wanted, restorable), not a list of the views at
     # each place (lists that each left out a different one).

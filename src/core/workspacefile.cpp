@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "fnv.hpp"
 #include "overrides.hpp"
 
 namespace blit {
@@ -86,8 +87,7 @@ bool workspace_name_ok(std::string_view name) {
 }
 
 std::string folder_hash(std::string_view folder) {
-    u64 h = 1469598103934665603ull;
-    for (const char c : folder) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(folder, kFnvShortStart);
     char name[32];
     std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(h));
     return name;

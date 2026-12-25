@@ -9,6 +9,7 @@
 #include <thread>
 
 #include "finder.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "pathwatch.hpp"
 #include "strutil.hpp"
@@ -60,8 +61,7 @@ bool one_match(std::string_view given, std::string_view path) {
 }
 
 u64 hash_of(std::string_view text) {
-    u64 h = 14695981039346656037ull;
-    for (const char c : text) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(text);
     return h | 1;  // (never 0: a file that is not there)
 }
 

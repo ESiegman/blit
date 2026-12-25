@@ -8,6 +8,7 @@
 #include <map>
 
 #include "amdtools.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "probes.hpp"
 #include "json.hpp"
@@ -353,12 +354,7 @@ std::string ofl_cable_for(const Board& b) {
     return ofl_ftdi_cable(b.probe_usb, b.probe_usb == "0403:6010");  // (an FT2232's: a Digilent board's, as the owner's Basys 3 is)
 }
 
-void mix(u64& h, std::string_view bytes) {
-    for (const char c : bytes) {
-        h ^= static_cast<u8>(c);
-        h *= 0x100000001b3ull;
-    }
-}
+void mix(u64& h, std::string_view bytes) { h = fnv1a(bytes, h); }
 
 void mix_u64(u64& h, u64 v) {
     char b[8];
@@ -495,7 +491,7 @@ bool elf_loads(std::string_view b, std::vector<std::pair<u64, std::string_view>>
 }
 
 u64 flash_hash(std::string_view bytes) {
-    u64 h = 0xcbf29ce484222325ull;  // (FNV-1a)
+    u64 h = kFnvStart;
     std::vector<std::pair<u64, std::string_view>> loads;
     if (elf_loads(bytes, &loads)) {
         mix(h, "elf");

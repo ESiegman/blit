@@ -6,6 +6,7 @@
 #include <format>
 
 #include "common.hpp"
+#include "fnv.hpp"
 #include "shell.hpp"
 #include "uri.hpp"
 
@@ -152,8 +153,7 @@ std::string hop_agent_folder(std::string_view host) {
     if (!k || !k->same_home) return {};
     // (Its name to be read, and a hash of all of it, which tells two of one name apart.)
     const std::string_view whole = host.substr(0, host.find('@'));
-    u64 h = 1469598103934665603ull;
-    for (const char c : whole) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(whole, kFnvShortStart);
     std::string name = hop_label(whole).substr(0, 60);
     for (char& c : name)
         if (!std::isalnum(static_cast<unsigned char>(c)) && c != '.' && c != '-' && c != '_') c = '-';

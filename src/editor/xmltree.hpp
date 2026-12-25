@@ -1,8 +1,8 @@
 #pragma once
 // A small XML tree: elements, their text and attributes, as an SVD file and
-// a CMSIS-Pack's index and description need (svd.cpp, packs.cpp). No DTDs,
-// no entities but the five XML has and characters by number (&#10;); a
-// namespace's prefix left off a name.
+// a CMSIS-Pack's index and description need (svd.cpp, packs.cpp). No DTDs:
+// no entities but those entities.hpp reads. A namespace's prefix left off
+// a name.
 #include <memory>
 #include <string>
 #include <string_view>
@@ -47,7 +47,6 @@ struct XmlNode {
 
 constexpr size_t kXmlMostDepth = 256;
 
-std::string xml_unescape(std::string_view s);
 // The document as a tree under a root of no name (its elements its kids).
 // At most kXmlMostDepth deep: an element deeper is put beside the one it is
 // in (what reads the tree walks it by calling itself).

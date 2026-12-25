@@ -1287,7 +1287,7 @@ bool npy_as_table(const std::string& full) {
     std::string head, why;
     if (!fs_read_range(full, 0, 4096, 4096, &head, &why, {})) return false;
     NpyHeader h;
-    if (!npy_header(head, &h, &why, false)) return head.starts_with("\x93NUMPY");  // (an .npy that is not read: its table says why)
+    if (!npy_header(head, &h, &why, NpyCheck::kHeader)) return head.starts_with("\x93NUMPY");  // (an .npy that is not read: its table says why)
     if (h.kind != 'f' && h.kind != 'i' && h.kind != 'u' && h.kind != 'b') return true;
     // (A picture's: bytes or bits, or both sides 64 or more and not far from
     // square; or a third dimension of 1 to 4 channels. A table of numbers,

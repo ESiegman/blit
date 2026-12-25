@@ -31,6 +31,7 @@
 #include "appprofile.hpp"
 #include "appspeed.hpp"
 #include "apptest.hpp"
+#include "fnv.hpp"
 #include "git.hpp"
 #include "treehost.hpp"
 #include "uipaint.hpp"
@@ -820,8 +821,8 @@ void App::tabs_layout(int w, int h, FrameDesc& fd, bool focused) {
 
     // One number that changes whenever any of that does.
     auto signature = [&] {
-        u64 sig = 1469598103934665603ull;
-        auto mix = [&](u64 v) { sig = (sig ^ v) * 1099511628211ull; };
+        u64 sig = kFnvStart;
+        auto mix = [&](u64 v) { sig = fnv1a_step(sig, v); };
         mix(pane_->docs.size());
         mix(pane_->tab);
         mix(cols);

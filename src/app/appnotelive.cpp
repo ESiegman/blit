@@ -14,6 +14,7 @@
 #include "appnoteprops.hpp"
 #include "appnotes.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "notelists.hpp"
@@ -238,9 +239,9 @@ bool NoteLiveFeature::sync(u64 split, Doc& d, Wrap& w, u32 tall, bool cursor) {
 }
 
 const NoteLiveFeature::Drawn& NoteLiveFeature::drawn(View& v, u64 line, Font& font, const u32* inks) const {
-    u64 key = 1469598103934665603ull;
-    for (const u64 k : {v.note.gen(), v.gen, u64{v.width}, u64{v.tab}, u64{font.generation()}, reinterpret_cast<u64>(&font), preview_.pieces_gen(v.split)}) key = (key ^ k) * 1099511628211ull;
-    for (u32 i = 0; i < kMdInkCount; ++i) key = (key ^ inks[i]) * 1099511628211ull;
+    u64 key = kFnvStart;
+    for (const u64 k : {v.note.gen(), v.gen, u64{v.width}, u64{v.tab}, u64{font.generation()}, reinterpret_cast<u64>(&font), preview_.pieces_gen(v.split)}) key = fnv1a_step(key, k);
+    for (u32 i = 0; i < kMdInkCount; ++i) key = fnv1a_step(key, inks[i]);
     if (key != v.kept_key) v.kept.clear(), v.kept_key = key;
     const auto [it, fresh] = v.kept.try_emplace(line);
     Drawn& out = it->second;

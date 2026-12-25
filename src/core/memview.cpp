@@ -1,9 +1,12 @@
 #include "memview.hpp"
 
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <format>
+
+#include "npy.hpp"
 
 namespace blit {
 
@@ -73,19 +76,11 @@ std::string mem_value(const MemShape& s, const u8* p, bool exact) {
 }
 
 std::string mem_npy(const MemShape& s, std::string_view bytes) {
-    const std::string descr = s.size == 1 ? std::string("|") + s.kind + "1" : std::string("<") + s.kind + std::to_string(s.size);
-    std::string shape = "(" + std::to_string(s.h) + ", " + std::to_string(s.w) + (s.c > 1 ? ", " + std::to_string(s.c) : std::string()) + ")";
-    std::string head = "{'descr': '" + descr + "', 'fortran_order': False, 'shape': " + shape + ", }";
-    // (The header padded with spaces to a multiple of 64 with its 10 bytes before it, a newline last.)
-    while ((10 + head.size() + 1) % 64) head += ' ';
-    head += '\n';
-    std::string out("\x93NUMPY\x01\x00", 8);
-    out += static_cast<char>(head.size() & 0xFF);
-    out += static_cast<char>(head.size() >> 8);
-    out += head;
-    out.append(bytes.substr(0, s.bytes()));
-    out.resize(10 + head.size() + s.bytes(), '\0');
-    return out;
+    std::vector<u64> shape{s.h, s.w};
+    if (s.c > 1) shape.push_back(s.c);
+    std::string values(bytes.substr(0, s.bytes()));
+    values.resize(s.bytes(), '\0');
+    return npy_write(npy_descr(s.kind, s.size, std::endian::native == std::endian::big), shape, values);
 }
 
 std::string mem_tsv(const MemShape& s, std::string_view bytes, u64 addr) {

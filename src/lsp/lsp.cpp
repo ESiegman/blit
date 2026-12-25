@@ -1,5 +1,6 @@
 #include "lsp.hpp"
 
+#include "entities.hpp"
 #include "shell.hpp"
 #include "remote.hpp"
 
@@ -568,20 +569,8 @@ void Lsp::markdown_lines(std::string_view text, bool markdown, std::vector<InfoL
                     s += c;
                 }
             } else if (c == '&') {
-                static const struct {
-                    const char* name;
-                    const char* text;
-                } entities[] = {{"&nbsp;", " "}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}, {"&quot;", "\""}, {"&#39;", "'"}};
-                bool hit = false;
-                for (const auto& e : entities) {
-                    if (line.substr(i).starts_with(e.name)) {
-                        s += e.text;
-                        i += std::strlen(e.name) - 1;
-                        hit = true;
-                        break;
-                    }
-                }
-                if (!hit) s += c;
+                if (const size_t n = entity_at(line.substr(i), &s, " ")) i += n - 1;
+                else s += c;
             } else if (c == '\t') {
                 s += "    ";
             } else {

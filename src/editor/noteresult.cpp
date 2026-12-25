@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <ctime>
 
+#include "fnv.hpp"
 #include "json.hpp"
 #include "markdown.hpp"
 #include "noteembed.hpp"
@@ -139,8 +140,7 @@ i64 note_result_time_read(std::string_view s) {
 std::string note_result_key(const NoteResultAsk& a) {
     NoteResultAsk all = a;
     all.run = 0;
-    u64 h = 0xcbf29ce484222325ull;  // (FNV-1a: the same name on every machine)
-    for (const char c : note_result_block(all)) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+    const u64 h = fnv1a(note_result_block(all));  // (the same name on every machine)
     std::string s = kWords[a.kind];
     std::string of(path_base(a.target));
     if (!a.task.empty()) of += "-" + a.task;

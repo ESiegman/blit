@@ -665,7 +665,7 @@ status=0
     printf '<testsuites><testsuite>'
     for t in ${ids:-test_list test_flaky}; do
         if [ "$t" = test_list ]; then
-            printf '<testcase classname="tests.test_d" name="test_list" time="0.1"><failure message="assert [1, 2, 3] == [1, 2, 4]">def test_list():\n&gt;       assert [1, 2, 3] == [1, 2, 4]\nE       assert [1, 2, 3] == [1, 2, 4]\nE         At index 2 diff: 3 != 4\n\ntests/test_d.py:2: AssertionError</failure></testcase>'
+            printf '<testcase classname="tests.test_d" name="test_list" time="0.1"><failure message="assert [1, 2, 3] == [1, 2, 4]">def test_list():\n&gt;       assert [1, 2, 3] == [1, 2, 4]\nE       assert [1, 2, 3] == [1, 2, 4]\nE         At index 2 diff: 3 != 4 (&#8594; caf&#xE9;)\n\ntests/test_d.py:2: AssertionError</failure></testcase>'
             status=1
         elif [ $n -ge 3 ]; then
             printf '<testcase classname="tests.test_d" name="test_flaky" time="0.1"><failure message="AssertionError: 3 != 2">AssertionError: 3 != 2</failure></testcase>'
@@ -694,7 +694,7 @@ def test_a_failure_as_a_diff_until_it_fails(t):
     got = last(out(t, "workdir:%s;frame;command:Run the tests;testdump;command:Show the test's failure;testfailure" % D, f))
     t.check("the failure: the two lists, and its text", got,
             "tests/test_d.py · test_list failed | assert [1, 2, 3] == [1, 2, 4] |  | left:  [1, 2, 3] | right: [1, 2, 4] |  | The failure | def test_list(): | >       assert [1, 2, 3] == [1, 2, 4] | "
-            "E       assert [1, 2, 3] == [1, 2, 4] | E         At index 2 diff: 3 != 4 |  | tests/test_d.py:2: AssertionError")
+            "E       assert [1, 2, 3] == [1, 2, 4] | E         At index 2 diff: 3 != 4 (→ café) |  | tests/test_d.py:2: AssertionError")
     os.remove(D + "/.runs")
     got = last(out(t, "lua:blit.opt.test.max_runs = 5;lua:blit.opt.python.pytest_args = '-x --tb=short';workdir:%s;frame;testdump;vim:5G;command:Run the test until it fails;testdump" % D, f), said)
     t.check("failed on its third run: flaky", got, "blit: test_flaky failed on run 3 of 5 (flaky: it passed the runs before)")
