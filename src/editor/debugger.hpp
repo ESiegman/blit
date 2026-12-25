@@ -8,7 +8,6 @@
 // logic; the app around it (appdebug.cpp) has the tabs, the splits, the
 // editor and the frame, and is the Host: what the debugger asks of the rest
 // of blit. What its debuggers say wakes the main loop as Wake::kDebug.
-#include <SDL3/SDL_clipboard.h>
 #include <SDL3/SDL_events.h>
 
 #include <functional>
@@ -203,13 +202,8 @@ public:
             if (std::function<void()> then = job(std::stop_token())) then();
         }
         virtual void plot_changed(const std::string&) {}  // (written to since: the wave tab told)
-        virtual void clip_set(const std::string& text) { SDL_SetClipboardText(text.c_str()); }  // (copied: a value, a call stack)
-        virtual std::string clip_get() {  // (pasted on its console's line)
-            char* c = SDL_GetClipboardText();
-            std::string s = c ? c : "";
-            SDL_free(c);
-            return s;
-        }
+        virtual void clip_set(const std::string& text) = 0;  // (copied: a value, a call stack)
+        virtual std::string clip_get() = 0;                  // (pasted on its console's line)
         // Work on a worker (a command that may take a while: the main
         // thread waits on none); what it gives back run on the main thread.
         virtual void job(std::function<std::function<void()>(std::stop_token)> work) {

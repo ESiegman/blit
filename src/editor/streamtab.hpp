@@ -135,6 +135,7 @@ public:
     // TermView's wake), set before the reader starts.
     std::function<void()> told;
     int wake_fd() const { return wake_r_; }
+    void poke();   // (the reader looks around: something was asked of it, or it is to stop)
     void drain();  // (the wake pipe emptied)
     // What came, at this wall-clock time: kept, logged, drawn. What the
     // Term answers the device is returned, to be sent.
@@ -178,7 +179,6 @@ protected:
     // recogniser nor logged (a stream drawn again from records of its own:
     // defmt's, with a level filter).
     void take_quiet(const char* p, size_t n, u64 ns);
-    void poke();
     // The kept bytes and events dropped, and the Term emptied (a filter
     // changed: what is kept is made again by the caller).
     void forget();

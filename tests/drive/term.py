@@ -353,6 +353,15 @@ def test_a_new_width(t):
     t.check("(and in the narrower split)", re.sub("0+", "0", run(t, sixty)), r"$ printf '%060d\n' 7|0|07|$ @3,2 15x36")
 
 
+def test_a_closed_tabs_shell_ends_itself(t):
+    # Its tab closed, a shell is hung up on and has a moment before it is
+    # killed: it writes its history then.
+    setup(t)
+    t.write("work/ends.sh", "trap 'echo kept >kept.txt; exit' HUP\necho up\nwhile :; do sleep 0.01; done\n")
+    run(t, "term;frame;termwait:$;text:exec sh ends.sh;key:Return;termwait:up;command:Close the tab;frame")
+    t.check("it did what it does then", os.path.exists(t.path("work/kept.txt")), True)
+
+
 def test_the_size_in_pixels(t):
     # A new terminal's program is told its size in pixels too, before any
     # resize (kitty's icat asks, and will not draw without it).
@@ -501,6 +510,18 @@ def test_the_python_console(t):
     out = py(t, "workdir:%s;open:%s/stmt.py;command:Send the lines to the Python console;vim:5G;command:Send the lines to the Python console;docdump:0;vim:10G;command:Send the lines to the Python console;docdump:0;vim:14G;command:Send the lines to the Python console;docdump:0;command:Open the Python console;termwait:>>>;termwait:small;termdump" % (P, P))
     got = [l for l in out if l.startswith(">")] + [w for w in ("got 41", "small", "big") if any("|%s|" % w in l or "|%s @" % w in l for l in out)]
     t.check("statements whole: a decorated def, a call over two lines, an if with its else", got, ['> |print("got",', '> |if f(1) > 100:', '> |print("after")', "got 41", "small"])
+    # Lines that end in CR LF: the same; and a variable named as a word that
+    # begins no statement of its own (case) starts one.
+    t.write("py/crlf.py", b'def g(x):\r\n    y = x * 3\r\n\r\n    return y\r\n\r\nif g(1) > 100:\r\n    print("big")\r\nelse:\r\n    print("thr" + "ee")\r\ncase = 5\r\nprint("case", case * 2)\r\n')
+    send = "command:Send the lines to the Python console;docdump:0;"
+    out = py(t, "workdir:%s;open:%s/crlf.py;vim:4G;%svim:9G;%s%s%scommand:Open the Python console;termwait:>>>;termwait:case 10;termdump" % (P, P, send, send, send, send))
+    got = [l.rstrip("\r") for l in out if l.startswith(">")] + [w for w in ("big", "three", "case 10") if any("|%s|" % w in l or "|%s @" % w in l for l in out)]
+    t.check("CR LF, and case = 5 by itself", got, ['> |if g(1) > 100:', '> |case = 5', '> |print("case", case * 2)', '> |print("case", case * 2)', "three", "case 10"])
+    # The console in the hidden split, and no room for that split (16 at
+    # most): another one, in the split in front.
+    hide = "command:Show or hide the terminal;frame;"
+    out = py(t, "workdir:%s;command:Open the Python console;termwait:>>>;%s%scommand:Open the Python console;termwait:>>>;frame;dump" % (P, hide, "command:Split to the right;frame;" * 8 + "command:Split below;frame;" * 8), size="2400x1400")
+    t.check("no room for the hidden split: a console in front", ">[" in out[-1] and "Python" in out[-1], True)
     # Which Python: a project's venv/ (not only .venv), and never uv's in a
     # project that is not uv's (uv run would make a .venv and a uv.lock there).
     V = t.path("pipproj")
@@ -1103,6 +1124,81 @@ def test_a_paste_of_lines(t):
     t.check("as one line", run(t, "%s;%s;key:Down;key:Return;termwait:$ alpha beta gamma delta;termdump" % (two, yank)), r"$ printf 'alpha beta\ngamma delta\n'|alpha beta|gamma delta|$ alpha beta gamma delta @3,24 15x74")
     t.check("Cancel: nothing pasted", run(t, "%s;%s;key:Up;key:Return;frame;termdump" % (two, yank)), r"$ printf 'alpha beta\ngamma delta\n'|alpha beta|gamma delta|$ @3,2 15x74")
     t.check("terminal.paste_confirm = false: pasted at once", run(t, "lua:blit.opt.terminal.paste_confirm = false;%s;%s;finddump" % (two, yank)), "closed")
+
+
+def test_the_middle_button(t):
+    # On Linux what is selected in a terminal is PRIMARY, as in any terminal
+    # there, and the middle button pastes it; the right button pastes the
+    # clipboard. (Elsewhere both paste the clipboard.)
+    k = setup(t)
+    o = origin(t)
+    at = lambda col, row: "%d,%d" % (col * 8 + 6, 23 + row * 16 - 8)  # (a column, from 0, and a row, from 1)
+    # (Rows: what was typed, "alpha beta", "gamma", the prompt.)
+    say = "term;frame;termwait:$;text:printf 'alpha be''ta\\ngam''ma\\n';key:Return;termwait:gamma;termlast:$;"
+    word, copied = "click:%s,2;release;" % at(1, 2), "click:%s,2;release;key:%s;" % (at(1, 3), k["copy"])
+    moved = lambda script: pts(o, script).replace("BUTTON:300,200", "%d,%d" % (300 + o[0], 200 + o[1]))
+    mid, right = "mclick:BUTTON:300,200;", "rclick:BUTTON:300,200;"
+    last = lambda script: run(t, moved(say + script + "termdump")).split(" @")[0].split("|")[-1]
+    if sys.platform != "linux":
+        t.check("not on Linux: both buttons paste the clipboard", last(copied + word + mid + right + "termwait:$ gammagamma;"), "$ gammagamma")
+        return
+    t.check("a word clicked twice, then the middle button and the right one", last(copied + word + mid + right + "termwait:$ alphagamma;"), "$ alphagamma")
+    t.check("a drag", last("click:%s;drag:%s;release;" % (at(2, 2), at(6, 2)) + mid + "termwait:$ pha b;"), "$ pha b")
+    t.check("another program's", last("primary:theirs;" + mid + "termwait:$ theirs;"), "$ theirs")
+    t.check("and the same word selected again: taken back", run(t, moved(say + word + "primary:theirs;" + word + "primarydump")), "primary alpha")
+    t.check("editor.primary_selection = false: the clipboard", last("lua:blit.opt.editor.primary_selection = false;" + copied + word + mid + "termwait:$ gamma;"), "$ gamma")
+    f = t.write("work/words.txt", "one two\n")
+    pick = "clickat:1,1,2;release;"
+    t.check("in the editor, too", [l for l in lines(t, "open:%s;frame;%sprimarydump;primary:theirs;%sprimarydump" % (f, pick, pick)) if l.startswith("primary")], ["primary one", "primary one"])
+
+
+def test_copies_in_the_clipboard_history(t):
+    # What is copied in a terminal is in the clipboard history, as any copy
+    # is; a long clipping's row there ends between two characters.
+    k = setup(t)
+    o = origin(t)
+    out = run(t, pts(o, "term;frame;termwait:$;text:echo copy-m''e;key:Return;termwait:copy-me;termlast:$;click:24,52,2;release;key:%s;command:Show the clipboard history;finddump" % k["copy"]))
+    t.check("copied in a terminal", out, "pick [] 1 : >copy-me")
+    f = t.write("work/wide.txt", "a" + "\u65e5" * 100 + "\n")
+    out = run(t, "open:%s;frame;text:yy;command:Show the clipboard history;finddump" % f)
+    t.check("a long clipping of wide characters", out, "pick [] 1 : >a" + "\u65e5" * 79 + "\u2026")
+
+
+def test_wide_characters(t):
+    # A double click on the right half of a character two columns wide takes
+    # the word it is in; a long title in the tab ends between characters.
+    k = setup(t)
+    o = origin(t)
+    at = lambda col, row: "%d,%d" % (col * 8 + 6, 23 + row * 16 - 8)  # (a column, from 0, and a row, from 1)
+    f = t.write("work/wide.sh", "printf 'x \u65e5\u672c\u8a9e y\\n'\n")
+    got = [run(t, pts(o, "term;frame;termwait:$;text:sh wide.sh;key:Return;termwait: y;termlast:$;click:%s,2;release;key:%s;command:Show the clipboard history;finddump" % (at(col, 2), k["copy"]))) for col in (2, 5, 7)]
+    t.check("the word, from any of its columns", got, ["pick [] 1 : >\u65e5\u672c\u8a9e"] * 3)
+    t.write("work/title.sh", "printf '\\033]2;%s\\007titled\\n'\n" % ("\u00e9" * 80))
+    out = run(t, "term;frame;termwait:$;text:sh title.sh;key:Return;termwait:titled;termlast:$;frame;tabsdump")
+    t.check("a long title: its end, whole characters", "\u2026" + "\u00e9" * 59 in out and "\ufffd" not in out, True)
+
+
+def test_small_wheel_moves(t):
+    # A touchpad's moves of less than a row each add up; turned back, they start again.
+    setup(t)
+    t.write("work/rows.sh", "i=1; while [ $i -le 40 ]; do echo row $i; i=$((i + 1)); done\n")
+    say = "term;frame;termwait:$;text:sh rows.sh;key:Return;termwait:row 40;termlast:$;mouse:300,300;"
+    back = lambda script: int((re.search(r" back (\d+)", run(t, say + script + "frame;termdump")) or [0, "0"])[1])
+    t.check("ten of a tenth of a notch: a notch's three rows", back("wheel:0.1;" * 11), 3)
+    t.check("a notch at once", back("wheel:1;"), 3)
+    t.check("less than a row, then the other way: nothing", back("wheel:0.3;wheel:-0.1;wheel:0.3;"), 0)
+
+
+def test_a_hidden_terminals_report(t):
+    # A sanitizer's report in a terminal of the hidden split, another
+    # terminal on show: the message's button reads the one it is about.
+    setup(t)
+    t.write("work/a.c", "int main() { return 0; }\n")
+    t.write("work/report.sh", "sleep 1\nprintf \"a.c:1:5: runtime error: signed integer overflow: 1 + 2 cannot be represented in type 'int'\\n\"\n")
+    hide = "command:Show or hide the terminal;frame;"
+    out = lines(t, "open:%s;frame;" % t.path("work/a.c") + hide + "termwait:$;text:sh report.sh;key:Return;" + hide
+                + "term;frame;termwait:$;messagewait:sanitizer;toastclick;frame")
+    t.check("read from the one hidden", out[-1], "blit: 1 problem from Terminal, in the Problems tab")
 
 
 def test_a_file_dropped(t):

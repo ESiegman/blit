@@ -360,11 +360,11 @@ bool SerialTab::busy() {
     return !news_.empty() || (state_ == kOpen && (!ops_.empty() || doing_ > 0 || !sent_.empty()));
 }
 
-int SerialTab::wait_ms(int most) {
+int SerialTab::wait_ms() {
     std::lock_guard lock(mu_);
-    if (ops_.empty()) return most;
+    if (ops_.empty()) return -1;
     const u64 now = now_ns(), due = ops_.front().due;
-    return due <= now ? 0 : static_cast<int>(std::min<u64>((due - now) / 1'000'000ull + 1, static_cast<u64>(most)));
+    return due <= now ? 0 : static_cast<int>(std::min<u64>((due - now) / 1'000'000ull + 1, 60'000));
 }
 
 // ---------------------------------------------------------------- a port on another machine

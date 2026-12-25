@@ -242,6 +242,8 @@ private:
     TermCell* line(u32 r) { return screen()[r].data(); }
 
     void print(u32 cp);
+    void tab_forward(u32 n);
+    void tab_back(u32 n);
     void control(u8 c);
     void escape(u8 final);
     void csi(u8 final);
@@ -279,6 +281,7 @@ private:
     u32 row_ = 0, col_ = 0;
     bool wrap_next_ = false;  // the last column was just written: the next character starts a new line
     TermCell pen_;
+    u32 printed_ = 0;  // the character written last (what CSI b repeats; 0: none yet)
     struct Saved {
         u32 row = 0, col = 0;
         TermCell pen;

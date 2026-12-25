@@ -367,7 +367,7 @@ bool JsonTreeFeature::key(const SDL_KeyboardEvent& k) {
         if (!shift && (k.key == SDLK_P || k.key == SDLK_Y) && row && !row->more) {
             std::string s = row->path;
             if (k.key == SDLK_Y) s.clear(), json::dump(s, row->v);
-            if (workspace_.windowed()) SDL_SetClipboardText(s.c_str());
+            input_.clip_set(s);
             clip_ = s;
             status_.notify(k.key == SDLK_P ? "Copied " + s : std::string("Copied the value"));
         }

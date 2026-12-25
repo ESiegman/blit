@@ -52,6 +52,9 @@ goes red or gets rejected.
    - Put a file of blit's own for a moment in `private_tmp()`
      (src/core/fsio.hpp), never in `/tmp` itself; on another machine, in
      `private_tmp_on(root)`.
+   - Put text on the clipboard, or read it, only with `clip_set`, `clip_put`
+     and `clip_get` (`InputAccess`; src/app/appclip.cpp): the history, the
+     hand-off at quit and a windowless test's own clipboard are there.
    - Quote for sh only with `sh_quote`, `sh_word` or `sh_join`
      (src/base/shell.hpp).
    - Look for a program with `program_on_path` (blit's PATH) or
@@ -577,7 +580,10 @@ wrote, or why it could not run; a program that keeps running is a `ChildLink`. U
 - **A thread of its own** is only for what goes on for as long as something
   is open: a server's reader, a ticker. `.github/ci/greps.py` lists the files
   that have one. Talk with a program that keeps running through `ChildLink`
-  (src/editor/childlink.hpp).
+  (src/editor/childlink.hpp). While there is nothing to do such a thread
+  sleeps: where it waits in `poll`, for ever or until the next thing is due,
+  with a `WakePipe` (src/base/wakepipe.hpp) beside what it reads for others
+  to wake it.
 - **Back to the main thread** from such a thread: `App::main_`
   (src/base/mainqueue.hpp), or a feature's own inbox. Wake-ups are
   `Wake::k...` codes (src/editor/wake.hpp).

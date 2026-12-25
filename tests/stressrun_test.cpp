@@ -319,6 +319,22 @@ static void test_nothing_left() {
     process_kill(r, SIGKILL);
     process_wait(r.pid, 20'000);
     check("cancelled: they end by themselves", gone(q.dir, 10));
+
+    // Hung up on, and killed some time later, as a closing terminal does it:
+    // whatever it had done by then, nothing of the runs is left.
+    for (const int ms : {0, 20, 60, 200, 400}) {
+        StressPlan h = plan("closed" + std::to_string(ms), "sleep 60; :");
+        h.ask.runs = 100, h.ask.at_once = 4, h.ask.busy = 1;
+        write(h);
+        spec.argv = {shell, h.dir + "/run.sh"};
+        check("closed: started", process_start(spec, &r));
+        for (int i = 0; i < 100 && alive(h.dir + "/cmd.sh") < 4; ++i) ::usleep(100'000);
+        process_kill(r, SIGHUP);
+        ::usleep(static_cast<useconds_t>(ms) * 1000);
+        process_kill(r, SIGKILL);
+        process_wait(r.pid, 20'000);
+        check("closed after " + std::to_string(ms) + " ms: nothing left running", gone(h.dir + "/cmd.sh", 10) && gone("blit-busy", 10));
+    }
 }
 
 int main() {

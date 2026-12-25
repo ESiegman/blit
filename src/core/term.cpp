@@ -35,7 +35,7 @@ constexpr u32 kPictureSideMost = 8192;
 // The longest OSC string kept (a title, a link), but for OSC 52's, whose
 // text for the clipboard may be up to a MiB (in base64, a third more); and
 // how many links a terminal names, and notifications it keeps until taken.
-constexpr size_t kOscMost = 4096, kClipboardMost = 1u << 20, kOsc52Most = kClipboardMost / 3 * 4 + 64, kLinksMost = 65535, kNotesMost = 16;
+constexpr size_t kOscMost = 4096, kClipboardMost = 1u << 20, kOsc52Most = kClipboardMost / 3 * 4 + 64, kLinksMost = 65535, kLinksBatch = 4096, kNotesMost = 16;
 
 }  // namespace
 
@@ -137,6 +137,7 @@ void Term::reset() {
     pen_ = TermCell{};
     row_ = col_ = 0;
     wrap_next_ = false;
+    printed_ = 0;
     top_ = 0;
     bottom_ = rows_ - 1;
     graphics_ = insert_ = origin_ = app_cursor_ = bracketed_paste_ = mouse_sgr_ = false;
@@ -271,7 +272,10 @@ void Term::reflow(u32 cols, u32 rows, u32* cur_row, u32* cur_col, bool* pending)
         if (!p.alt && p.line >= lines_gone_) last = std::max<size_t>(last, std::min<size_t>(p.line - lines_gone_ + std::max(p.rows, 1u) - 1, hist + rows_ - 1));
     for (const TermCommand& m : commands_)  // (and a command's marks: their rows are kept)
         if (m.last() >= lines_gone_) last = std::max<size_t>(last, std::min<size_t>(m.last() - lines_gone_, hist + rows_ - 1));
-    std::vector<u32> lands(pictures_.empty() && commands_.empty() ? 0 : last + 1);  // (where each row's first cell lands: a picture's row, a command's marks, go there)
+    struct Land {
+        u32 row = 0, col = 0;
+    };
+    std::vector<Land> lands(pictures_.empty() && commands_.empty() ? 0 : last + 1);  // (where each row's first cell lands: a picture's row, a command's marks, go there)
     std::deque<std::vector<TermCell>> out;
     std::vector<TermCell> row;
     row.reserve(cols);
@@ -304,7 +308,7 @@ void Term::reflow(u32 cols, u32 rows, u32* cur_row, u32* cur_col, bool* pending)
         const bool at_cursor = i == cur_src;
         if (at_cursor) len = std::max(len, std::min(*cur_col, n ? n - 1 : 0) + 1);
         if (i == hist) anchor = out.size() + (row.size() >= cols ? 1 : 0);
-        if (!lands.empty()) lands[i] = static_cast<u32>(out.size() + (row.size() >= cols ? 1 : 0));
+        if (!lands.empty()) lands[i] = row.size() >= cols ? Land{static_cast<u32>(out.size() + 1), 0} : Land{static_cast<u32>(out.size()), static_cast<u32>(row.size())};
         for (u32 c = 0; c < len; ++c) {
             TermCell cell = c < n ? r[c] : TermCell{};
             cell.attr &= static_cast<u16>(~(TermCell::kWrapped | TermCell::kPad));
@@ -331,15 +335,15 @@ void Term::reflow(u32 cols, u32 rows, u32* cur_row, u32* cur_col, bool* pending)
     const size_t from = top > scrollback_ ? top - scrollback_ : 0;  // (what is past what the history keeps goes)
     if (!pictures_.empty()) {
         for (TermPicture& p : pictures_)
-            if (!p.alt && p.line >= lines_gone_ && p.line - lines_gone_ <= last) p.line = lines_gone_ + lands[p.line - lines_gone_];
+            if (!p.alt && p.line >= lines_gone_ && p.line - lines_gone_ <= last) p.line = lines_gone_ + lands[p.line - lines_gone_].row;
         ++pictures_gen_;
     }
     if (!commands_.empty()) {  // (a mark part way along a row: on the row its column now falls in)
         auto moved = [&](u64& line, u32* col) {
             if (line == ~0ull || line < lines_gone_) return;
             const size_t i = std::min<size_t>(line - lines_gone_, last);
-            const u32 c = col ? *col : 0;
-            line = lines_gone_ + lands[i] + c / cols;
+            const u32 c = col ? lands[i].col + *col : 0;  // (the row may go on from the one before it, part way along)
+            line = lines_gone_ + lands[i].row + c / cols;
             if (col) *col = c % cols;
         };
         for (TermCommand& m : commands_) {
@@ -383,6 +387,7 @@ void Term::feed(std::string_view bytes) {
             while (j < bytes.size() && static_cast<u8>(bytes[j]) >= 0x20 && static_cast<u8>(bytes[j]) < 0x7F) ++j;
             TermCell c = pen_;
             c.attr = static_cast<u16>(pen_.attr & ~(TermCell::kWide | TermCell::kWideTail));
+            printed_ = static_cast<u8>(bytes[j - 1]);
             for (; i < j; ++i) {
                 if (wrap_next_) {
                     if (autowrap_) {
@@ -567,13 +572,7 @@ void Term::control(u8 c) {
             if (col_ > 0) --col_;
             wrap_next_ = false;
             break;
-        case 0x09: {
-            u32 c2 = std::min(col_ + 1, cols_ - 1);
-            while (c2 < cols_ - 1 && !tabs_[c2]) ++c2;
-            col_ = c2;
-            wrap_next_ = false;
-            break;
-        }
+        case 0x09: tab_forward(1); break;
         case 0x0A:
         case 0x0B:
         case 0x0C: index(); break;
@@ -587,6 +586,22 @@ void Term::control(u8 c) {
         case 0x1A: state_ = kGround; break;
         default: break;
     }
+}
+
+// The cursor to the next tab stop, or the one before, `n` times: as far as
+// the row goes (and no line is wrapped by it).
+void Term::tab_forward(u32 n) {
+    for (; n > 0 && col_ < cols_ - 1; --n)
+        do ++col_;
+        while (col_ < cols_ - 1 && !tabs_[col_]);
+    wrap_next_ = false;
+}
+
+void Term::tab_back(u32 n) {
+    for (; n > 0 && col_ > 0; --n)
+        do --col_;
+        while (col_ > 0 && !tabs_[col_]);
+    wrap_next_ = false;
 }
 
 void Term::print(u32 cp) {
@@ -606,6 +621,7 @@ void Term::print(u32 cp) {
         ++generation_;
         return;
     }
+    printed_ = cp;
     if (w == 2 && cols_ < 2) w = 1;  // (a screen one column wide has no room for both halves)
     if (wrap_next_) {
         if (autowrap_) {
@@ -889,12 +905,11 @@ void Term::csi(u8 final) {
         case 'X': erase(row_, std::min(col_, cols_ - 1), std::min(col_, cols_ - 1) + static_cast<u32>(n1)); break;
         case 'S': scroll_up(top_, bottom_, static_cast<u32>(n1)); break;
         case 'T': scroll_down(top_, bottom_, static_cast<u32>(n1)); break;
-        case 'b': {  // the last character, again
-            const u32 c = col_ > 0 ? col_ - 1 : 0;
-            const u32 cp = line(row_)[c].cp & kTermCpMask;
-            for (int k = 0; k < std::min(n1, 10000); ++k) print(cp);
+        case 'I': tab_forward(static_cast<u32>(n1)); break;
+        case 'Z': tab_back(static_cast<u32>(n1)); break;
+        case 'b':  // the last character written, again (wherever the cursor has gone since)
+            for (int k = 0; printed_ && k < std::min(n1, 10000); ++k) print(printed_);
             break;
-        }
         case 'm': sgr(); break;
         case 'r': {
             const u32 t = static_cast<u32>(std::max(1, param(0, 1))) - 1, b = static_cast<u32>(std::max(1, param(1, static_cast<int>(rows_)))) - 1;
@@ -995,10 +1010,13 @@ void Term::set_mode(bool on) {
 }
 
 void Term::sgr() {
-    if (params_.empty()) {
+    // (A link is no colour: it goes on until OSC 8 ends it.)
+    auto plain_pen = [&] {
+        const u16 link = pen_.link;
         pen_ = TermCell{};
-        return;
-    }
+        pen_.link = link;
+    };
+    if (params_.empty()) return plain_pen();
     for (size_t i = 0; i < params_.size(); ++i) {
         if (sub_[i]) continue;
         const int p = params_[i] < 0 ? 0 : params_[i];
@@ -1021,7 +1039,7 @@ void Term::sgr() {
                 i += colons ? rest.size() : 4;
             }
         };
-        if (p == 0) pen_ = TermCell{};
+        if (p == 0) plain_pen();
         else if (p == 1) pen_.attr |= TermCell::kBold;
         else if (p == 2) pen_.attr |= TermCell::kDim;
         else if (p == 3) pen_.attr |= TermCell::kItalic;
@@ -1041,6 +1059,10 @@ void Term::sgr() {
         else if (p >= 40 && p <= 47) pen_.bg = kTermIndexed | static_cast<u32>(p - 40);
         else if (p == 48) colour(&pen_.bg);
         else if (p == 49) pen_.bg = kTermDefault;
+        else if (p == 58) {  // (an underline's own colour, which is not drawn: read, so that its numbers are not taken for attributes)
+            u32 underline = 0;
+            colour(&underline);
+        }
         else if (p >= 90 && p <= 97) pen_.fg = kTermIndexed | static_cast<u32>(p - 90 + 8);
         else if (p >= 100 && p <= 107) pen_.bg = kTermIndexed | static_cast<u32>(p - 100 + 8);
     }
@@ -1199,13 +1221,9 @@ void Term::hyperlink(std::string_view params, std::string_view uri) {
         return;
     }
     // (As many as can be numbered: the numbers no cell holds any more, gone
-    // with the history or written over, are used again; with none of those
-    // either, what comes is plain text.)
+    // with the history or written over, are used again; with few of those,
+    // those of the links last written longest ago.)
     if (links_.size() >= kLinksMost && links_free_.empty()) links_collect();
-    if (links_.size() >= kLinksMost && links_free_.empty()) {
-        pen_.link = 0;
-        return;
-    }
     if (!links_free_.empty()) {
         pen_.link = links_free_.back();
         links_free_.pop_back();
@@ -1217,17 +1235,38 @@ void Term::hyperlink(std::string_view params, std::string_view uri) {
     link_ids_.emplace(std::move(key), pen_.link);
 }
 
+// Numbers to use again, at least kLinksBatch of them, as every cell there is
+// must be looked at to find them: those no cell holds any more, and with
+// fewer of those, those of the links whose last cell is the furthest back,
+// which are plain text from then on.
 void Term::links_collect() {
-    std::vector<bool> held(links_.size() + 1, false);
-    auto hold = [&](const std::vector<TermCell>& line) {
-        for (const TermCell& c : line)
-            if (c.link && c.link < held.size()) held[c.link] = true;
+    std::vector<u64> held(links_.size() + 1, 0);  // (the last line each is on, counted from 1; 0: none)
+    u64 at = 0;
+    auto each_line = [&](auto&& what) {
+        for (std::vector<TermCell>& l : history_) what(l);
+        for (std::vector<TermCell>& l : cells_) what(l);
+        for (std::vector<TermCell>& l : alt_cells_) what(l);
     };
-    for (const std::vector<TermCell>& l : cells_) hold(l);
-    for (const std::vector<TermCell>& l : alt_cells_) hold(l);
-    for (const std::vector<TermCell>& l : history_) hold(l);
+    each_line([&](const std::vector<TermCell>& l) {
+        ++at;
+        for (const TermCell& c : l)
+            if (c.link && c.link < held.size()) held[c.link] = at;
+    });
     for (const u16 n : {pen_.link, saved_.pen.link, alt_saved_.pen.link})
-        if (n < held.size()) held[n] = true;
+        if (n < held.size()) held[n] = ~0ull;  // (written with still)
+    const size_t none = static_cast<size_t>(std::count(held.begin() + 1, held.end(), u64{0}));
+    if (none < kLinksBatch) {
+        std::vector<u16> oldest;
+        for (size_t n = 1; n < held.size(); ++n)
+            if (held[n] && held[n] != ~0ull) oldest.push_back(static_cast<u16>(n));
+        const size_t more = std::min(kLinksBatch - none, oldest.size());
+        std::ranges::partial_sort(oldest, oldest.begin() + static_cast<std::ptrdiff_t>(more), {}, [&](u16 n) { return held[n]; });
+        for (size_t k = 0; k < more; ++k) held[oldest[k]] = 0;
+        each_line([&](std::vector<TermCell>& l) {
+            for (TermCell& c : l)
+                if (c.link && c.link < held.size() && !held[c.link]) c.link = 0;
+        });
+    }
     for (auto it = link_ids_.begin(); it != link_ids_.end();) {
         if (held[it->second]) {
             ++it;
@@ -1496,7 +1535,11 @@ void Term::kitty(std::string_view control, std::string payload) {
         return k;
     };
     std::map<char, std::string> keys = keys_of(control);
-    // In parts: the first part's keys stand for all of them.
+    // In parts: the first part's keys stand for all of them. A command that
+    // says what it does is no part of the one under way, which was cut off
+    // (its program ended): that one is dropped. (But an animation's frames,
+    // whose parts each say so, as the protocol has it.)
+    if (!kitty_control_.empty() && !keys['a'].empty() && !(keys['a'] == "f" && keys_of(kitty_control_)['a'] == "f")) kitty_control_.clear(), kitty_payload_.clear();
     if (!kitty_control_.empty()) {
         if (kitty_payload_.size() + payload.size() <= kStringMost) kitty_payload_ += payload;
         if (keys['m'] == "1") return;

@@ -24,6 +24,7 @@
 #include "common.hpp"
 #include "forwardspec.hpp"
 #include "loopback.hpp"
+#include "wakepipe.hpp"
 
 namespace blit {
 
@@ -66,6 +67,7 @@ private:
         std::jthread thread;
         std::atomic<bool> done{false};
     };
+    WakePipe waker_;         // the listener's wait ended: a connection has ended, or it is to stop
     std::list<Conn> conns_;  // (the listener's own)
     bool refused_ = false;   // (the listener's: too many at once, said)
     std::jthread listener_;  // (last: stopped and joined first)

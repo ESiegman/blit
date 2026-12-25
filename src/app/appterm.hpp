@@ -108,7 +108,7 @@ public:
     void pin();
     void compare_pinned();
     void lines_tab();
-    void report_problems(u64 doc = 0);
+    void report_problems(u64 id = 0);
 
     // A paste of several lines into a shell, asked about first; typing
     // broadcast (0: the one in front toggled, 1 every terminal, -1 none)

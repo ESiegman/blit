@@ -11,18 +11,18 @@
 #include <unordered_map>
 
 #include "bufferaccess.hpp"
+#include "inputaccess.hpp"
 #include "json.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
-#include "workspace.hpp"
 
 namespace blit {
 
 class JsonTreeFeature {
 public:
-    JsonTreeFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, TaskRunner& tasks)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), tasks_(tasks) {}
+    JsonTreeFeature(BufferAccess& docs, PanelHost& panels, Status& status, InputAccess& input, TaskRunner& tasks)
+        : docs_(docs), panels_(panels), status_(status), input_(input), tasks_(tasks) {}
     bool busy() const { return working_; }
     void tree_open();
     std::string at(const Doc& d) const;  // (the path of the line the cursor is on: the status bar's)
@@ -40,7 +40,7 @@ private:
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;
-    Workspace& workspace_;
+    InputAccess& input_;
     TaskRunner& tasks_;
     u32 working_ = 0;
     std::unordered_map<std::string, u64> tabs_;  // (each file's tab)

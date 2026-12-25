@@ -137,8 +137,8 @@ void pictures_in(const GfxNode& n, std::vector<u64>* out) {
 
 }  // namespace
 
-GraphicsFeature::GraphicsFeature(BufferAccess& docs, PanelHost& panels, LayoutAccess& layout, TaskRunner& tasks, Status& status, Workspace& workspace, ViewAccess& views, FrameAccess& frame)
-    : docs_(docs), panels_(panels), layout_(layout), tasks_(tasks), status_(status), workspace_(workspace), views_(views), frame_(frame) {}
+GraphicsFeature::GraphicsFeature(BufferAccess& docs, PanelHost& panels, LayoutAccess& layout, TaskRunner& tasks, Status& status, Workspace& workspace, ViewAccess& views, FrameAccess& frame, InputAccess& input)
+    : docs_(docs), panels_(panels), layout_(layout), tasks_(tasks), status_(status), workspace_(workspace), views_(views), frame_(frame), input_(input) {}
 
 GraphicsFeature::~GraphicsFeature() {
     for (const Shared& v : open_) v->stop.request_stop();
@@ -552,7 +552,7 @@ bool GraphicsFeature::key(const SDL_KeyboardEvent& k) {
     if (y) {
         if (!shift && k.key == SDLK_Y && n) {
             clip_ = n->value.empty() ? n->name : n->value;
-            if (workspace_.windowed()) SDL_SetClipboardText(clip_.c_str());
+            input_.clip_set(clip_);
             status_.notify("Copied " + clip_);
         }
         return took();

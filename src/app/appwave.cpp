@@ -62,7 +62,7 @@ struct App::Waves final : WaveTabs::Host {
     void redraw() override { app.dirty_ = true; }
     void notify(const std::string& text, int level) override { app.notify(text, level); }
     void copy(const std::string& text) override {
-        if (app.win_) SDL_SetClipboardText(text.c_str());
+        app.clip_set(text);
     }
     void ask_choice(u64 doc, const std::string& title, std::vector<std::string> items, std::vector<std::array<float, 4>> swatches,
                     std::function<void(WaveView&, int)> answer) override {

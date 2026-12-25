@@ -1462,10 +1462,10 @@ private:
     void carets_paste(const ClipEntry& e, bool fit = false);
     void paste_text(Doc& d, const std::string& text);  // text pasted at its carets, or over what they have selected
     bool paste_other(i64 by);  // what was just pasted changed for the copy so many before it (after it: by > 0); false: there is none
-    std::string primary_last_;
     std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
     std::string clip_own_picture_, clip_own_file_;  // (and what is on it besides text: the tests)
     std::string clip_own_;  // (a blit with no window's clipboard: clip_put)
+    std::string clip_own_primary_;  // (and its PRIMARY: clip_primary_set)
     std::vector<std::string> clip_pieces_;  // (clip_owned_'s, copied from several carets: ClipEntry::pieces)
     void clip_set(const std::string& text, std::vector<std::string> pieces = {});
     std::string clip_get();
@@ -1477,6 +1477,10 @@ private:
     bool picture_dropped(const std::string& file, float x, float y);  // a picture's file onto a Markdown file's text: put into it (apppicturelink.hpp)
     void clip_note(const std::string& text, bool linewise, bool blockwise = false);
     void clip_history_show();
+    // Linux's PRIMARY selection. False: there is none (another system, or
+    // editor.primary_selection is off).
+    bool clip_primary_set(const std::string& text);
+    bool clip_primary_get(std::string* text);
     void clip_primary_note();      // what is selected now, as the PRIMARY selection
     bool clip_primary_paste(u64 at);  // the middle button: PRIMARY pasted there
     void clip_handoff();
