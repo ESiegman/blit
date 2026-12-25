@@ -95,8 +95,14 @@ std::string FlowFiles::text(std::string_view path) const {
 // ---------------------------------------------------------------- the programs
 
 const std::vector<AsicFlow>& asic_flows() {
-    static const std::vector<AsicFlow> all = {librelane_flow(), orfs_flow()};
+    static const std::vector<AsicFlow> all = {librelane_flow(), orfs_flow(), siliconcompiler_flow()};
     return all;
+}
+
+std::string asic_flow_names() {
+    std::string out;
+    for (size_t i = 0; i < asic_flows().size(); ++i) out += (i == 0 ? "" : i + 1 == asic_flows().size() ? " or " : ", ") + std::string(asic_flows()[i].name);
+    return out;
 }
 
 std::string_view asic_flow_tool(std::string_view cmd) {
@@ -123,29 +129,39 @@ BuildTask& flow_task(std::string_view system, std::string name, std::string cmd,
 
 namespace {
 
+// (as find's -name has it, for ? and one *)
+bool is_like(std::string_view name, std::string_view m) {
+    const size_t star = m.find('*');
+    const std::string_view head = m.substr(0, star), tail = star == std::string_view::npos ? std::string_view() : m.substr(star + 1);
+    if (star == std::string_view::npos ? name.size() != m.size() : name.size() < head.size() + tail.size()) return false;
+    for (size_t i = 0; i < head.size(); ++i)
+        if (head[i] != '?' && head[i] != name[i]) return false;
+    return name.ends_with(tail);
+}
+
 // (Every program's marks: files_written_here takes a function that knows nothing of what is asked.)
 bool is_mark(std::string_view name) {
-    return std::ranges::any_of(asic_flows(), [&](const AsicFlow& f) {
-        return std::ranges::any_of(f.marks, [&](std::string_view m) {
-            // (as find's -name has it, for ? and one *)
-            const size_t star = m.find('*');
-            const std::string_view head = m.substr(0, star), tail = star == std::string_view::npos ? std::string_view() : m.substr(star + 1);
-            if (star == std::string_view::npos ? name.size() != m.size() : name.size() < head.size() + tail.size()) return false;
-            for (size_t i = 0; i < head.size(); ++i)
-                if (head[i] != '?' && head[i] != name[i]) return false;
-            return name.ends_with(tail);
-        });
-    });
+    return std::ranges::any_of(asic_flows(), [&](const AsicFlow& f) { return std::ranges::any_of(f.marks, [&](std::string_view m) { return is_like(name, m); }); });
+}
+
+const AsicFlow* flow_of(const FlowRun& r) {
+    const auto it = std::ranges::find(asic_flows(), r.flow, &AsicFlow::name);
+    return it == asic_flows().end() ? nullptr : &*it;
 }
 
 }  // namespace
+
+bool asic_config_name(const AsicFlow& f, std::string_view name) {
+    return std::ranges::any_of(f.config, [&](std::string_view m) { return is_like(name, m); });
+}
 
 std::vector<FlowPlace> asic_runs(const std::string& root) {
     std::vector<SimDump> found;
     if (is_remote(root)) {
         std::string out;
-        // (find's names, of every row)
-        if (fs_run(root, files_written_command(-1, {"flow.log", "?_*.log"}), &out, 20'000)) found = sim_find_read(out, -1);
+        std::vector<std::string_view> marks;
+        for (const AsicFlow& f : asic_flows()) marks.insert(marks.end(), f.marks.begin(), f.marks.end());
+        if (fs_run(root, files_written_command(-1, marks), &out, 20'000)) found = sim_find_read(out, -1);
     } else {
         found = files_written_here(root, 0, is_mark);
     }
@@ -249,6 +265,10 @@ constexpr Measure kMeasures[] = {
     {"magic__illegal_overlap__count", Unit::kCount, "illegal overlaps", true},
     {"design__xor_difference__count", Unit::kCount, "layout differences", true, true},
     {"design__lvs_error__count", Unit::kCount, "LVS errors", true, true},
+    {"design__luts", Unit::kCount, "LUTs"},
+    {"design__registers", Unit::kCount, "registers"},
+    {"run__errors", Unit::kCount, "errors", true},
+    {"run__warnings", Unit::kCount, "warnings"},
 };
 constexpr size_t kMostWords = 4;
 
@@ -309,9 +329,10 @@ std::string flow_run_words(const FlowRun& r) {
         const FlowStage& s = r.stages[static_cast<size_t>(at)];
         return "failed at " + s.number + " " + s.name + (r.cause.text.empty() ? "" : ": " + r.cause.text);
     }
-    if (!r.over)
-        for (size_t i = r.stages.size(); i-- > 0;)
-            if (r.stages[i].state != FlowState::kNotRun) return "at " + r.stages[i].number + " " + r.stages[i].name;
+    if (!r.over)  // (the last that runs, else the last that was over: one skipped can be so before the flow comes to it)
+        for (const bool open : {true, false})
+            for (size_t i = r.stages.size(); i-- > 0;)
+                if (const FlowStage& s = r.stages[i]; open ? s.state == FlowState::kOpen : s.state != FlowState::kNotRun && s.said != "skipped") return "at " + s.number + " " + s.name;
     double all = 0;
     for (const FlowStage& s : r.stages) all += std::max(0.0, s.seconds);
     return "done" + (all > 0 ? " in " + flow_seconds(all) : std::string());
@@ -331,6 +352,19 @@ std::string flow_design(const FlowRun& r, int stage) {
     return odb.empty() || !last.ends_with(".odb") ? last : odb;
 }
 
+// "inputs/mac.v:9.29-9.32" as the source's own ("/p/mac.v:12.29").
+static void hop_place(const FlowRun& r, const FlowStage& s, const AsicFlow& f, TimingHop* h) {
+    const size_t colon = h->source.find(':');
+    if (colon == std::string::npos) return;
+    std::string file = h->source.substr(0, colon);
+    u32 line = 0;
+    const char* const end = h->source.data() + h->source.size();
+    const auto [p, ec] = std::from_chars(h->source.data() + colon + 1, end, line);
+    if (ec != std::errc() || !f.place(r, s, &file, &line)) return;
+    const std::string_view rest(p, static_cast<size_t>(end - p));  // (its columns, less the line it ends on)
+    h->source = file + ":" + std::to_string(line) + std::string(rest.substr(0, rest.find('-')));
+}
+
 std::vector<TimingPath> flow_paths(const FlowRun& r, int stage) {
     for (size_t i = r.stages.size(); i-- > 0;) {
         if (stage >= 0 && static_cast<int>(i) != stage) continue;
@@ -346,6 +380,8 @@ std::vector<TimingPath> flow_paths(const FlowRun& r, int stage) {
                 if (!t.corner.empty()) p.group += (p.group.empty() ? "" : " \xC2\xB7 ") + t.corner;
                 for (double* v : {&p.slack, &p.requirement, &p.delay, &p.logic, &p.route}) *v *= r.to_ns;
                 for (TimingHop& h : p.hops) h.incr *= r.to_ns, h.at *= r.to_ns;
+                if (const AsicFlow* f = flow_of(r); f && f->place)
+                    for (TimingHop& h : p.hops) hop_place(r, r.stages[i], *f, &h);
                 out.push_back(std::move(p));
             }
         }
@@ -354,7 +390,7 @@ std::vector<TimingPath> flow_paths(const FlowRun& r, int stage) {
         // (Which signals its cells are of, by the layout that was timed: the stage's, or the last before it.)
         std::string design, text, why;
         for (size_t s = i + 1; s-- > 0 && design.empty();)
-            if (r.stages[s].design.ends_with(".def")) design = r.stages[s].design;
+            if (!r.stages[s].design.ends_with(".odb")) design = r.stages[s].design;
         Floorplan plan;
         const bool there = !design.empty() && fs_read(design, &text, u64{256} << 20) && floorplan_read(text, &plan, &why);
         flow_signals(there ? &plan : nullptr, &out);
@@ -393,6 +429,19 @@ void flow_results(const FlowRun& r, FpgaResults* out) {
     const auto use = [&](const char* name, std::string_view metric) {
         if (double v = 0; get(metric, &v)) out->use.push_back({name, "", std::round(v), 0});
     };
+    if (r.fpga) {
+        for (const FlowStage& s : r.stages) {
+            std::vector<std::string> said = s.reports;
+            if (s.state != FlowState::kNotRun && !s.log.empty()) said.push_back(s.log);
+            for (const std::string& f : said)
+                if (std::string text; fs_read(f, &text, kMostText)) (void)fpga_results_take(f.starts_with(r.dir + "/") ? f.substr(r.dir.size() + 1) : f, text, out);
+        }
+        out->tool = r.flow, out->device = r.process;
+        if (!out->clocks.empty()) out->timing = false;  // (each clock's own, rather than the worst of them)
+        for (const auto& [name, metric] : std::initializer_list<std::pair<const char*, const char*>>{{"LUTs", "design__luts"}, {"Registers", "design__registers"}, {"BRAMs", "design__brams"}, {"DSPs", "design__dsps"}})
+            if (double v = 0; out->use_rank == 0 && get(metric, &v) && v > 0) out->use.push_back({name, fpga_use_kind(name), v, 0});
+        return;
+    }
     use("Cells", "design__instance__count__stdcell"), use("Macros", "design__instance__count__macros");
     use("Cell area (\xC2\xB5m\xC2\xB2)", "design__instance__area__stdcell"), use("Core area (\xC2\xB5m\xC2\xB2)", "design__core__area");
     out->power = get("power__total", &out->watts);
@@ -545,7 +594,7 @@ struct About {
     std::vector<std::string_view> settings;
 };
 const std::vector<About>& abouts() {
-    static const std::vector<std::string_view> kSize = {"FP_CORE_UTIL", "CORE_UTILIZATION", "DIE_AREA", "CORE_AREA"};
+    static const std::vector<std::string_view> kSize = {"FP_CORE_UTIL", "CORE_UTILIZATION", "DIE_AREA", "CORE_AREA", "set_density", "set_diearea_rectangle", "set_corearea_rectangle", "set_diearea", "set_corearea"};
     static const std::vector<About> all = {
         {"GPL-0301", kSize},                                                                              // more cells than the core holds
         {"GPL-0302", {"PL_TARGET_DENSITY_PCT", "PL_TARGET_DENSITY", "PLACE_DENSITY", "PLACE_DENSITY_LB_ADDON"}},  // the density asked for is too low
@@ -617,6 +666,7 @@ FlowCause flow_cause(const FlowRun& r, int stage, std::string_view log) {
     }
     c.text = e.text;
     if (std::ranges::find(kNoRoom, e.code) != std::end(kNoRoom) && !s.design.empty() && !(s.congestion.empty() && s.guides.empty())) return c.show = FlowShow::kCongestion, c;
+    if (const AsicFlow* f = flow_of(r); f && f->place && f->place(r, s, &e.file, &e.line)) return c.show = FlowShow::kFile, c.file = e.file, c.line = e.line, c;
     if (!e.file.empty())
         if (c.file = flow_file(r, e.file); !c.file.empty()) return c.show = FlowShow::kFile, c.line = e.line, c.col = e.col, c;
     if (instance_line(r, e.text, &c)) return c;
@@ -660,6 +710,15 @@ void flow_beside(const std::string& design, FloorplanBeside* out) {
         if (!s.congestion.empty()) fs_read(s.congestion, &out->congestion, kMostText);
         break;
     }
+}
+
+bool flow_source(const std::string& design, std::string* file, u32* line) {
+    const FlowPlace place = asic_run_of(design);
+    if (place.flow < 0) return false;
+    const FlowRun r = asic_run_read(place, parent_of(place.dir));
+    const AsicFlow* f = flow_of(r);
+    const auto s = std::ranges::find(r.stages, design, &FlowStage::design);
+    return f && f->place && s != r.stages.end() && f->place(r, *s, file, line);
 }
 
 std::string odb_to_def_command(std::string_view odb) {

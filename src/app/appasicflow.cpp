@@ -198,7 +198,7 @@ void AsicFlowFeature::done() {
         const Then then = r.again ? Then::kNothing : std::exchange(u.then, Then::kNothing);
         if (!r.places.empty()) u.places = std::move(r.places);
         if (!r.run || r.run->empty()) {
-            status_.notify("No chip flow's run here: run LibreLane (its runs/ folder) or OpenROAD-flow-scripts (its logs/) from the Build tab", 1);
+            status_.notify("No chip flow's run here: run one from the Build tab (" + asic_flow_names() + ")", 1);
             continue;
         }
         if (!(r.place == u.place)) u.open.clear();
