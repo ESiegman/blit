@@ -514,6 +514,7 @@ are show.
 | Save with sudo | `\fR` |  |  | Saves a file you may not write to, with an administrator's rights. |
 | Save all | `\fw` | `Cmd+Option+S` | `Ctrl+Alt+S` | Saves every file with changes. |
 | New project… | `\fp` | `Cmd+Option+N` | `Ctrl+Alt+N` | Makes a new project from a template, with its build files. |
+| Git: Clone a repository… | `\f+` |  |  | Asks for a repository's address and the folder to put it in, clones it in the terminal and opens it. |
 | Pin this file (or unpin it) | `\fP` | `Option+0` | `Alt+0` | Pins the file to the short list that has keys of its own, or takes it off. |
 | Edit the pinned files | `\fb` |  |  | Opens the list of pinned files as text, to reorder or remove them. |
 | Show the file's local history | `\fh` |  |  | Lists the earlier versions blit kept of the file, to compare or restore one. |
@@ -736,6 +737,8 @@ are show.
 | Git: Unstage all | `\g-u` |  |  | Takes everything out of the next commit and keeps the changes. |
 | Git: Discard the file's changes | `\g-x` |  |  | Throws away the file's changes since the last commit, after asking. |
 | Git: Abort the merge, rebase or cherry-pick | `\g-a` |  |  | Gives up the merge, rebase or cherry-pick under way and goes back to where it started. |
+| Git: Revert a commit… | `\g-r` |  |  | Takes a commit back with a new one: one chosen from History, or typed. |
+| Git: Skip the commit the rebase stopped at | `\g-s` |  |  | Goes on with the rebase, cherry-pick or revert under way without the commit it stopped at, after asking. |
 | Git: Delete a branch… | `\g-b` |  |  | Deletes a branch you choose, after asking. |
 | Git: Rebase interactively onto… | `\gR` |  |  | Lists the commits to rebase as text, to reorder, squash, reword or drop them. |
 | Git: Search the history… | `\g/` |  |  | Finds commits by their message, author or a file they changed. |
@@ -760,6 +763,8 @@ are show.
 | Git: Edit the hunk, then stage it | `\g~` |  |  | Opens the change at the cursor as a patch to edit, and stages what you leave. |
 | Git: Show or hide the merge's common ancestor | `\g\|` |  |  | Shows or hides the lines as they were before either side of the merge changed them. |
 | Git: Resolve the simple conflicts | `\gQ` |  |  | Takes each side's changes in the conflicts where the two do not contradict each other. |
+| Git: Take all theirs in the merge | `\g<` |  |  | Takes their side for every conflict of the merge tab in front, those settled already too. |
+| Git: Take all yours in the merge | `\g>` |  |  | Takes your side for every conflict of the merge tab in front, those settled already too. |
 | Git: Stop applying the mailbox (am --abort) | `\gY` |  |  | Stops applying a mailbox of patches and goes back to before it. |
 | Show the Git LFS files and locks | `\gKs` |  |  | Lists the files kept in Git LFS and who holds a lock on which. |
 | Fetch the Git LFS file | `\gKf` |  |  | Downloads the contents of the file in front from Git LFS. |
@@ -1003,6 +1008,7 @@ are show.
 | Show a mutation report (Stryker, mull) | `\rM` |  |  | Shows which mutations of the code no test noticed, from a report. |
 | Run the test until it fails | `\ru` |  |  | Runs one test again and again until it fails. |
 | Stress the test… | `\rU` |  |  | Runs one test many times at once, to find a failure that comes and goes. |
+| Go to the line where the test failed | `\rO` |  |  | Opens the file at the line where the failed test stopped. |
 | Show the test's failure | `\rF` |  |  | Shows what a failed test expected beside what it got. |
 | Review the changed expected files | `\rEe` |  |  | Shows how the tests' output differs from their expected files, to accept or reject each change. |
 | Accept this expected change | `\rEy` |  |  | Writes this expected file with what the test gave. |
@@ -1098,6 +1104,9 @@ are show.
 | Capture a note… | `\Nc` |  |  | Adds a line to `Inbox.md` without leaving the code, with a link to where you are. |
 | Move this comment to a note… | `\Nm` |  |  | Puts the comment's text in a note you pick, and leaves only a link to it in the code. |
 | Copy this comment to a note… | `\Ny` |  |  | Puts the comment's text in a note you pick, and a link to it under the comment. |
+| Write the note's code to its files | `\NMw` |  |  | Writes the note's code blocks to the source files they name, and asks before it writes over one that was edited. |
+| Bring edits back to the note | `\NMb` |  |  | Puts what was edited in the source files a note writes back in the note's code blocks. |
+| Go between the note and its source file | `\NMg` |  |  | Goes from a line of the note's code to that line of the file it is written to, or back. |
 | Follow the link to a note | `\Ng` |  |  | Opens the note, and the heading, that the link at the cursor names. |
 | Peek at the linked note | `\Np` |  |  | Shows the linked note in a box without leaving the text. |
 | Copy a link to this block | `\NL` |  |  | Copies a link to the note's paragraph, list item or table at the cursor. |
@@ -1157,9 +1166,11 @@ are show.
 | Move the slider down | `\n<` |  |  | Moves the slider on the cursor's line, else the first of its cell, down a step and runs the cell again. |
 | Interrupt the kernel | `\ni` |  |  | Stops the cell that is running. |
 | Restart the kernel | `\nR` |  |  | Ends the kernel and starts it again with nothing defined. |
+| Show each cell's time and memory | `\nT` |  |  | Lists the notebook's or the note's cells with the time and memory each took, and the run before. |
+| Show the kernels kept running | `\nL` |  |  | Lists the kernels that go on without blit, here and on connected machines, to join or end one. |
 | Show the value at the cursor | `\nv` |  |  | Shows the value at the cursor in the Inspector or a table: an array, data frame, picture or object, or a SQL cell's rows. |
 | Show the notebook's variables | `\nV` |  |  | Lists the variables the kernel of the notebook, or of the note's cell, holds. |
-| Run the stale cells | `\nx` |  |  | Runs the cells whose code or inputs changed since they last ran. |
+| Run the stale cells | `\nx` |  |  | Runs the cells whose code, or what they use, changed since they last ran, and passes over the rest. |
 | Gather the code for this output | `\ng` |  |  | Collects the statements that a result came from into one script. |
 | Show the values beside the function (projection boxes) | `\np` |  |  | Shows the values each line of the Python function sets, for an example call. |
 | Wrap the lines in variants | `\nu` |  |  | Makes a second, commented-out version of the selected lines, to switch between. |
@@ -1185,6 +1196,8 @@ are show.
 | Enable or disable the breakpoint | `\dE` |  |  | Turns the breakpoint on the cursor's line off without removing it, or on again. |
 | Add a conditional breakpoint… | `\dh` |  |  | Puts a breakpoint on the cursor's line that stops only when a condition holds. |
 | Add a logpoint… | `\de` |  |  | Prints a message each time the cursor's line is reached, without stopping. |
+| Go to the next breakpoint | `\d]` |  |  | Moves to the file's next breakpoint, and from the last one to the first. |
+| Go to the previous breakpoint | `\d[` |  |  | Moves to the file's breakpoint before this one, and from the first one to the last. |
 | Disable every breakpoint (or enable them) | `\dQ` |  |  | Turns all breakpoints off without removing them, or on again. |
 | Remove every breakpoint | `\dZ` |  |  | Takes away all breakpoints. |
 | Break at a function… | `\df` |  |  | Stops each time the function you name is called. |
@@ -1588,6 +1601,7 @@ are show.
 | Show the report's tables | `\hvo` |  |  | Lists the tables of the report in front and opens one. |
 | Read the part's pins from Vivado | `\hvV` |  |  | Asks Vivado for the pins of the project's part. |
 | Open the routed checkpoint in the Tcl console | `\hvO` |  |  | Opens the finished design in Vivado's Tcl shell, to ask questions about it. |
+| Interrupt the Tcl command | `\hv!` |  |  | Stops the command running in the Tcl console and keeps its session. |
 | End the Tcl session | `\hvE` |  |  | Ends the FPGA tool's Tcl shell. |
 | Show Vivado's messages explained | `\hvA` |  |  | Lists the build's Vivado messages with what each means and what to do. |
 | Write the hidden messages for Vivado (set_msg_config) | `\hvQ` |  |  | Writes the messages hidden in the project as Vivado's own rules. |
@@ -1706,6 +1720,7 @@ are show.
 | Find: regular expressions on or off | `\sX` | `Option+R` | `Alt+R` | Reads the text searched for as a regular expression, or as it is. |
 | Find: match case on or off | `\sU` | `Option+C` | `Alt+C` | Has the search tell capitals from small letters, or not. |
 | Find: whole words on or off | `\sW` | `Option+W` | `Alt+W` | Has the search find whole words only, or parts of words too. |
+| Find: only in the selection (on or off) | `\sB` |  |  | Keeps finding and replacing in a file to what was selected when the box opened, or to all of it again. |
 | Replace: keep each match's case (on or off) | `\sP` |  |  | Has a replacement keep each match's capitals. |
 | Search in files: leave vendored code out (on or off) | `\sv` |  |  | Leaves the files of vendor folders out of a search, or takes them in. |
 | Search in files: in every file | `\sL` |  |  | Finds text in every file, those git ignores included. |

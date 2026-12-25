@@ -218,6 +218,9 @@
 -- blit.opt.python.strip_outputs = false  -- a notebook saved without its cells' outputs and counts (they stay on show until it is opened again)
 -- blit.opt.python.kernel_wrap = {}       -- the words a notebook kernel's Python is run under: { "srun", "--pty" }, { "apptainer", "exec", "img.sif" }
 -- blit.opt.notebook.reactive = false     -- after a cell runs, the cells below it that depend on it run too (as Pluto and marimo do)
+-- blit.opt.notebook.keep_kernels = true  -- the kernel of a notebook, a # %% file or a note runs on when blit quits, crashes or is updated, and is joined again with its file
+-- blit.opt.notebook.keep_idle = 24       -- hours a kernel left with no window may do nothing before it ends (0: until it is ended)
+-- blit.opt.notebook.show_costs = true    -- the time and memory each cell took, beside it
 -- blit.opt.docstring.style = "google"    -- a docstring written from a def's signature (""" then Enter): "google", "numpy" or "sphinx"
 
 ---------------------------------------------------------------- MATLAB
@@ -416,7 +419,7 @@
 -- blit.opt.notify.muted = {}              -- kinds of message kept out of the boxes, still in the history ("build", "git", "lsp" ...: Mute on a message)
 -- blit.opt.editor.likeliest_first = true  -- the command search, the fixes menu and right-click menus ordered by what is open and by use; false: always the same order
 -- blit.opt.history.commands = true        -- how often each command is run counted, on this machine only: the command search's order, "Show the commands you use most"
--- blit.opt.history.answers = true         -- the answers to blit's questions kept, on this machine only: Up in the same question (never a password or a token)
+-- blit.opt.history.answers = true         -- the answers to blit's questions kept, and what was looked for, on this machine only: Up in the same question, Option+Up in Find (never a password or a token)
 -- blit.opt.bench.warmup = 3               -- "Benchmark commands": each command's runs before the timed ones (its files read into the cache)
 -- blit.opt.bench.runs = 10                -- the fewest timed runs of each command
 -- blit.opt.bench.seconds = 3              -- more runs of a quick command, until they took this many seconds (1,000 runs at most)
