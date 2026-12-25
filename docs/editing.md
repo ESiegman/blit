@@ -315,13 +315,16 @@ in Visual mode look for what is selected, `@` in Visual Line mode runs a
 macro on each line. Ctrl-A and Ctrl-X count in hexadecimal after `0x`
 and in binary after `0b`, and keep zeros in front (`007` to `008`). On a
 selection they change the first number of each line selected (in a block,
-the first in its columns), and `g Ctrl-A` counts up line by line: `VGg`
-Ctrl-A on lines of zeros makes them 1, 2, 3 and so on.
+the first in its columns; of a number partly selected, the digits that
+are), and `g Ctrl-A` counts up line by line: `VGg` Ctrl-A on lines of zeros
+makes them 1, 2, 3 and so on.
 
 **Counts and registers** come first, as in Vim: `3dw`, `d3w`, `"ayy`, `"Ayy`
 (append), `"_dd` (to nowhere), `"+y` and `"+p` (the system clipboard; `"*`
 is the same). Yanks also go to `"0`; deleted lines go to `"1` and push what
 was there along to `"2` ... `"9`; a delete of less than a line goes to `"-`.
+`"1p` and then `.` `.` puts back the last deleted lines, then those before
+them: `.` takes the next numbered register each time.
 `".` is what was last typed, `"/` the last search, `":` the last command.
 
 ### Motions
@@ -895,7 +898,10 @@ under `\E>` in the command menu:
   columns, which open in the table view with each column plotted against
   the rows' places. A line's numbers may be apart by commas, tabs,
   semicolons or spaces (whichever most lines use), each alone or as
-  `name=value` or `name:value` (a column per name). A line of words before
+  `name=value` or `name:value` (a column per name). A cell in double quotes
+  may hold any of them, and between tabs or semicolons a comma in a number
+  is its decimal comma (`1,5`), or a thousands one between tabs where every
+  number has them so (`1,234`). A line of words before
   the first line of numbers names the columns, a cell that is not a number
   is left empty, and a column with no numbers at all is dropped. One line
   of several numbers is plotted as one column. The CSV is kept in blit's

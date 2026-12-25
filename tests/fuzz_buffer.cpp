@@ -7647,6 +7647,60 @@ void vim_test() {
         // The change list, both ways: g; back and g, forward.
         {"|a\nb\nc\nd", "x2jxggg;g;g,", "\nb\n|\nd"},
         {"|a\nb", "xg,", "|\nb"},
+        // <C-o> in Replace mode goes back to it, and what was typed over before is not Backspace's any more.
+        {"|one two three", "RXY<C-o>lZ<Esc>", "XYe|Ztwo three"},
+        {"|abcdef", "RXY<C-o>zz<BS><Esc>", "|XYcdef"},
+        {"|abcdef", "iX<C-o>lY<Esc>", "Xa|Ybcdef"},
+        // Ctrl-A on part of a number: only the digits selected.
+        {"|100", "v<C-a>", "|200"},
+        {"1|00", "vl<C-a>", "1|01"},
+        {"10|0", "v<C-a>", "10|1"},
+        {"x-|5", "v<C-a>", "x-|6"},
+        {"|x-5", "V<C-a>", "|x-4"},
+        {"|12 34\n56 78", "<C-v>j<C-a>", "|22 34\n66 78"},
+        // Nothing in the register: what is selected stays.
+        {"|abc def", "ve\"zp", "ab|c def"},
+        {"|abc def", "ve\"zP", "ab|c def"},
+        {"|abc\ndef", "V\"zp", "|abc\ndef"},
+        // g_ on an empty line has nothing to take.
+        {"a\n|\nb", "dg_", "a\n|\nb"},
+        {"|a \nb", "dg_", "| \nb"},
+        {"|ab\n\nc", "d2g_", "|c"},
+        {"|ab\n\nc", "d2$", "|c"},
+        {"|ab\n\nc", "c2$x<Esc>", "|x\nc"},
+        {"a|b\n\nc", "d2$", "|a\nc"},
+        // A command's count of 0 is refused, a huge one is all there is.
+        {"|a\nb\nc", ":d 0<CR>", "|a\nb\nc"},
+        {"|a\nb\nc", ":y0<CR>P", "|a\nb\nc"},
+        {"|a\nb\nc", ":>0<CR>", "|a\nb\nc"},
+        {"|a\nb\nc", ":j0<CR>", "|a\nb\nc"},
+        {"a\n|b\nc", ":d 18446744073709551615<CR>", "|a"},
+        {"a\n|b\nc", ":j99999999999999999999<CR>", "a\nb| c"},
+        // An escaped backslash before an address's closing slash; :# is :number.
+        {"|1\na\\b\n/b", ":/a\\\\/d<CR>", "1\n|/b"},
+        {"|a\n  b\nc", ":2#<CR>", "a\n  |b\nc"},
+        // :s///c, a match that runs on past the range: nothing of it is left to ask about.
+        {"|a\na\nb\na\na", ":1s/a\\na//gc<CR>a", "|\nb\na\na"},
+        {"|a\na\nb\na\na", ":1s/a\\na//gc<CR>yy", "|\nb\na\na"},
+        // @/ set is a pattern, as if typed.
+        {"|initial init", ":let @/ = '\\<init\\>'<CR>n", "initial |init"},
+        // A numbered register is the next one at each ".".
+        {"|1\n2\n3\n4\n5", "dddddd\"1p..", "4\n3\n2\n|1\n5"},
+        {"|1\n2\n3\n4\n5", "dddd\"1p2.", "3\n2\n|1\n1\n4\n5"},
+        {"|1\n2\n3\n4\n5\n6", "dddddd3\"1p.", "4\n3\n|2\n2\n2\n3\n3\n5\n6"},
+        // Backspace in a jump's text and in a tag's name takes a whole character.
+        {"|x \xC3\xA9" "a \xC3\xA9" "b cd", "gs\xC3\xA9<BS>cd", "x \xC3\xA9" "a \xC3\xA9" "b |cd"},
+        {"|hello", "ysiwt\xC3\xA9<BS>b<CR>", "|<b>hello</b>"},
+        // And on the command line a whole flag, at its start too.
+        {"|a", ":" FLAG "<BS>s/a/b/<CR>", "|b"},
+        {"|a", ":s/a/x" FLAG "<BS>/<CR>", "|x"},
+        // A function's name with letters past ASCII; a dash before it is none.
+        {"gr\xC3\xB6\xC3\x9F" "e(|x)", "dsf", "|x"},
+        {"caf\xC3\xA9(|x)", "dsf", "|x"},
+        {"a\xE2\x80\x94" "f(|x)", "dsf", "a\xE2\x80\x94|x"},
+        // A macro that plays itself on the lines selected ends.
+        {"|a", "qqV@qq@q", "|a"},
+        {"|a\nb", "qqVj@qq@q", "a\n|b"},
         // U: the changes on the last line changed, undone at once; again, redone; u undoes U.
         {"|abc", "xxU", "|abc"},
         {"|abc", "xxUU", "|c"},
@@ -7721,6 +7775,49 @@ void vim_test() {
         }
     }
     if (wrong) fail("modal editing", static_cast<u64>(wrong), 0);
+    // M: the middle of the lines shown, fewer than the window's rows or not.
+    for (const auto& [lines, rows, top, want] : {std::array<u64, 4>{10, 40, 0, 4}, {9, 40, 0, 4}, {1, 40, 0, 0}, {100, 40, 0, 19}, {100, 41, 0, 20}, {100, 40, 90, 94}}) {
+        Editor ed;
+        std::string text;
+        for (u64 l = 0; l < lines; ++l) text += l ? "\nx" : "x";
+        ed.insert(text);
+        ed.move_to(ed.buf.line_start(top), false);
+        Vim vim;
+        vim.resume(ed);
+        vim.view_top = top, vim.view_rows = static_cast<u32>(rows);
+        vim.keys(ed, "M");
+        if (ed.buf.line_of(ed.cursor()) != want) fail("M: the middle of the lines shown", lines, ed.buf.line_of(ed.cursor()));
+    }
+    // :s's preview is of the lines the command changes: ";" moves where the next address counts from.
+    {
+        Editor ed;
+        ed.insert("a\na\na\na");
+        ed.move_to(0, false);
+        Vim vim;
+        vim.resume(ed);
+        vim.keys(ed, ":2;+1s/a/b/");
+        if (!vim.sub_preview().on || vim.sub_preview().line0 != 1 || vim.sub_preview().line1 != 2) fail("a preview's range with ;", vim.sub_preview().line0, vim.sub_preview().line1);
+        vim.keys(ed, "<CR>");
+        if (ed.buf.text(0, ed.buf.size()) != "a\nb\nb\na") fail("a range with ;", 0, 0);
+    }
+    // The last search after a restart: its pattern alone, its offset and its direction with it.
+    for (const auto& [typed, keys, want] : {std::array<const char*, 3>{"/foo/", "n", "2"}, {"/foo/e", "n", "4"}, {"?foo?e", "N", "4"}, {"/a\\/b/", "n", "12"}, {"/zip/;/foo/e", "n", "4"}, {"/foo<CR>//e", "n", "4"}}) {
+        Editor ed;
+        ed.insert("a foo/ foo\n a/b zip foo");
+        ed.move_to(0, false);
+        Vim before;
+        before.resume(ed);
+        before.keys(ed, std::string(typed) + "<CR>");
+        Vim after;
+        after.state_take(before.state_text({}));
+        ed.move_to(0, false);
+        after.resume(ed);
+        after.keys(ed, keys);
+        if (std::to_string(ed.cursor()) != want) {
+            std::fprintf(stderr, "vim: %s, blit started again, %s: at %llu, not %s\n", typed, keys, static_cast<unsigned long long>(ed.cursor()), want);
+            fail("the last search kept", 0, 0);
+        }
+    }
     // In a text whose lines end in "\r\n", the line breaks Vim's commands
     // put in do too.
     {
@@ -8859,6 +8956,11 @@ void vim_test() {
         check(run(&kPy, "def f():\nx = 1\nif x:\ny\nz\nreturn\n", "=G").first == "def f():\n    x = 1\n    if x:\n        y\n        z\n        return\n", "=: Python, a level in after a colon");
         check(run(&kPy, "def f():\n    if x:\n        return\nz\n", "=G").first == "def f():\n    if x:\n        return\nz\n", "=: Python, a line out further than after a return stays");
         check(run(&kPy, "if x:\n    y\n    else:\n    z\n", "=G").first == "if x:\n    y\nelse:\n    z\n", "=: Python, else a level out");
+        static const IndentRules kBare{.brackets = true, .c_like = true};
+        check(run(&kBare, "if (c == '(')\n", "Ax<BS><CR>y<Esc>").first == "if (c == '(')\n    y\n", "Enter: a bracket in a character is none");
+        check(run(&kBare, "while (s != \"\\\")\" && c != '\\'')\n", "oy<Esc>").first == "while (s != \"\\\")\" && c != '\\'')\n    y\n", "o: nor one in a string");
+        check(run(&kBare, "if (n > 1'000 && f(2'000))\n", "oy<Esc>").first == "if (n > 1'000 && f(2'000))\n    y\n", "o: digits apart by quotes are no character");
+        check(run(&kBare, "if (n > 1'000 && (f(2'0)\n", "oy<Esc>").first == "if (n > 1'000 && (f(2'0)\ny\n", "o: a condition that goes on");
         auto [text, reqs] = run(nullptr, "a\nb\nc\n", "=j");
         check(text == "a\nb\nc\n" && reqs.size() == 1 && reqs[0].kind == VimRequest::kFormat && reqs[0].line0 == 0 && reqs[0].line1 == 1, "=: without rules, the server formats the lines");
     }
