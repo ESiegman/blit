@@ -289,7 +289,8 @@ void LiterateFeature::ask(const Read& r, const File& f) {
     add(kOver, "Write over the file with the note's code");
     add(kLookOver, "Look at what that would change in the file");
     add(kLeave, "Leave both as they are");
-    const std::string prompt = !f.kept ? f.of.name + " was there before, and is not what the note has" : both ? f.of.name + " was edited, and the note too" : f.of.name + " was edited since the note wrote it";
+    // (Said first, for the box cuts a long name off.)
+    const std::string prompt = (!f.kept ? "Was there before: " : both ? "Edited here and there: " : "Edited by hand: ") + (f.of.name.size() > 20 ? name_of(f.of.name) : f.of.name);
     status_.choose(prompt, std::move(items), [this, of, note = r.note, name = f.of.name](int i) {
         if (i < 0 || static_cast<size_t>(i) >= of.size()) {
             asked_.insert(asked_.begin(), name);
