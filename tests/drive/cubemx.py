@@ -299,18 +299,24 @@ def test_dma_buffers_and_clocks(t):
     t.write("blinky/Core/Src/dma.c", DMA_C)
     os.makedirs(t.path("blinky/build"), exist_ok=True)
     tiny_elf(t.path("blinky/build/blinky.elf"), [("rx", 0x20000100, 64), ("tx", 0x24000000, 64)])
-    got = last(t, p, "command:Check the DMA buffers, caches and MPU (STM32H7);embwait:dma=problem;embdump:dma")
-    t.check("the problems, each with its line", [l.split(":")[0] + ":" + l.split(":")[1].split(" ")[0] for l in got.split(" | ")[1:]], ["dma.c:8", "dma.c:9"])
-    t.check("rx in DTCM; tx where LPUART1's BDMA does not reach", [l.split(" is used")[0].split(" ", 1)[1] for l in got.split(" | ")[1:]],
-            ["rx (0x20000100, 64 bytes, in DTCM)", "tx (0x24000000, 64 bytes, in AXI SRAM)"])
-    got = run(t, p, "command:Check the DMA buffers, caches and MPU (STM32H7);embwait:dma=problem;frame;problemsdump")
-    t.check("in the Problems tab", any("rx (0x20000100" in l for l in got), True)
+    # Its .ioc is an STM32F103's, whose RAMs are not an H7's: not checked.
+    got = run(t, p, "command:Check the DMA buffers, caches and MPU (STM32H7);embwait:dma=checked;frame;problemsdump")
+    t.check("another chip's: said, and nothing reported", [any("STM32F103C8Tx's buffers are not checked" in l for l in got), any("rx (0x" in l for l in got)], [True, False])
     got = last(t, p, "command:Show the clock tree;frame;embdump:clock")
     t.check("the clock tree from the .ioc", got.split("|"),
             ["emb: CubeMX's settings (blinky.ioc)", "  HSE 8 MHz (the crystal or clock in, HSE_VALUE)", "  HSI 8 MHz", "  PLL from HSE  \u00d79 \u2192 72 MHz", "  SYSCLK 72 MHz (from PLL)",
              "    \u2514 AHB (HCLK) \u2192 72 MHz", "      \u2514 APB2 \u2192 72 MHz", "      \u2514 APB1 /2 \u2192 36 MHz  (APB1CLKDivider)",
              "RCC's registers are read at each stop of an STM32H7 board's session"])
     t.check("the GPIO pins: a stopped board wanted", last(t, p, "command:Show the GPIO pins;frame;embdump:gpio"), "emb: GPIO|No board is stopped: the pins are read at each stop (F5 starts a session)")
+    with open(t.path("blinky/blinky.ioc")) as f:
+        ioc = f.read()
+    t.write("blinky/blinky.ioc", ioc.replace("STM32F103C8Tx", "STM32H743ZITx").replace("STM32F103C(8-B)Tx", "STM32H743ZITx").replace("STM32F1", "STM32H7"))
+    got = last(t, p, "command:Check the DMA buffers, caches and MPU (STM32H7);embwait:dma=problem;embdump:dma")
+    t.check("the problems, each with its line", [l.split(":")[0] + ":" + l.split(":")[1].split(" ")[0] for l in got.split(" | ")[1:]], ["dma.c:8", "dma.c:9"])
+    t.check("rx in DTCM; tx where LPUART1's BDMA does not reach", [l.split(" is used")[0].split(" ", 1)[1] for l in got.split(" | ")[1:]],
+            ["rx (0x20000100, 64 bytes, in DTCM)", "tx (0x24000000, 64 bytes, in AXI SRAM)"])
+    got = run(t, p, "command:Check the DMA buffers, caches and MPU (STM32H7);embwait:dma=problem;frame;problemsdump")
+    t.check("in the Problems tab", any("rx (0x20000100" in l for l in got), True)
 
 
 def kicad_project(t):

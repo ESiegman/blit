@@ -236,6 +236,7 @@ void ForwardFeature::forward_stop_pick() {
             if (!f) return;
             const std::string said = f->address() + " no longer reaches " + f->target() + " on " + hop_label(f->host());
             std::erase(forwardui_->open, f);
+            if (forwardui_->tab && panels_.tab_open(forwardui_->tab)) ports_fill();  // (its rows are by number)
             return status_.notify(said);
         }
         const size_t k = static_cast<size_t>(i) - which.size();
@@ -244,6 +245,7 @@ void ForwardFeature::forward_stop_pick() {
         if (!r) return;
         const std::string said = r->address() + " no longer reaches " + r->target() + " here";
         std::erase(forwardui_->back, r);
+        if (forwardui_->tab && panels_.tab_open(forwardui_->tab)) ports_fill();
         status_.notify(said);
     });
 }

@@ -629,6 +629,22 @@ int pump_listen(bool v6, u16 port) {
     return fd;
 }
 
+bool pump_listen_both(u16 port, int fds[2]) {
+    for (int tries = 0;; ++tries) {
+        fds[0] = pump_listen(false, port);
+        const int e4 = errno;
+        if (fds[0] < 0 && e4 == EADDRINUSE) return fds[1] = -1, false;
+        fds[1] = pump_listen(true, fds[0] >= 0 ? pump_port_of(fds[0]) : port);
+        const int e6 = errno;
+        if (fds[1] >= 0) return true;
+        if (e6 != EADDRINUSE) return errno = e4, fds[0] >= 0;
+        if (fds[0] >= 0) ::close(fds[0]);
+        fds[0] = -1;
+        errno = e6;
+        if (port || tries == 15) return false;  // (any port: another, whose number is free on both)
+    }
+}
+
 u16 pump_port_of(int fd) {
     sockaddr_storage a{};
     socklen_t len = sizeof a;
@@ -816,17 +832,14 @@ int pump_accept(const char* port_text) {
         std::fprintf(stderr, "Not a port: %s\n", port_text);
         return 2;
     }
-    std::vector<int> fds;
-    const int v4 = pump_listen(false, static_cast<u16>(port));
-    const int e4 = errno;
-    if (v4 >= 0) fds.push_back(v4);
-    // (::1 at the same port: the one the system gave for 127.0.0.1, when it was asked for any.)
-    const int v6 = pump_listen(true, v4 >= 0 ? pump_port_of(v4) : static_cast<u16>(port));
-    if (v6 >= 0) fds.push_back(v6);
-    if (fds.empty()) {
-        std::fprintf(stderr, "Cannot listen on port %d: %s\n", port, std::strerror(e4));
+    int both[2];
+    if (!pump_listen_both(static_cast<u16>(port), both)) {
+        std::fprintf(stderr, "Cannot listen on port %d: %s\n", port, std::strerror(errno));
         return 1;
     }
+    std::vector<int> fds;
+    for (const int fd : both)
+        if (fd >= 0) fds.push_back(fd);
     std::fprintf(stderr, "listening %u\n", static_cast<unsigned>(pump_port_of(fds[0])));
     std::fflush(stderr);
     pump_mux(0, 1, fds, {});

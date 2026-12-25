@@ -1,7 +1,8 @@
 // A file or a folder watched for a script (pathwatch.hpp): a file that is
 // not there yet, nor its folder; one written, put in another's place and
 // taken away; one waited for until it is whole; a folder's files, its
-// folders' too, and a folder made after the watch began.
+// folders' too, and a folder made after the watch began. And the project's
+// folders (watch.hpp), an open file of theirs moved away.
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -12,6 +13,7 @@
 #include <string>
 
 #include "pathwatch.hpp"
+#include "watch.hpp"
 
 using namespace blit;
 namespace fs = std::filesystem;
@@ -154,6 +156,30 @@ int main() {
         write("w/back", "b");
         const std::string back = changes(flat, 2);
         check("and made again", back, "+w/ +w/back");
+    }
+
+    // ---- a file asked for by itself moved away: only its own watch goes
+    {
+        fs::create_directories(top + "/p/closed");
+        write("p/open.txt", "o");
+        DirWatch w;
+        w.watch(top + "/p");
+        w.add(top + "/p/closed");
+        w.file(top + "/p/open.txt");
+        settle();
+        const auto heard = [&](const std::string& in) {  // (10 s at most)
+            for (int i = 0; i < 1000; ++i, ::usleep(10'000))
+                if (std::ranges::contains(w.take().dirs, in)) return true;
+            return false;
+        };
+        fs::rename(top + "/p/open.txt", top + "/p/moved.txt");
+        check("a file moved: its folder told", heard(top + "/p") ? "heard" : "not", "heard");
+        settle();
+        w.take();
+        write("p/closed/new.txt", "n");
+        check("a folder beside it, not read again: still watched", heard(top + "/p/closed") ? "heard" : "not", "heard");
+        write("p/new.txt", "n");
+        check("and its own", heard(top + "/p") ? "heard" : "not", "heard");
     }
     fs::remove_all(top);
     if (failed) return 1;
