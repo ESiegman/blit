@@ -87,6 +87,7 @@ public:
     // has; failed(why) where a side could not be had.
     void compare(std::string a, std::string b, std::string name_a, std::string name_b);
     void failed(std::string why);
+    void alone(std::string path);        // (one that was to be compared, and has nothing to be compared with)
 
     // On the main thread: true when a read has finished since the last call.
     bool sync();

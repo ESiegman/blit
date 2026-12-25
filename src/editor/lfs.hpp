@@ -21,6 +21,11 @@ bool lfs_pointer(std::string_view head, LfsPointer* out);
 // A file here (its first KiB read): whether it is one.
 bool lfs_pointer_here(const std::string& path, LfsPointer* out);
 
+// A file's path as `git lfs pull --include` takes it, which is a list of
+// patterns with commas between them: what would be read as more than itself
+// ("[", "*", a comma, a space at an end) written "?", any one character.
+std::string lfs_include(std::string_view rel);
+
 struct LfsFile {
     std::string oid, path;
     bool here = false;  // fetched ('*'), or a pointer ('-')

@@ -131,6 +131,13 @@ void Inspect::failed(std::string why) {
     changed();
 }
 
+void Inspect::alone(std::string path) {
+    path_ = std::move(path);
+    a_ = Side{};
+    start();
+    changed();
+}
+
 bool Inspect::sync() {
     bool any = false;
     if (a_.read && a_.take()) {

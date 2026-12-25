@@ -1,7 +1,14 @@
 // The provenance log's reading of a command (provlog.hpp): its words, which
 // of them it writes, and which files it names are sources it read; and a run
 // written as a line and read back.
+#include <stdlib.h>
+#include <unistd.h>
+
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <stop_token>
 #include <string>
 
 #include "provlog.hpp"
@@ -45,6 +52,40 @@ int main() {
     r.inputs.push_back({"/p/main.c", "ab", 3}), r.written.push_back({"/p/app", "cd", 9});
     const std::vector<ProvRun> back = prov_runs_read(prov_line(r) + "\nnot a run\n");
     check("a run read back", back.size() == 1 ? back[0].cmd + " " + back[0].inputs.at(0).path + " " + back[0].written.at(0).path : std::to_string(back.size()), "gcc -o app main.c /p/main.c /p/app");
+    // Files as they are now, against what was kept of them.
+    std::string dir = (std::getenv("TMPDIR") ? std::getenv("TMPDIR") : std::string("/tmp")) + "/provlog-XXXXXX";
+    if (!::mkdtemp(dir.data())) return std::perror("mkdtemp"), 1;
+    const std::string small = dir + "/small", large = dir + "/large";
+    auto write = [](const std::string& path, const char* text, i64 at) {
+        std::FILE* f = std::fopen(path.c_str(), at ? "r+b" : "wb");
+        if (!f || ::fseeko(f, at, SEEK_SET) != 0 || std::fputs(text, f) < 0) std::perror(path.c_str()), ++failed;
+        if (f) std::fclose(f);
+    };
+    write(small, "one", 0);
+    ProvFile then{small, {}, 0};
+    then.hash = prov_hash(small, &then.size);
+    check("its hash and size", then.hash + " " + std::to_string(then.size), "3822b9513ee0e701 3");
+    check("the same", prov_now(then), "the same");
+    write(small, "two", 0);
+    check("changed, as long as it was", prov_now(then), "**changed**");
+    write(small, "three", 0);
+    check("longer", prov_now(then), "**changed**");
+    check("gone", prov_now({dir + "/none", "ab", 1}), "gone");
+    check("not read then", prov_now({small, "", 0}), "not known (it could not be read then)");
+    std::stop_source stop;
+    stop.request_stop();
+    check("stopped", prov_hash(small, nullptr, stop.get_token()), "");
+    // A file of 1 GiB of zeros (a hole: it takes no room) and one byte more: that byte counts.
+    constexpr u64 kGiB = 1ull << 30, kPrime = 1099511628211ull;
+    u64 h = 1469598103934665603ull, p = kPrime;
+    for (int i = 0; i < 30; ++i) p *= p;  // (a zero's step is a multiplication by kPrime: 2^30 of them)
+    h *= p;
+    const std::string zeros = std::format("{:016x}", h), whole = std::format("{:016x}", (h ^ 'x') * kPrime);
+    write(large, "", 0);
+    write(large, "x", static_cast<i64>(kGiB));
+    check("the last byte of a large file counts", prov_now({large, whole, kGiB + 1}), "the same");
+    check("an older log's, of its first GiB", prov_now({large, zeros, kGiB}), "the same in its first GB (no more of it was kept)");
+    std::filesystem::remove_all(dir);
     std::printf(failed ? "%d failed\n" : "provlog: all passed\n", failed);
     return failed ? 1 : 0;
 }
