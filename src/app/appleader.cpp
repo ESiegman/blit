@@ -733,6 +733,8 @@ std::vector<Leaf> leader_tree() {
     cmd("NR", "embed a live result\xE2\x80\xA6", "Embed a live result\xE2\x80\xA6");
     cmd("NF", "freeze a result\xE2\x80\xA6", "Freeze a live result at a run\xE2\x80\xA6");
     cmd("Ne", "export to PDF", "Export to PDF");
+    cmd("NX", "export as a notebook\xE2\x80\xA6", "Export the note as a Jupyter notebook\xE2\x80\xA6");
+    cmd("NJ", "import a notebook\xE2\x80\xA6", "Import a Jupyter notebook as a note\xE2\x80\xA6");
     cmd("Nh", "PDF passage to its note", "Save the PDF passage to its note");
     cmd("NH", "PDF passage to a note\xE2\x80\xA6", "Save the PDF passage to a note\xE2\x80\xA6");
     cmd("N2", "two PDF pages side by side", "Show two PDF pages side by side");

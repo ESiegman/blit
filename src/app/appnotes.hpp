@@ -119,6 +119,10 @@ public:
     void tasks_click(int row, int col, const SDL_MouseButtonEvent& b);
     // A file's place in the notes' folders ("": it is in none of them).
     std::string inside(const std::string& path) const { return folders().place(path); }
+    // Where the pictures made for a file go (its whole path): the attachments
+    // folder of the notes folder it is in (*wiki: linked by their names),
+    // else beside it.
+    std::string pictures_folder(const std::string& path, bool* wiki) const;
     // Whether this is the Notes window.
     bool own_window() const { return !workspace_.notes_window().empty(); }
     // The note at `place` made, if it is not there: its whole path ("" and

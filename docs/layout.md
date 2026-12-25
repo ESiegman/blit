@@ -330,6 +330,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `celloutput.hpp`: How what a note's cell gave says so in the note's text, for what reads and draws it (markdown.hpp, docpdf.hpp, notelive.hpp; noteoutput.hpp writes it)
+- `cellsplit.cpp, cellsplit.hpp`: A C or C++ cell's code taken apart into what stands at its top, in order
+- `celltalk.cpp, celltalk.hpp`: How blit talks to a program that runs a note's cells and is no Python (kernel.hpp starts it and reads it)
 - `certrules.cpp, certrules.hpp`: The SEI CERT C and C++ coding standards
 - `changepick.cpp, changepick.hpp`: Changes to files looked over one by one
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
@@ -626,7 +628,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_test.cpp`: `ui` in the tests of `blit --lua-test` (appheadless.cpp)
 - `luaapi_waves.cpp`: blit.waves: a wave tab's signals said by a function of a script's ("Waves: translate with a script…"; appwavescript.cpp calls it).
 - `luabuffer.hpp`: blit.buffer's value as Lua holds it
+- `luacells.cpp`: blit --lua-cells PROGRAM
 - `luadebug.cpp, luadebug.hpp`: A debugger for the Lua scripts blit runs itself (init.lua, plugins, a project's .blit/init.lua), for the Debug tab
+- `luakernel.cpp, luakernel.hpp`: Lua's cells in a note
 - `luamarks.hpp`: What a mark is, read from a table of a script's
 - `luapack.cpp, luapack.hpp`: A Lua value as bytes, to be kept (blit.store), and back exactly as it was
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
@@ -679,6 +683,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `msgproto.cpp`: Protocol Buffers as a tree (msgtree.hpp)
 - `msgtree.cpp, msgtree.hpp`: Binary message formats read as a tree
 - `mutation.cpp, mutation.hpp`: Mutation testing: the code changed on purpose, one small change at a time, the tests run on each, and the changes no test noticed (the survivors) shown where...
+- `nativekernel.cpp, nativekernel.hpp`: C and C++ cells in a note, run as Python's are
 - `nbview.cpp, nbview.hpp`: A notebook drawn as Jupyter shows one, in the rows the Markdown preview draws (markdown.hpp)
 - `ncureport.cpp, ncureport.hpp`: An Nsight Compute report (.ncu-rep, or .ncu-repz: the same packed with zstd) read into the Compute tab's model (compute.hpp), with nothing of NVIDIA's needed
 - `ncusource.cpp, ncusource.hpp`: Where in the source an Nsight Compute report's kernel spent its time.
@@ -691,6 +696,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
 - `noteblocks.cpp, noteblocks.hpp`: A note's code blocks as parts of each other, as noweb has it
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
+- `notebooknote.cpp, notebooknote.hpp`: A Jupyter notebook (.ipynb) as a note to go on with, and a note as a notebook to give away.
 - `notecards.cpp, notecards.hpp`: Cards in notes, to learn by being asked
 - `notecells.cpp, notecells.hpp`: The code in a Markdown file's cells (its fenced blocks), as the code tools take it
 - `noteembed.cpp, noteembed.hpp`: A note as it is shown
@@ -1257,6 +1263,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
 - `appnotelive.cpp, appnotelive.hpp`: A note shown finished as it is edited (notelive.hpp)
 - `appnotemove.cpp, appnotemove.hpp`: A task or a section of a note moved to another note, or put away in the archive, with every link to it (appnotemove.cpp, over noterefile.hpp and the index ap...
+- `appnotenotebook.cpp, appnotenotebook.hpp`: "Import a Jupyter notebook as a note…" and "Export the note as a Jupyter notebook…" (appnotenotebook.cpp, over notebooknote.hpp)
 - `appnoteplan.cpp, appnoteplan.hpp`: The notes' tasks on a grid of days and hours, in a tab of its own (appnoteplan.cpp, over noteplan.hpp)
 - `appnoteresults.cpp, appnoteresults.hpp`: A note's live results in the app (appnoteresults.cpp, over noteresult.hpp and noteresultread.hpp)
 - `appnoterun.cpp, appnoterun.hpp`: Runnable cells in notes

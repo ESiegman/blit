@@ -12,8 +12,6 @@ namespace blit {
 
 namespace {
 
-constexpr char kMark = '\x1e';  // (a record separator: a mark's first and last byte)
-
 // The variables a shell sets for itself as it runs, which are nobody's.
 bool own_variable(std::string_view name) {
     static constexpr std::string_view kOwn[] = {
@@ -91,29 +89,6 @@ size_t value_end(std::string_view s, size_t at) {
     return at;
 }
 
-std::string csv_field(std::string_view s) {
-    std::string out = "\"";
-    for (const char c : s) {
-        if (c == '"') out += '"';
-        out += c;
-    }
-    return out + "\"";
-}
-
-// A value in one short line.
-std::string in_a_line(std::string_view s) {
-    std::string out;
-    for (size_t at = 0; at < s.size();) {
-        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + at, s.size() - at);
-        if (out.size() > 200) return out + "\xE2\x80\xA6";
-        if (s[at] == '\n') out += "\xE2\x8F\x8E";  // ⏎
-        else if (d.cp == 0xFFFD || d.cp < 0x20) out += "\xEF\xBF\xBD";
-        else out += s.substr(at, d.len);
-        at += d.len;
-    }
-    return out;
-}
-
 bool a_number(const std::string& s) {
     if (s.empty() || !(std::isdigit(static_cast<unsigned char>(s.back())) || s.back() == '.')) return false;
     if (s.find_first_not_of("0123456789.+-eE") != std::string::npos) return false;
@@ -181,11 +156,11 @@ std::string ShellTalk::command(std::string_view shell) {
     return shell == "bash" ? bash : "command -v bash >/dev/null 2>&1 && " + bash + "; " + sh;
 }
 
-std::string ShellTalk::done() const { return std::string(1, kMark) + token_ + " "; }
+std::string ShellTalk::done() const { return std::string(1, kCellMark) + token_ + " "; }
 
 std::string ShellTalk::set_line(Asked a) {
     asked_[++last_] = a;
-    return std::string(kAsk) + std::to_string(last_) + "; } 2>/dev/null; ";  // (what "set -x" would say of it, dropped)
+    return ask() + std::to_string(last_) + "; } 2>/dev/null; ";  // (what "set -x" would say of it, dropped)
 }
 
 std::string ShellTalk::hello() {
@@ -196,11 +171,11 @@ std::string ShellTalk::hello() {
     std::string out = set_line({Asked::kHello}) + "exec 2>&1; unset TMOUT MAILCHECK MAIL PROMPT_COMMAND; PS2=; "
         "if [ -n \"$BASH_VERSION\" ]; then set +mH +o history; fi; "
         "if [ -n \"$ZSH_VERSION\" ]; then unsetopt banghist monitor prompt_cr prompt_sp; setopt prompt_subst; fi; ";
-    const std::string mark = done() + "$__blit_n $?" + kMark;
+    const std::string mark = done() + "$__blit_n $?" + kCellMark;
     out += "__blit_ps='" + mark + "'; __blit_end() { PS1=$__blit_ps; return $1; }; PS1=$__blit_ps; "
         "printf '\\n%s\\n%s\\n' \"${BASH_VERSION:+bash $BASH_VERSION}${ZSH_VERSION:+zsh $ZSH_VERSION}\" $$\n";
     asked_[++last_] = {Asked::kBefore};
-    return out + std::string(kAsk) + std::to_string(last_) + "; }; ( [ -n \"$BASH_VERSION\" ] && set -o posix; set )\n";
+    return out + ask() + std::to_string(last_) + "; }; ( [ -n \"$BASH_VERSION\" ] && set -o posix; set )\n";
 }
 
 std::string ShellTalk::run(u64 cell, std::string_view code) {
@@ -210,7 +185,7 @@ std::string ShellTalk::run(u64 cell, std::string_view code) {
 
 std::string ShellTalk::variables(u64 id) { return set_line({Asked::kVars, id}) + "( [ -n \"$BASH_VERSION\" ] && set -o posix; set )\n"; }
 
-std::vector<ShellTalk::Said> ShellTalk::heard(std::string_view bytes) {
+std::vector<CellTalk::Said> ShellTalk::heard(std::string_view bytes) {
     std::vector<Said> out;
     text_ += bytes;
     const std::string opens = done();
@@ -224,7 +199,7 @@ std::vector<ShellTalk::Said> ShellTalk::heard(std::string_view bytes) {
     };
     for (;;) {
         const size_t at = text_.find(opens);
-        const size_t shut = at == std::string::npos ? at : text_.find(kMark, at + 1);
+        const size_t shut = at == std::string::npos ? at : text_.find(kCellMark, at + 1);
         if (shut == std::string::npos) {
             // What is no mark's start can be said now, if a cell prints it.
             if (asked_.empty()) {
@@ -232,24 +207,7 @@ std::vector<ShellTalk::Said> ShellTalk::heard(std::string_view bytes) {
                 return out;
             }
             if (asked_.begin()->second.kind != Asked::kCell) return out;
-            size_t keep = at;
-            if (keep == std::string::npos) {
-                keep = text_.size();
-                for (size_t n = std::min(opens.size(), text_.size()); n; --n)
-                    if (text_.ends_with(std::string_view(opens).substr(0, n))) {
-                        keep -= n;
-                        break;
-                    }
-                if (keep == text_.size()) {  // (a character cut in two)
-                    size_t back = 0;
-                    while (back < 3 && back < keep && is_cont(static_cast<u8>(text_[keep - 1 - back]))) ++back;
-                    if (back < keep) {
-                        const u8 lead = static_cast<u8>(text_[keep - 1 - back]);
-                        const size_t want = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
-                        if (want > back + 1) keep -= back + 1;
-                    }
-                }
-            }
+            const size_t keep = at != std::string::npos ? at : cell_text_ready(text_, opens);
             text_of_cell(text_.substr(0, keep));
             text_.erase(0, keep);
             return out;
@@ -305,7 +263,7 @@ std::vector<ShellTalk::Said> ShellTalk::heard(std::string_view bytes) {
             if (const auto was = before_.find(name); was != before_.end() && was->second == quoted) continue;
             int words = -1;
             const std::string value = shell_value_read(quoted, &words);
-            s.text += name + "," + (words >= 0 ? "list" : a_number(value) ? "number" : "text") + "," + csv_field(words >= 0 ? "(" + std::to_string(words) + ")" : "") + "," + csv_field(in_a_line(value)) + "\n";
+            s.text += name + "," + (words >= 0 ? "list" : a_number(value) ? "number" : "text") + "," + cell_csv(words >= 0 ? "(" + std::to_string(words) + ")" : "") + "," + cell_csv(cell_line(value)) + "\n";
             ++s.count;
         }
         out.push_back(std::move(s));

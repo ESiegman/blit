@@ -18,16 +18,18 @@ RULES = [
     # process_start_apart (close-on-exec pipes, default signals, nothing else
     # of blit's handed over, waiting and killing done once). Besides it: the
     # part compiled into a co-simulation's firmware (cosim/blit_cosim.c),
-    # which is a program of its own; a terminal's child (pty.cpp, which the
+    # and what runs C and C++ cells (cells/blit_cellhost.c), which are
+    # programs of their own; a terminal's child (pty.cpp, which the
     # agent shares: a controlling terminal of its own, which posix_spawn
     # cannot give), the agent, built apart from blit, and loginpath.cpp's fork that runs blit's own code
     # before any thread has started.
     (re.compile(r"(?<![\w.>:])(?:(?:::|std::)?(?:fork|vfork|popen|posix_spawnp?)|(?:::|std::)system)\s*\("),
-     {"src/base/process.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp", "src/editor/loginpath.cpp", "src/editor/cosim/blit_cosim.c"},
+     {"src/base/process.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp", "src/editor/loginpath.cpp", "src/editor/cosim/blit_cosim.c", "src/editor/cells/blit_cellhost.c"},
      "starts a program by hand: use process_start, process_run or process_start_apart (process.hpp)"),
-    # A pipe: process.hpp's pipe_cloexec, close-on-exec from the start.
+    # A pipe: process.hpp's pipe_cloexec, close-on-exec from the start
+    # (blit_cellhost.c is a program of its own, and one thread where it makes them).
     (re.compile(r"(?<![\w.>:])(?:::)?pipe\s*\("),
-     {"src/base/process.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp", "src/agentcore/pump.cpp"},
+     {"src/base/process.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp", "src/agentcore/pump.cpp", "src/editor/cells/blit_cellhost.c"},
      "a pipe that is not close-on-exec from the start: use pipe_cloexec (process.hpp)"),
     # What a tab is: Doc::kind and its questions (app.hpp: drawn_over,
     # has_own_text, syntax_wanted, restorable), not a list of the views at

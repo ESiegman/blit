@@ -247,12 +247,13 @@ std::string note_kernel(std::string_view lang) {
     static const std::map<std::string, std::string, std::less<>> kNames = {
         {"py", "python"}, {"python3", "python"}, {"ipython", "python"}, {"ipython3", "python"}, {"sh", "bash"}, {"shell", "bash"}, {"jl", "julia"},
         {"js", "javascript"}, {"node", "javascript"}, {"ts", "typescript"}, {"rs", "rust"}, {"c++", "cpp"}, {"cxx", "cpp"}, {"cc", "cpp"}, {"hs", "haskell"},
-        {"rb", "ruby"}, {"kt", "kotlin"}, {"golang", "go"}, {"cs", "csharp"}, {"c#", "csharp"}, {"f#", "fsharp"}, {"ml", "ocaml"}, {"pl", "perl"}, {"clj", "clojure"}};
+        {"rb", "ruby"}, {"kt", "kotlin"}, {"golang", "go"}, {"cs", "csharp"}, {"c#", "csharp"}, {"f#", "fsharp"}, {"ml", "ocaml"}, {"pl", "perl"}, {"clj", "clojure"}, {"luajit", "lua"},
+        {"m", "matlab"}, {"octave", "matlab"}};
     if (const auto it = kNames.find(l); it != kNames.end()) return it->second;
     static constexpr std::string_view kNoCode[] = {
         "", "text", "txt", "plain", "plaintext", "none", "output", "result", "console", "shell-session", "terminal", "log", "json", "jsonc", "json5", "jsonl", "yaml", "yml", "toml", "ini",
         "cfg", "conf", "properties", "csv", "tsv", "xml", "html", "css", "scss", "less", "svg", "markdown", "md", "mdx", "rst", "org", "diff", "patch", "math", "latex", "tex", "bibtex", "bib",
-        "regex", "http", "dockerfile", "docker", "makefile", "make", "cmake", "ninja", "gitignore", "query", "tasks", "cards", "vega", "vega-lite", "dataview", "blocks", "wavedrom", "dot", "graphviz", "gv"};
+        "regex", "http", "dockerfile", "docker", "makefile", "make", "cmake", "ninja", "gitignore", "query", "tasks", "cards", "vega", "vega-lite", "dataview", "blocks", "raw", "wavedrom", "dot", "graphviz", "gv"};
     if (std::ranges::find(kNoCode, l) != std::end(kNoCode) || diagram_fence(l)) return {};
     return l;
 }

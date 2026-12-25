@@ -679,7 +679,7 @@ class Matlab:
         raise MatlabError("Unrecognized function or variable '%s'." % name)
 
     def find_file(self, name):
-        for d in [os.getcwd()] + [p for p in self.path if os.path.isdir(p)]:
+        for d in [os.path.join(self.folder, "cell"), os.getcwd()] + [p for p in self.path if os.path.isdir(p)]:
             p = os.path.join(d, name + ".m")
             if os.path.isfile(p):
                 return os.path.realpath(p)
@@ -1340,6 +1340,7 @@ class Matlab:
                 text = "".join(l[1:-8].replace("''", "'") + "\n" for l in code.split("\n")[1:-1])
                 out(self.checkcode(text))
             else:
+                self.cell_functions(code)
                 self.run_code(code)
         except MatlabError as e:
             if not caught:
@@ -1355,6 +1356,18 @@ class Matlab:
             if before.get(id(f)) != now.get(id(f)):
                 out("\x01F%s %s\n" % (ask, self.export(f)))
         out("\x01E%s %d\n" % (ask, status))
+
+    def cell_functions(self, code):
+        """A note's cells' functions, each a file of the folder's until the next code."""
+        folder = os.path.join(self.folder, "cell")
+        for f in os.listdir(folder) if os.path.isdir(folder) else []:
+            os.remove(os.path.join(folder, f))
+        said = "".join(l[len("%blit-function "):] + "\n" for l in code.split("\n") if l.startswith("%blit-function "))
+        for part in re.split(r"^%% ", said, flags=re.M)[1:]:
+            os.makedirs(folder, exist_ok=True)
+            name, text = part.split("\n", 1)
+            with open(os.path.join(folder, name + ".m"), "w") as f:
+                f.write(text)
 
     def do_ask(self, a):
         id, what, args = a[0], a[1], a[2:]

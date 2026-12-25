@@ -499,8 +499,17 @@ if(BLIT_DEV)
   add_executable(blit_noteoutput_test tests/noteoutput_test.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_noteoutput_test PRIVATE blit_core blit_microtex)
   add_test(NAME noteoutput COMMAND blit_noteoutput_test)
+  # A Jupyter notebook as a note and back, every cell, output and their order kept (tests/notebooknote_test.cpp).
+  add_executable(blit_notebooknote_test tests/notebooknote_test.cpp src/editor/notebooknote.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_notebooknote_test PRIVATE blit_core blit_microtex)
+  add_test(NAME notebooknote COMMAND blit_notebooknote_test)
+  # C, C++ and Lua cells: a cell's code taken apart, what each compiler and Lua there is here makes of cells one after another (tests/cellkernels_test.cpp).
+  add_executable(blit_cellkernels_test tests/cellkernels_test.cpp src/editor/cellsplit.cpp src/editor/celltalk.cpp src/editor/nativekernel.cpp src/editor/luakernel.cpp)
+  target_link_libraries(blit_cellkernels_test PRIVATE blit_core)
+  add_dependencies(blit_cellkernels_test blit_embed_lists)
+  add_test(NAME cellkernels COMMAND blit_cellkernels_test)
   # A shell that runs a note's cells: what is written to it and read back, with each shell there is here (tests/shellkernel_test.cpp).
-  add_executable(blit_shellkernel_test tests/shellkernel_test.cpp src/editor/shellkernel.cpp)
+  add_executable(blit_shellkernel_test tests/shellkernel_test.cpp src/editor/shellkernel.cpp src/editor/celltalk.cpp)
   target_link_libraries(blit_shellkernel_test PRIVATE blit_core)
   add_test(NAME shellkernel COMMAND blit_shellkernel_test)
   # The Jupyter kernels there are, and which runs a note's language (tests/jupyterspecs_test.cpp).
@@ -2210,6 +2219,8 @@ if(BLIT_DEV)
     blit_drive_test(noterun)
     # Literate code: a note's blocks written to the files they name and edits brought back, files edited by hand asked about, a build's errors led to the note.
     blit_drive_test(literate)
+    # Jupyter notebooks imported as notes and exported again with nothing lost; a note given out as one; one there already asked about.
+    blit_drive_test(jupyternotes)
     # Documents: citations drawn, completed and gone to, pictures pasted and dropped, "Export to PDF".
     blit_drive_test(documents)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.
