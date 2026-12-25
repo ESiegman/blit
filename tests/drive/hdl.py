@@ -596,7 +596,8 @@ def test_the_vhdl_servers_list(t):
     t.write("Bob's \"fpga\"/count.vhd", "entity count is end;\n")
     t.init("blit.opt.git.enabled = false\nblit.opt.lsp.enabled = true\n")
     p = t.path("Bob's \"fpga\"")
-    run(t, "workdir:%s;lspsettle;lspdump" % p, p + "/count.vhd", cwd=p, env={"PATH": t.path("bin") + ":" + os.environ["PATH"]})
+    # (The file opened after its folder: a server started for it alone gets no list.)
+    run(t, "workdir:%s;open:%s/count.vhd;lspsettle;lspdump" % (p, p), cwd=p, env={"PATH": t.path("bin") + ":" + os.environ["PATH"]})
     with open(t.path("list.toml"), "rb") as f:
         t.check("its library's files", tomllib.load(f)["libraries"]["work"]["files"], [p + "/**/*.vhd", p + "/**/*.vhdl"])
 
