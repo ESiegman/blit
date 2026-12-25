@@ -139,7 +139,8 @@ bool dot_read(std::string_view dot, DotGraph* out, std::string* why) {
     };
     std::map<std::string, size_t> by_id;
     std::vector<Attrs> node_defaults{{}}, edge_defaults{{}};
-    std::vector<int> open;
+    std::vector<int> open;     // the blocks open, the innermost last: the subgraph each is in (-1: none)
+    std::vector<bool> boxes;   // (and whether it is one, or a plain { }: its defaults its own, no box)
     auto node = [&](const std::string& id, unsigned at) -> size_t {
         const auto [it, fresh] = by_id.try_emplace(id, g.nodes.size());
         if (fresh) g.nodes.push_back({id, node_defaults.back(), at, open.empty() ? -1 : open.back()});
@@ -166,7 +167,9 @@ bool dot_read(std::string_view dot, DotGraph* out, std::string* why) {
     // (An attribute of the graph, or of the subgraph being read.)
     auto of_graph = [&](const std::string& key, const std::string& v) {
         if (key == "rankdir") g.direction = v == "LR" || v == "RL" || v == "BT" ? v : "TD";
-        else if (key == "label") (open.empty() ? g.label : g.clusters[static_cast<size_t>(open.back())].label) = v;
+        else if (key != "label") return;
+        else if (open.empty()) g.label = v;
+        else if (boxes.back()) g.clusters[static_cast<size_t>(open.back())].label = v;  // (a plain { } has none)
     };
     // (A port after a node's name: passed over.)
     auto port = [&](char& t, std::string* text, size_t* keep) {
@@ -182,10 +185,18 @@ bool dot_read(std::string_view dot, DotGraph* out, std::string* why) {
         if (k == 0) break;
         if (k == '}') {
             if (open.empty()) break;
+            if (boxes.back()) g.items.push_back({DotGraph::Item::kClose, 0});
+            boxes.pop_back();
             open.pop_back();
             node_defaults.pop_back();
             edge_defaults.pop_back();
-            g.items.push_back({DotGraph::Item::kClose, 0});
+            continue;
+        }
+        if (k == '{') {
+            open.push_back(open.empty() ? -1 : open.back());
+            boxes.push_back(false);
+            node_defaults.push_back(node_defaults.back());
+            edge_defaults.push_back(edge_defaults.back());
             continue;
         }
         if (k != 'i') continue;
@@ -196,6 +207,7 @@ bool dot_read(std::string_view dot, DotGraph* out, std::string* why) {
             if (t == '{') id.clear();
             else t = lx.next(&tok);
             if (t != '{') continue;
+            boxes.push_back(true);
             node_defaults.push_back(node_defaults.back());
             edge_defaults.push_back(edge_defaults.back());
             g.items.push_back({DotGraph::Item::kOpen, g.clusters.size()});

@@ -353,6 +353,7 @@ private:
     FT_Face open_face(const std::string& path, int index);
     void open_style(u32 style);
     void setup_ascii(u32 style);
+    void draw_ascii(u32 style);
     void mark_dirty(u32 slot);
     u32 icon_at(u32 slot, bool* right) const;  // which icon a slot shows, and whether its right half (kIconCount: none)
     void ligate_run(u32* cells, u32 n);

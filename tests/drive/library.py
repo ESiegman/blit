@@ -15,6 +15,10 @@ their text as it is written.
 import os
 import re
 import subprocess
+import sys
+import time
+
+import drive
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = true\n"
 
@@ -103,6 +107,31 @@ def test_the_index(t):
     os.remove(os.path.join(d, "RM0090_rev19.pdf"))
     out = t.once("librarywait;librarydump:docs;librarydump:find:lqfp100;librarydump:find:pllcfgr")
     t.check("changed: read again; gone: out", lines(out, "library "), ["DS8626 3", "DS8626 p3: Package information LQFP100", "none"])
+
+
+def test_folders_in_one_another(t):
+    # Two of docs.pdfs's folders, one in the other, and one of them said in
+    # another way: each PDF is in the index once, its pages its own.
+    d = setup(t)
+    t.init(INIT + 'blit.opt.docs.pdfs = { "%s", "%s/st", "%s/st/../st/" }\n' % (d, d, d))
+    got = lines(t.once("librarywait;librarydump:status;librarydump:docs;librarydump:find:usart2;librarydump:find:rm0090"), "library ")
+    t.check("each once", got[:2], ["2 documents, 6 pages", "DS8626 2 | RM0090_rev19 4"])
+    t.check("the pages under their own names", [sorted(re.findall(r"(\S+ p\d+):", g)) for g in got[2:]], [["DS8626 p2", "RM0090_rev19 p4"], ["RM0090_rev19 p1"]])
+
+
+def test_quitting_while_reading(t):
+    # Quitting does not wait for the program that reads a whole document's
+    # text. (Linux: poppler's pdftotext, a stand-in that takes a minute.)
+    if sys.platform == "darwin":
+        t.skip("PDFKit reads a page at a time there")
+    setup(t)
+    t.write("bin/pdftotext", "#!/bin/sh\n: >%s\nexec sleep 60\n" % t.path("reading"), 0o755)
+    b = t.blit(size="800x600", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]})
+    b("frame")
+    drive.wait_for(lambda: os.path.exists(t.path("reading")))
+    began = time.monotonic()
+    b.close()
+    t.check("gone within a few seconds", time.monotonic() - began < 20, True)
 
 
 def test_search_and_k(t):

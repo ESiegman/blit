@@ -583,8 +583,11 @@ Unit finest(std::string_view fmt) {
         if ((k == '-' || k == '_' || k == '0') && i + 1 < fmt.size()) k = fmt[++i];
         Unit of = kYear;
         switch (k) {
-            case 'H': case 'I': case 'M': case 'S': case 'L': case 'p': of = kMs; break;
-            case 'd': case 'e': case 'j': case 'a': case 'A': of = kDayU; break;
+            case 'L': of = kMs; break;
+            case 'S': of = kSec; break;
+            case 'M': of = kMin; break;
+            case 'H': case 'I': of = kHourU; break;
+            case 'd': case 'e': case 'j': case 'a': case 'A': case 'p': of = kDayU; break;  // (AM or PM alone: half a day)
             case 'm': case 'b': case 'B': of = kMonth; break;
             case 'Y': case 'y': of = kYear; break;
             default: continue;
@@ -698,6 +701,7 @@ void draw_gantt(Gantt& g, const DiagramStyle& style, Drawing* d, DiagramGeometry
             marks = ticks(t0, t1, un, step, g.week_from, 400);
             if (labels_fit(marks)) break;
         }
+        if (marks.empty()) marks.push_back(t0);  // (shorter than what its labels tell apart: where it begins, said once)
     }
 
     // Rows: a task each. Its name is in its bar if it fits, else beside it

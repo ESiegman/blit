@@ -15,6 +15,7 @@
 #include "build.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
+#include "fuzzy.hpp"
 #include "remote.hpp"
 #include "stackdepth.hpp"
 #include "strutil.hpp"
@@ -225,7 +226,7 @@ void StackFeature::fill(i64 at) {
     add(head, 0), line(kNoFn, {});
     add(g.has_calls() ? "Enter goes to the function \xC2\xB7 Tab opens or shuts \xC2\xB7 / filters" : "No call graphs: frames alone (compile with -fcallgraph-info=su for depths) \xC2\xB7 Enter goes to the function \xC2\xB7 / filters", 4),
         line(kNoFn, {});
-    const std::string f = str_lower(ui.filter);
+    const RowFilter f = row_filter(ui.filter);
     auto row = [&](u32 i, int depth, const std::string& path, bool kids, bool opened, bool cycle) {
         const StackFn& fn = g.fns()[i];
         std::string r(static_cast<size_t>(depth) * 2, ' ');
@@ -264,18 +265,18 @@ void StackFeature::fill(i64 at) {
     };
     if (g.has_calls()) {
         for (const u32 e : entries) {
-            if (!f.empty() && str_lower(g.fns()[e].name).find(f) == std::string::npos) {
+            if (!f.takes({g.fns()[e].name})) {
                 // (Under a filter: an entry whose tree has a match, opened to it.)
                 continue;
             }
             std::vector<u32> stack;
             walk(e, 0, g.fns()[e].title, stack);
         }
-        if (!f.empty()) {
+        if (!f.words.empty()) {
             // (Functions that match and are not entries: each with its depth, its callers named.)
             for (u32 i = 0; i < g.fns().size(); ++i) {
                 const StackFn& fn = g.fns()[i];
-                if (!fn.known || !fn.called || str_lower(fn.name).find(f) == std::string::npos) continue;
+                if (!fn.known || !fn.called || !f.takes({fn.name})) continue;
                 std::vector<u32> stack;
                 walk(i, 0, fn.title, stack);
             }
@@ -283,7 +284,7 @@ void StackFeature::fill(i64 at) {
     } else {
         std::vector<u32> all;
         for (u32 i = 0; i < g.fns().size(); ++i)
-            if (g.fns()[i].known && (f.empty() || str_lower(g.fns()[i].name).find(f) != std::string::npos)) all.push_back(i);
+            if (g.fns()[i].known && f.takes({g.fns()[i].name})) all.push_back(i);
         std::ranges::stable_sort(all, [&](u32 a, u32 b) { return g.fns()[a].frame > g.fns()[b].frame; });
         for (const u32 i : all) row(i, 0, g.fns()[i].title, false, false, false);
     }

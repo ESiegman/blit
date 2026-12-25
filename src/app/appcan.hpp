@@ -37,6 +37,8 @@ public:
 private:
     struct CanUi;
     void dbc_then(std::function<void()> fn);
+    void read_then(const std::string& path, u64 most, std::function<void(bool read, const std::string& text)> fn);
+    void dbc_use(const std::string& root, std::vector<std::string> found, std::function<void()> fn);
     void use_network(const std::string& name, struct CanNetwork network, const std::function<void()>& fn);
     std::string say(const struct CanFrame& f) const;  // through the database
     void count(struct CanFrame f, std::string* vcd);

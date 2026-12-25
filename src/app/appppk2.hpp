@@ -6,13 +6,14 @@
 #include "deviceaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 #include "workspace.hpp"
 
 namespace blit {
 
 class Ppk2Feature {
 public:
-    Ppk2Feature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices);
+    Ppk2Feature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices);
     void record();
     void stop();
     void done();
@@ -24,11 +25,13 @@ private:
     void start(bool source, int mv);
     DeviceClaim claim() const;
     PanelHost& panels_;
+    TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
     BuildAccess& build_;
     DeviceAccess& devices_;
     std::shared_ptr<Ppk2Ui> ui_;
+    bool adding_up_ = false;  // (a recording's energy, on a worker)
 };
 
 }  // namespace blit

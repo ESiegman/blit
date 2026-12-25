@@ -112,7 +112,7 @@ bool notebook_text(std::string_view json, std::string* text, std::vector<std::st
 }
 
 // A PDF's text, a page at a time.
-bool pdf_pages(const std::string& bytes, std::vector<std::string>* pages, std::string* why) {
+bool pdf_pages(const std::string& bytes, std::vector<std::string>* pages, std::string* why, std::stop_token stop) {
     if (bytes.empty()) return true;
     char err[256] = {};
     BlitPdf* pdf = blit_pdf_open(bytes.data(), bytes.size(), err, sizeof err);
@@ -121,8 +121,9 @@ bool pdf_pages(const std::string& bytes, std::vector<std::string>* pages, std::s
         blit_pdf_close(pdf);
         return *why = "it is locked with a password", false;
     }
+    blit_pdf_stop_when(pdf, [](void* with) { return static_cast<int>(static_cast<std::stop_token*>(with)->stop_requested()); }, &stop);
     const int n = blit_pdf_pages(pdf);
-    for (int i = 0; i < n; ++i) {
+    for (int i = 0; i < n && !stop.stop_requested(); ++i) {
         BlitPdfText t{};
         std::string page;
         if (blit_pdf_text(pdf, i, 0, &t)) {
@@ -274,8 +275,8 @@ void HexDiffFeature::run(Doc& d, HexSide a, HexSide b, u8 kind) {
         } else if (kind == kDiffPdf) {
             std::vector<std::string> pa, pb;
             std::string why;
-            if (!pdf_pages(sa.bytes, &pa, &why)) done.why = sa.name + ": " + why;
-            else if (!pdf_pages(sb.bytes, &pb, &why)) done.why = sb.name + ": " + why;
+            if (!pdf_pages(sa.bytes, &pa, &why, stop)) done.why = sa.name + ": " + why;
+            else if (!pdf_pages(sb.bytes, &pb, &why, stop)) done.why = sb.name + ": " + why;
             else {
                 auto whole = [](const std::vector<std::string>& pages) {
                     std::string t;

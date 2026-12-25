@@ -135,9 +135,9 @@ void SerialFeature::pick() {
 namespace {
 
 // The serial tab on that port, if one is open.
-Doc* open_on(const std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>>& tabs, const std::string& serial, const std::string& path, const std::string& host) {
+Doc* open_on(const std::vector<std::pair<Doc*, std::shared_ptr<SerialTab>>>& tabs, const SerialPortId& id) {
     for (const auto& [d, s] : tabs)
-        if (s->is(serial, path, host)) return d;
+        if (s->is(id.serial, id.path, id.host, id.iface)) return d;
     return nullptr;
 }
 
@@ -165,7 +165,7 @@ void SerialFeature::sync() {
     }
     const auto tabs = board_.serial_tabs();
     std::vector<std::string> items;
-    for (const PortRow& r : *listed) items.push_back(r.text + (open_on(tabs, r.id.serial, r.id.path, r.id.host) ? "  (open)" : ""));
+    for (const PortRow& r : *listed) items.push_back(r.text + (open_on(tabs, r.id) ? "  (open)" : ""));
     status_.choose("Serial port", std::move(items), [this, rows = *listed](int i) {
         if (i >= 0 && static_cast<size_t>(i) < rows.size()) monitor(rows[static_cast<size_t>(i)].id);
     });
@@ -180,7 +180,7 @@ void SerialFeature::sync() {
 }
 
 void SerialFeature::monitor(const SerialPortId& id) {
-    if (Doc* d = open_on(board_.serial_tabs(), id.serial, id.path, id.host)) return show(d->id);  // (open already: its tab)
+    if (Doc* d = open_on(board_.serial_tabs(), id)) return show(d->id);  // (open already: its tab)
     SerialConfig cfg;
     cfg.baud = workspace_.config().serial_baud;
     SerialReturn ret = SerialReturn::kCR;
@@ -218,14 +218,14 @@ void SerialFeature::board() {
     // and is not there once the board runs what was flashed.)
     if (b.port.empty() && (b.probe_kind == "dfu" || b.probe_usb == "0483:df11" || b.probe_kind == "rp-boot"))
         return status_.notify(c->name + "'s board has no serial port (its probe is a boot ROM): Open a serial port… chooses one, and \"serial\": {\"port\": …} in its board keeps it", 1);
-    if (Doc* d = open_on(board_.serial_tabs(), b.probe, b.port, host)) {
-        show(d->id);
-        return;
-    }
     SerialPortId id;
     id.path = b.port;
     id.host = host;
     if (b.port.empty()) id.serial = b.probe;  // (found by the probe's serial number: its first port)
+    if (Doc* d = open_on(board_.serial_tabs(), id)) {
+        show(d->id);
+        return;
+    }
     SerialConfig cfg;
     cfg.baud = b.baud > 0 ? static_cast<u32>(b.baud) : workspace_.config().serial_baud;
     SerialReturn ret = SerialReturn::kCR;

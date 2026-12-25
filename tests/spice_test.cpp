@@ -2,6 +2,7 @@
 // files from ngspice 45.2 on rc.cir and ac.cir), the transient one as a
 // VCD, the page: the operating point's values, the AC sweep's -3 dB point
 // (1 kOhm, 1 nF: 159.2 kHz), a transient's ranges.
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -57,6 +58,26 @@ int main(int argc, char** argv) {
     const std::string mt = spice_markdown(tr, "rc.cir");
     check("a transient's ranges", has(mt, "| v(in) | 0 V |") && has(mt, "12 points, time from 0 s to") ? "yes" : mt, "yes");
     check("no analysis", has(spice_markdown({}, "x.cir"), "no results") ? "yes" : "no", "yes");
+
+    // -3 dB is from each voltage's peak, on whichever side it falls: a
+    // high-pass and a band-pass of 1 kHz (their real parts alone: the gain).
+    SpicePlot f;
+    f.name = "AC Analysis", f.complex = true;
+    f.vars = {{"frequency", "frequency"}, {"v(low)", "voltage"}, {"v(high)", "voltage"}, {"v(band)", "voltage"}};
+    for (int i = 0; i <= 600; ++i) {
+        const double hz = std::pow(10.0, i / 100.0), x = hz / 1000.0;
+        f.re.push_back({hz, 1 / std::sqrt(1 + x * x), x / std::sqrt(1 + x * x), 1 / std::sqrt(1 + (x - 1 / x) * (x - 1 / x))});
+        f.im.push_back({0, 0, 0, 0});
+    }
+    const std::string fm = spice_markdown({f}, "f.cir");
+    const auto row = [&fm](const std::string& name) {
+        const size_t at = fm.find("| " + name + " |");
+        return at == std::string::npos ? fm : fm.substr(at, fm.find('\n', at) - at);
+    };
+    // (1 kHz; and the band's edges, 1 kHz times (sqrt 5 - 1) / 2 and (sqrt 5 + 1) / 2)
+    check("a low-pass's -3 dB", has(row("v(low)"), "| 1 kHz |") || has(row("v(low)"), "| 1000 Hz |") ? "yes" : row("v(low)"), "yes");
+    check("a high-pass's", has(row("v(high)"), "| -60.00 dB | 1 kHz |") || has(row("v(high)"), "| -60.00 dB | 1000 Hz |") ? "yes" : row("v(high)"), "yes");
+    check("a band-pass's, both", has(row("v(band)"), "618") && has(row("v(band)"), " to 1.6") ? "yes" : row("v(band)"), "yes");
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("spice: all passed\n");

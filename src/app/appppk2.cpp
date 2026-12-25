@@ -13,10 +13,12 @@
 #include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <vector>
 
 #include "appppk2.hpp"
 #include "build.hpp"
@@ -49,8 +51,8 @@ struct Ppk2Feature::Ppk2Ui {
 
 // A recording holds the PPK2: not asked to stop for something else (it would
 // be cut short), but stopped from the Devices tab.
-Ppk2Feature::Ppk2Feature(PanelHost& panels, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices)
-    : panels_(panels), status_(status), workspace_(workspace), build_(build), devices_(devices) {
+Ppk2Feature::Ppk2Feature(PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DeviceAccess& devices)
+    : panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), devices_(devices) {
     devices_.devices().holder({
         .name = "ppk2",
         .claims =
@@ -232,17 +234,37 @@ void Ppk2Feature::energy() {
         }
     }
     if (path.empty()) return status_.notify("No PPK2 recording yet: \"Record the board's current with a PPK2\u2026\" makes one");
-    std::string text, why;
-    if (!fs_read(path, &text, 1ull << 30)) return status_.notify("Cannot read " + path, 1);
+    if (adding_up_) return status_.notify("The recording's energy is being added up already");
     std::array<std::string, 8> names;
     if (const BuildTask* c = build_.run_config(); c && c->board.set) names = c->board.ppk2_inputs;
-    const EnergyReport r = energy_regions(text, 3300, names);
-    const std::string md = energy_markdown(r, std::string("From `") + path.substr(path.rfind('/') + 1) + "`" + (ui_ && ui_->running ? " (still recording: to now)" : "") + ".");
-    const std::string out = cache_dir() + "/numbers/energy.md";
-    if (!fs_write(out, md, &why)) return status_.notify("Could not write " + out + ": " + why, 1);
-    if (!panels_.open_report(out, nullptr)) return;
+    const std::string from = std::string("From `") + path.substr(path.rfind('/') + 1) + "`" + (ui_ && ui_->running ? " (still recording: to now)" : "") + ".";
+    // (An hour's recording is gigabytes: read a piece at a time, on a worker.)
+    const std::string note = "Adding up the recording's energy\u2026";
+    status_.notify(note);
+    adding_up_ = true;
+    tasks_.job([this, path, names, from, note](std::stop_token stop) -> std::function<void()> {
+        EnergyReader reader(3300, names);
+        std::string why;
+        if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
+            std::vector<char> part(1u << 20);
+            for (size_t n; !stop.stop_requested() && (n = std::fread(part.data(), 1, part.size(), f)) > 0;)
+                if (!reader.feed({part.data(), n})) break;
+            if (std::ferror(f)) why = "Cannot read " + path;
+            std::fclose(f);
+        } else {
+            why = "Cannot read " + path;
+        }
+        const std::string out = cache_dir() + "/numbers/energy.md";
+        if (std::string e; why.empty() && !stop.stop_requested() && !fs_write(out, energy_markdown(reader.report(), from), &e)) why = "Could not write " + out + ": " + e;
+        return [this, note, why, out] {
+            adding_up_ = false;
+            status_.unnotify(note);
+            if (!why.empty()) return status_.notify(why, 1);
+            (void)panels_.open_report(out, nullptr);
+        };
+    });
 }
 
-bool Ppk2Feature::busy() const { return ui_ && ui_->jobs && (ui_->starting || ui_->stopping || ui_->jobs->waiting()); }
+bool Ppk2Feature::busy() const { return adding_up_ || (ui_ && ui_->jobs && (ui_->starting || ui_->stopping || ui_->jobs->waiting())); }
 
 }  // namespace blit

@@ -10,6 +10,7 @@
 #include "debuginfo.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
+#include "fuzzy.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
 
@@ -285,7 +286,14 @@ std::string bin_cell(std::string s) {
     return s;
 }
 
-bool bin_has(std::string_view name, std::string_view typed) { return typed.empty() || str_lower(name).find(str_lower(typed)) != std::string::npos; }
+bool bin_has(std::string_view name, std::string_view typed) {
+    if (typed.empty()) return true;
+    // (Asked of every row with the same words: read once.)
+    thread_local std::string last;
+    thread_local RowFilter filter;
+    if (typed != last) filter = row_filter(typed), last = typed;
+    return filter.takes({name});
+}
 
 const char* bin_use(BinSection::Use u) {
     static constexpr const char* kWords[] = {"other", "code", "data", "read-only", "zeroed", "debug"};

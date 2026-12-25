@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <functional>
 
+#include "fuzzy.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
 
@@ -193,18 +194,24 @@ std::string Kconfig::save_request() const { return "{\"version\":" + std::to_str
 
 std::vector<Kconfig::Row> Kconfig::rows(const std::set<u32>& open, std::string_view filter) const {
     std::vector<Row> out;
-    std::vector<char> hit(items_.size(), filter.empty() ? 1 : 0);
-    if (!filter.empty()) {
-        const std::string f = str_lower(filter);
+    const RowFilter f = row_filter(filter);
+    std::vector<char> hit(items_.size(), f.empty() ? 1 : 0);
+    if (!f.empty()) {
+        // (What a "!word" leaves out goes with all that is in it.)
+        auto let = [&](u32 i) {
+            for (u32 k = i; k != ~0u; k = items_[k].parent)
+                if (!f.lets({items_[k].title, items_[k].name})) return false;
+            return true;
+        };
         for (u32 i = 0; i < items_.size(); ++i)
-            if (shown(i) && (str_lower(items_[i].title).find(f) != std::string::npos || str_lower(items_[i].name).find(f) != std::string::npos))
+            if (shown(i) && f.has_words({items_[i].title, items_[i].name}) && let(i))
                 for (u32 k = i; k != ~0u && !hit[k]; k = items_[k].parent) hit[k] = 1;
     }
     std::function<void(const std::vector<u32>&, u8)> walk = [&](const std::vector<u32>& kids, u8 depth) {
         for (const u32 k : kids) {
             if (!hit[k] || !shown(k)) continue;
             out.push_back({k, depth});
-            const bool is_open = filter.empty() ? open.contains(k) : true;
+            const bool is_open = f.words.empty() ? open.contains(k) : true;  // (words: opened to what has them)
             if (is_open && !items_[k].kids.empty()) walk(items_[k].kids, static_cast<u8>(depth + 1));
         }
     };

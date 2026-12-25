@@ -82,6 +82,22 @@ def test_every_source(t):
     t.check("every word: the one section; none", picks(out)[-2:], ["pick [prescaler clock] 1 : >docs/board.md:7   Clock › Each prescaler divides the bus clock.", "pick [prescaler clock zzz] 0 :"])
 
 
+def test_a_link_with_parentheses(t):
+    # Enter on a link whose address has parentheses of its own goes to all of it.
+    env = setup(t)
+    workbench.docset(t, "Words", [("Lisp", "Type", "start.html")],
+                     [("start.html", "<html><head><title>Start</title></head><body><p><a href='Lisp_(language).html'>Lisp</a> and <a href='odd).html'>Odd</a></p></body></html>"),
+                      ("Lisp_(language).html", "<html><head><title>The language</title></head><body><p>Parentheses.</p></body></html>"),
+                      ("odd).html", "<html><head><title>An odd name</title></head><body><p>One of them.</p></body></html>")])
+    out = run(t, SEARCH + "text:lisp;settle;frame;key:Return;settle;frame;docdump:20;tabsdump", env)
+    page = "command:Search the documentation…;settle;frame;text:lisp;settle;frame;key:Return;settle;frame;"
+    go = lambda word: run(t, page + "command:Find in this file;text:%s;key:Return;key:Escape;frame;key:Return;settle;frame;tabsdump;docdump:12" % word, env)
+    got = " / ".join(go("Lisp"))
+    t.check("parentheses in pairs: %s" % got[-300:], "Parentheses." in got, True)
+    got = " / ".join(go("Odd"))
+    t.check("one alone: %s" % got[-300:], "One of them." in got, True)
+
+
 def test_one_left_out(t):
     env = setup(t)
     find = SEARCH + "text:clock;settle;frame;"
@@ -120,6 +136,20 @@ def test_changed_since(t):
     out = run(t, SEARCH + "text:oscillator;settle;frame;finddump;key:Escape;frame;"
               "lua:local f = io.open('%s', 'a') f:write('\\n## Oscillator\\n') f:close();" % board + SEARCH + "text:oscillator;settle;frame;finddump", env)
     t.check("a document changed: read again as the box opens", picks(out)[-2:], ["pick [oscillator] 0 :", "pick [oscillator] 1 : >docs/board.md:9   Board › Oscillator"])
+
+
+def test_a_man_page_after_another_machines(t):
+    # A man page read on another machine, its Docs tab left open: the next
+    # one, asked for from a file of this machine's, is this machine's.
+    env = setup(t)
+    env.update(BLIT_SSH=os.path.join(t.here, "fake-ssh.sh"), BLIT_FAKE_HOME=t.path("there"))
+    t.write("there/.profile", 'PATH="%s:$PATH"\n' % t.path("bin"))  # (a Mac's /etc/profile puts its own programs first)
+    t.write("bin/man", "#!/bin/sh\nprintf 'CLOCK(3)\\n\\nhome is %s\\n' \"$HOME\"\n", 0o755)
+    ask = "command:Open a man page;text:clock;key:Return;settle;frame;"
+    there, here = "ssh://box" + t.path("proj/clock.c"), t.path("proj/clock.c")
+    out = t.once("workdir:%s;frame;open:%s;remotewait;frame;%sdocdump:9;%sdocdump:9;open:%s;frame;%sdocdump:9" % (t.path("proj"), there, ask, ask, here, ask), t.path("proj/docs/board.md"), size="1500x900", env=env)
+    homes = [l.split("home is ")[1].strip().replace("_", "") for l in out if "home is " in l]  # (as Markdown, two _ are none)
+    t.check("there, from its page there too, then here", [h == t.path("there").replace("_", "") for h in homes], [True, True, False])
 
 
 def test_another_machine(t):

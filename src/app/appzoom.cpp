@@ -64,8 +64,8 @@ Font* App::zoom_font(float pt, float scale, std::string* err) {
     for (u32 st = 1; st < Font::kStyles; ++st)
         if (font_->has_style(st)) s.styles |= 1u << st;
     auto f = std::make_unique<Font>();
-    if (!f->init(s, err)) return nullptr;
     f->set_gamma(text_gamma_);
+    if (!f->init(s, err)) return nullptr;
     zoom_fonts_.push_back({px, std::move(f), now_ns()});
     return zoom_fonts_.back().font.get();
 }
