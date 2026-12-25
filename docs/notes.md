@@ -217,7 +217,7 @@ In a list or a table some keys do more, as text is typed:
 | In | Key | What it does |
 |---|---|---|
 | a list | `Tab`, `Shift+Tab` | the item, with what is under it, goes under the one before it, or out a level |
-| | `Return` | a new item after this one (`- [ ]` after a task); in an empty item, the list ends |
+| | `Return` | a new item after this one (`- [ ]` after a task); in an empty item, the list ends ([in any Markdown file](editing.md#lists-and-quotes-in-markdown)) |
 | | `Option+Up`, `Option+Down` | the item goes before the one above it, or after the one below, with what is under it |
 | a table | `Tab`, `Shift+Tab` | the next cell, or the one before; past the last, a new row |
 | | `Return` | the cell below; under the last row, a new row; in an empty last row, out of the table |

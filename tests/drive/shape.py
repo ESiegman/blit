@@ -202,6 +202,12 @@ def test_folding(t):
     t.check("zM", run(t, w + "text:zM;frame;folddump", S, init="vim"), "folds 1-10 2-6 4-5 8-9 | rows 1 11 12 13 14 15 16 17 18 19 20 21")
     t.check("zR", run(t, w + "text:zM;text:zR;frame;folddump", S, init="vim"), "folds none | rows 1 2 3 4 5 6 7 8 9 10 11 12")
     t.check("no grammar: by indentation", run(t, "key:Down;%s;frame;folddump" % fold, t.path("indent.txt")), "folds 1-4 | rows 1 5 6")
+    # Vim's moves from fold to fold: zj zk [z ]z, by the tree's folds and by indentation.
+    at = lambda keys, f=S: run(t, w + "text:%s;frame;vimdump" % keys, f, init="vim").split(" | ")[2].split(":")[0]
+    t.check("zj, thrice; zk back to an end", [at("zj"), at("2zj"), at("3zj"), at("Gzk"), at("G2zk")], ["2", "4", "8", "10", "9"])
+    t.check("[z, and out; ]z", [at("4jzj[z"), at("4j[z"), at("4j2[z"), at("3j]z"), at("j2]z")], ["1", "4", "2", "5", "10"])
+    t.check("a shut fold is one line, and stays shut", run(t, w + "text:zM;text:Gzk;frame;folddump", S, init="vim").split(" | ")[0] + " " + at("zM;text:Gzk"), "folds 1-10 2-6 4-5 8-9 1")
+    t.check("by indentation", [at("zj", t.path("indent.txt")), at("Gzk", t.path("indent.txt")), at("3j[z", t.path("indent.txt"))], ["3", "4", "3"])
 
 
 def test_the_scroll_bars_marks(t):

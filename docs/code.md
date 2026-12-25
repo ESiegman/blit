@@ -1410,6 +1410,26 @@ and outputs). Each is a snippet: Tab goes from one place to type to the
 next. "Document the function (Doxygen, docstring or help block)" (`\ c M`)
 writes the one for the function at the cursor.
 
+JavaScript, TypeScript, Java and Rust have theirs too, above the function,
+its decorators, annotations or attributes with it. In the first three `/**`
+and Enter writes it, in Rust `///` and Enter (where no `///` line is above):
+
+- **JavaScript**: a JSDoc block, with a type to fill in for each `@param`
+  (`[name]` for one with a default) and for `@returns`, there if the
+  function returns a value. Functions, methods, accessors, and names given a
+  function or an arrow.
+- **TypeScript**: the same without types, since the code has them. With no
+  return type written, what the body does decides.
+- **Java**: a Javadoc block, with type parameters (`@param <T>`) and a
+  `@throws` for each exception after `throws`. Methods, constructors and
+  records.
+- **Rust**: a summary, `# Arguments`, `# Returns`, and `# Errors` in its
+  place for a `Result`; `# Safety` for an `unsafe fn`.
+
+In JavaScript and TypeScript a function that throws has a `@throws`, and a
+parameter taken apart (`{ a, b }`) is `param0`, by its place, as TypeScript
+itself names it.
+
 ### Folding and the scroll bar's marks
 
 **Marks along the scroll bar**, down the right edge of a file longer than

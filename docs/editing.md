@@ -297,7 +297,10 @@ was there along to `"2` ... `"9`; a delete of less than a line goes to `"-`.
 (sentences), `H M L`, `+ -` and Enter, `n N * #` and `g* g#`, `[( [{ ]) ]}`
 (out to the bracket around the cursor), `[[ ]] [] ][` (to a `{` or `}` in
 the first column), `]m [m ]M [M` (to where the next or the last function
-starts or ends, as the syntax tree has them), `gs` (jump labels, below),
+starts or ends, as the syntax tree has them), `zj` (to the first line of the
+next [fold](code.md#folding-and-the-scroll-bars-marks), shut or not) and `zk`
+(to the last line of the one before), `[z ]z` (to where the fold around the
+cursor starts or ends; from there, the one around that), `gs` (jump labels, below),
 `]C [C` (to the next or the last cursor), and the marks: `` `a `` and `'a` (set with `ma`), and the
 ones Vim keeps, ``` `` ``` and `''` (where the last jump started), `` `. ``
 (the last change), `` `^ `` (where Insert mode was
@@ -345,6 +348,13 @@ lines under its header in Python and Lua, `end` left out), `ac ic` a class,
 the syntax tree's node around the cursor: in Visual mode `an` grows the
 selection to the node around it and `in` shrinks it back, as Neovim's do.
 With the cursor in no function, `af` takes the next one.
+
+By indentation, in any file: `ii` the lines around the cursor that are at
+least as far in as its own, `ai` those and the line above them (a Python
+block with its header), and `aI` the line below too (a block with both its
+braces). Blank lines between them count, not those at the ends. `d2ii`
+takes the block one level out, and so does `ii` typed again in Visual mode.
+At the margin `ii` is the whole file.
 
 `=` puts each line as far in as the language's rules say, worked out from
 the code line above as Enter after it would (a closer a level out; in
@@ -437,9 +447,21 @@ and assembly, which GNU as reads on every machine), or what a grammar's
 `comment` in init.lua says; a file of no known language has none and says
 so.
 
+### Lists and quotes in Markdown
+
+As you type in a Markdown file, with Vim's keys or without, Enter at a list
+item starts the next one: its bullet, its number (the items after it are
+counted again; a list that writes `1.` for all of them goes on so) or an
+empty `[ ]` after a task. In a quote (`>`) the next line starts with the same
+`>`s. Enter in an item or a quote's line with nothing in it ends the list or
+the quote, or goes out a level where it is inside another. Shift+Enter is
+always just a line break, and so is Enter in a code block. In Vim's Insert
+mode `.` and counts do it again. More of a note's keys:
+[Live note editing](notes.md#live-note-editing).
+
 ### Other Normal-mode commands
 
-`i a I A o O` and `gi` (insert where Insert
+`i a I A o O`, `gI` (insert in the first column) and `gi` (insert where Insert
 mode was last left), `x X s S D C Y` (`Y` is `y$`, as in Neovim), `r` and
 `R`, `J` and `gJ`, `~`, `p P gp gP`, `u` and Ctrl-R, `U` (the last line changed put back as it was before
 its changes there; `U` again undoes that, and both are steps for `u`), `.`, Ctrl-A and Ctrl-X
@@ -749,7 +771,7 @@ items that are about the cursor, marks or display columns
 asks; `gw`; fold levels; digraphs, and Ctrl-X completion in
 Insert mode other than Ctrl-X Ctrl-F (a path, below) and Ctrl-X Ctrl-N (the words, as the list has
 them); Select mode and
-`virtualedit`; some seldom used `g` and `z` commands (`gI`, `ga`,
+`virtualedit`; some seldom used `g` and `z` commands (`ga`,
 `zh`, `zl`); `U` across more than the one line last changed; Ctrl-W beyond the keys named above. Of the keys newer
 versions of Neovim set up by default, those that need something blit does
 not have are missing: `[t ]t [a ]a` (there are no tag or

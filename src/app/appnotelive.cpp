@@ -5,6 +5,7 @@
 #include <cmath>
 #include <map>
 #include <set>
+#include <utility>
 
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_keycode.h>
@@ -538,12 +539,34 @@ bool NoteLiveFeature::table_do(int what, bool say) {
 static bool typing_there(BufferAccess& docs, const Doc* d) { return d && !d->read_only && docs.inserting() && !d->ed.has_selection() && d->ed.carets().empty(); }
 
 bool NoteLiveFeature::key(const SDL_KeyboardEvent& k) {
+    const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
+    plain_enter_ = shift && (k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER);
     if ((k.key != SDLK_TAB && k.key != SDLK_RETURN && k.key != SDLK_KP_ENTER) || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     const Doc* const d = docs_.front_doc();
     if (!typing_there(docs_, d) || !on(*d)) return false;
-    const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
-    if (k.key != SDLK_TAB) return !shift && (table_do(static_cast<int>(TableGo::kUnder), false) || list_do(static_cast<int>(NoteListKey::kEnter), false));
+    if (k.key != SDLK_TAB) return !shift && table_do(static_cast<int>(TableGo::kUnder), false);  // (in a list: enter(), as in any Markdown file)
     return table_do(static_cast<int>(shift ? TableGo::kBefore : TableGo::kNext), false) || list_do(static_cast<int>(shift ? NoteListKey::kOut : NoteListKey::kIn), true);
+}
+
+bool NoteLiveFeature::enter(Editor& ed, u64* from) {
+    const Doc* const d = docs_.front_doc();
+    if (std::exchange(plain_enter_, false) || !d || &d->ed != &ed || d->read_only || ed.has_selection() || ed.multi()) return false;
+    if (docs_.front_language() != "markdown" && !on(*d)) return false;
+    // (Most lines are neither: only one that starts as a list's or a quote's has the text read.)
+    constexpr u64 kLongest = 8 << 20;
+    const u64 start = ed.buf.line_start(ed.buf.line_of(ed.cursor()));
+    char c = 0;
+    u64 at = start;
+    while (at < ed.cursor() && ed.buf.read(at, &c, 1) == 1 && (c == ' ' || c == '\t')) ++at;
+    if (at == ed.cursor() || !std::string_view("-*+>0123456789").contains(c) || ed.buf.size() > kLongest) return false;
+    const NoteListResult r = note_list_key(docs_.front_text(), ed.cursor(), NoteListKey::kEnter, d->indent_tabs);
+    if (!r.found || !r.why.empty() || r.changes.empty()) return false;
+    *from = r.changes.front().at;
+    ed.begin_group();
+    for (size_t i = r.changes.size(); i-- > 0;) ed.replace(r.changes[i].at, r.changes[i].to, r.changes[i].with);
+    ed.move_to(r.cursor, false);
+    ed.end_group();
+    return true;
 }
 
 bool NoteLiveFeature::move_key(const SDL_KeyboardEvent& k) {

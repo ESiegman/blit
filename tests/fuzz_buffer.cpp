@@ -7346,7 +7346,8 @@ void vim_test() {
         {"|abc", "dKx", "|bc"},
         {"|abc", "g~Qx", "|bc"},
         {"|abc", "d<C-x>x", "|bc"},
-        {"|abc", "dzx", "|bc"},
+        {"|abc", "dzx", "|abc"},
+        {"|abc", "dzzx", "|bc"},
         {"|abc", "\"adZx", "|bc"},
         // The ! operator opens the command line with the lines' range.
         {"|b\na\nc", "!j<Esc>", "|b\na\nc"},
@@ -8447,6 +8448,81 @@ void vim_test() {
         check(run(c, in_f, "]M", sc).second == f1 - 1, "]M: to where it ends");
         check(run(c, cv.find("class"), "daf", sc).first == "class A {\n  int g() { return 1; }\n};\nint h;\n", "daf outside any: the next one");
         check(run(c, cv.find("int h"), "daf", {}).first == c, "daf with no tree: nothing");
+        // ii ai aI: the lines indented as far as the cursor's, and those round them.
+        const char* in = "a:\n  b:\n    c\n\n      d\n    e\n\n  f\ng\n";
+        const std::string_view iv = in;
+        const auto left = [&](const char* at, const char* keys) { return run(in, iv.find(at), keys, {}).first; };
+        check(left("c", "dii") == "a:\n  b:\n\n  f\ng\n", "dii: the block's lines, a blank one in it too, not the one after it");
+        check(left("d\n", "dii") == "a:\n  b:\n    c\n\n    e\n\n  f\ng\n", "dii: only those as far in as the cursor's");
+        check(left("e\n", "dai") == "a:\n\n  f\ng\n", "dai: the line above it too");
+        check(left("e\n", "daI") == "a:\ng\n", "daI: and the one below, the blank line between with it");
+        check(left("c", "d2ii") == "a:\ng\n", "d2ii: a level further out");
+        check(left("d\n", "d3ai") == "g\n", "d3ai");
+        check(left("\n      d", "dii") == left("c", "dii"), "dii on a blank line: as the nearer in of the lines round it");
+        check(left("c", "d9ii") == in && left("g", "dai") == in, "no such block: nothing");
+        check(left("a", "dii").empty(), "dii at the margin: all of it");
+        check(left("c", "ciiX<Esc>") == "a:\n  b:\n    X\n\n  f\ng\n", "cii: a line as far in");
+        check(left("c", "viid") == left("c", "dii") && left("c", "viiiid") == left("c", "d2ii"), "vii: again, the block around");
+        check(left("c", "vaiaid") == "g\n", "vai: again, the one around with its line above");
+        check(left("c", ">iij.") == "a:\n  b:\n            c\n\n              d\n            e\n\n  f\ng\n", ">ii, and again on its blank line");
+        check(run("a\n\tb\n        c\n", 2, "dii", {}).first == "a\n", "a tab as wide as the spaces beside it");
+        check(run("x\n", 0, "dai", {}).first == "x\n", "dai with nothing above: nothing");
+        // gI: Insert mode in the first column.
+        check(run("  ab\n  cd\n", 4, "gIx<Esc>j.", {}).first == "x  ab\nx  cd\n", "gI, and again");
+        check(run("  ab\n", 4, "3gIx<Esc>", {}).first == "xxx  ab\n", "3gI");
+        // zj zk [z ]z: from fold to fold.
+        {
+            const char* ten = "0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+            const auto to = [&](u64 line, const char* keys, std::vector<std::pair<u64, u64>> folds) {
+                Editor ed;
+                ed.insert(ten);
+                ed.move_to(line * 2, false);
+                Vim vim;
+                vim.resume(ed);
+                vim.folds = [folds](std::vector<std::pair<u64, u64>>* out) { *out = folds; };
+                vim.keys(ed, keys);
+                return ed.buf.line_of(ed.cursor()) * 100 + ed.buf.line_count();
+            };
+            const std::vector<std::pair<u64, u64>> f{{1, 6}, {2, 3}, {4, 5}, {8, 9}};
+            check(to(0, "zj", f) == 111 && to(1, "zj", f) == 211 && to(0, "3zj", f) == 411 && to(0, "9zj", f) == 811 && to(8, "zj", f) == 811, "zj: to where the next fold starts");
+            check(to(9, "zk", f) == 611 && to(6, "zk", f) == 511 && to(9, "3zk", f) == 311 && to(1, "zk", f) == 111, "zk: to where the one before ends");
+            check(to(3, "[z", f) == 211 && to(2, "[z", f) == 111 && to(3, "2[z", f) == 111 && to(1, "[z", f) == 111 && to(7, "[z", f) == 711, "[z: to where this one starts, then the one around it");
+            check(to(2, "]z", f) == 311 && to(3, "]z", f) == 611 && to(6, "]z", f) == 611, "]z: to where it ends");
+            check(to(0, "zj", {{3, 3}, {5, 6}}) == 311 && to(3, "]z", {{3, 3}, {1, 6}}) == 611, "a fold that is shut is one line");
+            check(to(0, "dzj", f) == 10 && to(3, "dzk", {{0, 1}}) == 109, "dzj, dzk");
+            check(to(0, "zj", {}) == 11 && to(3, "dzj", {}) == 311, "with no folds: nothing");
+            check(to(0, "dzf", f) == 11 && to(0, "vzjd", f) == 10, "after an operator no other z is one; in Visual mode too");
+        }
+        // Enter where the application makes the next line (a list's item).
+        {
+            const auto type = [](const char* keys) {
+                Editor ed;
+                ed.insert("- a\n");
+                ed.move_to(0, false);
+                Vim vim;
+                vim.resume(ed);
+                ed.watch = &vim;
+                vim.prose_enter = [](Editor& e, u64* from) {
+                    const u64 cur = e.cursor(), line = e.buf.line_start(e.buf.line_of(cur));
+                    if (e.buf.text(line, cur - line) == "- ") {
+                        e.replace(line, cur, "");
+                        *from = line;
+                        return true;
+                    }
+                    if (e.buf.text(line, 2) != "- ") return false;
+                    e.insert("\n- ");
+                    *from = cur;
+                    return true;
+                };
+                vim.keys(ed, keys);
+                return ed.buf.text(0, ed.buf.size());
+            };
+            check(type("A<CR>b<Esc>") == "- a\n- b\n", "Enter: the next item");
+            check(type("A<CR>b<Esc>.") == "- a\n- b\n- b\n", "and again with .");
+            check(type("A<CR>b<Esc>u") == "- a\n", "undone as one");
+            check(type("2A<CR>b<Esc>") == "- a\n- b\n- b\n", "with a count");
+            check(type("A<CR><CR>b<Esc>") == "- a\nb\n" && type("A<CR><CR>b<Esc>.") == "- a\nb\n\nb\n", "from an empty one, the end of the list");
+        }
         // Python: no braces, the lines under the header.
         const char* py = "def f(x):\n    a = 1\n    return a\n\nz = 2\n";
         const std::string_view pv = py;

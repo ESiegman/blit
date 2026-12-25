@@ -698,7 +698,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notefolders.cpp, notefolders.hpp`: Several folders of notes open at once
 - `notehealth.cpp, notehealth.hpp`: What is wrong in the notes folder ("Check the notes for problems")
 - `notelinks.cpp, notelinks.hpp`: Links between notes: which note a link names (by its name, its path or another name it goes by), the names offered after "[[" as one is typed, the heading a...
-- `notelists.cpp, notelists.hpp`: A note's lists by the keys
+- `notelists.cpp, notelists.hpp`: A Markdown text's lists by the keys
 - `notelive.cpp, notelive.hpp`: A note shown finished where it is edited
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
 - `noteoutput.cpp, noteoutput.hpp`: What a note's cells said, saved in the note

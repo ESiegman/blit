@@ -2,7 +2,9 @@
 // Documentation comments written from a function's signature: a Doxygen
 // block for C and C++ (`/** @brief ... @param ... @return */`), a Python
 // docstring (Google, NumPy or Sphinx style), a MATLAB help block (the `%`
-// lines after the function line). Each as a snippet's body (snippet.hpp):
+// lines after the function line), a JSDoc block for JavaScript and
+// TypeScript, a Javadoc one for Java, and rustdoc's `///` lines for Rust.
+// Each as a snippet's body (snippet.hpp):
 // its places to type are tab stops.
 #include <string>
 #include <string_view>
@@ -15,7 +17,10 @@ struct DocSig {
     std::vector<std::string> params;   // in order (C's `void` and Python's self and cls left out)
     std::vector<std::string> outputs;  // MATLAB's output arguments
     bool returns = false;              // it returns something (not C's void, nor Python's -> None)
-    bool raises = false;               // (Python) its body raises
+    bool raises = false;               // (Python) its body raises; (JavaScript, TypeScript) throws; (Rust) it returns a Result
+    std::vector<std::string> types;    // (Java) its type parameters
+    std::vector<std::string> throws;   // (Java) the exceptions it says it throws
+    bool unsafe = false;               // (Rust) an unsafe fn
 };
 
 // From a C or C++ declaration's text, its start to its { or ; (what may
@@ -28,9 +33,23 @@ bool docstub_python(std::string_view def, std::string_view body, DocSig* out);
 // From a MATLAB function line (`function [a, b] = f(x, y)`).
 bool docstub_matlab(std::string_view line, DocSig* out);
 
+// From JavaScript's or TypeScript's text at a function (`typed`:
+// TypeScript's, whose `f(a): T;` is a declaration), its body with it: a
+// function, a method, an accessor, or a name given a function or an arrow.
+// A parameter taken apart is param0 by its place, as TypeScript's own are;
+// one that can be left out is `[a]` in JavaScript. With no return type,
+// it returns something if its body does.
+bool docstub_js(std::string_view text, bool typed, DocSig* out);
+// From Java's text at a method or a constructor, after its annotations.
+bool docstub_java(std::string_view text, DocSig* out);
+// From Rust's text at a fn, after its attributes.
+bool docstub_rust(std::string_view text, DocSig* out);
+
 // The comment's text as a snippet's body, its lines from the first, to go
 // at the start of a line (the snippet gives the others the first's indent).
-// lang: "c" (also C++, CUDA, HIP...), "python", "matlab"; style for
+// lang: "c" (also C++, CUDA, HIP...), "python", "matlab", "javascript"
+// (types to fill in), "typescript" (none: the code has them), "java",
+// "rust"; style for
 // Python: "google", "numpy" or "sphinx".
 std::string docstub_text(std::string_view lang, const DocSig& s, std::string_view style);
 

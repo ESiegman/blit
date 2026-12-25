@@ -137,6 +137,30 @@ def test_enter_without_vim(t):
     t.check("a language chosen for the file: its rules from then on", run(t, "key:End;key:Return;statusclick:Plain;text:python;key:Return;text:if y:;key:Return;text:z", t.path("r.txt")), "x / if y: /     z /  @ 3:6")
 
 
+def test_enter_in_markdown(t):
+    # Enter in any Markdown file's list or quote: the next item (its bullet,
+    # number or [ ] put in) or the quote's next line, the end of either from
+    # an empty one; Shift+Enter only a line break. With Vim's Insert mode too,
+    # . doing it again. In code, and in another language, none of it.
+    setup(t)
+    for name, text in (("a", "- one\n"), ("n", "1. one\n2. two\n"), ("s", "1. one\n1. two\n"), ("k", "* [x] one\n"), ("q", "> one\n"), ("c", "```\n- one\n```\n")):
+        t.write("e%s.md" % name, text)
+    t.write("e.txt", "- one\n")
+    F = lambda n: t.path("e%s.md" % n)
+    nl = "key:End;key:Return;"
+    t.check("a bullet, and out of the list from an empty item", run(t, nl + "text:two;key:Return;key:Return;text:after", F("a")), "- one / - two / after /  @ 3:6")
+    t.check("a number, those after it counted again", run(t, nl + "text:new", F("n")), "1. one / 2. new / 3. two /  @ 2:7")
+    t.check("numbers all the same stay so", run(t, nl + "text:new", F("s")), "1. one / 1. new / 1. two /  @ 2:7")
+    t.check("a task", run(t, nl + "text:new", F("k")), "* [x] one / * [ ] new /  @ 2:10")
+    t.check("a quote, and out of it", run(t, nl + "text:two;key:Return;key:Return;text:after", F("q")), "> one / > two / after /  @ 3:6")
+    t.check("Shift+Enter: a line break", run(t, "key:End;key:shift+Return;text:two", F("a")), "- one / two /  @ 2:4")
+    t.check("one undo step", run(t, nl + "key:cmd+z", F("n")), "1. one / 2. two /  @ 1:7")
+    t.check("in code: a line break", run(t, "key:Down;" + nl + "text:x", F("c")), "``` / - one / x / ``` /  @ 3:2")
+    t.check("no Markdown: a line break", run(t, nl + "text:x", t.path("e.txt")), "- one / x /  @ 2:2")
+    t.check("Vim: Insert mode, and again with .", run(t, "text:A;key:Return;text:two;key:Escape;text:.", F("a"), init="vim"), "- one / - two / - two /  @ 3:5")
+    t.check("Vim: a count", run(t, "text:2A;key:Return;text:two;key:Escape", F("n"), init="vim"), "1. one / 2. two / 3. two / 4. two /  @ 3:6")
+
+
 BELOW = "command:Add a caret on the line below"
 NEXT = "command:Add the next match to the carets"
 EVERY = "command:Add carets to every match"
@@ -900,6 +924,22 @@ def test_doc_comments(t):
             'def area(w, h): /     """The area. /  /     Args: /         w: Description. /         h: Description. /  /     Returns: /         Description. /     """ /     return w * h /  @ *2:17')
     t.write("e.py", "def area(w, h):\n    return w * h\n")
     t.check("the command, in a def", carets(t, "key:Down;command:Document the function (Doxygen, docstring or help block);text:Area.", t.path("e.py")).split(" / ")[1], '    """Area.')
+    # JavaScript, TypeScript, Java and Rust.
+    this = "command:Document the function (Doxygen, docstring or help block);"
+    t.write("d.js", "\nconst add = (a, b = 1) => {\n    return a + b;\n};\n")
+    t.check("JSDoc above an arrow function", carets(t, "text:/**;key:Return;text:Adds.;key:Tab;text:number", t.path("d.js")),
+            "/** /  * Adds. /  * /  * @param {number} a  /  * @param {*} [b]  /  * @returns {*}  /  */ / const add = (a, b = 1) => { /     return a + b; / }; /  @ *4:18")
+    t.write("d.ts", "class A {\n    @Get()\n    all(id: string): Row[] {\n    }\n}\n")
+    t.check("TypeScript: the command, above the decorator", carets(t, "key:Down;key:Down;" + this + "text:All.", t.path("d.ts")),
+            "class A { /     /** /      * All. /      * /      * @param id  /      * @returns  /      */ /     @Get() /     all(id: string): Row[] { /     } / } /  @ *3:12")
+    t.write("D.java", "class D {\n    @Override\n    int f(int a) throws Oops {\n    }\n}\n")
+    t.check("Javadoc", carets(t, "key:Down;" + this + "text:F.", t.path("D.java")).split(" @ ")[0],
+            "class D { /     /** /      * F. /      * /      * @param a  /      * @return  /      * @throws Oops  /      */ /     @Override /     int f(int a) throws Oops { /     } / } / ")
+    t.write("d.rs", "\n#[inline]\npub fn f(a: &'static str) -> u8 {\n}\n")
+    t.check("rustdoc after ///", carets(t, "text:///;key:Return;text:F.", t.path("d.rs")),
+            "/// F. / /// / /// # Arguments / /// / /// * `a` -  / /// / /// # Returns / /// / /// Description. / #[inline] / pub fn f(a: &'static str) -> u8 { / } /  @ *1:7")
+    t.write("g.rs", "/// F.\n\nfn f(a: u8) {\n}\n")
+    t.check("/// again under it: Enter", carets(t, "key:Down;text:///;key:Return", t.path("g.rs")).split(" @ ")[0], "/// F. / /// /  / fn f(a: u8) { / } / ")
 
 
 def test_secrets_hidden_on_screen(t):

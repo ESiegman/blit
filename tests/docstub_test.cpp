@@ -42,6 +42,62 @@ int main() {
     check("Sphinx", docstub_text("python", s, "sphinx"), "\"\"\"${1:Summary.}\n\n:param a: ${2:}\n:return: ${3:}\n\"\"\"$0");
     docstub_matlab("function y = sq(x)", &s);
     check("MATLAB help", docstub_text("matlab", s, ""), "%SQ ${1:One line: what it does.}\n%   y = SQ(X) ${2:More about it.}\n%\n%   Inputs:\n%     x - ${3:}\n%\n%   Outputs:\n%     y - ${4:}$0");
+    // JavaScript and TypeScript.
+    const auto js = [&](const char* text) { return docstub_js(text, false, &s) ? sig(s) : std::string("no"); };
+    const auto ts = [&](const char* text) { return docstub_js(text, true, &s) ? sig(s) : std::string("no"); };
+    check("JS", js("export async function load(url, { retries = 3 } = {}, ...rest) {\n  return fetch(url);\n}"), "load(url,[param1],...rest,) returns");
+    check("JS, no return of its own", js("function each(xs, f = () => 1) {\n  xs.map((x) => { return f(x); });\n  xs.map(function (x) { throw 1; });\n  return;\n}"), "each(xs,[f],)");
+    check("JS, it throws", js("function f() {\n  if (a) { throw new Error('}'); }\n}"), "f() raises");
+    check("JS arrow", js("const add = (a, b) => a + b;"), "add(a,b,) returns");
+    check("JS arrow, one name, a body", js("const log = x => { console.log(x) }"), "log(x,)");
+    check("JS a name given a function", js("handler = async function named(e) { return 1 }"), "handler(e,) returns");
+    check("JS method", js("  static async *items(from) {\n    yield from;\n  }"), "items(from,)");
+    check("JS private and computed", js("#go(a) {}") + js("[Symbol.iterator]() { return this }"), "#go(a,)[Symbol.iterator]() returns");
+    check("JS accessors", js("get size() { return 1 }") + js("set size(n) { return }") + js("get(k) { return 1 }"), "size() returnssize(n,)get(k,) returns");
+    check("JS object's member", js("onClick: (e) => { stop(e) },"), "onClick(e,)");
+    check("JS strings and comments", js("function f(a = ')', /* b, */ c) // {\n{ }"), "f([a],c,)");
+    check("JS no function", js("foo(a, b);") + js("if (a) {") + js("const x = 3;") + js("return f(a)") + js("class A {") + js("const y = f(a);"), "nononononono");
+    check("TS", ts("export function pick<T extends (a: number) => void, K>(this: Foo, obj: Map<string, T>, cb?: (x: T, y: K) => void, n = 2): Promise<T[]> {"), "pick(obj,cb,n,) returns");
+    check("TS void", ts("async run(a: string): Promise<void> {") + ts("f(a: number): void;"), "run(a,)f(a,)");
+    check("TS declared", ts("declare function f(a: number): { a: string };") + ts("abstract area(): number;"), "f(a,) returnsarea() returns");
+    check("TS constructor", ts("constructor(private readonly db: Db, @Inject(X) public log: Log) { return }"), "constructor(db,log,)");
+    check("TS arrow with a type", ts("const f: (a: number) => string = (a) => String(a);") + ts("export const g = <T,>(a: T): void => {"), "f(a,) returnsg(a,)");
+    check("TS a member's type", ts("done: (a: number) => void;"), "done(a,)");
+    check("TS a decorator", ts("@Get('/a(')\n@Auth()\nlist(@Query() q: Q) { return [] }"), "list(q,) returns");
+    check("TS no function", ts("foo(a);") + ts("x: number;"), "nono");
+    js("function f(a, b = 1, ...$c) { throw 1; return 2 }");
+    check("JSDoc", docstub_text("javascript", s, ""),
+          "/**\n * ${1:Summary.}\n *\n * @param {${2:*}} a ${3:}\n * @param {${4:*}} [b] ${5:}\n * @param {${6:...*}} \\$c ${7:}\n * @returns {${8:*}} ${9:}\n * @throws {${10:Error}} ${11:}\n */$0");
+    ts("f(a: number): string {");
+    check("TSDoc", docstub_text("typescript", s, ""), "/**\n * ${1:Summary.}\n *\n * @param a ${2:}\n * @returns ${3:}\n */$0");
+    js("function f() {}");
+    check("JSDoc, nothing to say", docstub_text("javascript", s, ""), "/**\n * ${1:Summary.}\n */$0");
+    // Java.
+    const auto java = [&](const char* text) {
+        if (!docstub_java(text, &s)) return std::string("no");
+        std::string out = sig(s);
+        for (const std::string& t : s.types) out += " <" + t + ">";
+        for (const std::string& t : s.throws) out += " throws " + t;
+        return out;
+    };
+    check("Java", java("@Override\n@Route(path = \"/a(\", n = {1})\npublic static <K extends Comparable<K>, V> Map<K, List<V>> group(final List<? extends V> in, @Nullable int[] n, String... more)\n        throws IOException, a.b.Oops {"),
+          "group(in,n,more,) returns <K> <V> throws IOException throws a.b.Oops");
+    check("Java void and abstract", java("void run();") + java("protected abstract int size();"), "run()size() returns");
+    check("Java constructor and record", java("public Point(int x, int y) {") + java("public record Pair<A, B>(A a, B b) {"), "Point(x,y,)Pair(a,b,) <A> <B>");
+    check("Java no method", java("run(a);") + java("return f(a);") + java("int x = f(a);") + java("new Foo(a) {") + java("a.b(c);"), "nonononono");
+    java("<T> T f(T a) throws E {");
+    check("Javadoc", docstub_text("java", s, ""), "/**\n * ${1:Summary.}\n *\n * @param <T> ${2:}\n * @param a ${3:}\n * @return ${4:}\n * @throws E ${5:}\n */$0");
+    // Rust.
+    const auto rust = [&](const char* text) { return docstub_rust(text, &s) ? sig(s) + (s.unsafe ? " unsafe" : "") : std::string("no"); };
+    check("Rust", rust("#[inline]\npub(crate) async fn find<'a, F: Fn(&str) -> bool>(&'a self, mut key: &'a str, f: F, (x, y): (u8, u8)) -> Option<&'a str>\nwhere F: Send {"), "find(key,f,) returns");
+    check("Rust, a Result", rust("fn read(p: &Path, sep: char) -> io::Result<()> {"), "read(p,sep,) returns raises");
+    check("Rust, nothing returned", rust("pub const fn f() -> ! {") + rust("fn g(self: Box<Self>, _: u8);") + rust("fn h() -> () {}"), "f()g()h()");
+    check("Rust unsafe", rust("pub unsafe extern \"C\" fn poke(at: *mut u8) {"), "poke(at,) unsafe");
+    check("Rust, an array back", rust("fn f() -> [u8; 4] {"), "f() returns");
+    check("Rust no fn", rust("struct A { x: u8 }") + rust("let f = g(a);"), "nono");
+    rust("unsafe fn f(a: u8) -> Result<u8, E> {");
+    check("rustdoc", docstub_text("rust", s, ""),
+          "/// ${1:Summary.}\n///\n/// # Arguments\n///\n/// * `a` - ${2:}\n///\n/// # Errors\n///\n/// ${3:When it fails.}\n///\n/// # Safety\n///\n/// ${4:What the caller must see to.}$0");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("docstub: all passed\n");
     return failed ? 1 : 0;
