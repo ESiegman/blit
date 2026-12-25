@@ -49,7 +49,7 @@ struct ScriptApi::Area<FsLua> : ScriptApi {
         if (!is_str(L, 1)) return fail("blit.secret.get: a key is wanted");
         std::string key(str_at(L, 1)), value, why;
         if (!secret_key(L, &key)) return fail("blit.secret.get: that key is blit's own");
-        if (!::blit::secret_get(key, &value, &why)) {
+        if (!::blit::secret_get_soon(key, &value, &why)) {
             lua_pushnil(L);
             if (why.empty()) return 1;
             lua_pushstring(L, why.c_str());
@@ -204,7 +204,7 @@ const LuaDocs kSecretDocs{
     "Tokens and passwords, kept by the system: the login keychain on a Mac, the Secret Service (`secret-tool`) elsewhere. Each plugin has keys of its own, and a project's `.blit/init.lua` its folder's, so none reads another's or blit's. Keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused.",
     {
         {"get", "fun(key: string): string?, string?",
-         "A secret, or nil; nil and why when the keychain cannot be asked."},
+         "A secret, or nil; nil and why when the keychain cannot be asked, or has not answered in three seconds (it may be asking you first: try again then)."},
         {"set", "fun(key: string, value: string): boolean?, string?",
          "Keeps a secret, or gives nil and why."},
         {"delete", "fun(key: string): boolean?, string?",

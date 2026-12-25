@@ -69,6 +69,27 @@ int main() {
                       "-x\n"
                       "+y\n"),
           {{"x.txt", "dir/y.txt"}, {"p q.txt", "r s.txt"}, {"caf\xc3\xa9.txt", "caf\xc3\xa9.txt"}});
+    check("git: copies, one changed, one not (the file copied stays)",
+          patch_files("diff --git a/x.txt b/y.txt\n"
+                      "similarity index 100%\n"
+                      "copy from x.txt\n"
+                      "copy to y.txt\n"
+                      "diff --git a/x.txt b/z w.txt\n"
+                      "similarity index 80%\n"
+                      "copy from x.txt\n"
+                      "copy to z w.txt\n"
+                      "--- a/x.txt\n"
+                      "+++ b/z w.txt\t\n"
+                      "@@ -1 +1 @@\n"
+                      "-a\n"
+                      "+b\n"
+                      "diff --git a/x.txt b/x.txt\n"
+                      "--- a/x.txt\n"
+                      "+++ b/x.txt\n"
+                      "@@ -1 +1 @@\n"
+                      "-a\n"
+                      "+c\n"),
+          {{"", "y.txt"}, {"", "z w.txt"}, {"x.txt", "x.txt"}});
     check("diff -u: times after a tab, CRLF, two files",
           patch_files("--- orig/main.c\t2024-01-01 10:00:00.000000000 +0100\r\n"
                       "+++ new/main.c\t2024-01-02 10:00:00.000000000 +0100\r\n"

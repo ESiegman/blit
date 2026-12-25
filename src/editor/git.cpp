@@ -61,14 +61,11 @@ std::string_view after_fields(std::string_view s, int n) {
     return s.substr(at);
 }
 
-bool is_hex40(std::string_view s) {
-    if (s.size() < 41 || s[40] != ' ') return false;
-    for (size_t i = 0; i < 40; ++i)
-        if (!std::isxdigit(static_cast<unsigned char>(s[i]))) return false;
-    return true;
-}
-
 }  // namespace
+
+bool is_object_id(std::string_view s) {
+    return (s.size() == 40 || s.size() == 64) && std::ranges::all_of(s, [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; });
+}
 
 GitStatus parse_status(std::string_view z) {
     GitStatus st;
@@ -274,9 +271,10 @@ std::vector<GitGraphRow> graph_lanes(std::span<const GitCommit> log, u32 most_la
     std::vector<std::string> lanes;  // the commit each lane waits for ("": free)
     std::vector<u8> colour;          // each lane's colour, given when it starts
     u8 next = 0;
-    auto free_lane = [&]() -> size_t {
+    // (ending: the lanes that end at the row being made, not free until the next.)
+    auto free_lane = [&](std::span<const u8> ending) -> size_t {
         for (size_t i = 0; i < lanes.size(); ++i)
-            if (lanes[i].empty()) return i;
+            if (lanes[i].empty() && (i >= ending.size() || !ending[i])) return i;
         lanes.emplace_back();
         colour.push_back(0);
         return lanes.size() - 1;
@@ -285,7 +283,7 @@ std::vector<GitGraphRow> graph_lanes(std::span<const GitCommit> log, u32 most_la
         const std::vector<std::string> before = lanes;
         size_t col = std::ranges::find(lanes, c.full) - lanes.begin();
         if (col == lanes.size() || c.full.empty()) {  // a tip: nothing came down to it
-            col = free_lane();
+            col = free_lane({});
             colour[col] = next++;
         }
         // Lanes that waited for it too (branches that started here) end here.
@@ -300,7 +298,7 @@ std::vector<GitGraphRow> graph_lanes(std::span<const GitCommit> log, u32 most_la
             size_t j = std::ranges::find(lanes, c.parents[k]) - lanes.begin();
             bool fresh = false;
             if (j == lanes.size()) {
-                j = free_lane();
+                j = free_lane(ends);
                 lanes[j] = c.parents[k];
                 colour[j] = next++;
                 fresh = true;
@@ -365,8 +363,8 @@ bool parse_blame(std::string_view text, GitBlame* out) {
             out->lines.push_back(current);
             out->orig.push_back(orig);
             have = false;
-        } else if (!have && is_hex40(line)) {
-            const std::string hash(line.substr(0, 40));
+        } else if (!have && is_object_id(line.substr(0, line.find(' ')))) {
+            const std::string hash(line.substr(0, line.find(' ')));
             const auto [it, fresh] = seen.try_emplace(hash, static_cast<u32>(out->commits.size()));
             if (fresh) {
                 out->commits.emplace_back();
@@ -375,16 +373,16 @@ bool parse_blame(std::string_view text, GitBlame* out) {
             current = it->second;
             have = true;
             // ("HASH ORIG FINAL [COUNT]": the line's number in that commit's version)
-            orig = static_cast<u32>(std::strtoul(std::string(line.substr(std::min<size_t>(41, line.size()))).c_str(), nullptr, 10));
+            orig = static_cast<u32>(std::strtoul(std::string(line.substr(std::min(hash.size() + 1, line.size()))).c_str(), nullptr, 10));
         } else if (have) {
             GitBlame::Commit& c = out->commits[current];
             if (line.starts_with("author ")) c.author = line.substr(7);
             else if (line.starts_with("author-time ")) c.time = std::strtoll(std::string(line.substr(12)).c_str(), nullptr, 10);
             else if (line.starts_with("summary ")) c.summary = line.substr(8);
             else if (line.starts_with("filename ")) c.path = line.substr(9);
-            else if (line.starts_with("previous ") && line.size() > 50) {
-                c.previous = line.substr(9, 40);
-                c.previous_path = line.substr(50);
+            else if (const size_t sp = line.find(' ', 9); line.starts_with("previous ") && sp != std::string_view::npos && is_object_id(line.substr(9, sp - 9))) {
+                c.previous = line.substr(9, sp - 9);
+                c.previous_path = line.substr(sp + 1);
             }
         }
     }
@@ -408,19 +406,6 @@ std::string gh_failed(int code, const std::string& out, const std::string& err) 
     if (said.find("not a git repository") != std::string::npos) return "Not in a git repository: GitHub's runs, issues and pull requests are a repository's";
     if (said.find("gh auth login") != std::string::npos) return "gh is not signed in to GitHub: run gh auth login in a terminal";
     return "gh: " + first;
-}
-
-std::string github_repo(std::string_view url) {
-    size_t at = url.find("github.com");
-    if (at == std::string_view::npos) return {};
-    std::string_view rest = url.substr(at + 10);
-    if (rest.empty() || (rest[0] != '/' && rest[0] != ':')) return {};
-    rest.remove_prefix(1);
-    while (rest.ends_with('/')) rest.remove_suffix(1);
-    if (rest.ends_with(".git")) rest.remove_suffix(4);
-    const size_t slash = rest.find('/');
-    if (slash == std::string_view::npos || slash == 0 || slash + 1 >= rest.size() || rest.find('/', slash + 1) != std::string_view::npos) return {};
-    return std::string(rest);
 }
 
 // The web address of a remote: its host (with a port, for http(s)) and its
@@ -457,6 +442,18 @@ bool web_of(std::string_view url, std::string* host, std::string* path) {
 }
 
 }  // namespace
+
+std::string github_repo(std::string_view url) {
+    std::string host, path;
+    if (!web_of(url, &host, &path)) return {};
+    for (char& c : host) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    host = host.substr(0, host.find(':'));
+    // (ssh.github.com: ssh on the web's port, for a network that lets no other out.)
+    if (host != "github.com" && host != "www.github.com" && host != "ssh.github.com") return {};
+    const size_t slash = path.find('/');
+    if (slash == std::string::npos || slash == 0 || slash + 1 >= path.size() || path.find('/', slash + 1) != std::string::npos) return {};
+    return path;
+}
 
 std::string forge_of(std::string_view url) {
     std::string host, path;
@@ -1623,7 +1620,9 @@ bool runs_a_program(const std::string& key, std::string* none) {
     }
     if (section == "credential") return name == "helper";
     if (section == "gpg") return name == "program" || name == "defaultkeycommand";
-    if (section == "remote") return sub && (name == "uploadpack" || name == "receivepack");
+    // (remote.NAME.vcs: git-remote-VCS is run in place of git's own way there. With
+    // none git has no helper to run, and the fetch fails: nothing takes the setting back.)
+    if (section == "remote") return sub && (name == "uploadpack" || name == "receivepack" || name == "vcs");
     if (section == "submodule" && sub && name == "update") return *none = "checkout", true;
     if (section == "lfs") return sub && (name == "path" || name == "args");  // (lfs.customtransfer.<name>.path: git-lfs runs it)
     if (section == "interactive" && !sub && name == "difffilter") return true;
@@ -1804,7 +1803,11 @@ std::vector<std::string> git_words(const std::string& program, const std::string
 // to ask at a terminal that is not there, never start an editor or a pager,
 // and leave the index's lock alone when only looking (a refresh asked for
 // by hand refreshes the index, on the thread of actions: Git::refresh).
-std::vector<std::string> git_env() { return {"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_EDITOR=true", "GIT_PAGER=cat"}; }
+// What it says in its own English, whatever the person's language: a push
+// turned down, a merge with changes in its way are known by their words
+// (GitPanel::take_action). LANGUAGE alone: the locale still says how the
+// bytes of a name or a message are read.
+std::vector<std::string> git_env() { return {"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_EDITOR=true", "GIT_PAGER=cat", "LANGUAGE=C"}; }
 
 // A program run on another machine (root is "ssh://host/path"), by blit's
 // agent there, in that folder.
@@ -2151,7 +2154,30 @@ std::string path_in_repo(const std::string& root, std::string full) {
 
 bool merge_file_read(const std::string& path, std::string* text, std::string* why) {
     text->clear();
-    return !path.starts_with("/dev/") && fs_kind(path) != 0 ? fs_read_whole(path, text, why, 256u << 20, {}) : true;
+    if (is_remote(path)) {  // (not there by that machine's own word: one that does not answer is not taken so)
+        std::string there;
+        RemoteStat st;
+        if (const std::shared_ptr<Remote> r = remote_for(path, &there); r && r->stat(there, &st) && st.kind == 0) return true;
+    } else {
+        struct stat st;
+        if (path.starts_with("/dev/") || (::stat(path.c_str(), &st) != 0 && (errno == ENOENT || errno == ENOTDIR))) return true;
+    }
+    return fs_read_whole(path, text, why, 256u << 20, {});
+}
+
+u8 merge_as_text(std::string* file, std::initializer_list<std::string*> versions) {
+    constexpr size_t kHead = 64u << 10;  // (as much as a file opened is guessed by)
+    auto guess = [](const std::string& s) { return encoding_guess(std::string_view(s).substr(0, kHead), s.size() <= kHead); };
+    Encoding e = guess(*file);
+    if (e == Encoding::kUtf8 && std::ranges::none_of(*file, [](char c) { return static_cast<unsigned char>(c) >= 0x80; }))
+        for (const std::string* v : versions)
+            if (e == Encoding::kUtf8) e = guess(*v);
+    if (std::string text; e != Encoding::kUtf8) {
+        if (!encoding_decode(*file, e, &text)) return static_cast<u8>(Encoding::kUtf8);  // (not that after all: all as their bytes are)
+        *file = std::move(text);
+    }
+    for (std::string* v : versions) *v = encoding_text(*v, e);
+    return static_cast<u8>(e);
 }
 
 std::string git_pathspec(const std::string& path) {
@@ -3117,8 +3143,10 @@ struct Git::Worker {
                     if (let_go(L)) return false;
                     std::string file;
                     if (!merge_file_read(job.path, &file, &res.text)) break;
-                    res.base = std::make_shared<const std::string>(std::move(file));
+                    res.base = std::make_shared<const std::string>(file);
+                    const u8 encoding = merge_as_text(&file, {&yours, &theirs, &base});
                     res.merge = std::make_shared<GitMerge>(merge3(base, yours, theirs));
+                    res.merge->encoding = encoding;
                     res.ok = true;
                     break;
                 }
@@ -3127,24 +3155,29 @@ struct Git::Worker {
                 // done there is kept; and markers git has no conflict for are read alone.)
                 std::string file;
                 if (!merge_file_read(job.path, &file, &res.text)) break;
+                const auto disk = std::make_shared<const std::string>(file);  // (its bytes, which a save looks for)
                 if (!has_yours && !has_theirs) {
+                    const u8 encoding = merge_as_text(&file, {});
                     auto alone = std::make_shared<GitMerge>(read_conflicts(file));
                     if (!alone->open()) {
                         res.text = rel + " has no conflict";
                         break;
                     }
+                    alone->encoding = encoding;
                     res.merge = std::move(alone);
-                    res.base = std::make_shared<const std::string>(std::move(file));
+                    res.base = disk;
                     res.text = "markers";
                     res.ok = true;
                     break;
                 }
                 blob(L, 0, ":1:" + rel, &base, top);  // (none where both sides added it)
                 if (let_go(L)) return false;
+                const u8 encoding = merge_as_text(&file, {&yours, &theirs, &base});
                 res.merge = std::make_shared<GitMerge>(merge_with_file(base, yours, theirs, file));
+                res.merge->encoding = encoding;
                 if (merge_leaves_out(*res.merge, yours, theirs, file)) res.text = "afresh";
                 rebase_sides(L, top, *res.merge);
-                res.base = std::make_shared<const std::string>(std::move(file));
+                res.base = disk;
                 res.ok = true;
                 break;
             }
@@ -3400,6 +3433,21 @@ void Git::refresh(u32 how) {
     job.kind = (how & kRefreshAll) ? Worker::kIndex : kStatus;
     job.how = how;
     w_->push(std::move(job));
+#if !defined(_WIN32)
+    // (That thread waits for the action under way, a push or a commit's
+    // hooks, however long it takes: the status is read meanwhile too.)
+    bool acting = false;
+    if (how & kRefreshAll) {
+        std::lock_guard lock(w_->mu);
+        acting = w_->acts.working || w_->acts.jobs.size() > 1;
+    }
+    if (acting) {
+        Worker::Job now;
+        now.kind = kStatus;
+        now.how = how;
+        w_->push(std::move(now));
+    }
+#endif
 }
 
 void Git::run(std::vector<std::string> args, std::string label, std::string input) {
@@ -3623,7 +3671,8 @@ std::vector<GitRef> refs_of(std::string_view s) {
         else if (r.starts_with("bookmark: ")) r.remove_prefix(10);  // (jj.cpp says which are here and which a server's)
         else if (r.starts_with("remote: ")) r.remove_prefix(8), ref.remote = true;
         else if (r.ends_with("/HEAD")) continue;
-        else ref.remote = r.find('/') != std::string_view::npos && r != "HEAD";  // (a branch may have a / in its name: then it shows as the server's, quietly)
+        else if (r == "HEAD") ref.head = true;  // (no branch checked out)
+        else ref.remote = r.find('/') != std::string_view::npos;  // (a branch may have a / in its name: then it shows as the server's, quietly)
         ref.name = r;
         out.push_back(std::move(ref));
     }

@@ -174,6 +174,13 @@ void Jobs::run(Job* job, JobSpec spec, std::stop_token stop) {
         last.err = "no program to run";
         return finish();
     }
+    if (spec.late_env) {
+        for (std::string& more : spec.late_env(stop)) spec.env.push_back(std::move(more));
+        if (stop.stop_requested()) {  // (asked to end while that was waited for: not run)
+            last.code = 128 + SIGTERM;
+            return finish();
+        }
+    }
     // The environment: this process's, with the job's own on top.
     std::vector<std::string> env;
     for (char** e = environ; e && *e; ++e) {

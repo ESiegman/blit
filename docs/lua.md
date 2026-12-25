@@ -347,7 +347,7 @@ The quickfix list, which `]q` and `:cnext` go through.
 
 Tokens and passwords, kept by the system: the login keychain on a Mac, the Secret Service (`secret-tool`) elsewhere. Each plugin has keys of its own, and a project's `.blit/init.lua` its folder's, so none reads another's or blit's. Keys starting `ssh `, `askpass `, `plugin:` or `project:` are refused.
 
-- `blit.secret.get(key: string): string?, string?`: A secret, or nil; nil and why when the keychain cannot be asked.
+- `blit.secret.get(key: string): string?, string?`: A secret, or nil; nil and why when the keychain cannot be asked, or has not answered in three seconds (it may be asking you first: try again then).
 - `blit.secret.set(key: string, value: string): boolean?, string?`: Keeps a secret, or gives nil and why.
 - `blit.secret.delete(key: string): boolean?, string?`: Forgets a secret, or gives nil and why.
 

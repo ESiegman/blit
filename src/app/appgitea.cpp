@@ -38,7 +38,7 @@ constexpr const char* kNoCancel = "way to cancel a run from outside its pages: F
 
 class GiteaServer::Talk {
 public:
-    Talk(GiteaSite site, std::string agent, std::stop_token stop) : site_(std::move(site)), agent_(std::move(agent)), stop_(std::move(stop)), token_(server_token(site_.web)) {}
+    Talk(GiteaSite site, std::string agent, std::stop_token stop) : site_(std::move(site)), agent_(std::move(agent)), stop_(std::move(stop)), token_(server_token(site_.web, stop_)) {}
 
     // One request; its answer's body in *body, or why not. (needs: gitea_failed's.)
     ForgeFault go(std::string_view method, const std::string& what, const std::string& json, std::string* body, std::string_view needs = {}, const std::string& file = {}) {

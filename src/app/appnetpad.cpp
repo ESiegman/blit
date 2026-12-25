@@ -165,7 +165,7 @@ void NetPadFeature::secrets_then(u64 doc, const NetPlan& plan, std::function<voi
         for (const NetSecret& s : plan.secrets) {
             std::string value, why;
             if (closing.stop_requested()) return {};
-            if (secret_get(s.key(), &value, &why) && !value.empty()) {
+            if (secret_get(s.key(), &value, &why, closing) && !value.empty()) {
                 (*got)[s.name] = std::move(value);
                 continue;
             }

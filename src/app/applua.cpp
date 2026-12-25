@@ -260,7 +260,9 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
     JobSpec spec;
     // (gh's, glab's token, where the keychain keeps it: in its environment
     // alone, never its arguments; tokens.hpp.)
-    if (!argv.empty()) spec.env = token_env(argv[0]);
+    // (Asked for on the job's thread: the keychain may wait for the person.)
+    if (!argv.empty() && !tokens_named_in(argv[0]).empty())
+        spec.late_env = [program = argv[0]](std::stop_token stop) { return token_env(program, nullptr, &stop); };
     spec.argv = std::move(argv);
     spec.cwd = std::move(cwd);
     s.native_jobs[s.jobs->start(std::move(spec))] = carry_asked(std::move(done));

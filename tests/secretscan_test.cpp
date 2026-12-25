@@ -41,6 +41,14 @@ int main() {
     for (const SecretHit& h : hits) got += h.path + ":" + std::to_string(h.line) + " " + h.rule + " " + h.shown + "; ";
     check("found", got,
           "cfg.py:4 aws-access-key-id AKIA\xE2\x80\xA6; cfg.py:7 generic-secret q8Zr\xE2\x80\xA6; cfg.py:9 private-key ----\xE2\x80\xA6; b.c:10 github-token ghp_\xE2\x80\xA6; ");
+    // A name with a space (git ends it with a tab), one git quotes; an added
+    // line that begins "++ ", which is no file's header, and one after it.
+    const std::string key = "AKIAIOSFODNN7EXAMPLE";
+    got.clear();
+    for (const SecretHit& h : secret_scan_diff("diff --git a/my keys.py b/my keys.py\n--- a/my keys.py\t\n+++ b/my keys.py\t\n@@ -0,0 +1,3 @@\n+x\n+++ " + key + "\n+" + key +
+                                               "\ndiff --git \"a/caf\\303\\251.py\" \"b/caf\\303\\251.py\"\n--- \"a/caf\\303\\251.py\"\n+++ \"b/caf\\303\\251.py\"\n@@ -4 +5 @@\n--- a\n+" + key + "\n"))
+        got += h.path + ":" + std::to_string(h.line) + "; ";
+    check("paths with spaces and quotes; a line that begins ++", got, "my keys.py:2; my keys.py:3; caf\xC3\xA9.py:5; ");
     const auto g = secret_gitleaks(R"([{"File":"src/k.py","StartLine":3,"RuleID":"generic-api-key","Secret":"abcd1234efgh","Match":"key=abcd1234efgh"}])");
     check("gitleaks", g.size() == 1 ? g[0].path + ":" + std::to_string(g[0].line) + " " + g[0].rule + " " + g[0].shown : "none", "src/k.py:3 generic-api-key abcd\xE2\x80\xA6");
     check("gitleaks, nothing", std::to_string(secret_gitleaks("[]").size() + secret_gitleaks("").size()), "0");
