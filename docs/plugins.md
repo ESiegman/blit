@@ -1101,7 +1101,7 @@ while they loaded the time before. That holds for a
 command it waits for too: `blit.system` without a callback, and Lua's own
 `os.execute` and `io.popen`, which blit runs the same way (the command
 stopped at that limit, an error saying so; `io.popen`'s handle has the
-command's whole output, and one opened with `"w"` runs it when it is
+command's whole output and its close says how the command ended, and one opened with `"w"` runs it when it is
 closed, with what was written as its input). `io.read` reads nothing:
 blit's own input is not a script's. A script that took
 long enough to hold up typing (`blit.opt.diag.slow_ms`) is in "Show blit's own

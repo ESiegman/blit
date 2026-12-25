@@ -108,7 +108,7 @@ bool parse_keys(std::string_view s, std::string_view leader, std::vector<MapKey>
         const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + i, s.size() - i);
         MapKey k;
         k.ch = d.cp;
-        if (k.ch == '\n') k.kind = MapKey::kEnter, k.ch = 0;
+        if (k.ch == '\n' || k.ch == '\r') k.kind = MapKey::kEnter, k.ch = 0;
         else if (k.ch == '\t') k.kind = MapKey::kTab, k.ch = 0;
         else if (k.ch == 27) k.kind = MapKey::kEsc, k.ch = 0;
         out->push_back(k);

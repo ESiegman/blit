@@ -98,17 +98,25 @@ enum : int { kCloseEsc, kCloseMove, kCloseNever };
 enum : int { kInfo, kWarn, kError };
 
 // "file", "dir", or nothing (nullptr: not there, a link to nothing among them).
+// `why`: set when it could not be asked, and left as it is when there is nothing there.
 // (A path on another machine is asked of it, when it is connected; scripts run on the main thread, which does not wait for that.)
-inline const char* kind_of(const std::string& path) {
+inline const char* kind_of(const std::string& path, std::string* why = nullptr) {
     if (is_remote(path)) {
         std::string there;
         RemoteStat rs;
         const std::shared_ptr<Remote> r = remote_for(path, &there);
-        if (!r || !r->stat(there, &rs) || rs.kind == 0) return nullptr;
+        if (!r || !r->stat(there, &rs)) {
+            if (why) *why = remote_error(path);
+            return nullptr;
+        }
+        if (rs.kind == 0) return nullptr;
         return rs.kind == 2 ? "dir" : "file";
     }
     struct stat st;
-    if (::stat(path.c_str(), &st) != 0) return nullptr;
+    if (::stat(path.c_str(), &st) != 0) {
+        if (why && errno != ENOENT && errno != ENOTDIR) *why = errno_text(errno);
+        return nullptr;
+    }
     return S_ISDIR(st.st_mode) ? "dir" : "file";
 }
 
@@ -116,13 +124,20 @@ struct DirEntry {
     std::string name;
     bool dir = false;
 };
-inline std::vector<DirEntry> list_dir(const std::string& path) {
+// What is in a folder, by name; nothing, and `why`, when it cannot be read.
+inline std::vector<DirEntry> list_dir(const std::string& path, std::string* why = nullptr) {
     std::vector<DirEntry> out;
+    const auto by_name = [](const DirEntry& a, const DirEntry& b) { return a.name < b.name; };
     if (is_remote(path)) {
         std::string there;
         std::vector<RemoteEntry> list;
-        if (const std::shared_ptr<Remote> r = remote_for(path, &there); r && r->list(there, &list))
+        if (const std::shared_ptr<Remote> r = remote_for(path, &there); r && r->list(there, &list)) {
             for (RemoteEntry& e : list) out.push_back({std::move(e.name), e.dir});
+            std::sort(out.begin(), out.end(), by_name);
+        } else if (why) {
+            const char* kind = kind_of(path, why);
+            if (why->empty()) *why = !kind ? "there is no such folder" : std::string_view(kind) == "dir" ? "the folder could not be read" : "it is not a folder";
+        }
         return out;
     }
     if (DIR* d = ::opendir(path.c_str())) {
@@ -140,8 +155,10 @@ inline std::vector<DirEntry> list_dir(const std::string& path) {
             out.push_back({name, dir});
         }
         ::closedir(d);
+    } else if (why) {
+        *why = errno == ENOENT ? "there is no such folder" : errno == ENOTDIR ? "it is not a folder" : errno_text(errno);
     }
-    std::sort(out.begin(), out.end(), [](const DirEntry& a, const DirEntry& b) { return a.name < b.name; });
+    std::sort(out.begin(), out.end(), by_name);
     return out;
 }
 
@@ -151,7 +168,8 @@ inline std::string base_name(std::string_view path) {
 }
 
 // A pattern of an event's: globs, separated by commas; one without a slash
-// is matched against the file's name, one with a slash against its path.
+// is matched against the file's name, one with a slash against its path
+// (which a buffer with no file has none of).
 inline bool pattern_matches(std::string_view pattern, std::string_view text) {
     if (pattern.empty() || pattern == "*") return true;
     for (size_t at = 0; at <= pattern.size();) {
@@ -160,8 +178,9 @@ inline bool pattern_matches(std::string_view pattern, std::string_view text) {
         if (!one.empty()) {
             const bool whole = one.find('/') != std::string_view::npos;
             const std::string name = whole ? std::string(text) : base_name(text);
-            if (Finder::glob(one.starts_with("**/") || !whole || one.starts_with("/") ? one : std::string_view(), name) ||
-                (whole && Finder::glob(one, text)) || Finder::glob(std::string("**/") + std::string(one), text))
+            if (!(whole && text.empty()) &&
+                (Finder::glob(one.starts_with("**/") || !whole || one.starts_with("/") ? one : std::string_view(), name) ||
+                 (whole && Finder::glob(one, text)) || Finder::glob(std::string("**/") + std::string(one), text)))
                 return true;
         }
         at = comma + 1;
@@ -708,6 +727,19 @@ struct ScriptUi {
                 if (!d->empty() && src.size() > d->size() && src.starts_with(*d) && src[d->size()] == '/') return p.name;
         return {};
     }
+
+    // The project a chunk of Lua is from, by its name: the folder whose own
+    // .blit/init.lua it is, or a file that one loaded (project_files). "" none.
+    std::string project_of_source(std::string_view src) const {
+        constexpr std::string_view kOwn = "/.blit/init.lua";
+        if (!src.starts_with('@')) return {};
+        if (src.ends_with(kOwn)) return std::string(src.substr(1, src.size() - 1 - kOwn.size()));
+        const auto it = project_files.find(src.substr(1));
+        return it == project_files.end() ? std::string() : it->second;
+    }
+    // The files a project's .blit/init.lua loaded (dofile, loadfile, require),
+    // and those loaded in turn: each path as Lua was given it, and the project.
+    std::map<std::string, std::string, std::less<>> project_files;
 
     // ---------------------------------------------------- panels (blit.panel)
     //

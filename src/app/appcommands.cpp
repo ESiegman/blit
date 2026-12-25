@@ -595,19 +595,20 @@ std::string_view command_renamed(std::string_view title) {
 
 // A command by its name, as the command search lists it (else one whose
 // name starts so, any case): run as the search would. False if none is.
-bool App::command_run_named(std::string_view title) {
+bool App::command_run_named(std::string_view title, RunBy by) {
+    if (title.empty()) return false;  // (every name starts so)
     title = command_renamed(title);
     const std::vector<PaletteItem> items = palette_items();
     const std::string want = str_lower(title);
     for (int pass = 0; pass < 3; ++pass)
         for (const PaletteItem& it : items)
             if (pass == 0 ? it.title == title : pass == 1 ? str_lower(it.title) == want : str_lower(it.title).starts_with(want)) {
-                palette_run(it.id);
+                palette_run(it.id, by);
                 dirty_ = true;
                 return true;
             }
     // (One not offered here, by its whole name or a name it had: run all the same, to say why it cannot.)
-    if (command_by_title(title)) {
+    if (command_by_title(title, by)) {
         dirty_ = true;
         return true;
     }

@@ -2083,6 +2083,17 @@ def test_a_stalled_link(t):
     # The link not answering: what waits for it is not waited for by the window.
     there = There(t)
     r, w = there.r, there.work
+    t.write(w + "/b.txt", "b\n")
+    try:
+        got = run(there, "remotewait;lua:local n = {} for i, e in ipairs(blit.fs.list('%s')) do n[i] = e.name end local s = {table.unpack(n)} table.sort(s) print(#n > 1, table.concat(n, ' ') == table.concat(s, ' '));"
+                         "lua:print(blit.fs.list('%s/nope')) print(blit.fs.list('%s/b.txt')) print(blit.fs.exists('%s/nope')) print(blit.fs.read('%s/b.txt', 1), blit.fs.read('%s/nope'))" % ((r,) * 6), r + "/b.txt")
+        check(t, "a folder there a script lists: by name, and why not", got, "blit: true\ttrue ;; blit: nil\tcannot read ssh://box~/work/nope: there is no such folder ;; blit: nil\tcannot read ssh://box~/work/b.txt: it is not a folder ;; blit: nil ;; blit: b\tnil\tcannot read ssh://box~/work/nope: there is no such file")
+        got = run(there, ["remotewait", there.stall(), "lua:blit.opt.script.timeout_ms = 300;clock;lua:print(blit.fs.exists('%s/b.txt'));lua:print(blit.fs.list('%s'));lua:print(blit.fs.read('%s/b.txt'));lua:print(blit.fs.write('%s/c.txt', 'x'));within:5000" % ((r,) * 4), there.stall(False)], r + "/b.txt")
+        check(t, "a script's own call there: no longer than the script may run", got, "blit: nil\tno answer from box ;; blit: nil\tcannot read ssh://box~/work: no answer from box ;; blit: nil\tcannot read ssh://box~/work/b.txt: no answer from box ;; blit: nil\tcannot write ssh://box~/work/c.txt: no answer from the other machine in time (it may be done yet) ;; within 5000 ms")
+    finally:
+        there.end()
+    there = There(t)
+    r, w = there.r, there.work
     t.write(w + "/big.csv", "a,b\n" + "".join("%d,%d\n" % (i, i * 2) for i in range(1, 50_001)))
     turn = "command:Show the CSV or TSV file as a table, or as text"  # (its table once more, with its text here already: read there, as one over 64 MB)
     try:
