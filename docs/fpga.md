@@ -338,7 +338,7 @@ have; neither Vitis HLS nor Bambu itself has been run.)
 folder (on the project's machine, if it is on another) and keeps it
 running, so that what it has open (a checkpoint, a design) stays open
 between commands: Vivado (`vivado -mode tcl`, from the PATH or else the
-newest in `/tools/Xilinx` or `/opt/Xilinx`), yosys (`yosys -C`), Radiant
+newest in `/tools/Xilinx`, `/opt/Xilinx` or `~/Xilinx`), yosys (`yosys -C`), Radiant
 (`radiantc`) or `tclsh`. The list marks the tool whose session is
 running and the tools that are not installed; choosing another tool while
 Vivado's session runs (or any session is busy) asks first, since ending it

@@ -552,6 +552,12 @@ def test_trustzone(t):
     secure()
     got = " / ".join(t.once(script, p + "/Secure/s.c"))
     t.check("stale: the non-secure image's calls where the veneers were", "the import library it was linked against is older than the secure image" in got and "(stale)" in got, True)
+    # The non-secure image linked where the secure one's flash is, by its
+    # other address (0x08000000 is 0x0C000000 to the secure side).
+    t.write("tz/NonSecure/ns.ld", TZ_NS_LD.replace("0x08040000", "0x08000000"))
+    subprocess.run([cc] + flags + ["-T", "ns.ld", "ns.c", "../Secure/s_implib.o", "-o", "ns.elf"], cwd=p + "/NonSecure", check=True)
+    got = " / ".join(t.once(script, p + "/Secure/s.c"))
+    t.check("the same flash by its two addresses: they overlap", "| non-secure | code | 0x08000000 |" in got and "overlap" in got.lower(), True)
 
 
 def test_ulp_programs(t):

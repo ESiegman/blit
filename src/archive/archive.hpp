@@ -6,6 +6,7 @@
 // windows or other machines: an archive is its bytes.
 #include <functional>
 #include <set>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -84,7 +85,8 @@ std::string archive_folder_free(const std::string& folder);
 
 // That part written under `dir` (made where it is not), but what is in
 // `leave` (where each lands, as archive_part has it); a file already there is
-// written over. The files written count up in *n.
-bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why, const std::set<std::string>& leave = {});
+// written over. The files written count up in *n. Asked to stop, it ends
+// before the next file (false, *why "stopped").
+bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why, const std::set<std::string>& leave = {}, std::stop_token stop = {});
 
 }  // namespace blit

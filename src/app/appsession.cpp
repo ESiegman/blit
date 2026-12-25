@@ -578,6 +578,10 @@ bool App::project_open(const std::string& path) {
         return false;
     }
     const OpenScope why(*this, OpenBy::kSession, {}, "blit.opt.editor.restore = false");
+    // (One with no files, as a folder's is where every tab was closed: the
+    // last folder's go all the same.)
+    std::set<std::string> seen;
+    if (Session::prune(st.root, seen) == 0 && !was.empty() && !restoring_) session_leave(was, dir);
     session_apply(st);
     snap_restore(snap_dir(u.dir, dir), st.snaps);
     return true;

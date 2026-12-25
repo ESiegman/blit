@@ -1,4 +1,5 @@
 #include "hls.hpp"
+#include "amdtools.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
 
@@ -241,5 +242,20 @@ std::string hls_command(const HlsProject& p, HlsStep step) {
 }
 
 std::string hls_report_dir(const HlsProject& p) { return p.unified ? std::string("hls") : p.project + "/" + p.solution; }
+
+std::string hls_clangd() {
+    return "inc=$(/bin/sh -c " + shq(amd_newest({"Vitis", "Vitis_HLS"}, "include/ap_int.h")) +
+           "); inc=${inc%/ap_int.h}; "
+           "{ printf 'CompileFlags:\\n  Add: [-xc++, -std=c++14, -Isrc'; [ -n \"$inc\" ] && printf ', -I%s' \"$inc\"; printf ']\\n'; } > .clangd; "
+           "[ -n \"$inc\" ] || echo 'no Vitis include folder found (ap_int.h): add -I<Vitis>/include to .clangd' >&2";
+}
+
+std::string hls_path(const HlsProject& p) {
+    // (Run by the user's login shell: the folders looked through by sh, as
+    // zsh stops at a pattern that matches nothing, "no matches found".)
+    const std::string program = p.unified ? "vitis-run" : p.tool;
+    return "command -v " + program + " >/dev/null 2>&1 || { x=$(/bin/sh -c " + shq(amd_newest({"Vitis", "Vitis_HLS", "Vivado"}, "bin/" + program)) +
+           "); [ -z \"$x\" ] || { PATH=\"${x%/*}:$PATH\"; export PATH; }; }; ";
+}
 
 }  // namespace blit

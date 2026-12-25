@@ -29,19 +29,6 @@ bool hls_project(const std::string& root, HlsProject* p) {
     }, p);
 }
 
-// The tools' folders where AMD installs them, put on the PATH when it has
-// not got them: vitis-run, v++ and vitis_hls sit beside the Vivado blit
-// finds in /tools/Xilinx, but a shell over ssh has no settings64.sh
-// sourced, and "vitis-run is not installed" was said of a machine that had
-// it. (FOLDER/VERSION/Vitis/bin from 2025.1; FOLDER/Vitis/VERSION/bin and
-// Vitis_HLS before.) Run where the step runs, here or on another machine,
-// by the user's login shell: the folders looked through by sh, as zsh
-// stops at a pattern that matches nothing ("no matches found").
-constexpr const char* kXilinxPath =
-    "x=$(/bin/sh -c 'for d in /tools/Xilinx/*/Vitis/bin /tools/Xilinx/Vitis/*/bin /tools/Xilinx/Vitis_HLS/*/bin /opt/Xilinx/*/Vitis/bin /opt/Xilinx/Vitis/*/bin "
-    "/opt/Xilinx/Vitis_HLS/*/bin \"$HOME\"/Xilinx/*/Vitis/bin \"$HOME\"/Xilinx/Vitis/*/bin; do [ -d \"$d\" ] && x=\"$d\"; done; echo \"$x\"'); "
-    "if [ -n \"$x\" ] && ! command -v vitis-run >/dev/null 2>&1 && ! command -v vitis_hls >/dev/null 2>&1; then PATH=\"$x:$PATH\"; export PATH; fi; ";
-
 // The newest file under `dir` whose name ends with `end`.
 std::string newest(const std::string& dir, std::string_view end) {
     std::string best;
@@ -175,7 +162,7 @@ void HlsFeature::step(int which) {
             if (!any) return status_.notify("No Vitis HLS project here: an hls_config.cfg (v++ --mode hls), or a project's hls.app", 1);
             const char* title = step == HlsStep::kCsim ? "HLS: C simulation" : step == HlsStep::kSynth ? "HLS: synthesis" : "HLS: C/RTL co-simulation";
             const std::string dir = p.dir.empty() ? root : root + "/" + p.dir;
-            tasks_.run_command(dir, kXilinxPath + hls_command(p, step), title, [this, dir, p, step, title](int status) {
+            tasks_.run_command(dir, hls_path(p) + hls_command(p, step), title, [this, dir, p, step, title](int status) {
                 if (status != 0) return status_.notify(std::string(title) + " failed (exit " + std::to_string(status) + ")", 1);
                 if (step == HlsStep::kCsim) return status_.notify("C simulation passed", 0);
                 show_in(dir + "/" + hls_report_dir(p), false);
@@ -219,7 +206,7 @@ void HlsFeature::show_in(const std::string& in, bool find) {
 }
 
 // "Point clangd at Vitis HLS's headers": a .clangd for the project in its
-// folder (kHlsClangd), where it has none; one there already is not written
+// folder (hls_clangd), where it has none; one there already is not written
 // over, and what to add to it is said.
 void HlsFeature::clangd() {
     const std::string* rootp = workspace_.open_folder();
@@ -230,7 +217,7 @@ void HlsFeature::clangd() {
         const auto said = [this](std::string why) { return [this, why] { reading_ = false, status_.notify(why, 1); }; };
         if (fs_kind(root + "/.clangd") != 0) return said("The project has a .clangd already: add -I<Vitis>/include (where ap_int.h is) to its CompileFlags' Add");
         std::string out;
-        fs_run(root, kHlsClangd, &out, 20000);
+        fs_run(root, hls_clangd(), &out, 20000);
         if (fs_kind(root + "/.clangd") == 0) return said("No .clangd written" + (out.empty() ? std::string() : ": " + out.substr(0, out.find('\n'))));
         if (out.find("no Vitis include") != std::string::npos) return said("Wrote .clangd, but found no Vitis include folder (ap_int.h): add -I<Vitis>/include to it");
         return [this] {

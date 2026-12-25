@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 
+#include "amdtools.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "remote.hpp"
@@ -243,8 +244,8 @@ constexpr std::pair<std::string_view, std::string_view> kCfgmem[] = {
 
 // Where AMD installs Vivado when it is not on the PATH: FOLDER/VERSION/
 // Vivado/bin/vivado (2025.1 on, as on the lab box), FOLDER/Vivado/VERSION/
-// bin/vivado (before). BLIT_VIVADO_HOMES, a list split by ':', for the tests.
-constexpr std::string_view kVivadoHomes[] = {"/tools/Xilinx", "/opt/Xilinx"};
+// bin/vivado (before), under amdtools.hpp's folders. BLIT_VIVADO_HOMES, a
+// list split by ':', for the tests.
 
 // The tool a probe's kind is flashed with, when the board says none.
 constexpr std::pair<std::string_view, std::string_view> kKindTool[] = {
@@ -1032,26 +1033,20 @@ std::string vivado_installed(const std::string& there) {
             l = colon == std::string_view::npos ? std::string_view{} : l.substr(colon + 1);
         }
     } else {
-        for (const std::string_view h : kVivadoHomes) homes.emplace_back(h);
+        for (const std::string_view h : amd_folders()) homes.emplace_back(h);
+        if (const char* own = std::getenv("HOME"); there.empty() && own && *own) homes.push_back(std::string(own) + "/Xilinx");  // (another machine's: not known here)
     }
-    // (A version's name: "2026.2", compared as numbers.)
-    auto version = [](const std::string& n) {
-        char* end = nullptr;
-        const double v = std::strtod(n.c_str(), &end);
-        return !n.empty() && std::isdigit(static_cast<unsigned char>(n[0])) && end && *end == '\0' ? v : -1.0;
-    };
-    std::string best;
-    double best_v = -1;
-    auto consider = [&](const std::string& path, double v) {
-        if (v > best_v && fs_kind(there + path) == 1) best = path, best_v = v;
+    std::string best, best_v;
+    auto consider = [&](const std::string& path, const std::string& v) {
+        if (amd_version_compare(v, best_v) > 0 && fs_kind(there + path) == 1) best = path, best_v = v;
     };
     for (const std::string& h : homes) {
         for (const FsEntry& e : fs_list(there + h)) {
             if (!e.dir) continue;
-            if (const double v = version(e.name); v >= 0) consider(h + "/" + e.name + "/Vivado/bin/vivado", v);
+            if (amd_version(e.name)) consider(h + "/" + e.name + "/Vivado/bin/vivado", e.name);
             if (e.name == "Vivado")
                 for (const FsEntry& w : fs_list(there + h + "/Vivado"))
-                    if (const double v = version(w.name); w.dir && v >= 0) consider(h + "/Vivado/" + w.name + "/bin/vivado", v);
+                    if (w.dir && amd_version(w.name)) consider(h + "/Vivado/" + w.name + "/bin/vivado", w.name);
         }
     }
     return best;

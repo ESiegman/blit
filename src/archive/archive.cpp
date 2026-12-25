@@ -454,11 +454,12 @@ bool archive_fits(const Archive& a, std::string_view under, std::string* why) {
     return true;
 }
 
-bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why, const std::set<std::string>& leave) {
+bool archive_extract(const Archive& a, std::string_view under, const std::string& dir, u32* n, std::string* why, const std::set<std::string>& leave, std::stop_token stop) {
     std::string err;
     if (!archive_fits(a, under, why)) return false;
     if (!fs_mkdirs(dir, &err)) return *why = err, false;
     for (const auto& [e, rel] : archive_part(a, under)) {
+        if (stop.stop_requested()) return *why = "stopped", false;
         const std::string to = dir + "/" + rel;
         if (leave.contains(rel)) continue;
         if (through_link(dir, rel)) return *why = to + " is through a link, which could lead out of " + dir + ": nothing written there", false;

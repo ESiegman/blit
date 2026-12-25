@@ -76,6 +76,7 @@
 #include "cxxtext.hpp"
 #include "debugger.hpp"
 #include "elf.hpp"
+#include "flash.hpp"
 #include "engine.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
@@ -639,7 +640,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         t.facts.push_back({"sources", std::to_string(sources) + " HDL files"});
         made(root, {".bit"}, t);
         // (Vivado builds and programs; openFPGALoader programs a bitstream made elsewhere.)
-        const bool vivado = program_here("vivado", {"/tools/Xilinx/Vivado/*/bin", "/opt/Xilinx/Vivado/*/bin", "~/Xilinx/Vivado/*/bin"}) || !vivado_installed("").empty();
+        const bool vivado = program_here("vivado") || !vivado_installed("").empty();
         const bool loader = program_here("openFPGALoader");
         t.tool = vivado || loader;
         t.facts.push_back({"tools", vivado ? std::string("Vivado") + (loader ? " \xC2\xB7 openFPGALoader" : "") : loader ? "openFPGALoader \xC2\xB7 no Vivado here" : "none here"});
