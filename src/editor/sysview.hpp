@@ -16,6 +16,7 @@
 //
 // Nothing here knows of the app, so a test (and blit's agent) can carry it.
 #include <map>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -71,7 +72,7 @@ private:
 // times it was ready), one for the interrupts (by name, from the system
 // description's "I#15=SysTick"), one for the idle time, one for the marks,
 // and a CPU load counter (the share of each millisecond not idle).
-bool read_sysview_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why);
+bool read_sysview_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop = {});
 // Whether a file's first bytes look like one (".SVDat"'s header, or a sync).
 bool looks_like_sysview(std::string_view head, std::string_view path);
 

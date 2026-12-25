@@ -144,7 +144,7 @@ std::string gpu_status_word(const std::vector<GpuStat>& gpus) {
     for (const GpuStat& g : gpus) {
         if (g.busy < 0) continue;  // (an APU beside the card, saying nothing of itself)
         busy = std::max(busy, g.busy);
-        if (g.vram_total > 0) used += std::max(0.0, g.vram_used), total += g.vram_total;
+        if (g.vram_total > 0 && g.vram_used >= 0) used += g.vram_used, total += g.vram_total;
     }
     if (busy < 0) return {};
     std::string out = "GPU " + std::to_string(static_cast<int>(std::lround(busy / 5.0) * 5)) + "%";

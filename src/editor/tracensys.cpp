@@ -705,8 +705,7 @@ bool read_nsys_trace(const std::vector<std::pair<std::string, SqlDb*>>& files, s
         gpu_traffic_tracks(&run.traffic, about->links_of, out);
         about->traffic = std::make_shared<GpuTraffic>(std::move(run.traffic));
     }
-    out->finish();
-    if (stop.stop_requested()) return false;
+    if (!out->finish(stop)) return *why = "Stopped", false;
     if (out->spans().empty() && !about->markers) return *why = "no calls, kernels, copies or ranges in it" + (about->broken.empty() ? std::string() : " (" + about->broken + ")"), false;
     return true;
 }

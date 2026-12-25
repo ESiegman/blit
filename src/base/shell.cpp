@@ -59,6 +59,7 @@ std::vector<std::string> command_words(std::string_view cmd) {
     if (have) out.push_back(std::move(w));
     return out;
 }
+
 // (The words go to the other kind in a variable, as each quotes in its own
 // way. csh and tcsh take -l only alone; their .cshrc is read without it.
 // " -lc " is what the agent for Windows looks for: its sh is no login one.)
@@ -69,5 +70,15 @@ const std::string_view kLoginSh =
     "csh|tcsh) f=-c ;; *) f=-lc ;; esac; "
     "BLIT_SH=\"$1\"; export BLIT_SH; "
     "exec \"$s\" \"$f\" \"exec /bin/sh -c 'c=\\\"\\$BLIT_SH\\\"; unset BLIT_SH; eval \\\"\\$c\\\"'\"";
+
+std::string sh_run_folder(std::string_view line, const std::string& project) {
+    for (const std::string& word : command_words(line)) {
+        const size_t slash = word.rfind('/'), eq = word.find('=');
+        if (eq != std::string::npos && eq > 0 && word.find('/') > eq) continue;  // (NAME=value, before the program)
+        if (word.starts_with('/')) return slash ? word.substr(0, slash) : "/";
+        break;
+    }
+    return project;
+}
 
 }  // namespace blit

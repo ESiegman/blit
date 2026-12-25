@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <deque>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -84,7 +85,8 @@ public:
     void instant(u32 track, u64 t, std::string_view name);
     void counter(u32 track, u64 t, double value);
     // Times made to start from the earliest, spans sorted and laid into rows.
-    void finish();
+    // (False: asked to stop, and not to be read from.)
+    bool finish(std::stop_token stop = {});
 
     // --- Asking.
     const std::vector<TraceTrack>& tracks() const { return tracks_; }

@@ -310,6 +310,10 @@ struct ProfileRequest {
     // with the kernels traced beside them), here or ssh://host/...:
     // profread.hpp's read_profile_file, which this library does not have.
     bool (*reader)(const std::string& path, std::stop_token stop, Profile* out, std::string* why) = nullptr;
+    // What is to be said first of a profile of this program ("": nothing):
+    // asked on the recording's thread, once it is read (it may read all of
+    // the program).
+    std::string (*check)(const std::string& program) = nullptr;
     std::string keep;  // where the GPU's results, or VizTracer's trace, are kept, on the program's machine (no ssh://); empty: the working directory's .blit/profiles/gpu (or /trace)
     // A Python program (a .py file, or "-m module"): the words, for a shell,
     // that run its Python (the project's). Its time is recorded by Tachyon
@@ -368,6 +372,12 @@ private:
 // its System Call Trace's).
 bool is_recording(std::string_view path, std::string_view head);
 bool read_recording(const std::string& path, std::stop_token stop, Profile* out, std::string* why);
+
+// How a recorded program crashed, in a sentence ("": it did not, as far as
+// can be told): by the status it ended with (a shell's: 128 and the signal;
+// -1: not known, as for Instruments, whose own the status is) and by what
+// it printed, which alone is no crash: a program may print of others'.
+std::string crash_said(std::string_view out, int status);
 
 // `perf stat -j`'s lines (a JSON object each: an event's count, its unit,
 // the share of the run it was counted for, and perf's metric of it) as a

@@ -18,12 +18,15 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <stop_token>
 #include <string>
 #include <vector>
 
+#include "json.hpp"
 #include "nsysexport.hpp"
 #include "ranklinks.hpp"
 #include "sql.hpp"
+#include "systrace.hpp"
 #include "tracereaders.hpp"
 
 using namespace blit;
@@ -533,6 +536,43 @@ void rocpd_cut(const std::string& dir) {
 
 }  // namespace
 
+// Each reader asked to stop as it reads: it does, and says so, whatever it
+// had read by then (a trace of gigabytes, closed before it had opened).
+void stopped() {
+    std::stop_source asked;
+    asked.request_stop();
+    const std::stop_token stop = asked.get_token();
+    constexpr int kMany = 5000;
+    std::string chrome = "[{\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":0,\"dur\":1,\"name\":\"a\"}", csv = "\"Domain\",\"Function\",\"Process_Id\",\"Thread_Id\",\"Correlation_Id\",\"Start_Timestamp\",\"End_Timestamp\"\n";
+    std::string calls, usage, packets;
+    for (int i = 1; i < kMany; ++i) {
+        chrome += ",{\"ph\":\"X\",\"pid\":1,\"tid\":1,\"ts\":" + std::to_string(i) + ",\"dur\":1,\"name\":\"a\"}";
+        csv += "\"HIP_RUNTIME_API\",\"hipInit\",1,1," + std::to_string(i) + "," + std::to_string(i * 10) + "," + std::to_string(i * 10 + 5) + "\n";
+        calls += "2901  " + std::to_string(1797877327 + i) + ".385125 close(3) = 0 <0.000097>\n";
+        usage += "10:10:10.123456  close  F=3   0.000005   prog.1234\n";
+        // (TrackEvent, an instant named "a": { timestamp 1; track_event { type 3, name "a" } })
+        packets += std::string("\x0a\x0a\x40\x01\x5a\x06\x48\x03\xba\x01\x01\x61", 12);
+    }
+    chrome += "]";
+    const auto said = [&](const char* what, auto read) {
+        for (const bool stops : {false, true}) {
+            TraceIndex x;
+            TraceAbout about;
+            std::string why;
+            const bool ok = read(&x, &about, &why, stops ? stop : std::stop_token{});
+            check(std::string(what) + (stops ? ", asked to stop" : ", left to it"), ok ? "read" : why, stops ? "Stopped" : "read");
+        }
+    };
+    said("Chrome's JSON", [&](TraceIndex* x, TraceAbout* about, std::string* why, std::stop_token s) { return read_chrome_trace(std::string_view(chrome), x, about, why, s); });
+    said("rocprofv3's CSV", [&](TraceIndex* x, TraceAbout* about, std::string* why, std::stop_token s) { return read_rocprof_csv({{"/r/11/11_hip_api_trace.csv", csv}}, x, about, why, s); });
+    said("Perfetto's", [&](TraceIndex* x, TraceAbout* about, std::string* why, std::stop_token s) { return read_perfetto_trace(packets, x, about, why, s); });
+    said("strace's", [&](TraceIndex* x, TraceAbout* about, std::string* why, std::stop_token s) { return read_strace(calls, {}, x, about, why, s); });
+    said("fs_usage's", [&](TraceIndex* x, TraceAbout* about, std::string* why, std::stop_token s) { return read_fs_usage(usage, {}, x, about, why, s); });
+    json::Doc doc;
+    check("JSON alone", !doc.parse(chrome, stop));
+    check("JSON alone, left to it", doc.parse(chrome));
+}
+
 int main(int argc, char** argv) {
     const std::string what = argc > 1 ? argv[1] : "";
     if (what == "show" && argc == 3) return show(argv[2]);
@@ -550,6 +590,7 @@ int main(int argc, char** argv) {
     otf2_ranks(false);
     otf2_ranks(true);
     otf2_not_whole();
+    stopped();
     const char* tmp = std::getenv("TMPDIR");
     const std::string dir = std::string(tmp ? tmp : "/tmp") + "/ranktrace-" + std::to_string(::getpid());
     std::filesystem::create_directories(dir);

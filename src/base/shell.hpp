@@ -20,6 +20,10 @@ std::string sh_quote_inside(std::string_view s);
 std::string sh_word(std::string_view s, std::string_view also_plain = {});
 // Words, each as sh_word gives it, separated by spaces.
 std::string sh_join(std::span<const std::string> words, std::string_view also_plain = {});
+// The folder a command line typed for sh is run in, in a project: its
+// program's own, when that is named by its full path; else the project's,
+// from which a program named by a path ("build/app") is found.
+std::string sh_run_folder(std::string_view line, const std::string& project);
 // A command line's words, as sh would split it (quotes, backslashes; nothing
 // expanded): what sh_join wrote, read back.
 std::vector<std::string> command_words(std::string_view cmd);

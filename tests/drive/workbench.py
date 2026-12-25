@@ -238,6 +238,18 @@ def test_who_holds(t):
     t.check("neither a port nor a device: said", [l for l in got if "Not a port" in l], ["blit: Not a port (:3333, udp:5353) nor a device's path (/dev/ttyACM0): openocd"])
 
 
+def test_who_holds_asked_twice(t):
+    # One asked while the one before is still being looked for: its answer
+    # is what is shown, whichever comes last.
+    t.init(INIT)
+    env = holders_env(t)
+    t.write("bin/lsof", LSOF.replace('*"-i :3333"*) ', '*"-i :3333"*) while [ ! -f "$STATE/go" ]; do sleep 0.05; done; '), mode=0o755)
+    ask = "command:Who holds a port or device…;text:%s;key:Return;"
+    got = [l for l in t.once(ask % ":3333" + ask % "/dev/ttyFAKE0" + "wait:300;lua:os.execute('touch " + t.path("state/go") + "');holdwait;wait:1200;frame;machinedump:holders", t.write("x.txt", "x\n"), env=env)
+           if l.startswith("Who holds")]
+    t.check("the device's holders under the device's name", got[-1:], ["Who holds /dev/ttyFAKE0 · lsof · K ends one, R restarts it, H asks of another | PID USER FD COMMAND HOLDS | 77 eren 3u picocom /dev/ttyFAKE0"])
+
+
 def test_who_holds_restart(t):
     t.init(INIT)
     env = holders_env(t)

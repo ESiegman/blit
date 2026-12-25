@@ -23,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -224,6 +225,6 @@ ItList it_list(const ItRecording& r, const ItTrace& t, const ItSteps& s, const s
 
 // A recording's file as a trace for the Trace tab: its program read, the
 // buffer decoded.
-bool read_itrace(std::string_view file, TraceIndex* out, TraceAbout* about, std::string* why);
+bool read_itrace(std::string_view file, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop = {});
 
 }  // namespace blit

@@ -117,6 +117,7 @@ void ProfileFeature::trace_cursor_to(u64 tab, double ns) {
 // (gpumemory.hpp).
 void ProfileFeature::trace_memory() {
     const PerfAccess::TraceSeen t = trace_seen(0);
+    if (!t.tab && trace_loading()) return status_.notify("The trace is still being read", 1);
     if (!t.tab) return status_.notify("No trace open that says what a GPU's memory was used for: open rocprofv3's (--memory-allocation-trace), Nsight Systems' (--cuda-memory-usage=true) or PyTorch's (profile_memory=True)", 1);
     if (t.use->events.empty()) return status_.notify("This trace has no memory allocations: rocprofv3 --memory-allocation-trace, nsys profile --cuda-memory-usage=true and PyTorch's profile_memory=True record them", 1);
     tasks_.job([this, t](std::stop_token) -> std::function<void()> {
@@ -130,6 +131,7 @@ void ProfileFeature::trace_memory() {
 // trace, or all of them as a page (gpucopies.hpp).
 void ProfileFeature::trace_copies() {
     const PerfAccess::TraceSeen t = trace_seen(0);
+    if (!t.tab && trace_loading()) return status_.notify("The trace is still being read", 1);
     if (!t.tab) return status_.notify("No trace open that has copies between a GPU and the host", 1);
     if (t.use->copies.empty()) return status_.notify("This trace has no copies between a GPU and the host: rocprofv3 --memory-copy-trace, nsys profile --trace=cuda and PyTorch's profiler record them", 1);
     tasks_.job([this, t](std::stop_token) -> std::function<void()> {
@@ -163,6 +165,7 @@ void ProfileFeature::trace_waits() {
         layout_.each_tab([&](Doc& d, bool) {
             if (d.trace && !d.trace->v.about.waits.empty()) t = d.trace.get();
         });
+    if (t ? t->loading : trace_loading()) return status_.notify("The trace is still being read", 1);
     if (!t || t->v.about.waits.empty()) return status_.notify("No AMD GPU profile is open: open an .rgp file, or a RenderDoc capture that has one", 1);
     panels_.open_page("GPU waits: " + leaf(t->v.path), t->v.about.waits);
 }
@@ -175,6 +178,7 @@ void ProfileFeature::trace_traffic() {
         layout_.each_tab([&](Doc& d, bool) {
             if (d.trace && d.trace->v.about.traffic) on = &d;
         });
+    if (!on && trace_loading()) return status_.notify("The trace is still being read", 1);
     if (!on) return status_.notify("No trace open: open one of a program on several GPUs (Nsight Systems, rocprofv3, rocprof-sys)", 1);
     const TraceView& v = on->trace->v;
     if (!v.ix) return status_.notify(on->trace->loading ? "The trace is still being read" : "Cannot read " + leaf(v.path) + ": " + on->trace->why, 1);
