@@ -247,8 +247,7 @@ void BramFeature::read_code(View& v) {
     std::string root = workspace_.build_root(), elf;
     if (!v.kind_chosen && !root.empty() && build_.built_for(root))
         if (const BuildTask* c = build_.board_config(); c && !program_of(*c).empty()) {
-            elf = !c->board.elf.empty() ? c->board.elf : program_of(*c);
-            if (!elf.starts_with('/') && !is_remote(elf)) elf = root + "/" + elf;
+            elf = c->board.elf.empty() ? path_in(root, program_of(*c)) : c->elf(root);
             if (!v.base && !c->board.memory.base.empty())
                 if (CalcValue n; calc_eval(c->board.memory.base, &n, &v.why) && !n.is_float) v.base = static_cast<u64>(n.i);
         }

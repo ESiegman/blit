@@ -224,10 +224,17 @@ int fs_kind(const std::string& path) {
 
 namespace {
 
-// files_under on another machine: one `find` there, in place of a question a
-// folder (false: it could not be run). The folders are followed as the walk
-// here follows them, links too. `regex`: only files with a line it matches.
-bool files_there(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most, const std::string& regex, std::vector<std::string>* out) {
+// Hidden folders that no build writes its program into: a repository's, a
+// tool's own cache or installation, Vivado's work in progress, blit's.
+// (Every other one is looked in by built_under: PlatformIO's .pio, .build.)
+constexpr std::string_view kNotBuilt[] = {".git",    ".hg",     ".svn",    ".jj",     ".blit",       ".cache", ".ccache", ".venv",       ".tox",
+                                          ".direnv", ".cargo", ".conan", ".conan2", ".platformio", ".gradle", ".embuild", ".espressif", ".Xil", "node_modules"};
+
+// files_under and built_under on another machine: one `find` there, in place
+// of a question a folder (false: it could not be run). The folders are
+// followed as the walk here follows them, links too. `built`: built_under's
+// folders, the newest file first. `regex`: only files with a line it matches.
+bool files_there(const std::string& dir, std::span<const std::string_view> ends, int depth, size_t most, bool built, const std::string& regex, std::vector<std::string>* out) {
     std::string there, names;
     const std::shared_ptr<Remote> r = remote_for(dir, &there);
     if (!r) return false;
@@ -239,9 +246,14 @@ bool files_there(const std::string& dir, std::initializer_list<std::string_view>
         }
         names += (names.empty() ? "" : " -o ") + std::string("-name ") + sh_quote(pattern);
     }
+    std::string left_out = "-name '.?*' -o -name node_modules";
+    if (built) {
+        left_out.clear();
+        for (const std::string_view n : kNotBuilt) left_out += (left_out.empty() ? "-name " : " -o -name ") + std::string(n);
+    }
     // (The last line says that it got to its end: find's own answer is 1 for any folder it may not read.)
     constexpr std::string_view kEnd = "/@@end";
-    const std::string find = "find -L . -maxdepth " + std::to_string(depth + 1) + " \\( -name '.?*' -o -name node_modules \\) -prune -o ! -type d \\( " + names + " \\) " + (regex.empty() ? std::string("-print") : "-exec grep -lE -e " + sh_quote(regex) + " {} +") + " 2>/dev/null; echo " + std::string(kEnd);
+    const std::string find = "find -L . -maxdepth " + std::to_string(depth + 1) + " \\( " + left_out + " \\) -prune -o ! -type d \\( " + names + " \\) " + (built ? std::string("-exec ls -dtL {} +") : regex.empty() ? std::string("-print") : "-exec grep -lE -e " + sh_quote(regex) + " {} +") + " 2>/dev/null; echo " + std::string(kEnd);
     RemoteProc p;
     p.errors = false;
     std::string err, said;
@@ -262,7 +274,7 @@ bool files_there(const std::string& dir, std::initializer_list<std::string_view>
         at = end + 1;
     }
     // (By folder and then by name, as the walk has them: a '/' before any letter.)
-    std::ranges::sort(found, [](const std::string& a, const std::string& b) {
+    if (!built) std::ranges::sort(found, [](const std::string& a, const std::string& b) {
         return std::ranges::lexicographical_compare(a, b, {}, [](char c) { return c == '/' ? 0 : static_cast<unsigned char>(c); }, [](char c) { return c == '/' ? 0 : static_cast<unsigned char>(c); });
     });
     if (found.size() > most) found.resize(most);
@@ -274,7 +286,7 @@ bool files_there(const std::string& dir, std::initializer_list<std::string_view>
 
 std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most) {
     std::vector<std::string> out;
-    if (is_remote(dir) && files_there(dir, ends, depth, most, {}, &out)) return out;
+    if (is_remote(dir) && files_there(dir, {ends.begin(), ends.size()}, depth, most, false, {}, &out)) return out;
     auto walk = [&](auto& self, const std::string& at, int left) -> void {
         for (const FsEntry& e : fs_list(at)) {
             if (out.size() >= most) return;
@@ -295,9 +307,39 @@ std::vector<std::string> files_under(const std::string& dir, std::initializer_li
     return out;
 }
 
+std::vector<std::string> built_under(const std::string& dir, const std::vector<std::string>& ends, int depth, size_t most) {
+    std::vector<std::string> out;
+    if (dir.empty()) return out;
+    if (is_remote(dir)) {
+        const std::vector<std::string_view> names(ends.begin(), ends.end());
+        (void)files_there(dir, names, depth, most, true, {}, &out);
+        return out;
+    }
+    std::vector<std::pair<i64, std::string>> all;
+    size_t seen = 0;
+    auto walk = [&](auto& self, const std::string& at, int left) -> void {
+        for (const FsEntry& e : fs_list(at)) {
+            if (++seen > 200'000) return;
+            if (std::ranges::find(kNotBuilt, e.name) != std::end(kNotBuilt)) continue;
+            std::string p = at + "/" + e.name;
+            if (e.dir) {
+                if (left > 0) self(self, p, left - 1);
+            } else if (std::ranges::any_of(ends, [&](const std::string& end) { return e.name.ends_with(end); })) {
+                const i64 when = file_stamp(p);
+                all.emplace_back(when, std::move(p));
+            }
+        }
+    };
+    walk(walk, dir, depth);
+    std::ranges::stable_sort(all, std::ranges::greater{}, &std::pair<i64, std::string>::first);
+    if (all.size() > most) all.resize(most);
+    for (auto& [when, p] : all) out.push_back(std::move(p));
+    return out;
+}
+
 std::vector<std::string> files_under_with(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most, const std::string& regex) {
     std::vector<std::string> out;
-    if (is_remote(dir) && files_there(dir, ends, depth, most, regex, &out)) return out;
+    if (is_remote(dir) && files_there(dir, {ends.begin(), ends.size()}, depth, most, false, regex, &out)) return out;
     return files_under(dir, ends, depth, most);
 }
 

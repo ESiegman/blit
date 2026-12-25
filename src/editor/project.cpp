@@ -7,6 +7,7 @@
 #include <functional>
 #include <string_view>
 
+#include "cpptests.hpp"
 #include "shell.hpp"
 #include "hls.hpp"
 #include "strutil.hpp"
@@ -123,6 +124,33 @@ std::string joined(const std::vector<std::string>& list, const std::string& sep)
 std::string clang_format(const std::string& style) {
     if (style.empty() || style == "None") return {};
     return "BasedOnStyle: " + style + "\nColumnLimit: 120\n";
+}
+
+// Text with @KEY@ put in for each of its keys.
+std::string filled(std::string text, std::initializer_list<std::pair<std::string_view, std::string>> keys) {
+    for (const auto& [key, value] : keys) {
+        const std::string mark = "@" + std::string(key) + "@";
+        for (size_t at = text.find(mark); at != std::string::npos; at = text.find(mark, at + value.size())) text.replace(at, mark.size(), value);
+    }
+    return text;
+}
+
+// clang-tidy's checks for C, and for C++.
+constexpr const char* kTidyC =
+    "Checks: >\n  -*,\n  bugprone-*,\n  cert-*,\n  clang-analyzer-*,\n  misc-*,\n  -misc-include-cleaner,\n  performance-*,\n  portability-*\n";
+constexpr const char* kTidyCpp =
+    "Checks: >\n  -*,\n  bugprone-*,\n  clang-analyzer-*,\n  cppcoreguidelines-*,\n  -cppcoreguidelines-avoid-magic-numbers,\n"
+    "  misc-*,\n  -misc-include-cleaner,\n  modernize-*,\n  -modernize-use-trailing-return-type,\n  performance-*,\n  readability-*,\n"
+    "  -readability-magic-numbers,\n  -readability-identifier-length\n";
+
+// The files that go with any project's sources, each where its field is on:
+// clangd's (the folder `database` has compile_commands.json; "" none),
+// clang-format's, clang-tidy's (`tidy`: its checks) and what git leaves out.
+void around_sources(ProjectPlan& p, const Get& v, const std::string& database, const std::string& ignored, const char* tidy = kTidyC) {
+    if (v.on("clangd") && !database.empty()) p.files.push_back({".clangd", "CompileFlags:\n  CompilationDatabase: " + database + "\n"});
+    if (const std::string f = clang_format(v["format"]); !f.empty()) p.files.push_back({".clang-format", f});
+    if (v.on("tidy")) p.files.push_back({".clang-tidy", tidy});
+    if (v.on("git")) p.files.push_back({".gitignore", ignored});
 }
 
 // A line of C++ that prints: std::println when the standard has it, else
@@ -245,10 +273,8 @@ std::string main_of(Lang lang, bool println, const std::string& name, const std:
 
 std::string tests_of(Lang lang, const std::string& tests, const std::string& id, const Api& api) {
     const std::string include = id + "/" + id + (lang == Lang::kC ? ".h" : ".hpp");
-    if (tests == "GoogleTest") return "#include <gtest/gtest.h>\n\n#include \"" + include + "\"\n\nTEST(" + id + ", Adds) { EXPECT_EQ(" + api.call + ", 5); }\n";
-    if (tests == "Catch2") return "#include <catch2/catch_test_macros.hpp>\n\n#include \"" + include + "\"\n\nTEST_CASE(\"adds\") { REQUIRE(" + api.call + " == 5); }\n";
-    if (tests == "doctest")
-        return "#define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN\n#include <doctest/doctest.h>\n\n#include \"" + include + "\"\n\nTEST_CASE(\"adds\") { CHECK(" + api.call + " == 5); }\n";
+    if (const CppTests* f = cpp_tests(tests))
+        return std::string(f->header) + "\n#include \"" + include + "\"\n\n" + filled(std::string(f->test), {{"ID", id}, {"CALL", api.call}});
     const bool c = lang == Lang::kC;
     const std::string q = c ? "" : "std::";
     return std::string(c ? "#include <stdio.h>\n" : "#include <cstdio>\n") + "\n#include \"" + include + "\"\n\nint main(" + (c ? "void" : "") + ") {\n    if (" + api.call +
@@ -286,7 +312,7 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     const std::string std_level = v["std"];
     const bool println = lang == Lang::kCxx && (std_level == "23" || std_level == "26");
     const std::vector<std::string> libs = words(v["libraries"]), rocm_libs = words(v["rocm_libraries"]), modules = words(v["pkgconfig"]);
-    const bool framework = tests == "GoogleTest" || tests == "Catch2" || tests == "doctest";
+    const CppTests* const framework = cpp_tests(tests);
     // (No vcpkg on the machine and no libraries but the test framework's:
     // CMake's FetchContent brings that, rather than a find_package that fails.)
     const bool no_vcpkg = values.contains("vcpkg_root") && v["vcpkg_root"].empty();
@@ -342,18 +368,12 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
         uses.push_back("target_link_libraries(" + lib + " " + scope + " OpenMP::OpenMP_CXX)");
     }
     if (fetch) {
-        const char* repo = tests == "GoogleTest" ? "https://github.com/google/googletest.git v1.17.0"
-                           : tests == "Catch2"   ? "https://github.com/catchorg/Catch2.git v3.8.1"
-                                                 : "https://github.com/doctest/doctest.git v2.4.12";
-        const std::string_view r = repo;
-        const std::string pkg = tests == "GoogleTest" ? "googletest" : tests;
+        const std::string pkg(framework->fetched);
         finds.push_back("# (No vcpkg here: the test framework comes from its repository.)\ninclude(FetchContent)\nFetchContent_Declare(" + pkg + " GIT_REPOSITORY " +
-                        std::string(r.substr(0, r.find(' '))) + " GIT_TAG " + std::string(r.substr(r.find(' ') + 1)) + " GIT_SHALLOW TRUE)\n" +
-                        (tests == "GoogleTest" ? "set(INSTALL_GTEST OFF CACHE BOOL \"\" FORCE)\n" : "") + "FetchContent_MakeAvailable(" + pkg + ")");
-    } else {
-        if (tests == "GoogleTest") finds.push_back("find_package(GTest CONFIG REQUIRED)");
-        if (tests == "Catch2") finds.push_back("find_package(Catch2 3 CONFIG REQUIRED)");
-        if (tests == "doctest") finds.push_back("find_package(doctest CONFIG REQUIRED)");
+                        std::string(framework->repository) + " GIT_TAG " + std::string(framework->tag) + " GIT_SHALLOW TRUE)\n" + std::string(framework->fetched_first) +
+                        "FetchContent_MakeAvailable(" + pkg + ")");
+    } else if (framework) {
+        finds.push_back("find_package(" + std::string(framework->find) + ")");
     }
 
     // CMakeLists.txt
@@ -458,11 +478,10 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     // Tests.
     if (testing) {
         const std::string tt = t + "_tests";
-        const std::string fw = tests == "GoogleTest" ? " GTest::gtest_main" : tests == "Catch2" ? " Catch2::Catch2WithMain" : tests == "doctest" ? " doctest::doctest" : "";
+        const std::string fw = framework ? " " + std::string(framework->link) : std::string();
         c += "\nenable_testing()\nadd_executable(" + tt + " tests/test_" + id + "." + ext + ")\n";
         c += "target_link_libraries(" + tt + " PRIVATE " + flags + " " + lib + fw + ")\n";
-        if (tests == "GoogleTest") c += "include(GoogleTest)\ngtest_discover_tests(" + tt + ")\n";
-        else c += "add_test(NAME " + tt + " COMMAND " + tt + ")\n";
+        c += filled(framework ? std::string(framework->cmake) : "add_test(NAME @T@ COMMAND @T@)\n", {{"T", tt}});
         if (hip)
             c += "set_tests_properties(" + tt + " PROPERTIES LABELS gpu SKIP_RETURN_CODE 77" + (sanitizers == "Address" ? " ENVIRONMENT HSA_XNACK=1" : "") +
                  ")  # (ctest -LE gpu: all but these)\n";
@@ -494,9 +513,7 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     }
     if (vcpkg) {
         std::vector<std::string> all = libs;
-        if (tests == "GoogleTest") all.push_back("gtest");
-        if (tests == "Catch2") all.push_back("catch2");
-        if (tests == "doctest") all.push_back("doctest");
+        if (framework) all.emplace_back(framework->vcpkg);
         std::string deps;
         for (size_t i = 0; i < all.size(); ++i) deps += (i ? ",\n    \"" : "\n    \"") + all[i] + "\"";
         const std::string baseline = v["vcpkg_baseline"];
@@ -550,21 +567,14 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
         }
         pr += "\n}\n";
         p.files.push_back({"CMakePresets.json", pr});
-        if (v.on("clangd")) p.files.push_back({".clangd", "CompileFlags:\n  CompilationDatabase: build/" + first + "\n"});
     }
-    if (const std::string f = clang_format(v["format"]); !f.empty()) p.files.push_back({".clang-format", f});
-    if (v.on("tidy"))
-        p.files.push_back({".clang-tidy", c_lang ? "Checks: >\n  -*,\n  bugprone-*,\n  cert-*,\n  clang-analyzer-*,\n  misc-*,\n  -misc-include-cleaner,\n  performance-*,\n  portability-*\n"
-                                                 : "Checks: >\n  -*,\n  bugprone-*,\n  clang-analyzer-*,\n  cppcoreguidelines-*,\n  -cppcoreguidelines-avoid-magic-numbers,\n"
-                                                   "  misc-*,\n  -misc-include-cleaner,\n  modernize-*,\n  -modernize-use-trailing-return-type,\n  performance-*,\n  readability-*,\n"
-                                                   "  -readability-magic-numbers,\n  -readability-identifier-length\n"});
+    around_sources(p, v, v.on("presets") ? "build/" + first : std::string(),
+                   std::string("build/\n.cache/\ncompile_commands.json\nCMakeUserPresets.json\n") + (vcpkg ? "vcpkg_installed/\n" : "") + (hip && v.on("profiling") ? "profile/\n" : ""),
+                   c_lang ? kTidyC : kTidyCpp);
     if (hip && v.on("profiling"))
         p.files.push_back({"scripts/profile.sh", "#!/bin/sh\n# The program, profiled with rocprofv3: each kernel's times, into profile/.\nset -e\ncd \"$(dirname \"$0\")/..\"\n"
                                                  "cmake --build --preset release\nrocprofv3 --kernel-trace --stats -d profile -o run -- ./build/release/" +
                                                      real + " \"$@\"\n"});
-    if (v.on("git"))
-        p.files.push_back({".gitignore", std::string("build/\n.cache/\ncompile_commands.json\nCMakeUserPresets.json\n") + (vcpkg ? "vcpkg_installed/\n" : "") +
-                                             (hip && v.on("profiling") ? "profile/\n" : "")});
     const std::string configure = v.on("presets") ? "cmake --preset " + first : "cmake -S . -B build" + std::string(own_gen ? " -G " + project_word(gen) : "");
     std::vector<std::string> env;
     if (vcpkg && !v["vcpkg_root"].empty()) env.push_back("VCPKG_ROOT=" + project_word(v["vcpkg_root"]));
@@ -623,11 +633,7 @@ ProjectPlan meson_plan(const ProjectValues& values) {
         p.open = "src/main.c";
     }
     if (testing) p.files.push_back({"tests/test_" + id + ".c", tests_of(Lang::kC, "CTest", id, api)});
-    if (v.on("clangd")) p.files.push_back({".clangd", "CompileFlags:\n  CompilationDatabase: build\n"});
-    if (const std::string f = clang_format(v["format"]); !f.empty()) p.files.push_back({".clang-format", f});
-    if (v.on("tidy"))
-        p.files.push_back({".clang-tidy", "Checks: >\n  -*,\n  bugprone-*,\n  cert-*,\n  clang-analyzer-*,\n  misc-*,\n  -misc-include-cleaner,\n  performance-*,\n  portability-*\n"});
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\nbuild-*/\n.cache/\n"});
+    around_sources(p, v, "build", "build/\nbuild-*/\n.cache/\n");
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\n```sh\nmeson setup build                 # debug, with the sanitizers\nmeson compile -C build" +
                                              std::string(testing ? "\nmeson test -C build" : "") +
@@ -687,10 +693,7 @@ ProjectPlan make_plan(const ProjectValues& values) {
         for (const std::string& f : words(w)) flags += f + "\n";
         p.files.push_back({"compile_flags.txt", flags});
     }
-    if (const std::string f = clang_format(v["format"]); !f.empty()) p.files.push_back({".clang-format", f});
-    if (v.on("tidy"))
-        p.files.push_back({".clang-tidy", "Checks: >\n  -*,\n  bugprone-*,\n  cert-*,\n  clang-analyzer-*,\n  misc-*,\n  -misc-include-cleaner,\n  performance-*,\n  portability-*\n"});
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.cache/\n"});
+    around_sources(p, v, {}, "build/\n.cache/\n");
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\n```sh\nmake          # build/debug, with the sanitizers\n" + std::string(testing ? "make test\n" : "") +
                                              "make release  # build/release\n```\n"});
@@ -843,15 +846,6 @@ ProjectPlan python_plan(const ProjectValues& values) {
 }
 
 // ---------------------------------------------------------------- the boards' and MATLAB's
-
-// Text with @KEY@ put in for each of its keys.
-std::string filled(std::string text, std::initializer_list<std::pair<std::string_view, std::string>> keys) {
-    for (const auto& [key, value] : keys) {
-        const std::string mark = "@" + std::string(key) + "@";
-        for (size_t at = text.find(mark); at != std::string::npos; at = text.find(mark, at + value.size())) text.replace(at, mark.size(), value);
-    }
-    return text;
-}
 
 }  // namespace
 
@@ -1145,7 +1139,6 @@ std::string fpga_tb(const FpgaBoard& b, const FpgaUse& u) {
     return s;
 }
 
-// A design with no board: RTL, its testbench, and a simulator (no Vivado).
 // Vivado for a Makefile: the PATH's, else the newest where AMD's installer
 // puts it (FOLDER/VERSION/Vivado/bin from 2025.1, FOLDER/Vivado/VERSION/bin
 // before), which a non-login shell over ssh does not have on its PATH; its
@@ -1156,11 +1149,54 @@ std::string make_vivado() {
            "ifneq ($(filter /%,$(VIVADO)),)\nexport PATH := $(dir $(VIVADO)):$(PATH)\nendif\n";
 }
 
+// A testbench run by one of the simulators ("Icarus Verilog", "Verilator",
+// "Vivado xsim"), for every kind of project that has one.
+struct Simulated {
+    std::string simulator;
+    bool sv = true;       // SystemVerilog (else Verilog 2005)
+    bool waves = true;    // the testbench writes build/TOP.vcd
+    std::string top;      // its module
+    std::string sources;  // the sources and it, as the Makefile says them
+    std::vector<std::string> files;  // and as they are
+};
+
+// The Makefile's `test`: shown as it comes and kept in the log; it fails
+// where the simulator does, or where the testbench said so.
+std::string simulate_make(const Simulated& s) {
+    const auto logged = [](const std::string& run, const std::string& dir) {
+        return "{ " + run + "; echo $$? > " + dir + "sim.status; } | tee " + dir + "sim.log; test \"$$(cat " + dir + "sim.status)\" = 0 && ! grep -q '^\\(ERROR\\|FAIL\\|FATAL\\|Fatal\\)' " + dir + "sim.log\n\n";
+    };
+    const std::string m = "test:\n\tmkdir -p build\n\t";
+    if (s.simulator == "Icarus Verilog")
+        return m + "iverilog " + (s.sv ? "-g2012" : "-g2005") + " -Wall -s " + s.top + " -o build/" + s.top + " " + s.sources + "\n\t" + logged("vvp -n build/" + s.top, "build/");
+    if (s.simulator == "Vivado xsim")  // (in build/, so xsim's own files are there: the sources from it)
+        return m + "cd build && xvlog --nolog" + (s.sv ? " --sv" : "") + " $(addprefix ../," + s.sources + ") && xelab --nolog -debug typical " + s.top + " -s " + s.top + "\n\tcd build && " +
+               logged("xsim --nolog " + s.top + " -R", "");
+    return m + "verilator --binary -j 0 -Wno-fatal" + (s.waves ? " --trace" : "") + " --top-module " + s.top + " --Mdir build/obj -o " + s.top + " " + s.sources + "\n\t" + logged("build/obj/" + s.top, "build/");
+}
+
+// What blit runs it by: the Build tab's Simulate (a simulation, so its waves
+// open as it ends), and the simulation configuration, which "Run this
+// testbench" and the regression run, the testbench named, whichever file is
+// in front.
+void simulate_files(ProjectPlan& p, const Simulated& s) {
+    p.files.push_back({".blit/tasks.json", "{ \"tasks\": [\n  { \"label\": \"Simulate\", \"command\": \"make test\", \"kind\": \"simulation\" }\n] }\n"});
+    const std::string tool = s.simulator == "Icarus Verilog" ? "icarus" : s.simulator == "Vivado xsim" ? "xsim" : "verilator";
+    p.files.push_back({".blit/sim.json", "{\n  \"active\": \"" + tool + "\",\n  \"configs\": [\n    { \"name\": \"" + tool + "\", \"simulator\": \"" + tool + "\", \"top\": \"" + s.top +
+                                             "\",\n      \"files\": [\"" + joined(s.files, "\", \"") + "\"]" +
+                                             (tool == "verilator" ? ",\n      \"options\": [\"--timing\", \"-Wno-fatal\"]" : "") + " }\n  ]\n}\n"});
+}
+constexpr const char* kSimIgnored = ".blit/sim/\n*.vcd\n*.fst\n";
+std::string simulate_waves_said(const Simulated& s) {
+    return s.waves ? "\nThe testbench writes `build/" + s.top + ".vcd`; blit's Simulate task (`.blit/tasks.json`) opens it in a wave tab when it ends.\n" : std::string();
+}
+
+// A design with no board: RTL, its testbench, and a simulator (no Vivado).
 ProjectPlan verilog_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
     const std::string name = v["name"], sim = v["sim"];
-    const bool sv = v["hdl"] != "Verilog", waves = v.on("waves"), icarus = sim == "Icarus Verilog";
+    const bool sv = v["hdl"] != "Verilog", waves = v.on("waves");
     const std::string ext = sv ? ".sv" : ".v";
     if (sv) {
         p.files.push_back({"rtl/counter.sv", filled(R"(// @NAME@: a counter that counts while enabled and wraps at LIMIT - 1.
@@ -1290,28 +1326,12 @@ endmodule
     p.open = "rtl/counter" + ext;
     std::string m = "# make (or make test): the testbench; make lint: Verilator's lint; make clean.\n" + (sim == "Vivado xsim" ? make_vivado() : std::string()) + "RTL := $(wildcard rtl/*" + ext +
                     ")\nTB := tb/counter_tb" + ext + "\n\n";
-    // (Shown as it comes and kept in the log; it fails where the simulator
-    // does, or where the testbench said so.)
-    auto logged = [](const std::string& run, const std::string& dir) {
-        return "{ " + run + "; echo $$? > " + dir + "sim.status; } | tee " + dir + "sim.log; test \"$$(cat " + dir + "sim.status)\" = 0 && ! grep -q '^\\(ERROR\\|FAIL\\|FATAL\\|Fatal\\)' " + dir + "sim.log\n\n";
-    };
-    if (icarus)
-        m += "test:\n\tmkdir -p build\n\tiverilog " + std::string(sv ? "-g2012" : "-g2005") + " -Wall -s counter_tb -o build/counter_tb $(RTL) $(TB)\n\t" + logged("vvp -n build/counter_tb", "build/");
-    else if (sim == "Vivado xsim")  // (in build/, so xsim's own files are there: the sources from it)
-        m += "test:\n\tmkdir -p build\n\tcd build && xvlog --nolog" + std::string(sv ? " --sv" : "") + " $(addprefix ../,$(RTL) $(TB)) && xelab --nolog -debug typical counter_tb -s counter_tb\n\tcd build && " + logged("xsim --nolog counter_tb -R", "");
-    else
-        m += "test:\n\tmkdir -p build\n\tverilator --binary -j 0 -Wno-fatal" + std::string(waves ? " --trace" : "") + " --top-module counter_tb --Mdir build/obj -o counter_tb $(RTL) $(TB)\n\t" + logged("build/obj/counter_tb", "build/");
+    const Simulated bench{sim, sv, waves, "counter_tb", "$(RTL) $(TB)", {"rtl/counter" + ext, "tb/counter_tb" + ext}};
+    m += simulate_make(bench);
     if (v.on("lint")) m += "lint:\n\tverilator --lint-only -Wall --top-module counter $(RTL)\n\n";
     m += "clean:\n\trm -rf build\n\n.PHONY: test" + std::string(v.on("lint") ? " lint" : "") + " clean\n";
     p.files.push_back({"Makefile", m});
-    // (The Build tab's Simulate: a simulation, so its waves open as it ends.)
-    p.files.push_back({".blit/tasks.json", "{ \"tasks\": [\n  { \"label\": \"Simulate\", \"command\": \"make test\", \"kind\": \"simulation\" }\n] }\n"});
-    // (The simulation configuration: what "Run this testbench" and the
-    // regression run, the testbench named, whichever file is in front.)
-    const std::string tool = icarus ? "icarus" : sim == "Vivado xsim" ? "xsim" : "verilator";
-    p.files.push_back({".blit/sim.json", "{\n  \"active\": \"" + tool + "\",\n  \"configs\": [\n    { \"name\": \"" + tool + "\", \"simulator\": \"" + tool +
-                                             "\", \"top\": \"counter_tb\",\n      \"files\": [\"rtl/counter" + ext + "\", \"tb/counter_tb" + ext + "\"]" +
-                                             (tool == "verilator" ? std::string(",\n      \"options\": [\"--timing\", \"-Wno-fatal\"]") : std::string()) + " }\n  ]\n}\n"});
+    simulate_files(p, bench);
     // A cocotb test of the counter, in Python: pytest builds the design with
     // the simulator (cocotb's runner) and runs the coroutines in it.
     if (v.on("cocotb")) {
@@ -1361,11 +1381,11 @@ def test_counter():
                                                           {{"SIM", csim}, {"EXT", ext}, {"WAVES", waves ? "True" : "False"}})});
         p.files.push_back({"requirements.txt", "cocotb>=2.0\npytest\n"});
     }
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.blit/sim/\n*.vcd\n*.fst\n" + std::string(v.on("cocotb") ? "__pycache__/\nresults.xml\nsim_build/\n" : "")});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n" + std::string(kSimIgnored) + (v.on("cocotb") ? "__pycache__/\nresults.xml\nsim_build/\n" : "")});
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\nRTL in `rtl/`, its testbench in `tb/`, simulated with " + sim + ".\n\n```sh\nmake        # the testbench\n" +
                                              (v.on("lint") ? "make lint   # Verilator's lint\n" : "") + "```\n" +
-                                             (waves ? "\nThe testbench writes `build/counter_tb.vcd`; blit's Simulate task (`.blit/tasks.json`) opens it in a wave tab when it ends.\n" : "") +
+                                             simulate_waves_said(bench) +
                                              (v.on("cocotb") ? "\n`tests/test_counter.py` is a cocotb test of the counter: `pip install -r requirements.txt`, then `pytest tests` (SIM=verilator for Verilator).\n" : "")});
     return p;
 }
@@ -1412,16 +1432,18 @@ write_bitstream -force build/top.bit
     p.files.push_back({"files.f", "// The design's sources, for blit's views (Pins, Timing, the schematic); build.tcl reads src/ itself.\n--top top\nsrc/top" + ext + "\n"});
     std::string m = "# make bit: the bitstream (Vivado); make test: the testbench; make lint: Verilator's lint.\n" + make_vivado() + "SRC := $(wildcard src/*" + ext + ")\n\n";
     m += "bit: build/top.bit\n\nbuild/top.bit: build.tcl " + xdc + " $(SRC)\n\tmkdir -p build\n\t$(VIVADO) -mode batch -nojournal -log build/vivado.log -source build.tcl\n\n";
-    if (sim == "Icarus Verilog") m += "test:\n\tmkdir -p build\n\tiverilog -g2012 -s top_tb -o build/top_tb $(SRC) tb/top_tb.sv\n\tvvp -n build/top_tb\n\n";
-    else if (sim == "Verilator") m += "test:\n\tmkdir -p build\n\tverilator --binary --trace -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
-    else if (sim == "Vivado xsim") m += "test:\n\tmkdir -p build\n\tcd build && xvlog --nolog --sv $(addprefix ../,$(SRC)) ../tb/top_tb.sv && xelab --nolog -debug typical top_tb -s top_tb && xsim --nolog top_tb -R\n\n";
+    // (xsim's waves are logged by blit's own script, not by the testbench: fpga_tb.)
+    const Simulated bench{sim, true, sim != "Vivado xsim", "top_tb", "$(SRC) tb/top_tb.sv", {"src/top" + ext, "tb/top_tb.sv"}};
+    const bool testing = sim != "None";
+    if (testing) m += simulate_make(bench);
     if (v.on("lint"))
         m += "# (PROCASSINIT off: a register's value on its declaration is the FPGA's at power-up, as Vivado takes it. Verilator\n"
              "# before 5.036 has no such warning, and stops at its name.)\n"
              "NOINIT := $(shell verilator -Wno-PROCASSINIT --version >/dev/null 2>&1 && echo -Wno-PROCASSINIT)\n"
              "lint:\n\tverilator --lint-only -Wall $(NOINIT) --top-module top $(SRC)\n\n";
-    m += "clean:\n\trm -rf build .Xil\n\n.PHONY: bit" + std::string(sim != "None" ? " test" : "") + (v.on("lint") ? " lint" : "") + " clean\n";
+    m += "clean:\n\trm -rf build .Xil\n\n.PHONY: bit" + std::string(testing ? " test" : "") + (v.on("lint") ? " lint" : "") + " clean\n";
     p.files.push_back({"Makefile", m});
+    if (testing) simulate_files(p, bench);
     // Run (and Flash the board) builds with make, then programs the
     // bitstream into the FPGA's SRAM (openFPGALoader, by the board's name).
     p.files.push_back({".blit/run.json", filled(R"({ "configurations": [
@@ -1433,11 +1455,11 @@ write_bitstream -force build/top.bit
 ] }
 )",
                                                 {{"NAME", name}, {"PART", b.part}, {"OFL", b.ofl}})});
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.Xil/\n*.jou\n*.log\n*.str\n*.backup.jou\n*.backup.log\nusage_statistics_webtalk.*\nwebtalk*\nclockInfo.txt\n.cache/\n*.cache/\n*.hw/\n*.runs/\n*.sim/\n*.ip_user_files/\n"});
+    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.Xil/\n*.jou\n*.log\n*.str\n*.backup.jou\n*.backup.log\nusage_statistics_webtalk.*\nwebtalk*\nclockInfo.txt\n.cache/\n*.cache/\n*.hw/\n*.runs/\n*.sim/\n*.ip_user_files/\n" + std::string(testing ? kSimIgnored : "")});
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\nFor the " + b.name + " (" + b.part + ").\n\n```sh\nmake bit    # build/top.bit, with Vivado\n" +
-                                             std::string(sim != "None" ? "make test   # the testbench\n" : "") + (v.on("lint") ? "make lint   # Verilator's lint\n" : "") +
-                                             "openFPGALoader -b " + b.ofl + " build/top.bit\n```\n"});
+                                             std::string(testing ? "make test   # the testbench\n" : "") + (v.on("lint") ? "make lint   # Verilator's lint\n" : "") +
+                                             "openFPGALoader -b " + b.ofl + " build/top.bit\n```\n" + (testing ? simulate_waves_said(bench) : std::string())});
     return p;
 }
 
@@ -1554,6 +1576,76 @@ clean:
     return p;
 }
 
+// CMake's file for a Cortex-M's cross compiler: `head` says what for (its
+// first line, a comment), `cpu` the compiler's words for the core. `gc`:
+// the linker drops what nothing uses. `assembler`: the project has .S files.
+std::string arm_toolchain(const std::string& head, const std::string& cpu, bool gc, bool assembler) {
+    return filled(R"(@HEAD@
+# under $ARM_TOOLCHAIN, or where Arm's installers put it.
+set(CMAKE_SYSTEM_NAME Generic)
+set(CMAKE_SYSTEM_PROCESSOR arm)
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+
+file(GLOB _arm_bins $ENV{HOME}/.local/opt/arm-gnu-toolchain-*/bin /Applications/ArmGNUToolchain/*/arm-none-eabi/bin /opt/arm-gnu-toolchain-*/bin)
+find_program(ARM_GCC arm-none-eabi-gcc HINTS $ENV{ARM_TOOLCHAIN}/bin ${_arm_bins} REQUIRED)
+get_filename_component(_arm_bin ${ARM_GCC} DIRECTORY)
+set(CMAKE_C_COMPILER ${_arm_bin}/arm-none-eabi-gcc)
+@ASM@set(CMAKE_OBJCOPY ${_arm_bin}/arm-none-eabi-objcopy CACHE FILEPATH "")
+set(CMAKE_SIZE ${_arm_bin}/arm-none-eabi-size CACHE FILEPATH "")
+
+set(_cpu "@CPU@")
+@FLAGS@set(CMAKE_EXE_LINKER_FLAGS_INIT "${_cpu} -specs=nano.specs -specs=nosys.specs")
+)",
+                  {{"HEAD", head},
+                   {"ASM", assembler ? "set(CMAKE_ASM_COMPILER ${_arm_bin}/arm-none-eabi-gcc)\n" : ""},
+                   {"CPU", cpu},
+                   {"FLAGS", std::string(gc ? "set(CMAKE_C_FLAGS_INIT \"${_cpu} -ffunction-sections -fdata-sections\")\n"
+                                            : "# (No -ffunction-sections and --gc-sections: the code starts at address 0\n"
+                                              "# here, and the debug information of a function the linker dropped says 0\n"
+                                              "# too, which gdb would name the faulting code by.)\n"
+                                              "set(CMAKE_C_FLAGS_INIT \"${_cpu}\")\n") +
+                                 (assembler ? "set(CMAKE_ASM_FLAGS_INIT \"${_cpu}\")\n" : "")}});
+}
+
+// A Cortex-M's startup.c: the reset, the handlers and the 16 vectors every
+// core has. `head`: its first comment. `first` and `last`: what the reset
+// does before .data is copied, and after .bss is zeroed. `kernel`: SVC, PendSV
+// and SysTick are an RTOS's own, not weak ones.
+std::string cortex_startup(const std::string& head, const std::string& first, const std::string& last, bool kernel) {
+    std::string own, weak;
+    for (const std::string h : {"NMI", "HardFault", "MemManage", "BusFault", "UsageFault", "SVC", "DebugMon", "PendSV", "SysTick"}) {
+        if (kernel && (h == "SVC" || h == "PendSV" || h == "SysTick")) own += "void " + h + "_Handler(void);\n";
+        else weak += "void " + h + "_Handler(void) __attribute__((weak, alias(\"Default_Handler\")));\n";
+    }
+    return filled(R"(@HEAD@#include <stdint.h>
+
+extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
+int main(void);
+@OWN@
+void Reset_Handler(void) {
+@FIRST@    for (uint32_t *from = &_sidata, *to = &_sdata; to < &_edata;) *to++ = *from++;
+    for (uint32_t* to = &_sbss; to < &_ebss;) *to++ = 0;
+@LAST@    main();
+    for (;;) {
+    }
+}
+
+void Default_Handler(void) {
+    for (;;) {
+    }
+}
+
+@WEAK@
+typedef void (*Vector)(void);
+__attribute__((section(".isr_vector"), used)) const Vector vectors[16] = {
+    (Vector)(uintptr_t)&_estack, Reset_Handler,    NMI_Handler,      HardFault_Handler, MemManage_Handler, BusFault_Handler,
+    UsageFault_Handler,          0,                0,                0,                 0,                 SVC_Handler,
+    DebugMon_Handler,            0,                PendSV_Handler,   SysTick_Handler,
+};
+)",
+                  {{"HEAD", head}, {"OWN", own}, {"FIRST", first}, {"LAST", last}, {"WEAK", weak}});
+}
+
 ProjectPlan stm32_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
@@ -1585,23 +1677,8 @@ add_custom_command(TARGET @T@ POST_BUILD
     COMMAND ${CMAKE_SIZE} $<TARGET_FILE:@T@>)
 )",
                                                 {{"NAME", name}, {"T", t}})});
-    p.files.push_back({"cmake/arm-none-eabi.cmake", R"(# Arm's GNU toolchain for the Cortex-M7 (the STM32H7's), with its FPU: on the
-# PATH, under $ARM_TOOLCHAIN, or where Arm's installers put it.
-set(CMAKE_SYSTEM_NAME Generic)
-set(CMAKE_SYSTEM_PROCESSOR arm)
-set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-
-file(GLOB _arm_bins $ENV{HOME}/.local/opt/arm-gnu-toolchain-*/bin /Applications/ArmGNUToolchain/*/arm-none-eabi/bin /opt/arm-gnu-toolchain-*/bin)
-find_program(ARM_GCC arm-none-eabi-gcc HINTS $ENV{ARM_TOOLCHAIN}/bin ${_arm_bins} REQUIRED)
-get_filename_component(_arm_bin ${ARM_GCC} DIRECTORY)
-set(CMAKE_C_COMPILER ${_arm_bin}/arm-none-eabi-gcc)
-set(CMAKE_OBJCOPY ${_arm_bin}/arm-none-eabi-objcopy CACHE FILEPATH "")
-set(CMAKE_SIZE ${_arm_bin}/arm-none-eabi-size CACHE FILEPATH "")
-
-set(_cpu "-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard")
-set(CMAKE_C_FLAGS_INIT "${_cpu} -ffunction-sections -fdata-sections")
-set(CMAKE_EXE_LINKER_FLAGS_INIT "${_cpu} -specs=nano.specs -specs=nosys.specs")
-)"});
+    p.files.push_back({"cmake/arm-none-eabi.cmake",
+                       arm_toolchain("# Arm's GNU toolchain for the Cortex-M7 (the STM32H7's), with its FPU: on the PATH,", "-mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard", true, false)});
     p.files.push_back({"stm32h743.ld", R"(/* The STM32H743's memory: 2 MB of flash, the DTCM's 128 KB for the data and
    the stack (the CPU's own, and on at reset); the AXI SRAM's 512 KB is free. */
 ENTRY(Reset_Handler)
@@ -1627,46 +1704,12 @@ SECTIONS
     PROVIDE(end = _ebss);
 }
 )"});
-    p.files.push_back({"src/startup.c", R"(// The reset: the FPU on, .data copied from flash, .bss zeroed, then main.
-// The first 16 vectors are the Cortex-M7's; add the STM32H743's own after
-// them as interrupts are used.
-#include <stdint.h>
-
-extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
-int main(void);
-
-void Reset_Handler(void) {
-    *(volatile uint32_t*)0xE000ED88u |= 0xFu << 20;  // CPACR: CP10 and CP11, the FPU, on
-    __asm volatile("dsb\n\tisb");
-    for (uint32_t *from = &_sidata, *to = &_sdata; to < &_edata;) *to++ = *from++;
-    for (uint32_t* to = &_sbss; to < &_ebss;) *to++ = 0;
-    main();
-    for (;;) {
-    }
-}
-
-void Default_Handler(void) {
-    for (;;) {
-    }
-}
-
-void NMI_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void HardFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void MemManage_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void BusFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void UsageFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void SVC_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void DebugMon_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void PendSV_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void SysTick_Handler(void) __attribute__((weak, alias("Default_Handler")));
-
-typedef void (*Vector)(void);
-__attribute__((section(".isr_vector"), used)) const Vector vectors[16] = {
-    (Vector)(uintptr_t)&_estack, Reset_Handler,    NMI_Handler,      HardFault_Handler, MemManage_Handler, BusFault_Handler,
-    UsageFault_Handler,          0,                0,                0,                 0,                 SVC_Handler,
-    DebugMon_Handler,            0,                PendSV_Handler,   SysTick_Handler,
-};
-)"});
+    p.files.push_back({"src/startup.c", cortex_startup("// The reset: the FPU on, .data copied from flash, .bss zeroed, then main.\n"
+                                                       "// The first 16 vectors are the Cortex-M7's; add the STM32H743's own after\n"
+                                                       "// them as interrupts are used.\n",
+                                                       "    *(volatile uint32_t*)0xE000ED88u |= 0xFu << 20;  // CPACR: CP10 and CP11, the FPU, on\n"
+                                                       "    __asm volatile(\"dsb\\n\\tisb\");\n",
+                                                       {}, false)});
     p.files.push_back({"src/main.c", filled(R"(// @NAME@: an LED blinking, on the clock the chip starts with (HSI, 64 MHz).
 #include <stdint.h>
 
@@ -1716,8 +1759,7 @@ int main(void) {
 ] }
 )",
                                                 {{"NAME", name}, {"T", t}})});
-    if (v.on("clangd")) p.files.push_back({".clangd", "CompileFlags:\n  CompilationDatabase: build\n"});
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.cache/\n"});
+    around_sources(p, v, "build", "build/\n.cache/\n");
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\nFor the STM32H743, with Arm's GNU toolchain (arm-none-eabi-gcc).\n\n```sh\ncmake -S . -B build -DCMAKE_BUILD_TYPE=Debug\ncmake --build build\n" +
                                              std::string(dfu ? "dfu-util -a 0 -s 0x08000000:leave -D build/" + t + ".bin   # BOOT0 high, then reset: the DFU boot ROM\n"
@@ -1763,28 +1805,7 @@ target_link_options(@T@ PRIVATE -T${CMAKE_CURRENT_SOURCE_DIR}/mps2-an385.ld -nos
 add_custom_command(TARGET @T@ POST_BUILD COMMAND ${CMAKE_SIZE} $<TARGET_FILE:@T@>)
 )",
                                                 {{"NAME", name}, {"T", t}})});
-    p.files.push_back({"cmake/arm-none-eabi.cmake", R"(# Arm's GNU toolchain for the Cortex-M3 (QEMU's mps2-an385): on the PATH,
-# under $ARM_TOOLCHAIN, or where Arm's installers put it.
-set(CMAKE_SYSTEM_NAME Generic)
-set(CMAKE_SYSTEM_PROCESSOR arm)
-set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-
-file(GLOB _arm_bins $ENV{HOME}/.local/opt/arm-gnu-toolchain-*/bin /Applications/ArmGNUToolchain/*/arm-none-eabi/bin /opt/arm-gnu-toolchain-*/bin)
-find_program(ARM_GCC arm-none-eabi-gcc HINTS $ENV{ARM_TOOLCHAIN}/bin ${_arm_bins} REQUIRED)
-get_filename_component(_arm_bin ${ARM_GCC} DIRECTORY)
-set(CMAKE_C_COMPILER ${_arm_bin}/arm-none-eabi-gcc)
-set(CMAKE_ASM_COMPILER ${_arm_bin}/arm-none-eabi-gcc)
-set(CMAKE_OBJCOPY ${_arm_bin}/arm-none-eabi-objcopy CACHE FILEPATH "")
-set(CMAKE_SIZE ${_arm_bin}/arm-none-eabi-size CACHE FILEPATH "")
-
-set(_cpu "-mcpu=cortex-m3 -mthumb")
-# (No -ffunction-sections and --gc-sections: the code starts at address 0
-# here, and the debug information of a function the linker dropped says 0
-# too, which gdb would name the faulting code by.)
-set(CMAKE_C_FLAGS_INIT "${_cpu}")
-set(CMAKE_ASM_FLAGS_INIT "${_cpu}")
-set(CMAKE_EXE_LINKER_FLAGS_INIT "${_cpu} -specs=nano.specs -specs=nosys.specs")
-)"});
+    p.files.push_back({"cmake/arm-none-eabi.cmake", arm_toolchain("# Arm's GNU toolchain for the Cortex-M3 (QEMU's mps2-an385): on the PATH,", "-mcpu=cortex-m3 -mthumb", false, true)});
     p.files.push_back({"mps2-an385.ld", R"(/* QEMU's mps2-an385: 4 MB of code memory at 0, 4 MB of RAM at 0x20000000. */
 ENTRY(Reset_Handler)
 
@@ -1870,46 +1891,13 @@ SECTIONS
 
 #endif
 )"});
-    p.files.push_back({"src/startup.c", R"(// The reset: .data copied, .bss zeroed, then main. The Cortex-M3's 16
-// vectors; the kernel's SVC, PendSV and SysTick handlers are in them by
-// FreeRTOSConfig.h's names. A fault spins in its handler: blit's fault
-// report says what it was.
-#include <stdint.h>
-
-extern uint32_t _sidata, _sdata, _edata, _sbss, _ebss, _estack;
-int main(void);
-void SVC_Handler(void);
-void PendSV_Handler(void);
-void SysTick_Handler(void);
-
-void Reset_Handler(void) {
-    for (uint32_t *from = &_sidata, *to = &_sdata; to < &_edata;) *to++ = *from++;
-    for (uint32_t* to = &_sbss; to < &_ebss;) *to++ = 0;
-    *(volatile uint32_t*)0xE000ED24u |= 7u << 16;  // SHCSR: MemManage, BusFault and UsageFault on (else all are HardFaults)
-    main();
-    for (;;) {
-    }
-}
-
-void Default_Handler(void) {
-    for (;;) {
-    }
-}
-
-void NMI_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void HardFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void MemManage_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void BusFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void UsageFault_Handler(void) __attribute__((weak, alias("Default_Handler")));
-void DebugMon_Handler(void) __attribute__((weak, alias("Default_Handler")));
-
-typedef void (*Vector)(void);
-__attribute__((section(".isr_vector"), used)) const Vector vectors[16] = {
-    (Vector)(uintptr_t)&_estack, Reset_Handler,    NMI_Handler,    HardFault_Handler, MemManage_Handler, BusFault_Handler,
-    UsageFault_Handler,          0,                0,              0,                 0,                 SVC_Handler,
-    DebugMon_Handler,            0,                PendSV_Handler, SysTick_Handler,
-};
-)"});
+    p.files.push_back({"src/startup.c", cortex_startup("// The reset: .data copied, .bss zeroed, then main. The Cortex-M3's 16\n"
+                                                       "// vectors; the kernel's SVC, PendSV and SysTick handlers are in them by\n"
+                                                       "// FreeRTOSConfig.h's names. A fault spins in its handler: blit's fault\n"
+                                                       "// report says what it was.\n",
+                                                       {},
+                                                       "    *(volatile uint32_t*)0xE000ED24u |= 7u << 16;  // SHCSR: MemManage, BusFault and UsageFault on (else all are HardFaults)\n",
+                                                       true)});
     p.files.push_back({"src/main.c", filled(R"(// @NAME@: FreeRTOS on QEMU. "sampler" makes a reading every 10 ms and
 // sends it on the queue "samples"; "filter" takes them and keeps a running
 // average. Pause (F6) to see both in the Kernel view (Show the RTOS's tasks
@@ -1983,8 +1971,7 @@ void vApplicationMallocFailedHook(void) {
 ] }
 )",
                                                 {{"NAME", name}, {"T", t}})});
-    if (v.on("clangd")) p.files.push_back({".clangd", "CompileFlags:\n  CompilationDatabase: build\n"});
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\n.cache/\n"});
+    around_sources(p, v, "build", "build/\n.cache/\n");
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name +
                                              "\n\nFreeRTOS on QEMU's mps2-an385 (a Cortex-M3), with Arm's GNU toolchain (arm-none-eabi-gcc) and qemu-system-arm. "
@@ -2021,8 +2008,7 @@ void app_main(void) {
     p.open = "main/main.c";
     // (The chip: idf.py takes it from here while there is no sdkconfig yet.)
     p.files.push_back({"sdkconfig.defaults", "CONFIG_IDF_TARGET=\"" + chip + "\"\n"});
-    if (v.on("git")) p.files.push_back({".gitignore", "build/\nsdkconfig\nsdkconfig.old\nmanaged_components/\n.cache/\n"});
-    if (v.on("clangd")) p.files.push_back({".clangd", "CompileFlags:\n  CompilationDatabase: build\n  Remove: [-mlongcalls, -fno-tree-switch-conversion, -fstrict-volatile-bitfields]\n"});
+    around_sources(p, v, "build\n  Remove: [-mlongcalls, -fno-tree-switch-conversion, -fstrict-volatile-bitfields]", "build/\nsdkconfig\nsdkconfig.old\nmanaged_components/\n.cache/\n");
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\nESP-IDF, for the " + chip + ".\n\n```sh\nidf.py build\nidf.py -p PORT flash monitor\n```\n"});
     return p;

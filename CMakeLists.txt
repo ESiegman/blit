@@ -450,7 +450,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_artifactsync_test PRIVATE blit_core blit_sign)
   add_test(NAME artifactsync COMMAND blit_artifactsync_test)
   # What a flash will hold: checked, drawn, found in a project's files; how full the linker's regions are (tests/flashlayout_test.cpp).
-  add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/devicetree.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
+  add_executable(blit_flashlayout_test tests/flashlayout_test.cpp src/editor/flashlayout.cpp src/editor/flashparts.cpp src/editor/devicetree.cpp src/editor/flashfind.cpp src/editor/regionuse.cpp src/editor/tclread.cpp src/editor/espparts.cpp src/editor/embcheck.cpp src/editor/flash.cpp src/editor/probes.cpp src/editor/zephyrproj.cpp src/editor/engine.cpp src/editor/diagramtab.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES} src/editor/markdown.cpp src/editor/look.cpp)
   target_link_libraries(blit_flashlayout_test PRIVATE blit_core blit_view blit_syntax)
   add_test(NAME flashlayoutread COMMAND blit_flashlayout_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/flashlayout)
   # Packed streams unpacked, and the filesystems, archives and images inside other files found and opened, made by the tools that make them (tests/nest_test.cpp).
@@ -1673,7 +1673,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_memtext_test PRIVATE blit_core)
   add_test(NAME memtext COMMAND blit_memtext_test)
   # The tools that put a program in a bitstream's block RAM (tests/bram_test.cpp).
-  add_executable(blit_bram_test tests/bram_test.cpp src/editor/bram.cpp src/editor/engine.cpp src/editor/memtext.cpp src/editor/flash.cpp src/editor/zephyrproj.cpp src/editor/xmltree.cpp)
+  add_executable(blit_bram_test tests/bram_test.cpp src/editor/bram.cpp src/editor/engine.cpp src/editor/memtext.cpp src/editor/flash.cpp src/editor/probes.cpp src/editor/zephyrproj.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_bram_test PRIVATE blit_core)
   add_test(NAME bram COMMAND blit_bram_test)
   # A placed design read from nextpnr's JSON and from what Vivado is asked to write, and drawn (tests/floorplans_test.cpp).
@@ -1714,6 +1714,10 @@ if(BLIT_DEV)
   add_executable(blit_boardfind_test tests/boardfind_test.cpp src/editor/boardfind.cpp src/editor/boarddebug.cpp src/editor/zephyrproj.cpp src/editor/flash.cpp src/editor/probes.cpp)
   target_link_libraries(blit_boardfind_test PRIVATE blit_core)
   add_test(NAME boardfind COMMAND blit_boardfind_test)
+  # A board's firmware, its probe and its debug tool's words, found in one place each (tests/boardtools_test.cpp).
+  add_executable(blit_boardtools_test tests/boardtools_test.cpp src/editor/boarddebug.cpp src/editor/zephyrproj.cpp src/editor/flash.cpp src/editor/probes.cpp)
+  target_link_libraries(blit_boardtools_test PRIVATE blit_core)
+  add_test(NAME boardtools COMMAND blit_boardtools_test)
   add_executable(blit_hwtests_test tests/hwtests_test.cpp src/editor/hwtests.cpp)
   target_link_libraries(blit_hwtests_test PRIVATE blit_lsp blit_core)
   add_test(NAME hwtestfiles COMMAND blit_hwtests_test)

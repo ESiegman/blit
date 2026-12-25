@@ -29,7 +29,7 @@ const ProbeKind kKinds[] = {
     // (line 11, hla_vid_pid). Nucleo and Discovery boards carry a V2-1 or a
     // V3E, whose product string is the same as a stand-alone one's.
     {0x0483, 0x3744, 0xffff, "", "stlink", "ST-LINK V1", kProbe},
-    {0x0483, 0x3748, 0xffff, "", "stlink", "ST-LINK V2", kProbe},
+    {0x0483, 0x3748, 0xffff, "", "stlink", "ST-LINK V2", kProbe, "", nullptr, ProbeSerial::kBinary},
     {0x0483, 0x374b, 0xffff, "", "stlink", "ST-LINK V2-1", kProbe},
     {0x0483, 0x374a, 0xffff, "", "stlink", "ST-LINK V2-1", kProbe},  // (with audio, probe-rs)
     {0x0483, 0x3742, 0xffff, "", "stlink", "ST-LINK V2-1", kProbe},  // (no mass storage, probe-rs)
@@ -98,13 +98,18 @@ const ProbeKind kKinds[] = {
     // (Seen on the owner's Pico through IOKit, 2026-11-23: 2e8a:000a
     // "Pico" A58565170D696C53 with /dev/cu.usbmodem1101 running blinky;
     // 2e8a:0003 "RP2 Boot" E0C9125B0D9B, no port, in BOOTSEL.)
-    {0x2e8a, 0x0003, 0xffff, "", "rp-boot", "RP2040 boot ROM", kBoot},
-    {0x2e8a, 0x000f, 0xffff, "", "rp-boot", "RP2350 boot ROM", kBoot},
-    {0x2e8a, 0x000a, 0xffff, "", "pico-serial", "Pico SDK USB serial (RP2040)", kSerial},
+    // (The RP2040's boot ROM's serial number is its version, the chip's git
+    // reference and the ROM's, the same on every RP2040: boot ROM b2,
+    // bootrom/usb_boot_device.c lines 428-429. It names no board.)
+    {0x2e8a, 0x0003, 0xffff, "", "rp-boot", "RP2040 boot ROM", kBoot, "", nullptr, ProbeSerial::kNone, "RPI-RP2"},
+    {0x2e8a, 0x000f, 0xffff, "", "rp-boot", "RP2350 boot ROM", kBoot, "", nullptr, ProbeSerial::kOwn, "RP2350"},
+    {0x2e8a, 0x000a, 0xffff, "", "pico-serial", "Pico SDK USB serial (RP2040)", kSerial, "", nullptr, ProbeSerial::kOwn, "RPI-RP2"},
     {0x2e8a, 0x0009, 0xffff, "", "pico-serial", "Pico SDK USB serial", kSerial},
     // STM32's DfuSe boot ROM (system memory, BOOT0 high): dfu-util 0.11
     // doc/60-dfuse.rules (line 4). Flashed with dfu-util.
-    {0x0483, 0xdf11, 0xffff, "", "dfu", "STM32 DFU boot ROM", kBoot},
+    // (Its serial number is the chip's IDCODE and more that changes:
+    // probe_device.)
+    {0x0483, 0xdf11, 0xffff, "", "dfu", "STM32 DFU boot ROM", kBoot, "", nullptr, ProbeSerial::kChanges},
     // Silicon Labs CP210x: Linux v6.12 drivers/usb/serial/cp210x.c (lines
     // 170-174: ea60 the CP2102, CP2104 and CP2102N, ea70 the CP2105, ea71
     // the CP2108).
@@ -172,6 +177,29 @@ const ProbeKind* probe_kind(const UsbDevice& d) {
     return says ? &cmsis : nullptr;
 }
 
+const ProbeKind* probe_kind(const Board& b) {
+    if (b.probe_usb.size() != 9 || b.probe_usb[4] != ':') return nullptr;
+    UsbDevice d;
+    d.vid = static_cast<u16>(std::strtoul(b.probe_usb.substr(0, 4).c_str(), nullptr, 16));
+    d.pid = static_cast<u16>(std::strtoul(b.probe_usb.substr(5).c_str(), nullptr, 16));
+    return probe_kind(d);
+}
+
+ProbeSerial probe_serial(const Board& b) {
+    const ProbeKind* k = probe_kind(b);
+    return k ? k->serial : ProbeSerial::kOwn;
+}
+
+bool board_boot_rom(const Board& b) {
+    if (const ProbeKind* k = probe_kind(b)) return k->role == kBoot;
+    return b.probe_kind == "dfu" || b.probe_kind == "rp-boot";  // (one of ids not in the table, by the kind the board says)
+}
+
+bool board_dfuse(const Board& b) {
+    const ProbeKind* k = probe_kind(b);
+    return k && k->kind == std::string_view("dfu");
+}
+
 std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const std::string& host) {
     std::vector<ProbeRow> named, others;
     for (const UsbDevice& d : devices) {
@@ -188,11 +216,7 @@ std::vector<ProbeRow> probe_rows(const std::vector<UsbDevice>& devices, const st
             r.kind = k->kind;
             r.name = *k->name ? k->name : !product.empty() ? product : "CMSIS-DAP probe";
             if (r.kind == "stlink") r.serial = stlink_serial(d.serial);
-            // (The RP2040's boot ROM's serial number is its version, the
-            // chip's git reference and the ROM's, the same on every RP2040:
-            // boot ROM b2, bootrom/usb_boot_device.c lines 428-429. It names
-            // no board.)
-            if (d.vid == 0x2e8a && d.pid == 0x0003) r.serial.clear();
+            if (k->serial == ProbeSerial::kNone) r.serial.clear();
             const UsbPort* gdb = pick_port(d, k->gdb);
             if (const UsbPort* console = pick_port(d, k->console, gdb)) r.port = console->path;
             if (gdb) r.gdb = gdb->path;
@@ -568,14 +592,9 @@ bool board_mcu(const Board& b) {
 std::string board_probe_text(const Board& b) {
     if (b.probe.empty() && b.probe_kind.empty()) return {};
     std::string name = b.probe_kind;
-    if (b.probe_usb.size() == 9 && b.probe_usb[4] == ':') {
-        UsbDevice d;
-        d.vid = static_cast<u16>(std::strtoul(b.probe_usb.substr(0, 4).c_str(), nullptr, 16));
-        d.pid = static_cast<u16>(std::strtoul(b.probe_usb.substr(5).c_str(), nullptr, 16));
-        // (Without the product string, which the board does not keep, a
-        // Digilent board's chip is named as the plain chip.)
-        if (const ProbeKind* k = probe_kind(d); k && *k->name) name = k->name;
-    }
+    // (Without the product string, which the board does not keep, a
+    // Digilent board's chip is named as the plain chip.)
+    if (const ProbeKind* k = probe_kind(b); k && *k->name) name = k->name;
     if (name.empty()) name = "Probe";
     return b.probe.empty() ? name : name + " " + b.probe;
 }
@@ -592,13 +611,13 @@ namespace {
 // to dfu-util a minute on), the one plugged in, else the one with the
 // board's serial number. Null for another probe, or none.
 const UsbDevice* probe_device(const Board& b, const std::vector<UsbDevice>& devices) {
-    const bool v2 = b.probe_usb == "0483:3748", rom = b.probe_usb == "0483:df11";
+    const ProbeKind* k = probe_kind(b);
+    const bool v2 = k && k->serial == ProbeSerial::kBinary, rom = k && k->serial == ProbeSerial::kChanges;
     if (!v2 && !rom) return nullptr;
-    const u16 pid = v2 ? 0x3748 : 0xdf11;
     const UsbDevice *match = nullptr, *only = nullptr;
     int count = 0;
     for (const UsbDevice& d : devices) {
-        if (d.vid != 0x0483 || d.pid != pid) continue;
+        if (probe_kind(d) != k) continue;
         ++count, only = &d;
         if (!match && !b.probe.empty() && (v2 ? stlink_serial(d.serial) : d.serial) == b.probe) match = &d;
     }
@@ -626,7 +645,8 @@ std::string probe_location(const Board& b, const std::vector<UsbDevice>& devices
 }
 
 void probe_locate(Board* b, const std::string& root) {
-    if (b->probe_usb != "0483:3748" && b->probe_usb != "0483:df11") return;
+    const ProbeSerial serial = probe_serial(*b);
+    if (serial != ProbeSerial::kBinary && serial != ProbeSerial::kChanges) return;
     std::vector<UsbDevice> devices;
     std::string why;
     if (!usb_list_at(root, &devices, &why)) return;
@@ -635,7 +655,7 @@ void probe_locate(Board* b, const std::string& root) {
     b->probe_location = probe_location(*b, devices);
     // (An ST-LINK V2 found other than by its serial number: probe-rs is
     // given the one it has now, as probe-rs reads it.)
-    if (b->probe_usb == "0483:3748") b->probe = stlink_serial(d->serial);
+    if (serial == ProbeSerial::kBinary) b->probe = stlink_serial(d->serial);
 }
 
 bool usb_list_at(const std::string& root, std::vector<UsbDevice>* out, std::string* why) {

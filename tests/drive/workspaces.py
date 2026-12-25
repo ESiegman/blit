@@ -84,6 +84,15 @@ def test_where_said(t):
     t.check("a value that is wrong: refused", any("editor.modal" in l for l in got), True)
 
 
+def test_set_by_asking(t):
+    # One of a few words is picked from them, as on the settings screen.
+    setup(t)
+    ask = "frame;folder:%s;frame;command:Set a setting for this workspace\u2026;text:hdl.simulator;key:Return;" % t.path("proj")
+    out = t.once(ask + "finddump", t.path("proj/a.txt"))
+    t.check("its words, the one now said", ("icarus" in out[-1], "auto  (now)" in out[-1]), (True, True))
+    t.check("picked, and in effect", run(t, ask + "text:icarus;key:Return;frame;lua:print(blit.opt.hdl.simulator)")[-1], "icarus")
+
+
 def test_several_deleted(t):
     # Several workspaces marked: asked about once, all of them named.
     setup(t)

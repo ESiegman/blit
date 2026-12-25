@@ -44,15 +44,13 @@ std::string cubeprog_connect(const Board& b, bool running) {
 }
 
 std::string probe_rs_options(const Board& b) {
-    std::string p = " --chip " + sh_word(b.chip);
-    if (b.probe_usb.size() == 9) p += " --probe " + sh_word(b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe);
-    return p;
+    const std::string probe = probe_rs_probe(b);
+    return " --chip " + sh_word(b.chip) + (probe.empty() ? std::string() : " --probe " + sh_word(probe));
 }
 
 std::string openocd_start(const Board& b) {
-    const std::string iface = openocd_interface(b), target = openocd_target(b);
-    if (iface.empty() || target.empty()) return {};
-    return " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(target) + " -c init";
+    const std::string board = openocd_line(b);
+    return board.empty() ? board : board + " -c init";
 }
 
 std::string pyocd_options(const Board& b) {

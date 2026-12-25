@@ -44,12 +44,27 @@ struct StructLayout {
     std::vector<StructField> fields;
     u64 size = 0;
     bool packed = false, big_endian = false;
+    u32 bits = 64;  // the machine's word it was laid out for
+    // "24 bytes, packed, big-endian, 32-bit" (a 64-bit one, of which nothing need be said, says nothing).
+    std::string said() const;
 };
+// The sizes of C's types that a machine's compiler chooses, and the most it
+// aligns one to: a 64-bit Unix's, unless said.
+struct StructAbi {
+    u32 integer = 4, longs = 8, pointer = 8, real = 8, align = 8;  // (pointer: size_t's too; real: a double's)
+};
+// The machine's that a file is for, by its first 20 bytes: an ELF's (its
+// class, and the few machines that differ); else the 64-bit one's.
+StructAbi struct_abi(std::string_view head);
 // "struct { u32 magic; u16 ver; }" (or a struct's whole declaration from
 // a header, typedef'd or not): its fields at C's offsets (each aligned to
 // its size, unless "packed" is in it: __attribute__((packed)), or the word
-// alone). "big" after it reads the values big-endian.
-bool struct_parse(std::string_view text, StructLayout* out, std::string* why);
+// alone). After it, "big" reads the values big-endian, and "32" or "64" lays
+// it out for a machine of so many bits, whatever `abi` is.
+bool struct_parse(std::string_view text, StructLayout* out, std::string* why, StructAbi abi = {});
+// A struct's name with those words after it ("hdr 32 big"): taken off the
+// name, and given back with a space before each.
+std::string struct_words(std::string* name);
 // Where a struct of that name is declared in a text: the declaration's
 // bytes, from "struct" or "typedef" to its ";" (empty if it is not there).
 std::string_view struct_find(std::string_view text, std::string_view name);

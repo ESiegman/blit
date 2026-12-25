@@ -997,13 +997,18 @@ def test_new_board_projects(t):
         return run(t, none, "newproject;project:where=%s;project:kind=%s;project:git=false%s;project:name=%s;projectcreate;projectwait;frame;statusdump" % (p, kind, extra, name)).split(" | ")[0].split()[-1]
 
     t.check("FPGA: made, its top open", make("FPGA", "blinky"), "src/top.sv")
-    t.check("its files", files_in(p + "/blinky"), "./.blit/run.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./files.f ./src/top.sv ./tb/top_tb.sv ")
+    t.check("its files", files_in(p + "/blinky"), "./.blit/run.json ./.blit/sim.json ./.blit/sim/icarus/files.f ./.blit/tasks.json ./Makefile ./README.md ./build.tcl ./constraints/basys3.xdc ./files.f ./src/top.sv ./tb/top_tb.sv ")
     t.check("the Basys 3's clock and LEDs", sum(1 for l in read(p + "/blinky/constraints/basys3.xdc").splitlines() if "PACKAGE_PIN" in l), 33)
     t.check("Run programs the bitstream with openFPGALoader; make builds it", run(t, p + "/blinky", "buildwait;builddump;flashdump", n=2, sep="\n"),
-            "Run: >blinky | Make: make make bit make test make lint make clean\nblinky: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit")
+            "Tasks: Simulate | Run: >blinky | Make: make make bit make test make lint make clean\nblinky: tool openfpgaloader | board basys3 | cable  | interface  | target  | device  | address  | bitstream build/top.bit")
     if shutil.which("iverilog") and shutil.which("vvp"):
         got = subprocess.run(["make", "-s", "test"], cwd=p + "/blinky", capture_output=True, text=True)
         t.check("and its testbench passes (Icarus), its waves written", (got.returncode, [l for l in got.stdout.splitlines() if not l.startswith("VCD info")][:1], os.path.exists(p + "/blinky/build/top_tb.vcd")), (0, ["PASS"], True))
+        t.check("the Build tab's Simulate passes, and its waves open as it ends", run(t, p + "/blinky", "buildwait;buildrun:Simulate;buildwait;settle;frame;tabsdump"), "top_tb.vcd")
+        bench = read(p + "/blinky/tb/top_tb.sv")
+        t.write(p + "/blinky/tb/top_tb.sv", bench.replace('"PASS"', '"ERROR: the LEDs"'))
+        got = subprocess.run(["make", "-s", "test"], cwd=p + "/blinky", capture_output=True, text=True)
+        t.check("an ERROR the testbench prints fails make test", (got.returncode != 0, "ERROR: the LEDs" in got.stdout), (True, True))
     if shutil.which("verilator"):
         got = subprocess.run(["make", "-s", "lint"], cwd=p + "/blinky", capture_output=True, text=True)
         t.check("and Verilator's lint finds nothing", (got.returncode, [l for l in got.stderr.splitlines() if l.startswith("%")]), (0, []))

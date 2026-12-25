@@ -78,6 +78,16 @@ std::string with_bars(std::string list) {
     return list;
 }
 
+// Lines of sh for the machine an ELF is for, read from its header where they
+// run (`elf`: a word of sh's): what `run` says for each of kMachines, and,
+// given none, for an ELF of another or not there.
+template <class Run>
+std::string by_machine_sh(const std::string& elf, Run run) {
+    std::string sh = "case $(od -An -tu2 -j18 -N2 " + elf + " 2>/dev/null | tr -d ' \\n') in ";
+    for (const ElfMachine& m : kMachines) sh += std::to_string(m.number) + ") " + run(&m) + " ;; ";
+    return sh + "*) " + run(static_cast<const ElfMachine*>(nullptr)) + " ;; esac; ";
+}
+
 std::string json_of(std::string_view s) {
     std::string out;
     json::quote(out, s);
@@ -95,27 +105,37 @@ std::vector<std::string> qemu_programs(int elf_machine, bool wide) {
 }
 
 std::string qemu_programs_sh(const std::string& elf) {
-    std::string sh = "case $(od -An -tu2 -j18 -N2 " + elf + " 2>/dev/null | tr -d ' \\n') in ";
-    for (const ElfMachine& m : kMachines)
-        sh += std::to_string(m.number) + ") Q='" + std::string(m.qemu) + "'" +
-              (m.qemu64.empty() ? std::string() : "; [ \"$(od -An -tu1 -j4 -N1 " + elf + " | tr -d ' ')\" = 2 ] && Q='" + std::string(m.qemu64) + "'") + " ;; ";
-    return sh + "*) Q='" + std::string(kMachines[0].qemu) + "' ;; esac; ";
+    return by_machine_sh(elf, [&](const ElfMachine* m) {
+        if (!m) m = &kMachines[0];
+        return "Q='" + std::string(m->qemu) + "'" + (m->qemu64.empty() ? std::string() : "; [ \"$(od -An -tu1 -j4 -N1 " + elf + " | tr -d ' ')\" = 2 ] && Q='" + std::string(m->qemu64) + "'");
+    });
 }
 
-std::string qemu_machine(const Board& b, std::string* why) {
-    if (!b.debug_machine.empty()) return b.debug_machine;
-    std::string c;
-    for (const char ch : b.chip)
-        if (ch != '-' && ch != '_' && ch != ' ') c += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    if (c.empty()) return *why = "QEMU needs the board's machine: debug.machine (as qemu-system-arm -M help names it), or the chip", std::string();
-    // (The microcontroller boards in QEMU 9's qemu-system-arm -M help, by
-    // their chips.)
+// A chip's name as the tables have it: "STM32F4-05 VG" is "stm32f405vg".
+static std::string plain_chip(std::string_view chip) {
+    std::string out;
+    for (const char c : chip)
+        if (c != '-' && c != '_' && c != ' ') out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+// The machine QEMU has for a chip: the microcontroller boards in QEMU 9's
+// qemu-system-arm -M help. "" when it has none.
+static std::string_view qemu_machine_of(std::string_view plain) {
     static constexpr std::pair<std::string_view, std::string_view> kMachine[] = {
         {"stm32f100", "stm32vldiscovery"}, {"stm32f205", "netduino2"}, {"stm32f405", "netduinoplus2"}, {"stm32l475", "b-l475e-iot01a"},
         {"nrf51", "microbit"},             {"lm3s6965", "lm3s6965evb"}, {"lm3s811", "lm3s811evb"},
     };
     for (const auto& [chip, machine] : kMachine)
-        if (c.starts_with(chip)) return std::string(machine);
+        if (plain.starts_with(chip)) return machine;
+    return {};
+}
+
+std::string qemu_machine(const Board& b, std::string* why) {
+    if (!b.debug_machine.empty()) return b.debug_machine;
+    const std::string c = plain_chip(b.chip);
+    if (c.empty()) return *why = "QEMU needs the board's machine: debug.machine (as qemu-system-arm -M help names it), or the chip", std::string();
+    if (const std::string_view machine = qemu_machine_of(c); !machine.empty()) return std::string(machine);
     // (An ESP32's, in Espressif's QEMU: esp32, esp32c3, esp32s3, the chip's
     // own name.)
     if (c.starts_with("esp32")) return c;
@@ -195,9 +215,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         std::string own;
         for (const std::string& g : b.sdk_gdbs)
             if (g.find_first_of(" '\"") == std::string::npos) own += g + " ";
-        sh += "case $(od -An -tu2 -j18 -N2 " + sh_word(elf) + " 2>/dev/null | tr -d ' \\n') in ";
-        for (const ElfMachine& m : kMachines) sh += std::to_string(m.number) + ") G='" + own + gdbs_for(m.number, key) + "' ;; ";
-        sh += "*) G='" + own + gdbs_for(guess, key) + "' ;; esac; ";
+        sh += by_machine_sh(sh_word(elf), [&](const ElfMachine* m) { return "G='" + own + gdbs_for(m ? m->number : guess, key) + "'"; });
     }
     sh += "g=$(pick $G) || missing \"$(echo $G | tr ' ' '|')\"; "
           "v=$(\"$g\" --version 2>/dev/null | sed -n '1s/.* \\([0-9][0-9]*\\)\\..*/\\1/p'); "
@@ -229,7 +247,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         // file:line (repl_commands/breakpoint.rs line 31), so run to main,
         // "Break at a function" and gdb's commands are had through gdb.
         if (b.chip.empty()) return d.why = "probe-rs needs the board's chip", d;
-        const std::string probe = b.probe_usb.size() == 9 ? (b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe) : std::string();
+        const std::string probe = probe_rs_probe(b);
         server_named("probe-rs");
         server = "\"$BLIT_SERVER\" gdb" + words({"--chip", b.chip}) + (probe.empty() ? std::string() : words({"--probe", probe})) + words({"--non-interactive", "--gdb-connection-string", here}) +
                  (b.debug_under_reset ? words({"--connect-under-reset"}) : std::string());
@@ -247,9 +265,8 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         // way. It ends when gdb lets go of it. Espressif's fork for an
         // ESP32, with its scripts (interface/esp_usb_jtag.cfg,
         // target/esp32s3.cfg: board/esp32s3-builtin.cfg is those two).
-        const std::string iface = openocd_interface(b), tgt = openocd_target(b);
-        if (iface.empty()) return d.why = "OpenOCD needs the probe's interface: flash.interface, or a probe of a kind it knows", d;
-        if (tgt.empty()) return d.why = b.chip.empty() ? "OpenOCD needs the board's chip, or flash.target" : "OpenOCD has no target script blit knows for " + b.chip + ": flash.target", d;
+        if (openocd_interface(b).empty()) return d.why = "OpenOCD needs the probe's interface: flash.interface, or a probe of a kind it knows", d;
+        if (openocd_target(b).empty()) return d.why = b.chip.empty() ? "OpenOCD needs the board's chip, or flash.target" : "OpenOCD has no target script blit knows for " + b.chip + ": flash.target", d;
         const bool esp = p == "esp" || esp_chip(b.chip);
         server_named(esp ? "openocd-esp32 openocd" : "openocd");
         // (Attaching to an ESP32 as it runs: its flash's size said to be
@@ -260,8 +277,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
         // (Its Tcl port open when RTT is driven through it: rtt.hpp.)
         target = "| exec \"$BLIT_SERVER\"" + words({"-c", "gdb_port pipe"}) + (st.openocd_words.empty() ? words({"-c", "tcl_port disabled"}) : st.openocd_words) +
                  words({"-c", "telnet_port disabled"}) +
-                 (esp && attach ? words({"-c", "set ESP_FLASH_SIZE 0"}) : std::string()) + words({"-f", iface}) +
-                 (openocd_adapter(b).empty() ? std::string() : words({"-c", openocd_adapter(b)})) + words({"-f", tgt}) +
+                 (esp && attach ? words({"-c", "set ESP_FLASH_SIZE 0"}) : std::string()) + openocd_line(b) +
                  // (Connecting under reset: the reset line held while the probe
                  // connects, as the flash's own does: flash.cpp.)
                  (b.debug_under_reset ? words({"-c", "reset_config srst_only srst_nogate connect_assert_srst"}) : std::string()) +
@@ -574,15 +590,9 @@ const std::vector<QemuMachine>& qemu_machines() {
 }  // namespace
 
 std::string qemu_map_check(const std::string& machine, const std::string& elf) {
-    std::string m;
-    for (const char c : machine) m += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    std::string chip;
-    for (const char c : m)
-        if (c != '-' && c != '_' && c != ' ') chip += c;
     // (A chip QEMU has a machine for: the machine's.)
-    for (const auto& [prefix, name] : {std::pair<std::string_view, std::string_view>{"stm32f100", "stm32vldiscovery"}, {"stm32f205", "netduino2"}, {"stm32f405", "netduinoplus2"},
-                                       {"stm32l475", "b-l475e-iot01a"}, {"nrf51", "microbit"}, {"lm3s6965", "lm3s6965evb"}, {"lm3s811", "lm3s811evb"}})
-        if (chip.starts_with(prefix)) m = name;
+    const std::string_view of_chip = qemu_machine_of(plain_chip(machine));
+    const std::string m = of_chip.empty() ? str_lower(machine) : std::string(of_chip);
     const auto known = std::ranges::find(qemu_machines(), std::string_view(m), &QemuMachine::name);
     if (known == qemu_machines().end()) return {};
     std::string why;

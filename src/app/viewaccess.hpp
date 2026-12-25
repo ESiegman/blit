@@ -19,6 +19,7 @@ namespace blit {
 
 struct ResultHit;  // (panelhost.hpp)
 struct StructLayout;  // (hexrows.hpp)
+struct StructAbi;
 struct HexLit;
 class TableSource;
 struct Doc;
@@ -49,7 +50,7 @@ public:
     // are not (it could not be read, and that was said, or its tab was closed
     // first).
     virtual void hex_edit(const std::string& path, u64 offset, std::function<void(bool there)> then = {}) = 0;
-    virtual void struct_layout(const std::string& spec, const std::string& near, std::function<void(const StructLayout* s, const std::string& why)> then) = 0;
+    virtual void struct_layout(const std::string& spec, const std::string& near, const StructAbi& abi, std::function<void(const StructLayout* s, const std::string& why)> then) = 0;
     // A hex editor's tab: the one open on a file (0: none) and the file it is
     // of ("": it is none); its bytes as they are in the tab, edits and all
     // (false: why its rows can't be read); the byte its cursor is on; bytes

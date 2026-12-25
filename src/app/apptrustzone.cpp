@@ -26,9 +26,8 @@ void TrustZoneFeature::check_show() {
     const std::string root = workspace_.work_root();
     std::string a, b;
     if (const BuildTask* c = build_.board_config()) {
-        auto whole = [&](const std::string& p) { return p.empty() || p[0] == '/' ? p : root + "/" + p; };
-        a = whole(c->board.elf);
-        b = whole(c->board.debug_symbols);
+        a = path_in(root, c->board.elf);
+        b = path_in(root, c->board.debug_symbols);
     }
     if (!a.empty() && !b.empty()) return check_files(a, b);
     const std::string start = root.empty() ? std::string() : root + "/";

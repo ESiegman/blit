@@ -13,6 +13,7 @@
 
 #include "build.hpp"
 #include "buildaccess.hpp"
+#include "cpptests.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "jstests.hpp"
@@ -237,10 +238,8 @@ void TestStress::write(Going g, std::string program, std::vector<std::string> en
             std::string emulator;
             if (const size_t at = ctest_launcher(cmd, &unused, &emulator); at < cmd.size()) {
                 std::string said;
-                fs_run(of.root, "p=" + sh_word(cmd[at]) + "; if grep -a -q gtest_list_tests \"$p\"; then echo GoogleTest; elif grep -a -q list-test-cases \"$p\"; then echo doctest; "
-                                "elif grep -a -q -e --rng-seed \"$p\"; then echo Catch2; fi 2>/dev/null; true", &said);
-                while (!said.empty() && said.back() == '\n') said.pop_back();
-                framework = said;
+                fs_run(of.root, "p=" + sh_word(cmd[at]) + "; " + cpp_tests_which() + " 2>/dev/null; true", &said);
+                framework = said.substr(0, said.find(' '));
             }
             std::vector<const TestCase*> which;
             for (const TestCase& t : there) which.push_back(&t);

@@ -34,7 +34,7 @@ void QemuFeature::record() {
     std::string why;
     const std::string machine = qemu_machine(b, &why);
     if (machine.empty()) return status_.notify(why, 1);
-    const std::string elf = b.elf.empty() ? c->program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
+    const std::string elf = c->elf(root);
     char stamp[32];
     const std::time_t now = std::time(nullptr);
     std::tm tm{};

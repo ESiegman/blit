@@ -167,7 +167,7 @@ public:
                 });
                 return true;
             case 'o':
-                v_.host.ask("Struct (its name, or struct { u32 magic; u16 ver; })", last_, [this, line = k.line, col = k.col](const std::string& typed) {
+                v_.host.ask("Struct (its name, or struct { u32 magic; u16 ver; }; after it: big, 32, 64)", last_, [this, line = k.line, col = k.col](const std::string& typed) {
                     if (!typed.empty()) lay(typed, line, col);
                 });
                 return true;
@@ -347,7 +347,7 @@ private:
 
     void fields(BinPage& p, std::string_view all, u64 base) const {
         p.add((laid_.name.empty() ? std::string("struct") : "struct " + laid_.name) + " at " + bin_hex(base + laid_at_), kBinName);
-        p.add(" (" + std::to_string(laid_.size) + " bytes" + (laid_.packed ? ", packed" : "") + (laid_.big_endian ? ", big-endian" : "") + ")", kBinMuted);
+        p.add(" (" + laid_.said() + ")", kBinMuted);
         p.end();
         size_t name = 4, type = 4;
         for (const StructField& s : laid_.fields) name = std::max(name, s.name.size()), type = std::max(type, s.type.size());

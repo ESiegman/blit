@@ -68,22 +68,6 @@ u64 elf_stack_size(const Elf& e, bool* fpu) {
     return 0;
 }
 
-// The .ci and .su files under a folder (not .git's; ten levels at most).
-void gather(const std::string& dir, int depth, std::vector<std::string>* ci, std::vector<std::string>* su, size_t* seen) {
-    if (depth > 10 || *seen > 200'000) return;
-    for (const FsEntry& e : fs_list(dir)) {
-        ++*seen;
-        if (e.dir) {
-            if (e.name == ".git" || e.name == "node_modules" || e.name == ".blit") continue;
-            gather(dir + "/" + e.name, depth + 1, ci, su, seen);
-        } else if (e.name.ends_with(".ci")) {
-            ci->push_back(dir + "/" + e.name);
-        } else if (e.name.ends_with(".su")) {
-            su->push_back(dir + "/" + e.name);
-        }
-    }
-}
-
 }  // namespace
 
 void StackFeature::show() {
@@ -92,8 +76,7 @@ void StackFeature::show() {
     if (!c) c = build_.run_config();
     const std::string root = workspace_.build_root();
     if (root.empty() || is_remote(root)) return status_.notify("The stack depth is read from a build on this machine: open its folder", 1);
-    std::string elf = c ? (!c->board.elf.empty() ? c->board.elf : c->program) : std::string();
-    if (!elf.empty() && elf[0] != '/') elf = root + "/" + elf;
+    const std::string elf = c ? c->elf(root) : std::string();
     // (The ELF's folder, where the build put it; the folder's build/, else the folder.)
     std::string dir = !elf.empty() && fs_kind(elf) == 1 ? parent_of(elf) : std::string();
     if (dir.empty() || dir == root) dir = fs_kind(root + "/build") == 2 ? root + "/build" : root;
@@ -110,9 +93,10 @@ void StackFeature::show() {
             if (const std::shared_ptr<const Elf> e = Elf::read_file(elf, &why_elf)) stack_size = elf_stack_size(*e, &fpu);
         }
         std::vector<std::string> ci, su;
-        size_t seen = 0;
-        gather(dir, 0, &ci, &su, &seen);
-        if (ci.empty() && su.empty() && dir != root) gather(root, 0, &ci, &su, &seen);
+        std::vector<std::string> made = built_under(dir, {".ci", ".su"}, 10, 200'000);
+        if (made.empty() && dir != root) made = built_under(root, {".ci", ".su"}, 10, 200'000);
+        std::ranges::sort(made);  // (by name: frames of one size are listed as their files are read, whichever was built last)
+        for (std::string& f : made) (f.ends_with(".ci") ? ci : su).push_back(std::move(f));
         auto g = std::make_shared<StackGraph>();
         std::string why;
         for (const std::string& f : ci) {

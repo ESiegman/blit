@@ -68,6 +68,9 @@ def test_changed_in_place(t):
     case(t, "Delete with no line of its own: nothing changed", BASE + "\nblit.opt.font.size = 15", "settingsopen:font.size;key:Delete", "font.size 15 the text's size, in points", "")
     case(t, "a setting of a few words: picked from them", BASE, "settingsopen:look.reduce_motion;key:Return;text:off;key:Return",
          'look.reduce_motion "off" "on": nothing moves (no fades, glides or eased scrolling); "system": as the desktop\'s setting is', 'look.reduce_motion = "off"|')
+    out = t.once("settingsopen:editor.clipboard;key:Return;finddump", t.path("a.txt"), size="1200x800")
+    t.check("one of a few words that may be none: that one is offered by a name", ("(none)" in out[-1], "unnamedplus" in out[-1]), (True, True))
+    case(t, "and written as none", BASE + "\nblit.opt.editor.clipboard = \"unnamed\"", "settingsopen:editor.clipboard;key:Return;text:(none);key:Return", 'editor.clipboard "" "unnamedplus": y, d and p with no register use the system clipboard (Vim\'s clipboard); "unnamed": "* (PRIMARY on Linux)', 'editor.clipboard = ""|')
     case(t, "a number typed", BASE, "settingsopen:font.size;key:Return;key:Backspace;key:Backspace;text:16;key:Return", "font.size 16 the text's size, in points", "font.size = 16|")
     case(t, "not a number: nothing written", BASE, "settingsopen:font.size;key:Return;text:x;key:Return", "font.size 13 the text's size, in points", "")
     case(t, "a list typed, with commas", BASE, "settingsopen:font.features;key:Return;text:ss01, zero;key:Return", 'font.features { "ss01", "zero" } OpenType features, for example { "ss01", "zero" }', 'font.features = { "ss01", "zero" }|')

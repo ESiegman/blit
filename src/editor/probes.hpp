@@ -20,6 +20,11 @@ namespace blit {
 // port alone, or (only when there is nothing else) some other device.
 enum class ProbeRole : u8 { kProbe, kFpga, kBoot, kSerial, kOther };
 
+// What a device's serial number is worth: its own; its own, but 12 bytes of
+// binary that each tool writes in its way (an ST-LINK V2's: probe_location);
+// one that changes from one plugging in to the next; or the same on every one.
+enum class ProbeSerial : u8 { kOwn, kBinary, kChanges, kNone };
+
 // An entry of the table: a device whose ids are vid and pid (pid's bits in
 // mask: 0xffff, that pid alone), and, where it is set, whose manufacturer
 // or product string has `says` in it.
@@ -34,6 +39,8 @@ struct ProbeKind {
     // it in; and the one that is the probe's GDB server, by the same rule.
     const char* console = "";
     const char* gdb = nullptr;
+    ProbeSerial serial = ProbeSerial::kOwn;
+    const char* volume = "";  // the volume a boot ROM shows to copy a .uf2 to
 };
 
 // The entry a device is, or null: the first that matches in the table;
@@ -41,6 +48,17 @@ struct ProbeKind {
 // (which the CMSIS-DAP specification asks a probe's product string to
 // have), as an entry of kind "cmsis-dap" named by its product string.
 const ProbeKind* probe_kind(const UsbDevice& d);
+// The entry a board's probe is by its ids (a board keeps no product string:
+// a Digilent's chip is the plain chip), or null. What of a probe differs from
+// the others' is a field of its entry, never its ids compared somewhere.
+const ProbeKind* probe_kind(const Board& b);
+// The board's probe's: whose serial number says which one it is.
+ProbeSerial probe_serial(const Board& b);
+// Whether the board is reached through its chip's boot ROM (which has no
+// serial port, and is gone once the program runs); and whether that is ST's
+// DfuSe, which writes at an address and erases.
+bool board_boot_rom(const Board& b);
+bool board_dfuse(const Board& b);
 
 // A row of the picker: a device, named, with its serial number and its
 // serial port (the console; for Black Magic, the UART port, with its GDB

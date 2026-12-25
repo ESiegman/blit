@@ -50,8 +50,7 @@ void BoardSimFeature::run() {
     if (!here(&root)) return;
     const BuildTask* c = build_.debug_board_config();
     if (!c) c = build_.run_config();
-    std::string elf = c ? (!c->board.elf.empty() ? c->board.elf : c->program) : std::string();
-    if (!elf.empty() && elf[0] != '/') elf = root + "/" + elf;
+    const std::string elf = c ? c->elf(root) : std::string();
     tasks_.job([this, root, elf, front = docs_.front_file()](std::stop_token) -> std::function<void()> {
         std::vector<std::string> files = files_under(root, {kEnding}, 6, 500);
         // (The one in front first: Return runs it.)

@@ -183,7 +183,7 @@ bool find_image(const std::string& root, const BuildTask& c, const std::string& 
     // ST's DFU boot ROM is DfuSe, which writes a .bin at an address: with
     // none said, where the ELF beside it loads first, as objcopy -O binary
     // starts the .bin there (an STM32's flash, 0x08000000 on most).
-    const bool st_rom = tool == "dfu-util" && b.probe_usb == "0483:df11";
+    const bool st_rom = tool == "dfu-util" && board_dfuse(b);
     std::string address = b.flash_address;
     if (tool == "dfu-util" && !elf.ends_with(".bin") && !elf.ends_with(".dfu")) {
         const std::string bin = stem_of(elf) + ".bin";
@@ -363,9 +363,9 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
     // ROM's volume, when it is in BOOTSEL; the board's "flash": "uf2", so
     // always. Its volume as its chip calls it, where its ids say.
     RpVolume volume;
-    const std::string named = c.board.probe_usb == "2e8a:000f" || c.board.chip.starts_with("RP2350") || c.board.chip.starts_with("rp2350") ? "RP2350"
-                              : c.board.probe_usb.starts_with("2e8a:") || c.board.chip.starts_with("RP2040") || c.board.chip.starts_with("rp2040") ? "RPI-RP2"
-                                                                                                                                                     : "RPI-RP2 or RP2350";
+    const ProbeKind* const on = probe_kind(c.board);
+    const std::string chip = str_lower(c.board.chip);
+    const std::string named = on && *on->volume ? on->volume : chip.starts_with("rp2350") ? "RP2350" : chip.starts_with("rp2040") ? "RPI-RP2" : "RPI-RP2 or RP2350";
     if (tool == "uf2" || (tool == "picotool" && program.empty())) {
         const std::vector<RpVolume> found = rp_volumes(at);
         const std::string missing = tool == "uf2" ? std::string() : not_installed("picotool", host) + ", and ";
@@ -443,7 +443,7 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
         return p;
     }
     if (!fpga_tool(tool))
-        if (const std::string elf = elf_of(root, c); !elf.empty()) p.elf = elf[0] == '/' || is_remote(elf) ? elf : root + "/" + elf;
+        if (const std::string elf = elf_of(root, c); !elf.empty()) p.elf = path_in(root, elf);
     p.key = hex(h) + "|" + plan.same;
     p.target = plan.target;
     p.device = host + "\n" + plan.device;

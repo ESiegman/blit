@@ -71,6 +71,7 @@ struct TextBox;       // textbox.hpp
 struct FileList;
 struct HdlIndex;
 struct StructLayout;  // hexrows.hpp
+struct StructAbi;
 struct HexLit;
 class FilterFeature;
 struct Svd;           // svd.hpp
@@ -1243,6 +1244,7 @@ private:
     void settings_fit(Pane& p);  // laid out again if the split's width has changed since
     bool settings_key(const SDL_KeyboardEvent& k);
     void settings_change(const std::string& key);
+    bool setting_pick(const std::string& key, std::function<void(const ConfigValue&)> take);
     void settings_write(const std::string& key, const ConfigValue* v);
     std::string settings_key_here() const;
     std::string settings_dump();
@@ -1522,7 +1524,7 @@ private:
     u64 hex_cursor(u64 doc);
     void hex_light(u64 doc, const HexLit& lit, bool go);  // (viewaccess.hpp)
     void hex_struct(const std::string& spec);
-    void struct_layout(const std::string& spec, const std::string& near, std::function<void(const StructLayout* s, const std::string& why)> then);  // (a name looked for in the tabs, then the project)
+    void struct_layout(const std::string& spec, const std::string& near, const StructAbi& abi, std::function<void(const StructLayout* s, const std::string& why)> then);  // (a name looked for in the tabs, then the project)
     void hex_struct_lay(u64 doc, u64 at, const StructLayout& s);
     // "Pipe the selection to…" (apppipe.cpp): the selection to the
     // terminal, a plot, the struct decoder, a Python or MATLAB scratch

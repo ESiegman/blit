@@ -51,6 +51,10 @@ std::string remote_path(std::string_view host, std::string_view there);
 // What a host's paths start with: "ssh://host", or a hop's "docker://NAME"
 // (whose host is "docker:NAME"), "slurm://48211@login" ("slurm:48211@login").
 std::string remote_prefix(std::string_view host);
+// A path that a project's settings name (.blit/run.json's program, elf,
+// svd): one that is not whole is from the project's folder, and a whole one
+// in a project on another machine is a path there.
+std::string path_in(const std::string& root, const std::string& path);
 // A host as a path writes it ("bench:2222", "me@bench:2222", "[fe80::1]:22"):
 // the host ssh is given, and the port ("" for ssh's own), ssh -p's.
 void host_port(const std::string& written, std::string* host, std::string* port);

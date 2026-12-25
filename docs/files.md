@@ -2010,13 +2010,16 @@ Vim's keys, "Find the next bytes in the hex view" and "Find the previous
 bytes in the hex view"). "Lay a C struct over the bytes…" takes a struct's
 name, looked for in the open files and then in the project's sources
 (the file's own folder, when no folder is open; `hdr big` reads it
-big-endian), or
+big-endian, `hdr 32` with a 32-bit machine's sizes), or
 a struct typed out (`struct { u32 magic; u16 version; u8 flags[2]; }`),
 and lists in a tab beside it each field's offset, type and value read
 from the byte at the cursor on; `packed` and `big` before the brace
 lay it out without padding or read it big-endian. The fields' types are
 C's and `<stdint.h>`'s (`uint32_t`, `u32`, `int16_t`, `float`, `double`,
-`char`, arrays of them, pointers as 8 bytes); a struct with a field of
+`char`, arrays of them, pointers). `long`, `size_t` and pointers are as
+wide as on the machine that the file is for, which an ELF says (4 bytes in
+a 32-bit one), with the alignment that goes with it; in any other file they
+take 8 bytes, or 4 with `32` after the struct. A struct with a field of
 another struct's type, or an enum's, is refused, naming the type. The
 fields are drawn over the bytes too: each field's hex digits and its
 characters in the text column in an ink of their own, the fields taking

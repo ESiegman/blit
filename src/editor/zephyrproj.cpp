@@ -257,7 +257,10 @@ std::string zephyr_probe_words(std::string_view runner, const Board& b) {
     switch (r->id) {
         case ZephyrRunner::kDevId: return b.probe.empty() ? std::string() : "--dev-id " + sh_word(b.probe);
         case ZephyrRunner::kSerial: return b.probe.empty() ? std::string() : "--serial " + sh_word(b.probe);
-        case ZephyrRunner::kUsbSerial: return b.probe_usb.empty() ? std::string() : "--dev-id " + sh_word(b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe);
+        case ZephyrRunner::kUsbSerial: {
+            const std::string probe = probe_rs_probe(b);
+            return probe.empty() ? probe : "--dev-id " + sh_word(probe);
+        }
         case ZephyrRunner::kPort: {
             const std::string& port = runner == "blackmagicprobe" ? b.probe_gdb : b.port;
             return port.empty() ? std::string() : std::string(r->option) + " " + sh_word(port);

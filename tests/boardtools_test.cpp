@@ -1,0 +1,123 @@
+// What of a board is worked out in one place: a path its settings name and
+// its ELF (remote.hpp's path_in, BuildTask::elf), the newest file a build
+// made (fsio.hpp's built_under), what differs from probe to probe
+// (probes.hpp's table), and its probe and chip as probe-rs, OpenOCD
+// (flash.hpp) and QEMU (boarddebug.cpp) take them.
+#include <stdlib.h>
+#include <unistd.h>  // (mkdtemp, on a Mac)
+
+#include <chrono>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "build.hpp"
+#include "flash.hpp"
+#include "fsio.hpp"
+#include "probes.hpp"
+#include "remote.hpp"
+
+using namespace blit;
+namespace fs = std::filesystem;
+
+static int failed = 0;
+
+static void check(const char* what, const std::string& got, const std::string& want) {
+    if (got == want) return;
+    std::printf("FAIL: %s\n    expected %s\n    got      %s\n", what, want.c_str(), got.c_str());
+    ++failed;
+}
+
+static std::string joined(const std::vector<std::string>& a, const std::string& without = {}) {
+    std::string s;
+    for (const std::string& w : a) s += (s.empty() ? "" : " ") + (w.starts_with(without) ? w.substr(without.size()) : w);
+    return s;
+}
+
+static Board with(const char* ids, const char* kind = "", const char* serial = "") {
+    Board b;
+    b.set = true;
+    b.probe_usb = ids, b.probe_kind = kind, b.probe = serial;
+    return b;
+}
+
+static void paths() {
+    check("from the project's folder", path_in("/p", "build/fw.elf"), "/p/build/fw.elf");
+    check("a whole one", path_in("/p", "/o/fw.elf"), "/o/fw.elf");
+    check("none", path_in("/p", ""), "");
+    check("on another machine", path_in("ssh://box/home/me/p", "build/fw.elf"), "ssh://box/home/me/p/build/fw.elf");
+    check("a whole one there", path_in("ssh://box/home/me/p", "/o/fw.elf"), "ssh://box/o/fw.elf");
+    check("one that says where it is", path_in("ssh://box/home/me/p", "ssh://other/fw.elf"), "ssh://other/fw.elf");
+    BuildTask t;
+    t.program = "/p/build/app";
+    check("a task's ELF: its program", t.elf("/p"), "/p/build/app");
+    t.board.elf = "build/fw.elf";
+    check("its board's before that", t.elf("/p"), "/p/build/fw.elf");
+}
+
+static void built(const std::string& top) {
+    const auto now = fs::file_time_type::clock::now();
+    int age = 0;
+    // (Each older than the one before it.)
+    for (const char* p : {".git/x.elf", "node_modules/x.elf", ".pio/build/uno/firmware.elf", "build/fw.map", "build/zephyr/zephyr.elf", "a.elf", "build/deep/er/still/old.elf"}) {
+        const fs::path at = fs::path(top) / p;
+        fs::create_directories(at.parent_path());
+        std::ofstream(at) << "x";
+        fs::last_write_time(at, now - std::chrono::minutes(++age));
+    }
+    const auto found = [&](std::vector<std::string> ends, int depth, size_t most) { return joined(built_under(top, ends, depth, most), top + "/"); };
+    check("the newest: PlatformIO's", found({".elf"}, 3, 1), ".pio/build/uno/firmware.elf");
+    check("all, newest first, no repository's own and no packages'", found({".elf"}, 4, 9), ".pio/build/uno/firmware.elf build/zephyr/zephyr.elf a.elf build/deep/er/still/old.elf");
+    check("not deeper than asked", found({".elf"}, 1, 9), "a.elf");
+    check("of several names", found({".map", ".elf"}, 2, 2), "build/fw.map build/zephyr/zephyr.elf");
+    check("no folder", joined(built_under("", {".elf"}, 3)), "");
+}
+
+static void probes() {
+    const auto serial = [](const char* ids) {
+        switch (probe_serial(with(ids))) {
+            case ProbeSerial::kOwn: return "its own";
+            case ProbeSerial::kBinary: return "binary";
+            case ProbeSerial::kChanges: return "changes";
+            case ProbeSerial::kNone: return "none";
+        }
+        return "?";
+    };
+    check("an ST-LINK V2-1's number", serial("0483:374b"), "its own");
+    check("a V2's", serial("0483:3748"), "binary");
+    check("a probe not known", serial("1234:5678"), "its own");
+    check("a board that names none", serial(""), "its own");
+    const auto boot = [](const Board& b) { return std::string(board_boot_rom(b) ? "boot" : "no") + (board_dfuse(b) ? " dfuse" : ""); };
+    check("ST's boot ROM", boot(with("0483:df11")), "boot dfuse");
+    check("a Pico's", boot(with("2e8a:0003")), "boot");
+    check("a debug probe", boot(with("0483:374b", "stlink")), "no");
+}
+
+static void tools() {
+    Board b = with("0483:374b", "stlink", "066D");
+    check("probe-rs", probe_rs_probe(b), "0483:374b:066D");
+    check("with no number", probe_rs_probe(with("0483:374b", "stlink")), "0483:374b");
+    check("with no ids", probe_rs_probe(with("", "stlink", "066D")), "");
+    check("OpenOCD for no chip", joined(openocd_words(b)), "");
+    b.chip = "STM32F411CEUx";
+    check("OpenOCD", joined(openocd_words(b), ""), "-f interface/stlink.cfg -c adapter serial 066D -f target/stm32f4x.cfg");
+    check("as a line of sh's", openocd_line(b), " -f interface/stlink.cfg -c 'adapter serial 066D' -f target/stm32f4x.cfg");
+    b.flash_interface = "interface/cmsis-dap.cfg", b.flash_target = "target/other.cfg";
+    b.probe.clear();
+    check("the files its settings name", joined(openocd_words(b)), "-f interface/cmsis-dap.cfg -f target/other.cfg");
+}
+
+int main() {
+    std::string top = (fs::temp_directory_path() / "blit-boardtools-XXXXXX").string();
+    if (!::mkdtemp(top.data())) return std::perror("mkdtemp"), 1;
+    paths();
+    built(top);
+    probes();
+    tools();
+    fs::remove_all(top);
+    if (failed) std::printf("%d failed\n", failed);
+    else std::printf("boardtools: all passed\n");
+    return failed ? 1 : 0;
+}

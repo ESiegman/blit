@@ -43,49 +43,8 @@ std::vector<Cached> g_cache;
 u64 g_uses = 0;
 constexpr size_t kKept = 4;  // ELFs kept at once
 
-// The newest ELFs under a folder, as full paths, newest first: walked
-// here, asked of `find` there. A build's own folders are looked in
-// (PlatformIO's .pio too); other hidden ones and node_modules are not.
-std::vector<std::string> newest_elfs(const std::string& root, size_t most) {
-    std::vector<std::string> found;
-    std::string host, there;
-    if (split_remote(root, &host, &there)) {
-        std::string out;
-        const std::string cmd =
-            "find . -maxdepth 6 \\( -path '*/.*' ! -path './.pio' ! -path './.pio/*' \\) -prune -o -type f \\( -name '*.elf' -o -name '*.axf' \\) -exec ls -t {} + 2>/dev/null | head -" +
-            std::to_string(most);
-        if (!fs_run(root, cmd, &out, 20'000)) return {};
-        std::string_view rest = out;
-        while (!rest.empty()) {
-            const size_t nl = rest.find('\n');
-            std::string_view l = str_trim(rest.substr(0, nl), " \r");
-            rest.remove_prefix(nl == std::string_view::npos ? rest.size() : nl + 1);
-            if (l.starts_with("./")) l.remove_prefix(2);
-            if (!l.empty()) found.push_back(root + "/" + std::string(l));
-        }
-        return found;
-    }
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    std::vector<std::pair<i64, std::string>> all;
-    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string name = it->path().filename().string();
-        if (it->is_directory(ec)) {
-            if ((name.starts_with('.') && name != ".pio") || name == "node_modules" || it.depth() >= 5) it.disable_recursion_pending();
-            continue;
-        }
-        if (!name.ends_with(".elf") && !name.ends_with(".axf")) continue;
-        if (!it->is_regular_file(ec)) continue;
-        all.emplace_back(file_stamp(it->path().string()), it->path().string());
-    }
-    std::ranges::stable_sort(all, std::ranges::greater{}, &std::pair<i64, std::string>::first);
-    for (size_t i = 0; i < all.size() && i < most; ++i) found.push_back(std::move(all[i].second));
-    return found;
-}
-std::string newest_elf(const std::string& root) {
-    const std::vector<std::string> one = newest_elfs(root, 1);
-    return one.empty() ? std::string() : one.front();
-}
+// The newest ELFs a build made under a folder, as full paths, newest first.
+std::vector<std::string> newest_elfs(const std::string& root, size_t most) { return built_under(root, {".elf", ".axf"}, 5, most); }
 
 }  // namespace
 
@@ -146,14 +105,15 @@ CrashOptions CrashFeature::options_of(const BuildTask* c) {
     std::string elf;
     if (c) {
         o.patterns = c->crash;
-        if (!c->board.elf.empty()) elf = c->board.elf.starts_with('/') || c->board.elf.starts_with("ssh://") ? c->board.elf : o.root + "/" + c->board.elf;
+        elf = path_in(o.root, c->board.elf);
     }
     if (elf.empty() && o.root.empty()) return o;
     o.elf = [elf, root = o.root](std::string* why) -> std::shared_ptr<const AddrSource> {
         std::string path = elf;
         if (path.empty()) {
-            path = newest_elf(root);
-            if (path.empty()) return *why = "no ELF (*.elf, *.axf) under " + root + ", and no board elf in .blit/run.json", nullptr;
+            const std::vector<std::string> made = newest_elfs(root, 1);
+            if (made.empty()) return *why = "no ELF (*.elf, *.axf) under " + root + ", and no board elf in .blit/run.json", nullptr;
+            path = made.front();
         }
         return elf_source(path, why);
     };
@@ -166,7 +126,7 @@ std::function<std::vector<std::string>()> CrashFeature::elfs() {
     const BuildTask* const board = build_.board_config();  // (first: it may read the configurations again, and the other would be one of the old ones)
     for (const BuildTask* c : {build_.run_config(), board})
         if (c && !c->board.elf.empty()) {
-            const std::string elf = c->board.elf.starts_with('/') || is_remote(c->board.elf) ? c->board.elf : root + "/" + c->board.elf;
+            const std::string elf = path_in(root, c->board.elf);
             if (std::ranges::find(first, elf) == first.end()) first.push_back(elf);
         }
     return [root, first = std::move(first)] {
