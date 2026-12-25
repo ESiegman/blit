@@ -58,6 +58,7 @@ public:
 
 private:
     bool flush();
+    bool put(std::string_view data);  // (written now, past what is gathered in buf_)
     bool fail();
     std::string path_, tmp_, why_, buf_;
     int fd_ = -1;

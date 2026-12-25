@@ -1930,7 +1930,9 @@ go. Move to Trash and dragging act on all of them.
 
 The tree keeps up with the disk by itself: what another program, a build or
 git makes, removes or renames in the working folder shows at once (FSEvents
-on a Mac, inotify on Linux), and an open file written elsewhere is read
+on a Mac, inotify on Linux; a folder on a network mount is
+[looked at every two seconds](install.md) on both, since another machine's
+changes are not told), and an open file written elsewhere is read
 again, with git's view, a moment later. A folder on another machine is
 watched there by blit's agent (inotify, on Linux), the folders the tree
 has open and the open files; where it cannot be (an agent on a Mac, or a

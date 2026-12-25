@@ -1303,6 +1303,7 @@ private:
     // The disk watched (apppanel.cpp): the tree reads again what changed.
     void watch_follow();
     void watch_files();  // every open file here watched by itself, wherever it is
+    void watch_there(const Doc* going);  // those open from the other machine, and no others
     void watch_take();
     void watch_tick();
     // The files that say what the project is (its build files, run and task

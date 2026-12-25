@@ -406,11 +406,12 @@ user may watch (`fs.inotify.max_user_watches`, as low as 8192 on some
 systems). When it is reached blit says so once, with the `sysctl` line
 that raises it, and looks at the folders it could not watch every two
 seconds instead. Folders on NFS, SMB, sshfs and other FUSE mounts, 9p (a
-virtual machine's shared folders) and the like are looked at the
-same way, since inotify does not hear what other machines change there:
+virtual machine's shared folders) and the like, and on a Mac those on SMB,
+NFS, WebDAV and FUSE mounts, are looked at the same way, since neither
+inotify nor FSEvents hears what other machines change there:
 
 ```lua
-blit.opt.panel.watch_poll = "network"  -- "always": every folder looked at, never heard; "never": inotify alone
+blit.opt.panel.watch_poll = "network"  -- "always": every folder looked at, never heard; "never": what the system tells alone
 ```
 
 ### Saving files that are not yours

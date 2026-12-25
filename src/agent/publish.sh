@@ -1,5 +1,5 @@
 #!/bin/sh
-# Publishes the agents build.sh built, Linux's and Windows's, as the assets of a GitHub
+# Publishes the agents build.sh built, Linux's, Windows's and the Macs', as the assets of a GitHub
 # release named for the hash of their sources (agents-HASH: check.sh
 # --hash), and prints the src/agent/agents.cmake that names them, for a
 # pull request (the agents workflow does both, on main).
@@ -8,7 +8,7 @@
 #   src/agent/publish.sh --print [DIR]    the new agents.cmake alone, no release
 #   src/agent/publish.sh --write [DIR]    agents.cmake rewritten, no release
 #
-# Each of the five must be there and built from these sources (check.sh).
+# Each of the seven must be there and built from these sources (check.sh).
 # The release is made with gh (GH_REPO, or this checkout's GitHub
 # repository); when it is there already, made by an earlier run, it is
 # left as it is and agents.cmake names its assets.
@@ -18,9 +18,15 @@ top=$(cd "$here/../.." && pwd)
 mode=publish
 case "${1:-}" in --print | --write) mode=${1#--}; shift ;; esac
 dir=${1:-$top/agents/bin}
-arches="x86_64 aarch64 armv7 riscv64 windows"
-file() { if [ "$1" = windows ]; then echo "$dir/blit-agent-windows-x86_64.exe"; else echo "$dir/blit-agent-linux-$1"; fi; }
-# (All five are in $dir, none of them empty; else what $1 says.)
+arches="x86_64 aarch64 armv7 riscv64 windows darwin_arm64 darwin_x86_64"
+file() {
+    case $1 in
+        windows) echo "$dir/blit-agent-windows-x86_64.exe" ;;
+        darwin_*) echo "$dir/blit-agent-darwin-${1#darwin_}" ;;
+        *) echo "$dir/blit-agent-linux-$1" ;;
+    esac
+}
+# (All seven are in $dir, none of them empty; else what $1 says.)
 whole() {
     for arch in $arches; do
         [ -s "$(file "$arch")" ] || { f=$(file "$arch"); echo "no ${f##*/} $1" >&2; exit 1; }
@@ -64,6 +70,6 @@ else
     for arch in $arches; do files="$files $(file "$arch")"; done
     # shellcheck disable=SC2086
     gh release create "$tag" $files --title "Agents $hash" --prerelease --latest=false \
-        --notes "blit's agents for Linux and Windows machines (src/agent/build.sh) built from the sources whose hash is $hash (src/agent/check.sh --hash). A configure fetches them (cmake/agents.cmake) and checks each against src/agent/agents.cmake."
+        --notes "blit's agents for Linux and Windows machines and Macs (src/agent/build.sh) built from the sources whose hash is $hash (src/agent/check.sh --hash). A configure fetches them (cmake/agents.cmake) and checks each against src/agent/agents.cmake."
 fi
 manifest

@@ -31,7 +31,9 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <set>
 
+#include "amount.hpp"
 #include "appshare.hpp"
 #include "strutil.hpp"
 #include "base64.hpp"
@@ -165,6 +167,7 @@ struct ShareFeature::Ui {
         u64 rev = 0;  // its text's revision as last seen here: a change past the listener (read again from disk) is sent whole
     };
     std::vector<Shared> shared;
+    std::set<u64> too_large;  // files open and not shared for their size (said once)
     Shared* shared_of(u64 doc) {
         for (Shared& s : shared)
             if (s.doc == doc) return &s;
@@ -490,6 +493,10 @@ void ShareFeature::tick() {
         layout_.each_tab([&](Doc& tab, bool) {
             Doc* const d = &tab;
             if (!session_file(*d)) return;
+            if (d->ed.buf.size() > kShareFileMost) {  // (one shared already is taken away below)
+                if (s.too_large.insert(d->id).second) status_.notify(leaf(d->ed.path) + " is too large to share (" + size_text(d->ed.buf.size()) + "; " + size_text(kShareFileMost) + " is the most)", 1);
+                return;
+            }
             if (Ui::Shared* sh = s.shared_of(d->id)) {
                 if (sh->rev != d->ed.revision()) {  // (its text changed past the listener: read again from disk)
                     sh->ot.reset(sh->ot.version + 1);
@@ -512,7 +519,7 @@ void ShareFeature::tick() {
         });
         std::erase_if(s.shared, [&](Ui::Shared& sh) {
             Doc* d = docs_.find_doc(sh.doc);
-            if (d && session_file(*d)) return false;
+            if (d && session_file(*d) && d->ed.buf.size() <= kShareFileMost) return false;
             if (d) d->ed.unlisten(sh.listen.get());
             broadcast(msg_simple("close", sh.doc));
             return true;

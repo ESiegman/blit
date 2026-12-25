@@ -13,6 +13,7 @@
 #include <unordered_set>
 
 #include "mapguard.hpp"
+#include "portable.hpp"
 #include "protocol.hpp"
 #include "regex.hpp"
 
@@ -134,8 +135,7 @@ bool cell_number(std::string_view s, double* out) {
     if (!s.empty() && s.front() == '+') s.remove_prefix(1);
     if (s.empty()) return false;
     double v = 0;
-    const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
-    if (ec != std::errc{} || end != s.data() + s.size()) return false;
+    if (!whole_double(s, &v)) return false;
     if (out) *out = v;
     return true;
 }

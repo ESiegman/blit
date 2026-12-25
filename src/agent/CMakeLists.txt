@@ -1,8 +1,9 @@
 # blit-agent: blit's agent, which runs on another machine whose files blit
 # works on (blit_core's remote.*). This machine's kind of agent is built here
 # (for any Mac of its kind, not just this one's processor) and carried
-# inside blit, as are Linux's and Windows's (its own part: windows/), which build.sh here builds (GCC 16 in a
-# container) and which are published as a release's assets and fetched at
+# inside blit, as are Linux's, Windows's (its own part: windows/) and the other
+# kind of Mac's, which build.sh here builds (GCC 16 in a
+# container; on a Mac for a Mac's) and which are published as a release's assets and fetched at
 # configure time (src/agent/agents.cmake, cmake/agents.cmake). Its own
 # source is here; the rest is blit_agentcore (src/agentcore), the same
 # objects blit is built with: the finder, its pumps, kTable's and kQuery's

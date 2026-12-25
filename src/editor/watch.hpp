@@ -10,7 +10,8 @@
 // those on a network or FUSE file system (NFS, SMB, sshfs, 9p), where
 // inotify hears only what this machine does there; and, once the system's
 // limit on inotify's watches is reached (fs.inotify.max_user_watches), each
-// folder added after (warning() says so, once).
+// folder added after (warning() says so, once). A Mac's on a network's file
+// system are looked at too, beside what FSEvents tells of them.
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -33,7 +34,7 @@ public:
     void watch(const std::string& root);
     const std::string& root() const;
     // A folder under it, as it is read (Linux: each is watched by itself; a
-    // Mac's watch covers it already).
+    // Mac's watch covers it already, but for one polled).
     void add(const std::string& dir);
     // A file under it heard as it is written, not only once it is closed
     // (a dump a simulation is still writing): told as its folder. (Linux:
@@ -53,7 +54,7 @@ public:
     void held(const std::function<void()>& fn);
     // Which folders are polled: kPollNever (inotify's, or none), kPollNetwork
     // (those on a network or FUSE file system), kPollAlways; and how often.
-    // (Before watch(): it decides as each folder is added. Linux only.)
+    // (Before watch(): it decides as each folder is added.)
     enum Poll : int { kPollNever = 0, kPollNetwork = 1, kPollAlways = 2 };
     void set_poll(int mode, int ms);
     // Why some folders are polled, once (the limit on inotify's watches

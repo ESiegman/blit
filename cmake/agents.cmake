@@ -1,6 +1,7 @@
 # The agents blit embeds (src/core/remote.cpp): Linux's, one per processor,
-# and Windows's ("windows" below). Each comes from, in this order:
-#   1. agents/bin/blit-agent-linux-ARCH (blit-agent-windows-x86_64.exe) at the top of the sources, when
+# Windows's ("windows" below) and the Macs' ("darwin_ARCH"; not the kind
+# this Mac is, whose agent is built with blit). Each comes from, in this order:
+#   1. agents/bin/blit-agent-linux-ARCH (blit-agent-windows-x86_64.exe, blit-agent-darwin-ARCH) at the top of the sources, when
 #      there is one: built here by src/agent/build.sh (not kept in git);
 #   2. the build folder's agents/, fetched before and still matching
 #      src/agent/agents.cmake's SHA-256;
@@ -10,7 +11,7 @@
 # then says it has no agent for such a machine), unless
 # BLIT_REQUIRE_AGENTS, as releases build. A download whose sum is not the
 # manifest's always stops the configure. (A release made before there was
-# an agent for Windows names none: blit then says it has none.)
+# an agent for Windows, or for Macs, names none: blit then says it has none.)
 # Sets BLIT_AGENT_FILE_<arch> to the file, or to nothing.
 include_guard(GLOBAL)
 include("${CMAKE_SOURCE_DIR}/src/agent/agents.cmake")
@@ -20,29 +21,38 @@ option(BLIT_REQUIRE_AGENTS "Fail the configure when an agent cannot be had (rele
 set(BLIT_AGENTS_URL "https://github.com/ESiegman/blit/releases/download/${BLIT_AGENTS_TAG}"
     CACHE STRING "Where the agents are downloaded from (a URL base; file:// works)")
 
-set(blit_agent_arches x86_64 aarch64 armv7 riscv64 windows)
+set(blit_agent_arches x86_64 aarch64 armv7 riscv64 windows darwin_arm64 darwin_x86_64)
+if(APPLE)
+  list(REMOVE_ITEM blit_agent_arches "darwin_${CMAKE_SYSTEM_PROCESSOR}")
+endif()
 set(blit_agents_dir "${CMAKE_BINARY_DIR}/agents")
 
-function(blit_agent_missing arch why)
+# The file's name, and what is worked on with it.
+function(blit_agent_name arch name_out machines_out)
   if(arch STREQUAL "windows")
-    set(name "blit-agent-windows-x86_64.exe")
-    set(machines "Windows")
+    set(${name_out} "blit-agent-windows-x86_64.exe" PARENT_SCOPE)
+    set(${machines_out} "Windows" PARENT_SCOPE)
+  elseif(arch MATCHES "^darwin_(.*)$")
+    set(${name_out} "blit-agent-darwin-${CMAKE_MATCH_1}" PARENT_SCOPE)
+    set(${machines_out} "macOS ${CMAKE_MATCH_1}" PARENT_SCOPE)
   else()
-    set(name "blit-agent-linux-${arch}")
-    set(machines "Linux ${arch}")
+    set(${name_out} "blit-agent-linux-${arch}" PARENT_SCOPE)
+    set(${machines_out} "Linux ${arch}" PARENT_SCOPE)
   endif()
+endfunction()
+
+function(blit_agent_missing arch why)
+  blit_agent_name(${arch} name machines)
+  string(REGEX REPLACE "^darwin_" "darwin-" build "${arch}")
   if(BLIT_REQUIRE_AGENTS)
     message(FATAL_ERROR "${name}: ${why} (BLIT_REQUIRE_AGENTS)")
   endif()
   message(WARNING "${name}: ${why}; blit is built without it, and cannot work on ${machines} machines. "
-                  "Build it with src/agent/build.sh ${arch}, or set BLIT_AGENTS_URL.")
+                  "Build it with src/agent/build.sh ${build}, or set BLIT_AGENTS_URL.")
 endfunction()
 
 foreach(arch IN LISTS blit_agent_arches)
-  set(name "blit-agent-linux-${arch}")
-  if(arch STREQUAL "windows")
-    set(name "blit-agent-windows-x86_64.exe")
-  endif()
+  blit_agent_name(${arch} name machines)
   set(local "${CMAKE_SOURCE_DIR}/agents/bin/${name}")
   set(fetched "${blit_agents_dir}/${name}")
   set(want "${BLIT_AGENT_SHA256_${arch}}")

@@ -11,6 +11,7 @@ Slurm's programs print read by the parsers.
 import json
 import os
 import re
+import time
 
 import drive
 
@@ -160,6 +161,23 @@ def test_submitted_as_the_queue_is_asked(t):
                                            "open:%s;command:Slurm: Submit the file as a job;messagewait:48212" % t.path("proj/job2.sh"), on, "jobswait:48212 R;jobsdump"])
     t.check("both watched", "48211 R train" in got[-1] and "48212 R train" in got[-1] or got, True)
     t.check("neither said to be done", [l for l in got if "done" in l or "ended" in l], [])
+
+
+def test_quitting_as_the_queue_does_not_answer(t):
+    # A squeue that hangs (a scheduler that is down): blit ends all the same,
+    # without waiting for it.
+    setup(t)
+    queue(t, [])
+    b = t.blit(t.path("proj/job.sh"), size="1200x700")
+    try:
+        t.write("bin/squeue", "#!/bin/sh\n: >'%s'\nexec sleep 25\n" % t.path("hung"), 0o755)
+        b("command:Slurm: Submit the file as a job;frame")
+        drive.wait_for(lambda: os.path.exists(t.path("hung")))
+        told = time.time()
+    finally:
+        b.close()
+    took = time.time() - told
+    t.check("ended without it", "at once" if took < 10 else "after %.1f s" % took, "at once")
 
 
 def test_following_and_cancelling(t):

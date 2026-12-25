@@ -990,9 +990,7 @@ void App::watch_follow() {
         if (!there.empty()) {
             for (const FileTree::Row& r : s.tree.rows())
                 if (r.node->dir && r.node->open && !r.node->archive) rwatch_->add(s.tree.path_of(r.node));
-            for (const std::unique_ptr<Pane>& p : panes_)
-                for (const std::shared_ptr<Doc>& d : p->docs)
-                    if (!d->ed.path.empty()) rwatch_->file(d->ed.path);  // (one on another host is not this one's: let be)
+            watch_there(nullptr);
         }
     }
     const std::string root = s.rooted && !is_remote(s.tree.root()) && cfg_.watch ? s.tree.root() : std::string();
@@ -1019,6 +1017,17 @@ void App::watch_follow() {
     if (const std::string why = watch_->warning(); !why.empty()) notify(why, 1);  // (inotify's watches ran out: the rest polled, and how to raise the limit)
 }
 
+// The files open from the other machine watched there, and no others: not
+// the ones whose tabs have closed (`going`: one about to).
+void App::watch_there(const Doc* going) {
+    if (!rwatch_ || rwatch_->root().empty()) return;
+    std::vector<std::string> open;
+    for (const std::unique_ptr<Pane>& p : panes_)
+        for (const std::shared_ptr<Doc>& d : p->docs)
+            if (d.get() != going && is_remote(d->ed.path)) open.push_back(d->ed.path);  // (one on another host is not this one's: let be)
+    rwatch_->files(open);
+}
+
 // Every open file on this machine watched by itself, wherever it is: in a
 // folder the tree has not read (or with the panel closed), outside the
 // project, with no project at all. A file written by another program is
@@ -1032,6 +1041,7 @@ void App::watch_files() {
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs)
             if (!d->ed.path.empty() && !d->read_only && !is_remote(d->ed.path)) watch_->file(d->ed.path);
+    watch_there(nullptr);  // (one saved under another name, moved there)
 }
 
 namespace {
