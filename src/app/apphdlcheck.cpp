@@ -276,6 +276,7 @@ void HdlFeature::hdl_insert_instance() {
     const bool vhdl = d && vhdl_source_name(d->ed.path);
     if (!d || d->read_only || !(vhdl || d->ed.path.ends_with(".sv") || d->ed.path.ends_with(".v") || d->ed.path.ends_with(".svh") || d->ed.path.ends_with(".vh")))
         return status_.notify("Insert an instance in a Verilog, SystemVerilog or VHDL source", 1);
+    if (docs_.vendor_refuse(*d)) return;
     if (hdl_wait_far([this] { hdl_insert_instance(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     if (!ix || ix->modules.empty()) return status_.notify("No Verilog or VHDL modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
@@ -337,7 +338,7 @@ void HdlFeature::hdl_insert_instance() {
 // (`.clk(clk)`), and (all) the others too, left open (`.irq()`).
 void HdlFeature::hdl_connect_ports(bool all) {
     Doc* d = docs_.front_doc();
-    if (!d || d->read_only) return;
+    if (!d || d->read_only || docs_.vendor_refuse(*d)) return;
     if (hdl_wait_far([this, all] { hdl_connect_ports(all); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     if (!ix) return status_.notify("No Verilog or VHDL modules found", 1);

@@ -6,21 +6,42 @@
 // taken; a read-only file refused, then forced; a hard link and another
 // group's file written in place; a folder that cannot be written in; a
 // FIFO; a failure leaving the original as it was; and Buffer::save_file on
-// top of it, its mapped text kept when written in place.
+// top of it, its mapped text kept when written in place (refused with no
+// memory for that), and a pipe read as a file.
+#include <algorithm>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <dirent.h>
 #include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "scratch.hpp"
 #include "buffer.hpp"
 #include "safewrite.hpp"
+
+// (Memory refused by a limit: Linux counts a private mapping written to in
+// RLIMIT_DATA. Not under a sanitizer, whose own memory it is too.)
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer) || __has_feature(memory_sanitizer)
+#define BLIT_LIMIT_TEST 0
+#endif
+#endif
+#if !defined(BLIT_LIMIT_TEST)
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+#define BLIT_LIMIT_TEST 1
+#else
+#define BLIT_LIMIT_TEST 0
+#endif
+#endif
 
 using namespace blit;
 
@@ -274,6 +295,66 @@ int main() {
             check("a mapped hard link written in place", first + (read_file(at("mapped2.txt")) == want ? " same" : " differs") + (m.text(0, m.size()) == want ? " kept" : " changed"),
                   "saved same kept");
         }
+#if BLIT_LIMIT_TEST
+        // No memory for a copy of its text: not written over, which would
+        // take the text away with it.
+        write_file(at("full.txt"), text);
+        ::link(at("full.txt").c_str(), at("full2.txt").c_str());
+        Buffer f;
+        f.load_file(at("full.txt").c_str(), &err);
+        err.reserve(4096);
+        rlimit was{};
+        ::getrlimit(RLIMIT_DATA, &was);
+        const rlimit none{4096, was.rlim_max};  // (0 is let through, for Valgrind)
+        ::setrlimit(RLIMIT_DATA, &none);
+        void* const some = ::mmap(nullptr, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        const bool counted = some == MAP_FAILED;  // (some sandboxes' kernels count nothing in it)
+        if (!counted) ::munmap(some, 1 << 20);
+        f.erase(0, 5);
+        const bool saved = f.save_file(at("full.txt").c_str(), &err);
+        ::setrlimit(RLIMIT_DATA, &was);
+        if (counted) check("no memory for its copy: refused, the file as it was", std::string(saved ? "saved" : err) + (read_file(at("full.txt")) == text ? " same" : " differs") + (f.text(0, f.size()) == want ? " kept" : " changed"),
+              "cannot save: " + at("full.txt") + " (it is written where it is, and there is no memory for a copy of its text first) same kept");
+        const bool again = f.save_file(at("full.txt").c_str(), &err);
+        check("and with memory again: saved", std::string(again ? "saved" : err) + (read_file(at("full2.txt")) == want ? " same" : " differs"), "saved same");
+#endif
+    }
+    // A large one, copied on a thread of its own.
+    {
+        std::string text;
+        while (text.size() < (65u << 20)) text += "a line of the large file " + std::to_string(text.size()) + "\n";
+        write_file(at("large.txt"), text);
+        ::link(at("large.txt").c_str(), at("large2.txt").c_str());
+        Buffer b;
+        b.load_file(at("large.txt").c_str(), &err);
+        b.insert(0, "X");
+        b.erase(b.size() - 1, 1);
+        const std::string first = b.save_file(at("large.txt").c_str(), &err) ? "saved" : err;
+        const std::string want = "X" + text.substr(0, text.size() - 1);
+        check("a large mapped hard link written in place", first + (read_file(at("large2.txt")) == want ? " same" : " differs") + (b.text(0, b.size()) == want ? " kept" : " changed"), "saved same kept");
+    }
+    // A pipe opened as a file: all that is written to it, by a program that
+    // opens it once.
+    {
+        ::mkfifo(at("in").c_str(), 0600);
+        std::signal(SIGPIPE, SIG_IGN);
+        ::alarm(60);  // (one opened a second time waits for good)
+        std::string sent;
+        for (int i = 0; i < 20'000; ++i) sent += "line " + std::to_string(i) + "\n";
+        std::thread writer([&] {
+            const int fd = ::open(at("in").c_str(), O_WRONLY);
+            for (size_t n = 0; n < sent.size();) {
+                const ssize_t w = ::write(fd, sent.data() + n, std::min<size_t>(sent.size() - n, 5000));
+                if (w <= 0) break;
+                n += static_cast<size_t>(w);
+            }
+            ::close(fd);
+        });
+        Buffer b;
+        const bool read = b.load_file(at("in").c_str(), &err);
+        writer.join();
+        ::alarm(0);
+        check("a pipe read to its end", std::string(read ? "read" : err) + (b.text(0, b.size()) == sent ? " whole" : " " + std::to_string(b.size()) + " bytes"), "read whole");
     }
 
     // (The folder taken away.)

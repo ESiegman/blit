@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <unordered_map>
 
 #include "csv.hpp"
 #include "hexrows.hpp"
@@ -76,7 +77,7 @@ bool pipe_number(std::string_view cell, double* out) {
     return true;
 }
 
-bool pipe_numbers(std::string_view text, PipeNumbers* out, std::string* why) {
+bool pipe_numbers(std::string_view text, PipeNumbers* out, std::string* why, const std::stop_token& stop) {
     *out = {};
     std::vector<std::string_view> lines;
     for (const std::string_view l : str_split(text, '\n'))
@@ -93,17 +94,20 @@ bool pipe_numbers(std::string_view text, PipeNumbers* out, std::string* why) {
         if (n > best && n * 2 >= lines.size()) best = n, delim = d;
     }
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    std::vector<std::string> header, keys;
+    std::vector<std::string> header;
+    std::unordered_map<std::string, size_t> keys;
     bool named = false;
     auto column = [&](const std::string& key, const std::string& name) {
-        const auto it = std::ranges::find(keys, key);
-        if (it != keys.end()) return static_cast<size_t>(it - keys.begin());
-        keys.push_back(key);
-        out->names.push_back(name);
-        for (std::vector<double>& r : out->rows) r.push_back(nan);
-        return keys.size() - 1;
+        const auto [it, fresh] = keys.try_emplace(key, keys.size());
+        if (fresh) out->names.push_back(name);
+        return it->second;
     };
-    for (const std::string_view line : lines) {
+    constexpr size_t kMostCells = 64u << 20;
+    for (size_t read = 0; const std::string_view line : lines) {
+        if (++read % 4096 == 0 && stop.stop_requested()) {
+            if (why) *why = "stopped";
+            return false;
+        }
         const std::vector<std::string_view> cells = cells_of(line, delim);
         std::vector<std::pair<size_t, double>> got;
         for (size_t k = 0; k < cells.size(); ++k) {
@@ -137,6 +141,11 @@ bool pipe_numbers(std::string_view text, PipeNumbers* out, std::string* why) {
         if (why) *why = "no numbers in the selection";
         return false;
     }
+    if (out->names.size() > kMostCells / out->rows.size()) {
+        if (why) *why = std::to_string(out->rows.size()) + " rows of " + std::to_string(out->names.size()) + " differently named numbers are too many to plot";
+        return false;
+    }
+    for (std::vector<double>& r : out->rows) r.resize(keys.size(), nan);  // (those before a column's first number)
     if (out->rows.size() == 1 && out->names.size() > 1 && header.empty() && !named) {  // (one line of them: a column)
         PipeNumbers col;
         col.names = {"value"};

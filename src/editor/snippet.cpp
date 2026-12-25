@@ -208,4 +208,21 @@ void indent_snippet(Snippet& s, std::string_view lead, std::string_view indent) 
     s.text = std::move(text);
 }
 
+void crlf_snippet(Snippet& s) {
+    std::string text;
+    std::vector<u32> moved(s.text.size() + 1);  // each byte's place in the new text
+    for (size_t k = 0; k < s.text.size(); ++k) {
+        moved[k] = static_cast<u32>(text.size());
+        if (s.text[k] == '\n' && (k == 0 || s.text[k - 1] != '\r')) text += '\r';
+        text += s.text[k];
+    }
+    moved[s.text.size()] = static_cast<u32>(text.size());
+    for (Snippet::Stop& st : s.stops)
+        for (Snippet::Span& sp : st.spans) {
+            sp.start = moved[std::min<size_t>(sp.start, s.text.size())];
+            sp.end = moved[std::min<size_t>(sp.end, s.text.size())];
+        }
+    s.text = std::move(text);
+}
+
 }  // namespace blit

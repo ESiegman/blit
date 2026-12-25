@@ -13,6 +13,8 @@ import struct
 import subprocess
 import threading
 
+import workbench
+
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 DARK = INIT + 'blit.opt.theme.dark = "blit-dark"\nblit.opt.theme.light = "blit-dark"\n'
 LIGHT = 'blit.opt.theme.dark = "blit-light"; blit.opt.theme.light = "blit-light"'
@@ -1034,3 +1036,78 @@ def test_a_link_that_is_not_a_web_page(t):
     t.check("a long one: in rows of 60, how much is not shown said", said("mdclick:%s;frame;finddump" % long), ["pick [] 11 : " + " ".join(long[i:i + 60] for i in range(0, 360, 60))])  # (its first six rows)
     t.check("Open it", said("mdclick:someapp://do/this;frame;key:Return;frame"), ["blit: opens someapp://do/this"])
     t.check("Cancel, or Escape: not opened", said("mdclick:someapp://do/this;frame;key:Down;key:Return;frame;mdclick:someapp://do/this;frame;key:Escape;frame"), [])
+
+
+def test_links_to_headings(t):
+    """A link to a heading goes to it by the name GitHub gives it: letters of
+    any script, underscores, a number after a second of the same name; one
+    written percent-encoded, and a heading written as HTML."""
+    setup(t)
+    heads = ["setup_guide", "Caf\u00e9 \u00e0 la carte", "\u0416\u0423\u041a", "Steps", "Steps", "C++: `new` & *old*", "A heading that is long enough to be drawn on two rows of the preview, whatever its size, in a window as narrow as this one is here"]
+    links = ["#setup_guide", "#caf%C3%A9-\u00e0-la-carte", "#\u0436\u0443\u043a", "#steps-1", "#c-new--old", "#" + heads[-1].lower().replace(",", "").replace(" ", "-"), "#by-hand"]
+    words = "".join("Line %d.\n\n" % i for i in range(60))
+    p = t.write("heads.md", " ".join("[%d](%s)" % (k, l) for k, l in enumerate(links)) + "\n\n" + words + "".join("## %s\n\n%s" % (h, words) for h in heads) + "<h2>By hand</h2>\n\n" + words)
+    out = [l for l in once(t, "1400x900", "frame;mdpreview;frame;mdwait;frame;" + "".join("mdclick:%s;frame;mdtop;key:Home;frame;" % l for l in links), p) if l.startswith(("top ", "mdclick"))]
+    said = [re.sub(r"^top \d+: ", "", l).strip() for l in out]
+    at = [int(l.split(" ")[1][:-1]) for l in out if l.startswith("top ")]
+    t.check("each at its heading", said[:5] + [said[5][:22]] + said[6:], ["setup_guide", "Caf\u00e9 \u00e0 la carte", "\u0416\u0423\u041a", "Steps", "C++: new & old", "A heading that is long", "By hand"])
+    t.check("one below the other", at == sorted(set(at)), True)
+
+
+def test_links_to_files(t):
+    """A link in the preview to a file: its name percent-decoded, file://
+    addresses too; one that is not there is said, and no tab is opened."""
+    setup(t)
+    t.write("docs/other page.md", "# Other\n")
+    t.write("docs/100%.txt", "all\n")
+    p = t.write("docs/files.md", "[a](other%%20page.md) [b](file://%s/other%%20page.md) [c](not%%20there.md) [d](100%%25.txt) [e](file://%s/gone.md)\n" % ((os.path.dirname(t.write("docs/x", "")),) * 2))
+    folder = os.path.dirname(p)
+
+    def after(link):
+        out = once(t, "1400x900", "frame;mdpreview;frame;mdwait;frame;mdclick:%s;settle;frame;tabsdump" % link, p)
+        return "other page.md" in out[-1] or "100%.txt" in out[-1], "there.md" in out[-1] or "gone.md" in out[-1], any(l.startswith("blit: ") and ("not there.md" in l or "gone.md" in l) for l in out)
+
+    t.check("%20", after("other%20page.md"), (True, False, False))
+    t.check("file://", after("file://%s/other%%20page.md" % folder), (True, False, False))
+    t.check("%25", after("100%25.txt"), (True, False, False))
+    t.check("one that is not there", after("not%20there.md"), (False, False, True))
+    t.check("nor by file://", after("file://%s/gone.md" % folder), (False, False, True))
+    t.check("none of them made", sorted(os.listdir(folder)), ["100%.txt", "files.md", "other page.md", "x"])
+
+
+def test_wheel_and_slides(t):
+    """The wheel moves the preview by scroll.lines; presenting, the last slide
+    goes to the top however short it is."""
+    setup(t)
+    p = t.write("slides.md", "# One\n\n[Up](#one)\n\n" + "".join("Line %d.\n\n" % i for i in range(60)) + "# Two\n\nWords.\n\n# Three\n\nWords.\n\n# Last\n\nShort.\n")
+    tops = lambda script, more="": [l for l in once(t, "1400x900", "frame;mdpreview;frame;mdwait;frame;" + script, p, env={"BLIT_INIT": t.write("s.lua", INIT + more)}) if l.startswith("top ")]
+    at = lambda lines: [int(l.split(" ")[1][:-1]) for l in lines]
+    t.check("scroll.lines as it is, and set", (at(tops("mdclick:#one;frame;wheel:-1;frame;mdtop")), at(tops("mdclick:#one;frame;wheel:-1;frame;mdtop;wheel:-1;frame;mdtop", "blit.opt.scroll.lines = 7\n"))), ([3], [7, 14]))
+    show = "command:Presentation mode (on or off);frame;mdwait;frame;"
+    two, three, last, end, back = at(tops(show + 4 * "key:Right;frame;mdtop;" + "key:Left;frame;mdtop"))
+    t.check("presenting: each slide at the top, the last too (as far below the one before as that is below its own), and back (%s)" % [two, three, last], (three - two > 0, last - three, end, back), (True, three - two, last, three))
+
+
+def test_a_docs_tabs_links(t):
+    """The Docs tab in the preview: a link clicked goes on from its page's
+    address, as Enter on it does."""
+    setup(t)
+    workbench.docset(t, "Words", [("Lisp", "Type", "in/start.html")],
+                     [("in/start.html", "<html><head><title>Start</title></head><body><p><a href='../next.html'>Next</a></p></body></html>"),
+                      ("next.html", "<html><head><title>The next</title></head><body><p>Reached.</p></body></html>")])
+    find = "command:Search the documentation\u2026;settle;frame;text:lisp;settle;frame;key:Return;settle;frame;"
+    out = once(t, "1400x900", find + "mdpreview;frame;mdwait;frame;mdlooks;", t.write("a.txt", "a\n"), env=dict(t.env, BLIT_DOCSETS=t.path("docsets")))
+    link = next((m.group(1) for m in (re.search(r">([^\]]*next\.html)\]", l) for l in out) if m), "")
+    out = once(t, "1400x900", find + "mdpreview;frame;mdwait;frame;mdclick:%s;settle;frame;mdwait;frame;mddump;tabsdump" % link, t.path("a.txt"), env=dict(t.env, BLIT_DOCSETS=t.path("docsets")))
+    t.check("the page it names (%s): %s" % (link, out[-3:]), any("Reached." in l for l in out), True)
+
+
+def test_a_diagram_tab_beside_a_preview(t):
+    """A diagram's own tab stays painted while a Markdown preview beside it is
+    drawn again."""
+    setup(t)
+    g = t.write("deps.dot", "digraph { a -> b; }\n")
+    p = t.write("notes.md", "# Notes\n\n```mermaid\nflowchart LR\n  x --> y\n```\n")
+    out = once(t, "1600x1100", "frame;mdpreview;frame;diagramwait;command:Go to the split on the right;frame;diagramwait;diagramtab;command:Go to the split on the left;frame;open:%s;frame;mdpreview;frame;mdwait;frame;"
+               "command:Go to the split on the left;frame;text:More;frame;mdwait;frame;text: words;frame;mdwait;frame;command:Go to the split on the right;frame;command:Go to the split on the right;frame;diagramwait;frame;diagramtab" % p, g)
+    t.check("painted before and after: %s" % [l for l in out if "painted" in l or l.startswith("tab ")], count(out, r"^diagram painted$"), 2)

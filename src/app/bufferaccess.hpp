@@ -101,6 +101,10 @@ public:
     // at each of `carets` (places in the text once changed; the view at the
     // first). False: it cannot be changed, and the user was told.
     virtual bool front_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets) = 0;
+    // Whether a change to a document is refused as it is vendored, generated
+    // or binary, until editing it is allowed (then the user was told): asked
+    // by whatever changes a text of the user's by itself.
+    virtual bool vendor_refuse(Doc& d) = 0;
     // Whether a file is open in a tab; an open file's text, its language
     // and its definitions as its syntax tree has them (false: not open, or
     // no grammar for it).

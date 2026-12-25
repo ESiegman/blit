@@ -54,15 +54,16 @@ ValueHover NumberFeature::hover(u64 off) const {
     DecodedValue v;
     if (!line_at(d.ed, off, &text, &start) || off - start >= text.size() || !value_decode(text, static_cast<size_t>(off - start), ask_of(docs_.code_language(), false), &v)) return {};
     ValueHover out{start + v.start, start + v.end, {}};
-    for (ValueRow& r : v.rows) out.rows.push_back({std::move(r.text), d.read_only ? -2 : r.form, r.muted});
+    for (ValueRow& r : v.rows) out.rows.push_back({std::move(r.text), d.read_only || d.vendor_locked() ? -2 : r.form, r.muted});
     return out;
 }
 
 void NumberFeature::edit() { edit(docs_.front_doc()->ed.cursor(), -1); }
 
 void NumberFeature::edit(u64 off, int form) {
-    const Doc& d = *docs_.front_doc();
+    Doc& d = *docs_.front_doc();
     if (d.read_only || d.drawn_over()) return status_.notify("This tab cannot be changed");
+    if (docs_.vendor_refuse(d)) return;
     std::string text;
     u64 start = 0;
     DecodedValue v;
@@ -114,7 +115,7 @@ void NumberFeature::form_typed(u64 doc, u64 revision, u64 off, int form) {
 
 void NumberFeature::cycle() {
     Doc& d = *docs_.front_doc();
-    if (d.read_only) return;
+    if (d.read_only || docs_.vendor_refuse(d)) return;
     Editor& ed = d.ed;
     const u64 cur = ed.cursor(), line = ed.buf.line_of(cur), ls = ed.buf.line_start(line), le = ed.line_end(line);
     const std::string text = ed.buf.text(ls, le - ls);

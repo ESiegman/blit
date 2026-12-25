@@ -10,6 +10,7 @@
 #include <span>
 #include <utility>
 
+#include "casemap.hpp"
 #include "celloutput.hpp"
 #include "diagramlang.hpp"
 #include "fencewords.hpp"
@@ -1806,6 +1807,7 @@ struct Layout {
     size_t floor = 0;   // the levels the blocks being drawn are inside (a </details> closes none of them)
     static constexpr long kMostDetails = 8;  // <details> indented inside each other, at most
     int details_over = 0;                    // and those open inside the deepest of those
+    MdSlugs slugs = {};                      // the headings' names so far
     std::string place = {};                     // what links call the next row (<a id="...">)
 
     void places(const std::vector<Span>& spans) {
@@ -2510,7 +2512,15 @@ struct Layout {
                 // one under the second, and the last three told apart by
                 // weight and slant (bold, bold and slanted, slanted).
                 const u8 hink = b.level == 1 ? kMdHeading1 : b.level == 2 ? kMdHeading2 : b.level == 3 ? kMdHeading3 : kMdHeading;
+                const size_t top = rows.size();
                 paragraph(b.text, {}, b.line, hink, b.level <= 4 ? kMdBold : b.level == 5 ? kMdBold | kMdItalic : kMdItalic);
+                if (rows.size() > top) {
+                    std::vector<Span> spans;
+                    md_inline(md_joined(b.text), {}, refs, spans);
+                    std::string title;
+                    for (const Span& s : spans) title += s.brk ? " " : s.text;
+                    rows[top].heading = slugs.of(title);
+                }
                 if (b.level <= 2) {  // a line under the top two levels
                     std::string rule;
                     for (u32 k = 0; k < room(); ++k) rule += b.level == 1 ? "\xE2\x94\x81" : "\xE2\x94\x80";
@@ -2684,10 +2694,14 @@ std::string md_html_text(const MdBlock& b) {
 }
 
 std::string MdSlugs::of(std::string_view title) {
+    // (As GitHub names them: letters and digits of any script, small, and _;
+    // a hyphen for a space; other characters left out.)
     std::string out;
-    for (const char c : title) {
-        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<u8>(c) >= 0x80) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        else if (c == ' ' || c == '-') out += '-';
+    for (size_t at = 0; at < title.size();) {
+        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(title.data()) + at, title.size() - at);
+        at += d.len;
+        if (d.cp == ' ' || d.cp == '-') out += '-';
+        else if ((word_class(d.cp) >= 2 && !cp_pictographic(d.cp)) || cp_extends(d.cp)) append_utf8(&out, case_lower(d.cp));
     }
     if (const int n = seen_[out]++; n > 0) out += "-" + std::to_string(n);
     return out;

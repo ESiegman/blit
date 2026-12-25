@@ -1055,7 +1055,7 @@ void VimFeature::cmdwin_open(char kind, const std::string& typed) {
         vim().say("E11: Invalid in command-line window; <CR> executes, CTRL-C quits");
         return;
     }
-    const char which = kind == ':' ? ':' : '/';
+    const char which = kind == ':' || kind == '?' ? kind : '/';  // (q?'s searches backward)
     const u64 from = layout_.front_split_id();
     Doc* d = layout_.split_under_new(0.72f);  // (a few lines high, as Vim's)
     if (!d) return;

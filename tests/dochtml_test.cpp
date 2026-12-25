@@ -12,6 +12,7 @@
 #include "diagram.hpp"
 #include "dochtml.hpp"
 #include "font.hpp"
+#include "mdparse.hpp"
 #include "strutil.hpp"
 
 using namespace blit;
@@ -90,6 +91,13 @@ static void pieces() {
     is("Hello *there*\n", "<p>Hello <em>there</em></p>\n");
     is("a < b & \"c\"\n", "<p>a &lt; b &amp; &quot;c&quot;</p>\n");
     is("# A b\n\n# A b\n", "<h1 id=\"a-b\">A b</h1>\n<h1 id=\"a-b-1\">A b</h1>\n");
+    // (names as GitHub makes them: letters of any script, small; no marks)
+    {
+        MdSlugs names;
+        std::string got;
+        for (const char* title : {"Setup_guide: part 1", "\u00c9t\u00e9 \u00e0 la mer", "\u0416\u0423\u041a", "\u65e5\u672c\u8a9e", "Why\u2014\u201cnow\u201d? \U0001F680 Go", "e\u0301t"}) got += names.of(title) + "|";
+        check("headings' names", got, "setup_guide-part-1|\u00e9t\u00e9-\u00e0-la-mer|\u0436\u0443\u043a|\u65e5\u672c\u8a9e|whynow--go|e\u0301t|");
+    }
     is("- a\n- b\n", "<ul>\n<li>a\n</li>\n<li>b\n</li>\n</ul>\n");
     is("3. a\n", "<ol start=\"3\">\n<li>a\n</li>\n</ol>\n");
     is("- [x] a\n", "<ul>\n<li class=\"task done\"><input type=\"checkbox\" checked disabled>a\n</li>\n</ul>\n");

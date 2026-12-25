@@ -58,20 +58,32 @@ std::string c_decl_from(const Editor& ed, u64 l) {
     return out;
 }
 
-// A Python def that ends at line `end` (its colon), or starts at `l`: its
-// text, its lines joined, and the line it starts on.
+// The Python def that starts on line `l`, if one does.
+bool python_def_at(const Editor& ed, u64 l, PyDefSpan* def) {
+    constexpr u64 kLines = 1000, kBytes = 256 << 10;
+    const std::string t = trimmed(line_text(ed, l));
+    if (!t.starts_with("def ") && !t.starts_with("async def ")) return false;
+    const u64 from = ed.buf.line_start(l), end = l + kLines < ed.buf.line_count() ? ed.buf.line_start(l + kLines) : ed.buf.size();
+    return docstub_python_def(ed.buf.text(from, std::min(end - from, kBytes)), def);
+}
+
+// The one whose colon is on line `end`: its text, and the line it starts on.
 bool python_def_ending(const Editor& ed, u64 end, std::string* def, u64* first) {
-    std::string joined;
-    for (u64 k = end + 1; k-- > 0 && k + 8 > end;) {
-        const std::string t = trimmed(line_text(ed, k));
-        joined = t + " " + joined;
-        if (t.starts_with("def ") || t.starts_with("async def ")) {
-            *def = joined;
+    for (u64 k = end + 1; k-- > 0 && k + 40 > end;)
+        if (PyDefSpan s; python_def_at(ed, k, &s) && k + s.colon == end) {
+            *def = std::move(s.def);
             *first = k;
-            return trimmed(joined).ends_with(":");
+            return true;
         }
-    }
     return false;
+}
+
+// Whether a line is in the def that starts on line `l`, its first and the
+// blank ones right after its body too.
+bool in_python_def(const Editor& ed, u64 l, const PyDefSpan& def, u64 line) {
+    for (u64 k = l + def.end; k <= line; ++k)
+        if (!trimmed(line_text(ed, k)).empty()) return false;
+    return true;
 }
 
 // Its body's text (the lines after `from` further in than `indent`).
@@ -146,6 +158,7 @@ void DocCommentFeature::insert() {
     Doc& d = *docs_.front_doc();
     Editor& ed = d.ed;
     if (d.read_only || d.drawn_over()) return status_.notify("Not in a file of code", 1);
+    if (docs_.vendor_refuse(d)) return;
     const std::string lang = language_here();
     const u64 line = ed.buf.line_of(ed.cursor());
     DocSig sig;
@@ -172,14 +185,10 @@ void DocCommentFeature::insert() {
     } else if (lang == "python") {
         // (the def the cursor is in or on)
         for (u64 l = line + 1; l-- > 0 && l + 400 > line && body.empty();) {
-            const std::string t = trimmed(line_text(ed, l));
-            if (!(t.starts_with("def ") || t.starts_with("async def "))) continue;
-            u64 colon = l;
-            while (colon < ed.buf.line_count() && colon < l + 8 && !trimmed(line_text(ed, colon)).ends_with(":")) ++colon;
-            std::string def;
-            u64 first = 0;
-            if (!python_def_ending(ed, colon, &def, &first)) continue;
-            const std::string def_ind = indent_of(line_text(ed, first));
+            PyDefSpan def;
+            if (!python_def_at(ed, l, &def) || !in_python_def(ed, l, def, line)) continue;
+            const u64 colon = l + def.colon;
+            const std::string def_ind = indent_of(line_text(ed, l));
             at_line = colon + 1;
             ind = def_ind + (d.indent_tabs ? std::string("\t") : std::string(4, ' '));
             for (u64 b = colon + 1; b < ed.buf.line_count() && b < colon + 20; ++b)  // (the body's own indent)
@@ -187,7 +196,7 @@ void DocCommentFeature::insert() {
                     if (indent_of(bt).size() > def_ind.size()) ind = indent_of(bt);
                     break;
                 }
-            if (docstub_python(def, python_body(ed, colon + 1, def_ind.size()), &sig)) body = docstub_text("python", sig, workspace_.config().docstring_style);
+            if (docstub_python(def.def, python_body(ed, colon + 1, def_ind.size()), &sig)) body = docstub_text("python", sig, workspace_.config().docstring_style);
         }
         if (body.empty()) return status_.notify("The cursor is in no def", 1);
     } else if (lang == "matlab") {

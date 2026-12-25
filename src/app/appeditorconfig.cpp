@@ -61,7 +61,7 @@ void EditorConfigFeature::on_save(Doc& d) {
     // saved), so that a save does not touch lines nobody edited; every line
     // with editor.trim_whole_file. (Never a patch's: a line's white space
     // there is the file's, which it would no longer apply to.)
-    const bool trim = !patch_path(d.ed.path) && (ec.trim_trailing == 1 || (ec.trim_trailing == -1 && workspace_.config().trim_trailing));
+    bool trim = !patch_path(d.ed.path) && (ec.trim_trailing == 1 || (ec.trim_trailing == -1 && workspace_.config().trim_trailing));
     if (!trim && !final_newline) return;
     Editor& ed = d.ed;
     bool began = false;
@@ -69,10 +69,14 @@ void EditorConfigFeature::on_save(Doc& d) {
         if (!began) ed.begin_group(), began = true;
     };
     std::string base;
+    constexpr size_t kMostCompared = 256u << 20;
     bool whole = workspace_.config().trim_whole_file;
     if (trim && !whole) {
         if (d.hunks_base) base = *d.hunks_base;
-        else if (d.ed.path.empty() || is_remote(d.ed.path) || !fs_read(d.ed.path, &base, 256u << 20)) whole = true;  // (a new file: all of it is changed)
+        else if (d.ed.path.empty() || is_remote(d.ed.path) || !fs_read(d.ed.path, &base, kMostCompared)) whole = true;  // (a new file: all of it is changed)
+        // (Larger than is read to compare with: its lines past that would all
+        // seem changed, so none is trimmed.)
+        if (!whole && base.size() >= kMostCompared) trim = false, base.clear();
     }
     if (trim && !whole) {
         const std::string now = ed.buf.text(0, ed.buf.size());

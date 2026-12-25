@@ -113,6 +113,9 @@ public:
 
     // A link opened as a click on it opens it (beside: in the split beside).
     virtual void open_link(const std::string& url, bool beside) = 0;
+    // One in the Docs tab's page on show, from that page's address, there
+    // (outside: in the browser).
+    virtual void docs_link(const Doc& tab, const std::string& link, bool outside) = 0;
 
     // The tab open on a file (its full path; the keyboard's split's first),
     // 0 for none; `work` done in another split (the first that is neither

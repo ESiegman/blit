@@ -17,6 +17,7 @@
 #include "blockdesign.hpp"
 #include "diagramlang.hpp"
 #include "diagramsave.hpp"
+#include "picturestore.hpp"
 #include "pngwrite.hpp"
 #include "diagramtab.hpp"
 #include "doc.hpp"
@@ -874,7 +875,11 @@ std::string DiagramViewFeature::dump() {
         }
     }
     out += v.geo.dump();
-    if (d->image) out += ImageTabs::path(*d->image).substr(0, ImageTabs::path(*d->image).find(':')) + (v.painting ? " painting" : " painted") + "\n";
+    if (d->image) {
+        const std::string name = ImageTabs::path(*d->image);
+        const PictureInfo* p = views_.picture(name);
+        out += name.substr(0, name.find(':')) + (v.painting ? " painting" : p && p->made ? " painted" : " painted, its picture gone") + "\n";
+    }
     return out;
 }
 

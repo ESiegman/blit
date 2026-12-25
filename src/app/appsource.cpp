@@ -167,10 +167,11 @@ bool App::format_soon(bool then_save, bool changed_only) {
     if (!format_program_spec(d, &spec, cell ? &*cell : nullptr)) return false;
     const u64 id = d.id;
     if (const auto it = formatting_.find(id); it != formatting_.end()) {  // (one on its way already: it saves, if asked now, when it is done)
-        it->second = it->second || then_save;
+        Formatting& f = it->second;
+        f = {f.save || then_save, f.over || (then_save && d.save_over), f.read_only || (then_save && d.save_read_only)};
         return true;
     }
-    formatting_[id] = then_save;
+    formatting_[id] = {then_save, then_save && d.save_over, then_save && d.save_read_only};
     ++remote_gen_;  // (the status bar says "formatting…")
     dirty_ = true;
     const std::string program = spec.argv[0], host = spec.host;
@@ -184,7 +185,8 @@ bool App::format_soon(bool then_save, bool changed_only) {
             handle.post([this, out, err, self, id, rev, changed_only, program, host, cell, x] {
                 std::erase(host_runs_, *self);
                 self->reset();  // (it held itself, through this)
-                const bool save_after = formatting_[id];
+                const Formatting asked = formatting_[id];
+                const bool save_after = asked.save;
                 formatting_.erase(id);
                 ++remote_gen_;
                 dirty_ = true;
@@ -206,7 +208,9 @@ bool App::format_soon(bool then_save, bool changed_only) {
                 }
                 if (save_after) {
                     format_saving_ = true;  // (formatted already: not again)
+                    doc->save_over = asked.over, doc->save_read_only = asked.read_only;
                     save();
+                    if (Doc* const now = find_doc(id)) now->save_over = now->save_read_only = false;
                     format_saving_ = false;
                 }
                 if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == where; }) && where->doc == doc) where->doc = front;

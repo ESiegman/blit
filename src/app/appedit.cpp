@@ -614,12 +614,12 @@ void App::carets_to_visual() {
     Editor::Caret primary = ed.caret();
     primary.anchor = vim_->visual() ? vim_->visual_start() : primary.cursor;
     ed.set_caret(primary);
-    for (Editor::Caret c : others) {
+    for (Editor::Caret& c : others) {
         const u64 lo = std::min(c.cursor, c.anchor), hi = std::max(c.cursor, c.anchor);
         c.anchor = lo;
         c.cursor = hi > lo ? ed.prev_char(hi) : lo;
-        ed.add_caret(c);
     }
+    ed.add_carets(others);
     vim_after(Vim::kHandled);
 }
 
@@ -649,7 +649,8 @@ void App::caret_add_line(int dir) {
     Editor& ed = pane_->doc->ed;
     const std::vector<Editor::Caret> all = ed.all_carets();
     const Editor::Caret& edge = dir < 0 ? all.front() : all.back();
-    const u64 line = ed.buf.line_of(edge.cursor);
+    // (From the selection's own edge: a line inside it would only be merged into it.)
+    const u64 line = ed.buf.line_of(dir < 0 ? std::min(edge.cursor, edge.anchor) : std::max(edge.cursor, edge.anchor));
     if (dir < 0 ? line == 0 : line + 1 >= ed.buf.line_count()) return;
     const u32 col = ed.caret().want_col != ~0u ? ed.caret().want_col : ed.col_between(ed.buf.line_start(ed.buf.line_of(ed.cursor())), ed.cursor());
     const u64 at = ed.off_at(dir < 0 ? line - 1 : line + 1, col);
@@ -683,7 +684,7 @@ void App::caret_click(float x, float y, bool drag) {
         }
         if (removed) {
             ed.clear_carets();
-            for (const Editor::Caret& c : keep) ed.add_caret(c);
+            ed.add_carets(keep);
         } else if (ed.cursor() != off || ed.has_selection()) {
             ed.add_primary({off, off, ~0u});
         }
@@ -697,9 +698,10 @@ void App::caret_click(float x, float y, bool drag) {
     ed.clear_carets();
     auto at_line = [&](u64 l) { return Editor::Caret{ed.off_at(l, c1), ed.off_at(l, c0), c1}; };
     ed.set_caret(at_line(line));  // (the primary first: the one on the mouse's line)
-    for (const Editor::Caret& c : column_keep_) ed.add_caret(c);
+    std::vector<Editor::Caret> all = column_keep_;  // (put in at once: each addition by itself goes over them all)
     for (u64 l = l0; l <= l1; ++l)
-        if (l != line) ed.add_caret(at_line(l));
+        if (l != line) all.push_back(at_line(l));
+    ed.add_carets(all);
     dirty_ = true;
 }
 

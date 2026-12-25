@@ -2,7 +2,9 @@
 // numbers as columns, its hex bytes, a struct laid over them.
 #include <cmath>
 #include <cstdio>
+#include <stop_token>
 #include <string>
+#include <vector>
 
 #include "hexrows.hpp"
 #include "selpipe.hpp"
@@ -77,6 +79,23 @@ int main() {
     check("0x and commas", hex_of("0xde, 0xAD,0x1"), "dead01");
     check("a C array", hex_of("static const uint8_t buf[4] = { 0x7f, 0x45, 0x4c, 0x46 };"), "7f454c46");
     check("a run of digits", hex_of("DEADBEEF\nCAFE"), "deadbeefcafe");
+    {
+        // Names that turn up later: the rows before them empty there.
+        PipeNumbers n;
+        std::string why;
+        std::string got = std::to_string(pipe_numbers("a=1\na=2 b=3\nc=4\n", &n, &why));
+        for (const std::vector<double>& r : n.rows) got += " " + std::to_string(r.size()) + (std::isnan(r.back()) ? "" : ":" + num(r.back()));
+        check("a column that starts late", got, "1 3 3 3:4");
+        // A name of its own on every line: said, not a square of them made.
+        std::string many;
+        for (int k = 0; k < 20'000; ++k) many += "n" + std::to_string(k) + "x=" + std::to_string(k) + "\n";
+        const bool made = pipe_numbers(many, &n, &why);
+        check("too many names", std::to_string(made) + why, "020000 rows of 20000 differently named numbers are too many to plot");
+        std::stop_source stop;
+        stop.request_stop();
+        const bool went_on = pipe_numbers(many, &n, &why, stop.get_token());
+        check("stopped", std::to_string(went_on) + why, "0stopped");
+    }
     check("escapes", hex_of("\\x01\\x02\\xff"), "0102ff");
     check("h suffix", hex_of("10h 2Fh"), "102f");
     check("a hex view's rows", hex_of("00000000  7f 45 4c 46 02 01 01 00  00 00 00 00 00 00 00 00  |.ELF............|\n00000010  03 00  |..|\n"),
