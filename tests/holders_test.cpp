@@ -88,6 +88,13 @@ int main() {
     if (!hold_query("/dev/tty[AU]*", &q, &why)) check("asked", why, "");
     check("/proc: a pattern", list(holders_from_proc(proc, q)), "88 picocom eren 3 /dev/ttyACM0|88 picocom eren 4 /dev/ttyUSB1|");
 
+    // (A device's other name, and a pattern of them, by what readlink says they lead to.)
+    const std::string by_id = "blit-path\n/dev/ttyACM0\n" + proc;
+    if (!hold_query("/dev/serial/by-id/usb-probe-if00", &q, &why)) check("asked", why, "");
+    check("/proc: a link to it", list(holders_from_proc(by_id, q)), "88 picocom eren 3 /dev/ttyACM0|");
+    if (!hold_query("/dev/serial/by-id/*", &q, &why)) check("asked", why, "");
+    check("/proc: a pattern of links", list(holders_from_proc(by_id, q)), "88 picocom eren 3 /dev/ttyACM0|");
+
     // The script's two ways.
     if (!hold_query("/dev/ttyACM0", &q, &why)) check("asked", why, "");
     check("read: lsof", list(holders_read("blit-lsof\np77\ncscreen\nLroot\nf3u\ntCHR\nn/dev/ttyACM0\n", q, &from)) + from, "77 screen root 3u /dev/ttyACM0|lsof");
@@ -97,6 +104,12 @@ int main() {
     check("script: the device quoted", s.find("-- '/dev/ttyACM0'") != std::string::npos ? "yes" : s, "yes");
     if (!hold_query("/dev/cu.usbmodem*", &q, &why)) check("asked", why, "");
     check("script: a pattern left to sh", holders_script(q).find("-- /dev/cu.usbmodem*") != std::string::npos ? "yes" : holders_script(q), "yes");
+    for (const auto& [typed, word] : {std::pair{"/dev/tty[AU]*", "/dev/tty[AU]*"}, {"/dev/tty[!0-9]?", "/dev/tty[!0-9]?"}, {"/dev/a b$(x)*", "/dev/a\\ b\\$\\(x\\)*"}, {"/dev/x[a;b]*", "/dev/x[a\\;b]*"},
+                                      {"/dev/x[;*", "/dev/x\\[\\;*"}, {"/dev/x[]a]*", "/dev/x[\\]a]*"}, {"/dev/\\**", "/dev/\\**"}}) {
+        if (!hold_query(typed, &q, &why)) check("asked", why, "");
+        const std::string script = holders_script(q);
+        check(typed, script.contains("-- " + std::string(word) + " 2>") ? "left to sh" : script, "left to sh");
+    }
     if (!hold_query("udp:5353", &q, &why)) check("asked", why, "");
     check("script: a port", holders_script(q).find("-i UDP:5353") != std::string::npos ? "yes" : holders_script(q), "yes");
 

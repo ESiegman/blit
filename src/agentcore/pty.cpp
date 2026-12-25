@@ -72,6 +72,10 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
     }
     const std::string program = find_program(argv[0], path);
     if (program.empty()) return *err = "cannot find " + argv[0], false;
+    if (struct stat st{}; !cwd.empty() && (::stat(cwd.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || ::access(cwd.c_str(), X_OK) != 0)) {
+        const int e = st.st_mode && !S_ISDIR(st.st_mode) ? ENOTDIR : errno;
+        return *err = "cannot start " + argv[0] + " in " + cwd + ": " + std::strerror(e), false;
+    }
     const int master = ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);  // (a program another thread starts meanwhile would hold it open)
     if (master < 0) return *err = std::string("cannot open a pseudo-terminal: ") + std::strerror(errno), false;
     // The program's end of it is opened here and not by the child, which could
@@ -119,7 +123,13 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
         if (slave > 2) ::close(slave);
         ::close(master);
         for (int fd = 3; fd < max_fd; ++fd) ::close(fd);  // (nothing of blit's is the shell's)
-        if (!cwd.empty()) (void)!::chdir(cwd.c_str());
+        if (!cwd.empty() && ::chdir(cwd.c_str()) != 0) {  // (looked at before: gone since, or shut to this program alone)
+            constexpr char kWhy[] = "blit: this folder cannot be entered: ";
+            (void)!::write(2, kWhy, sizeof kWhy - 1);
+            (void)!::write(2, cwd.data(), cwd.size());
+            (void)!::write(2, "\r\n", 2);
+            ::_exit(126);
+        }
         // (Signals the parent ignores are not the program's to ignore: blit's
         // agent ignores SIGHUP, and a shell that keeps an ignored hangup
         // ignored, as dash does, would pass that on to its jobs, which a

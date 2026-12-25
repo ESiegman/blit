@@ -1592,7 +1592,7 @@ struct Remote::Impl {
         Writer w;
         u32 idle = agent_idle_s;
         if (const char* e = std::getenv("BLIT_AGENT_IDLE"); e && *e) idle = static_cast<u32>(std::max(1, std::atoi(e)));  // (the tests')
-        w.u32(kVersion).u32(kBlitLevel).str(session).u32(idle).u32(agent_keep_s);
+        w.u32(kHelloFirst).u32(kBlitLevel).str(session).u32(idle).u32(agent_keep_s);
         // One that was there already and broke off at once (it could not
         // run, or said what is not a frame): copied afresh next time. (A
         // link that drops is slower to be seen than this.) Looked at with mu
@@ -2334,6 +2334,7 @@ bool Remote::stat(const std::string& path, RemoteStat* out) {
     out->kind = r.u8();
     out->size = r.u64();
     out->modified_ns = r.i64();
+    out->mode = r.u32();
     return r.ok;
 }
 
@@ -2653,6 +2654,19 @@ bool Remote::write_parts(const std::string& path, const std::function<bool(std::
         }
     }
     return false;
+}
+
+bool Remote::copy_there(const std::string& from, const std::string& to, const std::function<bool()>& unwanted, std::string* err) {
+    Writer w;
+    w.str(from).str(to);
+    std::string a;
+    bool stopped = false;
+    if (!impl_->call(kCopy, w.b, &a, 3'600'000, {}, false, [&] { return stopped = unwanted(); })) return *err = stopped ? std::string("stopped") : std::format("no connection to {}", hop_label(host_)), false;
+    Reader r(a.data(), a.size());
+    const bool ok = r.u8() != 0;
+    std::string why = r.str();
+    if (!ok) *err = r.ok ? std::move(why) : "blit's agent on " + hop_label(host_) + " answered what blit cannot read";
+    return ok;
 }
 
 bool Remote::list(const std::string& path, std::vector<RemoteEntry>* out) {

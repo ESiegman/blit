@@ -221,16 +221,32 @@ void Jobs::run(Job* job, JobSpec spec, std::stop_token stop) {
     constexpr u64 kMomentNs = 300'000'000ull;
     u64 asked_ns = 0, killed_ns = 0;
     bool killed = false;
+    // A program that has ended, its output still held open by one it left in
+    // the background ("daemon &"), is not waited for until that one ends too:
+    // what comes is read until nothing has for a while, and not for long.
+    constexpr u64 kQuietNs = 500'000'000ull, kLeftNs = 3'000'000'000ull;
+    u64 left_ns = 0, heard_ns = 0;
+    int pidfd = -1;  // (readable once it ends; without one it is looked at more and more seldom, up to twice a second)
+#if defined(__linux__) && defined(SYS_pidfd_open)
+    pidfd = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
+#endif
+    int look_ms = 1;
     while (out_open || err_open) {
         // (A job asked to stop is looked at every 50 ms; one that is not
         // sleeps until its program says something or stop() wakes it.)
         const bool stopping = stop.stop_requested();
-        pollfd fds[4] = {{in_open ? p.in : -1, POLLOUT, 0},
+        pollfd fds[5] = {{in_open ? p.in : -1, POLLOUT, 0},
                          {out_open ? p.out : -1, POLLIN, 0},
                          {err_open ? p.err : -1, POLLIN, 0},
-                         {stopping ? -1 : job->wake[0], POLLIN, 0}};
-        const int n = ::poll(fds, 4, stopping ? 50 : -1);
+                         {stopping ? -1 : job->wake[0], POLLIN, 0},
+                         {left_ns ? -1 : pidfd, POLLIN, 0}};
+        const int n = ::poll(fds, 5, stopping || left_ns ? 50 : pidfd >= 0 ? -1 : look_ms);
         if (n < 0 && errno != EINTR) break;
+        look_ms = std::min(look_ms * 2, 500);
+        if (!left_ns && (pidfd < 0 || (n > 0 && fds[4].revents))) {
+            siginfo_t info{};
+            if (waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid != 0) left_ns = heard_ns = now_ns();
+        }
         if (stopping) {
             const u64 now = now_ns();
             if (!asked_ns) asked_ns = now;
@@ -250,6 +266,7 @@ void Jobs::run(Job* job, JobSpec spec, std::stop_token stop) {
             for (int part = 0; part < 64; ++part) {  // (then the rest is looked at again: its other output, and whether it is to stop)
                 const ssize_t r = read(fd, buf, sizeof buf);
                 if (r > 0) {
+                    if (left_ns) heard_ns = now_ns();
                     if (stream) {
                         JobEvent e;
                         e.id = job->id;
@@ -273,6 +290,7 @@ void Jobs::run(Job* job, JobSpec spec, std::stop_token stop) {
         };
         if (out_open && (fds[1].revents & (POLLIN | POLLERR | POLLHUP))) drain(p.out, last.out, out_open, spec.stream_out, JobEvent::kOut);
         if (err_open && (fds[2].revents & (POLLIN | POLLERR | POLLHUP))) drain(p.err, last.err, err_open, spec.stream_err, JobEvent::kErr);
+        if (const u64 now = now_ns(); left_ns && (now - heard_ns >= kQuietNs || now - left_ns >= kLeftNs)) break;
     }
     if (in_open) close(p.in);
     if (out_open) close(p.out);
@@ -289,10 +307,6 @@ void Jobs::run(Job* job, JobSpec spec, std::stop_token stop) {
     // (stuck in the kernel) is let go of after a second.
     siginfo_t info{};
     bool ended = false;
-    int pidfd = -1;
-#if defined(__linux__) && defined(SYS_pidfd_open)
-    pidfd = static_cast<int>(::syscall(SYS_pidfd_open, pid, 0));
-#endif
     for (int nap_ms = 1, stop_ms = 0;;) {
         info.si_pid = 0;
         const int r = waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOHANG | WNOWAIT);
