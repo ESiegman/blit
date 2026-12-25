@@ -556,6 +556,67 @@ bool docstub_python(std::string_view def, std::string_view body, DocSig* out) {
     return true;
 }
 
+bool docstub_python_def(std::string_view text, PyDefSpan* out) {
+    *out = {};
+    const size_t indent = std::min(text.find_first_not_of(" \t"), text.size());
+    if (!text.substr(indent).starts_with("def ") && !text.substr(indent).starts_with("async def ")) return false;
+    // A statement at a time (its brackets, strings and "\\" line ends gone
+    // past): the first is the def's own, the body those further in than it.
+    size_t at = 0, line = 0;
+    bool first = true;
+    while (at < text.size()) {
+        const size_t start = at;
+        const size_t in = std::min(text.find_first_not_of(" \t", at), text.size()) - at;
+        const char lead = start + in < text.size() ? text[start + in] : '\n';
+        const bool blank = lead == '\n' || lead == '\r', comment = lead == '#';
+        if (!first && !blank && !comment && in <= indent) break;
+        std::string code;  // (without its comments, a blank for each line's end)
+        int depth = 0;
+        for (bool over = false; at < text.size() && !over;) {
+            const char c = text[at];
+            if (c == '#') {
+                at = std::min(text.find('\n', at), text.size());
+            } else if (c == '"' || c == '\'') {
+                const bool three = text.substr(at, 3) == std::string(3, c);
+                const std::string_view quote = text.substr(at, three ? 3 : 1);
+                const size_t from = at;
+                for (at += quote.size(); at < text.size() && text.substr(at, quote.size()) != quote; ++at) {
+                    if (!three && text[at] == '\n') break;  // (left open: it ends with its line)
+                    if (text[at] == '\\' && at + 1 < text.size()) ++at;
+                    if (text[at] == '\n') ++line;
+                }
+                if (at < text.size() && text[at] != '\n') at += quote.size();
+                at = std::min(at, text.size());
+                code += text.substr(from, at - from);
+            } else if (c == '\n') {
+                over = depth == 0 && !trim(code).ends_with('\\');
+                if (!over) {
+                    ++line;
+                    if (trim(code).ends_with('\\')) code.resize(code.rfind('\\'));
+                    code += ' ';
+                }
+                ++at;
+            } else {
+                if (c == '(' || c == '[' || c == '{') ++depth;
+                else if ((c == ')' || c == ']' || c == '}') && depth > 0) --depth;
+                code += c;
+                ++at;
+            }
+        }
+        if (first) {
+            out->def = trim(code);
+            out->colon = line;
+            out->end = line + 1;
+            if (depth > 0 || !out->def.ends_with(':')) return false;
+            first = false;
+        } else if (!blank && (!comment || in > indent)) {
+            out->end = line + 1;
+        }
+        ++line;
+    }
+    return !first;
+}
+
 bool docstub_matlab(std::string_view line, DocSig* out) {
     *out = {};
     std::string l = trim(line);

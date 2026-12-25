@@ -23,42 +23,47 @@
 
 namespace blit {
 
-// The selection's text (Visual mode then ends); with nothing selected, the
-// file's whole text when `whole`, else false (and why, said).
-bool App::pipe_take(std::string* text, bool whole) {
+// Where what is selected is (Visual mode then ends); with nothing selected,
+// the file's whole text when `whole`, else false (and why, said).
+bool App::pipe_place(u64* lo, u64* hi, bool* chosen, bool whole) {
     Doc& d = *pane_->doc;
     if (d.term || (!d.has_own_text() && !d.hex)) {
         notify("Piping a selection is a file's: the tab in front has no text of its own");
         return false;
     }
     Editor& ed = d.ed;
-    u64 lo = ed.sel_min(), hi = ed.sel_max();
-    const bool chosen = cfg_.modal ? vim_selection(&lo, &hi) : ed.has_selection();
-    if (!chosen) {
+    *lo = ed.sel_min(), *hi = ed.sel_max();
+    *chosen = cfg_.modal ? vim_selection(lo, hi) : ed.has_selection();
+    if (!*chosen) {
         if (!whole) {
             notify("Nothing is selected");
             return false;
         }
-        lo = 0, hi = ed.buf.size();
+        *lo = 0, *hi = ed.buf.size();
     }
-    *text = ed.buf.text(lo, hi - lo);
-    if (chosen && cfg_.modal) vim_->keys(ed, "<Esc>");  // (Visual mode ends)
-    if (text->empty()) {
-        notify(chosen ? "The selection is empty" : "The file is empty");
+    if (*chosen && cfg_.modal) vim_->keys(ed, "<Esc>");  // (Visual mode ends)
+    if (std::min<u64>(*hi, ed.buf.size()) <= *lo) {
+        notify(*chosen ? "The selection is empty" : "The file is empty");
         return false;
     }
+    return true;
+}
+
+// Its text.
+bool App::pipe_take(std::string* text, bool whole) {
+    u64 lo = 0, hi = 0;
+    bool chosen = false;
+    if (!pipe_place(&lo, &hi, &chosen, whole)) return false;
+    *text = pane_->doc->ed.buf.text(lo, hi - lo);
     return true;
 }
 
 // The list: what the selection (else the whole file) goes to.
 void App::pipe_pick() {
     if (pane_->doc->term) return notify("Piping a selection is a file's: a terminal is in front");
-    Editor& ed = pane_->doc->ed;
     u64 lo = 0, hi = 0;
-    const bool chosen = cfg_.modal ? vim_selection(&lo, &hi) : ed.has_selection();
-    std::string text, whole;
-    if (!pipe_take(&text, true)) return;
-    whole = pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size());
+    bool chosen = false;
+    if (!pipe_place(&lo, &hi, &chosen, true)) return;
     std::vector<std::string> items = {
         "The terminal (run there)",
         "A plot of its numbers",
@@ -75,18 +80,22 @@ void App::pipe_pick() {
     const size_t own = items.size();
     if (script_)
         for (const ScriptUi::PipeOffer& p : script_->pipe_offers) items.push_back(p.title);
-    if (!chosen) lo = 0, hi = pane_->doc->ed.buf.size();
-    else if (!cfg_.modal) lo = pane_->doc->ed.sel_min(), hi = pane_->doc->ed.sel_max();
-    find_choose_item(chosen ? "Pipe the selection to" : "Pipe the file (nothing is selected) to", std::move(items), [this, text, whole, from, own, lo, hi](int i) {
-        if (i >= 0 && static_cast<size_t>(i) >= own) return pipe_offered(static_cast<size_t>(i) - own, text, lo, hi);
+    find_choose_item(chosen ? "Pipe the selection to" : "Pipe the file (nothing is selected) to", std::move(items), [this, doc = pane_->doc->id, rev = pane_->doc->ed.revision(), chosen, from, own, lo, hi](int i) mutable {
+        if (i < 0) return;
+        // (Its text read now that it is wanted: a large file's is not copied for a list only looked at.)
+        const Doc* const d = find_doc(doc);
+        if (!d) return;
+        if (!chosen) hi = d->ed.buf.size();
+        else if (d->ed.revision() != rev) return notify("The text has changed since: select it again", 1);
+        std::string text = d->ed.buf.text(i == 6 ? 0 : lo, i == 6 ? d->ed.buf.size() : hi - lo);  // (6: the whole file)
+        if (static_cast<size_t>(i) >= own) return pipe_offered(static_cast<size_t>(i) - own, text, lo, hi);
         switch (i) {
         case 0: {
-            std::string t = text;
-            while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.pop_back();
-            if (t.empty()) return notify("Nothing to send: the selection is blank");
-            return term_send_text(t);
+            while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+            if (text.empty()) return notify("Nothing to send: the selection is blank");
+            return term_send_text(text);
         }
-        case 1: return pipe_plot(text);
+        case 1: return pipe_plot(std::move(text));
         case 2: {
             std::string bytes, why;
             if (!pipe_hex_bytes(text, &bytes, &why)) return notify("The struct decoder: " + why, 1);
@@ -98,10 +107,10 @@ void App::pipe_pick() {
         case 3: return pipe_scratch(text, "python");
         case 4: return pipe_scratch(text, "matlab");
         case 5: return pipe_diff(clip_get(), text, "Selection (against the clipboard)");
-        case 6: return pipe_diff(clip_get(), whole, (from.empty() ? std::string("File") : from) + " (against the clipboard)");
+        case 6: return pipe_diff(clip_get(), text, (from.empty() ? std::string("File") : from) + " (against the clipboard)");
         case 7:
-            pipe_mark_ = text, pipe_mark_from_ = from.empty() ? std::string("untitled") : from;
-            return notify("Marked " + std::to_string(text.size()) + " bytes to compare: select the other and Compare the selection with the one marked");
+            pipe_mark_ = std::move(text), pipe_mark_from_ = from.empty() ? std::string("untitled") : from;
+            return notify("Marked " + std::to_string(pipe_mark_.size()) + " bytes to compare: select the other and Compare the selection with the one marked");
         case 8: return pipe_diff(pipe_mark_, text, "Two selections");
         default: return;
         }
@@ -136,25 +145,37 @@ void App::pipe_result(const std::string& to, const std::string& title, const std
 }
 
 // Its numbers as columns, in a CSV in blit's cache opened in the table
-// view, every column plotted against the rows' places.
-void App::pipe_plot(const std::string& text) {
-    PipeNumbers n;
-    std::string why;
-    if (!pipe_numbers(text, &n, &why)) return notify("Nothing to plot: " + why, 1);
+// view, every column plotted against the rows' places. (Read and written on
+// a worker: a large file's take seconds.)
+void App::pipe_plot(std::string text) {
     std::string dir = cache_dir();
     if (dir.empty()) return notify("No folder to keep the plot in (no HOME)", 1);
     dir += "/numbers";  // (with the device plots', appserial.cpp)
-    if (!fs_mkdirs(dir, &why)) return notify("Cannot make " + dir + ": " + why, 1);
+    if (std::string why; !fs_mkdirs(dir, &why)) return notify("Cannot make " + dir + ": " + why, 1);
     static u32 made = 0;
     const std::string path = dir + "/selection " + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".csv";
-    if (!fs_write(path, pipe_numbers_csv(n), &why)) return notify("Cannot write " + path + ": " + why, 1);
+    if (text.size() >= (8u << 20)) notify("Reading the numbers to plot\xE2\x80\xA6");
+    ++pipe_plotting_;
+    cpp_job([text = std::move(text), path](std::stop_token stop) -> std::function<void(App&)> {
+        PipeNumbers n;
+        std::string why;
+        if (!pipe_numbers(text, &n, &why, stop)) why = "Nothing to plot: " + why;
+        else if (!fs_write(path, pipe_numbers_csv(n), &why)) why = "Cannot write " + path + ": " + why;
+        else why.clear();
+        return [path, why, rows = n.rows.size(), columns = n.names.size()](App& app) { app.pipe_plotted(path, why, rows, columns); };
+    });
+}
+
+void App::pipe_plotted(const std::string& path, const std::string& why, size_t rows, size_t columns) {
+    --pipe_plotting_;
+    if (!why.empty()) return notify(why, 1);
     if (!open_path(path.c_str(), true)) return;
     Doc& d = *pane_->doc;
     d.title = "Plot: the selection";
     std::vector<u32> ys;
-    for (u32 c = 0; c < n.names.size(); ++c) ys.push_back(c);
+    for (u32 c = 0; c < columns; ++c) ys.push_back(c);
     if (d.table) TableTabs::plot_when_read(*d.table, -1, std::move(ys));
-    notify("Plotting " + std::to_string(n.rows.size()) + " rows of " + std::to_string(n.names.size()) + (n.names.size() == 1 ? " column" : " columns"));
+    notify("Plotting " + std::to_string(rows) + " rows of " + std::to_string(columns) + (columns == 1 ? " column" : " columns"));
     dirty_ = true;
 }
 
@@ -258,7 +279,7 @@ BLIT_COMMANDS(Pipe, 435) {
     cmds.own("Show the pipeline step's whole output", {}, [this] { pipelines().show_output(); });
     cmds.own("Stop the pipeline's step", {}, [this] { pipelines().stop(); });
     cmds.own("Plot the selected numbers", {}, [this] {
-        if (std::string t; pipe_take(&t, true)) pipe_plot(t);
+        if (std::string t; pipe_take(&t, true)) pipe_plot(std::move(t));
     });
     cmds.own("Decode the selected bytes as a C struct\xE2\x80\xA6", {}, [this] {
         std::string t, bytes, why;

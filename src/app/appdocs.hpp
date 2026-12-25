@@ -45,6 +45,7 @@ public:
     bool k();  // K in the Docs tab: the man page named under the cursor
     void man_open(const std::string& spec, const std::string& sections = {});  // (sections: where spec names none, those looked in in turn, "3 2")
     void url(const std::string& url, bool known_host = false);  // a documentation page by its address
+    void follow(const Doc& tab, const std::string& link, bool outside);  // a link in the page the Docs tab shows, from its address
     void open_link(const std::string& url, bool shift = false);  // a link followed: a documentation page here, else (or with Shift) the browser
     bool lookup(u64 off);  // K with nothing from a server: the word's documentation by the file's language (false: none is looked for)
     bool busy() const { return !man_jobs_.empty(); }

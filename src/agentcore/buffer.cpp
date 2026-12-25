@@ -153,16 +153,16 @@ Buffer::Buffer() {
 
 void Buffer::changed() { generation_ = g_generations.fetch_add(1, std::memory_order_relaxed) + 1; }
 
-// A large file's pages copied on a thread of their own (own_map): the copy,
-// then put in the mapping's place in one step (mremap), as own_map does on
-// the main thread for a smaller one.
+// A large file's pages copied on a thread of their own (own_map).
 struct MapCopy {
     std::thread thread;
+    bool copied = false;  // (read once the thread has been joined)
 };
 
 void Buffer::map_copy_wait() {
     if (!map_copy_) return;
     map_copy_->thread.join();
+    map_owned_ = map_copy_->copied;
     delete map_copy_;
     map_copy_ = nullptr;
 }
@@ -190,55 +190,47 @@ void Buffer::drop_map() {
 // at the same address (every pointer into it stays good, and a reader on
 // another thread sees nothing change), and the file is read no more. A file
 // that is only read is never copied.
+// False: it could not be, and the text is still the file's own pages.
+#if !defined(_WIN32)
+static bool copy_mapping(char* base, size_t len) {
+#if defined(__linux__)
+    // Copied into memory of its own, put in the mapping's place in one step.
+    void* own = mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (own != MAP_FAILED) {
+        std::memcpy(own, base, len);
+        mprotect(own, len, PROT_READ);
+        if (mremap(own, len, len, MREMAP_MAYMOVE | MREMAP_FIXED, base) != MAP_FAILED) return true;
+        munmap(own, len);
+    }
+#endif
+    // Elsewhere (and if that failed), each page written to with the byte
+    // already there, which makes the system copy it.
+    if (mprotect(base, len, PROT_READ | PROT_WRITE) != 0) return false;
+    const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    for (size_t at = 0; at < len; at += page) {  // (a store: a no-op read-modify-write can be compiled to a read)
+        std::atomic_ref<char> c(base[at]);
+        c.store(c.load(std::memory_order_relaxed), std::memory_order_relaxed);
+    }
+    mprotect(base, len, PROT_READ);
+    return true;
+}
+#endif
+
 void Buffer::own_map() {
-    map_owned_ = true;
+    if (!map_is_mmap_ || map_owned_ || map_copy_) return;
 #if !defined(_WIN32)
     char* base = static_cast<char*>(map_);
-#if defined(__linux__)
     // (A large one on a thread of its own: the first key typed in a 1 GB
     // log does not wait for it. The edits meanwhile go to the buffer's own
     // blocks, never to the mapping, and its pages read the same until the
     // copy takes their place; one cut short meanwhile reads as zeros, as
     // guard_mapping has it.)
-    if (map_len_ >= (64u << 20) && !map_copy_) {
-        const size_t len = map_len_;
+    if (map_len_ >= (64u << 20)) {
         map_copy_ = new MapCopy;
-        map_copy_->thread = std::thread([base, len] {
-            void* own = mmap(nullptr, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-            if (own != MAP_FAILED) {
-                std::memcpy(own, base, len);
-                mprotect(own, len, PROT_READ);
-                if (mremap(own, len, len, MREMAP_MAYMOVE | MREMAP_FIXED, base) != MAP_FAILED) return;
-                munmap(own, len);
-            }
-            if (mprotect(base, len, PROT_READ | PROT_WRITE) != 0) return;  // (else each page written to, as below)
-            const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-            for (size_t at = 0; at < len; at += page) {
-                std::atomic_ref<char> c(base[at]);
-                c.store(c.load(std::memory_order_relaxed), std::memory_order_relaxed);
-            }
-            mprotect(base, len, PROT_READ);
-        });
+        map_copy_->thread = std::thread([copy = map_copy_, base, len = map_len_] { copy->copied = copy_mapping(base, len); });
         return;
     }
-    // Copied into memory of its own, put in the mapping's place in one step.
-    void* own = mmap(nullptr, map_len_, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (own != MAP_FAILED) {
-        std::memcpy(own, base, map_len_);
-        mprotect(own, map_len_, PROT_READ);
-        if (mremap(own, map_len_, map_len_, MREMAP_MAYMOVE | MREMAP_FIXED, base) != MAP_FAILED) return;
-        munmap(own, map_len_);
-    }
-#endif
-    // Elsewhere (and if that failed), each page written to with the byte
-    // already there, which makes the system copy it.
-    if (mprotect(base, map_len_, PROT_READ | PROT_WRITE) != 0) return;
-    const size_t page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-    for (size_t at = 0; at < map_len_; at += page) {  // (a store: a no-op read-modify-write can be compiled to a read)
-        std::atomic_ref<char> c(base[at]);
-        c.store(c.load(std::memory_order_relaxed), std::memory_order_relaxed);
-    }
-    mprotect(base, map_len_, PROT_READ);
+    map_owned_ = copy_mapping(base, map_len_);
 #endif
 }
 
@@ -349,20 +341,30 @@ bool Buffer::load_file(const char* path, std::string* err) {
         map_is_mmap_ = true;
         return true;
     }
-    ::close(fd);
-#endif
-    // Pipes, devices and platforms without mmap: read everything.
+    // Pipes and devices: read to the end, and from here (opened again, a
+    // pipe has lost what was written to it, and waits for another writer).
+    const auto more = [fd](char* to, size_t room) {
+        for (;;) {
+            const ssize_t got = ::read(fd, to, room);
+            if (got >= 0 || errno != EINTR) return got > 0 ? static_cast<size_t>(got) : size_t{0};
+        }
+    };
+#else  // (no mmap: the same for every file)
     FILE* f = std::fopen(path, "rb");
     if (!f) return fail("cannot open");
+    const auto more = [f](char* to, size_t room) { return std::fread(to, 1, room, f); };
+#endif
     size_t cap = 1 << 16, n = 0;
     char* data = static_cast<char*>(std::malloc(cap));
-    for (;;) {
-        size_t got = std::fread(data + n, 1, cap - n, f);
+    while (const size_t got = more(data + n, cap - n)) {
         n += got;
-        if (got == 0) break;
         if (n == cap) data = static_cast<char*>(std::realloc(data, cap *= 2));
     }
+#if !defined(_WIN32)
+    ::close(fd);
+#else
     std::fclose(f);
+#endif
     load_view(data, n);
     map_ = data;
     map_len_ = n;
@@ -412,8 +414,15 @@ bool Buffer::save_file(const char* path, std::string* err, unsigned flags) {
     SafeWrite w;
     const int got = w.begin(path, flags);
     if (got == SafeWrite::kOpen) {
-        if (w.in_place() && map_is_mmap_ && !map_owned_) own_map();
-        if (w.in_place()) map_copy_wait();  // (its own before the file is written over)
+        if (w.in_place()) {  // (its own before the file is written over)
+            map_copy_wait();
+            own_map();
+            map_copy_wait();
+            if (map_is_mmap_ && !map_owned_) {
+                if (err) *err = "cannot save: " + w.path() + " (it is written where it is, and there is no memory for a copy of its text first)";
+                return false;
+            }
+        }
         if (write_pieces(w) && w.commit()) return true;
     }
     if (err) *err = "cannot save: " + (w.path().empty() ? std::string(path) : w.path()) + " (" + w.why() + ")";
@@ -607,7 +616,7 @@ void Buffer::append_text(std::string_view s, std::vector<Piece>& out) {
 void Buffer::insert(u64 off, std::string_view s) {
     if (s.empty()) return;
     changed();
-    if (map_is_mmap_ && !map_owned_) own_map();
+    own_map();
     off = std::min(off, bytes_);
     Path path;
     Pos pos = locate(off, true, path);
@@ -635,7 +644,7 @@ void Buffer::insert(u64 off, std::string_view s) {
 void Buffer::insert_pieces(u64 off, std::span<const Piece> ps) {
     if (ps.empty()) return;
     changed();
-    if (map_is_mmap_ && !map_owned_) own_map();
+    own_map();
     Path path;
     Pos pos = locate(std::min(off, bytes_), true, path);
     insert_at(pos, path, ps);
@@ -775,7 +784,7 @@ void Buffer::spread_up(Path& path, int level, std::vector<Entry>& es) {
 void Buffer::erase(u64 off, u64 len, std::vector<Piece>* out) {
     if (off >= bytes_ || len == 0) return;
     changed();
-    if (map_is_mmap_ && !map_owned_) own_map();
+    own_map();
     len = std::min(len, bytes_ - off);
     while (len > 0) {
         Path path;

@@ -465,7 +465,7 @@ void RuleCheckFeature::waive() {
                 tell_waivers(o->check->root);
                 return status_.notify("Waived: " + h.rule + " in " + rel + " (.blit/rule-waivers.txt)");
             }
-            if (!docs_.open_file(h.path.c_str()) || !docs_.front_doc()) return;
+            if (!docs_.open_file(h.path.c_str()) || !docs_.front_doc() || docs_.vendor_refuse(*docs_.front_doc())) return;
             Editor& ed = docs_.front_doc()->ed;
             if (h.line == 0 || h.line > ed.buf.line_count()) return;
             const std::string text = ed.buf.text(0, ed.buf.size());

@@ -30,6 +30,16 @@ bool docstub_c(std::string_view decl, DocSig* out);
 // From a Python def's text (`def f(a, b=1) -> int:`, its lines joined),
 // and its body's (for raise). False if it is no def.
 bool docstub_python(std::string_view def, std::string_view body, DocSig* out);
+// The Python def whose first line starts the text (what is before `def`,
+// `async` and its indent): its text up to its colon, its lines joined and
+// without comments, the line its colon is on, and the line after the last
+// one of its body (lines from 0; blank ones at the end are not in it).
+// False if it is no def, or no body goes under it (`def f(): pass`).
+struct PyDefSpan {
+    std::string def;
+    size_t colon = 0, end = 0;
+};
+bool docstub_python_def(std::string_view text, PyDefSpan* out);
 // From a MATLAB function line (`function [a, b] = f(x, y)`).
 bool docstub_matlab(std::string_view line, DocSig* out);
 

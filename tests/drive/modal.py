@@ -562,6 +562,49 @@ def test_vim_grammar_gaps(t):
     t.check("VG g Ctrl-A: counting up line by line", out[-1] if out else "", "1 / 2 / 3 / ")
 
 
+def test_written_over_once_formatted(t):
+    """:w! with format.on_save: the file is formatted without waiting, then
+    written with no question, read-only or changed on disk."""
+    setup(t)
+    init = t.write("fmt.lua", INIT + 'blit.opt.format.on_save = true\nblit.opt.format.programs.python = { "sh", "-c", "cat; echo end = 1" }\n')
+
+    def wrote(command, before=lambda p: None):
+        fresh(t)
+        p = t.path("d.py")
+        b = t.blit(p, size="1200x700", env={"BLIT_INIT": init})
+        b("frame;text:A;text:0;key:Escape")
+        before(p)
+        got = b.last("text::;text:%s;key:Return;settle;frame;settle;frame;finddump" % command)
+        b.close()
+        os.chmod(p, 0o644)
+        return got.split(" (")[0], " / ".join(head(t, "d.py", 2))
+
+    def changed(p):
+        t.write("d.py", "another program's\n")
+        os.utime(p, (1, 1))
+
+    asked = lambda got: got.startswith("pick [] 3 :") or got == "pick []"
+    t.check(":w! on a read-only file", wrote("w!", lambda p: os.chmod(p, 0o444))[1], "x = 10 / end = 1")
+    t.check("on one changed on disk", wrote("w!", changed)[1], "x = 10 / end = 1")
+    got = wrote("w", changed)
+    t.check(":w there still asks: %s" % got[0], (asked(got[0]), got[1]), (True, "another program's / "))
+
+
+def test_wq_with_a_name(t):
+    """:wq NAME, and :wq or :x where there is no file yet: written, and the
+    tab closed."""
+    setup(t)
+    out = lines(t, "frame;open:%s/b.txt;frame;text:x;text::;text:wq new.txt;key:Return;settle;frame;tabsdump" % t.dir)
+    t.check(":wq NAME", (out[-1], head(t, "new.txt")[0]), ("a.txt", "ther"))
+    out = lines(t, "frame;open:%s/b.txt;frame;text:x;text::;text:w new2.txt;key:Return;settle;frame;tabsdump" % t.dir)
+    t.check(":w NAME leaves it open", (out[-1], head(t, "new2.txt")[0]), ("a.txt | new2.txt", "ther"))
+    for name in ("wq", "x"):
+        out = lines(t, "workdir:%s;frame;key:cmd+n;frame;text:i;text:words;key:Escape;text::;text:%s;key:Return;frame;text:named-%s.txt;key:Return;settle;frame;tabsdump" % (t.dir, name, name))
+        t.check(":%s in a tab with no file: once it is named" % name, (out[-1], head(t, "named-%s.txt" % name)[0]), ("a.txt", "words"))
+    out = lines(t, "workdir:%s;frame;key:cmd+n;frame;text:i;text:words;key:Escape;text::;text:wq;key:Return;frame;key:Escape;frame;text::;text:w kept.txt;key:Return;settle;frame;tabsdump" % t.dir)
+    t.check("the name box put away: nothing closes later", (out[-1], head(t, "kept.txt")[0]), ("a.txt | kept.txt", "words"))
+
+
 def test_command_line_window(t):
     """q: lists the command lines typed before, in a split below; Enter runs
     the one the cursor is on, back in the split it came from. Ctrl-F opens
@@ -575,6 +618,11 @@ def test_command_line_window(t):
     t.check("Ctrl-F: what was typed on its last line; Enter runs it", "#".join(out[-2:]), "NORMAL |  | 1:14 | s/world/there/#NORMAL |  | 1:1 | hello there")
     out = lines(t, "frame;text:/;text:third;key:Return;text:gg;text:q/;text:k;key:Return;frame;vimdump")
     t.check("q/: the searches; Enter looks for it", out[-1] if out else "", "NORMAL |  | 3:5 |     third")
+    # (from the second line's "l", with one before it and one after)
+    t.write("many.txt", "l one\nxx\nl two\nxx\nl three\n")
+    go = "frame;text:3G;text:%sl;key:Return;text:3G;text:q%s;text:k;key:Return;frame;vimdump"
+    t.check("q/ goes on down", t.once(go % ("/", "/"), t.path("many.txt"), size="1200x700")[-1], "NORMAL |  | 5:1 | l three")
+    t.check("q? up", t.once(go % ("?", "?"), t.path("many.txt"), size="1200x700")[-1], "NORMAL |  | 1:1 | l one")
 
 
 def test_clipboard_history_and_registers(t):
@@ -596,6 +644,10 @@ def test_numbers_and_calculator(t):
     nb = lambda s: (t.once("frame;text:f0;" + s + ";lsptext", t.path("n.c"), size="1200x700") or [""])[-1]
     t.check("0x10 to 16", nb("command:Change the number's base (hex, decimal, binary, octal)"), "int x = 16; / ")
     t.check("and to 0b10000", nb("command:Change the number's base (hex, decimal, binary, octal);command:Change the number's base (hex, decimal, binary, octal)"), "int x = 0b10000; / ")
+    base = "command:Change the number's base (hex, decimal, binary, octal)"
+    v = t.write("third_party/n.c", "int x = 0x10;\n")
+    out = t.once("workdir:%s;open:%s;frame;text:f0;%s;frame;lsptext" % (t.dir, v, base), size="1200x700")
+    t.check("vendored code: refused, and said", (out[-1], any("endored" in l for l in out if l.startswith("blit: "))), ("int x = 0x10; / ", True))
     out = lines(t, "frame;text::;text:Calc (1<<4) + 0x10;key:Return;frame;calcdump")
     t.check(":Calc works it out in the scratchpad", out[-1] if out else "", "4: 32 (0x20)")
     out = lines(t, "frame;text::;text:Calc (1<<4) + 0x10;key:Return;frame;command:Put the scratchpad line's answer in the code\u2026;finddump;key:Return;frame;vimdump")

@@ -95,6 +95,7 @@ struct MdRow {
     u8 fill = kMdNoTone;   // a background for the rest of the row (a code block's)
     u32 fill_from = 0, fill_to = 0;  // the columns it covers, [from, to)
     std::vector<MdPic> pics;  // the pictures over it, each a row of its own
+    std::string heading;      // the name a heading's first row goes by in a link ("#setup-guide")
     std::string id;           // what a link in the text calls it ("#id" goes to it): a footnote's first row, "fn-1"
 };
 

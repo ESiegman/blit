@@ -259,7 +259,7 @@ private:
     void append_text(std::string_view s, std::vector<Piece>& out);
     void clear();
     void drop_map();
-    void own_map();
+    void own_map();  // (nothing if it is already, or is no mapping)
     bool write_pieces(SafeWrite& w) const;
     void free_tree(Node* nd, int depth);
 
@@ -283,7 +283,7 @@ private:
     void* map_ = nullptr;
     size_t map_len_ = 0;
     bool map_is_mmap_ = false;
-    bool map_owned_ = false;  // its pages copied, at the first edit (own_map)
+    bool map_owned_ = false;  // its pages copied, after the first edit (own_map)
     struct MapCopy* map_copy_ = nullptr;  // (a large file's pages being copied on a thread of their own: own_map)
     void map_copy_wait();  // (that copy finished, and in the mapping's place)
 
