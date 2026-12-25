@@ -59,7 +59,7 @@ def setup(t):
         "late": one("fakec", fake, "--late", "300"),
         "renamefile": one("fakec", fake, "--rename-file"),
         "slow": one("fakec", fake, "--slow", "400"),
-        "slowsave": one("fakec", fake, "--slow", "150", "--defs", "all") + "blit.opt.lsp.format_on_save = true\n",
+        "definedsave": one("fakec", fake, "--hold-defs", "--defs", "all") + "blit.opt.lsp.format_on_save = true\n",
         "hintsonce": one("fakec", fake, "--hints-once") + "blit.opt.lsp.inlay_hints = true\n",
         "unasked": one("fakec", fake, "--unasked"),
         "noanswer": one("fakec", fake, "--no-answer"),
@@ -849,7 +849,7 @@ def test_formatting_and_completion(t):
     # A definition in another file, asked for just before the save, comes
     # while the save waits for the formatting: the file asked for is saved.
     f = P + "/lib/sink.cpp"
-    g = got(t, "open:%s;open:%s;lspsettle;key:End;text: // on   ;key:Home;%s;key:F12;key:cmd+S;lspwait;frame;dump" % (P + "/fmt.cpp", f, right(10)), f, init="slowsave")
+    g = got(t, "open:%s;open:%s;lspsettle;key:End;text: // on   ;key:Home;%s;key:F12;key:cmd+S;lspwait;frame;dump" % (P + "/fmt.cpp", f, right(10)), f, init="definedsave")
     t.check("gone to a definition while it waits: the file that was saved is formatted and written, the other as it was",
             (g, read(f), read(P + "/fmt.cpp")), (">[sink.cpp* fmt.cpp]", "int n = format_record(2); // on\n", "int format_record(int n) {\n    return n;\n}\n"))
 
