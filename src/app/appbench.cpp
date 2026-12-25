@@ -2974,6 +2974,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 std::fprintf(stderr, "rerunwait: %s\n", builds().build_dump("watches").c_str());
         } else if (verb == "buildolder") {  // buildolder:S, the long tasks running made S seconds older (as if they had run that long)
             builds().build_older(std::atoi(arg.c_str()));
+        } else if (verb == "autosavewait") {  // editor.autosave has nothing left to save by itself (5 s at most)
+            autosave_note();
+            if (!settle_until([&] { return autosave_wait_ms() < 0; }, 5'000)) std::fprintf(stderr, "autosavewait: still waiting\n");
         } else if (verb == "blur") {  // the window behind another (what that does, as the event does it)
             SDL_Event ev{};
             ev.type = SDL_EVENT_WINDOW_FOCUS_LOST;

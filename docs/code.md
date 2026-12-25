@@ -1877,7 +1877,8 @@ Drag the panel's edge to change its width.
 of file has its icon, and the file in front is picked out. Click a file to
 open it in a tab (or go to the tab it already has); click a folder to open
 or close it. A right click offers New file, New folder, Rename, Move to
-Trash, Make it the project folder, Go to the parent folder, Choose a
+Trash, Copy the path, Copy the path in the project (of every row chosen,
+a line each), Make it the project folder, Go to the parent folder, Choose a
 folder…, Refresh, Extract to… and Reveal in the file manager (the Finder on
 macOS; on Linux the file manager's own way of showing a file in its
 folder, else the folder opened), each with its key. "Reveal in the file

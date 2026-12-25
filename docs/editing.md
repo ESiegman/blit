@@ -122,6 +122,40 @@ starts another blit on the folder chosen, with that folder's own
 session, and this window keeps its own. (A tab moved to a window of its
 own is another thing: see below.)
 
+### Files saved by themselves
+
+Off unless `blit.opt.editor.autosave` says when:
+
+```lua
+blit.opt.editor.autosave = "off"       -- "focus": when you leave a file's tab or blit; "pause": once you stop typing
+blit.opt.editor.autosave_ms = 1000     -- "pause": how long after the last change
+```
+
+- `"focus"` saves a file when another tab or split or the side panel takes
+  the keyboard, and every file with changes when another program comes to
+  the front.
+- `"pause"` saves a file once nothing has been typed in it for
+  `autosave_ms`.
+
+What follows a save follows this one too (git's marks, a script's
+`BufWritePost`, tests set to run on save). It differs from a save of your
+own in what it leaves alone:
+
+- Nothing is formatted, trimmed or given a last newline, so the text does
+  not move while you type. Your own save (Cmd+S) still does that.
+- It never asks. A file changed on disk since it was read is left, with a
+  notice, for your own save to ask about. A file deleted meanwhile, a
+  read-only one and one never saved yet are left too.
+- Only files' text and notebooks are saved so: not a hex view, a merge, a
+  folder edited as text, or an App Designer app or live script.
+- `"pause"` leaves out files over 32 MB, and `init.lua`, plugins and
+  `.blit/`, which would run half typed.
+- The local history keeps a version every five minutes at most, not one a
+  save.
+
+A file whose tab is not in front waits while you are in Insert or Visual
+mode or a box is open.
+
 ### Unsaved snapshots
 
 A few seconds after a change, the session is written again (on the same
@@ -1109,6 +1143,23 @@ tab's right-click menu:
   again, in its split and at its place in the bar, its cursor and view where
   they were. Again, it opens the one closed before that. After another
   folder is opened, it starts over with that folder's.
+
+That menu also has "Copy the path", "Copy the path in the project" and
+"Rename…" for the tab's file (the commands below).
+
+**The file's path and name**, for the file in front:
+
+- "Copy the file's path" (`\ f:p`) copies it in full. On another machine it
+  is the path there, for a shell on it.
+- "Copy the file's path in the project" (`\ f:r`) copies it from the project
+  folder: `src/main.c`.
+- "Copy the file's path and line" (`\ f:l`) adds the cursor's line:
+  `src/main.c:42`.
+- "Rename the file…" (`\ f:n`) shows the file in the tree with its name to
+  type over. Enter keeps it, Esc gives up, and the panel goes back to how it
+  was. A file outside the folder open is renamed in a box instead. A path
+  moves the file there, and what names it
+  [follows](code.md#a-file-renamed-or-moved).
 
 Each tab with unsaved changes, or with a program running in it, is asked
 about as when it is closed alone. **Cancel** leaves that tab and those after

@@ -37,7 +37,7 @@ public:
     // (Another machine's file written over a text there that was not read
     // here: that text, then what was written.)
     void saved_over(Doc& d, std::string was, std::string now);
-    void saved(Doc& d);                      // (a version kept)
+    void saved(Doc& d, bool by_itself = false);  // (a version kept; saved by itself, editor.autosave: as often as while typing)
     void tick();                             // (each frame: typed in for a while, a version kept)
     void show();                             // "Show the file's local history"
     // From the docked History (appright.cpp): a version's diff in the tab

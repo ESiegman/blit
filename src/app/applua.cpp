@@ -2196,6 +2196,13 @@ void App::script_focus(bool gained) {
     script_event(gained ? kEvFocusGained : kEvFocusLost, pane_->doc->id);
 }
 
+bool App::script_runs(const std::string& path) {
+    const std::string full = full_path(path);
+    if (full.find("/.blit/") != std::string::npos || full == full_path(overrides_path())) return true;
+    if (!full.ends_with(".lua")) return false;
+    return full.starts_with(full_path(parent_of(init_path_)) + "/") || (script_ && (path == script_->init_path || (script_->L && !plugins().plugin_of_path(path).empty())));
+}
+
 void App::script_saved(const std::string& path) {
     // A trusted folder's script (.blit/init.lua, local.lua, env) saved here:
     // the user's own change, that one trusted as it is now (not asked about

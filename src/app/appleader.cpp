@@ -187,6 +187,11 @@ std::vector<Leaf> leader_tree() {
     cmd("fx", "hex compare\xE2\x80\xA6", "Compare the bytes with another file\xE2\x80\xA6");
     cmd("fF", "compare folders\xE2\x80\xA6", "Compare two folders\xE2\x80\xA6");
     cmd("fr", "reveal in file manager", "Reveal in the file manager");
+    group("f:", "path and name");
+    cmd("f:p", "copy path", "Copy the file's path");
+    cmd("f:r", "copy path in project", "Copy the file's path in the project");
+    cmd("f:l", "copy path:line", "Copy the file's path and line");
+    cmd("f:n", "rename\xE2\x80\xA6", "Rename the file\xE2\x80\xA6");
     cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
     cmd("fT", "trust folder", "Trust this folder");
     cmd("fy", "stop trusting folder", "Stop trusting this folder");

@@ -403,6 +403,7 @@ const Plain kPlain[] = {
     {"lsp.max_file_mb", &Config::lsp_max_mb, 0, 2047},
     {"editor.large_file_mb", &Config::large_file_mb, 0, 2047},
     {"editor.long_line", &Config::long_line, 0, 1u << 30},
+    {"editor.autosave_ms", &Config::autosave_ms, 100, 600'000},
     {"lsp.hover_ms", &Config::lsp_hover_ms, 0, 10000},
     {"test.max_runs", &Config::test_repeat, 2, 100000},
     {"test.stress_runs", &Config::test_stress_runs, 1, 1000000},
@@ -999,6 +1000,12 @@ struct Parser {
             c.markdown_paper = s;
             return;
         }
+        if (key == "editor.autosave") {
+            std::string s;
+            if (!as_string(v, &s) || (s != "off" && s != "focus" && s != "pause")) return warn("editor.autosave should be \"off\", \"focus\" or \"pause\"");
+            c.autosave = s;
+            return;
+        }
         if (key == "panel.watch_poll") {
             std::string s;
             if (!as_string(v, &s) || (s != "network" && s != "always" && s != "never")) return warn("panel.watch_poll should be \"network\", \"always\" or \"never\"");
@@ -1468,6 +1475,7 @@ const Getter kGetters[] = {
     BLIT_GET("editor.spell_check", flag(c.spell)),
     BLIT_GET("editor.soft_wrap", flag(c.soft_wrap)),
     BLIT_GET("panel.watch", flag(c.watch)),
+    BLIT_GET("editor.autosave", str(c.autosave)),
     BLIT_GET("panel.watch_poll", str(c.watch_poll)),
     BLIT_GET("markdown.citation_style", str(c.markdown_citation_style)),
     BLIT_GET("markdown.paper", str(c.markdown_paper)),
@@ -1605,6 +1613,7 @@ std::span<const char* const> config_choices(std::string_view key) {
     static constexpr const char* kOnOff[] = {"auto", "on", "off"};
     static constexpr const char* kEnds[] = {"cr", "lf", "crlf"};
     static constexpr const char* kMotion[] = {"system", "on", "off"};
+    static constexpr const char* kAutosave[] = {"off", "focus", "pause"};
     static constexpr const char* kPoll[] = {"network", "always", "never"};
     static constexpr const char* kChannels[] = {"stable", "preview"};
     static constexpr const char* kStyles[] = {"numbers", "author-year"};
@@ -1614,6 +1623,7 @@ std::span<const char* const> config_choices(std::string_view key) {
     if (key == "terminal.predict" || key.starts_with("commands.")) return kOnOff;
     if (key == "serial.line_end" || key == "rtt.line_end") return kEnds;
     if (key == "look.reduce_motion") return kMotion;
+    if (key == "editor.autosave") return kAutosave;
     if (key == "panel.watch_poll") return kPoll;
     if (key == "updates.channel") return kChannels;
     return {};

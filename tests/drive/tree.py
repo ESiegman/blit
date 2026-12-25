@@ -351,3 +351,60 @@ def test_archives_as_folders(t):
     t.check("a folder of it extracted: the folder, with what is in it", files(T + "/part"), "./in/deep.txt ")
     run("extractto:bad.zip|%s/bad;archivewait" % T)
     t.check("nothing extracted outside the folder", files(T + "/bad") + str(os.path.exists(T + "/escaped.txt")), "./fine.txt False")
+
+
+def clip(b):
+    """What was copied last: the first row of the clipboard history."""
+    got = b.last("command:Show the clipboard history;frame;finddump")
+    b("key:Escape;frame")
+    return got.split(" : >", 1)[-1].split(" ", 1)[0] if ">" in got else got
+
+
+def test_a_files_path_copied(t):
+    T = setup(t)
+    fresh(t)
+    b = t.blit(T + "/x.txt", size="1600x900")
+    b("workdir:%s;open:%s/sub/q.txt;frame;key:Down;frame" % (T, T))
+    b("command:Copy the file's path;frame")
+    t.check("the full path", clip(b), T + "/sub/q.txt")
+    b("command:Copy the file's path in the project;frame")
+    t.check("from the project folder", clip(b), "sub/q.txt")
+    b("command:Copy the file's path and line;frame")
+    t.check("and with the cursor's line", clip(b), "sub/q.txt:2")
+    other = t.write("elsewhere/o.txt", "o\n")
+    b("open:%s;frame;command:Copy the file's path in the project;frame" % other)
+    t.check("a file outside the project: in full", clip(b), other)
+    out = b("command:New scratch tab;frame;command:Copy the file's path;frame")
+    t.check("a tab with no file: said", any("has no file" in l for l in out), True)
+    # The tree's menu, for the row it is on.
+    b("open:%s/x.txt;key:cmd+shift+E;panel;text:sub;frame;key:shift+F10;frame;contextpick:Copy the path in the project;frame;key:Escape" % T)
+    t.check("a folder's, from the tree's menu", clip(b), "sub")
+
+
+def test_the_file_in_front_renamed(t):
+    T = setup(t)
+    fresh(t)
+    b = t.blit(T + "/x.txt", size="1600x900")
+    rename = "command:Rename the file\u2026;panel;treewait;frame;frame"
+    b("workdir:%s;open:%s/sub/q.txt;frame;%s;text:r;key:Return;treewait;frame;frame" % (T, T, rename))
+    t.check("its name typed over in the tree, the ending kept", files(T), "./sub/r.txt ./x.txt ./y.txt ./z.txt ")
+    b("text:typed ;save;frame")
+    with open(T + "/sub/r.txt") as f:
+        t.check("the keyboard is the text's again, and the tab the file's", f.read(), "typed q\n")
+    lay = b("layoutdump")
+    b("%s;key:Escape;frame;text:Z;frame" % rename)
+    t.check("Esc: the name as it was, the panel as it was", (files(T), b("layoutdump") == lay), ("./sub/r.txt ./x.txt ./y.txt ./z.txt ", True))
+    t.check("and what is typed next is the text's", "Z" in b.last("docdump:0"), True)
+    b("save;command:Undo the last change to files;treewait;frame")
+    t.check("undone with the other changes to files", files(T), "./sub/q.txt ./x.txt ./y.txt ./z.txt ")
+    # Outside the tree's folder: asked for in the box.
+    out = t.write("elsewhere/o.txt", "o\n")
+    b("open:%s;frame;command:Rename the file\u2026;frame;key:%s+A;text:in/p.txt;key:Return;settle;frame" % (out, "cmd" if t.mac else "ctrl"))
+    t.check("one outside the folder: moved to the path typed, its folder made", files(t.path("elsewhere")), "./in/p.txt ")
+    b("text:P;save;frame")
+    with open(t.path("elsewhere/in/p.txt")) as f:
+        t.check("its tab follows", f.read(), "Po\n")
+    t.write("elsewhere/in/taken.txt", "kept\n")
+    said = b("command:Rename the file\u2026;frame;key:%s+A;text:taken.txt;key:Return;settle;frame" % ("cmd" if t.mac else "ctrl"))
+    with open(t.path("elsewhere/in/taken.txt")) as f:
+        t.check("a name that is taken: refused, and that file kept", (f.read(), any("Not renamed" in l for l in said)), ("kept\n", True))

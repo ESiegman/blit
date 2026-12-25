@@ -152,7 +152,8 @@ void HistoryFeature::saved_over(Doc& d, std::string was, std::string now) {
     if (now.size() <= kLargest) keep_doc(d, true, d.mlx ? docs_.text_of_file(d, now) : std::move(now));
 }
 
-void HistoryFeature::saved(Doc& d) {
+void HistoryFeature::saved(Doc& d, bool by_itself) {
+    if (by_itself && d.hist_ns && now_ns() - d.hist_ns < kTypedEvery) return;
     if (wanted(d)) keep_doc(d, true, d.ed.buf.text(0, d.ed.buf.size()));
 }
 

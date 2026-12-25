@@ -2137,3 +2137,24 @@ def test_a_named_pipe_there(t):
         check(t, "each refused, and the next file opened", got, "blit: not a file: ssh://box~/work/pipe ;; blit: not a file: ssh://box~/work/pipe.csv ;; pipe.vcd: cannot show it: it is not a file ;; >[notes.txt pipe.vcd main.cpp*]")
     finally:
         there.end()
+
+
+def test_a_file_there_saved_by_itself(t):
+    # editor.autosave: written there once typing pauses; one changed there
+    # meanwhile is not written over, which is said, and nothing is asked.
+    there = There(t)
+    w = there.work
+    init = t.write("autosave.lua", INIT + "\nblit.opt.editor.autosave = 'pause'\nblit.opt.editor.autosave_ms = 150\n")
+    try:
+        b = t.blit(there.r + "/notes.txt", env={"BLIT_INIT": init})
+        b("remotewait;frame;text:X;frame;autosavewait;remotewait;frame")
+        t.check("typed, then a pause: written there", read(w + "/notes.txt"), "Xhello\nworld\n")
+        t.write("there/work/notes.txt", "another program's\n")
+        out = b("text:Y;frame;autosavewait;remotewait;frame;wait:50;finddump")
+        t.check("changed there: kept, and said", (read(w + "/notes.txt"), any("changed on disk" in l for l in out)), ("another program's\n", True))
+        t.check("and nothing asked", out[-1].startswith("pick"), False)
+        out = b("save;remotewait;frame;finddump")
+        t.check("a save of one's own asks", "Save over it" in out[-1], True)
+        b("key:Escape;frame")
+    finally:
+        there.end()

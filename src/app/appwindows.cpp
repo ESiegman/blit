@@ -177,6 +177,7 @@ bool App::window_event(const SDL_Event& e) {
             desktop().ime_clear();
             drag_cancel();
             text_press_ = false;
+            autosave_blur();
             break;
         case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:  // (its font made again at its new scale as it is next drawn: window_font)
             if (w->sdl) w->density = std::max(1.0f, SDL_GetWindowPixelDensity(w->sdl));

@@ -248,6 +248,8 @@ struct Config {
     bool sticky_scroll = true;  // the lines that open the scopes the top of the view is in, pinned there
     bool close_pairs = true;    // an opening bracket or quote typed puts in its closer (see App::pair_text)
     bool start_screen = true;   // started with no file: the start screen (what to do first, what was opened lately)
+    std::string autosave = "off";  // files with changes saved by themselves: "off", "focus" (their tab or blit left), "pause" (nothing typed in them for autosave_ms) (appautosave.cpp)
+    u32 autosave_ms = 1000;        // editor.autosave_ms
     bool restore = true;        // a project folder opened again: its tabs, splits, cursors and side panel as they were left
     bool modal = true;          // Vim's modes and keys; false: an editor where typing types
     // Vim's 'ignorecase' and 'smartcase' for / ? :s :g (\c and \C in a pattern still decide).

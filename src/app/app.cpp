@@ -1717,11 +1717,16 @@ bool App::save() {
         tab_show(at);
     }
     const bool designed = MatlabFeature::app_file(*pane_->doc);  // (an App Designer app: its code put back in its package)
-    lsp().lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
-    if (!designed && (!pane_->doc->nb || NotebookFeature::script(*pane_->doc))) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
+    if (!autosaving_) lsp().lsp_format_on_save();  // (lsp.format_on_save: its server formats it first)
+    if (!autosaving_ && !designed && (!pane_->doc->nb || NotebookFeature::script(*pane_->doc))) editorconfig().on_save(*pane_->doc);  // (and its .editorconfig's trimming and last newline)
     git().patch_saving(*pane_->doc);  // (a patch file's headings, counted again)
     std::string err;
-    if (std::string bytes; designed && !matlab().app_bytes(*pane_->doc, &bytes, &err)) return tell(SDL_MESSAGEBOX_ERROR, err.c_str()), false;
+    // (Saved by itself, editor.autosave: no box over what is being typed.)
+    auto say = [this](const std::string& why) {
+        if (autosaving_) notify("Not saved by itself: " + why, 1);
+        else tell(SDL_MESSAGEBOX_ERROR, why.c_str());
+    };
+    if (std::string bytes; designed && !matlab().app_bytes(*pane_->doc, &bytes, &err)) return say(err), false;
     if (is_remote(pane_->doc->ed.path)) {  // to another machine: written on a thread, and saved once it has been (appremote.cpp)
         // (Its local history, kept here from the text here: the text as read
         // from there, then this. One written over a text there that was
@@ -1729,13 +1734,13 @@ bool App::save() {
         history().before_save(*pane_->doc, over);
         const bool known = !over && !pane_->doc->renamed_from;
         if (!remote().save(*pane_->doc, over)) return false;
-        if (known) history().saved(*pane_->doc);
+        if (known) history().saved(*pane_->doc, autosaving_);
         return true;
     }
     history().before_save(*pane_->doc, over);  // (the first save this session, or over what another program wrote: the text on disk kept first)
     // (A new file in a folder not made yet, :e newdir/x.py's: the folders made, and said.)
     if (const std::string dir = parent_of(full_path(pane_->doc->ed.path)); !dir.empty() && fs_kind(dir) == 0) {
-        if (!fs_mkdirs(dir, &err)) return tell(SDL_MESSAGEBOX_ERROR, ("cannot make the folder " + dir + ": " + err).c_str()), false;
+        if (!fs_mkdirs(dir, &err)) return say("cannot make the folder " + dir + ": " + err), false;
         notify("Made the folder " + dir + " for it", 1);
     }
     const bool notebook = (pane_->doc->nb && !NotebookFeature::script(*pane_->doc)) || (is_notebook_path(pane_->doc->ed.path) && !pane_->doc->nb && notebooks().made_new(*pane_->doc));  // (a script run in a kernel: its text)
@@ -1745,7 +1750,7 @@ bool App::save() {
                        : pane_->doc->encoding ? encodings().write(*pane_->doc, &err, force)  // (in the encoding it was read in)
                        : pane_->doc->ed.save(&err, nullptr, force);
     if (!saved) {
-        if (!desktop().save_denied(*pane_->doc, over)) tell(SDL_MESSAGEBOX_ERROR, err.c_str());  // (no permission to: saving as root offered)
+        if (autosaving_ || !desktop().save_denied(*pane_->doc, over)) say(err);  // (no permission to: saving as root offered)
     } else if (lsp_->attached()) {
         lsp_->did_save();
     } else {
@@ -1789,8 +1794,8 @@ bool App::save() {
         notes().saved(path);        // (a note: read into the notes' index again)
         requirements().saved(path);  // (code, a test or a note: the requirements' report made again)
         kanban().changed();         // (a TODO, a task, a decision record: the project board read again)
-        history().saved(*pane_->doc);  // (a version kept in its local history)
-        undo_keep(*pane_->doc);      // (and its undo history, for when it is opened again)
+        history().saved(*pane_->doc, autosaving_);  // (a version kept in its local history)
+        if (!autosaving_) undo_keep(*pane_->doc);  // (and its undo history, for when it is opened again)
         if (script_) script_write(true, id);
     }
     dirty_ = true;
@@ -1847,6 +1852,9 @@ void App::save_docs(const std::vector<u64>& wanted) {
     std::vector<u64> fronts;
     for (const std::unique_ptr<Pane>& p : panes_) fronts.push_back(p->doc ? p->doc->id : 0);
     const u64 focused = pane_->doc->id;
+    std::vector<u64> maximized;  // (a split over the others stays so, though one behind it is saved)
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (maximized_in(p->win) == p.get()) maximized.push_back(p->id);
     Pane* where = nullptr;
     size_t at = 0;
     // (By id, not by place: a script's handler may close a tab or open one
@@ -1868,6 +1876,8 @@ void App::save_docs(const std::vector<u64>& wanted) {
         focus_pane(where);
         tab_show(at);
     }
+    for (const std::unique_ptr<Pane>& p : panes_)
+        if (std::ranges::find(maximized, p->id) != maximized.end() && p.get() == pane_) split_maximize(1);
 }
 
 // Quitting: programs the agents there keep working (a build, a profiling
@@ -2689,6 +2699,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (first) {
         history().tick();     // (typed in for a while: a version of it kept)
         snap_note();        // (and its unsaved text, a while from now)
+        autosave_note();    // (and saved by itself, editor.autosave)
     }
     spelling().marks(fd);    // words not known, underlined
     if (script_) script_marks().draw(fd);  // the scripts' marks
@@ -3263,6 +3274,7 @@ void App::handle_event(const SDL_Event& e) {
             drag_cancel();
             text_press_ = false;
             if (script_) script_focus(false);
+            autosave_blur();  // (editor.autosave: what has changes saved)
             dirty_ = true;
             break;
         case SDL_EVENT_KEY_DOWN:
@@ -3940,7 +3952,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     }
     if (!find_open_ && lsp().lsp_overload_key(k)) return;  // (Option+Up/Down while a signature with overloads shows: before Move the line)
     if (!find_open_ && note_live().move_key(k)) return;  // Option+Up and Down in a note's list: the item (appnotelive.cpp)
-    if (const JumpFrom from = jump_from(); !find_open_ && command_key(k)) {  // the keys of the commands the areas add (BLIT_COMMANDS)
+    // (Shift+F10 in the file tree is its menu, not the debugger's step back.)
+    const bool tree_menu = k.key == SDLK_F10 && (k.mod & SDL_KMOD_SHIFT) && panel_has_keyboard() && panel_tab() == 0;
+    if (const JumpFrom from = jump_from(); !find_open_ && !tree_menu && command_key(k)) {  // the keys of the commands the areas add (BLIT_COMMANDS)
         if (k.key == SDLK_F8) jump_if_moved(from);  // (a problem gone to: Ctrl+- comes back from it)
         return;
     }
@@ -4361,7 +4375,7 @@ bool App::loop_once(int block_ms) {
         // until the mouse has rested long enough for a hover popup, or a
         // scroll thumb has been left alone long enough to fade.
         int wait = -1;
-        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), note_run().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), note_queries().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), refactor_steps().wait_ms(), messages().wait_ms()})
+        for (const int ms : {device_wait_ms(), lsp().lsp_wait_ms(), git().wait_ms(), fx_wait_ms(), minimap_wait_ms(), spelling().wait_ms(), watch_wait_ms(), notebooks().wait_ms(), note_run().wait_ms(), proj_boxes().wait_ms(), profiles_wait_ms(), build_wait_ms(), tcl().wait_ms(), snap_wait_ms(), autosave_wait_ms(), terms().guess_wait_ms(), ila().wait_ms(), lab_wait_ms(), leader().wait_ms(), right_wait_ms(), exits().wait_ms(), signatures().wait_ms(), notes_here().wait_ms(), note_queries().wait_ms(), sql().wait_ms(), requests().wait_ms(), pipelines().wait_ms(), scratchpad().wait_ms(), matlab().wait_ms(), matlab_code().wait_ms(), embedded().wait_ms(), device_list().wait_ms(), farm().wait_ms(), matlab_jobs().wait_ms(), perf_wait_ms(), hardware_wait_ms(), keys_wait_ms(), script_ ? script_wait_ms() : -1, script_ ? script_marks().wait_ms() : -1, script_docs().wait_ms(), hdl().cdc_wait_ms(), arch().wait_ms(), debug_data().wait_ms(), mpi().wait_ms(), mpi_values().wait_ms(), script_debug().wait_ms(), refactor_steps().wait_ms(), messages().wait_ms()})
             if (ms >= 0 && (wait < 0 || ms < wait)) wait = ms;
         if (block_ms >= 0 && (wait < 0 || block_ms < wait)) wait = block_ms;
         bool got = false;
@@ -4419,6 +4433,7 @@ bool App::loop_once(int block_ms) {
         if (leader().wait_ms() == 0) dirty_ = true;  // (a prefix of Vim's has waited: what can follow it shown)
         if (perf_wait_ms() == 0) dirty_ = true;  // (the performance HUD: its figures drawn again, twice a second)
     }
+    autosave_tick();  // (editor.autosave: a file left, or not typed in for a while, saved)
     use_note();      // (a file come to the front since: counted for Go to file's ranking)
     installs().sync();  // (a program found missing since: offered)
     a11y_sync();     // (a screen reader told what has the keyboard now: appdesktop.cpp)
