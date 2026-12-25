@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <tuple>
 
 #include "strutil.hpp"
 #include "base64.hpp"
@@ -612,7 +613,18 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep, const std::map<std::st
         text_part(line.empty() ? std::string("[widget]") : line, kMdMuted);
         return out;
     }
-    if (html(true) || picture("image/png", "png") || picture("image/jpeg", "jpeg") || picture("image/svg+xml", "svg")) return out;
+    if (html(true)) return out;
+    // (LaTeX is drawn as math, and so before a picture of the same: SymPy
+    // gives both. Markdown first, as Jupyter has it.)
+    if (const json::Value latex = data["text/latex"]; latex.exists() && !data["text/markdown"].exists())
+        if (std::string md = nb_latex(text_of(latex)); !md.empty()) {
+            NbPart p;
+            p.kind = NbPart::kMarkdown;
+            p.text = std::move(md);
+            out.parts.push_back(std::move(p));
+            return out;
+        }
+    if (picture("image/png", "png") || picture("image/jpeg", "jpeg") || picture("image/svg+xml", "svg")) return out;
     if (const json::Value md = data["text/markdown"]; md.exists()) {
         NbPart p;
         p.kind = NbPart::kMarkdown;
@@ -621,23 +633,6 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep, const std::map<std::st
         return out;
     }
     if (data["text/html"].exists() && html(false)) return out;
-    if (const json::Value latex = data["text/latex"]; latex.exists()) {  // (its math as text, as a Markdown cell's is)
-        std::string tex(trim(text_of(latex)));
-        for (const auto& [open, close] : {std::pair{"$$", "$$"}, std::pair{"\\[", "\\]"}, std::pair{"$", "$"}, std::pair{"\\(", "\\)"}})
-            if (tex.size() >= 4 && tex.starts_with(open) && tex.ends_with(close)) {
-                tex = tex.substr(std::strlen(open), tex.size() - std::strlen(open) - std::strlen(close));
-                break;
-            }
-        std::string math;  // (display math, as Markdown has it: on lines with none blank)
-        for (const char ch : tex)
-            if (ch != '\n' || (!math.empty() && math.back() != '\n')) math += ch;
-        while (!math.empty() && (math.back() == '\n' || math.back() == ' ')) math.pop_back();
-        NbPart p;
-        p.kind = NbPart::kMarkdown;
-        p.text = "$$\n" + math + "\n$$";
-        out.parts.push_back(std::move(p));
-        return out;
-    }
     if (const json::Value js = data["application/json"]; js.exists()) {
         std::string s;
         indented(s, js, 0);
@@ -831,7 +826,7 @@ struct Drawer {
                         rows_of = md_table(cells, align, room);
                         break;
                     }
-                    case NbPart::kMarkdown: rows_of = md_render(p.text, room, md_picture(), look.colour, {}, look.glyphs); break;
+                    case NbPart::kMarkdown: rows_of = md_render(p.text, room, md_picture(), look.colour, {}, look.glyphs, look.math); break;
                 }
                 if (p.kind == NbPart::kTable || p.kind == NbPart::kMarkdown) {
                     cut(rows_of, p.more);
@@ -990,6 +985,76 @@ struct Drawer {
 }  // namespace
 
 std::vector<NbOutput> nb_outputs(const std::string& outputs, const NbKeepFn& keep) { return read_outputs(outputs, keep, nullptr); }
+
+std::string nb_latex(std::string_view tex) {
+    tex = trim(tex);
+    struct Piece {
+        bool math = false, display = false;
+        std::string text;
+    };
+    std::vector<Piece> pieces;
+    // Where `end` next is, past an escaped one (\\$).
+    const auto closes = [&](size_t at, std::string_view end) {
+        for (; at + end.size() <= tex.size(); ++at) {
+            if (tex.substr(at).starts_with(end)) return at;
+            if (tex[at] == '\\') ++at;
+        }
+        return std::string_view::npos;
+    };
+    std::string prose;
+    const auto put = [&](bool display, std::string_view math) {
+        if (!trim(prose).empty() || (!prose.empty() && !pieces.empty())) pieces.push_back({false, false, prose});
+        prose.clear();
+        if (!trim(math).empty()) pieces.push_back({true, display, std::string(trim(math))});
+    };
+    for (size_t i = 0; i < tex.size();) {
+        const std::string_view rest = tex.substr(i);
+        bool found = false;
+        for (const auto& [open, close, display] : {std::tuple<std::string_view, std::string_view, bool>{"$$", "$$", true}, {"\\[", "\\]", true}, {"\\(", "\\)", false}, {"$", "$", false}}) {
+            if (!rest.starts_with(open)) continue;
+            const size_t end = closes(i + open.size(), close);
+            if (end == std::string_view::npos) break;
+            put(display, tex.substr(i + open.size(), end - i - open.size()));
+            i = end + close.size();
+            found = true;
+            break;
+        }
+        if (!found && rest.starts_with("\\begin{")) {  // (an environment that is a formula by itself)
+            const std::string name(rest.substr(7, std::min(rest.find('}'), rest.size() - 1) - 7));
+            const std::string bare = name.substr(0, name.find('*')), shut = "\\end{" + name + "}";
+            const bool plain = bare == "equation" || bare == "displaymath" || bare == "math";
+            const size_t end = tex.find(shut, i);
+            if ((plain || bare == "align" || bare == "gather" || bare == "eqnarray" || bare == "multline" || bare == "alignat" || bare == "flalign") && end != std::string_view::npos) {
+                const size_t in = i + name.size() + 8;
+                put(bare != "math", plain ? tex.substr(in, end - in) : tex.substr(i, end + shut.size() - i));
+                i = end + shut.size();
+                found = true;
+            }
+        }
+        if (found) continue;
+        const size_t n = tex[i] == '\\' && i + 1 < tex.size() ? 2 : 1;
+        prose += tex.substr(i, n);
+        i += n;
+    }
+    put(false, {});
+    // (No delimiters at all: a formula. One formula in a line, and nothing else: on lines of its own.)
+    if (pieces.size() == 1) pieces[0].math = pieces[0].display = true;
+    std::string out;
+    for (const Piece& p : pieces) {
+        if (!p.math) {
+            out += p.text;
+        } else if (!p.display) {
+            out += "$" + p.text + "$";
+        } else {  // (display math, as Markdown has it: on lines with none blank)
+            while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
+            out += out.empty() ? "$$\n" : "\n\n$$\n";
+            for (const char c : p.text)
+                if (c != '\n' || out.back() != '\n') out += c;
+            out += "\n$$\n\n";
+        }
+    }
+    return std::string(trim(out));
+}
 
 std::vector<MdRun> nb_ansi(std::string_view text, u8 ink) {
     std::vector<MdRun> out;

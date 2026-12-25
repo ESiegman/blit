@@ -29,6 +29,7 @@
 #include <set>
 
 #include "appnotebook.hpp"
+#include "cellpins.hpp"
 #include "appmatlab.hpp"
 #include "apppython.hpp"
 #include "doc.hpp"
@@ -384,19 +385,64 @@ void NotebookFeature::script_kernel() {
         if (!run_cell()) status_.notify("The file has no # %% cells");
         return;
     }
-    if (d.drawn_over() || d.read_only) return status_.notify("Not a script", 1);
+    if (script_begin(d)) run_cell();
+}
+
+// A Python script made one whose cells run in a kernel. False: it is not one (said).
+bool NotebookFeature::script_begin(Doc& d) {
+    if (d.drawn_over() || d.read_only) return status_.notify("Not a script", 1), false;
     const bool python = d.lang == "python" || d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyw");
-    if (!python) return status_.notify("Only a Python script's cells run in a kernel", 1);
+    if (!python) return status_.notify("Only a Python script's cells run in a kernel", 1), false;
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const std::vector<CellLines> lines = notebook_cell_lines(text);
-    if (lines.empty() || (lines.size() == 1 && lines[0].head == lines[0].first)) return status_.notify("The file has no # %% cells");
+    if (lines.empty() || (lines.size() == 1 && lines[0].head == lines[0].first)) return status_.notify("The file has no # %% cells"), false;
     auto nb = std::make_shared<NotebookTab>();
     nb->script = true;
     nb->cells = std::make_shared<const std::vector<NotebookCell>>(notebook_cells(text));
     d.nb = std::move(nb);
     pages_.md_view_beside(false);  // (its view beside it, the keyboard staying here)
-    run_cell();
+    return true;
 }
+
+bool NotebookFeature::has_cells(const Doc& d) {
+    if (d.nb) return true;
+    if (d.drawn_over() || d.loading || !d.has_own_text() || d.ed.buf.size() > (8u << 20)) return false;
+    if (const std::string lang = docs_.doc_language(d); lang != "python" && lang != "matlab" && lang != "julia" && lang != "r") return false;
+    const std::vector<CellLines> lines = notebook_cell_lines(d.ed.buf.text(0, d.ed.buf.size()));
+    return !lines.empty() && !(lines.size() == 1 && lines[0].head == lines[0].first);
+}
+
+void NotebookFeature::code_cells(const Doc& d, std::vector<PinnedCell>* cells, std::vector<Gave>* gave) {
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size()), lang = d.nb ? d.nb->lang : docs_.doc_language(d);
+    const std::vector<CellLines> lines = notebook_cell_lines(text);
+    const std::vector<NotebookCell> now = notebook_cells(text);
+    const std::vector<CellMatch> match = d.nb ? notebook_match(now, *d.nb->cells) : std::vector<CellMatch>();
+    u32 nth = 0;
+    for (size_t k = 0; k < now.size() && k < lines.size(); ++k) {
+        if (now[k].kind != "code") continue;
+        cells->push_back({lang, now[k].source, ++nth, lines[k].head, lines[k].first, lines[k].end});
+        gave->emplace_back();
+        if (!d.nb || match[k].at < 0) continue;
+        const NotebookCell& c = (*d.nb->cells)[static_cast<size_t>(match[k].at)];
+        gave->back() = {c.outputs, c.count, c.busy};
+    }
+}
+
+bool NotebookFeature::rerun(Doc& d, u64 line) {
+    if (d.read_only || d.loading || !runs(d)) return false;
+    if (!d.nb && !matlab_begin(d) && !script_begin(d)) return false;
+    const std::vector<CellLines> cells = notebook_cell_lines(d.ed.buf.text(0, d.ed.buf.size()));
+    for (size_t k = 0; k < cells.size(); ++k)
+        if (line >= cells[k].head && line < cells[k].end && cells[k].code) return queue(d, {k}), true;
+    return false;
+}
+
+bool NotebookFeature::kernels_idle() {
+    sync();
+    return std::ranges::none_of(docs_.open_docs(), [](const Doc* d) { return busy(*d); });
+}
+
+bool NotebookFeature::busy(const Doc& d) { return d.nb && (d.nb->running.key || !d.nb->waiting.empty()); }
 
 // Whether its cells may run (said, if not): not those of a folder of notes
 // that has not been let.
@@ -1603,8 +1649,11 @@ void NotebookFeature::marks(FrameDesc& fd, Font& font) {
         if (nb.notes.empty()) continue;
         std::vector<GridNote>& notes = notes_[vi];
         notes.assign(g.notes.begin(), g.notes.end());
-        for (const GridNote& n : nb.notes)
-            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) notes.push_back(n);
+        for (GridNote n : nb.notes) {
+            for (const GridNote& o : g.notes)  // (after what is there: a slider)
+                if (o.line == n.line && o.row < 0) n.col = std::max(n.col, o.col + o.count + 2);
+            notes.push_back(n);
+        }
         g.notes = notes;
     }
 }

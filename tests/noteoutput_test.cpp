@@ -132,6 +132,21 @@ static void outputs() {
     check("a table", said(R"([{"output_type":"execute_result","data":{"text/html":"<table><tr><th></th><th>a|b</th></tr><tr><td>0</td><td align=\"right\">1</td></tr></table>","text/plain":"x"}}])"),
           "M[|  | a\\|b |\n| ---: | ---: |\n| 0 | 1 |]");
     check("math", said(R"([{"output_type":"execute_result","data":{"text/latex":"$\\displaystyle x^{2}$","text/plain":"x**2"}}])"), "M[$$\n\\displaystyle x^{2}\n$$]");
+    check("math before its picture", said(R"([{"output_type":"execute_result","data":{"image/png":"aGk=","text/latex":"$\\displaystyle x$","text/plain":"x"}}])"), "M[$$\n\\displaystyle x\n$$]");
+    check("Markdown before both", said(R"([{"output_type":"execute_result","data":{"image/png":"aGk=","text/latex":"$x$","text/markdown":"*x*"}}])"), "P[" + note_said_picture("11111111", "hi", "png") + "]");
+    // LaTeX as a program writes it: SymPy, IPython's Math and Latex, Julia's LaTeXStrings, R's xtable, Sage.
+    check("dollars", nb_latex("$$\\frac{1}{2}$$"), "$$\n\\frac{1}{2}\n$$");
+    check("brackets", nb_latex(" \\[ a\n\nb \\]\n"), "$$\na\nb\n$$");
+    check("parentheses", nb_latex("\\(x\\)"), "$$\nx\n$$");
+    check("no delimiters", nb_latex("E = mc^2"), "$$\nE = mc^2\n$$");
+    check("an equation", nb_latex("\\begin{equation}\nx = 1\n\\end{equation}"), "$$\nx = 1\n$$");
+    check("aligned ones", nb_latex("\\begin{align*}\na &= b \\\\\n\nc &= d\n\\end{align*}"), "$$\n\\begin{align*}\na &= b \\\\\nc &= d\n\\end{align*}\n$$");
+    check("a matrix", nb_latex("\\begin{pmatrix}1\\end{pmatrix}"), "$$\n\\begin{pmatrix}1\\end{pmatrix}\n$$");
+    check("text with formulas", nb_latex("The mean is $\\mu$, and \\(s\\) costs \\$5."), "The mean is $\\mu$, and $s$ costs \\$5.");
+    check("one on its own lines in text", nb_latex("So $$x\n= 1$$ holds \\begin{align}a\\end{align}"), "So\n\n$$\nx\n= 1\n$$\n\n holds\n\n$$\n\\begin{align}a\\end{align}\n$$");
+    check("two formulas", nb_latex("$a$ $b$"), "$a$ $b$");
+    check("a dollar that closes nothing", nb_latex("$a"), "$$\n$a\n$$");
+    check("nothing", nb_latex(" $$ $$ "), "");
     std::string lines;
     for (int k = 1; k <= 3000; ++k) lines += std::to_string(k) + "\\n";
     const std::string cut = said(R"([{"output_type":"stream","name":"stdout","text":")" + lines + "\"}]");

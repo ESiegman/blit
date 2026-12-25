@@ -116,6 +116,8 @@ class PictureLinkFeature;
 class NoteLiveFeature;
 class NoteRunFeature;
 class RunbookFeature;
+class CellPinsFeature;
+class CellSliderFeature;
 class NoteCardsFeature;
 class NoteMoveFeature;
 class NotePlanFeature;
@@ -360,7 +362,7 @@ class StackGraph;
 struct Netlist;  // netlist.hpp
 struct HdlModule;
 struct HdlPlace;
-struct PinCell;
+struct PinnedCell;
 struct SchView;
 struct TclEvent;
 struct MatlabSaid;  // (matlabsession.hpp)
@@ -2208,6 +2210,8 @@ private:
     NoteQueriesFeature& note_queries();
     NoteRunFeature& note_run();
     RunbookFeature& runbooks();
+    CellSliderFeature& cell_sliders();
+    CellPinsFeature& cell_pins();
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();
     NotesHereFeature& notes_here();
