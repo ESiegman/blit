@@ -186,3 +186,234 @@ jobs:
         if: ${{ !cancelled() }}
         run: cat summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 
+  fuzz:
+    if: github.event.schedule != '41 9 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The image
+        uses: ./.github/actions/linux-image
+      # (The corpus the nights before grew, kept with the last run that
+      # fuzzed: each night starts where the last ended. An artifact, not the
+      # cache, which the builds' ccache entries push out.)
+      - name: Last night's corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=fuzz-corpus&per_page=1" --jq '.artifacts[0].workflow_run.id // empty')
+          mkdir -p build-fuzz-out/corpus
+          if [ -n "$id" ] && gh run download "$id" --repo "$GITHUB_REPOSITORY" -n fuzz-corpus -D build-fuzz-out/corpus; then
+            echo "corpus from run $id: $(find build-fuzz-out/corpus -type f | wc -l) inputs"
+          else
+            echo "no corpus kept yet: from the seeds"
+          fi
+      # (Each fuzz_* target fuzz/CMakeLists.txt builds, for 300 s: fuzz/run.sh.
+      # The inputs that crashed one before are in fuzz/corpus, checked first.)
+      - name: Build and fuzz
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src blit-ci sh -c '
+          T=$(ls -d /usr/local/include/c++/*/*linux*); I=$(dirname "$T");
+          CXXFLAGS="-nostdinc++ -isystem $I -isystem $T" LDFLAGS="-L/usr/local/lib64 -Wl,-rpath,/usr/local/lib64"
+          cmake -S fuzz -B build-fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang &&
+          cmake --build build-fuzz -j "$(nproc)" &&
+          fuzz/run.sh build-fuzz 300 build-fuzz-out'
+      - name: Keep the corpus
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-corpus
+          path: build-fuzz-out/corpus
+          retention-days: 30
+          if-no-files-found: ignore
+      - name: Keep what crashed
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-crashes
+          path: |
+            build-fuzz-out/crashes
+            build-fuzz-out/*.log
+          if-no-files-found: ignore
+
+  # The release's own build for Linux (Release, link-time optimized,
+  # AlmaLinux 9's GCC 16, SDL3 from its sources) for x86-64 and ARM64, and
+  # its packages, as linux.yml makes them for a tag, then installed and
+  # started on the systems the release says it runs on.
+  release-linux:
+    if: github.event.schedule != '41 9 * * 0'
+    uses: ./.github/workflows/linux.yml
+    with:
+      version: 0.0.0-nightly
+      retention-days: 3
+
+  # Release's optimization with the tests' hooks: BLIT_OPTIMIZE_DEBUG (Release's
+  # flags) with BLIT_LTO on, so the suites can drive it; the ones that check
+  # pixels and layout, where GCC 16's LTO miscompiles showed (picture_linux.cpp's
+  # `w <= 0`, the diagrams' fused multiply-adds: CMakeLists.txt).
+  lto:
+    if: github.event.schedule != '41 9 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The image
+        uses: ./.github/actions/linux-image
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-linux-debugopt-${{ github.sha }}
+          restore-keys: ccache-linux-debugopt-
+      - name: Build (Release's flags, LTO)
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e BLIT_CI_BUILD=build-lto blit-ci
+          .github/ci/linux.sh build -DBLIT_LTO=ON
+      - name: Test the pixel suites
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e HOME=/src/.ci-home
+          --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g -e GITHUB_STEP_SUMMARY=/src/summary.md
+          blit-ci python3 .github/ci/ctest.py build-lto "^(look|markdown|images|wavetab|table|unicode|fuzz|svparse|wavedecode)$" "lto" -j "$(nproc)"
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+  speed:
+    if: github.event.schedule != '41 9 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Last night's main
+        id: last
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          before=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // empty')
+          [ -n "$before" ] || before=$(git rev-parse HEAD~1)
+          echo "before=$before" >> "$GITHUB_OUTPUT"
+          echo "measuring $GITHUB_SHA against $before"
+          [ "$before" != "$GITHUB_SHA" ] || echo "same=1" >> "$GITHUB_OUTPUT"
+      - name: The image
+        if: ${{ !steps.last.outputs.same }}
+        uses: ./.github/actions/linux-image
+      - name: bench/compare, the ci scenarios
+        if: ${{ !steps.last.outputs.same }}
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e HOME=/src/.ci-home -e XDG_CACHE_HOME=/src/.ci-home/cache
+          blit-ci sh -c 'mkdir -p "$HOME" && bench/compare ${{ steps.last.outputs.before }} ${{ github.sha }} ci
+          --rounds 6 --force --cxx g++ --fail-worse 5 --out /src/round.md'
+      - name: Summary
+        if: ${{ !cancelled() && !steps.last.outputs.same }}
+        run: cat round.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+
+  soak:
+    if: github.event.schedule != '41 9 * * 0'
+    runs-on: ${{ vars.SOAK_ON == 'arch' && fromJSON('["self-hosted","arch"]') || 'ubuntu-latest' }}
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The image
+        uses: ./.github/actions/linux-image
+      # (On the Arch box the ccache stays in its home: tests.yml's linux-build.)
+      - if: runner.environment == 'github-hosted'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-linux-debugopt-${{ github.sha }}
+          restore-keys: ccache-linux-debugopt-
+      - name: Build
+        timeout-minutes: 75
+        run: |
+          set -- -v "$PWD:/src"
+          if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+            mkdir -p "$HOME/.ccache-linux"
+            set -- "$@" -v "$HOME/.ccache-linux:/src/.ccache" -e CCACHE_MAXSIZE=5G
+          fi
+          docker run --rm -u "$(id -u):$(id -g)" "$@" -w /src blit-ci .github/ci/linux.sh build
+      # (What it writes goes beside the sources, where a file that appears
+      # fails a test: tests/testhome.py.)
+      - name: Four and a half hours of work
+        run: |
+          mkdir -p "$RUNNER_TEMP/soak"
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -v "$RUNNER_TEMP/soak:/out" -w /src -e HOME=/src/.ci-home --shm-size 1g \
+            blit-ci python3 tests/drive/soaking.py build-debug/blit --hours 4.5 --out /out
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP/soak/soak.md" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Keep every round's figures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: soak
+          path: ${{ runner.temp }}/soak
+          retention-days: 30
+          if-no-files-found: ignore
+
+  coverage:
+    if: github.event.schedule == '41 9 * * 0' || github.event.inputs.coverage == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: The image
+        uses: ./.github/actions/linux-image
+      - name: Build (gcov)
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e BLIT_CI_BUILD=build-cov blit-ci
+          .github/ci/linux.sh build -DBLIT_COVERAGE=ON -DBLIT_OPTIMIZE_DEBUG=OFF
+      # (The profiler suites' perf: the runner's kernel lets only root
+      # record, perf_event_paranoid 4.)
+      - name: Let perf record
+        run: sudo sysctl -w kernel.perf_event_paranoid=1
+
+      # (A failing test still counts what it ran: the report is the point.)
+      - name: Test
+        continue-on-error: true
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src
+          --cap-add SYS_PTRACE --security-opt seccomp=unconfined --shm-size 1g -e BLIT_CI_BUILD=build-cov
+          -e GITHUB_STEP_SUMMARY=/src/summary.md
+          blit-ci .github/ci/linux.sh test 1 1 coverage --timeout 1800
+      - name: Report
+        run: >
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e HOME=/src/.ci-home blit-ci sh -c '
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install -q gcovr &&
+          mkdir -p coverage && /tmp/v/bin/gcovr -r . --object-directory build-cov --filter "src/" --gcov-executable gcov
+          --html-details coverage/index.html --json-summary coverage/summary.json --print-summary -j "$(nproc)" &&
+          python3 .github/ci/coverage.py coverage/summary.json >> summary.md'
+      - name: Summary
+        if: ${{ !cancelled() }}
+        run: cat summary.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: coverage
+          path: coverage
+          retention-days: 30
+
+  # A scheduled night that ended red: an issue that says so (one stays open,
+  # labelled nightly, and each red night after adds to it), so it is seen.
+  report:
+    needs: [sanitize-build, sanitize, threads, fuzz, speed, release-linux, lto, soak]
+    if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open or add to the nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(printf '%s' "$NEEDS" | python3 -c 'import json,sys; print(", ".join(k for k, v in json.load(sys.stdin).items() if v["result"] == "failure"))')
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="The nightly run of $(date -u +%F) on ${GITHUB_SHA:0:7} failed: $failed. $url"
+          gh label create nightly --color B60205 --description "A red night of the nightly workflow" 2>/dev/null || true
+          n=$(gh issue list --label nightly --state open --json number --jq '.[0].number // empty')
+          if [ -n "$n" ]; then
+            gh issue comment "$n" --body "$body"
+          else
+            gh issue create --label nightly --title "The nightly workflow is red" --body "$body"
+          fi
