@@ -146,7 +146,8 @@ struct JsonTab {
     struct Row {
         std::string path;
         json::Value v;
-        bool more = false;  // ("… N more": an open container's lines past the limit)
+        bool more = false;   // ("… N more": an open container's lines past the limit)
+        size_t parent = 0;   // (its container's row; the root's: its own)
     };
     std::vector<Row> rows;
     bool z = false, y = false;
@@ -170,14 +171,14 @@ namespace {
 
 void render(JsonTab& t, std::string* text, std::vector<u32>* off, std::vector<u8>* style) {
     t.rows.clear();
-    auto put = [&](u32 depth, std::string_view key, json::Value v, const std::string& path, bool more, u64 more_n) {
+    auto put = [&](u32 depth, std::string_view key, json::Value v, const std::string& path, size_t parent, bool more, u64 more_n) {
         std::string line(depth * 2, ' ');
         off->push_back(static_cast<u32>(text->size()));
         style->push_back(4);
         if (more) {
             line += "  \xE2\x80\xA6 " + std::to_string(more_n) + " more (f, a filter, to reach them)";
             *text += line + "\n";
-            t.rows.push_back({path, v, true});
+            t.rows.push_back({path, v, true, parent});
             return;
         }
         const bool c = container(v);
@@ -189,19 +190,20 @@ void render(JsonTab& t, std::string* text, std::vector<u32>* off, std::vector<u8
         off->push_back(static_cast<u32>(text->size()));
         style->push_back(c ? 4 : 0);
         *text += short_value(v) + "\n";
-        t.rows.push_back({path, v, false});
+        t.rows.push_back({path, v, false, parent});
     };
     size_t made = 0;
     auto walk = [&](auto&& self, json::Value v, const std::string& path, u32 depth) -> void {
         if (!container(v) || !t.open.contains(path)) return;
+        const size_t parent = t.rows.size() - 1;  // (its own row, just put)
         size_t i = 0;
         for (const json::Value m : v) {
             if (i == kChildrenShown || made > kOpenAllMost * 4) {
-                put(depth, {}, v, path, true, v.size() - i);
+                put(depth, {}, v, path, parent, true, v.size() - i);
                 return;
             }
             const std::string p = v.is_array() ? path + "[" + std::to_string(i) + "]" : member_path(path, m.key());
-            put(depth, v.is_array() ? "[" + std::to_string(i) + "]" : std::string(m.key()), m, p, false, 0);
+            put(depth, v.is_array() ? "[" + std::to_string(i) + "]" : std::string(m.key()), m, p, parent, false, 0);
             ++made;
             self(self, m, p, depth + 1);
             ++i;
@@ -209,7 +211,7 @@ void render(JsonTab& t, std::string* text, std::vector<u32>* off, std::vector<u8
     };
     const json::Value root = t.doc->root();
     const std::string head = t.filter.empty() ? t.name : t.filter + "  \xC2\xB7 " + std::to_string(t.results) + (t.results == 1 ? " result" : " results") + " (" + t.engine + ")";
-    put(0, head, root, "$", false, 0);
+    put(0, head, root, "$", 0, false, 0);
     walk(walk, root, "$", 1);
 }
 
@@ -309,17 +311,16 @@ void JsonTreeFeature::fill(Doc& d, const std::string& keep) {
     std::string text;
     std::vector<u32> off;
     std::vector<u8> style;
+    std::vector<std::string> near = {keep};  // (the line's path, then its parents', as the tab's lines are still)
+    if (const auto it = std::ranges::find(t.rows, keep, &JsonTab::Row::path); it != t.rows.end())
+        for (size_t r = static_cast<size_t>(it - t.rows.begin()); r != t.rows[r].parent;) r = t.rows[r].parent, near.push_back(t.rows[r].path);
     render(t, &text, &off, &style);
     i64 at = 0;
-    for (std::string p = keep; !p.empty();) {
+    for (const std::string& p : near) {
         const auto it = std::ranges::find_if(t.rows, [&](const JsonTab::Row& r) { return !r.more && r.path == p; });
-        if (it != t.rows.end()) {
-            at = it - t.rows.begin();
-            break;
-        }
-        const size_t cut = std::max(p.rfind('.'), p.rfind('['));
-        if (cut == std::string::npos || cut == 0) break;
-        p.resize(cut);
+        if (it == t.rows.end()) continue;
+        at = it - t.rows.begin();
+        break;
     }
     panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), at, 0);
 }
@@ -350,10 +351,8 @@ bool JsonTreeFeature::key(const SDL_KeyboardEvent& k) {
         if (!container(row->v) || (how == 0 && !t.open.contains(p))) {
             // (a value, or a closed container closed: its parent closed)
             if (how == 1) return;
-            const size_t cut = std::max(p.rfind('.'), p.rfind('['));
-            if (cut == std::string::npos || cut == 0) return;
-            p.resize(cut);
-            if (p == "$") return;
+            if (row->parent == 0) return;  // (the whole file's stays open)
+            p = t.rows[row->parent].path;
         }
         const bool now = t.open.contains(p);
         const bool want = how < 0 ? !now : how == 1;

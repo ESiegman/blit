@@ -99,6 +99,9 @@ public:
     // One search, without a Searcher.
     bool search(const Buffer& buf, u64 from, u64 to, RegexMatch* m) const;
     bool search(std::string_view text, u64 from, u64 to, RegexMatch* m) const;
+    // Whether there is a match anywhere in a short text (a cell, a name),
+    // the pattern plain or not (a plain one is not run by search).
+    bool found_in(std::string_view text) const;
 
     ~VimRegex();
 

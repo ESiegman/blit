@@ -209,7 +209,7 @@ private:
     void rebuild();
     void log_bytes(const char* p, size_t n, u64 ns);
     void log_line(const std::string& text, u64 ns);
-    void scan_lines(const char* p, size_t n, u64 ns);  // (scan_mu_: into notes_)
+    void scan_lines(const char* p, size_t n, u64 ns, StreamPlot* plot);  // (scan_mu_: into notes_)
 
     int wake_r_ = -1, wake_w_ = -1;
     SerialReturn ret_ = SerialReturn::kCR;
@@ -252,6 +252,11 @@ private:
     // after which byte of it (the reader's).
     std::mutex scan_mu_;
     std::unique_ptr<StreamScan> scan_;
+    // The plot and the frames' decoder, under a mutex held only to take or
+    // change them: the main thread asks for them at every wake, and the
+    // recogniser may be reading a crash dump's ELF meanwhile, for seconds
+    // over ssh, with its own held.
+    std::mutex kept_mu_;
     std::shared_ptr<StreamPlot> plot_;
     std::shared_ptr<StreamFrames> frames_;
     std::string scan_line_;

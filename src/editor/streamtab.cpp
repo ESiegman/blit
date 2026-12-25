@@ -187,18 +187,17 @@ std::vector<std::pair<std::string, int>> StreamTab::take_news() {
 }
 
 void StreamTab::set_plot(std::shared_ptr<StreamPlot> plot) {
-    std::lock_guard lock(scan_mu_);
+    std::lock_guard lock(kept_mu_);
     plot_ = std::move(plot);
-    if (!scan_) scan_line_.clear();
 }
 
 void StreamTab::set_frames(std::shared_ptr<StreamFrames> frames) {
-    std::lock_guard lock(scan_mu_);
+    std::lock_guard lock(kept_mu_);
     frames_ = std::move(frames);
 }
 
 std::shared_ptr<StreamFrames> StreamTab::frames() {
-    std::lock_guard lock(scan_mu_);
+    std::lock_guard lock(kept_mu_);
     return frames_;
 }
 
@@ -211,7 +210,7 @@ void StreamTab::add_note(const std::string& text) {
 }
 
 std::shared_ptr<StreamPlot> StreamTab::plot() {
-    std::lock_guard lock(scan_mu_);
+    std::lock_guard lock(kept_mu_);
     return plot_;
 }
 
@@ -251,21 +250,24 @@ std::string StreamTab::take(const char* p, size_t n, u64 ns) {
     notes_.clear();
     {
         std::lock_guard lock(scan_mu_);
-        if (scan_ || plot_) scan_lines(p, n, ns);
+        const std::shared_ptr<StreamPlot> plot = this->plot();
+        const std::shared_ptr<StreamFrames> frames = this->frames();
+        if (scan_ || plot) scan_lines(p, n, ns, plot.get());
+        else scan_line_.clear();  // (what a plot since closed had of a line)
         // (Its frames: each found a dim line after this piece of what came.)
-        if (frames_) {
-            std::lock_guard f(frames_->mu);
-            if (frames_->decoder) {
+        if (frames) {
+            std::lock_guard f(frames->mu);
+            if (frames->decoder) {
                 std::vector<FrameRow> rows;
-                frames_->decoder->feed(std::string_view(p, n), ns, &rows);
+                frames->decoder->feed(std::string_view(p, n), ns, &rows);
                 for (FrameRow& r : rows) {
-                    notes_.emplace_back(n, frame_row_words(frames_->name, r));
-                    frames_->rows.push_back(std::move(r));
-                    ++frames_->total;
+                    notes_.emplace_back(n, frame_row_words(frames->name, r));
+                    frames->rows.push_back(std::move(r));
+                    ++frames->total;
                 }
-                if (frames_->rows.size() > StreamFrames::kKept) frames_->rows.erase(frames_->rows.begin(), frames_->rows.begin() + static_cast<std::ptrdiff_t>(frames_->rows.size() - StreamFrames::kKept));
-            } else if (frames_->pending.size() < (4u << 20)) {
-                frames_->pending.append(p, n);
+                if (frames->rows.size() > StreamFrames::kKept) frames->rows.erase(frames->rows.begin(), frames->rows.begin() + static_cast<std::ptrdiff_t>(frames->rows.size() - StreamFrames::kKept));
+            } else if (frames->pending.size() < (4u << 20)) {
+                frames->pending.append(p, n);
             }
         }
     }
@@ -719,7 +721,7 @@ void StreamTab::log_line(const std::string& text, u64 ns) {
 // Each line that ends in what came told to the recogniser (one begun in
 // what came before put together with it); what it adds kept in notes_,
 // after the line's LF.
-void StreamTab::scan_lines(const char* p, size_t n, u64 ns) {
+void StreamTab::scan_lines(const char* p, size_t n, u64 ns, StreamPlot* plot) {
     size_t i = 0;
     while (i < n) {
         const void* nl = std::memchr(p + i, '\n', n - i);
@@ -733,7 +735,7 @@ void StreamTab::scan_lines(const char* p, size_t n, u64 ns) {
         i = end;
         while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.remove_suffix(1);
         scan_add_.clear();
-        if (plot_) plot_->line(line, ns);
+        if (plot) plot->line(line, ns);
         if (scan_) scan_->line(line, ns, &scan_add_);
         scan_line_.clear();
         for (std::string& a : scan_add_) notes_.emplace_back(end, std::move(a));
