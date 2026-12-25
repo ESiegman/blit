@@ -268,6 +268,10 @@ blit.kill(id)
     )
     t.check("programs: their output, as it comes, waited for, killed", run(t, "luawait"), "waited 0 fed in ; 3 out err | killed 143 | streamed a b exit 0")
     fresh(t)
+    init(t, 'local was = os.time()\nblit.system({ "sleep", "20" }, { timeout = 100 }, function(r) print("ended " .. r.code .. " " .. tostring(os.time() - was < 10)) end)\n'
+            'blit.system({ "echo", "in time" }, { timeout = 60000 }, function(r) print(r.stdout:gsub("\\n", "") .. "") end)\n')
+    t.check("in the background, with a timeout: stopped then", sorted(run(t, "luawait").split(" ; ")), ["ended 143 true", "in time"])
+    fresh(t)
     init(t, 'blit.opt.script.timeout_ms = 200\nblit.system({ "sleep", "5" })\n')
     t.check("a program waited for longer than it may be", run(t, ""), "init.lua:2: blit.system: sleep did not finish in time (it was stopped)")
     fresh(t)
@@ -498,6 +502,29 @@ def test_modules_and_plugins(t):
     got = run(t, "text::PlugInstall;key:Return;luawait")
     t.check("a new machine: :PlugInstall at the commit locked, not the newest", (got.split(" ; ")[-1], head(os.path.join(t.P, "repo"))),
             ("Installed repo at %s, as plugins.lock has it (%s, locked)" % (one[:7], one[:7]), one))
+    # At a commit and on no branch, as that leaves it: :PlugUpdate still
+    # brings it to its branch's newest, and says so once it is there.
+    repo = os.path.join(t.P, "repo")
+    update = lambda: run(t, "text::PlugUpdate;key:Return;luawait").split(" ; ")[-1]
+    t.check("then :PlugUpdate: to the newest", (update(), locked(), head(repo)), ("repo: %s to %s (locked)" % (one[:7], two[:7]), two, two))
+    t.check("and again", update(), "repo: up to date")
+    # A rev that is a tag stays; one that is a branch moves with it.
+    git("-C", src, "tag", "v1", one)
+    git("-C", src, "push", "--quiet", R, "v1", two + ":refs/heads/dev")
+    shutil.rmtree(repo)
+    init(t, 'blit.plug({ "%s", rev = "v1" })\n' % R)
+    run(t, "text::PlugInstall;key:Return;luawait")
+    t.check("a rev that is a tag: stays, and says so", (update(), head(repo)), ("repo: stays at v1, as blit.plug() names it", one))
+    init(t, 'blit.plug({ "%s", rev = "dev" })\n' % R)
+    t.check("one that is a branch: where that is now", (update(), head(repo)), ("repo: %s to %s (locked)" % (one[:7], two[:7]), two))
+    # Commits made in its folder are not left behind.
+    git("-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "mine")
+    mine = head(repo)
+    t.check("commits of its own: stays, and says why", (update(), head(repo)), ("repo: not updated: its folder has commits its remote does not", mine))
+    # Named once, however often init.lua is read again; twice in it: the last.
+    init(t, 'blit.plug("%s")\nblit.plug({ "%s", rev = "dev" })\n' % (R, R))
+    listed = lambda script: re.search(r"floats 1 \[(.*?)\]", run(t, script + "text::PlugList;key:Return;luadump")).group(1)
+    t.check("listed once, also after :Reload", (listed("").count("repo  "), listed("text::Reload;key:Return;luawait;").count("repo  ")), (1, 1))
 
 
 # ---------------------------------------------------------------- the UI plugins make

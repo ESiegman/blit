@@ -33,6 +33,10 @@ int main() {
     check("address", std::to_string(address_of(" 0x1F")), "31");
     check("pointer, cast", std::to_string(pointer_value("(Item *) 0x10")), "16");
     check("no pointer", std::to_string(pointer_value("42")), "0");
+    check("a pointer's memory: what it points at, not where it is kept", std::to_string(memory_named("0x0000000000001000 \"\\x01\"", "0x7000")), "4096");
+    check("an array's: where it is", std::to_string(memory_named("{...}", "0x7000")), "28672");
+    check("a function's, gdb's", std::to_string(memory_named("{int (int)} 0x40 <f>", "")), "64");
+    check("no address in it", std::to_string(memory_named("{...}", "")), "0");
     check("register, gdb's", std::to_string([] { u64 v = 0; return register_value("0x5c <UsageFault_Handler+4>", &v) ? v : 999; }()), "92");
     check("no register", std::to_string([] { u64 v = 0; return register_value("<unavailable>", &v) ? 1 : 0; }()), "0");
     check("a C++ name", display_name("std::__1::vector<geo::Point, std::__1::allocator<geo::Point>>::operator[][abi:ne200100]"),

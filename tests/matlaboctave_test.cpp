@@ -63,6 +63,12 @@ static void stream() {
     check("stopped in the debugger", said(s, "stopped in f at line 3 [/w/f.m]\n3: x\ndebug> "), "text(,stopped in f at line 3 [/w/f.m]\n3: x\n)prompt(,stopped)");
     MatlabStream m;
     check("a picture said in the middle of a line", said(m, "\x01" "Bq2\n10%\x01" "Lq2 /p/a.png\n 20%\n"), "begin(q2,)live(q2,/p/a.png)text(q2,10% 20%\n)");
+    check("output that ends without a newline, then the end", said(m, "done\x01" "Eq2 0\n>> "), "text(q2,done\n)end(q2,0)prompt(,ready)");
+    check("and an error's", said(m, "\x01" "Bq3\nhalf\x01" "Xq3\nno such thing\n\x01" "Eq3 1\n"), "begin(q3,)text(q3,half\n)error(q3,no such thing)end(q3,1)");
+    check("several prompts, nothing printed between them: each at once", said(m, ">> >> K>> "), "prompt(,ready)prompt(,ready)prompt(,stopped)");
+    check("no prompt: a line not ended yet", said(m, ">> x"), "");
+    check("ended, then one", said(m, "y\n>>"), "prompt(,ready)text(,xy\n)prompt(,ready)");
+    said(m, "\x01" "Bq2\n");
     check("Octave's prompt is MATLAB's text", said(m, "debug> \n"), "text(q2,debug> \n)");
 }
 

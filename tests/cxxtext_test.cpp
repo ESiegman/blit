@@ -226,6 +226,20 @@ static void cmake() {
     check("none", std::to_string(added) + " " + why, "0 No add_executable, add_library or target_sources for nope in this CMakeLists.txt");
     std::string ts = "add_executable(app main.cpp)\ntarget_sources(app PRIVATE\n  a.cpp\n  b.cpp)\n";
     added = cmake_add_source(&ts, "app", "c.cpp", &why);
+    const auto targets = [](std::string_view s) {
+        std::string all;
+        for (const std::string& t : cmake_targets(s)) all += (all.empty() ? "" : " ") + t;
+        return all;
+    };
+    check("the targets: programs first, none imported or in a comment",
+          targets("project(p)\nadd_library(core core.c)\nadd_library(x::y ALIAS core)\nadd_library(h INTERFACE)\n# add_executable(no a.c)\nadd_executable(${PROJECT_NAME} main.c)\ntarget_sources(${PROJECT_NAME} PRIVATE b.c)\n"),
+          "${PROJECT_NAME} core");
+    check("CubeMX's, Zephyr's, ESP-IDF's component's",
+          targets("add_executable(${CMAKE_PROJECT_NAME})\n") + "|" + targets("find_package(Zephyr)\nproject(z)\ntarget_sources(app PRIVATE src/main.c)\n") + "|" + targets("idf_component_register(SRCS \"main.c\"\n  INCLUDE_DIRS \".\")\n"),
+          "${CMAKE_PROJECT_NAME}|app|${COMPONENT_LIB}");
+    check("none: a function's, a loop's, a variable from elsewhere, an ESP-IDF project's",
+          targets("function(tool name)\n  add_executable(${name} ${name}.c)\nendfunction()\nforeach(t a b)\n  add_executable(${t} ${t}.c)\nendforeach()\nadd_executable(${FROM_ELSEWHERE} m.c)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"), "");
+    check("a variable set here", targets("set(EXE blinky)\nadd_executable(${EXE} m.c)\n"), "${EXE}");
     check("target_sources, its ')' on the last line", std::to_string(added) + "\n" + ts, "1\nadd_executable(app main.cpp)\ntarget_sources(app PRIVATE\n  a.cpp\n  b.cpp\n  c.cpp\n)\n");
 }
 

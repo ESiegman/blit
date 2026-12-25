@@ -1011,7 +1011,8 @@ Zone read_zone(const std::string& name) {
         at += 44;
         width = 8;
     }
-    if (at + block(c, width) > b.size()) return z;
+    const size_t start = at;
+    if (start + block(c, width) > b.size()) return z;
     const u32 timecnt = c[3], typecnt = c[4], charcnt = c[5];
     for (u32 i = 0; i < timecnt; ++i) {
         const size_t p = at + i * static_cast<size_t>(width);
@@ -1034,7 +1035,7 @@ Zone read_zone(const std::string& name) {
     for (const u8 t : z.type_of)
         if (t >= z.types.size()) return z;
     if (width == 8) {
-        size_t end = at + block(c, 8);
+        const size_t end = start + block(c, 8);
         if (end < b.size() && b[end] == '\n') {
             const size_t nl = b.find('\n', end + 1);
             if (nl != std::string_view::npos) read_rule(b.substr(end + 1, nl - end - 1), &z);

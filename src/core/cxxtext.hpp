@@ -148,6 +148,12 @@ std::string eval_genex(std::string_view expr, const GenexContext& c, bool* compl
 // ${NAME} in a CMakeLists.txt line, where `at` is: the variable's name ("" none).
 std::string cmake_variable_at(std::string_view line, size_t at);
 
+// The targets sources can be added to at the end of a CMakeLists.txt, as it
+// names them ("app", "${CMAKE_PROJECT_NAME}", ESP-IDF's
+// "${COMPONENT_LIB}"): what add_executable, then add_library and
+// target_sources name, not what a function or a loop makes.
+std::vector<std::string> cmake_targets(std::string_view text);
+
 // A source file added to a target's call in CMakeLists.txt: the
 // add_executable or add_library that makes it (or a target_sources of it),
 // `rel` (as the file names it) put after its last source, on a line of its

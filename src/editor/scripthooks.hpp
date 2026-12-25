@@ -383,6 +383,7 @@ struct ScriptUi {
         std::string program;  // (its argv[0], and show: its output kept for :messages, a failure a toast)
         bool show = false;
         bool asked = false;  // started by something the user did: what it says answers that (App::user_asked_)
+        u64 until = 0;       // its timeout: stopped then (App::script_expire), 0 for none
         // What its exit function is given, in place of {code, stdout, stderr}:
         // pushed on the stack, how many (blit.http's answer). Such a run is
         // not told of as a program (script_system_done).

@@ -438,7 +438,8 @@ commit is kept in `plugins.lock` beside init.lua (JSON, a line each: keep
 it in git with init.lua): `:PlugInstall` writes it, and on another machine
 fetches each plugin at the commit it has (a `rev` given wins), not
 whatever its branch has by then; `:PlugUpdate` locks the commits it comes
-to and says what changed (`a-plugin: 1c2d3e4 to 5f6a7b8`); `:PlugRestore`
+to and says what changed (`a-plugin: 1c2d3e4 to 5f6a7b8`), and leaves a
+plugin whose `rev` is a tag or a commit where it is; `:PlugRestore`
 puts every plugin back at the commit locked (after an update that broke
 something, or a lock file changed in git). `:PlugLoad
 NAME` loads one from that folder, and `:PlugLoad ~/Dev/my-plugin` one from

@@ -82,6 +82,9 @@ struct MatlabFeature::MatlabUi {
     u64 evals = 0;             // things run at its prompt, whose workspace they may have changed
     bool holding = false;      // FOLDER/busy is blit's: a run then has a MATLAB of its own
     bool interactive = false;  // blit's own features have used it (FOLDER/interactive): its workspace is theirs
+    std::string in_root;       // the project whose folder it was last put in (and startup.m run)
+    u64 busy_ns = 0;           // FOLDER/busy last looked at (busy_look)
+    int busy_dead = 0, busy_done = 0;  // looks at which the run in it was gone, and MATLAB had said it was over
     bool interrupting = false;
     u64 interrupted_ns = 0;
     bool stop_error = false, stop_warning = false, stop_naninf = false;  // dbstop if error / warning / naninf, as set

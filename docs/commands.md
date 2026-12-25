@@ -1998,6 +1998,7 @@ are show.
 
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
+| Stop sending the file to the serial port |  |  |  | Gives up the file being sent to the serial port; what has not gone is not sent. |
 | Open the command menu |  | `Cmd+;` | `Ctrl+;` | Opens the menu of keys that leads to every command, and shuts it again. |
 
 <!-- The end of what docs/generate.py writes. -->

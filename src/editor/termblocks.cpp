@@ -26,10 +26,10 @@ bool row_wrapped(const Term& t, u64 index) {
 }
 
 // A row's cells from column `from` put after `out`, as they are written.
-void row_put(const Term& t, u64 index, u32 from, std::string* out) {
+void row_put(const Term& t, u64 index, u32 from, std::string* out, u32 to = ~0u) {
     u32 n = 0;
     const TermCell* c = row_cells(t, index, &n);
-    for (u32 k = from; k < n; ++k) {
+    for (u32 k = from; k < n && k < to; ++k) {
         if ((c[k].attr & TermCell::kWideTail) || (k == n - 1 && (c[k].attr & TermCell::kPad))) continue;
         if ((c[k].attr & TermCell::kHidden) || (c[k].cp & kTermCpMask) < 0x20) *out += ' ';
         else term_append_utf8(out, c[k].cp);
@@ -77,6 +77,19 @@ std::string term_count_text(u64 n) {
     std::string s = std::to_string(n);
     for (size_t at = s.size(); at > 3;) s.insert(at -= 3, ",");
     return s;
+}
+
+std::string term_part_text(const Term& t, u64 line0, u32 col0, u64 line1, u32 col1) {
+    std::string out;
+    size_t line = 0;
+    for (u64 i = line0; i <= line1 && i < kept_rows(t); ++i) {
+        row_put(t, i, i == line0 ? col0 : 0, &out, i == line1 ? col1 : ~0u);
+        if (i < line1 && row_wrapped(t, i)) continue;
+        blanks_off(&out, line);
+        if (i < line1) out += '\n';
+        line = out.size();
+    }
+    return out;
 }
 
 std::string term_lines_text(const Term& t, u64 from, u64 to) {

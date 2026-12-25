@@ -407,6 +407,7 @@ bool svd_writable(const SvdRegister& r, const SvdField* f, std::string* why) {
     const std::string& access = f && !f->access.empty() ? f->access : r.access;
     if (access == "read-only") return *why = (f ? f->name : r.name) + " is read only", false;
     if (f && (r.access == "write-only" || r.access == "writeOnce")) return *why = r.name + " cannot be read, so not a field of it alone: F2 on the register writes it whole", false;
+    if (f && r.read_clears) return *why = "reading " + r.name + " changes it, so not a field of it alone: F2 on the register writes it whole", false;
     return true;
 }
 

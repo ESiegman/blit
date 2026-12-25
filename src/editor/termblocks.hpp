@@ -29,6 +29,9 @@ std::string term_count_text(u64 n);
 // oldest kept, as text: a row the width wrapped joined to the next, blanks
 // at a line's end left off, a line break after each line.
 std::string term_lines_text(const Term& t, u64 from, u64 to);
+// The same from a cell to a cell (not with it), as what is selected is
+// copied: no line break after the last line.
+std::string term_part_text(const Term& t, u64 line0, u32 col0, u64 line1, u32 col1);
 // What was typed: as the shell said it, else read off the screen from the
 // prompt's end to the output ("" when that has gone).
 std::string term_command_line(const Term& t, const TermCommand& c);

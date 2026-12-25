@@ -444,6 +444,75 @@ def mine(line):
     return re.sub(r"^pick \[\] \d+", "pick [] %d" % n, line)
 
 
+def test_another_project(t):
+    # Another project opened while MATLAB is at its prompt: the next command
+    # runs in that one's folder, with its startup.m run first.
+    setup(t)
+    P = project(t)
+    t.write("other/one.m", "x = 1;\n")
+    t.write("other/startup.m", "fromstartup = 7;\n")
+    got = session(t, "workdir:%s;frame;command:Open the MATLAB command window;matlabwait;matlabcmd:pwd;matlabanswered;workdir:%s;frame;matlabcmd:pwd;matlabanswered;matlabcmd:fromstartup;matlabanswered;"
+                  "matlabcmd:cd('%s');matlabanswered;matlabcmd:pwd;matlabanswered;frame;matlabconsole" % (P, t.path("other"), P), P + "/main.m")[-1]
+    asked = [s.strip() for s in re.split(r">> pwd", got)]
+    t.check("in the first project's folder, then in the other's", ["@/p" in asked[1].split(">>")[0], "@/other" in asked[2].split(">>")[0]], [True, True])
+    t.check("the other's startup.m run", re.search(r">> fromstartup \|[^>]*7", got) is not None, True)
+    t.check("a folder gone to by hand is kept", "@/p" in asked[3], True)
+
+
+def test_a_run_killed(t):
+    # A run in the MATLAB kept running, killed outright: what says that
+    # MATLAB is taken goes with it, so that what is asked next is answered.
+    setup(t)
+    P = project(t)
+    shutil.copy(t.path("p/waves.png"), t.path("p/waves.live.png"))  # (it draws, then waits for waves.go)
+    b = t.blit(P + "/main.m", size="1400x800", env=dict(SESSION, BLIT_MATLAB_IDLE_MS="60000"))
+    try:
+        b("workdir:%s;frame;matlabwait" % P)
+        d = [os.path.join(r, n) for r, ds, _ in os.walk(t.dir) for n in ds if n.startswith("session-")][0]
+        os.makedirs(t.path("plots"), exist_ok=True)
+        run = subprocess.Popen(["sh", os.path.join(os.path.dirname(d), "blit_matlab_run.sh"), d, t.path("bin/matlab"), "-batch", "blit_figures start; waves"],
+                               cwd=P, env=dict(os.environ, **{k: v for k, v in t.env.items() if v is not None}, BLIT_PLOTS=t.path("plots")), stdout=subprocess.DEVNULL)
+        held = os.path.join(d, "busy", "pid")
+        drive.wait_for(lambda: os.listdir(t.path("plots")) and os.path.exists(held))
+        with open(held) as f:
+            t.check("a run says which it is", f.read().strip(), str(run.pid))
+        b("command:Open the MATLAB command window;matlabcmd:x = 3;wait:1200;frame")
+        t.check("while it runs, what is asked waits", (os.path.exists(held), "x = " in b("matlabconsole")[-1].split(">> x = 3")[-1]), (True, False))
+        run.kill()
+        run.wait()
+        b("matlabanswered")
+        t.check("killed: MATLAB interrupted as its Stop does, its marker cleared, and what was asked runs", ("x = |  |      3" in b("frame;matlabconsole")[-1], os.path.exists(held), [n for n in os.listdir(d) if n.startswith("run-%d.o" % run.pid)]), (True, False, []))
+    finally:
+        b.close()
+
+
+def test_code_into_a_firmware(t):
+    # MATLAB Coder's C copied into a firmware project: added to the target
+    # its CMakeLists.txt makes, asked which when it makes several; one that
+    # makes none is left as it was, and it says so.
+    setup(t)
+    P = project(t)
+    t.write("p/fir.m", "function y = fir(x)\n%#codegen\n  y = x;\nend\n")
+    b = t.blit(P + "/fir.m", size="1400x800", env=dict(SESSION, BLIT_MATLAB_IDLE_MS="60000"))
+    try:
+        b("workdir:%s;frame;matlabwait;command:Generate C from the MATLAB function (MATLAB Coder)…;key:Return;key:Down;key:Return;matlabanswered;frame" % P)
+        def copied(name, cmake, said, more=""):
+            t.write(name + "/CMakeLists.txt", cmake)
+            out = b("toastclick;frame;key:ctrl+U;text:%s/;findwait;key:Return;frame;%smessagewait:%s;toastdump" % (t.path(name), more, said))
+            b("open:%s/fir.m;frame;command:Generate C from the MATLAB function (MATLAB Coder)…;key:Return;key:Down;key:Return;matlabanswered;frame" % P)
+            with open(t.path(name + "/CMakeLists.txt")) as f:
+                return out[-1], f.read()
+        said, text = copied("fw", "project(blinky)\nadd_executable(blinky.elf main.c)\n", "to blinky.elf")
+        t.check("the target it makes, by its name", ("added them to blinky.elf" in said, "target_sources(blinky.elf PRIVATE ${FIR_CODER_SOURCES})" in text, sorted(os.listdir(t.path("fw/fir_coder")))), (True, True, ["fir.c", "fir.h"]))
+        idf = "cmake_minimum_required(VERSION 3.16)\ninclude($ENV{IDF_PATH}/tools/cmake/project.cmake)\nproject(hello)\n"
+        said, text = copied("idf", idf, "makes no target")
+        t.check("none: left as it was, and said", ("makes no target" in said, text == idf), (True, True))
+        said, text = copied("two", "add_executable(app a.c)\nadd_executable(boot b.c)\n", "to boot", "messagewait:Generated;key:Down;key:Return;frame;")
+        t.check("several: the one chosen", "target_sources(boot PRIVATE" in text, True)
+    finally:
+        b.close()
+
+
 def test_release_pinned(t):
     # The MATLABs installed (the PATH's, ~/MATLAB's), to choose the
     # project's from: pinned in its .blit/init.lua, and MATLAB started

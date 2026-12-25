@@ -211,6 +211,8 @@ public:
 
     // What it is asked.
     void send(TermView& v, std::string_view bytes);  // bytes to its program, as typed (the view back at the screen)
+    static void send_file(TermView& v, std::string_view bytes);  // a file to a serial port's device: what is typed meanwhile goes before the rest of it
+    static size_t file_stop(TermView& v);                        // the rest of it not sent: how many bytes
     void stop(TermView& v, bool hard);               // its program ended (hard: killed), its tab and text kept
     void python_code(TermView& v, const std::string& code);  // code to the console, as a paste, and run (kept until it can take one)
     // Text pasted, as Cmd+V pastes it (bracketed when the program asked for
@@ -371,6 +373,7 @@ private:
     bool go_place(TermView& v, u64 line, u32 col);
     void flush_python(TermView& v);
     void folds_ended(TermView& v);
+    static std::string missing_of(TermView& v);
     void lit_rows(TermView& v, u32 rows, u32 cols, std::vector<TermLit>* out);
     static bool tag_click(TermView& v, int px, int py, int cw, int ch);
 };

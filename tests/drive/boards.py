@@ -244,6 +244,26 @@ def test_probes(t):
         end_qemus(t)
 
 
+def test_an_array_probed(t):
+    # A probe on an array: its note is drawn again as its bytes change, as a
+    # scalar's is with each sample.
+    setup(t)
+    P = t.path("fw")
+    with open(P + "/cm.c") as f:
+        text = f.read()
+    with open(P + "/cm.c", "w") as f:
+        f.write(text.replace("volatile u32 total;", "volatile u32 total, pair[2];").replace("total += square(i);", "total += square(i); pair[1] = total;"))
+    subprocess.run([tools(t)["cc"], "-mcpu=cortex-m3", "-mthumb", "-g", "-O0", "-nostdlib", "-T", "cm.ld", "-o", "cm.elf", "cm.c"], cwd=P, check=True)
+    try:
+        board(t, '{ "chip": "mps2-an385", "debug": { "preset": "qemu", %s } }' % gdb(t))
+        got = run(t, "key:cmd+f;text:pair[2];key:Return;key:Escape;key:End;" + "key:Left;" * 7 + "command:Probe this (its value beside the code while the board runs);"
+                     "key:F5;debugwait:stopped;debugwait:answers;key:F5;livepwait:pair = ;wait:500;frame;livepdump;wait:1000;frame;livepdump;wait:1000;frame;livepdump;key:shift+F5;debugwait:idle")
+        notes = re.findall(r"probes: [^;]*pair = [^;]*", got)
+        t.check("each time another value", (len(notes), len(set(notes)) > 1), (3, True))
+    finally:
+        end_qemus(t)
+
+
 def test_live_scope(t):
     # The live watch plotted: total (which wraps round) rolling into a VCD in
     # blit's cache, a wave tab following it; then a single capture around

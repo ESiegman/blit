@@ -3069,6 +3069,7 @@ private:
     void script_run(std::vector<std::string> argv, std::string cwd, std::function<void(int, const std::string&, const std::string&)> done);
     void plug_install();
     void plug_update();
+    void plug_update_detached(const std::string& name, const std::string& dir, const std::string& rev, std::function<void(const std::string&)> moved);
     void plug_list();
     void plug_restore();
     std::string plug_lock_path() const;  // plugins.lock, beside init.lua

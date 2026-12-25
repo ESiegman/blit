@@ -259,14 +259,8 @@ void CxxToolsFeature::cmake_add_to_target() {
         for (const std::string& f : lists) {
             std::string text;
             if (!fs_read(f, &text, 4u << 20)) continue;
-            for (const char* call : {"add_executable(", "add_library("})
-                for (size_t at = text.find(call); at != std::string::npos; at = text.find(call, at + 1)) {
-                    size_t a = at + std::strlen(call);
-                    while (a < text.size() && std::isspace(static_cast<unsigned char>(text[a]))) ++a;
-                    size_t z = a;
-                    while (z < text.size() && !std::isspace(static_cast<unsigned char>(text[z])) && text[z] != ')') ++z;
-                    if (z > a) names.push_back(text.substr(a, z - a));
-                }
+            for (const std::string& name : cmake_targets(text))
+                if (name != "${COMPONENT_LIB}") names.push_back(name);  // (its sources are idf_component_register's: no call of its own)
         }
     if (names.empty()) return status_.notify("No targets found in the project's CMakeLists.txt", 1);
     std::ranges::sort(names);

@@ -5014,6 +5014,13 @@ void script_test() {
         const std::string& t = settings_template();
         check(t.starts_with("-- blit's settings") && t.find("\n-- blit.opt.font.size = 13 ") != std::string::npos, "the template: a setting at its default");
     }
+    // A theme that is not there fails its own setting, not the others.
+    {
+        Config wrong = make_config(std::vector<ConfigSetting>{{"theme.light", "\"typo\"", "init.lua:1"}});
+        check(wrong.warnings.find("unknown theme typo") != std::string::npos, "a wrong theme name is said as the settings are read");
+        check(config_set(wrong, {"editor.tab_width", "2", "x"}).empty() && wrong.tab_width == 2 && config_set(wrong, {"theme.dark", "\"rose-pine\"", "x"}).empty(), "one wrong theme name: the other settings can be changed");
+        check(!config_set(wrong, {"theme.light", "\"typo2\"", "x"}).empty() && !config_set(wrong, {"theme.dark", "\"typo2\"", "x"}).empty(), "each theme's own setting still says so");
+    }
     // One setting at a time: checked, and what is wrong leaves the rest.
     Config c = base;
     check(config_set(c, {"editor.tab_width", "2", "init.lua:3"}).empty() && c.tab_width == 2, "one setting");
@@ -5287,6 +5294,14 @@ void term_test(int seeds) {
         check(t.cursor_row() == 1 && t.cursor_col() == 3 && t.row_text(1) == "  x", "the cursor under it, where it started: " + t.row_text(1));
         t.feed("\x1b[16t\x1b[14t");
         check(t.take_reply() == "\x1b[6;20;10t\x1b[4;100;200t", "a cell's size and the screen's, in pixels");
+        // So many bytes of them are kept: the oldest go, the newest stays.
+        blit::Term big(20, 5, 5000);
+        big.set_cell_px(10, 20);
+        for (int k = 0; k < 6; ++k) big.feed("\x1bPq\"1;1;4096;4096#1!2~\x1b\\");  // (64 MB each)
+        size_t bytes = 0;
+        for (const blit::TermPicture& p : big.pictures()) bytes += p.rgba->size();
+        check(big.pictures().size() == 4 && bytes == size_t{256} << 20 && big.pictures().back().serial == big.pictures().front().serial + 3,
+              "big pictures: the newest 256 MB of them kept: " + std::to_string(big.pictures().size()) + ", " + std::to_string(bytes));
         // It goes up with the text, and off the top of the history with its line.
         t.feed("\r\n1\r\n2\r\n3\r\n4");
         check(t.history() == 1 && t.pictures().size() == 1 && t.pictures()[0].line == 0 && t.lines_gone() == 0, "scrolled: on its line, now in the history");

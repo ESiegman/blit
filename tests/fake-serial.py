@@ -20,6 +20,8 @@
 #                   "busy" written to FILE
 #   echo            from now on, what blit writes is written back too (a
 #                   board's console echoing keys: a keystroke's round trip)
+#   deaf, hear      nothing read of what blit writes until "hear": the port
+#                   fills up, as one slower than what is sent to it
 #   quit
 #
 #   tests/fake-serial.py DEV NAME HEARD CTL [IFACE]
@@ -80,11 +82,12 @@ class Port:
 
 
 echo = False
+deaf = False
 port = Port(name)
 fifo = os.open(ctl, os.O_RDWR | os.O_NONBLOCK)
 pending = b""
 while True:
-    fds = [fifo] + ([port.master] if port else [])
+    fds = [fifo] + ([port.master] if port and not deaf else [])
     ready, _, _ = select.select(fds, [], [], 1.0)
     if port and port.master in ready:
         port.read()
@@ -124,6 +127,8 @@ while True:
                 said = "busy"
             with open(arg, "w") as f:
                 f.write(said + "\n")
+        elif verb in ("deaf", "hear"):
+            deaf = verb == "deaf"
         elif verb == "echo":
             echo = True
         elif verb == "quit":

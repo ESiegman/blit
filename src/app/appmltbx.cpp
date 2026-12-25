@@ -5,6 +5,7 @@
 #include <algorithm>
 
 #include "appmltbx.hpp"
+#include "cxxtext.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "matlab.hpp"
@@ -174,8 +175,8 @@ void MatlabToolsFeature::codegen() {
 
 // The C MATLAB Coder made, copied into a firmware project's <fn>_coder/
 // (its .c and headers, and MATLAB's tmwtypes.h where they include it), and
-// added to its CMakeLists.txt where it has one (CubeMX's names its target
-// for the project); else said what to add to its build.
+// added to a target its CMakeLists.txt makes (asked which, of several);
+// else said what to add to its build.
 void MatlabToolsFeature::codegen_handoff(const std::string& folder, const std::string& fn) {
     std::string typed = std::getenv("HOME") ? std::string(std::getenv("HOME")) + "/" : std::string();
     status_.ask_folder("Copy " + fn + "'s C into the firmware project", typed, [this, folder, fn](const std::string& to) {
@@ -200,15 +201,24 @@ void MatlabToolsFeature::codegen_handoff(const std::string& folder, const std::s
             std::string bytes;
             if (const std::string root = matlab_root(); !root.empty() && fs_read(root + "/extern/include/tmwtypes.h", &bytes, 1u << 20)) (void)fs_write(dest + "/tmwtypes.h", bytes, &err), ++copied;
         }
+        const std::string did = "Copied " + std::to_string(copied) + " files into ", by_hand = "add " + sub + "/*.c to its build and " + sub + " to its include folders";
+        const std::string call = ": call " + fn + "() from the firmware (#include \"" + fn + ".h\")";
         std::string cmake;
-        if (fs_read(target + "/CMakeLists.txt", &cmake, 4u << 20)) {
-            if (cmake.find(sub + "/") == std::string::npos) {
-                if (!cmake.empty() && cmake.back() != '\n') cmake += '\n';
-                if (!fs_write(target + "/CMakeLists.txt", cmake + codegen_cmake_block(sub), &err)) return status_.notify("Copied, but CMakeLists.txt not written: " + err, 1);
-            }
-            return status_.notify("Copied " + std::to_string(copied) + " files into " + sub + "/ and added them to its CMakeLists.txt: call " + fn + "() from the firmware (#include \"" + fn + ".h\")");
-        }
-        status_.notify("Copied " + std::to_string(copied) + " files into " + dest + ": add " + sub + "/*.c to its build and " + sub + " to its include folders", 1);
+        if (!fs_read(target + "/CMakeLists.txt", &cmake, 4u << 20)) return status_.notify(did + dest + ": " + by_hand, 1);
+        if (cmake.find(sub + "/") != std::string::npos) return status_.notify(did + sub + "/, which its CMakeLists.txt names already" + call);
+        const std::vector<std::string> names = cmake_targets(cmake);
+        if (names.empty()) return status_.notify(did + dest + ", but its CMakeLists.txt makes no target to add them to (in an ESP-IDF project, main's does): " + by_hand, 1);
+        const auto add = [this, file = target + "/CMakeLists.txt", sub, did, call](const std::string& name) {
+            std::string text, why;  // (as it is now: it may have been a while)
+            if (!fs_read(file, &text, 4u << 20)) return status_.notify(did + sub + "/, but " + file + " cannot be read", 1);
+            if (!text.empty() && text.back() != '\n') text += '\n';
+            if (!fs_write(file, text + codegen_cmake_block(sub, name), &why)) return status_.notify("Copied, but CMakeLists.txt not written: " + why, 1);
+            status_.notify(did + sub + "/ and added them to " + name + " in its CMakeLists.txt" + call);
+        };
+        if (names.size() == 1) return add(names[0]);
+        status_.choose("Add " + sub + " to the target", names, [names, add](int i) {
+            if (i >= 0 && static_cast<size_t>(i) < names.size()) add(names[static_cast<size_t>(i)]);
+        });
     });
 }
 

@@ -156,6 +156,14 @@ u64 pointer_value(std::string_view v) {
     return address_of(v);
 }
 
+u64 memory_named(std::string_view result, std::string_view reference) {
+    u64 a = pointer_value(result);
+    if (!a) a = address_of(reference);
+    if (!a) a = address_of(result);
+    if (const size_t x = result.find("0x"); !a && x != std::string_view::npos) a = address_of(result.substr(x));
+    return a;
+}
+
 bool gdb_breakpoint_said(std::string_view s) {
     if (!s.starts_with("Breakpoint ")) return false;
     s.remove_prefix(11);

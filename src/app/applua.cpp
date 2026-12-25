@@ -396,7 +396,8 @@ void App::plug_install() {
     if (wanted == 0) notify("Every plugin named with blit.plug() is installed");
 }
 
-// :PlugUpdate: git pull in each plugin's folder, and the commit it comes to
+// :PlugUpdate: git pull in each plugin's folder (or, on no branch, to where
+// its branch is now: plug_update_detached), and the commit it comes to
 // locked; what changed said (the commits from, to).
 void App::plug_update() {
     if (!script_) return;
@@ -407,18 +408,61 @@ void App::plug_update() {
         if (!e.dir || !kind_of(dir + "/.git")) continue;
         any = true;
         const std::string name = e.name;
-        script_run({"git", "rev-parse", "HEAD"}, dir, [this, name, dir](int, const std::string& before, const std::string&) {
+        const auto declared = std::ranges::find(script_->declared, name, &ScriptUi::Plugin::name);
+        const std::string rev = declared == script_->declared.end() ? std::string() : declared->rev;
+        script_run({"git", "rev-parse", "HEAD"}, dir, [this, name, dir, rev](int, const std::string& before, const std::string&) {
             const std::string was = short_commit(before);
-            script_run({"git", "pull", "--ff-only", "--quiet"}, dir, [this, name, dir, was](int code, const std::string& out, const std::string& err) {
-                if (code != 0) return notify(name + ": " + said_of(out, err, code), kError);
-                plug_lock(name, {}, dir, [this, name, was](const std::string& now) {
+            const auto moved = [this, name, dir, was](const std::string& why) {
+                plug_lock(name, {}, dir, [this, name, was, why](const std::string& now) {
                     const std::string is = short_commit(now);
-                    notify(name + (is.empty() || is == was ? ": up to date" : ": " + was + " to " + is + " (locked)"));
+                    notify(name + (is.empty() || is == was ? (why.empty() ? ": up to date" : why) : ": " + was + " to " + is + " (locked)"));
+                });
+            };
+            script_run({"git", "symbolic-ref", "--quiet", "HEAD"}, dir, [this, name, dir, rev, moved](int on_branch, const std::string&, const std::string&) {
+                if (on_branch != 0) return plug_update_detached(name, dir, rev, moved);
+                script_run({"git", "pull", "--ff-only", "--quiet"}, dir, [this, name, moved](int code, const std::string& out, const std::string& err) {
+                    if (code != 0) return notify(name + ": " + said_of(out, err, code), kError);
+                    moved({});
                 });
             });
         });
     }
     if (!any) notify("No plugins to update");
+}
+
+// One at a commit and on no branch, as an install from plugins.lock, a rev
+// or :PlugRestore leaves it: there is nothing to pull into. It goes to
+// where the branch its rev names is now, or the default branch when it names
+// none; a tag or a commit is where it stays. Commits made in its folder are
+// not left behind: then it says so and stays.
+void App::plug_update_detached(const std::string& name, const std::string& dir, const std::string& rev, std::function<void(const std::string&)> moved) {
+    const auto git = [this, name, dir](std::vector<std::string> args, std::function<void(int, const std::string&)> then) {  // (what it could not do, for `then` to say or to try another way)
+        args.insert(args.begin(), "git");
+        script_run(std::move(args), dir, [then](int code, const std::string& out, const std::string& err) { then(code, code == 0 ? out : said_of(out, err, code)); });
+    };
+    const auto failed = [this, name](const std::string& why) { notify(name + ": " + why, kError); };
+    const auto go = [git, failed, moved](const std::string& to, const std::string& why) {
+        git({"for-each-ref", "--count=1", "--contains", "HEAD", "refs/remotes", "refs/tags"}, [git, failed, moved, to, why](int code, const std::string& refs) {
+            if (code != 0) return failed(refs);
+            if (refs.empty()) return failed("not updated: its folder has commits its remote does not");
+            git({"checkout", "--quiet", "--detach", to, "--"}, [failed, moved, why](int code2, const std::string& said) {
+                if (code2 != 0) return failed(said);
+                moved(why);
+            });
+        });
+    };
+    git({"fetch", "--quiet", "origin"}, [git, failed, go, rev](int code, const std::string& said) {
+        if (code != 0) return failed(said);
+        const std::string to = "refs/remotes/origin/" + (rev.empty() ? std::string("HEAD") : rev);
+        git({"rev-parse", "--quiet", "--verify", to + "^{commit}"}, [git, failed, go, rev, to](int none, const std::string&) {
+            if (none == 0) return go(to, {});
+            if (!rev.empty()) return go(rev, ": stays at " + rev + ", as blit.plug() names it");
+            git({"remote", "set-head", "origin", "--auto"}, [failed, go, to](int code2, const std::string& said2) {  // (which one is its default was not kept)
+                if (code2 != 0) return failed(said2);
+                go(to, {});
+            });
+        });
+    });
 }
 
 // :PlugRestore: each plugin back at the commit plugins.lock has (fetched
@@ -1242,6 +1286,7 @@ void App::script_ask_stop(u64 run) {
 void App::script_shutdown() {
     if (!script_) return;
     ScriptUi& s = *script_;
+    s.declared.clear();  // (what init.lua no longer names is not installed or listed)
     s.pick_fn = s.pick_items = s.pick_preview = LUA_NOREF;  // (a picker of a script's that is open shuts, without calling anything)
     find_drop_script();
     script_tasks_cancel(nullptr);
@@ -2966,6 +3011,13 @@ void App::script_watch() {
 void App::script_expire() {
     ScriptUi& s = *script_;
     if (!s.doing.empty() && std::erase_if(s.doing, [now = now_ns()](const ScriptUi::Doing& d) { return now - d.since >= kDoingNs; })) dirty_ = true;
+    // (A program past its timeout, blit.system's: its end is told as any is.
+    // Also while a script is stopped by the debugger.)
+    for (auto& [id, calls] : s.job_calls)
+        if (calls.until && now_ns() >= calls.until) {
+            calls.until = 0;
+            if (s.jobs) s.jobs->stop(id);
+        }
     if (s.toasts.empty() && s.floats.empty()) return;
     const u64 now = now_ns();
     const size_t toasts = s.toasts.size(), floats = s.floats.size();
@@ -2987,6 +3039,8 @@ int App::script_wait_ms() const {
     for (const ScriptUi::Toast& t : s.toasts)
         if (t.until && !t.held) next = std::min(next, t.until);
     for (const ScriptUi::Doing& d : s.doing) next = std::min(next, d.since + kDoingNs);
+    for (const auto& [id, calls] : s.job_calls)
+        if (calls.until) next = std::min(next, calls.until);
     for (const ScriptUi::Float& f : s.floats)
         if (f.until) next = std::min(next, f.until);
     if (next == ~0ull) return -1;

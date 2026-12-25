@@ -1199,7 +1199,8 @@ The tab's keys, while the board is stopped:
   it, and written back, with the bits of the other fields that a 1 clears
   or a 0 sets (the SVD's `modifiedWriteValues`: `oneToClear`, ...)
   written as the value that leaves them as they are. Read-only fields and
-  registers, and a field of a register that cannot be read, say why not.
+  registers, and a field of a register that cannot be read (or that
+  reading changes), say why not.
   The register is read again after.
 - **Right** and **Left** open and shut a peripheral (Enter too); **Enter**
   on a register reads it again, even one that reading changes.
@@ -3972,7 +3973,7 @@ the one on show, else the only one open):
 | Show the serial port's bytes as hex, or as text | the same bytes as hex rows (16 a row, 8 in a narrow tab, a row ending at the line's LF), with the place and the bytes as text after each |
 | Log the serial port to a file… | from now on, each line with its date and time before it (`2026-11-23 14:02:03.120 tick 5`), and the gaps' lines; "Stop logging the serial port" ends it |
 | Plot the numbers in the tab's lines | its lines of numbers plotted in a wave tab beside it (see "Plots of its numbers" below); "Save the plot's numbers as CSV…", "Stop plotting the tab's numbers" |
-| Send a file to the serial port… | the file's bytes, raw, as fast as the port takes them |
+| Send a file to the serial port… | the file's bytes, raw, as fast as the port takes them; what is typed meanwhile (Ctrl+C too) goes before the rest of it, and "Stop sending the file to the serial port" gives up the rest |
 | Turn the port's DTR on or off, Turn the port's RTS on or off | the modem lines (both on when a port opens); set again when the port comes back |
 | Reset the board through DTR/RTS (ESP32) | both off, then RTS on with DTR off (EN low, IO0 high) for 0.2 s, then RTS off: esptool's hard reset, through a bridge's transistors (a CH343, a CP2102) or the ESP32-S3's USB-Serial/JTAG |
 | Reset the board through DTR (Arduino) | DTR and RTS off for 0.25 s, then on: the auto-reset capacitor's edge, as avrdude makes it |

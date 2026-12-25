@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <set>
 
 namespace blit {
 
@@ -1018,15 +1019,18 @@ std::string cmake_variable_at(std::string_view line, size_t at) {
     return std::string(line.substr(b, e - b));
 }
 
-bool cmake_add_source(std::string* text, std::string_view target, std::string_view rel, std::string* why) {
-    // Each call: its command (lower case), where its '(' and ')' are, its words.
-    struct Call {
-        std::string command;
-        size_t open = 0, close = 0;
-        std::vector<std::pair<size_t, std::string>> words;  // where each starts, and it
-    };
-    std::vector<Call> calls;
-    const std::string_view s = *text;
+namespace {
+
+// Each call of a CMakeLists.txt: its command (lower case), where its '('
+// and ')' are, its words.
+struct CmakeCall {
+    std::string command;
+    size_t open = 0, close = 0;
+    std::vector<std::pair<size_t, std::string>> words;  // where each starts, and it
+};
+
+std::vector<CmakeCall> cmake_calls(std::string_view s) {
+    std::vector<CmakeCall> calls;
     for (size_t i = 0; i < s.size();) {
         if (s[i] == '#') {  // a comment to the line's end
             while (i < s.size() && s[i] != '\n') ++i;
@@ -1044,7 +1048,7 @@ bool cmake_add_source(std::string* text, std::string_view target, std::string_vi
             i = e;
             continue;
         }
-        Call c;
+        CmakeCall c;
         c.command = lower(s.substr(i, e - i));
         c.open = k;
         int depth = 0;
@@ -1090,10 +1094,61 @@ bool cmake_add_source(std::string* text, std::string_view target, std::string_vi
         i = j + 1;
         calls.push_back(std::move(c));
     }
-    const Call* pick = nullptr;
-    for (const Call& c : calls)  // (a target_sources of it first, else what makes it)
+    return calls;
+}
+
+bool names_no_sources(const CmakeCall& c) {
+    return std::ranges::any_of(c.words, [](const auto& w) { return w.second == "IMPORTED" || w.second == "ALIAS" || w.second == "INTERFACE"; });
+}
+
+}  // namespace
+
+std::vector<std::string> cmake_targets(std::string_view text) {
+    std::vector<std::string> programs, others;
+    std::set<std::string> known = {"CMAKE_PROJECT_NAME", "PROJECT_NAME"};
+    int in = 0;  // (functions, macros and loops: their names are their own)
+    for (const CmakeCall& c : cmake_calls(text)) {
+        if (c.command == "function" || c.command == "macro" || c.command == "foreach" || c.command == "while") ++in;
+        else if (c.command == "endfunction" || c.command == "endmacro" || c.command == "endforeach" || c.command == "endwhile") --in;
+        if (in > 0) continue;
+        std::string name;
+        std::vector<std::string>* to = &others;
+        if (c.command == "idf_component_register") {  // (ESP-IDF's component: its library, which that names)
+            name = "${COMPONENT_LIB}";
+        } else if (c.words.empty()) {
+            continue;
+        } else if (c.command == "set") {
+            known.insert(c.words[0].second);
+            continue;
+        } else if (c.command == "add_executable" || c.command == "add_library") {
+            if (names_no_sources(c)) continue;
+            name = c.words[0].second;
+            if (c.command == "add_executable") to = &programs;
+        } else if (c.command == "target_sources") {  // (made elsewhere: Zephyr's app)
+            name = c.words[0].second;
+        } else {
+            continue;
+        }
+        // (A variable that is not one here would name nothing at the file's end.)
+        bool said = !name.empty();
+        if (name != "${COMPONENT_LIB}")
+            for (size_t at = name.find("${"); at != std::string::npos; at = name.find("${", at + 2)) {
+                const size_t end = name.find('}', at);
+                said = said && end != std::string::npos && known.contains(name.substr(at + 2, end - at - 2));
+            }
+        if (said && std::ranges::find(programs, name) == programs.end() && std::ranges::find(others, name) == others.end()) to->push_back(name);
+    }
+    programs.insert(programs.end(), others.begin(), others.end());
+    return programs;
+}
+
+bool cmake_add_source(std::string* text, std::string_view target, std::string_view rel, std::string* why) {
+    const std::string_view s = *text;
+    const std::vector<CmakeCall> calls = cmake_calls(s);
+    const CmakeCall* pick = nullptr;
+    for (const CmakeCall& c : calls)  // (a target_sources of it first, else what makes it)
         if (c.command == "target_sources" && !c.words.empty() && c.words[0].second == target) pick = &c;
-    for (const Call& c : calls) {
+    for (const CmakeCall& c : calls) {
         if (pick) break;
         if ((c.command == "add_executable" || c.command == "add_library") && !c.words.empty() && c.words[0].second == target) {
             for (const auto& [_, w] : c.words)
