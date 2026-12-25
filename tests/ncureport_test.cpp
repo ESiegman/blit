@@ -96,7 +96,7 @@ constexpr u64 kCode = 0x7f1200001000;  // (where a kernel was in the GPU's memor
 
 std::string fixed(u64 v, u32 n) {
     std::string s;
-    for (u32 i = 0; i < n; ++i) s += static_cast<char>(v >> (8 * i));
+    for (u32 i = 0; i < n; ++i) s += static_cast<char>(i < 8 ? v >> (8 * i) : 0);
     return s;
 }
 

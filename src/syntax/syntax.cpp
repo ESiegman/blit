@@ -2220,6 +2220,7 @@ void Syntax::detach() {
     asked_first_ = asked_last_ = 0;
     hl_.clear();
     names_.clear();
+    ++names_version_;
     facts_.reset();
     facts_version_ = 0;
     job_ = Job{};
@@ -2244,6 +2245,22 @@ void Syntax::on_edit(const TextEdit& e) {
     recent_.emplace_back(version_, e);
     hl_.edit(e.start, e.old_end - e.start, e.new_end - e.start);  // keep the colours in step meanwhile
     shape_.edit(e);
+}
+
+void Syntax::before_replace() {
+    again_.clear();
+    if (!active_) return;
+    opt_.hold_full_parse = held_.load();
+    std::string lang = lang_;
+    detach();
+    again_ = std::move(lang);
+}
+
+void Syntax::replaced(const Buffer& buf) {
+    if (again_.empty()) return;
+    const std::string lang = std::exchange(again_, {});
+    const SyntaxOptions opt = opt_;
+    attach(buf, lang, opt);
 }
 
 void Syntax::want(const Buffer& buf, u64 first, u64 last) {
@@ -2306,7 +2323,7 @@ bool Syntax::poll() {
         hl_.clear();
         return true;
     }
-    if (r.has_names) names_ = std::move(r.names);
+    if (r.has_names) names_ = std::move(r.names), ++names_version_;
     // Bring the result up to date with edits made after it was computed.
     size_t keep = 0;
     for (size_t i = 0; i < recent_.size(); ++i) {

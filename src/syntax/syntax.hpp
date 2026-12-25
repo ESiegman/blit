@@ -209,6 +209,10 @@ public:
 
     // From the editor, after each change.
     void on_edit(const TextEdit& e) override;
+    // The text replaced as a whole: the worker stops, as it reads the old
+    // bytes, and starts again on the new ones, in the same language.
+    void before_replace() override;
+    void replaced(const Buffer& buf) override;
 
     // Says which lines are visible and sends the worker any edits it has not
     // seen. Cheap when nothing changed; call it every frame.
@@ -236,6 +240,8 @@ public:
     std::shared_ptr<const void> facts(const Buffer& buf, int wait_ms = 0);
     // Capture names by style id, e.g. "keyword.function". Index 0 is plain text.
     const std::vector<std::string>& style_names() const { return names_; }
+    // Another number each time the names are others (never 0).
+    u64 names_version() const { return names_version_; }
     // Something the user should know (grammar failed to load, ...), once.
     std::string take_message();
 
@@ -312,6 +318,8 @@ private:
     std::shared_ptr<const void> facts_;
     u64 facts_version_ = 0;
     std::vector<std::string> names_;
+    u64 names_version_ = 1;
+    std::string again_;  // the language to start again in (before_replace)
     std::string message_;
     Notify notify_;
 

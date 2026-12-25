@@ -236,7 +236,8 @@ def test_the_checkers(t):
     t.check("a HIP program built with AddressSanitizer: run, its report's kernel line a problem", re.sub(r"asan.out \d+", "asan.out", got[-1].split(" | no file")[0]),  # (after it, where the kernel's log cannot be read: that)
             "button: \u25b6  \u00b7 1 error | AddressSanitizer: ./asan.out \u00b7 failed (exit 1) | file src/k.hip | >\u25b8E 7:10 AddressSanitizer: heap-buffer-overflow: WRITE of size 4")
     with open(t.path("asan.env")) as f:
-        t.check("with the page faults its GPU code needs", f.read(), "xnack 1 detect_leaks=0\n")
+        # (With what the machine's own ASAN_OPTIONS say after it, as a sanitizer's build of blit is tested with some.)
+        t.check("with the page faults its GPU code needs", f.read(), "xnack 1 " + ":".join(o for o in ("detect_leaks=0", t.env.get("ASAN_OPTIONS", os.environ.get("ASAN_OPTIONS", ""))) if o) + "\n")
     got = t.once(start + CHECK % "./rocgdb.out" + "messagewait:AddressSanitizer", t.path("proj/k.hip"))
     t.check("one that is not: how it is built so", got, ["blit: Nothing to check the kernels with: the program is not built with AddressSanitizer (-g -fsanitize=address -shared-libsan, for an xnack+ target such as --offload-arch=gfx90a:xnack+)"])
     if real_tool("compute-sanitizer"):

@@ -46,6 +46,11 @@ protected:
 struct EditListener {
     virtual void before_edit(u64 /*off*/, u64 /*remove_len*/) {}
     virtual void on_edit(const TextEdit& e) = 0;
+    // The whole text goes for another (the file opened again, a page's next
+    // text): before, while the old bytes are still there, and after. For
+    // whoever reads them on a thread of its own.
+    virtual void before_replace() {}
+    virtual void replaced(const Buffer& /*buf*/) {}
 
 protected:
     ~EditListener() = default;
@@ -75,7 +80,8 @@ class Editor {
 public:
     Buffer buf;
     // Threads reading a copy of the buffer's pieces (buf.snapshot: the
-    // session's unsaved snapshots, written on its writer's thread): the
+    // session's unsaved snapshots, written on its writer's thread; the
+    // widest line of a big file, looked for on a thread of its own): the
     // bytes they point at are let go (the file opened again, the editor
     // gone) only once each has said it is done. Taken with hold() on the
     // main thread as the snapshot is; let go on the reader's thread.
@@ -431,6 +437,7 @@ public:
     bool undo_load(std::string_view blob);
 
 private:
+    void before_replace();
     void opened(const std::string& file);  // (after loading: the cursor and history start again)
     enum Kind : u8 { kOther, kTyping, kBackspace, kDelete };
     // One undo step: `cur_len` bytes at `off` are what this step put in the
