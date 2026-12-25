@@ -110,4 +110,7 @@ PackageLayout package_layout(const McuPins& m);
 // The clock settings of a .ioc's text: its RCC.KEY=VALUE lines, by KEY.
 std::map<std::string, std::string, std::less<>> ioc_rcc_read(std::string_view text);
 
+// CubeMX here: $BLIT_CUBEMX, the PATH's, or where its installers put it ("" for none).
+std::string cubemx_program();
+
 }  // namespace blit

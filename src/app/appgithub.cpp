@@ -10,6 +10,7 @@
 
 #include "fsio.hpp"
 #include "git.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 
 namespace blit {
@@ -54,8 +55,8 @@ bool GitHubServer::there(std::vector<std::string>& args, std::string* cwd) {
     for (std::string& a : args)
         for (size_t at = a.find("{owner}/{repo}"); at != std::string::npos; at = a.find("{owner}/{repo}", at + repo.size())) a.replace(at, 14, repo);
     if (!args.empty() && args[0] != "api") args.insert(args.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(2, args.size())), {"-R", repo});
-    const char* home = SDL_getenv("HOME");
-    *cwd = home && *home ? home : "/";
+    const std::string home = home_dir();
+    *cwd = !home.empty() ? home : "/";
     return true;
 }
 

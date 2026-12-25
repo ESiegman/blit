@@ -17,7 +17,9 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "missing.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -50,19 +52,10 @@ std::string vcpkg_root(const std::string& where) {
     }
     if (const char* env = SDL_getenv("VCPKG_ROOT"); env && *env && is_root(env)) return env;
     // The vcpkg on the PATH, when it is in its folder (a clone's).
-    if (const char* path = SDL_getenv("PATH"))
-        for (std::string_view p(path); !p.empty();) {
-            const size_t colon = p.find(':');
-            const std::string dir(p.substr(0, colon));
-            p = colon == std::string_view::npos ? std::string_view() : p.substr(colon + 1);
-            char real[PATH_MAX];
-            if (dir.empty() || fs_kind(dir + "/vcpkg") != 1 || !::realpath((dir + "/vcpkg").c_str(), real)) continue;
-            std::string at(real);
-            at.erase(at.find_last_of('/'));
-            if (is_root(at)) return at;
-        }
-    const char* home = SDL_getenv("HOME");
-    const std::string h = home && *home ? home : "";
+    const char* path = std::getenv("PATH");
+    for (const std::string& p : find_on_path("vcpkg", path ? path : ""))
+        if (const std::string at = parent_of(real_path(p)); is_root(at)) return at;
+    const std::string h = home_dir();
     for (const std::string& t : {h + "/vcpkg", h + "/Dev/vcpkg", h + "/.vcpkg", h + "/src/vcpkg", std::string("/opt/vcpkg"), std::string("/usr/local/vcpkg")})
         if (is_root(t)) return t;
     return {};
@@ -255,7 +248,7 @@ std::vector<VcpkgPort> pypi_top(const std::string& cache, std::string* why) {
         (void)fs_mkdirs(cache, &err);  // (what is made in it says if this failed)
         const char* own = std::getenv("BLIT_PYPI_URL");  // (another, for the tests)
         std::string url = own && *own ? own : "https://hugovk.dev/top-pypi-packages/top-pypi-packages.min.json";
-        if (url.starts_with('/')) url = "file://" + url;
+        if (url.starts_with('/')) url = file_uri(url);
         net_log("Python package list", url);
         if (!fs_run(cache, "command -v curl >/dev/null 2>&1 || { echo blit-no-curl; exit 1; }; curl -fsSL --compressed -o pypi-top.json.part " + sh_quote(url) +
                                " 2>&1 && mv pypi-top.json.part pypi-top.json",

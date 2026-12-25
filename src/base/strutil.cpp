@@ -73,6 +73,19 @@ std::string str_upper(std::string_view s) {
     return out;
 }
 
+bool wild_match(std::string_view pattern, std::string_view s, bool any_case) {
+    const auto low = [&](char c) { return any_case && c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
+    // (star: the last * read; what follows it is tried further on in s each time it fails.)
+    size_t p = 0, i = 0, star = std::string_view::npos, back = 0;
+    while (i < s.size()) {
+        if (p < pattern.size() && pattern[p] == '*') star = p++, back = i;
+        else if (p < pattern.size() && (pattern[p] == '?' || low(pattern[p]) == low(s[i]))) ++p, ++i;
+        else if (star != std::string_view::npos) p = star + 1, i = ++back;
+        else return false;
+    }
+    return pattern.find_first_not_of('*', p) == std::string_view::npos;
+}
+
 std::string_view path_base(std::string_view path) {
     const size_t slash = path.rfind('/');
     return slash == std::string_view::npos ? path : path.substr(slash + 1);

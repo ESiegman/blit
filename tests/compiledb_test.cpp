@@ -25,6 +25,9 @@ int main() {
     check("the SDK's C headers",
           db_without_sdk_includes(R"([{"directory":"/p","command":"c++ -isystem /Sdk/MacOSX.sdk/usr/include -I/p/inc -I/Sdk/MacOSX.sdk/usr/include/ a.cpp","file":"a.cpp"}])"),
           "[{\"directory\":\"/p\",\"command\":\"c++ -I/p/inc a.cpp\",\"file\":\"a.cpp\"}]\n");
+    check("one in quotes, and the others' quotes kept",
+          db_without_sdk_includes(R"([{"command":"c++ -isystem \"/My Sdk/X.sdk/usr/include\" -DA='b c' '-I/X.sdk/usr/include' -D\"S=\\\"x\\\"\" a.cpp >log 2>&1"}])"),
+          "[{\"command\":\"c++ -DA='b c' -D\\\"S=\\\\\\\"x\\\\\\\"\\\" a.cpp >log 2>&1\"}]\n");
     check("arguments", db_without_sdk_includes(R"([{"arguments":["c++","-isystem","/X.sdk/usr/include","a.cpp"]}])"), "[{\"arguments\":[\"c++\",\"a.cpp\"]}]\n");
     check("no SDK", db_without_sdk_includes(R"([{"command":"c++ -I/usr/include a.cpp"}])"), "");
     if (failed) std::printf("%d failed\n", failed);

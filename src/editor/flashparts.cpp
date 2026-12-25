@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "devicetree.hpp"
+#include "shell.hpp"
 #include "strutil.hpp"
 #include "tclread.hpp"
 
@@ -225,34 +226,11 @@ bool one_of(std::string_view list, std::string_view w) {
 // A command line's words, as sh takes quotes, a command at a time (&&, ;, |).
 std::vector<std::vector<std::string>> commands_of(std::string_view s) {
     std::vector<std::vector<std::string>> out(1);
-    std::string w;
-    bool any = false;
-    char quote = 0;
-    auto end_word = [&] {
-        if (any) out.back().push_back(std::exchange(w, {}));
-        any = false;
-    };
-    for (size_t i = 0; i < s.size(); ++i) {
-        const char c = s[i];
-        if (quote) {
-            if (c == quote) quote = 0;
-            else w += c;
-        } else if (c == '"' || c == '\'') {
-            quote = c, any = true;
-        } else if (c == '\\' && i + 1 < s.size()) {
-            w += s[++i], any = true;
-        } else if (c == ' ' || c == '\t') {
-            end_word();
-        } else if (c == '#' && !any) {
-            break;
-        } else if (c == ';' || c == '&' || c == '|') {
-            end_word();
-            if (!out.back().empty()) out.emplace_back();
-        } else {
-            w += c, any = true;
-        }
+    for (const ShWord& w : sh_line(s, false)) {
+        if (s[w.at] == '#') break;  // (a comment)
+        if (w.first && !out.back().empty()) out.emplace_back();
+        out.back().push_back(w.text);
     }
-    end_word();
     return out;
 }
 

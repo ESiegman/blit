@@ -30,6 +30,8 @@
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "hops.hpp"
+#include "paths.hpp"
+#include "shell.hpp"
 #include "strutil.hpp"
 #include "topdown.hpp"
 #include "build.hpp"
@@ -1415,7 +1417,7 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
         u.rows[r] = {act, 0};
         u.rows[r + 1] = {act, 0};
         std::string shown = value;
-        if (const char* home = SDL_getenv("HOME"); home && *home && shown.starts_with(home)) shown = "~" + shown.substr(std::strlen(home));
+        shown = tilde_path(shown);
         const u32 room = cols > 2 ? cols - 2 : 1;
         if (value.empty() && !made.empty()) {  // (none chosen: the build's, which Record takes)
             std::string m = made;
@@ -1570,7 +1572,7 @@ void ProfileFeature::prof_do(u32 row) {
             // (From the program shown: the one chosen, else the build's.)
             const std::string shown = prof_program();
             std::string start = shown.empty() ? (root ? *root : workspace_.default_workdir()) + "/" : shown;
-            if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
+            start = tilde_path(start);
             status_.ask_file("Program", start, [this](const std::string& path) {
                 ProfUi& v = *profui_;
                 v.program = path, v.program_given = true;
@@ -1591,7 +1593,7 @@ void ProfileFeature::prof_do(u32 row) {
             break;
         case ProfUi::kCwd: {
             std::string start = u.cwd.empty() ? (u.program.empty() ? workspace_.default_workdir() : parent_of(u.program)) + "/" : u.cwd + "/";
-            if (const char* home = SDL_getenv("HOME"); home && *home && start.starts_with(home)) start = "~" + start.substr(std::strlen(home));
+            start = tilde_path(start);
             status_.ask_folder("Working directory", start, [this](const std::string& dir) {
                 profui_->cwd = dir, profui_->cwd_given = true;
                 perf_.profile_changed();

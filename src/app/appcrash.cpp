@@ -25,6 +25,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "vfs.hpp"
 
 namespace blit {
 
@@ -66,7 +67,7 @@ std::vector<std::string> newest_elfs(const std::string& root, size_t most) {
     }
     namespace fs = std::filesystem;
     std::error_code ec;
-    std::vector<std::pair<fs::file_time_type, std::string>> all;
+    std::vector<std::pair<i64, std::string>> all;
     for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         const std::string name = it->path().filename().string();
         if (it->is_directory(ec)) {
@@ -75,9 +76,9 @@ std::vector<std::string> newest_elfs(const std::string& root, size_t most) {
         }
         if (!name.ends_with(".elf") && !name.ends_with(".axf")) continue;
         if (!it->is_regular_file(ec)) continue;
-        all.emplace_back(it->last_write_time(ec), it->path().string());
+        all.emplace_back(file_stamp(it->path().string()), it->path().string());
     }
-    std::ranges::stable_sort(all, std::ranges::greater{}, &std::pair<fs::file_time_type, std::string>::first);
+    std::ranges::stable_sort(all, std::ranges::greater{}, &std::pair<i64, std::string>::first);
     for (size_t i = 0; i < all.size() && i < most; ++i) found.push_back(std::move(all[i].second));
     return found;
 }
@@ -100,7 +101,7 @@ std::shared_ptr<const AddrSource> elf_source(const std::string& path, std::strin
     } else {
         struct stat st;
         if (::stat(path.c_str(), &st) != 0) return *why = path + " is not there", nullptr;
-        stamp = static_cast<i64>(st.st_mtime);
+        stamp = mtime_ns(st);
         size = static_cast<u64>(st.st_size);
     }
     {

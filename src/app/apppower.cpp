@@ -40,13 +40,11 @@ bool has_current(const std::string& path) {
 
 // The last recording blit made: a PPK2's, or an instrument's readings.
 std::string last_recording() {
-    std::vector<std::pair<std::filesystem::file_time_type, std::string>> found;
+    std::vector<std::pair<i64, std::string>> found;
     std::error_code ec;
     for (const auto& e : std::filesystem::directory_iterator(cache_dir() + "/numbers", ec)) {
         const std::string n = e.path().filename().string();
-        std::error_code e2;
-        const auto when = e.last_write_time(e2);
-        if (!e2 && n.ends_with(".vcd") && !n.starts_with("power-")) found.emplace_back(when, e.path().string());
+        if (n.ends_with(".vcd") && !n.starts_with("power-")) found.emplace_back(file_stamp(e.path().string()), e.path().string());
     }
     std::ranges::sort(found, std::greater<>());
     for (const auto& [when, path] : found)

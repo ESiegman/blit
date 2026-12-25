@@ -5,6 +5,7 @@
 #include <tuple>
 #include <unordered_map>
 
+#include "finder.hpp"
 #include "strutil.hpp"
 #include "tomllines.hpp"
 
@@ -28,7 +29,7 @@ std::string listed(const std::vector<std::string>& v, const char* between = ", "
 }
 
 bool any_glob(const std::vector<std::string>& globs, const std::string& path) {
-    return std::ranges::any_of(globs, [&](const std::string& g) { return arch_glob(g, path); });
+    return std::ranges::any_of(globs, [&](const std::string& g) { return Finder::glob(g, path); });
 }
 
 std::string leaf(const std::string& path) { return std::string(path_base(path)); }
@@ -36,7 +37,7 @@ std::string leaf(const std::string& path) { return std::string(path_base(path));
 }  // namespace
 
 bool ArchRules::excluded(const std::string& path) const {
-    return std::ranges::any_of(exclude, [&](const std::string& g) { return arch_glob(g, path) || (g.ends_with("**") && arch_glob(g, path + "/")); });
+    return std::ranges::any_of(exclude, [&](const std::string& g) { return Finder::glob(g, path) || (g.ends_with("**") && Finder::glob(g, path + "/")); });
 }
 
 bool arch_rules_read(std::string_view text, ArchRules* out, std::vector<ArchMistake>* wrong) {
@@ -184,7 +185,7 @@ ArchVerdict arch_check(const ArchRules& r, const std::vector<std::string>& files
         if (known.size() <= n) known.resize(n + 256, -1);
         if (known[n] < 0) {
             const ArchLayer* l = layer(path);
-            known[n] = std::ranges::any_of(what, [&](const std::string& w) { return (l && l->name == w) || arch_glob(w, path); });
+            known[n] = std::ranges::any_of(what, [&](const std::string& w) { return (l && l->name == w) || Finder::glob(w, path); });
         }
         return known[n] == 1;
     };

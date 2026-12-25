@@ -393,7 +393,7 @@ void App::overrides_load() {
     override_settings_.clear();
     override_profiles_.clear();
     const std::string path = overrides_path();
-    overrides_stamp_ = stamp_of(path);
+    overrides_stamp_ = file_stamp(path);
     if (opt_.clean) return;
     std::string text;
     if (!fs_read(path, &text, 4u << 20)) return;
@@ -404,7 +404,7 @@ void App::overrides_load() {
 }
 
 bool App::overrides_check() {
-    if (opt_.clean || stamp_of(overrides_path()) == overrides_stamp_) return false;
+    if (opt_.clean || file_stamp(overrides_path()) == overrides_stamp_) return false;
     overrides_load();
     profiles_check(false);
     apply_config(make_config(all_settings()));
@@ -462,7 +462,7 @@ void App::settings_write(const std::string& key, const ConfigValue* v) {
         if (changes) return notify("overrides.conf has changes not saved: the setting is put there, to be saved with them");
         std::string err;
         if (now != was && !ed.save(&err)) return tell(SDL_MESSAGEBOX_ERROR, err.c_str());
-        open->disk_stamp = stamp_of(full_path(ed.path));
+        open->disk_stamp = file_stamp(full_path(ed.path));
     } else {
         std::string was;
         fs_read(path, &was, 4u << 20);

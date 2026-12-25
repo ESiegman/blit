@@ -14,6 +14,7 @@
 #include "binfile.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 #include "strutil.hpp"
 
@@ -66,13 +67,8 @@ const std::vector<AbiChecker>& abi_checkers() {
 }
 
 std::string abi_missing(const AbiChecker& c) {
-    const char* const path = std::getenv("PATH");
-    for (const char* const program : c.programs) {
-        bool here = false;
-        for (const std::string_view d : str_split(path ? path : "", ':'))
-            if (!d.empty() && ::access((std::string(d) + "/" + program).c_str(), X_OK) == 0) here = true;
-        if (!here) return program;
-    }
+    for (const char* const program : c.programs)
+        if (program_on_path(program).empty()) return program;
     return {};
 }
 

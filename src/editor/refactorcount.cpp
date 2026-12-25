@@ -7,6 +7,7 @@
 #include "findmore.hpp"
 #include "fsio.hpp"
 #include "strutil.hpp"
+#include "vfs.hpp"
 
 namespace blit {
 
@@ -76,12 +77,7 @@ void RefactorCount::follow(const std::string& root, const FinderOptions& walk, s
             std::string path(ix->path(i));
             struct stat st{};
             if (::lstat((root + "/" + path).c_str(), &st) != 0 || !S_ISREG(st.st_mode) || static_cast<u64>(st.st_size) > kFileMost) continue;  // (a link's file is counted where it is)
-#if defined(__APPLE__)
-            const timespec when = st.st_mtimespec;
-#else
-            const timespec when = st.st_mtim;
-#endif
-            const i64 stamp = static_cast<i64>(when.tv_sec) * 1'000'000'000 + when.tv_nsec;
+            const i64 stamp = mtime_ns(st);
             const auto [it, fresh] = files_.try_emplace(path);
             if (fresh || it->second.stamp != stamp || it->second.size != st.st_size) {
                 it->second.stamp = stamp, it->second.size = st.st_size;

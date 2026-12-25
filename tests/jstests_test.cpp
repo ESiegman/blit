@@ -127,6 +127,9 @@ int main() {
     check("under Jest's heading", outcomes(R"({"testResults":[{"assertionResults":[],"status":"failed","message":"  ● Test suite failed to run\n\n    Jest encountered an unexpected token\n\n    More","name":"/p/a.test.ts"}]})"),
           "/p/a.test.ts  failed /p/a.test.ts:1:0 (Jest encountered an unexpected token)");
     check("not a report", outcomes("oops"), "no report");
+    check("an ES module's place, a file's address: its %20 read",
+          outcomes(R"({"testResults":[{"assertionResults":[{"ancestorTitles":[],"fullName":"t","status":"failed","title":"t","failureMessages":["Error: no\n    at file:///p/my%20app/a.test.mjs:5:7"]}],"status":"failed","message":"","name":"/p/my app/a.test.mjs"}]})"),
+          "/p/my app/a.test.mjs t failed /p/my app/a.test.mjs:5:7 (Error: no)");
 
     // ---- the values compared
     std::vector<JsOutcome> v;

@@ -18,7 +18,7 @@ namespace blit {
 
 struct ArchLayer {
     std::string name;
-    std::vector<std::string> files;   // globs, from the project's folder (arch_glob)
+    std::vector<std::string> files;   // globs, from the project's folder (Finder::glob)
     std::vector<std::string> uses;    // layers, if said; "*" is any
     bool uses_said = false;           // (not said: every layer after it in the file)
     std::vector<std::string> shows;   // `public`: the files of it the others may use, globs (none: all)

@@ -690,3 +690,14 @@ def test_cdo_one_change_to_files(t):
     out = lines(t, "frame;" + qf + "text::cdo s/o/0/g;key:Return;frame;vimdump;text::wa;key:Return;frame")
     t.check("stopped part way: said", out[-1] if out else "", "NORMAL | :cdo stopped at dir, which cannot be opened: nothing changed | 1:1 | hello world")
     t.check("and nothing changed", head(t, "a.txt")[0], "hello world")
+
+
+def test_a_name_that_starts_with_a_tilde(t):
+    """~/x is in the home folder; ~x is a file of that name, not the home
+    folder's name with an x after it."""
+    setup(t)
+    home = t.home
+    lines(t, "frame;text::w ~/tilde.txt;key:Return;frame")
+    t.check(":w ~/x: in the home folder", os.path.exists(home + "/tilde.txt"), True)
+    lines(t, "workdir:%s;frame;text::w ~tilde.txt;key:Return;frame" % os.path.dirname(t.path("a.txt")))
+    t.check(":w ~x: a file of that name in the working folder", (os.path.exists(home + "tilde.txt"), os.path.exists(t.path("~tilde.txt"))), (False, True))

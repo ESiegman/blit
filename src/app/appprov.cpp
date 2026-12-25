@@ -23,6 +23,7 @@
 #include "json.hpp"
 #include "provlog.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 
 namespace blit {
 

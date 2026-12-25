@@ -187,6 +187,7 @@ static void pictures() {
     check("inside", path_under("/n/img/a.png", "/n") + "|" + path_under("/nn/a.png", "/n") + "|" + path_under("/n", "/n"), "img/a.png||");
     check("its link", picture_link("img/my plot (2).png"), "![my plot (2)](img/my%20plot%20%282%29.png)");
     check("and back", picture_source("/n", "img/my%20plot%20%282%29.png", false), "/n/img/my plot (2).png");
+    check("a file's address, with a machine's name and without", picture_source("/n", "file:///n/my%20plot.png", false) + "|" + picture_source("/n", "file://localhost/n/a.png", false), "/n/my plot.png|/n/a.png");
     check("on the web", picture_source("/n", "https://x.org/a.png", false) + "|" + picture_source("/n", "https://x.org/a.png", true), "|https://x.org/a.png");
     check("on the document's machine", picture_source("ssh://box/n", "a.png", false) + " " + picture_source("ssh://box/n", "/a.png", false), "ssh://box/n/a.png ssh://box/a.png");
     check("a list of files", uri_list_file("# copied\r\nhttps://x.org/\r\nfile:///tmp/a%20b.png\r\n"), "/tmp/a b.png");

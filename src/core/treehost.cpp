@@ -12,7 +12,9 @@
 
 #include "finder.hpp"
 #include "fuzzy.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
+#include "uri.hpp"
 #include "vfs.hpp"
 
 namespace blit {
@@ -22,31 +24,6 @@ namespace blit {
 namespace {
 
 constexpr std::string_view kGit = "git://", kFw = "fw://";
-
-// One part of an address: what is no letter, digit or one of "-._~" as %XX.
-std::string part_written(std::string_view s) {
-    std::string out;
-    for (const char ch : s) {
-        const u8 c = static_cast<u8>(ch);
-        if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '-' || c == '.' || c == '_' || c == '~') out += ch;
-        else out += std::format("%{:02X}", c);
-    }
-    return out;
-}
-
-std::string part_read(std::string_view s) {
-    const auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size() && digit(s[i + 1]) >= 0 && digit(s[i + 2]) >= 0) {
-            out += static_cast<char>(digit(s[i + 1]) * 16 + digit(s[i + 2]));
-            i += 2;
-        } else {
-            out += s[i];
-        }
-    }
-    return out;
-}
 
 // What an address may be of: a whole path, here or on another machine.
 bool whole_path(std::string_view p) { return p.starts_with('/') || p.find("://") != std::string_view::npos; }
@@ -68,10 +45,7 @@ std::string current_folder() {
 
 // (As typed: from the home folder, or the current one.)
 std::string from_here(std::string_view p) {
-    if (p == "~" || p.starts_with("~/")) {
-        const char* home = std::getenv("HOME");
-        return std::string(home ? home : "") + std::string(p.substr(1));
-    }
+    if (p == "~" || p.starts_with("~/")) return from_tilde(p);
     while (p.starts_with("./")) p.remove_prefix(2);
     return p.starts_with('/') ? std::string(p) : current_folder() + "/" + std::string(p);
 }
@@ -92,10 +66,10 @@ bool tree_address_read(std::string_view address, TreeAddress* out) {
     if (a.scheme == "git") {
         const size_t at = host.rfind('@');
         if (at == std::string_view::npos || at == 0) return false;
-        a.rev = part_read(host.substr(0, at));
+        a.rev = percent_decoded(host.substr(0, at));
         host.remove_prefix(at + 1);
     }
-    a.of = part_read(host);
+    a.of = percent_decoded(host);
     if (!whole_path(a.of)) return false;
     *out = std::move(a);
     return true;
@@ -108,11 +82,11 @@ bool tree_here(std::string_view path) {
 }
 
 std::string git_address(std::string_view repo, std::string_view rev, std::string_view path) {
-    return std::format("{}{}@{}{}{}", kGit, part_written(rev), part_written(repo), path.starts_with('/') ? "" : "/", path);
+    return std::format("{}{}@{}{}{}", kGit, percent_encoded(rev), percent_encoded(repo), path.starts_with('/') ? "" : "/", path);
 }
 
 std::string fw_address(std::string_view image, std::string_view path) {
-    return std::format("{}{}{}{}", kFw, part_written(image), path.starts_with('/') ? "" : "/", path);
+    return std::format("{}{}{}{}", kFw, percent_encoded(image), path.starts_with('/') ? "" : "/", path);
 }
 
 std::string tree_address_whole(const std::string& typed) {
@@ -134,7 +108,7 @@ std::string tree_address_whole(const std::string& typed) {
     const std::string_view rest = std::string_view(typed).substr(kGit.size());
     const auto split = [](std::string_view after, std::string* rev) {  // "REV/path"
         const size_t slash = after.find('/');
-        *rev = part_read(after.substr(0, slash));
+        *rev = percent_decoded(after.substr(0, slash));
         return slash == std::string_view::npos ? std::string("/") : std::string(after.substr(slash));
     };
     std::string rev, path;
@@ -150,7 +124,7 @@ std::string tree_address_whole(const std::string& typed) {
     if (const size_t at = std::min(rest.find("@/"), rest.find("@~/")); at != std::string_view::npos && at > 0) {
         const std::string full = from_here(rest.substr(at + 1));
         for (std::string dir = full; dir != "/" && dir != "."; dir = dir_of(dir))
-            if (kind_here(dir + "/.git") || kind_here(dir + "/.jj")) return git_address(dir, part_read(rest.substr(0, at)), std::string_view(full).substr(dir.size()));
+            if (kind_here(dir + "/.git") || kind_here(dir + "/.jj")) return git_address(dir, percent_decoded(rest.substr(0, at)), std::string_view(full).substr(dir.size()));
     }
     path = split(rest, &rev);
     if (rev.empty()) return typed;

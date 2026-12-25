@@ -21,19 +21,6 @@ constexpr u64 kUnpackedMost = u64{1} << 30;  // (all that is unpacked to be look
 constexpr int kDepth = 6;                    // (one in another in another)
 constexpr size_t kEntriesMost = 1'000'000;
 
-// When a file here was last changed (0: it is not there).
-i64 changed_ns(const std::string& path) {
-    struct stat st{};
-    if (::stat(path.c_str(), &st) != 0) return 0;
-#if defined(__APPLE__)
-    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#elif defined(_WIN32)
-    return static_cast<i64>(st.st_mtime) * 1'000'000'000;
-#else
-    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
-}
-
 // Whether a path in an archive can be one here: no part of it leads elsewhere.
 bool sound(std::string_view path) {
     for (size_t at = 0; at <= path.size();) {
@@ -107,7 +94,7 @@ private:
         std::shared_ptr<const void> held;
     };
 
-    i64 stamp() const { return is_remote(image_) ? fs_remote_stamp(image_) : changed_ns(image_); }
+    i64 stamp() const { return fs_stamp(image_); }
 
     bool done(const std::stop_token& stop) {
         ready();

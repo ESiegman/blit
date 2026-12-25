@@ -21,12 +21,15 @@
 #include "appvalidusage.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
+#include "paths.hpp"
 #include "shell.hpp"
 #include "netlog.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "missing.hpp"
+#include "uri.hpp"
 #include "utf8.hpp"
+#include "vfs.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -59,7 +62,7 @@ bool stamp(const std::string& path, i64* size, i64* mtime) {
     struct stat st;
     if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
     *size = static_cast<i64>(st.st_size);
-    *mtime = static_cast<i64>(st.st_mtime);
+    *mtime = mtime_ns(st);
     return true;
 }
 
@@ -79,7 +82,7 @@ std::string find_file() {
     std::vector<std::string> tries;
     if (const std::string sdk = env("VULKAN_SDK"); !sdk.empty()) tries.push_back(sdk + "/share/vulkan/registry/validusage.json");
     for (const char* prefix : {"/usr", "/usr/local", "/opt/homebrew"}) tries.push_back(std::string(prefix) + "/share/vulkan/registry/validusage.json");
-    if (const std::string home = env("HOME"); !home.empty()) {
+    if (const std::string home = home_dir(); !home.empty()) {
         std::vector<FsEntry> sdks = fs_list(home + "/VulkanSDK");
         std::ranges::sort(sdks, [](const FsEntry& a, const FsEntry& b) { return a.name > b.name; });  // (1.4.x after 1.3.x)
         for (const FsEntry& e : sdks)
@@ -319,7 +322,7 @@ Statement read_statement(std::mutex& mu, std::shared_ptr<Index>& index, const st
         (void)fs_mkdirs(dir, &err);  // (what is made in it says if this failed)
         std::string url = env("BLIT_VALIDUSAGE_URL");  // (another, for the tests)
         if (url.empty()) url = std::string("https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/") + kTag + "/registry/validusage.json";
-        if (url.starts_with('/')) url = "file://" + url;
+        if (url.starts_with('/')) url = file_uri(url);
         net_log("Vulkan valid usage", url);
         // (The shell's errors go nowhere: curl's are put with what it prints, and one not there is said.
         // The protocols quoted: zsh takes a bare =word for the path of a program called word.)

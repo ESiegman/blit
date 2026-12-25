@@ -44,7 +44,9 @@
 #include "mainqueue.hpp"
 #include "missing.hpp"
 #include "fsio.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "strutil.hpp"
 #include "triton.hpp"
 #include "wake.hpp"
@@ -276,21 +278,6 @@ std::string database_for(const std::string& file, const std::string& root, std::
     std::string dir;
     if (!command_for(file, root, &argv, &dir, &seen) || seen.empty() || !fs_read(seen, text, 256u << 20)) return {};
     return seen;
-}
-
-// (A compiler on the PATH: its full path, "" for none.)
-std::string on_path(const std::string& name) {
-    const char* path = std::getenv("PATH");
-    if (!path) return {};
-    std::string_view p(path);
-    for (size_t at = 0; at <= p.size();) {
-        size_t end = p.find(':', at);
-        if (end == std::string_view::npos) end = p.size();
-        const std::string full = std::string(p.substr(at, end - at)) + "/" + name;
-        if (end > at && fs_kind(full) == 1) return full;
-        at = end + 1;
-    }
-    return {};
 }
 
 }  // namespace
@@ -1172,9 +1159,9 @@ void AsmFeature::analyze(bool whole) {
 std::vector<std::string> AsmFeature::compilers_found() {
     std::vector<std::string> found;
     for (const char* base : {"g++", "clang++", "gcc", "clang", "c++", "cc"}) {
-        if (!on_path(base).empty()) found.emplace_back(base);
+        if (!program_on_path(base).empty()) found.emplace_back(base);
         for (int v = 30; v >= 9; --v)
-            if (!on_path(std::string(base) + "-" + std::to_string(v)).empty()) found.push_back(std::string(base) + "-" + std::to_string(v));
+            if (!program_on_path(std::string(base) + "-" + std::to_string(v)).empty()) found.push_back(std::string(base) + "-" + std::to_string(v));
     }
     return found;
 }

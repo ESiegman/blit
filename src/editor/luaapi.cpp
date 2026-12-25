@@ -16,6 +16,7 @@
 #include "appscriptdocs.hpp"
 #include "loginpath.hpp"
 #include "luamarks.hpp"
+#include "paths.hpp"
 #include "sample.hpp"
 #include "scriptdoc.hpp"
 #include "settingdocs.hpp"
@@ -1743,7 +1744,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             if (std::string why; !a.script_docs().open(std::string(str_at(L, 1)), &why)) return fail("blit.open: %s", why.c_str());
         } else {
             std::string path(str_at(L, 1));
-            if (path.starts_with("~/") && SDL_getenv("HOME")) path = std::string(SDL_getenv("HOME")) + path.substr(1);
+            path = from_tilde(path);
             if (!path.empty() && path[0] != '/') {
                 const std::string* root = a.panel_root();
                 path = (root ? *root : a.default_workdir()) + "/" + path;

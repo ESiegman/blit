@@ -13,6 +13,7 @@
 #include "dtfind.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -39,14 +40,7 @@ SimFolder::~SimFolder() {
     if (!path.empty()) std::filesystem::remove_all(path, ec);
 }
 
-bool sim_installed(const std::string& program) {
-    const char* const path = std::getenv("PATH");
-    return std::ranges::any_of(str_split(path ? path : "", ':'), [&](std::string_view d) {
-        const std::string at = std::string(d) + "/" + program;
-        std::error_code ec;
-        return !d.empty() && std::filesystem::is_regular_file(at, ec) && ::access(at.c_str(), X_OK) == 0;
-    });
-}
+bool sim_installed(const std::string& program) { return !program_on_path(program).empty(); }
 
 bool board_sim_args(const std::vector<std::string>& args, BoardSimAsk* ask, std::string* why) {
     for (size_t i = 0; i < args.size(); ++i) {

@@ -38,10 +38,6 @@ bool is_launcher(std::string_view w) {
     return std::ranges::find(kThem, path_base(w)) != std::end(kThem);
 }
 
-// Options with a value in the next word that are the compile's own (what it
-// writes), not the flags it shares.
-bool names_output(std::string_view w) { return w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ"; }
-
 // A precompiled header by its name: what is made, or CMake's header for one.
 bool pch_name(std::string_view w) { return w.ends_with(".pch") || w.ends_with(".gch") || path_base(w).starts_with("cmake_pch."); }
 
@@ -75,7 +71,7 @@ bool compile_words(const std::vector<std::string>& words, std::string* source, s
         if (w == "-c") compiles = true;
         else if (w == "-o" && i + 1 < words.size()) *out = words[++i];
         else if (w.starts_with("-o") && w.size() > 2 && out->empty() && is_source(w) == false && w.ends_with(".o")) *out = w.substr(2);
-        else if (names_output(w)) ++i;
+        else if (const u32 n = dependency_option(words, i)) i += n - 1;
         else if (!w.starts_with('-') && i && is_source(w)) *source = w;
     }
     return compiles && !source->empty() && !out->empty();
@@ -266,13 +262,13 @@ std::vector<std::string> probe_words(const std::vector<std::string>& words, cons
             i += 3;
             continue;
         }
-        if (names_output(w) || w == "-include-pch" || (w == "-include" && pch_name(next(1)))) {
-            ++i;
+        const bool pch = w == "-include-pch" || (w == "-include" && pch_name(next(1)));
+        if (const u32 n = pch ? 2 : output_option(words, i)) {
+            i += n - 1;
             continue;
         }
-        if (w == source || w == "-c" || w == "-MD" || w == "-MMD" || w == "-MP" || w == "-MG" || (w.starts_with("-o") && w.size() > 2) || w.starts_with("-MF") || w.starts_with("-MT") ||
-            w.starts_with("-MQ") || w.starts_with("-Wp,-M") || w.starts_with("-ftime-") || w.starts_with("-flto") || w.starts_with("-Werror") || w.starts_with("-fdiagnostics-color") ||
-            w.starts_with("-fcolor-diagnostics") || w == "-save-temps" || w.starts_with("-save-temps=") || w == "--coverage" || w == "-ftest-coverage" || w == "-fsave-optimization-record")
+        if (w == source || w.starts_with("-ftime-") || w.starts_with("-flto") || w.starts_with("-Werror") || w == "-save-temps" || w.starts_with("-save-temps=") || w == "--coverage" ||
+            w == "-ftest-coverage" || w == "-fsave-optimization-record")
             continue;
         // (CMake's C++20 module scan: a map of its own for each source.)
         if (w.starts_with("-fmodule-mapper=") || w.starts_with("-fdeps-") || w == "-fmodules-ts" || (w.starts_with('@') && w.ends_with(".modmap"))) continue;

@@ -28,6 +28,7 @@
 #include "grammars.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
 #include "textbox.hpp"
@@ -1013,7 +1014,7 @@ bool VimFeature::complete(int by) {
             const std::string dir_part = slash == std::string::npos ? std::string() : word.substr(0, slash + 1), leaf = word.substr(dir_part.size());
             std::string base;
             if (!dir_part.empty() && dir_part[0] == '/') base = dir_part;
-            else if (dir_part.starts_with("~/") && SDL_getenv("HOME")) base = std::string(SDL_getenv("HOME")) + dir_part.substr(1);
+            else if (dir_part.starts_with("~/")) base = from_tilde(dir_part);
             else {
                 const std::string root = layout_.panel_root_dir();
                 base = (!root.empty() ? root : workspace_.default_workdir()) + "/" + dir_part;

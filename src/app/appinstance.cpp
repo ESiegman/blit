@@ -15,6 +15,7 @@
 #include "fsio.hpp"
 #include "notify.hpp"
 #include "package.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "wake.hpp"
 
@@ -149,8 +150,8 @@ void InstanceFeature::check_waits() {
 // /usr/local/bin when it may be written to, ~/.local/bin otherwise.
 void InstanceFeature::install_command() {
     const std::string self = program_path();
-    const char* home = std::getenv("HOME");
-    if (self.empty() || !home || !*home) {
+    const std::string home = home_dir();
+    if (self.empty() || home.empty()) {
         status_.notify("blit cannot tell where it is: no command made", 2);
         return;
     }
@@ -164,14 +165,13 @@ void InstanceFeature::install_command() {
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
     } else if (::access(dir.c_str(), W_OK) != 0) {
-        dir = std::string(home) + "/.local";
+        dir = home + "/.local";
         ::mkdir(dir.c_str(), 0755);
         dir += "/bin";
         ::mkdir(dir.c_str(), 0755);
     }
     const std::string dest = dir + "/blit";
-    std::string shown = dest;
-    if (shown.starts_with(home)) shown = "~" + shown.substr(std::strlen(home));
+    const std::string shown = tilde_path(dest);
     if (struct stat st; ::lstat(dest.c_str(), &st) == 0) {
         if (!S_ISLNK(st.st_mode)) {
             status_.notify("There is a file at " + shown + " already: it was left as it is", 1);
@@ -189,16 +189,8 @@ void InstanceFeature::install_command() {
         status_.notify("No blit command: " + shown + ": " + std::strerror(errno), 2);
         return;
     }
-    bool on_path = false;
-    if (const char* path = std::getenv("PATH")) {
-        std::string_view rest = path;
-        while (!rest.empty() && !on_path) {
-            const size_t colon = rest.find(':');
-            on_path = rest.substr(0, colon) == dir;
-            rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
-        }
-    }
-    if (on_path) status_.notify("blit in a terminal now opens files here (" + shown + ")");
+    const char* path = std::getenv("PATH");
+    if (std::ranges::contains(search_path_dirs(path ? path : ""), dir)) status_.notify("blit in a terminal now opens files here (" + shown + ")");
     else status_.notify("Made " + shown + "; its folder is not on the PATH blit was started with: add it in your shell's settings", 1);
 }
 

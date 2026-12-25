@@ -67,6 +67,7 @@
 #include "scripthooks.hpp"
 #include "termtabs.hpp"
 #include "toolchains.hpp"
+#include "uri.hpp"
 #include "watch.hpp"
 #include "textbox.hpp"
 #include "vim.hpp"
@@ -545,7 +546,6 @@ bool App::save_would_ask(const Doc& d) const {
 
 namespace {
 bool reread_lines(Editor& ed, std::string_view now);
-i64 disk_stamp_of(const std::string& path);
 constexpr u64 kRevertMost = 256u << 20;  // (a larger file is read again whole, with no undo)
 }  // namespace
 
@@ -565,7 +565,7 @@ void App::disk_revert(bool vim) {
     const std::string path = file_of(d), name = std::string(base_name(path));
     if (remote().saving(d.id)) return say(name + " is being saved: not reverted");
     if (d.hex) {
-        const i64 stamp = hex_stamp(path);
+        const i64 stamp = fs_stamp(path);
         if (!stamp) return say("No file " + path);
         const bool changed = d.ed.modified();
         hex_reread(d);
@@ -578,7 +578,7 @@ void App::disk_revert(bool vim) {
     i64 stamp = 0;
     if (!is_remote(path)) {
         if (SDL_PathInfo info; !SDL_GetPathInfo(path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE) return say("No file " + path);
-        stamp = disk_stamp_of(path);
+        stamp = file_stamp(path);
         if (!fs_read(path, &disk, 1ull << 30)) return say("Cannot read " + path);
     }
     if (const bool whole = d.nb || d.mlx || d.app || d.binary || disk.size() > kRevertMost || d.ed.buf.size() > kRevertMost;
@@ -636,21 +636,6 @@ int run_quiet(const std::vector<std::string>& argv) {
     return process_run(spec, nullptr, 0);
 }
 
-#if !defined(__APPLE__)  // (a Mac's Finder is told the path itself)
-std::string file_uri(const std::string& path) {
-    std::string out = "file://";
-    for (const unsigned char c : path) {
-        if (std::isalnum(c) || std::strchr("/-_.~", c)) out += static_cast<char>(c);
-        else {
-            char b[4];
-            std::snprintf(b, sizeof b, "%%%02X", c);
-            out += b;
-        }
-    }
-    return out;
-}
-#endif
-
 }  // namespace
 
 // The file chosen in the system's file manager: macOS's Finder (open -R);
@@ -678,16 +663,6 @@ void App::reveal_in_file_manager(const std::string& path) {
 }
 
 // ---------------------------------------------------------------- asking, and files changed on disk
-
-namespace {
-
-// When a file was last written (0: it is not there).
-i64 disk_stamp_of(const std::string& path) {
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
-
-}  // namespace
 
 // Whether saying yes loses something that cannot be had back (a change
 // thrown away, a branch, a stash, a file written over, a program ended) or
@@ -735,7 +710,7 @@ void App::reload_changed() {
                 remote().load(*d, true);
                 continue;
             }
-            const i64 stamp = disk_stamp_of(d->ed.path);
+            const i64 stamp = file_stamp(d->ed.path);
             if (!stamp && d->disk_stamp && !d->gone) {  // (moved or deleted by another program: the tab says so, and what was said of the file goes)
                 d->gone = true;
                 d->disk_stamp = 0;
@@ -771,7 +746,7 @@ void App::reread_written(const std::string& path, const std::string& text) {
     Doc& d = *where->docs[have];
     if (d.ed.modified()) return;
     reread(*where, d, &text);
-    d.disk_stamp = disk_stamp_of(d.ed.path);
+    d.disk_stamp = file_stamp(d.ed.path);
 }
 
 namespace {

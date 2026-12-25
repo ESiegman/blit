@@ -12,6 +12,8 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "paths.hpp"
 #endif
 
 namespace blit {
@@ -21,11 +23,6 @@ namespace {
 constexpr std::string_view kMatlabLooked = "blit-looked";  // (what a look on another machine ends with)
 
 #if !defined(_WIN32)
-bool is_file(const std::string& p) {
-    struct stat st;
-    return stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode) && access(p.c_str(), X_OK) == 0;
-}
-
 // A release's name, R2025b, as a key that sorts by when it came: 2025 then b.
 bool release_name(std::string_view n) {
     return n.size() == 6 && n[0] == 'R' && std::all_of(n.begin() + 1, n.begin() + 5, [](char c) { return c >= '0' && c <= '9'; }) && (n[5] == 'a' || n[5] == 'b');
@@ -38,7 +35,7 @@ bool is_matlab(const std::string& root) {
     if (name.starts_with("MATLAB_")) name.remove_prefix(7);
     if (name.ends_with(".app")) name.remove_suffix(4);
     struct stat st;
-    return is_file(root + "/bin/matlab") && (release_name(name) || (stat((root + "/toolbox").c_str(), &st) == 0 && S_ISDIR(st.st_mode)));
+    return is_program(root + "/bin/matlab") && (release_name(name) || (stat((root + "/toolbox").c_str(), &st) == 0 && S_ISDIR(st.st_mode)));
 }
 
 // The MATLAB a script of someone's own runs, by the whole path it says of it ("" none).
@@ -61,17 +58,9 @@ std::string script_runs(const std::string& path) {
 
 // The MATLAB of the `matlab` on a PATH ("" none): MATLAB's own bin/matlab, a
 // link to it, or a script that runs one.
-std::string matlab_on_path(std::string_view rest) {
-    while (!rest.empty()) {
-        const size_t colon = rest.find(':');
-        const std::string dir(rest.substr(0, colon));
-        rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
-        if (dir.empty()) continue;
-        const std::string p = dir + "/matlab";
-        if (!is_file(p)) continue;
-        char real[PATH_MAX];
-        if (!realpath(p.c_str(), real)) continue;
-        const std::string r = real;
+std::string matlab_on_path(const std::string& path_env) {
+    for (const std::string& p : find_on_path("matlab", path_env)) {
+        const std::string r = real_path(p);
         // (bin/matlab, or a program in a folder of bin's)
         if (const size_t bin = r.rfind("/bin/"); bin != std::string::npos && bin > 0 && is_matlab(r.substr(0, bin))) return r.substr(0, bin);
         if (std::string run = script_runs(r); !run.empty()) return run;
@@ -121,7 +110,7 @@ std::vector<MatlabInstall> matlab_installs(const std::string& path_env, const st
             const std::string_view n = e->d_name;
             if (!n.starts_with(prefix) || !n.ends_with(suffix) || n.size() < prefix.size() + suffix.size()) continue;
             if (!release_name(n.substr(prefix.size(), n.size() - prefix.size() - suffix.size()))) continue;
-            if (is_file(dir + "/" + std::string(n) + "/bin/matlab")) names.emplace_back(n);
+            if (is_program(dir + "/" + std::string(n) + "/bin/matlab")) names.emplace_back(n);
         }
         closedir(d);
         std::ranges::sort(names, std::greater<>());
@@ -148,7 +137,7 @@ std::vector<MatlabInstall> matlab_installs(const std::string& path_env, const st
 bool matlab_pin(const std::string& pin) {
     std::string root, octave;
     if (pin == "octave" || pin == "Octave") octave = octave_program();
-    else if (const std::string base = pin.substr(pin.rfind('/') + 1); pin.starts_with('/') && base.starts_with("octave") && is_file(pin)) octave = pin;
+    else if (const std::string base = pin.substr(pin.rfind('/') + 1); pin.starts_with('/') && base.starts_with("octave") && is_program(pin)) octave = pin;
     if (!pin.empty() && octave.empty()) {
         const char* path = std::getenv("PATH");
         const char* home = std::getenv("HOME");
@@ -158,7 +147,7 @@ bool matlab_pin(const std::string& pin) {
                 break;
             }
 #if !defined(_WIN32)
-        if (root.empty() && pin.find('/') != std::string::npos && is_file(pin + "/bin/matlab")) root = pin;
+        if (root.empty() && pin.find('/') != std::string::npos && is_program(pin + "/bin/matlab")) root = pin;
 #endif
     }
     std::lock_guard lock(pin_mu);
@@ -233,16 +222,11 @@ std::string octave_program_fresh(const std::string& path_env) {
     (void)path_env;
     return {};
 #else
-    for (std::string_view rest = path_env; !rest.empty();) {
-        const size_t colon = rest.find(':');
-        const std::string dir(rest.substr(0, colon));
-        rest = colon == std::string_view::npos ? std::string_view{} : rest.substr(colon + 1);
-        for (const char* name : {"/octave", "/octave-cli"})
-            if (!dir.empty() && is_file(dir + name)) return dir + name;
-    }
+    for (const char* name : {"octave", "octave-cli"})
+        if (std::string p = program_on_path(name, path_env); !p.empty()) return p;
     if (std::getenv("BLIT_PROGRAM_DIRS")) return {};  // (the tests': as for MATLAB above)
     for (const char* p : {"/opt/homebrew/bin/octave", "/usr/local/bin/octave", "/usr/bin/octave", "/snap/bin/octave"})
-        if (is_file(p)) return p;
+        if (is_program(p)) return p;
 #if defined(__APPLE__)
     // (Octave's own app: Octave-9.2.0.app, its programs inside.)
     std::string best;
@@ -250,7 +234,7 @@ std::string octave_program_fresh(const std::string& path_env) {
         while (const dirent* e = readdir(d)) {
             const std::string n = e->d_name;
             if (!n.starts_with("Octave") || !n.ends_with(".app") || (!best.empty() && n <= best)) continue;
-            if (is_file("/Applications/" + n + "/Contents/Resources/usr/bin/octave")) best = n;
+            if (is_program("/Applications/" + n + "/Contents/Resources/usr/bin/octave")) best = n;
         }
         closedir(d);
     }

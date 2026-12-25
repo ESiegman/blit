@@ -9,6 +9,7 @@
 
 #include "apppdf.hpp"
 #include "doc.hpp"
+#include "fsio.hpp"
 #include "keymods.hpp"
 #include "pdfpassage.hpp"
 #include "pdftabs.hpp"
@@ -49,7 +50,7 @@ std::vector<PdfView*> PdfFeature::views(bool front) const {
 bool PdfFeature::open(const std::string& full) {
     if (!pdfs_) pdfs_ = std::make_shared<Pdfs>(*this);
     layout_.view_tab_open(full, [&](Doc& d) {
-        if (!is_remote(full)) d.disk_stamp = PdfTabs::file_stamp(full);
+        if (!is_remote(full)) d.disk_stamp = file_stamp(full);
         d.pdf = pdfs_->tabs.open(full, d.id);
     });
     if (on_opened) on_opened();

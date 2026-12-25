@@ -67,8 +67,6 @@ public:
     PictureStore(const PictureStore&) = delete;
     PictureStore& operator=(const PictureStore&) = delete;
 
-    static i64 file_stamp(const std::string& path);  // a file here: its change time (0 there, or none)
-
     // A picture's file as get() reads it, on any thread: here, on another machine, on the web.
     static bool read_file(const std::string& path, std::string* bytes, std::string* why, std::stop_token stop);
 

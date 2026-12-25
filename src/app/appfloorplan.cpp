@@ -114,8 +114,7 @@ std::string FloorplanFeature::newest_design(const std::string& root) const {
         for (const FsEntry& e : fs_list(dir)) {
             if (e.dir || !std::ranges::any_of(floorplan_formats(), [&](const FloorplanFormat& f) { return e.name.ends_with(f.extension); })) continue;
             const std::string path = dir + "/" + e.name;
-            struct stat st{};
-            const i64 at = !is_remote(path) && ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
+            const i64 at = file_stamp(path);
             if (at <= when) continue;
             std::string head, why;
             if (!fs_read_range(path, 0, 64 << 10, 64 << 10, &head, &why, {}) || !floorplan_file(path, head)) continue;

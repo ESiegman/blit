@@ -161,6 +161,9 @@ static void rules() {
     const ArchRules x = rules_of("exclude = [\"gen/**\", \"**/*.pb.h\"]\nseverity = \"warning\"\n[[forbid]]\nfrom = \"a/*\"\nto = \"b/*\"\n");
     check("a folder left out whole, a file by its name", x.excluded("gen") && x.excluded("gen/a/b.c") && x.excluded("x/y.pb.h") && !x.excluded("x") && x.severity == 2);
 
+    // (A layer's files are given as .gitignore's are: a set of characters, and one character.)
+    check("a set in a pattern", breaks_of(held("[[layer]]\nname = \"a\"\nfiles = [\"[ax]pp/**\"]\n[[layer]]\nname = \"d\"\nfiles = [\"drivers/sp?.[ch]\"]\nuses = []\n", firmware())), "drivers/spi.c:3 d may not use a: it uses no other layer");
+
     // Python, by the same rules.
     const std::vector<ArchFile> shop = {file("shop/api/views.py", "from shop.domain import orders\n"), file("shop/db/tables.py", "from shop.api import views\n"), file("shop/domain/orders.py", "import shop.db.tables\n")};
     const char* order = "no_cycles = [\"layers\", \"files\"]\n[[layer]]\nname = \"api\"\nfiles = [\"shop/api/**\"]\n[[layer]]\nname = \"domain\"\nfiles = [\"shop/domain/**\"]\n[[layer]]\nname = \"db\"\nfiles = [\"shop/db/**\"]\n";

@@ -8,6 +8,7 @@
 
 #include "json.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
@@ -82,20 +83,6 @@ std::string_view run_in_url(std::string_view url) {
 
 }  // namespace
 
-std::string gitea_url_part(std::string_view s) {
-    std::string out;
-    for (const char ch : s) {
-        const unsigned char c = static_cast<unsigned char>(ch);
-        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') out += ch;
-        else {
-            char b[4];
-            std::snprintf(b, sizeof b, "%%%02X", static_cast<unsigned>(c));
-            out += b;
-        }
-    }
-    return out;
-}
-
 std::string gitea_address(std::string_view typed) {
     typed = str_trim(typed);
     std::string scheme = "https://";
@@ -154,7 +141,7 @@ bool gitea_site(std::string_view origin, std::string_view address, GiteaSite* ou
 HttpAsk gitea_ask(const GiteaSite& site, std::string_view method, std::string_view what, std::string json, std::string_view token) {
     HttpAsk ask;
     ask.method = std::string(method);
-    ask.url = site.web + "/api/v1/repos/" + gitea_url_part(site.owner) + "/" + gitea_url_part(site.repo) + std::string(what);
+    ask.url = site.web + "/api/v1/repos/" + percent_encoded(site.owner) + "/" + percent_encoded(site.repo) + std::string(what);
     // (A POST sent on by an http address to its https one arrives as a GET, answers 200 and has posted nothing.)
     ask.follow = method == "GET";
     if (!token.empty()) ask.headers.emplace_back("Authorization", "token " + std::string(token));

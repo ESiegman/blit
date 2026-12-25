@@ -29,6 +29,7 @@
 #include "lsp.hpp"
 #include "matlab.hpp"
 #include "matlabsession.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "render.hpp"
@@ -51,7 +52,7 @@ std::string leaf(const std::string& path) { return std::string(path_base(path));
 // The checker's program of a MATLAB ("" for none).
 std::string checker_of(const std::string& root) {
     for (const std::string& p : matlab_check_programs(root))
-        if (::access(p.c_str(), X_OK) == 0) return p;
+        if (is_program(p)) return p;
     return {};
 }
 
