@@ -62,6 +62,7 @@
 #include "loosefile.hpp"
 #include "strutil.hpp"
 #include "remote.hpp"
+#include "scripthooks.hpp"
 #include "treehost.hpp"
 #include "textbox.hpp"
 #include "uipaint.hpp"
@@ -80,11 +81,11 @@ constexpr u32 kTabFiles = 0;
 constexpr u32 kHeadRows = 2;  // the tab bar and the line under it that names the project folder
 constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree within this of each other make one name
 
-const char* const kMenu[] = {"New file", "New folder", "Rename", "Move to Trash", "Make it the project folder",
+const char* const kMenu[] = {"New file", "New folder", "Rename", "Move to Trash", "Copy the path", "Copy the path in the project", "Make it the project folder",
                              "Go to the parent folder", "Choose a folder\xE2\x80\xA6", "Refresh", "Extract to\xE2\x80\xA6", "Search in this folder",
                              "Reveal in the file manager", "Browse the files inside"};
-const char* const kMenuKeys[] = {"Cmd+N", "Cmd+Shift+N", "F2", kCtrlShared ? "Delete" : "Cmd+Backspace", "", "Cmd+Up", "", "Cmd+R", "", "", "", ""};
-enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuTrash, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuSearch, kMenuReveal, kMenuInside, kMenuCount };
+const char* const kMenuKeys[] = {"Cmd+N", "Cmd+Shift+N", "F2", kCtrlShared ? "Delete" : "Cmd+Backspace", "", "", "", "Cmd+Up", "", "Cmd+R", "", "", "", ""};
+enum : u32 { kMenuNewFile, kMenuNewFolder, kMenuRename, kMenuTrash, kMenuCopyPath, kMenuCopyInProject, kMenuSetRoot, kMenuParent, kMenuChoose, kMenuRefresh, kMenuExtract, kMenuSearch, kMenuReveal, kMenuInside, kMenuCount };
 
 constexpr u32 kNoCell = 0;  // the one cell of a box that is all margin (a line)
 constexpr u32 kFieldTone = 1;  // the background of a field typed into (Popup::tones; the Git tab's message)
@@ -453,6 +454,15 @@ struct App::Side {
     // The file in front shown in the tree: the file its folders are being
     // opened down to (as each is read).
     std::string reveal;
+    // "Rename the file…" from the text: the file whose name is typed once
+    // its row is on show, and the panel as it was, to go back to.
+    std::string rename_at;
+    struct Back {
+        bool open = false;
+        u32 tab = 0;
+        std::string script;  // (a plugin's tab: its id)
+    };
+    std::optional<Back> back;
     // What the tree marks, by path (the tree's): a file's git letter and
     // problems, and a folder's dot, in the ink of what matters most under
     // it (rank: 1 added, 2 changed or removed, 3 a warning, 4 a conflict, 5
@@ -613,7 +623,7 @@ void App::panel_focus(bool on) {
     if (on && (!s.open || focus_mode_ != kFocusNone)) panel_toggle();
     if (s.focus == on) return;
     s.focus = on;
-    if (!on) s.input = Side::kNoInput, plugins().context_close("tree");
+    if (!on) s.input = Side::kNoInput, s.back.reset(), s.rename_at.clear(), plugins().context_close("tree");
     if (on) lsp().lsp_close(LspFeature::kPopAll);
     s.touch();
     dirty_ = true;
@@ -1465,7 +1475,17 @@ void App::panel_front(const std::string& full) {
 void App::panel_reveal() {
     Side& s = *side_;
     if (!s.rooted) return;
+    if (!s.rename_at.empty() && s.rename_at != s.reveal) s.rename_at.clear(), s.back.reset();  // (another file has come to the front)
     if (s.reveal.empty() || !s.open) return;
+    // (No row for it though its folder is read, one the tree leaves out:
+    // its name is asked for in the box instead.)
+    auto no_row = [&] {
+        if (s.rename_at.empty()) return;
+        const std::string path = s.rename_at;
+        s.reveal.clear();
+        panel_input_back();
+        file_rename_ask(path);
+    };
     const std::string& root = s.tree.root();
     if (!s.reveal.starts_with(root + "/")) return s.reveal.clear();
     for (size_t at = root.size();;) {
@@ -1473,7 +1493,11 @@ void App::panel_reveal() {
         if (slash == std::string::npos) break;  // (down to the file's own folder)
         const std::string dir = s.reveal.substr(0, slash);
         FileTree::Node* node = s.tree.find(dir);
-        if (!node || s.tree.path_of(node) != dir) return;  // (not read yet: when it is)
+        if (!node || s.tree.path_of(node) != dir) {  // (not read yet: when it is)
+            const FileTree::Node* const in = s.tree.find(s.reveal.substr(0, at));
+            if (in && in->loaded) no_row();
+            return;
+        }
         if (!node->dir) return s.reveal.clear();
         if (!node->open) {
             s.tree.toggle(node);
@@ -1485,10 +1509,17 @@ void App::panel_reveal() {
     }
     const std::vector<FileTree::Row>& rows = s.tree.rows();
     const int row = row_of(rows, s.tree, s.reveal);
-    if (row < 0) return;  // (not read yet, or not there: it waits for the next file)
+    if (row < 0) {  // (not read yet, or not there: it waits for the next file)
+        const FileTree::Node* const in = s.tree.find(parent_of(s.reveal));
+        if (in && in->loaded) no_row();
+        return;
+    }
+    const std::string rename = std::exchange(s.rename_at, {});
+    if (!rename.empty()) s.selected = rename;
     s.reveal.clear();
     if (s.body_rows > 0 && (static_cast<u32>(row) < s.top || static_cast<u32>(row) >= s.top + s.body_rows))
         s.top = static_cast<u32>(row) > s.body_rows / 3 ? static_cast<u32>(row) - s.body_rows / 3 : 0;  // (a third of the way down)
+    if (!rename.empty()) panel_begin_input(Side::kRename);
     s.touch();
     dirty_ = true;
 }
@@ -1593,6 +1624,46 @@ void App::panel_begin_input(u8 kind, bool from_menu) {
     dirty_ = true;
 }
 
+std::vector<std::string> App::panel_tops() const {
+    std::vector<std::string> out;
+    if (!side_ || !side_->rooted) return out;
+    out.push_back(side_->tree.root());
+    out.insert(out.end(), side_->tree.extras().begin(), side_->tree.extras().end());
+    return out;
+}
+
+// The file in front renamed: its row in the tree brought on show, its name
+// there to type over (panel_reveal, once the folders down to it are read);
+// one the tree has no row for is asked about in the box.
+void App::file_rename() {
+    Side& s = *side_;
+    const std::string path = file_front();
+    if (path.empty()) return;
+    if (tree_address(path)) return notify(tree_label(path) + " is only to read", 1);
+    if (!is_remote(path) && fs_kind(path) != 1) return notify(base_name(path) + " is not on disk yet: save it first", 1);
+    if (s.input != Side::kNoInput) s.input = Side::kNoInput, s.back.reset();
+    const Side::Back was{s.open && focus_mode_ == kFocusNone, s.tab, panel_script_id_};
+    if (!s.rooted) panel_set_workdir(default_workdir());
+    if (!path.starts_with(s.tree.root() + "/")) return file_rename_ask(path);
+    s.rename_at = path;
+    s.back = was;
+    panel_reveal_path(path);
+}
+
+void App::panel_input_back() {
+    Side& s = *side_;
+    s.rename_at.clear();
+    if (!s.back) return;
+    const Side::Back was = *std::exchange(s.back, std::nullopt);
+    panel_focus(false);
+    s.tab = was.tab;
+    panel_script_id_ = was.script;
+    if (!was.open && s.open) return panel_toggle();
+    s.was_shown();
+    s.touch();
+    dirty_ = true;
+}
+
 // A file or folder of the tree at `at` renamed to what was typed, which is the path `to`.
 void App::panel_rename(const std::string& at, const std::string& typed, const std::string& to) {
     Side& s = *side_;
@@ -1628,6 +1699,7 @@ void App::panel_commit_input() {
         }
         // (The language servers asked of it first; then renamed.)
         lsp().lsp_files_moving({{s.input_at, to}}, [this, at = s.input_at, typed = s.input_text, to] { panel_rename(at, typed, to); });
+        panel_input_back();
     } else if (kind != Side::kNoInput) {
         // (What it makes, the folders on the way too, is a change to files
         // that "Undo the last change to files" takes back; another machine's
@@ -1742,6 +1814,18 @@ void App::panel_menu_do(u32 item) {
         case kMenuSearch:  // (Search in files, in it alone; a file's own folder)
             if (node && !node->archive) finding().scope(kScopeFolder, node->dir ? target : parent_of(target));
             break;
+        case kMenuCopyPath:
+        case kMenuCopyInProject:
+            // Several chosen (the one asked about among them): each on a line.
+            if (std::ranges::find(s.chosen, target) != s.chosen.end() && s.chosen.size() > 1) {
+                std::string text;
+                for (const std::string& path : s.chosen) text += (text.empty() ? "" : "\n") + path_shown(path, item == kMenuCopyInProject);
+                clip_set(text);
+                notify("Copied " + std::to_string(s.chosen.size()) + " paths");
+            } else {
+                copy_path(target, item == kMenuCopyInProject);
+            }
+            break;
         case kMenuReveal: reveal_in_file_manager(target); break;
         case kMenuInside: browse_tree(fw_address(full_path(target))); break;
         case kMenuParent:
@@ -1781,6 +1865,7 @@ bool App::panel_key(const SDL_KeyboardEvent& k) {
             case SDLK_KP_ENTER: panel_commit_input(); return true;
             case SDLK_ESCAPE:
                 s.input = Side::kNoInput;
+                panel_input_back();
                 break;
             case SDLK_BACKSPACE:
             case SDLK_DELETE:

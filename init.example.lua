@@ -284,6 +284,8 @@
 -- blit.opt.editor.local_history = true        -- each file's text kept at its saves and while it is typed in
 -- blit.opt.editor.spell_check = true          -- the words of comments, strings and prose checked, in English
 -- blit.opt.editor.start_screen = true         -- started with no file: what to do first, and what was opened lately
+-- blit.opt.editor.autosave = "off"            -- files saved by themselves: "focus" (when you leave their tab or blit), "pause" (once you stop typing), "off"
+-- blit.opt.editor.autosave_ms = 1000          -- how long after the last change "pause" saves, in milliseconds
 -- blit.opt.editor.restore = true              -- a project folder opened again: its tabs, splits, cursors and side panel as left
 -- blit.opt.editor.line_numbers = true         -- a column of line numbers left of the text
 -- blit.opt.editor.relative_numbers = true     -- as Vim's relativenumber: the cursor's line its number, the others how far away they are

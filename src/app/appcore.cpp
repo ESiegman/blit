@@ -1627,6 +1627,8 @@ struct App::Lent final : AppCore {
             app.close_after_ask_ = doc;
         } else if (then_quit) {
             app.quit_after_ask_ = true;
+        } else if (Doc* const d = app.find_doc(doc); d && app.autosave_conflict(*d)) {
+            return;  // (saved by itself: nothing asked)
         }
         app.save_ask(doc, true);
     }

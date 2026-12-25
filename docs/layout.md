@@ -1145,6 +1145,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appasicflow.cpp, appasicflow.hpp`: The ASIC flow tab (appasicflow.cpp)
 - `appasm.cpp, appasm.hpp`: "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp, appisa.cpp, appgpukit.cpp)
 - `appaudio.cpp, appaudio.hpp`: A sound file in a tab of its own, as a signal (appaudio.cpp)
+- `appautosave.cpp`: editor.autosave: files with changes saved by themselves.
 - `appaxicompose.cpp, appaxicompose.hpp`: "Generate the system's HDL from its blocks" (appaxicompose.cpp)
 - `appbazel.cpp, appbazel.hpp`: Bazel's part of the editor (appbazel.cpp)
 - `appbench.cpp`: Benchmarks and screenshots that run inside the real app, on the real GPU path.

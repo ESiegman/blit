@@ -403,7 +403,8 @@ add_executable(blit
 # and compared (appbenchres.cpp), what a soak test measures (appsoak.cpp).
 if(BLIT_DEV)
   target_sources(blit PRIVATE
-    appbench.cpp
+    appautosave.cpp
+  appbench.cpp
     appdrive.cpp
     appmanual.cpp
     appsoak.cpp
