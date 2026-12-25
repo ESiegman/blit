@@ -496,7 +496,13 @@ void NoteRunFeature::send(Doc& d, Note& n, const std::shared_ptr<Run>& run) {
     n.took.erase(run->key);
     ++n.gen;
     if (r.kernel) return r.kernel->run(run->key, run->code, 80, workspace_.config().python_autoreload);
-    codes.pop_back();
+    std::vector<std::string> codes;  // (those above it, for the functions they define)
+    for (size_t c = 0; here != kNoCell && c < here; ++c)
+        if (at.cells[c].kernel == run->kernel) {
+            const auto ran = r.ran.find(at.keys[c]);
+            if (ran != r.ran.end()) codes.push_back(ran->second);
+            else if (!at.cells[c].apart) codes.push_back(at.cells[c].code);
+        }
     matlab_.matlab_eval(matlab_cell(run->code, codes), [this, id = d.id, run](const MatlabSaid& e) { matlab_said(id, run, e); });
 }
 
