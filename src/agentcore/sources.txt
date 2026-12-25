@@ -7,6 +7,8 @@ buffer.cpp
 finder.cpp
 fuzzy.cpp
 jobqueue.cpp
+keepwire.cpp posix
+kernelkeep.cpp posix
 pty.cpp posix
 pump.cpp
 regex.cpp
@@ -16,6 +18,7 @@ serial.cpp
 serial_linux.cpp linux
 table.cpp
 timeline.cpp
+treemem.cpp posix
 usb.cpp posix
 vfs.cpp posix
 wave.cpp

@@ -6,49 +6,18 @@
 #include "appkept.hpp"
 
 #include <algorithm>
-#include <cstdio>
-#include <cstdlib>
 #include <utility>
 #include <vector>
 
 #include "common.hpp"
 #include "doc.hpp"
+#include "keptlist.hpp"
 #include "termkeep.hpp"
 #include "termtabs.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string span(u64 s) {
-    char b[48];
-    if (s < 60) std::snprintf(b, sizeof b, "%u s", static_cast<unsigned>(s));
-    else if (s < 3600) std::snprintf(b, sizeof b, "%u min", static_cast<unsigned>(s / 60));
-    else if (s < 48 * 3600) std::snprintf(b, sizeof b, s / 60 % 60 ? "%u h %u min" : "%u h", static_cast<unsigned>(s / 3600), static_cast<unsigned>(s / 60 % 60));
-    else std::snprintf(b, sizeof b, "%u days", static_cast<unsigned>(s / 86400));
-    return b;
-}
-
-// A folder from ~, where it is in the home folder.
-std::string home_short(const std::string& path) {
-    const char* home = std::getenv("HOME");
-    const std::string h = home ? home : "";
-    if (h.size() < 2 || !path.starts_with(h) || (path.size() > h.size() && path[h.size()] != '/')) return path;
-    return "~" + path.substr(h.size());
-}
-
-// A line of `text` a tab's row can have: no line ends, and not the whole of a script.
-std::string one_line(std::string text) {
-    for (char& c : text)
-        if (static_cast<unsigned char>(c) < ' ') c = ' ';
-    constexpr size_t kMost = 100;
-    if (text.size() > kMost) {
-        size_t n = kMost;
-        while (n && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) --n;
-        text = text.substr(0, n) + "\xE2\x80\xA6";
-    }
-    return text;
-}
 
 // A kept terminal, with what only the system knows of it.
 struct Row {
@@ -142,8 +111,7 @@ void KeptTermsFeature::fill() {
     };
     // (The names and the folders each in a column, as wide as the widest.)
     size_t names = 0, dirs = 0;
-    auto cols = [](const std::string& s) { return static_cast<size_t>(std::ranges::count_if(s, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; })); };
-    for (const Row& r : u.rows) names = std::max(names, std::min<size_t>(cols(r.what), 48)), dirs = std::max(dirs, std::min<size_t>(cols(home_short(r.dir)), 48));
+    for (const Row& r : u.rows) names = std::max(names, std::min<size_t>(columns_of(r.what), 48)), dirs = std::max(dirs, std::min<size_t>(columns_of(home_short(r.dir)), 48));
     auto group = [&](const char* head, auto&& in, const char* none) {
         bool any = false;
         for (size_t i = 0; i < u.rows.size(); ++i) {
@@ -152,7 +120,7 @@ void KeptTermsFeature::fill() {
             if (!any) line(head, 3);
             any = true;
             const std::string dir = one_line(home_short(r.dir));
-            line("  " + r.what + std::string(names + 2 - std::min(names, cols(r.what)), ' ') + dir + std::string(dirs + 2 - std::min(dirs, cols(dir)), ' ') + how(r), 0, i);
+            line("  " + r.what + std::string(names + 2 - std::min(names, columns_of(r.what)), ' ') + dir + std::string(dirs + 2 - std::min(dirs, columns_of(dir)), ' ') + how(r), 0, i);
         }
         if (!any && *none) line(head, 3), line(none, 4);
         if (any || *none) line("", 0);

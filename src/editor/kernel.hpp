@@ -14,30 +14,48 @@
 // on the main thread waits for it: on another machine the connection is
 // waited for and the helper started on that thread, and ending it (here,
 // its process group killed; there, its program) waits for nothing either.
-// The helper ends of itself when its input closes, so a blit that is
-// killed leaves none behind.
+// The helper ends of itself when its input closes.
+//
+// It runs under a keeper (kernelkeep.hpp), where there can be one (not on a
+// Windows machine, nor with an older agent there): a small process beside
+// it that measures each cell, and that, for a kernel to be kept (belongs),
+// holds it once blit has gone, for whatever reason, and once the agent there
+// has. rejoin() is a Kernel for one of those: what it said since its file
+// was last saved comes first, as events that are past, and then it is as
+// any. A kernel that is not kept leaves nothing behind.
 //
 // A shell can be the kernel instead (start_shell: a note's cells), with no
 // helper: shellkernel.hpp says what is written to it and reads what it
 // prints, given back as the same events.
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "common.hpp"
+#include "kernelkeep.hpp"
 
 namespace blit {
 
 class Kernel {
 public:
     struct Event {
-        enum Kind : u8 { kReady, kStart, kOutput, kClear, kDone, kEnded, kValue } kind = kEnded;  // (kValue: value()'s answer, its JSON in text)
+        enum Kind : u8 { kReady, kStart, kOutput, kClear, kDone, kEnded, kValue,  // (kValue: value()'s answer, its JSON in text)
+                         kCost,       // a cell done took this (cost): just after its kDone
+                         kAsked,      // (rejoined, or run while its connection was down) a cell run before: its code in text, its place in count
+                         kWaits,      // (rejoined) one that was to run next, and has not: the same
+                         kLive } kind = kEnded;  // (rejoined) that was all: what follows happens now
         u64 cell = 0;   // what blit called the cell it is of
         i64 count = -1;  // kStart, kDone: its execution count
         bool flag = false;  // kReady: in IPython; kClear: only when the next output comes; kDone: it ran without an error;
                             // kEnded: it went with its connection, or with the agent there (on another machine)
+        bool saved = false;  // kAsked: its outputs are in the file as it was last saved (they do not come)
+        struct Cost {
+            double ms = -1;  // how long it ran
+            u64 before = 0, most = 0, after = 0;  // the memory of the kernel and all it started, in bytes: as it began, at most, and once done (0: not known)
+        } cost;
         std::string text;   // kOutput: the output (its JSON); kReady: Python's version; kEnded: why, if it was not asked to
     };
 
@@ -45,6 +63,41 @@ public:
     ~Kernel();  // (stop())
     Kernel(const Kernel&) = delete;
     Kernel& operator=(const Kernel&) = delete;
+
+    // Whose it is (before it is started, and as that changes): what it is
+    // found again by (its file's path there, its language), whether it is
+    // kept once blit has gone, and for how long idle (0: for ever); and
+    // whether its memory is worth measuring (a bridge's to a server is not).
+    struct Owner {
+        std::map<std::string, std::string> labels;
+        bool keep = false;
+        u64 idle_s = 0;
+        bool measure = true;
+        bool operator==(const Owner&) const = default;
+    };
+    void belongs(const Owner& o);
+    // The program that keeps kernels here: blit itself (none: they are not
+    // kept, nor measured but for the time).
+    static void set_keeper(std::string program);
+    // The kernels kept here ("") or on the machine a path is on, with a
+    // blit or without; and one ended. They wait: a worker's to call.
+    static bool kept(const std::string& at, std::vector<KernelKept>* out, std::string* why);
+    static bool end_kept(const std::string& at, const std::string& id);
+    // One of those joined, `dir` being its folder (here, or on another machine).
+    void rejoin(const KernelKept& k, const std::string& dir, std::function<void()> notify);
+    // The file it is for has been saved, with all poll() has given: that
+    // need not be held for another blit any longer.
+    void saved();
+    // The cells that are to run after those it was given, as they are now:
+    // it runs them should blit go. (Each is sent with run() all the same.)
+    struct Waiting {
+        u64 cell = 0;
+        std::string code;
+        u32 at = 0;
+    };
+    void waiting(const std::vector<Waiting>& cells, u32 columns = 0);
+    // Let go of as blit quits: a kept one goes on, any other ends.
+    void leave();
 
     // The helper, run in `dir` with `python` (words for a shell: the
     // project's Python, apppython.cpp) and given the notebook's folder to
@@ -63,7 +116,7 @@ public:
     // its error.
     bool start_shell(std::string_view shell, const std::string& dir, std::function<void()> notify, std::string* err, const std::string& exports = {});
     // A cell's code run, once those before it have (blit's name for it: `cell`).
-    void run(u64 cell, std::string_view code, u32 columns = 0, bool reload = false);  // (reload: its folder's modules changed since, imported again first)
+    void run(u64 cell, std::string_view code, u32 columns = 0, bool reload = false, u32 at = 0);  // (reload: its folder's modules changed since, imported again first; at: its place in the file)
     // An expression's value, once the cells before it have run, written as a
     // table's CSV where the helper is (a temporary file); the answer comes
     // as a kValue event (its JSON: ok, path, rows, cols, cut; or error).
@@ -109,6 +162,8 @@ public:
 
 private:
     void begin(std::shared_ptr<Link> l);  // (its reader started)
+    void ask(std::string_view op, u64 id, std::string_view name, std::string_view text, const std::string& more = {});
+    Owner owner_;
     std::shared_ptr<Link> link_;
 };
 

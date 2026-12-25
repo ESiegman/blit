@@ -331,7 +331,8 @@ void RemoteFeature::stop_agent() {
     if (conn->state() != Remote::kReady) return status_.notify("Not connected to " + host);
     const int n = conn->working();
     const std::string jobs = n == 0 ? "" : n == 1 ? " 1 job is working there." : " " + std::to_string(n) + " jobs are working there.";
-    if (!status_.confirm("Stop blit's agent on " + host + "? Everything it runs there ends, for every blit." + jobs, "Stop")) return;
+    const std::string kept = workspace_.config().notebook_keep_kernels ? " Notebooks' kernels go on." : "";
+    if (!status_.confirm("Stop blit's agent on " + host + "? Everything it runs there ends, for every blit." + kept + jobs, "Stop")) return;
     if (!conn->stop_agent()) return status_.notify("blit's agent on " + host + " ends with the connection already");
     status_.notify("blit's agent on " + host + " was stopped");
 }

@@ -26,15 +26,15 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
                std::string* err, const std::vector<std::string>* base = nullptr);
 
 // Starts argv[0] on three pipes (quiet: what it writes as errors goes
-// nowhere, and `err` is -1), in a process group of its own, with every
-// signal as it is by default. The folder, the environment and `base` as
+// nowhere, and `err` is -1), in a process group of its own (`session`: a
+// session of its own, with no terminal), with every signal as it is by default. The folder, the environment and `base` as
 // pty_spawn's; the descriptors are non-blocking and closed on exec.
 struct Piped {
     pid_t pid = -1;
     int in = -1, out = -1, err = -1;
 };
 bool pipe_spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, bool quiet, Piped* out, std::string* err,
-                const std::vector<std::string>* base = nullptr);
+                const std::vector<std::string>* base = nullptr, bool session = false);
 
 // A program's full path: `name` looked for in the folders of `path` (a
 // PATH's; none or empty: /usr/bin:/bin), a regular file that can be run;

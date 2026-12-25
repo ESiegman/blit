@@ -133,6 +133,7 @@
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
 #include "appkept.hpp"
+#include "appkeptkernels.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appfloorplan.hpp"
@@ -3035,6 +3036,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", said.empty() ? "none" : said.c_str());
         } else if (verb == "keptwait") {  // the list of kept terminals as last asked for (10 s at most)
             settle_until([&] { return kept_terms().settled(); }, 10'000);
+        } else if (verb == "kernelslooked") {  // the kernels kept running, of the files opened and for the list, have been looked for (10 s at most)
+            settle_until([&] { return kept_kernels().settled(); }, 10'000);
         } else if (verb == "forwarddump") {  // each port reached here: its address, what it reaches, and its connections now (what went wrong with one said first)
             forwards().forward_sync();
             std::fprintf(stderr, "%s\n", forwards().forward_dump().c_str());

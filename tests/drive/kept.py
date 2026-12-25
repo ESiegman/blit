@@ -68,14 +68,14 @@ def pid_of(t, rel):
     return int(open(t.path(rel)).read())
 
 
-def keepers(t):
-    """The sockets of the terminals kept: in the state folder, or where its name is too long for them (kept_dir in termkeep.cpp)."""
-    d = t.path("state", "terminals")
+def keepers(t, what="terminals", state="state"):
+    """The sockets of the terminals (or the "kernels") kept: in blit's state folder, or where its name is too long for them (keep_dir in keepwire.cpp)."""
+    d = t.path(*state.split("/"), what)
     if len(d.encode()) + 18 >= (104 if t.mac else 108):
         h = 2166136261
         for c in d.encode():
             h = ((h ^ c) * 16777619) & 0xFFFFFFFF
-        d = os.path.join(os.environ["TMPDIR"], "terminals-%08x" % h)
+        d = os.path.join(os.environ["TMPDIR"], "%s-%08x" % (what, h))
     return sorted(os.listdir(d)) if os.path.isdir(d) else []
 
 

@@ -386,7 +386,7 @@ def test_when_the_agent_ends(t):
             t,
             "the agent stopped by hand: what it ran ends, and it is not made again",
             got,
-            "blit: blit's agent on box was stopped ;; Stop blit's agent on box? Everything it runs there ends, for every blit. ;; $|[connection to box lost] ended -1 ;; box: agent stopped (connect again) Terminal: box | | gone | 1 begun",
+            "blit: blit's agent on box was stopped ;; Stop blit's agent on box? Everything it runs there ends, for every blit. Notebooks' kernels go on. ;; $|[connection to box lost] ended -1 ;; box: agent stopped (connect again) Terminal: box | | gone | 1 begun",
         )
     finally:
         there.settle()

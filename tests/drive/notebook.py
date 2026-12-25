@@ -46,6 +46,11 @@ def grepv(lines, pat):
     return [l for l in lines if not re.search(pat, l)]
 
 
+def took(line):
+    """A line of nbdump, the time a cell took (after its "# %%" line) as a word."""
+    return re.sub(r"^(\d+): [0-9.]+ (?:\u00b5s|ms|s)\b[^|]*", r"\1: TIME ", line)
+
+
 def setup(t):
     """python3 (to write the notebooks with, as the shell suite did; the kernels' too), and blit's settings."""
     t.tool("python3")
@@ -405,7 +410,7 @@ def outputs(path):
 def test_shift_return(t):
     # Shift+Return: the cell run in the notebook's kernel, the cursor to the
     # next cell; its outputs in the view as they would be in Jupyter, its line
-    # after it; the notebook changed, and saved with them.
+    # after it, and the time it took after its "# %%"; the notebook changed, and saved with them.
     setup(t)
     p = plain(t)
     out = run(t, "lua:print(blit.info().modified);vim:7G;key:shift+Return;docdump:0;nbwait;nbkernel;mdwait;nbview;nbdump;lua:print(blit.info().modified);save;lua:print(blit.info().modified)")
@@ -434,10 +439,10 @@ top 0 @2
 15: In [ ]:  y = x + 1
 16:          y
 16:
-7: 42
+4: TIME | 7: 42
 blit: true
 blit: false""" % pid_of(out)
-    t.check("Shift+Return: run in the kernel, the cursor to the next cell, its outputs shown and its count; the notebook changed, and saved", "\n".join(out), want)
+    t.check("Shift+Return: run in the kernel, the cursor to the next cell, its outputs shown and its count, with the time it took; the notebook changed, and saved", "\n".join(took(l) for l in out), want)
     t.check("saved: the cell's outputs and count, as Jupyter writes them", outputs(p + "/r.ipynb"), "1: stream(half of 42) execute_result\nNone:\nNone:")
     with open(p + "/r.ipynb") as f:
         outs = json.load(f)["cells"][1]["outputs"]
@@ -505,7 +510,7 @@ def test_changed_after_it_ran(t):
     t.check("a cell changed after it ran: still said once saved", codes[-1] if codes else "", "2 code [1] changed stream execute_result")
     t.check("a cell changed after it ran: saved with its outputs", outputs(p + "/r.ipynb").split("\n")[0], "1: stream(half of 42) execute_result")
     out = run(t, "vim:7GA + 1<Esc>;vim:7G;key:shift+Return;nbwait;nbcells;nbdump")
-    t.check("run again: its own outputs", "\n".join(grep(out, r"^2 code|^7: ")), "2 code [1] same stream execute_result\n7: 43")
+    t.check("run again: its own outputs", "\n".join(took(l) for l in grep(out, r"^2 code|7: 43$")), "2 code [1] same stream execute_result\n4: TIME | 7: 43")
 
 
 def test_the_status_bar(t):
@@ -906,8 +911,8 @@ def test_value_at_the_cursor(t):
         return rs(once(t, show + script))
 
     out = table("vim:2G0;command:Show the value at the cursor;nbwait;tablewait;frame;tabledump;tabsdump")
-    dumped = [re.sub(r"blit-value-[0-9]+-", "blit-value-PID-", l) for l in out if l.startswith("blit-value-")]
-    t.check("a list of rows: a column each key, its cells", dumped[-1] if dumped else "", "blit-value-PID-1.csv 2 rows 2 cols ',' | cursor 1,1 | cols nameT n# | rows 1:a,1 2:b,2")
+    dumped = [re.sub(r"blit-value-[0-9]+-[0-9]+", "blit-value-PID-N", l) for l in out if l.startswith("blit-value-")]
+    t.check("a list of rows: a column each key, its cells", dumped[-1] if dumped else "", "blit-value-PID-N.csv 2 rows 2 cols ',' | cursor 1,1 | cols nameT n# | rows 1:a,1 2:b,2")
     t.check("its tab, named by the expression", any("Value: rows (2 rows)" in l for l in out), True)
     out = table("vim:3G0;command:Show the value at the cursor;nbwait;tablewait;frame;tabsdump")
     t.check("a list of lists", any("Value: grid (2 rows)" in l for l in out), True)
@@ -1040,12 +1045,12 @@ def test_array_as_picture(t):
 
     def dump(script):
         out = rs(once(t, show + script))
-        return [re.sub(r"blit-picture-[0-9]+-", "blit-picture-PID-", re.sub(r" zoom \S+ middle \S+ at \S+", "", l)) for l in out if l.startswith("blit-picture-") or "Picture:" in l or "messagewait" in l]
+        return [re.sub(r"blit-picture-[0-9]+-[0-9]+", "blit-picture-PID-N", re.sub(r" zoom \S+ middle \S+ at \S+", "", l)) for l in out if l.startswith("blit-picture-") or "Picture:" in l or "messagewait" in l]
     got = dump("vim:3G0;command:Show the array at the cursor as a picture;nbwait;imagewait;frame;imagedump;tabsdump")
     t.check("float64, rows and columns: float32 in the inspector, named by it with its shape",
-            [re.sub(r" step .*? view ", " view ", l) for l in got], ["blit-picture-PID-1.npy: inspect ready npy <f4 (3, 4) 4x3x1 view grey   0 … 11   viridis", "p.ipynb | Picture: img (3 × 4)"])
+            [re.sub(r" step .*? view ", " view ", l) for l in got], ["blit-picture-PID-N.npy: inspect ready npy <f4 (3, 4) 4x3x1 view grey   0 … 11   viridis", "p.ipynb | Picture: img (3 × 4)"])
     got = dump("vim:4G0;command:Show the array at the cursor as a picture;nbwait;imagewait;frame;imagedump")
-    t.check("channels first: moved last", re.sub(r" step .*", "", got[0]) if got else "", "blit-picture-PID-1.npy: inspect ready npy <f4 (8, 6, 3) 6x8x3")
+    t.check("channels first: moved last", re.sub(r" step .*", "", got[0]) if got else "", "blit-picture-PID-N.npy: inspect ready npy <f4 (8, 6, 3) 6x8x3")
     got = dump("vim:6G0;command:Show the array at the cursor as a picture;messagewait:not a picture's shape")
     t.check("one row: not a picture, said", got, [])
 
@@ -1066,9 +1071,9 @@ def test_remote_array_as_picture(t):
                                        "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
     show = "open:ssh://box%s/np/p.ipynb;remotewait;mdwait;vim:2G;key:shift+Return;nbwait;vim:3G0;command:Show the array at the cursor as a picture;nbwait;imagewait;frame;nbwait;imagewait;frame;" % there
     out = rs(once(t, show + "imagedump;key:1;frame;nbwait;imagewait;frame;imagedump;mouse:400,300;frame;imagedump", env=remote_env(t, there)))
-    got = [re.sub(r" zoom .*", "", re.sub(r"blit-picture-[0-9]+-", "blit-picture-PID-", l)) for l in out if l.startswith("blit-picture-")]
+    got = [re.sub(r" zoom .*", "", re.sub(r"blit-picture-[0-9]+-[0-9]+", "blit-picture-PID-N", l)) for l in out if l.startswith("blit-picture-")]
     t.check("the overview fetched, then the part on show (all of it, fitted) at step 2", re.sub(r" step \d+ tiles .* remote | view .*", " ", got[0]) if got else "",
-            "blit-picture-PID-1.npy: inspect ready npy <f4 (500, 750) 3000x2000x1 overview 750x500 at step 4 parts 1 part 0,0 1500x1000 at step 2 ")
+            "blit-picture-PID-N.npy: inspect ready npy <f4 (500, 750) 3000x2000x1 overview 750x500 at step 4 parts 1 part 0,0 1500x1000 at step 2 ")
     t.check("actual size: a part at step 1", re.search(r"parts (\d+) part \S+ \S+ at step (\d+)", got[1]).groups() if len(got) > 1 and " part " in got[1] else None, ("2", "1"))
     m = re.search(r"under (\d+),(\d+)\s+(\S+)", got[2]) if len(got) > 2 else None
     t.check("the value under the mouse: the array's", bool(m) and abs(float(m.group(3)) - (int(m.group(1)) + 10000 * int(m.group(2)))) <= 1e-5 * float(m.group(3)), True)  # (as shown: 6 significant digits)

@@ -485,6 +485,7 @@ target_sources(blit PRIVATE
   notesaid.cpp
   jupyterspecs.cpp
   shellkernel.cpp
+  cellcost.cpp
   codenotes.cpp
   noteresult.cpp
   noteresultdraw.cpp

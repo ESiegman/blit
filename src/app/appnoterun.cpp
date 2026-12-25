@@ -55,15 +55,6 @@ std::string choices_path() { return cache_dir().empty() ? std::string() : cache_
 std::string file_name(const Doc& d) { return d.ed.path.empty() ? d.title : d.ed.path.substr(d.ed.path.find_last_of("/\\") + 1); }
 std::string whole_path(const Doc& d) { return d.ed.path.empty() ? std::string() : full_path(d.ed.path); }
 
-std::string took(u64 ns) {
-    const double s = static_cast<double>(ns) / 1e9;
-    char b[40];
-    if (s < 0.1) std::snprintf(b, sizeof b, "%d ms", static_cast<int>(s * 1000 + 0.5));
-    else if (s < 100) std::snprintf(b, sizeof b, "%.1f s", s);
-    else std::snprintf(b, sizeof b, "%d min %d s", static_cast<int>(s) / 60, static_cast<int>(s) % 60);
-    return b;
-}
-
 // A language as it is said.
 std::string said_language(const std::string& kernel) {
     static const std::map<std::string, std::string> kSaid = {{"python", "Python"}, {"julia", "Julia"}, {"r", "R"}, {"javascript", "JavaScript"}, {"typescript", "TypeScript"}, {"cpp", "C++"},
@@ -94,6 +85,8 @@ struct NoteRunFeature::Run {
     bool stopped = false;   // an interrupt was asked for
     bool due = false;       // more has come since it was last put there
     u64 began = 0, next_put = 0;
+    u32 at = 0;          // its place among the note's cells, as it was asked for
+    bool saved = false;  // (one run before blit started: what it gave is in the file)
 };
 
 // A kernel of a note, for one language.
@@ -111,6 +104,10 @@ struct NoteRunFeature::Runner {
     u64 values = 0, vars_doc = 0;
     u64 vars_asked = 0;  // (the last asked for, not answered yet)
     std::map<u64, InspectRemote::Done> parts;
+    // Joined again, having gone on without blit (rejoin): what it ran
+    // before is being taken in (each cell by its number there: its key here).
+    bool past = false;
+    std::map<u64, u64> past_cells;
 };
 
 struct NoteRunFeature::Note {
@@ -118,7 +115,9 @@ struct NoteRunFeature::Note {
     std::map<std::string, Runner> runners;
     std::deque<std::shared_ptr<Run>> waiting;
     std::vector<std::shared_ptr<Run>> finishing;  // done, but for a picture still being written
-    std::map<u64, std::pair<u64, bool>> took;     // how long a cell last ran (ns), and whether without an error
+    std::map<u64, bool> took;                     // each cell that has run: whether without an error
+    std::map<u64, CellCosts> costs;               // and what that took, with the run before
+    u64 costs_doc = 0;                            // ("Show each cell's time and memory": its tab)
     std::map<u64, std::string> wrong;             // why one could not run
     enum Written : u8 { kWriting, kWritten, kFailed };
     std::map<std::string, Written> pictures;      // the files written for it, by name
@@ -127,6 +126,7 @@ struct NoteRunFeature::Note {
     // The marks, as of a revision and gen, the second they are of, the font.
     u64 marked_rev = ~0ull, marked_gen = ~0ull, marked_second = 0;
     u32 marked_font = ~0u;
+    bool marked_costs = false;
     std::vector<GridNote> marks;
     std::vector<std::vector<u32>> mark_cells;
     std::vector<std::string> mark_texts;
@@ -290,7 +290,7 @@ void NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size
         const u64 key = at.keys[k];
         if (std::ranges::any_of(n.waiting, [&](const auto& w) { return w->key == key; })) continue;  // (it waits already)
         auto r = std::make_shared<Run>();
-        r->key = key, r->kernel = at.cells[k].kernel, r->code = at.cells[k].code, r->batch = batch;
+        r->key = key, r->kernel = at.cells[k].kernel, r->code = at.cells[k].code, r->batch = batch, r->at = static_cast<u32>(k);
         n.waiting.push_back(std::move(r));
         n.wrong.erase(key);
         Runner& of = n.runners[at.cells[k].kernel];
@@ -304,6 +304,7 @@ void NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size
 // Those waiting whose turn it is, sent: each once its kernel is idle and
 // what was asked for with it, before it, has run.
 void NoteRunFeature::next(Doc& d, Note& n) {
+    if (notebooks_.keeping.looking.contains(d.id)) return;
     for (bool again = true; again;) {
         again = false;
         std::set<u64> held;
@@ -324,6 +325,12 @@ void NoteRunFeature::next(Doc& d, Note& n) {
 
 void NoteRunFeature::send(Doc& d, Note& n, const std::shared_ptr<Run>& run) {
     Runner& r = n.runners[run->kernel];
+    runs(d, n, r, run);
+    r.kernel->run(run->key, run->code, 80, workspace_.config().python_autoreload, run->at);
+}
+
+// A cell running in a kernel from here on.
+void NoteRunFeature::runs(Doc& d, Note& n, Runner& r, const std::shared_ptr<Run>& run) {
     // What it can depend on: the cells of its kernel above it, with the code
     // they ran with there (the text's, where they have not).
     const At at = aligned(d, n);
@@ -341,7 +348,85 @@ void NoteRunFeature::send(Doc& d, Note& n, const std::shared_ptr<Run>& run) {
     r.running = run;
     n.took.erase(run->key);
     ++n.gen;
-    r.kernel->run(run->key, run->code, 80, workspace_.config().python_autoreload);
+}
+
+// ---------------------------------------------------------------- kernels that outlive blit
+
+Kernel::Owner NoteRunFeature::owner(const Doc& d, const Runner& r) const {
+    Kernel::Owner o = notebooks_.kernel_owner(d, "note", r.name, r.jupyter);
+    o.labels["python"] = r.python;
+    return o;
+}
+
+// A kernel this note had, still running without a blit, joined again.
+void NoteRunFeature::rejoin(Doc& d, const KernelKept& k) {
+    const std::string name = k.label("lang");
+    if (name.empty()) return;
+    Note& n = note(d);
+    Runner& r = n.runners[name];
+    if (r.kernel || r.looking) return;
+    r.name = name;
+    chosen_read(d, r);
+    if (r.jupyter.empty()) r.jupyter = k.label("jupyter"), r.python = k.label("python");
+    r.kernel = std::make_unique<Kernel>();
+    r.kernel->belongs(owner(d, r));
+    r.kernel->rejoin(k, d.ed.path.empty() ? workspace_.default_workdir() : parent_of(whole_path(d)), kernel_wake);
+    r.lost.clear();
+    r.past = true;
+    ++n.gen;
+}
+
+void NoteRunFeature::looked_for(Doc& d) {
+    if (Note* const n = known(d.id)) next(d, *n);
+}
+
+void NoteRunFeature::leave(u64 doc) {
+    Note* const n = known(doc);
+    if (!n) return;
+    for (auto& [name, r] : n->runners)
+        if (r.kernel) r.kernel->leave(), r.kernel.reset();
+}
+
+// The cell one that ran before is now (its key; one no cell has, if it has gone).
+u64 NoteRunFeature::cell_before(Doc& d, Note& n, const Runner& r, const std::string& code, size_t place) const {
+    const At at = aligned(d, n);
+    const size_t k = nearest_cell(at.cells.size(), place, [&](size_t c) { return at.cells[c].kernel == r.name && at.cells[c].code == code; }, [&](size_t c) { return at.cells[c].kernel == r.name; });
+    return k < at.keys.size() ? at.keys[k] : ++n.keys;
+}
+
+// What each kernel's keeper is to know, as it is now: whose it is, the
+// cells that are to run next in it (not those that wait for another
+// kernel's), and that the file has all that was given so far.
+void NoteRunFeature::keep_up(Doc& d, Note& n) {
+    for (auto& [name, r] : n.runners) {
+        if (!r.kernel || r.past) continue;
+        r.kernel->belongs(owner(d, r));
+        std::vector<Kernel::Waiting> next_ones;
+        std::set<u64> held;
+        for (const auto& [other, o] : n.runners)
+            if (&o != &r && o.running) held.insert(o.running->batch);
+        for (const std::shared_ptr<Run>& w : n.waiting) {
+            if (w->kernel != name) held.insert(w->batch);
+            else if (held.contains(w->batch)) break;
+            else next_ones.push_back({w->key, w->code, w->at});
+        }
+        r.kernel->waiting(next_ones, 80);
+        if (!d.ed.modified() && n.finishing.empty() && !(r.running && r.running->due)) r.kernel->saved();
+    }
+}
+
+// "Show each cell's time and memory", of a note.
+void NoteRunFeature::costs() {
+    Doc* const d = front();
+    if (!d) return status_.notify("Not a Markdown file", 1);
+    costs_shown(*d, note(*d), true);
+}
+void NoteRunFeature::costs_shown(Doc& d, Note& n, bool asked) {
+    const At at = aligned(d, n);
+    std::vector<CellCostRow> rows;
+    for (size_t k = 0; k < at.cells.size(); ++k)
+        if (const auto it = n.costs.find(at.keys[k]); it != n.costs.end()) rows.push_back({at.cells[k].cell.line + 2, cell_said(at.cells[k].code), it->second});
+    n.costs_doc = notebooks_.costs_shown(d, rows, n.costs_doc, asked);
 }
 
 // Whether a kernel can be sent a cell now. One not started is; what must be
@@ -404,6 +489,7 @@ bool NoteRunFeature::start(Doc& d, Runner& r) {
     const std::string folder = d.ed.path.empty() ? workspace_.default_workdir() : parent_of(whole_path(d));
     std::string exports = project_env_exports(project_env(folder, 0).vars), err;
     auto k = std::make_unique<Kernel>();
+    k->belongs(owner(d, r));
     bool ok = false;
     if (a_shell(r.name) && r.jupyter.empty()) {
         ok = k->start_shell(r.name == "zsh" ? "zsh" : "", folder, kernel_wake, &err, exports);
@@ -617,7 +703,8 @@ void NoteRunFeature::sync() {
 void NoteRunFeature::heard(Doc& d, Note& n, Runner& r) {
     const std::vector<Kernel::Event> events = r.kernel->poll();
     if (events.empty()) return;
-    for (const Kernel::Event& e : events) {
+    for (Kernel::Event e : events) {
+        if (const auto it = r.past_cells.find(e.cell); it != r.past_cells.end() && e.kind != Kernel::Event::kValue) e.cell = it->second;
         const std::shared_ptr<Run> run = r.running && e.cell == r.running->key ? r.running : nullptr;
         switch (e.kind) {
             case Kernel::Event::kReady: {
@@ -664,13 +751,45 @@ void NoteRunFeature::heard(Doc& d, Note& n, Runner& r) {
                 run->done = true, run->ok = e.flag;
                 if (!e.flag && run->stopped) n.wrong[run->key] = "interrupted";
                 r.running = nullptr;
-                n.took[run->key] = {now_ns() - run->began, e.flag};
-                n.finishing.push_back(run);
+                n.took[run->key] = e.flag;
+                if (!run->saved) n.finishing.push_back(run);
+                if (r.past) break;
                 if (!e.flag) std::erase_if(n.waiting, [&](const auto& w) { return w->batch == run->batch || w->kernel == run->kernel; });  // (as Jupyter: after an error, nothing more)
                 if (r.vars_doc && panels_.tab_open(r.vars_doc)) r.kernel->variables(r.vars_asked = ++r.values);  // (its variables' tab, as they are now)
                 else r.vars_doc = 0;
                 break;
             }
+            case Kernel::Event::kAsked: {  // (a cell it ran without this blit: running, till its end comes)
+                const auto own = std::ranges::find_if(n.waiting, [&](const auto& w) { return w->kernel == r.name && w->key == e.cell; });
+                std::shared_ptr<Run> it;
+                if (own != n.waiting.end()) {  // (this blit's, that waited while the connection was down)
+                    it = *own;
+                    n.waiting.erase(own);
+                } else {
+                    it = std::make_shared<Run>();
+                    it->at = static_cast<u32>(std::max<i64>(e.count, 0));
+                    it->key = r.past_cells[e.cell] = cell_before(d, n, r, e.text, it->at);
+                    it->kernel = r.name, it->code = e.text, it->batch = ++n.batches, it->saved = e.saved;
+                }
+                runs(d, n, r, it);
+                break;
+            }
+            case Kernel::Event::kWaits: {
+                auto w = std::make_shared<Run>();
+                w->at = static_cast<u32>(std::max<i64>(e.count, 0));
+                w->key = cell_before(d, n, r, e.text, w->at);
+                w->kernel = r.name, w->code = e.text, w->batch = r.running ? r.running->batch : n.batches;
+                n.waiting.push_back(std::move(w));
+                break;
+            }
+            case Kernel::Event::kLive:
+                r.past = false;
+                status_.notify("The kernel for " + said_language(r.name) + " is as it was left" + (r.running ? ", still running a cell" : ""));
+                break;
+            case Kernel::Event::kCost:
+                n.costs[e.cell].ran({e.cost.ms, e.cost.before, e.cost.most, e.cost.after});
+                if (n.costs_doc && !r.past) costs_shown(d, n, false);
+                break;
             case Kernel::Event::kEnded: ended(d, n, r, e.text, e.flag); break;
         }
     }
@@ -697,7 +816,7 @@ void NoteRunFeature::ended(Doc& d, Note& n, Runner& r, const std::string& text, 
     const std::string said = "The kernel for " + said_language(r.name) + " has stopped" + (last.empty() ? "" : ": " + last);
     status_.notify(said, r.running || !last.empty() ? 2 : 1, why.find('\n') == std::string::npos ? std::string() : said + "\n" + why);
     for (auto& [id, done] : std::exchange(r.parts, {})) done({}, "the kernel has stopped");
-    r.ran.clear(), r.counts.clear(), r.vars_asked = 0;
+    r.ran.clear(), r.counts.clear(), r.vars_asked = 0, r.past = false;
     if (r.running) {
         n.wrong[r.running->key] = "the kernel stopped";
         r.running->done = true;
@@ -817,6 +936,8 @@ int NoteRunFeature::wait_ms() const {
 void NoteRunFeature::tick() {
     const u64 now = now_ns();
     for (const auto& [id, n] : open_)
+        if (Doc* const d = docs_.find_doc(id)) keep_up(*d, *n);
+    for (const auto& [id, n] : open_)
         for (auto& [name, r] : n->runners) {
             if (!r.running) continue;
             if ((now - r.running->began) / kSecond != n->marked_second) status_.redraw();
@@ -910,7 +1031,7 @@ void NoteRunFeature::marks(FrameDesc& fd, Font& font) {
         u64 second = 0;
         for (const auto& [name, r] : n.runners)
             if (r.running) second = (now - r.running->began) / kSecond;
-        if (n.marked_rev != d->ed.revision() || n.marked_gen != n.gen || n.marked_second != second || n.marked_font != font.generation()) {
+        if (n.marked_rev != d->ed.revision() || n.marked_gen != n.gen || n.marked_second != second || n.marked_font != font.generation() || n.marked_costs != workspace_.config().notebook_show_costs) {
             n.marks.clear(), n.mark_cells.clear(), n.mark_texts.clear();
             const At at = aligned(*d, n);
             for (size_t k = 0; k < at.cells.size(); ++k) {
@@ -930,8 +1051,9 @@ void NoteRunFeature::marks(FrameDesc& fd, Font& font) {
                 } else if (at.cells[k].stale) {
                     said = "\xE2\x9F\xB3 out of date", ink = ink::kWarning;
                 } else if (const auto t = n.took.find(key); t != n.took.end()) {
-                    said = (t->second.second ? "\xE2\x9C\x93 " : "\xE2\x9C\x97 ") + took(t->second.first);
-                    if (!t->second.second) ink = ink::kError;
+                    const auto cost = n.costs.find(key);
+                    said = (t->second ? "\xE2\x9C\x93 " : "\xE2\x9C\x97 ") + (cost == n.costs.end() || !workspace_.config().notebook_show_costs ? std::string(t->second ? "done" : "failed") : cell_cost_text(cost->second));
+                    if (!t->second) ink = ink::kError;
                 }
                 if (said.empty()) continue;
                 const u64 line = at.cells[k].cell.line;
@@ -943,7 +1065,7 @@ void NoteRunFeature::marks(FrameDesc& fd, Font& font) {
                 n.marks.push_back({line, d->ed.col_between(d->ed.buf.line_start(line), d->ed.line_end(line)) + 3, nullptr, static_cast<u32>(n.mark_cells.back().size())});
             }
             for (size_t k = 0; k < n.marks.size(); ++k) n.marks[k].cells = n.mark_cells[k].data();
-            n.marked_rev = d->ed.revision(), n.marked_gen = n.gen, n.marked_second = second, n.marked_font = font.generation();
+            n.marked_rev = d->ed.revision(), n.marked_gen = n.gen, n.marked_second = second, n.marked_font = font.generation(), n.marked_costs = workspace_.config().notebook_show_costs;
         }
         if (n.marks.empty()) continue;
         std::vector<GridNote>& all = marks_[vi];
@@ -1004,10 +1126,10 @@ bool NoteRunFeature::started() {
 bool NoteRunFeature::settled() {
     sync();
     tick();
-    return std::ranges::all_of(open_, [](const auto& o) {
+    return notebooks_.keeping.looking.empty() && std::ranges::all_of(open_, [](const auto& o) {
         const Note& n = *o.second;
         return n.waiting.empty() && n.finishing.empty() && std::ranges::none_of(n.pictures, [](const auto& p) { return p.second == Note::kWriting; }) &&
-               std::ranges::none_of(n.runners, [](const auto& r) { return r.second.running || r.second.looking || (r.second.kernel && r.second.vars_asked); });
+               std::ranges::none_of(n.runners, [](const auto& r) { return r.second.running || r.second.looking || r.second.past || (r.second.kernel && r.second.vars_asked); });
     });
 }
 

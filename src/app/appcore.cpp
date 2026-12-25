@@ -235,6 +235,7 @@
 #include "apppoweract.hpp"
 #include "appforward.hpp"
 #include "appkept.hpp"
+#include "appkeptkernels.hpp"
 #include "apphexdiff.hpp"
 #include "apphighlight.hpp"
 #include "applibrary.hpp"
@@ -2609,6 +2610,7 @@ struct App::Features {
     HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
     NoteLiveFeature note_live{md_preview, notes, core, core, core, core};
     NoteRunFeature note_run{core, core, core, core, core, core, core, core, notes, notebooks};
+    KeptKernelsFeature kept_kernels{core, core, core, core, core, core, notebooks, note_run};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
@@ -2681,6 +2683,7 @@ NotePlanFeature& App::note_plan() { return features().note_plan; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 KeptTermsFeature& App::kept_terms() { return features().kept_terms; }
+KeptKernelsFeature& App::kept_kernels() { return features().kept_kernels; }
 FpgaResultsFeature& App::fpga_runs() { return features().fpga_runs; }
 IocFeature& App::cubemx() { return features().cubemx; }
 FpgaUseFeature& App::fpga_use() { return features().fpga_use; }

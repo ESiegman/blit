@@ -17,6 +17,7 @@
 #include "frame.hpp"
 #include "grid.hpp"
 #include "inputaccess.hpp"
+#include "kernel.hpp"
 #include "layoutaccess.hpp"
 #include "panelhost.hpp"
 #include "pythonaccess.hpp"
@@ -48,6 +49,12 @@ public:
     void restart();        // likewise: ended and started again, with nothing defined
     void variables();      // its variables, in a table that follows its runs
     void choose_kernel();  // for the language of the cursor's cell
+
+    void costs();          // what each cell took, in a table
+    // Kernels that go on without blit (as NotebookFeature's).
+    void rejoin(Doc& d, const KernelKept& k);
+    void looked_for(Doc& d);
+    void leave(u64 doc);
 
     // Shift+Enter and Ctrl+Enter (Cmd+Enter) with the cursor in a cell of a note of the notes folders.
     bool key(const SDL_KeyboardEvent& k);
@@ -81,6 +88,11 @@ private:
     void queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
     void next(Doc& d, Note& n);
     void send(Doc& d, Note& n, const std::shared_ptr<Run>& run);
+    void runs(Doc& d, Note& n, Runner& r, const std::shared_ptr<Run>& run);
+    Kernel::Owner owner(const Doc& d, const Runner& r) const;
+    u64 cell_before(Doc& d, Note& n, const Runner& r, const std::string& code, size_t place) const;
+    void keep_up(Doc& d, Note& n);
+    void costs_shown(Doc& d, Note& n, bool asked);
     void finish(Doc& d, Note& n);
     bool ready(Doc& d, Note& n, Runner& r);
     bool start(Doc& d, Runner& r);

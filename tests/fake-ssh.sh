@@ -13,6 +13,8 @@ while [ $# -gt 1 ]; do
     esac
 done
 [ -n "${BLIT_FAKE_HOME:-}" ] && HOME=$BLIT_FAKE_HOME && export HOME
+# (Its own state too: what is kept running there is not on this machine.)
+[ -n "${BLIT_FAKE_HOME:-}" ] && BLIT_STATE_DIR=$BLIT_FAKE_HOME/.blit-state && export BLIT_STATE_DIR
 # The host's login shell is a real one, which reads the home's .profile:
 # the drive tests' own SHELL here keeps the PATH it is given (drive.py).
 case "${SHELL:-}" in */login-sh) SHELL=/bin/sh && export SHELL ;; esac

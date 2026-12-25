@@ -183,9 +183,37 @@ std::string ShellTalk::command(std::string_view shell) {
 
 std::string ShellTalk::done() const { return std::string(1, kMark) + token_ + " "; }
 
+namespace {
+std::string note_of(u64 n, int kind, u64 id) { return std::to_string(n) + " " + std::to_string(kind) + " " + std::to_string(id) + ";"; }
+std::string number_line(u64 n) { return std::string(ShellTalk::kAsk) + std::to_string(n) + "; } 2>/dev/null; "; }  // (what "set -x" would say of it, dropped)
+constexpr u64 kLater = 1'000'000;  // (more than one blit asks: numbers of its own for what is asked once it has gone)
+}  // namespace
+
 std::string ShellTalk::set_line(Asked a) {
     asked_[++last_] = a;
-    return std::string(kAsk) + std::to_string(last_) + "; } 2>/dev/null; ";  // (what "set -x" would say of it, dropped)
+    note_ += note_of(last_, a.kind, a.id);
+    return number_line(last_);
+}
+
+void ShellTalk::recall(std::string_view note) {
+    while (!note.empty()) {
+        const size_t semi = std::min(note.find(';'), note.size());
+        const std::string one(note.substr(0, semi));
+        note.remove_prefix(std::min(semi + 1, note.size()));
+        char* end = nullptr;
+        const u64 n = std::strtoull(one.c_str(), &end, 10);
+        const u64 kind = std::strtoull(end, &end, 10), id = std::strtoull(end, nullptr, 10);
+        if (!n || kind > Asked::kVars) continue;
+        asked_[n] = {static_cast<Asked::Kind>(kind), id};
+        last_ = std::max(last_, n);
+    }
+}
+void ShellTalk::recalled() { last_ += 2 * kLater; }
+
+std::string ShellTalk::later(u64 cell, std::string_view code, u64 after, std::string* note) const {
+    const u64 n = last_ + kLater + after;
+    *note = note_of(n, Asked::kCell, cell);
+    return number_line(n) + cell_line(code);
 }
 
 std::string ShellTalk::hello() {
@@ -200,13 +228,15 @@ std::string ShellTalk::hello() {
     out += "__blit_ps='" + mark + "'; __blit_end() { PS1=$__blit_ps; return $1; }; PS1=$__blit_ps; "
         "printf '\\n%s\\n%s\\n' \"${BASH_VERSION:+bash $BASH_VERSION}${ZSH_VERSION:+zsh $ZSH_VERSION}\" $$\n";
     asked_[++last_] = {Asked::kBefore};
+    note_ += note_of(last_, Asked::kBefore, 0);
     return out + std::string(kAsk) + std::to_string(last_) + "; }; ( [ -n \"$BASH_VERSION\" ] && set -o posix; set )\n";
 }
 
-std::string ShellTalk::run(u64 cell, std::string_view code) {
+std::string ShellTalk::cell_line(std::string_view code) const {
     // (Its input is empty: the shell's own is the cells to come.)
-    return set_line({Asked::kCell, cell}) + "{ eval " + sh_quote(code) + "\n} </dev/null 2>&1; { __blit_end $?; } 2>/dev/null\n";
+    return "{ eval " + sh_quote(code) + "\n} </dev/null 2>&1; { __blit_end $?; } 2>/dev/null\n";
 }
+std::string ShellTalk::run(u64 cell, std::string_view code) { return set_line({Asked::kCell, cell}) + cell_line(code); }
 
 std::string ShellTalk::variables(u64 id) { return set_line({Asked::kVars, id}) + "( [ -n \"$BASH_VERSION\" ] && set -o posix; set )\n"; }
 

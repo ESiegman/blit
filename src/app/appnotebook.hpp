@@ -9,11 +9,13 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "bufferaccess.hpp"
+#include "cellcost.hpp"
 #include "buildaccess.hpp"
 #include "docsaccess.hpp"
 #include "frame.hpp"
@@ -108,6 +110,23 @@ public:
     void value_shown(const KernelValues& from, const std::string& json_line);
     u64 variables_shown(const std::string& of, const std::string& json_line, u64 tab, std::function<void(const std::string&)> enter);
 
+    // What cells took, as a table, for any that runs them: in the tab `tab`
+    // where that is still open, else (asked) in a new one; its number.
+    u64 costs_shown(const Doc& d, const std::vector<CellCostRow>& rows, u64 tab, bool asked);
+    void costs();  // "Show each cell's time and memory"
+
+    // Kernels that go on without blit (kernelkeep.hpp): whether this window
+    // leaves any, and the files whose kernel is being looked for (their
+    // cells wait till it is known: appkeptkernels.cpp).
+    struct Keeping {
+        bool on = false;
+        std::set<u64> looking;
+    } keeping;
+    Kernel::Owner kernel_owner(const Doc& d, const std::string& kind, const std::string& lang, const std::string& jupyter) const;
+    void rejoin(Doc& d, const KernelKept& k);
+    void looked_for(Doc& d);
+    void leave(const Doc& d);
+
     u64 spent_ns = 0;  // (for the tests: the main thread's time taking in what kernels said)
 
 private:
@@ -121,6 +140,10 @@ private:
     bool runs(const Doc& d);
     void queue(Doc& d, const std::vector<size_t>& cells);
     bool start(Doc& d);
+    void script_tab(Doc& d);
+    u64 cell_before(Doc& d, const std::string& code, size_t at, bool busy);
+    void keep_up(Doc& d);
+    void costs_shown(Doc& d, bool asked);
     void next(Doc& d);
     std::vector<size_t> stale_cells(Doc& d, size_t after = ~size_t{0});
     void use_kernel(Doc& d, const std::string& jupyter, const std::string& kernel);
