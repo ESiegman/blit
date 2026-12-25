@@ -71,6 +71,15 @@ def allow(b, name, what):
     return b("command:Notes folders…;frame;text:%s;frame;key:Return;frame;finddump;text:%s;frame;key:Return;settle;noteswait;frame;toastdump" % (name, what))
 
 
+def test_a_folder_that_is_not_there(t):
+    # blit cannot start: it says why, to who drives it too.
+    try:
+        said = "started: %r" % window(t, t.path("nowhere")).started
+    except drive.Failed as e:
+        said = str(e)
+    t.check("why it did not start", said, "blit did not start: --notes: there is no folder " + t.path("nowhere"))
+
+
 def test_added(t):
     # Added by its two questions, allowed nothing; a folder that cannot be
     # is said; kept from one run to the next; taken out again.

@@ -3357,6 +3357,7 @@ private:
     int run_bench();
     int run_shot();
     bool drive_begin();  // (the tests: what blit prints taken from the start, appdrive.cpp)
+    int drive_failed(const std::string& why);  // (it could not start: said as the first answer, 1 returned)
     int run_drive();              // --drive: commands from stdin, answers on stdout (appdrive.cpp)
     std::string state_json();     // the state the driver's "state" answers: panes, tabs, busy
     u64 script_clock_ns_ = 0;     // the scripts' stopwatch (clock, lap, within): kept from one run to the next

@@ -135,7 +135,7 @@ class Blit:
         self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.errors, env=env, cwd=cwd, text=True, bufsize=1)
         ready = self._read()
         if not ready.get("ready"):
-            raise Failed("blit did not start: %r" % ready)
+            raise Failed("blit did not start: %s" % ready.get("error", ready))
         self.started = ready.get("log", [])  # what it printed as it started (init.lua's lines, warnings)
         self.transcript.append(({"started": True}, ready))
 
