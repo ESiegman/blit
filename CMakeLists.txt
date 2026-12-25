@@ -580,6 +580,10 @@ if(BLIT_DEV)
   add_executable(blit_cellpins_test tests/cellpins_test.cpp src/editor/cellpins.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_cellpins_test PRIVATE blit_core blit_microtex)
   add_test(NAME cellpins COMMAND blit_cellpins_test)
+  # A kernel that ends by itself: said before it is seen to have ended (tests/kernelend_test.cpp).
+  add_executable(blit_kernelend_test tests/kernelend_test.cpp src/editor/kernel.cpp src/editor/kerneldatapy.cpp src/editor/kerneldatar.cpp src/editor/kernelsql.cpp src/editor/sqltext.cpp src/editor/celltalk.cpp src/editor/childlink.cpp)
+  target_link_libraries(blit_kernelend_test PRIVATE blit_core)
+  add_test(NAME kernelend COMMAND blit_kernelend_test)
   # A shell that runs a note's cells: what is written to it and read back, with each shell there is here (tests/shellkernel_test.cpp).
   add_executable(blit_shellkernel_test tests/shellkernel_test.cpp src/editor/shellkernel.cpp src/editor/celltalk.cpp)
   target_link_libraries(blit_shellkernel_test PRIVATE blit_core)
@@ -1249,6 +1253,10 @@ if(BLIT_DEV)
   add_executable(blit_pyimportgraph_test tests/pyimportgraph_test.cpp src/editor/pyimportgraph.cpp)
   target_link_libraries(blit_pyimportgraph_test PRIVATE blit_core)
   add_test(NAME pyimportgraph COMMAND blit_pyimportgraph_test)
+  # A Python module renamed: the imports and uses of it elsewhere (tests/pyimports_test.cpp).
+  add_executable(blit_pyimports_test tests/pyimports_test.cpp src/editor/pyimports.cpp)
+  target_link_libraries(blit_pyimports_test PRIVATE blit_core)
+  add_test(NAME pyimports COMMAND blit_pyimports_test)
   # A regular expression tried with Python's re (tests/regextest_test.cpp).
   add_executable(blit_regextest_test tests/regextest_test.cpp src/editor/regextest.cpp)
   target_link_libraries(blit_regextest_test PRIVATE blit_core)

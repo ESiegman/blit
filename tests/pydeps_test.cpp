@@ -33,6 +33,10 @@ int main() {
           "numpy=2.1.0 requests=2.32.3 ");
     check("a module's distribution", distribution_of("sklearn.linear_model"), "scikit-learn");
     check("its own name", distribution_of("my_pkg.sub"), "my-pkg");
+    check("a package of a namespace", distribution_of("google.protobuf.message"), "protobuf");
+    check("another of it", distribution_of("google.cloud.storage"), "google-cloud-storage");
+    check("a namespace alone: not known", distribution_of("google.maps"), "");
+    check("a name imported from a module", distribution_of("requests.get"), "requests");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("pydeps: all passed\n");
     return failed ? 1 : 0;

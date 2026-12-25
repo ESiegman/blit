@@ -607,6 +607,15 @@ def test_console_variables(t):
     dumped = [l for l in out if l.startswith("Variables: Python console")]
     t.check("its names: what each is, its length, its value", dumped[-1] if dumped else out[-4:], "Variables: Python console (2) 2 rows 4 cols ',' | cursor 1,1 | cols nameT typeT shape# valueT | rows 1:n,int,,3 2:rows,list,2,[[1, 2], [3, 4]]")
     t.check("its tab", any("Variables: Python console (2)" in l for l in out), True)
+    # The console's own names are left as they are (blit's line imports csv, os
+    # and types for itself); one whose shape is no tuple, or cannot be looked
+    # at, is listed with the others.
+    t.write("c/odd.py", "class A:\n    shape = 5\n    __repr__ = lambda s: 'A'\nclass B:\n    shape = property(lambda s: 1 / 0)\n    __repr__ = lambda s: 'B'\n    __len__ = lambda s: 7\na, b, csv = A(), B(), 'mine'\n")
+    odd = "workdir:%s;command:Open the Python console;termwait:>>>;text:from odd import *;key:Return;termlast:>>>;" % C
+    show = "command:Show the Python console's variables;cppwait;tablewait;frame;tabledump;"
+    out = t.once(odd + show + "command:Close the tab;" + show, C + "/a.py", size="1400x800")
+    dumped = [l.split(" | rows ")[1] for l in out if l.startswith("Variables: Python console")]
+    t.check("no shape, a shape that fails, and a name blit's own line imports: each listed, twice the same", dumped, ["1:a,odd.A,,A 2:b,odd.B,7,B 3:csv,str,,'mine'"] * 2)
     out = t.once(start + "command:Show the Python console's variables;cppwait;tablewait;frame;key:Down;key:Return;cppwait;tablewait;frame;tabledump;tabsdump", C + "/a.py", size="1400x800")
     dumped = [re.sub(r"blit-console-value-[0-9]+-[0-9]+", "blit-console-value", l) for l in out if l.startswith("blit-console-value")]
     t.check("Enter on rows: its value as a table", dumped[-1] if dumped else out[-4:], "blit-console-value.csv 2 rows 3 cols ',' | cursor 1,1 | cols column 1# 0# 1# | rows 1:0,1,2 2:1,3,4")
@@ -932,6 +941,12 @@ def test_packages_and_dependencies(t):
           "3 packages installed for pk · uv.lock: 1 differ |  | package      installed     locked | extra_thing  0.1           - | numpy        1.26.4        2.0.0   differs | Requests     2.31.0        2.31.0 |  | Locked, not installed: rich 13.7.0")
     run(t, "workdir:%s;frame;pywait;vim:2G;command:Add the import's package to the project;buildwait" % t.path("pk"), a, env=env)
     t.check("uv add, its distribution's name", open(t.path("uv.log")).read(), "uv add opencv-python\n")
+    # A namespace's package, by what is imported from it; one that is not known is not guessed at.
+    a = t.write("pk/b.py", "from google.protobuf import message\nfrom google import (protobuf)\nfrom google import maps\n")
+    os.remove(t.path("uv.log"))
+    out = run(t, "workdir:%s;frame;pywait;vim:1G;command:Add the import's package to the project;buildwait;vim:2G;command:Add the import's package to the project;buildwait;vim:3G;command:Add the import's package to the project;buildwait" % t.path("pk"), a, env=env)
+    t.check("a namespace's package", open(t.path("uv.log")).read(), "uv add protobuf\nuv add protobuf\n")
+    t.check("not known: said", "Several packages share the name google: blit does not know which one has google.maps" in str(out), True)
 
 
 def test_a_wheel_built_and_shown(t):

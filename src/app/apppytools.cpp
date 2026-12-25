@@ -175,15 +175,22 @@ void PyToolsFeature::py_add_dependency(const std::string& module_given) {
         const size_t end = v.find_first_of(" ,;\t");
         module = std::string(v.substr(0, end));
         if (module.starts_with('.')) module.clear();  // (the project's own)
+        // (from google.cloud import storage: the package may be what is imported from the namespace.)
+        if (const size_t imp = v.find(" import "); !module.empty() && l.starts_with("from ") && imp != std::string_view::npos) {
+            v.remove_prefix(std::min(v.find_first_not_of(" (", imp + 8), v.size()));
+            const std::string_view name = v.substr(0, v.find_first_of(" ,;)#\t\r"));
+            if (!name.empty() && name != "*") module += "." + std::string(name);
+        }
     }
     if (module.empty()) return status_.notify("No import on this line (import x, from x import y)");
+    const std::string dist = distribution_of(module), w = sh_word(dist);
+    if (dist.empty()) return status_.notify("Several packages share the name " + module.substr(0, module.find('.')) + ": blit does not know which one has " + module, 1);
     const std::string dir = python_dir(workspace_.open_folder(), workspace_.default_workdir(), ed.path);
     const std::optional<PyFound> py = python_.python_known(dir);
     if (!py) {
         python_.python_when(dir, [this, module] { py_add_dependency(module); });
         return status_.notify("Looking for the project's Python\xE2\x80\xA6");
     }
-    const std::string dist = distribution_of(module), w = sh_word(dist);
     const std::string cmd = "if [ -e uv.lock ] || grep -q '^\\[tool\\.uv' pyproject.toml 2>/dev/null; then uv add " + w +
                             "; elif [ -e poetry.lock ] || grep -q '^\\[tool\\.poetry' pyproject.toml 2>/dev/null; then poetry add " + w +
                             "; elif [ -e pixi.toml ] || grep -q '^\\[tool\\.pixi' pyproject.toml 2>/dev/null; then pixi add --pypi " + w + "; else " + py->command +

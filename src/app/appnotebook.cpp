@@ -59,6 +59,7 @@
 #include "strutil.hpp"
 #include "table.hpp"
 #include "textbox.hpp"
+#include "utf8.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
 #include "webplots.hpp"
@@ -291,29 +292,45 @@ void drop_waiting(Doc& d) {
 
 }  // namespace
 
+// A notebook read again: each of its cells given the key of the one it was,
+// by the cells as the file last had them (`original`; those of the model may
+// be as they were run, not as they were saved), so that what was run, what
+// is running and what waits stay those cells'.
+static void keep_keys(const NotebookTab& nb, std::vector<NotebookCell>* cells) {
+    std::vector<NotebookCell> was;
+    std::string script;
+    if (!notebook_read(nb.original, &was, &script)) was = *nb.cells;
+    const std::vector<NotebookCell> keyed = aligned(was, *nb.cells);
+    const std::vector<CellMatch> match = notebook_match(*cells, was);
+    for (size_t i = 0; i < cells->size(); ++i) {
+        if (match[i].at < 0) continue;
+        NotebookCell& c = (*cells)[i];
+        c.key = keyed[static_cast<size_t>(match[i].at)].key;
+        c.busy = c.key && (c.key == nb.running.key || std::ranges::any_of(nb.waiting, [&](const NotebookTab::Run& w) { return w.key == c.key; }));
+    }
+}
+
 // A notebook's text (as read from its file) put in its tab as the script
 // of its cells. False: it is not a notebook (it stays as it is).
 bool NotebookFeature::load(Doc& d) {
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
-    auto nb = std::make_shared<NotebookTab>();
     std::string script;
     std::vector<NotebookCell> cells;
     if (!notebook_read(text, &cells, &script)) return false;
+    // (Read again: the same tab, so that all that is its kernel's goes on as
+    // it was. Only what is the file's is put in place here.)
+    const std::shared_ptr<NotebookTab> nb = d.nb ? d.nb : std::make_shared<NotebookTab>();
+    if (d.nb) keep_keys(*nb, &cells);
     nb->cells = std::make_shared<const std::vector<NotebookCell>>(std::move(cells));
+    nb->gen = ++models;
     nb->original = text;
     nb->lang = notebook_language(text);
     nb->widgets = std::make_shared<const std::map<std::string, std::string>>(notebook_widgets(text));
-    if (d.nb) {  // (read again: its kernel goes on, what it is running with it)
-        NotebookTab& was = *d.nb;
-        nb->kernel = std::move(was.kernel);
-        nb->ipython = was.ipython, nb->version = std::move(was.version), nb->python = std::move(was.python);
-        nb->waiting = std::move(was.waiting), nb->running = std::move(was.running);
-        nb->past = was.past, nb->past_cells = std::move(was.past_cells), nb->costs = std::move(was.costs), nb->costs_doc = was.costs_doc;
-        nb->started = was.started, nb->count = was.count, nb->outs = std::move(was.outs), nb->clear_next = was.clear_next, nb->keys = was.keys;
-    }
+    nb->complete = {};  // (asked of the text before)
     d.ed.open_bytes(d.ed.path, script);
     d.ed.mark_saved();
-    d.nb = std::move(nb);
+    d.nb = nb;
+    if (nb->running.key && nb->started) put_running(d, true, true);  // (what the running cell has given: in its cell again)
     return true;
 }
 
@@ -577,6 +594,15 @@ bool NotebookFeature::runs(const Doc& d) {
     return false;
 }
 
+// Whether a file's cells are for the Python console (said, if not: an R or
+// a Julia file has "# %%" cells too). A text with no name and no language may be.
+bool NotebookFeature::console_takes(const Doc& d) {
+    const std::string lang = docs_.doc_language(d);
+    if (lang == "python" || (lang.empty() && d.ed.path.empty())) return true;
+    status_.notify("The Python console runs Python cells only: this file is not Python", 1);
+    return false;
+}
+
 bool NotebookFeature::script(const Doc& d) { return d.nb && d.nb->script; }
 
 // The cell the cursor is in to the Python console (a Markdown cell's
@@ -597,6 +623,7 @@ bool NotebookFeature::run_cell() {
         if (!runs(d)) return true;
         if (!d.nb) matlab_begin(d);  // (a MATLAB script's sections: run in MATLAB)
         if (d.nb) queue(d, {k});  // (a notebook's: in its kernel)
+        else if (!console_takes(d)) return true;
         else python_.python_send(ed.buf.text(ed.buf.line_start(c.first), ed.line_end(c.end - 1) - ed.buf.line_start(c.first)));
     }
     if (k + 1 < cells.size()) {
@@ -682,7 +709,7 @@ bool NotebookFeature::cell(CellOp op) {
     };
     const auto run = [&](std::vector<size_t> which) {
         if (d.nb) return queue(d, which);
-        if (!runs(d)) return;
+        if (!runs(d) || !console_takes(d)) return;
         for (const size_t i : which)  // (another script's: in the Python console)
             if (cells[i].code && cells[i].end > cells[i].first && kind_of(i) == "code") python_.python_send(ed.buf.text(start(cells[i].first), ed.line_end(cells[i].end - 1) - start(cells[i].first)));
     };
@@ -956,7 +983,8 @@ void NotebookFeature::complete_ask(u64 anchor) {
         NotebookTab& nb = *d.nb;
         nb.complete = {++nb.keys, from, anchor, cur};
         ++nb.values_due;  // (an answer to come: nbwait waits for it)
-        nb.kernel->complete(nb.complete.id, ed.buf.text(from, std::max(to, cur) - from), static_cast<u32>(cur - from));
+        const std::string code = ed.buf.text(from, std::max(to, cur) - from);
+        nb.kernel->complete(nb.complete.id, code, static_cast<u32>(utf8_count(std::string_view(code).substr(0, cur - from))));  // (a kernel counts characters)
         return;
     }
 }
@@ -971,10 +999,11 @@ void NotebookFeature::complete_answer(Doc& d, const std::string& text) {
     const u64 cur = ed.cursor();
     if (cur < nb.complete.anchor || ed.buf.line_of(cur) != ed.buf.line_of(nb.complete.cursor)) return;
     const std::string typed = ed.buf.text(nb.complete.anchor, std::min(cur, nb.complete.cursor) - nb.complete.anchor);
+    const std::string above = ed.buf.text(nb.complete.from, cur - nb.complete.from);  // (its cell, to the cursor)
     std::vector<CompletionItem> items;
     for (const json::Value it : v["items"]) {
         CompletionItem c;
-        const u64 start = nb.complete.from + static_cast<u64>(std::max<i64>(0, it.at(0).integer()));
+        const u64 start = nb.complete.from + utf8_bytes(above, static_cast<size_t>(std::max<i64>(0, it.at(0).integer())));
         c.label = c.insert = std::string(it.at(1).str());
         if (c.label.empty()) continue;
         const std::string_view type = it.at(2).str();
@@ -1589,6 +1618,7 @@ void NotebookFeature::sync() {
         NotebookTab& nb = *d.nb;
         const std::vector<Kernel::Event> events = nb.kernel->poll();
         if (events.empty()) continue;
+        bool gone = false;     // (it has ended, and that is among these)
         bool touched = false;  // (the running cell's outputs, to put in the model)
         size_t before = 0;     // (how many cells it ran that the file has nothing of)
         std::vector<NotebookTab::Run> older;  // (those that waited there)
@@ -1697,6 +1727,7 @@ void NotebookFeature::sync() {
                     }
                     break;
                 case Kernel::Event::kEnded: {
+                    gone = true;
                     nb.values_due = 0;  // (what was asked of it will not come)
                     nb.past = false;
                     for (auto& [id, done] : std::exchange(nb.parts, {})) done({}, "the kernel has stopped");
@@ -1731,7 +1762,7 @@ void NotebookFeature::sync() {
         }
         if (touched) nb.put_due = true;
         if (nb.put_due && now_ns() >= nb.put_ns + kPutNs) put_running(d, true, true);
-        if (nb.kernel->ended()) nb.kernel.reset();  // (started again when a cell next runs)
+        if (gone) nb.kernel.reset();  // (started again when a cell next runs; one that ends just now is heard of next time)
         status_.redraw();
         next(d);
     }

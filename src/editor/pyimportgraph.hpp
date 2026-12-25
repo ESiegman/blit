@@ -25,6 +25,7 @@ struct PyImport {
 struct PyContract {
     std::string name, type;  // "layers", "forbidden"
     std::vector<std::string> layers;              // highest first
+    std::vector<std::string> containers;          // (layers: the packages the layers are in, each with its own; none: the layers' names are whole)
     std::vector<std::string> sources, forbidden;  // (forbidden)
 };
 // The contracts in an import-linter configuration (INI: .importlinter,
