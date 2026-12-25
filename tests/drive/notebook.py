@@ -1096,6 +1096,10 @@ def test_command_mode(t):
     t.check("j j, d d: the third cell deleted; k, m: the one above made Markdown; z z: both undone", [re.sub(r"\*", "", l) for l in out[-2:]], [
         "markdown:# Orbits | markdown:print('hello') | code:plot()" + rest,
         "markdown:# Orbits | code:print('hello') | code:df | code:plot()" + rest])
+    whole = "markdown:# Orbits | code:print('hello') | code:df | code:plot()" + rest
+    cells = lambda keys: re.sub(r"\*", "", once(t, "open:%s;mdwait;key:Escape;%s;key:Return;celldump" % (n, keys))[-1])
+    t.check("d held down: nothing deleted", cells("key:j;key:d;keyrepeat:d;keyrepeat:d"), whole)
+    t.check("d, another key, d: nothing deleted", cells("key:j;key:d;key:j;key:d"), whole)
 
 
 STALE = "# %%\nx = 1\ny = 10\n\n# %%\nz = x * 2\nz\n\n# %%\nw = y + 1\nw\n\n# %%\nx = 5\n"

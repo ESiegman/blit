@@ -1522,12 +1522,14 @@ bool MarkdownFeature::slide(Doc& view, int by) {
 bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
     Doc* const front = docs_.front_doc();
     if (!front) return false;
+    static u64 d_at = 0;  // (when d was last pressed: d d deletes)
+    if (k.key == SDLK_D && k.repeat && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) && front->md && front->md->notebook) return panels_.key_taken(), true;  // (d held down is one d)
+    const u64 d_before = std::exchange(d_at, 0);  // (any other key between them: not d d)
     if (front->md && front->md->notebook && !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_ALT))) {
         MdView& v = *front->md;
         Pane* p = nullptr;
         size_t at = 0;
         Doc* src = layout_.tab_find(v.source, &p, &at) ? docs_.find_doc(v.source) : nullptr;
-        static u64 d_at = 0;  // (when d was last pressed: d d deletes)
         const bool shift = k.mod & SDL_KMOD_SHIFT, ctrl = k.mod & SDL_KMOD_CTRL;
         const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
         // (Done on the script, in its split, the keyboard staying here.)
@@ -1572,10 +1574,8 @@ bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
                 case SDLK_Z: return !shift && on_script([&] { src->ed.undo(); });
                 case SDLK_D:
                     if (shift) return false;
-                    if (const u64 was = std::exchange(d_at, now); was && now - was < 1000) {
-                        d_at = 0;
-                        return on_script([&] { notebooks_.nb_cell(CellOp::kDelete); });
-                    }
+                    if (d_before && now - d_before < 1000) return on_script([&] { notebooks_.nb_cell(CellOp::kDelete); });
+                    d_at = now;
                     panels_.key_taken();
                     return true;
                 default: break;

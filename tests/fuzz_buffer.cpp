@@ -379,6 +379,20 @@ void snippets_test() {
         return false;
     });
     check(vars.text == "// a.cpp by nobody  .", "snippet: variables, a default where one has no value");
+    // A stop in a default that is not used, or in a choice, goes with it.
+    const SnippetVars chosen = [](std::string_view name, std::string* v) { return name == "SEL" ? *v = "ab", true : false; };
+    Snippet dropped = parse_snippet("(${SEL:${1:a long name}}) ${2:x}", chosen);
+    check(dropped.text == "(ab) x" && dropped.stops.size() == 2 && dropped.stops[0].index == 2 && spans(dropped, 0) == "5-6", "snippet: a stop in a default that is not used");
+    indent_snippet(dropped, "  ", "  ");
+    check(spans(dropped, 0) == "5-6", "snippet: and indented");
+    const Snippet used = parse_snippet("(${NOT:${1:name}})", chosen);
+    check(used.text == "(name)" && spans(used, 0) == "1-5", "snippet: a stop in a default that is used");
+    const Snippet in_choice = parse_snippet("${1|a,b${2:long}|} $2", chosen);
+    check(in_choice.text == "a " && in_choice.stops.size() == 3 && spans(in_choice, 1) == "2-2", "snippet: a stop in a choice has no place");
+    Snippet past;
+    past.text = "a\tb", past.stops = {{1, {{2, 40}, {50, 60}}, {}}};
+    indent_snippet(past, "", "    ");
+    check(spans(past, 0) == "5-6,6-6", "snippet: places past the text brought back into it");
     Snippet body = parse_snippet("if (${1:x}) {\n\t$0\n}");
     indent_snippet(body, "    ", "  ");
     check(body.text == "if (x) {\n      \n    }" && spans(body, 0) == "4-5" && spans(body, 1) == "15-15", "snippet: indented as the line is, a tab one level");
@@ -6779,6 +6793,11 @@ void vim_test() {
         // Insert mode's keys.
         {"|ab", "i<C-t>x<Esc>", "    |xab"},
         {"    a|b", "i<C-d>x<Esc>", "a|xb"},
+        // (The cursor before, or in, what goes: to the line's start, not the line before.)
+        {"one\n|\tab", "i<C-d>x<Esc>", "one\n|xab"},
+        {"|\tab\ntwo", "i<C-d>x<Esc>", "|xab\ntwo"},
+        {"one\n|    ab", "i<C-d>x<Esc>", "one\n|xab"},
+        {"one\n  |  ab", "i<C-d>x<Esc>", "one\n|xab"},
         {"|", "ifoo<Esc>o<C-a><Esc>", "foo\nfo|o"},
         {"|", "i<C-v><Tab>x<Esc>", "\t|x"},
         // (<C-v> and a number: decimal, o octal, x hex, u and U Unicode; a key that is no digit ends it and is typed.)
@@ -6843,6 +6862,15 @@ void vim_test() {
         {"<a><b>x|y</b></a>", "dat", "<a>|</a>"},
         {"<a><b>x|y</b></a>", "d2it", "<a>|</a>"},
         {"<p>a<br/>b|c</p>", "cit!<Esc>", "<p>|!</p>"},
+        // (A > in a quoted value or in JSX's braces ends no tag.)
+        {"<Button onClick={() => go()}>H|i</Button>", "dit", "<Button onClick={() => go()}>|</Button>"},
+        {"<Button onClick={() => go()}>H|i</Button>", "cit!<Esc>", "<Button onClick={() => go()}>|!</Button>"},
+        {"<a title=\"x > y\" b='>'>H|i</a>", "dit", "<a title=\"x > y\" b='>'>|</a>"},
+        {"<A f={() => { s = \"}>\"; t = `}`; /* } */ }}>H|i</A>", "dit", "<A f={() => { s = \"}>\"; t = `}`; /* } */ }}>|</A>"},
+        {"<A f={() => <b>Don't |x</b>}>Hi</A>", "dit", "<A f={() => <b>|</b>}>Hi</A>"},
+        {"<A f={() => <b>Don't x</b>}>H|i</A>", "dit", "<A f={() => <b>Don't x</b>}>|</A>"},
+        {"<p><A f={x => 1} />a|b</p>", "dit", "<p>|</p>"},
+        {"for (i = 0; i<n; ++i) { <p>a|b</p> }", "dit", "for (i = 0; i<n; ++i) { <p>|</p> }"},
         {"<div class=\"x\">a|b</div>", "yitP", "<div class=\"x\">a|bab</div>"},
         {"<a><b>x|y</b></a>", "vitatd", "<a>|</a>"},
         {"f(a, (b|, c))", "[(", "f(a, |(b, c))"},
@@ -8330,7 +8358,7 @@ void vim_test() {
     }
     // af if ac ic and ]m [m ]M [M: by the definitions the syntax tree has.
     {
-        auto run = [](const char* text, u64 at, const char* keys, std::vector<Vim::Scope> scopes) {
+        auto run = [](const char* text, u64 at, const char* keys, std::vector<Vim::Scope> scopes, const char* lang = "") {
             Editor ed;
             ed.insert(text);
             ed.move_to(at, false);
@@ -8338,6 +8366,7 @@ void vim_test() {
             vim.resume(ed);
             ed.watch = &vim;
             vim.scopes = [scopes](std::vector<Vim::Scope>* out) { *out = scopes; };
+            vim.code = &code_style(lang);
             vim.keys(ed, keys);
             return std::pair{ed.buf.text(0, ed.buf.size()), ed.cursor()};
         };
@@ -8367,6 +8396,15 @@ void vim_test() {
         const char* lua = "function f(x)\n  a()\nend\n";
         const std::vector<Vim::Scope> ls{{0, std::string_view(lua).find("end") + 3, 9, 12}};
         check(run(lua, 16, "dif", ls).first == "function f(x)\nend\n", "dif: Lua's body, its end left");
+        // Rust's lifetimes are no strings; a brace in a string, a character or a comment closes nothing.
+        const std::string rs = "fn f(x: &'a str) -> &'a str {\n    let c = '}';\n    // it's }\n    g(\"}\", x)\n}\nfn h() {}\n";
+        const std::vector<Vim::Scope> rust{{0, rs.find("\nfn h"), 3, 6}};
+        check(run(rs.c_str(), rs.find("let"), "dif", rust, "rust").first == "fn f(x: &'a str) -> &'a str {\n}\nfn h() {}\n", "dif: Rust's body, lifetimes in its header");
+        check(run(rs.c_str(), rs.find("x:"), "dia", rust, "rust").first == "fn f() -> &'a str {" + rs.substr(rs.find('{') + 1), "dia: an argument with a lifetime, alone");
+        const std::string two = "fn f(x: &'a str, y: &'b str) {}\n";
+        check(run(two.c_str(), two.find("x:"), "daa", {}, "rust").first == "fn f(y: &'b str) {}\n", "daa: the first of two with lifetimes");
+        const std::string js = "function f() {\n  return <p>Don't {x}</p>;\n}\n";
+        check(run(js.c_str(), js.find("return"), "dif", {{0, js.size() - 1, 9, 12}}, "javascript").first == "function f() {\n}\n", "dif: an apostrophe in JSX's text");
     }
     // =: lines as far in as the language's rules put them.
     {
@@ -9667,9 +9705,14 @@ void editor_parts_test() {
     check(number_at("a = 8'hFF", 6, &n) && n.verilog && n.value == 255 && number_next_base(n) == "8'd255", "number: Verilog's");
     check(number_at("1'000'000u", 0, &n) && n.value == 1000000 && n.suffix == "u", "number: separators and a suffix");
     check(!number_views(n).empty(), "number: the hover's lines");
+    check(number_at("128'hFFFF_FFFF_FFFF_FFFF_FFFF", 8, &n) && n.too_large && number_next_base(n).empty(), "number: more than 64 bits, not rewritten");
+    check(number_at("18446744073709551616", 0, &n) && n.too_large, "number: 2^64 is one too many");
+    check(number_at("18446744073709551615", 0, &n) && !n.too_large && number_next_base(n) == "0b" + std::string(64, '1'), "number: and one less is not");
+    check(number_at("123456789012345678901234.5", 0, &n) && n.is_float && !n.too_large, "number: a large floating-point one is none of those");
     CalcValue v;
     std::string why;
     check(calc_eval("(1 << 12) + 0x10 * 2", &v, &why) && !v.is_float && v.i == 4128, "calc: integers in any base");
+    check(!calc_eval("1 + 0x1FFFFFFFFFFFFFFFF", &v, &why) && why.contains("64 bits"), "calc: a number of more than 64 bits, said");
     check(calc_eval("7 / 2.0", &v, &why) && v.is_float && v.f == 3.5, "calc: floating point once a number has a point");
     check(calc_eval("2 ** 10 % 1000", &v, &why) && v.i == 24, "calc: powers bind tighter");
     check(calc_eval("~0 & 0xff", &v, &why) && v.i == 255, "calc: bits");

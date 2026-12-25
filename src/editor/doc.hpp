@@ -80,6 +80,8 @@ struct Doc {
     // What its .editorconfig files say of it (editorconfig.hpp), read once it is shown; null: none, or not read yet.
     std::shared_ptr<const struct EditorConfig> ec;
     bool ec_read = false;
+    bool ec_indent = false;  // indent_chosen is .editorconfig's doing, not the user's
+    u32 indent_width = 0;    // .editorconfig's width of a level where it does not say tabs or spaces (0: none)
     std::string lang;            // its language as chosen from the status bar ("-": plain text); empty: by its name
     // A big file's widest line is found on a thread of its own, which
     // leaves the answer here. Declared last: the thread is stopped and

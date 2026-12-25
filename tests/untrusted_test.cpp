@@ -32,6 +32,16 @@ int main() {
         check("html: a page nested 200,000 deep read (its title)", d.title == "Deep");
         const HtmlDoc ok = html_read("<html><head><title>T</title></head><body><main><h1>Head</h1><p>Some <b>bold</b> text.</p><ul><li>one</li></ul></main></body></html>", "https://e.invalid/");
         check("html: a page that reads, as before", ok.title == "T" && ok.markdown.find("# Head") != std::string::npos && ok.markdown.find("Some **bold** text.") != std::string::npos && ok.markdown.find("- one") != std::string::npos);
+        const auto body = [](const std::string& html) {
+            std::string md = html_read("<html><body>" + html + "</body></html>", "https://e.invalid/").markdown;
+            while (!md.empty() && std::isspace(static_cast<unsigned char>(md.back()))) md.pop_back();
+            return md;
+        };
+        check("html: a < of the text is no tag", body("<p>A std::vector&lt;int&gt; of &lt;stdio.h&gt;</p>") == "A std::vector\\<int> of \\<stdio.h>");
+        check("html: a list's paragraphs, escaped once", body("<ul><li><p><b>Bold</b> and <code>a_b</code> and a_b</p></li><li>x<p>y</p></li></ul>") == "- **Bold** and `a_b` and a\\_b\n- x y");
+        check("html: a table of one row, escaped once", body("<table><tr><td><code>a_b|c</code></td><td></td><td><b>d</b></td></tr></table>") == "`a_b|c` **d**");
+        check("html: a link that goes nowhere, and a heading in a list", body("<ul><li><h3><code>a_b</code></h3>t <a><b>c</b></a></li></ul>") == "- `a_b` t **c**");
+        check("html: a | in a table's cell still escaped", body("<table><tr><th>a|b</th><th>c</th></tr><tr><td>1</td><td>2</td></tr></table>").starts_with("| a\\|b | c |"));
     }
     // XML: 200,000 elements one in another, parsed and let go of; no
     // deeper than the reader goes.

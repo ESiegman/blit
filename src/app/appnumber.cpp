@@ -126,6 +126,7 @@ void NumberFeature::cycle() {
         if (text[at] >= '0' && text[at] <= '9' && (at == 0 || !std::isalnum(static_cast<u8>(text[at - 1])))) found = number_at(text, at, &n, c);
     if (!found) return status_.notify("No number at the cursor");
     if (n.is_float) return status_.notify("A floating-point number is written in decimal only");
+    if (n.too_large) return status_.notify("This number is larger than 64 bits: left as it is", 1);
     const std::string next = number_next_base(n, c);
     ed.replace(ls + n.start, ls + n.end, next);
     ed.move_to(ls + n.start, false);
