@@ -74,6 +74,12 @@ std::string value_in(const std::string& v, u8 fmt);
 // no pointer (a number, a struct's "{...}") or is NULL.
 u64 pointer_value(std::string_view v);
 
+// The address of the memory an expression names, from what evaluating it
+// said and the memory reference given with it: what a pointer points at,
+// not the slot it is kept in (which is what lldb-dap's reference names);
+// where an array or a function is; a number that is an address. 0: none.
+u64 memory_named(std::string_view result, std::string_view reference);
+
 // What gdb says as it puts a breakpoint somewhere ("Breakpoint 2 at
 // 0x5555...: file count.c, line 7.", "Breakpoint 1 (-source ...) pending.").
 bool gdb_breakpoint_said(std::string_view s);

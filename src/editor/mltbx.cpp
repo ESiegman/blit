@@ -144,14 +144,14 @@ bool codegen_copied(std::string_view name) {
     return !name.starts_with("_coder_") && name.find("_mex") == std::string_view::npos && name != "main.c" && name != "main.h";
 }
 
-std::string codegen_cmake_block(std::string_view folder) {
-    const std::string f(folder);
+std::string codegen_cmake_block(std::string_view folder, std::string_view target) {
+    const std::string f(folder), t(target);
     std::string v = f;
     for (char& c : v) c = std::isalnum(static_cast<unsigned char>(c)) ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : '_';
     return "\n# MATLAB Coder's C, copied by blit from the MATLAB project (" + f + "/)\n"
            "file(GLOB " + v + "_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/" + f + "/*.c)\n"
-           "target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${" + v + "_SOURCES})\n"
-           "target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/" + f + ")\n";
+           "target_sources(" + t + " PRIVATE ${" + v + "_SOURCES})\n"
+           "target_include_directories(" + t + " PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/" + f + ")\n";
 }
 
 namespace {

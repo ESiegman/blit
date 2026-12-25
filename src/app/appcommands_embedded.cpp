@@ -146,6 +146,7 @@ BLIT_COMMANDS(Embedded, 2500) {
     cmds.own("Stop plotting the tab's numbers", {}, [this] { serial_mon().plot_stop(); }).needs |= kNeedStream;
     cmds.own("Save the plot's numbers as CSV\xE2\x80\xA6", {}, [this] { serial_mon().plot_save(); }).needs |= kNeedStream;
     cmds.own("Send a file to the serial port\xE2\x80\xA6", {}, [this] { serial_mon().send_pick(); }).needs |= kNeedSerial;
+    cmds.own("Stop sending the file to the serial port", {}, [this] { serial_mon().send_stop(); }).needs |= kNeedSerial;
     cmds.own("Turn the port's DTR on or off", {}, [this] { serial_mon().line(true); }).needs |= kNeedSerial;
     cmds.own("Turn the port's RTS on or off", {}, [this] { serial_mon().line(false); }).needs |= kNeedSerial;
     cmds.own("Reset the board through DTR/RTS (ESP32)", {}, [this] { serial_mon().reset(true); }).needs |= kNeedSerial;

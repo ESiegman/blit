@@ -1535,6 +1535,14 @@ class Matlab:
             prods = [{"name": "MATLAB", "version": "26.2", "certain": True}] + ([{"name": "Signal Processing Toolbox", "version": "", "certain": True}] if "butter(" in text else [])
             return {"products": prods, "installed": [{"name": "MATLAB", "version": "26.2"}] + [{"name": h.strip("!"), "version": "26.2"} for h in has],
                     "licensed": [{"name": n, "there": int(n == "MATLAB" or n in has)} for n in pairs], "inuse": ["matlab"], "error": ""}
+        if what == "codegen":  # (its C as MATLAB Coder lays it out: the function's, and an example's)
+            src, _, kind, out = args
+            fn = os.path.basename(src)[:-2]
+            os.makedirs(os.path.join(out, "examples"), exist_ok=True)
+            for name, text in (("%s.c" % fn, "double %s(double x) { return x; }\n" % fn), ("%s.h" % fn, "double %s(double x);\n" % fn), ("%s_mex.c" % fn, ""), ("examples/main.c", "int main(void) { return 0; }\n")):
+                with open(os.path.join(out, name), "w") as f:
+                    f.write(text)
+            return {"error": "", "messages": [], "files": ["%s.c" % fn, "%s.h" % fn], "report": ""}
         if what == "package":
             folder, name, version, ident, out, prj = args
             files = []

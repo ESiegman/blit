@@ -887,6 +887,10 @@ def test_a_program_that_reads_its_input(t):
     got = sub(r"\[done in [0-9.]+ (?:µs|ms|s)\]", "[done]", got)
     got = sub(r" @[0-9]*,[0-9]* [0-9]*x[0-9]*", "", got)
     check(t, "a program that reads its input: a terminal tab of its own, what is typed there its", got, "stopped (breakpoint); stack: main@8; vars: name=blit ;; idle; output: [exited with code 0] ;; name? blit|hello, blit|[done] ended 0")
+    # Ended while the terminals are hidden: that tab is done too, not left with its shell running.
+    hide = "command:Show or hide the terminal;frame;"
+    got = run(t, "frame;debug:program=%s;break:8;key:F5;debugwait:answers;command:Go to the split below;termwait:name?;" % t.path("here/asks") + hide + "key:shift+F5;debugwait:idle;" + hide + "command:Go to the split below;termend;termdump", t.path("here/asks.c"))
+    t.check("ended with the terminals hidden: its tab done as well", " ended 0" in got, True)
 
 
 def read(path):

@@ -119,6 +119,7 @@ public:
     void context_close(std::string_view where = {});  // (only if it is that one's: "" any)
     bool context_is(std::string_view where) const;
     bool context_key(const SDL_KeyboardEvent& k);
+    int context_row(int wy) const;
     bool context_mouse_down(const SDL_MouseButtonEvent& b);
     bool context_mouse_motion(const SDL_MouseMotionEvent& m);
     void context_layout(int w, int h, FrameDesc& fd);

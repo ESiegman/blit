@@ -1369,8 +1369,10 @@ std::string config_set(Config& c, const ConfigSetting& s) {
     Parser p{c, s.from.empty() ? std::string("init.lua") : s.from, {}, {}};
     p.set(s.key, s.value);
     p.finish();
-    if (!c.themes.contains(c.theme_dark)) c.warnings += "unknown theme " + c.theme_dark + "\n";
-    else if (!c.themes.contains(c.theme_light)) c.warnings += "unknown theme " + c.theme_light + "\n";
+    // (Only what this setting names: a wrong one elsewhere is not its fault.)
+    const bool both = s.key == "theme";
+    if ((both || s.key == "theme.dark") && !c.themes.contains(c.theme_dark)) c.warnings += "unknown theme " + c.theme_dark + "\n";
+    else if ((both || s.key == "theme.light") && !c.themes.contains(c.theme_light)) c.warnings += "unknown theme " + c.theme_light + "\n";
     std::string said = c.warnings.substr(had);
     c.warnings.resize(had);
     return said;

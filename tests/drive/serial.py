@@ -195,6 +195,19 @@ def test_what_comes_and_goes(t):
         t.write("proj/image.bin", b"firmware\r\n\x01\x02")
         run(t, dev, o + ";command:Send a file to the serial port…;text:image.bin;key:Return")
         t.check("Send a file: its bytes, raw", dev.heard("f i r m w a r e \\r \\n 001 002"), "f i r m w a r e \\r \\n 001 002")
+        # A port slower than the file: what is typed goes before the rest of
+        # it, whole and in place, and the rest can be given up.
+        size = 300000
+        t.write("proj/big.bin", b"F" * size)
+        send = o + ";command:Send a file to the serial port…;text:big.bin;key:Return;"
+        sent = lambda: open(dev.heard_at, "rb").read() if os.path.exists(dev.heard_at) else b""
+        run(t, dev, send.replace(o + ";", o + ";fake:deaf;") + "text:X;fake:hear", lambda: drive.wait_for(lambda: len(sent()) > size))
+        got = sent()
+        t.check("a key typed while a file is sent goes before the rest of it", (len(got), got.count(b"F"), 0 <= got.find(b"X") < size // 2), (size + 1, size, True))
+        said = run(t, dev, send.replace(o + ";", o + ";fake:deaf;") + "command:Stop sending the file to the serial port;toastdump;text:Y;fake:hear", lambda: drive.wait_for(lambda: b"Y" in sent()), lines=1)
+        got = sent()
+        t.check("stopped: the rest is not sent, and the port goes on", (len(got) < size // 2, got.endswith(b"Y"), "Stopped sending the file: " in said, "%d bytes of it not sent" % (size - len(got) + 1) in said), (True, True, True, True))
+        t.check("with none being sent: said", "No file is being sent to the port" in run(t, dev, o + ";command:Stop sending the file to the serial port;toastdump"), True)
         run(t, dev, o + ";fake:say \\e[6n")
         t.check("the Term's answers go back to the device (where the cursor is: ESP-IDF's console asks)", dev.heard("033 [ 1 ; 1 R"), "033 [ 1 ; 1 R")
     finally:

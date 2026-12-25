@@ -56,6 +56,7 @@ public:
     void plot_save();  // as CSV
     void plot_news(const Doc& d);
     void send_pick();
+    void send_stop();  // the file being sent given up
     void line(bool dtr);
     void reset(bool esp);
     void send_break();

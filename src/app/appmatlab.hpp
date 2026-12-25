@@ -111,6 +111,7 @@ private:
     std::string here(const std::string& path) const;   // and back, as blit names it
     void take();
     void fail(const std::string& why);
+    void busy_look();
     void pump();
     void far_ask(const std::string& id, const std::string& code, const std::string& line);
     void raw(const std::string& line, std::function<void(const MatlabSaid&)> each);  // a debugger's command, as it is

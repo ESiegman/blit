@@ -1240,6 +1240,10 @@ if(BLIT_DEV)
   add_executable(blit_texttransform_test tests/texttransform_test.cpp src/editor/texttransform.cpp)
   target_link_libraries(blit_texttransform_test PRIVATE blit_core)
   add_test(NAME texttransform COMMAND blit_texttransform_test)
+  # A MAT-file's datetimes in their time zones (tests/matfile_test.cpp).
+  add_executable(blit_matfile_test tests/matfile_test.cpp src/editor/matfile.cpp)
+  target_link_libraries(blit_matfile_test PRIVATE blit_core ZLIB::ZLIB)
+  add_test(NAME matfile COMMAND blit_matfile_test)
   # A live script edited as text and written back (tests/mlxedit_test.cpp).
   add_executable(blit_mlxedit_test tests/mlxedit_test.cpp src/editor/mlx.cpp src/editor/mlxedit.cpp)
   target_link_libraries(blit_mlxedit_test PRIVATE blit_archive blit_core)

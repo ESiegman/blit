@@ -476,9 +476,16 @@ void SerialFeature::send_pick() {
         std::string bytes;
         if (!fs_read(path, &bytes, 64u << 20)) return status_.notify("Cannot read " + path, 1);
         if (!port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1);
-        terms_.term_send(*to, bytes);
+        terms_.term_send_file(*to, bytes);
         status_.notify("Sending " + base_name(path) + " (" + size_text(bytes.size()) + ") to " + base_name(port->device()));
     });
+}
+
+void SerialFeature::send_stop() {
+    Doc* d = nullptr;
+    if (!here(&d) || !d) return;
+    const size_t left = terms_.term_file_stop(*d);
+    status_.notify(left ? "Stopped sending the file: " + std::to_string(left) + (left == 1 ? " byte" : " bytes") + " of it not sent" : "No file is being sent to the port");
 }
 
 void SerialFeature::line(bool dtr) {

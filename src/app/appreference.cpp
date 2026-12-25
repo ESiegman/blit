@@ -196,7 +196,7 @@ bool App::tool_mouse_down(const SDL_MouseButtonEvent& b) {
         if (panel_has_keyboard()) panel_focus(false);
         focus_pane(&p);
         const int row = (py - v.y - v.pad_y) / ch + 1, col = (px - v.x - v.pad_x) / cw;
-        if (t->click && row >= 1 && col >= 0) t->click(row, col, b);
+        if (t->click && py >= v.y + v.pad_y && row >= 1 && col >= 0) t->click(row, col, b);
         dirty_ = true;
         return true;
     }

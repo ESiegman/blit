@@ -795,7 +795,11 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\") != std::string::npos || name.starts_with("-"))
             return fail("blit.plug: \"%s\" is not a plugin's name (one folder's name: no / or ..)", name.c_str());
         if (url.starts_with("-") || rev.starts_with("-")) return fail("blit.plug: a URL or rev that starts with - is not taken");
-        ui(L).declared.push_back({name, url, rev});
+        // (Named again, as :Reload runs init.lua again: the last one counts.)
+        std::vector<ScriptUi::Plugin>& all = ui(L).declared;
+        const auto had = std::ranges::find(all, name, &ScriptUi::Plugin::name);
+        if (had != all.end()) *had = {name, url, rev};
+        else all.push_back({name, url, rev});
         lua_pushlstring(L, name.data(), name.size());
         return 1;
     }
@@ -1477,6 +1481,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             calls.exit = luaL_ref(L, LUA_REGISTRYINDEX);
             const u64 id = s.jobs->start(std::move(spec));
             calls.asked = app(L).user_asked_;
+            if (timeout_ms > 0) calls.until = now_ns() + static_cast<u64>(timeout_ms) * 1'000'000;
             s.job_calls[id] = calls;
             lua_pushinteger(L, static_cast<lua_Integer>(id));
             return 1;

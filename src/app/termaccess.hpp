@@ -48,6 +48,10 @@ public:
     // device); what the terminals have to say taken in, their tabs drawn
     // again.
     virtual void term_send(const Doc& d, std::string_view bytes) = 0;
+    // A file to a serial tab's device, what is typed meanwhile before the
+    // rest of it; and the rest of it not sent: how many bytes that was.
+    virtual void term_send_file(const Doc& d, std::string_view bytes) = 0;
+    virtual size_t term_file_stop(const Doc& d) = 0;
     virtual void term_sync() = 0;
 
     // A tab brought to the front of its split, the terminals' split shown

@@ -1146,6 +1146,12 @@ def test_a_build_there(t):
     try:
         check(t, 'a build there: its tab names the machine', run(there, "remotewait;buildsettle;frame;buildpanel;frame;buildrun;buildwait;frame;dump", mk), 'V(>[untitled*] / [make (box)*])0.70')
         check(t, 'one started just after the connection is lost: why, and no exit code', run(there, ["remotewait;buildsettle;frame;buildpanel;frame", there.drop(), "buildrun;buildwait;frame;key:cmd+alt+Down;termend;termdump"], mk), 'the connection to box was lost @1,0 4x64 ended 1')
+        # Stopped while the connection is being made: not started once it is.
+        t.write(T + "/.stop/Makefile", "all:\n\t@touch ran; echo built\n")
+        st, down = "ssh://box%s/.stop" % T, t.path("down")
+        hang = Later(lambda: "lua:os.execute('echo hang > %s');lua:os.execute('kill -9 %s');remotelost" % (down, " ".join(str(p) for p in there.pids())))
+        got = run(there, ["remotewait;buildsettle;frame;buildpanel;frame", hang, "buildrun;frame;command:Stop the build;frame;" + there.back() + ";buildwait;remotewait;wait:500;frame;key:cmd+alt+Down;termend;termdump"], st)
+        t.check('stopped while the machine is being connected to: never started there', ("stopped before it started" in got, os.path.exists(T + "/.stop/ran")), (True, False))
     finally:
         there.end()
 

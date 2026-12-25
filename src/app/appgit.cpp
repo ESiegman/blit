@@ -1548,7 +1548,8 @@ bool GitFeature::gutter_click(const SDL_MouseButtonEvent& b) {
         status_.redraw();
         const SDL_Rect& r = o.rect;
         if (b.button == SDL_BUTTON_LEFT && px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h) {
-            const int row = (py - r.y - panels_.tab_looks().look.pad_y) / frame_.font().cell_h();
+            const int top = r.y + panels_.tab_looks().look.pad_y;
+            const int row = py < top ? -1 : (py - top) / frame_.font().cell_h();  // (not the padding above the first)
             if (row >= 0 && static_cast<u32>(row) < o.count) {
                 o.sel = static_cast<u32>(row);
                 offer_take();
