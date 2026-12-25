@@ -75,8 +75,14 @@ jobs:
           docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src -e BLIT_CI_BUILD=build-debug
           -e ASAN_OPTIONS=detect_leaks=0 -e UBSAN_OPTIONS=print_stacktrace=1 blit-ci
           .github/ci/linux.sh build -DBLIT_SANITIZE=ON -DBLIT_STATIC_RUNTIME=OFF -DBLIT_OPTIMIZE_DEBUG=OFF
+      # (The objects and libraries first gone, which the tests do not need:
+      # they and a copy of the rest are more than the machine's disk holds.)
       - name: Pack
-        run: tar -cf build.tar --exclude '*.o' build-debug .ci-home
+        run: |
+          find build-debug \( -name '*.o' -o -name '*.a' -o -name '*.gch' \) -delete
+          tar -cf build.tar build-debug .ci-home
+          rm -rf build-debug
+          df -h .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: build-asan
