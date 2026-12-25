@@ -113,6 +113,13 @@ constexpr u32 look(const CaseRun (&runs)[N], u32 c) {
     return c <= r.last && (c - r.first) % r.step == 0 ? static_cast<u32>(static_cast<i32>(c) + r.delta) : c;
 }
 
+// Each character that becomes c by these runs, to f.
+template <size_t N, class F>
+void each_to(const CaseRun (&runs)[N], u32 c, F&& f) {
+    for (const CaseRun& r : runs)
+        if (const u32 was = static_cast<u32>(static_cast<i32>(c) - r.delta); was >= r.first && was <= r.last && (was - r.first) % r.step == 0) f(was);
+}
+
 }  // namespace casemap
 
 constexpr u32 case_upper(u32 c) { return c < 0x80 ? (c >= 'a' && c <= 'z' ? c - 32 : c) : casemap::look(casemap::kToUpper, c); }

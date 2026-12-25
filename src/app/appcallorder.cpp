@@ -90,7 +90,7 @@ void CallOrderFeature::show(const std::string& rev) {
     repo_.git_ask({"merge-base", rev, "HEAD"}, "merge-base", [this, rev, root = g.root, branch = g.branch](bool ok, std::string base) {
         while (!base.empty() && (base.back() == '\n' || base.back() == ' ')) base.pop_back();
         if (!ok || base.empty()) base = rev;
-        repo_.git_ask({"diff", "-U0", "--no-color", "--no-ext-diff", base}, "diff " + rev, [this, rev, base, root, branch](bool ok2, std::string diff) {
+        repo_.git_ask({"diff", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base}, "diff " + rev, [this, rev, base, root, branch](bool ok2, std::string diff) {
             if (!ok2) return status_.notify("Review in call order: git cannot compare with " + rev, 1);
             const std::map<std::string, std::set<u32>> changed = diff_changed_lines(diff);
             // Each changed line's function: the innermost named scope the grammar finds there.
@@ -151,11 +151,14 @@ void CallOrderFeature::show(const std::string& rev) {
             }
             if (fns.empty()) return status_.notify(changed.empty() ? "Review in call order: nothing changed since " + rev : "Review in call order: no changed function the grammars know (\"Install a grammar\" adds one)", 1);
             // Their callers outside the change, from git grep.
-            std::vector<std::string> args = {"grep", "-n", "-w", "-I", "--no-color"};
+            std::vector<std::string> args = {"grep", "-n", "-w", "-I", "-F", "--no-color", "--no-column"};
             std::set<std::string> names;
             for (const CoFunc& f : fns)
-                if (names.insert(f.name).second && names.size() <= 200) args.insert(args.end(), {"-e", f.name});
-            repo_.git_ask(args, "grep", [this, rev, base, root, branch, fns = std::move(fns), files, outside](bool, std::string grep) {
+                if (names.size() < 200 && names.insert(f.name).second) args.insert(args.end(), {"-e", f.name});
+            repo_.git_ask(args, "grep", [this, rev, base, root, branch, fns = std::move(fns), files, outside, names](bool ok3, std::string grep) {
+                // (git grep that finds nothing fails and says nothing: one that says why did not look.)
+                const bool looked = ok3 || grep.empty();
+                if (!looked) grep.clear();
                 const std::vector<CoReach> reach = co_outside(fns, grep);
                 std::vector<std::vector<size_t>> calls;
                 const std::vector<CoPart> parts = call_order(fns, &calls);
@@ -184,7 +187,13 @@ void CallOrderFeature::show(const std::string& rev) {
                         const CoReach& c = reach[r.fn];
                         std::string line;
                         if (!r.test) {
-                            if (c.count == 0) {
+                            if (c.count == 0 && !looked) {
+                                line = "callers outside the change not known: git could not look for them";
+                            } else if (c.count == 0 && !names.contains(f.name)) {
+                                line = "callers outside the change not looked for: too many functions changed";
+                            } else if (c.count == 0 && co_operator(f.name)) {
+                                line = "callers outside the change not known: an operator is used by its sign";
+                            } else if (c.count == 0) {
                                 line = "no callers outside the change";
                             } else {
                                 line = "called from outside the change: " + plural(c.count, "place", "places") + " (";

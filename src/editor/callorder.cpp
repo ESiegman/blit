@@ -34,12 +34,35 @@ size_t call_at(std::string_view body, std::string_view name) {
 }
 
 // A line that declares a function rather than calling it: "int helper(void);",
-// "static int helper(int x) {": only a type's words before the name.
+// "static int helper(int x) {": only a type's words before the name, whose
+// own scope (json:: in "json::dump(x)") is no type.
 bool declares(std::string_view line, size_t at) {
-    std::string_view before = line.substr(0, at);
+    std::string_view before = line.substr(0, at), scope;  // (scope: the name's nearest)
+    for (const size_t whole = before.size(); before.ends_with("::");) {
+        size_t i = before.size() - 2;
+        if (i > 0 && before[i - 1] == '>') {  // (a template's: vec<int>::)
+            int depth = 0;
+            while (i > 0) {
+                --i;
+                if (before[i] == '>') ++depth;
+                else if (before[i] == '<' && --depth == 0) break;
+            }
+        }
+        const size_t end = i;
+        while (i > 0 && word_char(before[i - 1])) --i;
+        if (before.size() == whole) scope = before.substr(i, end - i);
+        before = before.substr(0, i);
+    }
     while (!before.empty() && (before.front() == ' ' || before.front() == '\t')) before.remove_prefix(1);
     while (!before.empty() && (before.back() == ' ' || before.back() == '\t')) before.remove_suffix(1);
-    if (before.empty()) return false;
+    if (before.empty()) {
+        if (scope.empty()) return false;
+        // (With no type: "Json::Json(int x)" makes one, and "Json::dump(int x) {" is a definition with its type on the line above.)
+        size_t end = at;
+        while (end < line.size() && word_char(line[end])) ++end;
+        while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r')) line.remove_suffix(1);
+        return line.substr(at, end - at) == scope || (line.ends_with('{') && std::ranges::count(line, '(') == std::ranges::count(line, ')'));
+    }
     for (const char c : before)
         if (!word_char(c) && c != ' ' && c != '\t' && c != '*' && c != '&' && c != ':' && c != '<' && c != '>' && c != ',') return false;
     // (A statement's word before a call is no type.)
@@ -206,6 +229,12 @@ std::vector<CoReach> co_outside(const std::vector<CoFunc>& fns, std::string_view
         }
     }
     return out;
+}
+
+bool co_operator(std::string_view name) {
+    constexpr std::string_view kWord = "operator";
+    if (const size_t scope = name.rfind("::" + std::string(kWord)); scope != std::string_view::npos) name.remove_prefix(scope + 2);
+    return name.starts_with(kWord) && name.size() > kWord.size() && !word_char(name[kWord.size()]);
 }
 
 std::string co_hash(std::string_view s) {
