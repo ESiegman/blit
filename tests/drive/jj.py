@@ -282,3 +282,16 @@ def test_keys(t):
     t.check("Backspace there throws them away", state(t, tab + "key:End;key:Up;key:Up;key:Up;key:Backspace"), 'main | change "" empty | undo restore into commit HASH | bookmarks *main | commits 2 "" | lines | note Discard: done')
     t.init(MODAL)
     t.check("the command menu's: a new change, then undone", [state(t, "text:\\;text:g@n"), state(t, "text:\\;text:g@u")], ['main | change "" empty | undo new empty commit | bookmarks *main | commits 3 "" | lines | note New change: done', 'main | change "" empty | undo restore into commit HASH | redo new empty commit | bookmarks *main | commits 2 "" | lines | note Undid: new empty commit'])
+
+
+def test_a_change_is_reverted(t):
+    # v on a change in the history: another under this one takes it back; y copies its id.
+    setup(t)
+    fresh(t)
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    jj(t, "commit", "-m", "Two")
+    t.write("ada/other.txt", "keep\nmore\n")
+    tab = "key:ctrl+shift+G;frame;key:Tab;frame;key:End;key:Up;"
+    t.check("its id copied", run(t, "frame;gitwait;" + tab + "key:y;frame;gitnote"), "Copied CHANGE")
+    t.check("said", state(t, tab + "key:v").endswith("note Revert: done"), True)
+    t.check("taken back, and this change kept", (read(t, "ada/poem.txt"), read(t, "ada/other.txt")), (POEM, "keep\nmore\n"))

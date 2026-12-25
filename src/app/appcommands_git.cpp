@@ -21,6 +21,7 @@
 #include "applfs.hpp"
 #include "apppr.hpp"
 #include "apppytools.hpp"
+#include "appgitclone.hpp"
 #include "apprangediff.hpp"
 #include "appsecrets.hpp"
 #include "appconfigsync.hpp"
@@ -84,6 +85,11 @@ BLIT_COMMANDS(Git, 3000) {
     });
     cmds.git_named("Git: Cherry-pick a commit\xE2\x80\xA6", "Cherry-pick commit", "pick");
     cmds.git_action("Git: Continue the rebase or cherry-pick", "continue");
+    cmds.own("Git: Revert a commit\xE2\x80\xA6", {}, [this] {
+        if (Commands::git_ready(*this)) git_more().revert_pick();
+    });
+    cmds.git_action("Git: Skip the commit the rebase stopped at", "skipcommit");
+    cmds.own("Git: Clone a repository\xE2\x80\xA6", {}, [this] { git_clone().ask(); });
     cmds.git_named("Git: New tag\xE2\x80\xA6", "New tag", "tag");
     cmds.git_named("Git: New worktree\xE2\x80\xA6", "New worktree for branch", "worktree");
     cmds.own("Git: Pull requests\xE2\x80\xA6", {}, [this] {
@@ -169,6 +175,8 @@ BLIT_COMMANDS(Git, 3000) {
     cmds.own("Git: Resolve the simple conflicts", {}, [this] {
         if (Commands::git_ready(*this)) git().merge_take(0, true);
     });
+    cmds.own("Git: Take all theirs in the merge", {}, [this] { git().merge_take_all(GitMerge::Chunk::kTakeTheirs); });
+    cmds.own("Git: Take all yours in the merge", {}, [this] { git().merge_take_all(GitMerge::Chunk::kTakeYours); });
     cmds.own("Git: The file's history", {}, [this] {
         if (Commands::git_ready(*this)) git().history(false);
     });

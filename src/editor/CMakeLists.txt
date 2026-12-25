@@ -272,6 +272,7 @@ target_sources(blit PRIVATE
   ghactions.cpp
   git.cpp
   gitabsorb.cpp
+  gitclone.cpp
   gitpanel.cpp
   gittree.cpp
   rangediff.cpp
