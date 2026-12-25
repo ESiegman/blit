@@ -104,6 +104,27 @@ int main() {
     auto open = [](const char* s) { return std::string(sql_left_open(s, sql_statements(s)) ? "open" : "closed"); };
     check("a transaction left open", open("begin; delete from t") + " " + open("begin; rollback") + " " + open("begin; rollback to a") + " " + open("select 1"), "open closed open closed");
 
+    auto named = [](const char* s) {
+        std::string out;
+        for (const std::string& n : sql_tables_named(s)) out += (out.empty() ? "" : " ") + n;
+        return out;
+    };
+    check("the tables a query names", named("select a, b from sales s, \"Other One\" as o join cities using (id) left join cities c on c.x = s.x where s.y in (select y from inner_t) order by a, b"),
+          "sales Other One cities inner_t");
+    check("not a WITH's, a function's, a schema's, a file's",
+          named("with recursive big(n) as (select 1 from base), small as not materialized (select * from big) select * from small, range(5), main.t, read_csv('a.csv'), 'b.parquet' where a is distinct from b"), "base");
+    check("those it writes", named("insert into z (a, b) select x, y from w") + " / " + named("update t set a = 1 from u") + " / " + named("create table if not exists made as from sales") + " / " +
+                                named("delete from t using a, b where true"),
+          "z w / t u / made sales / t a b");
+    check("DuckDB's own words", named("summarize sales") + " / " + named("describe t") + " / " + named("pivot sales on city using sum(n)") + " / " + named("from (sales join t on a = b) select c"), "sales / t / sales / sales t");
+    auto kept = [](const char* s) {
+        std::string name, why;
+        return sql_result_name(s, &name, &why) ? "<" + name + ">" : why;
+    };
+    check("the name a cell's rows are kept under", kept("-- blit: as totals \nselect 1") + kept("%%sql\n-- blit: as t_2\nselect 1") + kept("select 1\n-- blit: as x") + kept("-- blit: query a.db"), "<totals><t_2><><>");
+    check("one that is no name", kept("-- blit: as my rows\nselect 1") + " / " + kept("-- blit: as 2x"),
+          "\"my rows\" is no name to keep the rows as: letters, digits and _ / \"2x\" is no name to keep the rows as: letters, digits and _");
+
     check("the database a file names", sql_header("-- blit: query /tmp/a b.db \r\nselect 1") + "|" + sql_header("-- blit: run\n") + "|" + sql_header("select 1"), "/tmp/a b.db||");
     check("names in quotes where they need them", sql_name("a_1", dialect(false)) + " " + sql_name("Name", dialect(false)) + " " + sql_name("Name", dialect(true)) + " " + sql_name("order", dialect(false)) + " " +
                                                       sql_name("a \"b\"", dialect(false)) + " " + sql_name("1a", dialect(false)),

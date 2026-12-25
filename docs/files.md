@@ -1276,7 +1276,11 @@ workbook's sheets listed first. Each runs where the file is, here or on
 its machine through blit's agent, and hands over the first 1,000,000 rows
 (the bottom row says how many there were). The Python is the project's
 (see The project's Python), else `python3`. A module that is not there is
-said, with what to install, and not installed.
+said, with what to install, and not installed. An Arrow file on this
+machine whose parts are not compressed (as `df.to_feather(path,
+compression="uncompressed")` or Polars's `write_ipc` writes it) needs none
+of them: blit reads it in place, however large, and all of its rows are
+there.
 
 ### Files of arrays: NetCDF, HDF5, Zarr
 

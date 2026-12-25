@@ -991,6 +991,7 @@ before it.
 | `\ni` | **Interrupt the kernel** | Ctrl+C in the kernel of the cursor's cell; in no cell, in every one that runs |
 | `\nR` | **Restart the kernel** | Likewise: ended and started again, with nothing defined |
 | `\nV` | **Show the notebook's variables** | What that kernel holds, in a table that follows its runs |
+| `\nv` | **Show the value at the cursor** | A data frame, an array or what you select, in a table; in a SQL cell, all of its rows |
 | `\nE` | **Choose the notebook's kernel…** | Another for that language |
 | `\nc`, `\nC` | **Clear the cell's outputs**, **Clear all the outputs** | |
 
@@ -1006,6 +1007,7 @@ run](#several-folders-of-notes) they say so and do nothing.
 |---|---|
 | `python`, `py` | The Python of the note's folder (its `.venv`, else yours), as [a notebook's](python.md#running-cells) |
 | `sh`, `bash`, `shell`, `zsh` | bash (`sh` where there is none), or zsh for `zsh`, in the note's folder with your environment. A `cd`, a variable or a function is there for the next cell |
+| `sql`, `duckdb` | None of its own: DuckDB, in the Python or R that has the data ([below](#sql-cells)) |
 | any other | [Jupyter's](python.md#a-jupyter-kernel) for that language, if it has one: R's IRkernel, Julia's IJulia. Of several versions, the latest |
 | data, markup and diagrams (`json`, `yaml`, `html`, `mermaid`) | None: not code to run |
 
@@ -1048,10 +1050,67 @@ An error ends the run: the cells asked for with it do not run.
 ### Out of date
 
 What is under a cell came from its code as it was, and from what the cells
-of its language above it had defined. Once one of them has changed, it is
+of its language above it had defined (for SQL, of every language but a
+shell). Once one of them has changed, it is
 dimmed and the cell says `⟳ out of date`. That goes by the code alone, so a
 note opened a year later says it too, and it is right again if the code is
 put back. **Run the stale cells** runs them all.
+
+### SQL cells
+
+A `sql` cell queries the data frames that the note's other cells made, by
+their names, whatever language made them:
+
+```` text
+```python
+sales = pd.read_parquet("sales.parquet")
+```
+```r
+people <- read.csv("people.csv")
+```
+```sql
+-- blit: as totals
+SELECT city, sum(amount) AS total, any_value(size) AS size
+FROM sales JOIN people USING (city) GROUP BY city
+```
+```python
+totals.plot.bar(x="city", y="total")
+```
+````
+
+DuckDB runs it, with DuckDB's SQL, which also reads files by their names
+(`FROM 'sales.parquet'`, looked for in the note's folder). It runs inside
+the kernel that holds the data, so that kernel needs it: Python's `duckdb`
+and `pyarrow` packages, or R's `duckdb`, `DBI` and `arrow`. If they are
+missing the cell says so, with the command that installs them. With no data
+frames in the query, it runs in the note's Python. A cell can hold several
+statements: the last one's rows are its output. A table you create stays
+until that kernel ends.
+
+The first 20 rows are shown under the cell, with how many there are.
+**Show the value at the cursor** (`\nv`) opens them all in a table, to
+scroll, sort and filter.
+
+**A name for the rows.** With `-- blit: as NAME` as its first line, a cell's
+rows become a data frame of that name in Python and in R, for the cells
+below: pandas's where a cell has imported pandas, else Polars's, else a
+pyarrow table; a data frame in R. Without a name, blit keeps up to 1,000,000
+rows for the table.
+
+**Nothing is copied that need not be.** A query reads the frames of its own
+kernel where they are in memory. A frame of another kernel is written once,
+as an Arrow file in memory (`/dev/shm`; the temporary folder where there is
+none, as on a Mac, or it is full), and every kernel and blit's table read
+that same memory. In a measurement, a 1 GB frame of Python's or R's was
+queried and shown with less than 30 MB more memory in use. Numbers are
+never converted; some other columns are when a language keeps them another
+way, such as text in older versions of pandas. These files are yours alone to read, and are
+deleted when the note's last kernel ends. `$BLIT_DATA` names their folder,
+for a program of your own that reads Arrow files.
+
+Data frames are pandas's, Polars's and pyarrow's in Python, and data frames,
+tibbles and data.tables in R. An array has to be made one first
+(`pd.DataFrame(a)`). A [notebook](python.md#sql-in-a-notebook) runs SQL too.
 
 ## Finding in notes
 

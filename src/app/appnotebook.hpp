@@ -75,6 +75,9 @@ public:
     bool cell(CellOp op);
     std::string cell_dump();
     void trace_go(u64 source, const std::string& link);  // a traceback's place in a notebook's output: "trace:path:N", "cell:COUNT:N"
+    // (A remote kernel's array as a picture: its overview no larger than this
+    // a side, its parts fetched as they come on show.)
+    static constexpr int kPictureFit = 1024;
     void value_at_cursor(bool picture = false);
     std::string expr_at_cursor();  // the expression chosen, else the dotted name under the cursor
     void variables();  // "Show the notebook's variables": its kernel's, in a table that follows its runs
@@ -106,6 +109,10 @@ public:
     // variables as a table, in the tab `tab` where that is still open (its
     // number, or the new one's), `enter` told of the one chosen.
     void value_shown(const KernelValues& from, const std::string& json_line);
+    // The rows a SQL cell gave (kerneldata.hpp), from the buffer at `path`
+    // on the machine of the file `of`, in a table: here, read where they
+    // are. False: on another machine, to be asked of its kernel.
+    bool rows_shown(const std::string& of, const std::string& path, const std::string& title);
     u64 variables_shown(const std::string& of, const std::string& json_line, u64 tab, std::function<void(const std::string&)> enter);
 
     u64 spent_ns = 0;  // (for the tests: the main thread's time taking in what kernels said)

@@ -140,8 +140,66 @@ static void outputs() {
     check("a long line cut", std::to_string(wide.size() < 70'000 && wide.ends_with("(134464 bytes left out)]")), "1");
 }
 
+// SQL reads every kernel's data frames, and rows it gave a name are in them
+// all: what depends on what, and that a hash worked out for all cells at
+// once is the one of the cells note_run_above names.
+static void sql() {
+    const std::string text =
+        "```python\ndf = 1\n```\n\n"                          // 0
+        "```sh\nls\n```\n\n"                                  // 1
+        "```sql\nSELECT * FROM df\n```\n\n"                   // 2
+        "```r\nx <- 2\n```\n\n"                               // 3
+        "```sql\n-- blit: as t\nSELECT * FROM df, x\n```\n\n"  // 4
+        "```python\nt\n```\n\n"                               // 5
+        "```r\nt\n```\n\n"                                    // 6
+        "```sh\npwd\n```\n\n"                                 // 7
+        "```julia\nt\n```\n\n"                                // 8
+        "```duckdb\nSELECT 1\n```\n";                         // 9
+    const auto above = [](const std::vector<NoteRunCell>& cells, size_t k) {
+        std::string out;
+        for (const size_t c : note_run_above(cells, k)) out += std::to_string(c) + " ";
+        return out;
+    };
+    const std::vector<NoteRunCell> all = note_run_cells(text);
+    check("SQL: after every kernel's cells but a shell's", above(all, 2) + "| " + above(all, 9), "0 | 0 2 3 4 5 6 8 ");
+    check("rows with a name: in Python, R and a kernel not started before", above(all, 5) + "| " + above(all, 6) + "| " + above(all, 8), "0 4 | 3 4 | 4 ");
+    check("a shell has none of it", above(all, 7), "1 ");
+    check("rows without a name: nobody's", above(all, 3), "");
+
+    std::string ran = text;
+    for (size_t k = 0; k < all.size(); ++k) {
+        const std::vector<NoteRunCell> now = note_run_cells(ran);
+        std::vector<std::string> codes;
+        for (const size_t c : note_run_above(now, k)) codes.push_back(now[c].code);
+        codes.push_back(now[k].code);
+        NoteEdit e;
+        if (note_said_put(ran, now[k], {{NoteSaid::kText, "out"}}, note_run_hash(codes), link, &e)) ran.replace(e.from, e.to - e.from, e.text);
+    }
+    const auto stale = [](const std::string& t) {
+        std::string out;
+        size_t k = 0;
+        for (const NoteRunCell& c : note_run_cells(t)) {
+            if (c.said.empty()) out += std::to_string(k) + "? ";
+            if (c.stale) out += std::to_string(k) + " ";
+            ++k;
+        }
+        return out;
+    };
+    const auto changed = [&](const std::string& from, const std::string& to) {
+        std::string t = ran;
+        t.replace(t.find(from), from.size(), to);
+        return stale(t);
+    };
+    check("all just run: none out of date", stale(ran), "");
+    check("a frame changed: SQL, and what has rows of it", changed("df = 1", "df = 2"), "0 2 4 5 9 ");
+    check("a query changed: Python and R have nothing of it", changed("* FROM df\n", "a FROM df\n"), "2 4 9 ");
+    check("a named query changed: every kernel's cells below", changed("FROM df, x", "FROM x, df"), "4 5 6 8 9 ");
+    check("a shell's changed: only the shell's", changed("ls\n", "ls -l\n"), "1 7 ");
+}
+
 int main() {
     kernels();
+    sql();
     saved();
     marked();
     outputs();

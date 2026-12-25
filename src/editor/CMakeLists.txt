@@ -150,6 +150,8 @@ target_sources(blit PRIVATE
   cython.cpp
   dap.cpp
   arraystore.cpp
+  arrayvalue.cpp
+  arrowtable.cpp
   arraytable.cpp
   chunkadvice.cpp
   chunkcodec.cpp
@@ -334,6 +336,9 @@ target_sources(blit PRIVATE
   localenvs.cpp
   throwaway.cpp
   kernel.cpp
+  kerneldatapy.cpp
+  kerneldatar.cpp
+  kernelsql.cpp
   kerneltable.cpp
   keyshow.cpp
   kicad.cpp

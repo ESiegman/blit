@@ -2294,7 +2294,7 @@ struct App::Lent final : AppCore {
     }
     bool gutter_shown() override { return app.gutter_px() != 0; }
     std::string nb_expr_at_cursor() override { return app.notebooks().expr_at_cursor(); }
-    void nb_value_at_cursor(bool picture) override { app.notebooks().value_at_cursor(picture); }
+    void nb_value_at_cursor(bool picture) override { app.note_run().here() ? app.note_run().value_at_cursor(picture) : app.notebooks().value_at_cursor(picture); }
     const std::vector<std::string>* messages_kept() override { return app.script_ ? &app.script_->messages : nullptr; }
     u64 front_split_id() override { return app.pane_ ? app.pane_->id : 0; }
     void split_focus_id(u64 id) override {

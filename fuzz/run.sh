@@ -30,6 +30,7 @@ seed() {  # NAME FILES...: the corpus, seeded once
 seed vcd "$top"/tests/wave/*.vcd
 seed wavewire
 seed mat "$top"/tests/matlab/*.mat
+seed arrow "$top"/tests/arrow/*.arrow
 seed matlab "$top"/tests/matlab/checks/*.m
 seed elf "$top"/tests/elf/*.elf "$top"/tests/faults/*.elf
 seed exr "$top"/tests/images/*.exr

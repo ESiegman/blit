@@ -25,11 +25,24 @@
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
 
 namespace blit {
+
+// A SQL cell, as a kernel is asked to run it (sqltext.hpp reads one).
+struct KernelSql {
+    std::string code;                     // as it is in the file
+    std::vector<std::string> statements;  // run in turn: the last one's rows are the cell's
+    std::vector<std::string> names;       // the tables they name: each a frame of the kernel's, or of DuckDB's own
+    std::vector<std::pair<std::string, std::string>> shared;  // those whose rows are in a buffer: its path
+    std::string as;                       // the name its rows are kept under ("" none)
+    bool changes = false, counts = false; // the last one gives no rows; it says how many it changed
+    u64 most = 1'000'000;                 // the rows kept of a result with no name
+    std::string why;                      // it cannot be run: said as its error
+};
 
 class Kernel {
 public:
@@ -69,6 +82,18 @@ public:
     void jupyter(std::string_view what);
     // A cell's code run, once those before it have (blit's name for it: `cell`).
     void run(u64 cell, std::string_view code, u32 columns = 0, bool reload = false);  // (reload: its folder's modules changed since, imported again first)
+    // A SQL cell run by DuckDB in this kernel, over the frames it names
+    // (kerneldata.hpp): the same events as a cell's; its end says where its
+    // rows are ("result": path, rows, name).
+    void run_sql(u64 cell, const KernelSql& q);
+    // A new name for the buffers that kernels share, to start each of those
+    // with (as BLIT_DATA_ID): they are gone once none of them runs.
+    static std::string new_data();
+    // A name given the rows of a buffer; answered as a value event with
+    // "op": "bind". And a buffer's rows as a value (for where blit cannot
+    // read it itself: another machine's).
+    void bind(u64 id, std::string_view name, std::string_view path);
+    void value_of(u64 id, std::string_view expr, std::string_view path);
     // An expression's value, once the cells before it have run, written as a
     // table's CSV where the helper is (a temporary file); the answer comes
     // as a kValue event (its JSON: ok, path, rows, cols, cut; or error).

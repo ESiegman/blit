@@ -32,6 +32,7 @@
 #include "appmatlab.hpp"
 #include "apppython.hpp"
 #include "doc.hpp"
+#include "arrowtable.hpp"
 #include "builds.hpp"
 #include "lsp.hpp"
 #include "projenv.hpp"
@@ -39,6 +40,7 @@
 #include "inspect.hpp"
 #include "kernel.hpp"
 #include "base64.hpp"
+#include "kernelsql.hpp"
 #include "kerneltable.hpp"
 #include "matlabsession.hpp"
 #include "matlabui.hpp"
@@ -161,6 +163,7 @@ struct NotebookTab {
         std::vector<std::string> changed;
     };
     std::vector<Ran> history;
+    std::map<u64, std::pair<std::string, std::string>> rows;  // (a SQL cell's, by its key: the buffer they are in, what the table of them is called)
     std::map<std::string, std::pair<u64, u64>> wrote;  // name: (the run's seq, its cell's key)
     u64 seq = 0;
     bool reacting = false;  // (notebook.reactive: the stale cells below one that ran, being run)
@@ -870,16 +873,31 @@ std::string NotebookFeature::expr_at_cursor() {
     return expr;
 }
 
-// (A remote kernel's array as a picture: its overview no larger than this
-// a side, its parts fetched as they come on show.)
-constexpr int kPictureFit = 1024;
-
 void NotebookFeature::value_at_cursor(bool picture) {
     Doc& d = *docs_.front_doc();
-    if (!d.nb) return status_.notify("Not a notebook", 1);
+    if (!d.nb) return status_.notify(picture ? "Not a notebook or a note, and no Python program paused in the debugger" : "Not a notebook or a note", 1);
+    NotebookTab& nb = *d.nb;
+    if (const std::string text = d.ed.buf.text(0, d.ed.buf.size()); text.find("%%sql") != std::string::npos) {  // (in a SQL cell: the rows it gave)
+        const std::vector<CellLines> lines = notebook_cell_lines(text);
+        const std::vector<NotebookCell> now = notebook_cells(text);
+        const u64 line = d.ed.buf.line_of(d.ed.cursor());
+        size_t here = 0;
+        while (here + 1 < std::min(lines.size(), now.size()) && line >= lines[here + 1].head) ++here;
+        if (here < now.size() && is_sql_magic(now[here].source)) {
+            const std::vector<CellMatch> match = notebook_match(now, *nb.cells);
+            const auto rows = match[here].at < 0 ? nb.rows.end() : nb.rows.find((*nb.cells)[static_cast<size_t>(match[here].at)].key);
+            if (rows != nb.rows.end()) {
+                const auto& [path, name] = rows->second;
+                if (rows_shown(d.ed.path, path, name) || !nb.kernel) return;
+                nb.kernel->value_of(++nb.values, name, path);
+                ++nb.values_due;
+                return;
+            }
+            if (!d.ed.has_selection()) return status_.notify("Run the SQL cell first: its rows are shown then", 1);
+        }
+    }
     const std::string expr = expr_at_cursor();
     if (expr.empty()) return status_.notify("No name at the cursor", 1);
-    NotebookTab& nb = *d.nb;
     if (!nb.kernel && !start(d)) return;
     if (picture) nb.kernel->picture(++nb.values, expr, nb.kernel->remote() ? kPictureFit : 0);
     else nb.kernel->value(++nb.values, expr);
@@ -1024,6 +1042,18 @@ void NotebookFeature::value_shown(const KernelValues& from, const std::string& j
     const i64 rows = v["rows"].integer();
     docs_.front_doc()->title = "Value: " + expr + " (" + std::to_string(rows) + (v["cut"].boolean() ? "+" : "") + (rows == 1 ? " row)" : " rows)");
     status_.redraw();
+}
+
+bool NotebookFeature::rows_shown(const std::string& of, const std::string& path, const std::string& title) {
+    if (is_remote(of)) return false;
+    views_.open_table(title,
+                      [path](std::stop_token, std::function<void()>, std::string* why) -> std::unique_ptr<TableSource> {
+                          auto t = ArrowTable::open_file(path, why);
+                          if (!t && fs_kind(path) == 0) *why = "the rows went with their kernel: run the cell again";
+                          return t;
+                      },
+                      {});
+    return true;
 }
 
 // Shift+Return in a notebook: its cell run.
@@ -1184,7 +1214,7 @@ bool NotebookFeature::start(Doc& d) {
     auto k = std::make_unique<Kernel>();
     std::string err;
     jupyter_read(d);
-    std::string exports = project_env_exports(project_env(folder, 0).vars);
+    std::string exports = project_env_exports(project_env(folder, 0).vars) + "export BLIT_DATA_ID=" + Kernel::new_data() + "; ";
     if (!nb.jupyter.empty())  // (a Jupyter kernel's: the helper a bridge to it; to which is told it, not put in the command line, as a server's URL holds its token)
         exports += "export BLIT_JUPYTER=-; " + (nb.jupyter_kernel.empty() ? std::string() : "export BLIT_JUPYTER_KERNEL=" + sh_word(nb.jupyter_kernel) + "; ");
     if (!k->start(py ? py->command : std::string("python3"), dir, folder, kernel_wake, &err, exports, workspace_.config().python_kernel_wrap)) {
@@ -1229,6 +1259,11 @@ void NotebookFeature::next(Doc& d) {
     nb.started = false;
     nb.outs.clear();
     nb.clear_next = false;
+    if (is_sql_magic(nb.running.code)) {  // (over the frames of the notebook's own kernel, by DuckDB in it)
+        KernelSql q;
+        (void)kernel_sql_read(nb.running.code, &q, &q.why);
+        return nb.kernel->run_sql(nb.running.key, q);
+    }
     nb.kernel->run(nb.running.key, nb.running.code, notebooks_.nb_view_room(d), workspace_.config().python_autoreload);
 }
 
@@ -1293,6 +1328,12 @@ void NotebookFeature::sync() {
                 case Kernel::Event::kDone:
                     if (!its) break;
                     took_run(nb, nb.running.key, nb.running.code, e.text);
+                    if (is_sql_magic(nb.running.code)) {
+                        json::Doc said;
+                        const json::Value r = said.parse(e.text) ? said.root()["result"] : json::Value();
+                        nb.rows.erase(nb.running.key);
+                        if (!r["path"].str().empty()) nb.rows[nb.running.key] = {std::string(r["path"].str()), sql_rows_title(r["name"].str(), nb.running.code)};
+                    }
                     nb.count = e.count;
                     put_running(d, false);
                     touched = false;

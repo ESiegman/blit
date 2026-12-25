@@ -1115,7 +1115,7 @@ are show.
 | Open the cell's outputs in the browser | `\nw` |  |  | Opens the cell's output as a web page. |
 | Interrupt the kernel | `\ni` |  |  | Stops the cell that is running. |
 | Restart the kernel | `\nR` |  |  | Ends the kernel and starts it again with nothing defined. |
-| Show the value at the cursor | `\nv` |  |  | Shows the value at the cursor in the Inspector: an array, table, picture or object. |
+| Show the value at the cursor | `\nv` |  |  | Shows the value at the cursor in the Inspector or a table: an array, data frame, picture or object, or a SQL cell's rows. |
 | Show the notebook's variables | `\nV` |  |  | Lists the variables the kernel of the notebook, or of the note's cell, holds. |
 | Run the stale cells | `\nx` |  |  | Runs the cells whose code or inputs changed since they last ran. |
 | Gather the code for this output | `\ng` |  |  | Collects the statements that a result came from into one script. |

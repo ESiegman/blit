@@ -46,6 +46,15 @@ std::string sql_first_word(std::string_view statement);
 // Whether these statements, run in order, end inside a transaction (BEGIN with no COMMIT).
 bool sql_left_open(std::string_view text, const std::vector<SqlStatement>& all);
 
+// The names a statement reads rows from or writes them to as tables (after
+// FROM, JOIN, INTO, UPDATE, TABLE, DuckDB's DESCRIBE and SUMMARIZE...), each
+// once: not those of its own WITH, not functions, nor names in a schema.
+std::vector<std::string> sql_tables_named(std::string_view statement);
+// "-- blit: as NAME", a SQL cell's first line (or the one after a notebook's
+// %%sql): what its rows are kept as ("": not said). False, and why, for one
+// that is no name.
+bool sql_result_name(std::string_view text, std::string* name, std::string* why);
+
 // "-- blit: query ADDRESS", a file's first line: the address ("": none).
 std::string sql_header(std::string_view text);
 std::string sql_header_line(std::string_view address);

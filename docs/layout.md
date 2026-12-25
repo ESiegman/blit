@@ -248,6 +248,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `arrayformats.cpp, arrayformats.hpp`: A result in lower precisions (half, bfloat16, 8-bit floats) against the same result in full
 - `arraystore.cpp, arraystore.hpp`: Files of many named arrays in groups (netCDF, HDF5, Zarr), as one model
 - `arraytable.cpp, arraytable.hpp`: A file of arrays (arraystore.hpp) in the table view
+- `arrayvalue.cpp, arrayvalue.hpp`: What the cells of an array are, whoever wrote it (NumPy, netCDF, HDF5, Zarr, Arrow), and one of them, from its bytes, as text or as a number.
+- `arrowtable.cpp, arrowtable.hpp`: An Arrow file (Feather version 2, .arrow, .ipc) as a table, read where it lies
 - `artifactsync.cpp, artifactsync.hpp`: What a build on another machine made, brought here
 - `asm.cpp, asm.hpp`: A file's assembly as its compiler makes it (-S -g), read for showing beside the source
 - `asmtab.hpp`: A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
@@ -575,6 +577,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `jstests.cpp, jstests.hpp`: The tests of a JavaScript or TypeScript project
 - `jupyterspecs.cpp, jupyterspecs.hpp`: The Jupyter kernels there are (their kernelspecs), and which runs a language
 - `kernel.cpp, kernel.hpp`: A notebook's kernel: blit's own small Python helper (its text is in kernel.cpp, written to blit's cache folder when it is needed) run with the project's Pyth...
+- `kerneldata.hpp`: Data shared by kernels and blit
+- `kerneldatapy.cpp`: Python's side of the data kernels and blit share (kerneldata.hpp)
+- `kerneldatar.cpp`: R's side of the data kernels and blit share (kerneldata.hpp)
+- `kernelsql.cpp, kernelsql.hpp`: Where a SQL cell is run, and over what
 - `kerneltable.cpp, kerneltable.hpp`: A DataFrame in a notebook's kernel, as a table (the DataFrame grid)
 - `keymods.hpp`: The keyboard's modifiers as blit uses them on each platform.
 - `keyshow.cpp, keyshow.hpp`: The keys shown while presenting

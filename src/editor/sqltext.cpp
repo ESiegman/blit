@@ -9,6 +9,7 @@ namespace blit {
 namespace {
 
 constexpr std::string_view kHead = "-- blit: query ";
+constexpr std::string_view kAs = "-- blit: as ";
 
 bool space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v'; }
 bool digit(char c) { return c >= '0' && c <= '9'; }
@@ -270,6 +271,74 @@ bool sql_left_open(std::string_view text, const std::vector<SqlStatement>& all) 
         else if (r.is(0, "commit") || r.is(0, "end") || (r.is(0, "rollback") && !r.is(1, "to") && !r.is(2, "to"))) open = false;
     }
     return open;
+}
+
+std::vector<std::string> sql_tables_named(std::string_view s) {
+    static constexpr std::string_view kBefore[] = {"from", "join", "into", "update", "table", "using", "describe", "desc", "summarize", "pivot", "unpivot", "pivot_wider", "pivot_longer"};
+    static constexpr std::string_view kEnds[] = {"where", "group", "order", "having", "limit", "offset", "qualify", "window", "union", "except", "intersect", "select", "set", "on", "using",
+                                                 "returning", "values", "sample", "tablesample", "for"};
+    const Read r(s);
+    std::vector<std::string> own, out;
+    for (size_t i = 0; i < r.size(); ++i) {  // (WITH a AS (...), b (x, y) AS (...))
+        if (!r.named(i) || !(r.is(i - 1, "with") || r.is(i - 1, "recursive") || r.is(i - 1, ","))) continue;
+        size_t k = i + 1;
+        if (r.is(k, "("))
+            while (k < r.size() && !r.is(k++, ")")) {}
+        if (!r.is(k, "as")) continue;
+        while (r.is(++k, "not") || r.is(k, "materialized")) {}
+        if (r.is(k, "(")) own.push_back(r.name(i));
+    }
+    auto take = [&](size_t i) {
+        while (r.is(i, "only") || r.is(i, "if") || r.is(i, "not") || r.is(i, "exists") || r.is(i, "lateral")) ++i;
+        if (!r.named(i) || r.is(i + 1, ".") || r.is(i, "select")) return;
+        if (r.is(i + 1, "(") && !r.is(i - 1, "into")) return;  // (a function's rows)
+        const std::string name = r.name(i);
+        if (std::ranges::any_of(own, [&](const std::string& o) { return same(o, name); }) || std::ranges::find(out, name) != out.end()) return;
+        out.push_back(name);
+    };
+    int depth = 0;
+    std::vector<int> lists;  // (the depths of the FROMs that are open: a comma there starts another table)
+    for (size_t i = 0; i < r.size(); ++i) {
+        if (r.is(i, "(")) {
+            // (FROM (a JOIN b): a table may follow the parenthesis too.)
+            if (!lists.empty() && lists.back() == depth && (r.is(i - 1, "from") || r.is(i - 1, "join") || r.is(i - 1, ",")) && !r.is(i + 1, "select")) lists.push_back(depth + 1), take(i + 1);
+            ++depth;
+        } else if (r.is(i, ")")) {
+            --depth;
+            while (!lists.empty() && lists.back() > depth) lists.pop_back();
+        } else if (r.is(i, ",") && !lists.empty() && lists.back() == depth) {
+            take(i + 1);
+        } else if (r.word(i) && any_of(r.text(i), kBefore) && !r.is(i - 1, ".") && !(r.is(i, "from") && r.is(i - 1, "distinct")) && !(r.is(i, "using") && r.is(i + 1, "("))) {
+            if (r.is(i, "from") || r.is(i, "using")) {
+                while (!lists.empty() && lists.back() >= depth) lists.pop_back();
+                lists.push_back(depth);
+            }
+            take(i + 1);
+        } else if (r.word(i) && any_of(r.text(i), kEnds) && !lists.empty() && lists.back() == depth && !r.is(i, "on") && !r.is(i, "using")) {
+            lists.pop_back();
+        }
+    }
+    return out;
+}
+
+bool sql_result_name(std::string_view text, std::string* name, std::string* why) {
+    name->clear();
+    auto line = [&] {
+        const size_t n = text.find('\n');
+        std::string_view l = text.substr(0, n);
+        text.remove_prefix(n == std::string_view::npos ? text.size() : n + 1);
+        while (!l.empty() && space(l.back())) l.remove_suffix(1);
+        return l;
+    };
+    std::string_view l = line();
+    if (l.starts_with("%%")) l = line();
+    if (!l.starts_with(kAs)) return true;
+    l.remove_prefix(kAs.size());
+    while (!l.empty() && space(l.front())) l.remove_prefix(1);
+    if (l.empty() || digit(l[0]) || !std::ranges::all_of(l, [](char c) { return word_char(c) && c != '$' && static_cast<u8>(c) < 0x80; }))
+        return *why = "\"" + std::string(l) + "\" is no name to keep the rows as: letters, digits and _", false;
+    *name = l;
+    return true;
 }
 
 std::string sql_header(std::string_view text) {
