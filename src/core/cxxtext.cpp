@@ -6,6 +6,8 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <optional>
 #include <set>
 
 #include "json.hpp"
@@ -1313,6 +1315,44 @@ std::vector<std::string> cmake_targets(std::string_view text) {
     }
     programs.insert(programs.end(), others.begin(), others.end());
     return programs;
+}
+
+std::string cmake_program(std::string_view text, std::string* project) {
+    std::map<std::string, std::string> vars;
+    // (A word with its variables' values in it; nothing if one is not known here.)
+    const auto valued = [&](std::string word) -> std::optional<std::string> {
+        for (size_t at = word.find("${"); at != std::string::npos; at = word.find("${", at)) {
+            const size_t end = word.find('}', at);
+            if (end == std::string::npos) return std::nullopt;
+            const auto v = vars.find(word.substr(at + 2, end - at - 2));
+            if (v == vars.end()) return std::nullopt;
+            word.replace(at, end + 1 - at, v->second);
+            at += v->second.size();
+        }
+        if (word.empty() || word.find("$<") != std::string::npos || word.find("$ENV{") != std::string::npos) return std::nullopt;
+        return word;
+    };
+    std::string program;
+    int in = 0;  // (functions, macros and loops: their names are their own)
+    for (const CmakeCall& c : cmake_calls(text)) {
+        if (c.command == "function" || c.command == "macro" || c.command == "foreach" || c.command == "while") ++in;
+        else if (c.command == "endfunction" || c.command == "endmacro" || c.command == "endforeach" || c.command == "endwhile") --in;
+        if (in > 0 || c.words.empty()) continue;
+        const std::string& first = c.words[0].second;
+        if (c.command == "project") {
+            if (const auto name = valued(first)) {
+                vars["PROJECT_NAME"] = *name;
+                if (vars.emplace("CMAKE_PROJECT_NAME", *name).second && project) *project = *name;
+            }
+        } else if (c.command == "set") {
+            const auto value = c.words.size() > 1 ? valued(c.words[1].second) : std::nullopt;
+            if (value) vars[first] = *value;
+            else vars.erase(first);
+        } else if (c.command == "add_executable" && program.empty() && !names_no_sources(c)) {
+            program = valued(first).value_or("");
+        }
+    }
+    return program;
 }
 
 bool cmake_add_source(std::string* text, std::string_view target, std::string_view rel, std::string* why) {

@@ -3316,8 +3316,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "leadercheck") {  // the leader's commands the command search does not have
             const std::string bad = leader().check();
             std::fprintf(stderr, "%s", bad.empty() ? "leader ok\n" : bad.c_str());
-        } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr; targets:inspector, the Inspector's lines, once what it asked for has come
-            std::fprintf(stderr, "%s", arg == "inspector" ? inspector_dump().c_str() : lab_dump().c_str());
+        } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr; targets:inspector, the Inspector's lines, once what it asked for has come; targets:at:TEXT, where the card, its button or the Inspector's row that starts with TEXT is on show ("X,Y")
+            if (arg.starts_with("at:")) std::fprintf(stderr, "%s\n", lab_spot(std::string_view(arg).substr(3)).c_str());
+            else std::fprintf(stderr, "%s", arg == "inspector" ? inspector_dump().c_str() : lab_dump().c_str());
         } else if (verb == "allows") {  // allows:TITLE, whether the project's targets offer that command (yes/no), to stderr
             std::fprintf(stderr, "%s\n", lab_allows(arg) ? "yes" : "no");
         } else if (verb == "zoomdump") {  // each split's own text size (+N points, its size, its cell) and the sizes kept (appzoom.cpp)

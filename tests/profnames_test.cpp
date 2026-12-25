@@ -27,6 +27,23 @@ int main() {
           "std::vector<geo::P>::push_back(geo::P&&)");
     check("bare", prof_bare_name("ns::Table<int>::find(int)"), "find");
     check("bare, a template", prof_bare_name("ns::lookup<int>(int)"), "lookup");
+    const auto parts = [](std::string_view n) { return symbol_scoped_name(n) + " | " + symbol_last_name(n); };
+    check("a method, what it returns and takes left out", parts("double Body::step<int>(double) const"), "Body::step | step");
+    check("Go's receiver", parts("main.(*Body).step"), "main.(*Body).step | step");
+    check("Go's, generic", parts("main.(*List[go.shape.int]).Push"), "main.(*List[go.shape.int]).Push | Push");
+    check("a namespace with no name", parts("(anonymous namespace)::Body::step(double)"), "(anonymous namespace)::Body::step | step");
+    check("what it returns, before one", parts("std::vector<int> (anonymous namespace)::make(int)"), "(anonymous namespace)::make | make");
+    check("operator<<", parts("geo::operator<<(std::ostream&, geo::Body const&)"), "geo::operator<< | operator<<");
+    check("operator<<, a template (GNU's)", parts("std::ostream& geo::operator<< <int>(std::ostream&, int)"), "geo::operator<< | operator<<");
+    check("operator<<, a template (LLVM's)", parts("std::ostream& geo::operator<<<int>(std::ostream&, int)"), "geo::operator<< | operator<<");
+    check("operator<, a template", parts("bool operator<<int>(Box<int> const&, Box<int> const&)"), "operator< | operator<");
+    check("operator<=>", parts("Body::operator<=>(Body const&) const"), "Body::operator<=> | operator<=>");
+    check("operator->", parts("Ptr<Body>::operator->() const"), "Ptr::operator-> | operator->");
+    check("operator()", parts("Ptr<Body>::operator()(int) const"), "Ptr::operator() | operator()");
+    check("operator new, a conversion", parts("operator new(unsigned long)") + " | " + parts("Body::operator std::string() const"), "operator new | operator new | Body::operator std::string | operator std::string");
+    check("not an operator", parts("void my_operator<int>(int)"), "my_operator | my_operator");
+    check("Rust's hash, GCC's clone, Fortran's, Python's", symbol_last_name("crate::body::step::h0123456789abcdef") + " " + symbol_last_name("step.constprop.0.cold") + " " + symbol_last_name("__body_MOD_step") + " " + symbol_last_name("orbits.Body.step"),
+          "step step step step");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("profnames: all passed\n");
     return failed ? 1 : 0;
