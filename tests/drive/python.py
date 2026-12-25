@@ -737,11 +737,35 @@ def test_plots_from_another_machine(t):
     t.env["BLIT_FAKE_HOME"] = T
     t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i +m" % ("/bin/dash" if t.mac else "/bin/sh")
     t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    t.env["PYTHONPATH"] = "/opt/mine"  # (the login's there, as its profile would set it)
     b = t.blit(size="1400x800")
-    out = b("workdir:ssh://box%s/proj;term;frame;termwait:$;text:echo plots=$BLIT_PLOTS;key:Return;termwait:plots=;termlast:$;termdump" % T)
+    b("workdir:ssh://box%s/proj;term;frame;termwait:$;text:echo $PYTHONPATH > path;key:Return;termlast:$" % T)
+    for _ in range(100):
+        if os.path.exists(T + "/proj/path") and os.path.getsize(T + "/proj/path"):
+            break
+        time.sleep(0.1)
+    with open(T + "/proj/path") as f:
+        path = f.read().strip().split(":")
+    t.check("blit's folder put before the login's PYTHONPATH there, not in its place", (path[0], path[-1]), (T + "/.cache/blit/python", "/opt/mine"))
+    out = b("text:echo plots=$BLIT_PLOTS;key:Return;termwait:plots=;termlast:$;termdump")
     far = sorted(glob.glob(T + "/.cache/blit/plots/*"))
     t.check("blit_mpl and a folder for the figures there", (os.path.isfile(T + "/.cache/blit/python/blit_mpl.py"), len(far)), (True, 1))
     t.check("given to the programs blit starts there", bool(far) and ("plots=" + far[0]) in "".join((out[-1] if out else "").split("|")), True)
+    # (Two blits' folders on that path, this one's own from the environment
+    # the stand-in ssh passes on: a library shown with is hooked, once.)
+    os.makedirs(T + "/proj/hooked/PIL")
+    with open(T + "/proj/hooked/PIL/__init__.py", "w"):
+        pass
+    with open(T + "/proj/hooked/PIL/ImageShow.py", "w") as f:
+        f.write("class Viewer:\n    pass\n\n\nviewers = []\n\n\ndef register(viewer, order=1):\n    viewers.append(viewer)\n")
+    with open(T + "/proj/hooked/ask.py", "w") as f:
+        f.write("from PIL import ImageShow\nwith open('hooked/said', 'w') as f:\n    f.write('%d viewer' % len(ImageShow.viewers))\nprint('asked' + '.')\n")
+    b("text:%s hooked/ask.py;key:Return;termwait:asked.;termlast:$" % py)
+    said = ""
+    if os.path.exists(T + "/proj/hooked/said"):
+        with open(T + "/proj/hooked/said") as f:
+            said = f.read()
+    t.check("with another blit's folder on the path too: PIL hooked, and once", (len([d for d in path if d.endswith("/python")]), said), (2, "1 viewer"))
     b("text:%s sized.py;key:Return;termwait:shown;plotswait:1;frame" % py)
     def size_of(path):
         import struct
@@ -770,6 +794,109 @@ def test_plots_from_another_machine(t):
     with open(T + "/proj/end", "w"):
         pass
     b.close()
+
+
+def test_a_live_figure_on_another_machine(t):
+    # plt.show() there waits as it does here: the figure pans and zooms by
+    # the process there, a click says its data tip, q lets the script end;
+    # and one whose process is killed there is a picture from then on.
+    import shutil
+    import subprocess
+    import time
+    py = shutil.which("python3")
+    if not py or subprocess.run([py, "-c", "import matplotlib"], capture_output=True).returncode != 0:
+        t.skip("no matplotlib")
+    T = t.path("there")
+    os.makedirs(T + "/proj", exist_ok=True)
+    with open(T + "/proj/fig.py", "w") as f:
+        f.write("import os, sys\nimport matplotlib.pyplot as plt\nopen('pid', 'w').write(str(os.getpid()))\nfig, ax = plt.subplots()\nax.plot([0, 10], [0, 100])\n"
+                "ax.set_xlim(0, 10)\nax.set_ylim(0, 100)\nax.set_title(sys.argv[1])\nplt.show()\nopen('done', 'w').close()\n")
+    t.env["BLIT_SSH"] = os.path.join(t.here, "fake-ssh.sh")
+    t.env["BLIT_FAKE_HOME"] = T
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i +m" % ("/bin/dash" if t.mac else "/bin/sh")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    b = t.blit(size="1400x800")
+    try:
+        def until(script, good):
+            got = b.last(script)
+            for _ in range(150):
+                if good(got):
+                    break
+                got = b.last("wait:100;" + script)  # (kept: a poll, matplotlib drawing it in its own time)
+            return got
+        b("workdir:ssh://box%s/proj;term;frame;termwait:$;text:%s fig.py line;key:Return;plotswait:1;termwait:live;frame;frame" % (T, py))
+        t.check("shown, and live", b.last("plotsdump"), "1 plots >line*")
+        axes = until("frame;plotsaxes", lambda a: re.match(r"axes 0 at [1-9]", a))
+        m = re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) x 0\.\.10 y 0\.\.100$", axes)
+        t.check("its axes came with it", bool(m) or axes, True)
+        x0, y0, x1, y1 = (int(g) for g in m.groups())
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        t.check("a click by its line's end: its data tip", b.last("click:%d,%d;release;frame" % (x1 - 2, y0 + 2)), "blit: Line 1: x=10, y=100 (point 2)")
+        b("click:%d,%d;drag:%d,%d;release;frame" % (cx, cy, cx - (x1 - x0) // 10, cy))
+        t.check("dragged: panned", until("frame;plotsaxes", lambda a: " x 1.0" in a or " x 0.9" in a).split(" y ")[-1].split(" ;")[0], "0..100")
+        t.check("drawn again there", until("frame;plotsdump", lambda a: "@" in a) != "1 plots >line*", True)
+        out = b("key:q;settle;plotsdump")
+        t.check("q: let go", [re.sub(r"@\d+", "", l) for l in out], ["blit: The figure is let go", "1 plots >line"])
+        for _ in range(100):
+            if os.path.exists(T + "/proj/done"):
+                break
+            time.sleep(0.1)
+        t.check("and the script there ends", os.path.exists(T + "/proj/done"), True)
+        b("key:cmd+alt+Left;frame;termlast:$;text:%s fig.py two;key:Return;plotswait:2;termwait:live;frame;frame" % py)
+        t.check("a second one, live", b.last("plotsdump").endswith(">two*"), True)
+        with open(T + "/proj/pid") as f:
+            os.kill(int(f.read()), 9)
+        time.sleep(2.1)  # (kept: a figure's process is looked for every 2 seconds at most)
+        until("frame;plotsaxes", lambda a: re.match(r"axes 0 at [1-9]", a))
+        b("click:%d,%d;release;frame" % (cx, cy))
+        t.check("its process killed there: a picture", until("frame;plotsdump", lambda a: not a.endswith("*")).endswith(">two"), True)
+    finally:
+        b.close()
+
+
+def test_zoomed_out_without_end(t):
+    # A logarithmic axis zoomed out until its limits are no numbers a figure
+    # can have: it stays at the last that are, and still answers.
+    import shutil
+    import subprocess
+    import time
+    py = shutil.which("python3")
+    if not py or subprocess.run([py, "-c", "import matplotlib"], capture_output=True).returncode != 0:
+        t.skip("no matplotlib")
+    t.write("p/fig.py", "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.loglog([1, 10], [1, 100])\nax.set_xlim(1, 10)\nax.set_ylim(1, 100)\nax.set_title('log')\nplt.show()\nopen('done', 'w').close()\n")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    t.env["BLIT_TERM_SHELL"] = "exec env PS1='$ ' %s -i +m" % ("/bin/dash" if t.mac else "/bin/sh")
+    p = t.path("p")
+    b = t.blit(p + "/fig.py", size="1400x800")
+    try:
+        b("workdir:%s;term:%s;termlast:$;text:%s fig.py;key:Return;plotswait:1;termwait:live;frame;frame" % (p, p, py))
+        axes = b.last("plotsaxes")
+        for _ in range(100):
+            if re.match(r"axes 0 at [1-9]", axes):
+                break
+            axes = b.last("wait:100;frame;plotsaxes")  # (kept: a poll, matplotlib drawing it in its own time)
+        x0, y0, x1, y1 = (int(g) for g in re.match(r"axes 0 at (\d+),(\d+),(\d+),(\d+) ", axes).groups())
+        out = b.last("mouse:%d,%d;%s;frame;plotsaxes" % ((x0 + x1) // 2, (y0 + y1) // 2, ";".join(["wheel:-1"] * 90)))
+        t.check("its limits are numbers still", "inf" not in out and "nan" not in out and " 0.." not in out or out, True)
+        # (A limit matplotlib refuses, written by hand: the thread goes on.)
+        name = os.path.splitext(glob.glob(t.path("cache/plots/*/*.png"))[0])[0]
+        with open(name + ".in", "a") as f:
+            f.write("lim 0 inf nan 1 2\nlim x\n")
+        b("click:%d,%d,2;frame" % ((x0 + x1) // 2, (y0 + y1) // 2))
+        home = ""
+        for _ in range(100):
+            home = b.last("wait:100;frame;plotsaxes")  # (kept: a poll, matplotlib drawing it in its own time)
+            if " x 1..10 y 1..100" in home:
+                break
+        t.check("home again", " x 1..10 y 1..100" in home or home, True)
+        b("key:q;settle")
+        for _ in range(100):
+            if os.path.exists(t.path("p/done")):
+                break
+            time.sleep(0.1)
+        t.check("and q ends the script", os.path.exists(t.path("p/done")), True)
+    finally:
+        b.close()
 
 
 # A venv's stand-in Python that lists its packages as pip would (the rest

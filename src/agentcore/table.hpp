@@ -101,6 +101,16 @@ private:
     std::vector<u64> starts_;  // where each data row starts, and the end
 };
 
+// A cell's number, whole ones to the last digit: a double holds them only up
+// to 2^53, so what it had to round off is kept beside it (64-bit IDs, hashes
+// and addresses are then told apart, and put in order).
+struct CellNumber {
+    double v = 0;
+    i64 rest = 0;  // (what is added to v for the number itself)
+    static bool read(std::string_view s, CellNumber* out);  // false: not a number, or NaN
+    int compare(const CellNumber& o) const { return v != o.v ? (v < o.v ? -1 : 1) : rest != o.rest ? (rest < o.rest ? -1 : 1) : 0; }
+};
+
 // A filter on one column, from what was typed after `f`: "> 3", "<= 1e-3",
 // "~ regex", "== x" (or "== \"x y\""), "!= x", "null", "!null"; bare text
 // is "== text" on a text column, a number on a number column.
@@ -110,7 +120,7 @@ struct TableFilter {
     Op op = kEq;
     std::string text;  // (as typed: shown on the bottom row)
     std::string value;
-    double num = 0;
+    CellNumber num;
     bool numeric = false;  // value is a number: compared as one
     std::shared_ptr<const VimRegex> re;
     static bool parse(u32 col, std::string_view typed, TableFilter* out, std::string* why);
@@ -124,6 +134,7 @@ struct TableStats {
     u64 count = 0, nulls = 0, distinct = 0;
     bool distinct_more = false;  // (counted up to a limit: more than distinct)
     bool numeric = false;
+    u64 infinite = 0;  // (a number column's cells that are inf or -inf: in no figure below)
     double min = 0, max = 0, mean = 0, sd = 0;
     std::string shortest, longest;  // (a text column's)
     std::vector<u64> bins;

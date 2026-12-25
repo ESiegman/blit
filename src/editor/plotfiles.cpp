@@ -1,10 +1,16 @@
 #include "plotfiles.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
 
 namespace blit {
+
+bool plot_limits_drawn(const PlotAxes& a, const double (&lim)[4]) {
+    auto drawn = [](double lo, double hi, bool log) { return std::isfinite(lo) && std::isfinite(hi) && std::isfinite(hi - lo) && lo != hi && (!log || (lo > 0 && hi > 0)); };
+    return drawn(lim[0], lim[1], a.log_x) && drawn(lim[2], lim[3], a.log_y);
+}
 
 std::vector<PlotAxes> plot_axes_read(std::string_view text) {
     std::vector<PlotAxes> out;

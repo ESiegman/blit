@@ -292,9 +292,11 @@ starts on a connection, blit writes blit_mpl and the `sitecustomize` to
 its folder there (`~/.cache/blit/python`), makes a folder for this blit's
 figures beside them (`~/.cache/blit/plots/`), writes the tab's size in it,
 and gives every program it starts there the three variables (under the
-host's own from `remote.hosts` and the program's own). blit watches that
-folder through its agent, fetches each figure into the Plots tab here as
-it comes, and writes the tab's new size there as it changes, so that a
+host's own from `remote.hosts` and the program's own; `PYTHONPATH` is
+blit's folder put before the one a login there has, or before theirs).
+blit watches that folder through its agent, fetches each figure into the
+Plots tab here as it comes, with its data, so that it is live here as
+one drawn here is, and writes the tab's new size there as it changes, so that a
 figure there is drawn again too; dropping one with `x` puts its file there
 aside, and its process draws it no more. Where the folder is not there (a
 Python blit did not start, with blit_mpl on its path), a figure is written

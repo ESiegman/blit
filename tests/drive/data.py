@@ -17,6 +17,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 import zipfile
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
@@ -136,6 +137,29 @@ def test_parquet_through_python(t):
     env = dict(t.env)
     env["PATH"] = os.pathsep.join(d for d in os.environ.get("PATH", "").split(os.pathsep) if not os.path.exists(os.path.join(d, "duckdb")))
     t.check("Parquet through pyarrow where there is no duckdb", run(t, "tablewait;frame;tabledump", p, env=env), "d.parquet 2 rows 2 cols ',' | cursor 1,1 | cols x# nT | rows 1:1,a 2:2,b")
+
+
+def test_the_users_own_packages(t):
+    """A module in the user's site-packages (pip install --user) is found, the one in blit's folder or PYTHONPATH still not."""
+    t.init(INIT)
+    py = shutil.which("python3")
+    if not py or sys.prefix != sys.base_prefix:
+        t.skip("no python3 outside a virtual environment")
+    env = dict(t.env)
+    env.update(PYTHONUSERBASE=t.path("base"), PYTHONPATH=t.path("other"))
+    folder = subprocess.run([py, "-c", "import site; print(site.getusersitepackages())"], env={**os.environ, **env}, capture_output=True, text=True).stdout.strip()
+    fake = "class Sheet:\n    title = 'one'\n    max_row, max_column = 2, 1\n    sheet_state = 'visible'\n    dimensions = 'A1:A2'\n    def iter_rows(self, **k): return iter([('%s',), (1,)])\n" \
+           "class Book:\n    sheetnames = ['one']\n    worksheets = [Sheet()]\n    def __getitem__(self, n): return self.worksheets[0]\n    def close(self): pass\n" \
+           "def load_workbook(*a, **k): return Book()\n"
+    if has_module("openpyxl"):
+        t.skip("openpyxl is installed for everyone here")
+    for d, what in ((folder, "mine"), (t.path("other"), "wrong")):
+        os.makedirs(d, exist_ok=True)
+        with open(d + "/openpyxl.py", "w") as f:
+            f.write(fake % what)
+    p = t.write("b.xlsx", "PK")
+    got = run(t, "tablewait;frame;key:Return;tablewait;frame;tabledump", p, env=env)
+    t.check("read through the user's openpyxl", "mine" in got and "wrong" not in got or got, True)
 
 
 def test_workbook(t):
@@ -450,6 +474,17 @@ def test_json_tree(t):
             ['JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▾ modules: {…} 2 keys|    ▾ top: {…} 1 key|      ▾ cells: […] 3 items|          [0]: 1|          [1]: 2|'
              '        ▾ [2]: {…} 1 key|            a: true|      x y: null|  ▾ list: […] 2 items|    ▾ [0]: {…} 2 keys|        id: 1|        n: "a"|    ▾ [1]: {…} 3 keys|        id: 2|        n: "b"|        extra: 3.5',
              'JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▸ modules: {…} 2 keys|  ▸ list: […] 2 items'])
+    # Closed from a value in it: its own container, found by where it is, not by its path's dots and brackets.
+    deep = t.write("deep.json", '{"a": {"b": {"c": 1}}, "d.e": {"f[0]": 2}}\n')
+    got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;key:Down;key:Down;key:Down;resultsdump;key:z;key:c;resultsdump;key:z;key:a;resultsdump", deep)
+    t.check("zc on a value closes the object it is in; za opens it again", tree(got),
+            ['JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|    ▾ b: {…} 1 key|>        c: 1|  ▾ d.e: {…} 1 key|      f[0]: 2',
+             'JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|>    ▸ b: {…} 1 key|  ▾ d.e: {…} 1 key|      f[0]: 2',
+             'JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|>    ▾ b: {…} 1 key|        c: 1|  ▾ d.e: {…} 1 key|      f[0]: 2'])
+    got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;key:Down;key:Down;key:Down;key:Down;key:Return;resultsdump;key:Down;key:z;key:c;resultsdump", deep)
+    t.check("and with dots and brackets in the keys", tree(got)[0], 'JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|    ▾ b: {…} 1 key|        c: 1|>  ▸ d.e: {…} 1 key')
+    got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;key:Down;key:Down;key:Down;key:z;key:shift+M;resultsdump", deep)
+    t.check("zM from a value: the cursor on the nearest line left", tree(got), ['JSON: deep.json: ▾ deep.json: {…} 2 keys|>  ▸ a: {…} 1 key|  ▸ d.e: {…} 1 key'])
 
 
 def test_json_filter_and_table(t):

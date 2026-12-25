@@ -1564,12 +1564,34 @@ struct TableTabs::Impl {
         show_row(v);
     }
 
+    // The rows shown made again for other filters: what `i` counted was the old rows.
+    void refilter(TableView& v) {
+        v.stats.reset();
+        reorder(v);
+        recount(v);
+    }
+    // The figures `i` shows, counted if they are not the cursor's column's
+    // (once the rows are in their order, if they are being put in one).
+    void recount(TableView& v) {
+        if (v.info && (!v.stats || v.stats->col != v.col)) count(v);
+    }
+
+    static bool filtered(const TableView& v, u32 col) {
+        return std::ranges::any_of(v.filters, [&](const TableFilter& f) { return f.col == col; });
+    }
+
     void filter_typed(TableView& v, u32 col, const std::string& typed) {
+        if (typed.find_first_not_of(" \t") == std::string::npos && filtered(v, col)) {  // (nothing: the column's own taken off, the others kept)
+            std::erase_if(v.filters, [&](const TableFilter& f) { return f.col == col; });
+            refilter(v);
+            say(v, "Filter on " + v.cols[col].name + " removed");
+            return host.redraw();
+        }
         TableFilter f;
         std::string why;
         if (!TableFilter::parse(col, typed, &f, &why)) return say(v, "Filter: " + why, true), host.redraw();
         v.filters.push_back(std::move(f));
-        reorder(v);
+        refilter(v);
         host.redraw();
     }
 };
@@ -1959,10 +1981,11 @@ void TableTabs::sync(std::span<TableView* const> all) {
             } else if (d.kind == TableDone::kCopied) {
                 m.copy(v, std::move(d.text), d.table);
             } else if (d.kind == TableDone::kTrouble) {  // (the rows as they were)
-                if (d.reset) v.all = true, v.order.clear(), v.sort_col = -1, v.filters.clear(), ++v.rows_gen;
+                if (d.reset) v.all = true, v.order.clear(), v.sort_col = -1, v.filters.clear(), v.stats.reset(), ++v.rows_gen;
                 m.say(v, d.why, true);
             }
             if (after) after();
+            else if (d.kind == TableDone::kOrder || d.kind == TableDone::kFound || d.kind == TableDone::kCopied || d.reset) m.recount(v);  // (a count that another job took the place of)
         }
     }
     if (changed) m.host.redraw();
@@ -2166,6 +2189,7 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     line("empty", commas(s.nulls));
                     line("distinct", commas(s.distinct) + (s.distinct_more ? "+" : ""));
                     if (s.numeric && !s.bins.empty()) {
+                        if (s.infinite) line("infinite", commas(s.infinite), kInkNumber);
                         line("least", figure(s.min), kInkNumber);
                         line("most", figure(s.max), kInkNumber);
                         line("mean", figure(s.mean), kInkNumber);
@@ -2478,16 +2502,16 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         case SDLK_F:
             if (shift) {
                 v.filters.clear();
-                m.reorder(v);
+                m.refilter(v);
                 m.say(v, "Filters cleared");
                 return done();
             }
-            m.host.ask_text(v.doc, "Filter " + v.cols[v.col].name + " (> 3, ~ regex, == x, null, !null)", [&m, col = v.col](TableView& t, const std::string& s) { m.filter_typed(t, col, s); });
+            m.host.ask_text(v.doc, "Filter " + v.cols[v.col].name + " " + (Impl::filtered(v, v.col) ? "(empty: off; " : "(") + "> 3, ~ regex, == x, null, !null)", [&m, col = v.col](TableView& t, const std::string& s) { m.filter_typed(t, col, s); });
             return done();
         case SDLK_I:
             if (shift) return done();
             v.info = !v.info;
-            if (v.info && (!v.stats || v.stats->col != v.col)) m.count(v);
+            m.recount(v);
             return done();
         case SDLK_COMMA: case SDLK_PERIOD:
             if (!shift) return done();
