@@ -141,15 +141,13 @@ std::string expand_tabs(std::string_view s, const u8* inks = nullptr, std::vecto
 
 using Span = MdSpan;
 
-std::string entity(std::string_view s, size_t* len);
-
 // An address, or an attribute's value, with its character references (&amp;) read.
 std::string unescaped(std::string_view s) {
     std::string out;
     for (size_t i = 0; i < s.size();) {
         size_t len = 0;
-        if (s[i] == '&') out += entity(s.substr(i), &len);
-        if (!len) out += s[i];
+        if (std::string e; s[i] == '&' && (len = entity_at(s.substr(i), &e))) out += e;
+        else out += s[i];
         i += std::max<size_t>(len, 1);
     }
     return out;
