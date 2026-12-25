@@ -36,10 +36,10 @@ std::string there_of(const std::string& path) {
 
 // A command run in a login shell in `dir` (on its machine), what it
 // printed (and its errors, unless they are left out) in `out`; false when it failed.
-bool slurm_run(const std::string& dir, const std::string& command, std::string* out, bool errors = true) {
+bool slurm_run(const std::string& dir, const std::string& command, std::string* out, bool errors = true, const std::stop_token& stop = {}) {
     // (A line of ours first: what the login shell's files print comes before it.)
     static constexpr std::string_view kStart = "-- blit asks slurm --\n";
-    const bool ok = fs_run(dir, "echo '" + std::string(kStart.substr(0, kStart.size() - 1)) + "'; " + command + (errors ? " 2>&1" : ""), out, 30'000);
+    const bool ok = fs_run(dir, "echo '" + std::string(kStart.substr(0, kStart.size() - 1)) + "'; " + command + (errors ? " 2>&1" : ""), out, 30'000, stop);
     if (const size_t at = out->find(kStart); at != std::string::npos) out->erase(0, at + kStart.size());
     while (!out->empty() && (out->back() == '\n' || out->back() == ' ')) out->pop_back();
     return ok;
@@ -54,12 +54,12 @@ public:
         if (id->empty()) *why = out.empty() ? "sbatch could not be run" : out.substr(0, out.find('\n'));
         return !id->empty();
     }
-    bool list(const std::string& dir, std::vector<SchedJob>* jobs, std::string* why) override {
+    bool list(const std::string& dir, std::vector<SchedJob>* jobs, std::string* why, const std::stop_token& stop) override {
         std::string out;
-        if (!slurm_run(dir, "squeue --me --json", &out, false) || !slurm_parse_squeue_json(out, jobs)) {
+        if (!slurm_run(dir, "squeue --me --json", &out, false, stop) || !slurm_parse_squeue_json(out, jobs)) {
             // (Its errors are kept out of its JSON: asked again for them alone.)
             std::string said;
-            slurm_run(dir, "squeue --me --json 2>&1 >/dev/null", &said, false);
+            slurm_run(dir, "squeue --me --json 2>&1 >/dev/null", &said, false, stop);
             if (!said.empty()) out = said;
             *why = out.empty() ? "squeue could not be run" : out.substr(0, out.find('\n'));
             return false;
@@ -78,15 +78,16 @@ public:
         *why = out.empty() ? "scancel could not be run" : out.substr(0, out.find('\n'));
         return false;
     }
-    bool show(const std::string& dir, const std::string& id, SchedJob* job) override {
+    bool show(const std::string& dir, const std::string& id, SchedJob* job, const std::stop_token& stop) override {
         std::string out;
-        if (slurm_run(dir, "scontrol show job " + sh_word(id), &out)) return slurm_parse_scontrol(out, job);
+        if (slurm_run(dir, "scontrol show job " + sh_word(id), &out, true, stop)) return slurm_parse_scontrol(out, job);
         // (Forgotten: Slurm keeps a job that is over a few minutes only,
         // MinJobAge. Its accounts, where the cluster keeps them, still say.
         // Anything else, the machine away or the controller not answering,
         // is asked again.)
         if (out.find("Invalid job id") == std::string::npos) return false;
-        slurm_run(dir, "sacct -n -P -X -o JobID,State -j " + sh_word(id), &out, false);
+        slurm_run(dir, "sacct -n -P -X -o JobID,State -j " + sh_word(id), &out, false, stop);
+        if (stop.stop_requested()) return false;
         const std::string state = slurm_parse_sacct(out, id);
         job->id = id;
         job->state = state.empty() ? kJobEndUnknown : state;

@@ -3,14 +3,16 @@
 // watches one here: by blit's agent there (inotify: kWatch, from an agent of
 // level 8), else, where it cannot (an older agent, one on a Mac, a machine
 // out of inotify's watches), by looking at the folders and files asked for
-// every few seconds (what a folder holds, through kSnapshot; a file's time,
-// and from an older agent a folder's, through kStat), on a thread of its own.
+// every few seconds (what a folder holds, and the files asked for in it,
+// through one kSnapshot; a file alone, or a link, and from an older agent
+// everything, through kStat), on a thread of its own.
 // Either way it tells only of what has changed. Paths as blit has them
 // ("ssh://host/path"). The watch is asked for again each time the
 // connection is made again (the agent forgets it with the connection).
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "common.hpp"
 #include "dirchanges.hpp"
@@ -34,6 +36,9 @@ public:
     // (an open file's), told as its folder.
     void add(const std::string& dir);
     void file(const std::string& path);
+    // The files wanted now, in place of all those before (one whose tab has
+    // closed is let go of). Those on another machine are not this one's.
+    void files(const std::vector<std::string>& paths);
     // What changed since last time (as DirWatch's).
     DirChanges take();
     // Whether it is looked at, not watched: what changed before the first look is not told.

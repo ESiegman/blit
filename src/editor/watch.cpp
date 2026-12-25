@@ -3,6 +3,9 @@
 #include "vfs.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <map>
 #include <mutex>
 #include <set>
 #include <thread>
@@ -11,7 +14,6 @@
 #if defined(__APPLE__)
 #include <climits>
 #include <cstdlib>
-#include <map>
 #include <memory>
 
 #include <sys/stat.h>
@@ -29,12 +31,9 @@ void blit_watch_stop(void* w);
 #include <unistd.h>
 
 #include <cerrno>
-#include <chrono>
-#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <map>
 #endif
 
 namespace blit {
@@ -71,6 +70,77 @@ struct DirWatch::Impl {
         }
         if (first && notify) notify();
     }
+
+#if defined(__APPLE__) || defined(__linux__)
+    // Those polled instead: each one's signature as last seen, and whether
+    // it is a file; looked at by the poller's thread every poll_ms.
+    struct Polled {
+        unsigned long long sig = 0;
+        bool file = false;
+    };
+    std::map<std::string, Polled> polls;  // (mu)
+    int poll_mode = DirWatch::kPollNetwork, poll_ms = 2000;
+    std::condition_variable_any poll_cv;
+    std::jthread poller;
+
+    void set_poll(int mode, int ms) {
+        poll_mode = mode;
+        poll_ms = std::max(200, ms);
+    }
+    size_t polled() {
+        std::lock_guard lock(mu);
+        return polls.size();
+    }
+    // Every poll_ms, each folder and file polled looked at; those whose
+    // signature changed told as inotify's would be (a file as its folder).
+    void poll_loop(std::stop_token st) {
+        while (!st.stop_requested()) {
+            {
+                std::unique_lock lock(mu);
+                poll_cv.wait_for(lock, st, std::chrono::milliseconds(poll_ms), [] { return false; });
+            }
+            if (st.stop_requested()) return;
+            std::vector<std::pair<std::string, bool>> todo;
+            {
+                std::lock_guard lock(mu);
+                for (const auto& [path, p] : polls) todo.emplace_back(path, p.file);
+            }
+            std::vector<std::pair<std::string, unsigned long long>> now;
+            for (const auto& [path, file] : todo) now.emplace_back(path, fs_signature(path, file));
+            std::vector<std::string> moved;
+            {
+                std::lock_guard lock(mu);
+                for (const auto& [path, sig] : now) {
+                    const auto it = polls.find(path);
+                    if (it == polls.end() || it->second.sig == sig) continue;
+                    it->second.sig = sig;
+                    moved.push_back(it->second.file ? dir_of(path) : path);
+                }
+            }
+            for (const std::string& dir : moved) heard(dir);
+        }
+    }
+    // (mu let go of: its first look may take a while.)
+    void poll(const std::string& path, bool file) {
+        const unsigned long long sig = fs_signature(path, file);
+        std::lock_guard lock(mu);
+        polls.try_emplace(path, Polled{sig, file});
+    }
+    void poll_start() {
+        if (!poller.joinable()) poller = std::jthread([this](std::stop_token st) { poll_loop(st); });
+    }
+    void poll_stop() {
+        if (poller.joinable()) {
+            poller.request_stop();
+            poll_cv.notify_all();
+            poller.join();
+        }
+        std::lock_guard lock(mu);
+        polls.clear();
+    }
+    // Whether a folder (or a file's) is polled however well it could be watched.
+    bool polls_it(const std::string& dir) const { return poll_mode == DirWatch::kPollAlways || (poll_mode == DirWatch::kPollNetwork && network_fs(dir)); }
+#endif
 
 #if defined(__APPLE__)
     void* mac = nullptr;
@@ -125,15 +195,28 @@ struct DirWatch::Impl {
     void start(const std::string& dir) {
         stop();
         root_real = dir.empty() ? std::string() : real_of(dir);
-        if (!dir.empty()) mac = blit_watch_start(dir.c_str(), &Impl::heard_mac, this);
+        if (dir.empty()) return;
+        mac = blit_watch_start(dir.c_str(), &Impl::heard_mac, this);
+        add(dir);
     }
     void stop() {
         blit_watch_stop(mac);
         mac = nullptr;
         for (auto& [real, f] : file_dirs) blit_watch_stop(f->mac);  // (each waits for what its stream was doing)
         file_dirs.clear();
+        poll_stop();
     }
-    void add(const std::string&) {}
+    // (FSEvents tells of what this machine does on a network's file system,
+    // not of what others do there: those folders are polled as well.)
+    void add(const std::string& dir) {
+        {
+            std::lock_guard lock(mu);
+            if (polls.contains(dir)) return;
+        }
+        if (!polls_it(dir)) return;
+        poll_start();
+        poll(dir, false);
+    }
     // (The top folder's stream hears a file in it already.)
     void file(const std::string& path) {
         const size_t slash = path.find_last_of('/');
@@ -141,6 +224,15 @@ struct DirWatch::Impl {
         const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
         const std::string real = real_of(dir);
         if (real.empty() || name.empty()) return;
+        bool looked_at;
+        {
+            std::lock_guard lock(mu);
+            looked_at = polls.contains(path);
+        }
+        if (!looked_at && polls_it(dir)) {
+            poll_start();
+            poll(path, true);
+        }
         if (!root_real.empty() && (real == root_real || real.starts_with(root_real == "/" ? root_real : root_real + "/"))) return;
         std::unique_ptr<FileDir>& f = file_dirs[real];
         if (!f) {
@@ -156,9 +248,7 @@ struct DirWatch::Impl {
         }
         if (!f->mac) f->mac = blit_watch_start(real.c_str(), &Impl::heard_file, f.get());
     }
-    void set_poll(int, int) {}
     std::string warning() { return {}; }
-    size_t polled() const { return 0; }
     ~Impl() { stop(); }
 #elif defined(__linux__)
     // A folder watched: by the names it was added as (more than one when a
@@ -174,32 +264,14 @@ struct DirWatch::Impl {
     std::map<int, Dir> dirs;             // (mu) watch descriptor -> folder
     std::map<std::string, int> watched;  // (mu) folder -> watch descriptor
     std::jthread thread;
-    // Those polled instead: each one's signature as last seen, and whether
-    // it is a file; looked at by the poller's thread every poll_ms.
-    struct Polled {
-        unsigned long long sig = 0;
-        bool file = false;
-    };
-    std::map<std::string, Polled> polls;  // (mu)
-    int poll_mode = DirWatch::kPollNetwork, poll_ms = 2000;
     bool limit = false;      // (mu) inotify's watches have run out: the folders added since are polled
     bool no_inotify = false;  // inotify could not be had at all
     std::string warn;        // (mu) said once by warning()
-    std::condition_variable_any poll_cv;
-    std::jthread poller;
     std::vector<std::string> stale_files;  // (mu) (overflowed(), with no top folder)
 
-    void set_poll(int mode, int ms) {
-        poll_mode = mode;
-        poll_ms = std::max(200, ms);
-    }
     std::string warning() {
         std::lock_guard lock(mu);
         return std::exchange(warn, std::string());
-    }
-    size_t polled() {
-        std::lock_guard lock(mu);
-        return polls.size();
     }
     // (mu) Inotify's watches ran out at this one: it and those after it polled, and said once.
     void ran_out() {
@@ -209,39 +281,6 @@ struct DirWatch::Impl {
         warn = "inotify has no more watches for blit (fs.inotify.max_user_watches is " + (most.empty() ? std::string("reached") : most) +
                "): the folders not watched are looked at every " + std::to_string((poll_ms + 999) / 1000) +
                " s instead. To raise the limit: sudo sysctl fs.inotify.max_user_watches=524288 (and the same line in /etc/sysctl.d/90-inotify.conf to keep it)";
-    }
-    // Every poll_ms, each folder and file polled looked at; those whose
-    // signature changed told as inotify's would be (a file as its folder).
-    void poll_loop(std::stop_token st) {
-        while (!st.stop_requested()) {
-            {
-                std::unique_lock lock(mu);
-                poll_cv.wait_for(lock, st, std::chrono::milliseconds(poll_ms), [] { return false; });
-            }
-            if (st.stop_requested()) return;
-            std::vector<std::pair<std::string, bool>> todo;
-            {
-                std::lock_guard lock(mu);
-                for (const auto& [path, p] : polls) todo.emplace_back(path, p.file);
-            }
-            std::vector<std::pair<std::string, unsigned long long>> now;
-            for (const auto& [path, file] : todo) now.emplace_back(path, fs_signature(path, file));
-            std::vector<std::string> moved;
-            {
-                std::lock_guard lock(mu);
-                for (const auto& [path, sig] : now) {
-                    const auto it = polls.find(path);
-                    if (it == polls.end() || it->second.sig == sig) continue;
-                    it->second.sig = sig;
-                    moved.push_back(it->second.file ? dir_of(path) : path);
-                }
-            }
-            for (const std::string& dir : moved) heard(dir);
-        }
-    }
-    // Whether a folder (or a file's) is to be polled rather than watched.
-    bool polls_it(const std::string& dir) const {
-        return no_inotify || poll_mode == DirWatch::kPollAlways || (poll_mode == DirWatch::kPollNetwork && network_fs(dir));
     }
 
     void start(const std::string& dir) {
@@ -253,7 +292,7 @@ struct DirWatch::Impl {
     // The threads (and inotify) started: for a top folder, or for files
     // asked for with none (an open file outside any project).
     void begin(const std::string& dir) {
-        poller = std::jthread([this](std::stop_token st) { poll_loop(st); });
+        poll_start();
         fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
         no_inotify = fd < 0;
         if (no_inotify) {
@@ -376,20 +415,17 @@ struct DirWatch::Impl {
         }
         struct stat st;
         if (::stat(dir.c_str(), &st) != 0) return;
-        const bool poll = polls_it(dir);
-        const unsigned long long sig = fs_signature(dir, false);  // (the first look, should it be polled)
-        std::lock_guard lock(mu);
-        if (poll || limit) {
-            polls[dir] = {sig, false};
-            return;
-        }
+        if (no_inotify || polls_it(dir)) return poll(dir, false);
+        std::unique_lock lock(mu);
+        if (limit) return lock.unlock(), poll(dir, false);
         int wd = -1;
         if (watched.size() >= test_limit()) errno = ENOSPC;
         else wd = inotify_add_watch(fd, dir.c_str(), IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_ATTRIB | IN_DELETE_SELF | IN_MOVE_SELF);
         if (wd < 0) {
             if (errno == ENOSPC) {  // (the system's limit on watches: this one and those after it polled)
                 ran_out();
-                polls[dir] = {sig, false};
+                lock.unlock();
+                poll(dir, false);
             }
             return;  // (else not kept: tried again when it is read again)
         }
@@ -402,11 +438,12 @@ struct DirWatch::Impl {
         if (!poller.joinable()) begin({});
         struct stat st;
         if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return;
-        const bool poll = polls_it(dir_of(path));
-        std::lock_guard lock(mu);
-        if (poll || limit) {
-            if (!polls.contains(path)) polls[path] = {fs_signature(path, true), true};
-            return;
+        const bool by_looking = no_inotify || polls_it(dir_of(path));
+        std::unique_lock lock(mu);
+        if (by_looking || limit) {
+            if (polls.contains(path)) return;
+            lock.unlock();
+            return poll(path, true);
         }
         if (const auto w = watched.find(path); w != watched.end()) {
             const auto d = dirs.find(w->second);
@@ -417,7 +454,8 @@ struct DirWatch::Impl {
         if (wd < 0) {
             if (errno == ENOSPC || watched.size() >= test_limit()) {
                 ran_out();
-                polls[path] = {fs_signature(path, true), true};
+                lock.unlock();
+                poll(path, true);
             }
             return;
         }
@@ -433,17 +471,12 @@ struct DirWatch::Impl {
             if (wake[1] >= 0) (void)!::write(wake[1], "x", 1);
             thread.join();
         }
-        if (poller.joinable()) {
-            poller.request_stop();
-            poll_cv.notify_all();
-            poller.join();
-        }
+        poll_stop();
         for (int* f : {&fd, &wake[0], &wake[1]})
             if (*f >= 0) ::close(*f), *f = -1;
         std::lock_guard lock(mu);
         dirs.clear();
         watched.clear();
-        polls.clear();
         limit = false;
     }
     ~Impl() { stop(); }

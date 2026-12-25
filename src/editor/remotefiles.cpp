@@ -6,6 +6,8 @@
 // folder there for the box that opens files is listed on a thread too.
 #include "remotefiles.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <map>
@@ -41,11 +43,17 @@ std::string copy_of(const std::vector<Piece>& pieces) {
 }
 
 // The connection for a path, waited for as a worker may, but not past a
-// request to stop (quitting does not wait for a host that is still coming up).
-std::shared_ptr<Remote> connection(const std::string& path, std::string* there, std::stop_token stop) {
+// request to stop (quitting does not wait for a host that is still coming
+// up), nor once `enough` says that it is not wanted any more.
+std::shared_ptr<Remote> connection(const std::string& path, std::string* there, std::stop_token stop, const std::function<bool()>& enough) {
     std::shared_ptr<Remote> r;
-    for (int waited = 0; !r && waited < kRemoteWaitMs && !stop.stop_requested(); waited += 200) r = remote_for(path, there, 200);
+    for (int waited = 0; !r && waited < kRemoteWaitMs && !stop.stop_requested() && !enough(); waited += 200) r = remote_for(path, there, 200);
     return r;
+}
+
+std::string host_of(const std::string& path) {
+    std::string host, there;
+    return split_remote(path, &host, &there) ? host : std::string();
 }
 
 }  // namespace
@@ -59,12 +67,15 @@ struct RemoteFiles::Impl {
         bool compare = false;  // (read for "Compare with disk")
         bool as_text = false;  // (a CSV or TSV: its text, not its table)
         bool revert = false;   // (or for "Revert to disk")
+        u64 since = 0;         // when its machine was first waited for (0: not yet)
+        bool unwanted = false;  // (its tab went while it was)
     };
     std::mutex mu;
     std::condition_variable_any cv;
     std::deque<Job> jobs;
     std::vector<Done> done;
     size_t busy = 0;  // jobs taken and not done
+    u64 posted = 0;   // reads and saves asked for so far
     // The document being read now, and what stops that (its tab closed).
     u64 reading = 0;
     std::stop_source reading_stop;
@@ -119,6 +130,40 @@ struct RemoteFiles::Impl {
         Remote::close_all(keep_working, true);  // (for good: a call they are waiting on fails at once, and none is made again)
     }
 
+    // (mu, let go of meanwhile) The next of a queue, once there is one: the
+    // first whose machine is connected, or cannot be, or has been waited for
+    // long enough; so a machine that asks for a password, or does not answer,
+    // holds up what is for it alone. A machine's own are taken in the order
+    // they were asked for. Nothing: asked to stop, and none is left.
+    template <class T>
+    std::optional<T> next(std::unique_lock<std::mutex>& lock, std::deque<T>& q, const std::stop_token& stop) {
+        struct Machine {
+            std::string host, path;
+            bool held = false;  // (it is still being connected to)
+        };
+        for (;;) {
+            if (!cv.wait(lock, stop, [&] { return !q.empty(); })) return {};
+            std::vector<Machine> machines;
+            for (const T& j : q)
+                if (std::string host = host_of(j.path); std::ranges::find(machines, host, &Machine::host) == machines.end()) machines.push_back({std::move(host), j.path});
+            const u64 seen = posted;
+            lock.unlock();
+            for (Machine& m : machines) m.held = remote_coming(m.path);
+            lock.lock();
+            const u64 now = now_ns();
+            for (auto it = q.begin(); it != q.end(); ++it) {
+                const auto m = std::ranges::find(machines, host_of(it->path), &Machine::host);
+                if (m == machines.end()) continue;  // (asked for since: looked at next time round)
+                if (m->held && !it->since) it->since = now;
+                if (m->held && now - it->since < u64{kRemoteWaitMs} * 1'000'000 && !stop.stop_requested()) continue;
+                T job = std::move(*it);
+                q.erase(it);
+                return job;
+            }
+            cv.wait_for(lock, stop, std::chrono::milliseconds(100), [&] { return posted != seen; });
+        }
+    }
+
     Saving* saving_of(u64 doc) {
         for (Saving& x : saving)
             if (x.doc == doc) return &x;
@@ -134,17 +179,18 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
             Impl::Job j;
             {
                 std::unique_lock lock(u->mu);
-                if (!u->cv.wait(lock, stop, [&] { return !u->jobs.empty(); })) return;
-                j = std::move(u->jobs.front());
-                u->jobs.pop_front();
+                std::optional<Impl::Job> next = u->next(lock, u->jobs, stop);
+                if (!next) return;
+                j = std::move(*next);
                 ++u->busy;
                 u->reading = j.doc;
                 u->reading_stop = {};
+                if (j.unwanted) u->reading_stop.request_stop();
             }
             Done d{j.doc, j.path, 0, {}, {}, 0, j.reload, 0, j.compare, j.revert};
             std::string there;
             bool keep = true;
-            if (const std::shared_ptr<Remote> r = remote_for(j.path, &there, kRemoteWaitMs); !r) {
+            if (const std::shared_ptr<Remote> r = remote_for(j.path, &there); !r) {
                 d.status = 5;
                 d.error = remote_error(j.path);
                 keep = !j.reload;  // (a file looked at again says nothing when there is no connection)
@@ -193,9 +239,9 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
             Save s;
             {
                 std::unique_lock lock(u->mu);
-                if (!u->cv.wait(lock, stop, [&] { return !u->saves.empty(); })) return;
-                s = std::move(u->saves.front());
-                u->saves.pop_front();
+                std::optional<Save> next = u->next(lock, u->saves, stop);
+                if (!next) return;
+                s = std::move(*next);
                 if (!s.pieces.empty()) u->copying = s.doc;
                 u->writing = Unwritten{s.id, s.doc, s.path, s.stamp, s.text};
             }
@@ -215,7 +261,7 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
             d.text = s.text, d.bytes = s.bytes, d.known = s.known, d.stamp = s.stamp;
             std::string there;
             RemoteStat st;
-            if (const std::shared_ptr<Remote> r = connection(s.path, &there, stop); !r) d.error = remote_error(s.path), d.offline = true;
+            if (const std::shared_ptr<Remote> r = remote_for(s.path, &there); !r) d.error = remote_error(s.path), d.offline = true;
             else if (s.fresh && r->stat(there, &st) && st.kind)
                 d.error = "a file of that name is there already (:w! NAME writes over it)";
             else if (s.known && r->stat(there, &st) && st.kind == 1 && st.modified_ns != s.known && st.modified_ns != written[s.path])
@@ -246,7 +292,11 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
                 l.dir = u->list_doing = std::exchange(u->list_wanted, {});
             }
             std::string there;
-            if (const std::shared_ptr<Remote> r = connection(l.dir, &there, stop); !r) l.connected = false;
+            const auto moved_on = [&] {
+                std::lock_guard lock(u->mu);
+                return !u->list_wanted.empty();
+            };
+            if (const std::shared_ptr<Remote> r = connection(l.dir, &there, stop, moved_on); !r) l.connected = false;
             else if (!r->list(there, &l.entries)) l.entries.clear(), l.connected = r->state() == Remote::kReady;
             {
                 std::lock_guard lock(u->mu);
@@ -294,9 +344,14 @@ void RemoteFiles::errand(RemoteErrand work) {
 void RemoteFiles::load(u64 doc, const std::string& path, bool reload, i64 known, bool as_text) {
     {
         std::lock_guard lock(impl_->mu);
-        for (const Impl::Job& j : impl_->jobs)
-            if (j.doc == doc && !j.compare) return;  // (asked for already)
+        for (Impl::Job& j : impl_->jobs)
+            if (j.doc == doc && !j.compare && !j.unwanted) {  // (asked for already: what was asked for last is what is read)
+                if (reload) return;
+                j.path = path, j.reload = false, j.known = known, j.as_text = as_text;
+                return;
+            }
         impl_->jobs.push_back({doc, path, reload, known, false, as_text});
+        ++impl_->posted;
     }
     impl_->cv.notify_all();  // (the saver and the lister wait on it too)
 }
@@ -305,6 +360,7 @@ void RemoteFiles::compare(u64 doc, const std::string& path, bool revert) {
     {
         std::lock_guard lock(impl_->mu);
         impl_->jobs.push_back({doc, path, false, 0, true, false, revert});
+        ++impl_->posted;
     }
     impl_->cv.notify_all();
 }
@@ -325,12 +381,21 @@ void RemoteFiles::save(Save s) {
     {
         std::lock_guard lock(u.mu);
         for (Save& q : u.saves)
-            if (q.doc == doc) {
+            if (q.doc == doc && q.path == path) {
+                // (What the one it takes the place of was to look for there
+                // and to say, it is: the name to go back to, a Save as; that
+                // the file there may be written over, or must not be there.)
+                if (q.was) s.was = std::move(q.was), s.stamp = q.stamp;
+                if (!q.known) s.known = 0;
+                s.keep |= q.keep;
+                s.fresh = !s.over && (s.fresh || q.fresh);
+                s.since = q.since;
                 q = std::move(s);
                 instead = true;
                 break;
             }
         if (!instead) u.saves.push_back(std::move(s));
+        ++u.posted;
         Impl::Saving* x = u.saving_of(doc);
         if (!x) x = &u.saving.emplace_back(Impl::Saving{doc, 0, 0, {}});
         if (!instead) ++x->count;
@@ -365,6 +430,8 @@ void RemoteFiles::forget(u64 doc) {
     Impl& u = *impl_;
     std::unique_lock lock(u.mu);
     if (u.reading == doc) u.reading_stop.request_stop();  // (its text on its way: not wanted now)
+    for (Impl::Job& j : u.jobs)
+        if (j.doc == doc && j.since) j.unwanted = true;  // (nor once its machine is there)
     u.copied.wait(lock, [&] { return u.copying != doc; });
     for (Save& s : u.saves)
         if (s.doc == doc && !s.pieces.empty()) {

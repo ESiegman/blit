@@ -9,7 +9,8 @@
 #                               one was built from other sources
 #   src/agent/check.sh --manifest [DIR]
 #                               each against its SHA-256 in agents.cmake:
-#                               exit 1 if one differs or is missing
+#                               exit 1 if one differs or is missing (one
+#                               agents.cmake names no sum of is passed over)
 #   src/agent/check.sh --hash   the sources' hash alone (what build.sh
 #                               builds into each agent, and what names the
 #                               release publish.sh makes)
@@ -73,10 +74,17 @@ fi
 if [ "${1:-}" = --manifest ]; then
     dir=${2:-$bin}
     bad=0
-    for arch in x86_64 aarch64 armv7 riscv64 windows; do
-        f=$dir/blit-agent-linux-$arch
-        [ $arch = windows ] && f=$dir/blit-agent-windows-x86_64.exe
+    for arch in x86_64 aarch64 armv7 riscv64 windows darwin_arm64 darwin_x86_64; do
+        case $arch in
+            windows) f=$dir/blit-agent-windows-x86_64.exe ;;
+            darwin_*) f=$dir/blit-agent-darwin-${arch#darwin_} ;;
+            *) f=$dir/blit-agent-linux-$arch ;;
+        esac
         want=$(sed -n "s/^set(BLIT_AGENT_SHA256_$arch \"\([0-9a-f]*\)\")$/\1/p" "$here/agents.cmake")
+        if [ -z "$want" ]; then
+            echo "none   ${f##*/}: agents.cmake's release has none"
+            continue
+        fi
         if [ ! -f "$f" ]; then
             echo "none   ${f##*/}: not in $dir"
             bad=1

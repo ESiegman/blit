@@ -80,7 +80,7 @@ private:
 // connections carried as pump_mux's frames. Started again when the
 // connection to the machine is made again, until it is let go of, or the
 // port there cannot be listened on (said).
-class Reverse {
+class Reverse : public std::enable_shared_from_this<Reverse> {
 public:
     // `told`: called, by a thread of its own, when there is something new
     // to take (its state, an error).

@@ -195,6 +195,7 @@ void App::focus_pane(Pane* p) {
 void App::forget_doc(Doc* d) {
     layout_doc_gone(*d);  // (where it was, for a split brought back with it)
     undo_keep(*d);  // (its undo history kept for its file, if it is saved)
+    watch_there(d);  // (one on another machine no longer watched there)
     remote().forget(d->id);  // (a save of it to another machine under way: it takes its own copy of the text)
     if (lsp().followed() == d) lsp().stop_lsp();
     lsp().lsp_forget(*d);  // (its language server lets go of its text)

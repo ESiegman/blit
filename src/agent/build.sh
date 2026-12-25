@@ -5,7 +5,11 @@
 # Windows (windows, one for x86_64, which Windows on arm64 runs too, its
 # own part in src/agent/windows): with GCC 16, the compiler
 # blit itself is built with, in Docker, and linked statically so that it
-# runs on any Linux whatever its C library. x86_64 and aarch64 are built
+# runs on any Linux whatever its C library; and for Macs (darwin-arm64,
+# darwin-x86_64), on a Mac with no Docker, for macOS 14 on: Apple silicon's
+# on such a Mac with its GCC 16 (gcc-16 and g++-16), Intel's on either kind
+# with Apple's own clang, since Homebrew has no GCC 16 built for Intel Macs
+# (src/agentcore/portable.hpp has what its library lacks). x86_64 and aarch64 are built
 # in Docker's official gcc:16 image for their own processor (native on a
 # machine of that processor, under QEMU on another). armv7 and riscv64 are
 # cross-compiled, so with no QEMU, in an image for this machine's own
@@ -22,7 +26,7 @@
 # blit embeds them. A release of them is made by publish.sh (the agents
 # workflow, on main).
 #
-#   src/agent/build.sh                 every kind
+#   src/agent/build.sh                 every kind (a Mac's: on a Mac)
 #   src/agent/build.sh armv7 riscv64   those named (the agents workflow
 #                                      builds each in a job of its own)
 #
@@ -47,12 +51,41 @@ source_hash=$("$here/check.sh" --hash)
 core=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$src/agentcore/sources.txt" | awk '{print "/src/agentcore/" $1}' | tr '\n' ' ')
 obj=$(mktemp -d)
 trap 'rm -rf "$obj"' EXIT
-for name in x86_64 aarch64 armv7 riscv64 windows; do
+# (A Mac's is built on a Mac, the others need Docker alone.)
+machine="$(uname -s) $(uname -m)"
+for name in x86_64 aarch64 armv7 riscv64 windows darwin-arm64 darwin-x86_64; do
     if [ $# -gt 0 ]; then
         wanted=no
         for n in "$@"; do [ "$n" = "$name" ] && wanted=yes; done
         [ $wanted = yes ] || continue
     fi
+    case $name in
+        darwin-*)
+            case "$name $machine" in
+                "darwin-arm64 Darwin arm64") cc=gcc-16 cxx=g++-16 options=-mcpu=apple-m1 ;;
+                "darwin-x86_64 Darwin "*) cc=clang cxx=clang++ options='-arch x86_64' ;;
+                *)
+                    [ $# -gt 0 ] || { echo "blit-agent for $name: not on this machine"; continue; }
+                    echo "blit-agent for $name is built on a Mac (Apple silicon's on such a one)" >&2
+                    exit 1
+                    ;;
+            esac
+            echo "blit-agent for $name"
+            # (The folders build-in.sh knows, under one of their own.)
+            at=$obj/$name
+            mkdir -p "$at/obj"
+            ln -s "$src" "$at/src"
+            ln -s "$sql" "$at/sql"
+            ln -s "$fst" "$at/fst"
+            ln -s "$bin" "$at/out"
+            # (sources.txt's "linux" ones are left out.)
+            # shellcheck disable=SC2046
+            CC=$cc CXX=$cxx MACOSX_DEPLOYMENT_TARGET=${MACOSX_DEPLOYMENT_TARGET:-14.0} BLIT_AT=$at BLIT_MAC=$options \
+                sh "$src/agent/build-in.sh" "$name" "$source_hash" "$at/src/agent/blit-agent.cpp" \
+                $(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$src/agentcore/sources.txt" | awk -v at="$at" '$2 != "linux" { print at "/src/agentcore/" $1 }')
+            continue
+            ;;
+    esac
     kind=linux-$name windows=''
     case $name in
         windows) image=blit-gcc:windows platform='' cc=x86_64-w64-mingw32ucrt-gcc cxx=x86_64-w64-mingw32ucrt-g++ kind=windows-x86_64 windows=1 ;;

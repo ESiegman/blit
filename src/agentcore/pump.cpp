@@ -17,7 +17,12 @@
 #include <deque>
 #include <initializer_list>
 #include <map>
+#include <memory>
+#include <mutex>
+#include <utility>
 #include <vector>
+
+#include "maythread.hpp"
 
 namespace blit {
 
@@ -134,9 +139,15 @@ struct Pending {
             if (k < 0 && would_block(errno)) break;
             return false;
         }
+        taken(0);
+        return true;
+    }
+    // Its first k bytes have gone: what is left is moved to the front only now
+    // and then, not at each write of a part of it.
+    void taken(size_t k) {
+        at += k;
         if (at == b.size()) b.clear(), at = 0;
         else if (at > (64u << 10) && at * 2 > b.size()) b.erase(0, at), at = 0;
-        return true;
     }
     void clear() { b.clear(), at = 0; }
 };
@@ -347,7 +358,10 @@ private:
 
 // ---------------------------------------------------------------- --connect
 
-// A TCP connection to host:port, waiting no more than 10 s for it; -1 with why.
+// A TCP connection to host:port; -1 with why. Its addresses are tried in
+// turn, each with 10 s to answer; one that has said nothing for a quarter of
+// a second does not hold up those after it: the next is tried beside it, and
+// the first to answer is the one.
 // (An address, or localhost, is taken as it is, with no lookup: the agent is
 // linked statically, and a lookup through the system's resolver may not work
 // where its C library is not the one it was linked with. A name is looked up.)
@@ -356,7 +370,7 @@ int connect_to(const std::string& host, const std::string& port, std::string* wh
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV;
-    std::vector<addrinfo*> found;  // (each a list getaddrinfo made, tried in turn)
+    std::vector<addrinfo*> found;  // (each a list getaddrinfo made)
     int rc = 0;
     std::vector<std::string> names;
     if (host == "localhost") names = {"127.0.0.1", "::1"};
@@ -374,14 +388,25 @@ int connect_to(const std::string& host, const std::string& port, std::string* wh
         *why = "Cannot find " + host + ": " + ::gai_strerror(rc);
         return -1;
     }
+    std::vector<const addrinfo*> todo;
+    for (const addrinfo* list : found)
+        for (const addrinfo* a = list; a; a = a->ai_next) todo.push_back(a);
     int fd = -1, err = 0;
     // (Why the first address failed, unless it was only that this machine
     // has no IPv6: ::1's EAFNOSUPPORT is not why 127.0.0.1 was refused.)
     auto failed = [&](int e) {
         if (!err || err == EAFNOSUPPORT || err == EADDRNOTAVAIL || err == ENETUNREACH) err = e;
     };
-    for (const addrinfo* list : found)
-        for (const addrinfo* a = list; a && fd < 0; a = a->ai_next) {
+    constexpr u64 kOneMs = 10'000, kNextMs = 250;
+    std::vector<pollfd> trying;
+    std::vector<u64> until;  // (each one's: given up then)
+    size_t next = 0;
+    u64 next_at = 0;  // (when the next address is tried, whatever those before it are doing)
+    while (fd < 0 && (next < todo.size() || !trying.empty())) {
+        const u64 now = now_ns();
+        if (next < todo.size() && (trying.empty() || now >= next_at)) {
+            const addrinfo* a = todo[next++];
+            next_at = now + kNextMs * kMs;
             const int s = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
             if (s < 0) {
                 failed(errno);
@@ -391,27 +416,41 @@ int connect_to(const std::string& host, const std::string& port, std::string* wh
             ::fcntl(s, F_SETFL, ::fcntl(s, F_GETFL) | O_NONBLOCK);
             if (::connect(s, a->ai_addr, a->ai_addrlen) == 0) {
                 fd = s;
-                break;
-            }
-            if (errno != EINPROGRESS) {
+            } else if (errno == EINPROGRESS) {
+                trying.push_back({s, POLLOUT, 0});
+                until.push_back(now + kOneMs * kMs);
+            } else {
                 failed(errno);
                 ::close(s);
+            }
+            continue;
+        }
+        u64 wake = *std::ranges::min_element(until);
+        if (next < todo.size()) wake = std::min(wake, next_at);
+        for (pollfd& p : trying) p.revents = 0;
+        (void)::poll(trying.data(), static_cast<nfds_t>(trying.size()), static_cast<int>(wake > now ? (wake - now) / kMs + 1 : 0));
+        for (size_t i = 0; i < trying.size() && fd < 0;) {
+            int e = 0;
+            if (trying[i].revents) {
+                socklen_t len = sizeof e;
+                ::getsockopt(trying[i].fd, SOL_SOCKET, SO_ERROR, &e, &len);
+            } else if (now_ns() >= until[i]) {
+                e = ETIMEDOUT;
+            } else {
+                ++i;
                 continue;
             }
-            pollfd p{s, POLLOUT, 0};
-            int e = ETIMEDOUT;
-            socklen_t len = sizeof e;
-            if (::poll(&p, 1, 10'000) > 0) {
-                e = 0;
-                ::getsockopt(s, SOL_SOCKET, SO_ERROR, &e, &len);
-            }
             if (e == 0) {
-                fd = s;
+                fd = trying[i].fd;
             } else {
                 failed(e);
-                ::close(s);
+                ::close(trying[i].fd);
             }
+            trying.erase(trying.begin() + static_cast<std::ptrdiff_t>(i));
+            until.erase(until.begin() + static_cast<std::ptrdiff_t>(i));
         }
+    }
+    for (const pollfd& p : trying) ::close(p.fd);
     for (addrinfo* list : found) ::freeaddrinfo(list);
     if (fd < 0) *why = "Cannot connect to " + host + ":" + port + ": " + std::strerror(err ? err : ECONNREFUSED);
     return fd;
@@ -671,8 +710,8 @@ int pump_dial(const std::string& target, std::string* why) {
 void pump_mux(int in, int out, const std::vector<int>& listen, const std::function<int(u32)>& open, const std::function<bool()>& stop, int wake) {
     const int most = stop && wake < 0 ? 200 : -1;
     struct Conn {
-        int fd = -1;
-        std::string to;         // for its socket, not yet taken
+        int fd = -1;            // (-1: still being made, kMuxOpen)
+        Pending to;             // for its socket, not yet taken
         bool ended = false;     // the other side's sending has ended: shut once `to` is written
         bool shut = false;      // (and it has been)
         bool read_end = false;  // its socket's end read (said)
@@ -681,6 +720,22 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
     std::map<u32, Conn> conns;
     u32 next = 1;
     std::string got;  // from `in`, not yet a whole frame
+    // The connections being made (`open`), each on a thread of its own, as one
+    // may take a while: what they came to, and a byte in the pipe for the
+    // loop. (Held by those threads too: the last may end after the loop has.)
+    struct Made {
+        std::mutex mu;
+        std::vector<std::pair<u32, int>> done;  // (mu) the connection, its socket (-1: it could not be made)
+        bool over = false;                      // (mu) nobody takes them any more
+        int told[2] = {-1, -1};
+        ~Made() {
+            for (const int fd : told)
+                if (fd >= 0) ::close(fd);
+        }
+    };
+    const auto made = std::make_shared<Made>();
+    if (open && ::pipe(made->told) == 0)
+        for (const int fd : made->told) ::fcntl(fd, F_SETFD, FD_CLOEXEC), ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
     // The frames for the other side: written as it takes them, never waited
     // for, as the other side may be waiting for its own to be read. While
     // this many wait, the sockets are read no more; `in` always is.
@@ -696,7 +751,7 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
     };
     auto gone = [&](u32 id) {
         if (auto it = conns.find(id); it != conns.end()) {
-            ::close(it->second.fd);
+            if (it->second.fd >= 0) ::close(it->second.fd);
             conns.erase(it);
         }
     };
@@ -716,6 +771,8 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
         std::vector<pollfd> p;
         p.push_back({in, POLLIN, 0});
         p.push_back({frames.empty() ? -1 : out, POLLOUT, 0});
+        p.push_back({made->told[0], POLLIN, 0});
+        const size_t listens = p.size();
         for (const int l : listen) p.push_back({room ? l : -1, POLLIN, 0});
         std::vector<u32> ids;
         for (auto& [id, c] : conns) {
@@ -727,6 +784,26 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
         }
         p.push_back({wake, POLLIN, 0});
         if (::poll(p.data(), static_cast<nfds_t>(p.size()), most) <= 0) continue;
+        // The connections made meanwhile (or not).
+        if (p[2].revents) {
+            char drain[64];
+            while (::read(made->told[0], drain, sizeof drain) > 0) {}
+            std::vector<std::pair<u32, int>> done;
+            {
+                std::lock_guard lock(made->mu);
+                done.swap(made->done);
+            }
+            for (const auto& [id, fd] : done) {
+                if (!conns.contains(id)) {  // (the other side let go of it first)
+                    if (fd >= 0) ::close(fd);
+                } else if (fd < 0) {
+                    send(kMuxGone, id);
+                    gone(id);
+                } else {
+                    add(id, fd);
+                }
+            }
+        }
         // What the other side sent.
         if (p[0].revents & (POLLIN | POLLHUP | POLLERR)) {
             const ssize_t k = ::read(in, buf.data(), buf.size());
@@ -743,16 +820,25 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
                     const char* data = got.data() + at + 9;
                     at += 9 + n;
                     if (kind == kMuxOpen && open) {
-                        const int fd = open(id);
-                        if (fd < 0) send(kMuxGone, id);
-                        else add(id, fd);
+                        conns[id];  // (what comes for it meanwhile is kept)
+                        const bool going = made->told[1] >= 0 && thread_started([open, id, made] {
+                            const int fd = open(id);
+                            std::lock_guard lock(made->mu);
+                            if (made->over) {
+                                if (fd >= 0) ::close(fd);
+                                return;
+                            }
+                            made->done.emplace_back(id, fd);
+                            (void)!::write(made->told[1], "x", 1);
+                        });
+                        if (!going) send(kMuxGone, id), gone(id);
                         continue;
                     }
                     auto it = conns.find(id);
                     if (it == conns.end()) continue;  // (one gone here meanwhile)
                     Conn& c = it->second;
                     if (kind == kMuxData) {
-                        c.to.append(data, n);
+                        c.to.add(data, n);
                         if (c.to.size() > kMost) {
                             send(kMuxGone, id);
                             gone(id);
@@ -768,7 +854,7 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
         }
         // Connections made to the port.
         for (size_t i = 0; i < listen.size(); ++i) {
-            if (!(p[2 + i].revents & POLLIN)) continue;
+            if (!(p[listens + i].revents & POLLIN)) continue;
             const int s = ::accept(listen[i], nullptr, nullptr);
             if (s < 0) continue;
             const int one = 1;
@@ -779,7 +865,7 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
         }
         // Each connection's socket.
         for (size_t i = 0; i < ids.size(); ++i) {
-            const short re = p[2 + listen.size() + i].revents;
+            const short re = p[listens + listen.size() + i].revents;
             auto it = conns.find(ids[i]);
             if (it == conns.end() || !re) continue;
             Conn& c = it->second;
@@ -798,12 +884,12 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
             }
             if (re & POLLOUT && !c.to.empty()) {
 #if defined(MSG_NOSIGNAL)
-                const ssize_t k = ::send(c.fd, c.to.data(), c.to.size(), MSG_NOSIGNAL);
+                const ssize_t k = ::send(c.fd, c.to.b.data() + c.to.at, c.to.size(), MSG_NOSIGNAL);
 #else
-                const ssize_t k = ::send(c.fd, c.to.data(), c.to.size(), 0);
+                const ssize_t k = ::send(c.fd, c.to.b.data() + c.to.at, c.to.size(), 0);
 #endif
                 if (k > 0) {
-                    c.to.erase(0, static_cast<size_t>(k));
+                    c.to.taken(static_cast<size_t>(k));
                 } else if (k < 0 && errno != EINTR && errno != EAGAIN) {
                     send(kMuxGone, ids[i]);
                     gone(ids[i]);
@@ -814,7 +900,7 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
         // Shut once all it was sent is written; let go of once both ways have ended.
         for (auto it = conns.begin(); it != conns.end();) {
             Conn& c = it->second;
-            if (c.ended && !c.shut && c.to.empty()) {
+            if (c.fd >= 0 && c.ended && !c.shut && c.to.empty()) {
                 ::shutdown(c.fd, SHUT_WR);
                 c.shut = true;
             }
@@ -827,7 +913,12 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
         }
         if (!frames.empty() && !frames.flush(out)) live = false;  // (the other side has gone)
     }
-    for (auto& [id, c] : conns) ::close(c.fd);
+    for (auto& [id, c] : conns)
+        if (c.fd >= 0) ::close(c.fd);
+    std::lock_guard lock(made->mu);
+    made->over = true;
+    for (const auto& [id, fd] : made->done)
+        if (fd >= 0) ::close(fd);
 }
 
 int pump_accept(const char* port_text) {

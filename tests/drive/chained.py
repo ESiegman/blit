@@ -15,6 +15,7 @@ import signal
 import stat
 import subprocess
 import tempfile
+import time
 
 import drive
 
@@ -350,6 +351,24 @@ def test_a_job_that_is_over(t):
         t.check("a job HTCondor does not have", states(b), "box: ready; condor:9.0@box: failed: cannot connect to condor:9.0@box: Unable to fetch job ad; is it still in the queue?")
         b.close()
     finally:
+        w.end()
+
+
+def test_quitting_as_the_machine_is_connected_to(t):
+    # A container's machine that does not answer: the container's connection,
+    # which waits for it, is closed all the same, and blit ends. (zed: closed
+    # after its container, whose name comes first.)
+    w = Way(t)
+    try:
+        w.down("hang")
+        b = t.blit(w.path("docker://dev@zed"))
+        b("frame;wait:500;frame")
+        told = time.time()
+        b.close()
+        took = time.time() - told
+        t.check("ended without it", "at once" if took < 10 else "after %.1f s" % took, "at once")
+    finally:
+        w.up()
         w.end()
 
 

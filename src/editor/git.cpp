@@ -3351,7 +3351,7 @@ struct Git::Worker {
     }
 
     void post(Lane& L, u64 delay_ms = 0) {
-        L.lane.post([this, &L](const CancelToken&) { pump(L); }, {.priority = Priority::kBackground, .supersede = false, .delay_ms = delay_ms});
+        L.lane.post([this, &L](const CancelToken&) { pump(L); }, {.priority = &L == &acts ? Priority::kNormal : Priority::kBackground, .supersede = false, .delay_ms = delay_ms});
     }
 #endif
 

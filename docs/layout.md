@@ -47,6 +47,7 @@ blit_agentcore: what blit and its agent are both built with, the same objects fo
 - `kernelkeep.cpp, kernelkeep.hpp`: Kernels that outlive blit
 - `mapguard.cpp, mapguard.hpp`: A file mapped into memory, guarded
 - `maythread.hpp`: Threads that may not start.
+- `portable.hpp`: What of the standard library Apple's own compiler lacks for a program that is to run on macOS 14 (libc++)
 - `pty.cpp, pty.hpp`: Programs run under a pseudo-terminal
 - `pump.cpp, pump.hpp`: blit's agent run as a pump
 - `qos.hpp`: How soon a thread's work is wanted, told to the system's scheduler

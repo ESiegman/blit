@@ -138,6 +138,11 @@ bool share_keys(std::string_view token, const ShareGreeting& g, std::string_view
 void share_seal(ShareKeys& k, std::string_view line, std::string* out);
 bool share_open(ShareKeys& k, std::string* in, std::vector<std::string>* lines, size_t most = SIZE_MAX);
 
+// The longest line a connection carries, and so the largest file shared (its
+// text is one line, in base64, with a little beside it).
+inline constexpr size_t kShareLineMost = 512u << 20;
+inline constexpr size_t kShareFileMost = 380u << 20;
+
 // One connection: lines in, lines out (sealed), on a thread of its own that calls
 // `wake` (from that thread) when lines have come or the connection went.
 class ShareLink {
@@ -154,6 +159,8 @@ public:
     ShareLink& operator=(const ShareLink&) = delete;
 
     // A line (without its '\n'), from any thread; false once it has gone.
+    // (An end that takes none of them is dropped once 256 MB wait for it,
+    // the longest of them, a large file, left out of the count.)
     bool send(std::string_view line);
     // The lines come since last asked.
     std::vector<std::string> take();
@@ -177,9 +184,10 @@ private:
     ShareGreeting greeting_;
     bool keyed_ = false;            // (the thread's)
     std::vector<std::string> got_;  // (mu_)
-    std::vector<std::string> lines_;  // (mu_) lines sent, not yet sealed
+    std::deque<std::string> lines_;  // (mu_) lines sent, not yet sealed
     size_t lines_bytes_ = 0;          // (mu_)
-    std::string out_;               // (mu_) waiting to be written
+    std::string out_;               // (the thread's) sealed, being written
+    size_t out_at_ = 0;             // (the thread's) how much of it has been
     std::string why_;               // (mu_)
     bool closing_ = false;          // (mu_)
     std::atomic<bool> gone_{false};

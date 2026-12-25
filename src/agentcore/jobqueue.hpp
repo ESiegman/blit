@@ -19,6 +19,8 @@
 // Jobs are taken by priority (qos.hpp), then in the order posted, and one
 // thread of the pool is kept for interactive work: however many slow jobs
 // are under way, one a person is waiting for is never queued behind them.
+// Background jobs run at a lower priority than the thread that draws: on
+// threads of their own where one cannot be raised again (Linux, qos.hpp).
 // A job may wait on a program, a file or a connection, but never on
 // another job of the pool (a lane's close() from inside one of its own
 // jobs does not wait): that is how a fixed pool deadlocks.
@@ -29,6 +31,7 @@
 #include <string>
 
 #include "common.hpp"
+#include "portable.hpp"
 #include "qos.hpp"
 
 namespace blit {
@@ -81,7 +84,7 @@ struct JobOptions {
 
 class JobQueue {
 public:
-    using Work = std::move_only_function<void(const CancelToken&)>;
+    using Work = MoveOnlyFunction<void(const CancelToken&)>;
 
     // `workers` 0: as many as the machine has cores, from 4 to 8.
     explicit JobQueue(unsigned workers = 0);
@@ -105,7 +108,7 @@ private:
     void cancel(const std::shared_ptr<detail::LaneState>& lane, bool close);
     void wait(const std::shared_ptr<detail::LaneState>& lane) const;
     bool busy(const std::shared_ptr<detail::LaneState>& lane) const;
-    void work();  // a worker thread's
+    void work(bool background);  // a worker thread's
 
     unsigned workers_ = 0;
     std::unique_ptr<Impl> impl_;

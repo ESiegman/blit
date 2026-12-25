@@ -4,6 +4,13 @@
 // the main thread dropped once it is overtaken, delays, cancel, close and
 // shutdown; and the generations of buffer snapshots (buffer.hpp). Run under
 // ThreadSanitizer too (BLIT_TSAN), as CI's sanitizer builds do.
+#if defined(__linux__)
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -100,6 +107,28 @@ static void priorities() {
     CHECK(log.joined() == "ia1 ia2 normal1 bg1 bg2");
     if (log.joined() != "ia1 ia2 normal1 bg1 bg2") std::printf("    ran: %s\n", log.joined().c_str());
 }
+
+#if defined(__linux__)
+// Background jobs run at a lower priority than everything else, and the
+// threads that ran them do nothing else after: the next jobs are not slowed.
+static void background_lowered() {
+    const auto nice = [] { return ::getpriority(PRIO_PROCESS, static_cast<id_t>(::syscall(SYS_gettid))); };
+    const int here = nice();
+    JobQueue q(2);
+    JobLane bg(q, "bg"), normal(q, "normal"), ia(q, "ia");
+    for (int round = 0; round < 3; ++round) {
+        std::atomic<int> low{-99}, mid{-99}, high{-99};
+        bg.post([&](const CancelToken&) { low = nice(); }, {.priority = Priority::kBackground});
+        bg.wait();
+        normal.post([&](const CancelToken&) { mid = nice(); }, {.priority = Priority::kNormal});
+        ia.post([&](const CancelToken&) { high = nice(); }, {.priority = Priority::kInteractive});
+        normal.wait();
+        ia.wait();
+        CHECK(low == std::max(here, 10));
+        CHECK(mid == here && high == here);
+    }
+}
+#endif
 
 // Of two workers, one is kept for interactive work: with a background job
 // holding one, a second background job waits, and an interactive one runs.
@@ -442,6 +471,9 @@ static void snapshot_generations() {
 int main() {
     priorities();
     kept_for_interactive();
+#if defined(__linux__)
+    background_lowered();
+#endif
     lanes_in_order();
     supersede();
     appended();

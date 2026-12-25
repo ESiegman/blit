@@ -1,11 +1,11 @@
 name: agents
 
 # blit's agents for Linux (x86_64, aarch64, armv7, riscv64) and Windows
-# (x86_64), which blit carries and copies to the machines it works on over SSH, built from their sources
+# (x86_64) and Macs (arm64, x86_64), which blit carries and copies to the machines it works on over SSH, built from their sources
 # by src/agent/build.sh (GCC 16 in containers, each on a runner of its own:
 # x86_64 and aarch64 natively, armv7 and riscv64 cross-compiled, started
 # under QEMU; Windows's cross-compiled, and tried on a Windows machine:
-# the windows job). They are not kept in git: they are the assets of a
+# the windows job; the Macs' on a Mac: the mac job). They are not kept in git: they are the assets of a
 # GitHub release named for the hash of their sources (agents-HASH:
 # src/agent/check.sh --hash), which src/agent/agents.cmake names, with each
 # one's SHA-256, and a configure fetches (cmake/agents.cmake).
@@ -78,6 +78,44 @@ jobs:
           name: agent-${{ matrix.arch }}
           path: agents/bin/
 
+  # The Macs' agents, for macOS 14 on, each built, started and asked what
+  # needs no blit (tests/agent_test.py): Apple silicon's with Homebrew's GCC
+  # 16, Intel's with Apple's clang (Homebrew has no GCC 16 for Intel Macs),
+  # run through Rosetta.
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    runs-on: macos-26
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - if: matrix.arch == 'arm64'
+        name: GCC 16
+        run: |
+          command -v g++-16 || brew install gcc@16 2>/dev/null || brew install gcc
+          command -v g++-16 || { echo "::error title=GCC::Homebrew gave no g++-16 (gcc@16, or gcc)"; exit 1; }
+      - name: Build it (src/agent/build.sh darwin-${{ matrix.arch }})
+        run: src/agent/build.sh darwin-${{ matrix.arch }}
+      - name: It starts, needs only what every Mac has, and is for macOS 14
+        run: |
+          f=agents/bin/blit-agent-darwin-${{ matrix.arch }}
+          arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license
+          "$f" --usb || { echo "::error title=Agent::${f##*/} does not start"; exit 1; }
+          codesign -v "$f"
+          otool -L "$f"
+          if otool -L "$f" | tail -n +2 | grep -v -e '^[[:space:]]*/usr/lib/' -e '^[[:space:]]*/System/'; then echo "::error title=Agent::${f##*/} needs a library not every Mac has"; exit 1; fi
+          [ "$(otool -l "$f" | awk '$1 == "minos" || (v && $1 == "version") { print $2; exit } /LC_VERSION_MIN_MACOSX/ { v = 1 }')" = "$MACOSX_DEPLOYMENT_TARGET" ] || { echo "::error title=Agent::${f##*/} is not for macOS $MACOSX_DEPLOYMENT_TARGET"; exit 1; }
+      - name: What is asked of it (tests/agent_test.py)
+        run: python3 tests/agent_test.py agents/bin/blit-agent-darwin-${{ matrix.arch }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: agent-darwin-${{ matrix.arch }}
+          path: agents/bin/
+
   # Windows's agent on a Windows machine: every request blit makes of it,
   # a project built with Visual Studio's compiler among them.
   windows:
@@ -123,10 +161,10 @@ jobs:
           wsl -d Ubuntu-24.04 -u root --exec sh -c "apt-get update -q >/dev/null; apt-get install -qy g++ gdb cmake make >/dev/null; gdb --version | head -1"
           python tests/windows_agent.py --wsl Ubuntu-24.04 agents/bin/blit-agent-linux-x86_64
 
-  # The five together: each built from these sources (check.sh), kept with
+  # The seven together: each built from these sources (check.sh), kept with
   # the run as the "agents" artifact, and whether agents.cmake names them.
   agents:
-    needs: [build, windows]
+    needs: [build, windows, mac]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -142,6 +180,9 @@ jobs:
             [ -f "agents/bin/blit-agent-linux-$arch" ] || { echo "::error title=Agents::no blit-agent-linux-$arch"; exit 1; }
           done
           [ -f agents/bin/blit-agent-windows-x86_64.exe ] || { echo "::error title=Agents::no blit-agent-windows-x86_64.exe"; exit 1; }
+          for arch in arm64 x86_64; do
+            [ -f "agents/bin/blit-agent-darwin-$arch" ] || { echo "::error title=Agents::no blit-agent-darwin-$arch"; exit 1; }
+          done
           src/agent/check.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

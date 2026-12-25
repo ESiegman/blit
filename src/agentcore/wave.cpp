@@ -17,6 +17,7 @@
 #include <unordered_map>
 
 #include "maythread.hpp"
+#include "portable.hpp"
 #include "qos.hpp"
 #include "u128.hpp"
 
@@ -759,8 +760,7 @@ void VcdReader::vector(std::string_view v, u32 lane) {
 void VcdReader::real(std::string_view v, u32 lane) {
     Lane& l = w_->lanes[lane];
     double d = 0;
-    const auto r = std::from_chars(v.data(), v.data() + v.size(), d);
-    if (r.ec != std::errc() || r.ptr != v.data() + v.size()) {
+    if (!whole_double(v, &d)) {
         if (l.kind() == LaneKind::kText) {
             mem_ += l.add_text(now_, v);
             return;

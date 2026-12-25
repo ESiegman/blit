@@ -82,6 +82,16 @@ using namespace blit_wire;
 #define BLIT_HAS_WINDOWS 1
 #endif
 #endif
+#ifdef BLIT_AGENT_DARWIN_ARM64
+#if __has_embed(BLIT_AGENT_DARWIN_ARM64)
+#define BLIT_HAS_DARWIN_ARM64 1
+#endif
+#endif
+#ifdef BLIT_AGENT_DARWIN_X64
+#if __has_embed(BLIT_AGENT_DARWIN_X64)
+#define BLIT_HAS_DARWIN_X64 1
+#endif
+#endif
 #ifdef BLIT_HAS_LINUX_X64
 constexpr unsigned char kLinuxX64[] = {
 #embed BLIT_AGENT_LINUX_X64
@@ -105,6 +115,16 @@ constexpr unsigned char kLinuxRiscv[] = {
 #ifdef BLIT_HAS_WINDOWS
 constexpr unsigned char kWindows[] = {
 #embed BLIT_AGENT_WINDOWS
+};
+#endif
+#ifdef BLIT_HAS_DARWIN_ARM64
+constexpr unsigned char kDarwinArm[] = {
+#embed BLIT_AGENT_DARWIN_ARM64
+};
+#endif
+#ifdef BLIT_HAS_DARWIN_X64
+constexpr unsigned char kDarwinX64[] = {
+#embed BLIT_AGENT_DARWIN_X64
 };
 #endif
 #if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE) && (defined(__APPLE__) || defined(BLIT_AGENT_PREFER_HERE))
@@ -141,6 +161,12 @@ std::vector<AgentBinary> agent_binaries() {
 #endif
 #ifdef BLIT_HAS_WINDOWS
     out.push_back({"Windows x86_64", {reinterpret_cast<const char*>(kWindows), sizeof kWindows}});  // (arm64's Windows runs it too)
+#endif
+#ifdef BLIT_HAS_DARWIN_ARM64
+    out.push_back({"Darwin arm64", {reinterpret_cast<const char*>(kDarwinArm), sizeof kDarwinArm}});
+#endif
+#ifdef BLIT_HAS_DARWIN_X64
+    out.push_back({"Darwin x86_64", {reinterpret_cast<const char*>(kDarwinX64), sizeof kDarwinX64}});
 #endif
 #if defined(BLIT_AGENT_HERE) && __has_embed(BLIT_AGENT_HERE)
 #if defined(__APPLE__) && defined(__aarch64__)
@@ -658,6 +684,17 @@ int wait_left_ms(int ms) {
 
 RemoteUntil::RemoteUntil(u64 until_ns) : was_(std::exchange(asked_until_ns, until_ns)) {}
 RemoteUntil::~RemoteUntil() { asked_until_ns = was_; }
+
+PingLook ping_look(u64 now, u64 sent, u64 dead, u64 heard, bool bulk) {
+    if (heard >= sent) dead += heard - sent;
+    if (now < dead) return {false, static_cast<int>((dead - now) / 1'000'000) + 10};
+    return {!bulk, 0};
+}
+
+bool remote_coming(std::string_view path) {
+    std::string host, there;
+    return split_remote(path, &host, &there) && Remote::get(host)->coming();
+}
 
 std::string remote_error(std::string_view path) {
     std::string host, there;
@@ -1190,8 +1227,10 @@ struct Remote::Impl {
                         ping_dead_ns = ping_sent_ns + std::max<u64>(soon ? kProbeDeadNs : kPingDeadNs, static_cast<u64>(std::max<i64>(latency_ms, 0)) * 4'000'000ull);
                         enqueue(frame_head(agent_level >= 13 ? kPing : kStat, ping_id, w.b, 0));
                     }
-                    if (ping_id && up && now_ns() >= ping_dead_ns && heard_ns.load() < ping_sent_ns && !writing_big.load() && now_ns() - big_ns.load() > kBulkGraceNs) {
-                        const u64 waited = (now_ns() - ping_sent_ns) / 1'000'000'000ull;
+                    const bool bulk = writing_big.load() || now_ns() - big_ns.load() <= kBulkGraceNs;
+                    const PingLook look = ping_id && up ? ping_look(now_ns(), ping_sent_ns, ping_dead_ns, heard_ns.load(), bulk) : PingLook{};
+                    if (look.dead) {
+                        const u64 waited = (now_ns() - std::max(ping_sent_ns, heard_ns.load())) / 1'000'000'000ull;
                         lock.unlock();
                         fail(std::format("no answer from {} for {} s: the link has gone", self->host_, waited));
                         lock.lock();
@@ -1200,7 +1239,7 @@ struct Remote::Impl {
                     // (A question a program there asked: its time looked at a few times a second.)
                     const bool asks = asks_waiting();
                     auto wait = asks ? std::chrono::milliseconds(250) : std::chrono::milliseconds(1000 * (up ? kPingEveryS : 1));
-                    if (ping_id && up) wait = std::min(wait, std::chrono::milliseconds(std::max<i64>(static_cast<i64>(ping_dead_ns - std::min(ping_dead_ns, now_ns())) / 1'000'000, 0) + 10));
+                    if (look.wait_ms) wait = std::min(wait, std::chrono::milliseconds(look.wait_ms));
                     cv.wait_for(lock, wait, [&] { return gone || probe; });
                     if (!gone && ping_id && notify_fn) notify_fn();  // (still unanswered: the bar shows how long it has waited)
                     if (asks || asks_waiting()) {
@@ -1394,10 +1433,12 @@ struct Remote::Impl {
             std::shared_ptr<Remote> by = Remote::get(machine);
             bool ready = by->wait_ready(0);
             for (int waited = 0; !ready && waited < 60'000 && by->impl_->coming(); waited += 200) {
+                bool closed;
                 {
                     std::lock_guard lock(mu);
-                    if (closing) return fail("closed");
+                    closed = closing;
                 }
+                if (closed) return fail("closed");
                 ready = by->wait_ready(200);
             }
             {
@@ -2318,6 +2359,12 @@ bool Remote::stop_agent() {
     return true;
 }
 
+bool Remote::coming() const {
+    const Impl& m = *impl_;
+    std::lock_guard lock(m.mu);
+    return !(m.up && m.state == kReady) && !m.closing && m.coming_locked();
+}
+
 // Ready, or (while it is being made again by itself, and the next try is
 // soon) once it is back: a save just after a drop waits for that.
 bool Remote::wait_ready(int ms, std::stop_token stop) {
@@ -2694,7 +2741,7 @@ bool Remote::list(const std::string& path, std::vector<RemoteEntry>* out) {
     if (!impl_->call(kList, w.b, &a)) return false;
     Reader r(a.data(), a.size());
     if (!r.u8()) return false;
-    out->resize(r.u32());
+    out->resize(r.count(5));
     for (RemoteEntry& e : *out) {
         e.name = r.str();
         e.dir = r.u8() == 2;
@@ -2884,7 +2931,7 @@ bool Remote::snapshot(const std::string& path, bool deep, u32 most, const std::v
     folders->clear();
     for (u32 n = r.u32(); n > 0 && r.ok; --n) {
         auto& [dir, entries] = folders->emplace_back(r.str(), std::vector<Stamped>{});
-        entries.resize(std::min<u32>(r.u32(), static_cast<u32>(r.n / 21 + 1)));
+        entries.resize(r.count(21));
         for (Stamped& e : entries) {
             e.name = r.str();
             e.dir = r.u8() != 0;
@@ -2926,14 +2973,14 @@ bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& 
     if (!impl_->call(kGrep, w.b, &a, 600'000, {}, false, stopped)) return false;
     Reader r(a.data(), a.size());
     *capped = r.u8() != 0;
-    hits->resize(r.u32());
+    hits->resize(r.count(16));
     for (FindHit& h : *hits) {
         h.file = r.u32();
         h.line = r.u32();
         h.col = r.u32();
         h.text = r.str();
     }
-    hit_files->resize(r.u32());
+    hit_files->resize(r.count(4));
     for (u32& f : *hit_files) f = r.u32();
     if (!r.ok) return false;
     if (r.n > 0 && r.u8() != 0) {  // (an older agent does not say)
@@ -3066,8 +3113,8 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
                     m.cv.wait_for(lock, std::chrono::milliseconds(100));
                     continue;
                 }
-                if (proc->in_paused) {
-                    m.cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return !proc->in_paused || m.state == kFailed; });
+                if (proc->in_paused && !proc->exited) {  // (once it has ended, nothing says that it takes more)
+                    m.cv.wait_for(lock, std::chrono::milliseconds(100), [&] { return !proc->in_paused || proc->exited; });
                     continue;
                 }
             }
