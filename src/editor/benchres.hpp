@@ -2,8 +2,8 @@
 // Benchmark results, read from what the tools write: Google Benchmark's
 // JSON (--benchmark_format=json, --benchmark_out), hyperfine's
 // --export-json, pytest-benchmark's --benchmark-json, and blit's own
-// bench tool's JSONL (bench/run.sh: a line a case, its timings' means; a
-// file with "before" and "after" sides is two runs). Two runs compared,
+// bench tool's JSONL (bench/run.sh: a line a case, or a measure of a file's,
+// its timings' means; a file with "before" and "after" sides is two runs). Two runs compared,
 // each benchmark's change said only where it is beyond the noise: by a
 // Mann-Whitney U test where both have each run's time (as Google
 // Benchmark's compare.py does), else by a band from their spread.
@@ -30,6 +30,7 @@ struct BenchRow {
 struct BenchRun {
     std::string tool;  // "google benchmark", "hyperfine", "pytest-benchmark", "blit bench"
     std::vector<BenchRow> rows;
+    std::vector<std::string> failed;  // the benchmarks that said they failed, each once: they have no row, as their times are none
 };
 
 // What a file says (several runs where it holds several: blit's bench
@@ -44,6 +45,9 @@ struct BenchChange {
     std::string how;           // "U p=0.003", "band 2.1%", "only in base", ...
 };
 
+// Those that failed, in words, for a message: " (2 failed: BM_a, BM_b)"; "" for none.
+std::string bench_failed_words(const BenchRun& run);
+
 // Each benchmark of the base against the same name in the new run (lower is better).
 std::vector<BenchChange> bench_compare(const BenchRun& base, const BenchRun& now);
 
@@ -51,7 +55,8 @@ std::vector<BenchChange> bench_compare(const BenchRun& base, const BenchRun& now
 // have benchmark results decide (appgit.cpp's "Bisect run…"). RESULTS is
 // taken away, COMMAND run, and what it wrote compared with BASE: 1 (bad)
 // where any benchmark is slower beyond the noise, 0 (good) where none is,
-// 125 (skip) where the command failed or wrote nothing readable. Said on
+// 125 (skip) where the command failed or wrote nothing readable, or where a
+// benchmark of the base's failed and none is slower. Said on
 // the standard output, for git's.
 int bench_bisect(int argc, char** argv);
 

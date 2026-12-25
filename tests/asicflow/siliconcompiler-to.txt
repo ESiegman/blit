@@ -1,0 +1,282 @@
+==> cleanup.clean/0/cleanup.clean.log
+[INFO ODB-0227] LEF file: /cache/.sc/cache/dataroot/lambdapdk-v0.2.24-ae418d5b9b196ca4/lambdapdk/sky130/base/apr/sky130_fd_sc.tlef, created 14 layers, 25 vias
+[INFO ODB-0227] LEF file: /cache/.sc/cache/dataroot/lambdapdk-v0.2.24-ae418d5b9b196ca4/lambdapdk/sky130/libs/sky130hd/lef/sky130_fd_sc_hd_merged.lef, created 437 library cells
+==> cleanup.clean/0/reports/metrics.json
+{
+"run__flow__platform__time_units": "1ns",
+"sc__metric__timing__setup__ws": -7.43445,
+"sc__metric__timing__setup__tns": -90.075,
+"sc__metric__timing__drv__floating__nets": 0,
+"sc__metric__timing__drv__floating__pins": 0,
+"sc__metric__timing__drv__overdriven__nets": 0,
+"sc__metric__timing__drv__overdriven__nets_parallel": 0,
+"sc__metric__timing__clocks": 1,
+"sc__metric__design__logic__depth": 29,
+"sc__metric__power__internal__total": 0.00026671,
+"sc__metric__power__switching__total": 4.57354e-05,
+"sc__metric__power__leakage__total": 1.20347e-09,
+"sc__metric__power__total": 0.000312447,
+"sc__metric__design__io": 39,
+"sc__metric__design__nets": 450,
+"sc__metric__design__die__area": 0,
+"sc__metric__design__core__area": 0,
+"sc__metric__design__instance__count": 429,
+"sc__metric__design__instance__area": 3524.63,
+"sc__metric__design__instance__count__stdcell": 429,
+"sc__metric__design__instance__area__stdcell": 3524.63,
+"sc__metric__design__instance__count__macros": 0,
+"sc__metric__design__instance__area__macros": 0,
+"sc__metric__design__instance__count__padcells": 0,
+"sc__metric__design__instance__area__padcells": 0,
+"sc__metric__design__instance__count__cover": 0,
+"sc__metric__design__instance__area__cover": 0,
+"sc__metric__design__rows": 0,
+"sc__metric__design__sites": 0,
+"sc__metric__timing__unconstrained": 0
+}
+==> cleanup.clean/0/sc_cleanup.clean_0.log
+| INFO     | job0 | cleanup.clean        | 0 | Finished task in 2.70s
+==> elaborate/0/elaborate.log
+
+==> elaborate/0/sc_elaborate_0.log
+| INFO     | job0 | elaborate            | 0 | Finished task in 0.12s
+==> floorplan.init/0/floorplan.init.log
+
+==> floorplan.init/0/reports/metrics.json
+{
+"run__flow__platform__time_units": "1ns",
+"sc__metric__timing__setup__ws": -7.43445,
+"sc__metric__timing__setup__tns": -90.075,
+"sc__metric__timing__drv__floating__nets": 0,
+"sc__metric__timing__drv__floating__pins": 0,
+"sc__metric__timing__drv__overdriven__nets": 0,
+"sc__metric__timing__drv__overdriven__nets_parallel": 0,
+"sc__metric__timing__clocks": 1,
+"sc__metric__design__logic__depth": 29,
+"sc__metric__power__internal__total": 0.00026671,
+"sc__metric__power__switching__total": 4.57354e-05,
+"sc__metric__power__leakage__total": 1.20347e-09,
+"sc__metric__power__total": 0.000312447,
+"sc__metric__design__io": 39,
+"sc__metric__design__nets": 450,
+"sc__metric__design__die__area": 9191.06,
+"sc__metric__design__core__area": 8381.79,
+"sc__metric__design__instance__count": 429,
+"sc__metric__design__instance__area": 3524.63,
+"sc__metric__design__instance__count__stdcell": 429,
+"sc__metric__design__instance__area__stdcell": 3524.63,
+"sc__metric__design__instance__count__macros": 0,
+"sc__metric__design__instance__area__macros": 0,
+"sc__metric__design__instance__count__padcells": 0,
+"sc__metric__design__instance__area__padcells": 0,
+"sc__metric__design__instance__count__cover": 0,
+"sc__metric__design__instance__area__cover": 0,
+"sc__metric__design__instance__utilization": 0.420511,
+"sc__metric__design__instance__utilization__stdcell": 0.420511,
+"sc__metric__design__rows": 33,
+"sc__metric__design__sites": 6699,
+"sc__metric__timing__unconstrained": 0
+}
+==> floorplan.init/0/sc_floorplan.init_0.log
+| INFO     | job0 | floorplan.init       | 0 | Finished task in 3.22s
+==> job.log
+| INFO     | Checking manifest before running.
+| INFO     | Setting up node elaborate/0 with slang/elaborate
+| INFO     | Setting up node synthesis/0 with yosys/syn_asic
+| INFO     | Setting up node cleanup.clean/0 with openroad/cleanup_synth
+| INFO     | Setting up node synthesis.timing/0 with opensta/timing
+| INFO     | Setting up node floorplan.init/0 with openroad/init_floorplan
+| INFO     | Setting up node floorplan.macro_placement/0 with openroad/macro_placement
+| INFO     | Setting up node floorplan.tapcell/0 with openroad/endcap_tapcell_insertion
+| INFO     | Setting up node floorplan.power_grid/0 with openroad/power_grid
+| INFO     | Setting up node floorplan.pin_placement/0 with openroad/pin_placement
+| INFO     | Setting up node place.global/0 with openroad/global_placement
+| INFO     | Setting up node place.repair_design/0 with openroad/repair_design
+| INFO     | Setting up node place.detailed/0 with openroad/detailed_placement
+| INFO     | Setting up node cts.clock_tree_synthesis/0 with openroad/clock_tree_synthesis
+| INFO     | Setting up node cts.repair_timing/0 with openroad/repair_timing
+| INFO     | Setting up node cts.fillcell/0 with openroad/fillercell_insertion
+| INFO     | Setting up node route.global/0 with openroad/global_route
+| INFO     | Setting up node route.repair_timing/0 with openroad/post_route_repair_timing
+| INFO     | Setting up node route.antenna_repair/0 with openroad/antenna_repair
+| INFO     | Setting up node route.detailed/0 with openroad/detailed_route
+| INFO     | Setting up node route.detailed_antenna_repair/0 with openroad/detailed_route_antenna_repair
+| INFO     | Setting up node dfm.metal_fill/0 with openroad/fillmetal_insertion
+| INFO     | Setting up node write.gds/0 with klayout/export
+| INFO     | Setting up node write.views/0 with openroad/write_data
+| INFO     | Tool 'openroad' found with version '26Q4' in directory '/foss/tools/openroad-librelane/bin'
+| INFO     | Tool 'yosys' found with version '0.71' in directory '/foss/tools/bin'
+| INFO     | Found mac [library,mac] data at /work
+| INFO     | Found lambdapdk [library,sky130hd] data at /cache/.sc/cache/dataroot/lambdapdk-v0.2.24-ae418d5b9b196ca4
+| INFO     | Found openroad-ref [tool,openroad,task,cleanup_synth] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/openroad
+| INFO     | Found siliconcompiler [tool,openroad,task,cleanup_synth] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler
+| INFO     | Found siliconcompiler-yosys [tool,yosys,task,syn_asic] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/yosys
+==> mac.pkg.json
+{"metric":{"errors":{"type":"int<0..>","node":{"elaborate":{"0":{"value":0}},"synthesis":{"0":{"value":0}},"cleanup.clean":{"0":{"value":0}},"floorplan.init":{"0":{"value":0}}}},"warnings":{"type":"int<0..>","node":{"elaborate":{"0":{"value":1}},"synthesis":{"0":{"value":9}},"cleanup.clean":{"0":{"value":1}},"floorplan.init":{"0":{"value":1}}}},"memory":{"type":"float<0.0..>","unit":"B","node":{"elaborate":{"0":{"value":118235136.0}},"synthesis":{"0":{"value":79020032.0}},"cleanup.clean":{"0":{"value":150364160.0}},"floorplan.init":{"0":{"value":190767104.0}}}},"exetime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.034268856048583984}},"synthesis":{"0":{"value":2.4089415073394775}},"cleanup.clean":{"0":{"value":2.5550196170806885}},"floorplan.init":{"0":{"value":3.0215370655059814}}}},"tasktime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.12180900573730469}},"synthesis":{"0":{"value":3.780492067337036}},"cleanup.clean":{"0":{"value":2.699364185333252}},"floorplan.init":{"0":{"value":3.2233431339263916}}}},"totaltime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.12180900573730469}},"synthesis":{"0":{"value":3.902301073074341}},"cleanup.clean":{"0":{"value":6.601665258407593}},"floorplan.init":{"0":{"value":9.825008392333984}}}},"drvs":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":0}},"floorplan.init":{"0":{"value":0}}}},"unconstrained":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":0}},"floorplan.init":{"0":{"value":0}}}},"cellarea":{"type":"float<0.0..>","unit":"um^2","node":{"synthesis":{"0":{"value":3565.92}},"cleanup.clean":{"0":{"value":3524.63}},"floorplan.init":{"0":{"value":3524.63}}}},"totalarea":{"type":"float<0.0..>","unit":"um^2","node":{"cleanup.clean":{"0":{"value":0.0}},"floorplan.init":{"0":{"value":9191.06}}}},"macroarea":{"type":"float<0.0..>","unit":"um^2","node":{"cleanup.clean":{"0":{"value":0.0}},"floorplan.init":{"0":{"value":0.0}}}},"padcellarea":{"type":"float<0.0..>","unit":"um^2","node":{"cleanup.clean":{"0":{"value":0.0}},"floorplan.init":{"0":{"value":0.0}}}},"stdcellarea":{"type":"float<0.0..>","unit":"um^2","node":{"cleanup.clean":{"0":{"value":3524.63}},"floorplan.init":{"0":{"value":3524.63}}}},"utilization":{"type":"float<0.0..>","unit":"%","node":{"floorplan.init":{"0":{"value":42.051100000000005}}}},"logicdepth":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":29}},"floorplan.init":{"0":{"value":29}}}},"peakpower":{"type":"float","unit":"mw","node":{"cleanup.clean":{"0":{"value":0.312447}},"floorplan.init":{"0":{"value":0.312447}}}},"leakagepower":{"type":"float","unit":"mw","node":{"cleanup.clean":{"0":{"value":1.20347e-06}},"floorplan.init":{"0":{"value":1.20347e-06}}}},"setupslack":{"type":"float","unit":"ns","node":{"cleanup.clean":{"0":{"value":-7.43445}},"floorplan.init":{"0":{"value":-7.43445}}}},"setupwns":{"type":"float","unit":"ns","node":{"cleanup.clean":{"0":{"value":-7.43445}},"floorplan.init":{"0":{"value":-7.43445}}}},"setuptns":{"type":"float","unit":"ns","node":{"cleanup.clean":{"0":{"value":-90.075}},"floorplan.init":{"0":{"value":-90.075}}}},"macros":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":0}},"floorplan.init":{"0":{"value":0}}}},"cells":{"type":"int<0..>","node":{"synthesis":{"0":{"value":440}},"cleanup.clean":{"0":{"value":429}},"floorplan.init":{"0":{"value":429}}}},"registers":{"type":"int<0..>","node":{"synthesis":{"0":{"value":52}},"cleanup.clean":{"0":{"value":52}},"floorplan.init":{"0":{"value":52}}}},"buffers":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":0}},"floorplan.init":{"0":{"value":0}}}},"inverters":{"type":"int<0..>","node":{"cleanup.clean":{"0":{"value":8}},"floorplan.init":{"0":{"value":8}}}},"pins":{"type":"int<0..>","node":{"synthesis":{"0":{"value":39}},"cleanup.clean":{"0":{"value":39}},"floorplan.init":{"0":{"value":39}}}},"nets":{"type":"int<0..>","node":{"synthesis":{"0":{"value":459}},"cleanup.clean":{"0":{"value":450}},"floorplan.init":{"0":{"value":450}}}}},"record":{"starttime":{"type":"str","node":{"elaborate":{"0":{"value":"2026-12-24 22:40:26.768254"}},"synthesis":{"0":{"value":"2026-12-24 22:40:27.009095"}},"cleanup.clean":{"0":{"value":"2026-12-24 22:40:30.924878"}},"floorplan.init":{"0":{"value":"2026-12-24 22:40:33.741212"}}}},"endtime":{"type":"str","node":{"elaborate":{"0":{"value":"2026-12-24 22:40:26.890063"}},"synthesis":{"0":{"value":"2026-12-24 22:40:30.789587"}},"cleanup.clean":{"0":{"value":"2026-12-24 22:40:33.624242"}},"floorplan.init":{"0":{"value":"2026-12-24 22:40:36.964555"}}}},"toolpath":{"type":"str","node":{"synthesis":{"0":{"value":"/foss/tools/bin/yosys"}},"cleanup.clean":{"0":{"value":"/foss/tools/openroad-librelane/bin/openroad"}},"floorplan.init":{"0":{"value":"/foss/tools/openroad-librelane/bin/openroad"}}}},"status":{"type":"<error,pending,queued,running,skipped,success,timeout>","node":{"cleanup.clean":{"0":{"value":"success"}},"cts.clock_tree_synthesis":{"0":{"value":"pending"}},"cts.fillcell":{"0":{"value":"pending"}},"cts.repair_timing":{"0":{"value":"pending"}},"dfm.metal_fill":{"0":{"value":"skipped"}},"elaborate":{"0":{"value":"success"}},"floorplan.init":{"0":{"value":"success"}},"floorplan.macro_placement":{"0":{"value":"pending"}},"floorplan.pin_placement":{"0":{"value":"pending"}},"floorplan.power_grid":{"0":{"value":"pending"}},"floorplan.tapcell":{"0":{"value":"pending"}},"place.detailed":{"0":{"value":"pending"}},"place.global":{"0":{"value":"pending"}},"place.repair_design":{"0":{"value":"pending"}},"route.antenna_repair":{"0":{"value":"pending"}},"route.detailed":{"0":{"value":"pending"}},"route.detailed_antenna_repair":{"0":{"value":"pending"}},"route.global":{"0":{"value":"pending"}},"route.repair_timing":{"0":{"value":"skipped"}},"synthesis":{"0":{"value":"success"}},"synthesis.timing":{"0":{"value":"pending"}},"write.gds":{"0":{"value":"pending"}},"write.views":{"0":{"value":"pending"}}}},"inputnode":{"type":"[(str,str)]","node":{"synthesis":{"0":{"value":[["elaborate","0"]]}},"cleanup.clean":{"0":{"value":[["synthesis","0"]]}},"floorplan.init":{"0":{"value":[["cleanup.clean","0"]]}}}}},"option":{"flow":{"type":"str","node":{"*":{"*":{"value":"asicflow-verilog"}}}},"jobname":{"type":"str","node":{"default":{"default":{"value":"job0"}}}},"to":{"type":"[str]","node":{"*":{"*":{"value":["floorplan.init"]}}}},"design":{"type":"str","node":{"*":{"*":{"value":"mac"}}}},"fileset":{"type":"[str]","node":{"*":{"*":{"value":["rtl","sdc"]}}}}},"asic":{"pdk":{"type":"str","node":{"*":{"*":{"value":"skywater130"}}}},"mainlib":{"type":"str","node":{"*":{"*":{"value":"sky130hd"}}}}},"flowgraph":{"asicflow-verilog":{"elaborate":{"0":{"tool":{"type":"str","node":{"*":{"*":{"value":"slang"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"elaborate"}}}}}},"synthesis":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["elaborate","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"yosys"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"syn_asic"}}}}}},"synthesis.timing":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["synthesis","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"opensta"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"timing"}}}}}},"cleanup.clean":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["synthesis","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"cleanup_synth"}}}}}},"cts.clock_tree_synthesis":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["place.detailed","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"clock_tree_synthesis"}}}}}},"cts.fillcell":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cts.repair_timing","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"fillercell_insertion"}}}}}},"cts.repair_timing":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cts.clock_tree_synthesis","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"repair_timing"}}}}}},"dfm.metal_fill":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.detailed_antenna_repair","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"fillmetal_insertion"}}}}}},"floorplan.init":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cleanup.clean","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"init_floorplan"}}}}}},"floorplan.macro_placement":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.init","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"macro_placement"}}}}}},"floorplan.pin_placement":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.power_grid","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"pin_placement"}}}}}},"floorplan.power_grid":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.tapcell","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"power_grid"}}}}}},"floorplan.tapcell":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.macro_placement","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"endcap_tapcell_insertion"}}}}}},"place.detailed":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["place.repair_design","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"detailed_placement"}}}}}},"place.global":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.pin_placement","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"global_placement"}}}}}},"place.repair_design":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["place.global","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"repair_design"}}}}}},"route.antenna_repair":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.repair_timing","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"antenna_repair"}}}}}},"route.detailed":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.antenna_repair","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"detailed_route"}}}}}},"route.detailed_antenna_repair":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.detailed","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"detailed_route_antenna_repair"}}}}}},"route.global":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cts.fillcell","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"global_route"}}}}}},"route.repair_timing":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.global","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"post_route_repair_timing"}}}}}},"write.gds":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["dfm.metal_fill","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"klayout"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"export"}}}}}},"write.views":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["dfm.metal_fill","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"write_data"}}}}}}}},"library":{"mac":{"fileset":{"rtl":{"file":{"verilog":{"type":"[file]","node":{"*":{"*":{"value":["mac.v"],"dataroot":["mac"]}}}}},"topmodule":{"type":"str","node":{"*":{"*":{"value":"mac"}}}}},"sdc":{"file":{"sdc":{"type":"[file]","node":{"*":{"*":{"value":["mac.sdc"],"dataroot":["mac"]}}}}}}},"dataroot":{"mac":{"path":{"type":"str","node":{"*":{"*":{"value":"/work"}}}}}}}}}
+==> synthesis/0/inputs/mac.v
+////////////////////////////////////////////////////////////////
+// Start:
+//   File: /work/mac.v
+// A multiply and accumulate step, and a clear.
+module mac #(
+    parameter W = 8
+) (
+    input  wire             clk,
+    input  wire             rst,
+    input  wire             clear,
+    input  wire [W-1:0]     a,
+    input  wire [W-1:0]     b,
+    output reg  [2*W+3:0]   acc
+);
+    reg [W-1:0] a_q, b_q;
+    reg [2*W-1:0] product;
+    always @(posedge clk) begin
+        if (rst) begin
+            a_q <= 0;
+            b_q <= 0;
+            product <= 0;
+            acc <= 0;
+        end else begin
+            a_q <= a;
+            b_q <= b;
+            product <= a_q * b_q;
+            acc <= clear ? 0 : acc + product;
+        end
+    end
+endmodule
+// End:
+//   File: /work/mac.v
+////////////////////////////////////////////////////////////////
+==> synthesis/0/reports/stat.json
+{
+   "creator": "Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)",
+   "invocation": "stat -json -top mac -liberty /work/build/mac/job0/synthesis/0/inputs/sc_sky130hd_sky130_fd_sc_hd__ss_n40C_1v40.lib ",
+   "modules": {
+      "\\mac": {
+         "num_wires":         426,
+         "num_wire_bits":     459,
+         "num_pub_wires":     38,
+         "num_pub_wire_bits": 71,
+         "num_ports":         6,
+         "num_port_bits":     39,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         440,
+         "num_submodules":       0,
+         "area":              3565.920000,
+         "sequential_area":    1040.998400,
+         "num_cells_by_type": {
+            "sky130_fd_sc_hd__a211oi_1": 1,
+            "sky130_fd_sc_hd__a21o_1": 4,
+            "sky130_fd_sc_hd__a21oi_1": 21,
+            "sky130_fd_sc_hd__a21oi_2": 2,
+            "sky130_fd_sc_hd__a21oi_4": 4,
+            "sky130_fd_sc_hd__a22o_1": 2,
+            "sky130_fd_sc_hd__a22oi_1": 6,
+            "sky130_fd_sc_hd__a31o_1": 1,
+            "sky130_fd_sc_hd__a31oi_1": 3,
+            "sky130_fd_sc_hd__and2_0": 2,
+            "sky130_fd_sc_hd__and2_1": 10,
+            "sky130_fd_sc_hd__and2_4": 2,
+            "sky130_fd_sc_hd__and3_1": 4,
+            "sky130_fd_sc_hd__buf_1": 11,
+            "sky130_fd_sc_hd__dfxtp_1": 52,
+            "sky130_fd_sc_hd__inv_1": 7,
+            "sky130_fd_sc_hd__inv_2": 1,
+            "sky130_fd_sc_hd__maj3_1": 27,
+            "sky130_fd_sc_hd__maj3_2": 3,
+            "sky130_fd_sc_hd__nand2_1": 65,
+            "sky130_fd_sc_hd__nand2_2": 1,
+            "sky130_fd_sc_hd__nand2b_1": 1,
+            "sky130_fd_sc_hd__nand3_1": 5,
+            "sky130_fd_sc_hd__nand4_1": 1,
+            "sky130_fd_sc_hd__nor2_1": 38,
+            "sky130_fd_sc_hd__nor2b_1": 22,
+            "sky130_fd_sc_hd__nor3_1": 15,
+            "sky130_fd_sc_hd__o211ai_1": 1,
+            "sky130_fd_sc_hd__o21a_1": 3,
+            "sky130_fd_sc_hd__o21ai_0": 12,
+            "sky130_fd_sc_hd__o21ai_1": 6,
+            "sky130_fd_sc_hd__o21bai_1": 3,
+            "sky130_fd_sc_hd__o22a_1": 3,
+            "sky130_fd_sc_hd__or2_1": 3,
+            "sky130_fd_sc_hd__or3_1": 1,
+            "sky130_fd_sc_hd__xnor2_1": 68,
+            "sky130_fd_sc_hd__xor2_1": 27,
+            "sky130_fd_sc_hd__xor3_1": 2
+         }
+      }
+   },
+      "design": {
+         "num_wires":         426,
+         "num_wire_bits":     459,
+         "num_pub_wires":     38,
+         "num_pub_wire_bits": 71,
+         "num_ports":         6,
+         "num_port_bits":     39,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         440,
+         "num_submodules":       0,
+         "area":              3565.920000,
+         "sequential_area":    1040.998400,
+         "num_cells_by_type": {
+            "sky130_fd_sc_hd__a211oi_1": 1,
+            "sky130_fd_sc_hd__a21o_1": 4,
+            "sky130_fd_sc_hd__a21oi_1": 21,
+            "sky130_fd_sc_hd__a21oi_2": 2,
+            "sky130_fd_sc_hd__a21oi_4": 4,
+            "sky130_fd_sc_hd__a22o_1": 2,
+            "sky130_fd_sc_hd__a22oi_1": 6,
+            "sky130_fd_sc_hd__a31o_1": 1,
+            "sky130_fd_sc_hd__a31oi_1": 3,
+            "sky130_fd_sc_hd__and2_0": 2,
+            "sky130_fd_sc_hd__and2_1": 10,
+            "sky130_fd_sc_hd__and2_4": 2,
+            "sky130_fd_sc_hd__and3_1": 4,
+            "sky130_fd_sc_hd__buf_1": 11,
+            "sky130_fd_sc_hd__dfxtp_1": 52,
+            "sky130_fd_sc_hd__inv_1": 7,
+            "sky130_fd_sc_hd__inv_2": 1,
+            "sky130_fd_sc_hd__maj3_1": 27,
+            "sky130_fd_sc_hd__maj3_2": 3,
+            "sky130_fd_sc_hd__nand2_1": 65,
+            "sky130_fd_sc_hd__nand2_2": 1,
+            "sky130_fd_sc_hd__nand2b_1": 1,
+            "sky130_fd_sc_hd__nand3_1": 5,
+            "sky130_fd_sc_hd__nand4_1": 1,
+            "sky130_fd_sc_hd__nor2_1": 38,
+            "sky130_fd_sc_hd__nor2b_1": 22,
+            "sky130_fd_sc_hd__nor3_1": 15,
+            "sky130_fd_sc_hd__o211ai_1": 1,
+            "sky130_fd_sc_hd__o21a_1": 3,
+            "sky130_fd_sc_hd__o21ai_0": 12,
+            "sky130_fd_sc_hd__o21ai_1": 6,
+            "sky130_fd_sc_hd__o21bai_1": 3,
+            "sky130_fd_sc_hd__o22a_1": 3,
+            "sky130_fd_sc_hd__or2_1": 3,
+            "sky130_fd_sc_hd__or3_1": 1,
+            "sky130_fd_sc_hd__xnor2_1": 68,
+            "sky130_fd_sc_hd__xor2_1": 27,
+            "sky130_fd_sc_hd__xor3_1": 2
+         }
+      }
+}
+
+==> synthesis/0/sc_synthesis_0.log
+| LOG      | job0 | synthesis            | 0 | 8.7.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | synthesis            | 0 | 8.9.16. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | synthesis            | 0 | 8.15.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | synthesis            | 0 | 9.5. Finished fast OPT passes.
+| LOG      | job0 | synthesis            | 0 | 11.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | synthesis            | 0 | 13.5. Finished fast OPT passes.
+| LOG      | job0 | synthesis            | 0 | 15.5. Finished fast OPT passes.
+| LOG      | job0 | synthesis            | 0 | 20.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | synthesis            | 0 | 23.5. Finished fast OPT passes.
+| LOG      | job0 | synthesis            | 0 | 26.5. Finished fast OPT passes.
+| LOG      | job0 | synthesis            | 0 | 29.9. Finished fast OPT passes. (There is nothing left to do.)
+| INFO     | job0 | synthesis            | 0 | Finished task in 3.78s
+==> synthesis/0/synthesis.log
+

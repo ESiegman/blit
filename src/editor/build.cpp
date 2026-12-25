@@ -5,6 +5,7 @@
 #include <cctype>
 #include <chrono>
 #include <functional>
+#include <set>
 #include <string_view>
 #include <thread>
 
@@ -158,7 +159,8 @@ void cmake(Look& c) {
     if (!c.file("CMakeLists.txt")) return;
     if (std::ranges::any_of(c.out, [](const BuildTask& t) { return t.system == "ESP-IDF" || t.system == "Zephyr"; })) return;  // (idf.py's or west's to configure and build)
     bool presets = false, built = false;
-    std::vector<std::string> preset_dirs;
+    std::vector<std::pair<std::string, std::string>> preset_dirs;  // (each configure preset's: its name, its folder)
+    std::set<std::string> with_build;                              // (those a build preset builds)
     // (A binaryDir may be outside the folder: an absolute one is on the
     // folder's machine, so another machine's starts with its ssh://host.)
     auto configured = [&](const std::string& dir) {
@@ -195,7 +197,7 @@ void cmake(Look& c) {
         shown("configurePresets", [&](const std::string& n) {
             presets = true;
             c.add("Configure (" + n + ")", "cmake --preset " + sh_word(n));
-            if (std::string dir = preset_dir(configures, n); !dir.empty()) preset_dirs.push_back(dir);
+            if (std::string dir = preset_dir(configures, n); !dir.empty()) preset_dirs.emplace_back(n, dir);
         });
         shown("buildPresets", [&](const std::string& n) {
             std::string cmd = "cmake --build --preset " + sh_word(n);
@@ -203,6 +205,7 @@ void cmake(Look& c) {
             // first. (Not when where it is cannot be known here: a
             // $env{} one, say, would be configured again at every build.)
             if (const std::string conf = build_configure(builds, n); !conf.empty()) {
+                with_build.insert(conf);
                 const std::string dir = preset_dir(configures, conf);
                 if (!dir.empty() && !configured(dir)) cmd = "cmake --preset " + sh_word(conf) + " && " + cmd;
             }
@@ -222,9 +225,10 @@ void cmake(Look& c) {
         for (const FsEntry& in : fs_list(c.root + "/" + e.name))
             if (in.dir && configured(e.name + "/" + in.name)) dirs.push_back(e.name + "/" + in.name);
     }
-    // A preset's folder is built with its preset when it has a build preset.
+    // A preset's folder is built with its preset when that has a build
+    // preset; one only configured has the folder's own tasks.
     for (const std::string& dir : dirs) {
-        if (built && std::find(preset_dirs.begin(), preset_dirs.end(), dir) != preset_dirs.end()) continue;
+        if (std::ranges::any_of(preset_dirs, [&](const auto& p) { return p.second == dir && with_build.contains(p.first); })) continue;
         const std::string tag = dir == "build" ? "" : " (" + dir + ")", q = sh_word(dir);
         c.add("Build" + tag, "cmake --build " + q + " --parallel", !built);
         built = true;
@@ -304,8 +308,11 @@ void make(Look& c) {
             }
             const size_t colon = line.find(':');
             if (colon == std::string_view::npos || (colon + 1 < line.size() && line[colon + 1] == '=')) return;
+            std::string words(line.substr(0, colon));  // (whole names: "build" is not in "build_sim")
+            std::ranges::replace(words, '\t', ' ');
+            const std::vector<std::string_view> named = str_split(words, ' ');
             for (const std::string& t : targets)
-                if (line.substr(0, colon).find(t) != std::string_view::npos) heads.push_back(t);
+                if (std::ranges::find(named, t) != named.end()) heads.push_back(t);
             for (const std::string& h : heads) needs[h] += " " + std::string(line.substr(colon + 1)) + " ";
         });
     }
@@ -566,6 +573,20 @@ const System kSystems[] = {{"ESP-IDF", esp_idf}, {"Zephyr", zephyr}, {"PlatformI
 
 // A string member of run.json's, as text ("" when it is not one).
 std::string text_of(json::Value v) { return std::string(v.str()); }
+
+std::string json_text(json::Value v) {
+    std::string out;
+    json::dump(out, v);
+    return out;
+}
+
+// An argument's, or a variable's, text (json::word_of): one that has none
+// (null, a list, an object) is left out, and said in *problem, as `what`.
+std::optional<std::string> word_said(json::Value v, const std::string& what, std::string* problem) {
+    std::optional<std::string> w = json::word_of(v);
+    if (!w) *problem = what + " is no text, number, true or false: left out";
+    return w;
+}
 
 // One text or a list of them.
 std::vector<std::string> texts_of(json::Value v) {
@@ -868,7 +889,9 @@ std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem)
         }
         const std::string_view cwd = j["cwd"].str();
         t.cwd = cwd == "." ? std::string() : std::string(cwd);
-        for (const json::Value e : j["env"]) t.env.push_back(std::string(e.key()) + "=" + std::string(e.str()));
+        const std::string of = std::string(kTasks) + ": " + t.name + "'s ";
+        for (const json::Value e : j["env"])
+            if (const auto w = word_said(e, of + "env " + std::string(e.key()), problem)) t.env.push_back(std::string(e.key()) + "=" + *w);
         if (j["problems"].is_string()) t.problems.emplace_back(j["problems"].str());
         for (const json::Value m : j["problems"]) t.problems.emplace_back(m.str());
         t.lasting = j["long"].boolean();
@@ -894,8 +917,12 @@ std::vector<BuildTask> read_tasks(const std::string& root, std::string* problem)
             cmd += " ";
         }
         cmd += command;
-        if (j["args"].is_string()) cmd += " " + std::string(j["args"].str());
-        for (const json::Value a : j["args"]) cmd += " " + sh_word(a.str());
+        if (j["args"].is_array()) {
+            for (const json::Value a : j["args"])
+                if (const auto w = word_said(a, of + "argument " + json_text(a), problem)) cmd += " " + sh_word(*w);
+        } else if (j["args"].exists()) {
+            if (const auto w = word_said(j["args"], of + "args", problem)) cmd += " " + *w;
+        }
         t.cmd = std::move(cmd);
         out.push_back(std::move(t));
     }
@@ -934,6 +961,40 @@ CleanNeeds read_clean_needs(const std::string& root) {
     return n;
 }
 
+// What ${NAME} stands for; false: it is none of these.
+static bool var_value(std::string_view name, const TaskVars& vars, std::string* value) {
+    const std::string_view file = vars.file;
+    const size_t slash = file.rfind('/');
+    const std::string_view base = slash == std::string_view::npos ? file : file.substr(slash + 1);
+    const size_t dot = base.rfind('.');
+    if (name == "file") *value = vars.file;
+    else if (name == "line") *value = vars.line;
+    else if (name == "word") *value = vars.word;
+    else if (name == "selection") *value = vars.selection;
+    else if (name == "workdir") *value = vars.workdir;
+    else if (name == "fileDirname") *value = slash == std::string_view::npos ? std::string() : std::string(file.substr(0, std::max<size_t>(slash, 1)));
+    else if (name == "fileBasename") *value = std::string(base);
+    else if (name == "fileBasenameNoExtension") *value = std::string(dot == std::string_view::npos || dot == 0 ? base : base.substr(0, dot));
+    else return false;
+    return true;
+}
+
+std::string with_vars_plain(std::string_view text, const TaskVars& vars) {
+    std::string out;
+    for (size_t i = 0; i < text.size(); ++i) {
+        const size_t end = text.substr(i).starts_with("${") ? text.find('}', i + 2) : std::string_view::npos;
+        const std::string_view name = end == std::string_view::npos ? std::string_view() : text.substr(i + 2, end - i - 2);
+        std::string value;
+        if (name.empty() || (name.starts_with("file") && vars.file.empty()) || !var_value(name, vars, &value)) {
+            out += text[i];
+            continue;
+        }
+        out += value;
+        i = end;
+    }
+    return out;
+}
+
 std::string with_vars(std::string_view cmd, const TaskVars& vars) {
     if (cmd.find("${") == std::string_view::npos) return std::string(cmd);
     std::string out;
@@ -953,20 +1014,8 @@ std::string with_vars(std::string_view cmd, const TaskVars& vars) {
             out += c;
             continue;
         }
-        const std::string_view name = cmd.substr(i + 2, end - i - 2), file = vars.file;
-        const size_t slash = file.rfind('/');
-        const std::string_view base = slash == std::string_view::npos ? file : file.substr(slash + 1);
-        const size_t dot = base.rfind('.');
         std::string value;
-        if (name == "file") value = vars.file;
-        else if (name == "line") value = vars.line;
-        else if (name == "word") value = vars.word;
-        else if (name == "selection") value = vars.selection;
-        else if (name == "workdir") value = vars.workdir;
-        else if (name == "fileDirname") value = slash == std::string_view::npos ? std::string() : std::string(file.substr(0, std::max<size_t>(slash, 1)));
-        else if (name == "fileBasename") value = std::string(base);
-        else if (name == "fileBasenameNoExtension") value = std::string(dot == std::string_view::npos || dot == 0 ? base : base.substr(0, dot));
-        else {  // (sh's own, as ${HOME})
+        if (!var_value(cmd.substr(i + 2, end - i - 2), vars, &value)) {  // (sh's own, as ${HOME})
             out += c;
             continue;
         }
@@ -1039,10 +1088,12 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
                     : remote                                                           ? prefix + program  // (a whole path in a project there is a path there)
                                                                                        : program;
         if (!statement.empty()) t.args = "-batch " + sh_word(matlab_statement(statement, true)), t.matlab = statement;
+        const std::string of = std::string(kRunConfigs) + ": " + t.name + "'s ";
         if (c["args"].is_array()) {
-            for (const json::Value a : c["args"]) t.args += (t.args.empty() ? "" : " ") + sh_word(expand(a.str()));
-        } else if (c["args"].is_string()) {
-            t.args += (t.args.empty() ? "" : " ") + std::string(c["args"].str());  // (a line for the shell, which expands it)
+            for (const json::Value a : c["args"])
+                if (const auto w = word_said(a, of + "argument " + json_text(a), problem)) t.args += (t.args.empty() ? "" : " ") + sh_word(expand(*w));
+        } else if (c["args"].exists()) {
+            if (const auto w = word_said(c["args"], of + "args", problem)) t.args += (t.args.empty() ? "" : " ") + *w;  // (a line for the shell, which expands it)
         }
         // "envFile": a .env file's variables (dotenv's lines: projenv.hpp), under its "env".
         if (const std::string file = expand(c["envFile"].str()); !file.empty()) {
@@ -1053,8 +1104,10 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         }
         for (const json::Value e : c["env"]) {
             const std::string key(e.key());
+            const auto w = word_said(e, of + "env " + key, problem);
+            if (!w) continue;
             std::erase_if(t.env, [&](const std::string& had) { return had.size() > key.size() && had[key.size()] == '=' && had.starts_with(key); });
-            t.env.push_back(key + "=" + expand(e.str()));
+            t.env.push_back(key + "=" + expand(*w));
         }
         const std::string cwd = expand(c["cwd"].str());
         t.cwd = cwd == "." ? std::string() : cwd;
@@ -1089,12 +1142,13 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
             *problem = std::string(kRunConfigs) + ": " + t.name + "'s crash pattern " + (pat.empty() ? std::string("is empty") : "\"" + pat + "\": " + why);
             return true;
         });
-        // (A Python program's or module's: the project's Python, its .venv's,
-        // as F5 and the tests have it; not the PATH's python3.)
-        if (t.program.starts_with("-m ") || t.program.ends_with(".py")) {
+        // (A Python program's or module's: the project's .venv's, until the
+        // project's Python is known, which F5 and the tests have too:
+        // Builds::python_put.)
+        if (runs_python(t)) {
             for (const char* venv : {"/.venv/bin/python", "/venv/bin/python"})
                 if (fs_kind(root + venv) == 1) {
-                    t.python = (remote ? there : root) + venv;
+                    t.python = sh_word((remote ? there : root) + venv);
                     break;
                 }
         }
@@ -1120,7 +1174,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
             }
             for (const json::Value v : e) {
                 if (v.key() == "capture") r.capture = std::string(v.str());
-                else r.env.push_back(std::string(v.key()) + "=" + (v.is_string() ? std::string(v.str()) : v.exists() ? std::to_string(v.integer()) : std::string()));
+                else if (const auto w = word_said(v, std::string(kRunConfigs) + ": the environment " + r.name + "'s " + std::string(v.key()), problem)) r.env.push_back(std::string(v.key()) + "=" + *w);
             }
             if (!r.capture.empty() && r.capture != "metal" && r.capture != "rocm") *problem = std::string(kRunConfigs) + ": the environment " + r.name + "'s capture is \"metal\" or \"rocm\"";
             if (r.capture == "metal") r.env.emplace_back("MTL_CAPTURE_ENABLED=1");  // (Metal lets gpucapture take a frame of a program run with it)
@@ -1128,6 +1182,17 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         }
     }
     return out;
+}
+
+bool runs_python(const BuildTask& t) {
+    return t.config && t.launcher.empty() && t.matlab.empty() && (t.program.starts_with("-m ") || t.program.ends_with(".py") || t.debug.adapter == "debugpy");
+}
+
+std::string folder_in(const std::string& root, const std::string& cwd) {
+    if (cwd.empty()) return root;
+    if (!cwd.starts_with('/') && !cwd.starts_with("${fileDirname}") && !is_remote(cwd)) return root + "/" + cwd;
+    std::string host, there;
+    return !is_remote(cwd) && split_remote(root, &host, &there) ? remote_prefix(host) + cwd : cwd;
 }
 
 void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string& root) {
@@ -1144,11 +1209,14 @@ void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string
     std::string h, program_there;
     // (A Python module's, and a .py file's, with the project's Python: a
     // .py file is not run as a program, which it need not be, exit 126.)
-    const std::string python = t.python.empty() ? std::string("python3") : sh_word(t.python);
-    const std::string file = sh_word(split_remote(t.program, &h, &program_there) ? program_there : t.program);
+    const std::string python = t.python.empty() ? std::string("python3") : t.python;
+    const size_t front = is_remote(t.program) ? t.program.find("${file") : std::string::npos;  // (the file in front's: a path there by itself)
+    const std::string file = sh_word(front != std::string::npos && t.program.find('/', t.program.find("://") + 3) > front ? t.program.substr(front)
+                                     : split_remote(t.program, &h, &program_there)                                        ? program_there
+                                                                                                                          : t.program);
     const std::string program = !t.launcher.empty() ? t.launcher
                                 : t.program.starts_with("-m ") ? python + " -m " + sh_word(t.program.substr(3))
-                                : t.program.ends_with(".py")  ? python + " " + file
+                                : runs_python(t)              ? python + " " + file
                                                               : file;
     t.cmd = cmd + program + (t.args.empty() ? "" : " " + t.args);
     // ROCm's preset: the run with rocr-debug-agent (ROCr loads the tools

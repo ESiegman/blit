@@ -9,6 +9,7 @@
 
 #include "base64.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -17,29 +18,6 @@ namespace {
 bool space(char c) { return c == ' ' || c == '\t' || c == '\r'; }
 bool name_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-' || c == '.'; }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (space(s.front()) || s.front() == '\n')) s.remove_prefix(1);
-    while (!s.empty() && (space(s.back()) || s.back() == '\n')) s.remove_suffix(1);
-    return s;
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-std::vector<std::string_view> words(std::string_view s) {
-    std::vector<std::string_view> out;
-    for (size_t i = 0; i < s.size();) {
-        while (i < s.size() && space(s[i])) ++i;
-        const size_t from = i;
-        while (i < s.size() && !space(s[i])) ++i;
-        if (i > from) out.push_back(s.substr(from, i - from));
-    }
-    return out;
-}
-
 bool number(std::string_view s, i64* out) {
     const auto [end, err] = std::from_chars(s.data(), s.data() + s.size(), *out);
     return err == std::errc() && end == s.data() + s.size();
@@ -47,10 +25,10 @@ bool number(std::string_view s, i64* out) {
 
 // "5", "5s", "300ms", "2 m".
 std::optional<i64> time_ms(std::string_view s) {
-    s = trim(s);
+    s = str_trim(s);
     size_t n = 0;
     while (n < s.size() && std::isdigit(static_cast<unsigned char>(s[n]))) ++n;
-    const std::string_view unit = trim(s.substr(n));
+    const std::string_view unit = str_trim(s.substr(n));
     const i64 each = unit.empty() || unit == "s" ? 1000 : unit == "ms" ? 1 : unit == "m" ? 60'000 : 0;
     i64 v = 0;
     if (!each || !number(s.substr(0, n), &v) || v <= 0 || v > 86'400) return {};
@@ -149,7 +127,7 @@ bool host_port(std::string_view s, int usual, std::string* host, int* port) {
     // (Nothing in it that one reader of addresses takes for its end and
     // another does not: a secret's server must be the one asked.)
     if (!std::ranges::all_of(h, [&](char c) { return name_char(c) || static_cast<unsigned char>(c) >= 0x80 || (s.starts_with('[') && (c == ':' || c == '%')); })) return false;
-    *host = lower(h), *port = static_cast<int>(n);
+    *host = str_lower(h), *port = static_cast<int>(n);
     return true;
 }
 
@@ -157,12 +135,12 @@ std::string ends_trimmed(std::string_view s) {  // (the empty lines after it lef
     while (!s.empty() && (s.back() == '\n' || space(s.back()))) {
         const size_t nl = s.rfind('\n');
         if (nl == std::string_view::npos) break;
-        if (!trim(s.substr(nl)).empty()) break;
+        if (!str_trim(s.substr(nl)).empty()) break;
         s = s.substr(0, nl);
     }
     std::string out(s);
     std::erase(out, '\r');  // (a file's own line ends are not what is sent)
-    return trim(out).empty() ? std::string() : out;
+    return str_trim(out).empty() ? std::string() : out;
 }
 
 struct Lines {
@@ -185,7 +163,7 @@ void fault(NetBlock* b, u64 at, std::string why) {
 
 void read_note(NetBlock* b, u64 at, std::string_view line) {  // "# @timeout 5"
     line.remove_prefix(line.starts_with("//") ? 2 : 1);
-    line = trim(line);
+    line = str_trim(line);
     if (line == "@no-redirect") b->follow = false;
     if (!line.starts_with("@timeout")) return;
     if (const auto ms = time_ms(line.substr(8))) b->timeout_ms = *ms;
@@ -194,13 +172,13 @@ void read_note(NetBlock* b, u64 at, std::string_view line) {  // "# @timeout 5"
 
 void read_line(NetBlock* b, u64 at, std::string_view line) {  // "GET http://a/b HTTP/1.1"
     b->asks = true, b->line_at = at;
-    std::vector<std::string_view> w = words(line);
+    std::vector<std::string_view> w = str_words(line);
     b->method = "GET";
     if (std::ranges::all_of(w[0], [](char c) { return c >= 'A' && c <= 'Z'; })) b->method = std::string(w[0]), w.erase(w.begin());
     if (w.empty()) return fault(b, at, b->method + " what? An address goes after it");
     b->target = std::string(w[0]);
     w.erase(w.begin());
-    const std::string start = lower(b->target.substr(0, 6));
+    const std::string start = str_lower(b->target.substr(0, 6));
     b->kind = b->method == "TCP" ? NetKind::kTcp : b->method == "UDP" ? NetKind::kUdp
               : b->method == "WEBSOCKET" || start.starts_with("ws://") || start.starts_with("wss://") ? NetKind::kWebSocket : NetKind::kHttp;
     bool hex = false;
@@ -237,12 +215,12 @@ NetPage net_page(std::string_view text) {
     u64 at = 0;
     for (std::string_view line; lines.next(&at, &line);) {
         NetBlock* b = &page.blocks.back();
-        const std::string_view t = trim(line);
+        const std::string_view t = str_trim(line);
         if (t.starts_with("###") && line.starts_with('#')) {
             piece_done(at);
             if (in == kHeaders) b->head_end = at;
             b->to = at;
-            page.blocks.push_back({.name = std::string(trim(t.substr(std::min(t.find_first_not_of('#'), t.size())))), .from = at});
+            page.blocks.push_back({.name = std::string(str_trim(t.substr(std::min(t.find_first_not_of('#'), t.size())))), .from = at});
             in = kBefore;
             continue;
         }
@@ -250,7 +228,7 @@ NetPage net_page(std::string_view text) {
             if (b->kind == NetKind::kHttp || !(t == "===" || t.starts_with("=== "))) continue;
             piece_done(at);
             NetPiece next{.hex = b->pieces.front().hex, .from = at};
-            for (const std::string_view x : words(t.substr(3))) {
+            for (const std::string_view x : str_words(t.substr(3))) {
                 if (x == "wait" || x == "wait-for-server") next.wait = true;
                 else if (x == "hex") next.hex = true;
                 else if (x == "text") next.hex = false;
@@ -267,9 +245,9 @@ NetPage net_page(std::string_view text) {
             if (t.empty()) continue;
             if (t.starts_with('@')) {
                 const size_t eq = t.find('=');
-                const std::string_view name = trim(t.substr(1, eq == std::string_view::npos ? eq : eq - 1));
+                const std::string_view name = str_trim(t.substr(1, eq == std::string_view::npos ? eq : eq - 1));
                 if (eq == std::string_view::npos || name.empty() || !std::ranges::all_of(name, name_char)) fault(b, at, "a name is given as @name = value");
-                else page.names.insert_or_assign(std::string(name), std::string(trim(t.substr(eq + 1))));
+                else page.names.insert_or_assign(std::string(name), std::string(str_trim(t.substr(eq + 1))));
                 continue;
             }
             read_line(b, at, t);
@@ -283,7 +261,7 @@ NetPage net_page(std::string_view text) {
         } else if (const size_t colon = t.find(':'); colon == std::string_view::npos) {
             fault(b, at, "a header is NAME: VALUE, and an empty line goes before what is sent");
         } else {
-            b->headers.emplace_back(trim(t.substr(0, colon)), trim(t.substr(colon + 1)));
+            b->headers.emplace_back(str_trim(t.substr(0, colon)), str_trim(t.substr(colon + 1)));
         }
     }
     piece_done(text.size());
@@ -324,7 +302,7 @@ std::string net_plan(const NetPage& page, const NetBlock& block, NetPlan* plan) 
     std::string scheme = b.kind == NetKind::kTcp ? "tcp" : b.kind == NetKind::kUdp ? "udp" : b.kind == NetKind::kWebSocket ? "ws" : "http";
     std::string rest = b.target;
     if (const size_t s = rest.find("://"); s != std::string::npos && std::ranges::all_of(rest.substr(0, s), name_char)) {
-        const std::string said = lower(rest.substr(0, s));
+        const std::string said = str_lower(rest.substr(0, s));
         if (said != scheme && (raw || said != scheme + "s")) return "an address of " + std::string(net_kind_name(b.kind)) + "'s starts with " + scheme + "://" + (raw ? "" : " or " + scheme + "s://") + ", not " + said + "://";
         scheme = said, rest = rest.substr(s + 3);
     }
@@ -374,8 +352,8 @@ std::string net_fill(const NetPlan& plan, const Values& values, NetAsk* ask) {
     for (const auto& [name, said] : b.headers) {
         std::string value;
         // "Basic USER PASSWORD", which is sent as Base64 of the two.
-        const std::vector<std::string_view> w = words(said);
-        if (lower(name) == "authorization" && w.size() == 3 && lower(w[0]) == "basic") {
+        const std::vector<std::string_view> w = str_words(said);
+        if (str_lower(name) == "authorization" && w.size() == 3 && str_lower(w[0]) == "basic") {
             const std::string both = to_base64(put_secrets(w[1], values, false) + ":" + put_secrets(w[2], values, false));
             value = "Basic " + both;
             if (!plan.secrets.empty()) ask->hide.emplace_back(both, "{{" + std::string(w[1]) + " and the password}}");

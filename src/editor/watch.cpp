@@ -290,9 +290,11 @@ struct DirWatch::Impl {
                             for (std::string& path : in) path = dir_of(path);
                         // Gone (its watch with it), or moved: its names, and
                         // those of the folders watched under it, are let go
-                        // of, to be watched again if they are read again.
+                        // of, to be watched again if they are read again. (A
+                        // file moved: its own watch alone.)
                         if (e->mask & IN_IGNORED) forget(e->wd);
-                        if (e->mask & IN_MOVE_SELF)
+                        else if ((e->mask & IN_MOVE_SELF) && it->second.file) forget(e->wd, true);
+                        else if (e->mask & IN_MOVE_SELF)
                             for (const std::string& path : in) forget_under(path);
                     }
                     for (const std::string& path : in) {

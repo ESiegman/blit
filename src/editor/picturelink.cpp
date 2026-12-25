@@ -26,7 +26,6 @@ std::string percent_read(std::string_view s) {  // (%20 and the like)
     return out;
 }
 
-std::string_view name_of(std::string_view path) { return path.substr(path.rfind('/') + 1); }  // (npos + 1: all of it)
 std::string_view stem_of(std::string_view name) {
     const size_t dot = name.rfind('.');
     return dot == std::string_view::npos || dot == 0 ? name : name.substr(0, dot);
@@ -45,14 +44,14 @@ std::string_view picture_kind(std::string_view b) {
 }
 
 std::string picture_new_name(std::string_view document, std::string_view ending, const std::function<bool(const std::string&)>& taken) {
-    std::string stem(stem_of(name_of(document)));
+    std::string stem(stem_of(path_base(document)));
     if (stem.empty()) stem = "picture";
     for (int n = 1;; ++n)
         if (std::string name = stem + "-" + std::to_string(n) + "." + std::string(ending); !taken(name)) return name;
 }
 
 std::string picture_copy_name(std::string_view file, const std::function<bool(const std::string&)>& taken) {
-    const std::string name(name_of(file)), stem(stem_of(name)), ending = name.substr(stem.size());
+    const std::string name(path_base(file)), stem(stem_of(name)), ending = name.substr(stem.size());
     if (!taken(name)) return name;
     for (int n = 2;; ++n)
         if (std::string other = stem + "-" + std::to_string(n) + ending; !taken(other)) return other;
@@ -77,7 +76,7 @@ std::string picture_link(std::string_view relative) {
         }
     }
     std::string said;  // (the marks that mean something within a line; the rest as it is, to be read in the text)
-    for (const char c : stem_of(name_of(relative))) {
+    for (const char c : stem_of(path_base(relative))) {
         if (std::string_view("\\`*_[]<$&~=").contains(c)) said += '\\';
         said += c;
     }
@@ -106,7 +105,8 @@ std::string picture_source(const std::string& base, std::string_view src, bool w
     std::string path = percent_read(src);
     if (path.empty()) return {};
     static const std::string kept = cache_dir() + "/pictures/";
-    if (path.starts_with(kept)) return path;  // (a notebook's picture, kept here whatever machine it is on)
+    static const std::string pinned = blit_state_dir() + "/pins/";
+    if (path.starts_with(kept) || path.starts_with(pinned)) return path;  // (a notebook's picture, a pinned one: kept here whatever machine it is on)
     std::string host, there;
     const bool remote = split_remote(base, &host, &there);
     if (path.starts_with('/')) return remote ? remote_path(host, path) : path;

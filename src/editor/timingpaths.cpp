@@ -22,18 +22,6 @@ bool number(std::string_view s, double* out) {
     return ec == std::errc() && p == s.data() + s.size();
 }
 
-std::vector<std::string_view> words_of(std::string_view s) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < s.size();) {
-        while (at < s.size() && (s[at] == ' ' || s[at] == '\t')) ++at;
-        size_t e = at;
-        while (e < s.size() && s[e] != ' ' && s[e] != '\t') ++e;
-        if (e > at) out.push_back(s.substr(at, e - at));
-        at = e;
-    }
-    return out;
-}
-
 // "Key:   value" after `key` (the first word of the value, or all of it).
 bool field(std::string_view t, std::string_view key, std::string_view* value) {
     if (!t.starts_with(key)) return false;
@@ -67,7 +55,7 @@ std::vector<TimingPath> vivado(std::string_view text) {
             out.push_back({});
             p = &out.back();
             p->setup = max_section;
-            const std::vector<std::string_view> w = words_of(t.substr(colon + 1));
+            const std::vector<std::string_view> w = str_words(t.substr(colon + 1));
             p->has_slack = !w.empty() && number(w[0], &p->slack);
             dividers = -1;
             continue;
@@ -75,17 +63,17 @@ std::vector<TimingPath> vivado(std::string_view text) {
         if (!p) continue;
         std::string_view v;
         if (field(t, "Source:", &v)) {
-            p->from = std::string(words_of(v).empty() ? v : words_of(v)[0]);
+            p->from = std::string(str_words(v).empty() ? v : str_words(v)[0]);
         } else if (field(t, "Destination:", &v)) {
-            p->to = std::string(words_of(v).empty() ? v : words_of(v)[0]);
+            p->to = std::string(str_words(v).empty() ? v : str_words(v)[0]);
         } else if (field(t, "Path Group:", &v)) {
             p->group = std::string(v);
         } else if (field(t, "Path Type:", &v)) {
             p->setup = !v.starts_with("Hold");
         } else if (field(t, "Requirement:", &v)) {
-            if (!words_of(v).empty()) number(words_of(v)[0], &p->requirement);
+            if (!str_words(v).empty()) number(str_words(v)[0], &p->requirement);
         } else if (field(t, "Data Path Delay:", &v)) {
-            const std::vector<std::string_view> w = words_of(v);
+            const std::vector<std::string_view> w = str_words(v);
             if (!w.empty()) number(w[0], &p->delay);
             for (size_t i = 0; i + 1 < w.size(); ++i) {
                 if (w[i] == "(logic") number(w[i + 1], &p->logic);
@@ -93,7 +81,7 @@ std::vector<TimingPath> vivado(std::string_view text) {
             }
         } else if (field(t, "Logic Levels:", &v)) {
             double n = 0;
-            if (!words_of(v).empty() && number(words_of(v)[0], &n)) p->levels = static_cast<u32>(n);
+            if (!str_words(v).empty() && number(str_words(v)[0], &n)) p->levels = static_cast<u32>(n);
         } else if (t.starts_with("Location") && t.find("Incr(ns)") != std::string_view::npos && t.find("Netlist Resource") != std::string_view::npos) {
             res_col = l.find("Netlist Resource");
             type_col = l.find("Delay type");
@@ -108,7 +96,7 @@ std::vector<TimingPath> vivado(std::string_view text) {
             const std::string_view res = res_col < l.size() ? trim(l.substr(res_col)) : std::string_view();
             std::vector<double> nums;
             std::string type = held_type;
-            for (const std::string_view w : words_of(type_col < left.size() ? left.substr(type_col) : std::string_view())) {
+            for (const std::string_view w : str_words(type_col < left.size() ? left.substr(type_col) : std::string_view())) {
                 double n = 0;
                 if (number(w, &n)) nums.push_back(n);
                 else if (w != "r" && w != "f" && nums.empty()) type += (type.empty() ? "" : " ") + std::string(w);
@@ -150,7 +138,7 @@ std::vector<TimingPath> opensta(std::string_view text) {
         if (field(t, "Startpoint:", &v)) {
             out.emplace_back();
             p = &out.back();
-            const std::vector<std::string_view> w = words_of(v);
+            const std::vector<std::string_view> w = str_words(v);
             start = w.empty() ? std::string() : std::string(w[0]);
             p->from = start;
             at = kHead, wire = started = false, launch = begun = 0;
@@ -158,7 +146,7 @@ std::vector<TimingPath> opensta(std::string_view text) {
         }
         if (!p) continue;
         if (field(t, "Endpoint:", &v)) {
-            const std::vector<std::string_view> w = words_of(v);
+            const std::vector<std::string_view> w = str_words(v);
             if (!w.empty()) p->to = std::string(w[0]);
         } else if (field(t, "Path Group:", &v)) {
             p->group = std::string(v);
@@ -167,11 +155,11 @@ std::vector<TimingPath> opensta(std::string_view text) {
         } else if (t.starts_with("-----") && at == kHead) {
             at = kData;
         } else if (const size_t s = t.find("slack ("); s != std::string_view::npos) {
-            const std::vector<std::string_view> w = words_of(t.substr(0, s));
+            const std::vector<std::string_view> w = str_words(t.substr(0, s));
             p->has_slack = !w.empty() && number(w.back(), &p->slack);
             p = nullptr;
         } else if (at != kHead) {
-            std::vector<std::string_view> w = words_of(t);
+            std::vector<std::string_view> w = str_words(t);
             std::vector<double> nums;
             size_t i = 0;
             for (double n = 0; i < w.size() && number(w[i], &n); ++i) nums.push_back(n);
@@ -298,6 +286,91 @@ std::vector<TimingPath> nextpnr(const json::Doc& d) {
     return out;
 }
 
+// Its log's own, which it always writes: "Critical path report for clock 'C'
+// (posedge -> posedge):" or "for cross-domain path 'A' -> 'B':", then a line
+// a segment, "clk-to-q  1.39  1.39 Source CELL.PORT" or "routing  1.76  3.15
+// Net NAME (x,y) -> (x,y)", a net's with its sink and where it is defined
+// after it. (Before 0.8 a segment has no type.) A log with several rounds
+// has a pair's report in each: the last is the routed design's.
+std::vector<TimingPath> nextpnr_log(std::string_view text) {
+    std::vector<TimingPath> out;
+    std::vector<std::pair<std::string, double>> wanted;  // (each clock's frequency asked for, MHz)
+    std::vector<std::string> ends;                       // (each path's clock at its end)
+    TimingPath* p = nullptr;
+    bool defined = false;
+    const auto quoted = [](std::string_view s, size_t* at) {
+        const size_t a = s.find('\'', *at), b = a == std::string_view::npos ? a : s.find('\'', a + 1);
+        if (b == std::string_view::npos) return std::string_view();
+        *at = b + 1;
+        return s.substr(a + 1, b - a - 1);
+    };
+    const auto pin = [](std::string_view s) {  // CELL.PORT as CELL/PORT
+        std::string name(s);
+        if (const size_t dot = name.rfind('.'); dot != std::string::npos) name[dot] = '/';
+        return name;
+    };
+    for (std::string_view l : str_split(text, '\n')) {
+        for (const std::string_view head : {"Info: ", "ERROR: ", "Warning: "})
+            if (l.starts_with(head)) {
+                l.remove_prefix(head.size());
+                break;
+            }
+        const std::string_view t = trim(l);
+        if (t.starts_with("Max frequency for clock '")) {
+            size_t at = 0;
+            const std::string clock = clock_of("x " + std::string(quoted(t, &at)));
+            double mhz = 0;
+            if (const size_t a = t.find(" at ", at); a != std::string_view::npos && number(t.substr(a + 4, t.find(' ', a + 4) - a - 4), &mhz)) wanted.emplace_back(clock, mhz);
+            continue;
+        }
+        if (t.starts_with("Critical path report for ")) {
+            size_t at = 0;
+            const bool one = t.find("for clock '") != std::string_view::npos;
+            const std::string from = std::string(quoted(t, &at)), to = one ? from : std::string(quoted(t, &at));
+            const std::string a = clock_of(one ? "x " + from : from), b = clock_of(one ? "x " + to : to);
+            const std::string group = a == b ? a : a + " \xE2\x86\x92 " + b;
+            auto had = std::ranges::find(out, group, &TimingPath::group);
+            if (had == out.end()) out.emplace_back(), ends.emplace_back(), had = out.end() - 1;
+            *had = {};
+            p = &*had;
+            p->group = group, ends[static_cast<size_t>(had - out.begin())] = b;
+            defined = false;
+            continue;
+        }
+        if (!p) continue;
+        const std::vector<std::string_view> w = str_words(t);
+        if (w.empty() || t.find(" ns logic, ") != std::string_view::npos) {
+            p = nullptr;
+            continue;
+        }
+        if (w[0] == "Sink" && w.size() > 1) {
+            p->to = pin(w[1]);
+        } else if (t == "Defined in:") {
+            defined = true;
+        } else if (const auto kind = std::ranges::find_if(w, [](std::string_view x) { return x == "Source" || x == "Net"; }); kind != w.end() && kind + 1 != w.end() && kind - w.begin() >= 2) {
+            TimingHop h;
+            h.net = *kind == "Net";
+            if (!number(*(kind - 2), &h.incr) || !number(*(kind - 1), &h.at)) continue;
+            h.type = kind - w.begin() > 2 ? std::string(w[0]) : h.net ? "routing" : "logic";
+            h.name = h.net ? std::string(kind[1]) : pin(kind[1]);
+            if (p->hops.empty()) p->from = h.name;
+            if (!h.net) p->to = h.name;
+            (h.net ? p->route : p->logic) += h.incr;
+            if (h.type == "logic") ++p->levels;
+            p->delay = h.at;
+            p->hops.push_back(std::move(h));
+            defined = false;
+        } else if (defined && !p->hops.empty() && p->hops.back().source.empty() && w[0].find("/share/yosys/") == std::string_view::npos) {
+            p->hops.back().source = std::string(w[0]);  // (the design's own, not yosys's cell maps)
+        }
+    }
+    for (size_t i = 0; i < out.size(); ++i)
+        for (const auto& [clock, mhz] : wanted)
+            if (clock == ends[i] && mhz > 0) out[i].requirement = 1000.0 / mhz, out[i].slack = out[i].requirement - out[i].delay, out[i].has_slack = true;
+    std::erase_if(out, [](const TimingPath& q) { return q.hops.empty(); });
+    return out;
+}
+
 }  // namespace
 
 std::vector<TimingPath> timing_paths(std::string_view text) {
@@ -307,6 +380,8 @@ std::vector<TimingPath> timing_paths(std::string_view text) {
         if (t.find("\"critical_paths\"") == std::string_view::npos) return out;
         json::Doc d;
         if (d.parse(std::string(t))) out = nextpnr(d);
+    } else if (t.find("Critical path report for ") != std::string_view::npos) {
+        out = nextpnr_log(text);
     } else if (t.find("Startpoint:") != std::string_view::npos) {
         out = opensta(text);
     } else if (t.find("Slack") != std::string_view::npos) {

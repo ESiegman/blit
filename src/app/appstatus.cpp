@@ -32,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appconfigsync.hpp"
@@ -357,7 +358,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 for (const char c : t) chars += (static_cast<u8>(c) & 0xC0) != 0x80;
                 at += " (" + count_text(chars) + " selected)";
             } else {
-                at += " (" + count_text((hi - lo) >> 10) + " KB selected)";
+                at += " (" + size_text(hi - lo) + " selected)";
             }
         }
         return at;
@@ -934,7 +935,7 @@ void App::status_pick(int what) {
         find_preview_item("Indentation", std::move(items), at, nullptr, [this, id](int i) {
             Doc* doc = find_doc(id);
             if (!doc || i < 0) return;
-            doc->indent_chosen = true;
+            doc->indent_chosen = true, doc->ec_indent = false;
             doc->indent_tabs = i == 0;
             doc->indent_step = i == 0 ? 0 : kIndentSteps[i - 1];
             if (pane_->doc == doc) vim_attach();  // (what Vim's > shifts by)
@@ -976,7 +977,8 @@ void App::status_pick(int what) {
 // A file's line ends made all one kind ("\r\n", or "\n"), as one step to undo;
 // what Enter puts in from then on is that kind.
 void App::set_line_ends(Doc& d, bool crlf) {
-    if (d.read_only || d.drawn_over()) return;
+    if (d.read_only || d.drawn_over()) return notify("This file is read-only");
+    if (vendor_refuse(d)) return;  // (vendored code or a binary, until allowed: said why)
     Editor& ed = d.ed;
     const std::string text = ed.buf.text(0, ed.buf.size());
     std::string out;

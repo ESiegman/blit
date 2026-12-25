@@ -229,9 +229,6 @@ static void texts() {
     check("2 min", duration_parse("2 min", &d) && d == 120'000'000'000ll);
     check("not one", !duration_parse("fast", &d) && !duration_parse("5 parsecs", &d) && !duration_parse("", &d));
 
-    same_s("a span: ns", time_span_text(850), "850 ns");
-    same_s("a span: µs", time_span_text(-12'500), "-12.5 \xC2\xB5s");
-    same_s("a span: s", time_span_text(3'200'000'000ll), "3.2 s");
     same_s("a date", bus_time_text(1'766'200'641'123'456'789ll), "2025-12-20 03:17:21.123456789 UTC");
     same_s("too early for a date: a span", bus_time_text(40'000), "40 \xC2\xB5s");
 }

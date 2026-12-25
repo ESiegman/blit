@@ -27,11 +27,7 @@ u64 le(std::string_view b, size_t at, u32 n) {
     return v;
 }
 
-std::string hex_of(u64 v, u32 bytes) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%0*llx", static_cast<int>(bytes * 2), static_cast<unsigned long long>(v));
-    return b;
-}
+std::string hex_of(u64 v, u32 bytes) { return hex_u64(v, static_cast<int>(bytes * 2)); }
 
 // One element's words.
 std::string element(const LiveType& t, std::string_view b, size_t at, u32 n, bool hex) {
@@ -379,7 +375,7 @@ void LiveLink::drop() {
 
 bool LiveLink::connect(std::string* why) {
     if (conn_.in >= 0) return true;
-    conn_ = dial_ ? dial_(end_, why) : loopback_dial_tcp(end_, why);
+    conn_ = dial_ ? dial_(end_, why, {}) : loopback_dial_tcp(end_, why);
     if (conn_.in < 0) {
         if (why->empty()) *why = "cannot reach " + end_.text();
         return false;

@@ -54,7 +54,7 @@ def asked(t):
 
 def tidy(t, line):
     line = line.replace(os.path.realpath(t.dir), "@").replace(t.dir, "@")
-    return re.sub(r"in [0-9.]+ s\]", "in T]", line)
+    return re.sub(r"in [0-9.]+ (?:µs|ms|s)\]", "in T]", line)
 
 
 def lines(t, got):
@@ -220,9 +220,13 @@ def left(t):
         for f in files:
             if at == t.dir and f == "log":
                 continue
-            with open(os.path.join(at, f), "rb") as h:
-                if b"blit-throwaway-" in h.read():
-                    out.append(os.path.relpath(os.path.join(at, f), t.dir))
+            try:
+                with open(os.path.join(at, f), "rb") as h:
+                    text = h.read()
+            except FileNotFoundError:  # (removed since the folder was listed: it is going)
+                continue
+            if b"blit-throwaway-" in text:
+                out.append(os.path.relpath(os.path.join(at, f), t.dir))
     return out
 
 

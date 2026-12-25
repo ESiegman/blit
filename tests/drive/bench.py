@@ -61,7 +61,7 @@ def test_partitions_and_nvs(t):
     got = " / ".join(l for l in out if "|" in l or "partitions" in l)
     t.check("the table, offsets worked out", "| phy_init | data | phy | 0xf000 | 0x10000 | 4 KB |" in got and "| factory | app | factory | 0x10000 | 0x110000 | 1 MB |" in got, True)
     t.check("a partition past the flash's end, said", "| storage | data | spiffs | 0x110000 | 0x410000 | 3 MB |  | runs past the end of the 4 MB flash |" in got, True)
-    t.check("the count", "4 partitions, 4124 KB of a 4 MB flash, 1 with a problem." in got, True)
+    t.check("the count", "4 partitions, 4.03 MB of a 4 MB flash, 1 with a problem." in got, True)
     out = t.once("workdir:%s;frame;command:Read the NVS from the board (ESP-IDF);buildwait;settle;frame;docdump:40" % p, p + "/main/main.c")
     got = " / ".join(l for l in out if "|" in l or "keys" in l)
     t.check("the NVS's keys", "| wifi | ssid | str | lab-net |" in got and "| wifi | retries | u8 | 5 |" in got, True)
@@ -100,7 +100,7 @@ def test_can_bus(t):
     out = t.once("workdir:%s;command:Open a CAN log…;text:drive.log;key:Return;settle;frame;docdump:20;tabsdump" % p, p + "/main.c")
     got = " / ".join(out)
     t.check("the header", "CAN: drive.log  · car.dbc  · 3 frames, 2 ids, 1 lines not frames" in got, True)
-    t.check("Engine's row: its count, period, last data", "123  Engine  ×     2  10.0 ms  [8] A0 0F F6 00 00 00 00 00" in got, True)
+    t.check("Engine's row: its count, period, last data", "123  Engine  ×     2  10 ms  [8] A0 0F F6 00 00 00 00 00" in got, True)
     t.check("its signals, the last frame's", re.search(r"Speed = 1000 rpm / +Coolant = -50 degC / +Gear = Park", got) is not None, True)
     t.check("an id the DBC has not", "7FF  ?  ×     1    [1] 01" in got, True)
     t.check("a wave tab beside it", re.search(r"can-\d+-\d+\.vcd", got) is not None, True)
@@ -454,8 +454,8 @@ def test_filesystem_image(t):
     t.check("built for the storage partition, as LittleFS (esp_littlefs is in the project)", lines[0], "mklittlefs -c PROJ/data -s 1048576 -b 4096 -p 256 PROJ/build/storage.bin")
     t.check("flashed at its offset", lines[1], "esptool --chip esp32s3 write_flash 0x110000 PROJ/build/storage.bin")
     t.check("unpacked: told LittleFS by its superblock", lines[2] if len(lines) > 2 else "", "mklittlefs -u CACHE/storage.bin.files -s 16 -b 4096 -p 256 PROJ/build/storage.bin")
-    t.check("its files listed", "A LittleFS image, unpacked into" in got and re.search(r"\[config\.json\]\(file://\S+\) \| 6 bytes \|", got) is not None
-            and re.search(r"\[www/index\.html\]\(file://\S+\) \| 12 bytes \|", got) is not None and "2 files, 18 bytes." in got, True)
+    t.check("its files listed", "A LittleFS image, unpacked into" in got and re.search(r"\[config\.json\]\(file://\S+\) \| 6 B \|", got) is not None
+            and re.search(r"\[www/index\.html\]\(file://\S+\) \| 12 B \|", got) is not None and "2 files, 18 B." in got, True)
 
 
 def test_heap_trace(t):
@@ -552,6 +552,12 @@ def test_trustzone(t):
     secure()
     got = " / ".join(t.once(script, p + "/Secure/s.c"))
     t.check("stale: the non-secure image's calls where the veneers were", "the import library it was linked against is older than the secure image" in got and "(stale)" in got, True)
+    # The non-secure image linked where the secure one's flash is, by its
+    # other address (0x08000000 is 0x0C000000 to the secure side).
+    t.write("tz/NonSecure/ns.ld", TZ_NS_LD.replace("0x08040000", "0x08000000"))
+    subprocess.run([cc] + flags + ["-T", "ns.ld", "ns.c", "../Secure/s_implib.o", "-o", "ns.elf"], cwd=p + "/NonSecure", check=True)
+    got = " / ".join(t.once(script, p + "/Secure/s.c"))
+    t.check("the same flash by its two addresses: they overlap", "| non-secure | code | 0x08000000 |" in got and "overlap" in got.lower(), True)
 
 
 def test_ulp_programs(t):

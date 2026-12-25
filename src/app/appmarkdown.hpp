@@ -42,6 +42,9 @@ struct MdView;
 // A code block's colours for the preview's inks, by the grammar its word
 // names (an MdCodeFn's work; a worker's call).
 bool markdown_code_colours(std::string_view word, std::string_view code, std::span<const GrammarSource> grammars, const SyntaxOptions& opt, std::vector<u8>* inks);
+// A notebook's picture (an output's bytes, "png") kept in blit's cache, named
+// by what is in it: its file ("": it cannot be; a worker's call).
+std::string markdown_keep_picture(std::string_view bytes, std::string_view kind);
 // A page of Markdown another feature writes and gives keys of its own (the
 // cards' review), drawn as a preview is.
 struct MdPage {
@@ -49,6 +52,8 @@ struct MdPage {
     std::string path;  // the file its links and pictures are found from, as if it were in it ("" none)
     std::function<bool(const SDL_KeyboardEvent&)> key;  // asked before the preview's own keys
     std::function<void()> frame;                        // before each frame it is on show
+    bool beside = false;  // a new one: in the split beside, the keyboard staying where it is
+    bool stay = false;    // where it was scrolled to kept when its text is another
 };
 
 class MarkdownFeature {

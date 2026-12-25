@@ -8,10 +8,13 @@
 
 #include <SDL3/SDL.h>
 
+#include "amount.hpp"
+#include "appeditorconfig.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appbookmarks.hpp"
 #include "appcodenotes.hpp"
+#include "appdired.hpp"
 #include "appnoteshere.hpp"
 #include "appdebug.hpp"
 #include "appplugins.hpp"
@@ -313,6 +316,16 @@ void App::tab_move(size_t from, size_t to) {
     dirty_ = true;
 }
 
+// A document's tab closed, where it is now (a folder's, once what its edit
+// asked is done).
+void App::tab_close_doc(u64 doc) {
+    Pane* where = nullptr;
+    size_t at = 0;
+    if (!find_doc(doc, &where, &at)) return;
+    focus_pane(where);
+    tab_close(at);
+}
+
 // Closes a tab, asking first about changes that are not saved, or about a
 // program still running in a terminal. The last tab closed leaves a new,
 // empty file behind, and closing that one does nothing: blit quits only
@@ -350,10 +363,11 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
     if (!force && pane_->docs[i]->term && !term_may_close(i)) return false;  // a program still running there (appterm.cpp)
     if (!force && script_docs().hold_close(*pane_->docs[i])) return false;  // (or a script's document being saved)
     if (!force && i < pane_->docs.size() && remote().hold_close(*pane_->docs[i])) return false;  // a save to another machine under way: closing waits for it (appremote.cpp)
+    if (!force && dired().applying(*pane_->docs[i])) return dired().when_applied(*pane_->docs[i], [this, id = pane_->docs[i]->id] { tab_close_doc(id); }), false;  // (a folder's tab, what its edit asks being done)
     scratchpad().save();  // (typed in a moment ago: not asked about)
     if (pane_->docs[i]->ed.modified() && !force && !pane_->docs[i]->for_git() && !sharing().owned(*pane_->docs[i])) {  // (a shared file's copy: the host keeps it)  // (a rebase's to-do or a hunk being edited closed: nothing done, nothing to save)
         tab_show(i);  // what the question is about
-        const std::string name = has_file(*pane_->doc) ? asked_name(*pane_->doc) : std::string("this new file");
+        const std::string name = has_file(*pane_->doc) || !pane_->doc->title.empty() ? asked_name(*pane_->doc) : std::string("this new file");
         const std::string what = "Save the changes to " + name + " before closing it?";
         const SDL_MessageBoxButtonData buttons[] = {
             {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Save"},
@@ -378,11 +392,15 @@ bool App::tab_close(size_t i, bool force, bool quit_if_last) {
             if (!has_file(*pane_->doc)) {
                 // It needs a name first. The save dialog answers later, and
                 // the tab closes then (see the handling of user event 1).
-                close_after_save_ = true;
+                // (A folder's tab closes once what it asks for is done; the
+                // pinned files' and a macro's are saved at once.)
+                const u64 id = pane_->doc->id;
+                const bool saved = save_unnamed([this, id] { tab_close_doc(id); });
+                if (!saved) return close_after_save_ = naming_file(), false;
+                if (i >= pane_->docs.size() || pane_->docs[i]->id != id) return false;
+            } else {
                 save();
-                return false;
             }
-            save();
             if (i < pane_->docs.size() && (remote().hold_close(*pane_->docs[i]) || script_docs().hold_close(*pane_->docs[i]))) return false;  // (to another machine, or by a script: it closes once that is written)
             if (pane_->doc->ed.modified()) {  // it would not save (or asks first: it closes once saved over what is on disk)
                 if (pane_->doc->disk_moved) close_after_ask_ = pane_->doc->id;
@@ -446,6 +464,7 @@ void App::renamed_on_disk(const std::string& from, const std::string& to) {
             lsp_pending_ = true;
         }
         d->ed.path = to + full.substr(from.size());
+        editorconfig().renamed(*d);
     }
     dirty_ = true;
 }
@@ -1020,7 +1039,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                     cell.resize(kBlameCols - 2, 1);
                     const u32 end_col = cell.put(font, 0, 0, who, kInkMuted);
                     if (c.time) {
-                        const std::string age = relative_age(c.time, today);
+                        const std::string age = ago_text(today - c.time);
                         const u32 need = width_of(age);
                         if (need + 2 <= kBlameCols - 2) {
                             // (at the column's right; a long name gives way to it)

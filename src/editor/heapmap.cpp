@@ -8,6 +8,9 @@
 #include <iterator>
 #include <utility>
 
+#include "amount.hpp"
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -20,13 +23,10 @@ std::string counted(u64 n, const char* one, const char* many) {
     return s + " " + (n == 1 ? one : many);
 }
 
-std::string hex_of(u64 x) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(x));
-    return b;
-}
-
 std::string right(std::string s, size_t w) { return s.size() < w ? std::string(w - s.size(), ' ') + s : s; }
+
+// So long by the view's clock.
+std::string held_text(u64 ticks, const HeapView& v) { return time_text(static_cast<double>(ticks) * 1e6 / v.per_ms); }
 
 }  // namespace
 
@@ -141,7 +141,6 @@ void HeapTrend::take(HeapView* v, bool ages) {
         g.growth.grows = rises >= 3 && !fell && last_rise * 3 >= (s.size() - 1) * 2 && g.growth.count * 5 >= static_cast<i64>(s.back().count);
         // Its bytes in a few characters, from none to the most it had.
         constexpr size_t kCells = 12;
-        constexpr const char* kBars[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
         g.trend.clear();
         u64 most = 1;
         for (const Sample& x : s) most = std::max(most, x.bytes);
@@ -150,7 +149,7 @@ void HeapTrend::take(HeapView* v, bool ages) {
                 const u64 at = s.front().ms + (s.back().ms - s.front().ms) * c / (kCells - 1);
                 const auto after = std::ranges::upper_bound(s, at, {}, &Sample::ms);
                 const u64 b = after == s.begin() ? s.front().bytes : std::prev(after)->bytes;
-                g.trend += kBars[std::min<u64>(b * 7 / most + (b * 7 % most ? 1 : 0), 7)];
+                g.trend += level_block(static_cast<int>(1 + (b * 7 + most - 1) / most));
             }
     }
     if (turn_ == 1) first_ = v->now;
@@ -183,44 +182,24 @@ std::vector<u32> heap_order(const HeapView& v) {
 
 // ---------------------------------------------------------------- in words
 
-std::string heap_bytes(u64 n) {
-    char b[32];
-    if (n < 1024) std::snprintf(b, sizeof b, "%u B", static_cast<unsigned>(n));
-    else if (n < 1024 * 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024);
-    else if (n < 1ull << 30) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / 1048576);
-    else std::snprintf(b, sizeof b, "%.1f GB", static_cast<double>(n) / 1073741824);
-    return b;
-}
-
-std::string heap_time(u64 t, u32 per_ms) {
-    char b[48];
-    const u64 ms = t / std::max<u32>(1, per_ms);
-    if (per_ms > 1 && ms < 10) return std::snprintf(b, sizeof b, "%.2f ms", static_cast<double>(t) / per_ms), b;
-    if (ms < 1000) std::snprintf(b, sizeof b, "%u ms", static_cast<unsigned>(ms));
-    else if (ms < 60'000) std::snprintf(b, sizeof b, "%.1f s", static_cast<double>(ms) / 1000);
-    else if (ms < 3'600'000) std::snprintf(b, sizeof b, "%u min %u s", static_cast<unsigned>(ms / 60'000), static_cast<unsigned>(ms / 1000 % 60));
-    else std::snprintf(b, sizeof b, "%u h %u min", static_cast<unsigned>(ms / 3'600'000), static_cast<unsigned>(ms / 60'000 % 60));
-    return b;
-}
-
 std::string heap_arena_words(const HeapArena& a) {
     std::string s = a.name;
-    if (a.apart) return s + kDot + counted(a.count, "block", "blocks") + ", " + heap_bytes(a.used);
-    s += kDot + hex_of(a.lo) + kDot + heap_bytes(a.hi - a.lo) + kDot;
+    if (a.apart) return s + kDot + counted(a.count, "block", "blocks") + ", " + size_text(a.used);
+    s += kDot + hex_u64(a.lo) + kDot + size_text(a.hi - a.lo) + kDot;
     const u64 all = a.used + a.free;
     s += std::to_string(all ? static_cast<int>(std::lround(100 * static_cast<double>(a.used) / static_cast<double>(all))) : 0) + "% used";
     if (!a.free) return s + kDot + "no hole";
-    s += kDot + heap_bytes(a.free) + " free in " + counted(a.holes, "hole", "holes");
-    if (a.holes > 1) s += ", the largest " + heap_bytes(a.largest);
+    s += kDot + size_text(a.free) + " free in " + counted(a.holes, "hole", "holes");
+    if (a.holes > 1) s += ", the largest " + size_text(a.largest);
     return s;
 }
 
 std::vector<std::string> heap_lines(const HeapView& v) {
     std::vector<std::string> out;
     out.push_back(v.title + kDot + v.allocator + (v.ended ? std::string(kDot) + "ended: what it held then" : std::string()));
-    std::string held = heap_bytes(v.bytes) + " held in " + counted(v.blocks.size(), "block", "blocks") + kDot + heap_bytes(v.most) + " at most";
+    std::string held = size_text(v.bytes) + " held in " + counted(v.blocks.size(), "block", "blocks") + kDot + size_text(v.most) + " at most";
     if (v.made >= 0) held += kDot + counted(static_cast<u64>(v.made), "allocation", "allocations") + (v.freed >= 0 ? ", " + counted(static_cast<u64>(v.freed), "free", "frees") : "");
-    if (v.least_free >= 0) held += std::string(kDot) + "least ever free " + heap_bytes(static_cast<u64>(v.least_free));
+    if (v.least_free >= 0) held += std::string(kDot) + "least ever free " + size_text(static_cast<u64>(v.least_free));
     out.push_back(std::move(held));
     // The arena whose free room is the most broken up, by how much of it that is.
     const HeapArena* worst = nullptr;
@@ -233,12 +212,12 @@ std::vector<std::string> heap_lines(const HeapView& v) {
     if (!worst || !free) {
         out.push_back("No free room between the blocks");
     } else if (!lost(*worst)) {
-        out.push_back("Free room: " + heap_bytes(free) + ", none of it broken up");
+        out.push_back("Free room: " + size_text(free) + ", none of it broken up");
     } else {
         const int part = static_cast<int>(std::lround(100 * worst->broken()));
         const bool bad = part >= 50 && worst->holes >= 8 && worst->free >= (worst->hi - worst->lo) / 10;
-        out.push_back(std::string(bad ? "Fragmented: " : "Free room: ") + heap_bytes(worst->free) + " free" + (v.arenas.size() > 1 ? " in " + worst->name : "") +
-                      " is in " + counted(worst->holes, "hole", "holes") + ", the largest " + heap_bytes(worst->largest) + (part ? " (" + std::to_string(part) + "% of it elsewhere)" : ""));
+        out.push_back(std::string(bad ? "Fragmented: " : "Free room: ") + size_text(worst->free) + " free" + (v.arenas.size() > 1 ? " in " + worst->name : "") +
+                      " is in " + counted(worst->holes, "hole", "holes") + ", the largest " + size_text(worst->largest) + (part ? " (" + std::to_string(part) + "% of it elsewhere)" : ""));
     }
     return out;
 }
@@ -255,7 +234,7 @@ std::string heap_growth_words(const HeapView& v) {
         }
         out = "Keeps growing: " + g.place.name;
         if (!g.place.file.empty()) out += " (" + g.place.file.substr(g.place.file.find_last_of('/') + 1) + ":" + std::to_string(g.place.line) + ")";
-        out += ", +" + heap_bytes(static_cast<u64>(std::max<i64>(g.growth.bytes, 0))) + " in " + counted(static_cast<u64>(std::max<i64>(g.growth.count, 0)), "block", "blocks") + " over " + heap_time(g.growth.ms, v.per_ms);
+        out += ", +" + size_text(static_cast<u64>(std::max<i64>(g.growth.bytes, 0))) + " in " + counted(static_cast<u64>(std::max<i64>(g.growth.count, 0)), "block", "blocks") + " over " + held_text(g.growth.ms, v);
     }
     return more ? out + ", and " + std::to_string(more) + " more" : out;
 }
@@ -265,10 +244,10 @@ std::string heap_columns(const HeapView& v) {
 }
 
 std::string heap_group_words(const HeapView& v, const HeapGroup& g) {
-    std::string s = "  " + right(heap_bytes(g.bytes), 9) + right(std::to_string(g.count), 9);
+    std::string s = "  " + right(size_text(g.bytes), 9) + right(std::to_string(g.count), 9);
     if (v.made >= 0 && g.made >= 0) s += right(std::to_string(g.made), 10) + right(std::to_string(std::max<i64>(g.freed, 0)), 10);
     const i64 d = g.growth.bytes;
-    s += right(d ? (d > 0 ? "+" : "-") + heap_bytes(static_cast<u64>(d > 0 ? d : -d)) : "", 11);
+    s += right(d ? (d > 0 ? "+" : "-") + size_text(static_cast<u64>(d > 0 ? d : -d)) : "", 11);
     s += "  " + (g.trend.empty() ? std::string(12, ' ') : g.trend) + "  ";
     if (g.growth.grows) s += "grows: ";
     s += g.place.name;
@@ -277,10 +256,10 @@ std::string heap_group_words(const HeapView& v, const HeapGroup& g) {
 }
 
 std::string heap_spot_words(const HeapView& v, const HeapSpot& s) {
-    if (!s.block) return hex_of(s.lo) + kDot + "a hole of " + heap_bytes(s.hi - s.lo);
+    if (!s.block) return hex_u64(s.lo) + kDot + "a hole of " + size_text(s.hi - s.lo);
     const HeapBlock& b = *s.block;
-    std::string out = hex_of(s.data) + kDot + (b.asked ? heap_bytes(b.asked) + (b.size > b.asked ? " (takes " + heap_bytes(b.size) + ")" : "") : heap_bytes(b.size));
-    if (v.now >= b.born) out += kDot + ("held for " + heap_time(v.now - b.born, v.per_ms));
+    std::string out = hex_u64(s.data) + kDot + (b.asked ? size_text(b.asked) + (b.size > b.asked ? " (takes " + size_text(b.size) + ")" : "") : size_text(b.size));
+    if (v.now >= b.born) out += kDot + ("held for " + held_text(v.now - b.born, v));
     if (b.group < v.groups.size()) {
         const HeapPlace& p = v.groups[b.group].place;
         out += kDot + p.name;

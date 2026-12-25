@@ -22,6 +22,7 @@
 #include <optional>
 #include <thread>
 
+#include "amount.hpp"
 #include "appserial.hpp"
 #include "build.hpp"
 #include "crashscan.hpp"
@@ -486,10 +487,7 @@ void SerialFeature::send_pick() {
         if (!fs_read(path, &bytes, 64u << 20)) return status_.notify("Cannot read " + path, 1);
         if (!port->is_open()) return status_.notify(base_name(port->id().path) + " is not open", 1);
         terms_.term_send(*to, bytes);
-        char size[32];
-        if (bytes.size() < 10'000) std::snprintf(size, sizeof size, "%zu bytes", bytes.size());
-        else std::snprintf(size, sizeof size, "%.1f KB", static_cast<double>(bytes.size()) / 1024.0);
-        status_.notify("Sending " + base_name(path) + " (" + size + ") to " + base_name(port->device()));
+        status_.notify("Sending " + base_name(path) + " (" + size_text(bytes.size()) + ") to " + base_name(port->device()));
     });
 }
 

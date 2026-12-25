@@ -717,6 +717,70 @@ What could not be done (a picture that is not there, a diagram with a
 mistake, a link to nowhere, a key no file has) is said when it is written, and the
 rest is exported. Links to other files are left as they are written.
 
+### Export profiles
+
+A document that goes out in more than one way (a PDF for the class, a page
+for the site without the solutions) keeps how in its own front matter:
+
+```yaml
+export:
+  handout:
+    format: pdf
+    leave out: [code, "# Draft notes"]
+    template: report.md
+  web:
+    format: html
+    leave out: ["[!solution]"]
+    to: site/lab3.html
+```
+
+**Export with a profile…** (`\NW`) lists them, with **Every profile** to make
+all the files at once, and **New profile…**, which asks for a name, the
+format, what to leave out and a template, writes the profile into the document
+and exports it. A document with none starts with that.
+
+| Setting | |
+|---|---|
+| `format` | `pdf`, set as **Export to PDF** does, or `html` |
+| `leave out` | The parts left out: `code`, `outputs`, `pictures`, `diagrams`, `tables`, `tasks`, `callouts`, `title` (the title block); `"# Draft notes"`, the section under that heading; `"#private"`, the sections, paragraphs and list items with that tag; `"[!solution]"`, the callouts of that kind |
+| `template` | A file beside the document, in a folder `templates` there or in the notes folder's |
+| `to` | The file, from the document's folder. Without it, `Lab 3-handout.pdf` |
+| `paper` | `letter` or `a4`, for a PDF |
+
+**HTML** is one file with everything in it: its style, the pictures, the
+diagrams and formulas as shapes. It has no scripts and takes nothing from the
+web to be shown, and HTML in the document comes through without anything that
+could run. The message has a button that opens it in the browser.
+
+**A template** is Markdown, for either format, with `{{body}}` where the
+document goes:
+
+```
+---
+paper: a4
+margin: 2.5cm
+font: Georgia
+header: "{{author}} | {{title}}"
+footer: "Page {{page}} of {{pages}}"
+css: report.css
+---
+# {{title}}
+
+{{contents}}
+
+{{body}}
+```
+
+`{{title}}`, `{{date}}`, `{{author}}`, `{{file}}` and any other key of the
+document's front matter are what it says; the title is else its first heading,
+and the date today. `{{contents}}` is a list of links to the headings. The
+settings at the top are all optional: a header or footer has up to three parts
+between `|`, and `css` is a file of style for HTML. For HTML the template can also be a web page
+(`report.html`), with `{{style}}` for blit's own style.
+
+A template or a format that is not there stops the export and says so. A heading
+to leave out that the document does not have is said, and the rest exported.
+
 ## Pictures
 
 An image file (PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC, AVIF, ICO, PSD and
@@ -1166,8 +1230,8 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | Move | `h` `j` `k` `l` and the arrows (`w` / `b` a column too), a count before them; `0` / `$` the first and last column; `gg` / `G` the first and last row, `NG` row N; Ctrl+D / Ctrl+U half a screen, Ctrl+F / Ctrl+B and Page Down / Up a screen; the wheel (Shift, or sideways, the columns) |
 | Find | `/` in every column, `g/` in the cursor's (smart case: a capital makes it exact), then `n` / `N` |
 | Sort | `s` on a column: up, then down, then the file's order again; or click its name |
-| Filter | `f` on a column, then what to keep: `> 3`, `<= 1e-3`, `== Rome` (or `== "two words"`), `!= x`, `~ regex`, `null`, `!null`; filters add up, and `F` clears them |
-| A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram; `i` again or Esc hides them |
+| Filter | `f` on a column, then what to keep: `> 3`, `<= 1e-3`, `== Rome` (or `== "two words"`), `!= x`, `~ regex`, `null`, `!null`; filters add up; `f` with nothing typed removes the column's own, and `F` clears them all. Whole numbers are compared to their last digit (64-bit IDs), and NaN counts as empty |
+| A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram (infinite ones counted apart, and in none of these), counted again as the rows are filtered; `i` again or Esc hides them |
 | Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all. A column that is cut is given what room there is to spare, and the bottom row shows the cursor's cell whole |
 | Copy | `y` the cell, `Y` the row (tab separated), Ctrl+V then a move and `y` a block; `gy` the block (or the row) as a Markdown table |
 | Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own; `gd` in a report's table goes to what the cell names in the design (see FPGA reports) |
@@ -1235,8 +1299,11 @@ then beside it: on a Mac whether it ran on battery and in Low Power Mode
 it was on AC. blit reads Google Benchmark's JSON (`--benchmark_out`, each
 repetition a run of its own), hyperfine's `--export-json`,
 pytest-benchmark's `--benchmark-json` and blit's own bench tool's JSONL
-(`bench/run.sh`: each case's timings' means; its "before" and "after"
-sides are two runs).
+(`bench/run.sh`: each case's timings' means, one without a name of its own
+by its file and benchmark, its rates and counts left out; its "before" and
+"after" sides are two runs). A benchmark that failed or was skipped
+(Google Benchmark's `error_occurred`, `skipped`) has no time: blit names
+those that failed, and compares nothing with them.
 
 A task's run (the Build tab's, or `.blit/tasks.json`'s) that ends well
 and wrote benchmark results has them kept the same way by itself, with
@@ -1356,7 +1423,8 @@ excel extension where it is already installed; blit installs nothing), a
 workbook's sheets listed first. Each runs where the file is, here or on
 its machine through blit's agent, and hands over the first 1,000,000 rows
 (the bottom row says how many there were). The Python is the project's
-(see The project's Python), else `python3`. A module that is not there is
+(see The project's Python), else `python3`, with what `pip install --user`
+put in place too. A module that is not there is
 said, with what to install, and not installed.
 
 ### Files of arrays: NetCDF, HDF5, Zarr
@@ -2008,7 +2076,7 @@ character where it is one, with what the language server says; and
 [more of what it may stand for](#values-decoded).
 "Change the number's base" (`\cb`) writes the literal at the cursor in the
 next base: `0x10` to `16` to `0b10000` to `0o20` and back (`020` in C and
-C++, Verilog's `8'h10` to `8'd16` and on).
+C++, Verilog's `8'h10` to `8'd16` and on). One of more than 64 bits is left as it is.
 
 An expression can have `+ - * / %`, `**` for powers, `<< >> & | ^ ~` for
 bits and brackets, and numbers in any base: integers as 64 bits, or floating

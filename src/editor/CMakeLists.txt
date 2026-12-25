@@ -212,7 +212,10 @@ target_sources(blit PRIVATE
   dired.cpp
   diskuse.cpp
   doclib.cpp
+  dochtml.cpp
   docpdf.cpp
+  exportprofile.cpp
+  frontput.cpp
   docsearch.cpp
   docsources.cpp
   docstub.cpp
@@ -236,6 +239,7 @@ target_sources(blit PRIVATE
   floorplannextpnr.cpp
   floorplandef.cpp
   asicflow.cpp
+  asicsiliconcompiler.cpp
   asiclibrelane.cpp
   asicorfs.cpp
   vendornet.cpp
@@ -513,9 +517,18 @@ target_sources(blit PRIVATE
   noteembed.cpp
   notehealth.cpp
   notelinks.cpp
+  cellpins.cpp
+  cellslider.cpp
+  notebooknote.cpp
   noteoutput.cpp
+  runbook.cpp
   notesaid.cpp
   jupyterspecs.cpp
+  celltalk.cpp
+  cellsplit.cpp
+  nativekernel.cpp
+  luakernel.cpp
+  luacells.cpp
   shellkernel.cpp
   codenotes.cpp
   noteresult.cpp
@@ -528,6 +541,7 @@ target_sources(blit PRIVATE
   notelive.cpp
   notesdb.cpp
   notesindex.cpp
+  noteoutline.cpp
   noteplan.cpp
   noteprops.cpp
   notequery.cpp
@@ -537,6 +551,7 @@ target_sources(blit PRIVATE
   notetasks.cpp
   kanban.cpp
   notetemplate.cpp
+  noteview.cpp
   notify.cpp
   omniprobe.cpp
   gpurace.cpp
@@ -695,7 +710,9 @@ target_sources(blit PRIVATE
   spack.cpp
   spec.cpp
   specalloy.cpp
+  specpath.cpp
   specquint.cpp
+  specrun.cpp
   spectla.cpp
   specview.cpp
   spell.cpp

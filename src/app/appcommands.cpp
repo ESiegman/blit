@@ -43,6 +43,7 @@
 #include "appvim.hpp"
 #include "imagetabs.hpp"
 #include "scripthooks.hpp"
+#include "strutil.hpp"
 #include "tabletabs.hpp"
 #include "vim.hpp"
 #if defined(__APPLE__)
@@ -585,15 +586,10 @@ std::string_view command_renamed(std::string_view title) {
 bool App::command_run_named(std::string_view title) {
     title = command_renamed(title);
     const std::vector<PaletteItem> items = palette_items();
-    auto lower = [](std::string_view x) {
-        std::string out(x);
-        for (char& c : out) c = static_cast<char>(std::tolower(static_cast<u8>(c)));
-        return out;
-    };
-    const std::string want = lower(title);
+    const std::string want = str_lower(title);
     for (int pass = 0; pass < 3; ++pass)
         for (const PaletteItem& it : items)
-            if (pass == 0 ? it.title == title : pass == 1 ? lower(it.title) == want : lower(it.title).starts_with(want)) {
+            if (pass == 0 ? it.title == title : pass == 1 ? str_lower(it.title) == want : str_lower(it.title).starts_with(want)) {
                 palette_run(it.id);
                 dirty_ = true;
                 return true;

@@ -91,12 +91,19 @@ bool frame(std::string_view s, std::string_view* name, u32* line) {
 
 }  // namespace
 
+void BuildScan::look_with(std::function<bool(const std::string&)> there) { look_ = std::move(there); }
+
 std::string BuildScan::matlab_place(std::string_view name) {
+    auto there = [&](const std::string& path) {
+        if (exists_) return exists_(path);
+        if (!look_) return false;
+        if (const auto it = looked_.find(path); it != looked_.end()) return it->second;
+        return looked_.size() < kMaxProblems && looked_.emplace(path, look_(path)).first->second;
+    };
     for (const std::string& rel : matlab_name_files(name)) {
-        if (!exists_) return base_ + "/" + rel;
         for (size_t i = dirs_.size() + 1; i-- > 0;) {
             const std::string full = (i ? dirs_[i - 1] : base_) + "/" + rel;
-            if (exists_(prefix_ + full)) return full;
+            if (there(prefix_ + full)) return full;
         }
     }
     if (by_name_)

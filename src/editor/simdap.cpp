@@ -20,6 +20,8 @@
 //   evaluate                  a signal by its name, or an expression of them
 //   blitSimStopped            an event of blit's own before each stop: the
 //                             time, the instance, and the waves so far
+//                             (or that they are still being made: said again
+//                             once they are there)
 //
 // A simulator that cannot be stopped at a line is refused at launch, its
 // reason said.
@@ -48,6 +50,7 @@
 #include "shell.hpp"
 #include "simbuild.hpp"
 #include "simdrive.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -56,7 +59,6 @@ namespace {
 constexpr size_t kMostThreads = 300;
 
 std::string num(i64 n) { return std::to_string(n); }
-std::string_view leaf(std::string_view path) { return path.substr(path.rfind('/') + 1); }
 std::string outer(const std::string& scope) {
     const size_t dot = scope.rfind('.');
     return dot == std::string::npos ? std::string() : scope.substr(0, dot);
@@ -118,7 +120,7 @@ private:
     bool hit(const std::string& path, Break& b);
     void hold(const char* reason, const std::vector<i64>& ids);
     void waves();
-    std::string stop_told(bool waves) const;
+    std::string stop_told(const SimStop& at, bool waves, bool making) const;
     void dump();
     void waves_done();
     void finished(int status);
@@ -150,7 +152,7 @@ private:
     bool dirty_waves_ = false, held_ = false, over_ = false, begun_ = false;
     bool pausing_ = false;
     std::optional<int> ending_;  // (the simulation's status, its waves being made to its end)
-    std::string dump_told_;  // what the event of the waves being made says
+    SimStop dumped_;  // where the simulation had stopped, of the waves being made
 
     std::map<std::string, std::vector<Break>> breaks_;
     i64 next_break_ = 1;
@@ -288,7 +290,7 @@ void Adapter::compiled(int status) {
         i = e;
     }
     output(kept);
-    for (const auto& [path, why] : built_.left) output("blit: no stops in " + std::string(leaf(path)) + ": " + why + "\n");
+    for (const auto& [path, why] : built_.left) output("blit: no stops in " + std::string(path_base(path)) + ": " + why + "\n");
     begin();
 }
 
@@ -371,7 +373,7 @@ bool Adapter::hit(const std::string& path, Break& b) {
         bool yes = false;
         std::string why;
         if (!holds(b.condition, &yes, &why)) {
-            if (!std::exchange(b.said, true)) output("blit: the condition of the breakpoint at " + std::string(leaf(path)) + ":" + num(b.line) + " cannot be worked out: " + why + "\n", "stderr");
+            if (!std::exchange(b.said, true)) output("blit: the condition of the breakpoint at " + std::string(path_base(path)) + ":" + num(b.line) + " cannot be worked out: " + why + "\n", "stderr");
             return false;
         }
         if (!yes) return false;
@@ -412,20 +414,22 @@ void Adapter::hold(const char* reason, const std::vector<i64>& ids) {
 void Adapter::waves() {
     if (built_.rerun.empty()) sim_->flush();
     const bool there = built_.rerun.empty() && !built_.waves.empty() && fs_kind(built_.waves) == 1;
-    event("blitSimStopped", stop_told(there));
-    if (built_.rerun.empty() || built_.waves.empty()) return;
+    const bool make = !built_.rerun.empty() && !built_.waves.empty();
+    event("blitSimStopped", stop_told(stop_, there, make));
+    if (!make) return;
     dirty_waves_ = true;
     if (dumping_.pid <= 0) dump();
 }
 
-std::string Adapter::stop_told(bool waves) const {
-    return "{\"ps\":" + num(static_cast<i64>(sim_time_ps(stop_.time, stop_.precision))) + ",\"time\":" + json::quoted(sim_time_text(stop_.time, stop_.precision)) +
-           ",\"instance\":" + json::quoted(stop_.at.scope) + ",\"waves\":" + json::quoted(waves ? built_.waves : std::string()) + "}";
+// (making: the waves as far as the last stop are still to come, in an event of their own.)
+std::string Adapter::stop_told(const SimStop& at, bool waves, bool making) const {
+    return "{\"ps\":" + num(static_cast<i64>(sim_time_ps(at.time, at.precision))) + ",\"time\":" + json::quoted(sim_time_text(at.time, at.precision)) +
+           ",\"instance\":" + json::quoted(at.at.scope) + ",\"waves\":" + json::quoted(waves ? built_.waves : std::string()) + ",\"making\":" + (making ? "true" : "false") + "}";
 }
 
 void Adapter::dump() {
     dirty_waves_ = false;
-    dump_told_ = stop_told(true);
+    dumped_ = stop_;
     std::string line = built_.rerun;
     if (ending_) line.resize(line.find(" --stop-time="));  // (all of it)
     // (To just before the time, whose changes are not all made yet: as the
@@ -436,12 +440,15 @@ void Adapter::dump() {
     ProcessSpec spec;
     spec.argv = {"/bin/sh", "-c", line};
     spec.out = Stdio::kNull, spec.err = Stdio::kNull, spec.group = true;
-    if (std::string err; !process_start(spec, &dumping_, &err)) dumping_.pid = -1;
+    if (std::string err; process_start(spec, &dumping_, &err)) return;
+    dumping_.pid = -1;
+    event("blitSimStopped", stop_told(dumped_, false, false));  // (none will come)
 }
 
 void Adapter::waves_done() {
     dumping_.pid = -1;
-    if (std::rename((built_.waves + ".part").c_str(), built_.waves.c_str()) == 0) event("blitSimStopped", dump_told_);
+    const bool made = std::rename((built_.waves + ".part").c_str(), built_.waves.c_str()) == 0;
+    event("blitSimStopped", stop_told(dumped_, made, !ending_ && dirty_waves_ && held_));
     if (ending_) return end(*std::exchange(ending_, {}));
     if (dirty_waves_ && held_) dump();
 }
@@ -825,7 +832,7 @@ void Adapter::request(const json::Value& req) {
         for (Frame& f : stack(args["threadId"].integer())) {
             const std::string& path = built_.design.files[f.file];
             body += (n++ ? "," : "") + ("{\"id\":" + num(static_cast<i64>(frames_.size()) + 1) + ",\"name\":" + json::quoted(f.name) + ",\"line\":" + num(f.line) + ",\"column\":" +
-                                        num(f.site >= 0 ? built_.design.sites[static_cast<size_t>(f.site)].col : 1) + ",\"source\":{\"name\":" + json::quoted(leaf(path)) + ",\"path\":" + json::quoted(path) + "}}");
+                                        num(f.site >= 0 ? built_.design.sites[static_cast<size_t>(f.site)].col : 1) + ",\"source\":{\"name\":" + json::quoted(path_base(path)) + ",\"path\":" + json::quoted(path) + "}}");
             frames_.push_back(std::move(f));
         }
         respond(req, true, "{\"stackFrames\":[" + body + "],\"totalFrames\":" + num(static_cast<i64>(n)) + "}");

@@ -41,7 +41,7 @@ void GdbLink::drop() {
 
 bool GdbLink::dial(std::string* why) {
     drop();
-    conn_ = dial_ ? dial_(end_, why) : loopback_dial_tcp(end_, why);
+    conn_ = dial_ ? dial_(end_, why, {}) : loopback_dial_tcp(end_, why);
     if (open()) return true;
     if (why->empty()) *why = "cannot reach " + end_.text();
     return false;

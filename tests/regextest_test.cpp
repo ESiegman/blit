@@ -50,6 +50,13 @@ int main() {
         ss << in.rdbuf();
         // (bytes: "caf" 3, é 2, "t" 1: the first match at 3, é t é is 5 bytes; "éa" at 10)
         check("python", ss.str(), "m 3 8\ng w 3 8\ng - -1 -1\nm 9 12\ng w 9 12\ng - -1 -1\nm 13 14\ng w -1 -1\ng - 13 14\nmore\n");
+        put(dir + "/pattern", "b\\w");
+        put(dir + "/text", "a\r\nbx\r\nby\r\n");
+        std::system(("cd " + dir + " && python3 run.py pattern text > out").c_str());
+        std::ifstream crlf(dir + "/out");
+        std::stringstream s3;
+        s3 << crlf.rdbuf();
+        check("python, lines that end in \\r\\n", s3.str(), "m 3 5\nm 7 9\n");
         put(dir + "/pattern", "(a");
         std::system(("cd " + dir + " && python3 run.py pattern text > out").c_str());
         std::ifstream in2(dir + "/out");

@@ -22,6 +22,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -40,15 +41,16 @@ struct LoopbackEnd {
 // A connection made: a descriptor to read and write (a socket; a pump's
 // pipe pair is one descriptor each way: `out` -1 when it is the same as
 // `in`), or -1 and why in words ("connection refused"). Called on the
-// link's thread; it may take its time, up to about a second.
+// link's thread; it may take its time, but gives up soon after `stop` is
+// asked for (the link closing waits for it).
 struct LoopbackConn {
     int in = -1, out = -1;
 };
-using LoopbackDial = std::function<LoopbackConn(const LoopbackEnd&, std::string* why)>;
+using LoopbackDial = std::function<LoopbackConn(const LoopbackEnd&, std::string* why, std::stop_token stop)>;
 
 // A TCP connection to an end here, made within `ms` (non-blocking, closed
 // on exec, Nagle off: a key typed goes at once).
-LoopbackConn loopback_dial_tcp(const LoopbackEnd& end, std::string* why, int ms = 1000);
+LoopbackConn loopback_dial_tcp(const LoopbackEnd& end, std::string* why, int ms = 1000, std::stop_token stop = {});
 // A socket listening on a port of 127.0.0.1 (0: any free one, *bound says
 // which); -1 and why when it cannot be had ("port 19020 is in use").
 int loopback_listen(u16 port, u16* bound, std::string* why);
@@ -64,7 +66,7 @@ public:
         LoopbackEnd end;
         LoopbackDial dial;     // (connect: empty is loopback_dial_tcp)
         std::string greeting;  // sent the moment a link opens (J-Link's channel string, within its 100 ms)
-        int retry_ms = 250;    // how soon a refused or closed link is tried again (a second, once it has been down 10 s)
+        int retry_ms = 250;    // how soon a refused or closed link is tried again (a second, once it has been down 10 s; longer each time for one the other end closes as soon as it opens)
     };
     // What happens, told on the link's thread (each may take a lock of its
     // own; none is called with the link's held). `opened`: the link is up

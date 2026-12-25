@@ -1,6 +1,7 @@
 #include "vscode.hpp"
 
 #include <cstdlib>
+#include <optional>
 
 #include "fsio.hpp"
 #include "json.hpp"
@@ -68,9 +69,10 @@ std::string read_text(const std::string& path) {
     return text;
 }
 
-// A path written in the file: whole (from the folder when it is not).
+// A path written in the file: whole (from the folder when it is not, as
+// the file in front's own path is).
 std::string whole(const std::string& root, const std::string& p) {
-    if (p.empty() || p.starts_with('/') || is_remote(p)) return p;
+    if (p.empty() || p.starts_with('/') || p.starts_with("${file}") || p.starts_with("${fileDirname}") || is_remote(p)) return p;
     return root + "/" + p;
 }
 
@@ -79,18 +81,22 @@ std::string args_of(const json::Value& a, const Vars& v) {
     if (a.is_string()) return v.expand(a.str());
     std::string out;
     for (const json::Value w : a) {
-        const std::string_view word = w.is_string() ? w.str() : w["value"].str();
-        out += (out.empty() ? "" : " ") + sh_word(v.expand(word));
+        const std::optional<std::string> word = json::word_of(w.is_object() ? w["value"] : w);
+        if (word) out += (out.empty() ? "" : " ") + sh_word(v.expand(*word));
+        else if (v.missing && v.missing->empty()) *v.missing = "one of its args is no text, number, true or false";
     }
     return out;
 }
 
+// Variables: an object, or cppdbg's list ([{name, value}]). One that is null
+// is not set (VS Code takes it away).
 void env_of(const json::Value& e, const Vars& v, std::vector<std::string>* out) {
-    if (e.is_array()) {  // (cppdbg's: [{name, value}])
-        for (const json::Value x : e) out->push_back(std::string(x["name"].str()) + "=" + v.expand(x["value"].str()));
-        return;
+    for (const json::Value x : e) {
+        const std::string name(e.is_array() ? x["name"].str() : x.key());
+        const json::Value value = e.is_array() ? x["value"] : x;
+        if (const std::optional<std::string> word = json::word_of(value)) out->push_back(name + "=" + v.expand(*word));
+        else if (value.type() != json::Type::Null && v.missing && v.missing->empty()) *v.missing = "its env " + name + " is no text, number, true or false";
     }
-    for (const json::Value x : e) out->push_back(std::string(x.key()) + "=" + v.expand(x.str()));
 }
 
 // What a background task prints once it is ready: its problem matcher's
@@ -198,8 +204,12 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
                 v.missing = &t.missing;
                 const std::string type(field(j, "type").str());
                 const json::Value command = field(j, "command");
-                if (t.name.empty() || !command.is_string() || command.str().empty()) continue;  // (one of an extension's own, with no command: not blit's to run)
-                const std::string cmd = v.expand(command.str());
+                const json::Value deps = j["dependsOn"];
+                const bool runs = command.is_string() && !command.str().empty();
+                // (One of an extension's own, with no command, is not blit's to run;
+                // one that is only the tasks it depends on is.)
+                if (t.name.empty() || (!runs && !((deps.is_string() || deps.size() > 0) && (type.empty() || type == "shell" || type == "process")))) continue;
+                const std::string cmd = runs ? v.expand(command.str()) : std::string("true");
                 const std::string args = args_of(field(j, "args"), v);
                 const json::Value options = field(j, "options");
                 env_of(options["env"], v, &t.env);
@@ -215,9 +225,12 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
                     else line = "cd " + sh_word(cwd) + " && " + line;
                 }
                 t.cmd = std::move(line);
-                const json::Value deps = j["dependsOn"];
                 if (deps.is_string()) t.before = std::string(deps.str());
-                for (const json::Value d : deps) (t.before.empty() ? t.before : t.needs.emplace_back()) = std::string(d.is_string() ? d.str() : d["task"].str());
+                for (const json::Value d : deps) {
+                    const std::string name(d.is_string() ? d.str() : d["task"].str());
+                    if (!name.empty()) (t.before.empty() ? t.before : t.needs.emplace_back()) = name;
+                    else if (t.missing.empty()) t.missing = "one of the tasks it depends on is an extension's (" + std::string(d["type"].str()) + "), which blit cannot run";
+                }
                 // (One that goes on running, a server or a watching compiler:
                 // what depends on it waits for its matcher's end pattern.)
                 if (field(j, "isBackground").boolean()) {

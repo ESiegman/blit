@@ -198,7 +198,7 @@ installs with (pacman, apt, dnf or yum, zypper, apk, Homebrew or MacPorts,
 and uv for Python's tools) and whether its package lists have the program,
 then asks you first, saying where it comes from and how much it fetches
 with what it needs ("hunspell hunspell-en-us from archive.ubuntu.com
-(0.8 MB, 5 packages with what they need)"). blit installs only through
+(1.2 MB, 5 packages with what they need)"). blit installs only through
 those: where none of the machine's package managers has the program, it
 says so and installs nothing. A step that needs root runs as it is where
 blit is root, with sudo where sudo asks nothing, with doas where doas asks
@@ -656,7 +656,7 @@ itself). `:!command` runs a shell command in the file's folder (on its
 machine): its output on the bottom line, or in a box when it is more than
 a line. With a range (`:'<,'>!sort`, `:%!jq .`) the lines go to it and
 its output takes their place; `:r !command` puts its output under the
-line, `:w !command` gives it the lines and shows what it said. `:saveas
+line (either way as it was printed, control characters too), `:w !command` gives it the lines and shows what it said. `:saveas
 NAME` (`:sav`) writes the file there and the tab becomes that file (with
 no name it asks for one), as `:w NAME` does too; neither writes over
 another file that is there without a `!` (`:w! NAME`, `:saveas! NAME`).
@@ -1011,8 +1011,9 @@ The windows:
     server's lenses on its line, and its fixes as buttons; who changed its
     lines last (a click shows the commit), and their history.
   - A pin or clock of a CubeMX project, an HDL module and its ports, a
-    peripheral's registers, and, while the board is stopped, a register's
-    value and each of its fields.
+    peripheral's registers (as the SVD the run configuration names has
+    them; without one, an STM32H7's from blit's own table), and, while the
+    board is stopped, a register's value and each of its fields.
   - Of the file: how it is compiled (its context for a header, the
     standard, optimisation, target, sanitizers, defines, include folders,
     its parse time, how many of the project's files include it). In
@@ -1363,7 +1364,8 @@ files: Replace in files, **Replace in the hits left** and **Edit the
 results in place** (code.md), a language server's rename or other
 workspace edit (files it makes, renames and deletes too), "Edit the folder
 as text", a rename or a move in the file tree (with the `#include`s and
-imports it fixed), a plain diff applied with "Git: Apply
+imports it fixed), a file or folder made there or sent to the Trash from
+there, a plain diff applied with "Git: Apply
 a patch or a mailbox…", `:cdo` and `:cfdo`, `:windo`, `:bufdo` and
 `:tabdo`, and a plugin's `blit.fs.edit`. If one of its files cannot be
 changed (read only, not readable, still loading, a name taken), none is,
@@ -1985,7 +1987,10 @@ over those before:
 - the [run configuration](build-and-test.md#run-configurations) the Run button runs: its
   `env`, with its `envFile`, `blit.opt.terminal.env_run`.
 
-Each is on, and `= false` in Settings leaves it out. Tasks and runs started
+Each is on, and `= false` in Settings leaves it out. The last three, as
+`.blit/env`, come from the folder's own files, so they wait until the folder
+is [trusted](plugins.md#trusting-a-folder): the first terminal opened before
+that says which it has not. Tasks and runs started
 in a terminal have the project's environment and their own, as before.
 
 ### Copy mode

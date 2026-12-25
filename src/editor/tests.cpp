@@ -234,11 +234,12 @@ std::vector<TestCase> parse_pytest_collect(std::string_view text) {
         at = end + 1;
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
         const size_t sep = line.find("::");
-        if (sep == std::string_view::npos || line.find(' ') != std::string_view::npos) continue;  // (the summary, a warning)
+        if (sep == std::string_view::npos || line.substr(0, sep).find(' ') != std::string_view::npos) continue;  // (the summary, a warning; a test's parameters may have spaces)
         TestCase c;
         c.runner = TestCase::kPytest;
         c.id = std::string(line);
-        c.name = last_part(line, "::");
+        const std::string_view plain = line.substr(0, line.find('[', sep));  // (and may have "::")
+        c.name = last_part(plain, "::") + std::string(line.substr(plain.size()));
         c.group = std::string(line.substr(0, sep));
         out.push_back(std::move(c));
     }
@@ -353,8 +354,6 @@ std::vector<std::string> parse_test_list(std::string_view text) {
     return out;
 }
 
-namespace {
-}  // namespace
 
 std::string test_runner_command(const TestRunner& r, const std::vector<std::string>& ids, const std::string& junit, const std::string& python, const std::string& cobertura) {
     std::string cmd = ids.empty() || r.some.empty() ? r.run : r.some;
@@ -491,16 +490,6 @@ std::string_view trim_view(std::string_view s) {
     return s;
 }
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at <= text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        out.push_back(text.substr(at, nl - at));
-        at = nl + 1;
-    }
-    return out;
-}
-
 // Where `op` splits an expression at its top level (outside brackets and
 // quotes), else npos.
 size_t top_level(std::string_view s, std::string_view op) {
@@ -524,7 +513,7 @@ size_t top_level(std::string_view s, std::string_view op) {
 }  // namespace
 
 bool failure_values(std::string_view text, FailureValues* out) {
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_split(text, '\n');
     auto value_after = [&](size_t i, std::string_view label) { return std::string(trim_view(trim_view(lines[i]).substr(label.size()))); };
     for (size_t i = 0; i < lines.size(); ++i) {
         std::string_view l = trim_view(lines[i]);
@@ -619,7 +608,7 @@ bool failure_values(std::string_view text, FailureValues* out) {
 
 std::string runner_said_line(std::string_view printed) {
     std::string last;
-    for (std::string_view l : lines_of(printed)) {
+    for (std::string_view l : str_split(printed, '\n')) {
         l = trim_view(l);
         if (l.starts_with("error")) return std::string(l);
         if (!l.empty()) last = std::string(l);
@@ -630,7 +619,7 @@ std::string runner_said_line(std::string_view printed) {
 std::vector<std::string> value_lines(std::string_view v) {
     std::vector<std::string> out;
     if (v.find('\n') != std::string_view::npos) {
-        for (std::string_view l : lines_of(v)) out.emplace_back(l);
+        for (std::string_view l : str_split(v, '\n')) out.emplace_back(l);
         return out;
     }
     const bool container = v.size() > 40 && (v.front() == '[' || v.front() == '{' || v.front() == '(');
@@ -1265,8 +1254,10 @@ std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, b
         for (CppTestDef& d : find_cpp_tests(text)) out.emplace_back(d.line, std::move(d.name));
         return out;
     }
-    std::string cls;      // (Python: the Test class the lines are in)
-    size_t cls_indent = 0;
+    // (Python: the classes the lines are in, from the outside in, as pytest
+    // names their tests. Which of them it collects is its to say: Test*, and
+    // unittest's of any name, whose TestCase may be a base's in another file.)
+    std::vector<std::pair<size_t, std::string>> classes;  // (how far in each is, its name)
     u32 line = 0;
     for (size_t at = 0; at < text.size(); ++line) {
         size_t end = text.find('\n', at);
@@ -1282,11 +1273,11 @@ std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, b
             while (*pos < from.size() && word_char(from[*pos])) ++*pos;
             return std::string(from.substr(b, *pos - b));
         };
-        if (!s.empty() && i <= cls_indent && !cls.empty() && !s.starts_with("#")) cls.clear();
+        if (!s.empty() && s != "\r" && !s.starts_with('#') && !s.starts_with(')'))  // (a ")": the end of a class's bases over several lines)
+            while (!classes.empty() && i <= classes.back().first) classes.pop_back();
         if (s.starts_with("class ")) {
             size_t p = 6;
-            const std::string name = ident(s, &p);
-            if (name.starts_with("Test")) cls = name, cls_indent = i;
+            classes.emplace_back(i, ident(s, &p));
             continue;
         }
         std::string_view d = s;
@@ -1294,7 +1285,10 @@ std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, b
         if (!d.starts_with("def ")) continue;
         size_t p = 4;
         const std::string name = ident(d, &p);
-        if (name.starts_with("test")) out.emplace_back(line, (!cls.empty() && i > cls_indent ? cls + "::" : "") + name);
+        if (!name.starts_with("test")) continue;
+        std::string id;
+        for (const auto& [in, cls] : classes) id += cls + "::";
+        out.emplace_back(line, id + name);
     }
     return out;
 }

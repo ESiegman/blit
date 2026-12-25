@@ -13,6 +13,7 @@
 #include "hdltokens.hpp"
 #include "regspace.hpp"
 #include "rtlwidth.hpp"
+#include "strutil.hpp"
 #include "sysblocks.hpp"
 #include "tbgen.hpp"
 
@@ -137,11 +138,6 @@ bool reset_type(const SysType& t) { return t.name == "reset"; }
 
 // ---------------------------------------------------------------- words
 
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
 std::string upper(std::string_view s) {
     std::string o;
     for (const char c : s) o += std::isalnum(static_cast<unsigned char>(c)) ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : '_';
@@ -150,7 +146,7 @@ std::string upper(std::string_view s) {
 // A port's name without its case, its "_"s and its _i or _o: S_AXI_AWADDR,
 // s_axi_aw_addr_i and s_axi_awaddr are one signal of one bus.
 std::string squashed(std::string_view name) {
-    std::string s = lower(name), o;
+    std::string s = str_lower(name), o;
     if (s.ends_with("_i") || s.ends_with("_o")) s.resize(s.size() - 2);
     for (const char c : s)
         if (c != '_') o += c;
@@ -282,7 +278,7 @@ void Compose::find_modules() {
         if (!outside) {
             const std::string want = mod ? mod->value : b.name;
             auto it = ask.index->modules.find(want);
-            if (it == ask.index->modules.end()) it = std::ranges::find_if(ask.index->modules, [&](const auto& m) { return m.second.vhdl && lower(m.first) == lower(want); });
+            if (it == ask.index->modules.end()) it = std::ranges::find_if(ask.index->modules, [&](const auto& m) { return m.second.vhdl && str_lower(m.first) == str_lower(want); });
             if (it == ask.index->modules.end()) bad(mod ? mod->line : b.line, "the project has no module " + want + (mod ? "" : " (say which with module NAME, or external)"));
             else p.module = &it->second;
         }
@@ -296,7 +292,7 @@ void Compose::find_modules() {
                 continue;
             }
             in.params.emplace_back(f.name, f.value);
-            if (p.module && std::ranges::none_of(p.module->params, [&](const HdlParam& q) { return !q.local && q.name == (p.module->vhdl ? lower(f.name) : f.name); })) bad(f.line, p.module->name + " has no parameter " + f.name);
+            if (p.module && std::ranges::none_of(p.module->params, [&](const HdlParam& q) { return !q.local && q.name == (p.module->vhdl ? str_lower(f.name) : f.name); })) bad(f.line, p.module->name + " has no parameter " + f.name);
         }
         if (p.module) p.values = hdl_param_values(*p.module, &in, {});
         if (p.module && p.module->vhdl) note(b.line, p.module->name + " is VHDL: the system needs a tool that reads both languages");
@@ -307,7 +303,7 @@ void Compose::find_modules() {
 // A module's port's bits, with the parameters it is given (0: not known).
 u32 Compose::bits_of(const Part& p, const HdlPort& port) const {
     if (!port.array.empty()) return 0;
-    if (port.range.empty()) return port.ranged ? static_cast<u32>(std::abs(port.msb - port.lsb)) + 1 : port.type.empty() || lower(port.type).starts_with("std_") ? 1 : 0;
+    if (port.range.empty()) return port.ranged ? static_cast<u32>(std::abs(port.msb - port.lsb)) + 1 : port.type.empty() || str_lower(port.type).starts_with("std_") ? 1 : 0;
     const HdlExpr::Lookup value = [&](const std::string& name, u64* v) {
         const auto it = std::ranges::find(p.values, name, &HdlParamValue::name);
         return it != p.values.end() && HdlExpr::literal(it->value, v);
@@ -348,7 +344,7 @@ void Compose::take_bus(Part& p, const SysPort& port, Bus* b) {
                 const std::string own = name.substr(0, name.size() - s.size());
                 if (std::ranges::any_of(p.block->ports, [&](const SysPort& o) { return &o != &port && squashed(o.name) == own; })) continue;
                 found.insert(own);
-                const size_t cut = lower(q->name).rfind(s.substr(0, 2));
+                const size_t cut = str_lower(q->name).rfind(s.substr(0, 2));
                 said.insert(q->name.substr(0, cut));
             }
         if (found.size() != 1) {
@@ -392,7 +388,7 @@ void Compose::take_bus(Part& p, const SysPort& port, Bus* b) {
 
 void Compose::take_pin(Part& p, const SysPort& port, Pin* pin) {
     const HdlModule& m = *p.module;
-    const auto it = std::ranges::find_if(m.ports, [&](const HdlPort& q) { return q.name == port.name || (m.vhdl && lower(q.name) == lower(port.name)); });
+    const auto it = std::ranges::find_if(m.ports, [&](const HdlPort& q) { return q.name == port.name || (m.vhdl && str_lower(q.name) == str_lower(port.name)); });
     if (it == m.ports.end()) {
         std::string all;
         for (const HdlPort& q : m.ports) all += (all.empty() ? "" : ", ") + q.name;
@@ -706,7 +702,7 @@ std::string Compose::wrapper(const Part& p) const {
         if (pin.at.block != me) continue;
         const SysPort& port = d.port(pin.at);
         ports.rows.emplace_back(port_of(pin.dir == SysDir::kIn ? "input" : pin.dir == SysDir::kOut ? "output" : "inout", pin.bits), port.name);
-        const auto it = std::ranges::find_if(m.ports, [&](const HdlPort& q) { return q.name == port.name || (m.vhdl && lower(q.name) == lower(port.name)); });
+        const auto it = std::ranges::find_if(m.ports, [&](const HdlPort& q) { return q.name == port.name || (m.vhdl && str_lower(q.name) == str_lower(port.name)); });
         conns.rows.emplace_back(it->name, port.name);
     }
     std::string params;

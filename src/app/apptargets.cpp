@@ -45,6 +45,7 @@
 #include <vector>
 
 #include "addrsrc.hpp"
+#include "amount.hpp"
 #include "asicflow.hpp"
 #include "appstudio.hpp"
 #include "strutil.hpp"
@@ -69,12 +70,15 @@
 #include "archmodel.hpp"
 #include "asmtab.hpp"
 #include "builds.hpp"
+#include "binfile.hpp"
 #include "buildscan.hpp"
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
 #include "debugger.hpp"
 #include "elf.hpp"
+#include "flash.hpp"
 #include "engine.hpp"
+#include "flash.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
@@ -82,9 +86,11 @@
 #include "isa.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "pins.hpp"
 #include "profile.hpp"
 #include "pyimports.hpp"
 #include "remarks.hpp"
+#include "svd.hpp"
 #include "appspeed.hpp"
 #include "remote.hpp"
 #include "stackdepth.hpp"
@@ -186,7 +192,7 @@ constexpr Periph kH7Periphs[] = {
     {"USART1", 0x40011000, "APB2", "USART 1"}, {"USART2", 0x40004400, "APB1", "USART 2"}, {"USART3", 0x40004800, "APB1", "USART 3 (ST-LINK VCP on Nucleo)"},
     {"TIM1", 0x40010000, "APB2", "advanced timer 1"}, {"TIM2", 0x40000000, "APB1", "general timer 2"}, {"TIM3", 0x40000400, "APB1", "general timer 3"},
     {"SPI1", 0x40013000, "APB2", "SPI 1"}, {"I2C1", 0x40005400, "APB1", "I2C 1"}, {"ADC1", 0x40022000, "AHB1", "ADC 1"},
-    {"DMA1", 0x40020000, "AHB1", "DMA 1"}, {"SysTick", 0xE000E010, "PPB", "Cortex-M7 system timer"}, {"NVIC", 0xE000E100, "PPB", "interrupt controller"},
+    {"DMA1", 0x40020000, "AHB1", "DMA 1"}, {"SysTick", 0xE000E010, "PPB", "the core's system timer"}, {"NVIC", 0xE000E100, "PPB", "interrupt controller"},
     {"SCB", 0xE000ED00, "PPB", "system control block"},
 };
 struct Reg {
@@ -206,6 +212,42 @@ constexpr Reg kH7Regs[] = {
     {"SysTick", "CTRL", 0x0, "control and status"}, {"SysTick", "LOAD", 0x4, "reload value"}, {"SysTick", "VAL", 0x8, "current value"},
 };
 
+// Where a chip's peripheral is, and a register of it.
+struct ChipPlace {
+    bool found = false, reg = false;  // (reg: the register asked for is known)
+    u32 base = 0, offset = 0;
+    std::string bus, what, reg_what;
+    std::vector<std::pair<std::string, u32>> registers;  // (a peripheral's own, by address: the first of them)
+};
+
+// (`svd`: the project's, null for none. The tables above are an STM32H7's:
+// for another chip they give only what every Cortex-M has at one place.)
+ChipPlace chip_place(const Svd* svd, const std::string& chip, const std::string& periph, const std::string& reg) {
+    ChipPlace out;
+    if (const SvdPeripheral* p = svd ? svd->peripheral(periph) : nullptr) {
+        out.found = true;
+        out.base = static_cast<u32>(p->base), out.what = p->description;
+        for (const SvdRegister& r : p->registers) {
+            if (out.registers.size() < 16) out.registers.emplace_back(r.name, static_cast<u32>(r.address));
+            if (r.name == reg) out.reg = true, out.offset = static_cast<u32>(r.address - p->base), out.reg_what = r.description;
+        }
+        return out;
+    }
+    for (const Periph& p : kH7Periphs) {
+        if (periph != p.name || !(chip.starts_with("STM32H7") || std::string_view(p.bus) == "PPB")) continue;
+        out.found = true;
+        out.base = p.base, out.bus = p.bus, out.what = p.what;
+        const std::string family = periph.starts_with("GPIO") ? "GPIO" : periph;
+        for (const Reg& x : kH7Regs) {
+            if (family != x.periph) continue;
+            if (family == "GPIO") out.registers.emplace_back(x.name, p.base + x.offset);
+            if (reg == x.name) out.reg = true, out.offset = x.offset, out.reg_what = x.what;
+        }
+        break;
+    }
+    return out;
+}
+
 std::string hex32(u32 v) {
     char b[16];
     std::snprintf(b, sizeof b, "0x%08X", v);
@@ -224,14 +266,6 @@ std::string clock_text(i64 t) {
     return b;
 }
 
-std::string bytes_text(u64 n) {
-    char b[32];
-    if (n >= 1u << 20) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / (1u << 20));
-    else if (n >= 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024);
-    else std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));
-    return b;
-}
-
 std::string read_head(const fs::path& p, size_t most = 16384) {
     std::string t;
     if (FILE* f = std::fopen(p.c_str(), "rb")) {
@@ -240,11 +274,6 @@ std::string read_head(const fs::path& p, size_t most = 16384) {
         std::fclose(f);
     }
     return t;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
 }
 
 // What a value after "KEY:TYPE=" in a CMakeCache.txt is.
@@ -351,7 +380,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
             files.push_back(p);
         }
     }
-    auto ext = [](const fs::path& p) { return lower(p.extension().string()); };
+    auto ext = [](const fs::path& p) { return str_lower(p.extension().string()); };
     for (const fs::path& f : files)
         if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl" || e == ".veryl") *hdl = true;  // (an HDL design: its waves, its signals)
     // Triton's kernels, in Python (its imports are at its top).
@@ -395,9 +424,10 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
             break;
         }
     }
+    size_t scripts = 0;
     for (const fs::path& f : files) {
         const std::string name = f.filename().string();
-        seen->chip = seen->chip || std::ranges::any_of(asic_flows(), [&](const AsicFlow& a) { return std::ranges::find(a.config, name) != a.config.end() && a.settings(read_head(f, 1 << 16)); });
+        seen->chip = seen->chip || std::ranges::any_of(asic_flows(), [&](const AsicFlow& a) { return asic_config_name(a, name) && (!name.ends_with(".py") || ++scripts <= 400) && a.settings(read_head(f, 1 << 16)); });
     }
     // What a build made under a folder, newest first: files with these endings.
     auto made = [&](const fs::path& under, std::initializer_list<const char*> ends, LabTarget& t) {
@@ -574,7 +604,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         if (ext(f) != ".xdc") continue;
         LabTarget t;
         t.kind = LabTarget::kFpga;
-        const std::string stem = lower(f.stem().string());
+        const std::string stem = str_lower(f.stem().string());
         std::string part;
         if (stem.find("basys") != std::string::npos) t.name = "Basys 3", part = "xc7a35tcpg236-1";
         else if (stem.find("arty") != std::string::npos) t.name = "Arty A7", part = "xc7a35ticsg324-1L";
@@ -582,14 +612,13 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         else t.name = f.stem().string();
         t.sub = "Artix-7" + (part.empty() ? std::string() : " \xC2\xB7 " + part) + " \xC2\xB7 Vivado";
         const std::string xdc = read_head(f, 1 << 18);
-        const std::regex pin(R"(PACKAGE_PIN\s+(\w+)[^\[]*\[get_ports\s+\{?\s*(\w+(?:\[\d+\])?))");
-        for (auto it = std::sregex_iterator(xdc.begin(), xdc.end(), pin); it != std::sregex_iterator(); ++it) t.pins[(*it)[2]] = (*it)[1];
+        for (const PinSetting& s : pins_read(f.string(), xdc))
+            if (s.prop == "pin") t.pins[s.name] = s.value;
         std::string clocks;
-        const std::regex clk(R"(create_clock\s+-period\s+([0-9.]+)\s+-name\s+(\w+))");
-        for (auto it = std::sregex_iterator(xdc.begin(), xdc.end(), clk); it != std::sregex_iterator(); ++it) {
-            char b[64];
-            std::snprintf(b, sizeof b, "%s %.1f MHz", std::string((*it)[2]).c_str(), 1000.0 / std::atof(std::string((*it)[1]).c_str()));
-            clocks += (clocks.empty() ? "" : ", ") + std::string(b);
+        for (const PinClock& k : pins_clocks(xdc)) {
+            char mhz[48] = "";
+            if (k.period > 0) std::snprintf(mhz, sizeof mhz, " %.1f MHz", 1000.0 / k.period);
+            clocks += (clocks.empty() ? "" : ", ") + k.name + mhz;
         }
         // The design's top: the module (not a test bench's) whose ports the constraints name.
         std::string top, top_file;
@@ -611,7 +640,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         t.facts.push_back({"sources", std::to_string(sources) + " HDL files"});
         made(root, {".bit"}, t);
         // (Vivado builds and programs; openFPGALoader programs a bitstream made elsewhere.)
-        const bool vivado = program_here("vivado", {"/tools/Xilinx/Vivado/*/bin", "/opt/Xilinx/Vivado/*/bin", "~/Xilinx/Vivado/*/bin"});
+        const bool vivado = program_here("vivado") || !vivado_installed("").empty();
         const bool loader = program_here("openFPGALoader");
         t.tool = vivado || loader;
         t.facts.push_back({"tools", vivado ? std::string("Vivado") + (loader ? " \xC2\xB7 openFPGALoader" : "") : loader ? "openFPGALoader \xC2\xB7 no Vivado here" : "none here"});
@@ -750,7 +779,7 @@ UiIcon icon_of(LabTarget::Kind k) {
 // A USB device a target of this kind is reached through.
 const UsbDevice* probe_for(const std::vector<UsbDevice>& usb, LabTarget::Kind k) {
     for (const UsbDevice& d : usb) {
-        const std::string prod = lower(d.product + " " + d.manufacturer);
+        const std::string prod = str_lower(d.product + " " + d.manufacturer);
         if (k == LabTarget::kStm32 && (d.vid == 0x0483 || d.vid == 0x1366 || prod.find("cmsis-dap") != std::string::npos)) return &d;
         if (k == LabTarget::kEsp32 && (d.vid == 0x303a || d.vid == 0x10c4 || d.vid == 0x1a86)) return &d;
         if (k == LabTarget::kFpga && d.vid == 0x0403 && (prod.find("digilent") != std::string::npos || d.pid == 0x6010)) return &d;
@@ -865,6 +894,7 @@ struct App::LabUi {
     u64 usb_ns = 0;
     // The last build: whether it went, and when it ended.
     bool was_live = false;
+    u64 seen_overs = 0;
     i64 built_at = 0;
     bool built_failed = false;
     u32 failed_errors = 0;
@@ -909,6 +939,11 @@ struct App::LabUi {
     std::map<std::string, Seen> live_seen;
     std::string periph_key;
     std::vector<std::string> periph_lines;
+    // (The SVD the run configuration names, read while no board is debugged: App::inspector_svd.)
+    std::string svd_path;
+    i64 svd_time = 0;
+    bool svd_busy = false;
+    std::shared_ptr<const Svd> svd;
     App::CompileFacts ctx;
     std::string bin_path;
     i64 bin_time = 0;
@@ -921,7 +956,8 @@ struct App::LabUi {
     std::string eco_path, eco_title;
     std::vector<std::pair<std::string, std::string>> eco_rows;
     // What happens: a build's end, the debugger's stop.
-    bool ev_live = false, ev_stopped = false, by_stop = false;
+    u64 ev_overs = 0;
+    bool ev_stopped = false, by_stop = false;
     bool saved_open = false;
     u32 saved_tab = 0;
 };
@@ -1038,7 +1074,7 @@ void App::lab_follow() {
             }).detach();
     }
     const bool live = build_live();
-    if (u.was_live && !live) {  // a run ended: when, and how
+    if (const u64 overs = builds().build_overs(); std::exchange(u.seen_overs, overs) != overs && !live) {  // a run ended (also one too quick to be seen going): when, and how
         u.built_at = static_cast<i64>(std::time(nullptr));
         u.built_failed = builds().build_failed() != 0 || build_counts_.errors > 0;
         ++u.gen;
@@ -1235,7 +1271,7 @@ int App::lab_target_of(const std::string& file) const {
         if (t.kind == LabTarget::kAdd || t.kind == LabTarget::kRemote) continue;
         const std::string dir = t.dir.empty() ? u.root : u.root + "/" + t.dir;
         if (t.kind == LabTarget::kFpga) {
-            const std::string e = lower(fs::path(file).extension().string());
+            const std::string e = str_lower(fs::path(file).extension().string());
             if (e == ".sv" || e == ".v" || e == ".vhd" || e == ".xdc") return static_cast<int>(i);
         }
         if (file.starts_with(dir + "/") && (best < 0 || dir.size() > depth)) best = static_cast<int>(i), depth = dir.size();
@@ -1321,6 +1357,16 @@ std::string App::lab_dump() {
     return out;
 }
 
+std::string App::inspector_dump() {
+    if (!lab_ || !lab_->inspector) return "no Inspector\n";
+    frame();
+    settle_until([&] { return !lab_->bin_busy && !lab_->svd_busy && !lab_->layout_busy; }, 20'000);
+    frame();
+    std::string out;
+    for (const ILine& l : lab_->lines) out += l.a + (l.a.empty() || l.b.empty() ? "" : " | ") + l.b + "\n";
+    return out;
+}
+
 // ---------------------------------------------------------------- what the project has
 
 // The family beyond the daily work a command is of (init.lua's
@@ -1371,7 +1417,7 @@ u32 App::lab_have(bool ready, bool guess) const {
     bool mcu = lab_->mcu, matlab = lab_->matlab, waves = false, code = false;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const auto& d : p->docs) {
-            const std::string e = lower(fs::path(d->ed.path).extension().string());
+            const std::string e = str_lower(fs::path(d->ed.path).extension().string());
             if (e == ".xdc" || e == ".sv" || e == ".v" || e == ".vhd" || e == ".bit") fpga = true;
             else if (e == ".ioc" || e == ".elf" || e == ".hex") stm = true;
             else if (e == ".hip" || e == ".cu") gpu = true;
@@ -1446,8 +1492,8 @@ void App::events_tick() {
     LabUi& u = *lab_;
     // A build that ends with errors: Problems brought forward (not over the
     // Build tab, which lists them under its run), and the toolbar says so.
-    const bool live = build_live();
-    if (u.ev_live && !live) {
+    // (Counted, not seen going and then not: a build can fail between two frames.)
+    if (const u64 overs = builds().build_overs(); std::exchange(u.ev_overs, overs) != overs && !build_live()) {
         const u32 errors = build_counts_.errors;
         u.failed_errors = errors;
         if ((errors || builds().build_failed()) && studio_on() && !(panel_px() > 0 && (panel_tab() == 1 || panel_tab() == 5))) {
@@ -1455,7 +1501,6 @@ void App::events_tick() {
             panel_show_tab(1);
         }
     }
-    u.ev_live = live;
     // The debugger stopping: Debug brought forward; the layout there was back when the session ends.
     const bool stopped = debug().stopped(), running = dbg().debug_running();
     if (stopped && !u.ev_stopped && !u.by_stop && studio_on()) {
@@ -1536,7 +1581,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                 std::string built = when ? (u.built_at && u.built_failed ? "failed " : "") + clock_text(when) : std::string("not built yet");
                 if (build_counts_.errors || build_counts_.warnings)
                     built += " \xC2\xB7 " + std::to_string(build_counts_.errors) + " errors, " + std::to_string(build_counts_.warnings) + " warnings";
-                else if (when && t.image_bytes) built += " \xC2\xB7 " + bytes_text(t.image_bytes);
+                else if (when && t.image_bytes) built += " \xC2\xB7 " + size_text(t.image_bytes);
                 fact("last build", built, lamp == kBad ? kTRed : when ? kTText : kTMuted);
                 for (const auto& [k, v] : t.facts) fact(k, v);
                 break;
@@ -1553,7 +1598,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                 if (probe && !probe->ports.empty()) where += " \xC2\xB7 " + probe->ports.front().path;
                 fact(fpga ? "jtag" : t.kind == LabTarget::kEsp32 ? "port" : "probe", where, probe ? kTText : kTMuted);
                 const std::string img = t.image.empty() ? std::string() : fs::path(t.image).filename().string();
-                fact(fpga ? "bitstream" : "image", img.empty() ? std::string("not built yet") : img + " \xC2\xB7 " + bytes_text(t.image_bytes) + " \xC2\xB7 " + clock_text(t.image_time),
+                fact(fpga ? "bitstream" : "image", img.empty() ? std::string("not built yet") : img + " \xC2\xB7 " + size_text(t.image_bytes) + " \xC2\xB7 " + clock_text(t.image_time),
                      img.empty() ? kTMuted : kTText);
                 for (const auto& [k, v] : t.facts) fact(k, v);
                 if (!t.tool) facts.insert(facts.begin(), {"needs", t.missing + " \xC2\xB7 not found here", kTAmber});
@@ -1866,24 +1911,7 @@ std::string percent_text(double share) {
     std::snprintf(b, sizeof b, share >= 0.1 ? "%.0f%%" : "%.1f%%", share * 100);
     return b;
 }
-std::string ago_text(i64 t) {
-    if (t <= 0) return "not committed yet";
-    const i64 s = std::max<i64>(0, static_cast<i64>(std::time(nullptr)) - t);
-    auto say = [](i64 n, const char* unit) { return std::to_string(n) + " " + unit + (n == 1 ? "" : "s") + " ago"; };
-    if (s < 3600) return s < 120 ? std::string("just now") : say(s / 60, "minute");
-    if (s < 86400) return say(s / 3600, "hour");
-    if (s < 86400 * 14) return say(s / 86400, "day");
-    if (s < 86400 * 60) return say(s / (86400 * 7), "week");
-    if (s < 86400 * 730) return say(s / (86400 * 30), "month");
-    return say(s / (86400 * 365), "year");
-}
-std::string ns_text(double ns) {
-    char b[32];
-    if (ns >= 1e9) std::snprintf(b, sizeof b, "%.2f s", ns / 1e9);
-    else if (ns >= 1e6) std::snprintf(b, sizeof b, "%.0f ms", ns / 1e6);
-    else std::snprintf(b, sizeof b, "%.0f \xC2\xB5s", ns / 1e3);
-    return b;
-}
+std::string committed_text(i64 t) { return t > 0 ? ago_text(static_cast<i64>(std::time(nullptr)) - t) : "not committed yet"; }
 // Line numbers as runs: "12, 15–18, 40".
 std::string runs_text(const std::vector<u32>& lines, size_t most = 6) {
     std::string out;
@@ -2328,7 +2356,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         std::vector<ILine>& L = u.lines;
         L.clear();
         const std::string path = ed.path.empty() ? std::string() : full_path(ed.path);
-        const std::string e = lower(fs::path(path).extension().string());
+        const std::string e = str_lower(fs::path(path).extension().string());
         auto heading = [&](const std::string& title, const std::string& right = {}) { L.push_back({ILine::kHead, title, {}, right, {}}); };
         auto kv = [&](const std::string& k, const std::string& v, Tint in = kTText) { L.push_back({ILine::kKv, k, v, {}, {}, kTMuted, in}); };
         auto title_line = [&](const std::string& s) { L.push_back({ILine::kTitle, s, {}, {}, {}}); };
@@ -2463,18 +2491,16 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 if (col >= a && col <= z) periph = (*it)[1], reg = (*it)[2];
             }
             if (periph.empty()) periph = u.word;
-            for (const Periph& p : kH7Periphs) {
-                if (periph != p.name) continue;
+            // What the project's SVD says of it, else blit's own table where the
+            // chip is one it is of (another family's are at other addresses).
+            const ChipPlace p = chip_place(inspector_svd(), target->name, periph, reg);
+            if (p.found) {
                 heading(reg.empty() ? "Peripheral" : "Register", target->name);
-                const std::string family = std::string(p.name).starts_with("GPIO") ? "GPIO" : p.name;
-                const Reg* rr = nullptr;
-                for (const Reg& x : kH7Regs)
-                    if (!reg.empty() && family == x.periph && reg == x.name) rr = &x;
-                title_line(reg.empty() ? std::string(p.name) : std::string(p.name) + "->" + reg);
-                if (rr) {
-                    kv("address", hex32(p.base + rr->offset), kTAccent);
-                    kv("offset", "+" + hex32(rr->offset).substr(6));
-                    prose(rr->what, kTMuted, 3);
+                title_line(reg.empty() ? periph : periph + "->" + reg);
+                if (p.reg) {
+                    kv("address", hex32(p.base + p.offset), kTAccent);
+                    kv("offset", "+" + hex32(p.offset).substr(6));
+                    if (!p.reg_what.empty()) prose(p.reg_what, kTMuted, 3);
                 }
                 // (Its value now, while the board is stopped, and each of its fields', by the SVD.)
                 if (!reg.empty() && debug().stopped()) {
@@ -2507,16 +2533,14 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     }
                     if (u.periph_lines.empty()) prose("Reading it\xE2\x80\xA6", kTMuted, 1);
                 }
-                kv("base", hex32(p.base), rr ? kTText : kTAccent);
-                kv("bus", p.bus);
-                kv("what", p.what, kTMuted);
-                if (!rr && family == "GPIO") {
+                kv("base", hex32(p.base), p.reg ? kTText : kTAccent);
+                if (!p.bus.empty()) kv("bus", p.bus);
+                if (!p.what.empty()) kv("what", p.what, kTMuted);
+                if (!p.reg && !p.registers.empty()) {
                     heading("Registers");
-                    for (const Reg& x : kH7Regs)
-                        if (std::string(x.periph) == "GPIO") kv(x.name, hex32(p.base + x.offset), kTMuted);
+                    for (const auto& [name, at] : p.registers) kv(name, hex32(at), kTMuted);
                 }
                 said = true;
-                break;
             }
         }
         // A symbol: what the language servers say of it. Hover's words
@@ -3357,7 +3381,7 @@ void App::inspector_bin_ask(const std::string& image) {
     if (u.bin_busy || (u.bin_path == image && u.bin_time == t)) return;
     u.bin_busy = true;
     u.bin_path = image, u.bin_time = t;
-    cpp_job([image](std::stop_token) -> std::function<void(App&)> {
+    cpp_job([image](std::stop_token stop) -> std::function<void(App&)> {
         auto tab = std::make_shared<BinTable>();
         tab->path = image;
         std::string why;
@@ -3375,8 +3399,38 @@ void App::inspector_bin_ask(const std::string& image) {
                 tab->syms.push_back(std::move(b));
             }
         } else {
-            tab->why = why;
+            // (A Mac's program, or another format blit reads the symbols of.)
+            BinInput in;
+            in.path = image;
+            std::string bytes;
+            std::shared_ptr<const BinFile> file;
+            if (why.clear(); fs_read_whole(image, &bytes, &why, u64{4} << 30, stop)) in.bytes = std::make_shared<const std::string>(std::move(bytes)), file = bin_read(std::move(in), &why);
+            // (A universal one: the first processor's that has symbols.)
+            if (file && file->symbols.empty() && !file->parts.empty()) {
+                const BinFile& all = *file;
+                for (size_t i = 0; i < all.parts.size(); ++i)
+                    if (const auto part = all.parts[i].opens ? bin_part(all, i, &why) : nullptr; part && !part->symbols.empty()) {
+                        file = part;
+                        break;
+                    }
+            }
+            for (size_t i = 0; file && i < file->symbols.size(); ++i) {
+                const BinSymbol& s = file->symbols[i];
+                if (s.needed || s.kind == BinSymbol::kLabel) continue;
+                BinSym b;
+                b.raw = std::string(s.name);
+                b.nice = std::string(file->name_of(i));
+                b.value = s.addr, b.size = s.size;
+                b.type = s.kind == BinSymbol::kFunction ? 2 : 1, b.bind = s.bind == BinSymbol::kLocal ? 0 : s.bind == BinSymbol::kWeak ? 2 : 1;
+                if (s.section < file->sections.size()) b.section = file->sections[s.section].name;
+                b.file = file->places[s.source ? s.source : s.from];
+                tab->by_last[last_name(b.nice)].push_back(static_cast<u32>(tab->syms.size()));
+                tab->syms.push_back(std::move(b));
+            }
+            if (file) tab->machine = file->machine;
+            else tab->why = why.empty() ? "it could not be read" : why;
         }
+        if (tab->why.empty() && tab->syms.empty()) tab->why = "it has no symbols (stripped, or of a kind that keeps none)";
         return [tab](App& a) {
             if (!a.lab_) return;
             a.lab_->bin_busy = false;
@@ -3385,6 +3439,36 @@ void App::inspector_bin_ask(const std::string& image) {
             a.dirty_ = true;
         };
     });
+}
+
+// The project's SVD: the board's being debugged, else the one its run
+// configuration names (read on a worker: null until it has been).
+const Svd* App::inspector_svd() {
+    if (const Svd* s = dbg().debug_svd()) return s;
+    LabUi& u = *lab_;
+    const BuildTask* rc = run_config();
+    if (!rc || rc->board.svd.empty()) return nullptr;
+    const std::string path = rc->board.svd[0] == '/' ? rc->board.svd : build_root() + "/" + rc->board.svd;
+    if (is_remote(path)) return nullptr;
+    const i64 t = mtime_of(path);
+    if (!u.svd_busy && (u.svd_path != path || u.svd_time != t)) {
+        u.svd_busy = true;
+        u.svd_path = path, u.svd_time = t;
+        u.svd = nullptr;
+        cpp_job([path](std::stop_token stop) -> std::function<void(App&)> {
+            auto svd = std::make_shared<Svd>();
+            std::string xml, why;
+            if (!fs_read_whole(path, &xml, &why, 128u << 20, stop) || !svd_read(xml, svd.get(), &why)) svd = nullptr;
+            return [svd](App& a) {
+                if (!a.lab_) return;
+                a.lab_->svd_busy = false;
+                a.lab_->svd = svd;
+                ++a.lab_->more_gen;
+                a.dirty_ = true;
+            };
+        });
+    }
+    return u.svd_path == path ? u.svd.get() : nullptr;
 }
 
 void App::inspector_deps_ask(const std::string& root) {
@@ -3697,6 +3781,8 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 if (hit->raw != hit->nice) f.kv_code("symbol", hit->raw, kTText);
                 f.kv("links as", std::string(hit->bind == 0 ? "local, this file's own" : hit->bind == 2 ? "weak, can be replaced" : "global") + (hit->type == 2 ? " function" : " object"),
                      hit->bind == 2 ? kTAmber : kTText);
+            } else if (!u.bin->why.empty()) {
+                f.note("Whether it is in it is not known: " + u.bin->why, kTAmber, 3);
             } else {
                 f.note("Not in it: inlined everywhere, dropped as unused, or not built since it was written.", kTMuted, 3);
             }
@@ -3895,11 +3981,11 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             if (c.time == 0) {
                 f.kv("last changed", "here, not committed yet", kTAmber);
             } else {
-                f.kv("last changed", c.author + ", " + ago_text(c.time));
+                f.kv("last changed", c.author + ", " + committed_text(c.time));
                 f.cmd(c.hash.substr(0, 8) + "  " + c.summary, "", "commit:" + c.hash);
             }
             if (b.lines[def_line] < b.commits.size() && b.lines[def_line] != newest && b.commits[b.lines[def_line]].time)
-                f.kv("its line", b.commits[b.lines[def_line]].author + ", " + ago_text(b.commits[b.lines[def_line]].time), kTMuted);
+                f.kv("its line", b.commits[b.lines[def_line]].author + ", " + committed_text(b.commits[b.lines[def_line]].time), kTMuted);
             f.cmd(body ? "History of its lines" : "History of this line", "git log -L", "hist:" + std::to_string(first) + ":" + std::to_string(last));
         }
     } else if (cfg_.git && !f.d.ed.path.empty() && !git().root().empty() && f.path.starts_with(git().root() + "/")) {
@@ -3938,7 +4024,7 @@ void App::inspector_file_more(InspectorFacts& f) {
                 u32 units = 0;
                 for (const ProfileFunc& pf : bt->funcs)
                     if (pf.name == "Source: " + f.path || (pf.name.starts_with("Source: ") && pf.name.ends_with("/" + rel) && !rel.empty())) total += pf.total, ++units;
-                if (total) f.kv("parse time", ns_text(static_cast<double>(total)) + (units > 1 ? " across " + std::to_string(units) + " units" : ""), total > 500'000'000ull ? kTAmber : kTText);
+                if (total) f.kv("parse time", time_text(static_cast<double>(total)) + (units > 1 ? " across " + std::to_string(units) + " units" : ""), total > 500'000'000ull ? kTAmber : kTText);
             }
         }
         // (What includes it: the project's own files that name it.)

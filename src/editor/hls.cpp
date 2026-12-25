@@ -1,4 +1,5 @@
 #include "hls.hpp"
+#include "amdtools.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
 
@@ -22,17 +23,6 @@ std::vector<std::string_view> cells(std::string_view line) {
         const size_t bar = std::min(line.find('|', at), line.size());
         out.push_back(line.substr(at, bar - at));
         at = bar + 1;
-    }
-    return out;
-}
-
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        out.push_back(text.substr(at, nl - at));
-        at = nl + 1;
     }
     return out;
 }
@@ -63,7 +53,7 @@ std::string res(std::string_view s) {
 
 bool hls_read_csynth(std::string_view text, HlsReport* out, std::string* why) {
     HlsReport r;
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_lines(text);
     bool in_table = false, any = false;
     for (std::string_view line : lines) {
         const std::string_view t = trim(line);
@@ -129,7 +119,7 @@ bool hls_read_csynth(std::string_view text, HlsReport* out, std::string* why) {
 
 bool hls_read_cosim(std::string_view text, HlsReport* out) {
     bool any = false;
-    for (std::string_view line : lines_of(text)) {
+    for (std::string_view line : str_lines(text)) {
         const std::vector<std::string_view> c = cells(line);
         if (c.size() < 9) continue;
         const std::string_view rtl = trim(c[0]), status = trim(c[1]);
@@ -193,10 +183,7 @@ std::string hls_markdown(const HlsReport& r) {
 
 namespace {
 
-std::string parent(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? std::string() : p.substr(0, s);
-}
+std::string parent(const std::string& p) { return std::string(path_dir(p)); }
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 int depth_of(const std::string& p) { return static_cast<int>(std::ranges::count(p, '/')); }
 
@@ -255,5 +242,20 @@ std::string hls_command(const HlsProject& p, HlsStep step) {
 }
 
 std::string hls_report_dir(const HlsProject& p) { return p.unified ? std::string("hls") : p.project + "/" + p.solution; }
+
+std::string hls_clangd() {
+    return "inc=$(/bin/sh -c " + shq(amd_newest({"Vitis", "Vitis_HLS"}, "include/ap_int.h")) +
+           "); inc=${inc%/ap_int.h}; "
+           "{ printf 'CompileFlags:\\n  Add: [-xc++, -std=c++14, -Isrc'; [ -n \"$inc\" ] && printf ', -I%s' \"$inc\"; printf ']\\n'; } > .clangd; "
+           "[ -n \"$inc\" ] || echo 'no Vitis include folder found (ap_int.h): add -I<Vitis>/include to .clangd' >&2";
+}
+
+std::string hls_path(const HlsProject& p) {
+    // (Run by the user's login shell: the folders looked through by sh, as
+    // zsh stops at a pattern that matches nothing, "no matches found".)
+    const std::string program = p.unified ? "vitis-run" : p.tool;
+    return "command -v " + program + " >/dev/null 2>&1 || { x=$(/bin/sh -c " + shq(amd_newest({"Vitis", "Vitis_HLS", "Vivado"}, "bin/" + program)) +
+           "); [ -z \"$x\" ] || { PATH=\"${x%/*}:$PATH\"; export PATH; }; }; ";
+}
 
 }  // namespace blit

@@ -249,7 +249,7 @@ def flash(t, sample, script, folder=None, init=None, scan="none", detect="none",
         out = t.once("workdir:%s;frame;%s" % (folder, script), size="3000x700", env=e, cwd=folder)
     out = [l.replace(t.dir, "~") for l in out]
     if not timed:
-        out = [re.sub(r" in [0-9]*\.[0-9] s", " in N s", l) for l in out]
+        out = [re.sub(r" in [0-9.]+ (?:µs|ms|s)", " in N s", l) for l in out]
     if os.path.exists(t.path("log")):
         with open(t.path("log")) as f:
             for l in f.read().split("\n")[:-1]:
@@ -369,7 +369,7 @@ def test_an_st_link(t):
         "ST-LINK: probe-rs, its bars, the summary",
         flash(t, "probe-rs", F + ";progresswait:Program 0%;progressdump;" + END, timed=True),
         """button: ■ Program 0% | row: Erase ✓ · Program 0%
-button: ▶ fw · Flashed 1 KB in 2.1 s, verified | row: done · Flashed 1 KB in 2.1 s, verified
+button: ▶ fw · Flashed 1 KB in 2.07 s, verified | row: done · Flashed 1 KB in 2.07 s, verified
 """ + PROBE_RS,
     )
 
@@ -467,7 +467,7 @@ def test_a_j_link(t):
     t.check(
         "J-Link: J-Link Commander and its command file",
         flash(t, "jlink", F + ";" + END, timed=True),
-        """button: ▶ fw · Flashed 128 KB in 3.9 s, verified | row: done · Flashed 128 KB in 3.9 s, verified
+        """button: ▶ fw · Flashed 128 KB in 3.94 s, verified | row: done · Flashed 128 KB in 3.94 s, verified
 JLinkExe -NoGui 1 -ExitOnError 1 -USB 000801234567 -CommandFile FILE
   | device STM32F411RE
   | si SWD
@@ -609,7 +609,7 @@ def test_the_fpgas_flash_through_vivado(t):
         "Basys 3 through Vivado: its Tcl, into its flash",
         flash(t, "vivado-flash", "command:Program the FPGA's flash;flashwait;key:Down;key:Return;progresswait:Program;progressdump;" + END, timed=True),
         """button: ■ Program | row: Connect ✓ · Load ✓ · Erase ✓ · Program
-button: ▶ fw · Flashed in 54.0 s, verified | row: done · Flashed in 54.0 s, verified
+button: ▶ fw · Flashed in 54 s, verified | row: done · Flashed in 54 s, verified
 """ + TCL_FLASH,
     )
     t.check(
@@ -713,7 +713,7 @@ def test_vivado_not_on_the_path(t):
         env={"BLIT_PROGRAM_DIRS": "", "PATH": t.path("novivado"), "BLIT_VIVADO_HOMES": t.path("none") + os.pathsep + t.path("xilinx")},
         cwd=t.path("proj"),
     )
-    got = [re.sub(r" in [0-9]*\.[0-9] s", " in N s", l.replace(t.dir, "~")) for l in out]
+    got = [re.sub(r" in [0-9.]+ (?:µs|ms|s)", " in N s", l.replace(t.dir, "~")) for l in out]
     with open(t.path("log")) as f:
         got += [l.replace(t.dir, "~") for l in f.read().split("\n")[:-1]]
     t.check(
@@ -1140,6 +1140,7 @@ blit.build.add("Stand-in", {detect = function() return true end, tasks = {
     board(t, "{%s}" % STLINK)
     t.write("status", "0\n")
     t.check("the build first, then the flash", flash(t, "probe-rs", F + ";go:a;buildwait;progressdump", init=build), FLASHED + "\nbuilt\n" + PROBE_RS)
+    t.check("asked again while it waits for its build: said, and flashed once", flash(t, "probe-rs", "command:Flash the board;" + F + ";go:a;buildwait;progressdump", init=build), "blit: A flash waits for its build already\n" + FLASHED + "\nbuilt\n" + PROBE_RS)
     t.write("status", "3\n")
     t.check("a build that fails: no flash", flash(t, "probe-rs", F + ";buildwait", init=build), "blit: Build failed: flashing fw did not start\nbuilt")
 
@@ -1269,7 +1270,7 @@ def test_another_machine(t):
     # openFPGALoader there, each row saying where.
     setup(t, "esp", "fwbin", "bits", "pico", "volumes", "usb")
     T = there(t)
-    flashed = "button: ▶ fw · Flashed 1 KB in 2.1 s, verified | row: done · Flashed 1 KB in 2.1 s, verified\n" + PROBE_RS
+    flashed = "button: ▶ fw · Flashed 1 KB in 2.07 s, verified | row: done · Flashed 1 KB in 2.07 s, verified\n" + PROBE_RS
     t.check("a board on another machine: flashed there", last(flash(t, "probe-rs", "remotewait;frame;boarddump;%s;go:a;buildwait;progressdump" % F, "ssh://box" + T, timed=True), 2), flashed)
     got = flash(t, "probe-rs", "remotewait;frame;boarddump;%s;go:a;buildwait;%s;buildwait;progressdump" % (F, F), "ssh://box" + T)
     t.check("(and not again, unchanged)", got.split("\n")[-2], "button: ▶ fw · Not flashed: unchanged since the last flash | row: Not flashed: unchanged since the last flash")

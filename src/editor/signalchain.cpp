@@ -8,6 +8,7 @@
 
 #include "flowpage.hpp"
 #include "fwpins.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -17,11 +18,6 @@ constexpr int kDeepest = 6;          // parts in a row
 constexpr size_t kMostOnNet = 24;    // pins of one net shown
 constexpr size_t kMostSteps = 160;
 
-std::string upper(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return out;
-}
 std::string letters(const std::string& ref) {
     size_t n = 0;
     while (n < ref.size() && std::isalpha(static_cast<unsigned char>(ref[n]))) ++n;
@@ -218,12 +214,12 @@ bool chain_connector(const KicadDesign& d, const std::string& ref) {
     const std::string l = letters(ref);
     // (X is a crystal's too, JP a jumper's, which a signal goes through.)
     if (l == "JP") return false;
-    if (l == "X" && p && (upper(p->lib).find("CRYSTAL") != std::string::npos || upper(p->footprint).find("CRYSTAL") != std::string::npos)) return false;
+    if (l == "X" && p && (str_upper(p->lib).find("CRYSTAL") != std::string::npos || str_upper(p->footprint).find("CRYSTAL") != std::string::npos)) return false;
     return kRefs.contains(l);
 }
 
 bool chain_power(const KicadNet& n) {
-    const std::string name = upper(n.name.substr(n.name.rfind('/') == std::string::npos ? 0 : n.name.rfind('/') + 1));
+    const std::string name = str_upper(n.name.substr(n.name.rfind('/') == std::string::npos ? 0 : n.name.rfind('/') + 1));
     if (name == "GND" || name.starts_with("GND") || name.ends_with("GND") || name == "VSS" || name == "VDD" || name == "VCC" || name == "VBUS" || name == "VBAT") return true;
     if (name.size() > 1 && (name[0] == '+' || name[0] == '-') && std::isdigit(static_cast<unsigned char>(name[1]))) return true;
     return std::ranges::any_of(n.nodes, [](const KicadNode& k) { return k.type == "power_in" || k.type == "power_out"; });
@@ -246,7 +242,7 @@ ChainChip chain_chip(const KicadDesign& d, const ChainSource& s, const std::vect
     if (set.empty()) return best.why = "no signal of " + s.name + " has a pin set", best;
     double top = 0;
     std::string rival;
-    const std::string wanted = upper(s.part);
+    const std::string wanted = str_upper(s.part);
     for (const auto& [ref, pins] : pins_by_part(d)) {
         if (chain_connector(d, ref) || pins.size() < 3) continue;
         double score = 0;
@@ -258,14 +254,14 @@ ChainChip chain_chip(const KicadDesign& d, const ChainSource& s, const std::vect
                 score += can_signal(*p.node) ? 4 : p.node->type.starts_with("power") ? 0 : 1;
                 // (The net has the signal's name: two of the same chip are told apart by it.)
                 std::string bare = g->name.substr(0, g->name.find('['));
-                if (!bare.empty() && upper(p.net->name).find(upper(bare)) != std::string::npos) score += 1;
+                if (!bare.empty() && str_upper(p.net->name).find(str_upper(bare)) != std::string::npos) score += 1;
                 break;
             }
         if (!found) continue;
         const KicadPart* p = part_of(d, ref);
         size_t same = 0;
         if (p && !wanted.empty())
-            for (const std::string& words : {p->value, p->lib.substr(p->lib.find(':') == std::string::npos ? 0 : p->lib.find(':') + 1)}) same = std::max(same, same_start(wanted, upper(words)));
+            for (const std::string& words : {p->value, p->lib.substr(p->lib.find(':') == std::string::npos ? 0 : p->lib.find(':') + 1)}) same = std::max(same, same_start(wanted, str_upper(words)));
         // (The part the project is for counts most: its family, and more.)
         if (same >= 5) score += 1000 * static_cast<double>(same);
         if (std::ranges::find(taken, ref) != taken.end()) score /= 4;

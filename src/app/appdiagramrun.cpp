@@ -9,6 +9,7 @@
 #include "frame.hpp"
 #include "look.hpp"
 #include "statemachine.hpp"
+#include "strutil.hpp"
 #include "timingcheck.hpp"
 
 namespace blit {
@@ -32,7 +33,7 @@ struct DiagramRunFeature::Going {
 
 namespace {
 
-std::string leaf(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 // A text's diagrams of one kind.
 std::vector<DiagramFence> fences_of(const Doc& d, bool timing) {

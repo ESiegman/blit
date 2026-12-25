@@ -74,9 +74,6 @@ private:
     u64 next_ = 1, gen_ = 0, let_go_ = 0;
 };
 
-// "12 ns", "3.4 µs", "120 µs", "1.24 ms", "2.10 s".
-std::string trace_time(u64 ns);
-
 // The Script events tab: line_hook has each line's row (its place in rows())
 // and the hook of it that the line is (-1: the row's own line); {-1, -1}: none.
 struct ScriptTraceLine {

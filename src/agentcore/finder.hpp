@@ -86,7 +86,8 @@ struct TextQuery {
 // matched against every part of the path; any `include` at all: only what
 // one of them matches; an `exclude`: never), under `folder` (a path from
 // the root ending in "/"; empty: all of it), and, with `only`, just those
-// (paths from the root: the changed files, the open ones). `texts`, by
+// (paths from the root: the changed files, the open ones; a folder, ending
+// in "/", is all that is in it). `texts`, by
 // path from the root: what to search in place of the file on disk (an
 // open file's text with changes not yet saved). `skip_generated`: files
 // whose first lines say they were generated are passed over.
@@ -102,6 +103,9 @@ struct FindScope {
     std::string key() const;
     // Does a path from the root pass?
     bool lets_in(std::string_view rel) const;
+    // Which of the paths `only` has: its files, and what is in its folders
+    // (one ending in "/", as git names a new folder; "": every path).
+    std::vector<u32> only_of(const FileIndex& ix) const;
     // The globs as typed ("*.cpp src/ !test/"): `!` or `-` in front leaves out.
     static void parse(std::string_view typed, std::vector<std::string>* include, std::vector<std::string>* exclude);
     // Does a glob match a path from the root (see above)?

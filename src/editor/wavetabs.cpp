@@ -55,6 +55,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
@@ -104,13 +105,6 @@ std::string fit_middle(std::string_view s, u32 cols) {
 }
 
 std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
-
-std::string size_text(u64 bytes) {
-    char b[32];
-    if (bytes < 1024 * 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(bytes) / 1024);
-    else std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(bytes) / (1024 * 1024));
-    return b;
-}
 
 u64 mix(u64 h, u64 v) { return (h ^ v) * 1099511628211ull; }
 u64 mix_text(u64 h, std::string_view s) {
@@ -411,6 +405,7 @@ struct WaveView {
     std::unique_ptr<Comparing> comparing;
     std::deque<std::vector<WaveItem>> undo;
     u32 sel = 0, top = 0;
+    WheelRows wheel;
     i64 vrow = -1;  // V: rows chosen, from this one to sel
     // Time: the cursor, markers, a stretch being chosen (v), and the view:
     // the time at the traces' left edge and a device pixel's.
@@ -556,6 +551,7 @@ struct WaveTabs::Impl {
         u64 doc = 0;
         std::string path, text;
         bool write = false, stamp = false;
+        std::string before = {};  // (read where there is none at `path`: a view as older blits kept it)
     };
     struct Read {
         u64 doc = 0;
@@ -609,7 +605,7 @@ struct WaveTabs::Impl {
             } else if (op.stamp) {
                 r.when = fs_remote_stamp(op.path);
             } else {
-                fs_read(op.path, &r.text, 1 << 20);
+                if (!fs_read(op.path, &r.text, 1 << 20) && !op.before.empty()) fs_read(op.before, &r.text, 1 << 20);
             }
             {
                 std::lock_guard l(mu);
@@ -922,7 +918,7 @@ std::shared_ptr<WaveView> WaveTabs::open(const std::string& full, u64 doc, const
     v->gpu = &impl_->gpu;
     v->view_path = wave_view_path(root, full);
     v->root = root;
-    impl_->post({doc, v->view_path, {}, false});
+    impl_->post({doc, v->view_path, {}, false, false, wave_view_path_before(root, full)});
     // (Which file it is, to know when it changes: here, from the file; there, asked there.)
     if (is_remote(full)) impl_->post({doc, full, {}, false, true});
     else file_id(full, &v->stamp, &v->dev, &v->ino);
@@ -3617,7 +3613,7 @@ void WaveTabs::wheel(WaveView& v, const SDL_MouseWheelEvent& e, float mx, SDL_Ke
             v.clamp();
         }
         if (!across && e.y != 0) {
-            const i64 by = precise ? static_cast<i64>(std::lround(-e.y * 10 * lk.scale / ch)) : static_cast<i64>(-e.y * 3);
+            const i64 by = v.wheel.turn(precise ? -e.y * 10.0 * lk.scale / ch : -e.y * 3.0);
             const i64 most = std::max<i64>(0, static_cast<i64>(v.rows.size()) - static_cast<i64>(v.lane_rows));
             v.top = static_cast<u32>(std::clamp<i64>(static_cast<i64>(v.top) + by, 0, most));
             if (v.sel < v.top) v.sel = v.top;

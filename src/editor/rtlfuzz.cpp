@@ -5,22 +5,44 @@
 #include <cstdio>
 #include <set>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
+// A word of a name that is a clock's: clk, clock or aclk, with a number or
+// a frequency after it or not (clk0, clk100mhz).
+bool clock_word(std::string_view w) {
+    for (const std::string_view c : {"clk", "clock", "aclk"}) {
+        if (!w.starts_with(c)) continue;
+        std::string_view rest = w.substr(c.size());
+        while (!rest.empty() && std::isdigit(static_cast<unsigned char>(rest.front()))) rest.remove_prefix(1);
+        if (rest.empty() || (rest.size() < w.size() - c.size() && (rest == "m" || rest == "mhz"))) return true;
+    }
+    return false;
 }
 
+// By its words: the first or the last is a clock's (an i for "input" beside
+// it passed over), and none says that it is about one, not one (clk_en, clk_sel).
 bool is_clock(const std::string& name) {
-    const std::string n = lower(name);
-    return n == "clk" || n == "clock" || n == "aclk" || n == "i_clk" || n == "clk_i" || n.starts_with("clk_") || n.ends_with("_clk") || n.ends_with("_clock");
+    static constexpr std::string_view kAbout[] = {"en", "ena", "enable", "enabled", "ce", "sel", "select", "gate", "gated", "valid", "ok", "ready", "rdy", "lock", "locked", "req", "ack", "stop",
+                                                  "rst", "rstn", "reset", "resetn", "arst"};
+    const std::string n = str_lower(name);
+    std::vector<std::string_view> words;
+    for (const std::string_view w : str_split(n, '_'))
+        if (!w.empty()) words.push_back(w);
+    if (words.size() > 1 && words.front() == "i") words.erase(words.begin());
+    if (words.size() > 1 && words.back() == "i") words.pop_back();
+    if (words.empty() || !(clock_word(words.front()) || clock_word(words.back()))) return false;
+    return std::ranges::none_of(words, [](std::string_view w) {
+        while (!w.empty() && std::isdigit(static_cast<unsigned char>(w.back()))) w.remove_suffix(1);
+        return std::ranges::find(kAbout, w) != std::end(kAbout);
+    });
 }
 
 bool is_reset(const std::string& name, bool* low) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     const bool named = n == "rst" || n == "reset" || n == "rst_n" || n == "resetn" || n == "reset_n" || n == "aresetn" || n == "areset_n" || n == "areset" || n == "i_rst" ||
                        n == "rst_i" || n == "rst_ni" || n.starts_with("rst_") || n.ends_with("_rst") || n.ends_with("_rst_n") || n.ends_with("_reset") || n.ends_with("_resetn");
     if (named) *low = n.ends_with("_n") || n.ends_with("resetn") || n.ends_with("_ni") || n.ends_with("_b");

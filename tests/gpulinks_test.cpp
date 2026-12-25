@@ -321,7 +321,7 @@ void nvidia(const std::string& dir) {
     // A part of the trace: only what was sent in it.
     p = r.page(1'000'000, 1'500'000);
     has("half of a copy", p.diagrams[0].source, "GPU 0 \xE2\x86\x92 GPU 1: 42.9 MB at 90 GB/s (90%)\"]):::full");
-    has("which part", p.diagrams[0].about, "42.9 MB in 1 pair of GPUs, 1.00 ms to 1.50 ms.");
+    has("which part", p.diagrams[0].about, "42.9 MB in 1 pair of GPUs, 1 ms to 1.5 ms.");
     p = r.page(0, 400'000);
     has("none in it", p.diagrams[0].why, "No copy from one GPU to another in this part");
 

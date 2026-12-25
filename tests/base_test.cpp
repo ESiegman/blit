@@ -1,12 +1,17 @@
 // blit_base's helpers, linked alone (so that the library is seen to need
 // no other of blit's): words for sh (shell.hpp), trimming, splitting and
-// paths (strutil.hpp), CSV records (csv.hpp), JSON strings with control
-// characters in them (json.hpp), starting programs (process.hpp), and
-// work posted to the main thread (mainqueue.hpp).
+// paths (strutil.hpp), sizes and times in words (amount.hpp), UTF-8 written
+// (utf8.hpp), CSV records (csv.hpp), JSON strings with control characters in
+// them (json.hpp), starting programs (process.hpp), and work posted to the
+// main thread (mainqueue.hpp).
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <string>
 #include <string_view>
@@ -15,12 +20,14 @@
 #include <thread>
 #include <vector>
 
+#include "amount.hpp"
 #include "csv.hpp"
 #include "json.hpp"
 #include "mainqueue.hpp"
 #include "process.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 using namespace blit;
 
@@ -69,6 +76,17 @@ int main() {
     for (std::string_view p : str_split("", ',')) parts += "<" + std::string(p) + ">";
     check("str_split, empty", parts, "<>");
     check("str_lower", str_lower("AbC-Ä"), "abc-Ä");
+    check("str_upper", str_upper("aBz-ä1"), "ABZ-ä1");
+    check("str_lines", joined(str_owned(str_lines("a\n\nb\r\nc\n"))), "<a><><b><c>");
+    check("str_lines, the last without an end", joined(str_owned(str_lines("a\nb\r"))), "<a><b>");
+    check("str_lines, a \\r inside", joined(str_owned(str_lines("a\rb\r\r\n"))), "<a\rb\r>");
+    check("str_lines, \\r kept", joined(str_owned(str_lines("a\r\nb\n", true))), "<a\r><b>");
+    check("str_lines, empty", joined(str_owned(str_lines(""))), "");
+    check("str_lines, one empty line", joined(str_owned(str_lines("\n"))), "<>");
+    check("str_whole_lines", joined(str_owned(str_whole_lines("a\n\nb\r\nc"))), "<a\n><\n><b\r\n><c>");
+    check("str_words", joined(str_owned(str_words("  a b\t\tc\r\n"))), "<a><b><c>");
+    check("str_words, a set", joined(str_owned(str_words(",a b,,c", ","))), "<a b><c>");
+    check("str_words, none", joined(str_owned(str_words(" \t"))), "");
     check("path_base", path_base("a/b/c.txt"), "c.txt");
     check("path_base, no slash", path_base("c.txt"), "c.txt");
     check("path_base, a folder", path_base("a/b/"), "");
@@ -78,11 +96,49 @@ int main() {
     check("hex_u64", hex_u64(255), "0xff");
     check("hex_u64, digits", hex_u64(0x1f, 8), "0x0000001f");
 
+    // sizes: a KB is 1024 bytes everywhere, the unit that of the number shown
+    check("size_text, bytes", size_text(0) + "|" + size_text(1) + "|" + size_text(1023), "0 B|1 B|1023 B");
+    check("size_text, just so many", size_text(1024) + "|" + size_text(8192) + "|" + size_text(1536) + "|" + size_text(64 << 20), "1 KB|8 KB|1.5 KB|64 MB");
+    check("size_text, about", size_text(4100) + "|" + size_text(123456) + "|" + size_text(1500000), "4.0 KB|120.6 KB|1.4 MB");
+    check("size_text, never 1024 of a unit", size_text((1 << 20) - 1) + "|" + size_text((u64{1} << 30) - 1), "1.0 MB|1.0 GB");
+    check("size_text, large", size_text(u64{3} << 40) + "|" + size_text(~u64{0}), "3 TB|16 EB");
+    check("size_text, places", size_text(1500000, 2) + "|" + size_text(1500000, 0) + "|" + size_text(1536, 2), "1.43 MB|1 MB|1.5 KB");
+
+    // times: three figures, the unit chosen after rounding
+    check("time_text, ns", time_text(0) + "|" + time_text(0.5) + "|" + time_text(500) + "|" + time_text(999.4), "0 s|0.5 ns|500 ns|999 ns");
+    check("time_text, \xC2\xB5s and ms", time_text(12345) + "|" + time_text(4.56e6) + "|" + time_text(250e6), "12.3 \xC2\xB5s|4.56 ms|250 ms");
+    check("time_text, never 1000 of a unit", time_text(999.96) + "|" + time_text(999960) + "|" + time_text(999960000), "1.00 \xC2\xB5s|1.00 ms|1.00 s");
+    check("time_text, s", time_text(1.234e9) + "|" + time_text(59.94e9) + "|" + time_text(59.96e9), "1.23 s|59.9 s|1 min");
+    check("time_text, just so long", time_text(5e9) + "|" + time_text(1.5e6) + "|" + time_text((0.1 + 0.2) * 1e10), "5 s|1.5 ms|3 s");
+    check("time_text, min", time_text(60e9) + "|" + time_text(125e9) + "|" + time_text(3599.4e9) + "|" + time_text(3599.9e9), "1 min|2 min 5 s|59 min 59 s|1 h");
+    check("time_text, h and days", time_text(12000e9) + "|" + time_text(47 * 3600e9) + "|" + time_text(100 * 3600e9), "3 h 20 min|47 h|4 days 4 h");
+    check("time_text, below nothing, and none", time_text(-1.5e6) + "|" + time_text(std::nan("")) + "|" + time_text(HUGE_VAL), "-1.5 ms|?|?");
+    check("moment_text", moment_text(0) + "|" + moment_text(-12500) + "|" + moment_text(1234567) + "|" + moment_text(125345000000), "0 ns|-12.5 \xC2\xB5s|1.235 ms|125.345 s");
+    check("moment_text, never 1000 of a unit", moment_text(999999999) + "|" + moment_text(1000), "1 s|1 \xC2\xB5s");
+    check("ago_text", ago_text(-5) + "|" + ago_text(59) + "|" + ago_text(60) + "|" + ago_text(3599) + "|" + ago_text(3600) + "|" + ago_text(86400), "just now|just now|1 min ago|59 min ago|1 h ago|24 h ago");
+    check("ago_text, days on", ago_text(2 * 86400) + "|" + ago_text(13 * 86400) + "|" + ago_text(14 * 86400) + "|" + ago_text(61 * 86400) + "|" + ago_text(800 * i64{86400}), "2 days ago|13 days ago|2 weeks ago|2 months ago|2 years ago");
+
+    // bars
+    check("bar_text", bar_text(0.5, 4) + "|" + bar_text(1, 2) + "|" + bar_text(0, 2) + "|" + bar_text(7, 2), "██  |██|  |██");
+    check("bar_text, eighths", bar_text(0.3125, 2, ".") + "|" + bar_text(0.0625, 2, "") + "|" + bar_text(std::nan(""), 2), "▋.|▏|  ");
+    check("bar_text, some and nearly all", bar_text(1e-9, 2) + "|" + bar_text(0.9999, 2), "▏ |█▉");
+    check("left_block", std::string(left_block(0)) + left_block(4) + left_block(8), "▏▌█");
+    check("level_block", std::string(level_block(0)) + level_block(1) + level_block(4) + level_block(8) + level_block(99), "▁▁▄██");
+
+    // UTF-8
+    check("utf8_of", utf8_of('a') + utf8_of(0xE9) + utf8_of(0x20AC) + utf8_of(0x1F600) + utf8_of(0x10FFFF), "aé€😀\xF4\x8F\xBF\xBF");
+    check("utf8_of, a zero", utf8_of(0), std::string_view("", 1));
+    check("utf8_of, no character", utf8_of(0xD83D) + utf8_of(0x110000), "\xEF\xBF\xBD\xEF\xBF\xBD");
+
     // CSV
     check("csv_fields", joined(csv_fields("a,\"b,c\",\"d\"\"e\",")), "<a><b,c><d\"e><>");
     check("csv_fields, CRLF", joined(csv_fields("x,y\r")), "<x><y>");
     check("csv_fields, \\r in quotes kept", joined(csv_fields("\"a\rb\"")), "<a\rb>");
     check("csv_fields, empty", joined(csv_fields("")), "<>");
+
+    check("csv_field", csv_field("a b") + "|" + csv_field("a,b") + "|" + csv_field("say \"x\"") + "|" + csv_field(""), "a b|\"a,b\"|\"say \"\"x\"\"\"|");
+    check("csv_field, line ends", csv_field("a\nb") + "|" + csv_field("a\rb"), "\"a\nb\"|\"a\rb\"");
+    check("csv_field, read back", joined(csv_fields(csv_field("a\rb") + "," + csv_field("\"c\",d"))), "<a\rb><\"c\",d>");
 
     // JSON strings
     check("json::quoted", json::quoted("a\"b\\c"), "\"a\\\"b\\\\c\"");
@@ -136,6 +192,54 @@ int main() {
         none.argv = {"blit-no-such-program"};
         code = process_run(none, &out);
         check("process_run, no such program", std::to_string(code) + (errno == ENOENT ? " ENOENT" : " other"), std::to_string(kProcessFailed) + " ENOENT");
+        // (A bare name: on the PATH the program is given, not on blit's own.)
+        const std::string temp = std::filesystem::temp_directory_path().string();
+        std::string dir = temp + "/blit-base-XXXXXX";
+        if (!::mkdtemp(dir.data())) check("mkdtemp", "failed", "made");
+        const std::string tool = dir + "/blit-only-there", fish = dir + "/fish";
+        auto program = [](const std::string& at, const char* text) {
+            if (FILE* f = std::fopen(at.c_str(), "wb")) {
+                std::fputs(text, f);
+                std::fclose(f);
+            }
+            ::chmod(at.c_str(), 0755);
+        };
+        program(tool, "#!/bin/sh\necho found\n");
+        const std::vector<std::string> with = {"PATH=/nowhere:" + dir + ":/usr/bin:/bin"}, relative = {"PATH=" + dir.substr(temp.size() + 1)}, without = {"PATH=/usr/bin:/bin"};
+        ProcessSpec named;
+        named.argv = {"blit-only-there"};
+        named.env = &with;
+        code = process_run(named, &out);
+        check("process_run, on the PATH given", std::to_string(code) + " " + out, "0 found\n");
+        named.env = &relative;
+        named.cwd = temp;
+        code = process_run(named, &out);
+        check("process_run, a folder of that PATH from the program's own", std::to_string(code) + " " + out, "0 found\n");
+        named.env = &without;
+        code = process_run(named, &out);
+        check("process_run, not on the PATH given", std::to_string(code) + (errno == ENOENT ? " ENOENT" : " other"), std::to_string(kProcessFailed) + " ENOENT");
+
+        // ---- sh's words in a login shell that may not take them (kLoginSh)
+        // (a stand-in for fish: it reads its own files, then takes a command
+        // of one line that starts a program, and nothing else of sh's)
+        program(fish, "#!/bin/sh\n[ \"$1\" = -lc ] || { echo \"asked $1\"; exit 9; }\ncase \"$2\" in 'exec /bin/sh -c '*) ;; *) echo 'fish: unknown command'; exit 127 ;; esac\n"
+                      "FROM_LOGIN=yes; export FROM_LOGIN\neval \"$2\"\n");
+        const std::string script = "x='a  b'; for i in 1 2; do printf '%s|' \"$x$i\"; done\nif [ -z \"${BLIT_SH-}\" ]; then echo \"$FROM_LOGIN\"; fi; exit 3";
+        auto login = [&](const std::string& shell, const std::string& words) {
+            ProcessSpec l;
+            l.argv = {"/bin/sh", "-c", std::string(kLoginSh), "sh", words};
+            const std::vector<std::string> vars = {"PATH=/usr/bin:/bin", "HOME=" + dir, "FROM_LOGIN=no", "SHELL=" + shell};
+            l.env = &vars;
+            const int st = process_run(l, &out);
+            return std::to_string(st) + " " + out;
+        };
+        check("a login shell that is not sh's kind", login(fish, script), "3 a  b1|a  b2|yes\n");
+        check("one that is", login("/bin/sh", script), "3 a  b1|a  b2|no\n");
+        check("an account with none", login("/usr/bin/false", script), "3 a  b1|a  b2|no\n");
+        for (const char* real : {"/usr/bin/fish", "/opt/homebrew/bin/fish", "/usr/bin/tcsh", "/bin/tcsh"})
+            if (::access(real, X_OK) == 0) check(real, login(real, script), "3 a  b1|a  b2|no\n");
+        std::error_code gone;
+        std::filesystem::remove_all(dir, gone);
         // (A signal blit ignores is not ignored by what it starts: `yes | head -1` ends.)
         std::signal(SIGPIPE, SIG_IGN);
         code = process_run(sh("yes | head -1"), &out, 5000);

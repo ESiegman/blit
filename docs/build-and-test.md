@@ -61,15 +61,15 @@ taller" is kept for the next runs.
 **Stop** (`■ Stop`, or Cmd+.) ends the run's program as Ctrl+C in a
 terminal would (a tool's own way to stop, which lets go of a probe), and
 a second Stop kills one that will not end. Its tab stays, with what it
-wrote and the problems found in it, and says `[stopped after 4.2 s]`;
+wrote and the problems found in it, and says `[stopped after 4.21 s]`;
 its row says "stopped", and a run that was stopped is not a failure.
 With several runs going, **Stop a running task…** (`\rq`) lists them and
 stops the one you pick; Delete on the row of a running long task stops
 that one.
 
 When a run ends while blit is behind another window, the system says so
-in a notification: the task's name, and "Done in 3.2 s" or "Failed with
-exit code 2 after 3.2 s · 3 errors". On macOS blit.app's own (the first
+in a notification: the task's name, and "Done in 3.24 s" or "Failed with
+exit code 2 after 3.24 s · 3 errors". On macOS blit.app's own (the first
 one asks for leave to show them, as the system does); a blit that is no
 app bundle (one run from its build folder) hands it to `osascript`. On
 Linux freedesktop's Notify over D-Bus, through `gdbus` (or else
@@ -428,8 +428,8 @@ stage or its percent changes. Where the side panel is too narrow for
 the whole row, the stage under way and its percent stay: the stages done
 are counted first (`flash · ✓ 2 · Program 62%`), then left out, then the
 kind of work, then the stage's bytes. After, what it came to is kept on the row
-and the button: `Flashed 40.2 KB in 1.8 s, verified` (the tool's own time
-where it says one), `Loaded into SRAM in 2.1 s`, `Unchanged, verified`
+and the button: `Flashed 40.2 KB in 1.83 s, verified` (the tool's own time
+where it says one), `Loaded into SRAM in 2.14 s`, `Unchanged, verified`
 (the tool found all of it there already, as Espressif's OpenOCD says), or,
 for a failed or stopped one, where it stopped (`stopped in Program at
 38%`). (The button has a third of the window at most: when
@@ -911,13 +911,17 @@ reads it again):
 ```
 
 A Python module is run as `python -m` runs it: `"module": "pkg.tool"` in
-place of `program` (with the [project's Python](python.md#the-projects-python);
-under F5, debugpy's `-m`).
+place of `program` (under F5, debugpy's `-m`). It, and a `.py` file, run with
+the [project's Python](python.md#the-projects-python), the one F5 and the
+tests have.
 
-`program` and `cwd` are from the project's folder (in a project on
-another machine, a whole path for `program` is one there, and it runs
-there); `args` may also be one
-line (`"--steps 100"`), split as a shell splits it; `build`, a task of
+`program` and `cwd` are from the project's folder, or whole paths (in a
+project on another machine, ones there, and it runs there). `${file}` and
+the rest of the [file in front's names](#the-folders-own-tasks) may stand in
+them, in `args` and in `env`, for Run and for F5. `args` may also be one
+line (`"--steps 100"`), split as a shell splits it. A number or `true` in
+`args` or `env` is given as it is written; a `null`, a list or an object
+has no text, and is left out and said. `build`, a task of
 the Build tab's to run first, may be left out; `needs`, other tasks to run
 before it, or [services](#tasks-that-need-others-and-services) to wait for;
 `problems` names the
@@ -1049,7 +1053,8 @@ A folder with VS Code's `.vscode/tasks.json` or `.vscode/launch.json` (as
 STM32Cube's, ESP-IDF's and PlatformIO's extensions write them) has them
 in the Build tab too, under **VS Code**: each task a task (a shell task's
 command as a line, a process's words quoted, `options.cwd` and
-`options.env`, all of its `dependsOn` run first; one with `isBackground`
+`options.env`, all of its `dependsOn` run first, one with no command of its own being
+just those; one with `isBackground`
 is a [service](#tasks-that-need-others-and-services), ready once a line
 matches its problem matcher's `endsPattern`), and each launch
 configuration a run configuration F5 debugs: `cppdbg` with gdb (its
@@ -1068,7 +1073,9 @@ debugger blit has not, says so on its row and is not run.
 They are not yours, so none runs before the folder is trusted: the first
 time one is run, debugged, profiled, or built before something that needs
 the build, blit asks. The box shows what it runs, and names what else
-trusting the folder lets run (its hooks, its `.gdbinit`). blit remembers
+trusting the folder lets run (its hooks, its `.gdbinit`). Until then a
+terminal does not have their variables either
+([The shell's environment](editing.md#the-shells-environment)). blit remembers
 the answer for that folder (and those in it) on that machine, in its cache
 (`trusted-folders`). A folder's `.blit/tasks.json` and
 `.blit/run.json` wait the same way until the folder is trusted (see
@@ -1104,7 +1111,7 @@ above pytest's tests when it found some.
 
 ![the Tests tab: pytest's tests run, one failing, with what it said](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/tests.png)
 
-Enter runs the test chosen, **a** all of them,
+Enter, or a double click, runs the test chosen (on a file of the coverage, it opens the file), **a** all of them,
 **f** the failed ones again, **v** shows its failure (below), **u** runs
 it until it fails, **U** (Shift+U) many times at once ([below](#stress-a-test)),
 **r** replays a property-based test's
@@ -1369,7 +1376,8 @@ they are in. It says how many tests it used. More than 200 are not run:
 those that failed last come first, and it says how many it left out. The
 build needs coverage, as for "Run the tests with coverage". A fault that
 one test alone shows, as when every test runs the same lines, gets no
-clear answer. More tests, each covering less, give a sharper one.
+clear answer. More tests, each covering less, give a sharper one. **s** in
+the Tests tab stops all of it: the rest are not run, and nothing is scored.
 
 ### The lines only one test runs
 

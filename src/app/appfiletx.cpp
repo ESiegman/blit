@@ -17,6 +17,7 @@
 #include <ctime>
 #include <iterator>
 
+#include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "blitstate.hpp"
@@ -282,15 +283,18 @@ bool App::files_step(bool back, bool quiet) {
             if (bytes.empty()) (void)db->exec("UPDATE file_tx SET undone = ? WHERE id = ?", {StateValue(back ? 1 : 0), StateValue(*row)});
             else (void)db->exec("UPDATE file_tx SET undone = ?, tx = ? WHERE id = ?", {StateValue(back ? 1 : 0), StateValue::blob(bytes), StateValue(*row)});  // (and where in the Trash its things are now)
         });
-    // (What went to the Trash where it is not known where: an older agent's,
-    // on another machine. It stays there, and that is said.)
+    // (What went to the Trash where it is not known where, as an older agent
+    // on another machine leaves it. It stays there, and that is said.)
     std::vector<std::string> kept_there;
+    bool here = false;  // (one of them on this machine)
     if (back)
         for (const FileStep& s : u.tx.steps)
-            if (s.kind == FileStep::kTrash && s.to.empty() && is_remote(s.path)) kept_there.push_back(std::string(base_name(s.path)));
+            if (s.kind == FileStep::kTrash && s.to.empty()) kept_there.push_back(std::string(base_name(s.path))), here = here || !is_remote(s.path);
     to.push_back(std::move(u));
     std::string stays;
-    if (!kept_there.empty())
+    if (here)
+        stays = " (" + files_said(kept_there) + (kept_there.size() == 1 ? " stays" : " stay") + " in the Trash: where in it is not known)";
+    else if (!kept_there.empty())
         stays = " (" + files_said(kept_there) + (kept_there.size() == 1 ? " stays" : " stay") + " in the Trash there: blit's agent on that machine is an older one, which did not say where it put " +
                 (kept_there.size() == 1 ? "it)" : "them)");
     if (!quiet) notify(std::string(back ? "Undone: " : "Redone: ") + said + stays, stays.empty() ? 0 : 1);
@@ -359,12 +363,12 @@ void App::files_list() {
     std::vector<std::pair<bool, size_t>> what;  // (undone?, how many steps to it)
     for (size_t i = 0; i < files_undone_.size(); ++i) {
         const FilesUndo& u = files_undone_[i];
-        rows.push_back("\xE2\x86\xB7 " + said_of(u) + "  \xC2\xB7 undone  \xC2\xB7 " + relative_age(u.tx.when, now));
+        rows.push_back("\xE2\x86\xB7 " + said_of(u) + "  \xC2\xB7 undone  \xC2\xB7 " + ago_text(now - u.tx.when));
         what.emplace_back(true, files_undone_.size() - i);
     }
     for (size_t i = files_done_.size(); i-- > 0;) {
         const FilesUndo& u = files_done_[i];
-        rows.push_back("\xE2\x86\xB6 " + said_of(u) + "  \xC2\xB7 " + relative_age(u.tx.when, now));
+        rows.push_back("\xE2\x86\xB6 " + said_of(u) + "  \xC2\xB7 " + ago_text(now - u.tx.when));
         what.emplace_back(false, files_done_.size() - i);
     }
     find_choose_item("Changes to files (Enter: undo back to it, or redo on to it)", std::move(rows), [this, what](int i) {

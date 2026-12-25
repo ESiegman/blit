@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "sign.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -30,12 +31,6 @@ std::string hexs(std::string_view b, size_t most = 64) {
     }
     if (b.size() > most) out += "\xE2\x80\xA6";
     return out;
-}
-
-std::string hex32(u32 v) {
-    char b[16];
-    std::snprintf(b, sizeof b, "0x%x", v);
-    return b;
 }
 
 // The TLVs of one area (its info header at `at`): false if there is none.
@@ -152,7 +147,7 @@ std::string mcuboot_flags(u32 flags) {
     u32 left = flags;
     for (const auto& [bit, name] : kNames)
         if (flags & bit) out += (out.empty() ? "" : ", ") + std::string(name), left &= ~bit;
-    if (left) out += (out.empty() ? "" : ", ") + hex32(left);
+    if (left) out += (out.empty() ? "" : ", ") + hex_u64(left);
     return out.empty() ? "none" : out;
 }
 
@@ -189,7 +184,7 @@ std::string mcuboot_markdown(const McubootImage& img, const std::string& name) {
     std::string md = "# " + name + "\n\n";
     if (!img.ok) return md + "Not an MCUboot image: " + img.problem + ".\n";
     md += "Version **" + img.version() + "**, " + std::to_string(img.img_size) + " bytes after a " + std::to_string(img.hdr_size) + "-byte header";
-    if (img.load_addr) md += ", loaded at " + hex32(img.load_addr);
+    if (img.load_addr) md += ", loaded at " + hex_u64(img.load_addr);
     md += ". Flags: " + mcuboot_flags(img.flags) + ".\n\n";
     if (!img.problem.empty()) md += "**Problem:** " + img.problem + ".\n\n";
     bool signed_ = false;

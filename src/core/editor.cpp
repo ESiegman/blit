@@ -111,8 +111,12 @@ void Editor::opened(const std::string& file) {
     saves_.clear();
     ++revision_, ++openings_;
     edits_.note(revision_, 0);  // (all of it)
-    // The first line break decides what Enter inserts, however long the
-    // first line is (minified JSON, a CSV's header).
+    crlf_from_text();
+}
+
+// The first line break decides what Enter inserts, however long the first
+// line is (minified JSON, a CSV's header).
+void Editor::crlf_from_text() {
     crlf_ = false;
     if (buf.line_count() > 1) {
         const u64 nl = buf.line_start(1) - 1;
@@ -1123,6 +1127,23 @@ bool Editor::redo() {
 void Editor::insert(std::string_view text) {
     bool sel = has_selection();
     apply(sel_min(), sel_max() - sel_min(), text, sel ? kOther : kTyping);
+}
+
+bool Editor::become(std::string_view text) {
+    const std::string was = buf.text(0, buf.size());
+    if (was == text) return false;
+    size_t head = 0, tail = 0;
+    const size_t least = std::min(was.size(), text.size());
+    while (head < least && was[head] == text[head]) ++head;
+    while (head && head < was.size() && (static_cast<u8>(was[head]) & 0xC0) == 0x80) --head;
+    while (tail < least - head && was[was.size() - 1 - tail] == text[text.size() - 1 - tail]) ++tail;
+    while (tail && (static_cast<u8>(was[was.size() - tail]) & 0xC0) == 0x80) --tail;
+    const u64 line = buf.line_of(cursor()), col = cursor() - buf.line_start(line), under = buf.line_count() - line;
+    const bool above = cursor() >= was.size() - tail;  // (what changed is over it: it goes with its text)
+    if (!replace(head, was.size() - tail, text.substr(head, text.size() - tail - head))) return false;
+    const u64 to = above ? buf.line_count() - std::min(under, buf.line_count()) : std::min(line, buf.line_count() - 1);
+    move_to(std::min(buf.line_start(to) + col, line_end(to)), false);
+    return true;
 }
 
 bool Editor::replace(u64 start, u64 end, std::string_view text) {

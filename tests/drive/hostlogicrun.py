@@ -54,7 +54,7 @@ class Board:
 
     def end(self):
         if self.p.poll() is None:
-            self.p.kill()
+            self.p.terminate()
             self.p.wait()
             self.p.stdin.close()
 

@@ -15,11 +15,6 @@ bool digit(char c) { return c >= '0' && c <= '9'; }
 bool alpha(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }
 bool word_char(char c) { return alpha(c) || digit(c) || c == '_'; }
 char up(char c) { return static_cast<char>(std::toupper(static_cast<unsigned char>(c))); }
-std::string upper(std::string_view s) {
-    std::string out(s);
-    std::ranges::transform(out, out.begin(), up);
-    return out;
-}
 bool number(std::string_view s) { return !s.empty() && std::ranges::all_of(s, digit); }
 std::string bare(std::string_view n) {  // (without its zeros in front)
     while (n.size() > 1 && n.front() == '0') n.remove_prefix(1);
@@ -339,7 +334,7 @@ private:
         std::vector<std::string> names = it.args;
         names.insert(names.begin(), it.name);
         for (const std::string& name : names) {
-            const std::string w = upper(name);
+            const std::string w = str_upper(name);
             for (const std::string& s : rule.said)
                 if (const size_t at = w.find(s); at != std::string::npos) return once(w.substr(at + s.size()));
         }
@@ -405,9 +400,9 @@ private:
             if (v.kind != DtValue::kString) continue;
             DtPinUse u = use_of(st, p, v.line);
             u.name = v.text;
-            const bool own = !pin_word(upper(v.text)).empty() || (rule && !rule->named.parts.empty());
-            u.key = own ? dt_pin_key(v.text) : t_.path(controller) + "#" + upper(v.text);
-            if (own) u.name = upper(v.text);
+            const bool own = !pin_word(str_upper(v.text)).empty() || (rule && !rule->named.parts.empty());
+            u.key = own ? dt_pin_key(v.text) : t_.path(controller) + "#" + str_upper(v.text);
+            if (own) u.name = str_upper(v.text);
             u.gpio = str_lower(function).starts_with("gpio");
             u.signal = function;
             if (const std::string s = signal_in(t_.title(g)); !s.empty() && has_role(dt_words(s)) && !has_role(dt_words(function))) u.signal = s;
@@ -760,12 +755,12 @@ std::string_view dt_pin_role(std::string_view word) {
     };
     while (word.size() > 2 && digit(word.back())) word.remove_suffix(1);
     for (const auto& [w, role] : kRoles)
-        if (upper(word) == w) return role;
+        if (str_upper(word) == w) return role;
     return {};
 }
 
 std::string dt_pin_key(std::string_view name) {
-    const std::string s = upper(name);
+    const std::string s = str_upper(name);
     if (s.size() < 2) return s;
     for (const std::string_view p : {"GPIO", "IO", "GP"})
         if (s.starts_with(p) && number(std::string_view(s).substr(p.size()))) return "IO" + bare(std::string_view(s).substr(p.size()));
@@ -782,7 +777,7 @@ std::vector<std::string> dt_pin_spellings(const std::string& key, const std::str
     const auto also = [&](std::string s) {
         if (std::ranges::find(out, s) == out.end()) out.push_back(std::move(s));
     };
-    if (upper(name) != name) also(upper(name));
+    if (str_upper(name) != name) also(str_upper(name));
     if (key.starts_with("IO") && number(std::string_view(key).substr(2))) {
         const std::string n = key.substr(2);
         for (const char* const p : {"GPIO", "IO", "GP"}) also(p + n);

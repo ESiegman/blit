@@ -23,5 +23,11 @@ std::string sh_join(std::span<const std::string> words, std::string_view also_pl
 // A command line's words, as sh would split it (quotes, backslashes; nothing
 // expanded): what sh_join wrote, read back.
 std::vector<std::string> command_words(std::string_view cmd);
+// What a `/bin/sh -c` is given to run its "$1", which is sh's words, with the
+// environment a terminal would have: by the user's login shell where that
+// takes sh's words, and by /bin/sh where it does not (fish, csh, nu), once
+// the login shell has read its own files. /bin/sh too for an account with no
+// shell to log in to.
+extern const std::string_view kLoginSh;
 
 }  // namespace blit

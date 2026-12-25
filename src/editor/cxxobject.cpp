@@ -20,7 +20,7 @@ namespace blit {
 
 namespace {
 
-std::string leaf(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+std::string leaf(std::string_view path) { return std::string(path_base(path)); }
 std::string counted(u64 n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
 std::string bytes_of(u64 n) { return counted(n, "byte", "bytes"); }
 

@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <tuple>
 
 #include "strutil.hpp"
 #include "base64.hpp"
@@ -39,12 +40,6 @@ u32 cols_of(std::string_view s) {
 }
 
 std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 // A JSON string, or (as Jupyter writes a long one) the lines of one.
 std::string text_of(json::Value v) {
@@ -109,7 +104,7 @@ std::string html_markdown(std::string_view text) {
 
 // The value of a tag's attribute, or "".
 std::string attribute(std::string_view tag, std::string_view name) {
-    const std::string low = lower(tag);
+    const std::string low = str_lower(tag);
     for (size_t at = 0; (at = low.find(name, at)) != std::string::npos; at += name.size()) {
         if (at == 0 || !std::isspace(static_cast<unsigned char>(low[at - 1]))) continue;
         size_t k = at + name.size();
@@ -130,8 +125,8 @@ std::string attribute(std::string_view tag, std::string_view name) {
 
 // How a tag says its text is aligned (style="text-align: right", align=...): -1 left, 0 centre, 1 right, 2 not said.
 int align_of(std::string_view tag) {
-    std::string a = lower(attribute(tag, "align"));
-    const std::string style = lower(attribute(tag, "style"));
+    std::string a = str_lower(attribute(tag, "align"));
+    const std::string style = str_lower(attribute(tag, "style"));
     if (const size_t at = style.find("text-align"); at != std::string::npos) {
         const size_t colon = style.find(':', at);
         if (colon != std::string::npos) a = std::string(trim(style.substr(colon + 1, style.find(';', colon) - colon - 1)));
@@ -146,7 +141,7 @@ int align_of(std::string_view tag) {
 // (Read once, from the start: what is left is kept as it comes.)
 std::string shown_html(std::string_view html) {
     static constexpr std::string_view kCut[][2] = {{"<!--", "-->"}, {"<script", "</script>"}, {"<style", "</style>"}};
-    const std::string low = lower(html);
+    const std::string low = str_lower(html);
     std::string out;
     out.reserve(html.size());
     size_t kept = 0;
@@ -187,7 +182,7 @@ std::string html_paragraphs(std::string_view html) {
         }
         const size_t close = html.find('>', i);
         if (close == std::string_view::npos) break;
-        std::string name = lower(html.substr(i + 1, close - i - 1));
+        std::string name = str_lower(html.substr(i + 1, close - i - 1));
         if (name.starts_with('/')) name.erase(0, 1);
         name = name.substr(0, name.find_first_of(" \t\n/"));
         static const char* const kBlocks[] = {"p", "br", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "pre", "ul", "ol", "table", "caption"};
@@ -215,7 +210,7 @@ bool html_table(std::string_view table, std::vector<std::vector<std::string>>* c
     std::vector<bool> in_head;
     std::vector<u32> spanned;  // for each column, rows still taken by a cell above
     std::vector<Cell> spanning;
-    const std::string low = lower(table);
+    const std::string low = str_lower(table);
     // Where each tag that ends a cell's text is next, looked for again only
     // once passed (a table without one is not searched to its end for each cell).
     struct Next {
@@ -556,7 +551,7 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep, const std::map<std::st
     };
     auto html = [&](bool tables_only) {
         const std::string h = shown_html(text_of(data["text/html"]));
-        const std::string low = lower(h);
+        const std::string low = str_lower(h);
         if (tables_only && low.find("<table") == std::string::npos) return false;
         std::vector<NbPart> parts;
         size_t at = 0;
@@ -618,7 +613,18 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep, const std::map<std::st
         text_part(line.empty() ? std::string("[widget]") : line, kMdMuted);
         return out;
     }
-    if (html(true) || picture("image/png", "png") || picture("image/jpeg", "jpeg") || picture("image/svg+xml", "svg")) return out;
+    if (html(true)) return out;
+    // (LaTeX is drawn as math, and so before a picture of the same: SymPy
+    // gives both. Markdown first, as Jupyter has it.)
+    if (const json::Value latex = data["text/latex"]; latex.exists() && !data["text/markdown"].exists())
+        if (std::string md = nb_latex(text_of(latex)); !md.empty()) {
+            NbPart p;
+            p.kind = NbPart::kMarkdown;
+            p.text = std::move(md);
+            out.parts.push_back(std::move(p));
+            return out;
+        }
+    if (picture("image/png", "png") || picture("image/jpeg", "jpeg") || picture("image/svg+xml", "svg")) return out;
     if (const json::Value md = data["text/markdown"]; md.exists()) {
         NbPart p;
         p.kind = NbPart::kMarkdown;
@@ -627,23 +633,6 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep, const std::map<std::st
         return out;
     }
     if (data["text/html"].exists() && html(false)) return out;
-    if (const json::Value latex = data["text/latex"]; latex.exists()) {  // (its math as text, as a Markdown cell's is)
-        std::string tex(trim(text_of(latex)));
-        for (const auto& [open, close] : {std::pair{"$$", "$$"}, std::pair{"\\[", "\\]"}, std::pair{"$", "$"}, std::pair{"\\(", "\\)"}})
-            if (tex.size() >= 4 && tex.starts_with(open) && tex.ends_with(close)) {
-                tex = tex.substr(std::strlen(open), tex.size() - std::strlen(open) - std::strlen(close));
-                break;
-            }
-        std::string math;  // (display math, as Markdown has it: on lines with none blank)
-        for (const char ch : tex)
-            if (ch != '\n' || (!math.empty() && math.back() != '\n')) math += ch;
-        while (!math.empty() && (math.back() == '\n' || math.back() == ' ')) math.pop_back();
-        NbPart p;
-        p.kind = NbPart::kMarkdown;
-        p.text = "$$\n" + math + "\n$$";
-        out.parts.push_back(std::move(p));
-        return out;
-    }
     if (const json::Value js = data["application/json"]; js.exists()) {
         std::string s;
         indented(s, js, 0);
@@ -837,7 +826,7 @@ struct Drawer {
                         rows_of = md_table(cells, align, room);
                         break;
                     }
-                    case NbPart::kMarkdown: rows_of = md_render(p.text, room, md_picture(), look.colour, {}, look.glyphs); break;
+                    case NbPart::kMarkdown: rows_of = md_render(p.text, room, md_picture(), look.colour, {}, look.glyphs, look.math); break;
                 }
                 if (p.kind == NbPart::kTable || p.kind == NbPart::kMarkdown) {
                     cut(rows_of, p.more);
@@ -996,6 +985,76 @@ struct Drawer {
 }  // namespace
 
 std::vector<NbOutput> nb_outputs(const std::string& outputs, const NbKeepFn& keep) { return read_outputs(outputs, keep, nullptr); }
+
+std::string nb_latex(std::string_view tex) {
+    tex = trim(tex);
+    struct Piece {
+        bool math = false, display = false;
+        std::string text;
+    };
+    std::vector<Piece> pieces;
+    // Where `end` next is, past an escaped one (\\$).
+    const auto closes = [&](size_t at, std::string_view end) {
+        for (; at + end.size() <= tex.size(); ++at) {
+            if (tex.substr(at).starts_with(end)) return at;
+            if (tex[at] == '\\') ++at;
+        }
+        return std::string_view::npos;
+    };
+    std::string prose;
+    const auto put = [&](bool display, std::string_view math) {
+        if (!trim(prose).empty() || (!prose.empty() && !pieces.empty())) pieces.push_back({false, false, prose});
+        prose.clear();
+        if (!trim(math).empty()) pieces.push_back({true, display, std::string(trim(math))});
+    };
+    for (size_t i = 0; i < tex.size();) {
+        const std::string_view rest = tex.substr(i);
+        bool found = false;
+        for (const auto& [open, close, display] : {std::tuple<std::string_view, std::string_view, bool>{"$$", "$$", true}, {"\\[", "\\]", true}, {"\\(", "\\)", false}, {"$", "$", false}}) {
+            if (!rest.starts_with(open)) continue;
+            const size_t end = closes(i + open.size(), close);
+            if (end == std::string_view::npos) break;
+            put(display, tex.substr(i + open.size(), end - i - open.size()));
+            i = end + close.size();
+            found = true;
+            break;
+        }
+        if (!found && rest.starts_with("\\begin{")) {  // (an environment that is a formula by itself)
+            const std::string name(rest.substr(7, std::min(rest.find('}'), rest.size() - 1) - 7));
+            const std::string bare = name.substr(0, name.find('*')), shut = "\\end{" + name + "}";
+            const bool plain = bare == "equation" || bare == "displaymath" || bare == "math";
+            const size_t end = tex.find(shut, i);
+            if ((plain || bare == "align" || bare == "gather" || bare == "eqnarray" || bare == "multline" || bare == "alignat" || bare == "flalign") && end != std::string_view::npos) {
+                const size_t in = i + name.size() + 8;
+                put(bare != "math", plain ? tex.substr(in, end - in) : tex.substr(i, end + shut.size() - i));
+                i = end + shut.size();
+                found = true;
+            }
+        }
+        if (found) continue;
+        const size_t n = tex[i] == '\\' && i + 1 < tex.size() ? 2 : 1;
+        prose += tex.substr(i, n);
+        i += n;
+    }
+    put(false, {});
+    // (No delimiters at all: a formula. One formula in a line, and nothing else: on lines of its own.)
+    if (pieces.size() == 1) pieces[0].math = pieces[0].display = true;
+    std::string out;
+    for (const Piece& p : pieces) {
+        if (!p.math) {
+            out += p.text;
+        } else if (!p.display) {
+            out += "$" + p.text + "$";
+        } else {  // (display math, as Markdown has it: on lines with none blank)
+            while (!out.empty() && (out.back() == '\n' || out.back() == ' ')) out.pop_back();
+            out += out.empty() ? "$$\n" : "\n\n$$\n";
+            for (const char c : p.text)
+                if (c != '\n' || out.back() != '\n') out += c;
+            out += "\n$$\n\n";
+        }
+    }
+    return std::string(trim(out));
+}
 
 std::vector<MdRun> nb_ansi(std::string_view text, u8 ink) {
     std::vector<MdRun> out;

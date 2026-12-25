@@ -1,0 +1,135 @@
+==> apr/0/apr.log
+Info: constrained 'clk' to bel 'X12/Y31/io1'
+ERROR: IO 'rst' is unconstrained in PCF (override this error with --pcf-allow-unconstrained)
+ERROR: Loading PCF failed.
+0 warnings, 2 errors
+==> apr/0/sc_apr_0.log
+| INFO     | job0 | apr       | 0 | Finished task in 0.15s
+| ERROR    | job0 | apr       | 0 | nextpnr/apr failed during apr/0
+| ERROR    | job0 | apr       | 0 | Halting apr/0 due to errors.
+| ERROR    | job0 | apr       | 0 | To generate a testcase, run: sc-issue -cfg build/mac/job0/apr/0/outputs/mac.pkg.json
+==> elaborate/0/elaborate.log
+
+==> elaborate/0/sc_elaborate_0.log
+| INFO     | job0 | elaborate | 0 | Finished task in 0.11s
+==> job.log
+| INFO     | Checking manifest before running.
+| INFO     | Setting up node elaborate/0 with slang/elaborate
+| INFO     | Setting up node syn_fpga/0 with yosys/syn_fpga
+| INFO     | Setting up node apr/0 with nextpnr/apr
+| INFO     | Tool 'nextpnr-ice40' found with version '0.11.1' in directory '/foss/tools/bin'
+| INFO     | Tool 'yosys' found with version '0.71' in directory '/foss/tools/bin'
+| INFO     | Found mac [library,mac] data at /work
+| INFO     | Found siliconcompiler-yosys [tool,yosys,task,syn_fpga] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/yosys
+| INFO     | job0 | elaborate | 0 | Running in /work/build/mac/job0/elaborate/0
+| INFO     | job0 | elaborate | 0 | runtime arguments: --single-unit --threads 4 /work/mac.v --top mac --allow-use-before-declare --ignore-unknown-modules -Weverything
+| INFO     | job0 | elaborate | 0 | Number of errors: 0
+| INFO     | job0 | elaborate | 0 | Number of warnings: 1
+| INFO     | job0 | elaborate | 0 | Finished task in 0.11s
+| INFO     | job0 | syn_fpga  | 0 | Running in /work/build/mac/job0/syn_fpga/0
+| INFO     | job0 | syn_fpga  | 0 | Tool 'yosys' found with version '0.71' in directory '/foss/tools/bin'
+| INFO     | job0 | syn_fpga  | 0 | yosys -c /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/yosys/scripts/sc_synth_fpga.tcl
+| INFO     | job0 | syn_fpga  | 0 | Number of errors: 0
+| INFO     | job0 | syn_fpga  | 0 | Number of warnings: 1
+| INFO     | job0 | syn_fpga  | 0 | Finished task in 0.63s
+| INFO     | job0 | apr       | 0 | Running in /work/build/mac/job0/apr/0
+| INFO     | job0 | apr       | 0 | Tool 'nextpnr-ice40' found with version '0.11.1' in directory '/foss/tools/bin'
+| INFO     | job0 | apr       | 0 | nextpnr-ice40 --json inputs/mac.netlist.json --asc outputs/mac.asc --up5k --package sg48 --pcf /work/mac.pcf
+| INFO     | job0 | apr       | 0 | Finished task in 0.15s
+| ERROR    | job0 | apr       | 0 | nextpnr/apr failed during apr/0
+| ERROR    | job0 | apr       | 0 | Halting apr/0 due to errors.
+| ERROR    | job0 | apr       | 0 | To generate a testcase, run: sc-issue -cfg build/mac/job0/apr/0/outputs/mac.pkg.json
+==> mac.pkg.json
+{"metric":{"errors":{"type":"int<0..>","node":{"elaborate":{"0":{"value":0}},"syn_fpga":{"0":{"value":0}}}},"warnings":{"type":"int<0..>","node":{"elaborate":{"0":{"value":1}},"syn_fpga":{"0":{"value":1}}}},"memory":{"type":"float<0.0..>","unit":"B","node":{"elaborate":{"0":{"value":102109184.0}},"syn_fpga":{"0":{"value":32768.0}},"apr":{"0":{"value":28672.0}}}},"exetime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.009238481521606445}},"syn_fpga":{"0":{"value":0.567650556564331}},"apr":{"0":{"value":0.10416340827941895}}}},"tasktime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.11005997657775879}},"syn_fpga":{"0":{"value":0.6288778781890869}},"apr":{"0":{"value":0.15299296379089355}}}},"totaltime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.11005997657775879}},"syn_fpga":{"0":{"value":0.7389378547668457}},"apr":{"0":{"value":0.8919308185577393}}}},"luts":{"type":"int<0..>","node":{"syn_fpga":{"0":{"value":0}}}},"dsps":{"type":"int<0..>","node":{"syn_fpga":{"0":{"value":0}}}},"brams":{"type":"int<0..>","node":{"syn_fpga":{"0":{"value":0}}}},"cells":{"type":"int<0..>","node":{"syn_fpga":{"0":{"value":244}}}},"registers":{"type":"int<0..>","node":{"syn_fpga":{"0":{"value":0}}}},"pins":{"type":"int<0..>","node":{"syn_fpga":{"0":{"value":39}}}},"nets":{"type":"int<0..>","node":{"syn_fpga":{"0":{"value":354}}}}},"record":{"starttime":{"type":"str","node":{"elaborate":{"0":{"value":"2026-12-24 22:34:06.992685"}},"syn_fpga":{"0":{"value":"2026-12-24 22:34:07.125940"}},"apr":{"0":{"value":"2026-12-24 22:34:07.775397"}}}},"endtime":{"type":"str","node":{"elaborate":{"0":{"value":"2026-12-24 22:34:07.102745"}},"syn_fpga":{"0":{"value":"2026-12-24 22:34:07.754818"}},"apr":{"0":{"value":"2026-12-24 22:34:07.928390"}}}},"toolpath":{"type":"str","node":{"syn_fpga":{"0":{"value":"/foss/tools/bin/yosys"}},"apr":{"0":{"value":"/foss/tools/bin/nextpnr-ice40"}}}},"status":{"type":"<error,pending,queued,running,skipped,success,timeout>","node":{"apr":{"0":{"value":"error"}},"elaborate":{"0":{"value":"success"}},"syn_fpga":{"0":{"value":"success"}}}},"inputnode":{"type":"[(str,str)]","node":{"syn_fpga":{"0":{"value":[["elaborate","0"]]}},"apr":{"0":{"value":[["syn_fpga","0"]]}}}}},"option":{"flow":{"type":"str","node":{"*":{"*":{"value":"fpgaflow-nextpnr-verilog"}}}},"jobname":{"type":"str","node":{"default":{"default":{"value":"job0"}}}},"design":{"type":"str","node":{"*":{"*":{"value":"mac"}}}},"fileset":{"type":"[str]","node":{"*":{"*":{"value":["rtl","pcf"]}}}}},"fpga":{"device":{"type":"str","node":{"*":{"*":{"value":"ice40up5k-sg48"}}}}},"flowgraph":{"fpgaflow-nextpnr-verilog":{"elaborate":{"0":{"tool":{"type":"str","node":{"*":{"*":{"value":"slang"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"elaborate"}}}}}},"syn_fpga":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["elaborate","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"yosys"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"syn_fpga"}}}}}},"apr":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["syn_fpga","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"nextpnr"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"apr"}}}}}}}},"library":{"mac":{"fileset":{"rtl":{"file":{"verilog":{"type":"[file]","node":{"*":{"*":{"value":["mac.v"],"dataroot":["mac"]}}}}},"topmodule":{"type":"str","node":{"*":{"*":{"value":"mac"}}}}},"pcf":{"file":{"pcf":{"type":"[file]","node":{"*":{"*":{"value":["mac.pcf"],"dataroot":["mac"]}}}}}}},"dataroot":{"mac":{"path":{"type":"str","node":{"*":{"*":{"value":"/work"}}}}}}}}}
+==> syn_fpga/0/inputs/mac.v
+////////////////////////////////////////////////////////////////
+// Start:
+//   File: /work/mac.v
+// A multiply and accumulate step, and a clear.
+module mac #(
+    parameter W = 8
+) (
+    input  wire             clk,
+    input  wire             rst,
+    input  wire             clear,
+    input  wire [W-1:0]     a,
+    input  wire [W-1:0]     b,
+    output reg  [2*W+3:0]   acc
+);
+    reg [W-1:0] a_q, b_q;
+    reg [2*W-1:0] product;
+    always @(posedge clk) begin
+        if (rst) begin
+            a_q <= 0;
+            b_q <= 0;
+            product <= 0;
+            acc <= 0;
+        end else begin
+            a_q <= a;
+            b_q <= b;
+            product <= a_q * b_q;
+            acc <= clear ? 0 : acc + product;
+        end
+    end
+endmodule
+// End:
+//   File: /work/mac.v
+////////////////////////////////////////////////////////////////
+==> syn_fpga/0/reports/stat.json
+{
+   "creator": "Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)",
+   "invocation": "stat -json -top mac ",
+   "modules": {
+      "\\mac": {
+         "num_wires":         137,
+         "num_wire_bits":     354,
+         "num_pub_wires":     137,
+         "num_pub_wire_bits": 354,
+         "num_ports":         6,
+         "num_port_bits":     39,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         244,
+         "num_submodules":       0,
+         "num_cells_by_type": {
+            "SB_CARRY": 29,
+            "SB_DFFSR": 52,
+            "SB_LUT4": 163
+         }
+      }
+   },
+      "design": {
+         "num_wires":         137,
+         "num_wire_bits":     354,
+         "num_pub_wires":     137,
+         "num_pub_wire_bits": 354,
+         "num_ports":         6,
+         "num_port_bits":     39,
+         "num_memories":      0,
+         "num_memory_bits":   0,
+         "num_processes":     0,
+         "num_cells":         244,
+         "num_submodules":       0,
+         "num_cells_by_type": {
+            "SB_CARRY": 29,
+            "SB_DFFSR": 52,
+            "SB_LUT4": 163
+         }
+      }
+}
+
+==> syn_fpga/0/sc_syn_fpga_0.log
+| LOG      | job0 | syn_fpga  | 0 | 3.11.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | syn_fpga  | 0 | 3.13.16. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | syn_fpga  | 0 | 3.22.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | syn_fpga  | 0 | 3.28.5. Finished fast OPT passes.
+| LOG      | job0 | syn_fpga  | 0 | 3.30.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | syn_fpga  | 0 | 3.33.5. Finished fast OPT passes.
+| LOG      | job0 | syn_fpga  | 0 | 3.34.36. Finished OPT passes. (There is nothing left to do.)
+| LOG      | job0 | syn_fpga  | 0 | 3.39.12. Finished OPT passes. (There is nothing left to do.)
+| LOG      | job0 | syn_fpga  | 0 | 3.43.6.9. Finished fast OPT passes. (There is nothing left to do.)
+| LOG      | job0 | syn_fpga  | 0 | 3.43.13.16. Finished fast OPT passes. (There is nothing left to do.)
+| INFO     | job0 | syn_fpga  | 0 | Finished task in 0.63s
+==> syn_fpga/0/syn_fpga.log
+

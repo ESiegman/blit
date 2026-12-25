@@ -108,12 +108,6 @@ const I2cRules& i2c_rules(double rate) {
     return kI2c[2];
 }
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
-    return out;
-}
-
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"  // (f is one of this file's own, each with one double)
 std::string fmt(const char* f, double v) {
@@ -175,13 +169,13 @@ std::vector<TimingUnit> timing_units_read(std::string_view text, std::vector<std
         u.name = std::string(v["name"].str());
         u.clock = std::string(v["clock"].str()), u.note = std::string(v["note"].str());
         u.hz = v["hz"].number(0);
-        for (const json::Value c : v["chips"]) u.chips.push_back(lower(c.str()));
+        for (const json::Value c : v["chips"]) u.chips.push_back(str_lower(c.str()));
         for (const json::Value c : v["ioc"]) u.ioc.emplace_back(c.str());
         if (u.clock.empty()) u.clock = "its clock";
-        const std::string bus = lower(v["bus"].str());
+        const std::string bus = str_lower(v["bus"].str());
         bool known = false;
         for (const TimedBus b : {TimedBus::kUart, TimedBus::kSpi, TimedBus::kI2c, TimedBus::kCan})
-            if (bus == lower(bus_name(b))) u.bus = b, known = true;
+            if (bus == str_lower(bus_name(b))) u.bus = b, known = true;
         if (u.name.empty() || !known) {
             errors->push_back(u.name.empty() ? "a unit has no name" : u.name + ": its bus is uart, spi, i2c or can, not \"" + bus + "\"");
             continue;
@@ -237,7 +231,7 @@ bool timing_number(std::string_view text, double* out) {
     char* end = nullptr;
     const double v = std::strtod(s.c_str(), &end);
     if (end == s.c_str() || !std::isfinite(v)) return false;
-    std::string unit = lower(end);
+    std::string unit = str_lower(end);
     double times = 1;
     if (unit.starts_with('k')) times = 1e3, unit.erase(0, 1);
     else if (unit.starts_with('m')) times = 1e6, unit.erase(0, 1);
@@ -273,9 +267,9 @@ bool timing_ask_read(std::string_view text, TimingAsk* out, std::string* why) {
             ++plain;
             continue;
         }
-        const std::string key = lower(w.substr(0, eq));
+        const std::string key = str_lower(w.substr(0, eq));
         if (key == "mode") {
-            a.mode = lower(w.substr(eq + 1));
+            a.mode = str_lower(w.substr(eq + 1));
             continue;
         }
         const auto k = std::ranges::find(keys, key, [](const auto& x) { return x.key; });
@@ -469,7 +463,7 @@ std::vector<TimingWay> solve(const TimingUnit& u, const std::vector<TimingMode>&
     bool any = false, other = false;
     for (const TimingMode& m : modes) {
         if ((m.from_hz && rate < m.from_hz) || (m.to_hz && rate > m.to_hz * 1.0001)) continue;
-        std::string name = lower(m.name);
+        std::string name = str_lower(m.name);
         std::erase(name, ' ');
         if (!a.mode.empty() && name.find(a.mode) == std::string::npos) {
             other = true;

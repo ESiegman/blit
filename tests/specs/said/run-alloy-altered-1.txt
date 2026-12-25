@@ -1,0 +1,3 @@
+
+=== blit spec said
+00. run   blitgo                   0       UNSAT

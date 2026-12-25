@@ -131,6 +131,7 @@ public:
     bool save(std::string* err, i64* modified_ns = nullptr, unsigned flags = 0);  // (flags: SafeWrite's, kForce a read-only file)
     bool modified() const { return state_id() != saved_id_; }
     bool crlf() const { return crlf_; }  // its lines end in "\r\n" (as its first line did)
+    void crlf_from_text();  // (its first line's, as it is now: what is read from its file in place)
     void set_crlf(bool on) { crlf_ = on; }  // (once they have all been made to: Enter puts that in)
     // Calls the text as it is now the saved state (for text that was put
     // there to be shown, not typed).
@@ -338,6 +339,10 @@ public:
     // cursor goes back to where it was before, not to the range.) False:
     // the text's guard refused it, and the text is as it was.
     bool replace(u64 start, u64 end, std::string_view text);
+    // The whole text made `text`, as one step: only what is between what is
+    // the same at both ends is replaced, and the cursor stays by its line.
+    // False: it is that already, or it cannot be changed.
+    bool become(std::string_view text);
     // An edit someone else made (a shared session's, appshare.cpp): the
     // text changes and every listener hears of it as of any edit, the
     // cursors and marks move with it, but it is no step of this editor's

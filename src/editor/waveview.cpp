@@ -678,11 +678,30 @@ bool wave_view_parse(const Wave& w, std::string_view text, WaveSaved* out, u32* 
     return true;
 }
 
+namespace {
+// A dump's path without its extension.
+std::string dump_stem(const std::string& dump) {
+    const size_t slash = dump.find_last_of('/'), name = slash == std::string::npos ? 0 : slash + 1, dot = dump.find_last_of('.');
+    return dot != std::string::npos && dot > name ? dump.substr(0, dot) : dump;
+}
+}  // namespace
+
+std::string wave_view_path_before(const std::string& root, const std::string& dump) {
+    const std::string stem = dump_stem(dump);
+    return project_state(root, "waves") + "/" + stem.substr(stem.find_last_of('/') + 1) + ".json";
+}
+
 std::string wave_view_path(const std::string& root, const std::string& dump) {
-    const size_t slash = dump.find_last_of('/');
-    std::string stem = slash == std::string::npos ? dump : dump.substr(slash + 1);
-    if (const size_t dot = stem.find_last_of('.'); dot != std::string::npos && dot > 0) stem.resize(dot);
-    return project_state(root, "waves") + "/" + stem + ".json";
+    std::string_view base = root;
+    while (base.ends_with('/')) base.remove_suffix(1);
+    const std::string stem = dump_stem(dump);
+    std::string_view in = stem;
+    if (in.starts_with(base) && in.substr(base.size()).starts_with('/')) in.remove_prefix(base.size() + 1);
+    u64 h = 0xcbf29ce484222325ull;  // (FNV-1a's)
+    for (const char c : in) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+    char hash[16];
+    std::snprintf(hash, sizeof hash, "%012llx", static_cast<unsigned long long>(h & 0xffff'ffff'ffffull));
+    return project_state(root, "waves") + "/" + stem.substr(stem.find_last_of('/') + 1) + "-" + hash + ".json";
 }
 
 }  // namespace blit

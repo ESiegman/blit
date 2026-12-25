@@ -33,12 +33,14 @@
 #include <mutex>
 #include <thread>
 
+#include "amount.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
 #include "crashscan.hpp"
 #include "finder.hpp"
 #include "findmore.hpp"
 #include "font.hpp"
+#include "fsio.hpp"
 #include "hops.hpp"
 #include "json.hpp"
 #include "keymap.hpp"
@@ -1235,8 +1237,9 @@ bool TermTabs::grid(int w, int h, int cw, int ch, u32* cols, u32* rows) {
 // What a command prints, read as a build's.
 static void scan_for(TermView& v, bool remote) {
     const std::string& dir = v.dir;
-    if (remote) {  // (not looked for on another machine: a round trip each)
+    if (remote) {  // (on another machine, a round trip each: only those of MATLAB's errors)
         v.scan = std::make_unique<BuildScan>(dir);
+        v.scan->look_with([](const std::string& p) { return fs_kind(p) == 1; });
         return;
     }
     // (A file is looked for there when a relative path could be from more than one folder, or is a bare name.)
@@ -1758,8 +1761,7 @@ void TermTabs::say_ended(TermView& v, int status, const std::string& missing) {
                                        : "\r\n\x1b[2m[exited with code " + std::to_string(v.status.load()) + "]\x1b[0m");
         return;
     }
-    char took[48];
-    std::snprintf(took, sizeof took, "%.1f s", static_cast<double>(now_ns() - v.started_ns) * 1e-9);
+    const std::string took = time_text(static_cast<double>(now_ns() - v.started_ns));
     const int exited = v.status.load();
     if (v.stopped)
         v.term.feed(std::string("\r\n\x1b[33m[stopped after ") + took + "]\x1b[0m");

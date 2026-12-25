@@ -28,7 +28,7 @@ void both() {
     check(d.size() == 2 && d[0].first == "b" && d[0].second.empty() && d[1].second == "d", "a line only one has");
     MatlabRan m{"MATLAB R2099a", true, {}, 0, 1.5, "one\ntwo\n"}, o{"Octave", true, {}, 1, 0.2, "one\nerror: 'table' undefined\n"};
     const std::string page = matlab_both_page("/p/main.m", m, o, {{"main.m", "table", {3}, "MATLAB", "datatypes", {}, "a struct of columns"}}, false);
-    check(has(page, "| MATLAB R2099a | ran to its end | 1.50 s |") && has(page, "| Octave | an error (status 1) | 0.20 s |"), page);
+    check(has(page, "| MATLAB R2099a | ran to its end | 1.5 s |") && has(page, "| Octave | an error (status 1) | 200 ms |"), page);
     check(has(page, "| `table` | line 3 |") && has(page, "| `two` |  |") && has(page, "Up to the error in Octave. 1 line differs"), page);
     m.ran = false, m.why = "not installed here";
     check(has(matlab_both_page("/p/main.m", m, o, {}, true), "not run: not installed here"), "no MATLAB");
@@ -69,13 +69,13 @@ void start() {
     check(s.steps.size() == 4 && s.steps[0].seconds > 60 && has(s.steps[0].name, "to Toolbox cache load Start") && s.steps[1].name == "matlabpath", "MATLAB's own steps");
     s.total = 370;
     const std::vector<std::string> a = matlab_start_advice(s);
-    check(a.size() == 5 && has(a[0], "rehash toolboxcache") && has(a[1], "genpath walks") && has(a[2], "2 folders on the path take 1.30 s") && has(a[3], "not there") && has(a[4], "2 licence servers"), "what to do, the most first");
+    check(a.size() == 5 && has(a[0], "rehash toolboxcache") && has(a[1], "genpath walks") && has(a[2], "2 folders on the path take 1.3 s") && has(a[3], "not there") && has(a[4], "2 licence servers"), "what to do, the most first");
     const std::string page = matlab_start_page(s);
-    check(has(page, "after **370.0 s**") && has(page, "| Your startup files (/w/startup.m) | 2.50 s |") && has(page, "| 3 | 2.40 s | `addpath(genpath('/data'))` |") && has(page, "Asked of 27000@one and 27000@two"), page);
+    check(has(page, "after **6 min 10 s**") && has(page, "| Your startup files (/w/startup.m) | 2.5 s |") && has(page, "| 3 | 2.4 s | `addpath(genpath('/data'))` |") && has(page, "Asked of 27000@one and 27000@two"), page);
     MatlabStart o;
     check(matlab_start_read(R"({"engine":"Octave","version":"11.3.0","files":[{"path":"/h/.octaverc","seconds":0,"error":"","lines":[]}],"folders":0,"slow":[],"missing":[],"license":[],"inuse":[],"products":0})", &o), "Octave's");
     o.total = 0.9, o.bare = 0.3;
-    check(has(matlab_start_page(o), "| Octave's own | 0.30 s |\n| Your startup files (/h/.octaverc) | 0.60 s |"), matlab_start_page(o));
+    check(has(matlab_start_page(o), "| Octave's own | 300 ms |\n| Your startup files (/h/.octaverc) | 600 ms |"), matlab_start_page(o));
     check(!matlab_start_read("not json", &o), "no answer");
 }
 

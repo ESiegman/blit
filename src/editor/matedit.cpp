@@ -25,16 +25,6 @@ void add32(std::string& b, u32 v) {
     for (int i = 0; i < 4; ++i) b += static_cast<char>(v >> (8 * i) & 0xFF);
 }
 
-void put_utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out += static_cast<char>(c);
-        return;
-    }
-    const int more = c < 0x800 ? 1 : c < 0x10000 ? 2 : 3;
-    out += static_cast<char>((0xF00 >> (more + 1) & 0xFF) | c >> (6 * more));
-    for (int i = more; i-- > 0;) out += static_cast<char>(0x80 | (c >> (6 * i) & 0x3F));
-}
-
 struct Tag {
     u32 type = 0;
     size_t data = 0, size = 0, next = 0;
@@ -72,7 +62,7 @@ bool characters(std::string_view b, const Tag& t, std::string* out) {
         } else if (c >= 0xD800 && c < 0xE000) {
             return false;
         }
-        put_utf8(*out, c);
+        append_utf8(out, c);
     }
     return true;
 }

@@ -265,7 +265,7 @@ static void page() {
     const PipePage p = pipe_page(c, all, 1, "/x");
     check("the page", p.text,
           "In /x\n\n"
-          "  1  cat a   1,200 lines, 2.0 KB, 4 ms\n     a       b\n     .z\n     3\n     4\n     5\n     6\n     \xE2\x80\xA6 1,194 more lines\n\n"
+          "  1  cat a   1,200 lines, 2 KB, 4 ms\n     a       b\n     .z\n     3\n     4\n     5\n     6\n     \xE2\x80\xA6 1,194 more lines\n\n"
           "\xE2\x96\xB8 2  sort   nothing, 1.5 s   exit 2\n     sort: no\n\n"
           "  3  tee b\n     Waits for you: Enter runs it\n     tee is not known to only read\n\n"
           "Enter run the step   r run all again   s stop   o whole output\n");

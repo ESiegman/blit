@@ -12,16 +12,13 @@
 #include "../core/addrsrc.hpp"
 #include "../core/elf.hpp"
 #include "itracewalk.hpp"
+#include "strutil.hpp"
 #include "traceindex.hpp"
 #include "tracereaders.hpp"
 
 namespace blit {
 
-std::string it_hex(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%08llx", static_cast<unsigned long long>(v));
-    return b;
-}
+std::string it_hex(u64 v) { return hex_u64(v, 8); }
 
 // ---------------------------------------------------------------- the program
 

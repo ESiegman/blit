@@ -66,6 +66,7 @@
 #include "appsimcompare.hpp"
 #include "appmutation.hpp"
 #include "appspec.hpp"
+#include "appspecrun.hpp"
 #include "appspice.hpp"
 #include "appulp.hpp"
 #include "appwokwi.hpp"
@@ -120,6 +121,9 @@
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
 #include "appnoterun.hpp"
+#include "apprunbook.hpp"
+#include "appcellpins.hpp"
+#include "appcellslider.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
 #include "apppackets.hpp"
@@ -247,6 +251,7 @@
 #include "applibrary.hpp"
 #include "appcite.hpp"
 #include "appexport.hpp"
+#include "appnotenotebook.hpp"
 #include "appcodenotes.hpp"
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
@@ -257,6 +262,7 @@
 #include "appreqtrace.hpp"
 #include "appnotemove.hpp"
 #include "appnoteplan.hpp"
+#include "appnotetable.hpp"
 #include "apppicturelink.hpp"
 #include "appnotecards.hpp"
 #include "appnotes.hpp"
@@ -567,8 +573,9 @@ struct App::Lent final : AppCore {
         *first_line = 0, *selected = false;
         if (!app.pane_ || !app.pane_->doc) return {};
         const Editor& ed = app.pane_->doc->ed;
-        *selected = ed.has_selection();
-        const u64 from = *selected ? ed.sel_min() : 0, n = std::min<u64>(*selected ? ed.sel_max() - ed.sel_min() : ed.buf.size(), most);
+        u64 lo = ed.sel_min(), hi = ed.sel_max();
+        *selected = app.cfg_.modal ? app.vim_selection(&lo, &hi) : ed.has_selection();  // (Visual mode's, not the editor's own)
+        const u64 from = *selected ? lo : 0, n = std::min<u64>(*selected ? hi - lo : ed.buf.size(), most);
         *first_line = ed.buf.line_of(from);
         return ed.buf.text(from, n);
     }
@@ -671,6 +678,7 @@ struct App::Lent final : AppCore {
             if (!marked.empty()) chosen(marked);
         });
     }
+    void choose_dropped(std::function<void()> dropped) override { app.find_on_drop(std::move(dropped)); }
     void choose_typed(std::function<void(const std::string&)> typed) override { app.find_take_typed(std::move(typed)); }
     void ask(const std::string& prompt, const std::string& typed, std::function<void(const std::string&)> answered, AskKeep keep) override {
         app.find_choose(App::kFindInput, prompt, typed, std::move(answered), false, keep);
@@ -724,6 +732,7 @@ struct App::Lent final : AppCore {
         const BuildTask* c = app.run_config();
         return !c || app.trusted_for(app.build_root(), *c);
     }
+    void run_config_take() override { app.builds().run_config_take(); }
     const RunEnvironment* run_environment() override { return app.run_environment(); }
     i64 run_config_pid() override { return app.builds().run_config_pid(); }
     std::shared_ptr<const HdlIndex> hdl_index_now() override { return app.hdl().hdl_index_now(); }
@@ -983,7 +992,7 @@ struct App::Lent final : AppCore {
     void debug_call_at_stops(const std::string& program, const std::string& expression, std::function<void(const std::string&)> then) override {
         app.dbg().debug_call_at_stops(program, expression, std::move(then));
     }
-    void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped) override { app.dbg().debug_sim(root, arguments, std::move(stopped)); }
+    void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&, bool)> stopped) override { app.dbg().debug_sim(root, arguments, std::move(stopped)); }
     bool debug_simulation() override { return app.dbg().debug_simulation(); }
     bool debug_sim_here() override { return app.sim_debug().start_here(); }
     void debug_scripts(std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun) override { app.dbg().debug_scripts(std::move(serve), begun); }
@@ -1311,6 +1320,8 @@ struct App::Lent final : AppCore {
     bool trace_span_go(u64 tab, u32 span) override { return app.profiling().trace_span_go(tab, span) || app.graphics().event_go(tab, span); }
     TraceSeen trace_seen(u64 tab) override { return app.profiling().trace_seen(tab); }
     void trace_cursor_to(u64 tab, double ns) override { app.profiling().trace_cursor_to(tab, ns); }
+    bool trace_time_go(u64 tab, u64 ns) override { return app.profiling().trace_time_go(tab, ns); }
+    std::string trace_file(u64 tab) override { return app.profiling().trace_file(tab); }
     void line_shown_beside(u64 id, u64 line) override {
         for (const std::unique_ptr<Pane>& p : app.panes_) {
             if (!p->doc || p->doc->id != id || p.get() == app.pane_) continue;
@@ -1627,6 +1638,7 @@ struct App::Lent final : AppCore {
     void doc_named_back(Doc& d, const std::string& path) override {
         if (app.lsp().followed() == &d) app.lsp().stop_lsp();
         d.ed.path = path;
+        app.editorconfig().renamed(d);
         app.lsp_pending_ = true;
     }
     void doc_written(Doc& d, const std::string& path) override {
@@ -2193,7 +2205,7 @@ struct App::Lent final : AppCore {
     std::vector<std::string> matlab_hover(u64 off) override { return app.matlab_code().hover(off); }
     bool math_at(u64 at, u32 cols, u32 rows, MathHover* out) override { return app.markdown().math_at(at, cols, rows, out); }
     u32 math_image(const std::string& picture) override { return app.markdown().math_image(picture); }
-    void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves); }
+    void notes_moved(const std::vector<std::pair<std::string, std::string>>& moves) override { app.note_links().moved(moves), app.cell_pins().files_moved(moves); }
     bool ir_definition(u64 off, bool clicked) override { return app.ir().definition(off, clicked); }
     bool ir_uses(u64 off) override { return app.ir().uses(off); }
     bool script_sources(bool hover) override { return app.plugins().script_sources(hover); }
@@ -2359,8 +2371,11 @@ struct App::Lent final : AppCore {
     void vim_mouse() override { app.vim_mouse(); }
     void term_view_line(const Doc& d, u64 line) override { app.terms().view_line(d, line); }
     Doc* tab_of_file(const std::string& full, Pane** in) override {
+        Pane* where = nullptr;
         size_t at = 0;
-        return app.find_open(full, in, &at) ? (*in)->docs[at].get() : nullptr;
+        if (!app.find_open(full, &where, &at)) return nullptr;
+        if (in) *in = where;
+        return where->docs[at].get();
     }
     Vim& vim_engine() override { return *app.vim_; }
     void vim_after(u32 result) override { app.vim_after(result); }
@@ -2447,6 +2462,7 @@ struct App::Features {
     NoteHealthFeature note_health{notes, core, core, core, core, core, core, core};
     NoteMoveFeature note_moves{notes, core, core, core, core, core};
     NotePlanFeature note_plan{notes, note_moves, core, core, core, core, core};
+    NoteTableFeature note_tables{notes, note_moves, core, core, core, core, core, core};
     HexDiffFeature hexdiffs{core, core, core, core, core};
     ForwardFeature forwards{core, core, core, core};
     KeptTermsFeature kept_terms{core, core, core, core, core, core};
@@ -2658,9 +2674,13 @@ struct App::Features {
     MarkdownFeature md_preview{citing, note_links, note_results, core, core, core, core, core, core, core, core, core, core, core};
     HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
     NoteLiveFeature note_live{md_preview, notes, note_props, core, core, core, core};
-    NoteRunFeature note_run{core, core, core, core, core, core, core, core, notes, notebooks};
+    NoteRunFeature note_run{core, core, core, core, core, core, core, core, core, notes, notebooks};
+    RunbookFeature runbooks{notes, note_run, core, core, core, core, core};
+    CellSliderFeature cell_sliders{core, core, core, notebooks, note_run};
+    CellPinsFeature cell_pins{core, core, core, core, core, notebooks, note_run, md_preview};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
-    ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
+    ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core, core, core};
+    NoteNotebookFeature note_notebooks{notes, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
     LspFeature language{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
@@ -2675,6 +2695,7 @@ struct App::Features {
     MpiFeature mpi_runs{mpi_waits, core, core, core, core, core, core, core};
     MpiValuesFeature mpi_compare{debugging, core, core, core, core, core, core};
     SpecFeature spec_checks{core, core, core, core, core};
+    SpecRunFeature spec_runs{spec_checks, core, core, core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2715,6 +2736,9 @@ SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
 NoteLiveFeature& App::note_live() { return features().note_live; }
 NoteRunFeature& App::note_run() { return features().note_run; }
+RunbookFeature& App::runbooks() { return features().runbooks; }
+CellSliderFeature& App::cell_sliders() { return features().cell_sliders; }
+CellPinsFeature& App::cell_pins() { return features().cell_pins; }
 const NoteLiveFeature& App::note_live() const { return const_cast<App*>(this)->features().note_live; }
 NotesFeature& App::notes() { return features().notes; }
 CiteFeature& App::cites() { return features().citing; }
@@ -2722,6 +2746,7 @@ HighlightFeature& App::highlights() { return features().highlighting; }
 PictureLinkFeature& App::picture_links() { return features().picture_linking; }
 NoteCardsFeature& App::note_cards() { return features().note_cards; }
 ExportFeature& App::exports() { return features().exporting; }
+NoteNotebookFeature& App::note_notebooks() { return features().note_notebooks; }
 NoteHealthFeature& App::note_health() { return features().note_health; }
 NoteLinksFeature& App::note_links() { return features().note_links; }
 NotePropsFeature& App::note_props() { return features().note_props; }
@@ -2732,6 +2757,7 @@ NotesHereFeature& App::notes_here() { return features().notes_here; }
 ReqTraceFeature& App::requirements() { return features().requirements; }
 NoteMoveFeature& App::note_moves() { return features().note_moves; }
 NotePlanFeature& App::note_plan() { return features().note_plan; }
+NoteTableFeature& App::note_tables() { return features().note_tables; }
 HexDiffFeature& App::hexdiffs() { return features().hexdiffs; }
 ForwardFeature& App::forwards() { return features().forwards; }
 KeptTermsFeature& App::kept_terms() { return features().kept_terms; }
@@ -2846,6 +2872,7 @@ MpiFeature& App::mpi() { return features().mpi_runs; }
 MpiMapFeature& App::mpi_map() { return features().mpi_waits; }
 MpiValuesFeature& App::mpi_values() { return features().mpi_compare; }
 SpecFeature& App::specs() { return features().spec_checks; }
+SpecRunFeature& App::spec_runs() { return features().spec_runs; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }

@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cctype>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 // ---------------------------------------------------------------- shared
@@ -57,7 +59,7 @@ std::string puml_text(std::string_view s) {
         if (s[i] == '<') {
             const size_t e = s.find('>', i);
             if (e != std::string_view::npos && e > i + 1) {
-                std::string tag = say_lower(s.substr(i + 1, e - i - 1));
+                std::string tag = str_lower(s.substr(i + 1, e - i - 1));
                 if (tag == "b" || tag == "/b") {
                     out += '\x02', i = e;
                     continue;
@@ -93,7 +95,7 @@ std::string puml_colours(std::string_view s) {
     };
     for (const std::string& part : say_split(s, ';')) {
         const size_t colon = part.find(':');
-        const std::string key = say_lower(std::string_view(part).substr(0, colon));
+        const std::string key = str_lower(std::string_view(part).substr(0, colon));
         auto add = [&](const std::string& k, const std::string& v) { css += (css.empty() ? "" : ",") + k + ":" + v; };
         if (key == "#line.dashed" || key == "line.dashed" || key == "line.dotted") add("stroke-dasharray", "5 4");
         else if (key == "line.bold" || key == "#line.bold") add("stroke-width", "3px");
@@ -195,7 +197,7 @@ bool puml_arrow(std::string_view s, PumlArrow* out) {
 std::string puml_line_css(const std::string& style, char* line) {
     std::string css;
     for (const std::string& part : say_split(style)) {
-        const std::string p = say_lower(part);
+        const std::string p = str_lower(part);
         auto add = [&](const std::string& s) { css += (css.empty() ? "" : ",") + s; };
         if (p == "dashed" || p == "dotted") *line = '.';
         else if (p == "bold") *line = '=';
@@ -246,7 +248,7 @@ std::string puml_block(const std::vector<SayLine>& lines, size_t* k, std::string
     std::string shut(end);
     shut.erase(std::remove(shut.begin(), shut.end(), ' '), shut.end());
     for (; i < lines.size(); ++i) {
-        const std::string l = say_lower(say_trim(lines[i].text));
+        const std::string l = str_lower(say_trim(lines[i].text));
         if (l == end || l == shut) break;
         text += (text.empty() ? "" : "\n") + std::string(say_trim(lines[i].text));
     }
@@ -350,7 +352,7 @@ void clean(const Block& b, PumlSource* p) {
         std::string word;
         const std::string_view rest = say_word(s, &word);
         if (!until.empty()) {
-            const std::string low = say_lower(s);
+            const std::string low = str_lower(s);
             std::string shut = until;
             shut.erase(std::remove(shut.begin(), shut.end(), ' '), shut.end());
             if (low == until || low == shut) until.clear(), text = nullptr;
@@ -401,7 +403,7 @@ void clean(const Block& b, PumlSource* p) {
         for (const auto& [n, v] : defs) put_in(&t, n, v);
         s = say_trim(t);
         if (body || note) {  // (a class's members and a note's words are theirs)
-            const std::string low = say_lower(s);
+            const std::string low = str_lower(s);
             if (body && s == "}") body = false;
             if (note && (low == "end note" || low == "endnote" || low == "endhnote" || low == "endrnote" || low == "end hnote" || low == "end rnote")) note = false;
             p->lines.push_back({l.no, t});
@@ -424,13 +426,13 @@ void clean(const Block& b, PumlSource* p) {
             continue;
         }
         if (whole && (word == "legend" || word == "header" || word == "footer" || word == "caption" || ((word == "left" || word == "right" || word == "center") && (say_starts(rest, "header") || say_starts(rest, "footer"))))) {
-            const std::string what = word == "left" || word == "right" || word == "center" ? say_lower(rest.substr(0, 6)) : word;
+            const std::string what = word == "left" || word == "right" || word == "center" ? str_lower(rest.substr(0, 6)) : word;
             p->out->left_out(l.no, "a " + what + " is not drawn");
             if (word == "legend" || rest.empty() || rest.size() == 6) until = "end " + what;
             continue;
         }
         if (whole && (word == "hide" || word == "show" || word == "remove" || word == "restore")) {
-            const std::string low = say_lower(rest);
+            const std::string low = str_lower(rest);
             // (blit's own way already: empty parts left out, no class letters)
             if (word == "hide" && (low.starts_with("empty") || low.starts_with("circle") || low == "footbox")) {
                 if (low == "footbox") p->out->left_out(l.no, "hide footbox is not followed (the names are said again at the foot)");
@@ -444,11 +446,11 @@ void clean(const Block& b, PumlSource* p) {
             if (word == "sprite" && s.ends_with('{')) until = "}";
             continue;
         }
-        if (say_lower(s) == "left to right direction") {
+        if (str_lower(s) == "left to right direction") {
             p->dir = "LR";
             continue;
         }
-        if (say_lower(s) == "top to bottom direction") {
+        if (str_lower(s) == "top to bottom direction") {
             p->dir = "TD";
             continue;
         }
@@ -537,7 +539,7 @@ DiagramSaid read_one(const Block& b) {
     }
     // C4's macros: read by their own reader, their lines kept in place.
     for (const SayLine& l : b.lines) {
-        const std::string low = say_lower(say_trim(l.text));
+        const std::string low = str_lower(say_trim(l.text));
         if (!low.starts_with("!include") || (low.find("c4_") == std::string::npos && low.find("c4-plantuml") == std::string::npos)) continue;
         std::string text;
         u32 at = 1;

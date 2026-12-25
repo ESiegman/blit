@@ -149,12 +149,13 @@ public:
         virtual std::string term_tty(u64 doc) = 0;
         // The build, the board, Python.
         virtual const BuildTask* run_config() = 0;
+        virtual void run_config_take() {}  // (given again, where it names the file in front: debug_take)
         virtual bool run_config_trusted() = 0;  // (another tool's: only in a trusted folder; asked)
         virtual std::string build_program() { return {}; }  // (the program the folder's build made)
         virtual std::vector<std::string> build_programs() { return {}; }  // (every program the build makes that is there: CMake's executables)
         virtual const BuildTask* board_config() = 0;
         virtual std::string boards_root() = 0;  // the folder on the machine the boards are plugged into (BuildAccess has it)
-        virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr) = 0;
+        virtual void build_first(const std::string& what, std::function<void()> go, const BuildTask* config = nullptr, std::function<void(const std::string& why)> no = {}) = 0;
         virtual bool build_first_busy() = 0;
         virtual void build_first_settle() = 0;
         virtual bool build_ready_for(const std::string& root) = 0;
@@ -244,7 +245,7 @@ public:
     void debug_start();
     void debug_matlab(const BuildTask& rc);  // (a MATLAB run configuration: MATLAB's debugger, through blit --matlab-dap)
     // A simulation line by line, through blit --sim-dap (simdap.cpp), given `arguments`; `stopped` before each stop.
-    void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped);
+    void debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&, bool)> stopped);
     bool debug_simulation() const;
     // blit's own scripts debugged, in this process (luadebug.hpp): `serve`
     // takes the requests, `begun` is given what takes the answers. Beside
@@ -343,6 +344,7 @@ public:
     void debug_live_refill();
     void debug_live_resolve();               // (at a stop: the expressions' addresses, sizes and types)
     void debug_live_take();                  // (the poller's reads taken in)
+    void debug_live_forget();                // (a stop: why they failed before it)
     void debug_live_start(const BoardStreams& s);
     void debug_live_spans();
     void debug_live_sampled(const std::vector<std::pair<u64, std::map<u64, std::string>>>& samples);

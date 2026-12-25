@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "addrsrc.hpp"
+#include "amount.hpp"
 #include "binabi.hpp"
 #include "debuginfo.hpp"
 #include "elf.hpp"
@@ -242,7 +243,7 @@ size_t bin_address_width(const BinFile& f) {
 
 std::string bin_span(u64 at, u64 len) { return len <= 1 ? bin_hex(at) : bin_hex(at) + "\xE2\x80\x93" + bin_hex(at + len - 1); }
 
-std::string bin_change(i64 d) { return d == 0 ? "\xC2\xB1" "0" : (d > 0 ? "+" : "\xE2\x88\x92") + size_words(static_cast<u64>(d > 0 ? d : -d)); }
+std::string bin_change(i64 d) { return d == 0 ? "\xC2\xB1" "0" : (d > 0 ? "+" : "\xE2\x88\x92") + size_text(static_cast<u64>(d > 0 ? d : -d)); }
 
 namespace {
 
@@ -308,8 +309,7 @@ std::string bin_spark(const std::vector<u8>& heat, size_t cells) {
         const size_t from = heat.size() * i / n, to = std::max(heat.size() * (i + 1) / n, from + 1);
         u32 sum = 0;
         for (size_t k = from; k < to; ++k) sum += heat[k];
-        const u32 level = std::min<u32>(sum / static_cast<u32>(to - from) / 32, 7);
-        out += "\xE2\x96", out += static_cast<char>(0x81 + level);  // (▁ to █)
+        out += level_block(static_cast<int>(1 + sum / static_cast<u32>(to - from) / 32));
     }
     return out;
 }

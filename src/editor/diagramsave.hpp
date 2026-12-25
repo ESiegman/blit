@@ -11,4 +11,7 @@ namespace blit {
 // The drawing over the palette's background, a unit to a point.
 std::string svg_text(const Drawing& d, const DiagramFont& font, const DiagramPalette& pal);
 
+// A shape's outline as an SVG path's `d`, each number times `scale`.
+std::string svg_path(const RasterPath& p, float scale = 1);
+
 }  // namespace blit

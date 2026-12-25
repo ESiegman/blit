@@ -11,15 +11,7 @@ namespace blit {
 
 namespace {
 
-std::vector<std::string> lines_of(std::string_view text) {
-    std::vector<std::string> out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size() - 1);
-        out.emplace_back(text.substr(at, nl + 1 - at));
-        at = nl + 1;
-    }
-    return out;
-}
+std::vector<std::string> lines_of(std::string_view text) { return str_owned(str_whole_lines(text)); }
 
 std::vector<GitHunk> hunks_of(std::span<const std::string> a, std::span<const std::string> b) {
     auto hashes = [](std::span<const std::string> lines) {

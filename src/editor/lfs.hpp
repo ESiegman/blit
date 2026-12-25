@@ -32,8 +32,6 @@ struct LfsLock {
 };
 std::vector<LfsLock> lfs_locks(std::string_view json_text);
 
-// "4.0 MiB"
-std::string lfs_size(u64 bytes);
 std::string lfs_markdown(const std::vector<LfsFile>& files, const std::vector<LfsLock>& locks, bool locks_read, const std::string& locks_why);
 
 }  // namespace blit

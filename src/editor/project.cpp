@@ -9,6 +9,8 @@
 
 #include "shell.hpp"
 #include "hls.hpp"
+#include "strutil.hpp"
+#include "amdtools.hpp"
 
 namespace blit {
 
@@ -92,19 +94,7 @@ std::vector<std::string> words(const std::string& s) {
     return out;
 }
 
-std::vector<std::string> lines_of(const std::string& s) {
-    std::vector<std::string> out;
-    std::string cur;
-    for (const char c : s + "\n") {
-        if (c == '\n') {
-            if (!cur.empty()) out.push_back(cur);
-            cur.clear();
-        } else {
-            cur += c;
-        }
-    }
-    return out;
-}
+std::vector<std::string> lines_of(const std::string& s) { return str_owned(str_words(s, "\n")); }
 
 // A name for build systems' targets: what it was called, with what they cannot have made _.
 std::string target_name(const std::string& name) {
@@ -119,16 +109,6 @@ std::string cmake_target(const std::string& real) {
     for (const char* reserved : {"all", "clean", "help", "install", "package", "test", "edit_cache", "rebuild_cache", "list_install_components", "package_source", "install/local", "install/strip"})
         if (real == reserved) return real + "_app";
     return real;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
-std::string upper(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return s;
 }
 
 // A word for sh: as it is when it is plain (= + too), else quoted (shell.hpp).
@@ -196,7 +176,7 @@ Api api_of(Lang lang, const std::string& id, bool header_only) {
     Api a;
     const std::string include = id + "/" + id + (lang == Lang::kC ? ".h" : ".hpp");
     if (lang == Lang::kC) {
-        const std::string guard = upper(id) + "_H";
+        const std::string guard = str_upper(id) + "_H";
         a.header = "#ifndef " + guard + "\n#define " + guard + "\n\nint " + id + "_add(int a, int b);\n\n#endif\n";
         a.source = "#include \"" + include + "\"\n\nint " + id + "_add(int a, int b) { return a + b; }\n";
         a.call = id + "_add(2, 3)";
@@ -351,7 +331,7 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     if (!modules.empty()) {
         finds.push_back("find_package(PkgConfig REQUIRED)");
         for (const std::string& m : modules) {
-            const std::string var = upper(project_ident(m));
+            const std::string var = str_upper(project_ident(m));
             finds.push_back("pkg_check_modules(" + var + " REQUIRED IMPORTED_TARGET " + m + ")");
             uses.push_back("target_link_libraries(" + lib + " " + scope + " PkgConfig::" + var + ")");
         }
@@ -729,7 +709,7 @@ ProjectPlan c_plan(const ProjectValues& values) {
 ProjectPlan python_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
-    const std::string name = v["name"], pkg = lower(project_ident(name));
+    const std::string name = v["name"], pkg = str_lower(project_ident(name));
     const bool uv = v["manager"] != "pip";
     const std::string type = v["type"];
     const bool script = type == "Script", library = type == "Library", app = !script && !library;
@@ -1170,11 +1150,11 @@ std::string fpga_tb(const FpgaBoard& b, const FpgaUse& u) {
 // puts it (FOLDER/VERSION/Vivado/bin from 2025.1, FOLDER/Vivado/VERSION/bin
 // before), which a non-login shell over ssh does not have on its PATH; its
 // folder put on the PATH too, for xvlog, xelab and xsim.
-constexpr const char* kMakeVivado =
-    "# Vivado: the PATH's, else the newest where AMD installs it (a shell over ssh has no settings64.sh sourced).\n"
-    "VIVADO ?= $(firstword $(shell command -v vivado 2>/dev/null) $(lastword $(sort $(wildcard /tools/Xilinx/*/Vivado/bin/vivado /tools/Xilinx/Vivado/*/bin/vivado "
-    "/opt/Xilinx/*/Vivado/bin/vivado /opt/Xilinx/Vivado/*/bin/vivado $(HOME)/Xilinx/*/Vivado/bin/vivado $(HOME)/Xilinx/Vivado/*/bin/vivado))) vivado)\n"
-    "ifneq ($(filter /%,$(VIVADO)),)\nexport PATH := $(dir $(VIVADO)):$(PATH)\nendif\n";
+std::string make_vivado() {
+    return "# Vivado: the PATH's, else the newest where AMD installs it (a shell over ssh has no settings64.sh sourced).\n"
+           "ifeq ($(origin VIVADO),undefined)\nVIVADO := $(or $(shell command -v vivado 2>/dev/null || { " + amd_newest_make({"Vivado"}, "bin/vivado") + "; }),vivado)\nendif\n"
+           "ifneq ($(filter /%,$(VIVADO)),)\nexport PATH := $(dir $(VIVADO)):$(PATH)\nendif\n";
+}
 
 ProjectPlan verilog_plan(const ProjectValues& values) {
     const Get v{values};
@@ -1308,7 +1288,7 @@ endmodule
                                                      {{"WAVES", waves ? "        $dumpfile(\"build/counter_tb.vcd\");\n        $dumpvars(0, counter_tb);\n" : ""}})});
     }
     p.open = "rtl/counter" + ext;
-    std::string m = "# make (or make test): the testbench; make lint: Verilator's lint; make clean.\n" + std::string(sim == "Vivado xsim" ? kMakeVivado : "") + "RTL := $(wildcard rtl/*" + ext +
+    std::string m = "# make (or make test): the testbench; make lint: Verilator's lint; make clean.\n" + (sim == "Vivado xsim" ? make_vivado() : std::string()) + "RTL := $(wildcard rtl/*" + ext +
                     ")\nTB := tb/counter_tb" + ext + "\n\n";
     // (Shown as it comes and kept in the log; it fails where the simulator
     // does, or where the testbench said so.)
@@ -1430,7 +1410,7 @@ write_bitstream -force build/top.bit
     // (The design's file list: what the Pins, Timing and schematic views
     // read the design from, its top named.)
     p.files.push_back({"files.f", "// The design's sources, for blit's views (Pins, Timing, the schematic); build.tcl reads src/ itself.\n--top top\nsrc/top" + ext + "\n"});
-    std::string m = "# make bit: the bitstream (Vivado); make test: the testbench; make lint: Verilator's lint.\n" + std::string(kMakeVivado) + "SRC := $(wildcard src/*" + ext + ")\n\n";
+    std::string m = "# make bit: the bitstream (Vivado); make test: the testbench; make lint: Verilator's lint.\n" + make_vivado() + "SRC := $(wildcard src/*" + ext + ")\n\n";
     m += "bit: build/top.bit\n\nbuild/top.bit: build.tcl " + xdc + " $(SRC)\n\tmkdir -p build\n\t$(VIVADO) -mode batch -nojournal -log build/vivado.log -source build.tcl\n\n";
     if (sim == "Icarus Verilog") m += "test:\n\tmkdir -p build\n\tiverilog -g2012 -s top_tb -o build/top_tb $(SRC) tb/top_tb.sv\n\tvvp -n build/top_tb\n\n";
     else if (sim == "Verilator") m += "test:\n\tmkdir -p build\n\tverilator --binary --trace -Wno-fatal --top-module top_tb --Mdir build/obj -o top_tb $(SRC) tb/top_tb.sv\n\tbuild/obj/top_tb\n\n";
@@ -1540,9 +1520,9 @@ tb.file=tb/@TOP@_tb.cpp
 clock=@CLOCK@
 )",
                                                 {{"PART", part}, {"TOP", top}, {"CLOCK", v["clock"].empty() ? std::string("10ns") : v["clock"]}})});
-    p.files.push_back({"Makefile", R"(# make (or make csim): C simulation; make synth: synthesis to RTL; make cosim: C/RTL co-simulation.
+    p.files.push_back({"Makefile", filled(R"(# make (or make csim): C simulation; make synth: synthesis to RTL; make cosim: C/RTL co-simulation.
 # (Vitis's tools where AMD installs them, when the PATH has none: a shell over ssh has no settings64.sh sourced.)
-VITIS_BIN := $(lastword $(sort $(wildcard /tools/Xilinx/*/Vitis/bin /tools/Xilinx/Vitis/*/bin /opt/Xilinx/*/Vitis/bin /opt/Xilinx/Vitis/*/bin $(HOME)/Xilinx/*/Vitis/bin)))
+VITIS_BIN := $(patsubst %/vitis-run,%,$(shell @VITIS@))
 ifeq ($(shell command -v vitis-run 2>/dev/null),)
 ifneq ($(VITIS_BIN),)
 export PATH := $(VITIS_BIN):$(PATH)
@@ -1563,9 +1543,9 @@ clean:
 	rm -rf hls *.log logs .Xil
 
 .PHONY: csim synth cosim clean
-)"});
+)", {{"VITIS", amd_newest_make({"Vitis", "Vitis_HLS"}, "bin/vitis-run")}})});
     // (Run once it is made, where it is made: Vitis's include folder for clangd.)
-    p.then = kHlsClangd;
+    p.then = hls_clangd();
     if (v.on("git")) p.files.push_back({".gitignore", "hls/\nlogs/\n*.log\n.Xil/\n"});
     if (v.on("readme"))
         p.files.push_back({"README.md", "# " + name + "\n\n`" + top + "` in `src/`, synthesized by Vitis HLS for " + part + ", tested by `tb/" + top +
@@ -2051,7 +2031,7 @@ void app_main(void) {
 ProjectPlan matlab_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
-    const std::string name = v["name"], pkg = lower(project_ident(name));
+    const std::string name = v["name"], pkg = str_lower(project_ident(name));
     const bool tests = v.on("tests"), check = v.on("check");
     p.files.push_back({"+" + pkg + "/add.m", filled(R"(function c = add(a, b)
 %ADD The sum of two numbers: @PKG@.add(2, 3) is 5.

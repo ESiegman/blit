@@ -10,6 +10,8 @@ says how the parts fit together.
 
 blit_base, below everything: JSON, regular expressions, shell words, strings, CSV, starting programs, the main thread's queue.
 
+- `amount.cpp, amount.hpp`: Amounts as blit writes them everywhere
+- `casemap.hpp`: Upper and lower case past ASCII
 - `common.hpp`: What every file of blit uses
 - `confine.cpp, confine.hpp`: A program started so that it cannot change the user's files, whatever it runs
 - `csv.cpp, csv.hpp`: CSV as RFC 4180 has it (the tools blit reads write it: rocprofv3, rocprof-compute, a trace's tables)
@@ -25,7 +27,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `strutil.cpp, strutil.hpp`: Small string and path helpers that many files need alike
 - `toml.cpp, toml.hpp`: TOML read (pixi.toml, a pyproject.toml's tables), given back as JSON, to be picked apart as json.hpp does
 - `tomllines.cpp, tomllines.hpp`: A TOML file read into plain values (1.0: tables, arrays of tables, dotted keys, the four kinds of string, inline tables, arrays over several lines), each wit...
-- `utf8.hpp`: UTF-8 decoded, and Unicode as the layout needs it
+- `utf8.hpp`: UTF-8 decoded and written, and Unicode as the layout needs it
 - `yaml.cpp, yaml.hpp`: The plain part of YAML, as files that people write by hand use it (a regression's list, a FuseSoC core, a Kaitai Struct description), made JSON text for json...
 
 ## src/agentcore
@@ -62,6 +64,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 
 - `actionrank.cpp, actionrank.hpp`: The likeliest action first
 - `addrsrc.cpp, addrsrc.hpp`: Address to source (the embedded design's F7, evaluation 6.22)
+- `amdtools.cpp, amdtools.hpp`: Where AMD's installer puts its FPGA tools (Vivado, Vitis, Vitis HLS), and the newest version there of one
 - `askhistory.cpp, askhistory.hpp`: The answers given to blit's questions (Status::ask's line to type), kept per question and per command, in blit's state.db (ask_history, blitstate.cpp)
 - `base64.hpp`: Base64: kitty's pictures come in it (term.cpp), and the debugger's memory (appdebug.cpp).
 - `blitstate.cpp, blitstate.hpp`: blit's own databases (statedb.hpp).
@@ -80,7 +83,6 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `buildvalidation.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `calc.cpp, calc.hpp`: Numbers as they are written in code, and a small calculator (appnumber.cpp, calcpage.cpp)
 - `carry.cpp, carry.hpp`: Files and folders carried between this machine and another (dropped on the tree, "Download…")
-- `casemap.hpp`: Upper and lower case past ASCII
 - `codetext.cpp, codetext.hpp`: Code read as text, with no grammar
 - `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
 - `commanduse.cpp, commanduse.hpp`: How often each command is run, and how
@@ -255,6 +257,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `asicflow.cpp, asicflow.hpp`: A chip's flow, from its sources to its layout, as the program that ran it left it on disk
 - `asiclibrelane.cpp`: LibreLane's runs, and OpenLane 2's, which it goes on from (asicflow.hpp).
 - `asicorfs.cpp`: OpenROAD-flow-scripts' runs (asicflow.hpp).
+- `asicsiliconcompiler.cpp`: SiliconCompiler's runs (asicflow.hpp), of a chip or of an FPGA
 - `asm.cpp, asm.hpp`: A file's assembly as its compiler makes it (-S -g), read for showing beside the source
 - `asmtab.hpp`: A file's assembly's tab, or a GPU kernel's ISA tab (appasm.cpp, appisa.cpp).
 - `atspi.cpp`: Screen readers (macOS: VoiceOver, at the end).
@@ -339,6 +342,10 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `celloutput.hpp`: How what a note's cell gave says so in the note's text, for what reads and draws it (markdown.hpp, docpdf.hpp, notelive.hpp; noteoutput.hpp writes it)
+- `cellpins.cpp, cellpins.hpp`: What a cell gave, pinned
+- `cellslider.cpp, cellslider.hpp`: A number in a cell's code that a slider sets
+- `cellsplit.cpp, cellsplit.hpp`: A C or C++ cell's code taken apart into what stands at its top, in order
+- `celltalk.cpp, celltalk.hpp`: How blit talks to a program that runs a note's cells and is no Python (kernel.hpp starts it and reads it)
 - `certrules.cpp, certrules.hpp`: The SEI CERT C and C++ coding standards
 - `changepick.cpp, changepick.hpp`: Changes to files looked over one by one
 - `chart.cpp, chart.hpp`: Charts, drawn as the Markdown preview's diagrams are (diagram.hpp: a drawing in points, painted by blit's own rasterizer, text in the editor's font)
@@ -423,6 +430,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `dired.cpp, dired.hpp`: A folder as text (appdired.cpp)
 - `diskuse.cpp, diskuse.hpp`: The disk use of a folder ("Show the disk use")
 - `doc.hpp`: A document: what a tab holds (its text and editor, syntax, folds, git's view of it, and the view of its own a tab may draw over the text area).
+- `dochtml.cpp, dochtml.hpp`: A Markdown document as one HTML file (dochtml.cpp)
+- `docink.hpp`: The preview's inks as a document made of a text has them (docpdf.cpp, dochtml.cpp)
 - `doclib.cpp, doclib.hpp`: The document library (milestone 12)
 - `docpdf.cpp, docpdf.hpp`: A Markdown document set on pages, as a PDF (docpdf.cpp)
 - `docsearch.cpp, docsearch.hpp`: "Search the documentation" as text in and rows out
@@ -442,6 +451,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `eqycheck.cpp, eqycheck.hpp`: Equivalence checks: two versions of a design proved to do the same by EQY (YosysHQ's eqy, an .eqy file: its [gold] design, the one known to be good, its [gat...
 - `espparts.cpp, espparts.hpp`: An ESP32's partition table and NVS (appesp.cpp)
 - `excost.cpp, excost.hpp`: What C++ exceptions add to each function of an object file
+- `exportprofile.cpp, exportprofile.hpp`: A document's export profiles
 - `farm.cpp, farm.hpp`: A board farm: boards on other machines that several people share, each reserved for a while, its power switched and its console reached through the farm's ow...
 - `farmjumpstarter.cpp`: Jumpstarter's boards ("exporters"), through jmp
 - `farmlabgrid.cpp`: Labgrid's boards ("places"), through labgrid-client
@@ -480,6 +490,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fpgatrenddraw.cpp, fpgatrenddraw.hpp`: An FPGA design's trend by commit (fpgahistory.hpp) as a picture
 - `frame.hpp`: What a frame shows, as the painters fill it in
 - `framepace.cpp, framepace.hpp`: When the window's frames begin, and how far what moves goes in each
+- `frontput.cpp, frontput.hpp`: A key of a document's front matter (--- to --- at its top) written
 - `fsimage.cpp, fsimage.hpp`: Filesystem images for a board's flash (appfsimage.cpp)
 - `fsm.cpp, fsm.hpp`: A state machine yosys found in a module (its fsm_detect and fsm_extract passes: an $fsm cell in the netlist, netlist.hpp), read back
 - `fwlibs.cpp, fwlibs.hpp`: Firmware libraries and components (appfwlibs.cpp's "Add a library to the project…")
@@ -665,7 +676,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `luaapi_test.cpp`: `ui` in the tests of `blit --lua-test` (appheadless.cpp)
 - `luaapi_waves.cpp`: blit.waves: a wave tab's signals said by a function of a script's ("Waves: translate with a script…"; appwavescript.cpp calls it).
 - `luabuffer.hpp`: blit.buffer's value as Lua holds it
+- `luacells.cpp`: blit --lua-cells PROGRAM
 - `luadebug.cpp, luadebug.hpp`: A debugger for the Lua scripts blit runs itself (init.lua, plugins, a project's .blit/init.lua), for the Debug tab
+- `luakernel.cpp, luakernel.hpp`: Lua's cells in a note
 - `luamarks.hpp`: What a mark is, read from a table of a script's
 - `luapack.cpp, luapack.hpp`: A Lua value as bytes, to be kept (blit.store), and back exactly as it was
 - `luavalues.hpp`: Lua's headers, and small helpers over its stack shared by the scripting's code (src/app/applua.cpp runs the scripts, src/editor/luaapi*.cpp is what they can...
@@ -718,6 +731,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `msgproto.cpp`: Protocol Buffers as a tree (msgtree.hpp)
 - `msgtree.cpp, msgtree.hpp`: Binary message formats read as a tree
 - `mutation.cpp, mutation.hpp`: Mutation testing: the code changed on purpose, one small change at a time, the tests run on each, and the changes no test noticed (the survivors) shown where...
+- `nativekernel.cpp, nativekernel.hpp`: C and C++ cells in a note, run as Python's are
 - `nbview.cpp, nbview.hpp`: A notebook drawn as Jupyter shows one, in the rows the Markdown preview draws (markdown.hpp)
 - `ncureport.cpp, ncureport.hpp`: An Nsight Compute report (.ncu-rep, or .ncu-repz: the same packed with zstd) read into the Compute tab's model (compute.hpp), with nothing of NVIDIA's needed
 - `ncusource.cpp, ncusource.hpp`: Where in the source an Nsight Compute report's kernel spent its time.
@@ -729,6 +743,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ninjalog.cpp, ninjalog.hpp`: Ninja's log of a build (.ninja_log) and its graph as its own tools print it (ninja -t query, -t deps), read
 - `ninjaprogress.cpp, ninjaprogress.hpp`: How far a build has got, read from its output
 - `notebook.cpp, notebook.hpp`: A Jupyter notebook (.ipynb) as a script to edit, and back
+- `notebooknote.cpp, notebooknote.hpp`: A Jupyter notebook (.ipynb) as a note to go on with, and a note as a notebook to give away.
 - `notecards.cpp, notecards.hpp`: Cards in notes, to learn by being asked
 - `notecells.cpp, notecells.hpp`: The code in a Markdown file's cells (its fenced blocks), as the code tools take it
 - `noteembed.cpp, noteembed.hpp`: A note as it is shown
@@ -739,10 +754,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notelists.cpp, notelists.hpp`: A note's lists by the keys
 - `notelive.cpp, notelive.hpp`: A note shown finished where it is edited
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
+- `noteoutline.cpp, noteoutline.hpp`: A note's headings with properties of their own
 - `noteoutput.cpp, noteoutput.hpp`: What a note's cells said, saved in the note
 - `noteplan.cpp, noteplan.hpp`: The notes' tasks on a grid of days and hours
 - `noteprops.cpp, noteprops.hpp`: A note's properties: what its front matter says of it, a key and a value a line ("status: reading", "rating: 4", "paper: [[Groups]]"), read by notemd.hpp.
-- `notequery.cpp, notequery.hpp`: A query in a note: a ```query block that lists the notes, or the tasks, that match, and lists them again as they change.
+- `notequery.cpp, notequery.hpp`: A query in a note: a ```query block that lists the notes, the tasks, or a note's headings, that match, and lists them again as they change.
 - `notequeryrun.cpp, notequeryrun.hpp`: A note's query asked of the notes' index (notequery.hpp, notesall.hpp), on a worker
 - `noterefile.cpp, noterefile.hpp`: A task or a section of a note moved to another note (or elsewhere in its own)
 - `noterepeat.cpp, noterepeat.hpp`: The day a task that repeats is due again
@@ -756,6 +772,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notesindex.cpp, notesindex.hpp`: The notes' indexes (notesdb.hpp), one for each folder open, kept as the files are, off the main thread
 - `notetasks.cpp, notetasks.hpp`: The notes' tasks as a list to work from
 - `notetemplate.cpp, notetemplate.hpp`: What a new note starts with, from a template
+- `noteview.cpp, noteview.hpp`: A query (notequery.hpp) as a table to work in
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
 - `nsysexport.cpp, nsysexport.hpp`: Nsight Systems' files opened (tracensys.cpp reads what is in them)
 - `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
@@ -876,6 +893,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rtt.cpp, rtt.hpp`: A board's RTT channels, semihosting output and defmt logs (the embedded design's E6)
 - `rulecheck.cpp, rulecheck.hpp`: Code checked against sets of rules
 - `rulewaive.cpp, rulewaive.hpp`: Findings of the rule checks (rulecheck.hpp) that a project accepts, each with its reason
+- `runbook.cpp, runbook.hpp`: A runbook: a Markdown checklist worked through a step at a time.
 - `saif.cpp, saif.hpp`: SAIF (Switching Activity Interchange Format, IEEE 1801's annex)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
 - `scopetrace.cpp, scopetrace.hpp`: An oscilloscope's traces read over SCPI, by its make's description (instrument.hpp), and written as a wave's dump
@@ -936,7 +954,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `spack.cpp, spack.hpp`: A project's Spack environment
 - `spec.cpp, spec.hpp`: Formal specifications checked
 - `specalloy.cpp`: Alloy 6 (spec.hpp): its commands, run by its own command line, and their instances, read from the XML it writes them in
+- `specpath.cpp`: How far a recorded run fits a specification (specrun.hpp)
 - `specquint.cpp`: Quint (spec.hpp): its simulator, its tests and Apalache through it.
+- `specrun.cpp, specrun.hpp`: A recorded run held against a formal specification (spec.hpp)
 - `spectla.cpp`: TLA+ (spec.hpp): TLC, which goes through every state, and Apalache, which looks at every run of a few steps with a solver.
 - `specview.cpp`: A specification's report as it is shown (spec.hpp)
 - `spell.cpp, spell.hpp`: Spelling, in English
@@ -1124,6 +1144,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…", "Send a CAN frame…" and "Replay a CAN log…" (appcan.cpp, appcanreplay.cpp)
 - `appcanreplay.cpp, appcanreplay.hpp`: "Replay a CAN log…" (appcanreplay.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
+- `appcellpins.cpp, appcellpins.hpp`: Pinned outputs (cellpins.hpp)
+- `appcellslider.cpp, appcellslider.hpp`: Sliders in cells (cellslider.hpp)
 - `appcheckpoint.cpp, appcheckpoint.hpp`: A simulation with checkpoints (appcheckpoint.cpp, simcheckpoint.hpp)
 - `appchip.cpp, appchip.hpp`: What a chip's interrupt controller, memory protection and DMA rings are set to, a tab each (appchip.cpp)
 - `appchrome.cpp`: The studio frame's sizes and colours, which the rest of the window lays itself out by (the toolbar's height, the strips' widths, the side panel's header, a p...
@@ -1200,7 +1222,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
 - `appexits.cpp, appexits.hpp`: The exits of the function at the cursor lit (appexits.cpp)
 - `appexpand.cpp, appexpand.hpp`: "Show the C++ written out plainly beside the file" (appexpand.cpp)
-- `appexport.cpp, appexport.hpp`: "Export to PDF…" (appexport.cpp, over docpdf.hpp)
+- `appexport.cpp, appexport.hpp`: "Export to PDF" (appexport.cpp, over docpdf.hpp)
 - `appfarm.cpp, appfarm.hpp`: The Board farm tab ("Show the board farm", appfarm.cpp)
 - `appfiletx.cpp`: Changes to many files at once, as transactions (FilesUndo, filetx.hpp)
 - `appfilter.cpp, appfilter.hpp`: "Quantize a filter from MATLAB…" and "Quantize a filter from SciPy…" (appfilter.cpp)
@@ -1320,6 +1342,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnotelinks.cpp, appnotelinks.hpp`: Links between notes in the app (appnotelinks.cpp, over notelinks.hpp and the index appnotes.hpp keeps)
 - `appnotelive.cpp, appnotelive.hpp`: A note shown finished as it is edited (notelive.hpp)
 - `appnotemove.cpp, appnotemove.hpp`: A task or a section of a note moved to another note, or put away in the archive, with every link to it (appnotemove.cpp, over noterefile.hpp and the index ap...
+- `appnotenotebook.cpp, appnotenotebook.hpp`: "Import a Jupyter notebook as a note…" and "Export the note as a Jupyter notebook…" (appnotenotebook.cpp, over notebooknote.hpp)
 - `appnoteplan.cpp, appnoteplan.hpp`: The notes' tasks on a grid of days and hours, in a tab of its own (appnoteplan.cpp, over noteplan.hpp)
 - `appnoteprops.cpp, appnoteprops.hpp`: A note's properties as fields (appnoteprops.cpp, over noteprops.hpp)
 - `appnotequeries.cpp, appnotequeries.hpp`: The queries in notes (appnotequeries.cpp, over notequery.hpp and notequeryrun.hpp)
@@ -1327,6 +1350,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnoterun.cpp, appnoterun.hpp`: Runnable cells in notes
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnoteshere.cpp, appnoteshere.hpp`: The side panel's Notes tab
+- `appnotetable.cpp, appnotetable.hpp`: The notes as a table, each in a tab of its own (appnotetable.cpp, over noteview.hpp)
+- `appnotetableview.cpp`: The notes' table painted (appnotetable.hpp), under its lines of text
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
 - `appnumber.cpp, appnumber.hpp`: Values in the text: a number, a Base64 text or a JWT decoded for the hover and changed in any of its forms, and a number's base cycled (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
@@ -1390,6 +1415,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apprtos.cpp, apprtos.hpp`: "Show the RTOS's tasks and queues" (apprtos.cpp)
 - `apprtt.cpp, apprtt.hpp`: A board's RTT channels, semihosting output and SWO trace as tabs (apprtt.cpp, rtt.hpp)
 - `apprulecheck.cpp, apprulecheck.hpp`: The code checked against sets of rules (apprulecheck.cpp)
+- `apprunbook.cpp, apprunbook.hpp`: Runbooks (apprunbook.cpp, over runbook.hpp)
 - `appruns.cpp, appruns.hpp`: The Recent Runs feed (appruns.cpp)
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
@@ -1418,6 +1444,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsource.cpp`: What App keeps of a source file's tools outside the language servers (theirs are LspFeature's, applsp.cpp)
 - `appspack.cpp, appspack.hpp`: The project's Spack environment (appspack.cpp)
 - `appspec.cpp, appspec.hpp`: "Check the specification" (appspec.cpp, over spec.hpp)
+- `appspecrun.cpp, appspecrun.hpp`: "Check a log, trace or waves against the specification" (appspecrun.cpp, over specrun.hpp)
 - `appspeed.cpp, appspeed.hpp`: What holds a file's code back, marked at its lines (appspeed.cpp)
 - `appspell.cpp, appspell.hpp`: Spelling (appspell.cpp, spell.hpp)
 - `appspice.cpp, appspice.hpp`: "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp)
@@ -1510,6 +1537,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `testaccess.hpp`: TestAccess: the tests
 - `viewaccess.hpp`: ViewAccess: views of data a feature opens
 - `wavefollow.cpp, wavefollow.hpp`: A run's waves kept at where its debugger has stopped (wavefollow.cpp)
+- `windowmake.cpp, windowmake.hpp`: A window of the desktop's, made.
 - `workspace.hpp`: Workspace: where blit is working.
 
 ## src/agent

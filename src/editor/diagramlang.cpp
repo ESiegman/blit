@@ -8,6 +8,7 @@
 
 #include "diagramsay.hpp"
 #include "queuemodel.hpp"
+#include "strutil.hpp"
 #include "sysblocks.hpp"
 
 namespace blit {
@@ -49,7 +50,7 @@ bool listed(std::string_view list, std::string_view word) {
 }  // namespace
 
 const DiagramLanguage* diagram_fence(std::string_view word) {
-    const std::string w = say_lower(word);
+    const std::string w = str_lower(word);
     for (const DiagramLanguage& l : kLanguages)
         if (!w.empty() && listed(l.fences, w)) return &l;
     return nullptr;
@@ -59,7 +60,7 @@ const DiagramLanguage* diagram_file_language(std::string_view path) {
     const std::string_view name = path.substr(path.find_last_of('/') + 1);  // (npos + 1: 0)
     const size_t dot = name.rfind('.');
     if (dot == std::string_view::npos || dot == 0) return nullptr;
-    const std::string end = say_lower(name.substr(dot));
+    const std::string end = str_lower(name.substr(dot));
     for (const DiagramLanguage& l : kLanguages)
         if (listed(l.files, end)) return &l;
     return nullptr;
@@ -93,17 +94,7 @@ std::string diagram_mistake(const std::string& mermaid, const std::vector<u32>& 
 
 // ---------------------------------------------------------------- what readers share
 
-std::string_view say_trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
-
-std::string say_lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
+std::string_view say_trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 std::vector<SayLine> say_lines(std::string_view src) {
     std::vector<SayLine> out;
@@ -131,7 +122,7 @@ std::string_view say_word(std::string_view s, std::string* word) {
     s = say_trim(s);
     size_t i = 0;
     while (i < s.size() && (std::isalnum(static_cast<unsigned char>(s[i])) || s[i] == '_' || static_cast<unsigned char>(s[i]) >= 0x80)) ++i;
-    *word = say_lower(s.substr(0, i));
+    *word = str_lower(s.substr(0, i));
     return say_trim(s.substr(i));
 }
 

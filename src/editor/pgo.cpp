@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
@@ -15,12 +17,6 @@ double median(std::vector<double> v) {
     if (v.empty()) return 0;
     std::ranges::sort(v);
     return v.size() % 2 ? v[v.size() / 2] : (v[v.size() / 2 - 1] + v[v.size() / 2]) / 2;
-}
-
-std::string ms(double ns) {
-    char b[32];
-    std::snprintf(b, sizeof b, ns >= 1e9 ? "%.2f s" : "%.1f ms", ns >= 1e9 ? ns / 1e9 : ns / 1e6);
-    return b;
 }
 
 }  // namespace
@@ -66,11 +62,13 @@ std::string pgo_script(const PgoPlan& p) {
     s += "go() { (cd " + sh_quote(p.cwd.empty() ? p.source : p.cwd) + " && \"$@\" " + p.args + " >/dev/null); }\n";
     s += "timed() { for i in $(seq " + std::to_string(std::max(1, p.runs)) + "); do a=$(now); go \"$O/$1/\"" + sh_quote(p.program) + "; b=$(now); echo \"$1 $((b-a))\" >> \"$O/times.txt\"; done; }\n";
     s += "echo '== baseline (Release)'\ncfg base '' \"$LD\"\n";
-    s += "echo '== instrumented (-fprofile-generate)'\ncfg pgo \"-fprofile-generate=$O/prof\" \"$LD\"\n";
+    s += "echo '== instrumented (-fprofile-generate)'\ncfg pgo \"\\\"-fprofile-generate=$O/prof\\\"\" \"$LD\"\n";  // (quoted in the flags too: a path with a space)
     s += "echo '== training run'\ngo \"$O/pgo/\"" + sh_quote(p.program) + "\n";
     // (GCC's .gcda are found where the instrumented objects were: the same build folder, built again.)
-    s += "if [ $K = clang ]; then\n  llvm-profdata merge -o \"$O/merged.profdata\" \"$O\"/prof/*.profraw\n  USE=\"-fprofile-use=$O/merged.profdata -Wno-profile-instr-unprofiled\"\n"
-         "else\n  USE=\"-fprofile-use=$O/prof -fprofile-partial-training -Wno-missing-profile\"\nfi\n";
+    // (The compiler's own llvm-profdata, whose version reads its profiles; else the PATH's, else Xcode's.)
+    s += "if [ $K = clang ]; then\n  PROFDATA=$(command -v \"$(\"$CXX\" -print-prog-name=llvm-profdata 2>/dev/null)\" || command -v llvm-profdata || xcrun -f llvm-profdata 2>/dev/null || echo llvm-profdata)\n"
+         "  \"$PROFDATA\" merge -o \"$O/merged.profdata\" \"$O\"/prof/*.profraw\n  USE=\"\\\"-fprofile-use=$O/merged.profdata\\\" -Wno-profile-instr-unprofiled\"\n"
+         "else\n  USE=\"\\\"-fprofile-use=$O/prof\\\" -fprofile-partial-training -Wno-missing-profile\"\nfi\n";
     s += "echo '== optimized with the profile (-fprofile-use)'\ncfg pgo \"$USE\" \"$LD\"\n";
     s += "if [ \"$BOLT\" = 1 ]; then\n  echo '== BOLT: instrumented, run, laid out'\n  mkdir -p \"$O/bolt\"\n"
          "  llvm-bolt \"$O/pgo/\"" + sh_quote(p.program) + " -instrument -o \"$O/bolt.inst\" --instrumentation-file=\"$O/bolt.fdata\" >/dev/null\n"
@@ -114,7 +112,7 @@ std::string pgo_markdown(const std::map<std::string, std::vector<double>>& times
         char vs[48];
         if (std::string_view(key) == "base") std::snprintf(vs, sizeof vs, "\xE2\x80\x94");
         else std::snprintf(vs, sizeof vs, "%+.1f%% (%.2fx)", (b - m) / b * 100, m > 0 ? b / m : 0);
-        md += "| " + std::string(label) + " | " + ms(m) + " | " + vs + " |\n";
+        md += "| " + std::string(label) + " | " + time_text(m) + " | " + vs + " |\n";
     }
     md += "\nA plus is faster. The builds are in " + p.out + " (base, pgo" + (times.contains("bolt") ? ", bolt" : "") +
           "); a short or noisy workload says little, and the profile is only as good as the training run is like real use.\n";

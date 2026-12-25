@@ -189,7 +189,7 @@ def cell(text, lang, nth):
     rest = plain(text[at:])
     out = []
     while True:
-        m = re.match(r"\n?(```output.*?^```\n|!\[.*?\)\n|!\[\[.*?\]\]\n)", rest, re.M | re.S)
+        m = re.match(r"\n?(```output.*?^```\n|!\[[^\[\n][^\n]*?\)\n|!\[\[[^\n]*?\]\]\n)", rest, re.M | re.S)
         if not m:
             return "".join(out)
         out.append(m.group(1))
@@ -201,7 +201,7 @@ DUMP = "noterunwait;frame;noterundump:cells;noterundump:kernels;save"
 
 def kernels(out):
     i = max(k for k, l in enumerate(out) if l == "noterun kernels:")
-    return [re.sub(r" \d+ ", " PID ", l) for l in out[i + 1:] if re.match(r"^[a-z+]+ (\d+|none) ", l)]
+    return [re.sub(r" \d+ ", " PID ", l) for l in out[i + 1:] if re.match(r"^[a-z+]+ (\d+|none|session) ", l)]
 
 
 def test_opening_runs_nothing(t):
@@ -360,6 +360,87 @@ def test_may_not_run(t):
     out = t.once("frame;mdwait;command:Run all the cells;settle:300;noterundump:kernels", "--notes", os.path.dirname(other), other, env={"SHELL": "/bin/bash"})
     t.check("nothing runs", ([l for l in out if re.match(r"^\w+ \d+ (idle|busy)", l)], os.path.exists(t.path("ran"))), ([], False))
     t.check("and it is said why", any("may not run" in l or "may run" in l for l in out), True)
+
+
+def test_c_and_cpp(t):
+    # Cells compiled by the compilers there are: each language's keep what
+    # theirs defined; a crash takes back that cell alone; an error names the
+    # cell and its line; an endless loop is stopped.
+    text = ("```%s\n#include <stdio.h>\nint n = 41;\nint next(void) { return n + 1; }\n```\n\n```%s\nn = next();\nprintf(\"now %d\\n\", n);\nn * 2\n```\n\n"
+            "```%s\nn = 7;\n*(volatile int*)0 = 1;\n```\n\n```%s\nn\n```\n\n```%s\nint ok = 1;\nint bad = nothing;\n```\n\n```%s\n#include <stdio.h>\nputs(\"on\");\nfflush(stdout);\nfor (;;) {}\n```\n")
+    for lang, names in (("cpp", ("g++", "g++-16", "clang++", "clang++-22")), ("c", ("gcc", "gcc-16", "clang", "clang-22"))):
+        for cc in names:
+            if not shutil.which(cc) or "-" in cc and shutil.which(cc[:cc.index("-")]):
+                continue
+            p = setup(t, text.replace("%s", lang))
+            env = {"CXX" if lang == "cpp" else "CC": cc}
+            out = run(t, at(2) + ";" + "key:shift+Return;noterunwait;" * 5 + DUMP + ";noterundump:marks", p, env=env, timeout=60)
+            text_now = read(p)
+            t.check(cc + ": from the cell above, and its last expression", cell(text_now, lang, 1), "```output run:X\nnow 42\n84\n```\n")
+            t.check(cc + ": a crash", "Segmentation fault" in cell(text_now, lang, 2) or "Bus error" in cell(text_now, lang, 2), True)
+            t.check(cc + ": and what it had changed is as it was", cell(text_now, lang, 3), "```output run:X\n42\n```\n")
+            t.check(cc + ": an error, by its cell and line", re.search(r"Cell In\[\d+\], line 2", cell(text_now, lang, 4)) is not None, True)
+            t.check(cc + ": its kernel", [k.split()[0] for k in kernels(out) if " PID idle" in k], [lang])
+            last = max(k + 1 for k, l in enumerate(text_now.split("\n")) if l.startswith("puts("))
+            out = run(t, "%s;command:Run the cell and stay;noterunwait:started;command:Interrupt the kernel;" % at(last) + DUMP.replace(";save", "") + ";noterundump:marks", p, env=env, timeout=60)
+            t.check(cc + ": a loop, stopped", out[-1].split(": ")[-1], "interrupted")
+
+
+def test_no_compiler(t):
+    # None: said, and the cells of the languages there are go on.
+    p = setup(t, "```cpp\nint x = 1;\n```\n```output run:00000000\n1\n```\n\n```sh\necho on\n```\n")
+    out = run(t, at(2) + ";command:Run the cell and stay;noterunwait;" + at(10) + ";command:Run the cell and stay;" + DUMP + ";noterundump:marks", p, env={"CXX": "no-such-compiler"})
+    whole = read(p)
+    t.check("named beside the cell, what it gave before kept", ([l for l in out if l.startswith("1: ")], "```output run:00000000\n1\n```\n" in whole), (["1: no-such-compiler is not installed on this machine"], True))
+    t.check("the shell's", cell(whole, "sh", 0), "```output run:X\non\n```\n")
+
+
+def test_lua(t):
+    # blit's own Lua, or the one $LUA names: a local is there in the next
+    # cell, blit's own functions are not.
+    text = "```lua\nlocal t = {1, 2, x = 'y'}\nfunction twice(n) return n * 2 end\n```\n\n```lua\nprint(blit)\ntwice(#t)\n```\n\n```lua\nlocal a = 1\nerror('no')\n```\n"
+    for lua in [""] + [l for l in ("lua5.4", "luajit") if shutil.which(l)]:
+        p = setup(t, text)
+        run(t, "command:Run all the cells;" + DUMP, p, env={"LUA": lua})
+        t.check("%s: from the cell above" % (lua or "blit's"), cell(read(p), "lua", 1), "```output run:X\nnil\n4\n```\n")
+        t.check("%s: an error, by its cell and line" % (lua or "blit's"), re.search(r"Cell In\[\d+\], line 2: no", cell(read(p), "lua", 2)) is not None, True)
+    out = run(t, at(7) + ";text:print('on') while true do end --;command:Run the cell and stay;noterunwait:started;command:Interrupt the kernel;" + DUMP.replace(";save", "") + ";noterundump:marks", p)
+    t.check("a loop, stopped", "7: interrupted" in out or "6: interrupted" in out, True)
+
+
+def test_matlab(t):
+    # The MATLAB (or Octave) blit keeps running: one workspace for the note,
+    # a cell's functions there for the next, an error, a figure.
+    here = os.path.dirname(os.path.abspath(__file__))
+    tests = os.path.dirname(here)
+    for which in ("octave", "matlab"):
+        folder = t.path(which + "-bin")
+        os.makedirs(folder, exist_ok=True)
+        for tool in ("sh", "bash", "env", "python3", "cat", "sed", "grep", "cp", "mv", "date", "sleep", "touch", "rm", "ls", "uname", "stty", "head"):
+            if shutil.which(tool) and not os.path.lexists(os.path.join(folder, tool)):
+                os.symlink(shutil.which(tool), os.path.join(folder, tool))
+        if which == "octave":
+            os.symlink(os.path.join(tests, "fake-octave.py"), os.path.join(folder, which))
+        else:
+            program = t.path("MATLAB/R2099a/bin/matlab")
+            os.makedirs(os.path.dirname(program))
+            shutil.copy(os.path.join(tests, "fake-matlab.sh"), program)
+            os.chmod(program, 0o755)
+            os.symlink(program, os.path.join(folder, which))
+        p = setup(t, "```matlab\na = 6;\nfunction r = times7(n)\n  r = n * 7;\nend\n```\n\n```%s\ndisp(times7(a))\nplot([1 2 3])\n```\n\n```matlab\nnothing_there(1)\n```\n" % which)
+        env = {"HOME": t.path("home"), "PATH": folder, "BLIT_PROGRAM_DIRS": "", "BLIT_MATLAB_SESSION": None, "FAKE_MATLAB_PY": os.path.join(tests, "fake-matlab-session.py"),
+               "FAKE_OCTAVE_LOG": t.path("o.log"), "FAKE_MATLAB_LOG": t.path("m.log")}
+        os.makedirs(t.path("home"), exist_ok=True)
+        out = run(t, "command:Run all the cells;" + DUMP, p, env=env, timeout=60)
+        text = read(p)
+        t.check(which + ": from the cell above, and its figure", re.sub(r"cell-[0-9a-f-]+", "F", cell(text, which, 0 if which == "octave" else 1)), "```output run:X\n42\n```\n![[F.png]]\n")
+        t.check(which + ": an error", "nothing_there" in cell(text, "matlab", 1 if which == "octave" else 2), True)
+        t.check(which + ": its kernel is the session", kernels(out) or out[-6:], ["matlab session idle " + ("Octave" if which == "octave" else "MATLAB")])
+    p = setup(t, "```matlab\na = 6;\n```\n\n```sh\necho on\n```\n")
+    os.remove(t.path("octave-bin", "octave"))
+    env["PATH"] = t.path("octave-bin")
+    out = run(t, at(2) + ";command:Run the cell and stay;noterunwait;" + at(6) + ";command:Run the cell and stay;" + DUMP + ";noterundump:marks", p, env=env, timeout=60)
+    t.check("neither: said, and the others go on", ([l for l in out if l.startswith("1: ")], cell(read(p), "sh", 0)), (["1: No MATLAB on this machine, and no Octave"], "```output run:X\non\n```\n"))
 
 
 def test_a_real_jupyter_kernel(t):

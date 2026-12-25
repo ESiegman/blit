@@ -816,7 +816,7 @@ def test_a_big_save_there(t):
         got = run(there, "remotewait;text:Y;save;remotewait;frame;statusdump", r + "/big/big.txt", env={"BLIT_AGENT_LEVEL": "2"})
         with open(big, "rb") as f:
             head = f.read(3).decode()
-        check(t, 'and to an agent from before parts: whole', "%s | %s %d" % (got, head, os.path.getsize(big)), 'blit: big.txt is large (16 MB): no language server and no soft wrap. "Use the language server and soft wrap in this large file" turns them on. ;; box ~/work/big/big.txt | Ln 1, Col 2 Spaces: 4 LF Plain text | YX0 16777218')
+        check(t, 'and to an agent from before parts: whole', "%s | %s %d" % (got, head, os.path.getsize(big)), 'blit: big.txt is large (16.0 MB): no language server and no soft wrap. "Use the language server and soft wrap in this large file" turns them on. ;; box ~/work/big/big.txt | Ln 1, Col 2 Spaces: 4 LF Plain text | YX0 16777218')
     finally:
         there.end()
 
@@ -1208,6 +1208,33 @@ def test_a_chip_flow_there(t):
         there.end()
 
 
+def test_a_siliconcompiler_flow_there(t):
+    # The other program's, whose runs' files are found by other names: a
+    # chip's job and an FPGA's, their packed layout, paths and cause, there.
+    there = There(t)
+    root, vim = there.home + "/sc", t.write("vim.lua", VIM)
+    for name, job, ago in (("chip", "asic", 600), ("fpga-slow", "fpga", 60)):
+        for part in ("\n" + read(os.path.join(t.here, "asicflow", "siliconcompiler-%s.txt" % name))).split("\n==> ")[1:]:
+            path, _, text = part.partition("\n")
+            at = t.write("%s/build/mac/%s/%s" % (root, job, path), text + "\n")
+            if path.endswith(".gz"):
+                with gzip.open(at, "wt", encoding="utf-8") as f:
+                    f.write(text + "\n")
+            os.utime(at, (time.time() - ago,) * 2)
+    t.write(root + "/mac.v", read(os.path.join(t.here, "asicflow", "siliconcompiler-mac.v")))
+    t.write(root + "/make.py", "from siliconcompiler import ASIC\n\n\ndef build():\n    ASIC(1).run()\n")
+    try:
+        show = "remotewait;workdir:ssh://box%s;command:%%s;asicflowwait;frame;" % root
+        got = run(there, show % "Show the ASIC flow" + "asicflowdump", "ssh://box%s/mac.v" % root, init=vim)
+        check(t, "the newest job there", " | ".join(got.split(" | ")[1:3]), "SiliconCompiler \u00b7 mac on ice40up5k-sg48 \u00b7 run fpga (1 of 2) | failed at 3 apr: Max frequency for clock 'clk$SB_IO_IN_$glb_clk': 56.31 MHz (FAIL at 200.00 MHz)")
+        got = run(there, show % "Go to why the ASIC flow failed" + "remotewait;frame;timingdump", "ssh://box%s/mac.v" % root, init=vim)
+        t.check("its cause: the paths of its log there", ("Timing: mac, 3 apr" in got, "Setup \u00b7 3 paths, 2 failing" in got), (True, True))
+        got = run(there, show % "Show the ASIC flow" + "key:[;asicflowwait;frame;vim:G;key:f;floorplanwait;frame;floorplandump", "ssh://box%s/mac.v" % root, init=vim)
+        t.check("the job before it: its packed layout", "Floorplan: mac.def.gz | SiliconCompiler skywater130, 96 \u00d7 96" in got, True)
+    finally:
+        there.end()
+
+
 def test_a_task_that_ends_there(t):
     # Nothing watches the disk there, so what it wrote is looked for then (a
     # moment later, once for all that end meanwhile): the tree lists the file
@@ -1365,6 +1392,18 @@ def test_a_tcp_port_there(t):
         got = run(there, "remotewait;forward:%s:localhost:%s;command:Stop reaching a port on another machine…;finddump;key:Return;forwarddump;lua:os.execute('python3 %s client %s hello > %s 2>&1')" % (here_port, there_port, tcp, here_port, d + "/tcp3"), r)
         last = (read(d + "/tcp3").splitlines() or [""])[-1].split(":")[0]
         check(t, 'stopped: no longer reached', "%s | %s" % (ports(got), last), 'blit: localhost:HERE here reaches localhost:THERE on box ;; pick [] 1 : >localhost:HERE  localhost:THERE on box ;; blit: localhost:HERE no longer reaches localhost:THERE on box ;; no ports reached | ConnectionRefusedError')
+        # (A server here on ::1 alone, as many a web tool's: "localhost" is it too.)
+        try:
+            v6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+            v6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+            v6.bind(("::1", int(here_port)))
+            v6.listen(1)
+        except OSError:
+            pass  # (no ::1 here)
+        else:
+            got = run(there, "remotewait;forward:%s:localhost:%s;forwarddump" % (here_port, there_port), r)
+            check(t, 'a port that a program here has on ::1 alone: in use', ports(got), 'blit: Cannot reach localhost:THERE on box: port HERE is in use here ;; no ports reached')
+            v6.close()
         check(t, 'not a port: said', run(there, "remotewait;forward:a:b;forward:70000", r), 'blit: Not a port: a:b (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here) ;; blit: Not a port: 70000 (a port, HOST:PORT, or LOCAL:HOST:PORT; -R for one there reaching one here)')
         check(t, 'a project here: nothing to reach', run(there, "command:Reach a port on the project's machine…", d + "/m.txt"), 'blit: The project is on this machine: its ports are reached here as they are')
         got = " ;; ".join(ports(l) for l in lines_of(there, "remotewait;forward:%s:localhost:%s;lua:os.execute('python3 %s client %s hello > /dev/null 2>&1');forwarddump" % (here_port, there_port, tcp, here_port), r, env={"BLIT_AGENT_LEVEL": "5"}))
@@ -1740,7 +1779,7 @@ def test_room_on_the_disk_there(t):
                        "tmpfs 10000000 1000 9999000 1% /tmp\n")
     try:
         got = run(there, "remotewait;messagewait:left on", r + "/notes.txt", env={"BLIT_FAKE_DF": df})
-        t.check("the full one said, the other not", [l for l in got.split(" ;; ") if "left on" in l], ["blit: box: 781 MB left on /home (99% full)"])
+        t.check("the full one said, the other not", [l for l in got.split(" ;; ") if "left on" in l], ["blit: box: 781.2 MB left on /home (99% full)"])
     finally:
         there.end()
 
@@ -1757,6 +1796,14 @@ def test_the_ports_tab(t):
         got = run(there, "remotewait;command:Show the ports;frame;docdump:9", r, env={"PATH": t.path("quiet") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))})
         t.check("the tab: what is reached from here (nothing yet), what listens there", [l.strip(">| ") for l in got.split(" ;; ")[-8:-1]],
                 ["Ports", "Reached here", "none (a: reach a port)", "", "Listening on box", "none found yet", ""])
+        # One of three stopped from the picker: the tab's rows are the two left,
+        # and Delete on a row stops that one.
+        three = "remotewait;forward:localhost:7101;forward:localhost:7102;forward:localhost:7103;command:Show the ports;frame;"
+        got = run(there, three + "command:Stop reaching a port on another machine…;key:Return;frame;docdump:9;key:Down;key:Delete;forwarddump", r,
+                  env={"PATH": t.path("quiet") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))})
+        rows = re.findall(r"localhost:\d+  → localhost:(\d+) on box", got)
+        t.check("one stopped from the picker: its row gone from the tab", rows, ["7102", "7103"])
+        t.check("and Delete stops the port of its own row", re.findall(r"localhost:\d+ localhost:(\d+) on box", got.split(" ;; ")[-1]), ["7103"])
     finally:
         there.end()
 

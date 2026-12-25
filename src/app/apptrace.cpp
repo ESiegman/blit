@@ -484,7 +484,7 @@ void ProfileFeature::trace_calls_draw(u64 tab, int by, std::vector<std::string> 
     const TraceView& v = d->trace->v;
     CallsAsk ask;
     ask.by = static_cast<CallsBy>(by), ask.modules = std::move(modules), ask.t0 = t0, ask.t1 = t1, ask.tab = tab, ask.unit = v.about.unit;
-    const std::string name = leaf(v.path), when = t0 == 0 && t1 >= v.ix->length() ? std::string() : trace_time(static_cast<double>(t0), ask.unit) + " \xE2\x80\x93 " + trace_time(static_cast<double>(t1), ask.unit) + " of the trace. ";
+    const std::string name = leaf(v.path), when = t0 == 0 && t1 >= v.ix->length() ? std::string() : trace_moment(static_cast<double>(t0), ask.unit) + " \xE2\x80\x93 " + trace_moment(static_cast<double>(t1), ask.unit) + " of the trace. ";
     // (A place as the trace has it: in full, or from the project's folder.)
     std::string host, there, root = workspace_.build_root();
     if (split_remote(v.path, &host, &there)) root.clear();
@@ -521,6 +521,22 @@ bool ProfileFeature::trace_span_go(u64 tab, u32 span) {
     ++d->trace->gen;
     status_.redraw();
     return true;
+}
+
+bool ProfileFeature::trace_time_go(u64 tab, u64 ns) {
+    Doc* const d = docs_.find_doc(tab);
+    if (!d || !d->trace || !d->trace->v.ix) return false;
+    input_.jump_record();
+    layout_.tab_focus(tab);
+    d->trace->v.go_time(static_cast<double>(ns));
+    ++d->trace->gen;
+    status_.redraw();
+    return true;
+}
+
+std::string ProfileFeature::trace_file(u64 tab) {
+    const Doc* const d = docs_.find_doc(tab);
+    return d && d->trace ? d->trace->v.path : std::string();
 }
 
 bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {

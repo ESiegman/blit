@@ -5,6 +5,7 @@
 
 #include "shell.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -12,12 +13,6 @@ namespace {
 
 // A word for sh: as it is when it is plain (+ = , @ % too), else quoted (shell.hpp).
 std::string sim_word(std::string_view w) { return sh_word(w, "+=,@%"); }
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 void add_once(std::vector<std::string>& v, const std::string& s) {
     if (std::find(v.begin(), v.end(), s) == v.end()) v.push_back(s);
@@ -64,7 +59,7 @@ std::vector<std::string> run_plusargs(const SimConfig& c, const SimRun& run) {
 }  // namespace
 
 std::string sim_tool_canon(std::string_view name) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     if (n == "verilator") return "verilator";
     if (n == "icarus" || n == "iverilog" || n == "vvp") return "icarus";
     if (n == "questa" || n == "questasim" || n == "modelsim" || n == "vsim" || n == "vlog") return "questa";

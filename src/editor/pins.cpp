@@ -6,20 +6,16 @@
 #include <cstdlib>
 #include <set>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
-
 std::string ext_of(std::string_view path) {
     const size_t dot = path.rfind('.'), slash = path.rfind('/');
     if (dot == std::string_view::npos || (slash != std::string_view::npos && dot < slash)) return {};
-    return lower(path.substr(dot + 1));
+    return str_lower(path.substr(dot + 1));
 }
 
 // The port names [get_ports ...] (or a bare name) gives; none for -of, -filter, all_inputs and the like.
@@ -39,7 +35,7 @@ std::vector<std::string> port_names(std::string_view obj) {
 }
 
 std::string prop_of(std::string_view key) {
-    const std::string k = lower(key);
+    const std::string k = str_lower(key);
     if (k == "package_pin" || k == "loc") return "pin";
     if (k == "iostandard" || k == "io_type" || k == "io_standard") return "iostd";
     if (k == "drive" || k == "current_strength_new") return "drive";
@@ -94,6 +90,40 @@ void tcl_settings(std::string_view path, std::string_view text, std::vector<PinS
 }
 
 }  // namespace
+
+std::vector<PinClock> pins_clocks(std::string_view text) {
+    std::vector<PinClock> out;
+    for (const TclCmd& c : tcl_commands(text)) {
+        const std::vector<std::string>& w = c.words;
+        if (w.empty() || w[0] != "create_clock") continue;
+        PinClock k;
+        std::string on;
+        for (size_t i = 1; i < w.size(); ++i) {
+            if (w[i] == "-period" && i + 1 < w.size()) {
+                const char* const s = w[++i].c_str();
+                char* end = nullptr;
+                const double v = std::strtod(s, &end);
+                if (end != s && !*end && v > 0 && std::isfinite(v)) k.period = v;
+            } else if (w[i] == "-name" && i + 1 < w.size()) {
+                k.name = w[++i];
+            } else if ((w[i] == "-waveform" || w[i] == "-comment") && i + 1 < w.size()) {
+                ++i;
+            } else if (!w[i].starts_with('-')) {
+                on = w[i];
+            }
+        }
+        if (k.name.empty() && !on.empty()) {
+            std::string_view in = on;
+            if (in.starts_with('[') && in.ends_with(']')) in = in.substr(1, in.size() - 2);
+            const std::vector<std::string> named = tcl_words(in);
+            for (size_t i = on.starts_with('[') ? 1 : 0; i < named.size() && k.name.empty(); ++i)
+                if (!named[i].starts_with('-'))
+                    if (const std::vector<std::string> list = tcl_words(named[i]); !list.empty()) k.name = tcl_unescaped(list[0]);
+        }
+        if (!k.name.empty()) out.push_back(std::move(k));
+    }
+    return out;
+}
 
 std::vector<TclCmd> pins_statements(std::string_view text, bool semicolons) {
     std::vector<TclCmd> out;
@@ -169,12 +199,12 @@ std::vector<PinSetting> pins_read(std::string_view path, std::string_view text) 
     } else if (e == "lpf" || e == "cst") {
         for (const TclCmd& c : pins_statements(text, true)) {
             const std::vector<std::string>& w = c.words;
-            const std::string head = lower(w[0]);
-            if (head == "locate" && w.size() >= 5 && lower(w[1]) == "comp" && lower(w[3]) == "site") {  // LOCATE COMP "x" SITE "A1"
+            const std::string head = str_lower(w[0]);
+            if (head == "locate" && w.size() >= 5 && str_lower(w[1]) == "comp" && str_lower(w[3]) == "site") {  // LOCATE COMP "x" SITE "A1"
                 out.push_back({w[2], "pin", w[4], file, c.line});
             } else if (head == "io_loc" && w.size() >= 3) {  // IO_LOC "x" 10
                 out.push_back({w[1], "pin", w[2].substr(0, w[2].find(',')), file, c.line});
-            } else if ((head == "iobuf" && w.size() >= 3 && lower(w[1]) == "port") || (head == "io_port" && w.size() >= 2)) {  // IOBUF PORT "x" K=V ...; IO_PORT "x" K=V ...
+            } else if ((head == "iobuf" && w.size() >= 3 && str_lower(w[1]) == "port") || (head == "io_port" && w.size() >= 2)) {  // IOBUF PORT "x" K=V ...; IO_PORT "x" K=V ...
                 const size_t name = head == "iobuf" ? 2 : 1;
                 for (size_t k = name + 1; k < w.size(); ++k)
                     if (const size_t eq = w[k].find('='); eq != std::string::npos)
@@ -297,7 +327,7 @@ bool pins_ball(std::string_view pin, u32* row, u32* col) {
 }
 
 double pins_voltage(std::string_view iostd) {
-    const std::string s = lower(iostd);
+    const std::string s = str_lower(iostd);
     if (s.find("lvttl") != std::string::npos || s.find("3.3") != std::string::npos) return 3.3;
     if (s.find("2.5") != std::string::npos) return 2.5;
     if (s.find("1.8") != std::string::npos) return 1.8;
@@ -424,8 +454,8 @@ PinEdit pins_assign(std::string_view path, std::string_view file_text, const std
     }
     std::string text(l);
     auto replace_after = [&](std::string_view key, bool skip_open) {
-        const std::string low = lower(text);
-        size_t k = low.find(lower(key));
+        const std::string low = str_lower(text);
+        size_t k = low.find(str_lower(key));
         if (k == std::string::npos) return false;
         k += key.size();
         while (k < text.size() && (text[k] == ' ' || text[k] == '\t' || (skip_open && (text[k] == '{' || text[k] == '"')))) ++k;

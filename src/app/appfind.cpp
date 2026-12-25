@@ -23,6 +23,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "appeditorconfig.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appvim.hpp"
@@ -41,6 +42,7 @@
 #include "safewrite.hpp"
 #include "secret.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "treehost.hpp"
 #include "encoding.hpp"
 #include "finder.hpp"
@@ -991,6 +993,9 @@ void App::find_copy_for(const std::string& from, bool here) {
 
 bool App::find_is_open() const { return find_open_; }
 
+// The box is open for a name to save a file under.
+bool App::naming_file() const { return find_open_ && find_->mode == kFindSave; }
+
 // Opens the box (or, open already, turns it to another purpose).
 // (Typed answers to ssh are not left in memory.)
 static void wipe(std::string& s) {
@@ -1813,6 +1818,9 @@ void App::find_preview_item(const std::string& prompt, std::vector<std::string> 
     f.touch();
 }
 
+// The list just opened: `dropped` once it goes with nothing chosen.
+void App::find_on_drop(std::function<void()> dropped) { find_->cancelled = std::move(dropped); }
+
 // The choice has moved in a list whose rows are tried out: this one is.
 void App::Find::tried(App& a) {
     Find& f = *a.find_;
@@ -1985,14 +1993,10 @@ void App::find_query() {
     if (f.mode == kFindCommand) {  // the commands whose name or keys have every word typed, the best first
         f.entries.clear();
         // Keys (pressed after Tab, or typed with a +): the commands with exactly those keys.
-        auto lower = [](std::string t) {
-            for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            return t;
-        };
         if (f.chord_query || f.typed.find('+') != std::string::npos) {
-            const std::string want = lower(f.typed);
+            const std::string want = str_lower(f.typed);
             for (u32 i = 0; i < f.items.size(); ++i) {
-                const std::string keys = lower(f.item_keys[i]);
+                const std::string keys = str_lower(f.item_keys[i]);
                 for (size_t at = 0; at <= keys.size();) {
                     const size_t gap = keys.find("  ", at);
                     if (keys.substr(at, gap == std::string::npos ? std::string::npos : gap - at) == want) {
@@ -2287,6 +2291,7 @@ void App::save_named(const std::string& path, u64 doc, bool fresh) {
     const std::string given = std::exchange(pane_->doc->given, {}), title = pane_->doc->title;
     if (!given.empty()) pane_->doc->title.clear();
     pane_->doc->ed.path = path;
+    if (path != was) editorconfig().renamed(*pane_->doc);
     pane_->doc->renamed_from = was;  // (to another machine: the saver puts it back if the write fails)
     const bool moved = std::exchange(pane_->doc->disk_moved, pane_->doc->disk_moved && path == was);  // (another file: what became of the old one is not asked about)
     pane_->doc->save_fresh = fresh;  // (on another machine: looked for there, before it is written)
@@ -2297,6 +2302,7 @@ void App::save_named(const std::string& path, u64 doc, bool fresh) {
     d->renamed_from.reset();
     if (!saved && d->ed.path == path) {  // (not written: the tab keeps the name it had, and its file)
         d->ed.path = was;
+        if (path != was) editorconfig().renamed(*d);
         if (!given.empty()) d->given = given, d->title = title;
         d->disk_moved = moved;
         lsp_pending_ = true;

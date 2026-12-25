@@ -18,12 +18,6 @@ std::string trim(std::string_view s) { return std::string(str_trim(s, kIsSpace))
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 const Lane& lane_of(const Wave& w, u32 var) { return w.lanes[w.vars[var].lane]; }
 
 // A variable's value just before t (as a register reads it at an edge at t): false if x, z or none.
@@ -71,7 +65,7 @@ std::vector<u64> wave_edges(const Wave& w, u32 var, int edge) {
 
 i64 wave_clock_near(const Wave& w, const std::string& scope) {
     auto is_clock = [&](u32 v) {
-        const std::string n = lower(w.vars[v].name);
+        const std::string n = str_lower(w.vars[v].name);
         return w.vars[v].width == 1 && (n == "clk" || n == "clock" || n == "aclk" || n == "clk_i" || n == "i_clk" || n.ends_with("_clk") || n.ends_with("aclk"));
     };
     // (from the scope up; then any)
@@ -93,12 +87,12 @@ std::vector<WaveHandshake> wave_handshakes(const Wave& w) {
     std::vector<WaveHandshake> out;
     std::set<u32> lanes;  // (one a channel: the same signal seen in every scope it passes through, once)
     for (u32 v = 0; v < w.vars.size(); ++v) {
-        const std::string n = lower(w.vars[v].name);
+        const std::string n = str_lower(w.vars[v].name);
         if (!n.ends_with("valid") || w.vars[v].width != 1) continue;
         const std::string start = w.vars[v].name.substr(0, n.size() - 5);
         for (const u32 r : w.scopes[w.vars[v].scope].vars) {
             const std::string rn = w.vars[r].name;
-            if (rn.size() != start.size() + 5 || rn.compare(0, start.size(), start) != 0 || lower(rn.substr(start.size())) != "ready" || w.vars[r].width != 1) continue;
+            if (rn.size() != start.size() + 5 || rn.compare(0, start.size(), start) != 0 || str_lower(rn.substr(start.size())) != "ready" || w.vars[r].width != 1) continue;
             if (!lanes.insert(w.vars[v].lane).second) break;
             WaveHandshake h;
             const std::string p = w.path(v);
@@ -468,12 +462,13 @@ WaveExplained wave_explain(const Wave& w, const WaveProperty& p, const std::stri
     auto rewrite = [&](const std::string& src, std::string* dst, std::string* why) {
         dst->clear();
         for (size_t i = 0; i < src.size();) {
+            if (src[i] == '\'' || std::isdigit(static_cast<unsigned char>(src[i]))) {  // (a literal, whole: 8'hA5, 'b1x, 0x1f)
+                do *dst += src[i++];
+                while (i < src.size() && (word_char(src[i]) || src[i] == '\'' || src[i] == '?'));
+                continue;
+            }
             const bool fn = src[i] == '$';
             if (fn || std::isalpha(static_cast<unsigned char>(src[i])) || src[i] == '_') {
-                if (i > 0 && (src[i - 1] == '\'' || std::isdigit(static_cast<unsigned char>(src[i - 1])))) {  // (a literal's base and digits: 8'hff)
-                    *dst += src[i++];
-                    continue;
-                }
                 size_t j = i + 1;
                 while (j < src.size() && (word_char(src[j]) || src[j] == '.' || src[j] == '$')) ++j;
                 const std::string name = src.substr(i, j - i);

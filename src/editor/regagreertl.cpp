@@ -20,6 +20,7 @@
 #include "regrtl.hpp"
 #include "rtlcheck.hpp"
 #include "rtleval.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -28,18 +29,6 @@ namespace {
 using Bit = BitLogic::Bit;
 using Bits = RtlLogic::Bits;
 using What = RegDiffer::What;
-
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
-
-std::string hex(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
-    return b;
-}
 
 std::string bits_word(u32 high, u32 low) { return high == low ? "bit " + std::to_string(low) : "bits " + std::to_string(high) + ":" + std::to_string(low); }
 
@@ -112,7 +101,7 @@ std::vector<u32> indexes(std::string_view name) {
 }
 
 bool reset_name(std::string_view name) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     return n.find("rst") != std::string::npos || n.find("reset") != std::string::npos || n == "clr" || n == "nres" || n == "res_n" || n == "clear";
 }
 
@@ -125,7 +114,7 @@ struct BankRow {
 constexpr BankRow kBanks[] = {{"csrbank", "_w", "_sel"}};
 // A register's name there, of one as wide as several words the word's place too: "uptime[63:32]" uptime1.
 std::string bank_name(const SvdRegister& r) {
-    std::string n = lower(r.name.substr(0, r.name.find('[')));
+    std::string n = str_lower(r.name.substr(0, r.name.find('[')));
     if (const std::vector<u32> i = indexes(r.name); i.size() == 2 && r.size) n += std::to_string(i[1] / r.size);
     return n;
 }
@@ -211,7 +200,7 @@ struct Module {
         if (in && ix.modules.at(outer).vhdl) {  // (its names are kept in lower case)
             given = *in;
             for (auto& [n, value] : given.params)
-                if (value.find('"') == std::string::npos) value = lower(value);
+                if (value.find('"') == std::string::npos) value = str_lower(value);
             in = &given;
         }
         u64 v = 0;
@@ -247,11 +236,11 @@ struct Module {
                 for (const RtlMember& f : in.fields) {
                     Member next = me;
                     next.at += static_cast<u32>(f.lsb), next.path += "." + f.name;
-                    if (const std::string n = lower(f.name); n != "value" && n != "q" && n != "data" && n != "storage") next.words.push_back(n);
+                    if (const std::string n = str_lower(f.name); n != "value" && n != "q" && n != "data" && n != "storage") next.words.push_back(n);
                     self(self, f.shape, std::move(next));
                 }
             };
-            std::string own = lower(root);
+            std::string own = str_lower(root);
             for (const std::string_view end : {"_q", "_r", "_reg", "_ff"})
                 if (own.ends_with(end)) own.resize(own.size() - end.size());
             go(go, *s, Member{root, root, {own}, 0, 0});
@@ -521,11 +510,11 @@ struct Module {
             for (size_t i = 0; i < held.size(); ++i)
                 for (const Held& h : held[i])
                     if (h.root == c.name) return true;
-            const std::string n = lower(c.name.substr(c.name.rfind('.') == std::string::npos ? 0 : c.name.rfind('.') + 1));
+            const std::string n = str_lower(c.name.substr(c.name.rfind('.') == std::string::npos ? 0 : c.name.rfind('.') + 1));
             return running.contains(c.name) || n.find("dat") != std::string::npos;
         });
         const auto rank = [](const RtlLogic::Compared& c) {
-            const std::string n = lower(c.name);
+            const std::string n = str_lower(c.name);
             const bool named = n.find("addr") != std::string::npos || n.find("adr") != std::string::npos || n.find("offs") != std::string::npos;
             return std::pair{named, c.with.size()};
         };
@@ -784,7 +773,7 @@ struct Module {
         }
         size_t most = 0;
         for (const auto& [name, bits] : by) {
-            const std::string n = lower(name);
+            const std::string n = str_lower(name);
             const bool named = n.find("dat") != std::string::npos || n.find("din") != std::string::npos || n.find("wd") != std::string::npos;
             const size_t worth = bits.first.size() * 8 + bits.second.size() * 2 + named;
             if (worth > most && lg.piece(name).width > 1) most = worth, data = lg.piece(name);
@@ -945,7 +934,7 @@ struct Rtl {
 
     Said check(Module& mod, size_t reg) {
         const SvdRegister& r = mod.p.registers[reg];
-        const std::string name = reg_full({&mod.p, &r}), offset = hex(r.address - mod.p.base);
+        const std::string name = reg_full({&mod.p, &r}), offset = hex_u64(r.address - mod.p.base);
         RtlLogic& lg = mod.lg;
         Said said;
         const auto place = [&](const RtlLogic::Where& w) { return HdlPlace{mod.file, w.line, w.col}; };
@@ -1020,7 +1009,7 @@ struct Rtl {
         } else if (wants && !own.empty() && !by_own()) {
             if (const std::optional<u64> b = elsewhere(mod.held[reg][0])) {
                 moved = true;
-                differ(What::kAddress, own_shown + " is written at offset " + hex(*b - mod.p.base) + "; the map has " + name + " at " + offset, place(Module::last(mod.at_write.at(*b), own, mod.held[reg][0].at)));
+                differ(What::kAddress, own_shown + " is written at offset " + hex_u64(*b - mod.p.base) + "; the map has " + name + " at " + offset, place(Module::last(mod.at_write.at(*b), own, mod.held[reg][0].at)));
             }
         }
         if (moved) return said;  // (the rest of it would be said of another register)
@@ -1193,12 +1182,12 @@ struct Rtl {
                             bool there = false;
                             for (const Held& h : mod.held[reg]) there |= !h.field || h.field->name == x.name;
                             if (there && !constant) differ(What::kAccess, "a read at offset " + offset + " gives nothing of " + of(f) + ": 0 whatever it holds", read_place(x.lsb));
-                            else differ(What::kReset, of(f) + " always reads as " + hex(constant) + "; the map gives it " + hex(said_reset), read_place(x.lsb));
+                            else differ(What::kReset, of(f) + " always reads as " + hex_u64(constant) + "; the map gives it " + hex_u64(said_reset), read_place(x.lsb));
                         } else if (std::ranges::any_of(mod.held[reg], [&](const Held& h) { return !h.field || h.field->name == x.name; })) {
-                            differ(What::kAccess, "a read at offset " + offset + " gives nothing of " + of(f) + ": " + hex(constant) + " whatever it holds", read_place(x.lsb));
+                            differ(What::kAccess, "a read at offset " + offset + " gives nothing of " + of(f) + ": " + hex_u64(constant) + " whatever it holds", read_place(x.lsb));
                         }
                     } else if (want.write && got) {
-                        differ(What::kAccess, "the map has " + of(f) + " " + want.said + "; a read at offset " + offset + " gives " + hex(constant) + " whatever was written", read_place(x.lsb));
+                        differ(What::kAccess, "the map has " + of(f) + " " + want.said + "; a read at offset " + offset + " gives " + hex_u64(constant) + " whatever was written", read_place(x.lsb));
                     }
                 } else if (zero && moving + zero == known && !plain && want.write && got == end - x.lsb) {
                     differ(What::kWidth, of(f) + " is " + std::to_string(x.width) + " bits in the map; a read gives " + std::to_string(moving) + " of them", read_place(x.lsb));
@@ -1275,9 +1264,9 @@ struct Rtl {
             }
             const RtlLogic::Where w = Module::last(mod.reset, kept, kept_bit);
             if ((value ^ said_reset) & have)
-                differ(What::kReset, of(f) + " resets to " + hex(value) + " in " + mod.shown(kept, kept_bit) + "; the map gives it " + hex(said_reset), w.line ? place(w) : declared(kept));
+                differ(What::kReset, of(f) + " resets to " + hex_u64(value) + " in " + mod.shown(kept, kept_bit) + "; the map gives it " + hex_u64(said_reset), w.line ? place(w) : declared(kept));
             else if (none && done.insert("reset").second)
-                differ(What::kReset, "nothing resets " + mod.shown(kept, kept_bit) + "; the map gives " + of(f) + " " + hex(said_reset) + " at a reset", declared(kept));
+                differ(What::kReset, "nothing resets " + mod.shown(kept, kept_bit) + "; the map gives " + of(f) + " " + hex_u64(said_reset) + " at a reset", declared(kept));
         }
         // (One reason: the first, with the fields it is said of where they are not all.)
         for (size_t f = 0; f < fields.size() && unread.empty(); ++f) {
@@ -1306,9 +1295,9 @@ struct Rtl {
         if (!own.empty()) std::erase_if(count, [&](const auto& c) { return c.second < 3 || c.second * 2 < p.registers.size(); });
         for (const auto& [m, x] : ix.modules)
             if (!count.contains(m) && !banks_of(x.signals, p).empty()) count[m] = p.registers.size();
-        std::string family = lower(p.name);
+        std::string family = str_lower(p.name);
         while (!family.empty() && std::isdigit(static_cast<unsigned char>(family.back()))) family.pop_back();
-        for (const std::string& m : own) count[m] += lower(m).find(family) != std::string::npos ? 2000 : 1000;
+        for (const std::string& m : own) count[m] += str_lower(m).find(family) != std::string::npos ? 2000 : 1000;
         std::vector<std::pair<size_t, std::string>> order;
         for (const auto& [m, n] : count) order.emplace_back(n, m);
         std::ranges::stable_sort(order, std::greater{}, &std::pair<size_t, std::string>::first);
@@ -1332,7 +1321,7 @@ struct Rtl {
             const size_t held = mod.find_held(named);
             if (!mod.bank_elsewhere.empty()) {
                 RegDiffer d{RegDiffer::What::kAddress, reg_full({&p, &p.registers[0]}), {}, ix.modules.at(name).signals.at(mod.bank_elsewhere), map_of(p.registers[0]), {}};
-                d.message = mod.bank_elsewhere + " is not chosen at " + hex(p.registers[0].address) + ", where the map has " + p.name;
+                d.message = mod.bank_elsewhere + " is not chosen at " + hex_u64(p.registers[0].address) + ", where the map has " + p.name;
                 for (size_t i = 1; i < p.registers.size(); ++i) d.also.push_back(reg_full({&p, &p.registers[i]}));
                 out.differ.push_back(std::move(d));
                 return;

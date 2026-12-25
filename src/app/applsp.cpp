@@ -477,6 +477,7 @@ struct LspFeature::Assist {
     // Each folder added beside the first: its language servers as its
     // settings made them at the last reconcile (lsp_reconcile).
     std::map<std::string, std::vector<LspServer>> folder_servers;
+    std::set<std::string> env_late;  // folders whose project's environment had not come as their servers were started (project_vars)
     // The completion list.
     bool comp_open = false, comp_pending = false;
     u64 comp_anchor = 0;  // where the word being completed starts
@@ -903,6 +904,34 @@ std::string LspFeature::why_none(const Doc& d) {
     return why_no_server(workspace_.config(), *lsp_, lsp_doc_ == docs_.front_doc(), assist_->failed, d, servers, cell ? cell->language : std::string());
 }
 
+// The environment of the project a folder is in (projenv.hpp), for its
+// servers; false while it is being asked. One that did not come in time, or
+// could not be asked, is noted: its servers start without it, and again once
+// it has come (env_came).
+bool LspFeature::project_vars(const std::string& dir, std::vector<std::string>* vars) {
+    const ProjectEnv e = project_env(dir);
+    if (!e.ready) return false;
+    if (e.error.empty()) assist_->env_late.erase(dir);
+    else assist_->env_late.insert(dir);
+    *vars = e.vars;
+    // (A JavaScript project's own tools, its TypeScript's server, before any other's.)
+    if (is_remote(dir)) return true;
+    const std::string bins = js_bin_path(dir);
+    if (bins.empty()) return true;
+    std::string path;
+    if (!project_env_get(*vars, "PATH", &path)) path = std::getenv("PATH") ? std::getenv("PATH") : "";
+    std::erase_if(*vars, [](const std::string& v) { return v.starts_with("PATH="); });
+    vars->push_back("PATH=" + bins + (path.empty() ? "" : ":" + path));
+    return true;
+}
+
+void LspFeature::env_came() {
+    if (!assist_) return;
+    for (const std::string& dir : std::vector<std::string>(assist_->env_late.begin(), assist_->env_late.end()))
+        if (std::vector<std::string> vars; project_vars(dir, &vars) && !assist_->env_late.contains(dir)) lsp_->env_came(dir, vars);
+    for (const auto& [shown, root] : lsp_->take_outdated()) lsp_restart_server(shown, root, false);
+}
+
 // The document in front is the one the questions are about. Any tab that
 // has no server yet is offered one.
 void LspFeature::start_lsp() {
@@ -914,20 +943,7 @@ void LspFeature::start_lsp() {
         });
         Lsp::set_log_dir(cache_dir() + "/lsp");  // (each server's log: "Show the language server's log")
         project_env_notify([] { post_wake(Wake::kProjectEnv); });
-        lsp_->set_env_source([](const std::string& dir, std::vector<std::string>* vars) {  // (the project's environment: projenv.hpp)
-            const ProjectEnv e = project_env(dir);
-            if (!e.ready) return false;
-            *vars = e.vars;
-            // (A JavaScript project's own tools, its TypeScript's server, before any other's.)
-            if (is_remote(dir)) return true;
-            const std::string bins = js_bin_path(dir);
-            if (bins.empty()) return true;
-            std::string path;
-            if (!project_env_get(*vars, "PATH", &path)) path = std::getenv("PATH") ? std::getenv("PATH") : "";
-            std::erase_if(*vars, [](const std::string& v) { return v.starts_with("PATH="); });
-            vars->push_back("PATH=" + bins + (path.empty() ? "" : ":" + path));
-            return true;
-        });
+        lsp_->set_env_source([this](const std::string& dir, std::vector<std::string>* vars) { return project_vars(dir, vars); });
         lsp_->set_folder_source([this](const std::string& dir) {  // (the session folder holding it: a MATLAB server's root where nothing else marks one)
             if (std::string top = code_.folder_of(dir); !top.empty() && !is_remote(top)) return top;
             const std::string* root = workspace_.open_folder();
@@ -1073,6 +1089,7 @@ void LspFeature::sync_lsp() {
             else
                 status_.notify_act(text, level, "Choose\xE2\x80\xA6", [this, serial, actions, prompt] {
                     status_.choose(prompt, actions, [this, serial, actions](int i) { lsp_->answer_message(serial, i, actions); });
+                    status_.choose_dropped([this, serial, actions] { lsp_->answer_message(serial, -1, actions); });  // (the server hears that none was)
                 });
             status_.answering(false);
         }
@@ -1666,7 +1683,6 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
     std::map<std::string, std::string> from;  // (a path renamed to: where its text is now)
     std::map<std::string, std::string> texts;  // (a file's text as the steps so far leave it, once read)
     std::vector<std::pair<Doc*, const LspFileEdit*>> tabs;
-    auto name = [](const std::string& p) { return std::string(base_name(p)); };
     auto real = [&](std::string p) {
         for (auto it = from.find(p); it != from.end(); it = from.find(p)) p = it->second;
         return p;
@@ -1684,7 +1700,7 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
                 if (there(op.path)) {
                     if (op.ignore && !op.overwrite) return;
                     std::string was;
-                    if (!op.overwrite || !text_of(op.path, &was)) return failed.push_back(name(op.path) + " (is there already)");
+                    if (!op.overwrite || !text_of(op.path, &was)) return failed.push_back(std::string(path_base(op.path)) + " (is there already)");
                     tx.steps.push_back({FileStep::kText, op.path, {}, was, {}});
                 } else {
                     tx.steps.push_back({FileStep::kMake, op.path, {}, {}, {}});
@@ -1695,11 +1711,11 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
                 if (there(op.to)) {
                     if (op.ignore && !op.overwrite) return;
                     std::string was;
-                    if (!op.overwrite || fs_kind(real(op.to)) != 1 || !text_of(op.to, &was)) return failed.push_back(name(op.to) + " (is there already)");
+                    if (!op.overwrite || fs_kind(real(op.to)) != 1 || !text_of(op.to, &was)) return failed.push_back(std::string(path_base(op.to)) + " (is there already)");
                     tx.steps.push_back({FileStep::kDelete, op.to, {}, was, {}});
                     texts.erase(op.to);
                 }
-                if (!there(op.path)) return failed.push_back(name(op.path) + " (not there)");
+                if (!there(op.path)) return failed.push_back(std::string(path_base(op.path)) + " (not there)");
                 tx.steps.push_back({FileStep::kMove, op.path, op.to, {}, {}});
                 if (auto it = texts.find(op.path); it != texts.end()) texts[op.to] = std::move(it->second), texts.erase(op.path);
                 from[op.to] = op.path;
@@ -1707,16 +1723,16 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
             }
             case LspFileOp::kDelete: {
                 if (!there(op.path)) {
-                    if (!op.ignore) failed.push_back(name(op.path) + " (not there)");
+                    if (!op.ignore) failed.push_back(std::string(path_base(op.path)) + " (not there)");
                     return;
                 }
-                if (const Doc* d = lsp_edit_doc(real(op.path)); d && d->ed.modified()) return failed.push_back(name(op.path) + " (has changes not saved)");
+                if (const Doc* d = lsp_edit_doc(real(op.path)); d && d->ed.modified()) return failed.push_back(std::string(path_base(op.path)) + " (has changes not saved)");
                 std::string was;
                 if (fs_kind(real(op.path)) == 2) {
-                    if (!op.recursive && !fs_list(real(op.path)).empty()) return failed.push_back(name(op.path) + " (has files in it)");
+                    if (!op.recursive && !fs_list(real(op.path)).empty()) return failed.push_back(std::string(path_base(op.path)) + " (has files in it)");
                     tx.steps.push_back({FileStep::kTrash, op.path, {}, {}, {}});  // (a folder: to the Trash, to be taken back by hand)
                 } else if (!text_of(op.path, &was)) {
-                    return failed.push_back(name(op.path) + " (cannot be read)");
+                    return failed.push_back(std::string(path_base(op.path)) + " (cannot be read)");
                 } else {
                     tx.steps.push_back({FileStep::kDelete, op.path, {}, was, {}});
                 }
@@ -1731,13 +1747,13 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
         if (k == e.files.size()) break;
         const LspFileEdit& f = e.files[k];
         if (Doc* d = lsp_edit_doc(real(f.path))) {
-            if (d->read_only || d->loading) failed.push_back(name(f.path) + (d->read_only ? " (read only)" : " (still loading)"));
+            if (d->read_only || d->loading) failed.push_back(std::string(path_base(f.path)) + (d->read_only ? " (read only)" : " (still loading)"));
             else tabs.emplace_back(d, &f);
             continue;
         }
         std::string text;
         if (!text_of(f.path, &text)) {
-            failed.push_back(name(f.path) + " (cannot be read)");
+            failed.push_back(std::string(path_base(f.path)) + " (cannot be read)");
             continue;
         }
         const std::vector<PlanEdit> c = plan_edits(text, f.edits, e.utf16);

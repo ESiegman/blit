@@ -16,23 +16,20 @@
 #include "fsio.hpp"
 #include "hdlindex.hpp"
 #include "project.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
 constexpr const char* kFile = ".blit/clocks.json";
 
-std::string lower(std::string s) {
-    for (char& x : s) x = x >= 'A' && x <= 'Z' ? static_cast<char>(x + 32) : x;
-    return s;
-}
 bool ends_in(const std::string& path, std::initializer_list<const char*> ends) {
     return std::ranges::any_of(ends, [&](const char* e) { return path.ends_with(e); });
 }
 bool verilog(const std::string& path) { return ends_in(path, {".v", ".sv"}); }
 bool c_source(const std::string& path) { return ends_in(path, {".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".ino"}); }
 
-std::string file_name(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string file_name(const std::string& path) { return std::string(path_base(path)); }
 
 // How well a PLL is the chip's: the longest of its names the chip's starts with.
 size_t fits(const ClockUnit& u, const std::string& chip) {
@@ -46,7 +43,7 @@ size_t fits(const ClockUnit& u, const std::string& chip) {
 std::string grade_of(const ClockUnit& u, const std::string& chip) {
     for (const ClockSetup& s : u.setups) {
         if (s.grade.empty()) continue;
-        const size_t at = chip.rfind(lower(s.grade));
+        const size_t at = chip.rfind(str_lower(s.grade));
         if (at == std::string::npos || !fits(u, chip)) continue;
         const size_t end = at + s.grade.size();
         if (end >= chip.size() || chip[end] < '0' || chip[end] > '9') return s.grade;
@@ -81,7 +78,7 @@ static std::string project_chip(const std::string& root, const BuildTask* config
     std::string chip = config ? config->board.chip : std::string();
     if (chip.empty() && !root.empty()) chip = ioc_value(ioc_text(root), "Mcu.UserName");
     if (chip.empty() && !root.empty()) chip = fpga_project_part(root);
-    return lower(chip);
+    return str_lower(chip);
 }
 
 void ClockFeature::pick(bool make) {

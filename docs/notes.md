@@ -26,12 +26,14 @@ On this page:
 - [Pictures, files and embeds](#pictures-files-and-embeds)
 - [Properties](#properties)
 - [Queries](#queries)
+- [Notes as a table](#notes-as-a-table)
 - [Live results](#live-results)
 - [Capturing a note from code](#capturing-a-note-from-code)
 - [Comments put into notes](#comments-put-into-notes)
 - [What is written in a note](#what-is-written-in-a-note)
 - [Code in cells](#code-in-cells)
 - [Running cells](#running-cells)
+- [Jupyter notebooks as notes](#jupyter-notebooks-as-notes)
 - [Finding in notes](#finding-in-notes)
 - [The index](#the-index)
 
@@ -153,6 +155,10 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\NQ` | Insert a query of the notes… |
 | | `\NR` | Embed a live result… |
 | | `\NF` | Freeze a live result at a run… |
+| | `\NSs` | Start or continue the runbook |
+| | `\NSn` | Do the runbook's next step |
+| | `\NSk`, `\NSf` | Skip the runbook's step…, or mark it as failed… |
+| | `\Ne`, `\NW` | Export to PDF, or with a profile… |
 | | `\Nq` | Review the cards in notes |
 | | `\NC` | Check the notes for problems |
 | | `\Nc` | Capture a note… |
@@ -908,6 +914,21 @@ list, with what is wrong: "status: “finished” is not one to choose". Each of
 A link in a property is one of the note's: it is followed, listed and renamed
 as any [other](#links-between-notes).
 
+**A heading has properties too**: the list right under it, if each of its lines
+is a name and a value.
+
+```markdown
+## Method
+- status: writing
+- pages: 4
+
+How it was measured...
+```
+
+Any other list is only a list, and a heading in a list, a quote or further in
+than the start of its line has none. A [query](#queries) lists a note's headings
+by them, and [a table](#a-notes-outline-as-a-table) changes them.
+
 ## Queries
 
 A `query` block in a note lists the notes, or the tasks, that match, and keeps
@@ -937,10 +958,12 @@ click on a task's box ticks it in its note.
 | Line | |
 |---|---|
 | `notes:` or `tasks:` | The first line: what to list, and, after it, what [Find in notes](#finding-in-notes) takes: words, `tag:`, `path:`, `folder:`. With nothing after it, all of them |
+| `outline: [[Thesis]]` | In place of those: that note's headings, with [their properties](#properties). With no note after it, those of the note the query is in |
 | `where:` | What they must have. Several `where:` lines are all to be met |
 | `sort:` | In the order of a property, or of several: `sort: status, rating down`. What has none comes last. Without it, notes are by name and tasks by due day |
 | `show:` | A table, with a column for each |
 | `group:` | In groups, one for each value of a property |
+| `folded:` | The groups [a table](#notes-as-a-table) shows shut. In a note they are all open |
 | `limit:` | How many rows at most (200 without it). It says how many there are in all |
 | `title:` | Shown above it |
 
@@ -975,10 +998,12 @@ Beside the properties there is what blit knows of every note, and of every task:
 | `done` | Whether it is. Without this name in a query, it lists open tasks only |
 | `effort`, `streak` | `effort > 1h30m`; a habit's days in a row |
 | `repeat`, `id`, `waiting` | As it is written; whether it waits for another task |
+| `text`, `level` | (of headings) What it says; 1 for `#`, 2 for `##` |
 
 A task has its note's properties too, so `tasks:` with `where: status = reading`
 is what is to be done in the notes being read. Where both have a name,
-`note.due` is the note's.
+`note.due` is the note's. A heading has only its own: `note.status` is its
+note's.
 
 **A mistake** in a query is shown in its place: the line, what is wrong in it
 marked, and why, with what was likely meant: "No note has a property “ratng”.
@@ -986,10 +1011,78 @@ Did you mean rating?" As you write one, it is underlined there. A value that
 cannot be compared (a rating of "high" where others are numbers) does not stop
 a query. The note is passed over, and named under the list.
 
-Not listed: templates, `Properties.md`, and what is in the
+Not listed: templates, `Properties.md`, `Views.md`, and what is in the
 [archive](#moving-and-archiving), unless the first line asks for it with
 `path:archive`. A query sees the folders its note
 [may link to](#several-folders-of-notes).
+
+## Notes as a table
+
+**Show notes as a table…** (`\NV`) opens a tab with a row for each note and a
+column for each property. It asks what to start from: a table you kept, the
+query at the cursor, this note's outline, the notes of its folder, all notes,
+those with a tag, or the open tasks. The columns are at first the properties
+most of those notes have. It follows the notes as they change, in blit or by
+another program.
+
+**A cell is changed there**, and that is written in its note at once: in the
+line the property has, or in a new one. Nothing else in the note's text
+changes, nor in any other note. What a property cannot be (a rating of "high",
+where [its type](#properties) is a number) is refused, and the line above the
+table says why. A value that is wrong already is amber.
+
+| Key | |
+|---|---|
+| Arrows, or `h` `j` `k` `l` | Go to a cell. `Tab` too, and `Home`, `End`, `gg`, `G`, `Page Up`, `Page Down`, `Ctrl+D`, `Ctrl+U` |
+| `Enter` | Change it: typed there, or, for a choice, a yes or no and a link, chosen or turned. On a note's name: open the note |
+| `i`, `c` | Type in it whatever it is; type something else in its place |
+| `x` | Empty it: the property's line goes |
+| `Space` | Turn a yes or no; tick a task; fold a group |
+| `u` | Undo the last cell changed here |
+| `s`, `S` | Sort by the column: up, down, not. `S` sorts by it after those it is sorted by |
+| `f`, `F` | Keep some rows, by the column: a value from the list, or typed: `> 3`, `!= done`, `~ part of it`, `reading, done`, `any`, `none`. `F` takes a filter away |
+| `gb` | Group by the column, or not (on the names: by folder; a task's: by note) |
+| `a`, `-` | Add a column after this one (a name no note has yet is a new property); hide this one |
+| `H`, `L` | Move the column |
+| `e` | Which notes: what [Find in notes](#finding-in-notes) takes |
+| `o` | Open the note there |
+| `y`, `Y` | Copy the cell, or the row |
+| `/`, `n`, `N` | Find a text in the cells, the next, the one before |
+| `w`, `E` | Keep the table under a name; open its query |
+
+In a cell being typed in, `Enter` writes it, `Tab` writes it and goes on to the
+next, and `Esc` leaves it as it was. Several values have commas between them,
+and a day can be a word, as in [a property's field](#properties).
+
+With the mouse, a click on a column's name sorts by it (with Shift, after the
+others), a click on a group's heading folds it, a double click changes a cell,
+and a click on a task's circle ticks it. The wheel with Shift goes sideways, and
+the first column stays.
+
+**A table is a [query](#queries)**, and each of these keys changes a line of it.
+`w` keeps it under a name in the note `Views.md`, at the top of the notes folder,
+as a `query` block with a `title:`. From then on what you change is written
+there, so the table opens again as you left it: its columns, order, filters,
+groups, and those folded. Change the block by hand and the table follows. To
+drop a table, delete its block. The same block works in any other note, where it
+is a [list that keeps itself current](#queries).
+
+If a note is open with changes not saved, a cell is changed in its tab.
+
+### A note's outline as a table
+
+**Show this note's outline as a table** (`\NU`) has a row for each heading, with
+[its properties](#properties) in columns: what is written, what is still to be
+done, how many pages. A cell changed is written in the list under its heading,
+which is made for the first one. `Enter` on a heading opens the note there. The
+headings are indented while they are in the note's order.
+
+### Tasks as a table
+
+A table of tasks has what a task says of itself in columns (`due`, `at`,
+`effort`, `repeat`, `done`), its text in the first and its note's properties
+beside them. Each is changed in the task's line. `Space` ticks the task from
+any column, as [anywhere else](#tasks).
 
 ## Live results
 
@@ -1200,7 +1293,7 @@ of this but the colours.
 
 A note's cells run where they are, and what each gives is saved in the note
 under it. Every language in a note has a kernel of its own, which keeps what
-its cells defined for as long as the note is open: Python, a shell and R can
+its cells defined for as long as the note is open: Python, a shell and C++ can
 go on side by side, each cell continuing from those of its language that ran
 before it.
 
@@ -1216,6 +1309,8 @@ before it.
 | `\nV` | **Show the notebook's variables** | What that kernel holds, in a table that follows its runs |
 | `\nE` | **Choose the notebook's kernel…** | Another for that language |
 | `\nc`, `\nC` | **Clear the cell's outputs**, **Clear all the outputs** | |
+| `\nH`, `\nD`, `\nX` | **Pin the cell's output**, **Compare the cell's output with the pinned one**, **Unpin the cell's output** | What it gave [held against later runs](python.md#pinned-outputs) |
+| `\nl` | **Make the number a slider** | A number in the code with [a slider that runs the cell again](python.md#sliders) |
 
 The two keys are for the notes of [the folders open](#several-folders-of-notes);
 the commands work in any Markdown file.
@@ -1229,11 +1324,73 @@ run](#several-folders-of-notes) they say so and do nothing.
 |---|---|
 | `python`, `py` | The Python of the note's folder (its `.venv`, else yours), as [a notebook's](python.md#running-cells) |
 | `sh`, `bash`, `shell`, `zsh` | bash (`sh` where there is none), or zsh for `zsh`, in the note's folder with your environment. A `cd`, a variable or a function is there for the next cell |
+| `c`, `cpp` (`c++`, `cxx`) | A compiler you have, no interpreter needed: [C and C++ cells](#c-and-c-cells) |
+| `lua` | blit's own Lua, in a process of its own: [Lua cells](#lua-cells) |
+| `matlab`, `octave` | The [MATLAB or Octave](matlab.md#which-matlab) blit keeps running: [MATLAB cells](#matlab-cells) |
 | any other | [Jupyter's](python.md#a-jupyter-kernel) for that language, if it has one: R's IRkernel, Julia's IJulia. Of several versions, the latest |
 | data, markup and diagrams (`json`, `yaml`, `html`, `mermaid`) | None: not code to run |
 
 If there is no kernel for a language, the cell's first line says so and what
-would give it one, and the others run.
+would give it one, and the others run. **Choose the notebook's kernel…**
+offers Jupyter's kernels for C, C++, Lua and MATLAB too, where it has some.
+
+### C and C++ cells
+
+Each cell is compiled and run once, in one program that keeps what the cells
+before it made. A cell may hold what a source file holds (`#include`s, types,
+functions, templates, variables) and statements beside it, in any order. An
+expression with no `;` at the end of a cell is shown, with its type's
+elements for a container or a plain `struct` in C++.
+
+```` text
+```cpp
+#include <vector>
+std::vector<int> v{3, 1, 2};
+```
+
+```cpp
+std::ranges::sort(v);
+v
+```
+```output run:4be0721d
+{1, 2, 3}
+```
+````
+
+- A name defined again is another from there on. What was compiled with the
+  one before keeps that, until its cell is run again. In C, a function that
+  used a type now defined otherwise is gone until then.
+- A cell that does not compile leaves everything as it was. The errors name
+  the cell and its line. A warning is shown, and the cell runs.
+- A cell that crashes ends the program and says how (`Segmentation fault`).
+  The next cell starts from what there was before it, so nothing has to be run
+  again. **Interrupt the kernel** stops a loop the same way.
+- A cell with a `main` calls it, and shows what it returns if that is not 0.
+
+The compiler is `$CXX` or `$CC` if set, else the first there is of `c++`,
+`g++` and `clang++` (`cc`, `gcc` and `clang`). `$CXXFLAGS` or `$CFLAGS`,
+`$LDFLAGS` and `$LDLIBS` are added to its command line: `-std=c++23 -O2`,
+`-lfftw3`. All of these can come from the [project's
+environment](code.md#the-projects-environment).
+
+### Lua cells
+
+What a cell sets is there in the next, its own `local`s too. An expression is
+shown, a table with what is in it. The cells have Lua's libraries and nothing
+of blit's: `blit` is not there, and a loop that never ends holds up nothing
+but the cell. `$LUA`, if set (`luajit`), is run in place of blit's Lua. In a
+note on another machine it is that machine's `lua`.
+
+### MATLAB cells
+
+These run in the session the [command window](matlab.md#the-command-window)
+has, so the note, the scripts' sections and the console share one workspace,
+and MATLAB starts once. A function a cell defines, with its `end`, is there for
+the note's cells after it. With no MATLAB, or with Octave
+[chosen](matlab.md#which-matlab), it is Octave's. Figures are saved as
+pictures under the cell that drew them. The variables are in the
+[workspace panel](matlab.md#the-workspace). **Restart the kernel** restarts
+that session for all of them, and closing the note leaves it running.
 
 ### What a cell gives
 
@@ -1275,6 +1432,93 @@ of its language above it had defined. Once one of them has changed, it is
 dimmed and the cell says `⟳ out of date`. That goes by the code alone, so a
 note opened a year later says it too, and it is right again if the code is
 put back. **Run the stale cells** runs them all.
+
+## Jupyter notebooks as notes
+
+**Import a Jupyter notebook as a note…** (`\NJ`) makes a note of the
+notebook in front, or of an `.ipynb` file you choose, and opens it. Its text
+cells are the note's text, its code cells are cells to run, and what they gave
+is under them, with the pictures in the note's `attachments` folder. The
+note goes into the notes folder, under the notebook's name. The notebook is
+not changed.
+
+**Export the note as a Jupyter notebook…** (`\NX`) writes any note or
+Markdown file as an `.ipynb`: its text, its cells and what is saved under
+them, pictures included. No cell is run for it. The notebook's language is that of
+most of the note's cells. A shell cell among Python's starts with `%%bash`, so
+Jupyter runs it; cells in other languages say theirs as VS Code's do.
+
+A notebook imported and exported again has the same cells, outputs and order.
+For that a copy of the notebook is kept beside the note's pictures, and the
+note's front matter names it (`notebook: Lab 3.ipynb`). A note cannot show
+everything a notebook has (HTML, a widget, each cell's id and tags). What
+belongs to a cell you did not change is taken from that copy. If the copy is
+deleted, the export has what the note shows.
+
+| In the note | In the notebook |
+|---|---|
+| Text | A Markdown cell, up to the next cell |
+| `<!-- cell -->`, `<!-- /cell -->` | Where a Markdown cell starts and ends, if the text alone does not say. No preview shows them |
+| ```` ```python ````, and what is under it | A code cell and its outputs |
+| ```` ```yaml cell ```` | A code cell, though blit does not run that language |
+| ```` ```raw ```` | A raw cell |
+
+A block of data or markup without `cell` (```` ```json ````) stays in the text
+around it.
+## Runbooks
+
+A runbook is a note (or any Markdown file) whose tasks are the steps of
+something done again and again: a release, a board brought up, a server
+restarted. A step can have code under it:
+
+````
+- [ ] Say that it starts
+- [ ] Stop the service
+  ```sh
+  systemctl --user stop demo
+  ```
+- [ ] Look at the graphs
+````
+
+**Start or continue the runbook** (`\NSs`) begins a run of it: a copy, a
+note of its own beside the runbook (`Deploy run 2026-12-24 18.30.md`), which
+opens at its first step. The runbook stays as it is. **Do the runbook's next
+step** (`\NSn`) does one step and stops:
+
+- a step with code runs it, as [Running cells](#running-cells) does, in the
+  kernel the run's other steps used, with what it prints saved under it;
+- one without is yours to do: blit asks what came out (it may be empty).
+
+Either way it is ticked, who did it, when, how long it took and what came out
+go on a line under it, the note is saved, and `← step 3 of 7` marks the one
+that is next:
+
+```
+- [x] Stop the service
+  - done 2026-12-24 18:32 (3 s) by Test Person
+- [ ] Copy the files
+  - failed 2026-12-24 18:33 (120 ms) by Test Person: no space left on device
+```
+
+A step whose code fails stays the next one: put right what is wrong and do it
+again, **Skip the runbook's step…** (`\NSk`, which asks why), or say yourself
+that one went wrong with **Mark the runbook's step as failed…** (`\NSf`).
+Every attempt keeps its line.
+
+A run can be left at any step, for a minute or a week. **Start or continue
+the runbook** on the runbook lists the runs that are not finished, each with
+the step it is at, before it begins a new one; in the run itself it goes to
+that step. The steps before it are not run again, and since the kernel is a
+new one after blit was closed, a step should not count on a variable an
+earlier one set. That a step has begun is in the note before its code
+runs, so if blit or the machine goes down in the middle, the next time it says
+that how the step ended is not known, and asks: run it again, it was done, or
+skip it.
+
+*Who* is git's `user.name` there, else the name of your account. A task with
+tasks under it is their heading: they are the steps. The steps of a run are
+not in the Tasks tab, and neither are a runbook's that says `runbook: yes` in
+its front matter.
 
 ## Finding in notes
 

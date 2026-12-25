@@ -119,16 +119,21 @@
 #include "applibrary.hpp"
 #include "appcite.hpp"
 #include "appexport.hpp"
+#include "appnotenotebook.hpp"
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
 #include "appnoteprops.hpp"
 #include "appnotequeries.hpp"
+#include "appcellpins.hpp"
+#include "appcellslider.hpp"
 #include "appnoterun.hpp"
+#include "apprunbook.hpp"
 #include "appnoteresults.hpp"
 #include "appnoteshere.hpp"
 #include "appnotemove.hpp"
 #include "appnoteplan.hpp"
+#include "appnotetable.hpp"
 #include "apppicturelink.hpp"
 #include "appmessages.hpp"
 #include "appnotecards.hpp"
@@ -1483,7 +1488,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 int quiet = 0;
                 settle_until(
                     [&] {
-                        if (!Remote::asks().empty()) return true;  // (git asks, through the askpass: the script answers it, askwait)
+                        if (!Remote::asks().empty()) {  // (git asks, through the askpass: the script answers it, askwait, unless the keychain does)
+                            remote().sync();
+                            return find_ask_id() != 0;
+                        }
                         if (!git_->idle() || git().due() || git().scanning()) return quiet = 0, false;
                         frame();
                         git().sync();
@@ -1732,7 +1740,10 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "remotewait") {  // files on their way from other machines are here (or have failed)
             settle_until(
                 [&] {
-                    if (!Remote::asks().empty()) return true;  // (ssh has a question: the script answers it)
+                    if (!Remote::asks().empty()) {  // (ssh has a question: in the box for the script to answer, or answered here from the keychain, and the wait goes on)
+                        remote().sync();
+                        return find_ask_id() != 0;
+                    }
                     bool loading = false;
                     for (const std::unique_ptr<Pane>& p : panes_)
                         for (const std::shared_ptr<Doc>& d : p->docs) loading |= d->loading;
@@ -2522,7 +2533,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "viewwait") {  // viewwait:TEXT, the tab in front has TEXT in it (10 s at most)
             if (!settle_until([&] { return pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size()).find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "viewwait: no \"%s\"\n", arg.c_str());
         } else if (verb == "docwait") {  // a document's citations read, its pictures saved, its PDF written (60 s at most)
-            if (!settle_until([&] { return !cites().busy() && !picture_links().busy() && !exports().busy(); }, 60'000)) std::fprintf(stderr, "docwait: still at it\n");
+            if (!settle_until([&] { return !cites().busy() && !picture_links().busy() && !exports().busy() && !note_notebooks().busy(); }, 60'000)) std::fprintf(stderr, "docwait: still at it\n");
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges
             std::fputs(markdown().diagram_dump().c_str(), stderr);
         } else if (verb == "diagramwait") {  // every diagram tab painted as it is now, and an IR's or a design's graph asked for drawn (they are painted on a thread; 20 s at most)
@@ -2562,10 +2573,39 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "noterundump") {  // noterundump:cells|kernels|marks of the note in front (appnoterun.cpp)
             frame();
             std::fprintf(stderr, "noterun %s:\n%s", arg.c_str(), note_run().dump(arg).c_str());
+        } else if (verb == "runbookwait") {  // until no step of a runbook's run runs, begins or is written (60 s at most)
+            if (!settle_until([&] { return !runbooks().busy() && note_run().settled(); }, 60'000)) std::fprintf(stderr, "runbookwait: timed out\n");
+        } else if (verb == "cellswait") {  // until no cell of a notebook, a # %% file or a note runs or is to, a slider's included, and what they gave is read (60 s at most)
+            python().settle();
+            for (int i = 0; i < 2; ++i) {  // (a frame is what asks for the reading)
+                if (!settle_until([&] {
+                        cell_sliders().tick();
+                        return cell_sliders().settled() && note_run().settled() && notebooks().kernels_idle() && cell_pins().settled();
+                    }, 60'000))
+                    std::fprintf(stderr, "cellswait: timed out\n");
+                frame();
+            }
+        } else if (verb == "slidersdump") {  // the sliders on show: LINE NAME=VALUE, and where in the window its ends are (appcellslider.cpp)
+            frame();
+            std::fprintf(stderr, "sliders:\n%s", cell_sliders().dump().c_str());
+        } else if (verb == "slide") {  // slide:LINE,FROM,TO[,STEPS], the slider on that line (from 1) dragged from one part of its length (0 to 1) to another, and let go
+            frame();
+            cell_sliders().slide_for_test(arg, [&](u32 type, float x, float y) {
+                SDL_Event m{};
+                m.type = type;
+                if (type == SDL_EVENT_MOUSE_MOTION) m.motion.x = x, m.motion.y = y, m.motion.state = SDL_BUTTON_LMASK;
+                else m.button.button = SDL_BUTTON_LEFT, m.button.x = x, m.button.y = y, m.button.clicks = 1;
+                handle(m);
+            });
+        } else if (verb == "cellpinsdump") {  // the pins of the file in front, each with its cell's line and whether it gives the same; the marks (appcellpins.cpp)
+            frame();
+            std::fprintf(stderr, "pins:\n%s", cell_pins().dump().c_str());
         } else if (verb == "noteswait") {  // the notes folder read into its index, and what was asked of it answered (60 s at most)
-            if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !note_queries().busy() && !note_props().busy() && !code_notes().busy() && !note_cards().busy() && !notes_here().busy() && !requirements().busy() && !note_health().busy() && !note_moves().busy() && !note_plan().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
+            if (!settle_until([&] { return !notes().busy() && !note_links().busy() && !highlights().busy() && !note_results().busy() && !note_queries().busy() && !note_props().busy() && !code_notes().busy() && !note_cards().busy() && !notes_here().busy() && !requirements().busy() && !note_health().busy() && !note_moves().busy() && !note_plan().busy() && !note_tables().busy(); }, 60'000)) std::fprintf(stderr, "noteswait: %s\n", notes().dump("status").c_str());
         } else if (verb == "plandump") {  // the notes' time grid; with an argument, where something of it is painted (appnoteplan.cpp)
             std::fprintf(stderr, "plan %s\n", note_plan().dump(arg).c_str());
+        } else if (verb == "notetabledump") {  // the notes' table in front; with an argument, its query, its top lines, where something of it is painted (appnotetableview.cpp)
+            std::fprintf(stderr, "table %s\n", note_tables().dump(arg).c_str());
         } else if (verb == "notesdump") {  // notesdump:status|start|find:TYPED, or links|tags|here: the rows of those tabs
             std::fprintf(stderr, "notes %s\n", arg == "links" ? note_links().dump(NoteLinksFeature::kLinks).c_str() : arg == "tags" ? note_links().dump(NoteLinksFeature::kTags).c_str() : arg == "here" ? notes_here().dump().c_str() : notes().dump(arg).c_str());
         } else if (verb == "codenotesdump") {  // the links to notes in the code in front: LINE NAME NOTE:LINE, or "no note"
@@ -2879,7 +2919,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", testing().located_dump().c_str());
         } else if (verb == "coveragedump") {  // the coverage of the file in front, and each file's share
             std::fprintf(stderr, "%s\n", testing().coverage_dump().c_str());
-        } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:said, each with its failure's message; testdump:live:N, once N are marked while the run goes on
+        } else if (verb == "testdump") {  // the tests found (finding and running them waited for), and how each went; testdump:rows, the Tests tab's rows; testdump:said, each with its failure's message; testdump:live:N, once N are marked while the run goes on; testdump:twice:N, after a double click on row N of the tab (from 0)
             if (arg == "rows") frame();
             std::fprintf(stderr, "%s\n", testing().dump(arg).c_str());
         } else if (verb == "pipelinedump") {  // the pipeline's page, once its steps have run
@@ -2977,6 +3017,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                     return s && s->dump().starts_with(arg + " ");
                 },
                 10'000);
+            term_sync();  // (and once more: the port may have opened between the title made and the state asked for)
             if (!there) std::fprintf(stderr, "serialstate: not %s: %s\n", arg.c_str(), serial_mon().dump().c_str());
         } else if (verb == "serialrelease") {  // serialrelease:SERIAL-OR-PORT, as a flash of a board with that probe or port lets go of it
             Board b;
@@ -3143,7 +3184,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "progresswait") {  // progresswait:TEXT, the Run button's words or the task row's have TEXT in them (10 s at most)
             if (!settle_until([&] { return build_progress_dump().find(arg) != std::string::npos; }, 10'000))
                 std::fprintf(stderr, "progresswait: no \"%s\" in %s\n", arg.c_str(), build_progress_dump().c_str());
-        } else if (verb == "enginerun") {  // enginerun:[host=H] [pty] [timeout=MS] [cancel=MS after its first line] [json] [input=TEXT] [inputlines=N, how many lines came said, not each] -- COMMAND, run by /bin/sh as an engine: its lines, then how it ended
+        } else if (verb == "enginerun") {  // enginerun:[host=H] [pty] [timeout=MS] [cancel=MS after its first line] [json] [raw] [input=TEXT] [inputlines=N, how many lines came said, not each] -- COMMAND, run by /bin/sh as an engine: its lines, then how it ended
             EngineSpec spec;
             u32 cancel_ms = 0;
             const size_t dashes = arg.starts_with("-- ") ? 0 : arg.find(" -- ");
@@ -3154,6 +3195,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 if (w.starts_with("host=")) spec.host = w.substr(5);
                 else if (w == "pty") spec.pty = true;
                 else if (w == "json") spec.json = true;
+                else if (w == "raw") spec.raw = true;
                 else if (w.starts_with("timeout=")) spec.timeout_ms = static_cast<u32>(std::atoi(w.c_str() + 8));
                 else if (w.starts_with("cancel=")) cancel_ms = static_cast<u32>(std::atoi(w.c_str() + 7));
                 else if (w.starts_with("input=")) spec.input = w.substr(6) + "\n";
@@ -3247,8 +3289,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "leadercheck") {  // the leader's commands the command search does not have
             const std::string bad = leader().check();
             std::fprintf(stderr, "%s", bad.empty() ? "leader ok\n" : bad.c_str());
-        } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr
-            std::fprintf(stderr, "%s", lab_dump().c_str());
+        } else if (verb == "targets") {  // the targets found in the project, a line each (the one picked starred), to stderr; targets:inspector, the Inspector's lines, once what it asked for has come
+            std::fprintf(stderr, "%s", arg == "inspector" ? inspector_dump().c_str() : lab_dump().c_str());
         } else if (verb == "allows") {  // allows:TITLE, whether the project's targets offer that command (yes/no), to stderr
             std::fprintf(stderr, "%s\n", lab_allows(arg) ? "yes" : "no");
         } else if (verb == "zoomdump") {  // each split's own text size (+N points, its size, its cell) and the sizes kept (appzoom.cpp)
@@ -3282,6 +3324,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "right") {  // right:outline|history|messages, the right strip's tool window shown or hidden; right:? what it shows, to stderr
             if (arg == "?") std::fprintf(stderr, "%s\n", right_dump().c_str());
             else if (arg.starts_with("fold:")) right_fold_named(arg.substr(5));  // right:fold:NAME, that symbol of the outline folded or opened
+            else if (arg.starts_with("level:")) right_act(2, std::atoi(arg.c_str() + 6), 1);  // right:level:N, only the messages of that level (-1: every one)
+            else if (arg == "focus") right_focus(true);  // as a click in it does
             else right_toggle(arg == "outline" ? kRightOutline : arg == "history" ? kRightHistory : kRightMessages);
         } else if (verb == "commands") {  // every command, a line each: its name, a tab, its keys
             for (const PaletteItem& it : palette_items()) std::fprintf(stderr, "%s\t%s\n", it.title.c_str(), it.keys.c_str());

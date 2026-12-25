@@ -17,9 +17,9 @@
 // The helper ends of itself when its input closes, so a blit that is
 // killed leaves none behind.
 //
-// A shell can be the kernel instead (start_shell: a note's cells), with no
-// helper: shellkernel.hpp says what is written to it and reads what it
-// prints, given back as the same events.
+// Another program can be the kernel instead (start_talk: a note's cells),
+// with no helper: a shell, Lua, a C or C++ compiler's. celltalk.hpp says what
+// is written to it and reads what it prints, given back as the same events.
 #include <functional>
 #include <memory>
 #include <stop_token>
@@ -30,6 +30,8 @@
 #include "common.hpp"
 
 namespace blit {
+
+class CellTalk;  // (celltalk.hpp)
 
 class Kernel {
 public:
@@ -61,12 +63,13 @@ public:
     // server's URL with its token): said first, to a helper started with
     // BLIT_JUPYTER=- in `exports`.
     void jupyter(std::string_view what);
-    // A shell in its place, run in `dir` (here, or on another machine):
-    // `shell` is "bash", "zsh" or "sh" ("" bash, else sh). Its cells and
-    // variables() work as the helper's do; what else is asked of it is not
-    // answered. A cell that ends with another status than 0 gives that as
-    // its error.
-    bool start_shell(std::string_view shell, const std::string& dir, std::function<void()> notify, std::string* err, const std::string& exports = {});
+    // Another program in its place, run in `dir` (here, or on another
+    // machine) by `command`, for sh. Its cells and variables() work as the
+    // helper's do; what else is asked of it is not answered. A cell that
+    // ends with another status than 0 gives that as its error. (A cell's
+    // count is blit's name for it.)
+    bool start_talk(std::unique_ptr<CellTalk> talk, const std::string& command, const std::string& dir, std::function<void()> notify, std::string* err, const std::string& exports = {});
+    static std::string talk_token();  // (one no other has: letters and digits)
     // A cell's code run, once those before it have (blit's name for it: `cell`).
     void run(u64 cell, std::string_view code, u32 columns = 0, bool reload = false);  // (reload: its folder's modules changed since, imported again first)
     // An expression's value, once the cells before it have run, written as a

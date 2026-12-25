@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 import drive
 
@@ -163,6 +164,20 @@ def test_several_servers_at_once(t):
     t.check("a tab closed: its file is closed on its server, which stays for the others", got(t, "open:%s/b.py;open:%s/c.cpp;lspsettle;open:%s/a.cpp;key:cmd+W;lspwait;lspdump" % (P, P, P)), "fakec proj 1; fakepy proj 1 | b.py+ c.cpp+ | front followed 2")
 
 
+def test_problems_of_several_lines_as_a_tab(t):
+    # Each line of a message is a row of its own, so that Enter and dd below
+    # it are on what they show.
+    setup(t)
+    P = t.path("proj")
+    tab = "diagwait;command:Open the problems as a tab;settle;"
+    shown = got(t, tab + "resultsdump", init="vim")
+    t.check("a message's second line under its first", "|     \u21b3 error: found ERROR|       second line|" in shown, True)
+    below = tab + "vim:/WARN shared<CR>;"
+    t.check("Enter on the line below: that one, in its file", got(t, below + "key:Return;vimdump", init="vim").split(" | ")[2:], ["3:1", "WARN shared  "])
+    left = got(t, below + "key:d;key:d;resultsdump", init="vim")
+    t.check("dd there: that one dropped, the first kept", ("found WARN" in left, "found ERROR" in left), (False, True))
+
+
 def test_the_projects_environment(t):
     # What a login shell in the project's folder sets (its .blit/env
     # sourced here; direnv and mise the same way where installed): the
@@ -191,6 +206,46 @@ def test_the_projects_environment(t):
     edit = "lua:local f = io.open('%s/.blit/env', 'w') f:write('export BLIT_PROJ_VAR=changed\\n') f:close()" % P
     out = [l for l in t.once("workdir:%s;projenvdump:%s;%s;projenvdump:%s" % (P, P, edit, P), P + "/a.cpp", size="1400x800", env=env) if not l.startswith("blit: ")]
     t.check("its file changed: asked again", [[v for v in l.split(" | ") if v.startswith("BLIT_PROJ_VAR=")] for l in out[-2:]], [["BLIT_PROJ_VAR=from-env"], ["BLIT_PROJ_VAR=changed"]])
+
+
+def test_docked_outline_not_answered(t):
+    # The docked Outline asked of a slow server, and the server restarted,
+    # another file shown or the window hidden before the answer: asked
+    # again, not waited for without end.
+    setup(t)
+    P = t.path("proj")
+    slow = lambda script: [l for l in t.once(script + ";outlinewait;frame;right:?", P + "/a.cpp", size="1400x800", env={"BLIT_INIT": t.path("slow.lua")}) if l.startswith(("right:", "outlinewait"))]
+    fresh(t)
+    want = slow("lspsettle;right:outline")
+    t.check("its symbols", len(want) and want[0].startswith("right: outline (") and "outlinewait: still waiting" not in want, True)
+    t.check("the server restarted before the answer", slow("lspsettle;right:outline;frame;command:Restart the language server;frame;frame;lspsettle"), want)
+    t.check("another file and back before the answer", slow("lspsettle;right:outline;frame;frame;open:%s/c.cpp;frame;frame;open:%s/a.cpp;frame" % (P, P)), want)
+    t.check("hidden and shown before the answer", slow("lspsettle;right:outline;frame;frame;right:outline;frame;right:outline;frame"), want)
+
+
+def test_the_projects_environment_late(t):
+    # An environment that could not be read is asked for again by itself; a
+    # server started before a slow one came starts again with it.
+    setup(t)
+    P = fresh(t)
+    fake = os.path.join(os.path.dirname(t.binary), "blit_fakelsp")
+    t.write("proj/.blit/env", 'if [ ! -e "$HOME/asked" ]; then : >"$HOME/asked"; exit 1; fi\nexport BLIT_PROJ_VAR=second-time\n')
+    t.write("bin/envlsp", '#!/bin/sh\necho "started with ${BLIT_PROJ_VAR:-nothing}" >>"$HOME/started"\nexec "%s" --name c "$@"\n' % fake, 0o755)
+    t.write("envlate.lua", BASE + 'blit.opt.lsp.servers.envc = { command = { "%s" }, languages = { "cpp" }, roots = { ".root" } }\nblit.opt.lsp.servers.clangd = { enabled = false }\n' % t.path("bin/envlsp"))
+    env = {"BLIT_INIT": t.path("envlate.lua"), "SHELL": "/bin/sh", "BLIT_ENV_RETRY_MS": "300", "HOME": t.path("home")}
+    os.makedirs(t.path("home"), exist_ok=True)
+    started = lambda: open(t.path("home/started")).read().split("\n")[:-1] if os.path.exists(t.path("home/started")) else []
+    b = t.blit(P + "/a.cpp", size="1400x800", env=env)
+    b("workdir:%s;frame;lspsettle" % P)
+    for _ in range(100):
+        b("frame;lspsettle")
+        if len(started()) > 1:
+            break
+        time.sleep(0.1)
+    b("diagwait")
+    t.check("failed once: asked again, the server started without it started again with it", started(), ["started with nothing", "started with second-time"])
+    t.check("and works", b.last("lspdump"), "envc proj 1 | a.cpp+ | front followed 3")
+    b.close()
 
 
 ADD_FW = "panel;lua:blit.run('Add a folder beside the project\u2026');text:fw;key:Return;key:Return;treewait;frame"
@@ -1121,7 +1176,7 @@ def test_devdocs(t):
         env = {"BLIT_INIT": t.path("dd.lua"), "PATH": "/usr/bin:/bin"}
         t.write("proj/v.cpp", "std::vector<int> v;\n")
         out = t.once("workdir:%s;frame;command:Download a DevDocs set…;settle;frame;finddump;key:Return;settle;frame" % P, P + "/v.cpp", size="1400x900", env=env)
-        t.check("its sets listed, the one chosen downloaded", [l for l in out if l.startswith("pick ") or "downloaded:" in l][-2:], ["pick [] 1 : >C++  · 2 MB", "blit: DevDocs' C++ downloaded: 2 entries"])
+        t.check("its sets listed, the one chosen downloaded", [l for l in out if l.startswith("pick ") or "downloaded:" in l][-2:], ["pick [] 1 : >C++  · 1.9 MB", "blit: DevDocs' C++ downloaded: 2 entries"])
     finally:
         server.shutdown()
     out = [l for l in t.once("workdir:%s;frame;vim:ff;vim:K;settle;frame;tabsdump;vim:ggVG;frame;seldump;key:Escape;vim:/printf;key:Return;key:Return;settle;frame;tabsdump" % P, P + "/v.cpp", size="1400x900", env=env) if not l.startswith("blit: ")]

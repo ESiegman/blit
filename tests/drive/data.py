@@ -17,6 +17,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 import zipfile
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
@@ -138,6 +139,29 @@ def test_parquet_through_python(t):
     t.check("Parquet through pyarrow where there is no duckdb", run(t, "tablewait;frame;tabledump", p, env=env), "d.parquet 2 rows 2 cols ',' | cursor 1,1 | cols x# nT | rows 1:1,a 2:2,b")
 
 
+def test_the_users_own_packages(t):
+    """A module in the user's site-packages (pip install --user) is found, the one in blit's folder or PYTHONPATH still not."""
+    t.init(INIT)
+    py = shutil.which("python3")
+    if not py or sys.prefix != sys.base_prefix:
+        t.skip("no python3 outside a virtual environment")
+    env = dict(t.env)
+    env.update(PYTHONUSERBASE=t.path("base"), PYTHONPATH=t.path("other"))
+    folder = subprocess.run([py, "-c", "import site; print(site.getusersitepackages())"], env={**os.environ, **env}, capture_output=True, text=True).stdout.strip()
+    fake = "class Sheet:\n    title = 'one'\n    max_row, max_column = 2, 1\n    sheet_state = 'visible'\n    dimensions = 'A1:A2'\n    def iter_rows(self, **k): return iter([('%s',), (1,)])\n" \
+           "class Book:\n    sheetnames = ['one']\n    worksheets = [Sheet()]\n    def __getitem__(self, n): return self.worksheets[0]\n    def close(self): pass\n" \
+           "def load_workbook(*a, **k): return Book()\n"
+    if has_module("openpyxl"):
+        t.skip("openpyxl is installed for everyone here")
+    for d, what in ((folder, "mine"), (t.path("other"), "wrong")):
+        os.makedirs(d, exist_ok=True)
+        with open(d + "/openpyxl.py", "w") as f:
+            f.write(fake % what)
+    p = t.write("b.xlsx", "PK")
+    got = run(t, "tablewait;frame;key:Return;tablewait;frame;tabledump", p, env=env)
+    t.check("read through the user's openpyxl", "mine" in got and "wrong" not in got or got, True)
+
+
 def test_workbook(t):
     t.init(INIT)
     if not has_module("openpyxl"):
@@ -237,7 +261,7 @@ def test_arrays_page(t):
     p = arrays(t, "three.zarr.zip", "three.zarr")
     got = t.once("workdir:%s;%s;key:/;frame;text:t_blosc;key:Return;settle;settle;command:Show the array's chunks and compression;settle;frame;settle;frame;docdump:80" % (t.dir, READ), p, size="1400x700")
     text = "\n".join(got)
-    for what, part in (("its chunks", "Chunks: 2 × 60 × 100, 47 KB each unpacked; 2 in all"), ("its packing", "blosc zstd"), ("the costs", "| Reading "),
+    for what, part in (("its chunks", "Chunks: 2 × 60 × 100, 46.9 KB each unpacked; 2 in all"), ("its packing", "blosc zstd"), ("the costs", "| Reading "),
                        ("the advice", "## Advice"), ("the command", "rechunk((2, 90, 100))")):
         t.check("the page: " + what, part in text or text, True)
     got = run(t, READ + ";key:/;frame;text:t_blosc;key:Return;settle;settle;key:Return;" + READ + ";key:shift+p;settle;imagewait;frame;settle;frame;imagedump", p)
@@ -300,7 +324,7 @@ def test_hdf5(t):
     t.check("a netCDF-4 file, HDF5 inside: its array's numbers worked out", [place(got[1]), rows(got[1]).split(" ")[1].split(",")[:3]], ["/deep/temp [time 0, :, :] (degC)", ["2:5", "5.5", "6"]])
     t.check("a count before ] stops at the last", place(got[2]), "/deep/temp [time 5, :, :] (degC)")
     page = "\n".join(t.once(READ + ";key:j;key:j;key:c;settle;frame;settle;frame;docdump:80", p, size="1400x700"))
-    for what, part in (("its chunks", "Chunks: 1 × 20 × 25, 1000 bytes each unpacked; 24 in all"), ("its packing", "Packing: shuffle, gzip 4"), ("the command", "nccopy -c deep/temp:")):
+    for what, part in (("its chunks", "Chunks: 1 × 20 × 25, 1000 B each unpacked; 24 in all"), ("its packing", "Packing: shuffle, gzip 4"), ("the command", "nccopy -c deep/temp:")):
         t.check("the page: " + what, part in page or page, True)
 
 
@@ -450,6 +474,17 @@ def test_json_tree(t):
             ['JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▾ modules: {…} 2 keys|    ▾ top: {…} 1 key|      ▾ cells: […] 3 items|          [0]: 1|          [1]: 2|'
              '        ▾ [2]: {…} 1 key|            a: true|      x y: null|  ▾ list: […] 2 items|    ▾ [0]: {…} 2 keys|        id: 1|        n: "a"|    ▾ [1]: {…} 3 keys|        id: 2|        n: "b"|        extra: 3.5',
              'JSON: j.json: >▾ j.json: {…} 3 keys|    name: "blit"|  ▸ modules: {…} 2 keys|  ▸ list: […] 2 items'])
+    # Closed from a value in it: its own container, found by where it is, not by its path's dots and brackets.
+    deep = t.write("deep.json", '{"a": {"b": {"c": 1}}, "d.e": {"f[0]": 2}}\n')
+    got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;key:Down;key:Down;key:Down;resultsdump;key:z;key:c;resultsdump;key:z;key:a;resultsdump", deep)
+    t.check("zc on a value closes the object it is in; za opens it again", tree(got),
+            ['JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|    ▾ b: {…} 1 key|>        c: 1|  ▾ d.e: {…} 1 key|      f[0]: 2',
+             'JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|>    ▸ b: {…} 1 key|  ▾ d.e: {…} 1 key|      f[0]: 2',
+             'JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|>    ▾ b: {…} 1 key|        c: 1|  ▾ d.e: {…} 1 key|      f[0]: 2'])
+    got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;key:ctrl+End;key:Up;key:Return;resultsdump;key:Down;key:z;key:c;resultsdump", deep)
+    t.check("and with dots and brackets in the keys", tree(got)[0], 'JSON: deep.json: ▾ deep.json: {…} 2 keys|  ▾ a: {…} 1 key|    ▾ b: {…} 1 key|        c: 1|>  ▸ d.e: {…} 1 key')
+    got = run(t, "command:Show as a tree;settle;key:z;key:shift+R;key:Down;key:Down;key:Down;key:z;key:shift+M;resultsdump", deep)
+    t.check("zM from a value: the cursor on the nearest line left", tree(got), ['JSON: deep.json: ▾ deep.json: {…} 2 keys|>  ▸ a: {…} 1 key|  ▸ d.e: {…} 1 key'])
 
 
 def test_json_filter_and_table(t):
@@ -538,7 +573,7 @@ def test_a_structured_log(t):
              "1 12:00:00.000Z info 200 start",
              "2 12:00:00.250Z +250 ms warning 200 812.5 slow",
              "3 warning Traceback (most recent call last):",
-             "4 12:00:02.250Z +2.00 s error 503 /api/v2 failed"])
+             "4 12:00:02.250Z +2 s error 503 /api/v2 failed"])
     with open(log, "a") as f:
         f.write('{"time":1796299205000,"level":50,"app":"web","msg":"again","status":500}\nnot JSON either\n')
     dump = lambda: b.last("logdump")
@@ -554,7 +589,7 @@ def test_a_structured_log(t):
     b("key:v;key:v;key:c;key:cmd+A;text:took;key:Return;key:pageup;key:pageup;key:Down;key:Down;key:Down;key:t")
     rows = [" ".join(l.strip("> ").replace("|", "").split()) for l in b("docdump:20")]
     t.check("c: the columns asked for; t: times counted from the row", [r for r in rows if r.startswith(("2026", "1 ", "4 "))],
-            ["2026-12-03 since level took message", "1 12:00:00.000Z -250 ms info start status=200", "4 12:00:02.250Z +2.00 s error failed status=503 req.path=/api/v2"])
+            ["2026-12-03 since level took message", "1 12:00:00.000Z -250 ms info start status=200", "4 12:00:02.250Z +2 s error failed status=503 req.path=/api/v2"])
     t.check("o: the entry whole", [l.strip("> |") for l in b("key:o;docdump:20")],
             ["app.jsonl:2", "Line 2  2026-12-03T12:00:00.250Z  warning", "", "slow", "", "app     web", "status  200", "took    812.5", ""])
     b("command:Close the tab")
@@ -584,6 +619,11 @@ def test_a_pattern_in_each_engine(t):
     t.check("Rust's", "regex 1.99" in str(row("Rust")) and "1 match" in str(row("Rust")), True)
     t.check("Python's own", "1 match" in str(row("Python")), True)
     t.check("said in a message, and where they differ", any("The engines differ: 3 answers" in l for l in page) and any("Where they differ" in l for l in page), True)
+    # The lines selected in Visual mode: those are tried, not the whole file.
+    t.write("vim.lua", INIT.replace("blit.opt.editor.modal = false", "blit.opt.editor.modal = true"))
+    env = {"PATH": t.path("bin") + ":" + t.env.get("PATH", os.environ["PATH"]), "BLIT_INIT": t.path("vim.lua")}
+    page = [" ".join(l.strip("> |").split()) for l in t.once("vim:jV;" + ask.replace("end$", "end"), t.write("rx/b.txt", "one end\ntwo end\nthree end\n"), env=env)]
+    t.check("Visual mode's lines alone", "1 match" in str(row("Python")) and "3 matches" not in str(row("Python")), True)
     bare = t.path("bare")
     os.system('. "%s/without.sh" && without "%s" node bun deno cargo c++ g++ clang++' % (t.here, bare))
     page = " ".join(t.once(ask, f, env={"PATH": bare, "BLIT_CACHE_DIR": t.path("cache2")}))

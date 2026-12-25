@@ -7,7 +7,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 
+#include "amount.hpp"
 #include "strutil.hpp"
 #include "json.hpp"
 
@@ -15,19 +17,9 @@ namespace blit {
 
 namespace {
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
-std::string hex_text(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%08llx", static_cast<unsigned long long>(v));
-    return b;
-}
+std::string hex_text(u64 v) { return hex_u64(v, 8); }
 
 bool ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
@@ -113,7 +105,7 @@ namespace {
 // A decoder's "crc": a name, or an object with a "type", or with a "poly" of
 // its own; numbers written as numbers or as "0x31".
 bool crc_read(const json::Value& v, CrcKind* out, std::string* why) {
-    const std::string type = lower(v.is_object() ? v["type"].str() : v.str());
+    const std::string type = str_lower(v.is_object() ? v["type"].str() : v.str());
     const auto num = [&](const char* key, u32 otherwise) {
         const json::Value n = v[key];
         return n.is_string() ? static_cast<u32>(std::strtoull(std::string(n.str()).c_str(), nullptr, 0)) : static_cast<u32>(n.integer(otherwise));
@@ -153,7 +145,7 @@ bool frame_spec_read(const json::Value& v, const std::string& name, FrameSpec* o
     for (const json::Value f : v["fields"]) {
         FrameField ff;
         ff.name = std::string(f["name"].str());
-        std::string t = lower(f["type"].str());
+        std::string t = str_lower(f["type"].str());
         if (t.ends_with("be")) ff.big = true, t.resize(t.size() - 2);
         else if (t.ends_with("le")) t.resize(t.size() - 2);
         if (t.ends_with("_")) t.pop_back();
@@ -428,7 +420,93 @@ bool skip_comment(std::string_view s, size_t* i) {
     return false;
 }
 
+// Which arguments of ST's HAL calls with DMA are buffers (0 the handle), and
+// whether the DMA reads each ('r', a transmit) or writes it ('w'). The first
+// row a call's name fits: from the front for `starts` and the end for `ends`.
+struct DmaCall {
+    std::string_view starts, ends;
+    struct Arg {
+        u8 at = 0;
+        char way = 0;
+    } args[2];
+};
+constexpr DmaCall kDmaCalls[] = {
+    {"HAL_DMA_Start", "", {{1, 'r'}, {2, 'w'}}},   // (source, destination: one may be a peripheral's register)
+    {"HAL_MDMA_Start", "", {{1, 'r'}, {2, 'w'}}},
+    {"HAL_", "_TransmitReceive_DMA", {{1, 'r'}, {2, 'w'}}},  // (SPI, USART, I2SEx)
+    // (I2C: the device's address before it, for a master; the memory's too for Mem.)
+    {"HAL_I2C_M", "_Transmit_DMA", {{2, 'r'}}},
+    {"HAL_I2C_M", "_Receive_DMA", {{2, 'w'}}},
+    {"HAL_FMPI2C_M", "_Transmit_DMA", {{2, 'r'}}},
+    {"HAL_FMPI2C_M", "_Receive_DMA", {{2, 'w'}}},
+    {"HAL_I2C_Mem_Write_DMA", "", {{4, 'r'}}},
+    {"HAL_I2C_Mem_Read_DMA", "", {{4, 'w'}}},
+    {"HAL_FMPI2C_Mem_Write_DMA", "", {{4, 'r'}}},
+    {"HAL_FMPI2C_Mem_Read_DMA", "", {{4, 'w'}}},
+    // (A channel or a mode before it.)
+    {"HAL_DAC", "Start_DMA", {{2, 'r'}}},
+    {"HAL_DCMI_Start_DMA", "", {{2, 'w'}}},
+    {"HAL_TIM_Base_Start_DMA", "", {{1, 'r'}}},
+    {"HAL_TIMEx_HallSensor_Start_DMA", "", {{1, 'w'}}},
+    {"HAL_TIM_IC_Start_DMA", "", {{2, 'w'}}},
+    {"HAL_TIM_Encoder_Start_DMA", "", {{2, 'w'}, {3, 'w'}}},
+    {"HAL_TIM", "_Start_DMA", {{2, 'r'}}},  // (PWM, OC and their complementary outputs)
+    {"HAL_SRAM_Read_DMA", "", {{2, 'w'}}},
+    {"HAL_SRAM_Write_DMA", "", {{2, 'r'}}},
+    {"HAL_SDRAM_Read_DMA", "", {{2, 'w'}}},
+    {"HAL_SDRAM_Write_DMA", "", {{2, 'r'}}},
+    {"HAL_HRTIM_SimpleBaseStart_DMA", "", {{2, 'r'}, {3, 'w'}}},
+    {"HAL_HRTIM_Simple", "Start_DMA", {{3, 'r'}, {4, 'w'}}},
+    {"HAL_HRTIM_", "_DMA", {}},  // (a waveform's: no buffer)
+    // (What goes in, and after its length what comes out.)
+    {"HAL_CRYP_", "crypt_DMA", {{1, 'r'}, {3, 'w'}}},
+    {"HAL_JPEG_", "code_DMA", {{1, 'r'}, {3, 'w'}}},
+    // (The rest have it after the handle.)
+    {"HAL_ADC", "_DMA", {{1, 'w'}}},
+    {"HAL_DFSDM_", "_DMA", {{1, 'w'}}},
+    {"HAL_SPDIFRX_", "_DMA", {{1, 'w'}}},
+    {"HAL_", "Receive_DMA", {{1, 'w'}}},
+    {"HAL_", "ReceiveToIdle_DMA", {{1, 'w'}}},
+    {"HAL_", "ReadBlocks_DMA", {{1, 'w'}}},
+    {"HAL_", "_DMA", {{1, 'r'}}},
+};
+
+// Whether an ELF's name is a static of the source's `name`: a function's own
+// ("rx.0", GCC's; "go.rx", clang's; "_ZZ2govE2rx" in C++), or one C++ gives a
+// longer name for its namespace or for being the file's own ("_ZL2rx").
+bool static_of(std::string_view elf, const std::string& name) {
+    if (elf.starts_with("_Z")) {
+        const std::string part = std::to_string(name.size()) + name;
+        const size_t at = elf.rfind(part);
+        if (at == std::string_view::npos) return false;
+        std::string_view rest = elf.substr(at + part.size());
+        if (rest.starts_with("E")) rest.remove_prefix(1);
+        return (elf.starts_with("_ZL") || elf.starts_with("_ZN") || elf.starts_with("_ZZ")) && rest.find_first_not_of("_0123456789") == std::string_view::npos;
+    }
+    if (elf.size() > name.size() + 1 && elf.starts_with(name) && elf[name.size()] == '.') {
+        std::string_view rest = elf.substr(name.size() + 1);
+        if (rest.starts_with("lto_priv.")) rest.remove_prefix(9);
+        return !rest.empty() && rest.find_first_not_of(".0123456789") == std::string_view::npos;
+    }
+    return elf.size() > name.size() + 1 && elf.ends_with(name) && elf[elf.size() - name.size() - 1] == '.';
+}
+
 }  // namespace
+
+std::string stm32_family(std::string_view s) {
+    for (size_t at = 0; at < s.size();) {
+        const size_t nl = std::min(s.find('\n', at), s.size());
+        const std::string l = str_lower(trim(s.substr(at, nl - at)));
+        at = nl + 1;
+        size_t from = std::string::npos;
+        if (l.starts_with("mcu.family=stm32")) from = 11;
+        else if (l.starts_with("#") && trim(std::string_view(l).substr(1)).starts_with("include")) from = l.find_first_of("\"<") == std::string::npos ? std::string::npos : l.find("stm32");
+        if (from == std::string::npos || from + 7 > l.size()) continue;
+        const std::string family = l.substr(from, 7);
+        if (std::isalnum(static_cast<unsigned char>(family[5])) && std::isalnum(static_cast<unsigned char>(family[6]))) return family;
+    }
+    return {};
+}
 
 std::vector<DmaUse> dma_uses(std::string_view s) {
     std::vector<DmaUse> out;
@@ -449,19 +527,21 @@ std::vector<DmaUse> dma_uses(std::string_view s) {
         const bool dma_call = name.ends_with("_DMA") && name.find("Stop") == std::string_view::npos && name.find("Abort") == std::string_view::npos;
         const bool dma_start = name == "HAL_DMA_Start" || name == "HAL_DMA_Start_IT" || name == "HAL_MDMA_Start" || name == "HAL_MDMA_Start_IT";
         std::vector<std::string> args;
-        if ((dma_call || dma_start) && call_args(s, open, &args) && args.size() >= 3) {
+        if ((dma_call || dma_start) && call_args(s, open, &args) && args.size() >= 2) {
             // (A declaration of its own, "HAL_StatusTypeDef HAL_UART_Transmit_DMA(UART_HandleTypeDef *huart, ...)", is none.)
             if (args[0].find(' ') == std::string::npos || args[0].starts_with("&") || args[0].starts_with("(")) {
                 DmaUse u;
                 u.call = std::string(name);
                 u.handle = buffer_name(args[0]);
                 u.line = line_of(s, i);
-                if (dma_start) {
-                    for (const size_t k : {size_t{1}, size_t{2}})
-                        if (const std::string b = buffer_name(args[k]); !b.empty()) u.buffer = b, out.push_back(u);
-                } else {
-                    u.buffer = buffer_name(args[1]);
-                    if (!u.buffer.empty()) out.push_back(u);
+                const DmaCall& c = *std::ranges::find_if(kDmaCalls, [&](const DmaCall& k) { return name.starts_with(k.starts) && name.ends_with(k.ends); });
+                for (const DmaCall::Arg& a : c.args) {
+                    if (!a.way || a.at >= args.size()) continue;
+                    // (A register, &huart1.Instance->RDR or USART1_BASE + 0x24, is no buffer; what a pointer leads to is not known.)
+                    if (args[a.at].find("->") != std::string::npos) continue;
+                    u.buffer = buffer_name(args[a.at]);
+                    u.written = a.way == 'w';
+                    if (!u.buffer.empty() && !u.buffer.ends_with("_BASE") && u.buffer != "NULL" && u.buffer != "nullptr") out.push_back(u);
                 }
             }
         }
@@ -569,54 +649,71 @@ bool dma_own_source(std::string_view below) {
 std::vector<DmaProblem> dma_check(const std::string& file, const std::vector<DmaUse>& uses, const std::map<std::string, DmaSymbol, std::less<>>& symbols,
                                   const std::vector<MpuRegion>& mpu, const CacheUse& cache, const std::map<std::string, std::string, std::less<>>& handles) {
     std::vector<DmaProblem> out;
+    // The buffer's place looked at, and what is wrong with it told.
+    auto look = [&](const DmaUse& u, const DmaSymbol& at, const std::string& engine, const std::string& periph, bool mdma, bool bdma) -> std::optional<DmaProblem> {
+        const u64 a = at.addr, n = at.size;
+        const std::string ram = h7_ram(a);
+        char where[96];
+        std::snprintf(where, sizeof where, " (%s, %llu bytes, in %s)", hex_text(a).c_str(), static_cast<unsigned long long>(n), ram.empty() ? "no RAM blit knows" : ram.c_str());
+        if (!mdma && (ram == "DTCM" || ram == "ITCM")) {
+            return DmaProblem{file, u.line, 0,
+                           u.buffer + where + " is used by " + u.call + ": " + engine + " cannot reach " + ram + " (RM0433's bus matrix: only the core and MDMA can); put it in AXI SRAM or SRAM1-3 (__attribute__((section(\".dma_buffer\"))) and a section for it in the linker script)"};
+        }
+        if (bdma && ram != "SRAM4" && ram != "backup SRAM") {
+            return DmaProblem{file, u.line, 0, u.buffer + where + " is used by " + u.call + " on " + periph + ", which BDMA serves: BDMA reaches only D3's SRAM4 (0x38000000); put the buffer there"};
+        }
+        // (The data cache: a buffer in cacheable RAM, with no non-cacheable MPU region over it.)
+        if (!cache.enabled || ram.empty() || ram == "DTCM" || ram == "ITCM") return {};
+        bool uncached = false;
+        for (const MpuRegion& r : mpu)
+            if (r.enabled && !r.cacheable && r.size && a >= r.base && a + n <= r.base + r.size) uncached = true;
+        if (uncached) return {};
+        const bool aligned = a % 32 == 0 && n % 32 == 0;
+        if (!aligned) {
+            return DmaProblem{file, u.line, 1,
+                           u.buffer + where + " is used by " + u.call + " with the data cache on (SCB_EnableDCache) and no non-cacheable MPU region over it, and is not 32-byte aligned and sized: "
+                                          "cleaning or invalidating its cache lines also touches what lies beside it (__attribute__((aligned(32))) and a size a multiple of 32, or an MPU region with MPU_ACCESS_NOT_CACHEABLE)"};
+        } else if (!(u.written ? cache.invalidated : cache.cleaned)) {
+            return DmaProblem{file, u.line, 1,
+                           u.buffer + where + " is used by " + u.call + " with the data cache on and no non-cacheable MPU region over it, and the sources never " +
+                                  (u.written ? "invalidate (SCB_InvalidateDCache_by_Addr after the transfer): the core may read stale cache lines in place of what the DMA wrote"
+                                   : "clean (SCB_CleanDCache_by_Addr before the transfer): the DMA may send what is in RAM, not what the core wrote to the cache")};
+        }
+        return {};
+    };
     for (const DmaUse& u : uses) {
         // (Which DMA: BDMA serves D3's peripherals; MDMA its own calls; the rest DMA1 or DMA2.)
-        std::string periph = lower(u.handle);
-        if (const auto h = handles.find(u.handle); h != handles.end()) periph = lower(h->second);
+        std::string periph = str_lower(u.handle);
+        if (const auto h = handles.find(u.handle); h != handles.end()) periph = str_lower(h->second);
         const bool mdma = u.call.starts_with("HAL_MDMA");
         bool bdma = false;
         for (const char* d3 : {"lpuart1", "spi6", "i2c4", "sai4", "adc3", "dfsdm2", "bdma"})
             if (periph.find(d3) != std::string::npos) bdma = true;
         const std::string engine = mdma ? "MDMA" : bdma ? "BDMA" : "DMA1/DMA2";
-        const auto sym = symbols.find(u.buffer);
-        if (sym == symbols.end()) {
+        std::vector<DmaSymbol> places;
+        if (const auto sym = symbols.find(u.buffer); sym != symbols.end()) places.push_back(sym->second);
+        else
+            for (const auto& [name, at] : symbols)
+                if (static_of(name, u.buffer)) places.push_back(at);
+        if (places.empty()) {
             out.push_back({file, u.line, 1,
                            u.buffer + " (" + u.call + ") is no global or static in the ELF: if it is a local, it is on the stack, which CubeMX's linker script puts in DTCM, where " + engine +
                                (mdma ? " can reach it" : " cannot reach it") + "; a DMA buffer is best a static placed in a RAM the DMA reaches"});
             if (mdma) out.pop_back();
             continue;
         }
-        const u64 a = sym->second.addr, n = sym->second.size;
-        const std::string ram = h7_ram(a);
-        char where[96];
-        std::snprintf(where, sizeof where, " (%s, %llu bytes, in %s)", hex_text(a).c_str(), static_cast<unsigned long long>(n), ram.empty() ? "no RAM blit knows" : ram.c_str());
-        if (!mdma && (ram == "DTCM" || ram == "ITCM")) {
-            out.push_back({file, u.line, 0,
-                           u.buffer + where + " is used by " + u.call + ": " + engine + " cannot reach " + ram + " (RM0433's bus matrix: only the core and MDMA can); put it in AXI SRAM or SRAM1-3 (__attribute__((section(\".dma_buffer\"))) and a section for it in the linker script)"});
-            continue;
+        // (Several functions may have a static of that name, and the ELF does
+        // not say which line has which: told only when it is wrong for each.)
+        std::optional<DmaProblem> first;
+        for (const DmaSymbol& at : places) {
+            std::optional<DmaProblem> p = look(u, at, engine, periph, mdma, bdma);
+            if (!p) {
+                first.reset();
+                break;
+            }
+            if (!first) first = std::move(p);
         }
-        if (bdma && ram != "SRAM4" && ram != "backup SRAM") {
-            out.push_back({file, u.line, 0, u.buffer + where + " is used by " + u.call + " on " + periph + ", which BDMA serves: BDMA reaches only D3's SRAM4 (0x38000000); put the buffer there"});
-            continue;
-        }
-        // (The data cache: a buffer in cacheable RAM, with no non-cacheable MPU region over it.)
-        if (!cache.enabled || ram.empty() || ram == "DTCM" || ram == "ITCM") continue;
-        bool uncached = false;
-        for (const MpuRegion& r : mpu)
-            if (r.enabled && !r.cacheable && r.size && a >= r.base && a + n <= r.base + r.size) uncached = true;
-        if (uncached) continue;
-        const bool aligned = a % 32 == 0 && n % 32 == 0;
-        if (!aligned) {
-            out.push_back({file, u.line, 1,
-                           u.buffer + where + " is used by " + u.call + " with the data cache on (SCB_EnableDCache) and no non-cacheable MPU region over it, and is not 32-byte aligned and sized: "
-                                          "cleaning or invalidating its cache lines also touches what lies beside it (__attribute__((aligned(32))) and a size a multiple of 32, or an MPU region with MPU_ACCESS_NOT_CACHEABLE)"});
-        } else if (!(u.call.find("Receive") != std::string::npos || u.call.find("Start_DMA") != std::string::npos ? cache.invalidated : cache.cleaned)) {
-            const bool rx = u.call.find("Receive") != std::string::npos || u.call.find("ADC") != std::string::npos;
-            out.push_back({file, u.line, 1,
-                           u.buffer + where + " is used by " + u.call + " with the data cache on and no non-cacheable MPU region over it, and the sources never " +
-                               (rx ? "invalidate (SCB_InvalidateDCache_by_Addr after the transfer): the core may read stale cache lines in place of what the DMA wrote"
-                                   : "clean (SCB_CleanDCache_by_Addr before the transfer): the DMA may send what is in RAM, not what the core wrote to the cache")});
-        }
+        if (first) out.push_back(std::move(*first));
     }
     return out;
 }
@@ -669,9 +766,9 @@ std::string udev_rules_text(std::string_view serial_group, bool plugdev) {
 }
 
 std::string udev_rule_for(std::string_view vid, std::string_view pid) {
-    const std::string v = lower(vid);
+    const std::string v = str_lower(vid);
     for (const UdevDevice& d : kUdev)
-        if (v == d.vid && (!*d.pid || lower(pid) == d.pid)) return d.name;
+        if (v == d.vid && (!*d.pid || str_lower(pid) == d.pid)) return d.name;
     return {};
 }
 
@@ -849,7 +946,7 @@ std::vector<std::string> gpio_lines(char port, const GpioRegs& r) {
 }
 
 u64 gpio_base(std::string_view chip, char port) {
-    const std::string c = lower(chip);
+    const std::string c = str_lower(chip);
     if (port < 'A' || port > 'K') return 0;
     const u64 n = static_cast<u64>(port - 'A');
     if (c.starts_with("stm32h7")) return 0x58020000 + 0x400 * n;
@@ -864,15 +961,7 @@ u64 gpio_base(std::string_view chip, char port) {
 
 std::string cycles_words(u64 cycles, double hz) {
     std::string s = std::to_string(cycles) + (cycles == 1 ? " cycle" : " cycles");
-    if (hz > 0) {
-        const double t = static_cast<double>(cycles) / hz;
-        char b[64];
-        if (t < 1e-3) std::snprintf(b, sizeof b, ", %.3g \xC2\xB5s", t * 1e6);
-        else if (t < 1) std::snprintf(b, sizeof b, ", %.4g ms", t * 1e3);
-        else std::snprintf(b, sizeof b, ", %.4g s", t);
-        s += b;
-        s += " at " + hz_text(hz);
-    }
+    if (hz > 0) s += ", " + time_text(static_cast<double>(cycles) / hz * 1e9) + " at " + hz_text(hz);
     return s;
 }
 
@@ -910,11 +999,7 @@ namespace {
 
 bool ld_ident(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '$'; }
 
-std::string ld_trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return std::string(s);
-}
+std::string ld_trim(std::string_view s) { return std::string(str_trim(s, kIsSpace)); }
 
 // (The block after a keyword: where its { is and where its } is, or npos.)
 std::pair<size_t, size_t> ld_block(std::string_view t, size_t open) {

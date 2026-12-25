@@ -9,6 +9,7 @@
 
 #include "markdown.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -17,12 +18,6 @@ namespace {
 bool space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; }
 bool letter(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }
 bool digit(char c) { return c >= '0' && c <= '9'; }
-
-void utf8(u32 cp, std::string& out) {
-    if (cp < 0x80) out += static_cast<char>(cp);
-    else if (cp < 0x800) out += static_cast<char>(0xC0 | (cp >> 6)), out += static_cast<char>(0x80 | (cp & 63));
-    else out += static_cast<char>(0xE0 | (cp >> 12)), out += static_cast<char>(0x80 | ((cp >> 6) & 63)), out += static_cast<char>(0x80 | (cp & 63));
-}
 
 // The letter an accent makes with a letter: what is not here is the letter
 // with the accent's combining character after it.
@@ -360,8 +355,8 @@ std::string bib_plain(std::string_view t) {
             while (k < t.size() && (space(t[k]) || t[k] == '{')) ++k;
             if (k + 1 < t.size() && t[k] == '\\' && (t[k + 1] == 'i' || t[k + 1] == 'j')) ++k;  // (\'{\i}: the letter without its dot, which the accent takes away)
             if (k < t.size() && letter(t[k])) {
-                if (const u32 made = accented(name[0], t[k])) utf8(made, out);
-                else out += t[k], utf8(combining(name[0]), out);
+                if (const u32 made = accented(name[0], t[k])) append_utf8(&out, made);
+                else out += t[k], append_utf8(&out, combining(name[0]));
                 i = k + 1;
                 continue;
             }

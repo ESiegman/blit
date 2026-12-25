@@ -8,6 +8,8 @@
 #include <set>
 #include <tuple>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -79,18 +81,12 @@ int pin_rank(std::string_view p) {
 }
 
 
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
-
 bool clock_name(std::string_view net) {
-    const std::string n = lower(net);
+    const std::string n = str_lower(net);
     return n == "clk" || n == "clock" || n.starts_with("clk_") || n.ends_with("_clk") || n == "aclk" || (n.starts_with("clk") && n.size() <= 5);
 }
 bool reset_name(std::string_view net) {
-    const std::string n = lower(net);
+    const std::string n = str_lower(net);
     return n == "rst" || n == "reset" || n == "rst_n" || n == "reset_n" || n == "aresetn" || n == "rstn" || n.starts_with("rst_") || n.ends_with("_rst") || n.ends_with("_rst_n");
 }
 

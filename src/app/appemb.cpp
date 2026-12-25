@@ -26,11 +26,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <regex>
+#include <set>
 #include <thread>
 
+#include "amount.hpp"
 #include "appemb.hpp"
 #include "build.hpp"
 #include "config.hpp"
+#include "csv.hpp"
 #include "doc.hpp"
 #include "elf.hpp"
 #include "embcheck.hpp"
@@ -44,6 +47,7 @@
 #include "serialtab.hpp"
 #include "sizemap.hpp"
 #include "streamtab.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 #include "termtabs.hpp"
 #include "wake.hpp"
@@ -91,6 +95,7 @@ struct EmbFeature::EmbUi {
     std::jthread dma_th;
     std::mutex dma_mu;
     bool dma_done = false, dma_running = false;
+    bool dma_assumed = false;  // (nothing says which chip: taken for an H7)
     std::vector<DmaProblem> dma_found;
     std::string dma_why, dma_said;
     u64 dma_id = 0;
@@ -127,10 +132,7 @@ EmbFeature::EmbUi& EmbFeature::emb() {
 namespace {
 
 // A path's last part (as scripthooks.hpp's base_name).
-std::string base_name(std::string_view path) {
-    const size_t slash = path.rfind('/');
-    return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
-}
+std::string base_name(std::string_view path) { return std::string(path_base(path)); }
 
 // A tab's serial port (null: it is none).
 std::shared_ptr<SerialTab> serial_of(const Doc& d) { return d.term ? TermTabs::serial(*d.term) : nullptr; }
@@ -143,11 +145,6 @@ i64 mtime_of(const std::string& path) {
 #else
     return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
 #endif
-}
-
-std::string lower_text(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
 }
 
 // A table's text into a tab of blit's own: its lines, a heading's style 3, a dim one's 4.
@@ -300,9 +297,11 @@ void EmbFeature::tick() {
             ui.dma_running = false;
             if (ui.dma_th.joinable()) ui.dma_th.join();
             if (!ui.dma_why.empty()) {
+                if (ui.dma_id) build_.forget_problems(ui.dma_id);
                 ui.dma_said = ui.dma_why;
                 status_.notify(ui.dma_why, 1);
             } else {
+                if (ui.dma_assumed) status_.notify("Nothing in the project says which STM32 it is for: its DMA buffers are checked as an STM32H7's", 1);
                 if (!ui.dma_id) ui.dma_id = layout_.new_id();
                 std::vector<BuildProblem> found;
                 for (const DmaProblem& p : ui.dma_found) {
@@ -358,14 +357,8 @@ void EmbFeature::frames_show() {
     for (const FrameRow& r : rows)
         for (const auto& [k, v] : r.fields)
             if (std::ranges::find(cols, k.empty() ? std::string("frame") : k) == cols.end()) cols.push_back(k.empty() ? std::string("frame") : k);
-    auto cell = [](std::string v) {
-        if (v.find_first_of(",\"\n") == std::string::npos) return v;
-        std::string q = "\"";
-        for (const char c : v) q += c == '"' ? std::string("\"\"") : std::string(1, c);
-        return q + "\"";
-    };
     std::string csv = "seconds";
-    for (const std::string& c : cols) csv += "," + cell(c);
+    for (const std::string& c : cols) csv += "," + csv_field(c);
     csv += ",crc\n";
     const u64 t0 = rows.front().ns;
     for (const FrameRow& r : rows) {
@@ -376,7 +369,7 @@ void EmbFeature::frames_show() {
             std::string v;
             for (const auto& [k, val] : r.fields)
                 if ((k.empty() ? std::string("frame") : k) == c) v = val;
-            csv += "," + cell(v);
+            csv += "," + csv_field(v);
         }
         csv += r.crc_ok ? ",ok\n" : ",wrong\n";
     }
@@ -457,9 +450,9 @@ bool EmbFeature::macro_key(const SDL_KeyboardEvent& k) {
     EmbUi& ui = emb();
     ui.read_conf(workspace_.build_root());
     if (ui.macros.empty()) return false;
-    const std::string chord = lower_text(input_.chord_text(k.key, k.mod));
+    const std::string chord = str_lower(input_.chord_text(k.key, k.mod));
     for (const EmbUi::Macro& m : ui.macros)
-        if (!m.key.empty() && lower_text(m.key) == chord) {
+        if (!m.key.empty() && str_lower(m.key) == chord) {
             panels_.key_taken();
             macro_send(*docs_.front_doc(), m.name);
             return true;
@@ -724,8 +717,12 @@ void EmbFeature::dma_check() {
         elf = best;
     }
     if (elf.empty()) return status_.notify("No firmware (.elf) is built yet: the DMA buffers' addresses are read from it", 1);
-    const std::string chip = c ? lower_text(c->board.chip) : std::string();
-    if (!chip.empty() && !chip.starts_with("stm32h7")) status_.notify("The check knows an STM32H7's RAMs and DMAs; " + c->board.chip + " is read as one", 1);
+    const std::string chip = c ? str_lower(c->board.chip) : std::string();
+    if (!chip.empty() && !chip.starts_with("stm32h7")) {
+        ui.dma_said = "not checked: " + chip;
+        if (ui.dma_id) build_.forget_problems(ui.dma_id);
+        return status_.notify("The check knows only an STM32H7's RAMs and DMAs: " + c->board.chip + "'s buffers are not checked", 1);
+    }
     {
         std::lock_guard l(ui.dma_mu);
         ui.dma_done = false;
@@ -735,9 +732,10 @@ void EmbFeature::dma_check() {
     ui.dma_running = true;
     status_.notify("Checking the DMA buffers in " + base_name(elf) + "\xE2\x80\xA6");
     std::shared_ptr<EmbUi> keep = embui_;
-    ui.dma_th = std::jthread([keep, root, elf] {
+    ui.dma_th = std::jthread([keep, root, elf, known = !chip.empty()] {
         std::vector<DmaProblem> found;
         std::string why;
+        bool assumed = false;
         std::shared_ptr<const Elf> e = Elf::read_file(elf, &why);
         if (!e) why = "Cannot read " + elf + ": " + why;
         else {
@@ -752,6 +750,23 @@ void EmbFeature::dma_check() {
                 if (fs_read(f, &text, 4u << 20) && (text.find("_DMA") != std::string::npos || text.find("HAL_MPU_ConfigRegion") != std::string::npos ||
                                                     text.find("SCB_") != std::string::npos || text.find(".Instance") != std::string::npos))
                     sources.emplace_back(f, std::move(text));
+            }
+            // (No board's chip given: the family the CubeMX project or the sources name.)
+            if (!known) {
+                std::set<std::string> families;
+                for (const std::string& f : files_under(root, {".ioc", ".h", ".c", ".cpp", ".cc"}, 8, 4000)) {
+                    if (f.find("/Drivers/") != std::string::npos || f.find("/Middlewares/") != std::string::npos) continue;
+                    std::string text;
+                    if (fs_read(f, &text, 4u << 20) && text.contains(f.ends_with(".ioc") ? "Mcu.Family" : "stm32"))
+                        if (std::string family = stm32_family(text); !family.empty()) families.insert(std::move(family));
+                }
+                assumed = families.empty();
+                if (!assumed && !families.contains("stm32h7")) {
+                    std::string family = *families.begin();
+                    for (char& ch : family) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                    why = "The check knows only an STM32H7's RAMs and DMAs: this project is for an " + family + ", and its buffers are not checked";
+                    sources.clear();
+                }
             }
             std::vector<MpuRegion> mpu;
             CacheUse cache;
@@ -771,6 +786,7 @@ void EmbFeature::dma_check() {
         std::lock_guard l(keep->dma_mu);
         keep->dma_found = std::move(found);
         keep->dma_why = std::move(why);
+        keep->dma_assumed = assumed;
         keep->dma_done = true;
         post_wake(Wake::kTerm);
     });
@@ -802,7 +818,7 @@ void EmbFeature::clock_tree_show() {
     const std::string ioc = ioc_in(workspace_.build_root(), docs_.front_doc());
     const BuildTask* c = build_.debug_board_config();
     if (!c) c = build_.board_config();
-    const std::string chip = c ? lower_text(c->board.chip) : std::string();
+    const std::string chip = c ? str_lower(c->board.chip) : std::string();
     const bool live = debug_.board_stopped() && (chip.empty() || chip.starts_with("stm32h7"));
     if (ioc.empty() && !live) return status_.notify("No clock tree: no CubeMX project (.ioc) in the folder, and no STM32H7 board stopped to read RCC's registers from", 1);
     const std::map<std::string, std::string, std::less<>> rcc = ioc_rcc(ioc);
@@ -871,7 +887,7 @@ void EmbFeature::gpio_show() {
     const u64 gen = ++ui.gpio_gen;
     auto ports = std::make_shared<std::vector<std::vector<std::string>>>(11);
     auto pending = std::make_shared<int>(0);
-    const std::string lower = lower_text(chip);
+    const std::string lower = str_lower(chip);
     const char last = lower.starts_with("stm32h7") ? 'K' : 'I';
     for (char p = 'A'; p <= last; ++p) ++*pending;
     for (char p = 'A'; p <= last; ++p)
@@ -944,7 +960,7 @@ void EmbFeature::perms_check() {
     for (const std::string& d : rule_dirs)
         for (const FsEntry& e : fs_list(d)) {
             std::string text;
-            if (!e.dir && e.name.ends_with(".rules") && fs_read(d + "/" + e.name, &text, 1u << 20)) installed += lower_text(text);
+            if (!e.dir && e.name.ends_with(".rules") && fs_read(d + "/" + e.name, &text, 1u << 20)) installed += str_lower(text);
         }
     // Probes and serial adapters plugged in now.
     out.emplace_back("#Plugged in");
@@ -967,7 +983,7 @@ void EmbFeature::perms_check() {
         char node[64] = "";
         if (!busnum.empty() && !devnum.empty()) std::snprintf(node, sizeof node, "/bus/usb/%03d/%03d", std::atoi(busnum.c_str()), std::atoi(devnum.c_str()));
         const std::string path = node[0] ? dev + node : std::string();
-        const bool rule = installed.find("\"" + lower_text(vid) + "\"") != std::string::npos;
+        const bool rule = installed.find("\"" + str_lower(vid) + "\"") != std::string::npos;
         std::string l = name + " (" + vid + ":" + pid + (product.empty() ? "" : ", " + product) + ")";
         if (!path.empty() && fs_kind(path) == 1) l += ::access(path.c_str(), R_OK | W_OK) == 0 ? ": yours to open" : ": not yours to open (" + path + ")";
         if (!rule) l += "; no udev rule gives it to you", missing_rule = true;
@@ -1249,7 +1265,7 @@ std::vector<std::string> EmbFeature::ldscript_hover(u64 off) {
         said.push_back(it->name + (it->attrs.empty() ? "" : " (" + it->attrs + ")") + ": a memory region");
         if (it->known) {
             char b[160];
-            std::snprintf(b, sizeof b, "origin 0x%08llX, length %s, to 0x%08llX", static_cast<unsigned long long>(it->origin_v), size_words(it->length_v).c_str(),
+            std::snprintf(b, sizeof b, "origin 0x%08llX, length %s, to 0x%08llX", static_cast<unsigned long long>(it->origin_v), size_text(it->length_v).c_str(),
                           static_cast<unsigned long long>(it->origin_v + it->length_v));
             said.emplace_back(b);
         } else {
@@ -1260,8 +1276,8 @@ std::vector<std::string> EmbFeature::ldscript_hover(u64 off) {
         for (const SizeRegion& r : map_regions(workspace_.build_root(), c))
             if (r.name == it->name && r.length) {
                 char b[160];
-                std::snprintf(b, sizeof b, "used %s of %s (%.1f%%) by the newest map; %s free", size_words(r.used).c_str(), size_words(r.length).c_str(),
-                              100.0 * static_cast<double>(r.used) / static_cast<double>(r.length), size_words(r.length > r.used ? r.length - r.used : 0).c_str());
+                std::snprintf(b, sizeof b, "used %s of %s (%.1f%%) by the newest map; %s free", size_text(r.used).c_str(), size_text(r.length).c_str(),
+                              100.0 * static_cast<double>(r.used) / static_cast<double>(r.length), size_text(r.length > r.used ? r.length - r.used : 0).c_str());
                 said.emplace_back(b);
             }
         std::string in;

@@ -9,6 +9,7 @@
 #include <set>
 #include <utility>
 
+#include "amount.hpp"
 #include "archive.hpp"
 #include "bininspect.hpp"
 #include "build.hpp"
@@ -239,10 +240,10 @@ struct BinaryFeature::Tab : BinHost {
         });
     }
     static void take_out(BinaryFeature& feature, const std::shared_ptr<const Archive>& files, const std::string& under, const std::string& dir, std::set<std::string> leave) {
-        feature.job([&feature, files, under, dir, leave = std::move(leave)](std::stop_token) -> std::function<void()> {
+        feature.job([&feature, files, under, dir, leave = std::move(leave)](std::stop_token stop) -> std::function<void()> {
             std::string why;
             u32 n = 0;
-            const bool ok = archive_extract(*files, under, dir, &n, &why, leave);
+            const bool ok = archive_extract(*files, under, dir, &n, &why, leave, stop);
             const auto links = std::ranges::count_if(files->entries, [&](const ArchiveEntry& e) { return !e.link.empty() && e.path.starts_with(under); });
             return [&feature, dir, ok, n, why, links, kept = leave.size()] {
                 if (!ok) return feature.status_.notify("Could not take files out to " + dir, 2, why);
@@ -654,7 +655,7 @@ void paint_tree(const Painter& p, const SizeTree& t, u32 node, u32 over, int x, 
     const float* const tints[] = {p.theme.palette[kInkAccent], p.theme.palette[kInkAdded], p.theme.palette[kInkChanged], p.theme.palette[kInkDiagnostic + 1]};
     const SizeNode& z = t.nodes[node];
     const int head = p.row;
-    p.ui.text(x, y, head, node ? t.path(node) + "  " + size_words(z.size) : std::string("Where the bytes are"), p.pt, p.theme.palette[kInkMuted], false, w);
+    p.ui.text(x, y, head, node ? t.path(node) + "  " + size_text(z.size) : std::string("Where the bytes are"), p.pt, p.theme.palette[kInkMuted], false, w);
     const int foot = p.row, mh = h - head - foot;
     if (mh < 3 * p.row) return;
     std::vector<std::pair<u32, int>> first;  // (a first-level box's tint, for its children)
@@ -676,14 +677,14 @@ void paint_tree(const Painter& p, const SizeTree& t, u32 node, u32 over, int x, 
         if (bw < 40 * p.px || bh < p.row) continue;
         const std::string name(member_name(n.name));
         const bool nested = b.level == 1 && n.kids.size() > 1 && bh > 3 * p.row;
-        p.ui.text(bx + 4 * p.px, nested || bh < 2 * p.row ? by : by + (bh - p.row) / 2, p.row, b.level == 1 ? name + "  " + size_words(n.size) : name, p.pt, p.theme.fg, b.level == 1, bw - 8 * p.px);
+        p.ui.text(bx + 4 * p.px, nested || bh < 2 * p.row ? by : by + (bh - p.row) / 2, p.row, b.level == 1 ? name + "  " + size_text(n.size) : name, p.pt, p.theme.fg, b.level == 1, bw - 8 * p.px);
     }
     if (!ring.empty()) p.ring(ring[0], ring[1], ring[2], ring[3], 2 * p.px, p.theme.fg);
     if (over < t.nodes.size()) {
         const SizeNode& n = t.nodes[over];
         char share[24] = "";
         if (z.size) std::snprintf(share, sizeof share, "  %.1f%%", 100.0 * static_cast<double>(n.size) / static_cast<double>(z.size));
-        p.ui.text(x, y + h - foot, foot, n.name + "  " + size_words(n.size) + share + (n.why.empty() ? "" : "  pulled in by " + n.why), p.pt, p.theme.fg, false, w);
+        p.ui.text(x, y + h - foot, foot, n.name + "  " + size_text(n.size) + share + (n.why.empty() ? "" : "  pulled in by " + n.why), p.pt, p.theme.fg, false, w);
     }
 }
 

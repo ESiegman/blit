@@ -22,6 +22,7 @@
 #include "appcite.hpp"
 #include "appcodenotes.hpp"
 #include "appexport.hpp"
+#include "appnotenotebook.hpp"
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
@@ -31,10 +32,12 @@
 #include "appnoteshere.hpp"
 #include "appnotemove.hpp"
 #include "appnoteplan.hpp"
+#include "appnotetable.hpp"
 #include "apppicturelink.hpp"
 #include "appnotecards.hpp"
 #include "appnotes.hpp"
 #include "appkanban.hpp"
+#include "apprunbook.hpp"
 #include "applog.hpp"
 #include "appregexengines.hpp"
 #include "appmessages.hpp"
@@ -73,6 +76,8 @@ BLIT_COMMANDS(Docs, 1500) {
         if (opt_.notes) panel_show_named("Tasks");  // (the Notes window's; a code window's: a list to choose from)
         else notes().tasks();
     });
+    cmds.own("Show notes as a table\xE2\x80\xA6", {}, [this] { note_tables().choose(); });
+    cmds.own("Show this note's outline as a table", {}, [this] { note_tables().outline(); }).needs |= kNeedText;
     cmds.own("Show the tasks on a time grid", {}, [this] { note_plan().open(); });
     cmds.own("Move the task or section to another note\xE2\x80\xA6", {}, [this] { note_moves().here(false); }).needs |= kNeedText;
     cmds.own("Archive the task or section", {}, [this] { note_moves().here(true); }).needs |= kNeedText;
@@ -114,6 +119,13 @@ BLIT_COMMANDS(Docs, 1500) {
     cmds.own("Edit this note's properties\xE2\x80\xA6", {}, [this] { note_props().edit(); }).needs |= kNeedText;
     cmds.own("Insert a query of the notes\xE2\x80\xA6", {}, [this] { note_queries().insert(); }).needs |= kNeedText;
     cmds.own("Export to PDF", {}, [this] { exports().to_pdf(); });
+    cmds.own("Export the note as a Jupyter notebook\xE2\x80\xA6", {}, [this] { note_notebooks().give_out(); }).needs |= kNeedText;
+    cmds.own("Import a Jupyter notebook as a note\xE2\x80\xA6", {}, [this] { note_notebooks().take_in(); });
+    cmds.own("Export with a profile\xE2\x80\xA6", {}, [this] { exports().with_profile(); });
+    cmds.own("Start or continue the runbook", {}, [this] { runbooks().start(); }).needs |= kNeedText;
+    cmds.own("Do the runbook's next step", {}, [this] { runbooks().step(); }).needs |= kNeedText;
+    cmds.own("Skip the runbook's step\xE2\x80\xA6", {}, [this] { runbooks().skip(); }).needs |= kNeedText;
+    cmds.own("Mark the runbook's step as failed\xE2\x80\xA6", {}, [this] { runbooks().went_wrong(); }).needs |= kNeedText;
     cmds.own("Build the document (LaTeX or Typst)", {}, [this] { pdfs().tex_build(); });
     cmds.own("Show the place in the PDF (SyncTeX)", {}, [this] { pdfs().tex_forward(); });
 }

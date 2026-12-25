@@ -3,19 +3,14 @@
 #include <algorithm>
 #include <unordered_map>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
 constexpr size_t kAround = 3;    // (lines kept on each side)
 constexpr size_t kTextMost = 200;  // (bytes of each)
-
-std::string_view trimmed(std::string_view s) {
-    constexpr std::string_view kBlank = " \t\r\n";
-    const size_t a = s.find_first_not_of(kBlank);
-    if (a == std::string_view::npos) return {};
-    return s.substr(a, s.find_last_not_of(kBlank) - a + 1);
-}
 
 // Cut where a character starts, as an anchor's text is.
 std::string_view cut(std::string_view s) {
@@ -25,7 +20,7 @@ std::string_view cut(std::string_view s) {
     return s.substr(0, n);
 }
 
-std::string_view said(std::string_view line) { return cut(trimmed(line)); }
+std::string_view said(std::string_view line) { return cut(str_trim(line)); }
 
 // Whether a line has enough in it to be told from others by its text alone.
 bool telling(std::string_view s) {
@@ -51,16 +46,6 @@ std::vector<std::string> parted(const std::string& text, i64 count) {
 }
 
 }  // namespace
-
-std::vector<std::string_view> bookmark_split(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0;;) {
-        const size_t nl = text.find('\n', at);
-        out.push_back(text.substr(at, nl == std::string_view::npos ? nl : nl - at));
-        if (nl == std::string_view::npos) return out;
-        at = nl + 1;
-    }
-}
 
 BookmarkLines bookmark_lines(const std::vector<std::string_view>& lines) {
     return {lines.size(), [&lines](u64 i) { return lines[static_cast<size_t>(i)]; }};

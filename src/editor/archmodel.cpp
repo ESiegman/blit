@@ -99,10 +99,7 @@ std::vector<Said> other_imports(const std::string& path, const std::string& t) {
     return out;
 }
 
-std::string dir_of(const std::string& p) {
-    const size_t s = p.rfind('/');
-    return s == std::string::npos ? std::string() : p.substr(0, s);
-}
+std::string dir_of(const std::string& p) { return std::string(path_dir(p)); }
 
 std::string stem_of(const std::string& p) {
     const size_t s = p.rfind('/');

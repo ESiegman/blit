@@ -380,6 +380,20 @@ void snippets_test() {
         return false;
     });
     check(vars.text == "// a.cpp by nobody  .", "snippet: variables, a default where one has no value");
+    // A stop in a default that is not used, or in a choice, goes with it.
+    const SnippetVars chosen = [](std::string_view name, std::string* v) { return name == "SEL" ? *v = "ab", true : false; };
+    Snippet dropped = parse_snippet("(${SEL:${1:a long name}}) ${2:x}", chosen);
+    check(dropped.text == "(ab) x" && dropped.stops.size() == 2 && dropped.stops[0].index == 2 && spans(dropped, 0) == "5-6", "snippet: a stop in a default that is not used");
+    indent_snippet(dropped, "  ", "  ");
+    check(spans(dropped, 0) == "5-6", "snippet: and indented");
+    const Snippet used = parse_snippet("(${NOT:${1:name}})", chosen);
+    check(used.text == "(name)" && spans(used, 0) == "1-5", "snippet: a stop in a default that is used");
+    const Snippet in_choice = parse_snippet("${1|a,b${2:long}|} $2", chosen);
+    check(in_choice.text == "a " && in_choice.stops.size() == 3 && spans(in_choice, 1) == "2-2", "snippet: a stop in a choice has no place");
+    Snippet past;
+    past.text = "a\tb", past.stops = {{1, {{2, 40}, {50, 60}}, {}}};
+    indent_snippet(past, "", "    ");
+    check(spans(past, 0) == "5-6,6-6", "snippet: places past the text brought back into it");
     Snippet body = parse_snippet("if (${1:x}) {\n\t$0\n}");
     indent_snippet(body, "    ", "  ");
     check(body.text == "if (x) {\n      \n    }" && spans(body, 0) == "4-5" && spans(body, 1) == "15-15", "snippet: indented as the line is, a tab one level");
@@ -1543,6 +1557,16 @@ void carets_test(int seeds) {
     auto check = [](bool ok, const char* what) {
         if (!ok) fail(what, 0, 0);
     };
+    {  // The whole text made another: what differs alone is replaced, the cursor stays on its line, one step to undo.
+        Editor ed;
+        ed.open_bytes({}, "one\ntwo \xC3\xA9\nthree\n");
+        ed.move_to(ed.buf.line_start(2) + 3, false);
+        check(ed.become("zero\none\ntwo \xC3\xA8\nthree\n") && ed.buf.text(0, ed.buf.size()) == "zero\none\ntwo \xC3\xA8\nthree\n" && ed.buf.line_of(ed.cursor()) == 3 && ed.col_of(ed.cursor()) == 3, "become: the cursor with its text");
+        check(!ed.become("zero\none\ntwo \xC3\xA8\nthree\n"), "become: the same text is no edit");
+        ed.undo();
+        check(ed.buf.text(0, ed.buf.size()) == "one\ntwo \xC3\xA9\nthree\n", "become: undone at once");
+        check(ed.become("") && ed.buf.size() == 0 && ed.become("x") && ed.buf.text(0, 1) == "x", "become: to nothing and back");
+    }
     {
         Editor ed;
         ed.open_bytes({}, "abcdefghij");
@@ -5708,6 +5732,15 @@ void profile_test() {
         check(p.samples == 3 && p.threads == 2, "perf, waiting: three waits on two threads (the preemption left out), got " + std::to_string(p.samples) + " on " + std::to_string(p.threads));
         check(self_of(p, "reader") == 205'000'000 && self_of(p, "sleeper") == 300'000'000 && self_of(p, "nanosleep") == 200'000'000 && p.weight == 705'000'000,
               "perf, waiting: each wait from its switch out to its thread's next switch in, got " + std::to_string(p.weight));
+        // Preempted, running again, and then a wait of its own, all within
+        // 0.1 ms: that wait counts, and the preemption does not.
+        const auto stop = [](const char* at, const char* what) { return "t  1000 " + std::string(at) + ":          1 \n\t    7f20d41a2a10 " + what + " (/work/t)\n\n"; };
+        const std::string soon = blit::perf_waits_as_samples(stop("100.300000", "busy") + "t  1000 100.300001: PERF_RECORD_SWITCH OUT preempt\nt  1000 100.300020: PERF_RECORD_SWITCH IN\n" +
+                                                             stop("100.300040", "nap") + "t  1000 100.300041: PERF_RECORD_SWITCH OUT\nt  1000 100.500041: PERF_RECORD_SWITCH IN\n");
+        blit::Profile q;
+        check(blit::parse_perf_script(soon, "", &q, &err), "perf, waiting: right after a preemption, parsed (" + err + ")");
+        q.finish();
+        check(q.samples == 1 && self_of(q, "nap") == 200'000'000 && q.weight == 200'000'000, "perf, waiting: a wait right after a preemption, got " + std::to_string(q.samples) + ", " + std::to_string(q.weight));
         blit::Profile none;
         check(!blit::parse_perf_script(blit::perf_waits_as_samples("t  1000 1.0: PERF_RECORD_SWITCH OUT\nt  1000 2.0: PERF_RECORD_SWITCH IN\n"), "", &none, &err),
               "perf, waiting: switches with no samples (perf_event_paranoid too high) are no profile");
@@ -6095,6 +6128,9 @@ void tests_test() {
     }
     const std::vector<TestCase> py = parse_pytest_collect("tests/test_a.py::test_x\ntests/test_a.py::TestK::test_y\n\n2 tests collected in 0.01s\n");
     check(py.size() == 2 && py[1].id == "tests/test_a.py::TestK::test_y" && py[1].name == "test_y" && py[1].group == "tests/test_a.py", "pytest's node ids");
+    const std::vector<TestCase> spaced = parse_pytest_collect("t.py::test_add[1 + 2-3]\nt.py::test_in[a::b  c]\nERROR t.py::test_z - boom\n");
+    check(spaced.size() == 2 && spaced[0].id == "t.py::test_add[1 + 2-3]" && spaced[0].name == "test_add[1 + 2-3]" && spaced[1].name == "test_in[a::b  c]" && spaced[1].group == "t.py",
+          "pytest's ids with spaces and :: in their parameters");
     const std::vector<TestOutcome> ju = parse_junit(R"(<testsuite><testcase name="Math.Adds" classname="Math.Adds" time="0.25"/><testcase name="plain" time="1"><failure message="x &lt; 2">trace</failure></testcase><testcase name="s"><skipped/></testcase></testsuite>)");
     check(ju.size() == 3 && ju[0].result == TestCase::kPassed && ju[0].seconds == 0.25 && ju[1].result == TestCase::kFailed && ju[1].message == "x < 2" && ju[2].result == TestCase::kSkipped,
           "a JUnit report: passed, failed with its message, skipped");
@@ -6114,6 +6150,12 @@ E   ModuleNotFoundError: No module named 'nosuch'</error></testcase></testsuite>
           "C++ tests where they are defined");
     const auto pyd = find_test_defs("def test_a():\n    pass\nclass TestK:\n    def test_b(self):\n        pass\ndef helper():\n    pass\nasync def test_c():\n    pass\n", true);
     check(pyd.size() == 3 && pyd[0].second == "test_a" && pyd[1] == std::pair<u32, std::string>{3, "TestK::test_b"} && pyd[2].second == "test_c", "Python tests, in a class or not");
+    const auto unit = find_test_defs("class FooTest(unittest.TestCase):\n    def test_a(self):\n        pass\n\n    class TestIn:\n        def test_b(self):\n            pass\n\n    def test_c(self):\n        pass\n"
+                                     "class Wide(\n    Base,\n):\n    def test_d(self):\n        pass\ndef test_e():\n    pass\n",
+                                     true);
+    check(unit.size() == 5 && unit[0].second == "FooTest::test_a" && unit[1].second == "FooTest::TestIn::test_b" && unit[2].second == "FooTest::test_c" && unit[3].second == "Wide::test_d" &&
+              unit[4].second == "test_e",
+          "a unittest class of any name, one in another, one whose bases take several lines");
     const auto gc = parse_gcov_json(R"({"format_version":"2","current_working_directory":"/b","files":[{"file":"../p/a.cpp","lines":[{"line_number":3,"count":2},{"line_number":4,"count":0},{"line_number":7,"count":0}]},{"file":"/usr/include/c++/v.h","lines":[{"line_number":1,"count":1}]}]}
 {"current_working_directory":"/b","files":[{"file":"../p/a.cpp","lines":[{"line_number":7,"count":1}]}]}
 )", "/x");
@@ -6771,6 +6813,11 @@ void vim_test() {
         // Insert mode's keys.
         {"|ab", "i<C-t>x<Esc>", "    |xab"},
         {"    a|b", "i<C-d>x<Esc>", "a|xb"},
+        // (The cursor before, or in, what goes: to the line's start, not the line before.)
+        {"one\n|\tab", "i<C-d>x<Esc>", "one\n|xab"},
+        {"|\tab\ntwo", "i<C-d>x<Esc>", "|xab\ntwo"},
+        {"one\n|    ab", "i<C-d>x<Esc>", "one\n|xab"},
+        {"one\n  |  ab", "i<C-d>x<Esc>", "one\n|xab"},
         {"|", "ifoo<Esc>o<C-a><Esc>", "foo\nfo|o"},
         {"|", "i<C-v><Tab>x<Esc>", "\t|x"},
         // (<C-v> and a number: decimal, o octal, x hex, u and U Unicode; a key that is no digit ends it and is typed.)
@@ -6835,6 +6882,15 @@ void vim_test() {
         {"<a><b>x|y</b></a>", "dat", "<a>|</a>"},
         {"<a><b>x|y</b></a>", "d2it", "<a>|</a>"},
         {"<p>a<br/>b|c</p>", "cit!<Esc>", "<p>|!</p>"},
+        // (A > in a quoted value or in JSX's braces ends no tag.)
+        {"<Button onClick={() => go()}>H|i</Button>", "dit", "<Button onClick={() => go()}>|</Button>"},
+        {"<Button onClick={() => go()}>H|i</Button>", "cit!<Esc>", "<Button onClick={() => go()}>|!</Button>"},
+        {"<a title=\"x > y\" b='>'>H|i</a>", "dit", "<a title=\"x > y\" b='>'>|</a>"},
+        {"<A f={() => { s = \"}>\"; t = `}`; /* } */ }}>H|i</A>", "dit", "<A f={() => { s = \"}>\"; t = `}`; /* } */ }}>|</A>"},
+        {"<A f={() => <b>Don't |x</b>}>Hi</A>", "dit", "<A f={() => <b>|</b>}>Hi</A>"},
+        {"<A f={() => <b>Don't x</b>}>H|i</A>", "dit", "<A f={() => <b>Don't x</b>}>|</A>"},
+        {"<p><A f={x => 1} />a|b</p>", "dit", "<p>|</p>"},
+        {"for (i = 0; i<n; ++i) { <p>a|b</p> }", "dit", "for (i = 0; i<n; ++i) { <p>|</p> }"},
         {"<div class=\"x\">a|b</div>", "yitP", "<div class=\"x\">a|bab</div>"},
         {"<a><b>x|y</b></a>", "vitatd", "<a>|</a>"},
         {"f(a, (b|, c))", "[(", "f(a, |(b, c))"},
@@ -8322,7 +8378,7 @@ void vim_test() {
     }
     // af if ac ic and ]m [m ]M [M: by the definitions the syntax tree has.
     {
-        auto run = [](const char* text, u64 at, const char* keys, std::vector<Vim::Scope> scopes) {
+        auto run = [](const char* text, u64 at, const char* keys, std::vector<Vim::Scope> scopes, const char* lang = "") {
             Editor ed;
             ed.insert(text);
             ed.move_to(at, false);
@@ -8330,6 +8386,7 @@ void vim_test() {
             vim.resume(ed);
             ed.watch = &vim;
             vim.scopes = [scopes](std::vector<Vim::Scope>* out) { *out = scopes; };
+            vim.code = &code_style(lang);
             vim.keys(ed, keys);
             return std::pair{ed.buf.text(0, ed.buf.size()), ed.cursor()};
         };
@@ -8359,6 +8416,15 @@ void vim_test() {
         const char* lua = "function f(x)\n  a()\nend\n";
         const std::vector<Vim::Scope> ls{{0, std::string_view(lua).find("end") + 3, 9, 12}};
         check(run(lua, 16, "dif", ls).first == "function f(x)\nend\n", "dif: Lua's body, its end left");
+        // Rust's lifetimes are no strings; a brace in a string, a character or a comment closes nothing.
+        const std::string rs = "fn f(x: &'a str) -> &'a str {\n    let c = '}';\n    // it's }\n    g(\"}\", x)\n}\nfn h() {}\n";
+        const std::vector<Vim::Scope> rust{{0, rs.find("\nfn h"), 3, 6}};
+        check(run(rs.c_str(), rs.find("let"), "dif", rust, "rust").first == "fn f(x: &'a str) -> &'a str {\n}\nfn h() {}\n", "dif: Rust's body, lifetimes in its header");
+        check(run(rs.c_str(), rs.find("x:"), "dia", rust, "rust").first == "fn f() -> &'a str {" + rs.substr(rs.find('{') + 1), "dia: an argument with a lifetime, alone");
+        const std::string two = "fn f(x: &'a str, y: &'b str) {}\n";
+        check(run(two.c_str(), two.find("x:"), "daa", {}, "rust").first == "fn f(y: &'b str) {}\n", "daa: the first of two with lifetimes");
+        const std::string js = "function f() {\n  return <p>Don't {x}</p>;\n}\n";
+        check(run(js.c_str(), js.find("return"), "dif", {{0, js.size() - 1, 9, 12}}, "javascript").first == "function f() {\n}\n", "dif: an apostrophe in JSX's text");
     }
     // =: lines as far in as the language's rules put them.
     {
@@ -8626,9 +8692,6 @@ void git_test(int seeds) {
         check(blame.lines[0] == 0 && blame.lines[1] == 0 && blame.lines[2] == 1 && blame.commits[0].author == "Ada" && blame.commits[0].time == 1700000000 &&
                   blame.commits[0].summary == "First" && blame.commits[1].time == 0,
               "blame: who and when, and a line not committed yet");
-        check(relative_age(1000, 1030) == "just now" && relative_age(0, 3 * 86400) == "3 days ago" && relative_age(0, 3600) == "an hour ago" &&
-                  relative_age(0, 800 * 86400) == "2 years ago",
-              "ages");
     }
     // Lines: the same text in one piece and cut anywhere gives the same numbers.
     {
@@ -9601,6 +9664,20 @@ void elf_test(int seeds) {
             scan(n, &cut);
             if (cut != whole) fail("crash: fed in two pieces", n, 0);
         }
+        // Built again (or for the first time) between two dumps of one run:
+        // the second is decoded with what is there now.
+        bool built = false;
+        CrashOptions o;
+        o.root = "/blit-fixture";
+        o.elf = [&](std::string*) { return built ? shared : nullptr; };
+        CrashScan c(o);
+        std::vector<CrashScan::Insert> ins;
+        c.feed(text, &ins);
+        if (!c.found().empty() && c.found()[0].line) fail("crash: decoded with no program", 0, 0);
+        built = true;
+        c.feed(text, &ins);
+        c.finish();
+        if (c.found().empty() || c.found().back().line != 9) fail("crash: built between two dumps", 0, 0);
     }
 #else
     (void)seeds;
@@ -9659,9 +9736,14 @@ void editor_parts_test() {
     check(number_at("a = 8'hFF", 6, &n) && n.verilog && n.value == 255 && number_next_base(n) == "8'd255", "number: Verilog's");
     check(number_at("1'000'000u", 0, &n) && n.value == 1000000 && n.suffix == "u", "number: separators and a suffix");
     check(!number_views(n).empty(), "number: the hover's lines");
+    check(number_at("128'hFFFF_FFFF_FFFF_FFFF_FFFF", 8, &n) && n.too_large && number_next_base(n).empty(), "number: more than 64 bits, not rewritten");
+    check(number_at("18446744073709551616", 0, &n) && n.too_large, "number: 2^64 is one too many");
+    check(number_at("18446744073709551615", 0, &n) && !n.too_large && number_next_base(n) == "0b" + std::string(64, '1'), "number: and one less is not");
+    check(number_at("123456789012345678901234.5", 0, &n) && n.is_float && !n.too_large, "number: a large floating-point one is none of those");
     CalcValue v;
     std::string why;
     check(calc_eval("(1 << 12) + 0x10 * 2", &v, &why) && !v.is_float && v.i == 4128, "calc: integers in any base");
+    check(!calc_eval("1 + 0x1FFFFFFFFFFFFFFFF", &v, &why) && why.contains("64 bits"), "calc: a number of more than 64 bits, said");
     check(calc_eval("7 / 2.0", &v, &why) && v.is_float && v.f == 3.5, "calc: floating point once a number has a point");
     check(calc_eval("2 ** 10 % 1000", &v, &why) && v.i == 24, "calc: powers bind tighter");
     check(calc_eval("~0 & 0xff", &v, &why) && v.i == 255, "calc: bits");

@@ -80,6 +80,8 @@ struct Doc {
     // What its .editorconfig files say of it (editorconfig.hpp), read once it is shown; null: none, or not read yet.
     std::shared_ptr<const struct EditorConfig> ec;
     bool ec_read = false;
+    bool ec_indent = false;  // indent_chosen is .editorconfig's doing, not the user's
+    u32 indent_width = 0;    // .editorconfig's width of a level where it does not say tabs or spaces (0: none)
     std::string lang;            // its language as chosen from the status bar ("-": plain text); empty: by its name
     // A big file's widest line is found on a thread of its own, which
     // leaves the answer here. Declared last: the thread is stopped and
@@ -173,6 +175,13 @@ struct Doc {
     bool vendor_allowed = false;
     bool binary = false;  // its first 8 KB have a NUL in them (and it is not UTF-16): its bytes saved as they are
     bool vendor_locked() const { return !vendored.empty() && !vendor_allowed; }
+    // Why a replace leaves its text alone, for a list of files; null when it does not.
+    const char* kept_as_is() const {
+        if (read_only) return "read only";
+        if (loading) return "still loading";
+        if (!vendor_locked()) return nullptr;
+        return vendored == "generated" ? "generated, read only" : vendored == "binary" ? "binary, read only" : "vendored, read only";
+    }
     bool no_numbers = false;  // drawn with no line numbers (the debug console: its lines are not a file's)
     bool no_minimap = false;  // drawn with no minimap (the binary inspector: its pages have a picture there)
     bool gutter_debug = false;  // and beside it the column of the tests' debug buttons: one has been drawn (the same)

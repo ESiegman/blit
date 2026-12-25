@@ -101,6 +101,7 @@ add_executable(blit
   appdoccomment.cpp
   appexits.cpp
   appexport.cpp
+  appnotenotebook.cpp
   apppicturelink.cpp
   appsigsync.cpp
   appspeed.cpp
@@ -235,9 +236,14 @@ add_executable(blit
   appnotequeries.cpp
   appnoteresults.cpp
   appnoterun.cpp
+  appcellpins.cpp
+  appcellslider.cpp
+  apprunbook.cpp
   appnoteshere.cpp
   appreqtrace.cpp
   appnotes.cpp
+  appnotetable.cpp
+  appnotetableview.cpp
   appnotetasks.cpp
   appkanban.cpp
   appnumber.cpp
@@ -323,6 +329,7 @@ add_executable(blit
   appslowbuild.cpp
   appspack.cpp
   appspec.cpp
+  appspecrun.cpp
   appspell.cpp
   appspice.cpp
   appsplit.cpp
@@ -382,6 +389,7 @@ add_executable(blit
   appworkspaces.cpp
   appwrap.cpp
   wavefollow.cpp
+  windowmake.cpp
   appzoom.cpp
   main.cpp
 )
@@ -414,6 +422,7 @@ set(BLIT_EMBEDDED src/app/hipstub/hip/hip_runtime.h src/editor/shell/zshenv.zsh 
     src/editor/softproj/start/armv7a.S src/editor/softproj/start/armv8a.S src/editor/softproj/start/microblaze.S src/editor/softproj/start/riscv.S
     src/editor/axi/crossbar.v src/editor/axi/lite.v
     src/editor/boardsim/blit_board.cs
+    src/editor/cells/blit_cellhost.c src/editor/cells/blit_cellshow.h src/editor/cells/blit_cellshow.hpp src/editor/cells/blit_lua_cells.lua
     src/editor/checkpoint/blit_checkpoint.sv src/editor/checkpoint/blit_checkpoint.h src/editor/checkpoint/blit_checkpoint_vpi.c src/editor/checkpoint/blit_checkpoint_main.cpp src/editor/stepcheck/blit_steps.c
     src/editor/clocks/xilinx.json src/editor/clocks/lattice.json src/editor/clocks/stm32.json src/editor/clocks/others.json
     src/editor/cosim/blit_cosim.h src/editor/cosim/blit_cosim.c src/editor/cosim/blit_cosim_arm64.h src/editor/cosim/blit_cosim_sim.c src/editor/cosim/blit_cosim.sv src/editor/simdbg/blit_simdbg.c src/editor/mpirun/blit_mpiwait.c

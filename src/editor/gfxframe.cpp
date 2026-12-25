@@ -14,6 +14,7 @@
 #include <map>
 #include <utility>
 
+#include "amount.hpp"
 #include "sizemap.hpp"
 
 namespace blit {
@@ -653,7 +654,7 @@ struct Stater {
     }
     static std::string range(u64 offset, u64 size) {
         std::string s = offset ? ", from " + std::to_string(offset) : "";
-        return size != ~0ull && size ? s + ", " + size_words(size) : s;
+        return size != ~0ull && size ? s + ", " + size_text(size) : s;
     }
 
     // What a descriptor set held at a place in the order: as the frame started, and what was written since.
@@ -1011,7 +1012,7 @@ std::string GfxFrame::about(u64 id) const {
     }
     if (r.kind == "Buffer" && of->api.starts_with("OpenGL")) {
         for (size_t i = r.calls.size(); i-- > 0;)
-            if (GfxValue x; read(*this, r.calls[i], &x) && x.kid("bytesize")) return size_words(x.num("bytesize"));
+            if (GfxValue x; read(*this, r.calls[i], &x) && x.kid("bytesize")) return size_text(x.num("bytesize"));
         return {};
     }
     if (r.kind == "Program") {
@@ -1037,9 +1038,9 @@ std::string GfxFrame::about(u64 id) const {
     }
     if (r.kind == "Image view" && c) return "of " + name_of(c->num("image"));
     if (r.kind == "Buffer view" && c) return "of " + name_of(c->num("buffer"));
-    if (r.kind == "Buffer" && c) return size_words(c->num("size"));
-    if (r.kind == "Device memory") return size_words(v.num("AllocateInfo.allocationSize"));
-    if (r.kind == "Shader module" && c) return size_words(c->num("codeSize"));
+    if (r.kind == "Buffer" && c) return size_text(c->num("size"));
+    if (r.kind == "Device memory") return size_text(v.num("AllocateInfo.allocationSize"));
+    if (r.kind == "Shader module" && c) return size_text(c->num("codeSize"));
     if (r.kind == "Pipeline" && c) {
         std::string s;
         const GfxValue* st = c->kid("pStages");
@@ -1050,7 +1051,7 @@ std::string GfxFrame::about(u64 id) const {
     // Direct3D's textures and buffers.
     if (const GfxValue* d = v.kid("Descriptor") ? v.kid("Descriptor") : v.kid("pDesc") ? v.kid("pDesc") : v.kid("desc")) {
         if (d->kid("Width") && d->kid("Format")) return size_of_picture(d->num("Width"), d->num("Height"), 1) + " " + short_word(d->word("Format"));
-        if (d->kid("ByteWidth")) return size_words(d->num("ByteWidth"));
+        if (d->kid("ByteWidth")) return size_text(d->num("ByteWidth"));
     }
     return {};
 }

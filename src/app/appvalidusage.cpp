@@ -26,6 +26,7 @@
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "missing.hpp"
+#include "utf8.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -178,19 +179,6 @@ std::shared_ptr<Index> index_file(const std::string& path, std::string* why) {
     return ix;
 }
 
-void utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out += static_cast<char>(c);
-    } else if (c < 0x800) {
-        out += static_cast<char>(0xC0 | (c >> 6));
-        out += static_cast<char>(0x80 | (c & 0x3F));
-    } else {
-        out += static_cast<char>(0xE0 | (c >> 12));
-        out += static_cast<char>(0x80 | ((c >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (c & 0x3F));
-    }
-}
-
 // A JSON string's text (between its quotes), its escapes undone.
 std::string unescape(std::string_view s) {
     std::string out;
@@ -203,7 +191,7 @@ std::string unescape(std::string_view s) {
         const char c = s[++i];
         if (c == 'n' || c == 't') out += ' ';  // (in HTML, space)
         else if (c == 'u' && i + 4 < s.size()) {
-            utf8(out, static_cast<u32>(std::strtoul(std::string(s.substr(i + 1, 4)).c_str(), nullptr, 16)));
+            append_utf8(&out, static_cast<u32>(std::strtoul(std::string(s.substr(i + 1, 4)).c_str(), nullptr, 16)));
             i += 4;
         } else if (c != 'r' && c != 'b' && c != 'f') out += c;
     }
@@ -247,7 +235,7 @@ std::string plain(std::string_view html) {
                 else if (ent == "lt") ch = "<";
                 else if (ent == "amp") ch = "&";
                 else if (ent == "quot") ch = "\"";
-                else if (ent.starts_with('#')) utf8(ch, static_cast<u32>(std::strtoul(std::string(ent.substr(1)).c_str(), nullptr, 10)));
+                else if (ent.starts_with('#')) append_utf8(&ch, static_cast<u32>(std::strtoul(std::string(ent.substr(1)).c_str(), nullptr, 10)));
                 if (!ch.empty() && ch != "\xE2\x80\x8B") {  // (a zero-width space: nothing)
                     out += ch;
                     fresh = false;

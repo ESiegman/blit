@@ -25,6 +25,11 @@ struct PlotSeries {
     std::vector<double> x, y;
 };
 
+// Whether an axes can be drawn with these limits (x0, x1, y0, y1): numbers
+// with a width that is one too, above 0 where it is logarithmic. Zoomed out
+// for long enough they are not, and matplotlib raises an error.
+bool plot_limits_drawn(const PlotAxes& a, const double (&lim)[4]);
+
 // NAME.axes: a line each, "I LEFT TOP RIGHT BOTTOM X0 X1 Y0 Y1 XSCALE YSCALE".
 std::vector<PlotAxes> plot_axes_read(std::string_view text);
 

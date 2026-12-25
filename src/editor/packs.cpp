@@ -8,17 +8,12 @@
 #include <cstring>
 
 #include "common.hpp"
+#include "strutil.hpp"
 #include "xmltree.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string upper(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return o;
-}
 
 void find_all(const XmlNode& x, std::string_view name, std::vector<const XmlNode*>& out) {
     for (const auto& k : x.kids) {
@@ -120,12 +115,12 @@ bool pack_pdsc_read(std::string_view xml, std::vector<PackDevice>* out, std::str
 }
 
 const PackDevice* pack_device(const std::vector<PackDevice>& devices, std::string_view chip_in) {
-    const std::string chip = upper(chip_in);
+    const std::string chip = str_upper(chip_in);
     if (chip.empty()) return nullptr;
     const PackDevice* best = nullptr;
     int most = 0;
     for (const PackDevice& d : devices) {
-        const int f = fits(upper(d.name), chip);
+        const int f = fits(str_upper(d.name), chip);
         if (f > most) most = f, best = &d;
     }
     return most >= 6 || most == 1000 ? best : nullptr;  // (not "STM32" alone)

@@ -18,14 +18,14 @@
 # one whose program was built with another header; "same": it is not.
 import json
 import os
-import pty
 import select
 import socket
 import struct
 import sys
 import threading
 import time
-import tty
+
+import fakeport
 
 session, log, way, where = sys.argv[1:5]
 rest = sys.argv[5:]
@@ -108,11 +108,7 @@ def unframe(b):
 
 def serial():
     baud = int(rest[0]) if rest else 0
-    master, slave = pty.openpty()
-    tty.setraw(slave)
-    if os.path.lexists(where):
-        os.unlink(where)
-    os.symlink(os.ttyname(slave), where)
+    master, _ = fakeport.plug(where)
     came, last, told = b"", None, b""
     while True:
         came += os.read(master, 4096)

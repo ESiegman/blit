@@ -17,10 +17,13 @@ std::string hex(u64 v) {
     return b;
 }
 
-// STM32's secure alias (flash 0x0C.., SRAM 0x3..., peripherals 0x5...) as the memory its non-secure address is.
+// STM32's secure alias as the memory its non-secure address is: the code
+// region's by bit 26 (flash 0x0C.. is 0x08.., SRAM's own bus 0x0E.. is
+// 0x0A..), SRAM's 0x3... and the peripherals' 0x5... by bit 28.
 u64 same_memory(u64 a) {
     const u64 top = a >> 24;
-    if ((top >= 0x0C && top <= 0x0F) || (top >= 0x30 && top <= 0x3F) || (top >= 0x50 && top <= 0x5F)) return a & ~(1ull << 28);
+    if (top >= 0x0C && top <= 0x0F) return a & ~(1ull << 26);
+    if ((top >= 0x30 && top <= 0x3F) || (top >= 0x50 && top <= 0x5F)) return a & ~(1ull << 28);
     return a;
 }
 

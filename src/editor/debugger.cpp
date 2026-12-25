@@ -54,6 +54,7 @@
 #include "build.hpp"
 #include "crashscan.hpp"
 #include "coredumps.hpp"
+#include "csv.hpp"
 #include "dap.hpp"
 #include "devicedesk.hpp"
 #include "dumpimage.hpp"
@@ -237,6 +238,9 @@ std::string debugger_missing(std::string_view errors, const std::string& remote)
 // What native() says on the error stream when the debugger it starts is gdb
 // (which counts a breakpoint's hits from 0, where the others count from 1).
 constexpr std::string_view kGdbSays = "blit-debugger: gdb";
+// Said by gdb itself where its program's output goes, once the program has
+// ended: what the program printed is all before it (State::draining).
+constexpr std::string_view kOutputEnds = "blit-debugger: the output ends";
 
 // What the GPU's views say without a GPU's debugger, and at a thread that is no wave.
 std::string not_gpu() { return "Not debugging a GPU program with " + gpu_debugger_names(); }
@@ -269,12 +273,6 @@ void memory_take(std::vector<i32>& now, u64 addr, const Dap::Message& m, u64 at,
     const u64 start = data.empty() ? addr + at : address_of(m.body()["address"].str());
     for (u64 i = at; i < at + count && i < now.size(); ++i)
         if (addr + i >= start && addr + i - start < data.size()) now[i] = static_cast<u8>(data[addr + i - start]);
-}
-
-std::string hex(u64 v, int width = 1) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%0*llx", width, static_cast<unsigned long long>(v));
-    return b;
 }
 
 // `over` laid over `base` (a run configuration's arguments over those blit
@@ -767,6 +765,14 @@ struct DebugSession {
     u8 print_style = 0;
     int exit_code = -1;
     bool end_soon = false;  // (the session ends once the debugger's answers have been run: not inside one)
+    // gdb reads its program's output from a pipe on a thread of its own, so
+    // its word that the program has ended can come before the program's last
+    // lines. The session then ends only once it has given all of them
+    // (kOutputEnds, written to that pipe), and how the program ended is said
+    // after them (exit_said).
+    bool draining = false;
+    std::string exit_said;
+    bool drains() const { return gdb && how == "launch" && !board && !terminal && tty.empty(); }
     // What it began with, to restart it as it was: the request and its
     // arguments as sent (DAP's restart, where the debugger has it:
     // can_restart), else how to start it again; and whether F5 started it
@@ -888,7 +894,7 @@ struct Debugger::State : DebugSession {
         std::string program, expression;
         std::function<void(const std::string&)> then;
     } stop_call;
-    std::function<void(u64, const std::string&)> sim_stopped;  // (debug_sim's)
+    std::function<void(u64, const std::string&, bool)> sim_stopped;  // (debug_sim's)
     std::function<void(const json::Value&)> serve;  // (debug_scripts': the adapter that is part of blit, for debug_open, and what it is told of the session)
     std::function<void(std::function<void(std::string)>)> served;
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
@@ -2313,8 +2319,7 @@ void Debugger::debug_forget(const std::string& was, const std::string& now) {
 
 std::string Debugger::debug_target() const {
     const State& u = *s_;
-    auto last = [](const std::string& path) { return path.substr(path.find_last_of('/') + 1); };  // (a file's name, a folder's)
-    std::string out = last(u.program) + (u.args.empty() ? "" : " " + u.args) + " in " + last(u.cwd);
+    std::string out = std::string(path_base(u.program)) + (u.args.empty() ? "" : " " + u.args) + " in " + std::string(path_base(u.cwd));
     for (const std::string& e : u.env) out += " " + e;
     return out;
 }
@@ -2360,6 +2365,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.exception.clear();
     u.exception_lines.clear();
     u.exit_code = -1;
+    u.draining = false, u.exit_said.clear();
     u.asking = 0;
     u.again = {};  // (what started it says how to start it again, and the rest of what F5 gives)
     u.can_restart = u.by_f5 = u.configured = u.terminal = u.on_its_way = u.pause_due = false;
@@ -4259,17 +4265,11 @@ bool Debugger::debug_sweep_stopped(const json::Value& b) {
 std::string Debugger::debug_hits_csv() {
     State& u = *s_;
     std::string csv = "hit";
-    auto cell = [](const std::string& s) {
-        if (s.find_first_of(",\"\n") == std::string::npos) return s;
-        std::string q = "\"";
-        for (const char c : s) q += c == '"' ? std::string("\"\"") : std::string(1, c);
-        return q + "\"";
-    };
-    for (const std::string& e : u.sweep_exprs) csv += "," + cell(e);
+    for (const std::string& e : u.sweep_exprs) csv += "," + csv_field(e);
     csv += "\n";
     for (size_t i = 0; i < u.hits.size(); ++i) {
         csv += std::to_string(i + 1);
-        for (const std::string& c : u.hits[i]) csv += "," + cell(c);
+        for (const std::string& c : u.hits[i]) csv += "," + csv_field(c);
         csv += "\n";
     }
     std::string err;
@@ -4323,7 +4323,7 @@ void Debugger::debug_matlab(const BuildTask& rc) {
 // A simulation debugged line by line: blit's own adapter (blit --sim-dap,
 // simdap.cpp) builds it to be stopped and drives its simulator; at each stop
 // it says the design's time first, and the waves as far as there.
-void Debugger::debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&)> stopped) {
+void Debugger::debug_sim(const std::string& root, const std::string& arguments, std::function<void(u64, const std::string&, bool)> stopped) {
     State& u = *s_;
     if (u.state != State::kIdle) return host_.notify("The debugger is running a program: \"Stop debugging\" first", 1);
     u.sim_stopped = std::move(stopped);
@@ -4372,6 +4372,11 @@ void Debugger::debug_start() {
     if (const std::string root = host_.build_root(); !root.empty() && !host_.build_ready_for(root) && u.program.empty()) return host_.build_when_ready([this] { debug_start(); });
     // (However it is started: F5, the Debug tab's buttons, the next of a chain.)
     if (const BuildTask* rc = host_.run_config(); rc && rc->foreign && (rc->board.set || u.from.starts_with(rc->name)) && !host_.run_config_trusted()) return;
+    // (One that names the file in front, as VS Code's "${file}" does: that file.)
+    if (const BuildTask* rc = host_.run_config(); rc && u.from.starts_with(rc->name)) {
+        host_.run_config_take();
+        if (u.program.find("${file") != std::string::npos) return host_.notify(rc->name + " debugs the file in front: open one first", 1);
+    }
     if (const BuildTask* rc = host_.run_config(); rc && !rc->debug.chain.empty() && u.chain_back.empty()) {
         u.chain = rc->debug.chain;
         u.chain_back = rc->name;
@@ -4738,7 +4743,7 @@ void Debugger::debug_board(bool attach) {
         debug_board_begin(task, again, made, {});
     };
     if (plan.flash && !load) host_.flash_board(go);
-    else host_.build_first("Debug", [go] { go(true); });
+    else host_.build_first("Debug", [go] { go(true); }, nullptr, [go](const std::string&) { go(false); });
     ++gen_;
     host_.redraw();
 }
@@ -4787,7 +4792,7 @@ void Debugger::debug_board_open(const BuildTask& c, const BoardDebug& planned, c
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
     u.board_gone.clear();
     const std::string root = host_.build_root();
-    if (!debug_open(elf, c.cwd.empty() ? root : root + "/" + c.cwd, false, plan.adapter)) return;
+    if (!debug_open(elf, folder_in(root, c.cwd), false, plan.adapter)) return;
     u.name = c.name;
     u.board = true;
     u.hold = std::make_shared<BoardHold>(BoardHold{.key = u.next_hold++, .task = c, .elf = elf, .attach = attach, .go_on = start.go_on, .again = start.again, .device = {}});
@@ -5071,7 +5076,7 @@ void Debugger::debug_read_words(u64 addr, u32 count, std::function<void(std::vec
     State& u = *s_;
     if (!u.dap) return;
     ++u.asking;
-    u.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex(addr)) + ",\"count\":" + std::to_string(count * 4) + "}", [this, addr, count, then](const Dap::Message& m) {
+    u.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex_u64(addr)) + ",\"count\":" + std::to_string(count * 4) + "}", [this, addr, count, then](const Dap::Message& m) {
         State& v = *s_;
         if (v.asking) --v.asking;
         std::vector<i32> bytes(static_cast<size_t>(count) * 4, -1);
@@ -5100,7 +5105,7 @@ void Debugger::debug_read_bytes(u64 addr, u64 len, std::function<void(std::strin
         if (at >= len || !u.dap || u.state != State::kStopped) return then(*got, got->size());
         const u64 n = std::min<u64>(4096, len - at);
         ++u.asking;
-        u.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex(addr + at)) + ",\"count\":" + std::to_string(n) + "}",
+        u.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex_u64(addr + at)) + ",\"count\":" + std::to_string(n) + "}",
                        [this, addr, at, n, got, next = self.lock(), then](const Dap::Message& m) {
                            State& v = *s_;
                            if (v.asking) --v.asking;
@@ -5120,7 +5125,7 @@ void Debugger::debug_write_bytes(u64 addr, const std::string& bytes, std::functi
     State& u = *s_;
     if (!u.dap || u.state != State::kStopped) return then(false);
     ++u.asking;
-    u.dap->request("writeMemory", "{\"memoryReference\":" + json::quoted(hex(addr)) + ",\"data\":" + json::quoted(to_base64(bytes)) + "}", [this, then](const Dap::Message& m) {
+    u.dap->request("writeMemory", "{\"memoryReference\":" + json::quoted(hex_u64(addr)) + ",\"data\":" + json::quoted(to_base64(bytes)) + "}", [this, then](const Dap::Message& m) {
         State& v = *s_;
         if (v.asking) --v.asking;
         then(m.success);
@@ -6154,7 +6159,7 @@ void Debugger::debug_fault_goto(u64 addr) {
     }
     const auto it = u.fault_where.find(addr);
     if (it == u.fault_where.end() || it->second.path.empty()) {
-        if (!u.can.disassemble) host_.notify("No source for " + hex(addr, 8) + ", and this debugger cannot disassemble");
+        if (!u.can.disassemble) host_.notify("No source for " + hex_u64(addr, 8) + ", and this debugger cannot disassemble");
         return;
     }
     const std::string path = u.remote.empty() ? it->second.path : u.here(it->second.path);
@@ -6343,12 +6348,8 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                        cxx |= n.ends_with(".cpp") || n.ends_with(".cc") || n.ends_with(".cxx") || n.ends_with(".hip") || n.ends_with(".cu") || n.ends_with(".mm");
                                        ada |= n.ends_with(".adb") || n.ends_with(".ads") || n.ends_with(".gpr");
                                    }
-                           auto low = [](std::string t) {
-                               for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-                               return t;
-                           };
                            std::erase_if(v.filters, [&](const State::Filter& f) {
-                               const std::string t = low(f.id + " " + f.label);
+                               const std::string t = str_lower(f.id + " " + f.label);
                                if (t.find("ada") != std::string::npos && (t.find("ada ") != std::string::npos || t.starts_with("ada") || t.find(" ada") != std::string::npos)) return !ada;
                                if (t.find("objc") != std::string::npos || t.find("objective-c") != std::string::npos) {
 #if defined(__APPLE__)
@@ -6576,6 +6577,7 @@ void Debugger::debug_restart() {
             v.reason.clear();
             v.error.clear();
             v.exit_code = -1;
+            v.draining = false, v.exit_said.clear();
             ++v.vars_gen;
             ++v.watch_gen;
             v.data.clear();  // (the program's addresses, and the debugger's ids for its variables, were the last run's)
@@ -7254,6 +7256,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             if (u.origin_watch) debug_origin_stopped(b);  // (back where a value was written: kept, once its stack is in)
             u.py_snap.clear(), u.py_snap_why.clear(), u.tid_of.clear(), u.py_job.reset(), u.py_tid = 0;
             if (u.mixed && u.python.empty() && debug_mix_stopped(b)) continue;  // (the native side's stop of its own: its attach, a look at a thread)
+            debug_live_forget();
             ++u.stops;
             u.state = State::kStopped;
             u.dap->deadlines_from_now();  // (what was asked while it ran is answered now: waited for from here)
@@ -7321,7 +7324,7 @@ void Debugger::debug_sync_session(bool* stopped) {
             if (m.doc) json::dump(args, m.doc->root()["body"]);
             if (!args.empty()) static_cast<State&>(u).children.push_back(std::move(args));
         } else if (m.name == "blitSimStopped") {  // (a simulation's time, and its waves: before its stop, or as they are ready)
-            if (u.sim_stopped) u.sim_stopped(static_cast<u64>(std::max<i64>(0, b["ps"].integer())), std::string(b["waves"].str()));
+            if (u.sim_stopped) u.sim_stopped(static_cast<u64>(std::max<i64>(0, b["ps"].integer())), std::string(b["waves"].str()), b["making"].boolean());
         } else if (m.name == "blitChild" && u.script) {
             std::string args;
             if (m.doc) json::dump(args, m.doc->root()["body"]);
@@ -7333,6 +7336,11 @@ void Debugger::debug_sync_session(bool* stopped) {
             // (Blit's own among it: lldb's word of a lock taken, left out; the
             // marks on what the logpoints say, each kept for their tab.)
             std::string words(b["output"].str());
+            if (const size_t ends = u.draining ? words.find(kOutputEnds) : std::string::npos; ends != std::string::npos) {
+                words.erase(ends);  // (after a last line the program did not end, on that line)
+                u.end_soon = true;
+                if (words.empty()) continue;
+            }
             if (u.locks && !u.gdb && cat == "console" && !words.empty()) {
                 for (const LockEvent& e : u.lock_feed.take_console(&words)) u.locks->add(e);
                 if (words.empty()) continue;
@@ -7381,10 +7389,22 @@ void Debugger::debug_sync_session(bool* stopped) {
             else if (u.locks_why.empty()) u.locks_why = why;
         } else if (m.name == "exited") {
             u.exit_code = static_cast<int>(b["exitCode"].integer(-1));
-            u.print("[exited with code " + std::to_string(u.exit_code) + "]\n");
+            u.exit_said = "[exited with code " + std::to_string(u.exit_code) + "]\n";
+            if (!u.drains()) u.print(std::exchange(u.exit_said, {}));
         } else if (m.name == "terminated") {
-            u.end_soon = true;
+            if (!u.drains()) {
+                u.end_soon = true;
+            } else if (!std::exchange(u.draining, true)) {
+                const std::string say = "python import os; os.write(1, b'" + std::string(kOutputEnds) + "\\n')";
+                u.dap->request("evaluate", "{\"expression\":" + json::quoted(say) + ",\"context\":\"repl\"}", [this](const Dap::Message& r) {
+                    if (!r.success) s_->end_soon = true;
+                });
+            }
         }
+    }
+    if (!u.exit_said.empty() && (u.end_soon || u.dap->ended())) {
+        if (!u.partial.empty()) u.print("\n");
+        u.print(std::exchange(u.exit_said, {}));
     }
     if (u.locks && (u.state == State::kStopped || u.end_soon))  // (the last lock before it stopped)
         if (const auto e = u.lock_feed.last()) u.locks->add(*e);
@@ -7888,7 +7908,7 @@ void Debugger::debug_disasm_ask(bool from_ip) {
                                        : ",\"instructionOffset\":-32,\"instructionCount\":96";
     u.disasm_more = false;
     ++u.asking;
-    u.dap->request("disassemble", "{\"memoryReference\":" + json::quoted(hex(ip)) + around + ",\"resolveSymbols\":true}",
+    u.dap->request("disassemble", "{\"memoryReference\":" + json::quoted(hex_u64(ip)) + around + ",\"resolveSymbols\":true}",
                    [this, gen, ip, from_ip, frame_path](const Dap::Message& m) {
                        State& v = *s_;
                        if (v.asking) --v.asking;
@@ -7994,7 +8014,7 @@ void Debugger::debug_disasm_render(u64 at_addr) {
             if (!note.empty() && note != sym) ins += "  ; " + note;
         }
         if (a == at_addr) at = static_cast<i64>(v.disasm_addrs.size());
-        out.add("    " + hex(a, width), 4);
+        out.add("    " + hex_u64(a, width), 4);
         out.add("  " + ins + "\n", x.custom ? 3 : 0);
         v.disasm_addrs.push_back(a);
     }
@@ -8019,7 +8039,7 @@ void Debugger::debug_disasm_more(int dir) {
     u.disasm_more = true;
     const u64 gen = u.disasm_gen;
     ++u.asking;
-    u.dap->request("disassemble", "{\"memoryReference\":" + json::quoted(hex(from)) + around + ",\"resolveSymbols\":true}", [this, gen, dir, from, keep](const Dap::Message& m) {
+    u.dap->request("disassemble", "{\"memoryReference\":" + json::quoted(hex_u64(from)) + around + ",\"resolveSymbols\":true}", [this, gen, dir, from, keep](const Dap::Message& m) {
         State& v = *s_;
         if (v.asking) --v.asking;
         if (gen != v.disasm_gen || !v.disasm_more) return;
@@ -8046,7 +8066,7 @@ void Debugger::debug_send_instructions() {
     State& u = *s_;
     if (!u.dap || u.state == State::kStarting || !u.can.instruction_breaks) return;
     std::string a = "{\"breakpoints\":[";
-    for (const u64 at : u.ibreaks) a += std::string(a.back() == '[' ? "" : ",") + "{\"instructionReference\":" + json::quoted(hex(at)) + "}";
+    for (const u64 at : u.ibreaks) a += std::string(a.back() == '[' ? "" : ",") + "{\"instructionReference\":" + json::quoted(hex_u64(at)) + "}";
     u.dap->request("setInstructionBreakpoints", a + "]}");
 }
 
@@ -8094,7 +8114,7 @@ static std::string memory_title(const std::string& space, const std::string& nam
     std::string n = name;
     if (const size_t h = n.find('#'); h != std::string::npos) n = n.substr(h + 1);
     if (!n.empty()) t += ": " + n;
-    if (addr && !n.empty() && n.find("0x") == std::string::npos) t += " (" + hex(addr) + ")";
+    if (addr && !n.empty() && n.find("0x") == std::string::npos) t += " (" + hex_u64(addr) + ")";
     return t;
 }
 
@@ -8228,7 +8248,7 @@ void Debugger::debug_memory_read_whole(u64 addr, MemShape shape, const std::stri
     for (u64 at = 0; at < shape.bytes(); at += kPiece) {
         const u64 count = std::min(kPiece, shape.bytes() - at);
         ++u.asking;
-        u.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex(addr + at)) + ",\"count\":" + std::to_string(count) + "}",
+        u.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex_u64(addr + at)) + ",\"count\":" + std::to_string(count) + "}",
                        [this, whole, at, count, addr, shape, name, picture](const Dap::Message& m) {
                            State& v = *s_;
                            if (v.asking) --v.asking;
@@ -8270,7 +8290,7 @@ void Debugger::debug_memory_ask(i64 line, i32 byte) {
 
 void Debugger::debug_memory_gpu(u64 addr, u64 count, i64 line, i32 byte) {
     State& u = *s_;
-    debug_repl(u.gpu->read_bytes(u.mem_space, hex(addr), count), [this, gen = u.mem_gen, addr, count, line, byte](bool ok, const std::string& out) {
+    debug_repl(u.gpu->read_bytes(u.mem_space, hex_u64(addr), count), [this, gen = u.mem_gen, addr, count, line, byte](bool ok, const std::string& out) {
         State& v = *s_;
         if (gen != v.mem_gen || !v.dap || !v.gpu) return;
         if (const u64 some = ok ? 0 : gdb_readable(out, addr, count)) return debug_memory_gpu(addr, some, line, byte);
@@ -8285,7 +8305,7 @@ void Debugger::debug_memory_read(i64 line, i32 byte) {
     const u64 addr = u.mem_addr, gen = u.mem_gen;
     ++u.asking;
     const u64 len = u.mem_len;
-    u.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex(addr)) + ",\"count\":" + std::to_string(len) + "}",
+    u.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex_u64(addr)) + ",\"count\":" + std::to_string(len) + "}",
                    [this, gen, addr, line, byte, len](const Dap::Message& m) {
                        State& v = *s_;
                        if (v.asking) --v.asking;
@@ -8301,7 +8321,7 @@ void Debugger::debug_memory_read(i64 line, i32 byte) {
                            pieces->left = (len + kMemPiece - 1) / kMemPiece;
                            for (u64 at = 0; at < len; at += kMemPiece) {
                                ++v.asking;
-                               v.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex(addr + at)) + ",\"count\":" + std::to_string(kMemPiece) + "}",
+                               v.dap->request("readMemory", "{\"memoryReference\":" + json::quoted(hex_u64(addr + at)) + ",\"count\":" + std::to_string(kMemPiece) + "}",
                                               [this, gen, addr, at, line, byte, pieces](const Dap::Message& r) {
                                                   State& w = *s_;
                                                   if (w.asking) --w.asking;
@@ -8336,7 +8356,7 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
         const u32 per = 16 / t.size, cell = t.kind == 'f' ? 13 : t.size == 1 ? 4 : t.size == 2 ? 6 : t.size == 4 ? 11 : 20;
         u8 one[8];
         for (u64 row = 0; row < now.size() / 16; ++row) {
-            out.add(hex(addr + row * 16, width) + " ", 4);
+            out.add(hex_u64(addr + row * 16, width) + " ", 4);
             for (u32 k = 0; k < per; ++k) {
                 bool known = true, changed = false;
                 for (u32 b = 0; b < t.size && b < sizeof one; ++b) {  // (a type is 8 bytes at most: said so, for GCC)
@@ -8357,7 +8377,7 @@ void Debugger::debug_memory_show(u64 addr, std::vector<i32> now, i64 line, i32 b
         return;
     }
     for (u64 row = 0; row < now.size() / 16; ++row) {
-        out.add(hex(addr + row * 16, width) + " ", 4);
+        out.add(hex_u64(addr + row * 16, width) + " ", 4);
         std::string chars;
         // (Bytes, or words of `unit` bytes, little-endian, the most significant digit first; a gap after the eighth byte.)
         for (u64 j = 0; j < 16; j += unit) {
@@ -8405,7 +8425,7 @@ void Debugger::debug_memory_write() {
     u64 j = col >= chars ? col - chars : col <= bytes ? 0 : ((col - bytes - (col > half_at ? 1 : 0)) / cell) * unit;
     j = std::min<u64>(j, 16 - unit) & ~u64{unit - 1};
     const u64 at = u.mem_addr + line * 16 + j;
-    host_.ask(Host::kText, unit == 1 ? "Bytes at " + hex(at) : "A word of " + std::to_string(unit) + " bytes at " + hex(at) + " (a number: written little-endian)", "", [this, at, unit](const std::string& typed) {
+    host_.ask(Host::kText, unit == 1 ? "Bytes at " + hex_u64(at) : "A word of " + std::to_string(unit) + " bytes at " + hex_u64(at) + " (a number: written little-endian)", "", [this, at, unit](const std::string& typed) {
         State& v = *s_;
         std::string raw;
         int half = -1;
@@ -8426,10 +8446,10 @@ void Debugger::debug_memory_write() {
         }
         if (raw.empty() || half >= 0 || !v.dap || v.state != State::kStopped) return;
         ++v.asking;
-        v.dap->request("writeMemory", "{\"memoryReference\":" + json::quoted(hex(at)) + ",\"data\":" + json::quoted(to_base64(raw)) + "}", [this, at](const Dap::Message& m) {
+        v.dap->request("writeMemory", "{\"memoryReference\":" + json::quoted(hex_u64(at)) + ",\"data\":" + json::quoted(to_base64(raw)) + "}", [this, at](const Dap::Message& m) {
             State& w = *s_;
             if (w.asking) --w.asking;
-            if (!m.success) return host_.notify("Cannot write at " + hex(at) + ": " + why_not(m.message));
+            if (!m.success) return host_.notify("Cannot write at " + hex_u64(at) + ": " + why_not(m.message));
             debug_frame(w.frame, false);  // (the variables, the watches and the memory, as they are now)
         });
     });
@@ -8451,8 +8471,8 @@ void Debugger::debug_memory_units() {
 void Debugger::debug_memory_save() {
     State& u = *s_;
     if (!u.mem_doc || u.mem_last.empty()) return host_.notify("No memory is shown (Show memory at\xE2\x80\xA6)");
-    const std::string suggest = host_.default_workdir() + "/memory-" + hex(u.mem_last_addr).substr(2) + ".bin";
-    host_.ask(Host::kNewFile, "Save the memory shown (" + std::to_string(u.mem_last.size()) + " bytes from " + hex(u.mem_last_addr) + ") to", suggest, [this](const std::string& path) {
+    const std::string suggest = host_.default_workdir() + "/memory-" + hex_u64(u.mem_last_addr).substr(2) + ".bin";
+    host_.ask(Host::kNewFile, "Save the memory shown (" + std::to_string(u.mem_last.size()) + " bytes from " + hex_u64(u.mem_last_addr) + ") to", suggest, [this](const std::string& path) {
         State& v = *s_;
         if (path.empty()) return;
         std::string raw;
@@ -8463,7 +8483,7 @@ void Debugger::debug_memory_save() {
         }
         std::string why;
         if (!fs_write(path, raw, &why)) return host_.notify("Cannot write " + path + ": " + why, 1);
-        host_.notify("Saved " + std::to_string(raw.size()) + " bytes from " + hex(v.mem_last_addr) + " to " + base_name(path) + (unread ? " (" + std::to_string(unread) + " that could not be read as 0)" : ""));
+        host_.notify("Saved " + std::to_string(raw.size()) + " bytes from " + hex_u64(v.mem_last_addr) + " to " + base_name(path) + (unread ? " (" + std::to_string(unread) + " that could not be read as 0)" : ""));
     });
 }
 
@@ -8938,7 +8958,7 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
         heading("Instruction breakpoints", u.ibreaks.size());
         u32 i = 0;
         for (const u64 a : u.ibreaks) {
-            Row& r = add(State::kInstr, i++, hex(a));
+            Row& r = add(State::kInstr, i++, hex_u64(a));
             r.mark = "\xE2\x97\x8F";
             r.mark_ink = ink::kError;
         }
@@ -9751,7 +9771,7 @@ void Debugger::debug_signal_info(i64 thread) {
                                if (x.state != State::kStopped || x.stopped_thread != thread) return;
                                const int code = c.success ? static_cast<int>(address_of(c.body()["result"].str())) : 0;
                                const char* why = signo == 11 && code == 1 ? "address not mapped, " : signo == 11 && code == 2 ? "no permission, " : signo == 7 && code == 1 ? "misaligned, " : "";
-                               x.reason = "signal: " + name + " (" + why + "fault address " + hex(addr) + ")";
+                               x.reason = "signal: " + name + " (" + why + "fault address " + hex_u64(addr) + ")";
                                ++gen_;
                                host_.redraw();
                            });
@@ -10219,7 +10239,7 @@ std::string Debugger::debug_breaks_dump() {
         }
     for (const std::string& f : u.functions) out += (out.empty() ? "" : "; ") + f + "()";
     for (const State::Data& d : u.data) out += (out.empty() ? "" : "; ") + std::string(d.access == "read" ? "reads of " : d.access == "readWrite" ? "reads and writes of " : "writes to ") + d.name;
-    for (const u64 a : u.ibreaks) out += (out.empty() ? "" : "; ") + std::string("at ") + hex(a);
+    for (const u64 a : u.ibreaks) out += (out.empty() ? "" : "; ") + std::string("at ") + hex_u64(a);
     // (The exceptions it stops at, of those the debugger has: by their names.)
     for (const State::Filter& f : u.filters)
         if (const State::Choice c = u.choice(f); c.on) out += (out.empty() ? "" : "; ") + std::string("exception ") + f.id + (c.cond.empty() ? "" : " if " + c.cond);
@@ -10303,10 +10323,13 @@ bool Debugger::debug_board_waiting() const { return s_->board_waiting; }
 bool Debugger::debug_settled(const std::string& state) const {
     const State& u = *s_;
     const bool frames = !u.frames.empty() && !u.vars.empty() && u.asking == 0 && !u.fault_busy;  // (the stack, the first scope's variables, a board's fault looked for)
-    return state == "answers" ? !u.dap || u.dap->answered() : state == "stopped" ? u.state == State::kStopped && frames && u.chain_back.empty() : u.state == State::kIdle && !debug_board_ending();
+    return state == "answers" ? debug_answered() : state == "stopped" ? u.state == State::kStopped && frames && u.chain_back.empty() : u.state == State::kIdle && !debug_board_ending();
 }
 
-bool Debugger::debug_answered() const { return !s_->dap || s_->dap->answered(); }
+bool Debugger::debug_answered() const {
+    // (Every session's: Python and native together are two.)
+    return (!s_->dap || s_->dap->answered()) && std::ranges::all_of(s_->others, [](const DebugSession& o) { return !o.dap || o.dap->answered(); });
+}
 
 // ---------------------------------------------------------------- peripherals (SVD)
 
@@ -10645,7 +10668,7 @@ void Debugger::debug_periph_write(const SvdPeripheral& p, const SvdRegister& r, 
         for (u32 i = 0; i < std::max<u32>(reg->size, 8) / 8; ++i) raw += static_cast<char>((value >> (8 * i)) & 0xff);
         ++v.asking;
         const std::string name = periph + "->" + reg->name;
-        v.dap->request("writeMemory", "{\"memoryReference\":" + json::quoted(hex(addr)) + ",\"data\":" + json::quoted(to_base64(raw)) + "}", [this, name, reg_of](const Dap::Message& m) {
+        v.dap->request("writeMemory", "{\"memoryReference\":" + json::quoted(hex_u64(addr)) + ",\"data\":" + json::quoted(to_base64(raw)) + "}", [this, name, reg_of](const Dap::Message& m) {
             State& w = *s_;
             if (w.asking) --w.asking;
         if (!m.success) return host_.notify("Cannot write " + name + ": " + why_not(m.message), 1);
@@ -11290,6 +11313,18 @@ std::shared_ptr<const Svd> Debugger::debug_board_svd(std::string* why) {
     debug_svd();
     if (why) *why = !u.svd ? u.svd_why : u.svd->device.starts_with("Cortex-M core (") ? "Only the core's own are known: board.svd in the run configuration names the chip's SVD" : "";
     return u.svd;
+}
+
+// Why the registers could not be read, forgotten at each stop: the reader
+// starts with the session, before the board's server listens, and what
+// failed then is no word on the board as it runs on. (Failing still, the
+// next read says so again.)
+void Debugger::debug_live_forget() {
+    State& u = *s_;
+    if (!u.live_poller) return;
+    const std::lock_guard lock(u.live_poller->mu);
+    u.live_poller->regs_why.clear();
+    u.regs.why.clear();
 }
 
 // What the reader has read since, taken in; the tab filled again when a

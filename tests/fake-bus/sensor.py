@@ -74,13 +74,10 @@ def spi(data):
 
 
 def serial(path):
-    import pty
-    import tty
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    import fakeport
 
-    far, near = pty.openpty()
-    tty.setraw(near)
-    os.symlink(os.ttyname(near), path + ".new")
-    os.rename(path + ".new", path)
+    far, _ = fakeport.plug(path)
     got = b""
     while True:
         got += os.read(far, 4096)

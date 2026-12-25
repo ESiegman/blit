@@ -1,6 +1,8 @@
 #pragma once
-// UTF-8 decoded, and Unicode as the layout needs it: how wide each
+// UTF-8 decoded and written, and Unicode as the layout needs it: how wide each
 // character is, and which join the grapheme cluster before them.
+#include <string>
+
 #include "common.hpp"
 
 namespace blit {
@@ -32,6 +34,30 @@ inline Decoded decode_utf8(const u8* p, size_t n) {
         }
     }
     return {0xFFFD, 1};
+}
+
+// A code point's UTF-8 put after out. What is no character (half of a pair of
+// surrogates, or past U+10FFFF) is U+FFFD, as decode_utf8 would read it.
+inline void append_utf8(std::string* out, u32 cp) {
+    if (cp < 0x80) return out->push_back(static_cast<char>(cp));
+    if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
+    if (cp < 0x800) {
+        out->push_back(static_cast<char>(0xC0 | (cp >> 6)));
+    } else {
+        if (cp < 0x10000) {
+            out->push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        } else {
+            out->push_back(static_cast<char>(0xF0 | (cp >> 18)));
+            out->push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
+        }
+        out->push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+    }
+    out->push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+}
+inline std::string utf8_of(u32 cp) {
+    std::string s;
+    append_utf8(&s, cp);
+    return s;
 }
 
 // ---------------------------------------------------------------- widths and clusters

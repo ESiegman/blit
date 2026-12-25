@@ -1,0 +1,568 @@
+==> elaborate/0/elaborate.log
+
+==> elaborate/0/sc_elaborate_0.log
+| INFO     | job0 | elaborate            | 0 | Finished task in 0.17s
+==> job.log
+| INFO     | Checking manifest before running.
+| INFO     | Setting up node elaborate/0 with slang/elaborate
+| INFO     | Setting up node synthesis/0 with yosys/syn_asic
+| INFO     | Setting up node cleanup.clean/0 with openroad/cleanup_synth
+| INFO     | Setting up node synthesis.timing/0 with opensta/timing
+| INFO     | Setting up node floorplan.init/0 with openroad/init_floorplan
+| INFO     | Setting up node floorplan.macro_placement/0 with openroad/macro_placement
+| INFO     | Setting up node floorplan.tapcell/0 with openroad/endcap_tapcell_insertion
+| INFO     | Setting up node floorplan.power_grid/0 with openroad/power_grid
+| INFO     | Setting up node floorplan.pin_placement/0 with openroad/pin_placement
+| INFO     | Setting up node place.global/0 with openroad/global_placement
+| INFO     | Setting up node place.repair_design/0 with openroad/repair_design
+| INFO     | Setting up node place.detailed/0 with openroad/detailed_placement
+| INFO     | Setting up node cts.clock_tree_synthesis/0 with openroad/clock_tree_synthesis
+| INFO     | Setting up node cts.repair_timing/0 with openroad/repair_timing
+| INFO     | Setting up node cts.fillcell/0 with openroad/fillercell_insertion
+| INFO     | Setting up node route.global/0 with openroad/global_route
+| INFO     | Setting up node route.repair_timing/0 with openroad/post_route_repair_timing
+| INFO     | Setting up node route.antenna_repair/0 with openroad/antenna_repair
+| INFO     | Setting up node route.detailed/0 with openroad/detailed_route
+| INFO     | Setting up node route.detailed_antenna_repair/0 with openroad/detailed_route_antenna_repair
+| INFO     | Setting up node dfm.metal_fill/0 with openroad/fillmetal_insertion
+| INFO     | Setting up node write.gds/0 with klayout/export
+| INFO     | Setting up node write.views/0 with openroad/write_data
+| INFO     | Tool 'openroad' found with version '26Q4-3689-gd8cef75187-dirty' in directory '/foss/tools/bin'
+| INFO     | Tool 'yosys' found with version '0.71' in directory '/foss/tools/bin'
+| INFO     | Tool 'sta' found with version '3.2.0' in directory '/foss/tools/bin'
+| INFO     | Tool 'klayout' found with version '0.30.14' in directory '/foss/tools/klayout'
+| INFO     | Found mac [library,mac] data at /work
+| INFO     | Found lambdapdk [library,sky130hd] data at /cache/.sc/cache/dataroot/lambdapdk-v0.2.24-ae418d5b9b196ca4
+| INFO     | Found openroad-ref [tool,openroad,task,cleanup_synth] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/openroad
+| INFO     | Found siliconcompiler [tool,openroad,task,cleanup_synth] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler
+| INFO     | Found siliconcompiler-yosys [tool,yosys,task,syn_asic] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/yosys
+| INFO     | Found refdir-root [tool,opensta,task,timing] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/opensta
+| INFO     | Found refdir [tool,klayout,task,export] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/klayout
+| INFO     | job0 | elaborate            | 0 | Running in /work/build/mac/job0/elaborate/0
+| INFO     | job0 | elaborate            | 0 | runtime arguments: --single-unit --threads 4 /work/mac.v --top mac --allow-use-before-declare --ignore-unknown-modules -Weverything
+| INFO     | job0 | elaborate            | 0 | Number of errors: 0
+| INFO     | job0 | elaborate            | 0 | Number of warnings: 1
+| INFO     | job0 | elaborate            | 0 | Finished task in 0.17s
+| INFO     | job0 | synthesis            | 0 | Running in /work/build/mac/job0/synthesis/0
+| INFO     | job0 | synthesis            | 0 | Opening file for replace: /cache/.sc/cache/dataroot/lambdapdk-v0.2.24-ae418d5b9b196ca4/lambdapdk/sky130/libs/sky130hd/nldm/sky130_fd_sc_hd__ss_n40C_1v40.lib.gz
+| INFO     | job0 | synthesis            | 0 | Tool 'yosys' found with version '0.71' in directory '/foss/tools/bin'
+| INFO     | job0 | synthesis            | 0 | Found sc-common [tool,openroad,task,init_floorplan] data at /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/_common
+| INFO     | job0 | synthesis            | 0 | yosys -c /usr/local/lib/python3.12/dist-packages/siliconcompiler/tools/yosys/scripts/sc_synth_asic.tcl
+| ERROR    | job0 | synthesis            | 0 | 464: ERROR: Design elaboration failed; see full log for details
+| ERROR    | job0 | synthesis            | 0 | 465: ERROR: TCL interpreter returned an error: Yosys command produced an error
+| INFO     | job0 | synthesis            | 0 | Number of errors: 2
+| INFO     | job0 | synthesis            | 0 | Number of warnings: 0
+| INFO     | job0 | synthesis            | 0 | Finished task in 2.51s
+| ERROR    | job0 | synthesis            | 0 | yosys/syn_asic reported 2 errors during synthesis/0
+| ERROR    | job0 | synthesis            | 0 | Halting synthesis/0 due to errors.
+| ERROR    | job0 | synthesis            | 0 | To generate a testcase, run: sc-issue -cfg build/mac/job0/synthesis/0/outputs/mac.pkg.json
+==> mac.pkg.json
+{"metric":{"errors":{"type":"int<0..>","node":{"elaborate":{"0":{"value":0}},"synthesis":{"0":{"value":2}}}},"warnings":{"type":"int<0..>","node":{"elaborate":{"0":{"value":1}},"synthesis":{"0":{"value":0}}}},"memory":{"type":"float<0.0..>","unit":"B","node":{"elaborate":{"0":{"value":119029760.0}},"synthesis":{"0":{"value":28672.0}}}},"exetime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.033342838287353516}},"synthesis":{"0":{"value":0.8815605640411377}}}},"tasktime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.17163705825805664}},"synthesis":{"0":{"value":2.5059309005737305}}}},"totaltime":{"type":"float<0.0..>","unit":"s","node":{"elaborate":{"0":{"value":0.17163705825805664}},"synthesis":{"0":{"value":2.677567958831787}}}}},"record":{"starttime":{"type":"str","node":{"elaborate":{"0":{"value":"2026-12-24 22:36:01.729122"}},"synthesis":{"0":{"value":"2026-12-24 22:36:02.064842"}}}},"endtime":{"type":"str","node":{"elaborate":{"0":{"value":"2026-12-24 22:36:01.900759"}},"synthesis":{"0":{"value":"2026-12-24 22:36:04.570773"}}}},"toolpath":{"type":"str","node":{"synthesis":{"0":{"value":"/foss/tools/bin/yosys"}}}},"status":{"type":"<error,pending,queued,running,skipped,success,timeout>","node":{"cleanup.clean":{"0":{"value":"pending"}},"cts.clock_tree_synthesis":{"0":{"value":"pending"}},"cts.fillcell":{"0":{"value":"pending"}},"cts.repair_timing":{"0":{"value":"pending"}},"dfm.metal_fill":{"0":{"value":"skipped"}},"elaborate":{"0":{"value":"success"}},"floorplan.init":{"0":{"value":"pending"}},"floorplan.macro_placement":{"0":{"value":"pending"}},"floorplan.pin_placement":{"0":{"value":"pending"}},"floorplan.power_grid":{"0":{"value":"pending"}},"floorplan.tapcell":{"0":{"value":"pending"}},"place.detailed":{"0":{"value":"pending"}},"place.global":{"0":{"value":"pending"}},"place.repair_design":{"0":{"value":"pending"}},"route.antenna_repair":{"0":{"value":"pending"}},"route.detailed":{"0":{"value":"pending"}},"route.detailed_antenna_repair":{"0":{"value":"pending"}},"route.global":{"0":{"value":"pending"}},"route.repair_timing":{"0":{"value":"skipped"}},"synthesis":{"0":{"value":"error"}},"synthesis.timing":{"0":{"value":"pending"}},"write.gds":{"0":{"value":"pending"}},"write.views":{"0":{"value":"pending"}}}},"inputnode":{"type":"[(str,str)]","node":{"synthesis":{"0":{"value":[["elaborate","0"]]}}}}},"option":{"flow":{"type":"str","node":{"*":{"*":{"value":"asicflow-verilog"}}}},"jobname":{"type":"str","node":{"default":{"default":{"value":"job0"}}}},"design":{"type":"str","node":{"*":{"*":{"value":"mac"}}}},"fileset":{"type":"[str]","node":{"*":{"*":{"value":["rtl","sdc"]}}}}},"asic":{"pdk":{"type":"str","node":{"*":{"*":{"value":"skywater130"}}}},"mainlib":{"type":"str","node":{"*":{"*":{"value":"sky130hd"}}}}},"flowgraph":{"asicflow-verilog":{"elaborate":{"0":{"tool":{"type":"str","node":{"*":{"*":{"value":"slang"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"elaborate"}}}}}},"synthesis":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["elaborate","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"yosys"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"syn_asic"}}}}}},"synthesis.timing":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["synthesis","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"opensta"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"timing"}}}}}},"cleanup.clean":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["synthesis","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"cleanup_synth"}}}}}},"cts.clock_tree_synthesis":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["place.detailed","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"clock_tree_synthesis"}}}}}},"cts.fillcell":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cts.repair_timing","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"fillercell_insertion"}}}}}},"cts.repair_timing":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cts.clock_tree_synthesis","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"repair_timing"}}}}}},"dfm.metal_fill":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.detailed_antenna_repair","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"fillmetal_insertion"}}}}}},"floorplan.init":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cleanup.clean","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"init_floorplan"}}}}}},"floorplan.macro_placement":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.init","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"macro_placement"}}}}}},"floorplan.pin_placement":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.power_grid","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"pin_placement"}}}}}},"floorplan.power_grid":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.tapcell","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"power_grid"}}}}}},"floorplan.tapcell":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.macro_placement","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"endcap_tapcell_insertion"}}}}}},"place.detailed":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["place.repair_design","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"detailed_placement"}}}}}},"place.global":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["floorplan.pin_placement","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"global_placement"}}}}}},"place.repair_design":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["place.global","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"repair_design"}}}}}},"route.antenna_repair":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.repair_timing","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"antenna_repair"}}}}}},"route.detailed":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.antenna_repair","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"detailed_route"}}}}}},"route.detailed_antenna_repair":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.detailed","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"detailed_route_antenna_repair"}}}}}},"route.global":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["cts.fillcell","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"global_route"}}}}}},"route.repair_timing":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["route.global","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"post_route_repair_timing"}}}}}},"write.gds":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["dfm.metal_fill","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"klayout"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"export"}}}}}},"write.views":{"0":{"input":{"type":"[(str,str)]","node":{"*":{"*":{"value":[["dfm.metal_fill","0"]]}}}},"tool":{"type":"str","node":{"*":{"*":{"value":"openroad"}}}},"task":{"type":"str","node":{"*":{"*":{"value":"write_data"}}}}}}}},"library":{"mac":{"fileset":{"rtl":{"file":{"verilog":{"type":"[file]","node":{"*":{"*":{"value":["mac.v"],"dataroot":["mac"]}}}}},"topmodule":{"type":"str","node":{"*":{"*":{"value":"mac"}}}}},"sdc":{"file":{"sdc":{"type":"[file]","node":{"*":{"*":{"value":["mac.sdc"],"dataroot":["mac"]}}}}}}},"dataroot":{"mac":{"path":{"type":"str","node":{"*":{"*":{"value":"/work"}}}}}}}}}
+==> synthesis/0/inputs/mac.v
+////////////////////////////////////////////////////////////////
+// Start:
+//   File: /work/mac.v
+// A multiply and accumulate step, and a clear.
+module mac #(
+    parameter W = 8
+) (
+    input  wire             clk,
+    input  wire             rst,
+    input  wire             clear,
+    input  wire [W-1:0]     a,
+    input  wire [W-1:0]     b,
+    output reg  [2*W+3:0]   acc
+);
+    reg [W-1:0] a_q, b_q;
+    reg [2*W-1:0] product;
+    always @(posedge clk) begin
+        if (rst) begin
+            a_q <= 0;
+            b_q <= 0;
+            product <= 0;
+            acc <= 0;
+        end else begin
+            a_q <= a;
+            b_q <= b;
+            product <= a_q * b_q;
+            acc <= clear ? 0 : acc + product;
+        end
+    end
+    guard u_guard (.clk(clk), .acc(acc));
+endmodule
+// End:
+//   File: /work/mac.v
+////////////////////////////////////////////////////////////////
+==> synthesis/0/sc_synthesis_0.log
+| ERROR    | job0 | synthesis            | 0 | 464: ERROR: Design elaboration failed; see full log for details
+| ERROR    | job0 | synthesis            | 0 | 465: ERROR: TCL interpreter returned an error: Yosys command produced an error
+| INFO     | job0 | synthesis            | 0 | Finished task in 2.51s
+| ERROR    | job0 | synthesis            | 0 | yosys/syn_asic reported 2 errors during synthesis/0
+| ERROR    | job0 | synthesis            | 0 | Halting synthesis/0 due to errors.
+| ERROR    | job0 | synthesis            | 0 | To generate a testcase, run: sc-issue -cfg build/mac/job0/synthesis/0/outputs/mac.pkg.json
+==> synthesis/0/synthesis.log
+
+ /----------------------------------------------------------------------------\
+ |  yosys -- Yosys Open SYnthesis Suite                                       |
+ |  Copyright (C) 2012 - 2026  Claire Xenia Wolf <claire@yosyshq.com>         |
+ |  Distributed under an ISC-like license, type "license" to see terms        |
+ \----------------------------------------------------------------------------/
+ Yosys 0.71 (git sha1 b4c586fd3, Release, GNU /usr/bin/c++ 13.3.0)
+echo on
+
+yosys> read_liberty -overwrite -setattr liberty_cell -lib /work/build/mac/job0/synthesis/0/inputs/sc_sky130hd_sky130_fd_sc_hd__ss_n40C_1v40.lib
+
+1. Executing Liberty frontend: /work/build/mac/job0/synthesis/0/inputs/sc_sky130hd_sky130_fd_sc_hd__ss_n40C_1v40.lib
+Imported 428 cell types from liberty file.
+
+yosys> read_liberty -overwrite -setattr liberty_cell -unit_delay -wb -ignore_miss_func -ignore_buses /work/build/mac/job0/synthesis/0/inputs/sc_sky130hd_sky130_fd_sc_hd__ss_n40C_1v40.lib
+
+2. Executing Liberty frontend: /work/build/mac/job0/synthesis/0/inputs/sc_sky130hd_sky130_fd_sc_hd__ss_n40C_1v40.lib
+Replacing existing blackbox module sky130_fd_sc_hd__a2111o_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a2111o_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a2111o_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a2111oi_0.
+Replacing existing blackbox module sky130_fd_sc_hd__a2111oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a2111oi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a2111oi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a211o_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a211o_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a211o_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a211oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a211oi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a211oi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a21bo_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a21bo_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a21bo_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a21boi_0.
+Replacing existing blackbox module sky130_fd_sc_hd__a21boi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a21boi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a21boi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a21o_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a21o_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a21o_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a21oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a21oi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a21oi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a221o_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a221o_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a221o_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a221oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a221oi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a221oi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a222oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a22o_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a22o_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a22o_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a22oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a22oi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a22oi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a2bb2o_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a2bb2o_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a2bb2o_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a2bb2oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a2bb2oi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a2bb2oi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a311o_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a311o_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a311o_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a311oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a311oi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a311oi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a31o_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a31o_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a31o_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a31oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a31oi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a31oi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a32o_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a32o_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a32o_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a32oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a32oi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a32oi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a41o_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a41o_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a41o_4.
+Replacing existing blackbox module sky130_fd_sc_hd__a41oi_1.
+Replacing existing blackbox module sky130_fd_sc_hd__a41oi_2.
+Replacing existing blackbox module sky130_fd_sc_hd__a41oi_4.
+Replacing existing blackbox module sky130_fd_sc_hd__and2_0.
+Replacing existing blackbox module sky130_fd_sc_hd__and2_1.
+Replacing existing blackbox module sky130_fd_sc_hd__and2_2.
+Replacing existing blackbox module sky130_fd_sc_hd__and2_4.
+Replacing existing blackbox module sky130_fd_sc_hd__and2b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__and2b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__and2b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__and3_1.
+Replacing existing blackbox module sky130_fd_sc_hd__and3_2.
+Replacing existing blackbox module sky130_fd_sc_hd__and3_4.
+Replacing existing blackbox module sky130_fd_sc_hd__and3b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__and3b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__and3b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__and4_1.
+Replacing existing blackbox module sky130_fd_sc_hd__and4_2.
+Replacing existing blackbox module sky130_fd_sc_hd__and4_4.
+Replacing existing blackbox module sky130_fd_sc_hd__and4b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__and4b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__and4b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__and4bb_1.
+Replacing existing blackbox module sky130_fd_sc_hd__and4bb_2.
+Replacing existing blackbox module sky130_fd_sc_hd__and4bb_4.
+Replacing existing blackbox module sky130_fd_sc_hd__buf_1.
+Replacing existing blackbox module sky130_fd_sc_hd__buf_12.
+Replacing existing blackbox module sky130_fd_sc_hd__buf_16.
+Replacing existing blackbox module sky130_fd_sc_hd__buf_2.
+Replacing existing blackbox module sky130_fd_sc_hd__buf_4.
+Replacing existing blackbox module sky130_fd_sc_hd__buf_6.
+Replacing existing blackbox module sky130_fd_sc_hd__buf_8.
+Replacing existing blackbox module sky130_fd_sc_hd__bufbuf_16.
+Replacing existing blackbox module sky130_fd_sc_hd__bufbuf_8.
+Replacing existing blackbox module sky130_fd_sc_hd__bufinv_16.
+Replacing existing blackbox module sky130_fd_sc_hd__bufinv_8.
+Replacing existing blackbox module sky130_fd_sc_hd__clkbuf_1.
+Replacing existing blackbox module sky130_fd_sc_hd__clkbuf_16.
+Replacing existing blackbox module sky130_fd_sc_hd__clkbuf_2.
+Replacing existing blackbox module sky130_fd_sc_hd__clkbuf_4.
+Replacing existing blackbox module sky130_fd_sc_hd__clkbuf_8.
+Replacing existing blackbox module sky130_fd_sc_hd__clkdlybuf4s15_1.
+Replacing existing blackbox module sky130_fd_sc_hd__clkdlybuf4s15_2.
+Replacing existing blackbox module sky130_fd_sc_hd__clkdlybuf4s18_1.
+Replacing existing blackbox module sky130_fd_sc_hd__clkdlybuf4s18_2.
+Replacing existing blackbox module sky130_fd_sc_hd__clkdlybuf4s25_1.
+Replacing existing blackbox module sky130_fd_sc_hd__clkdlybuf4s25_2.
+Replacing existing blackbox module sky130_fd_sc_hd__clkdlybuf4s50_1.
+Replacing existing blackbox module sky130_fd_sc_hd__clkdlybuf4s50_2.
+Replacing existing blackbox module sky130_fd_sc_hd__clkinv_1.
+Replacing existing blackbox module sky130_fd_sc_hd__clkinv_16.
+Replacing existing blackbox module sky130_fd_sc_hd__clkinv_2.
+Replacing existing blackbox module sky130_fd_sc_hd__clkinv_4.
+Replacing existing blackbox module sky130_fd_sc_hd__clkinv_8.
+Replacing existing blackbox module sky130_fd_sc_hd__clkinvlp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__clkinvlp_4.
+Replacing existing blackbox module sky130_fd_sc_hd__conb_1.
+Replacing existing blackbox module sky130_fd_sc_hd__decap_12.
+Replacing existing blackbox module sky130_fd_sc_hd__decap_3.
+Replacing existing blackbox module sky130_fd_sc_hd__decap_4.
+Replacing existing blackbox module sky130_fd_sc_hd__decap_6.
+Replacing existing blackbox module sky130_fd_sc_hd__decap_8.
+Replacing existing blackbox module sky130_fd_sc_hd__dfbbn_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dfbbn_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dfbbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dfrbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dfrbp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dfrtn_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dfrtp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dfrtp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dfrtp_4.
+Replacing existing blackbox module sky130_fd_sc_hd__dfsbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dfsbp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dfstp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dfstp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dfstp_4.
+Replacing existing blackbox module sky130_fd_sc_hd__dfxbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dfxbp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dfxtp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dfxtp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dfxtp_4.
+Replacing existing blackbox module sky130_fd_sc_hd__diode_2.
+Ignoring cell sky130_fd_sc_hd__dlclkp_1 with missing function on output GCLK.
+Ignoring cell sky130_fd_sc_hd__dlclkp_2 with missing function on output GCLK.
+Ignoring cell sky130_fd_sc_hd__dlclkp_4 with missing function on output GCLK.
+Replacing existing blackbox module sky130_fd_sc_hd__dlrbn_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlrbn_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dlrbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlrbp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dlrtn_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlrtn_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dlrtn_4.
+Replacing existing blackbox module sky130_fd_sc_hd__dlrtp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlrtp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dlrtp_4.
+Replacing existing blackbox module sky130_fd_sc_hd__dlxbn_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlxbn_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dlxbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlxtn_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlxtn_2.
+Replacing existing blackbox module sky130_fd_sc_hd__dlxtn_4.
+Replacing existing blackbox module sky130_fd_sc_hd__dlxtp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlygate4sd1_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlygate4sd2_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlygate4sd3_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlymetal6s2s_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlymetal6s4s_1.
+Replacing existing blackbox module sky130_fd_sc_hd__dlymetal6s6s_1.
+Replacing existing blackbox module sky130_fd_sc_hd__ebufn_1.
+Replacing existing blackbox module sky130_fd_sc_hd__ebufn_2.
+Replacing existing blackbox module sky130_fd_sc_hd__ebufn_4.
+Replacing existing blackbox module sky130_fd_sc_hd__ebufn_8.
+Replacing existing blackbox module sky130_fd_sc_hd__edfxbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__edfxtp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__einvn_0.
+Replacing existing blackbox module sky130_fd_sc_hd__einvn_1.
+Replacing existing blackbox module sky130_fd_sc_hd__einvn_2.
+Replacing existing blackbox module sky130_fd_sc_hd__einvn_4.
+Replacing existing blackbox module sky130_fd_sc_hd__einvn_8.
+Replacing existing blackbox module sky130_fd_sc_hd__einvp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__einvp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__einvp_4.
+Replacing existing blackbox module sky130_fd_sc_hd__einvp_8.
+Replacing existing blackbox module sky130_fd_sc_hd__fa_1.
+Replacing existing blackbox module sky130_fd_sc_hd__fa_2.
+Replacing existing blackbox module sky130_fd_sc_hd__fa_4.
+Replacing existing blackbox module sky130_fd_sc_hd__fah_1.
+Replacing existing blackbox module sky130_fd_sc_hd__fahcin_1.
+Replacing existing blackbox module sky130_fd_sc_hd__fahcon_1.
+Replacing existing blackbox module sky130_fd_sc_hd__ha_1.
+Replacing existing blackbox module sky130_fd_sc_hd__ha_2.
+Replacing existing blackbox module sky130_fd_sc_hd__ha_4.
+Replacing existing blackbox module sky130_fd_sc_hd__inv_1.
+Replacing existing blackbox module sky130_fd_sc_hd__inv_12.
+Replacing existing blackbox module sky130_fd_sc_hd__inv_16.
+Replacing existing blackbox module sky130_fd_sc_hd__inv_2.
+Replacing existing blackbox module sky130_fd_sc_hd__inv_4.
+Replacing existing blackbox module sky130_fd_sc_hd__inv_6.
+Replacing existing blackbox module sky130_fd_sc_hd__inv_8.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_bleeder_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_clkbufkapwr_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_clkbufkapwr_16.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_clkbufkapwr_2.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_clkbufkapwr_4.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_clkbufkapwr_8.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_clkinvkapwr_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_clkinvkapwr_16.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_clkinvkapwr_2.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_clkinvkapwr_4.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_clkinvkapwr_8.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_decapkapwr_12.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_decapkapwr_3.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_decapkapwr_4.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_decapkapwr_6.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_decapkapwr_8.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_inputiso0n_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_inputiso0p_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_inputiso1n_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_inputiso1p_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_inputisolatch_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_isobufsrc_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_isobufsrc_16.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_isobufsrc_2.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_isobufsrc_4.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_isobufsrc_8.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_isobufsrckapwr_16.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_lsbuf_lh_hl_isowell_tap_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_lsbuf_lh_hl_isowell_tap_2.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_lsbuf_lh_hl_isowell_tap_4.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_lsbuf_lh_isowell_4.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_lsbuf_lh_isowell_tap_1.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_lsbuf_lh_isowell_tap_2.
+Replacing existing blackbox module sky130_fd_sc_hd__lpflow_lsbuf_lh_isowell_tap_4.
+Replacing existing blackbox module sky130_fd_sc_hd__macro_sparecell.
+Replacing existing blackbox module sky130_fd_sc_hd__maj3_1.
+Replacing existing blackbox module sky130_fd_sc_hd__maj3_2.
+Replacing existing blackbox module sky130_fd_sc_hd__maj3_4.
+Replacing existing blackbox module sky130_fd_sc_hd__mux2_1.
+Replacing existing blackbox module sky130_fd_sc_hd__mux2_2.
+Replacing existing blackbox module sky130_fd_sc_hd__mux2_4.
+Replacing existing blackbox module sky130_fd_sc_hd__mux2_8.
+Replacing existing blackbox module sky130_fd_sc_hd__mux2i_1.
+Replacing existing blackbox module sky130_fd_sc_hd__mux2i_2.
+Replacing existing blackbox module sky130_fd_sc_hd__mux2i_4.
+Replacing existing blackbox module sky130_fd_sc_hd__mux4_1.
+Replacing existing blackbox module sky130_fd_sc_hd__mux4_2.
+Replacing existing blackbox module sky130_fd_sc_hd__mux4_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nand2_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nand2_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nand2_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nand2_8.
+Replacing existing blackbox module sky130_fd_sc_hd__nand2b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nand2b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nand2b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nand3_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nand3_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nand3_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nand3b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nand3b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nand3b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nand4_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nand4_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nand4_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nand4b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nand4b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nand4b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nand4bb_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nand4bb_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nand4bb_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nor2_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nor2_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nor2_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nor2_8.
+Replacing existing blackbox module sky130_fd_sc_hd__nor2b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nor2b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nor2b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nor3_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nor3_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nor3_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nor3b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nor3b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nor3b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nor4_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nor4_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nor4_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nor4b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nor4b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nor4b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__nor4bb_1.
+Replacing existing blackbox module sky130_fd_sc_hd__nor4bb_2.
+Replacing existing blackbox module sky130_fd_sc_hd__nor4bb_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o2111a_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o2111a_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o2111a_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o2111ai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o2111ai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o2111ai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o211a_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o211a_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o211a_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o211ai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o211ai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o211ai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o21a_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o21a_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o21a_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o21ai_0.
+Replacing existing blackbox module sky130_fd_sc_hd__o21ai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o21ai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o21ai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o21ba_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o21ba_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o21ba_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o21bai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o21bai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o21bai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o221a_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o221a_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o221a_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o221ai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o221ai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o221ai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o22a_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o22a_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o22a_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o22ai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o22ai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o22ai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o2bb2a_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o2bb2a_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o2bb2a_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o2bb2ai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o2bb2ai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o2bb2ai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o311a_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o311a_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o311a_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o311ai_0.
+Replacing existing blackbox module sky130_fd_sc_hd__o311ai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o311ai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o311ai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o31a_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o31a_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o31a_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o31ai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o31ai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o31ai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o32a_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o32a_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o32a_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o32ai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o32ai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o32ai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o41a_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o41a_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o41a_4.
+Replacing existing blackbox module sky130_fd_sc_hd__o41ai_1.
+Replacing existing blackbox module sky130_fd_sc_hd__o41ai_2.
+Replacing existing blackbox module sky130_fd_sc_hd__o41ai_4.
+Replacing existing blackbox module sky130_fd_sc_hd__or2_0.
+Replacing existing blackbox module sky130_fd_sc_hd__or2_1.
+Replacing existing blackbox module sky130_fd_sc_hd__or2_2.
+Replacing existing blackbox module sky130_fd_sc_hd__or2_4.
+Replacing existing blackbox module sky130_fd_sc_hd__or2b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__or2b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__or2b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__or3_1.
+Replacing existing blackbox module sky130_fd_sc_hd__or3_2.
+Replacing existing blackbox module sky130_fd_sc_hd__or3_4.
+Replacing existing blackbox module sky130_fd_sc_hd__or3b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__or3b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__or3b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__or4_1.
+Replacing existing blackbox module sky130_fd_sc_hd__or4_2.
+Replacing existing blackbox module sky130_fd_sc_hd__or4_4.
+Replacing existing blackbox module sky130_fd_sc_hd__or4b_1.
+Replacing existing blackbox module sky130_fd_sc_hd__or4b_2.
+Replacing existing blackbox module sky130_fd_sc_hd__or4b_4.
+Replacing existing blackbox module sky130_fd_sc_hd__or4bb_1.
+Replacing existing blackbox module sky130_fd_sc_hd__or4bb_2.
+Replacing existing blackbox module sky130_fd_sc_hd__or4bb_4.
+Replacing existing blackbox module sky130_fd_sc_hd__probe_p_8.
+Replacing existing blackbox module sky130_fd_sc_hd__probec_p_8.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfbbn_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfbbn_2.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfbbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfrbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfrbp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfrtn_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfrtp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfrtp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfrtp_4.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfsbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfsbp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfstp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfstp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfstp_4.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfxbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfxbp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfxtp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfxtp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__sdfxtp_4.
+Ignoring cell sky130_fd_sc_hd__sdlclkp_1 with missing function on output GCLK.
+Ignoring cell sky130_fd_sc_hd__sdlclkp_2 with missing function on output GCLK.
+Ignoring cell sky130_fd_sc_hd__sdlclkp_4 with missing function on output GCLK.
+Replacing existing blackbox module sky130_fd_sc_hd__sedfxbp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sedfxbp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__sedfxtp_1.
+Replacing existing blackbox module sky130_fd_sc_hd__sedfxtp_2.
+Replacing existing blackbox module sky130_fd_sc_hd__sedfxtp_4.
+Replacing existing blackbox module sky130_fd_sc_hd__xnor2_1.
+Replacing existing blackbox module sky130_fd_sc_hd__xnor2_2.
+Replacing existing blackbox module sky130_fd_sc_hd__xnor2_4.
+Replacing existing blackbox module sky130_fd_sc_hd__xnor3_1.
+Replacing existing blackbox module sky130_fd_sc_hd__xnor3_2.
+Replacing existing blackbox module sky130_fd_sc_hd__xnor3_4.
+Replacing existing blackbox module sky130_fd_sc_hd__xor2_1.
+Replacing existing blackbox module sky130_fd_sc_hd__xor2_2.
+Replacing existing blackbox module sky130_fd_sc_hd__xor2_4.
+Replacing existing blackbox module sky130_fd_sc_hd__xor3_1.
+Replacing existing blackbox module sky130_fd_sc_hd__xor3_2.
+Replacing existing blackbox module sky130_fd_sc_hd__xor3_4.
+Imported 422 cell types from liberty file.
+<suppressed ~12 debug messages>
+
+yosys> slang_version
+sv-elab revision 14669eadab045dd8044d36173311475edf9f67d7
+slang revision 12.1.0+42710c78
+
+yosys> read_slang -D SYNTHESIS --keep-hierarchy --ignore-assertions --ignore-timing --allow-use-before-declare --top mac inputs/mac.v
+
+3. Executing SLANG frontend.
+Top level design units:
+    mac
+
+    guard u_guard (.clk(clk), .acc(acc));
+    ^~~~~
+
+Build failed: 1 error, 0 warnings
+inputs/mac.v:30: ERROR: unknown module 'guard'
+ERROR: Design elaboration failed; see full log for details
+ERROR: TCL interpreter returned an error: Yosys command produced an error

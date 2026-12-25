@@ -2965,6 +2965,7 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
     const RemoteHost hs = host_settings(host_);
     std::vector<std::string> words = argv, vars;
     for (const std::string& v : given) {
+        if (const size_t eq = v.find('='); eq != std::string::npos && eq > 0 && v[eq - 1] == '+') continue;  // (once the rest are known)
         const std::string_view name = std::string_view(v).substr(0, v.find('=') + 1);
         auto names = [&](const std::string& var) { return var.starts_with(name); };
         if (std::ranges::none_of(hs.env, names) && std::ranges::none_of(env, names)) vars.push_back(v);
@@ -2972,6 +2973,15 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
     vars.insert(vars.end(), hs.env.begin(), hs.env.end());
     if (!hs.wrap.empty() && !argv.empty() && !out->bare && argv[0] != agent_path()) words.insert(words.begin(), hs.wrap.begin(), hs.wrap.end());
     vars.insert(vars.end(), env.begin(), env.end());
+    for (const std::string& v : given) {
+        const size_t eq = v.find('=');
+        if (eq == std::string::npos || eq == 0 || v[eq - 1] != '+') continue;
+        const std::string name = v.substr(0, eq - 1) + "=", first = v.substr(eq + 1);
+        const auto last = std::find_if(vars.rbegin(), vars.rend(), [&](const std::string& var) { return var.starts_with(name); });
+        if (last == vars.rend()) vars.push_back(name + first);
+        else if (last->size() == name.size()) *last += first;
+        else last->insert(name.size(), first + (windows() ? ";" : ":"));
+    }
     Writer w;
     w.u32(id).str(cwd);
     if (rows) w.u32(rows).u32(cols);

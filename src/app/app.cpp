@@ -2,6 +2,7 @@
 
 #include "builds.hpp"
 #include "appspec.hpp"
+#include "appspecrun.hpp"
 #include "appstudio.hpp"
 #include "artifactsync.hpp"
 #include "appplugins.hpp"
@@ -33,7 +34,10 @@
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
+#include "appcellpins.hpp"
+#include "appcellslider.hpp"
 #include "appnoterun.hpp"
+#include "apprunbook.hpp"
 #include "appgit.hpp"
 #include "json.hpp"
 #include "notecells.hpp"
@@ -194,9 +198,11 @@
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 
+#include "amount.hpp"
 #include "doclib.hpp"
 #include "appcite.hpp"
 #include "appnoteplan.hpp"
+#include "appnotetable.hpp"
 #include "appnotequeries.hpp"
 #include "appnotes.hpp"
 #include "appreqtrace.hpp"
@@ -240,6 +246,7 @@
 #include "trust.hpp"
 #include <future>
 #include "wake.hpp"
+#include "windowmake.hpp"
 #if defined(__APPLE__)
 #include "macapp.h"
 #endif
@@ -598,13 +605,7 @@ bool App::init(std::string* err) {
 
     fx_live_ = !offscreen;  // (a scripted run draws things where they end up)
     if (!offscreen) {
-#if defined(__APPLE__)
-        const SDL_WindowFlags gpu_flag = SDL_WINDOW_METAL;
-#else
-        const SDL_WindowFlags gpu_flag = SDL_WINDOW_VULKAN;
-#endif
-        win_ = SDL_CreateWindow("blit", cfg_.window_width, cfg_.window_height,
-                                SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | gpu_flag);
+        win_ = window_make("blit", cfg_.window_width, cfg_.window_height);
         if (!win_) {
             *err = std::string("cannot create window: ") + SDL_GetError();
             return false;
@@ -660,6 +661,7 @@ bool App::init(std::string* err) {
             return false;
         }
         pane_->doc->ed.path = opt_.file;  // new file: created on first save
+        start_syntax(0);
     }
     t_file_ = now_ns();
     if (!pane_->doc->ed.path.empty()) pane_->doc->disk_stamp = file_stamp(pane_->doc->ed.path);
@@ -928,9 +930,7 @@ void App::start_syntax(u64 first_line, bool at_launch) {
     // (and only for a file whose language has a grammar).
     if (const u64 size = pane_->doc->ed.buf.size(); size > so.max_bytes && !pane_->doc->big_noted && !(chosen.empty() ? Syntax::language_for(pane_->doc->ed.path, first, cfg_.grammars) : chosen == "-" ? std::string() : chosen).empty()) {
         pane_->doc->big_noted = true;
-        char mb[32];
-        std::snprintf(mb, sizeof mb, "%.0f MB", static_cast<double>(size) / 1048576.0);
-        notify(std::string(base_name(pane_->doc->ed.path)) + " is not highlighted: it is " + mb + ", over syntax.max_file_mb (" + std::to_string(static_cast<int>(cfg_.syntax_max_mb)) + " MB). "
+        notify(std::string(base_name(pane_->doc->ed.path)) + " is not highlighted: it is " + size_text(size) + ", over syntax.max_file_mb (" + std::to_string(static_cast<int>(cfg_.syntax_max_mb)) + " MB). "
                "\"Highlight this large file anyway\" turns it on for it.", 1);
     }
     if (!pane_->doc->syntax.attach(pane_->doc->ed.buf, chosen.empty() ? Syntax::language_for(pane_->doc->ed.path, first, cfg_.grammars) : chosen == "-" ? std::string() : chosen, so)) return;
@@ -1433,7 +1433,7 @@ bool App::open_path(const char* p, bool must_exist) {
         case OpensAs::kText: break;
         case OpensAs::kLfsPointer: {  // (the file not fetched: as text, whatever its name says it is, and said so)
             LfsPointer lfs;
-            if (lfs_pointer_here(full, &lfs)) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
+            if (lfs_pointer_here(full, &lfs)) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + size_text(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
             break;
         }
         case OpensAs::kTable: return tables().open(full);
@@ -1957,6 +1957,20 @@ void App::host_run(const std::string& host, std::vector<std::string> argv, std::
     host_runs_.push_back(*self);
 }
 
+// The tab in front, which has no file of its own, saved on the way to
+// closing it or quitting. True: it is saved (the pinned files, a macro's
+// keys, a folder nothing changed in). Else it is being named (naming_file),
+// its folder is being changed (`then` runs once that is done), or it would
+// not save.
+bool App::save_unnamed(std::function<void()> then) {
+    const u64 id = pane_->doc->id;
+    if (!dired().applying(*pane_->doc)) save();
+    const Doc* d = find_doc(id);
+    if (!d || !d->ed.modified()) return true;
+    if (dired().applying(*d)) dired().when_applied(*d, std::move(then));
+    return false;
+}
+
 // (Files being saved to another machine, and changed by nothing else, are
 // not asked about: quitting waits for them, in a box that says so.)
 void App::request_quit() {
@@ -1983,7 +1997,7 @@ void App::request_quit() {
     }
     for (Doc* d : open_docs()) {
             if (!unsaved_doc(*d)) continue;
-            if (!has_file(*d)) {
+            if (!has_file(*d) && d->title.empty()) {
                 ++unnamed;
                 continue;
             }
@@ -2051,11 +2065,12 @@ void App::request_quit() {
         if (quit_after_ask_) return;
         for (size_t k = 0; k < panes_.size(); ++k)
             for (size_t i = 0; i < panes_[k]->docs.size(); ++i) {
-                if (!panes_[k]->docs[i]->ed.modified() || remote().saving(panes_[k]->docs[i]->id) || script_docs().saving(panes_[k]->docs[i]->id) || panes_[k]->docs[i]->for_git()) continue;
+                const u64 id = panes_[k]->docs[i]->id;
+                if (!unsaved_doc(*panes_[k]->docs[i]) || remote().saving(id) || script_docs().saving(id)) continue;
                 focus_pane(panes_[k].get());
                 tab_show(i);
-                quit_after_save_ = true;
-                save();
+                if (save_unnamed([this] { request_quit(); })) continue;
+                quit_after_save_ = naming_file();
                 return;
             }
         if (remote().hold_quit(true) || script_docs().hold_quit(true)) return;  // (once they are written, what is still not saved is asked about again)
@@ -2387,7 +2402,7 @@ u32 App::indent_step() {
     Doc& d = *pane_->doc;
     if (!d.ec_read) editorconfig().load(d);  // (its .editorconfig's, over the setting and the guess)
     if (d.indent_chosen) return d.indent_step ? d.indent_step : std::max<u32>(1, d.ed.tab_width);  // (this file's, from the status bar, over the setting)
-    if (cfg_.indent_width) return cfg_.indent_width;
+    if (cfg_.indent_width && !d.indent_width) return cfg_.indent_width;
     const u64 lines = d.ed.buf.line_count();
     if (d.indent_rev == ~0ull || (lines <= 256 && lines != d.indent_lines)) {
         d.indent_rev = d.ed.revision();
@@ -2398,6 +2413,7 @@ u32 App::indent_step() {
         // (Nothing indented yet: four spaces, as an untitled file has, but
         // tabs where the language wants them, a Makefile's or Go's.)
         if (const std::string lang = file_language(); !known) d.indent_tabs = lang == "make" || lang == "go", d.indent_step = d.indent_tabs ? 0 : 4;
+        if (d.indent_width && !d.indent_tabs) d.indent_step = d.indent_width;  // (.editorconfig says how wide, the text whether it is of tabs or spaces)
     }
     return d.indent_step ? d.indent_step : std::max<u32>(1, d.ed.tab_width);
 }
@@ -2564,6 +2580,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     code_notes().sync();  // (and its links to notes)
     ir_graphs().sync();  // (an IR asked for its graphs that is there now, or one drawn that changed)
     specs().sync();         // (a specification come to the front: its errors looked for)
+    spec_runs().sync();     // (a dump or a trace gone to from one: at its moment once it is read)
     diagram_runs().sync();  // (a state machine's run or a timing diagram whose text was edited)
     sys_canvas().sync();    // (a block the mouse holds, where it is now)
     host_logic().sync();    // (the board let go of, once the calls' tab is closed)
@@ -2621,6 +2638,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (ui_ && ui_->ok()) disk_use().marks(fd, *ui_, theme_, *font_, scale_);  // (and the disk use's treemap)
     if (ui_ && ui_->ok()) binary().marks(fd, *ui_, theme_, *font_, scale_);    // (the binary inspector's sections and treemap)
     if (ui_ && ui_->ok()) note_plan().marks(fd, *ui_, theme_, *font_, scale_);  // (the notes' tasks on their time grid)
+    if (ui_ && ui_->ok()) note_tables().marks(fd, *ui_, theme_, *font_, scale_);  // (the notes as a table)
     if (ui_ && ui_->ok()) graphics().marks(fd, *ui_, theme_, *font_);          // (a graphics capture's pictures)
     if (ui_ && ui_->ok()) audio().marks(fd, *ui_, theme_, *font_, scale_);     // (a sound's waveform and spectrogram)
     if (ui_ && ui_->ok()) shaders().marks(fd, *ui_, theme_, *font_, scale_);   // (a shader run live: its picture and sliders)
@@ -2659,8 +2677,11 @@ void App::layout(int w, int h, FrameDesc& fd) {
     assembly().asm_marks(fd);      // the lines of a file and of its assembly that go together
     hex_marks(fd);      // a struct's fields over a hex view's bytes
     embedded().cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
+    cell_sliders().marks(fd);            // room for the sliders of the cells' numbers
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
     note_run().marks(fd, *font_);        // what a note's cells do, those out of date
+    runbooks().marks(fd, *font_);        // a runbook's run: which step is next
+    cell_pins().marks(fd, *font_);       // whether pinned cells give the same
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lsp().lens_marks(fd);     // how many references each definition on show has
     requests().marks(fd);    // what a .http file's requests got, and what is wrong with them
@@ -2690,6 +2711,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     regs().marks(fd, win_on_);  // and a board's registers, after the lines that name them
     scratchpad().marks(fd);  // (the answers of a page of calculations, after its lines)
     colours().marks(fd);  // (the colours in the text, underlined in themselves)
+    cell_sliders().paint(fd);
     if (keys) {
         plugins().context_layout(w, h, fd);
         colours().layout(w, h, fd);  // the colour picker
@@ -3294,6 +3316,7 @@ void App::handle_event(const SDL_Event& e) {
             if (disk_use().mouse_down(e.button)) break;  // the disk use's treemap
             if (binary().mouse_down(e.button)) break;    // the binary inspector's sections and treemap
             if (note_plan().mouse_down(e.button)) break;  // the notes' time grid
+            if (note_tables().mouse_down(e.button)) break;  // the notes' table
             if (audio().mouse_down(e.button)) break;     // a sound's waveform and spectrogram
             if (shaders().mouse_down(e.button)) break;   // a live shader's picture and sliders
             if (heap_map().mouse_down(e.button)) break;  // a heap's map
@@ -3312,11 +3335,13 @@ void App::handle_event(const SDL_Event& e) {
             if (crumbs_mouse_down(e.button)) break;
             if (sticky_mouse_down(e.button)) break;
             if (fold_mouse_down(e.button)) break;
+            if (cell_sliders().mouse_down(e.button)) break;  // a cell's slider
             on_mouse_down(e.button);
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (e.button.button == SDL_BUTTON_LEFT) dirty_ |= std::exchange(dragging_, false), dragging_thumb_ = column_drag_ = false, minimap_drag_ = 0;
             colours().mouse_up();
+            cell_sliders().mouse_up();
             splits_mouse_up(e.button);  // lets go of whatever was being carried
             profiling().prof_mouse_up();  // a stretch of a profile's timeline
             panel_mouse_up();
@@ -3346,6 +3371,7 @@ void App::handle_event(const SDL_Event& e) {
             if (leader().mouse_motion(e.motion)) break;
             if (!find_open_ && colours().mouse_motion(e.motion.x, e.motion.y)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
+            if (cell_sliders().mouse_motion(e.motion)) break;  // a cell's slider dragged
             if (note_plan().mouse_motion(e.motion)) break;  // a task dragged on the time grid
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
@@ -3404,6 +3430,7 @@ void App::handle_event(const SDL_Event& e) {
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kProjectEnv)) {  // a project's environment: the files waiting for it go on to their servers
+                lsp().env_came();  // (and the servers started without it start again)
                 lsp_pending_ = true;
                 dirty_ = true;
                 spack().env_came();  // (what its Spack had to say)
@@ -3757,6 +3784,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
     if (plugins().context_key(k)) return;  // a right click's menu is open (appplugin.cpp)
     if (leader().key(k)) return;  // the leader's menu is open (appleader.cpp)
     if (!find_open_ && colours().key(k)) return;  // the colour picker is open (appcolour.cpp)
+    if (!find_open_ && note_tables().typing_key(k)) return;  // a cell of the notes' table is typed in (appnotetable.cpp)
     if (right_key(k)) return;   // the Outline, History or Messages has the keyboard (appright.cpp)
     if (studio().studio_key(k)) return;  // the run chooser is open (appstudio.cpp)
     if (start_key(k)) return;  // the start screen is showing (appstart.cpp)
@@ -3893,6 +3921,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (board_tools().table_key(k)) return;    // a board's option bytes or eFuses (appactions.cpp)
         if (binary().key(k)) return;         // the binary inspector's (appbinary.cpp)
         if (note_plan().key(k)) return;      // the notes' time grid's (appnoteplan.cpp)
+        if (note_tables().key(k)) return;    // the notes' table's (appnotetable.cpp)
         if (audio().key(k)) return;          // a sound's (appaudio.cpp)
         if (shaders().key(k)) return;        // a live shader's (appshader.cpp)
         if (heap_map().key(k)) return;       // a heap's map (appheapmap.cpp)
@@ -3980,6 +4009,14 @@ void App::on_key(const SDL_KeyboardEvent& k) {
                 return vim_after(Vim::kHandled);
             }
         }
+        // On the : or / line they are that line's: the clipboard's first line
+        // is put on it (as Ctrl-R + does), and no other of them changes the
+        // file behind it.
+        const bool on_line = vim_->mode() == Vim::kCommand && !(k.mod & SDL_KMOD_ALT);
+        if (cmd && !shift && on_line && k.key == SDLK_V) {
+            vim_->keys(pane_->doc->ed, "<C-r>+");
+            return vim_after(Vim::kHandled);
+        }
         // Outside Insert mode the text is Vim's to change: the application's
         // chord on a key that edits (Cmd+Return, Cmd+Backspace, Cmd+Delete;
         // Ctrl's off a Mac) changes nothing, the same on every system.
@@ -3987,6 +4024,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER))
             return;
         if (modal().key(k)) return;
+        if (cmd && on_line && (k.key == SDLK_X || k.key == SDLK_Z || k.key == SDLK_Y || k.key == SDLK_A)) return;
         if (!typing && (k.mod & (SDL_KMOD_GUI | SDL_KMOD_CTRL | SDL_KMOD_ALT)) &&
             (k.key == SDLK_BACKSPACE || k.key == SDLK_DELETE || k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER || k.key == SDLK_TAB))
             return;  // (a chord Vim did not take: not the plain editor's either)
@@ -4009,8 +4047,9 @@ void App::on_key(const SDL_KeyboardEvent& k) {
             case SDLK_X:
                 if (pane_->doc->ed.multi()) {  // what each caret has selected, a line each
                     std::string text;
-                    if (!carets_text(&text)) return;  // (nothing selected: the clipboard as it was)
-                    clip_set(text);
+                    std::vector<std::string> pieces;
+                    if (!carets_text(&text, &pieces)) return;  // (nothing selected: the clipboard as it was)
+                    clip_set(text, std::move(pieces));
                     if (k.key == SDLK_X) pane_->doc->ed.each_caret([&] {
                         if (pane_->doc->ed.has_selection()) pane_->doc->ed.backspace();
                     });
@@ -4144,6 +4183,7 @@ void App::on_wheel(const SDL_MouseWheelEvent& w) {
     if (tables().wheel(w)) return;  // or a table's
     if (captures().wheel(w)) return;  // or a packet capture's
     if (note_plan().wheel(w)) return;  // or the notes' time grid
+    if (note_tables().wheel(w)) return;  // or their table
     if (audio().wheel(w)) return;   // or a sound's
     if (heap_map().wheel(w)) return;  // or a heap's map
     if (kanban().wheel(w)) return;  // or the project board's
@@ -4354,6 +4394,7 @@ bool App::loop_once(int block_ms) {
         }
         notebooks().tick();     // (a running cell's outputs since the model was last given them)
         note_run().tick();      // (and a note's)
+        cell_sliders().tick();  // (a cell whose slider was moved while its kernel was busy)
         proj_boxes().tick();   // (typing paused in a function with projection boxes: its example run again)
         profiles_tick();       // (a profile's time begun or ended)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
@@ -4400,6 +4441,7 @@ bool App::loop_once(int block_ms) {
     mpi_values().tick();  // (a variable across them, at each stop)
     debug_data().tick();  // (the vector registers at each stop, what the log points say, the locks' order)
     note_queries().tick();  // (the queries in notes on show, and what is wrong in an open note: appnotequeries.cpp)
+    note_tables().tick();   // (the notes' tables on show, read again as the notes change: appnotetable.cpp)
     arch().tick();      // (the architecture's rules, for what was typed or written since: apparchrules.cpp)
     refactor_steps().tick();  // (what is left of the refactors' steps, as the code changes: apprefactorsteps.cpp)
     if (refactor_steps().folders_new()) watch_follow();

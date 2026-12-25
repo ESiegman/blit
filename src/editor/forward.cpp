@@ -26,22 +26,17 @@ namespace {
 
 constexpr size_t kConnsMost = 32;  // connections joined at once, at most
 
-int listen_on(bool v6, u16 port) { return pump_listen(v6, port); }
-u16 port_of(int fd) { return pump_port_of(fd); }
-
 }  // namespace
 
 std::shared_ptr<Forward> Forward::open(const std::string& host, const std::string& target, u16 local, std::string* err) {
     std::shared_ptr<Forward> f(new Forward());
     f->host_ = host;
     f->target_ = target;
-    f->fds_[0] = listen_on(false, local);
-    if (f->fds_[0] < 0) {
+    if (!pump_listen_both(local, f->fds_)) {  // (127.0.0.1 and ::1: "localhost" may be either)
         *err = errno == EADDRINUSE ? "port " + std::to_string(local) + " is in use here" : std::string("cannot listen here: ") + std::strerror(errno);
         return nullptr;
     }
-    f->port_ = port_of(f->fds_[0]);
-    f->fds_[1] = listen_on(true, f->port_);  // (and on ::1 the same port, where there is one: "localhost" may be either)
+    f->port_ = pump_port_of(f->fds_[0] >= 0 ? f->fds_[0] : f->fds_[1]);
     Forward* raw = f.get();
     f->listener_ = std::jthread([raw](std::stop_token stop) { raw->listen_loop(stop); });
     return f;
@@ -152,10 +147,11 @@ void Forward::serve(int sock, std::stop_token stop) {
 }
 
 LoopbackDial forward_dial(const std::string& host) {
-    return [host](const LoopbackEnd& end, std::string* why) -> LoopbackConn {
+    return [host](const LoopbackEnd& end, std::string* why, std::stop_token stop) -> LoopbackConn {
         const std::string root = remote_prefix(host) + "/";
         std::string there;
-        const std::shared_ptr<Remote> c = remote_for(root, &there, 1000);
+        std::shared_ptr<Remote> c;
+        for (int waited = 0; !c && waited < 1000 && !stop.stop_requested(); waited += 200) c = remote_for(root, &there, 200);
         if (!c) {
             *why = remote_error(root);
             return {};
@@ -173,7 +169,7 @@ LoopbackDial forward_dial(const std::string& host) {
         // Its first line: "connected", or why not (it then ends).
         std::string said;
         char buf[512];
-        for (const u64 until = now_ns() + 12'000'000'000ull; said.find('\n') == std::string::npos && now_ns() < until;) {
+        for (const u64 until = now_ns() + 12'000'000'000ull; said.find('\n') == std::string::npos && now_ns() < until && !stop.stop_requested();) {
             pollfd e{p.err, POLLIN, 0};
             if (::poll(&e, 1, 100) <= 0) continue;
             const ssize_t k = ::read(p.err, buf, sizeof buf);

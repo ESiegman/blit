@@ -105,7 +105,6 @@ struct CallsShown {
 // enough for it, then the calls, the latest first. A row of a function is
 // {its number, 0}, a call's {its function's number, 1}.
 void calls_text(ChipText* out, const CallsShown& s);
-std::string call_time(double us);  // "820 us", "1.42 ms", "2.10 s"
 
 // ---------------------------------------------------------------- the broker
 

@@ -9,6 +9,7 @@
 #include "flowpage.hpp"
 #include "hdlindex.hpp"
 #include "hdltokens.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -19,7 +20,7 @@ constexpr size_t kMostRead = 200'000;   // files read, a header read again count
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$'; }
 
-std::string leaf(const std::string& p) { return p.substr(p.rfind('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
 std::string under(const std::string& path, const std::string& root) { return !root.empty() && path.starts_with(root + "/") ? path.substr(root.size() + 1) : path; }
 

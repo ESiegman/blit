@@ -15,8 +15,10 @@
 namespace blit {
 
 // Its first bytes (as dump_kind is asked: kDumpHead of them are enough).
-inline constexpr std::string_view kWaveWireMagic = "BLITWAV1";
-inline bool is_wave_wire(std::string_view head) { return head.starts_with(kWaveWireMagic); }
+// 2 says what an FST says of its variables too (their values' names, where
+// the source declares them); 1, an older agent's, is read without them.
+inline constexpr std::string_view kWaveWireMagic = "BLITWAV2", kWaveWireMagic1 = "BLITWAV1";
+inline bool is_wave_wire(std::string_view head) { return head.starts_with(kWaveWireMagic) || head.starts_with(kWaveWireMagic1); }
 
 // The Wave read to its end (its scopes, variables, lanes, times, notes and
 // error), handed to `put` a piece at a time (a lane at most, or about a

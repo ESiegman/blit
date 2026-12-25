@@ -33,6 +33,7 @@
 #include "git.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "strutil.hpp"
 #include "uipaint.hpp"
 #include "vim.hpp"
 
@@ -502,24 +503,19 @@ void PluginsFeature::plugin_commands() {
         c.native = std::move(run);
         s.commands.push_back(std::move(c));
     };
-    auto trimmed = [](std::string a) {
-        while (!a.empty() && a.back() == ' ') a.pop_back();
-        while (!a.empty() && a.front() == ' ') a.erase(0, 1);
-        return a;
-    };
-    own("PlugReload", "Run a plugin again, clean (no name: choose)", "?", [this, trimmed](const std::string& arg) {
-        const std::string name = trimmed(arg);
+    own("PlugReload", "Run a plugin again, clean (no name: choose)", "?", [this](const std::string& arg) {
+        const std::string name = std::string(str_trim(arg, " "));
         if (name.empty()) return plugin_choose(0);
         if (!plugin_reload(name)) status_.notify("No plugin " + name, kError);
     });
-    own("PlugUnload", "Take a plugin out, and all it set up (no name: choose)", "?", [this, trimmed](const std::string& arg) {
-        const std::string name = trimmed(arg);
+    own("PlugUnload", "Take a plugin out, and all it set up (no name: choose)", "?", [this](const std::string& arg) {
+        const std::string name = std::string(str_trim(arg, " "));
         if (name.empty()) return plugin_choose(1);
         if (!plugin_unload(name)) status_.notify("No plugin " + name + " is loaded", kError);
         else if (script_ui() && script_ui()->depth == 0) status_.notify("Unloaded " + name);
     });
-    own("PlugLoad", "Load a plugin by its name, or from a folder", "1", [this, trimmed](const std::string& arg) {
-        const std::string what = trimmed(arg);
+    own("PlugLoad", "Load a plugin by its name, or from a folder", "1", [this](const std::string& arg) {
+        const std::string what = std::string(str_trim(arg, " "));
         if (what.empty() || !script_ui()) return;
         std::string err;
         if (!plugin_load_named(what, {}, &err)) status_.notify(err, kError);

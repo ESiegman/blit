@@ -72,18 +72,17 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
     }
     const std::string program = find_program(argv[0], path);
     if (program.empty()) return *err = "cannot find " + argv[0], false;
-    const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
+    const int master = ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);  // (a program another thread starts meanwhile would hold it open)
     if (master < 0) return *err = std::string("cannot open a pseudo-terminal: ") + std::strerror(errno), false;
-    if (::grantpt(master) != 0 || ::unlockpt(master) != 0) {
+    // The program's end of it is opened here and not by the child, which could
+    // only end with a number if it could not be.
+    char name[128];
+    const int slave = ::grantpt(master) == 0 && ::unlockpt(master) == 0 && ::ptsname_r(master, name, sizeof name) == 0 ? ::open(name, O_RDWR | O_NOCTTY | O_CLOEXEC) : -1;
+    if (slave < 0) {
+        *err = std::string("cannot open a pseudo-terminal: ") + std::strerror(errno);
         ::close(master);
-        return *err = "cannot open a pseudo-terminal", false;
+        return false;
     }
-    const char* name = ::ptsname(master);
-    if (!name) {
-        ::close(master);
-        return *err = "cannot open a pseudo-terminal", false;
-    }
-    const std::string slave_name = name;
     struct winsize ws{};
     ws.ws_row = static_cast<unsigned short>(rows ? rows : 24);
     ws.ws_col = static_cast<unsigned short>(cols ? cols : 80);
@@ -102,20 +101,18 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
     const int max_fd = static_cast<int>(std::clamp<long>(::sysconf(_SC_OPEN_MAX), 256, 4096));
     const pid_t pid = ::fork();
     if (pid < 0) {
-        ::close(master);
-        return *err = std::string("cannot start ") + argv[0] + ": " + std::strerror(errno), false;
+        *err = std::string("cannot start ") + argv[0] + ": " + std::strerror(errno);
+        ::close(slave), ::close(master);
+        return false;
     }
     if (pid == 0) {
         // The child: a session of its own, the terminal its controlling
         // one, and it as its input, output and errors. (Only calls that
         // are safe after fork in a program with threads.)
         ::setsid();
-        const int slave = ::open(slave_name.c_str(), O_RDWR);
-        if (slave < 0) ::_exit(126);
-#if defined(TIOCSCTTY)
         ::ioctl(slave, TIOCSCTTY, 0);
-#endif
         ::ioctl(slave, TIOCSWINSZ, &ws);  // (macOS forgets the size given before the terminal's first open)
+        ::fcntl(slave, F_SETFD, 0);  // (dup2 leaves the flag on one that is 0 to 2 already)
         ::dup2(slave, 0);
         ::dup2(slave, 1);
         ::dup2(slave, 2);
@@ -136,7 +133,7 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
         ::execve(program.c_str(), args.data(), envp.data());
         ::_exit(127);
     }
-    ::fcntl(master, F_SETFD, FD_CLOEXEC);
+    ::close(slave);
     ::fcntl(master, F_SETFL, ::fcntl(master, F_GETFL) | O_NONBLOCK);
     out->pid = pid;
     out->fd = master;
@@ -145,6 +142,15 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
 
 bool pipe_spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, bool quiet, Piped* out, std::string* err,
                 const std::vector<std::string>* base) {
+    // (A bare name is looked for on the PATH it is given: posix_spawnp looks
+    // on this process's.)
+    std::string first;
+    if (cwd.empty() && !argv.empty())
+        for (const std::string& e : env)
+            if (e.starts_with("PATH=")) {
+                first = find_program(argv[0], e.c_str() + 5);
+                if (first.empty()) return *err = std::format("cannot run {}: {}", argv[0], std::strerror(ENOENT)), false;
+            }
     int in[2], from[2], er[2] = {-1, -1};
     if (::pipe(in) != 0) return *err = "cannot make a pipe", false;
     if (::pipe(from) != 0) {
@@ -193,7 +199,7 @@ bool pipe_spawn(const std::vector<std::string>& argv, const std::string& cwd, co
         posix_spawnattr_setsigdefault(&attr, &def);
     }
     pid_t pid = 0;
-    const int rc = ::posix_spawnp(&pid, args[0], &fa, &attr, args.data(), envp.data());
+    const int rc = ::posix_spawnp(&pid, first.empty() ? args[0] : first.c_str(), &fa, &attr, args.data(), envp.data());
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&fa);
     ::close(in[0]), ::close(from[1]);

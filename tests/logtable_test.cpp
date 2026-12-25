@@ -70,13 +70,13 @@ int main() {
     check("a nested one with nothing in it", said(R"({"msg":"m","a":{},"":1})"), "info  | m | a={}");
 
     // The time between two.
-    check("microseconds, of numbers a double can not hold", gap("1700000000123456789", "1700000000123458039"), "+1.2 \xC2\xB5s");
+    check("microseconds, of numbers a double can not hold", gap("1700000000123456789", "1700000000123458039"), "+1.25 \xC2\xB5s");
     check("milliseconds", gap("1700000000123", "1700000000373"), "+250 ms");
-    check("seconds, across time zones", gap("\"2026-12-03T12:00:00Z\"", "\"2026-12-03T07:00:01.5-05:00\""), "+1.50 s");
+    check("seconds, across time zones", gap("\"2026-12-03T12:00:00Z\"", "\"2026-12-03T07:00:01.5-05:00\""), "+1.5 s");
     check("back", gap("\"2026-12-03 12:00:00,020\"", "\"2026-12-03 12:00:00,000\""), "-20 ms");
-    check("minutes", gap("1700000000", "1700000125"), "+2 m 05 s");
-    check("hours", gap("1700000000", "1700007500"), "+2 h 05 m");
-    check("days", gap("1700000000", "1700270000"), "+3 d 03 h");
+    check("minutes", gap("1700000000", "1700000125"), "+2 min 5 s");
+    check("hours", gap("1700000000", "1700007500"), "+2 h 5 min");
+    check("days", gap("1700000000", "1700270000"), "+3 days 3 h");
     check("just under a unit", gap("1700000000000000000", "1700000000999999999"), "+1.00 s");
     check("past midnight", gap("\"23:59:59.5\"", "\"00:00:00\""), "+500 ms");
     check("since it started", gap("1.25", "2.5"), "+1.25 s");
@@ -120,14 +120,14 @@ int main() {
           "1  12:00:00.000           info      1  start\n"
           "2                         info         Traceback (most recent call last):\n"
           "3  12:00:00.250  +250 ms  error    20  two \xE2\x80\xA6  why=disk\n"
-          "4  12:00:02.250  +2.00 s  debug     3  caf\xC3\xA9\n");
+          "4  12:00:02.250     +2 s  debug     3  caf\xC3\xA9\n");
     check("times from a row", log_table({&kept[0], &kept[3]}, {}, &kept[2]).text,
           "   time            since  level    message\n"
           "1  12:00:00.000  -250 ms  info     start  app=web  id=1\n"
-          "4  12:00:02.250  +2.00 s  debug    caf\xC3\xA9  app=web  id=3\n");
+          "4  12:00:02.250     +2 s  debug    caf\xC3\xA9  app=web  id=3\n");
     const LogEntry a = entry(R"({"time":"2026-12-03T12:00:00Z","msg":"a"})"), b = entry(R"({"time":"2026-12-03T12:00:01Z","msg":"b"})", 2), next = entry(R"({"time":"2026-12-04T12:00:01Z","msg":"c"})", 3);
-    check("all of one day", log_table({&a, &b}, {}, nullptr).text, "   2026-12-03    since  level    message\n1  12:00:00Z            info     a\n2  12:00:01Z   +1.00 s  info     b\n");
-    check("of two", log_table({&b, &next}, {}, nullptr).text.substr(0, 64), "   time                       since  level    message\n2  2026-12");
+    check("all of one day", log_table({&a, &b}, {}, nullptr).text, "   2026-12-03  since  level    message\n1  12:00:00Z          info     a\n2  12:00:01Z    +1 s  info     b\n");
+    check("of two", log_table({&b, &next}, {}, nullptr).text.substr(0, 64), "   time                  since  level    message\n2  2026-12-03T1");
     const LogTableText t = log_table(rows, c, nullptr);
     check("a run of ink starts at each place", std::to_string(t.off.size() == t.style.size() && std::is_sorted(t.off.begin(), t.off.end())), "1");
     check("an entry whole", log_entry_text(entry(R"({"level":"error","msg":"m","n":1,"stack":"a\nb"})", 9)), "Line 9  error\n\nm\n\nn      1\nstack\n  a\n  b\n");

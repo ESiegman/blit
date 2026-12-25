@@ -34,6 +34,7 @@
 #include "refactorplan.hpp"
 #include "regex.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -56,7 +57,7 @@ constexpr u64 kSourceMost = 8u << 20;    // nor one whose #includes are read
 constexpr size_t kNamesAtOnce = 100;     // names looked for in one search
 constexpr size_t kNamesMost = 2000;      // more than these moved: every #include is looked at instead
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 std::string up(const std::string& path) { return path.substr(0, std::min(path.rfind('/'), path.size())); }
 bool in_folder(const std::string& path, const std::string& dir) { return !dir.empty() && path.starts_with(dir + "/"); }
 

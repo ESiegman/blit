@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "plantuml.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -31,7 +32,7 @@ bool brackets(std::string_view s, std::vector<Bracket>* out) {
             if (depth == 0) break;
         }
         if (j >= s.size()) return false;
-        out->push_back({say_lower(say_trim(word)), puml_text(say_trim(s.substr(i + 1, j - i - 1)))});
+        out->push_back({str_lower(say_trim(word)), puml_text(say_trim(s.substr(i + 1, j - i - 1)))});
         word.clear(), i = j;
     }
     return true;
@@ -116,7 +117,7 @@ bool Activity::action(std::string_view s, size_t* k, const std::string& css, std
     std::string shape;
     if (text.ends_with(">>")) {  // :text; <<procedure>>
         const size_t st = text.rfind("<<");
-        shape = say_lower(say_trim(std::string_view(text).substr(st + 2, text.size() - st - 4)));
+        shape = str_lower(say_trim(std::string_view(text).substr(st + 2, text.size() - st - 4)));
         text = std::string(say_trim(std::string_view(text).substr(0, st)));
         if (text.empty()) return *why = "a ; is wanted at the action's end", false;
     }
@@ -163,7 +164,7 @@ bool Activity::line(size_t* k, std::string* why) {
         }
         return false;
     };
-    const std::string low = say_lower(joined);
+    const std::string low = str_lower(joined);
     std::string_view s = joined, rest = say_word(s, &word);
     auto is = [&](std::initializer_list<const char*> names) {
         for (const char* n : names)

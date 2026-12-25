@@ -23,13 +23,14 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 
 namespace blit {
 
 namespace {
 
-constexpr const char* kTracer = R"PY(import contextlib, io, json, os, signal, sys
+constexpr const char* kTracer = R"PY(import contextlib, dataclasses, io, itertools, json, os, reprlib, signal, sys
 
 path, source, func, example = sys.argv[1:5]
 out = {"lines": {}, "more": {}, "error": None}
@@ -45,6 +46,44 @@ signal.signal(signal.SIGALRM, late)
 signal.alarm(5)
 
 
+class Short(reprlib.Repr):
+    """A value's start, made without writing out all of a large one."""
+
+    def __init__(self):
+        super().__init__()
+        self.maxlist = self.maxtuple = self.maxdeque = self.maxarray = self.maxdict = self.maxset = self.maxfrozenset = 20
+        self.maxstring = self.maxother = self.maxlong = 100
+
+    def repr_dict(self, x, level):  # (in its own order, not sorted)
+        if level <= 0:
+            return "{…}"
+        some = ["%s: %s" % (self.repr1(k, level - 1), self.repr1(w, level - 1)) for k, w in itertools.islice(x.items(), self.maxdict)]
+        return "{%s}" % ", ".join(some + ["…"] * (len(x) > self.maxdict))
+
+    def repr_set(self, x, level):
+        if not x or level <= 0:
+            return "set()" if not x else "{…}"
+        some = [self.repr1(w, level - 1) for w in itertools.islice(x, self.maxset)]
+        return "{%s}" % ", ".join(some + ["…"] * (len(x) > self.maxset))
+
+    def repr_frozenset(self, x, level):
+        return "frozenset(%s)" % (self.repr_set(x, level) if x else "")
+
+    def repr_instance(self, x, level):
+        kind = type(x)
+        if isinstance(x, (str, bytes, bytearray)) and len(x) > 100:
+            return repr(x[:100])
+        if isinstance(x, (list, tuple, dict, set, frozenset)) and len(x) > 100:
+            return "<%s of %d>" % (kind.__name__, len(x))
+        if dataclasses.is_dataclass(x) and hasattr(kind.__repr__, "__wrapped__"):  # (its own __repr__, not one written for it)
+            some = ["%s=%s" % (f.name, self.repr1(getattr(x, f.name), level - 1)) for f in dataclasses.fields(x) if f.repr and level > 0]
+            return "%s(%s)" % (kind.__qualname__, ", ".join(some))
+        return repr(x)
+
+
+short = Short()
+
+
 def fmt(v):
     try:
         if hasattr(v, "shape") and hasattr(v, "dtype") and not isinstance(v, (int, float, complex)):
@@ -55,7 +94,7 @@ def fmt(v):
             except Exception:
                 pass
             return s
-        r = repr(v)
+        r = short.repr(v)
     except Exception:
         r = "<%s>" % type(v).__name__
     r = " ".join(r.split())
@@ -129,16 +168,6 @@ signal.alarm(0)
 real.write(json.dumps(out))
 )PY";
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t from = 0;;) {
-        const size_t to = text.find('\n', from);
-        out.push_back(text.substr(from, to == std::string_view::npos ? to : to - from));
-        if (to == std::string_view::npos) return out;
-        from = to + 1;
-    }
-}
-
 std::string trim(std::string s) {
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
     const size_t a = s.find_first_not_of(" \t");
@@ -152,7 +181,7 @@ public:
     // The function the line is in, as its indentation says.
     bool target(const std::string& text, u64 line, ProjTarget* t, std::string* why) override {
         static const std::regex kDef(R"(^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\()");
-        const std::vector<std::string_view> lines = lines_of(text);
+        const std::vector<std::string_view> lines = str_split(text, '\n');
         constexpr size_t kBlank = ~size_t{0};
         auto indent_of = [](std::string_view s) { return s.find_first_not_of(" \t\r"); };
         size_t cur = kBlank;
@@ -231,7 +260,7 @@ private:
 // CALL", "% example: CALL").
 std::string example_of(const std::string& text, const ProjTarget& t) {
     static const std::regex kEx(R"(^\s*[#%]+\s*example:\s*(.+)$)");
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_split(text, '\n');
     for (u64 l = t.line >= 3 ? t.line - 3 : 0; l <= t.last && l < lines.size(); ++l) {
         const std::string said(lines[l]);
         std::smatch m;

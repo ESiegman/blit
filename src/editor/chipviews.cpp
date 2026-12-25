@@ -3,17 +3,16 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "amount.hpp"
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
 constexpr u8 kPlain = 0, kAccent = 3, kQuiet = 4, kFault = 5;
 
-std::string hex_of(u64 v, int digits = 8) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%0*llx", digits, static_cast<unsigned long long>(v));
-    return b;
-}
+std::string hex_of(u64 v, int digits = 8) { return hex_u64(v, digits); }
 
 // The cells UTF-8 text takes: a character each (none here is wide).
 size_t cells_of(std::string_view s) {
@@ -60,19 +59,6 @@ void ChipText::to(size_t cell) {
 void chip_from_said(ChipText* out, std::string_view from, std::pair<i64, i64> row) {
     for (size_t nl; (nl = from.find('\n')) != std::string_view::npos; from.remove_prefix(nl + 1)) out->put(from.substr(0, nl), kQuiet), out->end(row);
     out->put(from, kQuiet), out->end(row);
-}
-
-std::string chip_size_words(u64 bytes) {
-    static constexpr const char* kUnits[] = {" bytes", " KB", " MB", " GB", " TB", " PB"};
-    size_t u = 0;
-    while (u + 1 < std::size(kUnits) && bytes >> (10 * (u + 1))) ++u;
-    char b[32];
-    // (To a hundredth: the addresses beside it are exact.)
-    std::snprintf(b, sizeof b, "%.2f", static_cast<double>(bytes) / static_cast<double>(u64{1} << (10 * u)));
-    std::string s = b;
-    while (s.back() == '0') s.pop_back();
-    if (s.back() == '.') s.pop_back();
-    return s + kUnits[u];
 }
 
 // ---------------------------------------------------------------- interrupts
@@ -211,7 +197,7 @@ void chip_protection_text(ChipText* out, const ChipProtection& p, const ChipFact
         for (const auto& [bit, c] : {std::pair{kMayRead, "r"}, {kMayWrite, "w"}, {kMayRun, "x"}}) out->put(a & bit ? c : "-", a & bit ? ink : kQuiet);
     };
     for (const ChipProtection::Piece& k : p.pieces) {
-        out->put(hex_of(k.start, digits)), out->put(" - ", kQuiet), out->put(hex_of(k.end - 1, digits)), out->to(size_at), out->put(chip_size_words(k.end - k.start));
+        out->put(hex_of(k.start, digits)), out->put(" - ", kQuiet), out->put(hex_of(k.end - 1, digits)), out->to(size_at), out->put(size_text(k.end - k.start, 2));
         for (size_t m = 0; m < mode_col.size(); ++m) out->to(mode_col[m]), access(k.access[m], m);
         for (size_t l = 0; l < lanes; ++l) {
             if (!std::ranges::any_of(p.regions[l].covers, [&](const auto& c) { return k.start >= c.first && k.start < c.second; })) continue;
@@ -236,7 +222,7 @@ void chip_protection_text(ChipText* out, const ChipProtection& p, const ChipFact
         if (p.on && r.decides) continue;
         if (!head) out->end(), line(out, p.on ? "Set, but deciding nothing:" : "Set, for when it is turned on:");
         head = true;
-        out->put("  region " + std::to_string(r.n) + "  "), out->put(hex_of(r.start, digits)), out->put(" - ", kQuiet), out->put(hex_of(r.end > r.start ? r.end - 1 : r.end, digits)), out->put("  " + chip_size_words(r.end - r.start));
+        out->put("  region " + std::to_string(r.n) + "  "), out->put(hex_of(r.start, digits)), out->put(" - ", kQuiet), out->put(hex_of(r.end > r.start ? r.end - 1 : r.end, digits)), out->put("  " + size_text(r.end - r.start, 2));
         for (size_t m = 0; m < r.access.size(); ++m) out->put("  " + rule.access[m].first + " ", kQuiet), access(r.access[m], m);
         if (!r.says.empty()) out->put("  " + joined(r.says), kQuiet);
         out->end();

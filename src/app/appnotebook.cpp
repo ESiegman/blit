@@ -29,6 +29,7 @@
 #include <set>
 
 #include "appnotebook.hpp"
+#include "cellpins.hpp"
 #include "appmatlab.hpp"
 #include "apppython.hpp"
 #include "doc.hpp"
@@ -42,6 +43,7 @@
 #include "kerneltable.hpp"
 #include "matlabsession.hpp"
 #include "matlabui.hpp"
+#include "strutil.hpp"
 #include "look.hpp"
 #include "missing.hpp"
 #include "notebook.hpp"
@@ -383,19 +385,64 @@ void NotebookFeature::script_kernel() {
         if (!run_cell()) status_.notify("The file has no # %% cells");
         return;
     }
-    if (d.drawn_over() || d.read_only) return status_.notify("Not a script", 1);
+    if (script_begin(d)) run_cell();
+}
+
+// A Python script made one whose cells run in a kernel. False: it is not one (said).
+bool NotebookFeature::script_begin(Doc& d) {
+    if (d.drawn_over() || d.read_only) return status_.notify("Not a script", 1), false;
     const bool python = d.lang == "python" || d.ed.path.ends_with(".py") || d.ed.path.ends_with(".pyw");
-    if (!python) return status_.notify("Only a Python script's cells run in a kernel", 1);
+    if (!python) return status_.notify("Only a Python script's cells run in a kernel", 1), false;
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const std::vector<CellLines> lines = notebook_cell_lines(text);
-    if (lines.empty() || (lines.size() == 1 && lines[0].head == lines[0].first)) return status_.notify("The file has no # %% cells");
+    if (lines.empty() || (lines.size() == 1 && lines[0].head == lines[0].first)) return status_.notify("The file has no # %% cells"), false;
     auto nb = std::make_shared<NotebookTab>();
     nb->script = true;
     nb->cells = std::make_shared<const std::vector<NotebookCell>>(notebook_cells(text));
     d.nb = std::move(nb);
     pages_.md_view_beside(false);  // (its view beside it, the keyboard staying here)
-    run_cell();
+    return true;
 }
+
+bool NotebookFeature::has_cells(const Doc& d) {
+    if (d.nb) return true;
+    if (d.drawn_over() || d.loading || !d.has_own_text() || d.ed.buf.size() > (8u << 20)) return false;
+    if (const std::string lang = docs_.doc_language(d); lang != "python" && lang != "matlab" && lang != "julia" && lang != "r") return false;
+    const std::vector<CellLines> lines = notebook_cell_lines(d.ed.buf.text(0, d.ed.buf.size()));
+    return !lines.empty() && !(lines.size() == 1 && lines[0].head == lines[0].first);
+}
+
+void NotebookFeature::code_cells(const Doc& d, std::vector<PinnedCell>* cells, std::vector<Gave>* gave) {
+    const std::string text = d.ed.buf.text(0, d.ed.buf.size()), lang = d.nb ? d.nb->lang : docs_.doc_language(d);
+    const std::vector<CellLines> lines = notebook_cell_lines(text);
+    const std::vector<NotebookCell> now = notebook_cells(text);
+    const std::vector<CellMatch> match = d.nb ? notebook_match(now, *d.nb->cells) : std::vector<CellMatch>();
+    u32 nth = 0;
+    for (size_t k = 0; k < now.size() && k < lines.size(); ++k) {
+        if (now[k].kind != "code") continue;
+        cells->push_back({lang, now[k].source, ++nth, lines[k].head, lines[k].first, lines[k].end});
+        gave->emplace_back();
+        if (!d.nb || match[k].at < 0) continue;
+        const NotebookCell& c = (*d.nb->cells)[static_cast<size_t>(match[k].at)];
+        gave->back() = {c.outputs, c.count, c.busy};
+    }
+}
+
+bool NotebookFeature::rerun(Doc& d, u64 line) {
+    if (d.read_only || d.loading || !runs(d)) return false;
+    if (!d.nb && !matlab_begin(d) && !script_begin(d)) return false;
+    const std::vector<CellLines> cells = notebook_cell_lines(d.ed.buf.text(0, d.ed.buf.size()));
+    for (size_t k = 0; k < cells.size(); ++k)
+        if (line >= cells[k].head && line < cells[k].end && cells[k].code) return queue(d, {k}), true;
+    return false;
+}
+
+bool NotebookFeature::kernels_idle() {
+    sync();
+    return std::ranges::none_of(docs_.open_docs(), [](const Doc* d) { return busy(*d); });
+}
+
+bool NotebookFeature::busy(const Doc& d) { return d.nb && (d.nb->running.key || !d.nb->waiting.empty()); }
 
 // Whether its cells may run (said, if not): not those of a folder of notes
 // that has not been let.
@@ -1602,8 +1649,11 @@ void NotebookFeature::marks(FrameDesc& fd, Font& font) {
         if (nb.notes.empty()) continue;
         std::vector<GridNote>& notes = notes_[vi];
         notes.assign(g.notes.begin(), g.notes.end());
-        for (const GridNote& n : nb.notes)
-            if (std::ranges::none_of(g.notes, [&](const GridNote& o) { return o.line == n.line; })) notes.push_back(n);
+        for (GridNote n : nb.notes) {
+            for (const GridNote& o : g.notes)  // (after what is there: a slider)
+                if (o.line == n.line && o.row < 0) n.col = std::max(n.col, o.col + o.count + 2);
+            notes.push_back(n);
+        }
         g.notes = notes;
     }
 }
@@ -1777,70 +1827,59 @@ bool NotebookFeature::matlab_begin(Doc& d) {
     return true;
 }
 
+std::string NotebookFeature::matlab_output(const MatlabSaid& e) const {
+    std::string out;
+    if (e.kind == MatlabSaid::kText) {
+        out = "{\"output_type\": \"stream\", \"name\": \"stdout\", \"text\": ";
+        json::quote(out, e.text);
+        out += "}";
+    } else if (e.kind == MatlabSaid::kError) {
+        out = "{\"output_type\": \"error\", \"ename\": \"" + std::string(matlab_.matlab_dump().starts_with("octave") ? "Octave" : "MATLAB") + "\", \"evalue\": ";
+        json::quote(out, e.text.substr(0, e.text.find('\n')));
+        out += ", \"traceback\": [";
+        bool any = false;
+        for (const std::string_view line : str_split(e.text, '\n')) {
+            if (std::exchange(any, true)) out += ", ";
+            json::quote(out, line);
+        }
+        out += "]}";
+    } else if (e.kind == MatlabSaid::kLive || e.kind == MatlabSaid::kFigure) {
+        std::string png, title;
+        if (!fs_read(e.text, &png, 64u << 20)) return {};
+        fs_read(e.text.substr(0, e.text.size() - 4) + ".title", &title);
+        out = "{\"output_type\": \"display_data\", \"data\": {\"image/png\": ";
+        json::quote(out, to_base64(png));
+        out += ", \"text/plain\": ";
+        json::quote(out, title.empty() ? std::string("<Figure>") : "<Figure: " + title + ">");
+        out += "}, \"metadata\": {}}";
+    } else if (e.kind == MatlabSaid::kEnd && e.status == 130) {
+        out = R"J({"output_type": "error", "ename": "MATLAB", "evalue": "Interrupted", "traceback": ["Interrupted (Ctrl+C)"]})J";
+    }
+    return out;
+}
+
 // What MATLAB said of a section it runs: into the model as a kernel's
-// outputs are (Jupyter's JSON): its text as a stream, its error, each
-// figure it drew as a PNG; at its end the next section waiting sent.
+// outputs are; at its end the next section waiting sent.
 void NotebookFeature::matlab_said(u64 doc, u64 key, const MatlabSaid& e) {
     Doc* d = docs_.find_doc(doc);
     if (!d || !d->nb || d->nb->running.key != key) return;
     NotebookTab& nb = *d->nb;
-    std::string out;
-    switch (e.kind) {
-        case MatlabSaid::kBegin:
-            nb.started = true;
-            nb.count = nb.count < 0 ? 1 : nb.count + 1;
-            nb.outs.clear();
-            nb.put_due = true;
-            break;
-        case MatlabSaid::kText:
-            out = "{\"output_type\": \"stream\", \"name\": \"stdout\", \"text\": ";
-            json::quote(out, e.text);
-            out += "}";
-            nb.outs.add(out);
-            nb.put_due = true;
-            break;
-        case MatlabSaid::kError: {
-            const std::string first = e.text.substr(0, e.text.find('\n'));
-            out = "{\"output_type\": \"error\", \"ename\": \"" + std::string(matlab_.matlab_dump().starts_with("octave") ? "Octave" : "MATLAB") + "\", \"evalue\": ";
-            json::quote(out, first);
-            out += ", \"traceback\": [";
-            bool any = false;
-            for (size_t at = 0; at <= e.text.size();) {
-                size_t nl = e.text.find('\n', at);
-                if (nl == std::string::npos) nl = e.text.size();
-                if (any) out += ", ";
-                json::quote(out, e.text.substr(at, nl - at));
-                any = true;
-                at = nl + 1;
-            }
-            out += "]}";
-            nb.outs.add(out);
-            nb.put_due = true;
-            break;
-        }
-        case MatlabSaid::kLive:  // (being drawn: shown now, and in its place what it is next)
-        case MatlabSaid::kFigure: {
-            std::string png, title;
-            if (!fs_read(e.text, &png, 64u << 20)) break;
-            fs_read(e.text.substr(0, e.text.size() - 4) + ".title", &title);
-            out = "{\"output_type\": \"display_data\", \"data\": {\"image/png\": ";
-            json::quote(out, to_base64(png));
-            out += ", \"text/plain\": ";
-            json::quote(out, title.empty() ? std::string("<Figure>") : "<Figure: " + title + ">");
-            out += "}, \"metadata\": {}}";
-            nb.outs.add(out, e.text);
-            nb.put_due = true;
-            break;
-        }
-        case MatlabSaid::kEnd:
-            if (e.status == 130) nb.outs.add(R"J({"output_type": "error", "ename": "MATLAB", "evalue": "Interrupted", "traceback": ["Interrupted (Ctrl+C)"]})J");
-            put_running(*d, false);
-            nb.running = {};
-            if (e.status != 0) drop_waiting(*d);  // (as Jupyter: after an error, nothing more)
-            matlab_.matlab_vars_stale();
-            next(*d);
-            break;
-        case MatlabSaid::kPrompt: break;
+    if (e.kind == MatlabSaid::kBegin) {
+        nb.started = true;
+        nb.count = nb.count < 0 ? 1 : nb.count + 1;
+        nb.outs.clear();
+        nb.put_due = true;
+    } else if (const std::string out = matlab_output(e); !out.empty()) {
+        // (A figure still being drawn: shown now, and in its place what it is next.)
+        nb.outs.add(out, e.kind == MatlabSaid::kLive || e.kind == MatlabSaid::kFigure ? e.text : std::string());
+        nb.put_due = true;
+    }
+    if (e.kind == MatlabSaid::kEnd) {
+        put_running(*d, false);
+        nb.running = {};
+        if (e.status != 0) drop_waiting(*d);  // (as Jupyter: after an error, nothing more)
+        matlab_.matlab_vars_stale();
+        next(*d);
     }
     if (nb.put_due && nb.running.key && now_ns() >= nb.put_ns + kPutNs) put_running(*d, true, true);
     status_.redraw();

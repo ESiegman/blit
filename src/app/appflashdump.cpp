@@ -28,6 +28,7 @@
 
 #include <unistd.h>
 
+#include "amount.hpp"
 #include "appesp.hpp"
 #include "boardcmd.hpp"
 #include "boarddebug.hpp"
@@ -188,7 +189,7 @@ void FlashDumpFeature::places(const std::shared_ptr<Reading>& r) {
             if (found.empty()) return ask_place(r);
             if (found.size() == 1) return start(r, found[0]);
             std::vector<std::string> items;
-            for (const DumpPlace& p : found) items.push_back(p.name + "  \xC2\xB7 " + size_words(p.size) + (p.why.empty() ? std::string() : "  \xC2\xB7 " + p.why));
+            for (const DumpPlace& p : found) items.push_back(p.name + "  \xC2\xB7 " + size_text(p.size) + (p.why.empty() ? std::string() : "  \xC2\xB7 " + p.why));
             status_.choose("Which partition holds the crash dump", items, [this, r, found](int i) {
                 if (i >= 0 && static_cast<size_t>(i) < found.size()) start(r, found[static_cast<size_t>(i)]);
             });
@@ -209,7 +210,7 @@ void FlashDumpFeature::ask_place(const std::shared_ptr<Reading>& r) {
 void FlashDumpFeature::start(const std::shared_ptr<Reading>& r, const DumpPlace& p) {
     if (!ui_->offered.empty()) status_.unnotify(std::exchange(ui_->offered, {}));  // (being done)
     if (!p.why.empty()) return status_.notify("The crash dump in " + p.name + " cannot be read: " + p.why, 1);
-    if (p.size > kMost) return status_.notify("The crash dump's place in " + p.name + " is " + size_words(p.size) + ", more than blit reads", 1);
+    if (p.size > kMost) return status_.notify("The crash dump's place in " + p.name + " is " + size_text(p.size) + ", more than blit reads", 1);
     r->at = p.at, r->room = p.size & ~u64{3}, r->name = p.name;
     piece(r, r->room <= kWhole ? r->room : kFlashDumpHead, [this, r](std::string bytes) {
         const FlashDumpHead h = flash_dump_look(bytes, r->room);

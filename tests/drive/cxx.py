@@ -299,7 +299,7 @@ def test_fuzz_a_target(t):
     # (text:60, the run's seconds: it ends at its crash, which a loaded
     # machine takes longer to come to, or at 60 s, which is buildwait's own
     # limit: waited for past that.)
-    got = t.once("workdir:%s;frame;command:Fuzz a target…;settle;frame;finddump;key:Return;frame;text:60;key:Return;buildwait:150000;settle;frame;docdump:30;statusdump" % P, P + "/fuzz/parse.cpp", size="1400x800", env=quick)
+    got = t.once("workdir:%s;frame;command:Fuzz a target…;settle;frame;finddump;key:Return;frame;text:60;key:Return;buildwait:150000;settle;frame;docdump:200;statusdump" % P, P + "/fuzz/parse.cpp", size="1400x800", env=quick)
     j = " / ".join(got)
     t.check("the target found in the build, libFuzzer's", "build/parse_fuzz  (libFuzzer)" in j, True)
     crashes = os.listdir(t.path("p/fuzz/crashes/parse_fuzz")) if os.path.isdir(t.path("p/fuzz/crashes/parse_fuzz")) else []
@@ -370,12 +370,13 @@ def test_profile_guided_optimization(t):
     cc = cxx(t)
     t.tool("cmake")
     t.tool("perl")
-    t.write("pg/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\nproject(pg CXX)\nadd_executable(app main.cpp)\n")
-    t.write("pg/main.cpp", PGO_MAIN)
-    P = t.path("pg")
+    # (Its folder's name has a space: the compiler is given its profiles' as one word.)
+    t.write("p g/CMakeLists.txt", "cmake_minimum_required(VERSION 3.16)\nproject(pg CXX)\nadd_executable(app main.cpp)\n")
+    t.write("p g/main.cpp", PGO_MAIN)
+    P = t.path("p g")
     subprocess.run(["cmake", "-S", P, "-B", P + "/build", "-DCMAKE_CXX_COMPILER=" + cc], check=True, stdout=subprocess.DEVNULL)
-    t.write("pg/.blit/run.json", '{ "configurations": [ { "name": "app", "program": "build/app", "args": "3000000" } ] }\n')
+    t.write("p g/.blit/run.json", '{ "configurations": [ { "name": "app", "program": "build/app", "args": "3000000" } ] }\n')
     got = run(t, P, "command:Build with profile-guided optimization (PGO, BOLT);buildwait;settle;docdump:30", n=30)
     t.check("the page", "# Profile-guided optimization: app" in got, True)
     t.check("the baseline and the PGO build, timed", "| Release (the baseline) |" in got and "| With the profile (PGO) |" in got, True)
-    t.check("the profile was used", any(f.endswith(".gcda") or f.endswith(".profraw") for f in os.listdir(t.path("pg/build-pgo/prof"))) or os.listdir(t.path("pg/build-pgo/prof")), True)
+    t.check("the profile was used", any(f.endswith((".gcda", ".profraw")) for _, _, files in os.walk(t.path("p g/build-pgo/prof")) for f in files), True)

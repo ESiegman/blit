@@ -4,6 +4,7 @@
 #include <cmath>
 #include <vector>
 
+#include "amount.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -66,7 +67,7 @@ RasterImage mpi_map_draw(const MpiWaits& w, const MpiMap& m, const MpiMapShown& 
     u64 span = 0;
     for (const MpiRank& r : w.ranks) span = std::max(span, r.span);
     std::string what = shown.name.empty() ? std::string() : shown.name + kDot;
-    what += std::to_string(w.size) + (w.size == 1 ? " rank, " : " ranks, ") + mpi_time_words(static_cast<double>(span)) + kDot;
+    what += std::to_string(w.size) + (w.size == 1 ? " rank, " : " ranks, ") + time_text(static_cast<double>(span)) + kDot;
     what += m.rule.time ? "in " + m.rule.words : std::to_string(m.all) + (m.all == 1 ? " step, " : " steps, ") + m.rule.words;
     if (m.per > 1) what += " (" + std::to_string(m.per) + " to a column)";
     const std::vector<std::string> about = folded(what, font, small, at.w - 2 * side, false);
@@ -136,7 +137,7 @@ RasterImage mpi_map_draw(const MpiWaits& w, const MpiMap& m, const MpiMapShown& 
         from += static_cast<double>(m.at(0, s).ns);
         if (m.rule.time ? s % by : (s + 1) % by && !(by > 1 && s == 0)) continue;
         const float x = at.x + (static_cast<float>(s) + (m.rule.time ? 0.0f : 0.5f)) * at.cw;
-        dr.text(m.rule.time ? mpi_time_words(start) : std::to_string(s * m.per + 1), x, ay, small, pal.of(kMdMuted), font, m.rule.time ? 0 : 1);
+        dr.text(m.rule.time ? moment_text(std::llround(start)) : std::to_string(s * m.per + 1), x, ay, small, pal.of(kMdMuted), font, m.rule.time ? 0 : 1);
     }
 
     // What the colours and marks mean.
@@ -147,7 +148,7 @@ RasterImage mpi_map_draw(const MpiWaits& w, const MpiMap& m, const MpiMapShown& 
     const float ramp = size * 9;
     for (int i = 0; i < kSteps; ++i) box(x + ramp * static_cast<float>(i) / kSteps, ly - size * 0.85f, ramp / kSteps + 0.4f, size * 1.05f, diagram_heat((i + 0.5) / kSteps, pal.dark()));
     x += ramp + size * 0.6f;
-    word(shown.time ? mpi_time_words(most) : "100%", size * 2);
+    word(shown.time ? time_text(most) : "100%", size * 2);
     if (std::ranges::any_of(m.late, [](int l) { return l >= 0; })) {
         const float d = 4;
         box(x, ly - size * 0.36f - d, 2 * d, 2 * d, mark, d);

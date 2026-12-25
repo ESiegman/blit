@@ -41,14 +41,18 @@ public:
     // a machine (host "": this one).
     virtual void install_offer(const std::string& key, const std::string& host) = 0;
 
-    // One of `items` chosen by the user in the box at the top (-1: none;
-    // `typed`: what is typed there to start).
+    // One of `items` chosen by the user in the box at the top (`typed`: what
+    // is typed there to start). Closed with none chosen, `chosen` is not
+    // called: choose_dropped() is for what must know.
     virtual void choose(const std::string& prompt, std::vector<std::string> items, std::function<void(int)> chosen, const std::string& typed = {}) = 0;
 
     // The same, where several may be chosen: Tab marks each, and Enter gives
     // those marked, in their order, or with none marked the one it is on.
     virtual void choose_some(const std::string& prompt, std::vector<std::string> items, std::function<void(const std::vector<int>&)> chosen) = 0;
 
+    // The list just opened by choose(): `dropped` is called if it goes with
+    // nothing chosen (Esc, or another box in its place).
+    virtual void choose_dropped(std::function<void()> dropped) = 0;
     // The list just opened by choose(): Enter where no item matches what
     // is typed gives the typed text to `typed`.
     virtual void choose_typed(std::function<void(const std::string&)> typed) = 0;

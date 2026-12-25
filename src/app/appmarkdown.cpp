@@ -295,7 +295,9 @@ void prune_pictures(const std::string& dir) {
 // what is in it: its file ("" if it cannot be written). Written once, and
 // put in place whole (a reader never sees half of it, nor another blit's
 // half). (On the worker; the first time in a run, those long unused go.)
-std::string keep_picture(std::string_view bytes, std::string_view kind) {
+}  // namespace
+
+std::string markdown_keep_picture(std::string_view bytes, std::string_view kind) {
     if (bytes.empty()) return {};
     u64 h = 1469598103934665603ull;
     for (const char c : bytes) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
@@ -320,6 +322,8 @@ std::string keep_picture(std::string_view bytes, std::string_view kind) {
     }
     return path;
 }
+
+namespace {
 
 void wake() {
     post_wake(Wake::kMarkdown);
@@ -622,7 +626,7 @@ struct MarkdownFeature::Worker {
             look.lang = j.lang;
             look.colour = j.colour && coloured ? colour : MdCodeFn{};
             look.picture = sized;
-            look.keep = keep_picture;
+            look.keep = markdown_keep_picture;
             look.math = math;
             look.widgets = j.widgets;
             look.glyphs = j.glyphs;
@@ -865,15 +869,30 @@ MarkdownFeature::~MarkdownFeature() = default;
 
 u64 MarkdownFeature::page(u64 tab, const std::string& title, MdPage page) {
     Doc* d = tab ? docs_.find_doc(tab) : nullptr;
-    if (!d || !d->md) {
-        d = layout_.view_tab_add([&](Doc& fresh) {
-            fresh.title = title;
-            fresh.md = std::make_shared<MdView>();
-            fresh.md->source = fresh.id;
+    const auto fill = [&](Doc& fresh) {
+        fresh.title = title;
+        fresh.md = std::make_shared<MdView>();
+        fresh.md->source = fresh.id;
+    };
+    if ((!d || !d->md) && page.beside) {
+        Pane* const editing = input_.keys_split();
+        Pane* into = nullptr;
+        layout_.each_tab_split([&](Pane* p, Doc& x, bool) {  // (where a preview is, if there is one)
+            if (p != editing && x.md && !layout_.split_floating(p)) into = p;
         });
+        if (!into) into = layout_.split_beside(editing);
+        d = layout_.new_doc_in(into ? into : editing);
+        d->read_only = true;
+        fill(*d);
+        input_.keys_back(editing);
+    } else if (!d || !d->md) {
+        d = layout_.view_tab_add(fill);
     }
     MdView& v = *d->md;
-    if (!v.page || v.page->text != page.text || v.page->path != page.path) ++v.pages, v.top = 0;
+    if (!v.page || v.page->text != page.text || v.page->path != page.path) {
+        ++v.pages;
+        if (!page.stay) v.top = 0;
+    }
     v.page = std::make_shared<const MdPage>(std::move(page));
     status_.redraw();
     return d->id;
@@ -1522,12 +1541,14 @@ bool MarkdownFeature::slide(Doc& view, int by) {
 bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
     Doc* const front = docs_.front_doc();
     if (!front) return false;
+    static u64 d_at = 0;  // (when d was last pressed: d d deletes)
+    if (k.key == SDLK_D && k.repeat && !(k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT)) && front->md && front->md->notebook) return panels_.key_taken(), true;  // (d held down is one d)
+    const u64 d_before = std::exchange(d_at, 0);  // (any other key between them: not d d)
     if (front->md && front->md->notebook && !(k.mod & (SDL_KMOD_GUI | SDL_KMOD_ALT))) {
         MdView& v = *front->md;
         Pane* p = nullptr;
         size_t at = 0;
         Doc* src = layout_.tab_find(v.source, &p, &at) ? docs_.find_doc(v.source) : nullptr;
-        static u64 d_at = 0;  // (when d was last pressed: d d deletes)
         const bool shift = k.mod & SDL_KMOD_SHIFT, ctrl = k.mod & SDL_KMOD_CTRL;
         const bool enter = k.key == SDLK_RETURN || k.key == SDLK_KP_ENTER;
         // (Done on the script, in its split, the keyboard staying here.)
@@ -1572,10 +1593,8 @@ bool MarkdownFeature::key(const SDL_KeyboardEvent& k) {
                 case SDLK_Z: return !shift && on_script([&] { src->ed.undo(); });
                 case SDLK_D:
                     if (shift) return false;
-                    if (const u64 was = std::exchange(d_at, now); was && now - was < 1000) {
-                        d_at = 0;
-                        return on_script([&] { notebooks_.nb_cell(CellOp::kDelete); });
-                    }
+                    if (d_before && now - d_before < 1000) return on_script([&] { notebooks_.nb_cell(CellOp::kDelete); });
+                    d_at = now;
                     panels_.key_taken();
                     return true;
                 default: break;

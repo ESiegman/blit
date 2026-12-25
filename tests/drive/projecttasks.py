@@ -8,10 +8,10 @@ shell provides is missing. No tool but sh, make, git and python3 is run.
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
-import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -29,8 +29,8 @@ def tools(t, *names):
 
 def tidy(t, line):
     line = line.replace(t.dir, "~")
-    line = re.sub(r"after [0-9.]* s\]", "after T]", line)
-    return re.sub(r"in [0-9.]* s\]", "in T]", line)
+    line = re.sub(r"after [0-9.]+ (?:µs|ms|s)\]", "after T]", line)
+    return re.sub(r"in [0-9.]+ (?:µs|ms|s)\]", "in T]", line)
 
 
 def said(t, out):
@@ -231,12 +231,17 @@ def test_another_editors_background_task(t):
                         "problemMatcher": {"pattern": {"regexp": "^x$"}, "background": {"activeOnStart": True, "beginsPattern": "starting", "endsPattern": "listening on"}},
                     },
                     {"label": "check", "type": "shell", "command": "cat made up", "dependsOn": ["gen", "serve"]},
+                    {"label": "all", "dependsOrder": "sequence", "dependsOn": ["gen", {"type": "shell", "task": "more"}]},
+                    {"label": "more", "type": "shell", "command": "cat made && echo more"},
+                    {"label": "theirs", "dependsOn": [{"type": "npm", "script": "build"}, "gen"]},
                 ],
             }
         ),
     )
     b = t.blit()
     t.check("both run first, the server waited for", b.last("workdir:%s;frame;buildrun:check;buildwait;builddump:text" % t.path("v")).split("|[")[0], "|gen|up")
+    t.check("one with no command of its own: those it names", b.last("buildrun:all;buildwait;builddump:text").split("|[")[0], "|gen|more")
+    t.check("one of theirs is an extension's: said", said(t, b("buildrun:theirs")).split(" / ")[-1], "one of the tasks it depends on is an extension's (npm), which blit cannot run")
 
 
 def test_run_again_once_for_a_burst(t):
@@ -253,9 +258,14 @@ def test_run_again_once_for_a_burst(t):
     out = b("key:Return;rerunwait:0")
     t.check("the task's own globs are offered, and taken with Enter", said(t, out), "Count is run again as src/**/*.{c,h} !src/gen/ change")
     t.check("nothing run yet", lines_of(t.path("w/runs")), [])
-    for i in range(5):
-        t.write("w/src/deep/f%d.c" % i, "int b;\n")
-        time.sleep(0.02)
+    # (blit held while they are written: a busy machine could spread five
+    # saves past the time blit waits for the next one.)
+    b.proc.send_signal(signal.SIGSTOP)
+    try:
+        for i in range(5):
+            t.write("w/src/deep/f%d.c" % i, "int b;\n")
+    finally:
+        b.proc.send_signal(signal.SIGCONT)
     b("rerunwait:1;wait:900")
     t.check("five saves in a burst: run once", lines_of(t.path("w/runs")), ["run"])
     t.write("w/src/gen/x.c", "int c;\n")

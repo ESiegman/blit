@@ -15,6 +15,7 @@
 #include <thread>
 #include <utility>
 
+#include "amount.hpp"
 #include "apphistory.hpp"
 #include "doc.hpp"
 #include "secretscan.hpp"
@@ -172,7 +173,8 @@ void HistoryFeature::tick() {
 }
 
 // A version against the text now, as a unified diff: its hunks, three
-// lines around each; style 1 what is now and was not, 2 what was and is
+// lines around each (those whose lines around would meet or overlap, one);
+// style 1 what is now and was not, 2 what was and is
 // not, 3 a hunk's heading.
 void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first) {
     auto lines_of = [](std::string_view t) {
@@ -196,16 +198,21 @@ void diff_text(std::string_view was, std::string_view now, std::string* text, st
     };
     *first = -1;
     i64 shift = 0;  // (a line of the text now, less this, is that line in the version)
+    i64 shown = 0;  // (the lines of the text now up to here are done with)
     for (size_t k = 0; k < hunks.size(); ++k) {
         const GitHunk& h = hunks[k];
         const i64 b0 = h.line, b1 = h.line + h.count, a0 = b0 - shift, a1 = a0 + h.removed;
-        const i64 c0 = std::max<i64>(0, b0 - 3), c1 = std::min<i64>(static_cast<i64>(b.size()), b1 + 3);
-        add(3, '@', "@ -" + std::to_string(a0 - (b0 - c0) + 1) + " +" + std::to_string(c0 + 1) + " @@");
+        const bool joined = k > 0 && b0 - shown <= 3;  // (`shown` is three lines past the hunk before)
+        const i64 c0 = joined ? shown : std::max<i64>(0, b0 - 3);
+        i64 c1 = std::min<i64>(static_cast<i64>(b.size()), b1 + 3);
+        if (k + 1 < hunks.size()) c1 = std::min<i64>(c1, hunks[k + 1].line);
+        if (!joined) add(3, '@', "@ -" + std::to_string(a0 - (b0 - c0) + 1) + " +" + std::to_string(c0 + 1) + " @@");
         if (*first < 0) *first = static_cast<i64>(std::count(text->begin(), text->end(), '\n')) - 1;
         for (i64 l = c0; l < b0; ++l) add(0, ' ', b[static_cast<size_t>(l)]);
         for (i64 l = a0; l < a1 && l < static_cast<i64>(a.size()); ++l) add(2, '-', a[static_cast<size_t>(l)]);
         for (i64 l = b0; l < b1; ++l) add(1, '+', b[static_cast<size_t>(l)]);
         for (i64 l = b1; l < c1; ++l) add(0, ' ', b[static_cast<size_t>(l)]);
+        shown = c1;
         shift += static_cast<i64>(h.count) - static_cast<i64>(h.removed);
     }
     if (text->empty()) {
@@ -222,7 +229,7 @@ std::string when_text(const HistoryEntry& e) {
     localtime_r(&t, &tm);
     char clock[32];
     std::strftime(clock, sizeof clock, "%a %e %b %H:%M", &tm);
-    return relative_age(e.when_ms / 1000, static_cast<i64>(std::time(nullptr))) + "  \xC2\xB7 " + (e.saved ? "saved" : "while typing") + "  \xC2\xB7 " + clock;
+    return ago_text(static_cast<i64>(std::time(nullptr)) - e.when_ms / 1000) + "  \xC2\xB7 " + (e.saved ? "saved" : "while typing") + "  \xC2\xB7 " + clock;
 }
 
 }  // namespace

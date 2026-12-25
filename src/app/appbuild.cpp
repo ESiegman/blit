@@ -45,6 +45,7 @@
 #include "appcmdbench.hpp"
 #include "appcoz.hpp"
 #include "appomniprobe.hpp"
+#include "apppython.hpp"
 #include "debugger.hpp"
 #include "pathmap.hpp"
 #include "termtabs.hpp"
@@ -81,7 +82,7 @@ struct App::BuildUi final : Builds::Host {
     void open_path(const std::string& path) override { app.open_path(path.c_str()); }
     bool go_to_place(const std::string& path, u32 line, u32 col) override { return app.go_to_place(path, line, col); }
     Editor* editor_of(u64 doc) override {
-        Doc* d = app.find_doc(doc);
+        Doc* d = app.find_doc_any(doc);  // (the last run's terminal, hidden or not: the next takes its place)
         return d ? &d->ed : nullptr;
     }
     int panel_px() override { return app.panel_px(); }
@@ -132,6 +133,11 @@ struct App::BuildUi final : Builds::Host {
         const std::string name = t.config && (t.system == "CMake" || t.system == "Cargo") && t.name.starts_with("Run ") ? t.name.substr(4) : t.name;  // (CMake's target, Cargo's program)
         app.dbg().debug_take(t.program, t.args, cwd, t.env, t.debug, name + (where.empty() ? std::string() : " (" + where + ")"));
         app.profiling().prof_take(t.program, t.args, cwd, t.env, t.matlab, !app.build_chosen_auto());  // (blit's default leaves a program given to the Profile tab)
+    }
+    bool python_for(const std::string& dir, std::string* python, std::function<void()> then) override {
+        if (const std::optional<PyFound> f = app.python().known(dir)) return *python = f->command, true;
+        if (then) app.python().when(dir, std::move(then));
+        return false;
     }
     void folder_left(const std::string& was, const std::string& now) override { app.profiling().folder_left(was, now); }
     bool trusted_for(const std::string& root, const BuildTask& t) override { return app.trusted_for(root, t); }

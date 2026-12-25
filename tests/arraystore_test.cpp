@@ -278,7 +278,7 @@ void advice() {
     // Many small ones; one larger than the library keeps; well packed or not.
     all.clear();
     for (const std::string& a : chunk_advice(node_of({100'000, 100}, {10, 10}), node_of({}, {10, 10}).storage)) all += a + "\n";
-    has("tiny chunks", all, "100,000 chunks of only 400 bytes");
+    has("tiny chunks", all, "100,000 chunks of only 400 B");
     ArrayNode large = node_of({4096, 4096}, {1024, 1024});
     large.storage.cache = 1 << 20;
     large.storage.filters = {{ArrayFilter::kPacks, "gzip", 9}};

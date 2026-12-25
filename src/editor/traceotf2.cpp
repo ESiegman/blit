@@ -30,6 +30,7 @@
 #include <map>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "ranklinks.hpp"
 #include "tracereaders.hpp"
 
@@ -457,15 +458,6 @@ const char* collective_name(u8 op) {
     return op < std::size(kNames) ? kNames[op] : "Collective";
 }
 
-std::string bytes_text(u64 n) {
-    char b[32];
-    if (n >= (1ull << 30)) std::snprintf(b, sizeof b, "%.1f GB", static_cast<double>(n) / (1ull << 30));
-    else if (n >= (1ull << 20)) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / (1ull << 20));
-    else if (n >= 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024.0);
-    else std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));
-    return b;
-}
-
 // What a call was found to do as its events went by, said when it ends.
 struct Call {
     u32 name = 0;            // TraceIndex's
@@ -573,8 +565,8 @@ private:
         auto say = [&](const std::string& s) { detail += (detail.empty() ? "" : " \xC2\xB7 ") + s; };
         if (const auto g = d_.regions.find(c.region); g != d_.regions.end())
             if (const char* p = paradigm_name(g->second.paradigm)) say(p);
-        if (c.sent) say(messages(c.sent, "to ", c.to) + ", " + bytes_text(c.sent_bytes));
-        if (c.received) say(messages(c.received, "from ", c.from) + ", " + bytes_text(c.received_bytes));
+        if (c.sent) say(messages(c.sent, "to ", c.to) + ", " + size_text(c.sent_bytes));
+        if (c.received) say(messages(c.received, "from ", c.from) + ", " + size_text(c.received_bytes));
         if (!c.said.empty()) say(c.said);
         out_.span_of_names(track, c.t0, std::max(t1, c.t0), c.name, c.link, out_.detail(std::move(detail)), c.place);
     }
@@ -674,7 +666,7 @@ bool Reader::location(const Location& l, const Local& local, std::string_view ev
             size = 1;
         }
         c.said = std::string(c.said.empty() ? "" : c.said + ", ") + collective_name(op) + (size ? ", " + std::to_string(size) + (size == 1 ? " rank" : " ranks") : "") + (root < size && root != kNone ? ", root " + std::to_string(root) : "") +
-                 (sent ? ", " + bytes_text(sent) + " sent" : "") + (received ? ", " + bytes_text(received) + " received" : "");
+                 (sent ? ", " + size_text(sent) + " sent" : "") + (received ? ", " + size_text(received) + " received" : "");
     };
 
     Records r(events, chunk, true);
@@ -794,7 +786,7 @@ bool Reader::location(const Location& l, const Local& local, std::string_view ev
                 const u64 bytes = r.u(), id = r.u();
                 const auto w = d_.windows.find(win);
                 const u32 other = w == d_.windows.end() ? kNone : rank(w->second.group, remote, l.process);
-                std::string what = std::string(type == 46 ? "Put " : "Get ") + bytes_text(bytes);
+                std::string what = std::string(type == 46 ? "Put " : "Get ") + size_text(bytes);
                 if (other != kNone && other != l.process) what += (type == 46 ? " to " : " from ") + process_name(other);
                 transfers[id] = {t, std::move(what)};
                 break;
@@ -818,7 +810,7 @@ bool Reader::location(const Location& l, const Local& local, std::string_view ev
                 const u64 bytes = r.u(), id = r.u();
                 const auto h = d_.io_handles.find(handle);
                 std::string what = std::string(mode == 0 ? "Read " : mode == 1 ? "Write " : "Flush ") + (h == d_.io_handles.end() ? std::string("a file") : d_.string(h->second));
-                if (bytes && bytes != ~0ull) what += ", " + bytes_text(bytes);
+                if (bytes && bytes != ~0ull) what += ", " + size_text(bytes);
                 operations[id] = {t, std::move(what)};
                 break;
             }

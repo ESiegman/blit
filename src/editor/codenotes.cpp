@@ -18,13 +18,6 @@ bool id_char(char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'); 
 bool letter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 std::string_view trimmed(std::string_view s) { return str_trim(s, " \t\r"); }
 
-std::vector<std::string_view> lines_of(std::string_view s) {
-    std::vector<std::string_view> out;
-    for (size_t nl; (nl = s.find('\n')) != kNone; s.remove_prefix(nl + 1)) out.push_back(s.substr(0, nl));
-    out.push_back(s);
-    return out;
-}
-
 // A line that only draws: "-----", "=*=*=".
 bool ruler(std::string_view line) {
     line = trimmed(line);
@@ -94,7 +87,7 @@ std::string block_text(std::string_view body) {
     if (body[lead] == '!') ++lead;
     if (lead < body.size() && (blank(body[lead]) || body[lead] == '\n' || body[lead] == '<')) body.remove_prefix(lead + (body[lead] == '<' ? 1 : 0));
     while (body.ends_with('*')) body.remove_suffix(1);
-    std::vector<std::string_view> lines = lines_of(body);
+    std::vector<std::string_view> lines = str_split(body, '\n');
     lines[0] = trimmed(lines[0]);
     // (A star down the left of every line is the comment's, not a list's.)
     bool stars = lines.size() > 1;
@@ -187,7 +180,7 @@ std::optional<CodeComment> code_comment_at(std::string_view text, const CodeStyl
         if (body.ends_with(style.close)) body.remove_suffix(std::strlen(style.close));
         c.text = block_text(body);
     } else {
-        std::vector<std::string_view> lines = lines_of(body);
+        std::vector<std::string_view> lines = str_split(body, '\n');
         for (std::string_view& l : lines) l = unmarked(l, style.line);
         undent(lines, 0);
         c.text = said(std::move(lines));
@@ -312,7 +305,7 @@ CodeNoteFound code_note_found(std::string_view text, const std::string& path) {
     CodeNoteFound f;
     std::string root;
     bool here = false;
-    for (std::string_view l : lines_of(text)) {
+    for (std::string_view l : str_split(text, '\n')) {
         if (here) {
             if (number(&l, &f.line) && f.line) f.path = path, --f.line;
             return f;

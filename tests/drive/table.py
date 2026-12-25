@@ -108,6 +108,12 @@ def test_filtering(t):
     t.check("f ~ regex, and a second filter with it", rows(run(t, "tablewait;key:l;key:l;key:f;text:~ ^R;key:Return;tablewait;key:h;key:f;text:>= 10;key:Return;tablewait;frame;tabledump", p)), "2:bob,12,Rome,two\\nlines")
     got = run(t, "tablewait;key:l;key:l;key:f;text:== Oslo;key:Return;tablewait;frame;tabledump", p)
     t.check("f == text, said on the dump", got.split(" | cols")[0], "people.csv 4 rows 4 cols (1 shown) ',' | cursor 1,3 | filter city == Oslo")
+    two = "tablewait;key:l;key:f;text:> 5;key:Return;tablewait;key:l;key:f;text:== Rome;key:Return;tablewait;key:l;key:f;text:~ two;key:Return;tablewait;key:h;key:h;"
+    got = run(t, two + "key:f;key:Return;tablewait;frame;tabledump;key:l;key:f;key:Return;tablewait;frame;tabledump;key:f;key:Return;tablewait;frame;tabledump", p)
+    t.check("f and nothing: the column's own filter removed, the others kept; with none, said",
+            [[l.split(" | cols")[0].split(" ',' | ")[1], l.split(" | ")[-1]] for l in got.split(" ;; ")],
+            [["cursor 1,2 | filter city == Rome | filter note ~ two", "Filter on score removed"], ["cursor 1,3 | filter note ~ two", "Filter on city removed"],
+             ["cursor 1,3 | filter note ~ two", "Filter: nothing to filter by"]])
     t.check("a filter nothing passes", run(t, "tablewait;key:l;key:f;text:> 100;key:Return;tablewait;frame;tabledump", p).split(" | ")[-1], "No row passes the filter")
     t.check("a filter that is not one", run(t, "tablewait;key:l;key:f;text:~ \\(;key:Return;tablewait;frame;tabledump", p).split(" | ")[-1].split(":")[0], "Filter")
 
@@ -123,6 +129,9 @@ def test_finding(t):
 def test_figures(t):
     p = setup(t)
     t.check("i on a number column", run(t, "tablewait;key:l;key:i;tablewait;tabledump:info", p), "score: rows 4 empty 1 distinct 3 least 3.5 most 12 mean 7.5 spread 4.272 bins 1 0 0 0 0 0 1 0 0 0 0 0 0 0 0 1")
+    got = run(t, "tablewait;key:l;key:i;tablewait;key:f;text:> 5;key:Return;tablewait;frame;tablewait;tabledump:info;key:s;tablewait;frame;tablewait;tabledump:info;key:shift+F;tablewait;frame;tablewait;tabledump:info", p)
+    t.check("i open while the rows are filtered: counted again", [l.split(" spread")[0] for l in got.split(" ;; ")],
+            ["score: rows 2 empty 0 distinct 2 least 7 most 12 mean 9.5"] * 2 + ["score: rows 4 empty 1 distinct 3 least 3.5 most 12 mean 7.5"])
     t.check("i on a text column", run(t, "tablewait;key:l;key:l;key:i;tablewait;tabledump:info", p), "city: rows 4 empty 0 distinct 3 shortest Rome longest Paris, FR")
 
 
@@ -508,8 +517,8 @@ def test_tensorboard_logs(t):
         for step, loss in [(0, 3.0), (2, 1.0)]:
             f.write(tfrecord(tf_event(step, "loss", tensor=loss)))
     w = t.path("w")
-    got = run(t, "workdir:%s;command:Open TensorBoard's logs\u2026;key:Return;remotewait;tablewait;frame;tabledump" % w, w + "/x.txt")
+    got = run(t, "workdir:%s;command:Open TensorBoard's logs\u2026;key:Return;cppwait;tablewait;frame;tabledump" % w, w + "/x.txt")
     t.check("the runs' scalars by step, a column each run's tag", got.split(" ;; ")[-1],
             "runs.csv 3 rows 4 cols ',' | cursor 1,1 | cols step# a/loss. a/lr. b/loss# | rows 1:0,2.5,,3 2:1,1.5,, 3:2,0.75,0.125,1")
-    got = run(t, "remotewait;tablewait;frame;tabledump", w + "/runs/b/events.out.tfevents.2.host")
+    got = run(t, "cppwait;tablewait;frame;tabledump", w + "/runs/b/events.out.tfevents.2.host")
     t.check("an events file opened: its run's", got.split(" ;; ")[-1], "b.csv 2 rows 2 cols ',' | cursor 1,1 | cols step# loss# | rows 1:0,3 2:2,1")

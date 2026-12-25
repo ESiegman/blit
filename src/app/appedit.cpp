@@ -54,8 +54,11 @@ void App::lines_move(int dir) {
     const std::string passed = ed.buf.text(ed.buf.line_start(other), ed.line_end(other) - ed.buf.line_start(other));
     const u64 block_from = ed.buf.line_start(l0), block_to = ed.line_end(l1);
     const std::string block = ed.buf.text(block_from, block_to - block_from);
-    const std::string moved = dir < 0 ? block + "\n" + passed : passed + "\n" + block;
-    const u64 shift = passed.size() + 1;
+    // (The line break between them, as it is there: "\r\n" in a file with those.)
+    const u64 upper_end = ed.line_end(dir < 0 ? a : l1);
+    const std::string nl = ed.buf.text(upper_end, ed.buf.line_start((dir < 0 ? a : l1) + 1) - upper_end);
+    const std::string moved = dir < 0 ? block + nl + passed : passed + nl + block;
+    const u64 shift = passed.size() + nl.size();
     const u64 cursor = ed.cursor(), anchor = ed.anchor();
     ed.begin_group();
     ed.replace(from, to, moved);
@@ -90,9 +93,10 @@ void App::lines_copy(int dir) {
     const std::string block = ed.buf.text(block_from, block_to - block_from);
     const u64 cursor = ed.cursor(), anchor = ed.anchor();
     ed.begin_group();
-    ed.replace(block_to, block_to, "\n" + block);
+    const std::string nl = ed.crlf() ? "\r\n" : "\n";
+    ed.replace(block_to, block_to, nl + block);
     ed.end_group();
-    const u64 shift = dir > 0 ? block.size() + 1 : 0;
+    const u64 shift = dir > 0 ? nl.size() + block.size() : 0;
     if (vim) {
         const bool forward = cursor >= anchor;
         ed.move_to((forward ? lo : hi) + shift, false);
@@ -697,36 +701,41 @@ void App::caret_click(float x, float y, bool drag) {
     dirty_ = true;
 }
 
-// Copied with more carets than one: what each has selected, a line each (an
-// empty one for a caret with nothing selected, so that each line goes back
-// to its own). False: none has anything selected, and nothing is copied.
-bool App::carets_text(std::string* out) const {
+// Copied with more carets than one: what each has selected (`pieces`), and
+// that as one text, a line each (an empty one for a caret with nothing
+// selected, so that each line goes back to its own; no line break more after
+// whole lines). False: none has anything selected, and nothing is copied.
+bool App::carets_text(std::string* out, std::vector<std::string>* pieces) const {
     const Editor& ed = pane_->doc->ed;
     out->clear();
-    bool any = false, first = true;
+    pieces->clear();
+    bool any = false;
     for (const Editor::Caret& c : ed.all_carets()) {
         const u64 lo = std::min(c.cursor, c.anchor), hi = std::max(c.cursor, c.anchor);
-        if (!std::exchange(first, false)) *out += '\n';
-        *out += ed.buf.text(lo, hi - lo);
+        if (!pieces->empty() && !pieces->back().ends_with('\n')) *out += '\n';
+        *out += pieces->emplace_back(ed.buf.text(lo, hi - lo));
         any = any || hi > lo;
     }
     return any;
 }
 
-// Pasted with more carets than one: as many lines as carets, a line each;
-// else all of it at each (`fit`: its lines moved to where each is indented).
-void App::carets_paste(const std::string& text, bool fit) {
+// Pasted with more carets than one: copied from as many, each has its own
+// back; as many lines as carets, a line each; else all of it at each
+// (`fit`: its lines moved to where each is indented).
+void App::carets_paste(const ClipEntry& e, bool fit) {
     Editor& ed = pane_->doc->ed;
-    std::vector<std::string> lines;
-    size_t at = 0;
-    while (at <= text.size()) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string::npos) nl = text.size();
-        lines.push_back(text.substr(at, nl - at));
-        at = nl + 1;
-    }
+    const std::string& text = e.text;
     const size_t carets = ed.carets().size() + 1;
-    if (text.ends_with('\n') && lines.size() != carets) lines.pop_back();  // (whole lines copied: no last empty one)
+    std::vector<std::string> lines;
+    if (e.pieces.size() == carets) lines = e.pieces;
+    if (lines.empty()) {
+        for (size_t at = 0; at <= text.size();) {
+            const size_t nl = std::min(text.find('\n', at), text.size());
+            lines.push_back(text.substr(at, nl - at));
+            at = nl + 1;
+        }
+        if (text.ends_with('\n') && lines.size() != carets) lines.pop_back();  // (whole lines copied: no last empty one)
+    }
     const bool spread = lines.size() == carets;
     size_t k = 0;
     ed.each_caret([&] {

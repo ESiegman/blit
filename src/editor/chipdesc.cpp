@@ -5,15 +5,11 @@
 #include <cstdlib>
 #include <iterator>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
-
-std::string upper(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return o;
-}
 
 // A rule's names, given a chip and what has been read of it.
 class Scope final : public ChipScope {
@@ -170,7 +166,7 @@ std::vector<ChipPlan> chip_plans(const std::vector<const ChipRule*>& rules, Chip
                         if (const SvdRegister* in = facts.chip->named(name.substr(0, dot), name.substr(dot + 1, mark - dot - 1))) at = in->address;
                     } else {
                         for (const SvdPeripheral& p : facts.chip->svd().peripherals)
-                            if (!at && upper(p.name) == upper(name.substr(0, mark))) at = p.base;
+                            if (!at && str_upper(p.name) == str_upper(name.substr(0, mark))) at = p.base;
                     }
                 }
                 if (!at && mark < name.size()) at = std::strtoull(name.c_str() + mark + 1, nullptr, 0);

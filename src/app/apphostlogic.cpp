@@ -24,6 +24,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "amount.hpp"
 #include "boardcalls.hpp"
 #include "boarddebug.hpp"
 #include "build.hpp"
@@ -492,7 +493,7 @@ void HostLogicFeature::fill() {
         else if (l.state == CallBroker::kGone) note("The board is not there: " + l.why);
         if (u.board_new || (l.state == CallBroker::kReaching && !l.why.empty()))
             note("Its program has the C files in " + u.config.board_files + " and calls blit_board_serve() in its loop (blit_board.h says how).");
-        else if (l.measured && l.state == CallBroker::kReady) note("The link takes " + call_time(l.cost.base_us) + " for a call, and " + call_time(l.cost.byte_us * 100) + " for each 100 bytes.");
+        else if (l.measured && l.state == CallBroker::kReady) note("The link takes " + time_text(l.cost.base_us * 1e3) + " for a call, and " + time_text(l.cost.byte_us * 100 * 1e3) + " for each 100 bytes.");
     }
     if (l.running) note("The logic runs (process " + std::to_string(l.pid) + ").");
     else if (l.runs && !u.ended.empty() && !u.want) note("The logic " + u.ended + ".");

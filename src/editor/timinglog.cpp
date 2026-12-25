@@ -20,11 +20,6 @@ using V = TimingViolation;
 bool digit(char c) { return c >= '0' && c <= '9'; }
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
-std::string lower(std::string_view s) {
-    std::string out(s);
-    std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
-}
 
 // The checks, by their names in Verilog. `clock_first`: the clock is its
 // first event (the data its second). `one`: a check of one signal.
@@ -341,7 +336,7 @@ size_t log_time(std::string_view s, LogTime* out) {
     while (u < s.size() && s[u] == ' ') ++u;
     size_t e = u;
     while (e < s.size() && std::isalpha(static_cast<unsigned char>(s[e]))) ++e;
-    const std::string name = lower(s.substr(u, e - u));
+    const std::string name = str_lower(s.substr(u, e - u));
     constexpr std::pair<std::string_view, int> kUnits[] = {{"s", 0}, {"sec", 0}, {"ms", -3}, {"us", -6}, {"ns", -9}, {"ps", -12}, {"fs", -15}};
     for (const auto& [n, x] : kUnits)
         if (name == n) t.unit = true, t.exp = x, i = e;
@@ -416,13 +411,13 @@ std::vector<TimingMark> timing_marks(const Wave& w, const std::vector<TimingViol
     if (!all.empty()) {
         named.reserve(w.vars.size());
         for (u32 v = 0; v < w.vars.size(); ++v) {
-            std::string p = lower(w.path(v));
+            std::string p = str_lower(w.path(v));
             std::erase(p, '\\'), std::erase(p, ' ');
             named.try_emplace(std::move(p), v);
         }
     }
     const auto find = [&](const std::string& path) -> i64 {
-        const auto it = named.find(lower(path));
+        const auto it = named.find(str_lower(path));
         return it == named.end() ? -1 : static_cast<i64>(it->second);
     };
     const auto in_dump = [&](const LogTime& t, u64* at) { return t.given && w.time_of(t.digits, t.frac, t.unit, t.mult, t.exp, at); };

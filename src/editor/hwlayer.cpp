@@ -410,14 +410,8 @@ struct Reader {
 
 // ---------------------------------------------------------------- how it is carried
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 bool says_length(std::string_view name) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     if (n == "n" || n == "sz" || n == "cb") return true;
     for (const std::string_view w : {"len", "size", "count", "num", "bytes", "words", "samples", "cnt"})
         if (n.find(w) != std::string::npos) return true;
@@ -427,7 +421,7 @@ bool whole_number(const HwType& t) { return t.kind >= HwType::kChar && t.kind <=
 
 // The functions that only fill what they are given, by their names.
 bool says_filled(std::string_view function, std::string_view param) {
-    for (const std::string& n : {lower(function), lower(param)})
+    for (const std::string& n : {str_lower(function), str_lower(param)})
         for (const std::string_view w : {"read", "recv", "receive", "get", "rx", "sample", "fetch", "out", "result", "dest", "dst"})
             if (n.find(w) != std::string::npos) return true;
     return false;
@@ -1193,7 +1187,7 @@ bool hw_get_u(std::string_view in, size_t* at, u64* v) {
 
 size_t hw_header_rank(std::string_view path) {
     static constexpr std::string_view kWords[] = {"hal", "bsp", "hardware", "hw", "driver", "peripheral", "platform", "port", "board"};
-    const std::string n = lower(path);
+    const std::string n = str_lower(path);
     size_t best = std::size(kWords);
     for (size_t at = 0; at < n.size();) {
         size_t end = at;

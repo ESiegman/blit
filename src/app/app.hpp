@@ -73,6 +73,7 @@ struct HdlIndex;
 struct StructLayout;  // hexrows.hpp
 struct HexLit;
 class FilterFeature;
+struct Svd;           // svd.hpp
 class UlpFeature;
 class SpiceFeature;
 class BoardSimFeature;
@@ -102,6 +103,7 @@ class SpellFeature;
 class LibraryFeature;
 class CiteFeature;
 class ExportFeature;
+class NoteNotebookFeature;
 class HighlightFeature;
 class CodeNotesFeature;
 class NoteHealthFeature;
@@ -113,9 +115,13 @@ class NotesHereFeature;
 class PictureLinkFeature;
 class NoteLiveFeature;
 class NoteRunFeature;
+class RunbookFeature;
+class CellPinsFeature;
+class CellSliderFeature;
 class NoteCardsFeature;
 class NoteMoveFeature;
 class NotePlanFeature;
+class NoteTableFeature;
 class NotesFeature;
 class ReqTraceFeature;
 class HexDiffFeature;
@@ -329,6 +335,7 @@ class SysCanvasFeature;
 class AxiComposeFeature;
 class QueuesFeature;
 class SpecFeature;
+class SpecRunFeature;
 class MarkdownFeature;
 class LeaderFeature;
 class DesktopFeature;
@@ -356,7 +363,7 @@ class StackGraph;
 struct Netlist;  // netlist.hpp
 struct HdlModule;
 struct HdlPlace;
-struct PinCell;
+struct PinnedCell;
 struct SchView;
 struct TclEvent;
 struct MatlabSaid;  // (matlabsession.hpp)
@@ -706,8 +713,7 @@ private:
     void carets_to_visual();
     void carets_from_visual();
     void caret_click(float x, float y, bool drag);
-    bool carets_text(std::string* out) const;
-    void carets_paste(const std::string& text, bool fit = false);
+    bool carets_text(std::string* out, std::vector<std::string>* pieces) const;
     std::vector<std::pair<u64, u64>> carets_chosen();  // what each caret has selected (BufferAccess::front_chosen)
     bool text_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets);  // (BufferAccess::front_changes)
     std::string caret_dump() const;
@@ -914,6 +920,7 @@ private:
     void disk_compare();              // "Compare with disk": the file in front against what is on disk (appdesktop.cpp)
     void disk_compare_show(u64 doc, std::string_view disk);
     void request_quit();
+    bool save_unnamed(std::function<void()> then);
     int view_h() const { return std::max(1, pane_->y1 - pane_->text_y); }  // height of the focused pane's text area
     int view_w() const { return std::max(1, pane_->x1 - pane_->text_x); }
     int visible_rows() const { return view_h() / text_ch(); }
@@ -979,6 +986,7 @@ private:
     friend struct OtherViews;
     void tab_show(size_t i);
     void tab_new();
+    void tab_close_doc(u64 doc);  // (the tab it is in now, if it still has one)
     bool tab_close(size_t i, bool force = false, bool quit_if_last = false);  // false: the user said no (force: without asking)
     void tab_move(size_t from, size_t to);
     void tab_step(int by);
@@ -999,6 +1007,7 @@ private:
     enum : int { kFindNames, kFindText, kFindOpen, kFindSave, kFindFolder, kFindPick, kFindInput, kFindAsk, kFindCommand, kFindFile, kFindAll };
     void find_create();
     bool find_is_open() const;
+    bool naming_file() const;  // (for a name to save a file under)
     void find_stale();  // the files may have changed: the finder reads the folder again when it opens
     void find_open(int mode, const std::string& typed = {});
     void find_close(bool chosen);
@@ -1403,6 +1412,7 @@ private:
         bool linewise = false;
         i64 when = 0;
         bool blockwise = false;  // (yanked as a rectangle)
+        std::vector<std::string> pieces = {};  // (copied from several carets: what each had selected)
     };
     std::vector<ClipEntry> clip_hist_;
     // The paste last made (Cmd+V, one from the history, Vim's puts), for
@@ -1419,13 +1429,15 @@ private:
         std::vector<ClipEntry> copies;  // (empty: not changed yet)
         size_t at = 0, first = 0;
     } paste_last_;
+    void carets_paste(const ClipEntry& e, bool fit = false);
     void paste_text(Doc& d, const std::string& text);  // text pasted at its carets, or over what they have selected
     bool paste_other(i64 by);  // what was just pasted changed for the copy so many before it (after it: by > 0); false: there is none
     std::string primary_last_;
     std::string clip_owned_;  // (what blit last put on the clipboard: handed over at quit)
     std::string clip_own_picture_, clip_own_file_;  // (and what is on it besides text: the tests)
     std::string clip_own_;  // (a blit with no window's clipboard: clip_put)
-    void clip_set(const std::string& text);
+    std::vector<std::string> clip_pieces_;  // (clip_owned_'s, copied from several carets: ClipEntry::pieces)
+    void clip_set(const std::string& text, std::vector<std::string> pieces = {});
     std::string clip_get();
     void clip_put(const std::string& text);
     std::string clip_picture();  // a picture on it, as its file's bytes ("" none)
@@ -1535,6 +1547,7 @@ private:
     void find_wait(const std::string& what);
     bool find_waiting(const std::string& prompt) const;
     void find_on_tab(std::function<void(const std::string&)> fn);
+    void find_on_drop(std::function<void()> dropped);  // (the list just opened gone with nothing chosen)
     void find_take_typed(std::function<void(const std::string&)> fn);  // (Enter with no row that matches: what is typed, to fn)
     void find_set_typed(const std::string& typed);
     std::string find_typed() const;
@@ -2201,15 +2214,20 @@ private:
     NotePropsFeature& note_props();
     NoteQueriesFeature& note_queries();
     NoteRunFeature& note_run();
+    RunbookFeature& runbooks();
+    CellSliderFeature& cell_sliders();
+    CellPinsFeature& cell_pins();
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();
     NotesHereFeature& notes_here();
     ReqTraceFeature& requirements();
     NoteMoveFeature& note_moves();
     NotePlanFeature& note_plan();
+    NoteTableFeature& note_tables();
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();
+    NoteNotebookFeature& note_notebooks();
     HighlightFeature& highlights();
     NoteCardsFeature& note_cards();
     HexDiffFeature& hexdiffs();
@@ -2328,6 +2346,7 @@ private:
     MpiMapFeature& mpi_map();
     MpiValuesFeature& mpi_values();
     SpecFeature& specs();          // formal specifications (appspec.cpp)
+    SpecRunFeature& spec_runs();   // recorded runs held against one (appspecrun.cpp)
     Ppk2Feature& ppk2();
     PowerFeature& power();
     ScpiFeature& scpi();
@@ -2869,6 +2888,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void right_outline_take(std::vector<LspSymbol> symbols, bool server);
     void right_tick();
     int right_cursor_symbol() const;   // (appright.cpp) the outline's symbol the cursor is in, -1 none
+    bool right_outline_late() const;
     bool right_outline_ready() const;  // (tests) the outline on show: the file in front's symbols as it is now, the cursor's marked
     int right_wait_ms() const;
     void right_layout(int w, int h, FrameDesc& fd);
@@ -2883,6 +2903,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     bool right_wheel(const SDL_MouseWheelEvent& w);
     bool right_key(const SDL_KeyboardEvent& k);
     bool right_text(std::string_view t);
+    std::vector<int> messages_shown(int level) const;
     std::string right_dump();
     void dock_terminal();
     int dock_tool();
@@ -2899,6 +2920,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) const;
     std::string lab_failed_note() const;  // "3 errors" after a build that failed, else ""
     std::string lab_dump();
+    std::string inspector_dump();
     void lab_targets_paint(int x, int y, int w, int h, bool focused);
     bool lab_targets_click(int px, int py, int clicks);
     bool lab_targets_key(const SDL_KeyboardEvent& k);
@@ -2929,6 +2951,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void inspector_symbol_more(InspectorFacts& f);
     void inspector_file_more(InspectorFacts& f);
     void inspector_bin_ask(const std::string& image);
+    const Svd* inspector_svd();
     void inspector_deps_ask(const std::string& root);
     void events_tick();
 

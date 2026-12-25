@@ -24,6 +24,7 @@
 #include "hdlgen.hpp"
 #include "hdlindex.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 #include "wavetabs.hpp"
 
@@ -59,13 +60,6 @@ struct HdlFeature::HdlWaves {
 namespace {
 
 bool hdl_source(std::string_view path) { return path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh") || vhdl_source_name(path); }
-
-// A VHDL name as the index keeps it: in lower case.
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$'; }
 
@@ -193,20 +187,23 @@ const HdlWaveMap* HdlFeature::hdl_wave_map(WaveView& v, u64 doc, std::shared_ptr
     m = {};
     m.ix = ix, m.vars = paths.size();
     m.var_at.resize(paths.size());
+    // (A signal's own name first; else the one a tool made from it, where there is one alone: of
+    // state_q_0 and state_q_1, neither is state_q.)
+    std::map<std::tuple<std::string, std::string, std::string>, std::pair<u32, u32>> made;  // (module, instance, name: the first, how many)
     for (u32 i = 0; i < paths.size(); ++i) {
         const std::string& p = paths[i];
         HdlPlace at;
-        std::string what;
-        if (!hdl_path_place(*ix, p, &at, &what) || !what.starts_with("signal ")) continue;
-        const size_t in = what.rfind(" in ");
-        if (in == std::string::npos) continue;
-        const std::string name = what.substr(7, in - 7), module = what.substr(in + 4);
+        HdlPathSignal sig;
+        if (!hdl_path_place(*ix, p, &at, nullptr, &sig) || sig.name.empty()) continue;
         const size_t dot = p.rfind('.');
         std::string inst = dot == std::string::npos ? std::string() : p.substr(0, dot);
-        if (inst == "TOP" && module != "TOP") inst += "." + module;  // (Verilator's scope around the top, its ports in it: the top's own)
-        m.of[module][inst].try_emplace(name, i);
-        m.var_at[i] = {module, inst};
+        if (inst == "TOP" && sig.module != "TOP") inst += "." + sig.module;  // (Verilator's scope around the top, its ports in it: the top's own)
+        if (sig.made) ++made.try_emplace({sig.module, inst, sig.name}, i, 0).first->second.second;
+        else m.of[sig.module][inst].try_emplace(sig.name, i);
+        m.var_at[i] = {sig.module, inst};
     }
+    for (const auto& [of, var] : made)
+        if (var.second == 1) m.of[std::get<0>(of)][std::get<1>(of)].try_emplace(std::get<2>(of), var.first);
     return &m;
 }
 
@@ -296,7 +293,7 @@ bool HdlFeature::hdl_name_here(std::string* module, std::string* name, bool inst
         status_.notify("No module of the design here", 1);
         return false;
     }
-    if (m->vhdl) *name = lower(*name);
+    if (m->vhdl) *name = str_lower(*name);
     if (!m->signals.contains(*name) && !(instances && std::ranges::any_of(m->instances, [&](const HdlInstance& in) { return in.name == *name; }))) {
         if (m->types.contains(*name)) status_.notify(*name + " is a type in " + m->name + ", not a signal", 1);
         else if (const auto v = m->values.find(*name); v != m->values.end()) status_.notify(*name + " is a value of " + v->second + ", not a signal", 1);
@@ -367,7 +364,7 @@ void HdlFeature::hdl_drivers_text(const std::string& module, const std::string& 
         if (m.vhdl) {  // (VHDL: -- comments blanked, its names in any case)
             if (const size_t c = line.find("--"); c != std::string::npos) line.resize(c);
             as_written = line;
-            line = lower(line);
+            line = str_lower(line);
         }
         blank_block_comments(&line, &in_block_comment, m.vhdl);
         for (const auto& [col, word] : names_in(line)) {
@@ -414,9 +411,9 @@ void HdlFeature::hdl_drivers_text(const std::string& module, const std::string& 
                         if (i->at.line <= ln) in = i;
                     if (in && ps < q)
                         if (const auto pm = ix->modules.find(in->module); pm != ix->modules.end()) {
-                            const std::string port = lower(line.substr(ps, q - ps));
+                            const std::string port = str_lower(line.substr(ps, q - ps));
                             for (const HdlPort& p : pm->second.ports)
-                                if (lower(p.name) == port) driver = p.dir != "input";
+                                if (str_lower(p.name) == port) driver = p.dir != "input";
                         }
                 }
             } else if (e < line.size() && ((line[e] == '=' && (e + 1 >= line.size() || line[e + 1] != '=')) || line.compare(e, 2, "<=") == 0)) {
@@ -506,10 +503,9 @@ void HdlFeature::hdl_drivers_path(const std::string& path) {
     if (hdl_wait_far([this, path] { hdl_drivers_path(path); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_view().ix;
     HdlPlace at;
-    std::string what;
-    if (!ix || !hdl_path_place(*ix, path, &at, &what) || !what.starts_with("signal ")) return status_.notify("No source declares " + path, 1);
-    const size_t in = what.rfind(" in ");
-    hdl_drivers(what.substr(in + 4), what.substr(7, in - 7));
+    HdlPathSignal sig;
+    if (!ix || !hdl_path_place(*ix, path, &at, nullptr, &sig) || sig.name.empty()) return status_.notify("No source declares " + path, 1);
+    hdl_drivers(sig.module, sig.name);
 }
 
 // After each line on show of a module's source that names its signals, their
@@ -577,7 +573,7 @@ void HdlFeature::hdl_wave_marks(FrameDesc& fd, Font& font) {
                 std::string said;
                 std::vector<std::string_view> seen;
                 for (const auto& [col, word] : names_in(text)) {
-                    const auto s = sigs->find(m->vhdl ? lower(word) : std::string(word));
+                    const auto s = sigs->find(m->vhdl ? str_lower(word) : std::string(word));
                     if (s == sigs->end() || std::ranges::find(seen, word) != seen.end()) continue;
                     seen.push_back(word);
                     std::string value;

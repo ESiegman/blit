@@ -123,12 +123,13 @@ std::string chart_number(double v) {
     const double a = std::fabs(v);
     char b[64];
     if (a == 0) return "0";
-    if (a >= 1e4) {
+    if (a >= 9999.5) {  // (what four digits round up to 1e+04 too)
         static const char* const kUnit[] = {"k", "M", "G", "T", "P", "E"};
         int u = -1;
         double s = a;
-        while (s >= 1000 && u < 5) s /= 1000, ++u;
-        std::snprintf(b, sizeof b, "%.3g%s", v < 0 ? -s : s, kUnit[u]);
+        while (s >= 999.5 && u < 5) s /= 1000, ++u;  // (what three digits round up to 1000: the next unit's 1)
+        if (s >= 999.5) std::snprintf(b, sizeof b, "%.3g", v);  // (past them all)
+        else std::snprintf(b, sizeof b, "%.3g%s", v < 0 ? -s : s, kUnit[u]);
         return b;
     }
     if (a < 1e-3) {
@@ -138,6 +139,34 @@ std::string chart_number(double v) {
     std::snprintf(b, sizeof b, "%.4g", v);
     return b;
 }
+
+namespace {
+
+// A tick's word, with as many digits as tell it from the next one, `step`
+// away: from 10,000 on in thousands, millions..., unless that takes more
+// than two decimals (then in a smaller unit, or none).
+std::string tick_word(double v, double step) {
+    static const char* const kUnit[] = {"", "k", "M", "G", "T", "P", "E"};
+    const double a = std::fabs(v);
+    char b[64];
+    if (a >= 1e21 || step < 1e-12) {
+        const int digits = a > step ? static_cast<int>(std::ceil(std::log10(a / step) - 1e-9)) + 1 : 1;
+        std::snprintf(b, sizeof b, "%.*g", std::clamp(digits, 1, 17), v);
+        return b;
+    }
+    int u = 0;
+    double by = 1;
+    if (a >= 1e4)
+        while (u < 6 && a >= by * 1000 * (1 - 1e-12) && decimals(step / (by * 1000)) <= 2) by *= 1000, ++u;
+    std::string s = fixed(v / by, decimals(step / by));
+    if (u && s.find('.') != std::string::npos) {  // ("1M" beside "1.5M")
+        s.erase(s.find_last_not_of('0') + 1);
+        if (s.back() == '.') s.pop_back();
+    }
+    return s + kUnit[u];
+}
+
+}  // namespace
 
 std::vector<double> chart_ticks(double lo, double hi, bool log, int most, std::vector<std::string>* labels) {
     std::vector<double> out;
@@ -166,7 +195,7 @@ std::vector<double> chart_ticks(double lo, double hi, bool log, int most, std::v
     for (double v = first; v <= hi + step * 1e-9 && out.size() < 1000; v += step) {
         const double t = snap(v, step);
         out.push_back(t);
-        if (labels) labels->push_back(big ? chart_number(t) : fixed(t, decimals(step)));
+        if (labels) labels->push_back(big || step < 1e-12 ? tick_word(t, step) : fixed(t, decimals(step)));
     }
     return out;
 }

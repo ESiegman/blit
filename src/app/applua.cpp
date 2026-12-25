@@ -25,6 +25,7 @@
 // The functions scripts call are in src/editor/luaapi.cpp. Messages (as
 // blit.notify and blit itself send them) can be muted by kind.
 #include "appcolour.hpp"
+#include "appnotetable.hpp"
 #include "appleader.hpp"
 #include "appdebug.hpp"
 #include "apphwscripts.hpp"
@@ -59,6 +60,7 @@
 #include "folderopts.hpp"
 #include "vfs.hpp"
 #include <sys/stat.h>
+#include "strutil.hpp"
 #include "trust.hpp"
 #include "grammars.hpp"
 #include "missing.hpp"
@@ -1901,6 +1903,7 @@ void App::typed_text(const char* text) {
     if (leader().open() && leader().text(text)) return;  // the command menu, opened over anything (appleader.cpp)
     if (find_open_ && find_typed(text)) return;
     if (colours().text(text)) return;  // the colour picker (appcolour.cpp)
+    if (note_tables().text(text)) return;  // a cell of the notes' table (appnotetable.cpp)
     if (right_text(text)) return;  // the Outline, History or Messages has the keyboard (appright.cpp)
     if (leader().text(text)) return;  // the leader's menu, or its key opening it (appleader.cpp)
     if (panel_text(text)) return;
@@ -2597,12 +2600,12 @@ void App::script_set_command(const std::string& arg, bool local) {
             if ((name == "sw" || name == "shiftwidth" || name == "sts" || name == "softtabstop") && eq != std::string::npos) {
                 const int n = std::atoi(value.c_str());
                 if (n <= 0 || n > 16) return vim_->say("E487: Argument must be positive: " + word);
-                d.indent_chosen = true, d.indent_tabs = false, d.indent_step = static_cast<u32>(n);
+                d.indent_chosen = true, d.ec_indent = false, d.indent_tabs = false, d.indent_step = static_cast<u32>(n);
                 vim_attach();
                 continue;
             }
             if (name == "et" || name == "expandtab" || name == "noet" || name == "noexpandtab") {
-                d.indent_chosen = true;
+                d.indent_chosen = true, d.ec_indent = false;
                 d.indent_tabs = name.starts_with("no");
                 if (!d.indent_tabs && !d.indent_step) d.indent_step = indent_step();
                 vim_attach();
@@ -3089,12 +3092,8 @@ void App::script_jobs() {
 // is kept for :messages whatever the plugin does with it, and with
 // show = true its output is too, and a failure is a toast.
 void App::script_system_done(const std::string& owner, const std::string& program, bool show, int code, std::string_view out, std::string_view err) {
-    auto trimmed = [](std::string_view t) {
-        while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.remove_suffix(1);
-        return std::string(t);
-    };
     const std::string who = (owner.empty() ? std::string("init.lua") : owner) + ": " + program;
-    const std::string o = trimmed(out), e = trimmed(err);
+    const std::string o = std::string(str_trim_right(out, "\r\n")), e = std::string(str_trim_right(err, "\r\n"));
     if (code == 0) {
         if (show && (!o.empty() || !e.empty())) keep_message(who + ":\n" + o + (o.empty() || e.empty() ? "" : "\n") + e, kInfo);
         return;

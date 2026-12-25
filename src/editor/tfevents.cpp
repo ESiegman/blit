@@ -5,6 +5,8 @@
 #include <map>
 #include <set>
 
+#include "csv.hpp"
+
 namespace blit {
 
 namespace {
@@ -134,13 +136,6 @@ void event(std::string_view e, std::vector<TfScalar>* out) {
             if (got && vw.ok && !x.tag.empty()) out->push_back(std::move(x));
         }
     }
-}
-
-std::string csv_field(const std::string& s) {
-    if (s.find_first_of(",\"\n") == std::string::npos) return s;
-    std::string out = "\"";
-    for (const char c : s) out += c == '"' ? std::string("\"\"") : std::string(1, c);
-    return out + "\"";
 }
 
 }  // namespace

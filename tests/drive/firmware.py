@@ -60,7 +60,7 @@ def run(t, folder, script, lines=1, env=None, after=None):
     if os.path.exists(log):
         os.remove(log)
     out = t.once("workdir:%s;frame;%s" % (folder, script), size="1400x900", env=env)
-    out = [re.sub(after or r"in [0-9.]* s\]", "after T]" if after else "in T]", l.replace(t.dir, "~"), count=1) for l in out]
+    out = [re.sub(after or r"in [0-9.]+ (?:µs|ms|s)\]", "after T]" if after else "in T]", l.replace(t.dir, "~"), count=1) for l in out]
     got = " ~ ".join(out[-lines:]) if out else ""
     if os.path.exists(log):
         with open(log) as f:
@@ -153,7 +153,7 @@ def test_esp_idf(t):
     t.check("the other tasks with it too", run(t, p, "buildrun:Size;buildwait;builddump:text"), "|idf.py size (IDF_PATH=~/home/esp/esp-idf, env idf6.1_py3.14_env)|[done in T]")
     t.check(
         "ESP-IDF's environment that cannot be set up: its own words, and nothing run",
-        last_line(t, p, "buildrun:Build;buildwait;builddump:text", {"TOOLS_MISSING": "1"}, r"after [0-9.]* s\]"),
+        last_line(t, p, "buildrun:Build;buildwait;builddump:text", {"TOOLS_MISSING": "1"}, r"after [0-9.]+ (?:µs|ms|s)\]"),
         "|ERROR: tool xtensa-esp-elf has no installed versions. Please run 'install.sh' to install it.|[failed with 1 after T]",
     )
     t.write("hello/main/broken", "")
@@ -232,7 +232,7 @@ def test_not_installed(t):
     )
     t.check("nor flashed: its build cannot be run", run(t, p, "buildpanel;buildrun:Flash;flashwait"), "blit: ESP-IDF is not installed on %s (not in IDF_PATH, ~/esp or ~/.espressif): flashing hello_world did not start" % machine)
     # (IDF_PATH, in blit's environment, is looked in first.)
-    t.check("IDF_PATH where it is elsewhere", last_line(t, p, "buildrun:Build;buildwait;builddump:text", {"IDF_PATH": t.path("idf-away")}, r"in [0-9.]* s\]"), "|idf.py build (IDF_PATH=~/idf-away, env idf6.1_py3.14_env)|[done in T]")
+    t.check("IDF_PATH where it is elsewhere", last_line(t, p, "buildrun:Build;buildwait;builddump:text", {"IDF_PATH": t.path("idf-away")}, r"in [0-9.]+ (?:µs|ms|s)\]"), "|idf.py build (IDF_PATH=~/idf-away, env idf6.1_py3.14_env)|[done in T]")
     os.rename(t.path("idf-away"), t.path("home/esp/esp-idf"))
 
 
@@ -390,6 +390,13 @@ def test_arduino(t):
     got = run(t, f, "buildpanel;builddump:rows")
     t.check("profiles: the default's first, built with --profile; a Pico's upload picotool's", got.startswith(
             "Build (pico): arduino-cli compile --build-path build --profile pico . | Upload (pico): flash \u00b7 picotool build/blinky.ino.elf | Monitor (pico): /dev/ttyACM0 at 115200 baud"), True)
+    # A profile's own lists are no profiles, however far in the names are; a
+    # Nano 33 BLE's chip is no RP2040, though its core's other board has one.
+    t.write("blinky/sketch.yaml", "profiles:\n  ble:\n    fqbn: arduino:mbed_nano:nano33ble\n    platforms:\n      - platform: arduino:mbed_nano (4.0.2)\n    libraries:\n      - ArduinoBLE (1.3.6)\n")
+    got = run(t, f, "buildpanel;builddump:rows")
+    t.check("one profile, uploaded by arduino-cli", got.split(" | Monitor")[0], "Build: arduino-cli compile --build-path build --profile ble . | Upload: flash \u00b7 arduino-cli upload --input-dir build --profile ble .")
+    t.write("blinky/sketch.yaml", "profiles:\n    connect:\n        fqbn: arduino:mbed_nano:nanorp2040connect\n        platforms:\n            - platform: arduino:mbed_nano (4.0.2)\n")
+    t.check("its RP2040 board: picotool", "Upload: flash \u00b7 picotool build/blinky.ino.elf" in run(t, f, "buildpanel;builddump:rows"), True)
     # No board: one to choose.
     os.remove(t.path("blinky/sketch.yaml"))
     t.check("no board named: Choose the board", run(t, f, "builddump"), "Arduino: >Build Upload Monitor Compile database Choose the board Clean")

@@ -1,13 +1,15 @@
 #pragma once
 // Runnable cells in notes: a Markdown file's fenced code run in a kernel
-// for each language in it (the project's Python, a shell, any Jupyter
-// kernel), which keep their state from cell to cell while the note is open,
+// for each language in it (the project's Python, a shell, Lua, C and C++
+// through a compiler, the MATLAB blit keeps running, any Jupyter kernel),
+// which keep their state from cell to cell while the note is open,
 // side by side. What a cell gives is saved in the note under it as it comes
 // (noteoutput.hpp: text, errors, tables, formulas; pictures in files), and
 // is said to be out of date once the cell, or one above it, has changed.
 // Nothing runs but what is asked for: opening a note starts nothing.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -17,7 +19,9 @@
 #include "frame.hpp"
 #include "grid.hpp"
 #include "inputaccess.hpp"
+#include "kernel.hpp"
 #include "layoutaccess.hpp"
+#include "matlabaccess.hpp"
 #include "panelhost.hpp"
 #include "pythonaccess.hpp"
 #include "status.hpp"
@@ -34,7 +38,7 @@ struct FrameDesc;
 class NoteRunFeature {
 public:
     NoteRunFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, PythonAccess& python, LayoutAccess& layout,
-                   InputAccess& input, NotesFeature& notes, NotebookFeature& notebooks);
+                   InputAccess& input, MatlabAccess& matlab, NotesFeature& notes, NotebookFeature& notebooks);
     ~NoteRunFeature();
     NoteRunFeature(const NoteRunFeature&) = delete;
     NoteRunFeature& operator=(const NoteRunFeature&) = delete;
@@ -48,6 +52,23 @@ public:
     void restart();        // likewise: ended and started again, with nothing defined
     void variables();      // its variables, in a table that follows its runs
     void choose_kernel();  // for the language of the cursor's cell
+    // A step of a runbook (apprunbook.cpp): the cells whose first lines are in
+    // [from, to) run in a file open in a tab, in front or not, and `done` told
+    // once what they gave is in its text: whether all ran without an error,
+    // the last thing said if one did not, how long they took. False: none was
+    // started (the user was told), and it is not told.
+    bool run_lines(u64 doc, u32 from, u32 to, std::function<void(bool ok, const std::string& said, u64 ns)> done);
+
+    // For what goes with a note's cells (sliders, pins). Whether this runs a
+    // file's; whether a line is in one; that one run again where the cursor
+    // stays (false: it was not); whether a cell runs or is to, the one a line
+    // is in or any (kAnyLine); where a picture it gave is.
+    static constexpr u64 kAnyLine = ~0ull;
+    bool runs(const Doc& d) const;
+    bool in_cell(Doc& d, u64 line);
+    bool rerun(Doc& d, u64 line);
+    bool busy(Doc& d, u64 line = kAnyLine);
+    std::string picture_file(const Doc& d, const std::string& name) const;
 
     // Shift+Enter and Ctrl+Enter (Cmd+Enter) with the cursor in a cell of a note of the notes folders.
     bool key(const SDL_KeyboardEvent& k);
@@ -72,13 +93,15 @@ private:
     struct Runner;
     struct Note;
     struct At;
+    struct Asked;
+    void asked_over();
     Doc* front() const;
     Note& note(Doc& d);
     Note* known(u64 doc) const;
     At aligned(Doc& d, Note& n) const;
     size_t cell_at_cursor(const Doc& d, const At& at) const;
     std::string kernel_at_cursor(Doc& d, Note& n) const;
-    void queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
+    bool queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
     void next(Doc& d, Note& n);
     void send(Doc& d, Note& n, const std::shared_ptr<Run>& run);
     void finish(Doc& d, Note& n);
@@ -87,6 +110,10 @@ private:
     void look_for_kernel(Doc& d, Runner& r);
     void drop(Note& n, const Runner& r, const std::string& why);
     void heard(Doc& d, Note& n, Runner& r);
+    void event(Doc& d, Note& n, Runner& r, const Kernel::Event& e);
+    void heard_all(Doc& d, Note& n);
+    void matlab_said(u64 doc, const std::shared_ptr<Run>& run, const MatlabSaid& e);
+    void no_matlab(Doc& d, Note& n, Runner& r);
     void ended(Doc& d, Note& n, Runner& r, const std::string& why, bool lost);
     bool put(Doc& d, Note& n, Run& run);
     void edit(Doc& d, u64 from, u64 to, const std::string& text);
@@ -94,7 +121,6 @@ private:
     void go_cell(Doc& d, const At& at, size_t from, int way);
     void show_line(Doc& d, u64 line);
     void variables_shown(Doc& d, Runner& r, const std::string& json);
-    std::string picture_folder(const Doc& d, bool* wiki) const;
     void chosen_read(const Doc& d, Runner& r) const;
     void chosen_keep(const Doc& d, const Runner& r) const;
 
@@ -106,10 +132,12 @@ private:
     PythonAccess& python_;
     LayoutAccess& layout_;
     InputAccess& input_;
+    MatlabAccess& matlab_;
     NotesFeature& notes_;
     NotebookFeature& notebooks_;
     std::map<u64, std::unique_ptr<Note>> open_;  // (by their tabs' numbers)
     std::vector<GridNote> marks_[kMaxViews];
+    std::vector<Asked> asked_;  // what run_lines started, not over yet
 };
 
 }  // namespace blit

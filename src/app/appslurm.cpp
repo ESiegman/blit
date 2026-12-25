@@ -1,6 +1,6 @@
 // Batch jobs (slurm.hpp): "Slurm: Submit the file as a job" runs sbatch on
 // the file in front, on its machine; the jobs submitted are watched by a
-// thread that asks squeue (then scontrol, once the queue has let one go)
+// thread that asks squeue (then scontrol, or sacct, once the queue has let one go)
 // only while one of them is still in the queue. They are rows of the Build
 // tab's Jobs section (builds.cpp), where Enter follows a job's log and
 // Delete cancels it, and the latest that is still in the queue is a word on
@@ -133,13 +133,14 @@ void SlurmFeature::jobs_start() {
                 std::vector<SchedJob> queue;
                 std::string why;
                 const bool listed = u->sched->list(dir, &queue, &why);
-                // Those the queue has let go of: how they ended, from scontrol (else: done).
+                // Those the queue has let go of: how they ended, from scontrol or sacct.
+                // (One that could not be asked about, the machine gone meanwhile, is asked about again.)
                 std::vector<std::pair<std::string, SchedJob>> gone;
                 if (listed)
                     for (const std::string& id : ids)
                         if (std::ranges::none_of(queue, [&](const SchedJob& q) { return q.id == id || q.array == id; })) {
                             SchedJob s;
-                            if (!u->sched->show(dir, id, &s)) s.state = "COMPLETED";
+                            if (!u->sched->show(dir, id, &s)) s.state = "?";
                             gone.emplace_back(id, s);
                         }
                 lock.lock();
@@ -174,16 +175,16 @@ void SlurmFeature::jobs_start() {
                     } else {
                         for (const auto& [id, s] : gone)
                             if (id == j.id) {
-                                j.state = s.state.empty() ? "COMPLETED" : s.state;
+                                j.state = s.state.empty() ? kJobEndUnknown : s.state;
                                 if (!s.out.empty()) j.out = s.out;
                             }
                         j.tasks.clear();
-                        if (slurm_live(j.state)) {  // (not in squeue's list yet, but scontrol has it: still waiting)
+                        if (j.state == "?" || slurm_live(j.state)) {  // (not in squeue's list yet, but scontrol has it: still waiting)
                             changed |= was != j.state + "|";
                             continue;
                         }
                         j.live = false;
-                        u->said.emplace_back("Job " + j.id + (j.name.empty() ? "" : " (" + j.name + ")") + ": " + std::string(j.state == "COMPLETED" ? "done" : j.state), j.state == "COMPLETED" ? kInfo : kWarn);
+                        u->said.emplace_back("Job " + j.id + (j.name.empty() ? "" : " (" + j.name + ")") + ": " + (j.state == "COMPLETED" ? "done" : j.state == kJobEndUnknown ? "ended; Slurm no longer says how" : j.state), j.state == "COMPLETED" ? kInfo : kWarn);
                     }
                     changed |= was != j.state + "|" + folded(j.tasks);
                 }
@@ -227,7 +228,7 @@ void SlurmFeature::job_submit() {
             j.id = id;
             j.dir = dir;
             j.name = s.name.empty() ? base_name(path) : s.name;
-            j.state = s.state;
+            if (s.state != kJobEndUnknown) j.state = s.state;  // (not known yet, just submitted)
             j.out = s.out;
             u->jobs.push_back(std::move(j));
             u->said.emplace_back("Submitted batch job " + id, kInfo);

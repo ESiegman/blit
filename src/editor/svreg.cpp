@@ -16,12 +16,6 @@ namespace blit {
 
 namespace {
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 std::string trim(std::string_view s) { return std::string(str_trim(s, kIsSpace)); }
 
 // A number as the files write one: 16, 0x10, 0b101, 'h10, 8'h10, 8'd16 (_ allowed).
@@ -74,7 +68,7 @@ std::string access_word(bool read, bool write, bool once, std::string_view on_wr
 }
 
 std::string ipxact_access(std::string_view a, std::string_view modified, std::string_view read_action) {
-    const std::string x = lower(a), m = lower(modified), r = lower(read_action);
+    const std::string x = str_lower(a), m = str_lower(modified), r = str_lower(read_action);
     const auto word = [](std::span<const Effect> of, const std::string& is) {
         const auto e = std::ranges::find(of, is, &Effect::ipxact);
         return e == of.end() ? std::string_view() : e->word;
@@ -103,7 +97,7 @@ void finish(Reg& r) {
 }  // namespace
 
 std::vector<std::string> reg_signal_names(std::string_view signal) {
-    std::vector<std::string> names{lower(signal.substr(signal.rfind('.') == std::string_view::npos ? 0 : signal.rfind('.') + 1))};
+    std::vector<std::string> names{str_lower(signal.substr(signal.rfind('.') == std::string_view::npos ? 0 : signal.rfind('.') + 1))};
     for (size_t i = 0; i < names.size() && names.size() < 32; ++i) {
         const std::string n = names[i];
         for (const std::string_view end : {"_q", "_d", "_r", "_reg", "_ff", "_next", "_nxt", "_i", "_o", "_storage", "_status"})
@@ -498,7 +492,7 @@ struct Rdl {
 std::string rdl_access(const std::map<std::string, std::string>& p) {
     auto get = [&](const char* k) {
         const auto it = p.find(k);
-        return it == p.end() ? std::string() : lower(it->second);
+        return it == p.end() ? std::string() : str_lower(it->second);
     };
     const std::string sw = get("sw"), onwrite = get("onwrite"), onread = get("onread");
     const auto word = [&](std::span<const Effect> of, const std::string& is) {  // (onwrite = woclr, or the property alone: woclr, rclr = true)
@@ -649,7 +643,7 @@ bool reg_read_rdl(std::string_view text, RegMap* out, std::string* why) {
 }
 
 bool reg_read(std::string_view path, std::string_view text, RegMap* out, std::string* why) {
-    const std::string p = lower(path);
+    const std::string p = str_lower(path);
     if (p.ends_with(".xml") || p.ends_with(".ipxact") || trim(text.substr(0, 200)).starts_with("<")) return reg_read_ipxact(text, out, why);
     return reg_read_rdl(text, out, why);
 }
@@ -663,11 +657,6 @@ std::string ident(std::string_view s) {
     while (!out.empty() && out.back() == '_') out.pop_back();
     if (out.empty() || std::isdigit(static_cast<unsigned char>(out[0]))) out = "r_" + out;
     return out;
-}
-
-std::string upper(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return s;
 }
 
 std::string sv_hex(u64 v, u32 bits) {
@@ -726,7 +715,7 @@ std::string reg_sv_package(const RegMap& m) {
 }
 
 std::string reg_c_header(const RegMap& m) {
-    const std::string top = upper(ident(m.name.empty() ? "regs" : m.name));
+    const std::string top = str_upper(ident(m.name.empty() ? "regs" : m.name));
     std::string o = "/* Written by blit from " + m.name + "'s register map. */\n";
     o += "#ifndef " + top + "_REGS_H\n#define " + top + "_REGS_H\n\n";
     auto line = [&](const std::string& name, const std::string& value) {
@@ -735,15 +724,15 @@ std::string reg_c_header(const RegMap& m) {
         o += l + " " + value + "\n";
     };
     for (const RegBlock& b : m.blocks) {
-        const std::string bn = upper(ident(b.name));
+        const std::string bn = str_upper(ident(b.name));
         o += "/* " + b.name + " */\n";
         line(bn + "_BASE", reg_hex(b.base, 32) + "u");
         for (const Reg& r : b.regs) {
-            const std::string rn = bn + "_" + upper(ident(r.name));
+            const std::string rn = bn + "_" + str_upper(ident(r.name));
             line(rn + "_OFFSET", reg_hex(r.offset, 16) + "u");
             line(rn + "_RESET", reg_hex(r.reset, r.width) + "u");
             for (const RegField& f : r.fields) {
-                const std::string fn = rn + "_" + upper(ident(f.name));
+                const std::string fn = rn + "_" + str_upper(ident(f.name));
                 line(fn + "_SHIFT", std::to_string(f.lsb) + "u");
                 line(fn + "_MASK", reg_hex(mask(f.width) << f.lsb, r.width) + "u");
             }

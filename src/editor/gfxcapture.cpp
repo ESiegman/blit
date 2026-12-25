@@ -20,6 +20,7 @@
 #include <memory>
 #include <utility>
 
+#include "amount.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "fsio.hpp"
 #include "sizemap.hpp"
@@ -495,7 +496,7 @@ bool read_file(std::string_view file, Rdc* r, std::string* why) {
 }
 
 bool unpack_section(const Section& s, std::string* out, std::string* why, std::stop_token stop) {
-    if (s.about.bytes > kGfxMost) return *why = "its calls take " + size_words(s.about.bytes) + " unpacked; blit reads up to " + size_words(kGfxMost), false;
+    if (s.about.bytes > kGfxMost) return *why = "its calls take " + size_text(s.about.bytes) + " unpacked; blit reads up to " + size_text(kGfxMost), false;
     const bool lz4 = s.flags & 2, zstd = s.flags & 4;
     if (!lz4 && !zstd) return *out = s.bytes, true;
     PackedBytes b{s.bytes};
@@ -571,7 +572,7 @@ std::string GfxValue::line(size_t most) const {
         case Kind::kText: return text;
         case Kind::kResource: return u ? std::string(type.empty() || type == "id" ? "Resource" : type) + " " + std::to_string(u) : "none";
         case Kind::kEnum: return text.empty() ? std::to_string(u) : text;
-        case Kind::kBytes: return size_words(bytes.size());
+        case Kind::kBytes: return size_text(bytes.size());
         case Kind::kFloat: {
             const auto [p, e] = std::to_chars(s, s + sizeof s, static_cast<float>(f) == f ? static_cast<double>(static_cast<float>(f)) : f);
             if (static_cast<double>(static_cast<float>(f)) == f) {

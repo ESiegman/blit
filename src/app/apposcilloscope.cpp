@@ -10,6 +10,7 @@
 #include <mutex>
 #include <thread>
 
+#include "amount.hpp"
 #include "devicelist.hpp"
 #include "fsio.hpp"
 #include "instrument.hpp"
@@ -111,7 +112,7 @@ void OscilloscopeFeature::ended(const std::shared_ptr<Job>& j) {
     if (!j->why.empty()) return status_.notify(j->stop ? std::string("The oscilloscope's capture was stopped") : "The oscilloscope was not read: " + j->why, j->stop ? 0 : 1);
     panels_.show_waves(j->path, true, false);
     status_.notify(j->trace.model + ": " + scope_words(j->trace) +
-                   (j->trace.placed ? ". On the shared time cursor, give or take " + time_span_text(j->trace.within_ns)
+                   (j->trace.placed ? ". On the shared time cursor, give or take " + moment_text(j->trace.within_ns)
                                     : ". It had stopped before, so when is not known: \"Align this tab's time with the shared cursor\" says it"));
 }
 

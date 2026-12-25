@@ -10,6 +10,7 @@
 
 #include "json.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -71,10 +72,7 @@ std::string clip(std::string_view s) {
     return std::string(s.substr(0, n)) + "\xE2\x80\xA6";
 }
 
-std::string base_name(std::string_view path) {
-    const size_t slash = path.rfind('/');
-    return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
-}
+std::string base_name(std::string_view path) { return std::string(path_base(path)); }
 
 // A call as strace or fs_usage told it.
 struct Call {

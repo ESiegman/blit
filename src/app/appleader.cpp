@@ -537,6 +537,9 @@ std::vector<Leaf> leader_tree() {
     cmd("c!s", "what was found", "Show what the specification's check found");
     cmd("c!d", "counterexample drawn", "Draw the specification's counterexample");
     cmd("c!t", "write a TLC configuration", "Write a TLC configuration for this module");
+    cmd("c!r", "check a log, trace or waves", "Check a log, trace or waves against the specification");
+    cmd("c!R", "choose a run to check\xE2\x80\xA6", "Choose a log, trace or waves to check against the specification\xE2\x80\xA6");
+    cmd("c!m", "write a steps file", "Write a steps file for this specification");
     cmd("c!x", "stop the check", "Stop the specification's check");
     group("cq", "project shape");
     cmd("cqc", "change together", "Show the files that change together");
@@ -714,6 +717,8 @@ std::vector<Leaf> leader_tree() {
     cmd("N[", "daily note before", "Open the daily note before");
     cmd("N]", "daily note after", "Open the daily note after");
     cmd("Na", "open tasks\xE2\x80\xA6", "Show the open tasks in notes\xE2\x80\xA6");
+    cmd("NV", "notes as a table\xE2\x80\xA6", "Show notes as a table\xE2\x80\xA6");
+    cmd("NU", "outline as a table", "Show this note's outline as a table");
     cmd("NG", "tasks on a time grid", "Show the tasks on a time grid");
     cmd("Ns", "move task or section\xE2\x80\xA6", "Move the task or section to another note\xE2\x80\xA6");
     cmd("Nz", "archive task or section", "Archive the task or section");
@@ -744,6 +749,14 @@ std::vector<Leaf> leader_tree() {
     cmd("NE", "edit the properties\xE2\x80\xA6", "Edit this note's properties\xE2\x80\xA6");
     cmd("NQ", "query of the notes\xE2\x80\xA6", "Insert a query of the notes\xE2\x80\xA6");
     cmd("Ne", "export to PDF", "Export to PDF");
+    cmd("NX", "export as a notebook\xE2\x80\xA6", "Export the note as a Jupyter notebook\xE2\x80\xA6");
+    cmd("NJ", "import a notebook\xE2\x80\xA6", "Import a Jupyter notebook as a note\xE2\x80\xA6");
+    cmd("NW", "export with a profile\xE2\x80\xA6", "Export with a profile\xE2\x80\xA6");
+    group("NS", "runbook's steps");
+    cmd("NSs", "start or continue", "Start or continue the runbook");
+    cmd("NSn", "do the next step", "Do the runbook's next step");
+    cmd("NSk", "skip the step\xE2\x80\xA6", "Skip the runbook's step\xE2\x80\xA6");
+    cmd("NSf", "step failed\xE2\x80\xA6", "Mark the runbook's step as failed\xE2\x80\xA6");
     cmd("Nh", "PDF passage to its note", "Save the PDF passage to its note");
     cmd("NH", "PDF passage to a note\xE2\x80\xA6", "Save the PDF passage to a note\xE2\x80\xA6");
     cmd("N2", "two PDF pages side by side", "Show two PDF pages side by side");
@@ -772,6 +785,12 @@ std::vector<Leaf> leader_tree() {
     cmd("nc", "clear outputs", "Clear the cell's outputs");
     cmd("nC", "clear all outputs", "Clear all the outputs");
     cmd("nw", "outputs in browser", "Open the cell's outputs in the browser");
+    cmd("nH", "pin output", "Pin the cell's output");
+    cmd("nD", "compare with pinned", "Compare the cell's output with the pinned one");
+    cmd("nX", "unpin output", "Unpin the cell's output");
+    cmd("nl", "make a slider", "Make the number a slider");
+    cmd("n>", "slider up", "Move the slider up");
+    cmd("n<", "slider down", "Move the slider down");
     cmd("ni", "interrupt kernel", "Interrupt the kernel");
     cmd("nR", "restart kernel", "Restart the kernel");
     cmd("nv", "value at cursor", "Show the value at the cursor");

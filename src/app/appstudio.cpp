@@ -44,6 +44,7 @@
 #include "lsp.hpp"
 #include "remote.hpp"
 #include "render.hpp"
+#include "strutil.hpp"
 #include "tabbar.hpp"
 #include "tree.hpp"
 #include "uipaint.hpp"
@@ -107,11 +108,6 @@ void mix(float* out, const float* a, const float* b, float k) {
     out[3] = 1;
 }
 void copy4(float* out, const float* in) { std::memcpy(out, in, 4 * sizeof(float)); }
-// WCAG's contrast ratio of two colours, 1 to 21.
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 // The first bytes of a file, lower case.
 std::string head_of(const std::filesystem::path& p, size_t n = 8192) {
@@ -119,7 +115,7 @@ std::string head_of(const std::filesystem::path& p, size_t n = 8192) {
     std::string s(n, '\0');
     f.read(s.data(), static_cast<std::streamsize>(n));
     s.resize(static_cast<size_t>(std::max<std::streamsize>(0, f.gcount())));
-    return lower(s);
+    return str_lower(s);
 }
 
 }  // namespace
@@ -213,14 +209,14 @@ std::vector<FoundTarget> find_targets(const std::string& root) {
         if (ec) break;
         ++seen;
         const fs::path& p = it->path();
-        const std::string name = lower(p.filename().string());
+        const std::string name = str_lower(p.filename().string());
         if (it->is_directory(ec)) {
             if (name.starts_with(".") || name == "build" || name.starts_with("build-") || name == "node_modules" || name.starts_with("cmake-build") || it.depth() > 4)
                 it.disable_recursion_pending();
             continue;
         }
-        const std::string ext = lower(p.extension().string());
-        const std::string dir = lower(p.parent_path().string());
+        const std::string ext = str_lower(p.extension().string());
+        const std::string dir = str_lower(p.parent_path().string());
         if (ext == ".ioc" || ((dir.find("stm32") != std::string::npos || name.find("stm32") != std::string::npos) && (ext == ".c" || ext == ".ld" || ext == ".s"))) {
             stm = true;
             if (stm_chip.empty()) {
@@ -247,7 +243,7 @@ std::vector<FoundTarget> find_targets(const std::string& root) {
     if (std::string run; !stm && !esp && fs_read(root + "/.blit/run.json", &run)) {
         std::smatch m;
         if (std::regex_search(run, m, std::regex(R"re("chip"\s*:\s*"([^"]+)")re"))) {
-            const std::string chip = lower(m[1].str());
+            const std::string chip = str_lower(m[1].str());
             if (chip.starts_with("stm32")) stm = true, stm_chip = chip.substr(0, 9);
             else if (chip.starts_with("esp32")) esp = true, esp_chip = chip;
         }

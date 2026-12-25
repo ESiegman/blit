@@ -6,6 +6,8 @@
 #include <map>
 #include <vector>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -30,12 +32,6 @@ std::string sym_type(u8 t) {
     case 10: return "IFUNC";
     default: return "NOTYPE";
     }
-}
-
-std::string hex(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%" PRIx64, v);
-    return b;
 }
 
 std::string delta(u64 was, u64 now) {
@@ -116,7 +112,7 @@ int elf_diff(const Elf& a, const Elf& b, const std::string& name_a, const std::s
     // The header.
     std::string head;
     if (describe(a) != describe(b)) line(&head, "  ~ format       %s -> %s", describe(a).c_str(), describe(b).c_str());
-    if (a.entry() != b.entry()) line(&head, "  ~ entry        %s -> %s", hex(a.entry()).c_str(), hex(b.entry()).c_str());
+    if (a.entry() != b.entry()) line(&head, "  ~ entry        %s -> %s", hex_u64(a.entry()).c_str(), hex_u64(b.entry()).c_str());
     if (a.build_id() != b.build_id())
         line(&head, "  ~ build id     %s -> %s", a.build_id().empty() ? "(none)" : a.build_id().c_str(), b.build_id().empty() ? "(none)" : b.build_id().c_str());
     if (!head.empty()) *out += "\nheader:\n" + head;

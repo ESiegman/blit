@@ -16,19 +16,13 @@ namespace {
 
 std::string_view base_of(std::string_view path) { return path_base(path); }
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 bool is_dump(std::string_view name) {
-    const std::string l = lower(name);
+    const std::string l = str_lower(name);
     return l.size() > 4 && (l.ends_with(".vcd") || l.ends_with(".fst"));
 }
 
 bool is_source(std::string_view name) {
-    const std::string l = lower(name);
+    const std::string l = str_lower(name);
     return l.ends_with(".v") || l.ends_with(".sv") || l.ends_with(".vh") || l.ends_with(".svh");
 }
 
@@ -219,7 +213,7 @@ std::vector<SimDump> files_written_here(const std::string& dir, i64 since, bool 
 
 std::string sim_find_command(i64 ago) { return files_written_command(ago, {"*.vcd", "*.fst", "*.VCD", "*.FST"}); }
 
-std::string files_written_command(i64 ago, std::initializer_list<std::string_view> names) {
+std::string files_written_command(i64 ago, const std::vector<std::string_view>& names) {
     // (Minutes, as both finds take them, for the run's and a minute more; the seconds are sorted out from the times.)
     const std::string recent = ago >= 0 ? " -mmin -" + std::to_string(ago / 60 + 2) : std::string();
     std::string which;

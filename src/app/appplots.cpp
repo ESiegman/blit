@@ -12,9 +12,9 @@
 // while it lives (a thread of blit_mpl's watching the size file); else its
 // picture is scaled. The processes blit starts on another machine get the
 // same: blit_mpl written to blit's folder there, the variables given to
-// every program blit starts there (Remote::set_given_env), a folder there
-// watched (RemoteWatch) and each figure fetched into the folder here, the
-// size written there too. Where the folder is not there (a process on
+// every program blit starts there (Remote::set_spawn_env), a folder there
+// watched (RemoteWatch) and each figure fetched into the folder here, its
+// axes and data with it, the size and what is asked of it written there. Where the folder is not there (a process on
 // another machine blit did not start, with the helper on its path), a
 // figure goes to the terminal as a kitty picture instead. The tab keeps
 // every figure: [ and ] step through them, x drops one, y copies its file's
@@ -26,6 +26,7 @@
 // (NAME.html) that o opens in the browser.
 #include <SDL3/SDL.h>
 #include <memory>
+#include <poll.h>
 #include <signal.h>
 #include <unistd.h>
 
@@ -88,6 +89,7 @@ _count = itertools.count()
 _kept = {}  # (what is drawn again at a new size: name -> [draw, title, the size it was drawn at])
 _kept_lock = threading.Lock()
 _watching = False
+_drew = {}  # (what each figure's NAME.data says, as its hash: written again only when it says something else)
 _live = {}  # (live figures: name -> [figure, its first limits, how far NAME.in has been read, draw, title])
 _wait_at_end = True  # (plt.show(block=False): not)
 
@@ -122,8 +124,9 @@ def send_png(data, title, name=None, axes=None, series=None, beside=None):
             f.write(title)
         if axes:
             _write(folder, name + ".axes", axes.encode())
-        if series:
+        if series and _drew.get(name) != hash(series):
             _write(folder, name + ".data", series.encode())
+            _drew[name] = hash(series)
         for end, what in (beside or {}).items():
             _write(folder, name + end, what)
         _write(folder, name + ".png", data)
@@ -194,7 +197,10 @@ def _redraw():
                 with _kept_lock:
                     _kept.pop(name, None)
                 continue
-            send_png(data, k[1], name, getattr(k[0], "axes", None), getattr(k[0], "series", None))
+            try:
+                send_png(data, k[1], name, getattr(k[0], "axes", None), getattr(k[0], "series", None))
+            except OSError:  # (the disk full, say: tried again at the next size)
+                pass
             k[2] = size
     _live.clear()  # (blit has ended)
 
@@ -287,7 +293,10 @@ def _serve(folder):
                 _live.pop(name, None)
                 again = False
                 break
-            again = _apply(entry, line) or again
+            try:
+                again = _apply(entry, line) or again
+            except Exception:  # (limits matplotlib does not take: the figure as it was, and still answered)
+                pass
         if again:
             draw, size = entry[3], _size()
             with _kept_lock:
@@ -296,9 +305,9 @@ def _serve(folder):
                     k[2] = size
             try:
                 data = draw(*size) if size else draw(0, 0, 1.0)
+                send_png(data, entry[4], name, getattr(draw, "axes", None), getattr(draw, "series", None))
             except Exception:
                 continue
-            send_png(data, entry[4], name, getattr(draw, "axes", None), getattr(draw, "series", None))
 
 
 def _wait():
@@ -484,13 +493,18 @@ class _Hook(importlib.abc.MetaPathFinder):
         return spec
 
 
-sys.meta_path.insert(0, _Hook())
+# (Another blit's folder may be on the path too, a login's or that of the
+# blit this one was started in: hooked once, by the first.)
+if not any(type(_f).__name__ == "_Hook" and "PIL.ImageShow" in getattr(_f, "names", ()) for _f in sys.meta_path):
+    sys.meta_path.insert(0, _Hook())
 
-# (the next sitecustomize on the path, as Python would have run it)
-for _d in sys.path:
-    if os.path.abspath(_d or ".") == _here:
+# (the next sitecustomize on the path, as Python would have run it: after
+# this one, never one before it, which has run)
+_dirs = [os.path.abspath(_d or ".") for _d in sys.path]
+for _d in _dirs[_dirs.index(_here) + 1 if _here in _dirs else 0:]:
+    if _d == _here:
         continue
-    _f = os.path.join(_d or ".", "sitecustomize.py")
+    _f = os.path.join(_d, "sitecustomize.py")
     if os.path.isfile(_f):
         _spec = importlib.util.spec_from_file_location("_blit_next_sitecustomize", _f)
         _spec.loader.exec_module(importlib.util.module_from_spec(_spec))
@@ -720,18 +734,47 @@ struct FarSetup {
     std::string token;  // (this blit's, in its folders' names there)
     std::mutex mu;
     std::condition_variable cv;
-    std::map<std::string, std::pair<u32, std::string>> done;  // (mu) by host: the connection it was made on, and the folder
+    struct Made {
+        u32 connection = 0;
+        std::string dir, path;  // the figures' folder, and the login's PYTHONPATH
+    };
+    std::map<std::string, Made> done;                          // (mu) by host
     std::set<std::string> busy;                                // (mu) hosts being set up
     std::string size;                                          // (mu) what the size file says here
 
+    // PYTHONPATH as a login there has it: blit's folder goes before it, not in its place.
+    static std::string login_path(Remote& r) {
+        RemoteProc p;
+        p.errors = false, p.bare = true;
+        std::string err, out;
+        const bool windows = r.windows();
+        if (!r.spawn(windows ? std::vector<std::string>{"cmd", "/c", "echo", "%PYTHONPATH%"} : std::vector<std::string>{"/bin/sh", "-c", "printf '%s' \"$PYTHONPATH\""}, "/", {}, &p, &err)) return {};
+        ::close(p.in);
+        const u64 until = now_ns() + 10'000'000'000;
+        for (char b[4096]; now_ns() < until;) {
+            pollfd f{p.out, POLLIN, 0};
+            if (::poll(&f, 1, 200) <= 0) continue;
+            const ssize_t n = ::read(p.out, b, sizeof b);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            out.append(b, static_cast<size_t>(n));
+        }
+        ::close(p.out);
+        if (r.wait(p.id, 1000) == -2) r.kill(p.id, SIGKILL);
+        while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
+        return windows && out == "%PYTHONPATH%" ? std::string() : out;
+    }
+
     std::vector<std::string> env(Remote& r) {
+        thread_local bool asking = false;  // (login_path's own program is given nothing)
+        if (asking) return {};
         const std::string cache = r.cache(), host = r.host();
         const u32 conn = r.connection();
         if (cache.empty() || !conn) return {};
         const std::string py = cache + "/python", dir = cache + "/plots/" + token;
         std::unique_lock lock(mu);
         cv.wait(lock, [&] { return !busy.contains(host); });
-        if (const auto it = done.find(host); it == done.end() || it->second.first != conn) {
+        if (const auto it = done.find(host); it == done.end() || it->second.connection != conn) {
             busy.insert(host);
             const std::string said = size;
             lock.unlock();
@@ -744,14 +787,19 @@ struct FarSetup {
             }
             ok = ok && r.make_dir(dir, true, &err);
             if (ok && !said.empty()) r.write(dir + "/size", said, &err);
+            asking = true;
+            const std::string path = ok ? login_path(r) : std::string();
+            asking = false;
             lock.lock();
             busy.erase(host);
-            if (ok) done[host] = {conn, dir};
+            if (ok) done[host] = {conn, dir, path};
             cv.notify_all();
             if (!ok) return {};  // (none: a backend it cannot find would fail matplotlib)
             post_wake(Wake::kPlots);
         }
-        return {"PYTHONPATH=" + py, "MPLBACKEND=module://blit_mpl", "BLIT_PLOTS=" + dir};
+        std::vector<std::string> vars = {"PYTHONPATH+=" + py, "MPLBACKEND=module://blit_mpl", "BLIT_PLOTS=" + dir};
+        if (const std::string& path = done[host].path; !path.empty()) vars.push_back("PYTHONPATH=" + path);
+        return vars;
     }
 };
 
@@ -768,7 +816,8 @@ struct PlotsFeature::Plots {
         i64 stamp = 0;              // (its file's time: drawn again at a new size when it changes)
         std::string name;           // its picture's name without .png
         int version = 0;            // how many times it has been drawn again
-        long pid = 0;               // the process that showed it
+        long pid = 0;               // the process that showed it (0: one on another machine, `there`)
+        long there = 0;
         std::vector<Axes> axes;     // (none: not a live figure, a picture)
         bool live = false;          // its process asked about it still (not let go)
         bool page = false;          // it has a live page (NAME.html: blit_web's), here or where it was made
@@ -822,7 +871,11 @@ struct PlotsFeature::Plots {
         std::string path, err;  // the file here (""), or why there is none
     };
     std::vector<Page> pages;                      // (mu) pages fetched, for the main thread to open
-    std::map<std::string, i64> fetched;           // (the thread's) each figure there as fetched: its time and size
+    std::map<std::string, i64> fetched;           // (the thread's) each file there as fetched: its time and size
+    std::set<std::string> fetch_due;              // (mu) hosts whose folder is to be looked at
+    std::set<std::string> asks_due;               // (mu) figures (their names) with asks to be written there
+    std::vector<std::string> gone;                // (mu) figures whose process there has ended
+    std::map<std::string, u64> seen_alive;        // (the thread's) when each figure's process there was last looked for
     std::jthread worker;                          // (last: stopped first)
 
     void ask(std::function<void(std::stop_token)> job) {
@@ -858,12 +911,88 @@ struct PlotsFeature::Plots {
         std::string err;
         if (r && r->state() == Remote::kReady) r->write(there + "/size", said, &err);
     }
-    // (the thread's) The figures there not fetched yet, or drawn again since, into the folder here.
+    // The figures of a host fetched (once for several changes there, while the thread is busy).
+    void fetch_soon(const std::string& host, const std::string& there) {
+        {
+            std::lock_guard lock(mu);
+            if (!fetch_due.insert(host).second) return;
+        }
+        ask([this, host, there](std::stop_token st) { fetch(host, there, st); });
+    }
+    // What was asked of a figure (its NAME.in here) written there, and
+    // whether its process is still there to read it: once for all that is
+    // asked while the thread is busy.
+    void asks_soon(const std::string& name) {
+        There there;
+        {
+            std::lock_guard lock(mu);
+            const auto it = from.find(name + ".png");
+            if (it == from.end() || !asks_due.insert(name).second) return;
+            there = it->second;
+        }
+        ask([this, name, there](std::stop_token) { send_asks(name, there.host, there.path); });
+    }
+    void send_asks(const std::string& name, const std::string& host, const std::string& picture) {
+        {
+            std::lock_guard lock(mu);
+            asks_due.erase(name);
+        }
+        const std::shared_ptr<Remote> r = Remote::get(host);
+        if (!r || r->state() != Remote::kReady) return;
+        std::string asked, err;
+        if (fs_read(dir + "/" + name + ".in", &asked) && !asked.empty()) r->write(picture.substr(0, picture.size() - 4) + ".in", asked, &err);
+        look_alive(name, *r);
+    }
+    // (the thread's) Whether the process that drew a figure there goes on,
+    // looked at every 2 seconds at most.
+    void look_alive(const std::string& name, Remote& r) {
+        u64& last = seen_alive[name];
+        if ((last && now_ns() - last < 2'000'000'000) || r.windows()) return;
+        last = now_ns();
+        RemoteProc p;
+        p.errors = false, p.bare = true;
+        std::string err;
+        if (!r.spawn({"/bin/sh", "-c", "kill -0 \"$1\"", "sh", std::to_string(pid_of(name))}, "/", {}, &p, &err)) return;
+        ::close(p.in);
+        ::close(p.out);
+        const int code = r.wait(p.id, 10'000);
+        if (code == -2) r.kill(p.id, SIGKILL);
+        if (code <= 0) return;
+        {
+            std::lock_guard lock(mu);
+            gone.push_back(name);
+        }
+        post_wake(Wake::kPlots);
+    }
+    // A figure's name is TIME-PID-N (blit_mpl's, blit_figures'): its process.
+    static long pid_of(const std::string& name) {
+        const size_t a = name.find('-');
+        return a != std::string::npos && name.find('-', a + 1) != std::string::npos ? std::atol(name.c_str() + a + 1) : 0;
+    }
+    // (the thread's) The figures there not fetched yet, or drawn again since,
+    // into the folder here, each with its axes and what they draw (NAME.axes,
+    // NAME.data), which are put here first.
     void fetch(const std::string& host, const std::string& there, std::stop_token st) {
+        {
+            std::lock_guard lock(mu);
+            fetch_due.erase(host);
+        }
         const std::shared_ptr<Remote> r = Remote::get(host);
         std::vector<RemoteEntry> list;
         if (!r || r->state() != Remote::kReady || !r->list(there, &list)) return;
         std::ranges::sort(list, {}, &RemoteEntry::name);  // (by when they were made: their names start with it)
+        std::set<std::string> names;
+        for (const RemoteEntry& e : list) names.insert(e.name);
+        // (one file beside a figure, if it is there and has changed since)
+        auto bring = [&](const std::string& name, u64 most) {
+            RemoteStat s;
+            std::string data, err;
+            if (!names.contains(name) || !r->stat(there + "/" + name, &s) || s.kind != 1) return;
+            const i64 stamp = s.modified_ns ^ static_cast<i64>(s.size) << 1;
+            i64& had = fetched[host + ":" + there + "/" + name];
+            if (had == stamp || r->read(there + "/" + name, most, &data) != 0 || !fs_write(dir + "/" + name + ".part", data, &err)) return;
+            if (std::rename((dir + "/" + name + ".part").c_str(), (dir + "/" + name).c_str()) == 0) had = stamp;
+        };
         for (const RemoteEntry& e : list) {
             if (st.stop_requested()) return;
             if (e.dir || !e.name.ends_with(".png")) continue;
@@ -873,6 +1002,8 @@ struct PlotsFeature::Plots {
             const i64 stamp = s.modified_ns ^ static_cast<i64>(s.size) << 1;
             const std::string key = host + ":" + path;
             if (const auto it = fetched.find(key); it != fetched.end() && it->second == stamp) continue;
+            bring(stem + ".data", 256u << 20);
+            bring(stem + ".axes", 1u << 20);
             std::string png, title, err;
             if (r->read(path, 64u << 20, &png) != 0) continue;
             r->read(there + "/" + stem + ".title", 4096, &title);
@@ -973,6 +1104,14 @@ static void plots_ask(const std::string& dir, const std::string& name, const std
     }
 }
 
+// (Of a figure's process here or there: one there reads them once they are written there.)
+void PlotsFeature::ask_figure(size_t fig, const std::string& line) {
+    const Plots::Fig& f = plots_->figs[fig];
+    plots_ask(plots_->dir, f.name, line);
+    if (f.there) plots_->asks_soon(f.name);
+    else matlab_.matlab_figure_asked(f.pid);
+}
+
 // (Wake::kPlots) new pictures in the folder: each into the Plots tab, the
 // newest shown.
 void PlotsFeature::take() {
@@ -984,21 +1123,33 @@ void PlotsFeature::take() {
         std::lock_guard lock(p.setup->mu);
         for (const auto& [host, made] : p.setup->done)
             if (Plots::Far& f = p.far[host]; !f.watch) {
-                f.dir = made.second;
+                f.dir = made.dir;
                 f.watch = std::make_unique<RemoteWatch>();
                 f.watch->set_poll_ms(500);
                 f.watch->set_notify([] { post_wake(Wake::kPlots); });
                 f.watch->watch(remote_prefix(host) + f.dir);
                 f.size_said = p.setup->size;  // (written there as it was made)
-                p.ask([&p, h = host, dir = f.dir](std::stop_token st) { p.fetch(h, dir, st); });
+                p.fetch_soon(host, f.dir);
             }
     }
     for (auto& [host, f] : p.far) {
         if (!f.watch) continue;
         const DirWatch::Changed c = f.watch->take();
         if (c.dirs.empty() && c.trees.empty()) continue;
-        p.ask([&p, h = host, dir = f.dir](std::stop_token st) { p.fetch(h, dir, st); });
+        p.fetch_soon(host, f.dir);
     }
+    // Those whose process there has ended: pictures from now, their data still.
+    std::vector<std::string> gone;
+    {
+        std::lock_guard lock(p.mu);
+        gone.swap(p.gone);
+    }
+    for (Plots::Fig& f : p.figs)
+        if (f.live && std::ranges::contains(gone, f.name)) {
+            f.live = false;
+            f.axes = read_axes(p.dir + "/" + f.name + ".axes");  // (as drawn: not the limits asked for since)
+            if (&f == &p.figs[p.at]) p.where.clear(), show(false);
+        }
     std::vector<Plots::Page> pages;
     {
         std::lock_guard lock(p.mu);
@@ -1045,12 +1196,12 @@ void PlotsFeature::take() {
             far = it != p.from.end();
             f.page = far && it->second.page;
         }
+        (far ? f.there : f.pid) = Plots::pid_of(f.name);
+        if (f.pid || f.there) f.axes = read_axes(p.dir + "/" + f.name + ".axes");
+        f.live = !f.axes.empty() && (far || alive(f.pid));  // (one there: until it is looked for and not found)
+        if (far && f.live) p.asks_soon(f.name);
         f.page = f.page || fs_kind(p.dir + "/" + f.name + ".html") == 1;
         if (fs_kind(p.dir + "/" + f.name + ".note") == 1 && fs_read(p.dir + "/" + f.name + ".note", &f.note) && !f.note.empty()) status_.notify(f.note, 1);
-        const size_t a = f.name.find('-'), b = a == std::string::npos ? a : f.name.find('-', a + 1);
-        if (b != std::string::npos && !far) f.pid = std::atol(f.name.c_str() + a + 1);
-        if (f.pid) f.axes = read_axes(p.dir + "/" + f.name + ".axes");
-        f.live = !f.axes.empty() && alive(f.pid);
         p.figs.push_back(std::move(f));
     }
     p.at = p.figs.size() - 1;
@@ -1118,8 +1269,7 @@ bool PlotsFeature::key(const SDL_KeyboardEvent& k) {
         case SDLK_H: {
             Plots::Fig& f = p.figs[p.at];
             if (!f.live) return false;
-            plots_ask(p.dir, f.name, k.key == SDLK_Q ? "close" : "home");
-            matlab_.matlab_figure_asked(f.pid);
+            ask_figure(p.at, k.key == SDLK_Q ? "close" : "home");
             if (k.key == SDLK_Q) {
                 f.live = false;
                 p.where.clear();
@@ -1132,7 +1282,7 @@ bool PlotsFeature::key(const SDL_KeyboardEvent& k) {
             panels_.key_taken();
             return true;
         case SDLK_X: {
-            if (p.figs[p.at].live) plots_ask(p.dir, p.figs[p.at].name, "close"), matlab_.matlab_figure_asked(p.figs[p.at].pid);
+            if (p.figs[p.at].live) ask_figure(p.at, "close");
             std::remove(p.figs[p.at].path.c_str());
             for (const char* end : {".html", ".note"}) std::remove((p.dir + "/" + p.figs[p.at].name + end).c_str());
             {  // (one fetched from another machine: its file there put aside, so that its process draws it no more)
@@ -1314,10 +1464,10 @@ bool PlotsFeature::mouse_down(const Doc* doc, const SDL_MouseButtonEvent& b, flo
     if (f.axes.empty() || !ImageTabs::picture_at(*doc->image, px, py, &ix, &iy)) return false;
     const int i = axes_at(f.axes, ix, iy);
     if (i < 0) return false;
-    if (f.live && !alive(f.pid)) f.live = false;  // (its process has ended: a picture from now, its data still)
+    if (f.live && f.there) p.asks_soon(f.name);  // (looked for there: take says if it has ended)
+    if (f.live && f.pid && !alive(f.pid)) f.live = false;  // (its process has ended: a picture from now, its data still)
     if (b.clicks == 2 && f.live) {
-        plots_ask(p.dir, f.name, "home");
-        matlab_.matlab_figure_asked(f.pid);
+        ask_figure(p.at, "home");
         p.drag.on = false;
         return true;
     }
@@ -1357,9 +1507,9 @@ bool PlotsFeature::mouse_motion(float px, float py, bool held) {
         const double dx = (ix - p.drag.ix) / std::max(1e-9, a.box[2] - a.box[0]) * wx, dy = (iy - p.drag.iy) / std::max(1e-9, a.box[3] - a.box[1]) * wy;
         double lim[4] = {unscaled(scaled(l[0], a.log_x) - dx, a.log_x), unscaled(scaled(l[1], a.log_x) - dx, a.log_x), unscaled(scaled(l[2], a.log_y) + dy, a.log_y),
                          unscaled(scaled(l[3], a.log_y) + dy, a.log_y)};
+        if (!plot_limits_drawn(a, lim)) return true;
         std::copy(std::begin(lim), std::end(lim), a.lim);
-        plots_ask(p.dir, f.name, lim_line(a.index, lim));
-        matlab_.matlab_figure_asked(f.pid);
+        ask_figure(p.at, lim_line(a.index, lim));
         return true;
     }
     if (!f.live) return false;
@@ -1467,9 +1617,9 @@ bool PlotsFeature::wheel(const Doc* doc, float y, float mx, float my) {
     const double sx = scaled(cx, a.log_x), sy = scaled(cy, a.log_y);
     double lim[4] = {unscaled(sx - (sx - scaled(a.lim[0], a.log_x)) * by, a.log_x), unscaled(sx + (scaled(a.lim[1], a.log_x) - sx) * by, a.log_x),
                      unscaled(sy - (sy - scaled(a.lim[2], a.log_y)) * by, a.log_y), unscaled(sy + (scaled(a.lim[3], a.log_y) - sy) * by, a.log_y)};
+    if (!plot_limits_drawn(a, lim)) return true;  // (as far as it goes)
     std::copy(std::begin(lim), std::end(lim), a.lim);  // (the next turn of the wheel from here, before the drawing comes)
-    plots_ask(p.dir, f.name, lim_line(a.index, lim));
-    matlab_.matlab_figure_asked(f.pid);
+    ask_figure(p.at, lim_line(a.index, lim));
     return true;
 }
 

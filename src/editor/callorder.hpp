@@ -53,6 +53,9 @@ struct CoReach {
 };
 std::vector<CoReach> co_outside(const std::vector<CoFunc>& fns, std::string_view grep, size_t most = 3);
 
+// A C++ operator's name ("operator[]", "operator bool"): what uses it does not name it.
+bool co_operator(std::string_view name);
+
 // A short hash of text, for a reviewed mark's key.
 std::string co_hash(std::string_view s);
 

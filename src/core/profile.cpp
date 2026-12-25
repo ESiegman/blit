@@ -28,10 +28,12 @@
 #include <set>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "json.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "utf8.hpp"
 #include "windowshost.hpp"
 #include "process.hpp"
 
@@ -742,11 +744,13 @@ std::string perf_waits_as_samples(std::string_view text, std::stop_token stop) {
             if (rest.find("OUT") != std::string_view::npos) {
                 if (rest.find("preempt") != std::string_view::npos) {
                     preempted[tid] = t;
-                    if (w.on && t - w.at < 1e-4) w.on = false;  // (the sample just taken was of a preemption)
+                    w.on = false;  // (the sample just taken, if there was one, was of this preemption)
                 } else if (w.on) {
                     w.at = t;  // (the switch itself: when it stopped)
                 }
-            } else if (rest.find("IN") != std::string_view::npos && w.on) {
+            } else if (rest.find("IN") != std::string_view::npos) {
+                preempted.erase(tid);  // (it runs again: where it stops next is a stop of its own, however soon)
+                if (!w.on) continue;
                 const u64 ns = static_cast<u64>(std::llround(std::max(0.0, (t - w.at) * 1e9)));
                 if (ns > 0) out += w.head + " " + std::to_string(ns) + "\n" + w.frames + "\n";
                 w.on = false;
@@ -797,10 +801,7 @@ std::string decode(std::string_view s) {
             u32 c = 0;
             if (e.size() > 1 && (e[1] == 'x' || e[1] == 'X')) std::from_chars(e.data() + 2, e.data() + e.size(), c, 16);
             else std::from_chars(e.data() + 1, e.data() + e.size(), c);
-            if (c < 0x80) out += static_cast<char>(c);
-            else if (c < 0x800) out += static_cast<char>(0xC0 | (c >> 6)), out += static_cast<char>(0x80 | (c & 0x3F));
-            else if (c < 0x10000) out += static_cast<char>(0xE0 | (c >> 12)), out += static_cast<char>(0x80 | ((c >> 6) & 0x3F)), out += static_cast<char>(0x80 | (c & 0x3F));
-            else out += static_cast<char>(0xF0 | (c >> 18)), out += static_cast<char>(0x80 | ((c >> 12) & 0x3F)), out += static_cast<char>(0x80 | ((c >> 6) & 0x3F)), out += static_cast<char>(0x80 | (c & 0x3F));
+            append_utf8(&out, c);
         } else {
             out.append(s.substr(i, semi - i + 1));
         }
@@ -1219,12 +1220,12 @@ bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>
     }
     all->unit = held->unit = "bytes";
     // (The sampling's interval in words: "64 KB", or "byte" for every one.)
-    const std::string every = rate >= 1024 ? std::to_string(rate / 1024) + " KB" : rate > 1 ? std::to_string(rate) + " bytes" : std::string("byte");
-    all->note = std::format("{} allocations, {:.1f} MB; sampled every {}", count, static_cast<double>(bytes) / 1048576.0, every);
+    const std::string every = rate > 1 ? size_text(rate) : std::string("byte");
+    all->note = std::format("{} allocations, {}; sampled every {}", count, size_text(bytes), every);
     if (folded) all->note += "; malloc and operator new folded into their callers";
     // (What is held, where it is little: leaks smaller than the interval
     // may not have been sampled at all, said with how to sample them all.)
-    held->note = std::format("{:.1f} MB still held at the end (sampled)", static_cast<double>(held->weight) / 1048576.0);
+    held->note = size_text(held->weight) + " still held at the end (sampled)";
     if (rate > 1 && held->weight < 4 * rate)
         held->note += std::format(": leaks smaller than {} may be missed (one allocation is sampled for each {} allocated); BLIT_ALLOC_RATE=1 in the run's environment samples every one", every, every);
     return true;
@@ -2918,7 +2919,7 @@ std::string annotate_insns(std::string_view disasm, const std::map<u64, u64>& co
         return it == costs.end() ? 0 : it->second;
     };
     auto amount = [&](u64 w) {
-        if (unit == "ns") return w >= 1'000'000 ? std::format("{:.1f} ms", static_cast<double>(w) * 1e-6) : std::format("{:.1f} us", static_cast<double>(w) * 1e-3);
+        if (unit == "ns") return time_text(static_cast<double>(w));
         return std::to_string(w) + (unit.empty() ? std::string() : " " + std::string(unit));
     };
     std::string out;

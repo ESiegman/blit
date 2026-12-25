@@ -150,7 +150,11 @@ std::string wave_view_json(const Wave& w, const WaveSaved& s);
 bool wave_view_parse(const Wave& w, std::string_view text, WaveSaved* out, u32* dropped);
 // Where a dump's view is kept: project_state(root, "waves") (root: the
 // project's folder, else the dump's) + "/" + the dump's name without its
-// extension + ".json".
+// extension + "-" + a hash of its path (in the root, where it is there: the
+// same wherever the project is) + ".json". A run's dump.vcd and dump.fst,
+// beside each other, share one. As blits before kept it, without the hash,
+// one for every dump of the name: read where the other is not there yet.
 std::string wave_view_path(const std::string& root, const std::string& dump);
+std::string wave_view_path_before(const std::string& root, const std::string& dump);
 
 }  // namespace blit

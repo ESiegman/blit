@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "applsp.hpp"
@@ -39,13 +40,6 @@ TextScan scan_buffer(const Buffer& buf, u64 from, u64 most, bool stop) {
     return scan.finish();
 }
 
-std::string mb_text(u64 bytes) {
-    char t[32];
-    const double mb = static_cast<double>(bytes) / 1048576.0;
-    std::snprintf(t, sizeof t, mb < 10 ? "%.1f MB" : "%.0f MB", mb);
-    return t;
-}
-
 }  // namespace
 
 // A file just opened (or read again, or come from another machine): what
@@ -62,14 +56,14 @@ void App::text_note(Doc& d) {
     std::string say;
     const std::string name = d.ed.path.empty() ? std::string("This file") : d.ed.path.substr(d.ed.path.rfind('/') + 1);
     if (d.large && !d.large_allowed) {
-        say = name + " is large (" + (by_size ? mb_text(size) : "line " + std::to_string(s.longest_line + 1) + " is " + std::to_string(s.longest) + " bytes long") +
+        say = name + " is large (" + (by_size ? size_text(size) : "line " + std::to_string(s.longest_line + 1) + " is " + std::to_string(s.longest) + " bytes long") +
               "): no language server and no soft wrap. \"Use the language server and soft wrap in this large file\" turns them on.";
     }
     // (Bytes, not text: an object file's NULs. The file opened as blit
     // starts is not checked by binary_note, so its head is looked at here.)
     char head[8192];
     const bool binary = d.binary || std::memchr(head, '\0', static_cast<size_t>(d.ed.buf.read(0, head, sizeof head))) != nullptr;
-    const std::string part = size > s.bytes ? " in its first " + mb_text(s.bytes) : std::string();
+    const std::string part = size > s.bytes ? " in its first " + size_text(s.bytes) : std::string();
     if (s.invisible && !binary) {
         if (!say.empty()) say += ' ';
         say += std::to_string(s.invisible) + (s.invisible == 1 ? " invisible character" : " invisible characters") + part + ", the first a " +
@@ -119,14 +113,8 @@ void App::invisible_next() {
 BLIT_COMMANDS(BigFile, 692) {
     cmds.own("Use the language server and soft wrap in this large file", {}, [this] { large_allow(); });
     cmds.own("Go to the next invisible character", {}, [this] { invisible_next(); });
-    cmds.own("Make the line ends LF", {}, [this] {
-        if (pane_->doc->read_only) return notify("This file is read-only");
-        set_line_ends(*pane_->doc, false);
-    });
-    cmds.own("Make the line ends CRLF", {}, [this] {
-        if (pane_->doc->read_only) return notify("This file is read-only");
-        set_line_ends(*pane_->doc, true);
-    });
+    cmds.own("Make the line ends LF", {}, [this] { set_line_ends(*pane_->doc, false); });
+    cmds.own("Make the line ends CRLF", {}, [this] { set_line_ends(*pane_->doc, true); });
 }
 
 }  // namespace blit

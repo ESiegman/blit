@@ -128,30 +128,6 @@ std::string expand_tabs(std::string_view s, const u8* inks = nullptr, std::vecto
     return out;
 }
 
-void encode_utf8(u32 cp, std::string& out) {
-    if (cp < 0x80) {
-        out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        out += static_cast<char>(0xC0 | (cp >> 6));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        out += static_cast<char>(0xE0 | (cp >> 12));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-        out += static_cast<char>(0xF0 | (cp >> 18));
-        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 // ---------------------------------------------------------------- inline
 
 using Span = MdSpan;
@@ -217,7 +193,7 @@ std::string entity(std::string_view s, size_t* len) {
             if (end && *end == 0 && cp > 0 && cp < 0x110000) {
                 *len = semi + 1;
                 std::string out;
-                encode_utf8(static_cast<u32>(cp), out);
+                append_utf8(&out, static_cast<u32>(cp));
                 return out;
             }
         }
@@ -263,7 +239,7 @@ bool scripted(std::string_view s, bool up, u8 glyphs, std::string* out) {
         const u32 to = script_of(d.cp, up);
         const bool digit = d.cp >= '0' && d.cp <= '9';
         if (!to || !(glyphs & (digit ? (up ? kMdSuperDigits : kMdSubDigits) : (up ? kMdSuperLetters : kMdSubLetters)))) return false;
-        encode_utf8(to, r);
+        append_utf8(&r, to);
     }
     if (r.empty()) return false;
     *out += r;
@@ -407,7 +383,7 @@ void tex_into(std::string_view tex, u8 glyphs, int depth, std::string& out) {
                     if (!cp && ch >= 'A' && ch <= 'Z') cp = 0x1D538 + static_cast<u32>(ch - 'A');
                     else if (!cp && ch >= 'a' && ch <= 'z') cp = 0x1D552 + static_cast<u32>(ch - 'a');
                     else if (!cp && ch >= '0' && ch <= '9') cp = 0x1D7D8 + static_cast<u32>(ch - '0');
-                    if (cp) encode_utf8(cp, out);
+                    if (cp) append_utf8(&out, cp);
                     else if (ch != ' ') out += ch;
                 }
             } else if (std::ranges::find(kWordFonts, word) != std::end(kWordFonts)) {
@@ -849,7 +825,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                 size_t from = i + 1;
                 while (from < end && (s[from] == ' ' || s[from] == '\t')) ++from;
                 const size_t to = std::max(from, marks.trimmed_end(end));
-                const std::string tag = lower(s.substr(from, std::min<size_t>(to - from, 5)));
+                const std::string tag = str_lower(s.substr(from, std::min<size_t>(to - from, 5)));
                 if (to - from <= 4 && (tag == "br" || tag == "br/" || tag == "br /")) {
                     flush();
                     Span br = as;
@@ -892,7 +868,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                 static_assert(std::size(kTags) == kCommentTag);
                 size_t name_end = from;
                 while (name_end < end && name_end - from < 8 && std::isalnum(static_cast<unsigned char>(s[name_end]))) ++name_end;
-                const std::string name = lower(s.substr(from, name_end - from));
+                const std::string name = str_lower(s.substr(from, name_end - from));
                 const size_t kind = static_cast<size_t>(std::ranges::find(kTags, name) - std::begin(kTags));
                 if (kind < std::size(kTags) && (name_end == end || s[name_end] == ' ' || s[name_end] == '\t' || s[name_end] == '\n')) {
                     const std::string close = "</" + name + ">";
@@ -1011,10 +987,10 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                         }
                     }
                     // (text longer than any label is not looked up: brackets nested thousands deep each copied what they hold)
-                    if (const auto it = label.size() <= refs.longest ? refs.to.find(lower(label)) : refs.to.end(); it != refs.to.end()) {
+                    if (const auto it = label.size() <= refs.longest ? refs.to.find(str_lower(label)) : refs.to.end(); it != refs.to.end()) {
                         url = it->second;
                         next = end;
-                    } else if (const int n = !image && text.starts_with('^') && text.size() - 1 <= refs.longest_note ? refs.number(lower(text.substr(1))) : 0) {
+                    } else if (const int n = !image && text.starts_with('^') && text.size() - 1 <= refs.longest_note ? refs.number(str_lower(text.substr(1))) : 0) {
                         // A footnote's mark: its number, raised, a link to what it says. (One with nothing defined stays as it is.)
                         flush();
                         Span note = as;
@@ -1121,7 +1097,7 @@ int alert_kind(std::string_view s) {
     if (s.size() < 6 || s.size() > 12 || !s.starts_with("[!") || s.back() != ']') return 0;
     if (s == "[!embed]") return kMdEmbedded;
     static const char* const kKinds[] = {"note", "tip", "important", "warning", "caution"};
-    const std::string name = lower(s.substr(2, s.size() - 3));
+    const std::string name = str_lower(s.substr(2, s.size() - 3));
     for (int k = 0; k < 5; ++k)
         if (name == kKinds[k]) return k + 1;
     return 0;
@@ -1135,7 +1111,7 @@ bool note_start(std::string_view s, std::string* label = nullptr, size_t* text =
     if (close == std::string_view::npos || close < 3 || close + 1 >= s.size() || s[close + 1] != ':') return false;
     const std::string_view name = s.substr(2, close - 2);
     if (name.find_first_of(" \t[") != std::string_view::npos) return false;
-    if (label) *label = lower(name);
+    if (label) *label = str_lower(name);
     if (text) *text = close + 2;
     return true;
 }
@@ -1274,7 +1250,7 @@ bool html_start(std::string_view s) {
                                                    "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr",
                                                    "html", "li", "main", "nav", "ol", "p", "pre", "script", "section", "style", "summary", "table", "tbody",
                                                    "td", "tfoot", "th", "thead", "tr", "ul"};
-    if (std::ranges::find(kBlocks, lower(s.substr(from, end - from))) != std::end(kBlocks)) return true;
+    if (std::ranges::find(kBlocks, str_lower(s.substr(from, end - from))) != std::end(kBlocks)) return true;
     const std::string_view t = trim(s);
     return t.back() == '>' && t.find('>') == t.size() - 1;
 }
@@ -1514,7 +1490,7 @@ void parse_into(const std::vector<Line>& lines, Refs& refs, std::vector<Block>& 
             b.line = no;
             // A comment, and <script>, <style> and <pre>, run to their end,
             // blank lines and all; anything else to a blank line.
-            const std::string head = lower(s.substr(0, 8));
+            const std::string head = str_lower(s.substr(0, 8));
             std::string end;
             if (head.starts_with("<!--")) end = "-->";
             else if (head.starts_with("<script")) end = "</script>";
@@ -1523,7 +1499,7 @@ void parse_into(const std::vector<Line>& lines, Refs& refs, std::vector<Block>& 
             while (i < n && (!end.empty() || !blank(lines[i].text))) {
                 b.text.emplace_back(trim(lines[i].text));
                 b.nos.push_back(lines[i].no);
-                const bool closed = !end.empty() && lower(lines[i].text).find(end) != std::string::npos;
+                const bool closed = !end.empty() && str_lower(lines[i].text).find(end) != std::string::npos;
                 ++i;
                 if (closed) break;
             }
@@ -1575,7 +1551,7 @@ void parse_into(const std::vector<Line>& lines, Refs& refs, std::vector<Block>& 
                 if (const size_t sp = dest.find_first_of(" \t"); sp != std::string_view::npos) dest = dest.substr(0, sp);
                 if (dest.starts_with('<') && dest.ends_with('>')) dest = dest.substr(1, dest.size() - 2);
                 if (!dest.empty()) {
-                    refs.set(lower(s.substr(1, close - 1)), std::string(dest));
+                    refs.set(str_lower(s.substr(1, close - 1)), std::string(dest));
                     ++i;
                     continue;
                 }
@@ -2109,7 +2085,7 @@ struct Layout {
         const u32 room_cols = room();
         // A diagram, drawn (a picture, in the middle; one to each of a
         // source's own); or the code, if it cannot be (or is not drawn yet).
-        const std::string kind = lower(b.info.substr(0, b.info.find(' ')));
+        const std::string kind = str_lower(b.info.substr(0, b.info.find(' ')));
         if (const DiagramLanguage* language = diagram_fence(kind)) {
             std::string src;
             for (const std::string& l : b.text) src += l + "\n";
@@ -2158,7 +2134,7 @@ struct Layout {
         // ink for each byte of its lines (each ended by a newline).
         std::vector<u8> inks;
         std::vector<size_t> starts;
-        const std::string lang_lower = lower(lang);
+        const std::string lang_lower = str_lower(lang);
         const bool diff = (lang_lower == "diff" || lang_lower == "patch") && !b.text.empty();
         if (colour && *colour && !lang.empty() && !b.text.empty() && !diff) {  // (a diff's own inks come below)
             std::string src;
@@ -2388,8 +2364,8 @@ struct Layout {
         // Comments, scripts and styles go, the lines they were on staying
         // (as blank ones), so that each line keeps its place in the file.
         auto cut = [&](std::string_view open, std::string_view close) {
-            for (size_t c; (c = lower(all).find(open)) != std::string::npos;) {
-                size_t e = lower(all).find(close, c + open.size());
+            for (size_t c; (c = str_lower(all).find(open)) != std::string::npos;) {
+                size_t e = str_lower(all).find(close, c + open.size());
                 e = e == std::string::npos ? all.size() : e + close.size();
                 const auto lines = std::count(all.begin() + static_cast<std::ptrdiff_t>(c), all.begin() + static_cast<std::ptrdiff_t>(e), '\n');
                 all.replace(c, e - c, static_cast<size_t>(lines), '\n');
@@ -2421,7 +2397,7 @@ struct Layout {
             std::string_view l = std::string_view(all).substr(at, nl == std::string::npos ? std::string::npos : nl - at);
             at = nl == std::string::npos ? all.size() : nl + 1;
             const u32 line = k < b.nos.size() ? b.nos[k] : b.line;
-            if (const size_t end = lower(l).find("</summary>"); end != std::string::npos && !blank(l.substr(end + 10))) {
+            if (const size_t end = str_lower(l).find("</summary>"); end != std::string::npos && !blank(l.substr(end + 10))) {
                 parts.emplace_back(l.substr(0, end + 10), line);
                 l.remove_prefix(end + 10);
             }
@@ -2443,14 +2419,14 @@ struct Layout {
                 const bool closing = tag.starts_with('/');
                 size_t e = closing ? 1 : 0;
                 while (e < tag.size() && e < 12 && std::isalnum(static_cast<unsigned char>(tag[e]))) ++e;
-                const std::string name = lower(tag.substr(closing ? 1 : 0, e - (closing ? 1 : 0)));
+                const std::string name = str_lower(tag.substr(closing ? 1 : 0, e - (closing ? 1 : 0)));
                 lt = gt;
                 const bool head = name.size() == 2 && name[0] == 'h' && name[1] >= '1' && name[1] <= '6';
                 if (name == "hr" && !closing) rule = true;
                 if (name == "summary" && !closing) summary = true;
                 if (name != "p" && name != "div" && name != "center" && name != "details" && !head) continue;
                 if (!closing) {
-                    const std::string align = lower(attribute(tag, "align"));
+                    const std::string align = str_lower(attribute(tag, "align"));
                     open.push_back({name, name == "center" || align == "center"});
                     centre = centre || open.back().centre;
                     if (head) heading = name[1] - '0';
@@ -2665,7 +2641,7 @@ bool md_definition(std::string_view line, MdRefs& refs) {
     std::string_view dest = trim(s.substr(close + 2));
     if (const size_t sp = dest.find_first_of(" \t"); sp != std::string_view::npos) dest = dest.substr(0, sp);
     if (dest.empty()) return false;
-    refs.set(lower(s.substr(1, close - 1)), std::string(dest));
+    refs.set(str_lower(s.substr(1, close - 1)), std::string(dest));
     return true;
 }
 bool md_table_head(std::string_view line, std::string_view under) {
@@ -2677,6 +2653,44 @@ bool md_table_row(std::string_view line) { return !blank(line) && line.find('|')
 std::string md_joined(const std::vector<std::string>& text) { return joined(text); }
 void md_inline(std::string_view text, const MdSpan& as, const MdRefs& refs, std::vector<MdSpan>& out) { parse_inline(text, as, refs, out); }
 void md_notes(const std::vector<MdBlock>& blocks, std::vector<const MdBlock*>& out) { gather_notes(blocks, out); }
+
+bool md_callout(std::vector<MdBlock>* kids, std::string* title) {
+    if (kids->empty() || (*kids)[0].kind != MdBlock::kPara || (*kids)[0].text.empty()) return false;
+    std::vector<std::string>& text = (*kids)[0].text;
+    const std::string first(trim(text[0]));
+    const size_t close = first.find(']');
+    if (!first.starts_with("[!") || close == std::string::npos || close < 3) return false;
+    *title = first.substr(2, close - 2);
+    (*title)[0] = static_cast<char>(std::toupper(static_cast<unsigned char>((*title)[0])));
+    std::string_view rest = std::string_view(first).substr(close + 1);
+    if (rest.starts_with('-') || rest.starts_with('+')) rest.remove_prefix(1);
+    if (rest = trim(rest); !rest.empty()) *title += ": " + std::string(rest);
+    text.erase(text.begin());
+    if (text.empty()) kids->erase(kids->begin());
+    return true;
+}
+
+std::string md_html_text(const MdBlock& b) {
+    std::string all;
+    for (const std::string& l : b.text) all += l + "\n";
+    for (const auto& [open, close] : {std::pair<std::string_view, std::string_view>{"<!--", "-->"}, {"<script", "</script>"}, {"<style", "</style>"}})
+        for (size_t c; (c = str_lower(all).find(open)) != std::string::npos;) {
+            const size_t e = str_lower(all).find(close, c);
+            all.erase(c, e == std::string::npos ? std::string::npos : e + close.size() - c);
+        }
+    return all;
+}
+
+std::string MdSlugs::of(std::string_view title) {
+    std::string out;
+    for (const char c : title) {
+        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<u8>(c) >= 0x80) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        else if (c == ' ' || c == '-') out += '-';
+    }
+    if (const int n = seen_[out]++; n > 0) out += "-" + std::to_string(n);
+    return out;
+}
+
 std::string md_attribute(std::string_view tag, std::string_view name) { return attribute(tag, name); }
 
 MdAlert md_alert(int level) {

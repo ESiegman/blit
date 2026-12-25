@@ -28,8 +28,10 @@
 #include <cstring>
 #include <map>
 
+#include "amdtools.hpp"
 #include "apptcl.hpp"
 #include "doc.hpp"
+#include "flash.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
 #include "highlight.hpp"
@@ -37,6 +39,7 @@
 #include "lsp.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 #include "tclsession.hpp"
 #include "timingpaths.hpp"
 #include "vim.hpp"
@@ -47,6 +50,7 @@ namespace blit {
 namespace {
 
 constexpr std::string_view kPrompt = "% ";
+constexpr const char* kSessionEnded = "the session has ended";
 constexpr size_t kMostLines = 20000, kMostHistory = 500;
 
 // The tools a session can be of: its name, the program, and its words.
@@ -66,7 +70,7 @@ std::string tool_line(const TclTool& t) {
     const std::string prog(t.program), args(t.args);
     std::string find = "p=$(command -v " + prog + " 2>/dev/null)";
     if (prog == "vivado")
-        find += "; [ -n \"$p\" ] || p=$(ls -d /tools/Xilinx/*/Vivado/bin/vivado /opt/Xilinx/*/Vivado/bin/vivado /tools/Xilinx/Vivado/*/bin/vivado /opt/Xilinx/Vivado/*/bin/vivado 2>/dev/null | sort | tail -n 1)";
+        find += "; [ -n \"$p\" ] || p=$(/bin/sh -c " + sh_quote(amd_newest({"Vivado"}, "bin/vivado")) + ")";
     return find + "; [ -n \"$p\" ] || { echo 'blit: " + prog + " is not installed' >&2; exit 127; }; exec \"$p\"" + (args.empty() ? "" : " " + args);
 }
 
@@ -148,18 +152,12 @@ void TclFeature::open() {
     for (const TclTool& t : kTclTools) {
         names.emplace_back(t.name);
         bool here = is_remote(root) || !Lsp::find_program(std::string(t.program)).empty();
-        if (!here && t.program == "vivado")
-            for (const char* dir : {"/tools/Xilinx", "/opt/Xilinx"}) here = here || fs_kind(dir) == 2;
+        if (!here && t.program == "vivado") here = !vivado_installed("").empty();
         notes.push_back(running && u.tool == t.name ? (u.running_since() ? "running a command" : "running") : here ? "" : "not installed");
     }
     status_.choose("Open a Tcl console", std::move(names), [this](int i) {
         if (i < 0 || static_cast<size_t>(i) >= std::size(kTclTools)) return;
-        // (Another tool's session ends this one's: asked first where it is Vivado's, or busy.)
-        const TclUi& v = *tclui_;
-        if (v.session && !v.session->ended() && v.tool != kTclTools[i].name && (v.tool == "Vivado" || v.running_since()) &&
-            !status_.confirm("End the " + v.tool + " session" + (v.running_since() ? ", which is running a command," : "") + " to start " + std::string(kTclTools[i].name) + "'s? What it has open (a design, a checkpoint) is lost.", "End it"))
-            return;
-        start(static_cast<size_t>(i));
+        if (may_start(static_cast<size_t>(i))) start(static_cast<size_t>(i));
     });
     status_.find_notes(std::move(notes));
 }
@@ -179,13 +177,24 @@ std::string routed_checkpoint(const std::string& root) {
 void TclFeature::open_checkpoint() {
     const std::string root = workspace_.build_root(), dcp = routed_checkpoint(root);
     if (dcp.empty()) return status_.notify("No routed checkpoint (build/post_route.dcp, or a run's *_routed.dcp) in the project: build it first", 1);
-    if (!tclui_) tclui_ = std::make_shared<TclUi>();
-    const TclUi& u = *tclui_;
-    if (u.session && !u.session->ended() && u.tool != "Vivado" && u.running_since() && !status_.confirm("End the " + u.tool + " session, which is running a command, to start Vivado's?", "End it"))
-        return;
+    if (!may_start(0)) return;
     start(0);  // (Vivado's: kept where it runs)
     const std::string rel = dcp.starts_with(root + "/") ? dcp.substr(root.size() + 1) : dcp;
     command("open_checkpoint " + tcl_quote(rel));
+}
+
+// There is one session: another tool's, or one in another folder, ends the
+// one there is, asked first where that is Vivado's (what it has open is
+// lost), or busy. False: it is to be kept.
+bool TclFeature::may_start(size_t which) {
+    if (!tclui_ || !tclui_->session || tclui_->session->ended()) return true;
+    const TclUi& u = *tclui_;
+    const std::string tool(kTclTools[which].name);
+    const bool elsewhere = u.dir != workspace_.build_root();
+    if ((u.tool == tool && !elsewhere) || (u.tool != "Vivado" && !u.running_since())) return true;
+    return status_.confirm("End the " + u.tool + " session" + (elsewhere ? " in " + u.dir : std::string()) + (u.running_since() ? ", which is running a command," : "") + " to start " +
+                               (u.tool == tool ? std::string("one here") : tool + "'s") + "? What it has open (a design, a checkpoint) is lost.",
+                           "End it");
 }
 
 // A session of the tool started in the project's folder (one already
@@ -283,7 +292,12 @@ void TclFeature::show_line() {
 
 // A command to the session; its answer goes in the tab (or, quiet, to `quiet` alone).
 u64 TclFeature::send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) {
-    if (!tclui_ || !tclui_->session || tclui_->session->ended()) return 0;
+    if (!tclui_ || !tclui_->session || tclui_->session->ended()) {
+        TclEvent none;
+        none.result = kSessionEnded;
+        if (quiet) quiet(none);
+        return 0;
+    }
     TclUi& u = *tclui_;
     const u64 id = u.session->send(cmd);
     u.asked[id] = {cmd, std::move(quiet), now_ns(), 0};
@@ -373,7 +387,7 @@ void TclFeature::session_gone() {
         (void)fs_write(wb.base + ".done", "1\n", &err);  // (a marker for the log's reader)
     }
     TclEvent none;
-    none.result = "the session has ended";
+    none.result = kSessionEnded;
     for (const auto& [id, a] : std::exchange(u.asked, {}))
         if (a.quiet) a.quiet(none);
 }
@@ -648,6 +662,7 @@ void TclFeature::send_lines() {
 
 bool TclFeature::vivado() {
     if (tclui_ && tclui_->session && !tclui_->session->ended() && tclui_->tool == "Vivado" && tclui_->dir == workspace_.build_root()) return true;
+    if (!may_start(0)) return false;
     layout_.focus_kept([this] { start(0); });  // (kTclTools[0]: Vivado; the keyboard back where it was)
     return tclui_ && tclui_->session && tclui_->tool == "Vivado";
 }

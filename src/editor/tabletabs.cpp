@@ -23,6 +23,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "amount.hpp"
 #include "arraytable.hpp"
 #include "chunkadvice.hpp"
 #include "strutil.hpp"
@@ -429,6 +430,7 @@ struct TableView {
     u64 row = 0;  // the cursor: a row of those shown, and a column
     u32 col = 0;
     u64 top = 0;
+    WheelRows wheel, wheel_across;
     u32 left = 0;  // the first column on show
     std::string count;
     bool g = false;
@@ -1564,12 +1566,34 @@ struct TableTabs::Impl {
         show_row(v);
     }
 
+    // The rows shown made again for other filters: what `i` counted was the old rows.
+    void refilter(TableView& v) {
+        v.stats.reset();
+        reorder(v);
+        recount(v);
+    }
+    // The figures `i` shows, counted if they are not the cursor's column's
+    // (once the rows are in their order, if they are being put in one).
+    void recount(TableView& v) {
+        if (v.info && (!v.stats || v.stats->col != v.col)) count(v);
+    }
+
+    static bool filtered(const TableView& v, u32 col) {
+        return std::ranges::any_of(v.filters, [&](const TableFilter& f) { return f.col == col; });
+    }
+
     void filter_typed(TableView& v, u32 col, const std::string& typed) {
+        if (typed.find_first_not_of(" \t") == std::string::npos && filtered(v, col)) {  // (nothing: the column's own taken off, the others kept)
+            std::erase_if(v.filters, [&](const TableFilter& f) { return f.col == col; });
+            refilter(v);
+            say(v, "Filter on " + v.cols[col].name + " removed");
+            return host.redraw();
+        }
         TableFilter f;
         std::string why;
         if (!TableFilter::parse(col, typed, &f, &why)) return say(v, "Filter: " + why, true), host.redraw();
         v.filters.push_back(std::move(f));
-        reorder(v);
+        refilter(v);
         host.redraw();
     }
 };
@@ -1959,10 +1983,11 @@ void TableTabs::sync(std::span<TableView* const> all) {
             } else if (d.kind == TableDone::kCopied) {
                 m.copy(v, std::move(d.text), d.table);
             } else if (d.kind == TableDone::kTrouble) {  // (the rows as they were)
-                if (d.reset) v.all = true, v.order.clear(), v.sort_col = -1, v.filters.clear(), ++v.rows_gen;
+                if (d.reset) v.all = true, v.order.clear(), v.sort_col = -1, v.filters.clear(), v.stats.reset(), ++v.rows_gen;
                 m.say(v, d.why, true);
             }
             if (after) after();
+            else if (d.kind == TableDone::kOrder || d.kind == TableDone::kFound || d.kind == TableDone::kCopied || d.reset) m.recount(v);  // (a count that another job took the place of)
         }
     }
     if (changed) m.host.redraw();
@@ -2166,21 +2191,17 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                     line("empty", commas(s.nulls));
                     line("distinct", commas(s.distinct) + (s.distinct_more ? "+" : ""));
                     if (s.numeric && !s.bins.empty()) {
+                        if (s.infinite) line("infinite", commas(s.infinite), kInkNumber);
                         line("least", figure(s.min), kInkNumber);
                         line("most", figure(s.max), kInkNumber);
                         line("mean", figure(s.mean), kInkNumber);
                         line("spread", figure(s.sd), kInkNumber);
                         ++r;
                         const u64 top = *std::ranges::max_element(s.bins);
-                        static const char* const kEighth[] = {"", "\xE2\x96\x8F", "\xE2\x96\x8E", "\xE2\x96\x8D", "\xE2\x96\x8C", "\xE2\x96\x8B", "\xE2\x96\x8A", "\xE2\x96\x89"};
-                        const u32 bar = iw > 2 ? iw - 2 : 1;
+                        const int bar = iw > 2 ? static_cast<int>(iw) - 2 : 1;
                         for (u64 b : s.bins) {
                             if (r + 1 >= rows) break;
-                            const u64 eighths = top ? (b * bar * 8 + top - 1) / top : 0;
-                            std::string s8;
-                            for (u64 k = 0; k < eighths / 8; ++k) s8 += "\xE2\x96\x88";
-                            s8 += kEighth[eighths % 8];
-                            put(r++, ix, s8, kInkAccent);
+                            put(r++, ix, bar_text(top ? static_cast<double>(b) / static_cast<double>(top) : 0, bar, ""), kInkAccent);
                         }
                     } else if (!s.numeric) {
                         line("shortest", s.shortest);
@@ -2478,16 +2499,16 @@ TableTabs::Key TableTabs::key(TableView& v, const SDL_KeyboardEvent& k) {
         case SDLK_F:
             if (shift) {
                 v.filters.clear();
-                m.reorder(v);
+                m.refilter(v);
                 m.say(v, "Filters cleared");
                 return done();
             }
-            m.host.ask_text(v.doc, "Filter " + v.cols[v.col].name + " (> 3, ~ regex, == x, null, !null)", [&m, col = v.col](TableView& t, const std::string& s) { m.filter_typed(t, col, s); });
+            m.host.ask_text(v.doc, "Filter " + v.cols[v.col].name + " " + (Impl::filtered(v, v.col) ? "(empty: off; " : "(") + "> 3, ~ regex, == x, null, !null)", [&m, col = v.col](TableView& t, const std::string& s) { m.filter_typed(t, col, s); });
             return done();
         case SDLK_I:
             if (shift) return done();
             v.info = !v.info;
-            if (v.info && (!v.stats || v.stats->col != v.col)) m.count(v);
+            m.recount(v);
             return done();
         case SDLK_COMMA: case SDLK_PERIOD:
             if (!shift) return done();
@@ -2544,7 +2565,7 @@ void TableTabs::wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod
         const TabLooks lk = m.host.looks();
         const int ch = lk.font->cell_h();
         const int gy = (static_cast<int>(py) - v.y - v.pad_y) / std::max(1, ch);
-        compute_wheel(*v.compute, static_cast<u32>(std::max(0, gy)), static_cast<i64>(std::lround(-e.y * m.host.scroll_lines())));
+        compute_wheel(*v.compute, static_cast<u32>(std::max(0, gy)), v.wheel.turn(-e.y * m.host.scroll_lines()));
         ++v.gen;
         m.host.redraw();
         return;
@@ -2553,13 +2574,13 @@ void TableTabs::wheel(TableView& v, const SDL_MouseWheelEvent& e, SDL_Keymod mod
     const bool across = (mod & SDL_KMOD_SHIFT) || std::fabs(e.x) > std::fabs(e.y);
     if (across) {
         const float by = (mod & SDL_KMOD_SHIFT) ? -e.y : e.x;
-        const i64 steps = static_cast<i64>(std::lround(by));
+        const i64 steps = v.wheel_across.turn(by);
         if (steps) {
             v.left = m.step_col(v, v.left, steps);
             v.col = std::max(v.col, v.left);
         }
     } else {
-        const i64 by = static_cast<i64>(std::lround(-e.y * lines));
+        const i64 by = v.wheel.turn(-e.y * lines);
         const u64 n = v.shown(), vis = std::max<u32>(1, v.data_rows());
         const u64 most = n > vis ? n - vis : 0;
         v.top = by < 0 ? (v.top > static_cast<u64>(-by) ? v.top - static_cast<u64>(-by) : 0) : std::min(most, v.top + static_cast<u64>(by));

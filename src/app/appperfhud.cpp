@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <set>
 
+#include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appdiag.hpp"
@@ -29,13 +30,6 @@
 namespace blit {
 
 namespace {
-
-std::string mb(u64 bytes) {
-    char b[32];
-    if (bytes < (1u << 20)) std::snprintf(b, sizeof b, "%.0f KB", static_cast<double>(bytes) / 1024);
-    else std::snprintf(b, sizeof b, bytes >= (10u << 20) ? "%.0f MB" : "%.1f MB", static_cast<double>(bytes) / (1 << 20));
-    return b;
-}
 
 std::string ms(double v) {
     char b[32];
@@ -158,10 +152,10 @@ std::vector<App::PerfLine> App::perf_lines() {
     std::snprintf(b, sizeof b, "  %-16s%8s%8s", perf::sys_name(perf::kWait), ms(perf::sys_last(perf::kWait)).c_str(), ms(perf::sys_avg(perf::kWait)).c_str());
     row(b, kInkMuted);
     const PerfMemory& m = perf_mem_;
-    row("memory  resident " + (m.resident ? mb(m.resident) : std::string("?")) + "  peak " + (m.peak ? mb(m.peak) : std::string("?")) +
-        (m.own ? "  own " + mb(m.own) : std::string()));
-    row("  text " + mb(m.text) + "   Lua " + mb(m.lua) + "   glyph atlas " + mb(m.atlas), kInkMuted);
-    row("  terminals " + mb(m.terms) + "   pictures " + mb(m.pictures), kInkMuted);
+    row("memory  resident " + (m.resident ? size_text(m.resident) : std::string("?")) + "  peak " + (m.peak ? size_text(m.peak) : std::string("?")) +
+        (m.own ? "  own " + size_text(m.own) : std::string()));
+    row("  text " + size_text(m.text) + "   Lua " + size_text(m.lua) + "   glyph atlas " + size_text(m.atlas), kInkMuted);
+    row("  terminals " + size_text(m.terms) + "   pictures " + size_text(m.pictures), kInkMuted);
     return out;
 }
 

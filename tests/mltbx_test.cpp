@@ -33,7 +33,7 @@ int main() {
     p.products = {{"MATLAB", "26.2", true}, {"Signal Processing Toolbox", "26.2", true}};
     const std::string md = mltbx_markdown(p, "/p");
     check("title", md.substr(0, md.find('\n')), "# Toolbox filters 1.2.0");
-    check("where and how large", std::to_string(md.find("[release/filters.mltbx](/p/release/filters.mltbx) (2.0 KB)") != std::string::npos), "1");
+    check("where and how large", std::to_string(md.find("[release/filters.mltbx](/p/release/filters.mltbx) (2 KB)") != std::string::npos), "1");
     check("products", std::to_string(md.find("| Signal Processing Toolbox | 26.2 |") != std::string::npos), "1");
     check("files", std::to_string(md.find("## Files (2)\n\n- [lowpass.m](/p/lowpass.m)\n- [doc/GettingStarted.mlx](/p/doc/GettingStarted.mlx)\n") != std::string::npos), "1");
 

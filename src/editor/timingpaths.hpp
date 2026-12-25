@@ -6,7 +6,7 @@
 // Logic Levels, and its data path's table, a hop a line), and nextpnr's
 // --report JSON ("critical_paths": each clock pair's path, its segments
 // with their type, cells, ports, nets and delays; the slack from the clock's
-// constraint in "fmax"), and OpenSTA's report_checks (PrimeTime's layout,
+// constraint in "fmax") or its log's "Critical path report", and OpenSTA's report_checks (PrimeTime's layout,
 // "Startpoint:", "Endpoint:", a line a pin with its delay and time, "slack
 // (MET)"), whatever columns it was asked for. Knows no window.
 #include <string>
@@ -38,7 +38,7 @@ struct TimingPath {
     std::vector<TimingHop> hops;  // the data path's
 };
 
-// Every path the text has (Vivado's report, nextpnr's JSON, or OpenSTA's report), worst slack first within setup, then hold.
+// Every path the text has (Vivado's report, nextpnr's JSON or log, or OpenSTA's report), worst slack first within setup, then hold.
 std::vector<TimingPath> timing_paths(std::string_view text);
 
 // The cell a pin is of ("u_cnt/q_reg[3]/C" is u_cnt/q_reg[3]): the name less its last part when that is a pin's (short, after a /).

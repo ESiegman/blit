@@ -212,7 +212,8 @@ def test_what_it_draws(t):
     )
     rows = [re.sub(r"^[0-9]*: *", "", l) for l in grepv(grep(al, r"^(13|16): "), r"In \[")]
     got = re.sub(r"nb-[0-9a-f]*\.png [0-9]*x[0-9]*", "nb-HASH.png", J(l for l in rows if l), count=1)
-    t.check("a picture shown from blit's cache; Markdown, JSON indented, LaTeX's math as text", got, 'picture: nb-HASH.png|bold words|{|"moons": [|1|],|"name": "Earth"|}|E = mc²|Out[4]: 42|')
+    got = re.sub(r"(math: [^|]*?) [0-9]+x[0-9]+", r"\1", got)
+    t.check("a picture shown from blit's cache; Markdown, JSON indented, LaTeX drawn as math", got, 'picture: nb-HASH.png|bold words|{|"moons": [|1|],|"name": "Earth"|}|math: E = mc²|Out[4]: 42|')
     pics = t.path("cache", "pictures")
     names = sorted(os.listdir(pics)) if os.path.isdir(pics) else []
     t.check("the picture written once, named by what is in it", str(sum(1 for n in names if re.match(r"^nb-[0-9a-f]*\.png$", n))), "1")
@@ -1017,6 +1018,10 @@ def test_dataframe_grid(t):
     t.check("a number filter", "filter score > 140" in last("key:l;key:f;text:> 140;key:Return;tablewait;frame;tabledump"), True)
     t.check("found in the kernel", "cursor 3000,1" in last("key:/;text:r2999;key:Return;tablewait;tabledump"), True)
     t.check("a column's figures, the empty counted", last("key:l;key:i;tablewait;tabledump:info", "score:").startswith("score: rows 3000 empty 1 distinct 97 least 0 most 144"), True)
+    write_json(path, {"cells": [code("import pandas as pd\ndf = pd.DataFrame({'id': [2**53, 2**53 + 1, 2**53 + 2], 'v': [0.0000001, 0.0000002, 3]})"), code("df")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    t.check("64-bit numbers one apart told apart", last("key:f;text:== %d;key:Return;tablewait;frame;tabledump" % (2**53 + 1)).split(" | rows ")[-1].split(":")[0], "2")
+    t.check("a small number as it was typed", last("key:l;key:f;text:> 1.5e-7;key:Return;tablewait;frame;tabledump").split("(")[2].split(")")[0], "2 shown")
 
 
 def test_array_as_picture(t):
@@ -1092,6 +1097,10 @@ def test_command_mode(t):
     t.check("j j, d d: the third cell deleted; k, m: the one above made Markdown; z z: both undone", [re.sub(r"\*", "", l) for l in out[-2:]], [
         "markdown:# Orbits | markdown:print('hello') | code:plot()" + rest,
         "markdown:# Orbits | code:print('hello') | code:df | code:plot()" + rest])
+    whole = "markdown:# Orbits | code:print('hello') | code:df | code:plot()" + rest
+    cells = lambda keys: re.sub(r"\*", "", once(t, "open:%s;mdwait;key:Escape;%s;key:Return;celldump" % (n, keys))[-1])
+    t.check("d held down: nothing deleted", cells("key:j;key:d;keyrepeat:d;keyrepeat:d"), whole)
+    t.check("d, another key, d: nothing deleted", cells("key:j;key:d;key:j;key:d"), whole)
 
 
 STALE = "# %%\nx = 1\ny = 10\n\n# %%\nz = x * 2\nz\n\n# %%\nw = y + 1\nw\n\n# %%\nx = 5\n"
@@ -1138,6 +1147,10 @@ def test_projection_boxes(t):
     t.check("an error, on its line", out[-1] if out else "", "1: xs=[1, 2, 3] | 3: s=0 | 4: x=1 | 5: x ZeroDivisionError: division by zero")
     out = once(t, "open:%s;vim:3G;command:Show the values beside the function (projection boxes);command:Show the values beside the function (projection boxes);projdump" % f)
     t.check("and off again", out[-1] if out else "", "off")
+    # (Huge values: the pass's words short, and made without all of them.)
+    h = t.write("pj/big.py", "def big(n):\n    # example: big(3000000)\n    xs = list(range(n))\n    d = {i: [i] * 50 for i in range(20000)}\n    s = 'x' * n\n    for i in range(200):\n        t = i\n    return len(xs)\n")
+    out = once(t, "open:%s;vim:3G;command:Show the values beside the function (projection boxes);projdump" % h)
+    t.check("large values: said in short, in time", "3: xs=[0, 1, 2" in (out[-1] if out else "") and "↦ 3000000" in out[-1], True)
     g = t.write("pj/noex.py", "def double(n):\n    return 2 * n\n")
     out = once(t, "open:%s;vim:2G;command:Show the values beside the function (projection boxes);frame;key:ctrl+a;text:double(21);key:Return;projdump" % g)
     t.check("no example: asked for, and kept", (out[-1] if out else "", open(t.path("pj/.blit/examples.json")).read().strip()), ("1: n=21 | 2: ↦ 42", '{"noex.py:double":"double(21)"}'))

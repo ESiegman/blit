@@ -8,7 +8,9 @@
 #include <random>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -27,10 +29,7 @@ std::string source_of_text(json::Value s) {
 // A cell's text: its "source".
 std::string source_of(json::Value cell) { return source_of_text(cell["source"]); }
 
-std::string_view chomp(std::string_view s) {
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view chomp(std::string_view s) { return str_trim_right(s, "\r\n"); }
 
 // The last line of a text with something in it.
 std::string last_line(std::string_view s) {
@@ -334,18 +333,8 @@ std::string scalar(json::Value v) {
     return v.type() == json::Type::Null ? "None" : "\xE2\x80\xA6";
 }
 
-// A progress bar's value as tqdm draws it: ten cells, eighths in the last.
-std::string bar(double value, double lo, double hi) {
-    const double f = hi > lo ? std::clamp((value - lo) / (hi - lo), 0.0, 1.0) : 0.0;
-    const int eighths = static_cast<int>(f * 80);
-    static const char* const parts[] = {"", "\xE2\x96\x8F", "\xE2\x96\x8E", "\xE2\x96\x8D", "\xE2\x96\x8C", "\xE2\x96\x8B", "\xE2\x96\x8A", "\xE2\x96\x89"};
-    std::string out;
-    int cells = 0;
-    for (; cells < eighths / 8; ++cells) out += "\xE2\x96\x88";
-    if (cells < 10 && eighths % 8) out += parts[eighths % 8], ++cells;
-    for (; cells < 10; ++cells) out += ' ';
-    return out;
-}
+// A progress bar's value as tqdm draws it, in ten cells.
+std::string bar(double value, double lo, double hi) { return bar_text(hi > lo ? (value - lo) / (hi - lo) : 0, 10); }
 
 std::string widget_line(json::Value state, std::string_view id, int depth) {
     const json::Value m = state[id];
@@ -597,14 +586,11 @@ std::vector<NotebookCell> notebook_cells(std::string_view script) {
 std::string notebook_write(std::string_view original, std::string_view script, const std::vector<NotebookCell>* model) {
     json::Doc doc;
     const bool had = doc.parse(std::string(original)) && doc.root().is_object();
-    const json::Value root = had ? doc.root() : json::Value();
     // The notebook's cells, as they were; each of the script's matched to
     // one of them (its id and metadata), and to one of the model's (its
     // outputs and count).
-    std::vector<json::Value> old;
     std::vector<NotebookCell> was;
-    for (const json::Value c : root["cells"]) {
-        old.push_back(c);
+    for (const json::Value c : had ? doc.root()["cells"] : json::Value()) {
         NotebookCell cell;
         cell.kind = c["cell_type"].str() == "markdown" || c["cell_type"].str() == "raw" ? std::string(c["cell_type"].str()) : std::string("code");
         cell.source = std::string(chomp(source_of(c)));
@@ -618,11 +604,34 @@ std::string notebook_write(std::string_view original, std::string_view script, c
     }
     const std::vector<NotebookCell> cells = notebook_cells(script);
     const std::vector<CellMatch> match = notebook_match(cells, was), ran = notebook_match(cells, *model);
+    std::vector<NotebookPut> put(cells.size());
+    for (size_t i = 0; i < cells.size(); ++i) {
+        put[i].kind = cells[i].kind, put[i].source = cells[i].source;
+        put[i].of = match[i].at, put[i].same = match[i].same;
+        if (cells[i].kind != "code" || ran[i].at < 0) continue;
+        const NotebookCell& r = (*model)[static_cast<size_t>(ran[i].at)];  // (changed since: kept, as Jupyter keeps them)
+        if (r.outputs) put[i].outputs = *r.outputs;
+        put[i].count = r.count;
+    }
+    return notebook_write_cells(original, put);
+}
+
+std::string notebook_write_cells(std::string_view original, const std::vector<NotebookPut>& cells, std::string_view metadata) {
+    json::Doc doc;
+    const json::Value root = doc.parse(std::string(original)) && doc.root().is_object() ? doc.root() : json::Value();
+    std::vector<json::Value> old;
+    for (const json::Value c : root["cells"]) old.push_back(c);
+    const auto pretty_of = [](std::string_view text, int depth) {
+        json::Doc d;
+        std::string s;
+        if (d.parse(std::string(text))) pretty(s, d.root(), depth);
+        return s.empty() ? std::string("{}") : s;
+    };
     std::mt19937_64 rng(std::random_device{}());
     std::string out = "{\n \"cells\": [";
     for (size_t i = 0; i < cells.size(); ++i) {
-        const NotebookCell& c = cells[i];
-        const json::Value o = match[i].at >= 0 ? old[static_cast<size_t>(match[i].at)] : json::Value();
+        const NotebookPut& c = cells[i];
+        const json::Value o = c.of >= 0 && static_cast<size_t>(c.of) < old.size() ? old[static_cast<size_t>(c.of)] : json::Value();
         out += i ? ",\n  {" : "\n  {";
         // Its members in order of name: what the notebook had, its kind,
         // its text, and its outputs and count.
@@ -637,13 +646,16 @@ std::string notebook_write(std::string_view original, std::string_view script, c
         m["cell_type"] = std::string();
         json::quote(m["cell_type"], c.kind);
         m["source"] = std::string();
-        if (match[i].same) pretty(m["source"], o["source"], 3);  // (as it was written: a string, or its lines)
+        if (c.same) pretty(m["source"], o["source"], 3);  // (as it was written: a string, or its lines)
         else source_lines(m["source"], c.source, 3);
-        if (!m.contains("metadata")) m["metadata"] = "{}";
+        if (c.attached) {
+            if (c.attachments.empty()) m.erase("attachments");
+            else m["attachments"] = pretty_of(c.attachments, 3);
+        }
+        if (!m.contains("metadata")) m["metadata"] = c.metadata.empty() ? "{}" : pretty_of(c.metadata, 3);
         if (c.kind == "code") {
-            const NotebookCell* r = ran[i].at >= 0 ? &(*model)[static_cast<size_t>(ran[i].at)] : nullptr;  // (changed since: kept, as Jupyter keeps them)
-            m["outputs"] = r && r->outputs ? *r->outputs : "[]";
-            m["execution_count"] = r && r->count >= 0 ? std::to_string(r->count) : "null";
+            m["outputs"] = c.outputs.empty() ? "[]" : c.outputs;
+            m["execution_count"] = c.count >= 0 ? std::to_string(c.count) : "null";
         }
         const bool ids = !root["nbformat"].exists() || root["nbformat"].integer() > 4 || (root["nbformat"].integer() == 4 && root["nbformat_minor"].integer() >= 5);
         if (ids && !m.contains("id")) {
@@ -670,6 +682,7 @@ std::string notebook_write(std::string_view original, std::string_view script, c
         pretty(s, v, 1);
         top[std::string(v.key())] = std::move(s);
     }
+    if (!metadata.empty()) top["metadata"] = pretty_of(metadata, 1);
     if (!top.contains("metadata")) top["metadata"] = "{}";
     if (!top.contains("nbformat")) top["nbformat"] = "4";
     if (!top.contains("nbformat_minor")) top["nbformat_minor"] = "5";

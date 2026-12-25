@@ -130,7 +130,9 @@ class Blit:
         self.hung = False
         self.transcript = []  # (what was sent, what came back), in order
         cmd = [binary, "--offscreen", size, "--drive"] + list(args)
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=cwd, text=True, bufsize=1)
+        # (What it says outside a script's answers: why it ended, if it does.)
+        self.errors = tempfile.TemporaryFile()
+        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.errors, env=env, cwd=cwd, text=True, bufsize=1)
         ready = self._read()
         if not ready.get("ready"):
             raise Failed("blit did not start: %r" % ready)
@@ -158,8 +160,12 @@ class Blit:
             if self.hung:
                 self.proc.wait()
                 raise Failed("blit gave no answer in %.0f s: killed (BLIT_DRIVE_STEP_TIMEOUT)" % self.timeout)
-            code = self.proc.poll()
-            report = sanitizer_report(self.proc.pid)
+            try:
+                code = self.proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                code = None  # (its output closed, and yet it goes on)
+            self.errors.seek(0)
+            report = sanitizer_report(self.proc.pid) or self.errors.read().decode(errors="replace").splitlines()[-12:]
             raise Failed("blit ended (exit %s)" % code + "".join("\n      " + l for l in report))
         return _plain_signs(json.loads(line))
 
@@ -326,6 +332,14 @@ class Test:
             if len(made) == 1:
                 base = made[0]
         return os.path.join(base, what, *parts)
+
+    def wave_view(self, project, dump):
+        """Where the view of `dump` (its path in the project) is kept (src/editor/waveview.cpp's wave_view_path)."""
+        stem = os.path.splitext(dump)[0]
+        h = 0xCBF29CE484222325
+        for b in stem.encode():
+            h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+        return self.state(project, "waves", "%s-%012x.json" % (os.path.basename(stem), h & 0xFFFFFFFFFFFF))
 
     def write(self, rel, text, mode=None):
         p = self.path(rel)

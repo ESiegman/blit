@@ -1793,7 +1793,7 @@ def test_git_lfs(t):
     log = t.path("lfs.log")
     env = {"PATH": t.path("bin") + ":" + os.environ["PATH"], "LFS_LOG": log}
     got = lines(t, "workdir:%s;frame;open:%s;frame;settle;docdump:2" % (t.path("ada"), t.path("ada/data/big.bin")), env=env)
-    t.check("a pointer opened: said, with its size", any("A Git LFS pointer: big.bin (4.0 MiB) is not fetched" in l for l in got), True)
+    t.check("a pointer opened: said, with its size", any("A Git LFS pointer: big.bin (4 MB) is not fetched" in l for l in got), True)
     got = lines(t, "workdir:%s;frame;settle;command:Fetch the Git LFS file;settle;frame;docdump:4" % t.path("ada"), t.path("ada/data/big.bin"), env=env)
     t.check("fetched: git lfs pull for it alone", read(log).strip().split("\n")[-1], "pull --include=data/big.bin")
     t.check("opened again as what it now is (a raw binary: the binary inspector)", any("Fetched big.bin" in l for l in got) and any("big.bin · binary · firmware image · 15 B in memory" in l for l in got), True)
@@ -1832,6 +1832,14 @@ def test_a_working_set_per_branch(t):
     t.check("c.txt closed, Go to file: it, in a section of the branch's files", re.sub(r"^.*?: ", "", found[-1]) if found else "", "Open: >poem.txt other.txt This branch: src/deep/c.txt")
     tree = [l for l in out if l.startswith("tree:")]
     t.check("the tree narrowed: their folders and them", re.sub(r"@\d+", "", tree[-1]) if tree else "", "tree: src/ src/deep/ src/deep/c.txt other.txt")
+    # Narrowed, and to a branch nothing was visited on: every file, not none;
+    # narrowed again back on the one that has a working set.
+    git(t, "bo", "branch", "-f", "fresh", "feature")
+    narrow = "command:Git: Narrow the tree to this branch's working set (on or off);treewait;frame"
+    out = lines(t, "frame;gitwait;key:cmd+B;panel;%s;git:switch:fresh;gitwait;treewait;frame;treedump;git:switch:feature;gitwait;treewait;frame;treedump" % narrow, poem)
+    tree = [re.sub(r"@\d+", "", l) for l in out if l.startswith("tree:")]
+    t.check("a branch with none: every file, and said", (" notes/" in tree[0] if tree else out, any("nothing visited on it yet, so the tree shows every file" in l for l in out)), (True, True))
+    t.check("back: narrowed again", " notes/" in tree[-1] if tree else out, False)
 
 
 SYN_OLD = """#include <stdio.h>
@@ -1997,6 +2005,30 @@ def test_a_review_in_call_order(t):
         "- \u2713 **parse** \u00b7 [srv/server.c:3] \u00b7 1 line changed",
     ])
 
+
+
+def test_call_order_with_gits_settings(t):
+    # diff.noprefix and diff.mnemonicPrefix leave the review as it is; an
+    # operator changed in it, whose name is no pattern git can read, takes
+    # no other function's callers away, and its own are said to be unknown.
+    t.grammar("cpp")
+    setup(t)
+    fresh(t)
+    old = "struct Vec {\n    int at[4];\n    int operator[](int i) const {\n        return at[i];\n    }\n};\n\nint total(const Vec &v) {\n    return v[0];\n}\n"
+    t.write("ada/vec.hpp", old)
+    t.write("ada/main.cpp", '#include "vec.hpp"\nint main() {\n    Vec v{};\n    return total(v);\n}\n')
+    git(t, "ada", "add", "-A")
+    git(t, "ada", "commit", "-q", "-m", "Vec")
+    git(t, "ada", "checkout", "-q", "-b", "wide")
+    t.write("ada/vec.hpp", old.replace("return at[i];", "return at[i & 3];").replace("return v[0];", "return v[0] + v[1];"))
+    git(t, "ada", "commit", "-q", "-am", "Wide")
+    for setting in ("diff.noprefix", "diff.mnemonicPrefix"):
+        git(t, "ada", "config", setting, "true")
+        out = lines(t, "frame;gitwait;command:Git: Review the changes in call order…;key:Return;messagewait:Review in call order;mdwait;docdump:40", t.path("ada/main.cpp"), size="1600x900")
+        body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
+        t.check("the review, with " + setting, [l for l in body if "caller" in l or l.startswith("called")],
+                ["callers outside the change not known: an operator is used by its sign", "called from outside the change: 1 place (main.cpp:4)"])
+        git(t, "ada", "config", "--unset", setting)
 
 
 def test_a_secret_before_a_commit(t):

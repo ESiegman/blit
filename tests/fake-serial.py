@@ -25,10 +25,10 @@
 #   tests/fake-serial.py DEV NAME HEARD CTL [IFACE]
 import fcntl
 import os
-import pty
 import select
 import sys
-import tty
+
+import fakeport
 
 dev, name, heard, ctl = sys.argv[1:5]
 iface = sys.argv[5] if len(sys.argv) > 5 else ""
@@ -41,15 +41,11 @@ def bytes_of(text):
 class Port:
     def __init__(self, name):
         self.name = name
-        self.master, self.slave = pty.openpty()
-        tty.setraw(self.slave)  # (nothing echoed back before blit sets it as it wants)
-        os.set_blocking(self.master, False)
         self.link = os.path.join(dev, name)
-        if os.path.lexists(self.link):
-            os.unlink(self.link)
         if iface:
             os.makedirs(os.path.join(iface, "tty", name), exist_ok=True)
-        os.symlink(os.ttyname(self.slave), self.link)
+        self.master, _ = fakeport.plug(self.link)
+        os.set_blocking(self.master, False)
 
     def write(self, data):
         while data:
@@ -72,11 +68,9 @@ class Port:
                 self.write(data)
 
     def close(self):
-        os.unlink(self.link)
+        fakeport.unplug(self.link)
         if iface:
             os.rmdir(os.path.join(iface, "tty", self.name))
-        os.close(self.master)
-        os.close(self.slave)
 
 
 echo = False

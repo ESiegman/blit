@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "aligntext.hpp"
+#include "strutil.hpp"
 #include "tableedit.hpp"
 
 namespace blit {
@@ -11,11 +12,7 @@ namespace {
 
 bool blank(char c) { return c == ' ' || c == '\t'; }
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && blank(s.front())) s.remove_prefix(1);
-    while (!s.empty() && blank(s.back())) s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, " \t"); }
 
 struct MdRow {
     size_t from = 0, to = 0;  // the line in the text, without its end

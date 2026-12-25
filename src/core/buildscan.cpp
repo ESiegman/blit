@@ -4,8 +4,10 @@
 #include <chrono>
 #include <cstdlib>
 
+#include "strutil.hpp"
 #include "windowshost.hpp"
 #include "cxxtext.hpp"
+#include "fsio.hpp"
 #include "hops.hpp"
 
 namespace blit {
@@ -17,16 +19,9 @@ constexpr size_t kMaxMessage = 600;  // bytes of a problem's message kept
 bool digit(char c) { return c >= '0' && c <= '9'; }
 bool ident(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || digit(c) || c == '_' || c == '.'; }
 
-std::string_view trim_left(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    return s;
-}
+std::string_view trim_left(std::string_view s) { return str_trim_left(s, " \t"); }
 
-std::string_view trim(std::string_view s) {
-    s = trim_left(s);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t"); }
 
 u32 number(std::string_view s) {
     u64 n = 0;
@@ -426,6 +421,20 @@ void BuildScan::cmake_end() {
     add(p.path, p.line, 0, p.severity, p.message);
 }
 
+namespace {
+
+// Whether a Python file is one of an installed library's: Python's own
+// ("/usr/lib/python3.12/json/decoder.py", a zip of it), or a package's.
+bool python_library(std::string_view path) {
+    if (path.find("site-packages/") != std::string_view::npos || path.find("dist-packages/") != std::string_view::npos) return true;
+    for (const std::string_view lead : {"lib/python", "lib64/python", "lib/pypy"})
+        for (size_t at = 0; (at = path.find(lead, at)) != std::string_view::npos; ++at)
+            if (const size_t end = at + lead.size(); (at == 0 || path[at - 1] == '/') && end < path.size() && digit(path[end])) return true;
+    return false;
+}
+
+}  // namespace
+
 // Python's tracebacks: each frame ("  File "path", line 3, in f"), the
 // source and carets under it, and the exception last, unindented. False:
 // the line is not part of one.
@@ -440,10 +449,10 @@ bool BuildScan::python_line(std::string_view text) {
         if (!d) return false;
         py_ = true;
         const std::string_view path = t.substr(6, q - 6);
-        // (Not "<frozen runpy>", "<string>"; nor an installed package's, where a file of the
-        // program's own called into it: the innermost of the program's own files.)
-        const bool package = path.find("/site-packages/") != std::string_view::npos || path.find("/dist-packages/") != std::string_view::npos;
-        if (!path.starts_with('<') && !(package && !py_path_.empty())) {
+        // (Not "<frozen runpy>", "<string>": the innermost of the program's own
+        // files; one of a library's only where there is none.)
+        if (const bool library = python_library(path_inside(path, base_)); !path.starts_with('<') && (!library || py_library_ || py_path_.empty())) {
+            py_library_ = library;
             py_path_ = std::string(path);
             py_line_ = std::max(number(n.substr(0, d)), 1u);
         }
@@ -562,7 +571,8 @@ bool BuildScan::sanitizer_line(std::string_view text) {
         san_problem_.notes.push_back({path.empty() ? std::string() : resolve(path), path.empty() ? 0 : line, col, std::string(number) + (rest.empty() ? "" : " ") + std::string(rest)});
     if (!san_taken_ && !path.empty()) {
         static constexpr std::string_view kSystem[] = {"/usr/", "/lib", "/System/", "/Library/", "/opt/", "/Applications/", "<"};
-        if (std::ranges::none_of(kSystem, [&](std::string_view s) { return path.starts_with(s); })) {
+        const bool own = path_inside(path, base_).size() < path.size();  // (a project may be in one: /usr/src/app in a container)
+        if (own || std::ranges::none_of(kSystem, [&](std::string_view s) { return path.starts_with(s); })) {
             san_problem_.path = std::string(path);
             san_problem_.line = line;
             san_problem_.col = col;

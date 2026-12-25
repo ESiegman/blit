@@ -22,10 +22,7 @@ namespace blit {
 
 namespace {
 
-std::string folder_of(const std::string& p) {
-    const size_t slash = p.find_last_of('/');
-    return slash == std::string::npos ? std::string(".") : p.substr(0, slash);
-}
+std::string folder_of(const std::string& p) { return path_dir(p).empty() ? "." : std::string(path_dir(p)); }
 
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 

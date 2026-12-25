@@ -199,6 +199,15 @@ def test_another_folder_opened(t):
     )
 
 
+def test_a_folder_with_no_tabs(t):
+    # A folder whose session has no file in it (every tab was closed): opened
+    # from another, that one's tabs go all the same.
+    setup(t)
+    W, V = t.path("work"), t.path("other")
+    run(t, "folder:%s;open:%s/x.txt;key:cmd+W;frame;quit" % (V, V))
+    check(t, "the last folder's tabs gone", run(t, "folder:%s;open:%s/long.txt;open:%s/notes.txt;frame;folder:%s;frame;dump" % (W, W, W, V)), ">[untitled*]")
+
+
 def top(got):
     return re.sub(r".* rows: ([0-9]*)@.*", r"\1", got)
 

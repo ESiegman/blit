@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 
+#include "amdtools.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "remote.hpp"
@@ -243,8 +244,8 @@ constexpr std::pair<std::string_view, std::string_view> kCfgmem[] = {
 
 // Where AMD installs Vivado when it is not on the PATH: FOLDER/VERSION/
 // Vivado/bin/vivado (2025.1 on, as on the lab box), FOLDER/Vivado/VERSION/
-// bin/vivado (before). BLIT_VIVADO_HOMES, a list split by ':', for the tests.
-constexpr std::string_view kVivadoHomes[] = {"/tools/Xilinx", "/opt/Xilinx"};
+// bin/vivado (before), under amdtools.hpp's folders. BLIT_VIVADO_HOMES, a
+// list split by ':', for the tests.
 
 // The tool a probe's kind is flashed with, when the board says none.
 constexpr std::pair<std::string_view, std::string_view> kKindTool[] = {
@@ -288,16 +289,10 @@ constexpr FtdiCable kFtdiCables[] = {
     {"0403:6010", "digilent", "ft2232"}, {"0403:6011", "digilent_ft4232", "ft4232"}, {"0403:6014", "digilent_hs2", "ft232"}, {"0403:6043", "", "ft4232hp"},
 };
 
-std::string lower(std::string_view s) {
-    std::string out;
-    for (const char c : s) out += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-    return out;
-}
-
 // A chip's name as the tables have it: "ESP32-S3" is "esp32s3".
 std::string chip_key(std::string_view chip) {
     std::string out;
-    for (const char c : lower(chip))
+    for (const char c : str_lower(chip))
         if (c != '-' && c != '_' && c != ' ') out += c;
     return out;
 }
@@ -743,7 +738,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         const std::string cfgmem = into_flash ? vivado_cfgmem(b) : std::string();
         if (into_flash && cfgmem.empty()) return plan.why = "Vivado needs the board's flash part to write its flash: flash.cfgmem, as get_cfgmem_parts names it", plan;
         const Vars lines = {{"target", b.probe.empty() ? "*" : tcl_word("*/" + b.probe + "*")},
-                            {"chip", tcl_word(lower(part))},
+                            {"chip", tcl_word(str_lower(part))},
                             {"image", tcl_word(first.path)},
                             {"cfgmem", tcl_word(cfgmem)},
                             {"width", std::to_string(image.spi_width)}};
@@ -752,7 +747,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
             if (l.when == kBoth || (l.when == kIntoFlash) == into_flash)
                 if (expand(l.text, lines, &line)) script.push_back(line);
         vars = {{"script", "\"$f\""}};
-        same += "|" + lower(part) + (into_flash ? "|" + cfgmem : std::string());
+        same += "|" + str_lower(part) + (into_flash ? "|" + cfgmem : std::string());
     } else if (tool_name == "picotool") {
         if (image.parts.size() > 1) return plan.why = "picotool loads one file", plan;
         // (An RP2040's boot ROM's serial number is its version, the same on
@@ -781,7 +776,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         same += "|" + b.flash_alt;
     } else if (tool_name == "pyocd") {
         if (image.parts.size() > 1 && !image.sectors) return plan.why = "pyOCD loads one file", plan;
-        const std::string target = lower(!b.flash_device.empty() ? b.flash_device : chip);
+        const std::string target = str_lower(!b.flash_device.empty() ? b.flash_device : chip);
         if (target.empty()) return plan.why = "pyOCD needs the board's chip (its target), or flash.device", plan;
         const bool bin = !first.address.empty();
         vars = {{"target", word(target)}, {"serial", word(probe_serial_bytes(b))}, {"address", bin ? word(first.address) : std::string()}, {"format", bin ? "bin" : ""}, {"image", word(first.path)}};
@@ -922,7 +917,7 @@ FlashCheck flash_check(const Board& b, const std::string& tool, const std::strin
     } else if (tool == "stm32cubeprogrammer") {
         c.command = sh_word(program) + " -c port=SWD" + (b.probe.empty() ? std::string() : " sn=" + sh_word(probe_serial_bytes(b))) + " -r32 " + at + " 16";
     } else if (tool == "pyocd") {
-        const std::string target = lower(!b.flash_device.empty() ? b.flash_device : chip);
+        const std::string target = str_lower(!b.flash_device.empty() ? b.flash_device : chip);
         if (target.empty()) return c;
         c.command = sh_word(program) + " cmd -t " + sh_word(target) + (b.probe.empty() ? std::string() : " -u " + sh_word(probe_serial_bytes(b))) + " -c " + sh_word("read32 " + std::string(at) + " 16");
     }
@@ -1038,26 +1033,20 @@ std::string vivado_installed(const std::string& there) {
             l = colon == std::string_view::npos ? std::string_view{} : l.substr(colon + 1);
         }
     } else {
-        for (const std::string_view h : kVivadoHomes) homes.emplace_back(h);
+        for (const std::string_view h : amd_folders()) homes.emplace_back(h);
+        if (const char* own = std::getenv("HOME"); there.empty() && own && *own) homes.push_back(std::string(own) + "/Xilinx");  // (another machine's: not known here)
     }
-    // (A version's name: "2026.2", compared as numbers.)
-    auto version = [](const std::string& n) {
-        char* end = nullptr;
-        const double v = std::strtod(n.c_str(), &end);
-        return !n.empty() && std::isdigit(static_cast<unsigned char>(n[0])) && end && *end == '\0' ? v : -1.0;
-    };
-    std::string best;
-    double best_v = -1;
-    auto consider = [&](const std::string& path, double v) {
-        if (v > best_v && fs_kind(there + path) == 1) best = path, best_v = v;
+    std::string best, best_v;
+    auto consider = [&](const std::string& path, const std::string& v) {
+        if (amd_version_compare(v, best_v) > 0 && fs_kind(there + path) == 1) best = path, best_v = v;
     };
     for (const std::string& h : homes) {
         for (const FsEntry& e : fs_list(there + h)) {
             if (!e.dir) continue;
-            if (const double v = version(e.name); v >= 0) consider(h + "/" + e.name + "/Vivado/bin/vivado", v);
+            if (amd_version(e.name)) consider(h + "/" + e.name + "/Vivado/bin/vivado", e.name);
             if (e.name == "Vivado")
                 for (const FsEntry& w : fs_list(there + h + "/Vivado"))
-                    if (const double v = version(w.name); w.dir && v >= 0) consider(h + "/Vivado/" + w.name + "/bin/vivado", v);
+                    if (w.dir && amd_version(w.name)) consider(h + "/Vivado/" + w.name + "/bin/vivado", w.name);
         }
     }
     return best;

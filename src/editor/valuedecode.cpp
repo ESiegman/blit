@@ -70,7 +70,7 @@ bool read_number(std::string_view line, size_t at, bool c_octal, Number* out) {
     ColumnNumber& n = out->n;
     if (!n.end) {  // (Verilog's 'hFF, with no size before it)
         NumberLit l;
-        if (!number_at(line, at, &l, c_octal) || !l.verilog || !l.width.empty()) return false;
+        if (!number_at(line, at, &l, c_octal) || !l.verilog || !l.width.empty() || l.too_large) return false;
         n.start = l.start, n.end = l.end, n.value = l.value;
         n.style.base = l.base, n.style.prefix = l.suffix;
     }

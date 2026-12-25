@@ -494,7 +494,9 @@ first) and how many seconds, then writes a harness for it in the
 project's state folder (`hdl/fuzz-MODULE`), builds it with Verilator
 (`--coverage-line --assert --trace`) and runs it as a simulation task,
 as RFUZZ fuzzes RTL. Each input is 32 clock cycles of bytes driving the
-module's inputs (clocks toggled, a reset held for two cycles then let go,
+module's inputs (clocks, known by their names, toggled: `clk`, `clk0`,
+`sys_clk`, but not `clk_en` or `clk_sel`, which are inputs like the rest;
+a reset held for two cycles then let go,
 as a written testbench does); an input that reaches a branch no other
 did (an `if`'s, a `case` item's) is kept and mutated in turn: bits
 flipped, bytes changed, and the design's own constants (`8'h42`, `255`)
@@ -504,7 +506,11 @@ coverage over time opens as a table plotted, the coverage of the inputs
 kept shows in the sources' gutters, and when an assertion failed (or
 `$error`, `$stop`), the inputs that failed it are kept (`crash-N.bin`)
 and the shortest is run again: its message is said with its place, and
-its waves open. Inputs of a type it cannot size (a struct) are left 0.
+its waves open. An input as wide as a parameter says (`[W-1:0]`) is driven
+with the parameter's default, which is what the build has; inputs it cannot
+size (a struct, an array) are left 0. The build has the
+[file list](#verilog-file-lists)'s defines and include folders. A module with
+nothing to drive (a clock and a reset alone) is not run, and blit says so.
 
 ### Generated testbenches, clocks and IP
 
@@ -1132,7 +1138,8 @@ them draws no tile again. Nothing is drawn while nothing changes.
 
 **The view is kept** in `waves/` of [the folder blit keeps for the project](install.md#where-blit-keeps-things)
 worked in (or, for a dump outside it, of the dump's own folder), as
-`DUMP.json` (data, not Lua): the rows by their paths, groups, radixes,
+`DUMP-HASH.json` (data, not Lua; the hash is of the dump's path, so that
+two dumps of one name in two folders each have their own): the rows by their paths, groups, radixes,
 fixed points, colours, the names given to values, markers, the cursor
 and the stretch on show. It is written once the view has been changed by hand,
 and it comes back when the dump is opened again; a row whose signal the
@@ -2396,7 +2403,9 @@ posedge clk` is sampled at the clock's edges as a register would, with
 `prev(x)` the sample before. An X in what it reads makes it X. It is one
 bit wide if it is only ever 0 or 1, else as wide as the widest signal it
 reads. It is kept with the view (its names written whole) and made again
-when the dump is opened again; `dd` on its row removes it. This lets a
+when the dump is opened again; `dd` on its row removes it. A path no
+Verilog name can be (`tb.g[0].q`, in a generate block) is written escaped,
+as Verilog has it: a `\` before it and a space after. This lets a
 fix be tried against the waves without simulating again.
 
 #### Valid/ready throughput

@@ -82,6 +82,7 @@ Change the port's speed and framing… -- Changes the serial port's speed, frami
 Change the value here in any form… -- Lists the number at the cursor in every form (bases, integer types, floats) and writes the one chosen.
 Change what Return sends to the port… -- Chooses what the Return key sends: CR, LF, both or nothing.
 Check a GPU program for memory errors and races… -- Runs the program under a checker for its GPU, and puts what it finds in Problems.
+Check a log, trace or waves against the specification -- Reads a log, a trace or a waveform dump as the steps its steps file says, and shows the first one the specification cannot do.
 Check for updates -- Asks whether there is a newer blit.
 Check secure boot and flash encryption (ESP-IDF) -- Compares the build's security settings with the chip's fuses.
 Check the ABI against an earlier commit… -- Builds an earlier commit in a copy and says what changed in the library's binary interface since.
@@ -109,6 +110,7 @@ Check the specification -- Saves the Quint, TLA+ or Alloy file in front and chec
 Check the specification with… -- Asks which checker is to check the specification, and what it is to do, then runs it.
 Check the timing diagram -- Checks a WaveDrom timing diagram against the constraints written in it.
 Check this file against CERT C and C++ -- Checks the file in front against the CERT C and C++ rules.
+Choose a log, trace or waves to check against the specification… -- Asks which log, trace or waveform dump is checked, among those open or any other file.
 Choose a theme… -- Lists the colour themes and shows each as you move through them.
 Choose the CMake configuration… -- Chooses which CMake build folder or preset is built.
 Choose the GPU architectures to build for… -- Chooses the GPU architectures that the project is compiled for.
@@ -146,6 +148,7 @@ Compare fixed point with floating point… -- Finds a Simulink model's or two CS
 Compare the IR with another pass's… -- Shows the difference between the IR after any two compiler passes.
 Compare the ISA with its build before -- Shows how a GPU kernel's machine code changed since it was last built.
 Compare the bytes with another file… -- Compares the file with another one byte by byte.
+Compare the cell's output with the pinned one -- Shows, in a tab beside, what the cell at the cursor gives now against its last pin: changed lines, pictures side by side, the code changed since. It follows each run. Left and Right go to the file's other pins, Return to the cell, X unpins.
 Compare the command's output with the pinned one -- Shows how the command's output differs from the output pinned before.
 Compare the file with the clipboard -- Compares the whole file with what is on the clipboard.
 Compare the firmware image with another build… -- Shows what grew, shrank or moved between this firmware and another build of it.
@@ -213,6 +216,7 @@ Discard every recovered change -- Leaves out every recovered change left, and go
 Discard this recovered change -- Leaves out the change at the cursor, and goes back to the file's own text.
 Dismiss the messages -- Takes all messages off the screen.
 Distraction-free mode (on or off) -- Fills the screen with the text alone.
+Do the runbook's next step -- Runs the step's code, or asks what came out of one done by hand, and writes who, when and what under it.
 Dock the tool tab in the side panel -- Puts a tool's tab back in the side panel.
 Document the function (Doxygen, docstring or help block) -- Writes a documentation comment for the function at the cursor, with its parameters to fill in.
 Download a DevDocs set… -- Downloads one of DevDocs' documentation sets, to read without a network.
@@ -245,7 +249,9 @@ Explain the Vivado message -- Says what the picked Vivado message means and what
 Explain the failed assertion in the waves -- Marks the signal values that made the assertion fail.
 Explain the file's loops (on or off) -- Says after each loop whether the compiler vectorized it and, if not, why.
 Export the figure… -- Saves the MATLAB figure on show as PNG, SVG or PDF.
+Export the note as a Jupyter notebook… -- Writes the note as a `.ipynb`: its text, its cells and what they gave.
 Export to PDF -- Writes the Markdown file or note in front as a PDF beside it.
+Export with a profile… -- Exports the Markdown in front as one of its own profiles says (PDF or HTML, parts left out, a template), or makes a new one.
 Extract the archive chosen in Files to… -- Unpacks the archive chosen in the Files tab, or a part of it.
 Fetch the Git LFS file -- Downloads the contents of the file in front from Git LFS.
 Fetch the Git LFS files -- Downloads the contents of every file kept in Git LFS.
@@ -473,6 +479,7 @@ Hide the contended cache lines' marks -- Takes the marks of contended fields off
 Hide the picked Vivado message in the project -- Leaves the picked Vivado message out of the project's problems from now on.
 Highlight this large file anyway -- Colours the syntax of a file so large that blit leaves it plain.
 Hold the other threads while stepping (on or off) -- Has steps run only the thread on show, with the others held.
+Import a Jupyter notebook as a note… -- Makes a note of the notebook in front, or of one you choose: its text, its cells and what they gave, in order.
 Import a Vivado project (.xpr)… -- Makes a blit project from a Vivado one: its sources, part, constraints and IP.
 Import the live script as a .m -- Writes a MATLAB live script as a plain `.m` file beside it.
 Indent the list item -- Moves the list item and what is under it one level in.
@@ -553,6 +560,7 @@ Make the interface bigger -- Makes the tabs, panels and menus larger.
 Make the interface smaller -- Makes the tabs, panels and menus smaller.
 Make the line ends CRLF -- Makes every line of the file end in CRLF.
 Make the line ends LF -- Makes every line of the file end in LF.
+Make the number a slider -- Gives the number that the cursor's line gives a name (n = 5) a range in a comment (# @slider 0..10), which draws a slider after the line. Moving it writes the number and runs the cell again. In a notebook, a # %% file and a note.
 Make the split narrower -- Makes the split narrower.
 Make the split shorter -- Makes the split shorter.
 Make the split taller -- Makes the split taller.
@@ -563,6 +571,7 @@ Make the text smaller -- Makes the text one step smaller.
 Make this split's text bigger -- Makes the text of this split larger, the others left alone.
 Make this split's text smaller -- Makes the text of this split smaller, the others left alone.
 Mark the fields threads share a cache line on (on or off) -- Marks struct fields that different threads write on one cache line, which slows both down.
+Mark the runbook's step as failed… -- Asks what went wrong and writes it down; the step stays the next one.
 Mark the selection to compare -- Remembers the selection, to compare another one with it.
 Mark the signal for debug -- Keeps the signal at the cursor through synthesis, so that an ILA can record it.
 Match the other side's signature to this one… -- Changes the function's other side (header or source) to match the signature here.
@@ -582,6 +591,8 @@ Move the lines up -- Moves the selected lines, or the cursor's line, up one line
 Move the list item down -- Swaps the list item and what is under it with the item below.
 Move the list item up -- Swaps the list item and what is under it with the item above.
 Move the side panel tab to a new window -- Gives the side panel's tab a window of its own.
+Move the slider down -- Moves the slider on the cursor's line, else the first of its cell, down a step and runs the cell again.
+Move the slider up -- Moves the slider on the cursor's line, else the first of its cell, up a step and runs the cell again.
 Move the tab left -- Moves the tab one place to the left.
 Move the tab right -- Moves the tab one place to the right.
 Move the tab to a new window -- Gives the tab a window of its own.
@@ -683,6 +694,7 @@ Peek the definition -- Shows the definition of the name at the cursor in a box, 
 Performance HUD (on or off) -- Shows blit's frame rate, input delay and memory use in a corner.
 Pick a colour… -- Opens the colour picker on the colour at the cursor, or puts in a new colour.
 Pin the PDF page beside the others -- Keeps the page on show in the tab's right half while the others go on beside it, or lets it go.
+Pin the cell's output -- Keeps what the cell at the cursor gave (text, errors, tables, formulas, pictures), in a notebook, a # %% file or a note, to compare with later runs. Its first line then says whether it still gives the same. Pins are kept by blit, not in the file, and are there after a restart.
 Pin the command's output -- Keeps a copy of the command's output in a tab beside the terminal.
 Pin this file (or unpin it) -- Pins the file to the short list that has keys of its own, or takes it off.
 Pin to the reference slot -- Keeps the tab on show in a split of its own that opened files leave alone.
@@ -970,6 +982,7 @@ Show memory as a picture… -- Shows the memory an expression points at as a pic
 Show memory as a table… -- Shows the memory an expression points at as a table of rows and columns.
 Show memory as bytes or words… -- Shows memory as bytes, or as words of 2, 4 or 8 bytes.
 Show memory at… -- Shows the memory at an address, or where an expression points.
+Show notes as a table… -- Lists notes, tasks or headings with their properties in columns, to sort, filter, group and change there.
 Show or hide coverage -- Marks the lines the tests ran, or takes the marks away.
 Show or hide inline performance labels -- Shows beside each line how much time it took in the profile, or hides it.
 Show or hide the Inspector -- Shows the Inspector, for values, pictures and arrays, or hides it.
@@ -981,7 +994,7 @@ Show or hide the terminal -- Shows the terminals, or hides them while their prog
 Show or hide who changed each line (git blame) -- Shows beside each line who last changed it, when and in which commit.
 Show registers in the source (or hide them) -- Shows the values of the chip's registers beside the lines that use them, or hides them.
 Show sleep, wakes and battery life -- Works out from a current recording when the board slept, what woke it and how long a battery lasts.
-Show the ASIC flow -- Lists each stage of the last LibreLane or OpenROAD run, with its time and result.
+Show the ASIC flow -- Lists each stage of the last LibreLane, OpenROAD or SiliconCompiler run, with its time and result.
 Show the BLE exchange as a sequence diagram -- Draws the reads, writes and notifications between blit and the BLE device.
 Show the C++ module graph -- Draws which C++20 modules import which.
 Show the C++ written out plainly beside the file -- Shows a C++ file with what it leaves unsaid written out: types, conversions, calls the compiler adds.
@@ -1189,6 +1202,7 @@ Show the vendor's schematic -- Draws the design as the vendor's tool built it, f
 Show the work under way -- Lists what is under way now, and how far it is, over the messages.
 Show this file's compile command -- Shows the command that compiles the file in front.
 Show this file's contracts and thread rules -- Gathers what the functions of the file in front ask of their callers, and lists its calls that break it in Problems.
+Show this note's outline as a table -- Lists the note's headings with their properties in columns, to change there.
 Show two PDF pages side by side -- Shows the PDF's pages in pairs, or one under another again.
 Show utilization and timing by commit -- Plots the design's size and timing over the project's commits.
 Show utilization by module -- Shows what each module of the design uses: LUTs, registers, block RAM and DSPs.
@@ -1223,6 +1237,7 @@ Show why the chip last reset -- Says what last reset the chip, from its reset fl
 Shrink the selection -- Goes back one step of "Expand the selection".
 Sign the image (MCUboot)… -- Signs the board's image with MCUboot's `imgtool`.
 Simulate the board in Wokwi -- Runs the firmware in the Wokwi simulator, with its serial port in a terminal.
+Skip the runbook's step… -- Asks why, and goes on to the next step of the run.
 Skip this match for the next -- Leaves out the match added last and adds the next one instead.
 Skip this update -- Passes over the newest release, so that it is neither installed nor mentioned.
 Slurm: An interactive allocation… -- Asks Slurm for an interactive allocation and opens a terminal in it.
@@ -1236,6 +1251,7 @@ Split this output by MPI rank -- Splits the labelled output in this tab by the r
 Split to the right -- Splits the view and shows the file in front on the right as well.
 Start another debugging session -- Starts a second debugging session beside the one under way.
 Start or continue debugging -- Starts the program in the debugger, or lets a stopped one run on.
+Start or continue the runbook -- Begins a run of the checklist in front as a note of its own, or goes on with one at its next step.
 Start or stop MATLAB's parallel pool… -- Starts a pool on a profile with as many workers as you say, or stops the one there is.
 Step back (rr) -- Steps back one line.
 Step back into (rr) -- Steps backwards into the last function called.
@@ -1324,6 +1340,7 @@ Unfold every block -- Unfolds every block of the file.
 Unfold the block at the cursor -- Unfolds the block at the cursor.
 Unlock the file (Git LFS) -- Gives up the lock on the file.
 Unmute messages… -- Lets messages that were muted appear again.
+Unpin the cell's output -- Lets go of the last pin of the cell at the cursor, or of the one on show in the comparison.
 Unpin the reference -- Takes the tab on show out of the reference slot.
 Update the device… -- Sends the project's new image to the device and has it try it.
 Update the software from its hardware handoff -- Reads the hardware handoff again and updates the files made from it.
@@ -1410,6 +1427,7 @@ Write a TLC configuration for this module -- Writes a first .cfg for a TLA+ modu
 Write a UVM testbench for a module… -- Writes a UVM testbench for a Verilog module.
 Write a cocotb testbench for a module… -- Writes a cocotb testbench for a Verilog or VHDL module.
 Write a memory file to place a design with… -- Writes a memory file that marks a block RAM, so that a program can be put in without a new build.
+Write a steps file for this specification -- Begins a NAME.steps.toml, which says what in a recorded run is each step of the specification in front.
 Write a testbench for a module… -- Writes a simple testbench for one of the design's modules.
 Write a testbench that replays the waves… -- Writes a testbench that gives a module the inputs in the waves and checks its outputs.
 Write compile_commands.json from Bazel -- Asks Bazel how each file is compiled, and writes it down for other programs.
