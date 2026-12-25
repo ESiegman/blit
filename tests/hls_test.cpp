@@ -94,10 +94,10 @@ int main(int argc, char** argv) {
     const auto newest = [&](const std::string& script) {
         std::ofstream(home + "/find.sh") << script << "\n";
         std::string out;
-        if (FILE* p = ::popen(("HOME='" + home + "' /bin/sh '" + home + "/find.sh'").c_str(), "r")) {
+        if (FILE* sh = ::popen(("HOME='" + home + "' /bin/sh '" + home + "/find.sh'").c_str(), "r")) {
             char b[512];
-            while (std::fgets(b, sizeof b, p)) out += b;
-            ::pclose(p);
+            while (std::fgets(b, sizeof b, sh)) out += b;
+            ::pclose(sh);
         }
         while (!out.empty() && out.back() == '\n') out.pop_back();
         return out.starts_with(home) ? out.substr(home.size() + 8) : out;

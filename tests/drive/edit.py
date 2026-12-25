@@ -852,7 +852,7 @@ def test_pipe_selection(t):
     t.write("l.txt", "one\ntwo\nthree\nfour\ntwo\nthree!\n")
     out = not_told(t.once("frame;vim:Vj;command:Mark the selection to compare;vim:jjjVj;command:Compare the selection with the one marked;frame;dump;lsptext", t.path("l.txt"), size="1000x600", env={"BLIT_INIT": t.path("vim.lua")}))
     t.check("two selections (Visual mode's) compared", " ;; ".join(out[-2:]),
-            ">[l.txt Two selections*] ;; @@ -1 +1 @@ / -one /  two /  three! / @@ -2 +1 @@ /  two / +three!")
+            ">[l.txt Two selections*] ;; @@ -1 +1 @@ / -one /  two / +three!")
     out = not_told(t.once("frame;command:Pipe the selection to\u2026;frame;finddump", t.path("l.txt"), size="1000x600"))
     t.check("the list of where it goes (the whole file, with nothing selected)", out[-1] if out else "",
             "pick [] 8 : >The terminal (run there) A plot of its numbers The struct decoder (its hex bytes as a C struct)\u2026 A Python scratch tab A MATLAB scratch tab Compare it with the clipboard")
@@ -951,7 +951,7 @@ def test_transforms(t):
     t.write("x.txt", "b 2\na 1\nb 2\n")
     out = not_told(t.once("frame;%s;frame;finddump;lsptext;key:Escape;frame;lsptext" % PICK, f, size="1000x600", env={"BLIT_INIT": t.path("init.lua")}))
     t.check("the list", out[0].startswith("pick [] 34 : >Sort lines: A to Z Sort lines: backwards, Z to A"), True)
-    t.check("the diff of the one chosen, under the list", out[1].replace(" / " * 16, "", 1), "@@ -1 +1 @@ / -b 2 /  a 1 /  b 2 /  b 2 / @@ -2 +1 @@ /  a 1 / +b 2 /  b 2")
+    t.check("the diff of the one chosen, under the list", out[1].replace(" / " * 16, "", 1), "@@ -1 +1 @@ / -b 2 /  a 1 / +b 2 /  b 2")
     t.check("Esc: the file as it was", out[2], "b 2 / a 1 / b 2 / ")
     t.check("the whole file sorted", got(transform("sort lines a to z")), "a 1 / b 2 / b 2 /  @ *1:1")
     t.check("one undo step", got(transform("sort lines a to z") + ";key:cmd+z"), "b 2 / a 1 / b 2 /  @ *1:1")

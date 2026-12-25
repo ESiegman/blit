@@ -226,7 +226,7 @@ def test_rows_chosen_trashed_and_dragged(t):
     check(t, "Cmd+click on one chosen: not any more", "click:60,57;release;click:60,88,1,cmd;release;click:60,57,1,cmd;release", "tree: sub/@42 x.txt@57 y.txt@73 >z.txt@88")
     check(t, "Shift+click: the rows from the selected one", "click:60,57;release;click:60,88,1,shift;release", "tree: sub/@42 *x.txt@57 *y.txt@73 >*z.txt@88")
     check(t, "a plain click: one again", "click:60,57;release;click:60,88,1,shift;release;click:60,42;release", "tree: >sub/@42 x.txt@57 y.txt@73 z.txt@88")
-    check(t, "two chosen, trashed together", "click:60,57;release;click:60,88,1,cmd;release;key:cmd+Backspace;panel", "tree: sub/@42 y.txt@57", "./sub/q.txt ./y.txt ")
+    check(t, "two chosen, trashed together", "click:60,57;release;click:60,88,1,cmd;release;key:cmd+Backspace;panel", "tree: sub/@42 >y.txt@57", "./sub/q.txt ./y.txt ")
     check(t, "a file dragged onto a folder: moved into it", "click:60,73;drag:70,60;drag:60,42;release;panel", "tree: sub/@42 x.txt@57 z.txt@73", "./sub/q.txt ./sub/y.txt ./x.txt ./z.txt ")
     check(t, "the chosen ones dragged onto a folder: all moved", "click:60,57;release;click:60,88,1,cmd;release;click:60,88;drag:70,70;drag:60,42;release;panel", "tree: sub/@42 y.txt@57", "./sub/q.txt ./sub/x.txt ./sub/z.txt ./y.txt ")
     check(
@@ -257,7 +257,7 @@ def test_rows_chosen_trashed_and_dragged(t):
     # (A folder, opened, and a file in it chosen with it, the file first.)
     both = "lua:os.execute('mkdir %s/dest');watchwait;click:60,57;release;panel;click:60,73;release;click:60,57,1,cmd;release" % T
     check(t, "a folder dragged with a file in it chosen too: the file stays in it", both + ";click:60,73;drag:70,60;drag:60,42;release;panel", "tree: dest/@42 x.txt@57 y.txt@73 z.txt@88", "./dest/sub/q.txt ./x.txt ./y.txt ./z.txt ")
-    check(t, "and trashed together: the same", both + ";key:cmd+Backspace;panel", "tree: dest/@42 x.txt@57 y.txt@73 z.txt@88", "./x.txt ./y.txt ./z.txt ")
+    check(t, "and trashed together: the same", both + ";key:cmd+Backspace;panel", "tree: dest/@42 >x.txt@57 y.txt@73 z.txt@88", "./x.txt ./y.txt ./z.txt ")
     if not t.printing:
         t.check("trashed together: in the Trash", files(t.path("bin")), "./sub/q.txt ")
     check(t, "a file from an open folder dropped below the rows: moved to the top", "click:60,42;release;panel;click:60,57;drag:70,100;drag:60,300;release;panel", "tree: sub/@42 >q.txt@57 x.txt@73 y.txt@88 z.txt@104", "./q.txt ./x.txt ./y.txt ./z.txt ")
