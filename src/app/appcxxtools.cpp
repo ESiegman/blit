@@ -331,8 +331,8 @@ void CxxToolsFeature::cache_stats_before(const std::string& dir, const std::stri
     u.next = {};
     if (is_remote(dir)) return;
     std::string tool;
-    for (const char* t : {"sccache", "ccache"})
-        if (cmd.find(t) != std::string::npos) tool = t;
+    for (const char* t : {"sccache", "ccache"})  // (the first: "sccache" has "ccache" in it)
+        if (tool.empty() && cmd.find(t) != std::string::npos) tool = t;
     if (tool.empty()) {
         const std::string root = workspace_.build_root();
         std::string cache;
@@ -341,7 +341,7 @@ void CxxToolsFeature::cache_stats_before(const std::string& dir, const std::stri
             for (const CacheEntry& e : read_cmake_cache(cache))
                 if (e.name.ends_with("_COMPILER_LAUNCHER") || e.name == "CMAKE_C_COMPILER" || e.name == "CMAKE_CXX_COMPILER")
                     for (const char* t : {"sccache", "ccache"})
-                        if (leaf(e.value).starts_with(t)) tool = t;
+                        if (tool.empty() && leaf(e.value).starts_with(t)) tool = t;
     }
     if (tool.empty() || on_path(tool).empty()) return;
     std::string out;

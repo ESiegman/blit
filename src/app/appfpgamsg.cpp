@@ -11,6 +11,7 @@
 #include "builds.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "lintwaive.hpp"
 #include "remote.hpp"
 #include "tclsession.hpp"
 #include "vivadomsgs.hpp"
@@ -40,9 +41,10 @@ u32 FpgaMsgFeature::hide(std::vector<BuildProblem>* found) {
 // The problem picked in the Problems tab, else the build's first at the
 // cursor's line in the file in front: its code. Of Vivado's alone, where
 // `vivado` (another tool's is not in AMD's documentation, and no rule of
-// Vivado's hides it). Null for none.
+// Vivado's hides it), else of Verilator's, and a clock-domain problem (told
+// how it is waived). Null for none.
 const BuildProblem* FpgaMsgFeature::problem_here(bool vivado) {
-    const auto taken = [&](const BuildProblem& p) { return !p.code.empty() && (!vivado || vivado_id(p.code)); };
+    const auto taken = [&](const BuildProblem& p) { return !p.code.empty() && (vivado ? vivado_id(p.code) : p.code == "cdc" || lint_waivable(p.path, p.code)); };
     const std::vector<BuildProblem>& bp = build_.build_problems();
     const size_t i = panels_.panel_problem();
     if (i < bp.size() && !bp[i].code.empty()) return taken(bp[i]) ? &bp[i] : nullptr;

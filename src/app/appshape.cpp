@@ -89,7 +89,7 @@ void App::shape_marks(FrameDesc& fd) {
     shape_decos_.assign(grid.decos.begin(), grid.decos.end());
     for (const auto& [o, e] : {std::pair{a, a_end}, std::pair{b, b_end}}) {
         const u64 line = ed.buf.line_of(o);
-        if (line < grid.top_line || line >= grid.top_line + grid.rows) continue;
+        if (line < grid.top_line || line >= grid.bottom()) continue;
         const u32 c0 = ed.col_between(ed.buf.line_start(line), o);
         const u32 c1 = ed.col_between(ed.buf.line_start(line), std::min(e, ed.line_end(line)));
         shape_decos_.push_back({line, c0, std::max(c1, c0 + 1), kDecoMatch});
@@ -252,7 +252,8 @@ std::vector<Crumbs::Part> crumb_parts(const Doc& d, u64 cur, const std::string* 
         Crumbs::Part p;
         p.text = path.substr(at, slash == std::string::npos ? std::string::npos : slash - at);
         if (slash != std::string::npos) folder += (folder.empty() || folder.back() == '/' ? "" : "/") + p.text;
-        p.folder = base.empty() ? std::string() : folder.size() > base.size() ? folder.substr(base.size() + 1) : std::string();
+        if (base.empty()) p.folder = path.substr(0, slash == std::string::npos ? path.rfind('/') : slash);  // (outside the project: the whole path)
+        else if (folder.size() > base.size()) p.folder = folder.substr(base.size() + 1);
         if (!p.text.empty()) out.push_back(std::move(p));
         if (slash == std::string::npos) break;
         at = slash + 1;
@@ -427,7 +428,9 @@ bool App::crumbs_mouse_down(const SDL_MouseButtonEvent& b) {
                 lsp().outline_show(lsp().tree_symbols(d, all), p.at);
             }
         } else {
-            find_open(kFindNames, p.folder.empty() ? std::string() : p.folder + "/");
+            // (Go to file, in that folder of the project; one outside it, whose files that does not list: Open, there.)
+            const bool outside = p.folder.starts_with('/') || is_remote(p.folder);
+            find_open(outside ? kFindOpen : kFindNames, p.folder.empty() ? std::string() : p.folder + "/");
         }
         break;
     }
@@ -441,6 +444,17 @@ std::string App::crumbs_dump() {
     std::string out;
     for (const Crumbs::Part& p : crumb_parts(*pane_->doc, caret_in(*pane_, *pane_->doc).cursor, panel_root())) out += (out.empty() ? "" : " > ") + p.text;
     return out;
+}
+
+// (The tests: a click on one of them, where the last frame drew it.)
+void App::crumbs_click(size_t i) {
+    if (!pane_->crumbs || i >= pane_->crumbs->parts.size()) return void(std::fprintf(stderr, "crumbsclick: none there\n"));
+    const Crumbs::Part& p = pane_->crumbs->parts[i];
+    SDL_MouseButtonEvent b{};
+    b.button = SDL_BUTTON_LEFT;
+    b.x = static_cast<float>(pane_->x0 + look().edge + (p.x0 + p.x1) * font_->cell_w() / 2) / density_;
+    b.y = static_cast<float>(pane_->y0 + tabs_px() + crumbs_px(*pane_) / 2) / density_;
+    crumbs_mouse_down(b);
 }
 
 // ---------------------------------------------------------------- sticky scroll
@@ -735,6 +749,32 @@ std::vector<SyntaxFold> fold_points(const Doc& d, u64 line) {
     return order(out);
 }
 
+// With no tree, every block of the file by its indentation: each line with
+// lines indented further under it, and the last of those.
+std::vector<std::pair<u64, u64>> indent_folds(const Editor& ed) {
+    struct Open {
+        i64 in;
+        u64 line;
+    };
+    std::vector<std::pair<u64, u64>> out;
+    std::vector<Open> open;  // (each indented further than the one before)
+    u64 last = 0;            // the last line with text
+    auto close = [&](i64 in) {
+        for (; !open.empty() && open.back().in >= in; open.pop_back())
+            if (last > open.back().line) out.emplace_back(open.back().line, last);
+    };
+    const u64 lines = ed.buf.line_count();
+    for (u64 l = 0; l < lines; ++l) {
+        const i64 in = indent_of(ed, l);
+        if (in < 0) continue;
+        close(in);
+        open.push_back({in, l});
+        last = l;
+    }
+    close(0);
+    return out;
+}
+
 }  // namespace
 
 // All that can fold in the file, by first and last lines, for Vim's moves
@@ -879,16 +919,21 @@ void App::fold_restore(Doc& d, const std::vector<std::pair<u64, u64>>& folds) {
     dirty_ = true;
 }
 
-// Every fold the whole file has closed (the tree's), or every one opened.
+// Every fold the whole file has closed (the tree's; with none, by the
+// lines' indentation, as one fold is), or every one opened.
 void App::fold_all(bool close) {
     Doc& d = *pane_->doc;
     if (!close) {
         d.folds.clear();
     } else {
-        SyntaxStructure all;
-        if ((!d.syntax.active() || !d.syntax.ask_all(d.ed.buf, &all)) && d.made.empty()) return;
-        for (const SyntaxFold& f : all.folds) d.folds.add(d.ed.buf, f.header, f.last);
-        for (const Folds::Fold& f : d.made.all()) d.folds.add(d.ed.buf, d.ed.buf.line_of(f.head), d.ed.buf.line_of(f.end));
+        std::vector<std::pair<u64, u64>> runs;
+        if (SyntaxStructure all; !d.syntax.active()) runs = indent_folds(d.ed);
+        else if (d.syntax.ask_all(d.ed.buf, &all))
+            for (const SyntaxFold& f : all.folds) runs.emplace_back(f.header, f.last);
+        else if (d.made.empty()) return notify("The file is still being read: try again in a moment", 1);
+        for (const Folds::Fold& f : d.made.all()) runs.emplace_back(d.ed.buf.line_of(f.head), d.ed.buf.line_of(f.end));
+        if (runs.empty()) return notify("Nothing to fold in this file");
+        d.folds.add_all(d.ed.buf, runs);
         fold_reveal();  // (the cursor's line stays on show)
     }
     fold_listen(d);
@@ -1034,6 +1079,7 @@ void App::fold_notes(FrameDesc& fd) {
         for (u32 r = 0; r < g.rows; ++r) {
             const u64 line = g.row_lines[r];
             if (line == ~0ull) break;
+            if (!mine.empty() && mine.back().second == line) continue;  // (a wrapped line's next row: said once, after its end)
             const u64 n = f.hidden_under(line);
             if (!n) continue;
             TextBox box;
@@ -1063,13 +1109,16 @@ bool App::fold_mouse_down(const SDL_MouseButtonEvent& b) {
     if (py < pane_->text_y || py >= pane_->y1 || px < pane_->x0 || px >= pane_->x1) return false;
     const i64 doc_y = std::llround(pane_->scroll_y) + py - pane_->text_y;
     if (doc_y < 0) return false;
-    const u64 line = line_of_row(static_cast<u64>(doc_y) / static_cast<u64>(text_ch()));
+    const u64 at_row = static_cast<u64>(doc_y) / static_cast<u64>(text_ch()), line = line_of_row(at_row);
     d.folds.sync(d.ed.buf, d.ed.revision());
     if (!d.folds.header(line)) return false;
     // On its mark in the line numbers, or past the end of its text (the note).
     const double tx = px - pane_->text_x + std::llround(pane_->scroll_x) - pad_x_;
-    const u64 end_col = d.ed.col_between(d.ed.buf.line_start(line), d.ed.line_end(line));
-    if (px >= pane_->text_x && tx < static_cast<double>(end_col + 1) * text_cw()) return false;
+    // (With the line wrapped, on its last row, from where that ends.)
+    u64 end_row = 0;
+    u32 end_x = 0;
+    shown_at(*pane_, line, d.ed.col_between(d.ed.buf.line_start(line), d.ed.line_end(line)), &end_row, &end_x);
+    if (px >= pane_->text_x && (at_row != end_row || tx < static_cast<double>(end_x + 1) * text_cw())) return false;
     d.folds.open_header(d.ed.buf, line);
     fold_listen(d);
     dirty_ = true;
@@ -1116,7 +1165,7 @@ void App::ruler_layout(const TextView& v) {
     const u32 rows = static_cast<u32>(std::max(0, v.h / ch));
     const u64 total = view_line_count();
     if (!rows || max_scroll_y() <= 0 || total == 0) {
-        if (p.ruler) p.ruler->marks.clear();
+        if (p.ruler) p.ruler->marks.clear(), p.ruler->key = 0;  // (made again once the text is longer than the view)
         return;
     }
     if (!p.ruler) p.ruler = std::make_shared<Ruler>();

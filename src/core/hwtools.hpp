@@ -31,6 +31,8 @@ std::string hardware_tool_in_shell(std::string_view line);
 // env, sudo, nice and the like with their options ("cd build && sudo -u me
 // nice -n 5 ./inventory 100" is "inventory"); "" when there is none.
 std::string program_run(std::string_view line);
+// The same as the line has it, its folder with it: "./build/inventory".
+std::string program_run_as(std::string_view line);
 
 // Whether writing to this path writes to hardware: a device under /dev/
 // (but /dev/null, /dev/zero, /dev/std*, /dev/fd/, /dev/tty, /dev/shm/ and

@@ -1181,7 +1181,7 @@ private:
 };
 
 constexpr std::string_view kHeaderEnds[] = {".h", ".hpp", ".hh", ".hxx", ".h++", ".inl", ".ipp", ".tpp", ".tcc", ".cuh"};
-constexpr std::string_view kSourceEnds[] = {".c", ".cpp", ".cc", ".cxx", ".c++", ".cu", ".hip", ".m", ".mm", ".cppm", ".ixx", ".mpp", ".cxxm", ".ccm", ".ino"};
+constexpr std::string_view kSourceEnds[] = {".cpp", ".cc", ".cxx", ".c", ".c++", ".cu", ".hip", ".m", ".mm", ".cppm", ".ixx", ".mpp", ".cxxm", ".ccm", ".ino"};
 
 std::string_view ending(std::string_view path) {
     const size_t slash = path.rfind('/'), dot = path.rfind('.');
@@ -1233,6 +1233,8 @@ size_t sig_at(const SigFile& f, std::string_view text, u64 off) {
     return best;
 }
 
+std::span<const std::string_view> c_header_endings() { return kHeaderEnds; }
+std::span<const std::string_view> c_source_endings() { return kSourceEnds; }
 bool sig_header(std::string_view path) { return one_of(ending(path), kHeaderEnds); }
 bool sig_file(std::string_view path) { return sig_header(path) || one_of(ending(path), kSourceEnds); }
 

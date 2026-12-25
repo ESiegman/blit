@@ -994,6 +994,9 @@ int App::run_bench() {
 //   emojidump              print the colour emoji the last frame drew: how many, the cells of each, in the text or a box
 //   rowsdump:N             draw a frame and print the first N rows of the split in front's text as drawn, each after
 //                          a "|" (ASCII as it is, anything else #)
+//   linemarks              draw a frame and print what it has over the lines of the split in front: its marks
+//                          (line:column-column=kind, from 1; kind 1 an error's underline, 6 a match), the notes after
+//                          lines (line:text), how many boxes are open, and the rows with a sign beside their number
 //   usesdump               print the uses of the symbol at the cursor that are marked (line:column ranges, from 1)
 //   rulerdump              print the marks along the scroll bar of the split in front: place (a third of a row):kind
 //                          (> the cursor, e error, b breakpoint, w warning, f a match, c a change), or none
@@ -1005,6 +1008,7 @@ int App::run_bench() {
 //                          sharetextwait:NAME|TEXT; sharefollow[:NAME]; shareterm; sharehold:1/0; sharejoinstr; shareot:N
 //                          (the transforms checked at random)
 //   crumbsdump             print the breadcrumbs under the split in front's tabs, " > " between them
+//   crumbsclick:N          a click on the N-th of them (from 0)
 //   jobswait               wait for the jobs on blit's own threads to end (a run being kept, a history read): 20 s at most
 //   projdump               print the projection boxes' values, line: what it set, once the run under way has ended
 //   locatedump             print the fault last located: its five most suspect lines, each with its score and the failing and passing tests that ran it
@@ -1598,6 +1602,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", tabs_dump().c_str());
         } else if (verb == "crumbsdump") {  // the breadcrumbs of the split in front
             std::fprintf(stderr, "%s\n", crumbs_dump().c_str());
+        } else if (verb == "crumbsclick") {  // crumbsclick:N, a click on the N-th of them (from 0)
+            crumbs_click(static_cast<size_t>(std::atoi(arg.c_str())));
         } else if (verb == "wordsdump") {  // the pairs of words the syntax tree found (SystemVerilog's begin and end), each line:col to line:col
             settle_syntax();
             const Editor& ed = pane_->doc->ed;
@@ -1651,6 +1657,9 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 out += " |" + row;
             }
             std::fprintf(stderr, "%s\n", out.c_str());
+        } else if (verb == "linemarks") {  // what a frame draws over the lines of the split in front: underlines, notes, how many boxes are open, signs
+            settle_syntax();
+            std::fprintf(stderr, "%s\n", line_marks_dump().c_str());
         } else if (verb == "views") {
             // Each split's view of the file in front, on one line, in the
             // order the splits were made: its name and document (the same

@@ -1,6 +1,7 @@
 #include "folds.hpp"
 
 #include <algorithm>
+#include <set>
 
 namespace blit {
 
@@ -14,6 +15,19 @@ bool Folds::add(const Buffer& b, u64 header, u64 last) {
     folds_.push_back({b.line_start(header), end});
     ++gen_;
     return true;
+}
+
+void Folds::add_all(const Buffer& b, const std::vector<std::pair<u64, u64>>& runs) {
+    const u64 lines = b.line_count();
+    std::set<std::pair<u64, u64>> have;
+    for (const Fold& f : folds_) have.emplace(f.head, f.end);
+    const size_t before = folds_.size();
+    for (const auto& [header, last] : runs) {
+        if (header >= lines || last <= header) continue;
+        const u64 head = b.line_start(header), end = last + 1 < lines ? b.line_start(last + 1) - 1 : b.size();
+        if (have.emplace(head, end).second) folds_.push_back({head, end});
+    }
+    if (folds_.size() != before) ++gen_;
 }
 
 bool Folds::has(const Buffer& b, u64 header, u64 last) const {

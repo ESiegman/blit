@@ -20,6 +20,16 @@ bool coredumps_read(std::string_view text, std::vector<CoreDump>* out) {
     return true;
 }
 
+bool core_file(std::string_view name, std::string_view head) {
+    if (name == "core") return true;
+    if (!name.starts_with("core.")) return false;
+    if (const std::string_view rest = name.substr(5); !rest.empty() && rest.find_first_not_of("0123456789") == std::string_view::npos) return true;
+    const auto byte = [&](size_t i) { return static_cast<u8>(head[i]); };
+    if (head.size() >= 18 && head.starts_with("\x7f" "ELF")) return byte(5) == 2 ? byte(16) == 0 && byte(17) == 4 : byte(16) == 4 && byte(17) == 0;  // (e_type: ET_CORE)
+    if (head.size() >= 16 && (head.starts_with("\xcf\xfa\xed\xfe") || head.starts_with("\xce\xfa\xed\xfe"))) return byte(12) == 4 && byte(13) == 0;  // (filetype: MH_CORE)
+    return false;
+}
+
 std::string core_write_command(i64 pid, const std::string& folder) {
     const std::string id = std::to_string(pid);
     return "umask 077; d=" + (folder.empty() ? std::string("\"${XDG_CACHE_HOME:-$HOME/.cache}/blit/cores\"") : sh_quote(folder)) +

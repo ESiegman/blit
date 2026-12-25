@@ -52,6 +52,18 @@ def test_compile_this_file(t):
     t.check("the command shown in a tab", run(t, p, "open:%s/a.cpp;command:Show this file's compile command;docdump" % p), "> |CXX -std=c++20 -c a.cpp -o a.cpp.o")
 
 
+def test_the_database_that_has_the_file(t):
+    # Of two databases, the first without the file: the one that has it.
+    p = project(t, "two", {"a.cpp": "int a;\n", "b.cpp": "int b;\n"}, ["a.cpp"])
+    db = json.load(open(p + "/compile_commands.json"))
+    os.makedirs(p + "/build")
+    os.rename(p + "/compile_commands.json", p + "/build/compile_commands.json")
+    db[0]["file"] = db[0]["file"].replace("a.cpp", "b.cpp")
+    db[0]["arguments"] = [a.replace("a.cpp", "b.cpp") for a in db[0]["arguments"]] + ["-DB=1"]
+    t.write("two/build/two/compile_commands.json", json.dumps(db))
+    t.check("its command, from there", run(t, p, "open:%s/b.cpp;command:Show this file's compile command;docdump" % p), "> |CXX -std=c++20 -c b.cpp -o b.cpp.o -DB=1")
+
+
 CHAIN = """template <class T> int f0(T x) { return x.nope; }
 template <class T> int f1(T x) { return f0(x); }
 template <class T> int f2(T x) { return f1(x); }
@@ -244,6 +256,18 @@ def test_a_compiler_caches_hits(t):
     t.write("cc/build/CMakeCache.txt", "CMAKE_CXX_COMPILER_LAUNCHER:STRING=ccache\n")
     env = {"CCACHE_DIR": t.path("ccache")}
     t.check("a miss, then a hit", run(t, p, "buildrun:make obj;buildwait;clangwait:ccache 0/1;buildrun:make obj;buildwait;clangwait:ccache 1/1", env=env), 'clang:  | ccache 1/1 hits (100%)')
+
+
+def test_sccache_is_not_ccache(t):
+    # (A stand-in for it that runs the compiler: "sccache" has "ccache" in it.)
+    cc = cxx(t)
+    p = t.path("scc")
+    t.write("scc/x.cpp", "int x() { return 1; }\n")
+    t.write("scc/bin/sccache", '#!/bin/sh\ncase "$1" in\n--show-stats) echo "$@" >> "%s/asked"; echo "Compile requests 1";;\n*) exec "$@";;\nesac\n' % p, mode=0o755)
+    t.write("scc/bin/ccache", '#!/bin/sh\necho "$@" >> "%s/wrong"\n' % p, mode=0o755)
+    t.write("scc/Makefile", "sccache:\n\tsccache %s -c x.cpp -o x.o\n" % cc)
+    run(t, p, "buildrun:make sccache;buildwait;settle;frame;statusdump", env={"PATH": p + "/bin:" + os.environ["PATH"]})
+    t.check("asked of sccache, not ccache", (os.path.exists(p + "/asked"), os.path.exists(p + "/wrong")), (True, False))
 
 
 def test_conan_and_vcpkg(t):
