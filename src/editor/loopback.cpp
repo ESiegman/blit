@@ -10,6 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <utility>
@@ -60,7 +61,7 @@ void close_conn(LoopbackConn& c) {
 
 std::string LoopbackEnd::text() const { return (host.find(':') != std::string::npos ? "[" + host + "]" : host) + ":" + std::to_string(port); }
 
-LoopbackConn loopback_dial_tcp(const LoopbackEnd& end, std::string* why, int ms) {
+LoopbackConn loopback_dial_tcp(const LoopbackEnd& end, std::string* why, int ms, std::stop_token stop) {
     addrinfo hints{};
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
@@ -72,7 +73,7 @@ LoopbackConn loopback_dial_tcp(const LoopbackEnd& end, std::string* why, int ms)
         return {};
     }
     LoopbackConn out;
-    for (addrinfo* a = found; a && out.in < 0; a = a->ai_next) {
+    for (addrinfo* a = found; a && out.in < 0 && !stop.stop_requested(); a = a->ai_next) {
         const int fd = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
         if (fd < 0) {
             *why = error_text(errno);
@@ -83,7 +84,7 @@ LoopbackConn loopback_dial_tcp(const LoopbackEnd& end, std::string* why, int ms)
         int r = ::connect(fd, a->ai_addr, a->ai_addrlen);
         if (r != 0 && errno == EINPROGRESS) {
             pollfd p{fd, POLLOUT, 0};
-            r = ::poll(&p, 1, ms);
+            for (int waited = 0; (r = ::poll(&p, 1, std::min(100, ms - waited))) == 0 && (waited += 100) < ms && !stop.stop_requested();) {}
             if (r == 0) {
                 errno = ETIMEDOUT;
                 r = -1;
@@ -145,7 +146,7 @@ u16 loopback_free_port() {
 // ---------------------------------------------------------------- the link
 
 Loopback::Loopback(Options o, Events e) : o_(std::move(o)), e_(std::move(e)) {
-    if (!o_.dial) o_.dial = [](const LoopbackEnd& end, std::string* why) { return loopback_dial_tcp(end, why); };
+    if (!o_.dial) o_.dial = [](const LoopbackEnd& end, std::string* why, std::stop_token stop) { return loopback_dial_tcp(end, why, 1000, std::move(stop)); };
     if (o_.mode == Mode::kConnect) port_ = o_.end.port;
     int p[2];
     if (pipe_cloexec(p)) {
@@ -238,6 +239,21 @@ void Loopback::run(std::stop_token stop) {
         while (::read(wake_r_, buf, sizeof buf) > 0) {
         }
     };
+    // A link gone: tried again after a wait, and not at once. One the other
+    // end closed as soon as it opened, again and again (a tool that takes the
+    // connection and wants none), waits twice as long each time, 5 s at most.
+    u64 up_since = 0;
+    int short_ones = 0;
+    auto gone = [&](const std::string& why) {
+        drop(why);
+        down_since = now_ns();
+        said = why;
+        if (o_.mode == Mode::kListen) return;  // (the tool's to connect again)
+        short_ones = down_since - up_since < 2'000'000'000ull ? std::min(short_ones + 1, 10) : 0;
+        again_ = false;
+        const u64 until = down_since + 1'000'000ull * static_cast<u64>(std::min(static_cast<i64>(o_.retry_ms) << std::max(short_ones - 1, 0), i64{5000}));
+        for (u64 now = down_since; now < until && !again_ && !stop.stop_requested(); now = now_ns()) wait(static_cast<int>((until - now) / 1'000'000 + 1));
+    };
     auto down = [&](const std::string& why) {
         {
             std::lock_guard lock(mu_);
@@ -278,7 +294,7 @@ void Loopback::run(std::stop_token stop) {
                 c.in = fd;
             } else {
                 again_ = false;
-                c = o_.dial(o_.end, &why);
+                c = o_.dial(o_.end, &why, stop);
                 if (c.in < 0) {
                     down(why.empty() ? std::string("no connection") : why);
                     if (!again_) wait(retry);
@@ -295,6 +311,7 @@ void Loopback::run(std::stop_token stop) {
                 open_ = true;
             }
             ++opens_;
+            up_since = now_ns();
             said.clear();
             if (!o_.greeting.empty()) send(o_.greeting);
             if (e_.opened) e_.opened();
@@ -312,8 +329,7 @@ void Loopback::run(std::stop_token stop) {
         if (backed) (out != in ? p[2] : p[0]).events |= POLLOUT;
         const int r = ::poll(p, 4, 1000);
         if (r < 0 && errno != EINTR) {
-            drop(std::strerror(errno));
-            down_since = now_ns();
+            gone(std::strerror(errno));
             continue;
         }
         if (r <= 0) continue;
@@ -323,8 +339,7 @@ void Loopback::run(std::stop_token stop) {
         }
         if ((p[0].revents | p[2].revents) & POLLOUT) {
             if (!flush()) {
-                drop("closed by the other end");
-                down_since = now_ns();
+                gone("closed by the other end");
                 continue;
             }
         }
@@ -333,9 +348,7 @@ void Loopback::run(std::stop_token stop) {
             if (k > 0) {
                 if (e_.data) e_.data(buf, static_cast<size_t>(k));
             } else if (k == 0 || (errno != EAGAIN && errno != EINTR)) {
-                drop(k == 0 || errno == ECONNRESET ? std::string("closed by the other end") : std::string(std::strerror(errno)));
-                down_since = now_ns();
-                said = why();
+                gone(k == 0 || errno == ECONNRESET ? std::string("closed by the other end") : std::string(std::strerror(errno)));
             }
         }
     }

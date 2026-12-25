@@ -33,6 +33,11 @@ cat "$BLIT_FAKE_SLURM/queue.json" 2>/dev/null || echo '{"jobs": []}'
 SCONTROL = """#!/bin/sh
 cat "$BLIT_FAKE_SLURM/show-$3.txt" 2>/dev/null || { echo "slurm_load_jobs error: Invalid job id specified" >&2; exit 1; }
 """
+SACCT = """#!/bin/sh
+# sacct -n -P -X -o JobID,State -j ID
+[ "$1 $2 $3 $4 $5 $6" = "-n -P -X -o JobID,State -j" ] || { echo "sacct: asked $*" >&2; exit 1; }
+cat "$BLIT_FAKE_SLURM/sacct-$7.txt" 2>/dev/null || { echo "Slurm accounting storage is disabled" >&2; exit 1; }
+"""
 SCANCEL = """#!/bin/sh
 # (--signal=QUIT: rocr-debug-agent's waves to the job's log, from dump.txt and dump-to.)
 case "$1" in --signal=*) echo "$1 $2" >> "$BLIT_FAKE_SLURM/signalled"; [ -f "$BLIT_FAKE_SLURM/dump-to" ] && cat "$BLIT_FAKE_SLURM/dump.txt" >> "$(cat "$BLIT_FAKE_SLURM/dump-to")"; exit 0;; esac
@@ -61,7 +66,7 @@ def setup(t):
     t.env["SHELL"] = "/bin/sh"
     os.makedirs(t.path("home"), exist_ok=True)
     os.makedirs(t.path("slurm"), exist_ok=True)
-    for name, text in (("sbatch", SBATCH), ("squeue", SQUEUE), ("scontrol", SCONTROL), ("scancel", SCANCEL)):
+    for name, text in (("sbatch", SBATCH), ("squeue", SQUEUE), ("scontrol", SCONTROL), ("scancel", SCANCEL), ("sacct", SACCT)):
         t.write("bin/" + name, text, 0o755)
     t.env["PATH"] = t.path("bin") + ":" + t.env["PATH"]
     t.env["BLIT_FAKE_SLURM"] = t.path("slurm")
@@ -139,6 +144,54 @@ def test_following_and_cancelling(t):
     t.check("Delete: asked, then scancel, and the row says how it ended", [l for l in got if "Cancel" in l or " CA" in l],
             ["Cancel job 48211?", "blit: Job 48211 (train): CANCELLED", "48211 CA train ;; no word"])
     t.check("scancel given the job", open(t.path("slurm/cancelled")).read().strip(), "48211")
+
+
+def test_a_job_slurm_has_forgotten(t):
+    # (Away for longer than Slurm keeps a job that is over: scontrol knows it
+    # no longer. Its accounts may, and else how it ended is not known.)
+    setup(t)
+    log = t.path("proj/slurm-48211.out")
+    job = [{"job_id": 48211, "name": "train", "job_state": ["RUNNING"], "array_job_id": {"set": False, "number": 0}, "array_task_id": {"set": False, "number": 0}}]
+
+    def forgotten(b):
+        os.remove(t.path("slurm/show-48211.txt"))
+        queue(t, [])
+
+    def ended(said):
+        t.write("slurm/next", "48211")
+        t.write("slurm/show-48211.txt", show("48211", "RUNNING", log))
+        queue(t, job)
+        got = steps(t, t.path("proj/job.sh"), ["command:Slurm: Submit the file as a job;jobswait: R", forgotten, "jobswait:%s;jobsdump" % said])
+        return [l for l in got if "(train)" in l or l.startswith("48211 " + said)]
+
+    t.write("slurm/sacct-48211.txt", "48211|OUT_OF_MEMORY\n")
+    t.check("how it ended, from its accounts", ended("OOM"), ["blit: Job 48211 (train): OUT_OF_MEMORY", "48211 OOM train ;; no word"])
+    os.remove(t.path("slurm/sacct-48211.txt"))
+    t.check("no accounts: not said to be done", ended("ENDED"), ["blit: Job 48211 (train): ended; Slurm no longer says how", "48211 ENDED train ;; no word"])
+
+
+def test_a_login_shell_that_speaks(t):
+    # (A banner of the login shell's files before what each program prints,
+    # and a warning of squeue's own: the queue is read all the same.)
+    setup(t)
+    log = t.path("proj/slurm-48211.out")
+    t.write("home/.profile", "echo 'Welcome to {cluster}'\necho\necho '{ be nice }'\n")
+    t.write("bin/squeue", SQUEUE.replace("echo x >>", "echo 'squeue: warning: a slow controller' >&2\necho x >>"), 0o755)
+    t.write("slurm/show-48211.txt", show("48211", "RUNNING", log))
+    queue(t, [{"job_id": 48211, "name": "train", "job_state": ["RUNNING"], "array_job_id": {"set": False, "number": 0}, "array_task_id": {"set": False, "number": 0}}])
+
+    def ended(b):
+        t.write("slurm/show-48211.txt", show("48211", "FAILED", log))
+        queue(t, [])
+
+    got = steps(t, t.path("proj/job.sh"), ["command:Slurm: Submit the file as a job;jobswait: R;jobsdump", ended, "jobswait: F;jobsdump"])
+    t.check("the queue read past the banner and the warning", [l for l in got if ";;" in l or "queue" in l or "(train)" in l],
+            ["48211 R train ;; 48211 R", "blit: Job 48211 (train): FAILED", "48211 F train ;; no word"])
+    # squeue failing: why, in its own words.
+    t.write("bin/squeue", "#!/bin/sh\necho 'slurm_load_jobs error: Unable to contact slurm controller' >&2\nexit 1\n", 0o755)
+    t.write("slurm/next", "48211")
+    got = steps(t, t.path("proj/job.sh"), ["command:Slurm: Submit the file as a job;jobswait:?"])
+    t.check("not to be read: why", [l for l in got if "could not" in l], ["blit: Slurm's queue could not be read: slurm_load_jobs error: Unable to contact slurm controller"])
 
 
 def test_an_array(t):

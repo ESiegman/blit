@@ -1,5 +1,6 @@
 // Slurm's four calls (slurm.hpp): sbatch --parsable, squeue --me --json,
-// scancel, and scontrol show job for a job's state and output paths.
+// scancel, and scontrol show job for a job's state and output paths (sacct
+// for how one ended that scontrol has forgotten).
 #include "slurm.hpp"
 
 #include <algorithm>
@@ -34,9 +35,12 @@ std::string there_of(const std::string& path) {
 }
 
 // A command run in a login shell in `dir` (on its machine), what it
-// printed (and its errors) in `out`; false when it failed.
-bool slurm_run(const std::string& dir, const std::string& command, std::string* out) {
-    const bool ok = fs_run(dir, command + " 2>&1", out, 30'000);
+// printed (and its errors, unless they are left out) in `out`; false when it failed.
+bool slurm_run(const std::string& dir, const std::string& command, std::string* out, bool errors = true) {
+    // (A line of ours first: what the login shell's files print comes before it.)
+    static constexpr std::string_view kStart = "-- blit asks slurm --\n";
+    const bool ok = fs_run(dir, "echo '" + std::string(kStart.substr(0, kStart.size() - 1)) + "'; " + command + (errors ? " 2>&1" : ""), out, 30'000);
+    if (const size_t at = out->find(kStart); at != std::string::npos) out->erase(0, at + kStart.size());
     while (!out->empty() && (out->back() == '\n' || out->back() == ' ')) out->pop_back();
     return ok;
 }
@@ -52,7 +56,11 @@ public:
     }
     bool list(const std::string& dir, std::vector<SchedJob>* jobs, std::string* why) override {
         std::string out;
-        if (!slurm_run(dir, "squeue --me --json", &out) || !slurm_parse_squeue_json(out, jobs)) {
+        if (!slurm_run(dir, "squeue --me --json", &out, false) || !slurm_parse_squeue_json(out, jobs)) {
+            // (Its errors are kept out of its JSON: asked again for them alone.)
+            std::string said;
+            slurm_run(dir, "squeue --me --json 2>&1 >/dev/null", &said, false);
+            if (!said.empty()) out = said;
             *why = out.empty() ? "squeue could not be run" : out.substr(0, out.find('\n'));
             return false;
         }
@@ -72,7 +80,17 @@ public:
     }
     bool show(const std::string& dir, const std::string& id, SchedJob* job) override {
         std::string out;
-        return slurm_run(dir, "scontrol show job " + sh_word(id), &out) && slurm_parse_scontrol(out, job);
+        if (slurm_run(dir, "scontrol show job " + sh_word(id), &out)) return slurm_parse_scontrol(out, job);
+        // (Forgotten: Slurm keeps a job that is over a few minutes only,
+        // MinJobAge. Its accounts, where the cluster keeps them, still say.
+        // Anything else, the machine away or the controller not answering,
+        // is asked again.)
+        if (out.find("Invalid job id") == std::string::npos) return false;
+        slurm_run(dir, "sacct -n -P -X -o JobID,State -j " + sh_word(id), &out, false);
+        const std::string state = slurm_parse_sacct(out, id);
+        job->id = id;
+        job->state = state.empty() ? kJobEndUnknown : state;
+        return true;
     }
 };
 
@@ -82,10 +100,16 @@ std::unique_ptr<Scheduler> slurm_scheduler() { return std::make_unique<Slurm>();
 
 bool slurm_parse_squeue_json(const std::string& text, std::vector<SchedJob>* out) {
     out->clear();
+    // The JSON: from a line that starts with a brace to the last brace.
     json::Doc doc;
-    if (!doc.parse(text)) return false;
+    bool read = false;
+    const size_t last = text.rfind('}');
+    for (size_t at = text.find('{'); !read && at != std::string::npos && last != std::string::npos && at < last; at = text.find('{', at + 1)) {
+        if (at > 0 && text[at - 1] != '\n') continue;
+        read = doc.parse(text.substr(at, last + 1 - at)) && doc.root()["jobs"].is_array();
+    }
+    if (!read) return false;
     const json::Value jobs = doc.root()["jobs"];
-    if (!jobs.is_array()) return false;
     for (const json::Value& j : jobs) {
         SchedJob s;
         const i64 id = slurm_number(j["job_id"]), array = slurm_number(j["array_job_id"]), task = slurm_number(j["array_task_id"]);
@@ -108,8 +132,12 @@ bool slurm_parse_squeue_json(const std::string& text, std::vector<SchedJob>* out
 
 bool slurm_parse_scontrol(const std::string& text, SchedJob* out) {
     // KEY=value words, the first record's (an array's tasks each have one).
-    const size_t end = text.find("\n\n");
-    const std::string_view rec = std::string_view(text).substr(0, end);
+    // (from its first: a login shell's files may print something before it)
+    size_t begin = text.find("JobId=");
+    while (begin != std::string::npos && begin > 0 && text[begin - 1] != '\n') begin = text.find("JobId=", begin + 1);
+    if (begin == std::string::npos) return false;
+    std::string_view rec = std::string_view(text).substr(begin);
+    rec = rec.substr(0, rec.find("\n\n"));
     auto field = [&](std::string_view key) -> std::string {
         for (size_t at = 0; (at = rec.find(key, at)) != std::string_view::npos; at += key.size()) {
             if (at > 0 && rec[at - 1] != ' ' && rec[at - 1] != '\n') continue;
@@ -143,6 +171,24 @@ std::string slurm_parse_sbatch(const std::string& text) {
     std::string last = text.substr(text.rfind('\n') == std::string::npos ? 0 : text.rfind('\n') + 1);
     last = last.substr(0, last.find(';'));
     return !last.empty() && std::ranges::all_of(last, [](char c) { return c >= '0' && c <= '9'; }) ? last : std::string();
+}
+
+std::string slurm_parse_sacct(const std::string& text, const std::string& id) {
+    std::string state;
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        const std::string_view line = std::string_view(text).substr(at, nl - at);
+        at = nl + 1;
+        const size_t bar = line.find('|');
+        if (bar == std::string_view::npos) continue;
+        const std::string_view job = line.substr(0, bar);
+        if (job != id && !job.starts_with(id + "_")) continue;
+        std::string_view s = line.substr(bar + 1);
+        s = s.substr(0, s.find_first_of(" |+"));  // ("CANCELLED by 1000")
+        if (s.empty()) continue;
+        if (state.empty() || (state == "COMPLETED" && s != "COMPLETED")) state = s;
+    }
+    return state;
 }
 
 std::string slurm_short_state(const std::string& state) {

@@ -26,6 +26,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <regex>
+#include <set>
 #include <thread>
 
 #include "appemb.hpp"
@@ -91,6 +92,7 @@ struct EmbFeature::EmbUi {
     std::jthread dma_th;
     std::mutex dma_mu;
     bool dma_done = false, dma_running = false;
+    bool dma_assumed = false;  // (nothing says which chip: taken for an H7)
     std::vector<DmaProblem> dma_found;
     std::string dma_why, dma_said;
     u64 dma_id = 0;
@@ -300,9 +302,11 @@ void EmbFeature::tick() {
             ui.dma_running = false;
             if (ui.dma_th.joinable()) ui.dma_th.join();
             if (!ui.dma_why.empty()) {
+                if (ui.dma_id) build_.forget_problems(ui.dma_id);
                 ui.dma_said = ui.dma_why;
                 status_.notify(ui.dma_why, 1);
             } else {
+                if (ui.dma_assumed) status_.notify("Nothing in the project says which STM32 it is for: its DMA buffers are checked as an STM32H7's", 1);
                 if (!ui.dma_id) ui.dma_id = layout_.new_id();
                 std::vector<BuildProblem> found;
                 for (const DmaProblem& p : ui.dma_found) {
@@ -725,7 +729,11 @@ void EmbFeature::dma_check() {
     }
     if (elf.empty()) return status_.notify("No firmware (.elf) is built yet: the DMA buffers' addresses are read from it", 1);
     const std::string chip = c ? lower_text(c->board.chip) : std::string();
-    if (!chip.empty() && !chip.starts_with("stm32h7")) status_.notify("The check knows an STM32H7's RAMs and DMAs; " + c->board.chip + " is read as one", 1);
+    if (!chip.empty() && !chip.starts_with("stm32h7")) {
+        ui.dma_said = "not checked: " + chip;
+        if (ui.dma_id) build_.forget_problems(ui.dma_id);
+        return status_.notify("The check knows only an STM32H7's RAMs and DMAs: " + c->board.chip + "'s buffers are not checked", 1);
+    }
     {
         std::lock_guard l(ui.dma_mu);
         ui.dma_done = false;
@@ -735,9 +743,10 @@ void EmbFeature::dma_check() {
     ui.dma_running = true;
     status_.notify("Checking the DMA buffers in " + base_name(elf) + "\xE2\x80\xA6");
     std::shared_ptr<EmbUi> keep = embui_;
-    ui.dma_th = std::jthread([keep, root, elf] {
+    ui.dma_th = std::jthread([keep, root, elf, known = !chip.empty()] {
         std::vector<DmaProblem> found;
         std::string why;
+        bool assumed = false;
         std::shared_ptr<const Elf> e = Elf::read_file(elf, &why);
         if (!e) why = "Cannot read " + elf + ": " + why;
         else {
@@ -752,6 +761,23 @@ void EmbFeature::dma_check() {
                 if (fs_read(f, &text, 4u << 20) && (text.find("_DMA") != std::string::npos || text.find("HAL_MPU_ConfigRegion") != std::string::npos ||
                                                     text.find("SCB_") != std::string::npos || text.find(".Instance") != std::string::npos))
                     sources.emplace_back(f, std::move(text));
+            }
+            // (No board's chip given: the family the CubeMX project or the sources name.)
+            if (!known) {
+                std::set<std::string> families;
+                for (const std::string& f : files_under(root, {".ioc", ".h", ".c", ".cpp", ".cc"}, 8, 4000)) {
+                    if (f.find("/Drivers/") != std::string::npos || f.find("/Middlewares/") != std::string::npos) continue;
+                    std::string text;
+                    if (fs_read(f, &text, 4u << 20) && text.contains(f.ends_with(".ioc") ? "Mcu.Family" : "stm32"))
+                        if (std::string family = stm32_family(text); !family.empty()) families.insert(std::move(family));
+                }
+                assumed = families.empty();
+                if (!assumed && !families.contains("stm32h7")) {
+                    std::string family = *families.begin();
+                    for (char& ch : family) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+                    why = "The check knows only an STM32H7's RAMs and DMAs: this project is for an " + family + ", and its buffers are not checked";
+                    sources.clear();
+                }
             }
             std::vector<MpuRegion> mpu;
             CacheUse cache;
@@ -771,6 +797,7 @@ void EmbFeature::dma_check() {
         std::lock_guard l(keep->dma_mu);
         keep->dma_found = std::move(found);
         keep->dma_why = std::move(why);
+        keep->dma_assumed = assumed;
         keep->dma_done = true;
         post_wake(Wake::kTerm);
     });

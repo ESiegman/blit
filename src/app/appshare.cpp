@@ -577,6 +577,8 @@ void ShareFeature::edited(u64 doc, const TextEdit& e) {
     Ui& s = *share_;
     Doc* d = docs_.find_doc(doc);
     if (!d) return;
+    const Ui::Copy* mine = s.role == Ui::kGuest ? s.copy_of_doc(doc) : nullptr;
+    if (!s.applying && ((mine && !mine->term) || (s.role == Ui::kHost && s.shared_of(doc)))) s.follow = ~0ull;  // (typing here: no longer following)
     const ShareOps ops = share_ops(e.start, e.old_end - e.start, d->ed.buf.text(e.start, e.new_end - e.start));
     if (s.role == Ui::kHost) {
         Ui::Shared* sh = s.shared_of(doc);
@@ -600,7 +602,6 @@ void ShareFeature::edited(u64 doc, const TextEdit& e) {
         for (Ui::Peer& p : s.peers)
             if (p.doc == c->sid)
                 for (const ShareOp& o : ops) shift(p.cursor, o), shift(p.anchor, o);
-        s.follow = ~0ull;  // (typing here: no longer following)
         u64 base = 0;
         ShareOps out;
         if (s.link && c->ot.to_send(&base, &out)) s.link->send(msg_op_up(c->sid, base, out));

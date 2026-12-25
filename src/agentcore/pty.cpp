@@ -142,6 +142,15 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
 
 bool pipe_spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, bool quiet, Piped* out, std::string* err,
                 const std::vector<std::string>* base) {
+    // (A bare name is looked for on the PATH it is given: posix_spawnp looks
+    // on this process's.)
+    std::string first;
+    if (cwd.empty() && !argv.empty())
+        for (const std::string& e : env)
+            if (e.starts_with("PATH=")) {
+                first = find_program(argv[0], e.c_str() + 5);
+                if (first.empty()) return *err = std::format("cannot run {}: {}", argv[0], std::strerror(ENOENT)), false;
+            }
     int in[2], from[2], er[2] = {-1, -1};
     if (::pipe(in) != 0) return *err = "cannot make a pipe", false;
     if (::pipe(from) != 0) {
@@ -190,7 +199,7 @@ bool pipe_spawn(const std::vector<std::string>& argv, const std::string& cwd, co
         posix_spawnattr_setsigdefault(&attr, &def);
     }
     pid_t pid = 0;
-    const int rc = ::posix_spawnp(&pid, args[0], &fa, &attr, args.data(), envp.data());
+    const int rc = ::posix_spawnp(&pid, first.empty() ? args[0] : first.c_str(), &fa, &attr, args.data(), envp.data());
     posix_spawnattr_destroy(&attr);
     posix_spawn_file_actions_destroy(&fa);
     ::close(in[0]), ::close(from[1]);

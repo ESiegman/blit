@@ -33,14 +33,21 @@ public:
     // A signal ("QUIT") sent to a running job's steps (not its batch script).
     virtual bool signal(const std::string& dir, const std::string& id, const std::string& sig, std::string* why) = 0;
     // What it knows of one job, the queue having let it go or not: its state
-    // and where its output goes. False when it knows it no longer.
+    // and where its output goes; the state kJobEndUnknown for one it has
+    // forgotten, whose end its accounts do not say either. False when it
+    // could not be asked.
     virtual bool show(const std::string& dir, const std::string& id, SchedJob* out) = 0;
 };
 
+inline constexpr const char* kJobEndUnknown = "ENDED";  // (a state of blit's own)
 std::unique_ptr<Scheduler> slurm_scheduler();
 
 // (The parts that read what Slurm's programs print, for the tests.)
+// (What a login shell's files print before it, or after, is passed over.)
 bool slurm_parse_squeue_json(const std::string& text, std::vector<SchedJob>* out);
+// sacct -n -P -X -o JobID,State's lines for a job, or an array's tasks: how
+// it ended, the first that did not complete for an array; "" when it has none.
+std::string slurm_parse_sacct(const std::string& text, const std::string& id);
 bool slurm_parse_scontrol(const std::string& text, SchedJob* out);
 std::string slurm_parse_sbatch(const std::string& text);  // "" when it did not say a job's id
 // RUNNING -> R, PENDING -> PD, as squeue's short form says them.

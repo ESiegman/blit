@@ -125,6 +125,11 @@ void pump_mux(int in, int out, const std::vector<int>& listen, const std::functi
 // v4 or v6; -1 with errno. Non-blocking, closed on exec.
 int pump_listen(bool v6, u16 port);
 u16 pump_port_of(int fd);
+// The two of them at one port, as "localhost" may be either: fds[0] v4's,
+// fds[1] v6's (-1 for one this machine has not got). False, with errno, when
+// neither is to be had or when another program has the port on either: it
+// would go on answering some of those who ask for localhost.
+bool pump_listen_both(u16 port, int fds[2]);
 // A TCP connection to "HOST:PORT" ("[::1]:PORT"), blocking; -1 and why.
 int pump_dial(const std::string& target, std::string* why);
 
