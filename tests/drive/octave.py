@@ -123,8 +123,13 @@ def test_drawn_while_a_run_goes(t):
     for name in ("slow.live.png", "slow.png"):
         with open(t.path("p/" + name), "wb") as f:
             f.write(PNG)
-    got = said(t, "workdir:%s;frame;buildsettle;buildrun:Run the file;plotswait:1;frame;plotsdump;lua:print(os.rename('%s', '%s'));buildwait;settle;frame;plotsdump" % (P, t.write("p/going", ""), P + "/slow.go"), P + "/slow.m")
-    plots = [l for l in got if re.match(r"\d plots", l)]
+    b = t.blit(P + "/slow.m", size="1400x800")
+    plots = [b.last("workdir:%s;frame;buildsettle;buildrun:Run the file;plotswait:1;frame;plotsdump" % P)]
+    t.write("p/slow.go", "")
+    b("buildwait;settle")
+    # (The picture drawn again is noticed by its folder's watch: a Mac's says so a moment later.)
+    drive.wait_for(lambda: "so far" not in b.last("frame;plotsdump"), 10 * t.slowdown)
+    plots.append(b.last("frame;plotsdump"))
     t.check("while it runs, then at its end", plots, ["1 plots >Figure 1: slow so far", "1 plots >Figure 1: slow"])
 
 
