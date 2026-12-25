@@ -376,8 +376,9 @@ public:
     static Pattern parse_pattern(std::string_view typed, const std::string& last_sub = {});
     // What a box that finds things reads: a regular expression (`regex`) or
     // text as it stands; with smart case, as typed when it has a capital,
-    // else in either case; or exactly as typed.
-    static Pattern make_pattern(std::string_view typed, bool regex, bool exact_case, bool whole_word = false);
+    // else in either case (`smart_case` off: in either case whatever it
+    // has); or exactly as typed.
+    static Pattern make_pattern(std::string_view typed, bool regex, bool exact_case, bool whole_word = false, bool smart_case = true);
     // Where the pattern is in a piece of text, at or after `from`; npos if nowhere.
     static size_t match_in(std::string_view hay, const Pattern& p, size_t from, RegexMatch* m = nullptr);
     // What a match becomes: by :s's rules (& \1 \r ...), or as it stands.

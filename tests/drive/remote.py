@@ -470,6 +470,10 @@ def test_no_key_for_the_host(t):
         check(t, 'Esc: not connecting', " ;; ".join(lines_of(there, "remotewait;key:Escape;remotewait;frame;finddump", r + "/notes.txt", env=env)), 'blit: cannot connect to box: tester@box: Permission denied (publickey,password). ;; closed')
         got = run(there, "find:folder;text:ssh://box%s/;remotewait;finddump;text:%s;key:Return;remotewait;findwait;finddump" % (w, pw), env=env)
         check(t, 'asked while the box that opens folders is open: that box comes back', re.sub(r"\[[^]]*ssh://", "[ssh://", got), 'ask box "tester@box\'s password:" [] ;; folder [ssh://box~/work/] 3 : >./ ../ src/')
+        # A folder a command asks for: once the password is given, that box is back, and the command goes on with what is chosen.
+        got = lines_of(there, "command:Compare two folders\u2026;settle;key:ctrl+U;text:ssh://box%s/;remotewait;finddump;text:%s;key:Return;remotewait;findwait;finddump;key:Return;settle;finddump" % (w, pw), env=env)
+        t.check("asked while a command's box is open: the command goes on after", [l.split(" ")[0] + ": " + os.path.basename(l.split("]")[0].rstrip("/")) for l in got],
+                ["ask: ask box \"tester@box's password:\" [", "folder: work", "folder: there"])
     finally:
         there.end()
 

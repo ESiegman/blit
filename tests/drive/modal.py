@@ -673,7 +673,22 @@ def test_location_list(t):
     t.check(":lvimgrep: to the first match", run(t, "frame;text::lvimgrep /e/ %;key:Return;vimdump"), "NORMAL | (1 of 2) hello world | 1:2 | hello world")
     t.check("]l: the next", run(t, "frame;text::lvimgrep /e/ %;key:Return;text:]l;vimdump"), "NORMAL | (2 of 2) second line | 2:2 | second line")
     t.check(":lfirst", run(t, "frame;text::lvimgrep /e/;key:Return;text:]l;text::lfirst;key:Return;vimdump"), "NORMAL | (1 of 2) hello world | 1:2 | hello world")
+    # A command run in each entry may close the split the list is of: the
+    # quickfix list is as it was, and the list goes with its split.
+    got = lines(t, "frame;lua:blit.quickfix.set({{path='%s',line=1,col=1,text='x'}}, 'Kept');text::vsplit;key:Return;text::lvimgrep /hello/;key:Return;text::ldo close;key:Return;frame;qfdump;text:]l;frame;vimdump" % t.path("b.txt"))
+    t.check(":ldo close: the quickfix list is as it was", [l for l in got if l.startswith("quickfix")], ["quickfix [Kept] 1 at 0 : b.txt:1"])
+    t.check("and the split left has no list", got[-1].split(" | ")[1], "E776: No location list")
     t.check("none: E776", run(t, "frame;text:]l;vimdump"), "NORMAL | E776: No location list | 1:1 | hello world")
+
+
+def test_vimgrep_and_smartcase(t):
+    """:vimgrep and :lvimgrep with ignorecase and no smartcase find either
+    case whatever is typed; with smartcase, a capital counts."""
+    setup(t)
+    for smart, found in (("true", "0"), ("false", "2")):
+        init = t.write("case.lua", INIT + "blit.opt.editor.ignore_case = true\nblit.opt.editor.smart_case = %s\n" % smart)
+        got = lines(t, "frame;text::lvimgrep /E/;key:Return;vimdump", env={"BLIT_INIT": init})
+        t.check("smartcase " + smart, "(1 of 2)" in got[-1], found == "2")
 
 
 def test_cdo_one_change_to_files(t):

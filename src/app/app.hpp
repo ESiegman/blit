@@ -1079,6 +1079,9 @@ private:
     // A question ssh asks while connecting (remote.hpp), in the box: hidden as
     // it is typed if it is secret. The box open before it comes back after.
     void find_ask(const RemoteAsk& a);
+    void find_hold();       // the box open now put aside for such a question,
+    void find_unhold();     // put back as it was,
+    void find_held_drop();  // or let go of (another box opened over the question)
     bool find_secret() const;  // what is typed in the box is, or may be, a password
     u64 find_ask_id() const;
     void find_drop_ask();
@@ -1218,6 +1221,7 @@ public:
 private:
     std::shared_ptr<Bindings> bindings_;
     void bindings_index(bool again);
+    bool bindings_await(std::function<void()> then);  // (the index made again, `then` once it is; false: there is none to wait for, as in another machine's folder)
     bool bindings_definition(const LspLocation* server);  // (true: it went somewhere, or offered a choice)
     void bindings_python_name();
     std::string bindings_dump();
@@ -3458,7 +3462,23 @@ private:
     bool format_soon(bool then_save, bool changed_only);  // the same off the main thread, then saved if asked (false: no program)
     bool formatting(u64 doc) const;  // (its program is formatting it: the status bar says so)
     void save_key();                 // Cmd+S, :w: save(), formatted first without waiting (format_soon)
-    std::map<u64, bool> formatting_;  // (the documents format_soon is formatting: saved once it has, or not)
+    // What a document is formatted as: all of it, or a note's cell (the
+    // cell's number in it), and only the lines changed since the last
+    // commit; the one its program is at (of the text at `rev`), those asked
+    // for since that it does not cover, and whether it is saved after them.
+    struct FormatAsk {
+        bool changed_only = false;
+        int cell = -1;
+        bool operator==(const FormatAsk&) const = default;
+    };
+    struct Formatting {
+        FormatAsk now;
+        u64 rev = 0;
+        std::vector<FormatAsk> next;
+        bool save = false;
+    };
+    std::map<u64, Formatting> formatting_;  // (by their numbers)
+    bool format_start(Doc& d, const FormatAsk& ask);
     bool format_saving_ = false;     // (a save of a document format_soon has formatted: not formatted again)
     // Formatting of only the lines changed since the last commit (the
     // command, and format.changed_lines on save): the formatter's text put
@@ -3481,6 +3501,7 @@ private:
     // A C or C++ source clangd has without a compile command for it: said
     // once (appsource.cpp).
     void cdb_check(const std::string& path);
+    void cdb_next();
     void cdb_forget();
     struct CdbUi;
     std::shared_ptr<CdbUi> cdb_;

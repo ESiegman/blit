@@ -166,7 +166,7 @@ public:
     // Search everywhere's symbols: the server asked for those with `typed`
     // in them, and what it last found, as a name and what it is and where.
     void lsp_everywhere_ask(const std::string& typed);
-    std::vector<std::pair<std::string, std::string>> lsp_symbol_rows() const;
+    const std::vector<std::pair<std::string, std::string>>& lsp_symbol_rows();  // (made once for the symbols there are)
     bool lsp_uses_shown() const;
     std::string lsp_uses_dump();  // (the tests: the uses marked in the split in front, as line:column ranges)
     void lsp_rename();   // F2

@@ -565,7 +565,7 @@ struct App::Lent final : AppCore {
                 if (!o->ed.path.empty() && full_path(o->ed.path) == path) return true;
         return false;
     }
-    bool syntax_of(const std::string& path, std::string* lang, std::string* text, SyntaxStructure* defs) override {
+    bool syntax_of(const std::string& path, std::string* lang, std::string* text) override {
         Doc* d = nullptr;
         for (const std::unique_ptr<Pane>& p : app.panes_)
             for (const std::shared_ptr<Doc>& o : p->docs)
@@ -573,7 +573,7 @@ struct App::Lent final : AppCore {
         if (!d) return false;
         const std::string first = d->ed.buf.text(0, d->ed.buf.line_start(1));
         *lang = d->lang.empty() ? Syntax::language_for(d->ed.path, first, app.cfg_.grammars) : d->lang;
-        if (lang->empty() || !d->syntax.active() || !d->syntax.ask_all(d->ed.buf, defs, 5'000)) return lang->clear(), false;
+        if (lang->empty() || !d->syntax.active()) return lang->clear(), false;
         *text = d->ed.buf.text(0, d->ed.buf.size());
         return true;
     }
@@ -2650,14 +2650,14 @@ struct App::Features {
     MatlabCheckFeature matlab_checks{core, core, core, core};
     MatlabJobsFeature matlab_jobs{core, core, core, core, core, core, core};
     MatlabCheckupFeature matlab_checkup{core, core, core, core, core, core};
-    SyntaxDiffFeature syntax_diff{core, core, core, core, core};
+    SyntaxDiffFeature syntax_diff{core, core, core, core, core, core};
     LibFuzzFeature libfuzz{core, core, core, core, core};
     CozFeature coz{core, core, core, core};
     CountersFeature counters{core, core, core, core, core, core, profiling, speed};
     OmniprobeFeature omniprobe{core, core, core, core};
     GpuCheckFeature gpu_check{core, core, core, core};
     GpuRaceFeature gpu_races{core, core, core, core, core};
-    CallOrderFeature call_order{core, core, core, core, core};
+    CallOrderFeature call_order{core, core, core, core, core, core};
     PyConsoleFeature py_vars{core, core, core, core, core, core, core};
     SlxFeature slx{core, core, core, core, core, core};
     CythonFeature cython{core, core, core, core, core};
@@ -2757,7 +2757,7 @@ struct App::Features {
     SpecFeature spec_checks{core, core, core, core, core};
     SpecRunFeature spec_runs{spec_checks, core, core, core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
-    FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
+    FindFeature finder{core, core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
     VimFeature modal_keys{core, core, core, core, core, core, core, core};
     explicit Features(App& a) : core(a) {}

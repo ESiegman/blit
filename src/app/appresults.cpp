@@ -169,7 +169,7 @@ void App::results_open(int kind) {
     bool got = false;
     if (kind == 0) {
         got = finding().results(&hits, &what, &rep);
-        if (!got) return notify("Nothing found to show: search in files first");
+        if (!got) return notify(what.empty() ? "Nothing found to show: search in files first" : what);
     } else if (kind == 1 || kind == 2) {
         got = lsp().lsp_results(kind, &hits, &what);
         if (!got) return notify(kind == 1 ? "No references to show: find them first" : "No call hierarchy to show: show the calls to a function, or from it, first");

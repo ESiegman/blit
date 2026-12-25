@@ -885,11 +885,11 @@ Vim::Pattern Vim::parse_pattern(std::string_view typed, const std::string& last_
     return compiled(typed, o);
 }
 
-Vim::Pattern Vim::make_pattern(std::string_view typed, bool regex, bool exact_case, bool whole_word) {
+Vim::Pattern Vim::make_pattern(std::string_view typed, bool regex, bool exact_case, bool whole_word, bool smart_case) {
     if (regex) {
         VimRegex::Options o;
         o.ignore_case = !exact_case;
-        o.smart_case = true;
+        o.smart_case = smart_case;
         // (Whole words: the pattern between \< and \>, its groups numbered as typed.)
         if (whole_word && !typed.empty()) {
             Pattern p = compiled("\\<\\%(" + std::string(typed) + "\\)\\>", o);
@@ -901,7 +901,7 @@ Vim::Pattern Vim::make_pattern(std::string_view typed, bool regex, bool exact_ca
     // Capitals typed: they count; none: neither do the text's.
     Pattern p;
     p.text = std::string(typed);
-    p.ignore_case = !exact_case && std::none_of(p.text.begin(), p.text.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; });
+    p.ignore_case = !exact_case && (!smart_case || std::none_of(p.text.begin(), p.text.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; }));
     p.word = whole_word;
     return p;
 }

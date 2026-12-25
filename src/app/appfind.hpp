@@ -18,6 +18,7 @@
 #include "refactoraccess.hpp"
 #include "sessionaccess.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 #include "termaccess.hpp"
 #include "workspace.hpp"
 
@@ -35,7 +36,7 @@ struct VimPattern;
 class FindFeature {
 public:
     FindFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, GitAccess& repo, TermAccess& terms, FrameAccess& frame,
-                LayoutAccess& layout, InputAccess& input, SessionAccess& session, RefactorAccess& refactors);
+                LayoutAccess& layout, InputAccess& input, SessionAccess& session, RefactorAccess& refactors, TaskRunner& tasks);
     FindFeature(const FindFeature&) = delete;
     FindFeature& operator=(const FindFeature&) = delete;
 
@@ -86,6 +87,9 @@ public:
     void files_ask();
     bool files_ready(u64* hits);
     void files_replace();
+    // Quitting while files are being replaced in waits for that (true), then
+    // goes on; asked for again, it does not wait.
+    bool hold_quit();
     void files_preview();  // every hit replaced, each shown first in a tab, to be ticked or not
     FindScope scope_of();
 
@@ -107,6 +111,15 @@ private:
     InputAccess& input_;
     SessionAccess& session_;
     RefactorAccess& refactors_;
+    TaskRunner& tasks_;
+    // Replacing in files, on a worker: none begun while one is at work;
+    // quitting waits for it.
+    struct Replacing;
+    bool replacing_free();
+    void replacing_said(size_t done, size_t of, const char* what);
+    void replacing_over();
+    void files_replaced(const std::shared_ptr<Replacing>& w);
+    bool replacing_ = false, quit_held_ = false;
 };
 
 }  // namespace blit

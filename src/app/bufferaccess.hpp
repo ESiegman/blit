@@ -19,7 +19,6 @@
 namespace blit {
 
 struct LspCell;
-struct SyntaxStructure;
 struct Doc;
 
 class BufferAccess {
@@ -101,11 +100,10 @@ public:
     // at each of `carets` (places in the text once changed; the view at the
     // first). False: it cannot be changed, and the user was told.
     virtual bool front_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets) = 0;
-    // Whether a file is open in a tab; an open file's text, its language
-    // and its definitions as its syntax tree has them (false: not open, or
-    // no grammar for it).
+    // Whether a file is open in a tab; an open file's text and the
+    // language its syntax tree is in (false: not open, or no grammar for it).
     virtual bool is_open(const std::string& path) = 0;
-    virtual bool syntax_of(const std::string& path, std::string* lang, std::string* text, SyntaxStructure* defs) = 0;
+    virtual bool syntax_of(const std::string& path, std::string* lang, std::string* text) = 0;
 
     // A file opened in a tab (must_exist: not made if it is not there;
     // false: it was not, and the user was told).

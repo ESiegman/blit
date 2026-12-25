@@ -578,6 +578,8 @@ struct LspFeature::Assist {
     // shown as they come.
     bool places_pending = false, switch_pending = false, outline_pending = false, outline_typed = false, outline_dock = false, symbols_live = false;
     std::vector<LspSymbol> symbol_rows;
+    bool symbols_shown_ok = false;  // (Search everywhere's rows, symbols_shown, are of those in symbol_rows)
+    std::vector<std::pair<std::string, std::string>> symbols_shown;
     // The project's symbols: the kinds asked for ("fn:" before the name
     // typed; 0: any), and whether those in files outside the project folder
     // (the libraries', the system's) are listed (Option+D).
@@ -1333,12 +1335,14 @@ void LspFeature::sync_lsp() {
     }
     if ((news & Lsp::kSymbols) && input_.find_everywhere_open()) {  // (Search everywhere's)
         a.symbol_rows = lsp_->found_symbols();
+        a.symbols_shown_ok = false;
         input_.find_everywhere_rebuild();
     } else if ((news & Lsp::kSymbols) && a.symbols_live) {
         if (!status_.find_open()) {
             a.symbols_live = false;
         } else {
             a.symbol_rows = lsp_->found_symbols();
+            a.symbols_shown_ok = false;
             // (Those of the kinds asked for, and in the project folder unless dependencies are wanted.)
             const std::string* top = workspace_.open_folder();
             const std::string inside = (top ? *top : workspace_.default_workdir()) + "/";
@@ -2506,6 +2510,7 @@ void LspFeature::lsp_find_symbols() {
         if (!rows.empty()) {
             lsp_close(kPopAll);
             a.symbol_rows = std::move(rows);
+            a.symbols_shown_ok = false;
             std::vector<std::string> items;
             const std::string* root = workspace_.open_folder();
             for (const LspSymbol& y : a.symbol_rows) {
@@ -2526,6 +2531,7 @@ void LspFeature::lsp_find_symbols() {
     }
     lsp_close(kPopAll);
     a.symbol_rows.clear();
+    a.symbols_shown_ok = false;
     // "fn:" (or "type:", "var:", "macro:", "ns:") before what is typed: only
     // that kind; Option+D: those outside the project folder too, or not.
     auto ask = [this](const std::string& typed) {
@@ -2590,15 +2596,18 @@ void LspFeature::lsp_everywhere_ask(const std::string& typed) {
     a.symbols_live = false;
     if (typed.empty() || !lsp_->can_find_symbols()) {
         a.symbol_rows.clear();
+        a.symbols_shown_ok = false;
         return;
     }
     const std::string* top = workspace_.open_folder();
     lsp_->find_symbols(typed, top ? *top : std::string());  // (the rows there are stay, those that still match, until the answer comes)
 }
 
-std::vector<std::pair<std::string, std::string>> LspFeature::lsp_symbol_rows() const {
-    const Assist& a = *assist_;
-    std::vector<std::pair<std::string, std::string>> rows;
+const std::vector<std::pair<std::string, std::string>>& LspFeature::lsp_symbol_rows() {
+    Assist& a = *assist_;
+    std::vector<std::pair<std::string, std::string>>& rows = a.symbols_shown;
+    if (std::exchange(a.symbols_shown_ok, true)) return rows;
+    rows.clear();
     const std::string* root = workspace_.open_folder();
     for (const LspSymbol& y : a.symbol_rows) {
         std::string what = symbol_kind_name(y.kind);
