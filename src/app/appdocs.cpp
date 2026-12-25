@@ -25,6 +25,8 @@
 #include "hops.hpp"
 #include "look.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
+#include "mdparse.hpp"
 #include "sphinxinv.hpp"
 #include "netlog.hpp"
 #include "build.hpp"
@@ -524,6 +526,7 @@ struct DocsFeature::ManJob {
     std::string name, file;  // (the page's name, and the file found: its section for the title)
     std::string what = "man page";  // (what it is, for "No ... for X")
     std::string title, host, kind, text, why;
+    std::string said;  // (what its script said of a "none": its first line of errors)
     std::jthread th;
     // The thread holds the job too: when its hold is the last (the job let
     // go of while it was finishing, a quit right after it started), the job
@@ -603,6 +606,8 @@ void DocsFeature::run(const std::shared_ptr<ManJob>& job, const std::string& scr
         const size_t nl = out.find('\n');
         job->kind = out.substr(0, nl);
         job->text = nl == std::string::npos ? std::string() : out.substr(nl + 1);
+        const std::string_view told = str_trim(std::string_view(err).substr(0, err.find('\n')));
+        if (job->kind == "none") job->said = told;
         if (!ex.started) job->why = ex.error.empty() ? "it could not be asked" : ex.error;
         job->done = true;
         post_wake(Wake::kDocs);
@@ -715,7 +720,9 @@ bool DocsFeature::sphinx_lookup(const std::string& name) {
     const std::string base = sphinx_base(top, workspace_.config().docs_sphinx);
     if (base.empty()) return false;
     std::string bytes;
-    if (!fs_read(inv_cache(base), &bytes, 64u << 20)) {
+    if (!fs_read(inv_cache(base), &bytes, 64u << 20) || !sphinx_inventory(bytes)) {
+        for (const std::shared_ptr<ManJob>& j : man_jobs_)
+            if (j->what == "inventory" && j->file == base) return j->title = j->name = name, true;  // (being fetched: the name asked last is looked up in it)
         auto job = std::make_shared<ManJob>();
         job->title = job->name = name;
         job->what = "inventory";
@@ -726,12 +733,17 @@ bool DocsFeature::sphinx_lookup(const std::string& name) {
         std::string err;
         (void)fs_mkdirs(cache_dir() + "/docs/inv", &err);  // (what is made in it says if this failed)
         net_log("documentation index (docs.sphinx)", base + "objects.inv");
-        run(job, "curl -fsSL --max-time 30 -A blit -o " + sh_word(inv_cache(base) + ".part") + " " + sh_word(base + "objects.inv") + " && mv " +
+        run(job, "curl -fsSL --max-time 30 -A blit -o " + sh_word(inv_cache(base) + ".part") + " " + sh_word(base + "objects.inv") +
+                     " && { head -c 26 " + sh_word(inv_cache(base) + ".part") + " | grep -q '^# Sphinx inventory version' || { echo 'what it sent is not an inventory' >&2; false; }; } && mv " +
                      sh_word(inv_cache(base) + ".part") + " " + sh_word(inv_cache(base)) + " && echo inv || echo none");
         return true;
     }
     auto& inv = sphinx_[base];
     if (inv.empty()) inv = sphinx_read(bytes);
+    if (inv.empty()) {  // (cut short, or damaged: fetched again the next time)
+        std::remove(inv_cache(base).c_str());
+        return false;
+    }
     // (the name as written; else a class's or function's of the package's top: numpy.ndarray.shape, np's aliases not known)
     auto it = inv.find(name);
     if (it == inv.end()) return false;
@@ -784,6 +796,23 @@ static std::string matlab_help_block(std::string_view text) {
     return out;
 }
 
+// Help as a page: its first line, then its paragraphs. What it says is set in
+// as a man page's text is, by its least indented line: a line with no indent
+// of its own is not a section's name.
+static std::string matlab_help_page(std::string_view help) {
+    const std::vector<std::string_view> lines = str_split(help, '\n');
+    const auto blank = [](std::string_view l) { return l.find_first_not_of(" \t\r") == std::string_view::npos; };
+    size_t first = 0;
+    while (first < lines.size() && blank(lines[first])) ++first;
+    if (first == lines.size()) return {};
+    size_t least = std::string_view::npos;
+    for (size_t i = first + 1; i < lines.size(); ++i)
+        if (!blank(lines[i])) least = std::min(least, lines[i].find_first_not_of(' '));
+    std::string text(lines[first]);
+    for (size_t i = first + 1; i < lines.size(); ++i) text += "\n" + (blank(lines[i]) ? std::string() : std::string(7, ' ') + std::string(lines[i].substr(least)));
+    return docs_man_text(text);
+}
+
 // K on a MATLAB name: a function of the project's own, its help block (the
 // file of that name in the project); else MATLAB's `help NAME`, asked of the
 // MATLAB kept running (started for it if it is not yet). In the Docs tab.
@@ -801,7 +830,7 @@ void DocsFeature::matlab_help(const std::string& name) {
                 if (!fs_read(f, &text, 4u << 20)) continue;
                 const std::string help = matlab_help_block(text);
                 if (help.empty()) continue;
-                open(name, docs_man_text(help));
+                open(name, matlab_help_page(help));
                 return;
             }
     }
@@ -830,7 +859,7 @@ void DocsFeature::matlab_help(const std::string& name) {
         }
         if (e.status != 0 || text.find_first_not_of(" \n") == std::string::npos || text.find(name + " not found") != std::string::npos)
             return status_.notify("MATLAB has no help for " + name, 1);
-        open(name, docs_man_text(text));
+        open(name, matlab_help_page(text));
     });
 }
 
@@ -897,16 +926,17 @@ void DocsFeature::man_done() {
                 if (base.ends_with(ext)) base.resize(base.size() - std::strlen(ext));
             if (base.starts_with(j->name + ".") && base.size() > j->name.size() + 1) j->title = j->name + "(" + base.substr(j->name.size() + 1) + ")";
         }
+        const std::string because = !j->why.empty() ? ": " + j->why : !j->said.empty() ? ": " + j->said : std::string();  // (what curl said)
         if (j->what == "inventory") {  // (an inventory fetched: the name looked up in it, else pydoc's)
             status_.unnotify("Fetching " + j->file + "objects.inv\xE2\x80\xA6");
-            if (j->kind != "inv") status_.notify("Cannot fetch " + j->file + "objects.inv", 1);
+            if (j->kind != "inv") status_.notify("Cannot fetch " + j->file + "objects.inv" + because, 1);
             if (j->kind != "inv" || !sphinx_lookup(j->name)) pydoc_open(j->name);
             continue;
         }
         if (j->what == "page") {  // (a web page fetched: kept in the cache, read)
             status_.unnotify("Fetching " + j->file + "\xE2\x80\xA6");
             if (j->kind != "html") {
-                status_.notify("Cannot fetch " + j->file + (j->why.empty() ? std::string() : ": " + j->why), 1);
+                status_.notify("Cannot fetch " + j->file + because, 1);
                 continue;
             }
             std::string err;
@@ -926,28 +956,27 @@ void DocsFeature::man_done() {
     status_.redraw();
 }
 
-// gO in Markdown with no outline of a server's: its headings, each as deep as its #s.
+// gO in Markdown with no outline of a server's: its headings, as the preview
+// reads them (underlined ones too, none in a fenced block), each as deep as it is.
 bool DocsFeature::markdown_outline() {
     Doc& d = *docs_.front_doc();
     const std::string lang = docs_.front_language();
     if (lang != "markdown") return false;
     std::vector<LspSymbol> list;
     const Buffer& b = d.ed.buf;
-    bool fence = false;
-    for (u64 l = 0; l < b.line_count(); ++l) {
-        const u64 s = b.line_start(l);
-        const std::string t = b.text(s, std::min<u64>(d.ed.line_end(l) - s, 400));
-        if (t.starts_with("```") || t.starts_with("~~~")) fence = !fence;
-        if (fence || !t.starts_with('#')) continue;
-        size_t n = 0;
-        while (n < t.size() && t[n] == '#') ++n;
-        if (n > 6 || n >= t.size() || t[n] != ' ') continue;
+    MdRefs refs;
+    for (const MdBlock& h : md_blocks(b.text(0, b.size()), refs)) {
+        if (h.kind != MdBlock::kHeading || h.line >= b.line_count()) continue;
+        const u64 s = b.line_start(h.line);
+        const std::string t = b.text(s, std::min<u64>(d.ed.line_end(h.line) - s, 400));
         LspSymbol y;
-        y.name = t.substr(n + 1);
+        y.name = md_joined(h.text);
         y.kind = 0;  // (a heading has no kind of LSP's own)
-        y.depth = static_cast<u32>(n - 1);
-        y.line = static_cast<u32>(l);
-        y.offset = s + n + 1;
+        y.depth = static_cast<u32>(h.level - 1);
+        y.line = h.line;
+        const size_t at = t.find_first_not_of(" \t");  // (past the #s, if it has them)
+        const size_t words = at != std::string::npos && t[at] == '#' ? t.find_first_not_of("# \t", at) : at;
+        y.offset = s + (words == std::string::npos ? 0 : words);
         list.push_back(std::move(y));
     }
     if (list.empty()) {

@@ -62,10 +62,6 @@ RasterImage flash_wear_draw(const FlashWear& w, const FlashWearShown& shown, con
 
     const double full = static_cast<double>(shown.of_life ? shown.rated : std::max<u64>(1, sum.most));
     const auto heat = [&](u64 erases) { return diagram_heat(static_cast<double>(erases) / full, pal.dark()); };
-    const auto ink_on = [](DiagramColour c) {
-        const bool light = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f > 0.5f;
-        return light ? DiagramColour{0.07f, 0.09f, 0.13f, 1} : DiagramColour{1, 1, 1, 1};
-    };
     const DiagramColour unknown = pal.tone(kMdText, 0.09f);
 
     dr.text(shown.name.empty() ? w.layer : shown.name, at.x, size * 1.5f, size * 1.15f, pal.of(kMdText), font, 0, true);
@@ -83,7 +79,7 @@ RasterImage flash_wear_draw(const FlashWear& w, const FlashWearShown& shown, con
         const DiagramColour c = known ? heat(s.erases) : unknown;
         box(m.x - at.cell / 2 + gap, m.y - at.cell / 2 + gap, at.cell - 2 * gap, at.cell - 2 * gap, c, at.cell >= 20 ? 3 : 0);
         if (letter >= 6)
-            if (const char* const l = kLetter[static_cast<size_t>(s.use)]; *l) dr.text(l, m.x, m.y + letter * 0.36f, letter, known ? ink_on(c) : pal.of(kMdMuted), font, 1);
+            if (const char* const l = kLetter[static_cast<size_t>(s.use)]; *l) dr.text(l, m.x, m.y + letter * 0.36f, letter, known ? diagram_ink_on(c) : pal.of(kMdMuted), font, 1);
     }
     if (shown.sector < w.sectors.size()) {
         const RasterPoint m = flash_wear_middle(at, shown.sector);

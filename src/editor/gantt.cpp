@@ -460,7 +460,11 @@ bool parse_gantt(const std::vector<DiagramLine>& lines, Gantt& g, std::string* e
     for (int pass = 0; pass < 2; ++pass)
         for (const auto& [no, text] : pass ? g.includes : g.excludes) {
             i64 t = 0;
-            if (parse_date(text, g.date_format, &t)) (pass ? g.included_dates : g.excluded_dates).insert(floor_div(t, kDay));
+            if (!parse_date(text, g.date_format, &t) && !parse_date(text, "YYYY-MM-DD", &t)) {
+                *err = "line " + std::to_string(no) + ": \"" + text + (pass ? "\" is not a date like " : "\" is not a day or a date like ") + g.date_format;
+                return false;
+            }
+            (pass ? g.included_dates : g.excluded_dates).insert(floor_div(t, kDay));
         }
     return true;
 }

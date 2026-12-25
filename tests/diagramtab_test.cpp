@@ -8,6 +8,7 @@
 
 #include "diagramtab.hpp"
 #include "dot.hpp"
+#include "mdparse.hpp"
 
 using namespace blit;
 
@@ -119,6 +120,14 @@ int main() {
         dn.clear();
         dot_to_mermaid(half, &dwhy, &dn);
         for (const DotNode& n : dn) check("a name with no closing quote stays within the text", std::to_string(n.id.size() + n.label.size() < 8), "1");
+    }
+
+    // A link's address with brackets or spaces in it, in a drawn page's text and as Markdown's reader takes it.
+    check("an address", std::string(md_address(" /a/b.v#L3 ")) + "|" + std::string(md_address("/a/b.v \"its title\"")) + "|" + std::string(md_address("</a (1)/b c.v> 'x'")), "/a/b.v#L3|/a/b.v|/a (1)/b c.v");
+    check("a space in it", std::string(md_address("/My Files (1)/top.v#L3")) + "|" + std::string(md_address("/My Files/top.v (its title)")) + "|" + std::string(md_address("")), "/My Files (1)/top.v#L3|/My Files/top.v|");
+    {
+        const DiagramText linked = diagram_tables("See [top.v:3](/home/Downloads (1)/my top.v#L3), then more.\n");
+        check("a link with brackets in its address", linked.text + linked.links[0], "See top.v:3, then more.\n/home/Downloads (1)/my top.v#L3");
     }
 
     // Another node chosen: its colours alone change, so the layout before is
