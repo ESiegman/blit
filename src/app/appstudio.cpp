@@ -547,7 +547,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
     int left_room = w - right_fixed - search_w - x - frame_.pt(10);
     if (left_room < frame_.pt(200)) search_w = 0, left_room = w - right_fixed - frame_.pt(28) - x - frame_.pt(10);
     // The project: its name, a click to open another. (No room for a few letters of it: left out, not drawn under the buttons.)
-    if (left_room >= frame_.pt(52)) {
+    if (left_room >= frame_.pt(42)) {
         std::error_code ec;
         std::string dir = is_remote(root_dir) ? root_dir : std::filesystem::absolute(root_dir, ec).lexically_normal().string();  // ("." named by the folder it is)
         while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
@@ -557,7 +557,7 @@ void StudioFeature::studio_layout(int w, int h, FrameDesc& fd) {
         if (welcome) name = "Open a Project";
         // (Where you are, as a path: the project, then its branch, no widgets.
         // The mouse over either rules it underneath: a click changes it.)
-        const int cap = std::min(left_room - frame_.pt(12), frame_.pt(200));
+        const int cap = std::min(left_room - frame_.pt(2), frame_.pt(200));
         const int tw = std::min(ui.text_w(name, title_pt, true), cap);
         const int x1 = x + frame_.pt(6) + tw + frame_.pt(6);
         left_room -= x1 - x;

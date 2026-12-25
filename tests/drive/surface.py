@@ -63,10 +63,16 @@ def test_a_long_name_in_a_narrow_window(t):
     setup(t)
     d = t.path("a-project-with-a-rather-long-name-of-its-own")
     t.write("a-project-with-a-rather-long-name-of-its-own/a.txt", "one\n")
-    for w in range(750, 1251, 100):  # (the frame's own strips are beside this)
+    named = []
+    for w in range(650, 1351, 100):
         out = [l for l in t.once("workdir:%s;frame;frame;studiodump" % d, d + "/a.txt", size="%dx700" % w) if " | room " in l]
-        room = int(out[-1].split(" | room ")[1].split(" ")[0]) if out else -1000
-        t.check("%d points wide: %d between the name and Build" % (w, room), room >= 0, True)
+        if not out:
+            continue  # (no room for a few letters of the name: it is left out)
+        named.append(w)
+        room = int(out[-1].split(" | room ")[1].split(" ")[0])
+        t.check("%d wide: %d points between the name and Build" % (w, room), room >= 0, True)
+    t.check("the name is there once there is room for it (%s)" % named, named == list(range(named[0], 1351, 100)) if named else False, True)
+    t.check("from 1050 wide at the latest", bool(named) and named[0] <= 1050, True)
 
 
 def test_interface_size(t):
