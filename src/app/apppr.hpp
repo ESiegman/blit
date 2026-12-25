@@ -53,7 +53,7 @@ private:
     void checkout(i64 n);
     void changes(i64 n);
     void comments(i64 n, bool show);
-    void comment_menu(size_t i);
+    void comment_menu(i64 n, const PrComment& c);
     void review(i64 n, const std::string& kind);
     void tab_fill(i64 n, const PrView& v);
     void pending_send(i64 n);

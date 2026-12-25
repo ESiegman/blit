@@ -2466,7 +2466,7 @@ struct App::Features {
     ContainersFeature container_tabs{core, core, core, core, core, core, core};
     ThrowawayFeature throwaways{core, core, core, core, core, core};
     SlurmFeature slurm{core, core, core, core, core, core};
-    GitLabFeature gitlab{core, core, core, core, core, core, core, core};
+    GitLabFeature gitlab{core, core, core, core, core, core, core, core, core};
     GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
     JsonTreeFeature json_trees{core, core, core, core};
     MessagesFeature messages{core, core, core, core, core, core, core};
@@ -2605,7 +2605,7 @@ struct App::Features {
     ContractsFeature contracts{core, core, core, core, core, core};
     HdlPkgFeature hdl_pkg{core, core, core, core};
     UsbDescFeature usb_desc{core, core, core};
-    SecretsFeature secrets{core, core, core, core};
+    SecretsFeature secrets{core, core, core, core, core};
     ConfigSyncFeature config_sync{core, core, core, core, core};
     IrqShareFeature irq_share{core, core, core, core};
     FpgaGenFeature fpga_gen{core, core, core, core, core};

@@ -167,6 +167,13 @@ void ImageTabs::compare_failed(ImageView& v, const std::string& why) {
     v.key = 0;
 }
 
+void ImageTabs::alone(ImageView& v, const std::string& full) {
+    if (!v.data) return;
+    v.path = full;
+    v.data->alone(full);
+    v.key = 0;
+}
+
 bool ImageTabs::sync() {
     bool any = false;
     std::erase_if(inspects_, [](const std::weak_ptr<Inspect>& w) { return w.expired(); });

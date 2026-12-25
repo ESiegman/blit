@@ -976,9 +976,9 @@ the changes could not be read to be looked at (git failed, or took more than
 `blit.opt.git.secret_scan = false` stops asking. "Git: Scan the changes
 for secrets" (`\ g !`) looks at what is staged (else every change) and
 puts each one found in the Problems tab at its line, cut short to its
-first four characters; with `gitleaks` installed, gitleaks' rules are used
-on the same changes too. (blit's own rules are tested; gitleaks only with a report of the
-shape it writes.)
+first four characters. Both look in the same way, on the machine the
+repository is on: where `gitleaks` is installed there, its rules are used on
+the same changes too.
 
 **Files that change on disk** under an open tab (git switched branches,
 pulled, merged or discarded; or another program wrote them) are read again

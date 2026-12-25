@@ -61,6 +61,8 @@ public:
     std::shared_ptr<ImageView> open_compare(const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);
     static void compare(ImageView& v, const std::string& a, const std::string& b, const std::string& name_a, const std::string& name_b);
     static void compare_failed(ImageView& v, const std::string& why);
+    // One picture where two were to be compared: there is no other (a file added, or taken away).
+    static void alone(ImageView& v, const std::string& full);
     // The inspectors' reads taken in (true where one finished: drawn again),
     // whether one is still reading, and their files looked at again (one
     // changed on disk: read again).

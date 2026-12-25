@@ -1043,6 +1043,47 @@ bool mark_changes(Cells& a, Cells& b) {
 
 }  // namespace
 
+void diff_colours(std::string_view text, std::vector<u32>* off, std::vector<u8>* style) {
+    u32 olds = 0, news = 0;  // (lines of each text still to come in the hunk)
+    for (size_t at = 0; at < text.size();) {
+        const size_t nl = std::min(text.find('\n', at), text.size());
+        const std::string_view l = text.substr(at, nl - at);
+        const char c = l.empty() || l == "\r" ? ' ' : l[0];
+        GitDiff::Hunk h;
+        bool in = false;
+        if ((olds || news) && (c == ' ' || c == '-' || c == '+')) {
+            in = true;
+            if (c != '+' && olds) --olds;
+            if (c != '-' && news) --news;
+        } else if (c == '\\') {  // "\ No newline at end of file"
+            in = true;
+        } else if (hunk_head(l, &h)) {
+            olds = h.old_count, news = h.new_count;
+        } else {
+            olds = news = 0;
+        }
+        const u8 st = diff_style(l, in);
+        if (style->empty() || style->back() != st) off->push_back(static_cast<u32>(at)), style->push_back(st);
+        at = nl + 1;
+    }
+}
+
+std::string stat_name_now(std::string_view name) {
+    constexpr std::string_view kTo = " => ";
+    const size_t to = name.find(kTo);
+    if (to == std::string_view::npos) return std::string(name);
+    const size_t open = name.rfind('{', to), close = name.find('}', to);
+    const std::string_view after = name.substr(to + kTo.size());
+    if (close == std::string_view::npos) return std::string(after);
+    const std::string_view now = name.substr(to + kTo.size(), close - to - kTo.size());
+    std::string_view rest = name.substr(close + 1);
+    // (A long name cut at its start may have lost the brace, and what is before it.)
+    if (open == std::string_view::npos) return name.starts_with("...") ? "..." + std::string(now) + std::string(rest) : std::string(after);
+    const std::string_view before = name.substr(0, open);
+    if (now.empty() && (before.empty() || before.ends_with('/')) && rest.starts_with('/')) rest.remove_prefix(1);  // ("src/{old => }/x.c": src/x.c)
+    return std::string(before) + std::string(now) + std::string(rest);
+}
+
 // ---------------------------------------------------------------- three ways
 
 namespace {

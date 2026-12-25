@@ -687,6 +687,14 @@ if(BLIT_DEV)
   add_executable(blit_patchedit_test tests/patchedit_test.cpp src/editor/patchedit.cpp src/editor/git.cpp src/editor/jj.cpp src/editor/conflictread.cpp)
   target_link_libraries(blit_patchedit_test PRIVATE blit_core)
   add_test(NAME patchedit COMMAND blit_patchedit_test)
+  # A diff's colours, and a stat line's file (tests/gitdiff_test.cpp).
+  add_executable(blit_gitdiff_test tests/gitdiff_test.cpp src/editor/git.cpp src/editor/jj.cpp src/editor/conflictread.cpp)
+  target_link_libraries(blit_gitdiff_test PRIVATE blit_core)
+  add_test(NAME gitdiff COMMAND blit_gitdiff_test)
+  # What git lfs is asked and answers (tests/lfs_test.cpp).
+  add_executable(blit_lfs_test tests/lfs_test.cpp src/editor/lfs.cpp)
+  target_link_libraries(blit_lfs_test PRIVATE blit_core)
+  add_test(NAME lfs COMMAND blit_lfs_test)
   # Conflicts read from a file's markers, with the common ancestor's or without (tests/conflictread_test.cpp).
   add_executable(blit_conflictread_test tests/conflictread_test.cpp src/editor/conflictread.cpp src/editor/git.cpp src/editor/jj.cpp)
   target_link_libraries(blit_conflictread_test PRIVATE blit_core)

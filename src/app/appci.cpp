@@ -336,47 +336,20 @@ void CiFeature::log(i64 run, i64 job, const std::string& title) {
         status_.unnotify("Reading the log of " + title + "\xE2\x80\xA6");
         if (failed(f)) return;
         const std::string root = workspace_.git_root();
-        std::string text, step;
-        std::vector<u32> off;
-        std::vector<u8> style;
+        std::vector<CiLogLine> here = log;
         BuildScan scan(root, [](const std::string& p) { return fs_kind(p) == 1; });
-        std::vector<u64> shown_at;  // each line the scan was given: its line in the tab
-        u64 lines = 0;
-        for (const CiLogLine& l : log) {
-            if (!l.step.empty() && l.step != step) {
-                step = l.step;
-                off.push_back(static_cast<u32>(text.size()));
-                style.push_back(3);
-                lines += text.empty() ? 1 : 2;
-                text += (text.empty() ? "" : "\n") + std::string("\xE2\x96\xB8 ") + step + "\n";
-                off.push_back(static_cast<u32>(text.size()));
-                style.push_back(0);
-            }
-            const std::string mapped = server().ci_here(l.text, root);
-            scan.feed(mapped + "\n");
-            shown_at.push_back(lines);
-            // (escape sequences out of what is shown: colours the server's page would draw)
-            std::string shown;
-            for (size_t i = 0; i < mapped.size(); ++i) {
-                if (mapped[i] == '\x1b') {
-                    if (i + 1 < mapped.size() && mapped[i + 1] == '[') {
-                        i += 2;
-                        while (i < mapped.size() && !(mapped[i] >= '@' && mapped[i] <= '~')) ++i;
-                    }
-                    continue;
-                }
-                shown += mapped[i];
-            }
-            text += shown + "\n";
-            ++lines;
+        for (CiLogLine& l : here) {
+            l.text = server().ci_here(l.text, root);
+            scan.feed(l.text + "\n");
         }
+        CiLogTab t = ci_log_tab(here);
         scan.finish();
         i64 first_problem = -1;
         if (!scan.found().empty())
-            if (const u64 said = scan.found().front().out_line; said && said <= shown_at.size()) first_problem = static_cast<i64>(shown_at[said - 1]);
+            if (const u64 said = scan.found().front().out_line; said && said <= t.line_of.size()) first_problem = static_cast<i64>(t.line_of[said - 1]);
         u64& id = logs_[title];
         Doc* d = panels_.view_open(&id, ("CI log: " + title).c_str());
-        panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), first_problem, 0);
+        panels_.view_fill(d->id, std::move(t.text), std::move(t.off), std::move(t.style), first_problem, 0);
         std::vector<BuildProblem> found = std::move(scan.found());
         const size_t n = found.size();
         build_.forget_problems(d->id);

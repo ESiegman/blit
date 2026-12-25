@@ -32,6 +32,16 @@ bool lfs_pointer_here(const std::string& path, LfsPointer* out) {
     return n <= 1024 && lfs_pointer(std::string_view(buf, n), out);
 }
 
+std::string lfs_include(std::string_view rel) {
+    std::string out(rel);
+    for (char& c : out)
+        if (std::string_view("*[]{},\\!").contains(c)) c = '?';
+    // (git-lfs takes the spaces off each pattern's ends)
+    for (size_t i = 0; i < out.size() && out[i] == ' '; ++i) out[i] = '?';
+    for (size_t i = out.size(); i > 0 && out[i - 1] == ' '; --i) out[i - 1] = '?';
+    return out;
+}
+
 std::vector<LfsFile> lfs_ls_files(std::string_view out) {
     // "4d7a214614ab2935c943f9e0ff69d22eadbb8f32b1258daaa5e2ca24d17e2393 * data/big.bin"
     std::vector<LfsFile> files;

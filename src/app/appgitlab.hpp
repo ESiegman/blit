@@ -15,6 +15,7 @@
 #include "forgeaccess.hpp"
 #include "gitaccess.hpp"
 #include "panelhost.hpp"
+#include "sessionaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -26,8 +27,8 @@ struct GitlabPipeline;  // a pipeline's tab
 class GitLabFeature {
 public:
     GitLabFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, GitAccess& repo,
-                  ForgeAccess& forge)
-        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), repo_(repo), forge_(forge) {}
+                  ForgeAccess& forge, SessionAccess& session)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), repo_(repo), forge_(forge), session_(session) {}
     bool origin() const;  // (the repository's origin is on GitLab)
     void mrs();
     void pipelines(i64 mr = 0);
@@ -48,6 +49,7 @@ private:
     BuildAccess& build_;
     GitAccess& repo_;
     ForgeAccess& forge_;
+    SessionAccess& session_;
     std::map<i64, u64> tabs_;                          // (a pipeline's tab, by its id)
     std::map<u64, std::shared_ptr<GitlabPipeline>> pipes_;  // (by the tab's document)
     std::map<std::string, u64> logs_;

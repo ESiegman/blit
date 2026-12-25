@@ -191,6 +191,13 @@ struct GitDiff {
     int hunk_at(u32 line) const;
 };
 GitDiff parse_diff(std::string_view text);
+// A diff's colours, where each starts and its style (1 added, 2 taken away,
+// 3 a hunk's heading, 4 a file's), for a tab of a diff another program
+// wrote (gh's, glab's, which leaves out git's "diff --git" lines).
+void diff_colours(std::string_view text, std::vector<u32>* off, std::vector<u8>* style);
+// The file a line of `git diff --stat` is of, by its name now: a renamed
+// file's is written "old => new" or "src/{old => new}/x.c".
+std::string stat_name_now(std::string_view name);
 // A patch of the chosen lines of a diff (`chosen` has a flag per line of
 // it), for `git apply --cached`: each hunk with a chosen line added or
 // taken away, with its other changes left undone. Forwards (staging), a

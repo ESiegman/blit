@@ -161,7 +161,7 @@ void GitHubServer::ci_run(i64 id, Got<CiRunView> got) {
 }
 
 void GitHubServer::ci_artefacts(i64 id, Got<std::vector<CiArtefact>> got) {
-    run({"api", "repos/{owner}/{repo}/actions/runs/" + std::to_string(id) + "/artifacts"},
+    run({"api", "repos/{owner}/{repo}/actions/runs/" + std::to_string(id) + "/artifacts?per_page=100", "--paginate", "--jq", ".artifacts"},
         [got = std::move(got)](int code, const std::string& out, const std::string& err) { got(fault(code, out, err), code == 0 ? ci_artefacts_read(out) : std::vector<CiArtefact>{}); });
 }
 

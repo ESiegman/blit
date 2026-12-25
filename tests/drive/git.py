@@ -10,6 +10,7 @@ where it builds on it.)
 """
 
 import filecmp
+import json
 import os
 import re
 import shutil
@@ -621,6 +622,17 @@ def test_a_changes_mark(t):
     got = run(t, lng, "frame;gitwait;key:Down;key:End;text: and more;command:Git: Stage the change at the cursor;gitwait;gitdump")
     got += " / " + git(t, "ada", "show", ":long.txt").split("\n")[1]
     check(t, "the change at the cursor staged from the command search, as the text is, saved or not", got, 'main +2 | staged M:long.txt | changes M:long.txt | branches *main origin/main | commits 3 "Code" | lines 2~s 11+3 | note Stage: done / TWO and more')
+    # Lines taken away at the end of a file with no last newline: marked on
+    # its last line, and staged from there.
+    short_end = LONG.replace("\nthirteen\nfourteen\n", "")
+    git(t, "ada", "reset", "-q")
+    t.write("ada/long.txt", short_end)
+    run(t, lng, "frame;gitwait;key:%s;key:Up;command:Git: Stage the change at the cursor;gitwait" % DOC_END)
+    t.check("not from the line before the last", staged(t), "")
+    run(t, lng, "frame;gitwait;key:%s;command:Git: Stage the change at the cursor;gitwait" % DOC_END)
+    t.check("lines taken away at the end staged from the last line", git(t, "ada", "show", ":long.txt").rstrip("\n"), short_end)
+    run(t, lng, "frame;gitwait;key:%s;command:Git: Unstage the change at the cursor;gitwait" % DOC_END)
+    t.check("and unstaged", git(t, "ada", "show", ":long.txt"), LONG)
     # (With Vim's modes, gS.)
     t.write("vim.lua", "blit.opt.lsp.enabled = false\n")
     changed(t)
@@ -1039,6 +1051,7 @@ def test_interactive_rebase(t):
         return joined(lines(t, "frame;gitwait;command:Git: Rebase interactively onto…;key:ctrl+U;text:origin/main;key:Return;gitwait;" + script, poem))
 
     check(t, "the commits since the base, oldest first", rebase("rebasedump"), "pick C1; pick C2; pick C3; pick C4/")
+    t.check("the key that starts it, as this system has it", ("Cmd+S" if sys.platform == "darwin" else "Ctrl+S") + " or :w starts the rebase" in rebase("lsptext"), True)
     got = rebase("key:Down;key:alt+s;key:Down;key:alt+r;key:ctrl+U;text:Third, better;key:Return;key:Down;key:alt+d;rebasedump;key:cmd+s;gitwait")
     got += " " + git(t, "ada", "log", "--format=%s|%b", "origin/main..HEAD").replace("\n", "/") + " " + "".join(f + " " for f in sorted(os.listdir(t.path("ada"))) if f != ".git")
     check(t, "squashed, reworded (its body kept) and dropped", got, "pick C1; squash C2; reword Third, better; drop C4/ Third, better|Body 3//C1|Body 1//C2//Body 2// f1.txt f2.txt f3.txt other.txt poem.txt ")
@@ -1131,6 +1144,21 @@ def test_project_and_branch_diff(t):
           "other All changes, one column: 3 hunks, cursor in 1 /  code.c   | 2 +- /  long.txt | 5 ++++- /  2 files changed, 5 insertions(+), 2 deletions(-) /  / diff --git a/code.c b/code.c / index X 100644 / --- a/code.c / +++ b/code.c / @@ -1,3 +1,3 @@ /  int parse(const char* s, int n) { / [--    return n;-] / {++    return n + 1;+} /  } / diff --git a/long.txt b/long.txt / index X 100644 / --- a/long.txt / +++ b/long.txt / @@ -1,5 +1,5 @@ /  one / [--two-] / {++TWO+} /  three /  four /  five / @@ -8,6 +8,9 @@ seven /  eight /  nine /  ten / {++A+} / {++B+} / {++C+} /  eleven /  twelve /  thirteen")
     got = summary(view(t, lng, "frame;gitwait;command:Git: Show all the changes;gitwait;key:%s;key:Down;key:Return;gitview" % DOC_START))
     check(t, "Enter on a file of the list: its diff, below", got, "other All changes, one column: 3 hunks, cursor in 2")
+    # A renamed file's line ("{code.c => src/code.c}"), and one only renamed (no hunk: its heading).
+    git(t, "ada", "stash", "-q")
+    os.makedirs(t.path("ada/src"), exist_ok=True)
+    git(t, "ada", "mv", "code.c", "src/program.c")
+    git(t, "ada", "mv", "other.txt", "src/other.txt")
+    t.write("ada/src/program.c", CODE.replace("return n;", "return n + 1;"))
+    git(t, "ada", "add", "-A")
+    renamed = "frame;gitwait;command:Git: Show all the changes;gitwait;key:%s;" % DOC_START
+    got = lines(t, renamed + "docdump:2;caretdump;key:Return;caretdump;key:%s;key:Down;key:Return;caretdump" % DOC_START, lng)
+    whole = lines(t, renamed + "lsptext", lng)[-1].split(" / ")
+    at = lambda what: next(("*%d:1" % (i + 1) for i, l in enumerate(whole) if l.startswith(what)), what)
+    carets = [l for l in got if re.fullmatch(r"\*\d+:\d+", l)]
+    t.check("Enter on a renamed file: its hunk; on one only renamed, its heading", carets[1:], [at("@@"), at("diff --git a/other.txt")] if "program.c" in whole[0] else [at("diff --git a/other.txt"), at("@@")])
+    git(t, "ada", "reset", "-q", "--hard")
+    git(t, "ada", "stash", "pop", "-q")
     got = lines(t, "frame;gitwait;command:Git: Show all the changes;gitwait;key:];key:]%s;key:Return;frame;tabsdump;statusdump" % (";key:Down" * 4), lng)
     check(t, "Enter on a hunk's line: the file, at that line", got[-2] + " ;; " + re.sub(r".*(Ln [0-9]+), .*", r"\1", got[-1]) if len(got) > 1 else "", "long.txt | All changes ;; Ln 11")
     git(t, "ada", "checkout", "-q", ".")
@@ -1236,6 +1264,50 @@ def test_pull_requests(t):
     check(t, "gh not installed: said", out[-1] if out else "", "blit: gh is not installed on %s" % t.machine)
 
 
+def test_an_answer_goes_to_its_own_comment(t):
+    # The comments asked for again under what shows them: a row of the tab
+    # stays its own comment's, or says that it is gone; and an answer goes to
+    # the pull request it was begun on, whichever one's comments came since.
+    setup(t)
+    fresh(t)
+    log, said = t.path("gh.log"), t.path("comments.json")
+    ada = {"id": 101, "path": "poem.txt", "line": 2, "body": "Why shout?", "user": {"login": "ada"}}
+    cy = {"id": 103, "path": "poem.txt", "line": 4, "body": "Nice.", "user": {"login": "cy"}}
+    # (gh: the stand-in; its comments those of a file, which an answer to
+    # cy's takes ada's out of; #9's checkout takes a moment.)
+    own = t.write("gh", """#!/bin/sh
+case "$*" in
+    *pulls/12/comments*--paginate) printf '%%s\\n' "$*" >>"$GH_LOG"; cat "%s" ;;
+    *pulls/9/comments*--paginate) echo '[{"id":901,"path":"poem.txt","line":1,"body":"Mine","user":{"login":"bo"}}]' ;;
+    *comments/103/replies*) printf '%%s\\n' "$*" >>"$GH_LOG"; cp "%s.later" "%s"; echo '{}' ;;
+    "pr checkout 9") sleep 2 ;;
+    *) exec "%s" "$@" ;;
+esac
+""" % (said, said, said, os.path.join(t.here, "fake-gh.sh")), 0o755)
+    t.env.update({"BLIT_GH": own, "GH_LOG": log})
+    t.write("comments.json.later", json.dumps([cy]))
+    poem = t.path("ada/poem.txt")
+    tab = "frame;gitwait;command:Git: Pull requests;luawait;frame;key:Return;frame;text:in a tab;findwait;key:Return;luawait;luawait;gitwait;frame;"
+    replies = lambda: [l for l in read(log).split("\n") if "replies" in l]
+    answer = "key:Return;frame;key:Down;key:Return;frame;text:%s;"
+
+    def begin():
+        t.write("gh.log", "")
+        t.write("comments.json", json.dumps([ada, cy]))
+    begin()
+    # (The tab's last line is cy's comment, three lines up ada's.)
+    end = "key:%s;key:Home;" % DOC_END
+    out = lines(t, tab + end + answer % "Thanks" + "key:Return;luawait;luawait;frame;" + end + answer % "Again" + "key:Return;luawait;luawait;frame;", poem)
+    t.check("ada's gone meanwhile: cy's row still cy's", replies(), ["api -X POST repos/{owner}/{repo}/pulls/12/comments/103/replies -f body=" + w for w in ("Thanks", "Again")])
+    begin()
+    out = lines(t, tab + end + answer % "Thanks" + "key:Return;luawait;luawait;frame;" + end + "key:Up;" * 3 + "key:Return;frame", poem)
+    t.check("ada's row: said to be gone", [l for l in out if "no longer" in l], ["blit: That comment is no longer on #12"])
+    begin()
+    other = "command:Git: Pull requests;luawait;frame;text:#9;key:Return;frame;key:Return;frame;"
+    lines(t, tab + other + end + "key:Up;" * 3 + answer % "Because" + "luawait;luawait;frame;key:Return;luawait", poem)
+    t.check("begun on #12, #9's comments in since: sent to #12", replies(), ["api -X POST repos/{owner}/{repo}/pulls/12/comments/101/replies -f body=Because"])
+
+
 def test_tokens_kept_in_the_keychain(t):
     # "Keep a token in the keychain…": GitHub's chosen, the token typed
     # hidden (stars in the box), kept (here by a stand-in for secret-tool,
@@ -1327,6 +1399,7 @@ def test_ci_runs(t):
     t.check("Enter: the job's log, its error a problem in the file here", "CI log: tests #12 build" in got and "poem.txt | >E 2:1 the poem is too loud" in got, True)
     t.check("the cursor on the error", " ;; *6:1 ;; " in got, True)
     check(t, "(gh asked for the job's log)", "\n".join(l for l in read(log).split("\n") if "--log" in l).split("\n")[-1], "run view 7001 --job 8001 --log")
+    t.check("(every page of its artefacts)", "api repos/{owner}/{repo}/actions/runs/7001/artifacts?per_page=100 --paginate --jq .artifacts" in read(log).split("\n"), True)
     t.write("gh.log", "")
     check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;luawait;frame;command:Run the CI run's failed jobs again;luawait;asked"), "Run the failed jobs of tests #12 again?")
     check(t, "(gh told to)", "\n".join(l for l in read(log).split("\n") if l.startswith("run rerun")), "run rerun 7001 --failed")
@@ -1379,6 +1452,13 @@ def test_gitlab(t):
     t.check("issues: said to be GitHub's only, nothing asked for a new one", (got.count("Issues in blit are GitHub's only: origin is on a GitLab server"), "title" in got), (2, False))
     got = run(t, poem, mrs + ";key:Return;frame;key:Down;key:Return;settle;frame;lsptext")
     check(t, "its changes in a tab", got, "diff --git a/poem.txt b/poem.txt / --- a/poem.txt / +++ b/poem.txt / @@ -1,3 +1,3 @@ /  one / -two / +TWO /  three section_start: is a word here /  four")
+    # Checked out from here: the branch's working set back without asking, as
+    # a pull request's is, and the files read again.
+    git(t, "ada", "branch", "loud")
+    lines(t, "frame;gitwait;git:switch:loud;gitwait;frame;open:%s;frame;git:switch:main;gitwait;frame" % t.path("ada/other.txt"), poem)
+    out = lines(t, mrs + ";key:Return;frame;key:Return;settle;gitwait;frame;tabsdump", poem)
+    t.check("checked out: its branch's working set back", ([l for l in out if l.startswith("blit: On loud")], out[-1]), (["blit: On loud (from main): its working set back, 1 file (1 opened)"], "poem.txt | other.txt"))
+    git(t, "ada", "switch", "-q", "main")
     t.write("glab.log", "")
     check(t, "approved, asked first", run(t, poem, mrs + ";key:Return;frame;key:Down;key:Down;key:Down;key:Return;settle;asked"), "Approve !7 on GitLab?")
     t.check("(glab approved it)", read(log).splitlines()[-1], "mr approve 7")
@@ -1447,7 +1527,7 @@ def test_gh_for_a_repository_on_another_machine(t):
     # (The status bar's pull request and checks, asked as well: "pr view -R
     # o/r", when it comes; left out here, as it may come first or not yet.)
     got = [l for l in read(log).split("\n") if l and not l.startswith("pr view ")]
-    check(t, "gh pointed at it with -R", " ;; ".join(got[:2]), "issue list -R o/r --limit 50 --json number,title,author,labels,comments,updatedAt ;; run list -R o/r --limit 30 --json databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt")
+    check(t, "gh pointed at it with -R", " ;; ".join(got[:2]), "issue list -R o/r --limit 50 --search sort:updated-desc --json number,title,author,labels,comments,updatedAt ;; run list -R o/r --limit 30 --json databaseId,number,status,conclusion,workflowName,displayTitle,headBranch,event,createdAt")
 
 
 def test_git_not_installed_there(t):
@@ -2045,6 +2125,16 @@ if git diff $staged | grep -q '^+.*leak'; then echo '[{"File":"poem.txt","StartL
         got = "\n".join(lines(t, scan, poem, env=env))
         t.check("gitleaks, on what is " + what, ("(a-leak)" in got, "--staged" in read(t.path("leaks.log"))), (True, what == "staged"))
         git(t, "ada", "add", "poem.txt")
+    # A commit is looked at by the same rules, gitleaks' too; and one on
+    # another machine is scanned as here.
+    asked = "\n".join(lines(t, "frame;gitwait;key:cmd+alt+B;git:commit:Leak;gitwait;asked", poem, env=env))
+    t.check("a commit asks about what gitleaks finds", "looks like a secret: a-leak in poem.txt:2" in asked, True)
+    git(t, "ada", "reset", "-q", "--soft", "HEAD~1")
+    plainsh = t.write("plainsh", '#!/bin/sh\nshift\nexec /bin/sh -c "$@"\n', 0o755)
+    os.makedirs(t.path("there"), exist_ok=True)
+    env.update({"SHELL": plainsh, "BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")})
+    got = "\n".join(lines(t, "remotewait;" + scan, "ssh://box" + poem, env=env))
+    t.check("scanned on another machine", ("(a-leak)" in got, "poem.txt" in got.split("(a-leak)")[0]), (True, True))
 
 
 WORKFLOW = """on: push

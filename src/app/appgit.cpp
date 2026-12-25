@@ -36,7 +36,7 @@
 #include "keymods.hpp"
 #include "look.hpp"
 #include "remote.hpp"
-#include "secretscan.hpp"
+#include "secretlook.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 #include "syntax.hpp"
@@ -186,30 +186,19 @@ struct GitFeature::Ui final : GitPanel::Host {
     bool mouse_at(int* px, int* py) override { return git.layout_.panel_mouse(px, py); }
     void notify(const std::string& text, int level) override { git.status_.notify(text, level); }
     bool confirm(const std::string& question, const char* yes) override { return git.status_.confirm(question, yes); }
-    // (git diff, or jj's, read straight, not through a login shell, on a worker; on
-    // the machine the repository is on. In a folder not trusted, with what
-    // keeps its own git settings from running anything: git.hpp.)
+    // (On a worker, on the machine the repository is on: secretlook.hpp.)
     bool secret_in_commit(const std::string& root, const Vcs& vcs, bool staged, std::function<void(const std::string&, const std::string&)> then) override {
         if (!git.workspace_.config().secret_scan || root.empty()) return false;
         std::string host, dir = root;
         if (is_remote(root) && !split_remote(root, &host, &dir)) return false;
         std::weak_ptr<Ui> ui = git.ui_;
         git.tasks_.job([host, root, dir, &vcs, staged, ui, then = std::move(then)](std::stop_token stop) mutable -> std::function<void()> {
-            VcsWords argv = vcs.uncommitted(root, dir, staged);
-            std::string diff, err, why;
-            std::string said, unread;
-            int code = 0;
-            if (!engine_capture(host, std::move(argv), "", 10'000, stop, &diff, &err, &code, &why)) {
-                unread = why.empty() ? std::string("it was stopped") : why;
-            } else if (code != 0) {
-                unread = err.empty() ? std::string(vcs.name()) + " diff failed" : gitui::why_failed(err);
-            } else {
-                const std::vector<SecretHit> hits = secret_scan_diff(diff);
-                if (!hits.empty())
-                    said = hits[0].rule + " in " + hits[0].path + ":" + std::to_string(hits[0].line) + " (" + hits[0].shown + ")" +
-                           (hits.size() > 1 ? " and " + std::to_string(hits.size() - 1) + " more" : std::string());
-            }
-            return [ui, then = std::move(then), said = std::move(said), unread = std::move(unread)]() {
+            const SecretLook look = secret_look(host, root, dir, vcs, staged, stop);
+            std::string said;
+            if (!look.hits.empty())
+                said = look.hits[0].rule + " in " + look.hits[0].path + ":" + std::to_string(look.hits[0].line) + " (" + look.hits[0].shown + ")" +
+                       (look.hits.size() > 1 ? " and " + std::to_string(look.hits.size() - 1) + " more" : std::string());
+            return [ui, then = std::move(then), said = std::move(said), unread = look.unread]() {
                 if (ui.lock()) then(said, unread);
             };
         });
@@ -423,16 +412,23 @@ void GitFeature::sync() {
                 if (const auto it = pic_diffs_.find(r.doc); it != pic_diffs_.end()) {  // a picture's version, for its diff tab (picture_view)
                     PicDiff& p = it->second;
                     std::string err;
-                    const std::string& file = p.got++ == 0 ? p.a : p.b;
+                    const bool first = p.got++ == 0;
+                    std::string& file = first ? p.a : p.b;
                     if (d && d->image && (!r.ok || !fs_write(file, r.text, &err))) {
-                        ImageTabs::compare_failed(*d->image, r.ok ? err : "git show: " + r.text);
-                        pic_diffs_.erase(it);
-                    } else if (!d || !d->image) {
-                        pic_diffs_.erase(it);
-                    } else if (--p.waiting == 0) {
-                        ImageTabs::compare(*d->image, p.a, p.b, p.name_a, p.name_b);
-                        pic_diffs_.erase(it);
+                        file.clear();  // (one side alone, a picture added or taken away; the other's answer still comes)
+                        p.why = "no picture for " + (first ? p.name_a : p.name_b) + ": " + (r.ok ? err : gitui::why_failed(r.text));
                     }
+                    if (--p.waiting == 0 && d && d->image) {
+                        if (!p.a.empty() && !p.b.empty()) {
+                            ImageTabs::compare(*d->image, p.a, p.b, p.name_a, p.name_b);
+                        } else if (p.a.empty() && p.b.empty()) {
+                            ImageTabs::compare_failed(*d->image, p.why);
+                        } else {
+                            ImageTabs::alone(*d->image, p.a.empty() ? p.b : p.a);
+                            status_.notify("Shown alone: " + (p.a.empty() ? p.name_b : p.name_a) + ". There is " + p.why);
+                        }
+                    }
+                    if (p.waiting == 0) pic_diffs_.erase(it);
                     status_.redraw();
                     break;
                 }
@@ -988,6 +984,18 @@ void GitFeature::view_toggle() {
     status_.redraw();
 }
 
+namespace {
+
+// The change a line of the text is in (as the gutter marks them: lines
+// taken away are marked on the line after them, or the last line).
+const GitHunk* hunk_on(const std::vector<GitHunk>& hunks, u64 line, u64 lines) {
+    for (const GitHunk& h : hunks)
+        if (h.kind == GitHunk::kDeleted ? (h.line == line || (h.line >= lines && line + 1 == lines)) : line >= h.line && line < u64(h.line) + h.count) return &h;
+    return nullptr;
+}
+
+}  // namespace
+
 // Stages (or unstages) what is chosen at the cursor. In a diff tab: the
 // lines selected, or with none, the hunk the cursor is in, through a patch
 // of them (git apply --cached). In a file: the run of changed lines the
@@ -1000,19 +1008,16 @@ void GitFeature::stage_here(bool stage) {
     const char* label = stage ? "Stage" : "Unstage";
     if (!d.gitview) {
         const u64 line = d.ed.buf.line_of(d.ed.cursor());
-        for (const GitHunk& h : d.hunks)
-            if ((h.kind == GitHunk::kDeleted && h.line == line) || (h.kind != GitHunk::kDeleted && line >= h.line && line < u64(h.line) + h.count)) {
-                std::vector<Piece> pieces;
-                d.ed.buf.snapshot(&pieces);
-                d.git = &git_;
-                g.m().busy = label;
-                g.m().note.clear();
-                git_.stage(d.id, full_path(d.ed.path), pieces, h.line, h.line + h.count, stage, label, d.encoding);
-                ++gen_;
-                status_.redraw();
-                return;
-            }
-        status_.notify(std::string("No change at the cursor to ") + (stage ? "stage" : "unstage"));
+        const GitHunk* h = hunk_on(d.hunks, line, d.ed.buf.line_count());
+        if (!h) return status_.notify(std::string("No change at the cursor to ") + (stage ? "stage" : "unstage"));
+        std::vector<Piece> pieces;
+        d.ed.buf.snapshot(&pieces);
+        d.git = &git_;
+        g.m().busy = label;
+        g.m().note.clear();
+        git_.stage(d.id, full_path(d.ed.path), pieces, h->line, h->line + h->count, stage, label, d.encoding);
+        ++gen_;
+        status_.redraw();
         return;
     }
     GitView& v = *d.gitview;
@@ -1069,14 +1074,6 @@ void GitFeature::stage_here(bool stage) {
 // ---------------------------------------------------------------- a file's changes
 
 namespace {
-
-// The change a line of the text is in (as the gutter marks them: lines
-// taken away are marked on the line after them, or the last line).
-const GitHunk* hunk_on(const std::vector<GitHunk>& hunks, u64 line, u64 lines) {
-    for (const GitHunk& h : hunks)
-        if (h.kind == GitHunk::kDeleted ? (h.line == line || (h.line >= lines && line + 1 == lines)) : line >= h.line && line < u64(h.line) + h.count) return &h;
-    return nullptr;
-}
 
 // Lines [first, first + count) of a text, each with its end.
 std::string lines_of(std::string_view text, u32 first, u32 count) {
@@ -1548,8 +1545,8 @@ bool GitFeature::gutter_click(const SDL_MouseButtonEvent& b) {
         status_.redraw();
         const SDL_Rect& r = o.rect;
         if (b.button == SDL_BUTTON_LEFT && px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h) {
-            const int row = (py - r.y - panels_.tab_looks().look.pad_y) / frame_.font().cell_h();
-            if (row >= 0 && static_cast<u32>(row) < o.count) {
+            const int in = py - r.y - panels_.tab_looks().look.pad_y, row = in / frame_.font().cell_h();
+            if (in >= 0 && static_cast<u32>(row) < o.count) {  // (above the first row, in the box's padding: none)
                 o.sel = static_cast<u32>(row);
                 offer_take();
             }
@@ -1570,11 +1567,7 @@ bool GitFeature::gutter_click(const SDL_MouseButtonEvent& b) {
     const u64 lines = d.ed.buf.line_count(), line = frame_.front_line_at(static_cast<u64>(y / ch));  // (rows, with lines folded)
     if (line >= lines) return false;
     // The run of lines the mark there is for (as the gutter draws them).
-    const GitHunk* hit = nullptr;
-    for (const GitHunk& h : d.hunks) {
-        if (h.kind == GitHunk::kDeleted ? (h.line == line || (h.line >= lines && line + 1 == lines)) : line >= h.line && line < u64(h.line) + h.count) hit = &h;
-        if (hit) break;
-    }
+    const GitHunk* hit = hunk_on(d.hunks, line, lines);
     if (!hit) return false;
     g.before.open = false;  // (another change's old text: its keys would come before this box's)
     Ui::Offer& o = g.offer;
@@ -1815,7 +1808,7 @@ void GitFeature::rebase_lay(Doc& d) {
         text += it.hash + " " + (it.reword.empty() ? it.subject : it.reword) + "\n";
     }
     if (!text.empty()) text.pop_back();
-    text += kRebaseHelp;
+    text += key_words(kRebaseHelp);
     d.measurer = {};
     d.read_only = false;
     d.ed.open_bytes({}, text);
@@ -2029,7 +2022,7 @@ void GitFeature::merge_open(const std::string& full) {
         if (!merge_file_read(full, &text, &why)) return status_.notify("Cannot read " + full + ": " + why, 2);
         auto m = std::make_shared<GitMerge>(read_conflicts(text));
         if (!m->open()) return status_.notify(std::string(name_of(full)) + " has no conflict markers");
-        merge_alone(full, std::move(m), "Cmd+S saves", std::move(text));
+        merge_alone(full, std::move(m), key_words("Cmd+S") + " saves", std::move(text));
         return;
     }
     // (Three columns want the room: in a split of the files', not the
@@ -2061,11 +2054,11 @@ u64 GitFeature::merge_files(const std::string& local, const std::string& remote,
     }
     auto m = std::make_shared<GitMerge>(merge_with_file(was, yours, theirs, file));
     const bool afresh = merge_leaves_out(*m, yours, theirs, file);
-    return merge_alone(merged, std::move(m), "Cmd+S saves, closing the tab hands it back", std::move(file), afresh);
+    return merge_alone(merged, std::move(m), key_words("Cmd+S") + " saves, closing the tab hands it back", std::move(file), afresh);
 }
 
 // A merge tab of a file git is not asked about, saved and not staged.
-u64 GitFeature::merge_alone(const std::string& full, std::shared_ptr<GitMerge> m, const char* then, std::string disk, bool afresh) {
+u64 GitFeature::merge_alone(const std::string& full, std::shared_ptr<GitMerge> m, const std::string& then, std::string disk, bool afresh) {
     input_.keys_to_files();
     Doc* d = docs_.new_doc();
     const std::string name(name_of(full));
@@ -2085,7 +2078,7 @@ u64 GitFeature::merge_alone(const std::string& full, std::shared_ptr<GitMerge> m
         if (d->merge->m->chunks[k].kind == GitMerge::Chunk::kConflict) first = static_cast<i64>(k);
     merge_lay(*d, first);
     const u32 open = d->merge->m->open();
-    status_.notify(name + ": " + (open ? std::to_string(open) + (open == 1 ? " conflict" : " conflicts") + " to settle; " + then : std::string("no conflicts; Cmd+S saves")));
+    status_.notify(name + ": " + (open ? std::to_string(open) + (open == 1 ? " conflict" : " conflicts") + " to settle; " + then : "no conflicts; " + key_words("Cmd+S") + " saves"));
     return d->id;
 }
 
@@ -2515,12 +2508,18 @@ bool GitFeature::view_goto_file(Doc& d) {
         while (!name.empty() && name.front() == ' ') name.remove_prefix(1);
         while (!name.empty() && name.back() == ' ') name.remove_suffix(1);
         if (name.empty()) return false;
-        for (const GitDiff::Hunk& hk : v.diff->hunks) {
-            const std::string_view head = line_at(hk.head0);
-            const bool shortened = name.starts_with("...");  // (a long path cut at its start)
-            const std::string_view tail = shortened ? name.substr(3) : name;
-            if (!head.starts_with("diff --git ") || !(head.ends_with(std::string(" b/") + std::string(tail)) || (shortened && head.ends_with(tail)))) continue;
-            d.ed.move_to(d.ed.buf.line_start(std::min<u64>(v.row_of(hk.first), d.ed.buf.line_count() - 1)), false);
+        // (By its name as it is, then as a renamed file's now. Its first
+        // hunk, or its heading where it has none: a file only renamed, a
+        // binary one.)
+        const std::string now = stat_name_now(name);
+        for (const std::string_view as : {name, std::string_view(now)}) {
+            const bool shortened = as.starts_with("...");  // (a long path cut at its start)
+            const std::string tail = shortened ? std::string(as.substr(3)) : " b/" + std::string(as);
+            u32 k = l + 1;
+            while (k < v.diff->lines() && !(line_at(k).starts_with("diff --git ") && line_at(k).ends_with(tail))) ++k;
+            if (k == v.diff->lines()) continue;
+            const auto hk = std::ranges::find(v.diff->hunks, k, &GitDiff::Hunk::head0);
+            d.ed.move_to(d.ed.buf.line_start(std::min<u64>(v.row_of(hk == v.diff->hunks.end() ? k : hk->first), d.ed.buf.line_count() - 1)), false);
             docs_.cursor_shown();
             status_.redraw();
             return true;

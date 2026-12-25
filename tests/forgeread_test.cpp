@@ -44,6 +44,9 @@ int main() {
     for (const CiArtefact& a : ci_artefacts_read(R"({"total_count":1,"artifacts":[{"name":"logs","size_in_bytes":2048,"expired":true}]})"))
         got += a.name + " " + std::to_string(a.size) + (a.expired ? " expired" : "");
     check("artefacts", got, "logs 2048 expired");
+    got.clear();
+    for (const CiArtefact& a : ci_artefacts_read("[{\"id\":1,\"name\":\"a\"}]\n[{\"id\":2,\"name\":\"b\"}]\n[]\n")) got += std::to_string(a.id) + a.name;
+    check("artefacts of every page", got, "1a2b");
     check("a runner's path", ci_path_map("/home/runner/work/blit/blit/src/a.c:3: error", "/me/blit"), "/me/blit/src/a.c:3: error");
     check("not twice its name", ci_path_map("/home/runner/work/blit/other/a.c", "/me"), "/home/runner/work/blit/other/a.c");
     check("each of a text's, whatever runner's, after one that is not", ci_path_map("/home/runner/work/a/b/x /home/runner/work/blit/blit/a.c /Users/runner/work/r/r/b.c\nD:/a/r/r/c.c /home/runner/work/blit/blit/d.c", "/me"),
@@ -107,6 +110,17 @@ int main() {
     got.clear();
     for (const CiLogLine& l : ci_log_read("build\tMake\t2026-01-02T03:04:05.1234567Z cc a.c\r\nbuild\tUNKNOWN STEP\tplain\nno tabs\n")) got += l.step + ":" + l.text + "|";
     check("a job's log by its lines", got, "Make:cc a.c|:plain|:no tabs|");
+    const CiLogTab tab = ci_log_tab({{"Make", "\x1b[32mcc\x1b[0m a.c"}, {"Make", "\x1b" "7done"}, {"Test", "FAIL"}, {"", "end"}});
+    got = tab.text + "|";
+    for (const u64 l : tab.line_of) got += std::to_string(l) + " ";
+    for (size_t i = 0; i < tab.off.size(); ++i) got += "|" + std::to_string(tab.off[i]) + ":" + std::to_string(tab.style[i]);
+    check("a log's tab: its steps named, no escapes, where each line is", got, "\u25B8 Make\ncc a.c\n7done\n\n\u25B8 Test\nFAIL\nend\n|1 2 5 6 |0:3|9:0|23:3|32:0");
+    const CiLogTab plain = ci_log_tab({{"", "one"}, {"Make", "two"}});
+    check("a line before the first step", plain.text + std::to_string(plain.line_of.at(1)), "one\n\n\u25B8 Make\ntwo\n3");
+    for (const char* s : {"GET https://gitlab.com/api/v4/user: 401 {message: 401 Unauthorized}", "glab: 401 Unauthorized (HTTP 401)", "failed with status code 401", "run `glab auth login`"})
+        check(s, gitlab_not_signed_in(s) ? "not signed in" : "another reason", "not signed in");
+    for (const char* s : {"GET https://gitlab.com/api/v4/projects/1/jobs/54017/trace: 404 {message: 404 Not Found}", "GET .../merge_requests/401: 500 {}", "!401 has conflicts", ""})
+        check(s, gitlab_not_signed_in(s) ? "not signed in" : "another reason", "another reason");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("forgeread: all passed\n");
     return failed ? 1 : 0;
