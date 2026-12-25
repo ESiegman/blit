@@ -139,6 +139,8 @@ public:
     // The split and place of a tab by its number, the keyboard's split
     // looked in first (false: it is closed).
     virtual bool tab_find(u64 id, Pane** in, size_t* at) = 0;
+    // And brought to the front with the keyboard, the hidden terminals' split shown for one in it.
+    virtual void tab_go(u64 id) = 0;
 
     // The line at the top of the view in front (where it is scrolling to); a
     // tab brought to the front with the keyboard (its split focused if it is

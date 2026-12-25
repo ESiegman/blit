@@ -60,6 +60,30 @@ def test_callers_and_callees(t):
     t.check("a caller chosen: its own callers and callees", run(t, "profopen:%s;frame;key:c;frame;key:Down;key:Return;frame;profdump" % a), "zoom all, of mid: callers main=40% | callees leaf_b=30% leaf_a=10%")
 
 
+def test_exported(t):
+    # "Export the profile...": speedscope's JSON or collapsed stacks, by the
+    # name typed; what is there written over only when told to.
+    setup(t)
+    a = t.path("a.perf")
+    clear = "key:cmd+a" if t.mac else "key:ctrl+a"
+
+    def once(script):
+        return " | ".join(t.once(script, size="1600x900"))
+
+    def export(name):
+        return once("profopen:%s;frame;command:Export the profile\u2026;%s;text:%s;key:Return;messagewait:Exported;frame" % (a, clear, t.path(name)))
+
+    t.check("speedscope's JSON: said", "Exported the profile to out.json (speedscope's JSON)" in export("out.json"), True)
+    with open(t.path("out.json")) as f:
+        got = json.load(f)
+    t.check("its functions", sorted(x["name"] for x in got["shared"]["frames"]), ["leaf_a", "leaf_b", "main", "mid", "other", "worker"])
+    t.check("collapsed stacks: said", "Exported the profile to out.folded (collapsed stacks)" in export("out.folded"), True)
+    with open(t.path("out.folded")) as f:
+        t.check("its stacks", sorted(l.rsplit(" ", 1)[0].split(";")[-1] for l in f), ["leaf_a", "leaf_a", "leaf_b", "leaf_b"])
+    t.check("read back: the same shares", run(t, "profopen:%s;frame;key:b;frame;profdump" % t.path("out.folded")), "zoom all, bottom-up: leaf_b=70% leaf_a=30%")
+    t.check("no profile's tab: said", "A profile's tab is what is exported" in once("command:Export the profile\u2026;frame"), True)
+
+
 def test_two_compared(t):
     # Two compared: the later's graph, its frames coloured by how their share
     # moved (1 grown much ... 5 shrunk much); each function's own share before

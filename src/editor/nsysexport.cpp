@@ -13,6 +13,7 @@
 #include "datafile.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
+#include "nsysfind.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
 
@@ -126,16 +127,12 @@ std::vector<std::string> nsys_rank_names(const std::vector<std::string>& names, 
     return out;
 }
 
-const char* nsys_export_script() {
-    return R"SH(umask 077
+std::string nsys_export_script() {
+    return std::string(R"SH(umask 077
 file=$1 name=$2 dir=${3:-${XDG_CACHE_HOME:-$HOME/.cache}/blit/nsys}
 out=$dir/$name
 if [ -s "$out" ]; then touch "$out"; printf '%s\n' "$out"; exit 0; fi
-nsys=
-for p in "$(command -v nsys)" /usr/local/cuda/bin/nsys /opt/nvidia/nsight-systems/*/bin/nsys /opt/nvidia/nsight-systems-cli/*/bin/nsys; do
-    if [ -n "$p" ] && [ -x "$p" ]; then nsys=$p; break; fi
-done
-[ -n "$nsys" ] || exit 127
+)SH") + kFindNsys + R"SH([ -n "$nsys" ] || exit 127
 mkdir -p "$dir" || exit 1
 # Exports not opened for two weeks go.
 find "$dir" -name '*.sqlite' -mtime +14 -exec rm -f {} +

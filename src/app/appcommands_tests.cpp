@@ -79,6 +79,7 @@ BLIT_COMMANDS(Tests, 2100) {
 BLIT_COMMANDS(Profile, 2150) {
     cmds.own("Show the values beside the function (projection boxes)", {}, [this] { proj_boxes().toggle(); });
     cmds.own("Compare with a profile\xE2\x80\xA6", {}, [this] { profiling().prof_compare_pick(); });
+    cmds.own("Export the profile\xE2\x80\xA6", {}, [this] { profiling().prof_export(); });
     cmds.own("Open a profile\xE2\x80\xA6", {}, [this] { profiling().prof_open_pick(); });
     cmds.own("Open a trace\xE2\x80\xA6", {}, [this] { profiling().trace_pick(); });
     cmds.own("Show the trace's calls between modules\xE2\x80\xA6", {}, [this] { profiling().trace_calls_pick(); });

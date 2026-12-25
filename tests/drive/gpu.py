@@ -280,6 +280,136 @@ def test_the_machine_tabs_gpus(t):
     ])
 
 
+# nvidia-smi's CSV, as its --help-query-gpu names the fields: a PCIe card, and
+# one that does not say its power, its memory's temperature nor its use.
+NVIDIA_GPUS = """index, uuid, name, utilization.gpu [%], utilization.memory [%], memory.used [MiB], memory.total [MiB], power.draw [W], temperature.gpu, temperature.memory, clocks.current.graphics [MHz]
+0, GPU-aaaa, NVIDIA H100 PCIe, 62, 30, 40960, 81559, 212.35, 51, 60, 1755
+1, GPU-bbbb, NVIDIA T400 4GB, [N/A], [N/A], 12, 4096, [Not Supported], 38, N/A, 420
+"""
+NVIDIA_PROCS = """gpu_uuid, pid, used_gpu_memory [MiB], process_name
+GPU-aaaa, 4242, 40000, /usr/bin/python3
+GPU-bbbb, 4243, [N/A], /opt/a, b/app
+"""
+
+
+def fake_nvidia_smi(t, where="bin", fields=True):
+    """nvidia-smi: its GPUs, its processes. Not fields: a driver too old for temperature.memory."""
+    t.write("nv-gpus.csv", NVIDIA_GPUS)
+    t.write("nv-procs.csv", NVIDIA_PROCS)
+    old = "" if fields else '*temperature.memory*) echo \'Field "temperature.memory" is not a valid field to query.\'; exit 2;; '
+    t.write(where + "/nvidia-smi", '#!/bin/sh\ncase "$1" in %s--query-gpu=*) cat "%s";; --query-compute-apps=*) cat "%s";; esac\n' % (old, t.path("nv-gpus.csv"), t.path("nv-procs.csv")), mode=0o755)
+
+
+def without(t, *tools):
+    """The PATH with no such programs of the machine's own on it."""
+    return os.pathsep.join(p for p in t.env["PATH"].split(os.pathsep) if not any(os.path.exists(os.path.join(p, x)) for x in tools))
+
+
+def test_nvidias_figures_read(t):
+    b = tool(t)
+    t.write("look.txt", "\n@@blit-gpus amd\nblit-sysfs\n/sys/class/drm/card1 43 4294967296 21458059264\n\n@@blit-gpus nvidia\n"
+            'Field "temperature.memory" is not a valid field to query.\n' + NVIDIA_GPUS + NVIDIA_PROCS)
+    t.check("both makers' GPUs, what is not said not known, a name with a comma whole", run_tool(b, "look", t.path("look.txt")),
+            "from sysfs nvidia-smi\n"
+            "amd 0 : busy 43 mem -1 vram 4096/20464 MB power -1 W temp -1 mem -1 C clock -1\n"
+            "nvidia 0 NVIDIA H100 PCIe: busy 62 mem 30 vram 40960/81559 MB power 212.35 W temp 51 mem 60 C clock 1755\n"
+            "nvidia 1 NVIDIA T400 4GB: busy -1 mem -1 vram 12/4096 MB power -1 W temp 38 mem -1 C clock 420\n"
+            "on nvidia 0 pid 4242 /usr/bin/python3 vram 41943040000\n"
+            "on nvidia 1 pid 4243 /opt/a, b/app vram 0\n"
+            "word: GPU 60% 44/100 GB\n")
+    t.write("none.txt", "\n@@blit-gpus amd\nblit-sysfs\n\n@@blit-gpus nvidia\nNVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.\n")
+    t.check("no driver: no GPUs, no word", run_tool(b, "look", t.path("none.txt")), "from\nword: \n")
+
+
+def test_the_machine_tabs_nvidia_gpus(t):
+    # nvidia-smi in amd-smi's place: the same section, and Enter on a GPU
+    # the one CUDA sees; with both makers' there, each its own numbers.
+    fake_nvidia_smi(t)
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    t.write("proj/Makefile", "show:\n\t@echo \"gpus=$$CUDA_DEVICE_ORDER/$$CUDA_VISIBLE_DEVICES/$$ROCR_VISIBLE_DEVICES\"\n")
+    t.init(INIT)
+    env = {"PATH": t.path("bin") + os.pathsep + without(t, "amd-smi", "nvidia-smi"), "BLIT_GPU_SYSFS": t.path("nodrm")}
+    show = "workdir:%s;command:Show the machine;machinewait:2;frame;" % t.path("proj")
+    got = t.once(show + "machinedump:gpu", env=env)[-1].split(" | ")
+    t.check("the heading, each GPU by its name with its figures", [got[0], got[2], got[4]], [
+        "GPUs  \u00b7 nvidia-smi  \u00b7 Enter on one: the project's runs see it alone",
+        "         NVIDIA H100 PCIe  \u00b7 40 GB of 79.6 GB VRAM  \u00b7 memory 30% busy  \u00b7 212 W  \u00b7 51 \u00b0C  \u00b7 1755 MHz",
+        "         NVIDIA T400 4GB  \u00b7 12 MB of 4 GB VRAM  \u00b7 38 \u00b0C  \u00b7 420 MHz"])
+    t.check("the processes on them", got[-2:], ["    4242    0     39.1 GB       /usr/bin/python3", "    4243    1         0 B       /opt/a, b/app"])
+    fake_nvidia_smi(t, "old", fields=False)
+    got = t.once(show + "machinedump:gpu", env=dict(env, PATH=t.path("old") + os.pathsep + without(t, "amd-smi", "nvidia-smi")))
+    t.check("a driver too old for a field: asked again without it", "nvidia-smi" in got[-1] and "62%" in got[-1], True)
+    got = t.once(show + "machinedump:gpuline:1;key:Return;gpukitdump:choices;machinedump:gpu;buildrun:make show;buildwait;builddump:text", env=env)
+    t.check("Enter: said", [l for l in got if l.startswith("blit: The runs see")], ["blit: The runs see NVIDIA GPU 1 alone (CUDA_VISIBLE_DEVICES=1): Run, Debug, Profile, the tests and terminals"])
+    t.check("the heading says so", [l for l in got if l.startswith("GPUs")][0].split(" | ")[0], "GPUs  \u00b7 nvidia-smi  \u00b7 the project's runs see NVIDIA GPU 1 (Enter on it again: all)")
+    t.check("a run sees it alone, by nvidia-smi's number", next(l for l in got if "gpus=" in l).strip("|").split("|")[0], "gpus=PCI_BUS_ID/1/")
+    # The list, where a number typed alone is NVIDIA's (no other is there).
+    got = t.once("workdir:%s;command:Choose the GPUs the runs see\u2026;luawait;settle;frame;text:Several;key:Return;text:0,1;key:Return;gpukitdump:choices" % t.path("proj"), env=dict(env, ROCM_PATH=t.path("norocm")))
+    t.check("typed", got[-1], "rocm  | archs  | gpus nvidia:0,1 | pass ")
+    got = t.once("workdir:%s;command:Choose the GPUs the runs see\u2026;luawait;settle;frame;text:H100;key:Return;gpukitdump:choices" % t.path("proj"), env=dict(env, ROCM_PATH=t.path("norocm")))
+    t.check("chosen by its name", got[-1], "rocm  | archs  | gpus nvidia:0 | pass ")
+    # Both makers'.
+    t.write("both/amd-smi", '#!/bin/sh\ncase "$1" in metric) cat "%s";; process) cat "%s";; esac\n' % (fixture(t, "metric.json"), fixture(t, "process.json")), mode=0o755)
+    got = t.once(show + "machinedump:gpu", env=dict(env, PATH=t.path("both") + os.pathsep + env["PATH"]))[-1].split(" | ")
+    t.check("both: the heading, and whose GPU each process is on", [got[0].split("  \u00b7 ")[1:3]] + [l.split()[1:3] for l in got[-3:]], [["amd-smi", "nvidia-smi"], ["amd", "0"], ["nvidia", "0"], ["nvidia", "1"]])
+
+
+def test_the_status_word_of_an_nvidia_gpu(t):
+    fake_nvidia_smi(t)
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    t.write("proj/Makefile", "long:\n\t@sleep 30\n")
+    t.init(INIT + "blit.opt.gpu.status = true\n")
+    env = {"PATH": t.path("bin") + os.pathsep + without(t, "amd-smi", "nvidia-smi"), "BLIT_GPU_SYSFS": t.path("nodrm")}
+    got = t.once("workdir:%s;frame;buildrun:make long;gpuwait;frame;statusdump" % t.path("proj"), env=env)
+    t.check("a run live: the busiest GPU, and both's memory", "GPU 60% 40/80 GB" in got[-1], True)
+
+
+FAKE_NSYS = r"""#!/bin/sh
+# nsys: `profile ... -o OUT sh -c ...` runs the program and writes a report, with
+# words of its own; `stats` prints cuda_gpu_trace's CSV of it.
+echo "$*" | head -n 1 >>"$FAKE_NSYS_LOG"
+case "$1" in
+profile)
+    while [ "$1" != sh ]; do [ "$1" = -o ] && out=$2; shift; done
+    echo "Collecting data... 777"
+    "$@"
+    echo "$BLOCK" >"$out.nsys-rep"
+    echo "Generated: $out.nsys-rep" ;;
+stats)
+    for f in "$@"; do :; done
+    b=$(cat "$f")
+    echo "Start (ns),Duration (ns),CorrId,GrdX,GrdY,GrdZ,BlkX,BlkY,BlkZ,Reg/Trd,StcSMem,DymSMem,Bytes,Throughput,SrcMemKd,DstMemKd,Device,Ctx,GreenCtx,Strm,Name"
+    echo "1,${b}000,5,64,1,1,$b,1,1,24,2048,0,,,,,NVIDIA H100 PCIe (0),1,,7,void tile<$b>(float *)" ;;
+esac
+"""
+
+
+def test_a_kernel_tuning_sweep_on_nvidia(t):
+    # The same sweep under nsys, where rocprofv3 is not there: NVIDIA's counts
+    # in its own words, the program's output and exit status its own.
+    p = t.path("proj")
+    t.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+    t.write("proj/run.sh", 'echo "rate $1"; echo note >&2; [ "$1" != 256 ] || exit 3\n')
+    t.write("bin/nsys", FAKE_NSYS, 0o755)
+    t.init(INIT)
+    env = {"PATH": t.path("bin") + os.pathsep + without(t, "rocprofv3", "nsys"), "FAKE_NSYS_LOG": t.path("nsys.log"), "ROCM_PATH": t.path("norocm")}
+    got = t.once("workdir:%s;command:Sweep a GPU kernel over parameters\u2026;text:BLOCK=64..256*2 : sh run.sh {BLOCK};key:Return;text:(%%d+);key:Return;sweepwait;gpukitdump:sweep;settle;frame" % p, env=env)
+    done = [l for l in got if l.startswith("done ")]
+    csv = open(done[0].split(" ", 2)[2]).read().splitlines()
+    t.check("its columns", csv[0], "BLOCK,seconds,metric,kernel,dispatches,gpu_ms,registers,shared,block,status")
+    t.check("each point: the program's number (not nsys's), its kernel, its own exit status", [l.split(",")[2:] for l in csv[1:]],
+            [["64", "void tile<64>(float *)", "1", "0.0640", "24", "2048", "64", "0"],
+             ["128", "void tile<128>(float *)", "1", "0.1280", "24", "2048", "128", "0"],
+             ["256", "void tile<256>(float *)", "1", "0.2560", "24", "2048", "256", "3"]])
+    t.check("each run recorded, then its kernels asked for", [l.split()[0] for l in open(t.path("nsys.log")).read().splitlines()], ["profile", "stats"] * 3)
+    env["PATH"] = without(t, "rocprofv3", "nsys")
+    if any(glob.glob(g) for g in ("/usr/local/cuda/bin/nsys", "/opt/nvidia/nsight-systems*/*/bin/nsys")):
+        return
+    got = t.once("workdir:%s;command:Sweep a GPU kernel over parameters\u2026;text:BLOCK=64 : sh run.sh {BLOCK};key:Return;key:Return;sweepwait;gpukitdump:sweep;settle;frame" % p, env=env)
+    csv = open([l for l in got if l.startswith("done ")][0].split(" ", 2)[2]).read().splitlines()
+    t.check("neither tool there: not run", csv[1].split(",")[-1], "127")
+
+
 def test_the_gpu_machines_report(t):
     # "Show the GPU machine's report": ROCm's version, the GPU agents
     # (rocminfo's gfx names, counted), amd-smi's version, then its static

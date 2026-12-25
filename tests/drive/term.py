@@ -960,6 +960,52 @@ def test_what_programs_ask(t):
     t.check("behind another window: the system told", "behind" in heard, True)
 
 
+# A shell's marks for one command, "slow", that runs $1 seconds and ends with $2.
+SLOW = r"""printf '\033]133;A\007P1 \033]133;B\007slow\n\033]133;C\007'
+sleep $1
+printf '\033]133;D;%s\007\033]133;A\007P2 \033]133;B\007\n' $2
+"""
+
+
+def test_a_terminal_nobody_looks_at(t):
+    # A bell, or a command that ran long and has ended, in a terminal behind
+    # another tab or in the hidden split: said, with a button that goes
+    # there. In the terminal in front: nothing.
+    setup(t)
+    t.write("work/a.txt", "the file\n")
+    t.write("work/ring.sh", "sleep 1; printf '\\007'; sleep 1; printf '\\007'\n")
+    t.write("work/slow.sh", SLOW)
+    t.write("work/both.sh", "sh slow.sh 1.2 0; printf '\\007'\n")
+    after = "lua:blit.opt.terminal.notify_after = 1;"
+    start = "term;frame;termwait:$;text:%s;key:Return;"
+    behind = start + "open:" + t.path("work/a.txt") + ";frame;"
+    told = lambda out: [re.sub(r"[0-9.]+ s$", "N s", l) for l in said(out) if l.startswith("Terminal")]
+    t.check("a bell behind: said, once until it is looked at", told(lines(t, behind % "sh ring.sh" + "messagewait:the bell rang;frame;wait:2000;frame")), ["Terminal: the bell rang"])
+    t.check("a long command behind that ended", told(lines(t, after + behind % "sh slow.sh 1.2 0" + "messagewait:ended after;frame")), ["Terminal: slow ended after N s"])
+    t.check("one shorter than terminal.notify_after: nothing", told(lines(t, behind % "sh slow.sh 1.2 0" + "wait:2000;frame")), [])
+    hide = "command:Show or hide the terminal;frame;"
+    out = lines(t, after + hide + (start % "sh slow.sh 1.2 3").replace("term;", "", 1) + hide + "messagewait:failed;frame;tabsdump;command:Press the message's button;frame;termdump")
+    t.check("in the hidden split, one that failed", told(out), ["Terminal: slow failed (exit 3) after N s"])
+    t.check("its button: the split shown again, at that terminal", "P2" in out[-1], True)
+    t.check("in front: nothing said", told(lines(t, after + start % "sh both.sh" + "wait:2000;frame")), [])
+    off = "lua:blit.opt.terminal.notify_after = 0;lua:blit.opt.terminal.bell = false;"
+    t.check("both settings off: nothing said", told(lines(t, off + behind % "sh both.sh" + "wait:2000;frame")), [])
+
+
+def test_copy_mode_opens_what_is_under_the_cursor(t):
+    # gf (gF, gx) in copy mode: what Cmd+click there opens.
+    k = setup(t)
+    t.write("work/a.txt", "one\ntwo\nthree\n")
+    t.write("work/link.sh", "printf '\\033]8;;file://%s\\033\\\\here\\033]8;;\\033\\\\ and not\\n'\n" % t.path("work/a.txt"))
+    copy = "command:Copy mode in the terminal;text:k;text:%s;frame;"
+    out = lines(t, "term;frame;termwait:$;text:echo a.txt:3:2 no.txt:1;key:Return;termwait:a.txt;termlast:$;" + copy % "0" + "text:g;text:f;frame;tabsdump;dump")
+    t.check("a path:line printed: the file opened there", "a.txt" in " ".join(out[-2:]), True)
+    out = lines(t, "term;frame;termwait:$;text:sh link.sh;key:Return;termwait:here;termlast:$;" + copy % "0" + "text:g;text:x;frame;tabsdump")
+    t.check("a program's link", "a.txt" in out[-1], True)
+    out = lines(t, "term;frame;termwait:$;text:echo a.txt:3:2 no.txt:1;key:Return;termwait:a.txt;termlast:$;" + copy % "$" + "text:g;text:f;frame;tabsdump;termrowsdump")
+    t.check("no such file: said, copy mode as it was", ["a.txt |" in out[-2], "no file or link under the cursor" in out[-1]], [False, True])
+
+
 def test_the_theme_colours_of_a_terminal(t):
     # A theme's 16 terminal colours (themes.NAME.ansi): what a program's
     # colour 1 is drawn with; without them, the colours there were.

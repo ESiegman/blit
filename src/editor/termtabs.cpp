@@ -304,6 +304,16 @@ struct TermView {
         u64 id;
     };
     std::vector<Tag> tags;
+    // What was heard of it: its bells, and its last command that ended (mu held;
+    // joined to one kept: not what came before); whether its bell has been said.
+    u64 bells_heard = 0, ends_heard = 0, marks_heard = 0;
+    bool bell_said = false;
+    void news_taken() {
+        bells_heard = term.bells();
+        marks_heard = term.commands_generation();
+        for (const TermCommand& c : term.commands())
+            if (c.ended) ends_heard = c.id;
+    }
     u64 folds_seen = 0;  // (the last command looked at for terminal.fold_over)
     u64 deep() {  // how far back the view goes
         blocks.update(term);
@@ -571,6 +581,7 @@ struct TermView {
             std::string gone;
             (void)term.take_clipboard(&gone);  // (what it asked for then is not done again)
             (void)term.take_notes();
+            news_taken();
         }
         joining = false;
         begun(pty.fd);
@@ -1640,6 +1651,9 @@ std::string TermTabs::tty(const TermView& v) {
     return name ? name : "";
 }
 
+bool TermTabs::bell_new(TermView& v) { return !std::exchange(v.bell_said, true); }
+void TermTabs::seen(TermView& v) { v.bell_said = false; }
+
 // What the program has written, or that it has ended.
 TermTabs::News TermTabs::sync(TermView& v) {
     News n;
@@ -1667,6 +1681,13 @@ TermTabs::News TermTabs::sync(TermView& v) {
             std::lock_guard lock(v.mu);
             n.clipboard = v.term.take_clipboard(&clip);
             notes = v.term.take_notes();
+            if (!v.joining) {
+                n.bell = v.term.bells() != v.bells_heard;
+                if (v.term.commands_generation() != v.marks_heard)
+                    for (const TermCommand& c : v.term.commands())
+                        if (c.ended && c.id > v.ends_heard && c.took_ns()) n.done = {term_command_line(v.term, c), c.exit, c.took_ns()};
+                v.news_taken();
+            }
         }
         if (n.clipboard && !host_.clipboard_from_program(clip)) clip_ = std::move(clip);
         for (TermNote& t : notes) n.notes.emplace_back(std::move(t.title), std::move(t.body));
@@ -2390,7 +2411,9 @@ void TermTabs::vi_yank(TermView& v, u64 lines) {
 // Text typed in copy mode: the search being typed, else Vim's keys.
 void TermTabs::vi_text(TermView& v, const char* text) {
     u64 yank_lines = 0;
-    bool yank = false, leave = false;
+    bool yank = false, leave = false, open = false;
+    u64 open_line = 0;
+    u32 open_col = 0;
     {
         std::lock_guard lock(v.mu);
         TermView::Vi& m = v.vi;
@@ -2452,6 +2475,8 @@ void TermTabs::vi_text(TermView& v, const char* text) {
                     while (r.cls(p) == 0 && r.prev(p)) {}
                 }
                 put(p);
+            } else if (ch == 'f' || ch == 'F' || ch == 'x') {  // (Vim's keys for the file, and the address, under the cursor)
+                open = true, open_line = p.i, open_col = p.c;
             }
         } else if (before == "y") {
             if (ch == 'y') yank = true, yank_lines = count;
@@ -2560,6 +2585,11 @@ void TermTabs::vi_text(TermView& v, const char* text) {
         vi_leave(v);
     }
     if (yank) vi_yank(v, yank_lines);
+    if (open && !go_place(v, open_line, open_col)) {
+        std::lock_guard lock(v.mu);
+        v.vi.said = "no file or link under the cursor";
+        ++v.vi.gen;
+    }
 }
 
 // ---------------------------------------------------------------- drawing
@@ -3597,8 +3627,8 @@ void TermTabs::mouse_down(TermView& v, const SDL_MouseButtonEvent& b, int px, in
     }
 }
 
-// Cmd+click: a "path:line[:col]" (or Python's File "path", line N) where
-// the click was opens there, in a split with text. A relative path is from
+// Cmd+click, and copy mode's gf and gx: a "path:line[:col]" (or Python's
+// File "path", line N) where the click or the cursor was opens there, in a split with text. A relative path is from
 // the shell's folder (as it tells it), a folder the build said it went
 // into, or the folder the tab started in: the first it is in. While a wave
 // tab is open, a time as a simulator prints it ("@ 306500000") sets its
