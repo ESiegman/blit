@@ -219,6 +219,9 @@ def test_how_they_are_written_said_in_init_lua(t):
     t.init(INIT + 'blit.opt.test.golden_update = "RENEW_FILES=yes"\n')
     got = t.once(REVIEW % P, f)[-1]
     t.check("said there", shown(got).split(" | ")[0], "[Accept all]  [Reject all]  3 changes to look over in 2 expected files")
+    # (The tests looked for once more as that is found out: the same review, not a run of them.)
+    got = t.once(REVIEW.replace("files;goldendump", "files;command:Look for the tests again;goldendump") % P, f)[-1]
+    t.check("and with the tests looked for meanwhile", shown(got).split(" | ")[0], "[Accept all]  [Reject all]  3 changes to look over in 2 expected files")
 
 
 def test_files_left_beside(t):

@@ -955,9 +955,12 @@ def test_autoreload(t):
     path = t.path("plain", "a.ipynb")
     write_json(path, {"cells": [code("import helper\nhelper.f()"), code("helper.f()")],
                       "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
-    change = "lua:io.open('%s', 'w'):write(\"def f():\\n    return 'second'\\n\"):close()" % mod
+    # (Written again in the second it was written in, as long as before.)
+    at = int(time.time()) - 60
+    os.utime(mod, ns=(at * 10**9 + 5, at * 10**9 + 5))
+    change = "lua:io.open('%s', 'w'):write(\"def f():\\n    return 'other'\\n\"):close();lua:os.execute('touch -t %s %s')" % (mod, time.strftime("%Y%m%d%H%M.%S", time.localtime(at)), mod)
     out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;%s;vim:5G;key:shift+Return;nbwait;mdwait;nbview" % (path, change))
-    t.check("imported again, changed", [l for l in out if "Out[" in l], ["2: Out[1]: 'first'", "6: Out[2]: 'second'"])
+    t.check("imported again, changed", [l for l in out if "Out[" in l], ["2: Out[1]: 'first'", "6: Out[2]: 'other'"])
     init = t.write("noreload.lua", "blit.opt.python.autoreload = false\nblit.opt.lsp.enabled = false\n")
     t.write("plain/helper.py", "def f():\n    return 'first'\n")
     out = once(t, "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;%s;vim:5G;key:shift+Return;nbwait;mdwait;nbview" % (path, change), env={"BLIT_INIT": init})

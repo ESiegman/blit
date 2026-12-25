@@ -27,13 +27,16 @@ constexpr std::string_view kFolder =
     "b=$1; d=$b/$2; shift 2\n"
     "case $b in '') b=${XDG_CACHE_HOME:-$HOME/.cache}/blit/pipelines; d=$b/${d#/};; esac\n";
 
-// A step's output's size and start, and its errors'.
+// A step's output's size and start, and its errors'. (One stopped as it
+// began has no file yet, or an empty status.)
 constexpr std::string_view kSay =
     "say() {\n"
+    "  [ -f \"$d/$1.out\" ] || { umask 077; mkdir -p \"$d\"; : >\"$d/$1.out\"; }\n"
+    "  st=$(cat \"$d/$1.st\" 2>/dev/null)\n"
     "  set -- $(wc -c <\"$d/$1.out\") $(wc -l <\"$d/$1.out\") \"$1\"\n"
-    "  printf 'blit-step %s %s %s %s\\n' \"$(cat \"$d/$3.st\" 2>/dev/null || echo -1)\" \"$1\" \"$2\" \"$d/$3.out\"\n"
+    "  printf 'blit-step %s %s %s %s\\n' \"${st:--1}\" \"$1\" \"$2\" \"$d/$3.out\"\n"
     "  head -c \"$shown\" \"$d/$3.out\"\n"
-    "  head -c 4000 \"$d/$3.err\" >&2\n"
+    "  [ ! -f \"$d/$3.err\" ] || head -c 4000 \"$d/$3.err\" >&2\n"
     "}\n";
 
 // (What an earlier blit left is removed a day on: one that was killed cannot.

@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 
 import drive
 
@@ -1156,9 +1157,13 @@ def test_the_python_console_reloads(t):
     # is imported again before the next statement runs (off: as it was).
     setup(t)
     P = t.path("ar")
+    at = int(time.time() - 60) * 10**9
     t.write("ar/mod.py", "def f():\n    return 1\n")
     t.write("ar/main.py", "")
-    steps = ["import mod", 'print("one", mod.f())', "open('mod.py', 'w').write('def f():\\n    return 2\\n')", 'print("two", mod.f())']
+    # (Written again in the second it was written in, as long as before.)
+    os.utime(P + "/mod.py", ns=(at, at))
+    steps = ["import mod, os", 'print("one", mod.f())', "[open('mod.py', 'w').write('def f():\\n    return 2\\n'), os.utime('mod.py', ns=(%d, %d))]" % (at + 5, at + 5), 'print("two", mod.f())']
+    steps_again = steps
     script = lambda last: "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join(
         "text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, (">>>", "one 1", ">>>", last))) + ";termtext"
     got = py(t, script("two 2"))
@@ -1168,7 +1173,8 @@ def test_the_python_console_reloads(t):
     steps = ["mod = [__import__('mod'), open('mod.py', 'w').write('def f():\\n    return 22\\n'), print('writ' + 'ten')][0]", 'print("now", mod.f())']
     got = py(t, "workdir:%s;open:%s/main.py;command:Open the Python console;termwait:>>>;" % (P, P) + ";".join("text:%s;key:Return;termwait:%s" % (s, w) for s, w in zip(steps, ("written", "now 22"))) + ";termtext")
     t.check("edited right after its import: imported again too", any("|now 22|" in l for l in got), True)
-    steps = ["import mod", 'print("one", mod.f())', "open('mod.py', 'w').write('def f():\\n    return 2\\n')", 'print("two", mod.f())']
+    os.utime(P + "/mod.py", ns=(at, at))
+    steps = steps_again
     t.write("ar/mod.py", "def f():\n    return 1\n")
     got = py(t, "lua:blit.opt.python.autoreload = false;" + script("two 1"))
     t.check("python.autoreload off: as it was", any("|two 1|" in l for l in got), True)
