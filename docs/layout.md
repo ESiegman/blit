@@ -1222,7 +1222,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apptable.cpp, apptable.hpp`: Tables (apptable.cpp; tabletabs.hpp)
 - `apptabs.cpp`: The open files: one tab each along the top of the text area, and the line numbers down its left.
 - `apptargets.cpp`: Targets and the Inspector, in the Pro Studio frame.
-- `apptcl.cpp, apptcl.hpp`: "Open the Tcl console…", "Open the routed checkpoint in the Tcl console" and "Send the lines to the Tcl console" (apptcl.cpp)
+- `apptcl.cpp, apptcl.hpp`: "Open the Tcl console…", "Open the routed checkpoint in the Tcl console", "Send the lines to the Tcl console" and "Interrupt the Tcl command" (apptcl.cpp)
 - `appterm.cpp, appterm.hpp`: The terminals (appterms.cpp; termtabs.hpp has what they show and are asked)
 - `apptermdock.hpp`: The terminals' split, as App keeps it
 - `appterms.cpp`: The terminals (appterm.hpp; termtabs.hpp has what they show and are asked)

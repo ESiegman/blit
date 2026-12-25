@@ -15,6 +15,7 @@
 
 #include "remote.hpp"
 #include "process.hpp"
+#include "pty.hpp"
 
 extern char** environ;
 
@@ -28,7 +29,7 @@ bool mark_of(std::string_view l, char* letter, u64* id, std::string_view* before
     const size_t at = l.find('\x01');
     if (at == std::string_view::npos || at + 2 > l.size()) return false;
     const char c = l[at + 1];
-    if (c != 'B' && c != 'R' && c != 'E' && c != 'Z') return false;
+    if (c != 'B' && c != 'R' && c != 'E' && c != 'Z' && c != 'P') return false;
     u64 n = 0;
     size_t i = at + 2;
     if (i >= l.size()) return false;
@@ -66,6 +67,35 @@ std::string tcl_frame(u64 id, std::string_view command) {
            "\"}; puts $::blit_r; puts \"\\001Z" + n + "\"; flush stdout\n";
 }
 
+std::string tcl_hello() { return "puts \"\\001P[pid]\"; flush stdout\n"; }
+
+std::string tcl_resync(u64 id) { return "puts \"\\001Z" + std::to_string(id) + "\"; flush stdout\n"; }
+
+std::string tcl_interrupt_probe(u64 pid) {
+    const std::string p = std::to_string(pid);
+    return "sh -c 'sed -n \"s/^SigCgt://p\" /proc/" + p + "/status 2>/dev/null | grep . || ps -o sigcatch= -p " + p + "'";
+}
+
+TclInterrupt tcl_takes_interrupt(std::string_view said) {
+    // (A mask in hex, signal 1 its lowest bit: SIGINT, 2, in the last digit.)
+    while (!said.empty() && (said.back() == '\n' || said.back() == '\r' || said.back() == ' ' || said.back() == '\t')) said.remove_suffix(1);
+    const size_t at = said.find_last_of(" \t\r\n");
+    const std::string_view mask = at == std::string_view::npos ? said : said.substr(at + 1);
+    if (mask.empty() || mask.find_first_not_of("0123456789abcdefABCDEF") != std::string_view::npos) return TclInterrupt::kUnknown;
+    const char c = mask.back();
+    const int digit = c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10;
+    return digit & 2 ? TclInterrupt::kTakes : TclInterrupt::kEnds;
+}
+
+void TclFrames::cut(std::vector<TclEvent>* out) {
+    if (at_ == kOutput) cur_.ok = false, cur_.result = "interrupted";
+    if (cur_.result.ends_with('\n')) cur_.result.pop_back();  // (puts's own newline)
+    if (cur_.output.ends_with('\n')) cur_.output.pop_back();
+    out->push_back(std::move(cur_));
+    cur_ = {};
+    at_ = kOutside;
+}
+
 void TclFrames::line(std::string_view l, std::vector<TclEvent>* out) {
     char c = 0;
     u64 id = 0;
@@ -83,7 +113,9 @@ void TclFrames::line(std::string_view l, std::vector<TclEvent>* out) {
     if (const size_t t = before.find_first_not_of(" \t"); t != std::string_view::npos && !before.ends_with("% ") && !before.ends_with("%"))
         out->push_back({TclEvent::kText, 0, false, {}, {}, std::string(before)});
     switch (c) {
+        case 'P': pid_ = id; break;
         case 'B':
+            if (at_ != kOutside) cut(out);  // (the one before gave up its line, an interrupt's doing)
             cur_ = {};
             cur_.kind = TclEvent::kAnswer;
             cur_.id = id;
@@ -96,13 +128,7 @@ void TclFrames::line(std::string_view l, std::vector<TclEvent>* out) {
             at_ = kResult;
             break;
         case 'Z':
-            if (cur_.result.ends_with('\n')) cur_.result.pop_back();  // (puts's own newline)
-            if (cur_.output.ends_with('\n')) cur_.output.pop_back();
-            cur_.kind = TclEvent::kAnswer;
-            cur_.id = id;
-            out->push_back(std::move(cur_));
-            cur_ = {};
-            at_ = kOutside;
+            if (at_ != kOutside && id == cur_.id) cut(out);  // (else it had ended: tcl_resync's)
             break;
     }
 }
@@ -163,6 +189,7 @@ struct TclSession::Link {
     std::deque<TclEvent> queue;
     std::string errors;  // (the last it wrote as errors)
     std::atomic<bool> ended{false}, stopping{false};
+    std::atomic<u64> said_pid{0};
     std::jthread reader;
 
     bool start_remote(std::stop_token stop);
@@ -197,6 +224,7 @@ bool TclSession::start(const std::vector<std::string>& argv, const std::string& 
     Link* raw = l.get();
     l->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
     link_ = std::move(l);
+    link_->send(tcl_hello());
     return true;
 }
 
@@ -288,6 +316,7 @@ void TclSession::Link::read_loop(std::stop_token stop) {
                     frames.line(l, &got);
                 }
                 text.erase(0, at);
+                said_pid = frames.pid();
             }
         }
         if (!got.empty()) {
@@ -371,6 +400,23 @@ u64 TclSession::send(std::string_view command) {
     link_->send(tcl_frame(id, command));
     return id;
 }
+
+bool TclSession::interrupt(u64 id) {
+    if (!link_ || link_->ended) return false;
+    std::shared_ptr<Remote> c;
+    u32 proc = 0;
+    {
+        std::lock_guard lock(link_->mu);
+        c = link_->conn, proc = link_->proc.id;
+    }
+    if (c && proc) c->kill(proc, SIGINT);
+    else if (link_->pid > 0) signal_group(link_->pid, SIGINT, true);  // (once: true leaves out the second, to the program alone)
+    else return false;
+    link_->send(tcl_resync(id));
+    return true;
+}
+
+u64 TclSession::pid() const { return link_ ? link_->said_pid.load() : 0; }
 
 std::vector<TclEvent> TclSession::poll() {
     std::vector<TclEvent> out;

@@ -15,6 +15,8 @@
 //   - anything else as text, an error in the error ink.
 // "Send the lines to the Tcl console" sends a .tcl file's lines (those
 // selected, or the cursor's line) as one command.
+// Ctrl+C ("Interrupt the Tcl command") stops the running command and keeps
+// the session, where the tool can do that.
 #include <SDL3/SDL.h>
 
 #include <dirent.h>
@@ -112,6 +114,10 @@ struct TclFeature::TclUi {
         size_t shown = 0;  // (the lines it printed shown as they came: its answer's output has them first)
     };
     std::string prompt = std::string(kPrompt);  // (as last shown: "running 0:35  " while a command runs)
+    u64 stopped = 0;            // the command last interrupted ("stopping 0:35  " till it ends)
+    bool asking_stop = false;   // whether the tool takes an interrupt is being asked
+    // The command running, the tab's or blit's own (they run in turn; 0: none).
+    u64 running() const { return asked.empty() ? 0 : asked.begin()->first; }
     i64 clock_shown = -1;
     // When the command the tab waits for was sent (0: none; blit's own quiet questions not counted).
     u64 running_since() const {
@@ -220,6 +226,7 @@ bool TclFeature::start(size_t which) {
         }
         u.tool = std::string(t.name), u.program = std::string(t.program), u.dir = root;
         u.commands.clear();
+        u.stopped = 0, u.asking_stop = false;  // (its commands' ids start again)
         u.asked_commands = false;
         std::string host, there;
         split_remote(root, &host, &there);
@@ -267,7 +274,7 @@ void TclFeature::fill(bool to_input) {
     if (const u64 since = u.running_since()) {
         const u64 s = (now_ns() - since) / 1'000'000'000ull;
         u.clock_shown = static_cast<i64>(s);
-        u.prompt = "running " + std::to_string(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + std::to_string(s % 60) + "  ";
+        u.prompt = (u.stopped && u.stopped == u.running() ? "stopping " : "running ") + std::to_string(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + std::to_string(s % 60) + "  ";
     }
     add(u.prompt, 3);
     add(u.input, 0);
@@ -555,6 +562,11 @@ bool TclFeature::key(const SDL_KeyboardEvent& k) {
     }
     const u64 line = ed.buf.line_of(ed.cursor());
     const bool on_line = line + 1 >= ed.buf.line_count() && !ed.has_selection();
+    // Ctrl+C: what runs interrupted (a selection is copied, as anywhere).
+    if (ctrl && !alt && !shift && k.key == SDLK_C && !ed.has_selection()) {
+        interrupt();
+        return true;
+    }
     if (primary && !alt && !shift && k.key == SDLK_V) {  // pasted on the line, its lines kept (sent as one command)
         std::string text = input_.clip_get();
         u.typing = true;
@@ -663,6 +675,47 @@ bool TclFeature::vivado() {
     if (!may_start(0)) return false;
     layout_.focus_kept([this] { start(0); });  // (kTclTools[0]: Vivado; the keyboard back where it was)
     return tclui_ && tclui_->session && tclui_->tool == "Vivado";
+}
+
+// The running command stopped, and the session with what it has open kept:
+// SIGINT, as a terminal's Ctrl+C. Vivado catches it; a program that does not
+// (tclsh) would end, so what it catches is asked first, where it runs, on a
+// worker.
+void TclFeature::interrupt() {
+    if (!tclui_ || !tclui_->session || tclui_->session->ended()) return status_.notify("No Tcl session");
+    TclUi& u = *tclui_;
+    const u64 id = u.running(), pid = u.session->pid();
+    if (!id) return status_.notify("The Tcl session is not running a command");
+    if (!pid) return status_.notify(u.tool + " is still starting: its command can be interrupted once it is up", 1);
+    if (std::exchange(u.asking_stop, true)) return;
+    tasks_.job([this, ui = std::weak_ptr<TclUi>(tclui_), id, pid, dir = u.dir](std::stop_token stop) -> std::function<void()> {
+        std::string said;
+        (void)fs_run(dir, tcl_interrupt_probe(pid), &said, 10000, stop);  // (no answer reads as kUnknown)
+        return [this, ui, id, pid, takes = tcl_takes_interrupt(said) == TclInterrupt::kTakes] {
+            const std::shared_ptr<TclUi> v = ui.lock();
+            if (!v) return;
+            v->asking_stop = false;
+            if (v->session && v->session->pid() == pid) interrupt_told(id, takes);
+        };
+    });
+}
+
+// Whether the tool takes an interrupt known: sent, if the command still runs
+// (one that has ended meanwhile is not to stop the next); a tool that would
+// end is ended only by a yes.
+void TclFeature::interrupt_told(u64 id, bool takes) {
+    TclUi& u = *tclui_;
+    // (What it has said and is not taken yet: the command's end, maybe.)
+    sync();
+    const auto runs = [&] { return u.session && !u.session->ended() && u.running() == id; };
+    if (!runs()) return;
+    if (!takes) {
+        if (status_.confirm(u.tool + " cannot stop a command and go on: end its session? What it has open (a design, a checkpoint) is lost.", "End it", "Cancel", false) && runs()) end();
+        return;
+    }
+    if (!u.session->interrupt(id)) return status_.notify("Could not interrupt " + u.tool, 1);
+    if (std::exchange(u.stopped, id) != id) u.lines.push_back({"(interrupted: waiting for " + u.tool + " to stop the command)", 4, {}, {}});
+    fill(false);
 }
 
 void TclFeature::end() {

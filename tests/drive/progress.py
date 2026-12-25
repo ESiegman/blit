@@ -615,6 +615,51 @@ def test_vivado_build_in_the_warm_session(t):
     t.check("the session ended under a build: the task failed", got[-1:], ["button: ▶ Vivado build · failed (exit 1) · stopped in Synth | row: failed: exited with code 1 · stopped in Synth"])
 
 
+def test_a_vivado_command_interrupted(t):
+    # Ctrl+C in the Tcl console: the command that runs ends in its error and
+    # the session stays, with what it has open: the next command goes to the
+    # same Vivado. The same where the program gives up the whole line it was
+    # reading, for a session on another machine, and for a task's build in
+    # the session (its task fails). With nothing running, nothing is sent.
+    for d in ("w", "wbin", "home"):
+        os.makedirs(t.path(d), exist_ok=True)
+    t.write("wbin/vivado", '#!/bin/sh\nexec python3 "%s/fake-vivado.py" "$@"\n' % t.here, 0o755)
+    t.write("w/route.tcl", "Phase 1 Build RT Design\nsilent 90\nrouted\n")
+    t.write("w/next.tcl", "still here\n")
+    t.init(WARM_INIT)
+    runs = t.path("runs.txt")
+    env = {"HOME": t.path("home"), "PATH": t.path("wbin") + ":" + os.environ.get("PATH", ""), "FAKE_VIVADO_RUNS": runs}
+    far = {"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("home")}
+    console = "command:Open the Tcl console…;frame;text:Vivado;key:Return;frame;tclsays:v2025.1 (64-bit);"
+    source = 'text:eval [list source "%s"];key:Return;'
+    for what, more, root, says in (
+        ("here", {}, t.path("w"), "!ERROR: [Common 17-344] 'source' was cancelled"),
+        ("the whole line given up", {"FAKE_VIVADO_CUT": "1"}, t.path("w"), "!interrupted"),
+        ("on another machine", far, "ssh://box" + t.path("w"), "!ERROR: [Common 17-344] 'source' was cancelled"),
+    ):
+        if os.path.exists(runs):
+            os.remove(runs)
+        lines = t.once(
+            "workdir:%s;%sframe;" % (root, "remotewait;" if more is far else "") + console + source % t.path("w/route.tcl") + "tclsays:Phase 1;key:ctrl+c;tclsays:(interrupted;frame;tcldump;tclwait;frame;"
+            + source % t.path("w/next.tcl") + "tclwait:still here;frame;tcldump;key:ctrl+c;settle;toastdump",
+            size="3000x700",
+            env=dict(env, **more),
+        )
+        dumps = [l for l in lines if l.startswith("Vivado ")]
+        last = dumps[-1] if dumps else ""
+        t.check("interrupted, %s: said while it stops, then its error" % what, ("(interrupted: waiting for Vivado to stop the command)" in last, says in last, "routed" in last), (True, True, False))
+        t.check("interrupted, %s: the session goes on, the prompt back" % what, (last.startswith("Vivado running"), "| still here |" in last, last.split(" | ")[-1]), (True, True, "> "))
+        t.check("interrupted, %s: one Vivado all along, sent nothing at its prompt" % what, open(runs).read().split("\n")[:-1], ["tcl"])
+        t.check("nothing running, %s: said" % what, any("The Tcl session is not running a command" in l for l in lines), True)
+    got, ran = warm(
+        t,
+        console + "buildrun:Vivado build;progresswait:Synth;command:Interrupt the Tcl command;buildwait;progressdump;tcldump",
+        "Command: synth_design -top top\nsilent 90\n",
+    )
+    t.check("a task's build interrupted: the task failed", any(l.startswith("button: ▶ Vivado build · failed (exit 1)") for l in got), True)
+    t.check("and the session stays", any(l.startswith("Vivado running") and "(the build failed)" in l for l in got), True)
+
+
 def test_vivado_writing_the_fpgas_flash(t):
     # Vivado writing the FPGA's flash: its SRAM loaded with Vivado's design for
     # it, the flash erased, written and read back (one step, as it prints

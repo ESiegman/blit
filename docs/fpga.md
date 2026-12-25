@@ -325,6 +325,15 @@ session, for timing closure at the console. Its tab is in the terminals' split:
 - What a command prints comes under it as it prints it, then what it came
   to; an error in the error colour. While it runs, the prompt says for how
   long (`running 0:35`). What the tool says between commands is quieter.
+- **Ctrl+C** (or **Interrupt the Tcl command**) stops the running command
+  and keeps the session, so a long route can be given up without losing the
+  open design: the tool gets the signal Ctrl+C sends in a terminal, on its
+  own machine if it runs on another. With text selected, Ctrl+C copies it.
+  The prompt says `stopping` until the tool has stopped, which can take it a
+  while; a build a task runs in the session is stopped the same way, and its
+  task fails. blit looks first at whether the tool catches the signal: one
+  that doesn't, as plain `tclsh`, would end with it, so blit asks before it
+  ends the session.
 - What `get_cells`, `get_nets`, `get_ports`, `get_pins` or `get_clocks`
   gives is a list of objects, one a line, and how many. **Enter** on one
   goes to its place in the sources: a Vivado cell's `FILE_NAME` and
