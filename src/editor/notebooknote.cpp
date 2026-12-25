@@ -133,7 +133,7 @@ Spoken spoken(const json::Value& cell, const std::string& source, const std::str
     const json::Value meta = cell["metadata"];
     if (std::string own(meta["blit"]["language"].str()); !note_kernel(own).empty()) {
         s.word = own;
-        if (const std::string magic = "%%" + own; source == magic || source.starts_with(magic + "\n")) s.source = source.substr(std::min(source.size(), magic.size() + 1));
+        if (const std::string magic = "%%" + own; source == magic || source.starts_with(magic + "\n")) s.source = source.substr(std::min(source.size(), magic.size() + 1)), s.magic = true;
     } else if (own = std::string(meta["vscode"]["languageId"].str()); !note_kernel(own).empty()) {
         s.word = own;
     } else if (note_kernel(lang) == "python") {
