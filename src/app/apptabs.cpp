@@ -23,6 +23,7 @@
 #include "appnotelive.hpp"
 #include "appemb.hpp"
 #include "appgit.hpp"
+#include "apprefactor.hpp"
 #include "appremote.hpp"
 #include "appscriptdocs.hpp"
 #include "appscratchpad.hpp"
@@ -36,7 +37,9 @@
 #include "tests.hpp"
 #include "highlight.hpp"
 #include "look.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
+#include "scripthooks.hpp"
 #include "tabbar.hpp"
 #include "textbox.hpp"
 #include "tree.hpp"
@@ -529,6 +532,71 @@ void App::renamed_on_disk(const std::string& from, const std::string& to) {
     dirty_ = true;
 }
 
+// ---------------------------------------------------------------- the file's path and name
+
+std::string App::file_front() {
+    const Doc& d = *pane_->doc;
+    if (d.file().empty() || (!d.title.empty() && d.page_of.empty())) return notify("The tab in front has no file"), std::string();
+    return full_path(d.file());
+}
+
+// A path as another program wants it: another machine's as it is there
+// (for a shell on it); from the folder of the project it is in, if asked
+// (one outside every folder open: in full).
+std::string App::path_shown(const std::string& path, bool project) {
+    if (project) {
+        const std::string* in = nullptr;
+        std::vector<std::string> tops = panel_tops();
+        if (tops.empty()) tops.push_back(default_workdir());  // (no folder open yet: the one that would be)
+        for (const std::string& top : tops)
+            if (!top.empty() && path.size() > top.size() && path.starts_with(top) && (top.back() == '/' || path[top.size()] == '/') && (!in || top.size() > in->size())) in = &top;
+        if (in) return path.substr(in->size() + (in->back() == '/' ? 0 : 1));
+    }
+    std::string host, there;
+    return split_remote(path, &host, &there) ? there : path;
+}
+
+void App::copy_path(const std::string& path, bool project, u64 line) {
+    if (path.empty()) return;
+    const std::string text = path_shown(path, project) + (line ? ":" + std::to_string(line) : std::string());
+    clip_set(text);
+    notify("Copied " + text);
+}
+
+// A file renamed that the tree has no row for: outside the folder open, or
+// one the tree leaves out. Its new name is asked for in the box.
+void App::file_rename_ask(const std::string& path) {
+    const std::string name = base_name(path);
+    find_choose(kFindInput, "Rename " + name + " to", name, [this, path](const std::string& typed) {
+        std::string wanted = typed;
+        while (wanted.ends_with(' ')) wanted.pop_back();
+        if (wanted.empty() || wanted == base_name(path)) return;
+        std::string host, there, machine;
+        if (split_remote(path, &host, &there)) machine = path.substr(0, path.size() - there.size());
+        else wanted = from_tilde(wanted);
+        std::string to = wanted.starts_with('/') ? machine + wanted : parent_of(path) + "/" + wanted;
+        if (wanted.ends_with('/')) to += base_name(path);  // (a folder: into it)
+        if (machine.empty()) to = plain_path(to);
+        if (to != path) lsp().lsp_files_moving({{path, to}}, [this, path, to] { file_move(path, to); });  // (the language servers asked of it first)
+    });
+}
+
+void App::file_move(const std::string& from, const std::string& to) {
+    FileTx tx{"the rename", 0, {}};
+    if (!is_remote(to)) {  // (the folders on the way made)
+        std::vector<std::string> make;
+        for (std::string dir = parent_of(to); dir.size() > 1 && fs_kind(dir) == 0; dir = parent_of(dir)) make.push_back(dir);
+        for (size_t i = make.size(); i-- > 0;) tx.steps.push_back({FileStep::kMakeDir, make[i], {}, {}, {}});
+    }
+    tx.steps.push_back({FileStep::kMove, from, to, {}, {}});
+    std::vector<std::string> failed;
+    if (!files_do(tx, &failed)) return notify("Not renamed: " + files_said(failed), 2);
+    renamed_on_disk(from, to);
+    files_keep(FilesUndo{std::move(tx), {}, {}});
+    refactors().files_moved({{from, to}});
+    notify("Renamed to " + tilde_path(to));
+}
+
 // ---------------------------------------------------------------- input
 
 int App::tabs_px() const {
@@ -604,6 +672,13 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
             std::vector<ContextItem> items;
             items.push_back({"Move to a new window", command_keys("Move the tab to a new window"), [this, pane, doc] { window_tear(pane, doc, false, false, 0, 0); }});
             if (pane_->win) items.push_back({"Move to the first window", command_keys("Move the tab to the first window"), [this] { window_tab_home(); }});
+            if (const Doc& of = *pane_->docs[i]; !of.file().empty() && (of.title.empty() || !of.page_of.empty())) {  // (what is a file's)
+                const std::string file = full_path(of.file());
+                items.push_back({});
+                items.push_back({"Copy the path", command_keys("Copy the file's path"), [this, file] { copy_path(file, false); }});
+                items.push_back({"Copy the path in the project", command_keys("Copy the file's path in the project"), [this, file] { copy_path(file, true); }});
+                items.push_back({"Rename\xE2\x80\xA6", command_keys("Rename the file\xE2\x80\xA6"), [this] { file_rename(); }});
+            }
             items.push_back({});
             items.push_back({"Close the tab", command_keys("Close the tab"), [this, doc] {
                                  Pane* where = nullptr;
@@ -1376,6 +1451,13 @@ BLIT_COMMANDS(Tabs, 600) {
     cmds.own("Close all tabs", {}, [this] { tabs_close_all(); });
     cmds.own("Reopen the closed tab", {key(SDLK_T, kP | kS)}, [this] { tab_reopen(); });
     cmds.own("New scratch tab", {}, [this] { tab_new(); });
+    cmds.own("Copy the file's path", {}, [this] { copy_path(file_front(), false); });
+    cmds.own("Copy the file's path in the project", {}, [this] { copy_path(file_front(), true); });
+    cmds.own("Copy the file's path and line", {}, [this] {
+        const Editor& ed = pane_->doc->ed;
+        copy_path(file_front(), true, ed.path.empty() ? 0 : ed.buf.line_of(ed.cursor()) + 1);  // (a page of a file's has no lines of it)
+    });
+    cmds.own("Rename the file\xE2\x80\xA6", {}, [this] { file_rename(); });
 }
 
 }  // namespace blit

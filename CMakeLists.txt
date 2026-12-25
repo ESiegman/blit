@@ -2230,6 +2230,8 @@ if(BLIT_DEV)
     # Bazel workspaces and Spack environments with nothing set up, by stand-ins for both.
     blit_drive_test(spackbazel)
     blit_drive_test(tree)
+    # Files saved by themselves (editor.autosave).
+    blit_drive_test(autosave)
     # A folder as text: edited, and saving it does what the edit asks (here and through an agent).
     blit_drive_test(dired)
     # A change to many files looked over before it is made, and the #includes that follow a file moved.

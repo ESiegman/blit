@@ -1319,6 +1319,12 @@ private:
     std::string tree_marks_dump();  // (tests) the rows on show with their marks: git's letter, problems, a folder's dot, "~" before what .gitignore leaves out
     void panel_marks();   // what the tree marks, made again if git, the problems or the folder have changed
     void panel_reveal();  // the folders down to the file in front opened, as they are read
+    void file_rename();        // "Rename the file…": in the tree, or asked for in the box where the tree has no row for it
+    void file_rename_ask(const std::string& path);
+    void file_move(const std::string& from, const std::string& to);
+    std::string file_front();  // the file in front, in full ("" and said, with none)
+    std::string path_shown(const std::string& path, bool project);  // as it is copied: on its machine, or from its project's folder
+    void copy_path(const std::string& path, bool project, u64 line = 0);  // (line: from 1; 0 none)
     void panel_reveal_path(const std::string& path);  // a file or folder shown in the Files tab (PanelHost::tree_reveal)
     bool panel_open_down(const std::string& path);  // the folders down to a file opened, as they are read: true once they are
     void panel_narrow(const std::vector<std::string>& files, bool on);  // the tree narrowed to these files (off: all again)
@@ -1850,6 +1856,17 @@ private:
     void snap_note();          // a frame drawn: a snapshot due in a while, if none is
     void snap_tick();          // (the main loop's: one due, taken)
     int snap_wait_ms() const;
+    // editor.autosave (appautosave.cpp): files with changes saved by themselves.
+    struct Autosave;
+    std::shared_ptr<Autosave> autosave_;
+    bool autosaving_ = false;      // a save under way is one of those: nothing asked, nothing reformatted
+    Autosave& autosaved();
+    void autosave_note();          // a frame drawn: which documents changed, and when
+    void autosave_blur();          // blit is behind another program: every file with changes
+    void autosave_tick();          // (the main loop's)
+    int autosave_wait_ms() const;
+    bool autosave_wants(Doc& d);   // it may be saved with nobody asked
+    bool autosave_conflict(Doc& d);  // (another machine's, saved so, had changed there: said, not asked)
     bool snap_settled() const;  // (tests: no snapshot due, and the session writer idle)
     void snap_soon();           // (one due in a while from now, whatever was)
     void snap_restore(const std::string& folder, const std::vector<UnsavedText>& named);
@@ -2874,6 +2891,8 @@ private:
     void panel_activate(const std::string& path);
     void panel_begin_input(u8 kind, bool from_menu = false);  // from_menu: for the menu's file (Side::menu_target), not the one chosen
     void panel_commit_input();
+    std::vector<std::string> panel_tops() const;  // the folders of the tree: the project's, those beside it
+    void panel_input_back();   // a rename asked for from the text is over: the panel as it was, the keyboard the text's
     void panel_moved(std::vector<std::pair<std::string, std::string>> moves, const std::string& what);  // (kept, and what named them made to follow)
     void panel_trash(const std::string& path);
     void panel_menu_do(u32 item);
@@ -3247,6 +3266,7 @@ private:
     void script_filetype(u64 doc);  // its language was chosen: FileType again
     void script_closed(Doc& d);
     void script_focus(bool gained);
+    bool script_runs(const std::string& path);   // saving it runs scripts or reads settings again
     void script_saved(const std::string& path);
     void script_dir(const std::string& dir);
     void script_ex(const VimRequest& q);

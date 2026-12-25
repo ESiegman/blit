@@ -545,6 +545,10 @@ are show.
 | Compare the bytes with another file… | `\fx` |  |  | Compares the file with another one byte by byte. |
 | Compare two folders… | `\fF` |  |  | Lists the files that two folders do not share, or that differ between them. |
 | Reveal in the file manager | `\fr` |  |  | Shows the file in the system's file manager. |
+| Copy the file's path | `\f:p` |  |  | Copies the full path of the file in front to the clipboard. |
+| Copy the file's path in the project | `\f:r` |  |  | Copies the file's path from the project folder to the clipboard. |
+| Copy the file's path and line | `\f:l` |  |  | Copies the file's path in the project and the cursor's line, as src/main.c:42. |
+| Rename the file… | `\f:n` |  |  | Renames the file in front, or moves it when you type a path. |
 | Open the project's private settings (.blit/local.lua) | `\fL` |  |  | Opens the project's own settings that git ignores. |
 | Trust this folder | `\fT` |  |  | Lets this folder's own settings, scripts and tasks run. |
 | Stop trusting this folder | `\fy` |  |  | No longer lets this folder's own settings, scripts and tasks run. |

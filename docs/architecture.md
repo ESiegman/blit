@@ -193,6 +193,7 @@ Quick lookup for the most common targets:
 | Settings (blit.opt.*) defaults and ranges | src/core/config.cpp (`{"diag.slow_ms", &Config::slow_ms, 1, 60000}` table), src/core/config.hpp `struct Config`; what each does: src/core/settingdocs.cpp (init.example.lua is written from it); user docs: docs/plugins.md |
 | Settings' layers, the settings screen's overrides.conf, theme and font profiles | `App::all_settings` (src/app/applua.cpp); src/core/overrides.* (the file), profilematch.* (which apply); src/app/appsettings.cpp, appprofiles.cpp |
 | Workspaces and perspectives (layouts by name) | src/core/workspacefile.*; src/app/appworkspaces.cpp |
+| Files saved by themselves (editor.autosave) | src/app/appautosave.cpp |
 | Unsaved text kept for a crash, sessions | src/core/unsaved.* (the files, and which run they are of); `App::snap_save`, `App::snap_restore` (src/app/appsession.cpp) |
 | Text a crash left, looked over against the disk; what of it was discarded | src/app/apprecovery.*; src/core/discarded.* |
 | Which folders and which of their scripts are trusted | src/editor/trust.*; the box and the message: `App::trust_ask` (src/app/appsession.cpp); a box that asks for one thing says what else it allows: `App::trust_lets`. Before a run configuration's program, arguments or environment run: `BuildAccess::run_config_trusted` |

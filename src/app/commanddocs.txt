@@ -184,6 +184,9 @@ Copy -- Copies the selection to the clipboard, or the cursor's line with nothing
 Copy a link to this block -- Copies a link to the note's paragraph, list item or table at the cursor.
 Copy as WaveDrom -- Copies the waves on show as WaveDrom text.
 Copy mode in the terminal (Vim's keys over its lines) -- Moves over the terminal's lines with Vim's keys, to select and copy.
+Copy the file's path -- Copies the full path of the file in front to the clipboard.
+Copy the file's path and line -- Copies the file's path in the project and the cursor's line, as src/main.c:42.
+Copy the file's path in the project -- Copies the file's path from the project folder to the clipboard.
 Copy the join string -- Copies the string that guests use to join the shared session.
 Copy the lines down -- Copies the selected lines, or the cursor's line, below themselves.
 Copy the lines up -- Copies the selected lines, or the cursor's line, above themselves.
@@ -820,6 +823,7 @@ Remove the compiler from the comparison -- Takes a compiler's column out of the 
 Remove the probes -- Takes away all values shown beside the code while the board runs.
 Remove the unused #includes -- Deletes the `#include` lines clangd marks as unused.
 Rename or move this note… -- Renames or moves the note in front and rewrites every link to it.
+Rename the file… -- Renames the file in front, or moves it when you type a path.
 Rename the symbol, showing each edit… -- Renames a symbol after showing every edit as a diff, to tick or untick.
 Rename the symbol… -- Renames the symbol at the cursor everywhere it is used.
 Reopen the closed tab -- Opens the file whose tab was closed last again, where its cursor was; again, the one before it.
