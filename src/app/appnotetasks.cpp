@@ -32,8 +32,11 @@ std::string task_key(const NoteTodo& t) { return task_key(t.path, t.task); }
 std::vector<NoteTaskIn> tasks_found(NotesAll* db, bool open_only, const std::map<std::string, std::string>& open, const NoteFolders& folders) {
     std::vector<NoteTaskIn> found = db ? db->tasks(open_only) : std::vector<NoteTaskIn>();
     std::erase_if(found, [&](const NoteTaskIn& t) { return open.contains(t.path); });
-    for (const auto& [path, text] : open)
-        for (NoteTask& t : note_read(text).tasks) found.push_back({path, std::move(t)});
+    for (const auto& [path, text] : open) {
+        Note note = note_read(text);
+        if (note.front.runbook) continue;
+        for (NoteTask& t : note.tasks) found.push_back({path, std::move(t)});
+    }
     std::erase_if(found, [&](const NoteTaskIn& t) { return t.task.text.empty() || note_is_template(folders.inner(t.path)); });
     return found;
 }

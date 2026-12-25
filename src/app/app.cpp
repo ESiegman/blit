@@ -34,6 +34,7 @@
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
 #include "appnoterun.hpp"
+#include "apprunbook.hpp"
 #include "appgit.hpp"
 #include "json.hpp"
 #include "notecells.hpp"
@@ -2654,6 +2655,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     embedded().cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
     note_run().marks(fd, *font_);        // what a note's cells do, those out of date
+    runbooks().marks(fd, *font_);        // a runbook's run: which step is next
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lsp().lens_marks(fd);     // how many references each definition on show has
     requests().marks(fd);    // what a .http file's requests got, and what is wrong with them

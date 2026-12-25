@@ -120,6 +120,7 @@
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
 #include "appnoterun.hpp"
+#include "apprunbook.hpp"
 #include "appble.hpp"
 #include "appcan.hpp"
 #include "apppackets.hpp"
@@ -2664,8 +2665,9 @@ struct App::Features {
     HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
     NoteLiveFeature note_live{md_preview, notes, note_props, core, core, core, core};
     NoteRunFeature note_run{core, core, core, core, core, core, core, core, core, notes, notebooks};
+    RunbookFeature runbooks{notes, note_run, core, core, core, core, core};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
-    ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
+    ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core, core, core};
     NoteNotebookFeature note_notebooks{notes, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};
     DesktopFeature desktop{core, core, core, core, core, core, core};
@@ -2721,6 +2723,7 @@ SpellFeature& App::spelling() { return features().spelling; }
 LibraryFeature& App::doc_library() { return features().doc_library; }
 NoteLiveFeature& App::note_live() { return features().note_live; }
 NoteRunFeature& App::note_run() { return features().note_run; }
+RunbookFeature& App::runbooks() { return features().runbooks; }
 const NoteLiveFeature& App::note_live() const { return const_cast<App*>(this)->features().note_live; }
 NotesFeature& App::notes() { return features().notes; }
 CiteFeature& App::cites() { return features().citing; }

@@ -93,6 +93,21 @@ struct MdAlert {
     u8 ink = kMdText;
 };
 MdAlert md_alert(int level);
+// A note's callout of any kind ("[!definition] Group" the first line of a
+// quote md_alert has no title for): that line taken off, *title what it
+// says ("Definition: Group"). False: it is none.
+bool md_callout(std::vector<MdBlock>* kids, std::string* title);
+// A block of HTML's lines as one text, without its comments, scripts and styles.
+std::string md_html_text(const MdBlock& b);
+// Headings' names as links have them, a text's in order: "Set up" is
+// "set-up", a second one "set-up-1" (GitHub's way).
+class MdSlugs {
+public:
+    std::string of(std::string_view title);
+
+private:
+    std::map<std::string, int> seen_;
+};
 // The level of a quote that is a note embedded in another ("[!embed]": noteembed.hpp).
 inline constexpr int kMdEmbedded = 6;
 // What a note's cell gave, saved as Markdown (```output md, celloutput.hpp): a

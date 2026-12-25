@@ -1,15 +1,22 @@
 #pragma once
-// "Export to PDF…" (appexport.cpp, over docpdf.hpp): the Markdown file or
+// "Export to PDF" (appexport.cpp, over docpdf.hpp): the Markdown file or
 // note in front set on pages on a worker, with its citations written out,
 // its pictures, diagrams and math, written beside it as NAME.pdf and shown
-// in a split. A feature of its own, through the parts of AppCore it takes.
+// in a split. "Export with a profile…": the same as one of the document's
+// own profiles has it (exportprofile.hpp), to a PDF or to one file of HTML
+// (dochtml.hpp), or all of them, or a new one. A feature of its own,
+// through the parts of AppCore it takes.
 #include <functional>
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <vector>
 
 #include "bufferaccess.hpp"
+#include "exportprofile.hpp"
 #include "frameaccess.hpp"
+#include "panelhost.hpp"
+#include "sessionaccess.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "workspace.hpp"
@@ -25,17 +32,29 @@ class PdfFeature;
 class ExportFeature {
 public:
     ExportFeature(CiteFeature& cites, NotesFeature& notes, NoteLinksFeature& links, MarkdownFeature& previews, PdfFeature& pdfs, BufferAccess& docs, Status& status, TaskRunner& tasks,
-                  FrameAccess& frame, Workspace& workspace)
-        : cites_(cites), notes_(notes), links_(links), previews_(previews), pdfs_(pdfs), docs_(docs), status_(status), tasks_(tasks), frame_(frame), workspace_(workspace) {}
+                  FrameAccess& frame, Workspace& workspace, SessionAccess& session, PanelHost& panels)
+        : cites_(cites), notes_(notes), links_(links), previews_(previews), pdfs_(pdfs), docs_(docs), status_(status), tasks_(tasks), frame_(frame), workspace_(workspace), session_(session), panels_(panels) {}
     void to_pdf();
+    void with_profile();
     bool busy() const { return under_way_; }  // (the tests)
 
 private:
     struct Work;  // what the worker needs of the document and the settings
     struct Made;
+    Doc* front();
+    std::shared_ptr<Work> work_of(const Doc& d);
+    void go(std::vector<std::shared_ptr<Work>> all);
+    void next();
     void ask(const std::shared_ptr<Work>& w);
     void write(const std::shared_ptr<Work>& w);
-    void done(const std::string& pdf, const Made& made);
+    static void make(Work& w, Made* made, std::stop_token stop);
+    void done(const Work& w, const Made& made);
+    void profile_new(u64 doc);
+    void profile_format(u64 doc, ExportProfile p);
+    void profile_parts(u64 doc, ExportProfile p);
+    void profile_template(u64 doc, ExportProfile p);
+    void profile_put(u64 doc, const ExportProfile& p);
+    std::vector<std::string> template_folders(const std::string& path) const;
     void on_worker(const std::string& path, std::function<std::function<void()>(std::stop_token)> work);
     CiteFeature& cites_;
     NotesFeature& notes_;
@@ -47,6 +66,9 @@ private:
     TaskRunner& tasks_;
     FrameAccess& frame_;
     Workspace& workspace_;
+    SessionAccess& session_;
+    PanelHost& panels_;
+    std::vector<std::shared_ptr<Work>> queue_;  // the profiles still to be exported
     bool under_way_ = false;
 };
 

@@ -115,6 +115,7 @@ class NotesHereFeature;
 class PictureLinkFeature;
 class NoteLiveFeature;
 class NoteRunFeature;
+class RunbookFeature;
 class NoteCardsFeature;
 class NoteMoveFeature;
 class NotePlanFeature;
@@ -2206,6 +2207,7 @@ private:
     NotePropsFeature& note_props();
     NoteQueriesFeature& note_queries();
     NoteRunFeature& note_run();
+    RunbookFeature& runbooks();
     NoteResultsFeature& note_results();
     CodeNotesFeature& code_notes();
     NotesHereFeature& notes_here();
