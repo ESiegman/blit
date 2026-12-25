@@ -347,10 +347,11 @@ def test_a_program_with_a_real_clang(t):
     t.check("and its labels in the file", got[-1].split(" | ")[0].split(":")[0], "9")
 
 
+# (With CUDA's second argument to __launch_bounds__, which HIP takes too.)
 HIP_PROGRAM = """#include <hip/hip_runtime.h>
 #include <cmath>
 #include <vector>
-__global__ void add(float* a, const float* b, int n) {
+__global__ __launch_bounds__(256, 4) void add(float* a, const float* b, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     __shared__ float tile[64];
     if (i < n) tile[threadIdx.x % 64] = sqrtf(b[i]);

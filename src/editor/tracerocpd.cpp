@@ -353,7 +353,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
     }
     if (stop.stop_requested()) return false;
     if (!cut_views.empty()) about->said = "cut at " + (most % 1'000'000 ? std::to_string(most) : std::to_string(most / 1'000'000) + " million") + " rows: " + cut_views;
-    out->finish();
+    if (!out->finish(stop)) return *why = "Stopped", false;
     if (!about->api && !about->dispatches && !about->copies && !about->markers && !about->samples && use.events.empty()) return *why = "no API calls, dispatches or copies in it (traced without --hip-trace or --kernel-trace?)", false;
     return true;
 }
@@ -434,13 +434,13 @@ bool read_whichever(const std::string& path, std::stop_token stop, TraceIndex* o
                 if (!fs_read_whole(d + "/" + e.name, &text, why, kFileMost, stop)) return false;
                 files.emplace_back(d + "/" + e.name, std::move(text));
             }
-        return read_rocprof_csv(files, out, about, why);
+        return read_rocprof_csv(files, out, about, why, stop);
     }
     std::string text;
     if (!fs_read_whole(path, &text, why, kFileMost, stop)) return false;
     if (text.size() > 2 && static_cast<u8>(text[0]) == 0x1F && static_cast<u8>(text[1]) == 0x8B) {  // (gzipped: a .json.gz)
         std::string plain;
-        if (!gunzip(text, &plain, kGzipMost, why)) return false;
+        if (!gunzip(text, &plain, kGzipMost, why, stop)) return false;
         text = std::move(plain);
     }
     if (looks_like_otf2(text)) {  // (an archive's anchor: Score-P's traces.otf2, its other files read beside it)
@@ -456,12 +456,12 @@ bool read_whichever(const std::string& path, std::stop_token stop, TraceIndex* o
         if (!gfx_rdc_section(text, 6, &profile, why)) return *why = "the capture has no AMD GPU profile in it (" + *why + ")", false;
         return read_rgp_trace(profile, stop, out, about, why);
     }
-    if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why);  // (SEGGER SystemView's)
-    if (looks_like_itrace(text)) return read_itrace(text, out, about, why);  // (a chip's instruction trace, blit's own recording)
-    if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(std::move(text), out, about, why);  // (parsed where it is)
+    if (looks_like_sysview(std::string_view(text).substr(0, 4096), path)) return read_sysview_trace(text, out, about, why, stop);  // (SEGGER SystemView's)
+    if (looks_like_itrace(text)) return read_itrace(text, out, about, why, stop);  // (a chip's instruction trace, blit's own recording)
+    if (looks_like_chrome_trace(std::string_view(text).substr(0, 4096))) return read_chrome_trace(std::move(text), out, about, why, stop);  // (parsed where it is)
     if (text.substr(0, 4096).find("\"rocprofiler-sdk-tool\"") != std::string::npos)
         return *why = "rocprofv3's own JSON, which blit doesn't read: open the rocpd database it wrote beside it (rocprofv3 writes one with --output-format rocpd, the default)", false;
-    if (looks_like_perfetto(text)) return read_perfetto_trace(text, out, about, why);
+    if (looks_like_perfetto(text)) return read_perfetto_trace(text, out, about, why, stop);
     const std::string_view head = std::string_view(text).substr(0, 4096);
     if (looks_like_strace(head) || looks_like_fs_usage(head)) {
         // (Times of day are of the day it was written: its mtime here, now for another machine's.)
@@ -471,7 +471,7 @@ bool read_whichever(const std::string& path, std::stop_token stop, TraceIndex* o
         clock.ref_ns = static_cast<i64>(when) * 1'000'000'000;
         struct tm tm{};
         if (::localtime_r(&when, &tm)) clock.utc_offset_s = static_cast<i32>(tm.tm_gmtoff);
-        return looks_like_strace(head) ? read_strace(text, clock, out, about, why) : read_fs_usage(text, clock, out, about, why);
+        return looks_like_strace(head) ? read_strace(text, clock, out, about, why, stop) : read_fs_usage(text, clock, out, about, why, stop);
     }
     return *why = "not a trace blit reads (a rocpd database, an Nsight Systems report, an OTF2 archive, an AMD RGP profile, a Perfetto trace, Chrome trace JSON, a SystemView recording, a uftrace recording, a Fuchsia trace, strace's or fs_usage's output)", false;
 }

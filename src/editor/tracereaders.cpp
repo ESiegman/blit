@@ -42,11 +42,11 @@ bool looks_like_chrome_trace(std::string_view head) {
     return head[at] == '[' && head.find("\"ph\"") != std::string_view::npos;
 }
 
-bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why) { return read_chrome_trace(std::string(text), out, about, why); }
+bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop) { return read_chrome_trace(std::string(text), out, about, why, stop); }
 
-bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, std::string* why) {
+bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop) {
     json::Doc doc;
-    if (!doc.parse(std::move(text))) return *why = "not JSON", false;
+    if (!doc.parse(std::move(text), stop)) return *why = stop.stop_requested() ? "Stopped" : "not JSON", false;
     json::Value events = doc.root();
     if (events.is_object()) events = events["traceEvents"];
     if (!events.is_array()) return *why = "no traceEvents in it", false;
@@ -62,7 +62,9 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
     std::map<std::string, std::string> proc_names;
     std::map<std::pair<std::string, std::string>, std::string> thread_names;
     std::map<std::pair<std::string, std::string>, i64> thread_order;
+    u64 seen = 0;  // (asked to stop: looked at every so many)
     for (const json::Value e : events) {
+        if (++seen % 1024 == 0 && stop.stop_requested()) return *why = "Stopped", false;
         if (e["ph"].str() != "M") continue;
         const std::string pid = id_text(e["pid"]), tid = id_text(e["tid"]);
         const std::string_view what = e["name"].str();
@@ -152,7 +154,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
     for (const json::Value e : events) {
         const std::string_view ph = e["ph"].str();
         if (ph.empty() || ph == "M") continue;
-        ++n;
+        if (++n % 1024 == 0 && stop.stop_requested()) return *why = "Stopped", false;
         const std::string pid = id_text(e["pid"]), tid = id_text(e["tid"]);
         const u64 t = ns_of(e["ts"].number());
         const std::string name(e["name"].str());
@@ -274,7 +276,7 @@ bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, s
     }
     about->spans = spans.size();
     use.settle(out);
-    out->finish();
+    if (!out->finish(stop)) return *why = "Stopped", false;
     if (!n) return *why = "no events in it", false;
     return true;
 }

@@ -6,7 +6,7 @@
 
 namespace blit {
 
-bool gunzip(const std::string& in, std::string* out, u64 most, std::string* why) {
+bool gunzip(const std::string& in, std::string* out, u64 most, std::string* why, std::stop_token stop) {
     z_stream z{};
     if (inflateInit2(&z, 16 + MAX_WBITS) != Z_OK) return *why = "zlib could not start", false;
     z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
@@ -19,6 +19,10 @@ bool gunzip(const std::string& in, std::string* out, u64 most, std::string* why)
         r = inflate(&z, Z_NO_FLUSH);
         if (r != Z_OK && r != Z_STREAM_END) break;
         out->append(buf, sizeof buf - z.avail_out);
+        if (stop.stop_requested()) {
+            inflateEnd(&z);
+            return *why = "Stopped", false;
+        }
         if (out->size() > most) {
             inflateEnd(&z);
             return *why = "larger than blit unpacks", false;

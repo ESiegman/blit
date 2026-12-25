@@ -818,6 +818,67 @@ def test_no_perf_for_top_down(t):
     t.check("a perf that knows no such groups", "has no top-down metrics for its CPU" in said(t.path("fakebin") + os.pathsep + bare), True)
 
 
+def test_top_down_not_counted(t):
+    # A perf that has the metrics and may not count them: its own words why.
+    setup(t)
+    if t.mac:
+        t.skip("the top-down breakdown is Linux's perf's")
+    t.write("fakebin/perf", '#!/bin/sh\nif [ "$1" = list ]; then echo "  TopdownL1"; exit; fi\necho >&2\necho "Error: No permission to enable the event." >&2\necho "Consider the setting" >&2\nexit 255\n', 0o755)
+    got = t.once("prof:program=/usr/bin/true;command:Show where the Profile tab's program's pipeline slots go (top-down);settle", size="1600x900", env={"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"]})
+    t.check("why, as perf said it", [l for l in got if "none of its metrics" in l][-1:], ["blit: Top-down: perf on this machine counted none of its metrics: Error: No permission to enable the event."])
+
+
+def test_one_measurement_at_a_time(t):
+    # Asked for a second while one is under way: said, and not begun (its
+    # numbers would be of both, and Stop would end the later one only).
+    setup(t)
+    if t.mac:
+        t.skip("perf stat is Linux's")
+    t.write("fakebin/perf", '#!/bin/sh\necho x >> %s\nwhile [ ! -e %s ]; do sleep 0.05; done\n' % (t.path("ran"), t.path("go")), 0o755)
+    cmd = "command:Count the Profile tab's program's events (perf stat);"
+    got = t.once("prof:program=/usr/bin/true;%swait:300;%swait:300;lua:os.execute('touch %s');settle;%ssettle" % (cmd, cmd, t.path("go"), cmd), size="1600x900", env={"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"]})
+    with open(t.path("ran")) as f:
+        t.check("one said no to, one after it", (len([l for l in got if "Something is being measured already" in l]), len(f.read().split())), (1, 2))
+
+
+RECORDS = r"""#!/bin/sh
+# perf as it records (the program run) and reads (the text beside it).
+case "$1" in
+script) cat "$(dirname "$0")/said" ;;
+record) while [ "$1" != -- ]; do shift; done; shift; "$@" ;;
+esac
+"""
+
+
+def test_kept_where_it_was_started(t):
+    # A recording under way as another folder is opened: kept with the
+    # project it is of. (And the twenty latest listed, each with its file.)
+    setup(t)
+    if t.mac:
+        t.skip("the stand-in is for perf")
+    t.write("fakebin/perf", RECORDS, 0o755)
+    t.write("fakebin/said", sample(100, "1.000", 10, "leaf_a", "main"))
+    prog = t.write("one/prog", "#!/bin/sh\nwhile [ ! -e %s ]; do sleep 0.05; done\n" % t.path("go"), 0o755)
+    for d in ("one", "two"):
+        os.makedirs(t.path(d + "/.blit/profiles"))
+    t.once("workdir:%s;frame;prof:program=%s;profrecord;wait:300;workdir:%s;frame;lua:os.execute('touch %s');profwait;settle;wait:500" % (t.path("one"), prog, t.path("two"), t.path("go")),
+           size="1600x900", env={"PATH": t.path("fakebin") + os.pathsep + os.environ["PATH"]})
+    kept = [len([f for f in os.listdir(t.path(d + "/.blit/profiles")) if f.endswith(".blitprofile")]) for d in ("one", "two")]
+    t.check("in the folder it was recorded for", kept, [1, 0])
+
+
+def test_times_stay_on_their_lines(t):
+    # The labels go with their lines as the file is edited, and stay with
+    # them as the text is made bigger.
+    t.init(INIT)
+    src = t.write("proj/a.c", "int a;\nint f(void) {\n    return 1;\n}\nint main(void) {\n    return f();\n}\n")
+    t.write("a.perf", "".join("prog 1 %d.000: 10\n\t1 f (/t/prog)\n  %s:3\n\t1 main (/t/prog)\n  %s:6\n\n" % (i, src, src) for i in range(3)))
+    got = t.once("profopen:%s;frame;open:%s;frame;profdump;key:Return;frame;profdump;command:Make the text bigger;frame;profdump" % (t.path("a.perf"), src), size="1600x900")
+    lines = [l.split("times on lines ")[-1] for l in got if "times on lines" in l]
+    moved = re.sub(r"\d+", lambda m: str(int(m.group()) + 1), lines[0]) if lines else ""
+    t.check("as opened, a line put in above, the text bigger", lines, [lines[0], moved, moved] if lines else "labels")
+
+
 def test_arguments_as_a_shell_has_them(t):
     # The Profile tab's arguments are the same words whatever runs the
     # program: Record, and what counts its events.

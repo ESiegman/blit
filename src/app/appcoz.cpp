@@ -47,13 +47,7 @@ void CozFeature::run(const std::string& command, const std::string& cwd) {
     const std::string* rootp = workspace_.open_folder();
     const std::string root = rootp ? *rootp : workspace_.default_workdir();
     if (is_remote(root)) return status_.notify("Causal profiling runs on this machine: the project is on another", 1);
-    std::string dir = cwd;
-    if (dir.empty()) {
-        // (The program's folder, when it is named by its path.)
-        std::string first = command.substr(0, command.find(' '));
-        if (first.size() > 1 && (first.front() == '\'' || first.front() == '"')) first = first.substr(1, first.size() - 2);
-        dir = first.find('/') != std::string::npos ? parent_of(first.front() == '/' ? first : root + "/" + first) : root;
-    }
+    const std::string dir = cwd.empty() ? sh_run_folder(command, root) : cwd;
     std::string err;
     const std::string state = project_state(root, "profile");
     (void)fs_mkdirs(state, &err);  // (what is made in it says if this failed)

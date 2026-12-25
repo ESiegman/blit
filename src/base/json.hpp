@@ -9,6 +9,7 @@
 //
 // Writing: Writer appends to a string and puts the commas in.
 #include <optional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -71,8 +72,8 @@ private:
 
 class Doc {
 public:
-    // False if the text is not JSON; the document is then empty.
-    bool parse(std::string text);
+    // False if the text is not JSON, or it was asked to stop; the document is then empty.
+    bool parse(std::string text, std::stop_token stop = {});
     // Where the text stopped being JSON (a byte offset), after parse() said no.
     size_t error_at() const { return error_at_; }
     // That place in words: "line 21, column 3".

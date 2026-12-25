@@ -130,7 +130,7 @@ std::string omniprobe_report(const OpReport& r, const std::string& dir) {
         std::string shown = a.file;
         if (!dir.empty() && shown.starts_with(dir + "/")) shown = shown.substr(dir.size() + 1);
         const std::string at = std::to_string(a.line) + (a.col ? ":" + std::to_string(a.col) : "");
-        return "[" + esc(shown + ":" + at) + "](" + a.file + "#L" + std::to_string(a.line) + ")";
+        return "[" + esc(shown + ":" + at) + "](<" + a.file + "#L" + std::to_string(a.line) + ">)";
     };
     size_t accesses = 0;
     for (const OpDispatch& dp : r.dispatches) accesses += dp.accesses.size();

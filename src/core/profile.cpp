@@ -1,4 +1,5 @@
 #include "profile.hpp"
+#include "addrsrc.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
@@ -602,7 +603,7 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
                 const std::string_view tok = s.substr(t0 == std::string_view::npos ? 0 : t0 + 1, s.size() - 1 - (t0 == std::string_view::npos ? 0 : t0 + 1));
                 const double t = std::strtod(std::string(tok).c_str(), nullptr);
                 when = t;
-                if (first < 0) first = t;
+                if (first < 0 || t < first) first = t;  // (one CPU's samples after another's: not in time's order)
                 last = std::max(last, t);
                 s = t0 == std::string_view::npos ? std::string_view{} : trim(s.substr(0, t0));
                 if (s.ends_with(']')) {  // (the CPU: "[003]")
@@ -1062,18 +1063,20 @@ std::vector<XctraceUnnamed> xctrace_unnamed(std::string_view xml, std::stop_toke
         if (t.name == "frame") {
             pending = t.attr("name") == kUnnamedFrame ? std::strtoull(t.attr("addr").c_str(), nullptr, 16) : 0;
         } else if (t.name == "binary") {
-            std::string id = t.attr("id");
-            if (!id.empty()) {
-                std::string path = t.attr("path");
-                if (path.empty()) path = t.attr("name");
-                binaries[id] = {path, std::strtoull(t.attr("load-addr").c_str(), nullptr, 16)};
+            // (One given in full, whether or not it has an id to be named by later; else the one referred to.)
+            const std::string id = t.attr("id"), ref = t.attr("ref");
+            std::pair<std::string, u64> it;
+            if (!ref.empty()) {
+                if (const auto known = binaries.find(ref); known != binaries.end()) it = known->second;
             } else {
-                id = t.attr("ref");
+                it = {t.attr("path"), std::strtoull(t.attr("load-addr").c_str(), nullptr, 16)};
+                if (it.first.empty()) it.first = t.attr("name");
+                if (!id.empty()) binaries[id] = it;
             }
             if (pending) {
-                if (auto it = binaries.find(id); it != binaries.end() && !it->second.first.empty()) {
-                    addrs[it->second.first].insert(pending);
-                    if (std::ranges::find(out, it->second.first, &XctraceUnnamed::binary) == out.end()) out.push_back({it->second.first, it->second.second, {}});
+                if (!it.first.empty()) {
+                    addrs[it.first].insert(pending);
+                    if (std::ranges::find(out, it.first, &XctraceUnnamed::binary) == out.end()) out.push_back({it.first, it.second, {}});
                     any = true;
                 }
                 pending = 0;
@@ -1169,7 +1172,7 @@ bool parse_alloc(std::string_view text, const std::unordered_map<u64, AllocName>
             AllocName& n = it->second;
             if (const auto pl = places.find(addr); pl != places.end()) {
                 n.module = pl->second.image;
-                n.name = !pl->second.symbol.empty() ? pl->second.symbol : "[" + std::string(base_name(pl->second.image)) + "]";
+                n.name = !pl->second.symbol.empty() ? demangled(pl->second.symbol) : "[" + std::string(base_name(pl->second.image)) + "]";
             } else {
                 n.name = std::format("0x{:x}", addr);
             }
@@ -1506,13 +1509,14 @@ std::unordered_map<std::string, std::string> perf_lines_found(std::string_view t
 
 // What a program prints, written to a file as it comes (perf script's
 // text, which may be gigabytes: not held in memory), and its errors' end;
-// its exit status.
-int finish_to(Run& run, int to, std::string* err, std::stop_token stop) {
+// its exit status. (failed: errno, where the text could not all be written.
+// The program is ended then: half its text would be read as all of it.)
+int finish_to(Run& run, int to, std::string* err, int* failed, std::stop_token stop) {
     Ends ends;
     ends.emplace(std::move(stop), [&run] { run.signal(SIGKILL); });
     bool out_open = true, err_open = true;
     char buf[1 << 16];
-    bool wrote = true;
+    *failed = 0;
     while (out_open || err_open) {
         pollfd fds[2] = {{out_open ? run.out : -1, POLLIN, 0}, {err_open ? run.err : -1, POLLIN, 0}};
         if (::poll(fds, 2, -1) < 0 && errno != EINTR) break;
@@ -1525,10 +1529,10 @@ int finish_to(Run& run, int to, std::string* err, std::stop_token stop) {
                     err->append(buf, static_cast<size_t>(k));
                     if (err->size() > 96 * 1024) err->erase(0, err->size() - 64 * 1024);
                 } else {
-                    for (ssize_t done = 0; wrote && done < k;) {
+                    for (ssize_t done = 0; !*failed && done < k;) {
                         const ssize_t w = ::write(to, buf + done, static_cast<size_t>(k - done));
                         if (w > 0) done += w;
-                        else if (w < 0 && errno != EINTR) wrote = false;  // (the disk full: the rest read and dropped, the program not held up)
+                        else if (w == 0 || errno != EINTR) *failed = w == 0 ? ENOSPC : errno, run.signal(SIGTERM);  // (the disk full: what still comes is read and dropped)
                     }
                 }
             } else if (k == 0 || errno != EINTR) {
@@ -1565,7 +1569,7 @@ struct Mapped {
 // perf script run, its text written to a file of the temporary folder's
 // as it comes (unlinked at once: it goes with its descriptor) rather than
 // held, then mapped to be read: `fd` the file (-1: it could not be made).
-// (False: it could not be started, `err` says why.)
+// (False: it could not be started, or its text not written; `err` says why.)
 bool perf_script_to_file(const std::shared_ptr<Remote>& remote, const std::vector<std::string>& argv, const std::string& cwd, std::string* err, int* fd, int* code,
                          const std::stop_token& stop) {
     const char* tmp = std::getenv("TMPDIR");
@@ -1579,8 +1583,43 @@ bool perf_script_to_file(const std::shared_ptr<Remote>& remote, const std::vecto
         *fd = -1;
         return false;
     }
-    *code = finish_to(r, *fd, err, stop);
-    return true;
+    int failed = 0;
+    *code = finish_to(r, *fd, err, &failed, stop);
+    if (!failed) return true;
+    ::close(*fd);
+    *fd = -1;
+    return *err = "perf's text could not be written to " + parent_of(path) + ": " + std::strerror(failed), false;
+}
+
+// What a page fault of a perf recording counts for, on the machine it is
+// read on: a page's bytes. (huge: a program there has transparent huge
+// pages without asking, and a fault of one counts as a page too.)
+u64 page_bytes(const std::shared_ptr<Remote>& remote, bool* huge, const std::stop_token& stop) {
+    Run pg;
+    std::string out, ignore;
+    *huge = false;
+    if (!start(remote, {"/bin/sh", "-c", "getconf PAGESIZE; cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null; :"}, "", &pg, &ignore) || finish(pg, &out, &ignore, std::string::npos, stop) != 0) return 4096;
+    *huge = out.find("[always]") != std::string::npos;
+    const u64 n = std::strtoull(out.c_str(), nullptr, 10);
+    return n >= 512 ? n : 4096;
+}
+
+// What a perf recording is of, by its events (`perf evlist`'s lines: a name
+// each, with its modifiers): page faults only, memory; context switches
+// only, waiting; anything else, time.
+ProfileRequest::Kind perf_kind(std::string_view events) {
+    bool faults = false, switches = false, others = false;
+    for (size_t at = 0; at < events.size();) {
+        const size_t nl = std::min(events.find('\n', at), events.size());
+        std::string_view name = trim(events.substr(at, nl - at));
+        at = nl + 1;
+        name = name.substr(0, name.find(':'));
+        if (name.empty() || name[0] == '#' || name == "dummy") continue;
+        if (name == "page-faults" || name == "faults" || name == "minor-faults" || name == "major-faults") faults = true;
+        else if (name == "context-switches" || name == "cs") switches = true;
+        else others = true;
+    }
+    return others || faults == switches ? ProfileRequest::kTime : faults ? ProfileRequest::kMemory : ProfileRequest::kWaiting;
 }
 
 // The sampler's addresses named, with their source lines: by atos on a Mac
@@ -1721,6 +1760,48 @@ struct Quit {
     std::stop_token token() const { return source.get_token(); }
 };
 
+std::string crash_said(std::string_view out, int status) {
+    if (status == 0) return {};
+    static constexpr struct {
+        int number;
+        std::string_view words, name;
+    } kSignals[] = {{SIGABRT, "Aborted", "SIGABRT"},         {SIGABRT, "Abort trap", "SIGABRT"},
+                    {SIGSEGV, "Segmentation fault", "SIGSEGV"}, {SIGBUS, "Bus error", "SIGBUS"},
+                    {SIGFPE, "Floating point exception", "SIGFPE"}, {SIGILL, "Illegal instruction", "SIGILL"},
+                    {SIGTRAP, "Trace/breakpoint trap", "SIGTRAP"}};
+    std::string sig;
+    for (const auto& s : kSignals)
+        if (status == 128 + s.number) sig = s.name;
+    // (Not known how it ended: only what a runtime says as it ends the program, near the end.)
+    if (status < 0 && out.size() > 4096) out.remove_prefix(out.size() - 4096);
+    std::string_view why;
+    bool aborts = false;     // (what that says ends a program by a signal, never by a plain status)
+    bool traceback = false;  // (Python's: its frames are indented, the line after them says what was raised)
+    for (size_t at = 0; at < out.size();) {
+        size_t nl = out.find('\n', at);
+        if (nl == std::string_view::npos) nl = out.size();
+        std::string_view l = out.substr(at, nl - at);
+        at = nl + 1;
+        if (l.ends_with('\r')) l.remove_suffix(1);
+        if (traceback && !l.empty() && l[0] != ' ') why = l, traceback = aborts = false;
+        else if (status > 0 && l.starts_with("Traceback (most recent call last)")) traceback = true;
+        else if (l.starts_with("thread '") && l.find("panicked at") != std::string_view::npos) why = l, aborts = false;
+        else if (l.starts_with("terminate called") || l.starts_with("libc++abi: terminating") || l.find("Assertion failed") != std::string_view::npos ||
+                 (l.find("Assertion `") != std::string_view::npos && l.ends_with("failed.")))
+            why = l, aborts = true;
+        // (What a shell that ran it says: the words alone, or with the program's name and number before them.)
+        const bool dumped = l.ends_with(" (core dumped)");
+        if (dumped) l.remove_suffix(14);
+        while (l.ends_with(' ')) l.remove_suffix(1);
+        for (const auto& s : kSignals)
+            if (sig.empty() && (l == s.words || (dumped && l.ends_with(s.words)))) sig = s.name;
+    }
+    if (sig.empty() && (why.empty() || (aborts && status > 0))) return {};
+    std::string said = "The program crashed" + (sig.empty() ? std::string() : " (" + sig + ")") + " while it was recorded";
+    if (!why.empty()) said += ": " + std::string(why.substr(0, 200));
+    return said + (said.ends_with('.') ? "" : ".");
+}
+
 struct ProfileJob::Impl {
     mutable std::mutex mu;
     State state = kStarting;
@@ -1729,6 +1810,7 @@ struct ProfileJob::Impl {
     std::string database;  // (GPU counters: the analysis database)
     std::string trace, report;  // (a Python program's: VizTracer's trace; what the helper wrote)
     std::function<void()> notify;
+    std::string (*check)(const std::string&) = nullptr;  // (ProfileRequest::check)
     std::chrono::steady_clock::time_point started{};
     bool recording = false;
     Run run;  // the recording, while it is under way (to stop it)
@@ -1738,6 +1820,10 @@ struct ProfileJob::Impl {
     std::jthread thread;
 
     void set(State s, std::string what) {
+        if (s == kDone && check && result && !quit)  // (nobody has the profile before it is said to be done)
+            if (const std::string said = check(result->program); !said.empty())
+                for (Profile* p : {result.get(), held.get()})
+                    if (p) p->note = p->note.empty() ? said : said + "; " + p->note;
         {
             std::lock_guard lock(mu);
             state = s;
@@ -2504,6 +2590,7 @@ struct ProfileJob::Impl {
             argv.insert(argv.end(), req.args.begin(), req.args.end());
         }
         std::string output, rec_err;
+        int recorded = 0;  // (the recording's status: perf's is the program's own)
         for (int attempt = 0; attempt < 3; ++attempt) {
             Run r;
             std::string err;
@@ -2523,7 +2610,7 @@ struct ProfileJob::Impl {
             if (stop) r.signal(SIGINT);
             output.clear();
             rec_err.clear();
-            const int code = finish(r, &output, &rec_err, 64 * 1024);
+            const int code = recorded = finish(r, &output, &rec_err, 64 * 1024);
             {
                 std::lock_guard lock(mu);
                 recording = false;
@@ -2557,13 +2644,8 @@ struct ProfileJob::Impl {
             read = {"perf", "script", "-i", dir + "/perf.data", "-F", req.kind == ProfileRequest::kTime ? "comm,tid,cpu,time,period,ip,sym,symoff,dso,srcline" : "comm,tid,time,period,ip,sym,symoff,dso,srcline", "--full-source-path"};
             if (req.kind == ProfileRequest::kWaiting) read.push_back("--show-switch-events");
             if (req.kind == ProfileRequest::kMemory) {
-                Run pg;
-                std::string out, ignore;
-                if (start(remote, {"/bin/sh", "-c", "getconf PAGESIZE; cat /sys/kernel/mm/transparent_hugepage/enabled 2>/dev/null"}, "", &pg, &ignore) &&
-                    finish(pg, &out, &ignore, std::string::npos, quit.token()) == 0) {
-                    if (const u64 n = std::strtoull(out.c_str(), nullptr, 10); n >= 512) page = n;
-                    huge = remote && out.find("[always]") != std::string::npos;
-                }
+                page = page_bytes(remote, &huge, quit.token());
+                huge = huge && remote;  // (here it is run without them)
             }
         } else {
             const char* table = req.kind == ProfileRequest::kMemory ? "virtual-memory" : req.kind == ProfileRequest::kWaiting ? "syscall" : "time-profile";
@@ -2632,7 +2714,7 @@ struct ProfileJob::Impl {
         if (!host.empty()) p->program = remote_prefix(host) + there;
         // (A program that crashed as it was recorded is not a profile like
         // another: how it ended, and its last words, said first.)
-        if (const std::string how = crash_said(p->output); !how.empty()) p->note = how + (p->note.empty() ? "" : " " + p->note);
+        if (const std::string how = stop ? std::string() : crash_said(p->output, tool == "perf" ? recorded : -1); !how.empty()) p->note = how + (p->note.empty() ? "" : " " + p->note);
         p->finish();
         {
             std::lock_guard lock(mu);
@@ -2640,35 +2722,11 @@ struct ProfileJob::Impl {
         }
         set(kDone, "Done");
     }
-
-    // What a program's output says of how it crashed: its signal, and the
-    // line that says why (an assertion, an uncaught exception); "" none.
-    static std::string crash_said(std::string_view out) {
-        static constexpr std::pair<std::string_view, std::string_view> kSignals[] = {
-            {"Aborted", "SIGABRT"}, {"Segmentation fault", "SIGSEGV"}, {"Bus error", "SIGBUS"}, {"Floating point exception", "SIGFPE"}, {"Illegal instruction", "SIGILL"}};
-        std::string sig;
-        for (const auto& [words, name] : kSignals)
-            if (out.find(words) != std::string_view::npos) sig = name;
-        std::string_view why;
-        for (size_t at = 0; at < out.size();) {
-            size_t nl = out.find('\n', at);
-            if (nl == std::string_view::npos) nl = out.size();
-            const std::string_view l = out.substr(at, nl - at);
-            at = nl + 1;
-            if (l.find("Assertion") != std::string_view::npos || l.find("assertion") != std::string_view::npos || l.starts_with("terminate called") ||
-                l.find("Traceback (most recent call last)") != std::string_view::npos || l.find("panicked at") != std::string_view::npos)
-                why = l;
-            if (sig.empty() && (l.find("SIGSEGV") != std::string_view::npos || l.find("SIGABRT") != std::string_view::npos)) sig = l.find("SIGSEGV") != std::string_view::npos ? "SIGSEGV" : "SIGABRT";
-        }
-        if (sig.empty() && why.empty()) return {};
-        std::string said = "The program crashed" + (sig.empty() ? std::string() : " (" + sig + ")") + " while it was recorded";
-        if (!why.empty()) said += ": " + std::string(why.substr(0, 200));
-        return said + ".";
-    }
 };
 
 ProfileJob::ProfileJob(ProfileRequest r, std::function<void()> notify) : req_(std::move(r)), impl_(std::make_unique<Impl>()) {
     impl_->notify = std::move(notify);
+    impl_->check = req_.check;
     Impl* m = impl_.get();
     const ProfileRequest* req = &req_;
     impl_->thread = std::jthread([m, req] {
@@ -2823,12 +2881,24 @@ bool read_recording(const std::string& path, std::stop_token stop, Profile* out,
     // Its tables, each tried (a Time Profiler's, else a Virtual Memory
     // Trace's, else a System Call Trace's); perf's samples, as recorded.
     std::vector<std::vector<std::string>> reads;
+    ProfileRequest::Kind kind = ProfileRequest::kTime;
+    if (!trace) {
+        Run events;
+        std::string names, ignore;
+        if (start(remote, {"perf", "evlist", "-i", there}, parent_of(there), &events, &ignore)) {
+            std::stop_callback ends(stop, [&events] { events.signal(SIGTERM); });
+            if (finish(events, &names, &ignore, std::string::npos, stop) == 0) kind = perf_kind(names);
+        }
+    }
     if (trace) {
         for (const char* table : {"time-profile", "virtual-memory", "syscall"}) {
             std::vector<std::string> read = kXctrace;
             read.insert(read.end(), {"export", "--input", there, "--xpath", "/trace-toc/run[@number=\"1\"]/data/table[@schema=\"" + std::string(table) + "\"]"});
             reads.push_back(std::move(read));
         }
+    } else if (kind == ProfileRequest::kWaiting) {
+        // (With when each thread ran again; where that was not recorded, perf script takes the option all the same.)
+        reads.push_back({"perf", "script", "-i", there, "-F", "comm,tid,time,period,ip,sym,symoff,dso,srcline", "--full-source-path", "--show-switch-events"});
     } else {
         // (With the CPU each sample was on, where it was recorded
         // (--sample-cpu, or -a); else, as perf refuses that field, without.)
@@ -2866,8 +2936,15 @@ bool read_recording(const std::string& path, std::stop_token stop, Profile* out,
             p.kind = text.find("schema name=\"virtual-memory\"") != std::string::npos ? "memory" : text.find("schema name=\"syscall\"") != std::string::npos ? "waiting" : "time";
         } else {
             const std::unordered_map<std::string, std::string> lines = perf_lines_found(said, remote, stop);
-            ok = parse_perf_script(said, prefix, &p, &perr, 1, &lines, stop);
-            p.kind = "time";
+            if (kind == ProfileRequest::kWaiting) {
+                ok = parse_perf_script(perf_waits_as_samples(said), prefix, &p, &perr, 1, &lines, stop);
+                if (!ok) perr = "its context switches do not say when each thread ran again, so not how long it waited: record with perf record -e context-switches -c 1 --switch-events -g";
+            } else {
+                bool huge = false;
+                ok = parse_perf_script(said, prefix, &p, &perr, kind == ProfileRequest::kMemory ? page_bytes(remote, &huge, stop) : 1, &lines, stop);
+                if (kind == ProfileRequest::kMemory) p.unit = "bytes";
+            }
+            p.kind = kind == ProfileRequest::kMemory ? "memory" : kind == ProfileRequest::kWaiting ? "waiting" : "time";
         }
         if (stop.stop_requested()) return *why = "Stopped", false;
         if (!ok) {

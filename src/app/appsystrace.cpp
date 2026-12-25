@@ -216,14 +216,18 @@ void ProfileFeature::bpftrace_run(const std::string& program, bool is_file) {
             }
             const u64 now = wall_ns();
             std::vector<std::pair<std::string, int>> news;
-            for (size_t nl; (nl = part.find('\n')) != std::string::npos; part.erase(0, nl + 1)) {
+            size_t from = 0;  // (the lines read are taken off at once: a burst may be of a great many)
+            for (size_t nl; (nl = part.find('\n', from)) != std::string::npos;) {
                 BpfLine b;
-                if (!bpftrace_line(std::string_view(part).substr(0, nl), &b)) continue;
+                const std::string_view line = std::string_view(part).substr(from, nl - from);
+                from = nl + 1;
+                if (!bpftrace_line(line, &b)) continue;
                 for (const std::string& t : b.text) plot->line(t, now);
                 if (!b.values.empty()) plot->values(b.values, now);
                 drew |= !b.text.empty() || !b.values.empty();
                 if (!b.said.empty() && news.size() < 8) news.emplace_back("bpftrace: " + b.said, b.error ? 1 : 0);
             }
+            part.erase(0, from);
             if (drew || !news.empty())
                 tasks_.main_queue().post([this, plot, news = std::move(news)] {
                     if (plot->take_written()) panels_.waves_changed(plot->path());

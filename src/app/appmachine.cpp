@@ -169,6 +169,7 @@ struct MachineFeature::MachineUi {
         std::vector<GpuProc> gpu_procs;
         std::string gpu_from;
         bool hold = false;  // (who holds what was asked)
+        std::string hold_of;  // (what that was)
         std::vector<Holder> holders;
         std::string hold_from;
         bool relaunch = false;  // (an R's: ended, and what to start again)
@@ -278,6 +279,7 @@ void MachineFeature::done() {
             Doc* d = docs_.find_doc(c.doc);
             if (!d || !d->machine) continue;
             MachineTab& t = *d->machine;
+            if (c.hold_of != t.hold.said()) continue;  // (something else has been asked since: its own answer comes)
             t.hold_looking = false;
             ++t.hold_looks;
             t.holders = std::move(c.holders);
@@ -420,7 +422,7 @@ void MachineFeature::fill(Doc& d) {
             const double busy = std::max(0.0, g.busy);
             put(meter_line(b, busy, g.busy >= 0 ? pct_text(g.busy) : std::string(" N/A"), i < t.gpu_hist.size() ? &t.gpu_hist[i] : nullptr, ""), 0);
             std::string more = "         ";
-            if (g.vram_total > 0) more += size_text(static_cast<u64>(g.vram_used * 1048576.0)) + " of " + size_text(static_cast<u64>(g.vram_total * 1048576.0)) + " VRAM";
+            if (g.vram_total > 0) more += (g.vram_used >= 0 ? size_text(static_cast<u64>(g.vram_used * 1048576.0)) : std::string("N/A")) + " of " + size_text(static_cast<u64>(g.vram_total * 1048576.0)) + " VRAM";
             auto add = [&](double v, const std::string& before, const std::string& after) {
                 if (v < 0) return;
                 more += "  \xC2\xB7 " + before + std::to_string(static_cast<long long>(std::lround(v))) + after;
@@ -578,7 +580,7 @@ void MachineFeature::look_holders(Doc& d) {
         int code = 0;
         std::stop_source never;
         MachineUi::Came c;
-        c.doc = doc, c.hold = true;
+        c.doc = doc, c.hold = true, c.hold_of = q.said();
         if (windows_system(remote_system(remote_path(host, "/")))) c.why = "blit does not see who holds a file or a port of a Windows machine";
         else if (!engine_capture(host, {"sh", "-c", holders_script(q)}, {}, 30'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
         else c.holders = holders_read(out, q, &c.hold_from);

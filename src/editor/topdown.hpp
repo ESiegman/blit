@@ -27,7 +27,10 @@ std::string topdown_summary(const std::vector<TopdownShare>& shares);
 // The shell that runs a program (a shell word) with its arguments (shell
 // words) once under perf stat with the groups this CPU's perf knows, AMD's
 // first. It prints "blit: no perf", "blit: no top-down metrics", or
-// "blit: groups G" and perf's lines.
+// "blit: groups G" and perf's lines, then "blit: said " and the first line
+// of what was said on the error stream, where there was one.
 std::string topdown_script(const std::string& program, const std::string& args);
+// That line ("": none): why there are no shares, where there are none.
+std::string topdown_said(std::string_view out);
 
 }  // namespace blit
