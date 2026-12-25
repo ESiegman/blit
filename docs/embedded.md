@@ -1428,8 +1428,10 @@ port's registers at every stop (MODER, OTYPER, OSPEEDR, PUPDR, IDR, ODR,
 AFRL, AFRH) and lists each pin: its mode (input, output, analog, an
 alternate function by number), output type, speed and pull, and its
 input and output levels (`PA5   output push-pull, low speed  in 1  out
-1`). The addresses are those of the board's `chip` (STM32H7, F2/F4/F7,
-and the families with GPIO on AHB2); `r` reads them again.
+1`). The ports and their addresses are those of the board's SVD, for any
+chip with this layout of registers (GigaDevice's and Artery's too), else
+those of the board's `chip` (STM32's families but the F1). `r` reads them
+again.
 
 **Show the PIO state machines** (`\hI`) opens a **PIO** tab for an
 RP2040 or RP2350 (the board's `chip`; or any chip whose SVD names PIO0,
@@ -4223,8 +4225,8 @@ your own (`{"width": 16, "poly": "0x1021", "init": "0x1D0F", "xorout": 0,
 the start (`"start": true` in the crc object: from the start bytes), in
 the frame little-endian unless `"endian": "big"`. Bytes before a start
 are skipped; a frame with a wrong CRC is shown, and the search goes on
-from the byte after its start; a frame longer than `most` (1024) is
-none.
+from the byte after its start; a frame longer than `most` (1024, or what
+the fields take where that is more) is none.
 
 A script's decoder is given what has come and not yet been used, and
 gives back its frames and how many bytes it used (what is left comes

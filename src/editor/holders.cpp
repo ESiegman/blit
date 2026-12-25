@@ -123,16 +123,54 @@ bool hold_query(std::string_view typed, HoldQuery* q, std::string* why) {
     return true;
 }
 
+// A pattern as a word for sh, which expands it: its *, ? and [...] as they
+// are, all else quoted.
+static std::string glob_word(std::string_view pattern) {
+    std::string out;
+    size_t close = 0;  // (where the [...] it is in ends; before that, none)
+    for (size_t i = 0; i < pattern.size(); ++i) {
+        const char c = pattern[i];
+        bool plain = std::isalnum(static_cast<unsigned char>(c)) || std::string_view("/._-:").contains(c);
+        if (c == '\\' && i + 1 < pattern.size()) {  // (quoted already, as fnmatch has it)
+            out += c;
+            out += pattern[++i];
+            continue;
+        }
+        if (i < close) {
+            // (In one: as it is but for what sh would take as its own.)
+        } else if (i == close && i) {
+            plain = true;
+        } else if (c == '*' || c == '?') {
+            plain = true;
+        } else if (c == '[') {
+            // (Its first character, after ! or ^, is one of its own, a ] too.)
+            const size_t first = i + 1 + (i + 1 < pattern.size() && (pattern[i + 1] == '!' || pattern[i + 1] == '^') ? 1 : 0);
+            if (const size_t end = pattern.find(']', first + 1); end != std::string_view::npos) {
+                out += pattern.substr(i, first - i);
+                i = first - 1, close = end;
+                continue;
+            }
+        }
+        if (!plain) out += '\\';
+        out += c;
+    }
+    return out;
+}
+
 std::string holders_script(const HoldQuery& q) {
     std::string lsof = "lsof -nP +c 0 ";
     if (q.port) {
         const std::string proto = q.proto == "tcp" ? "TCP" : q.proto == "udp" ? "UDP" : "";
         lsof += "-F pcLftPnT -i " + proto + ":" + std::to_string(q.number);
     } else {
-        lsof += "-F pcLftn -- " + (has_glob(q.path) ? sh_word(q.path, "*?") : sh_quote(q.path));
+        lsof += "-F pcLftn -- " + (has_glob(q.path) ? glob_word(q.path) : sh_quote(q.path));
     }
+    // (What the path asked about is once its links are followed, as /proc
+    // has it: a name in /dev/serial/by-id. In a sh of its own: zsh ends all
+    // of its line at a pattern that nothing fits.)
+    const std::string real = q.port ? std::string() : "echo blit-path; /bin/sh -c " + sh_quote("for p in " + (has_glob(q.path) ? glob_word(q.path) : sh_quote(q.path)) + "; do readlink -f -- \"$p\"; done") + " 2>/dev/null; ";
     return "if command -v lsof >/dev/null 2>&1; then echo blit-lsof; " + lsof +
-           " 2>/dev/null; else echo blit-proc; echo blit-tcp; cat /proc/net/tcp /proc/net/tcp6 2>/dev/null; echo blit-udp; "
+           " 2>/dev/null; else echo blit-proc; " + real + "echo blit-tcp; cat /proc/net/tcp /proc/net/tcp6 2>/dev/null; echo blit-udp; "
            "cat /proc/net/udp /proc/net/udp6 2>/dev/null; echo blit-fd; find /proc/[0-9]*/fd -maxdepth 1 -type l -printf '%p %l\\n' 2>/dev/null; "
            "echo blit-ps; ps -eo pid=,user=,args= 2>/dev/null; fi; true";
 }
@@ -215,8 +253,12 @@ std::vector<Holder> holders_from_proc(std::string_view text, const HoldQuery& q)
     std::map<std::string, std::string> part;
     std::string at;
     each_line(text, [&](std::string_view l) {
-        if (l == "blit-tcp" || l == "blit-udp" || l == "blit-fd" || l == "blit-ps") at = std::string(l);
+        if (l == "blit-tcp" || l == "blit-udp" || l == "blit-fd" || l == "blit-ps" || l == "blit-path") at = std::string(l);
         else if (!at.empty()) part[at] += std::string(l) + "\n";
+    });
+    std::set<std::string, std::less<>> paths = {q.path};  // (the path asked about, and what it is a link to)
+    each_line(part["blit-path"], [&](std::string_view l) {
+        if (l.starts_with('/')) paths.emplace(l);
     });
     std::map<u64, NetSocket> sockets;  // (by inode: those of the port asked about)
     if (q.port) {
@@ -256,7 +298,7 @@ std::vector<Holder> holders_from_proc(std::string_view text, const HoldQuery& q)
             h.what = s.proto + " " + s.local + (s.remote_port ? "->" + s.remote : "") + (s.state.empty() ? "" : " (" + s.state + ")");
         } else {
             const std::string t(target);
-            if (has_glob(q.path) ? fnmatch(q.path.c_str(), t.c_str(), FNM_PATHNAME) != 0 : t != q.path) return;
+            if (!paths.contains(t) && (!has_glob(q.path) || fnmatch(q.path.c_str(), t.c_str(), FNM_PATHNAME) != 0)) return;
             h.what = t;
         }
         h.pid = std::atoi(std::string(pid).c_str());

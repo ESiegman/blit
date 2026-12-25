@@ -1,19 +1,27 @@
 // What must not wait for ever (ctest: stall): a port's connections
 // carried both ways at once with more than the pipes between hold
 // (pump_mux), and a background program that will not end when asked and
-// goes on printing (Jobs).
+// goes on printing, or that is left holding a program's output (Jobs,
+// fs_run); a terminal whose folder is gone (pty_spawn).
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <thread>
 
+#include "fsio.hpp"
 #include "job.hpp"
+#include "pty.hpp"
 #include "pump.hpp"
+#include "scratch.hpp"
+#include "shell.hpp"
 
 using namespace blit;
 
@@ -94,6 +102,46 @@ int main() {
             jobs.start(s);  // (and one still running as they all go)
         }
         check("and nothing waits on it", ms_now() - start < 15'000 ? "yes" : std::to_string(ms_now() - start) + " ms", "yes");
+    }
+
+    // A program that leaves another running behind it, which holds its
+    // output: told ended when it has, with all it wrote itself.
+    {
+        const i64 start = ms_now();
+        Jobs jobs;
+        JobSpec s;
+        s.argv = {"sh", "-c", "sleep 20 & echo $!; echo said >&2; exit 4"};
+        jobs.start(s);
+        std::string got;
+        long left = 0;
+        for (const i64 until = start + 30'000; ms_now() < until && got.empty(); std::this_thread::sleep_for(std::chrono::milliseconds(2)))
+            for (const JobEvent& e : jobs.take())
+                if (e.kind == JobEvent::kExit) got = std::to_string(e.code) + " " + e.err, left = std::atol(e.out.c_str());
+        check("a program that leaves one behind", got, "4 said\n");
+        check("is not waited for as long as that one runs", ms_now() - start < 15'000 ? "yes" : std::to_string(ms_now() - start) + " ms", "yes");
+        check("which goes on", left > 0 && ::kill(static_cast<pid_t>(left), 0) == 0 ? "yes" : "no", "yes");
+        if (left > 0) ::kill(static_cast<pid_t>(left), SIGKILL);
+    }
+
+    // A command that takes longer than it may: what it started ends with it.
+    {
+        const std::string mark = scratch_name("blit-stall-XXXXXX") + "-mark";
+        ::setenv("SHELL", "/bin/sh", 1);  // (a CI runner's account may have /usr/bin/false)
+        const i64 start = ms_now();
+        std::string out;
+        const bool ok = fs_run("/", "(sleep 3; : > " + sh_quote(mark) + ") & echo begun; wait", &out, 1500);
+        check("a command out of time", (ok ? "done " : "ended ") + out, "ended begun\n");
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::max<i64>(0, start + 5000 - ms_now())));
+        check("what it started goes on", ::access(mark.c_str(), F_OK) == 0 ? "yes" : "no", "no");
+        ::unlink(mark.c_str());
+    }
+
+    // A terminal in a folder that is not there: said, and none started somewhere else.
+    {
+        Pty p;
+        std::string why;
+        check("a folder that is not there", pty_spawn({"sh", "-c", "pwd"}, "/nonexistent/dir", {}, 24, 80, &p, &why) ? "started" : why, "cannot start sh in /nonexistent/dir: No such file or directory");
+        check("a file is no folder", pty_spawn({"sh", "-c", "pwd"}, "/bin/sh", {}, 24, 80, &p, &why) ? "started" : why, "cannot start sh in /bin/sh: Not a directory");
     }
 
     if (failed) std::printf("%d failed\n", failed);

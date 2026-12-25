@@ -15,16 +15,17 @@
 
 namespace blit_wire {
 
-// Bumped when a message changes: blit and an agent of another version do
-// not talk (an agent is kept per version anyway, see remote.cpp).
-constexpr uint32_t kVersion = 2;
+// What kHello begins with, always: nothing compares it, but the agents that
+// are out there read past it. What each side can do is said by the levels
+// (kAgentLevel, kBlitLevel, below).
+constexpr uint32_t kHelloFirst = 2;
 
 enum Op : uint8_t {
     // Asked by blit, answered with kReply and the same number.
-    kHello = 1,  // u32 version, [u32 blit's level, [str session, u32 idle s, u32 keep s]] -> str agent version, str home,
+    kHello = 1,  // u32 kHelloFirst, [u32 blit's level, [str session, u32 idle s, u32 keep s]] -> str agent version, str home,
                  //   str system, u32 process id, [u8 lasting]
                  //   (blit's level, from blit 3: what it understands of what the agent sends, kInFlow; an older
-                 //   agent reads no further than the version. From blit 4: the session, blit's own name for itself
+                 //   agent reads no further than kHelloFirst. From blit 4: the session, blit's own name for itself
                  //   (the same each time it connects again, so that what it left running is its own again), and
                  //   how long the agent waits with nothing to do and nobody attached, and with what was kept
                  //   running and nobody attached, before it ends. From agent 4: lasting, 1 when it outlives this
@@ -129,6 +130,9 @@ enum Op : uint8_t {
     kUntrash,    // str where, str path -> u8 ok, str error (from agent 14: what kTrash sent to a trash, at `where` in it,
                  //   moved back to `path`, which must be free, and the trash's note of it let go: an undo of it.
                  //   An older agent answers "unknown request")
+    kCopy,       // str from, str to -> u8 ok, str error, i64 modified (from agent 16: a file there copied to another name
+                 //   there, written as a save is, but over no read-only file; kCancel stops it, and leaves what was
+                 //   at `to`. From an older agent blit reads the file and writes it back)
     kProxyEnv = 90,  // u32 n, n * str "NAME=value" (from blit-agent --attach, before blit's first: the environment of
                      //   this connection there, the PATH a login has now and SSH_AUTH_SOCK, for the programs started on it)
     // Sent by the agent.
@@ -208,13 +212,13 @@ constexpr size_t kQueryMost = 256u << 20;
 // folders polled, file work off its loop (a hung NFS mount holds up no
 // terminal), and each volume's own trash; 14: kTrash says where it went,
 // kUntrash; 15: `--kernel`, `--kernels`, `--kernel-end`, kernels that
-// outlive blit and the agent: kernelkeep.hpp), so that
+// outlive blit and the agent: kernelkeep.hpp; 16: kCopy), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the release src/agent/agents.cmake names was built from
 // older sources, until the agents workflow publishes newer ones.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together; 6: it opens what kEdit asks, and says kEdited;
 // 7: it answers kAsk with kAnswer; 8: it takes kChangedPolled).
-constexpr uint32_t kAgentLevel = 15;
+constexpr uint32_t kAgentLevel = 16;
 constexpr uint32_t kBlitLevel = 8;
 
 // A message being put together.

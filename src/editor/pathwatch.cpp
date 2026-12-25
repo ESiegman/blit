@@ -203,7 +203,7 @@ bool PathWatch::Shared::watch_folder(bool made) {
     Ear w(root, ear());
     w.watch(root);
     if (made) {
-        snaps.seen_empty(root);
+        snaps.seen_empty(root, spec.skip, kMostEntries);
         std::lock_guard lock(mu);
         heard = true;
     } else if (spec.recursive) {

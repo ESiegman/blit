@@ -84,12 +84,36 @@ FileSnapshots::Read FileSnapshots::read(const std::string& dir, Entries* out) {
     return kRead;
 }
 
+// The root a folder is under, the nearest (null: none was seeded).
+FileSnapshots::Root* FileSnapshots::root_of(const std::string& dir) {
+    for (std::string at = dir; !at.empty() && !roots_.empty();) {
+        if (const auto it = roots_.find(at); it != roots_.end()) return &it->second;
+        const size_t slash = at.rfind('/');
+        if (slash == std::string::npos) break;
+        at.resize(slash);
+    }
+    return nullptr;
+}
+
+// A folder as it was seen now, its entries counted for its root.
+void FileSnapshots::keep(const std::string& dir, Entries e) {
+    Entries& was = dirs_[dir];
+    if (Root* r = root_of(dir)) r->entries += e.size() - std::min(r->entries, was.size());
+    was = std::move(e);
+}
+
+void FileSnapshots::seen_empty(const std::string& dir, const std::vector<std::string>& skip, size_t most) {
+    roots_[dir] = {skip, most, 0};
+    dirs_[dir].clear();
+}
+
 void FileSnapshots::seed(const std::string& root, const std::vector<std::string>& skip, size_t most, std::stop_token stop) {
     if (!since_) since_ = wall_ns();
+    roots_[root] = {skip, most, 0};
     if (is_remote(root)) {  // (in one round trip, read there)
         std::map<std::string, Entries> got;
         if (read_there(root, true, skip, most, &got))
-            for (auto& [d, e] : got) dirs_[d] = std::move(e);
+            for (auto& [d, e] : got) keep(d, std::move(e));
         return;
     }
     std::vector<std::string> todo{root};
@@ -102,7 +126,7 @@ void FileSnapshots::seed(const std::string& root, const std::vector<std::string>
         seen += e.size();
         for (const auto& [name, st] : e)
             if (st.dir && name != ".git" && name != ".jj" && std::ranges::find(skip, name) == skip.end()) todo.push_back(dir + "/" + name);
-        dirs_[dir] = std::move(e);
+        keep(dir, std::move(e));
     }
 }
 
@@ -111,10 +135,21 @@ void FileSnapshots::gone(const std::string& dir, std::vector<FileChange>* out) {
     if (it == dirs_.end()) return;
     const Entries was = std::move(it->second);
     dirs_.erase(it);
+    if (Root* r = root_of(dir)) r->entries -= std::min(r->entries, was.size());
     for (const auto& [name, st] : was) {
         if (st.dir) gone(dir + "/" + name, out);
         if (!st.dir || tell_dirs_) out->push_back({dir + "/" + name, FileChange::kDeleted, st.dir});
     }
+}
+
+// A folder made: what is in it, made too; but not in one that seed would
+// have passed by, for its name or for how much is seen already.
+void FileSnapshots::look_into(const std::string& dir, std::vector<FileChange>* out, int depth) {
+    const std::string name = dir.substr(dir.rfind('/') + 1);
+    if (depth >= 32 || name == ".git" || name == ".jj") return;
+    if (const Root* r = root_of(dir); r && (r->entries >= r->most || std::ranges::find(r->skip, name) != r->skip.end())) return;
+    dirs_[dir];
+    look_one(dir, out, depth + 1);
 }
 
 void FileSnapshots::look_one(const std::string& dir, std::vector<FileChange>* out, int depth) {
@@ -134,23 +169,21 @@ void FileSnapshots::look_one(const std::string& dir, std::vector<FileChange>* ou
         const bool made = up != dirs_.end() && !up->second.contains(dir.substr(slash + 1));
         for (const auto& [name, st] : now)
             if (!st.dir && (made || st.mtime >= since_)) out->push_back({dir + "/" + name, made ? FileChange::kCreated : FileChange::kChanged});
-        dirs_[dir] = std::move(now);
-        return;
+        return keep(dir, std::move(now));
     }
-    Entries& was = it->second;
+    const Entries was = std::exchange(it->second, now);  // (a folder made in it is counted with what it holds itself)
+    if (Root* r = root_of(dir)) r->entries += now.size() - std::min(r->entries, was.size());
     for (const auto& [name, st] : now) {
         const auto w = was.find(name);
         const std::string path = dir + "/" + name;
         if (w == was.end()) {
             if (!st.dir || tell_dirs_) out->push_back({path, FileChange::kCreated, st.dir});
-            if (st.dir && depth < 32 && name != ".git" && name != ".jj") {  // (a folder made: what is in it, made)
-                dirs_[path];
-                look_one(path, out, depth + 1);
-            }
+            if (st.dir) look_into(path, out, depth);
         } else if (w->second.dir != st.dir) {
             if (w->second.dir) gone(path, out);
             if (!w->second.dir || tell_dirs_) out->push_back({path, FileChange::kDeleted, w->second.dir});
             if (!st.dir || tell_dirs_) out->push_back({path, FileChange::kCreated, st.dir});
+            if (st.dir) look_into(path, out, depth);
         } else if (!st.dir && (w->second.mtime != st.mtime || w->second.size != st.size)) {
             out->push_back({path, FileChange::kChanged});
         }
@@ -160,7 +193,6 @@ void FileSnapshots::look_one(const std::string& dir, std::vector<FileChange>* ou
             if (st.dir) gone(dir + "/" + name, out);
             if (!st.dir || tell_dirs_) out->push_back({dir + "/" + name, FileChange::kDeleted, st.dir});
         }
-    was = std::move(now);  // (a std::map's entries stay put as others are added)
 }
 
 std::vector<std::string> FileSnapshots::under(const std::string& dir) const {
