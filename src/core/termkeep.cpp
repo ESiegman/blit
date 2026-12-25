@@ -239,8 +239,10 @@ bool good_id(std::string_view id) {
 // end of a login (XDG_RUNTIME_DIR), which these outlive. A blit with a state
 // folder of its own (the tests') has its kept terminals apart too: in it, or,
 // where that is too long for a socket's name (104 bytes on a Mac), in $TMPDIR.
+// (BLIT_AGENT_RUN: the agent's folder itself, where the tests put it.)
 std::string kept_dir() {
-    const std::string mine = "/tmp/blit-" + std::to_string(static_cast<unsigned>(::getuid()));
+    const char* const run = std::getenv("BLIT_AGENT_RUN");
+    const std::string mine = run && *run ? std::string(run) : "/tmp/blit-" + std::to_string(static_cast<unsigned>(::getuid()));
     std::string dir = mine + "/terminals";
     if (const char* own_state = std::getenv("BLIT_STATE_DIR"); own_state && *own_state) {
         dir = std::string(own_state) + "/terminals";

@@ -5707,6 +5707,15 @@ void profile_test() {
         check(p.samples == 3 && p.threads == 2, "perf, waiting: three waits on two threads (the preemption left out), got " + std::to_string(p.samples) + " on " + std::to_string(p.threads));
         check(self_of(p, "reader") == 205'000'000 && self_of(p, "sleeper") == 300'000'000 && self_of(p, "nanosleep") == 200'000'000 && p.weight == 705'000'000,
               "perf, waiting: each wait from its switch out to its thread's next switch in, got " + std::to_string(p.weight));
+        // Preempted, running again, and then a wait of its own, all within
+        // 0.1 ms: that wait counts, and the preemption does not.
+        const auto stop = [](const char* at, const char* what) { return "t  1000 " + std::string(at) + ":          1 \n\t    7f20d41a2a10 " + what + " (/work/t)\n\n"; };
+        const std::string soon = blit::perf_waits_as_samples(stop("100.300000", "busy") + "t  1000 100.300001: PERF_RECORD_SWITCH OUT preempt\nt  1000 100.300020: PERF_RECORD_SWITCH IN\n" +
+                                                             stop("100.300040", "nap") + "t  1000 100.300041: PERF_RECORD_SWITCH OUT\nt  1000 100.500041: PERF_RECORD_SWITCH IN\n");
+        blit::Profile q;
+        check(blit::parse_perf_script(soon, "", &q, &err), "perf, waiting: right after a preemption, parsed (" + err + ")");
+        q.finish();
+        check(q.samples == 1 && self_of(q, "nap") == 200'000'000 && q.weight == 200'000'000, "perf, waiting: a wait right after a preemption, got " + std::to_string(q.samples) + ", " + std::to_string(q.weight));
         blit::Profile none;
         check(!blit::parse_perf_script(blit::perf_waits_as_samples("t  1000 1.0: PERF_RECORD_SWITCH OUT\nt  1000 2.0: PERF_RECORD_SWITCH IN\n"), "", &none, &err),
               "perf, waiting: switches with no samples (perf_event_paranoid too high) are no profile");

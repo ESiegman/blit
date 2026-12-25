@@ -93,7 +93,13 @@ NotesIndex* NotesFeature::index_there() {
         waiting_ = 0;
         // (What it says comes from its threads: to the main one, which
         // looks whether it is still the index asked.)
-        index_ = std::make_unique<NotesIndex>(folders(), cache_dir(), [this, main = tasks_.main_queue().handle()] { main.post([this] { changed(); }); });
+        index_ = std::make_unique<NotesIndex>(folders(), cache_dir(), [this, main = tasks_.main_queue().handle()] {
+            ++news_;
+            main.post([this] {
+                --news_;
+                changed();
+            });
+        });
     }
     return index_.get();
 }
@@ -467,7 +473,8 @@ void NotesFeature::changed() {
 
 bool NotesFeature::busy() const {
     const std::shared_ptr<Box> box = box_.lock();
-    return index_ && (waiting_ || tab_.told != tab_.asked || index_->busy() || index_->asking() || (box && box->told != box->asked));
+    // (news_ after index_->busy(): a thread of the index says its news before it is done.)
+    return index_ && (waiting_ || tab_.told != tab_.asked || index_->busy() || news_ > 0 || index_->asking() || (box && box->told != box->asked));
 }
 
 // (The tests.) "status": what the index holds or is doing; "start": it is

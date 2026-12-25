@@ -865,6 +865,7 @@ struct App::LabUi {
     u64 usb_ns = 0;
     // The last build: whether it went, and when it ended.
     bool was_live = false;
+    u64 seen_overs = 0;
     i64 built_at = 0;
     bool built_failed = false;
     u32 failed_errors = 0;
@@ -921,7 +922,8 @@ struct App::LabUi {
     std::string eco_path, eco_title;
     std::vector<std::pair<std::string, std::string>> eco_rows;
     // What happens: a build's end, the debugger's stop.
-    bool ev_live = false, ev_stopped = false, by_stop = false;
+    u64 ev_overs = 0;
+    bool ev_stopped = false, by_stop = false;
     bool saved_open = false;
     u32 saved_tab = 0;
 };
@@ -1038,7 +1040,7 @@ void App::lab_follow() {
             }).detach();
     }
     const bool live = build_live();
-    if (u.was_live && !live) {  // a run ended: when, and how
+    if (const u64 overs = builds().build_overs(); std::exchange(u.seen_overs, overs) != overs && !live) {  // a run ended (also one too quick to be seen going): when, and how
         u.built_at = static_cast<i64>(std::time(nullptr));
         u.built_failed = builds().build_failed() != 0 || build_counts_.errors > 0;
         ++u.gen;
@@ -1446,8 +1448,8 @@ void App::events_tick() {
     LabUi& u = *lab_;
     // A build that ends with errors: Problems brought forward (not over the
     // Build tab, which lists them under its run), and the toolbar says so.
-    const bool live = build_live();
-    if (u.ev_live && !live) {
+    // (Counted, not seen going and then not: a build can fail between two frames.)
+    if (const u64 overs = builds().build_overs(); std::exchange(u.ev_overs, overs) != overs && !build_live()) {
         const u32 errors = build_counts_.errors;
         u.failed_errors = errors;
         if ((errors || builds().build_failed()) && studio_on() && !(panel_px() > 0 && (panel_tab() == 1 || panel_tab() == 5))) {
@@ -1455,7 +1457,6 @@ void App::events_tick() {
             panel_show_tab(1);
         }
     }
-    u.ev_live = live;
     // The debugger stopping: Debug brought forward; the layout there was back when the session ends.
     const bool stopped = debug().stopped(), running = dbg().debug_running();
     if (stopped && !u.ev_stopped && !u.by_stop && studio_on()) {

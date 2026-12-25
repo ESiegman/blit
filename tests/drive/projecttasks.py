@@ -8,10 +8,10 @@ shell provides is missing. No tool but sh, make, git and python3 is run.
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
-import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 
@@ -253,9 +253,14 @@ def test_run_again_once_for_a_burst(t):
     out = b("key:Return;rerunwait:0")
     t.check("the task's own globs are offered, and taken with Enter", said(t, out), "Count is run again as src/**/*.{c,h} !src/gen/ change")
     t.check("nothing run yet", lines_of(t.path("w/runs")), [])
-    for i in range(5):
-        t.write("w/src/deep/f%d.c" % i, "int b;\n")
-        time.sleep(0.02)
+    # (blit held while they are written: a busy machine could spread five
+    # saves past the time blit waits for the next one.)
+    b.proc.send_signal(signal.SIGSTOP)
+    try:
+        for i in range(5):
+            t.write("w/src/deep/f%d.c" % i, "int b;\n")
+    finally:
+        b.proc.send_signal(signal.SIGCONT)
     b("rerunwait:1;wait:900")
     t.check("five saves in a burst: run once", lines_of(t.path("w/runs")), ["run"])
     t.write("w/src/gen/x.c", "int c;\n")

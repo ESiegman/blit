@@ -669,7 +669,7 @@ switch what
             if isempty(from)
                 from = 0;
             end
-            setappdata(f, 'blit_in', numel(said));
+            setappdata(f, 'blit_in', numel(said) - 1);  % (the last is what follows the last line's end: nothing yet)
             ax = axes_of(f);
             gone = false;
             for j = from + 1:numel(said)
@@ -696,6 +696,7 @@ switch what
                 export_one(s, f);
             end
         end
+        write_text(answer, '[]');
     case 'export'
         % ('NAME' or 'gcf', PATH, png|svg|pdf, width and height in pixels, dots per inch)
         f = [];

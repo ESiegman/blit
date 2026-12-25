@@ -93,7 +93,7 @@ public:
 
     std::string running() const;  // the command or section it is running, its first line ("" none)
     bool idle() const;            // at its prompt, nothing asked of it
-    u64 workspace_stamp() const;  // (0: no workspace of the user's on this machine)
+    u64 workspace_stamp();  // (0: no workspace of the user's on this machine)
     bool workspace_copy(const std::string& file, const std::string& paths, const std::vector<std::string>& names, std::function<void(bool ok)> done);
     void vars_stale();  // (the workspace's variables asked for again: a notebook's cell ran)
 

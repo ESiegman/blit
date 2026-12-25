@@ -220,9 +220,13 @@ def left(t):
         for f in files:
             if at == t.dir and f == "log":
                 continue
-            with open(os.path.join(at, f), "rb") as h:
-                if b"blit-throwaway-" in h.read():
-                    out.append(os.path.relpath(os.path.join(at, f), t.dir))
+            try:
+                with open(os.path.join(at, f), "rb") as h:
+                    text = h.read()
+            except FileNotFoundError:  # (removed since the folder was listed: it is going)
+                continue
+            if b"blit-throwaway-" in text:
+                out.append(os.path.relpath(os.path.join(at, f), t.dir))
     return out
 
 

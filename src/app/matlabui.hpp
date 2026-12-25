@@ -85,6 +85,7 @@ struct MatlabFeature::MatlabUi {
     std::vector<Ask> running;  // (more than one only while stopped in the debugger: what runs at K>> is inside what stopped)
     u64 next = 0;
     u64 evals = 0;             // things run at its prompt, whose workspace they may have changed
+    bool copy_due = false;     // a copy of its workspace was asked for while it was busy: the workspace counts as changed once it is not
     bool holding = false;      // FOLDER/busy is blit's: a run then has a MATLAB of its own
     bool interactive = false;  // blit's own features have used it (FOLDER/interactive): its workspace is theirs
     bool interrupting = false;
@@ -116,6 +117,7 @@ struct MatlabFeature::MatlabUi {
     std::map<std::string, std::string> sizes;  // each variable's size, as last listed ("3x4x2")
     u64 path_doc = 0, shadow_doc = 0;
     bool figures_asked = false;  // (the Plots tab's new limits: asked of it, not answered yet)
+    bool figures_again = false;  // (and more of them since)
 
     MatlabUi();
     ~MatlabUi();

@@ -1510,6 +1510,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `testaccess.hpp`: TestAccess: the tests
 - `viewaccess.hpp`: ViewAccess: views of data a feature opens
 - `wavefollow.cpp, wavefollow.hpp`: A run's waves kept at where its debugger has stopped (wavefollow.cpp)
+- `windowmake.cpp, windowmake.hpp`: A window of the desktop's, made.
 - `workspace.hpp`: Workspace: where blit is working.
 
 ## src/agent

@@ -131,7 +131,10 @@ def test_tasks(t):
     fresh(t, "blit.async(function()\n  local n = 1\n  blit.async.sleep(30)\n  n = n + 1\n  blit.async.sleep(30)\n  print('task ' .. n)\nend)\nblit.async(function() blit.async.sleep(60000) end)\n")
     # (Restarted, so that the task is begun with the breakpoint there.)
     got = run(t, at(t, 4) + "key:cmd+shift+F5;" + STOP + "debugdump;key:F10;" + STOP + "key:F10;" + STOP + "debugdump;debugpanel;debugrows:Threads:4;key:F5;luawait:200")
-    t.check("a task that waits is stepped over its wait", got, ["task 2", "stopped (breakpoint); threads: 2, #1 shown; stack: function at line 1@4; vars: n=1", "stopped (step); threads: 2, #1 shown; stack: function at line 1@6; vars: n=2", "Threads 2 | ▸ scripts step | a task of demo | Call stack 1", "task 2"])
+    # (The task of before the restart may have printed its line by then.)
+    if got and got[0] == "task 2":
+        del got[0]
+    t.check("a task that waits is stepped over its wait", got, ["stopped (breakpoint); threads: 2, #1 shown; stack: function at line 1@4; vars: n=1", "stopped (step); threads: 2, #1 shown; stack: function at line 1@6; vars: n=2", "Threads 2 | ▸ scripts step | a task of demo | Call stack 1", "task 2"])
 
 
 def test_stopping_the_debugger_and_the_end(t):

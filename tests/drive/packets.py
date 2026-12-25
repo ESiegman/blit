@@ -100,7 +100,7 @@ class Device:
         return self
 
     def __exit__(self, *_):
-        self.proc.kill()
+        self.proc.terminate()
         self.proc.wait()
 
 

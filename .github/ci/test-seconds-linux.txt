@@ -39,8 +39,10 @@ hdl 140
 images 59
 install 7
 isa 13
-keys:1/2 110
-keys:2/2 97
+keys:1/4 55
+keys:2/4 55
+keys:3/4 49
+keys:4/4 48
 langs 39
 library 5
 locate 66

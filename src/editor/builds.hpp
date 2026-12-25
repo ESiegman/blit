@@ -283,6 +283,7 @@ public:
     std::string build_wait_left() const;
     bool build_busy() const;
     bool build_live() const;  // (a run of any task still going)
+    u64 build_overs() const;  // (how often a run ended and left none going: one that began and ended between two looks at build_live is counted)
 
 private:
     struct State;

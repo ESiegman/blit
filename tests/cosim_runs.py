@@ -72,6 +72,8 @@ def main():
     if not tools or not ccs:
         print("SKIP: no simulator (iverilog, verilator) or no compiler here")
         return 0
+    # (What Verilator writes compiles in half the time so, and runs for a moment only.)
+    os.environ["MAKEFLAGS"] = "OPT_FAST=-O0 OPT_GLOBAL=-O0"
     bad = []
 
     def same(base, module, tool, kind):

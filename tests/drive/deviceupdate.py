@@ -104,7 +104,7 @@ def test_serial(t):
         out = b("desk;command:Open a serial port…;settle;frame;key:Return;settle;desk")
         t.check("the port is the tab's, then the serial monitor's", ("the images tab of ttyACM3" in " ".join(out), "the serial monitor" in out[-1] if out else False), (True, True))
     finally:
-        proc.kill()
+        proc.terminate()
         proc.wait()
 
 
@@ -123,7 +123,7 @@ def test_refused(t):
         out = b("desk;command:Close the tab;settle;frame;frame;desk")
         t.check("its tab closed, the port is let go of", (len(out), "the images tab of ttyACM3" in out[0], "the images tab" in out[-1]), (2, True, False))
     finally:
-        proc.kill()
+        proc.terminate()
         proc.wait()
 
 
