@@ -9,22 +9,18 @@
 // signal's own module that name it (hdl_drivers_text), and why.
 // blit.opt.hdl.drivers = "text" asks for those alone.
 #include <algorithm>
-#include <cctype>
 #include <map>
 #include <memory>
-#include <mutex>
 
 #include "apphdl.hpp"
 #include "config.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
-#include "engine.hpp"
 #include "fsio.hpp"
 #include "hdlgen.hpp"
 #include "hdlindex.hpp"
 #include "hdlnet.hpp"
 #include "hdlyosys.hpp"
-#include "missing.hpp"
 #include "netlist.hpp"
 
 namespace blit {
@@ -38,90 +34,18 @@ struct HdlNetAnswer {
     std::string said;          // (rows, and a word about them)
 };
 
-struct HdlNetUi {
-    std::mutex mu;
-    std::map<std::string, int> slang;  // (under mu) whether the yosys on a host has read_slang
-    std::map<std::string, int> ghdl;   // (under mu) whether it reads VHDL (yosys_ghdl)
-    int busy = 0;  // (asked, and not yet come)
-};
-
 namespace {
 
 std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 
-// yosys run in `root` on `host` (this machine: ""), ended early when the thread is told to stop.
-YosysRun yosys_runner(std::string host, std::string root, std::stop_token stop) {
-    return [host = std::move(host), root = std::move(root), stop = std::move(stop)](const std::vector<std::string>& argv, std::string* out, std::string* err) {
-        EngineSpec spec;
-        spec.host = host;
-        spec.argv = argv;
-        spec.cwd = root;
-        spec.timeout_ms = 300'000;
-        EngineSaid said = engine_say(std::move(spec), stop);
-        *out += said.out, *err += said.err;
-        return said.exit;
-    };
-}
-
-// The top as yosys knows it: GHDL names a VHDL design's entities in lower case.
-void name_top(HdlSources* src) {
-    if (!src->files.empty() && std::ranges::all_of(src->files, [](const std::string& f) { return vhdl_source_name(f); }))
-        for (char& c : src->top) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-}
-
-// The design elaborated and flattened by yosys, on a worker: false, and why
-// not. *slang: whether read_slang read it (asked of a host's yosys once, as
-// whether it reads VHDL is).
-bool flat_design(HdlNetUi* keep, const YosysRun& run, const std::string& host, const std::vector<std::string>& files, const std::vector<std::string>& incdirs, const std::vector<std::string>& defines,
-                 const std::string& top, Netlist* nl, int* slang, std::string* why) {
-    *slang = -1;
-    {
-        std::lock_guard l(keep->mu);
-        if (const auto it = keep->slang.find(host); it != keep->slang.end()) *slang = it->second;
-    }
-    if (*slang < 0) {
-        std::string out, err;
-        const EngineExit ex = run({"yosys", "-p", "help read_slang"}, &out, &err);
-        if (!ex.started || ex.code == 127) return *why = not_installed("yosys", host), false;
-        *slang = ex.code == 0 && (out + err).find("No such command") == std::string::npos ? 1 : 0;
-        std::lock_guard l(keep->mu);
-        keep->slang[host] = *slang;
-    }
-    // (VHDL sources: read through GHDL's plugin, where the yosys there has it)
-    int ghdl = -1;
-    if (hdl_has_vhdl(files)) {
-        {
-            std::lock_guard l(keep->mu);
-            if (const auto it = keep->ghdl.find(host); it != keep->ghdl.end()) ghdl = it->second;
-        }
-        if (ghdl < 0) {
-            ghdl = yosys_ghdl(run, host, why);
-            std::lock_guard l(keep->mu);
-            if (ghdl >= 0) keep->ghdl[host] = ghdl;
-        }
-        if (ghdl == 0 && why->empty()) *why = yosys_no_ghdl(host);
-        if (!why->empty()) return false;
-    }
-    std::optional<std::string> script = hdl_yosys_read(files, incdirs, defines, top, *slang == 1, why);
-    if (!script) return false;
-    *script += "proc; flatten; opt_clean; write_json -compat-int";
-    std::vector<std::string> argv = {"yosys", "-q"};
-    if (ghdl == 2) argv.insert(argv.end(), {"-m", "ghdl"});
-    argv.insert(argv.end(), {"-p", *script});
-    std::string out, err, said;
-    const EngineExit ex = run(argv, &out, &err);
-    if (!ex.started) return *why = !ex.error.empty() ? ex.error : not_installed("yosys", host), false;
-    if (ex.code != 0) {
-        const std::string all = err + out;
-        const size_t at = all.find("ERROR:");
-        *why = "yosys could not elaborate the design" + (at == std::string::npos ? std::string() : ": " + all.substr(at + 7, all.find('\n', at) - at - 7));
-        return false;
-    }
-    if (!netlist_parse(std::move(out), nl, &said)) return *why = "yosys's netlist could not be read: " + said, false;
-    return true;
-}
+constexpr const char* kFlat = "proc; flatten; opt_clean";  // (the passes that make one flat netlist of the design)
 
 }  // namespace
+
+std::shared_ptr<Yosys> HdlFeature::yosys() {
+    if (!yosys_) yosys_ = std::make_shared<Yosys>();
+    return yosys_;
+}
 
 void HdlFeature::hdl_drivers(const std::string& module, const std::string& name) {
     if (workspace_.config().hdl_drivers != "design") return hdl_drivers_text(module, name);
@@ -145,15 +69,7 @@ void HdlFeature::hdl_drivers(const std::string& module, const std::string& name)
     // else as yosys finds it; never the module of the file in front for its
     // own sake, which would leave out where its signals go.)
     if (!src.listed) src.top = ix->tops.size() == 1 ? ix->tops.front() : std::string();
-    name_top(&src);
-    if (!hdlnet_) hdlnet_ = std::make_shared<HdlNetUi>();
-    std::shared_ptr<HdlNetUi> keep = hdlnet_;
-    std::string host, root = src.root;
-    std::vector<std::string> files = src.files, incdirs = src.incdirs;
-    if (split_remote(src.root, &host, &root))
-        for (std::vector<std::string>* list : {&files, &incdirs})
-            for (std::string& f : *list)
-                if (std::string h, t; split_remote(f, &h, &t)) f = t;
+    YosysDesign design = yosys_design(src.root, std::move(src.files), std::move(src.incdirs), std::move(src.defines), std::move(src.top));
     // (Where the signal is declared, as yosys's src names it: from where it runs.)
     // (Verilog that says in attributes where it came from: yosys names that place.)
     HdlPlace at = sit->second;
@@ -161,16 +77,14 @@ void HdlFeature::hdl_drivers(const std::string& module, const std::string& name)
     std::string decl = at.file;
     if (std::string h, t; split_remote(decl, &h, &t)) decl = t;
     status_.notify("Following " + name + " through the design with yosys\xE2\x80\xA6");
-    ++keep->busy;
-    tasks_.job([this, keep, module, name, decl, line = at.line, col = at.col, host, root, show_root = src.root, files, incdirs,
-                                defines = src.defines, top = src.top](std::stop_token stop) -> std::function<void()> {
+    ++nets_asked_;
+    tasks_.job([this, yosys = yosys(), module, name, decl, line = at.line, col = at.col, design = std::move(design), show_root = src.root](std::stop_token stop) -> std::function<void()> {
         HdlNetAnswer r;
         r.module = module, r.name = name, r.root = show_root;
-        int slang = -1;
+        bool own_reader = false;
         Netlist nl;
-        if (flat_design(keep.get(), yosys_runner(host, root, stop), host, files, incdirs, defines, top, &nl, &slang, &r.why) && hdl_net_rows(nl, name, decl, line, col, &r.rows, &r.why) && slang == 0 &&
-            !std::ranges::all_of(files, [](const std::string& f) { return vhdl_source_name(f); }))
-            r.said = "read by yosys's own SystemVerilog reader (no read_slang in the yosys here)";
+        if (yosys->netlist(design, kFlat, stop, &nl, &own_reader, &r.why) && hdl_net_rows(nl, name, decl, line, col, &r.rows, &r.why) && own_reader)
+            r.said = "read by yosys's own SystemVerilog reader (no read_slang in the yosys " + (design.host.empty() ? std::string("here") : "on " + design.host) + ")";
         return [this, r = std::move(r)]() mutable { hdl_net_done(r); };
     });
 }
@@ -187,23 +101,22 @@ void HdlFeature::hdl_flat_netlist(std::function<void(const Netlist&)> read, std:
         const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
         src.top = ix && ix->tops.size() == 1 ? ix->tops.front() : std::string();
     }
-    name_top(&src);
-    if (!hdlnet_) hdlnet_ = std::make_shared<HdlNetUi>();
-    tasks_.job([src, keep = hdlnet_, read = std::move(read), then = std::move(then)](std::stop_token stop) -> std::function<void()> {
+    tasks_.job([design = yosys_design(src.root, std::move(src.files), std::move(src.incdirs), std::move(src.defines), std::move(src.top)), root = src.root, yosys = yosys(), read = std::move(read),
+                then = std::move(then)](std::stop_token stop) -> std::function<void()> {
         std::string why;
         auto nl = std::make_shared<Netlist>();
-        int slang = -1;
-        flat_design(keep.get(), yosys_runner("", src.root, stop), "", src.files, src.incdirs, src.defines, src.top, nl.get(), &slang, &why);
+        bool own_reader = false;
+        yosys->netlist(design, kFlat, stop, nl.get(), &own_reader, &why);
         if (why.empty()) read(*nl);
-        return [then, nl, why, root = src.root] { then(why.empty() ? nl : nullptr, why, root); };
+        return [then, nl, why, root] { then(why.empty() ? nl : nullptr, why, root); };
     });
 }
 
-bool HdlFeature::hdl_net_busy() const { return hdlnet_ && hdlnet_->busy > 0; }
+bool HdlFeature::hdl_net_busy() const { return nets_asked_ > 0; }
 
 // yosys has said what drives a signal and what reads it, or why it cannot.
 void HdlFeature::hdl_net_done(HdlNetAnswer& r) {
-    --hdlnet_->busy;
+    --nets_asked_;
     if (r.rows.empty()) return hdl_drivers_text(r.module, r.name, "Within " + r.module + " only: " + r.why);
     // (A place yosys names as it was handed the file: from where it ran.)
     std::string host, there;

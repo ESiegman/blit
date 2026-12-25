@@ -615,16 +615,16 @@ def test_console_variables(t):
     show = "command:Show the Python console's variables;cppwait;tablewait;frame;tabledump;"
     out = t.once(odd + show + "command:Close the tab;" + show, C + "/a.py", size="1400x800")
     dumped = [l.split(" | rows ")[1] for l in out if l.startswith("Variables: Python console")]
-    t.check("no shape, a shape that fails, and a name blit's own line imports: each listed, twice the same", dumped, ["1:a,odd.A,,A 2:b,odd.B,7,B 3:csv,str,,'mine'"] * 2)
+    t.check("no shape, a shape that fails, and a name blit's own line imports: each listed, twice the same", dumped, ["1:a,A,,A 2:b,B,7,B 3:csv,str,,'mine'"] * 2)
     out = t.once(start + "command:Show the Python console's variables;cppwait;tablewait;frame;key:Down;key:Return;cppwait;tablewait;frame;tabledump;tabsdump", C + "/a.py", size="1400x800")
     dumped = [re.sub(r"blit-console-value-[0-9]+-[0-9]+", "blit-console-value", l) for l in out if l.startswith("blit-console-value")]
-    t.check("Enter on rows: its value as a table", dumped[-1] if dumped else out[-4:], "blit-console-value.csv 2 rows 3 cols ',' | cursor 1,1 | cols column 1# 0# 1# | rows 1:0,1,2 2:1,3,4")
+    t.check("Enter on rows: its value as a table", dumped[-1] if dumped else out[-4:], "blit-console-value.csv 2 rows 2 cols ',' | cursor 1,1 | cols 0# 1# | rows 1:1,2 2:3,4")
     # A dict of columns, each converted once however many rows there are; the shorter ones end in empty cells.
     start = "workdir:%s;command:Open the Python console;termwait:>>>;text:cols = {'a': [1, 2, 3], 'b': ('x', 'y'), 'c': range(100000)};key:Return;termlast:>>>;" % C
     out = t.once(start + "command:Show the Python console's variables;cppwait;tablewait;frame;key:Return;cppwait;tablewait;frame;tabledump", C + "/a.py", size="1400x800")
     dumped = [re.sub(r"blit-console-value-[0-9]+-[0-9]+", "blit-console-value", l) for l in out if l.startswith("blit-console-value")]
-    t.check("a dict of columns", dumped[-1][:len("blit-console-value.csv 100000 rows 4 cols ',' | cursor 1,1 | cols column 1# a# bT c# | rows 1:0,1,x,0 2:1,2,y,1 3:2,3,,2 4:3,,,3 ")] if dumped else out[-4:],
-            "blit-console-value.csv 100000 rows 4 cols ',' | cursor 1,1 | cols column 1# a# bT c# | rows 1:0,1,x,0 2:1,2,y,1 3:2,3,,2 4:3,,,3 ")
+    t.check("a dict of columns", dumped[-1][:len("blit-console-value.csv 100000 rows 3 cols ',' | cursor 1,1 | cols a# bT c# | rows 1:1,x,0 2:2,y,1 3:3,,2 4:,,3 ")] if dumped else out[-4:],
+            "blit-console-value.csv 100000 rows 3 cols ',' | cursor 1,1 | cols a# bT c# | rows 1:1,x,0 2:2,y,1 3:3,,2 4:,,3 ")
 
 
 def test_debugpy_value_as_a_table(t):
@@ -641,13 +641,13 @@ def test_debugpy_value_as_a_table(t):
     start = "workdir:%s;break:5;debug:program=%s/vals.py;key:F5;debugwait:stopped;" % (V, V)
     out = t.once(start + "vim:2G0;command:Show the value at the cursor;debugwait:answers;tablewait;frame;tabledump;tabsdump", V + "/vals.py", size="1400x800")
     dumped = [re.sub(r"blit-value-[0-9]+-[0-9]+", "blit-value", l) for l in out if l.startswith("blit-value-")]
-    t.check("a list of records: a column each key, its cells", dumped[-1] if dumped else out[-3:], "blit-value.csv 2 rows 4 cols ',' | cursor 1,1 | cols column 1# a# b. cT | rows 1:0,1,2.5, 2:1,3,,x")
+    t.check("a list of records: a column each key, its cells", dumped[-1] if dumped else out[-3:], "blit-value.csv 2 rows 3 cols ',' | cursor 1,1 | cols a# b. cT | rows 1:1,2.5, 2:3,,x")
     t.check("its tab, named by the expression", any("Value: rows" in l for l in out), True)
     out = t.once(start + "vim:3G0;command:Show the value at the cursor;debugwait:answers;tablewait;frame;tabledump", V + "/vals.py", size="1400x800")
     dumped = [re.sub(r"blit-value-[0-9]+-[0-9]+", "blit-value", l) for l in out if l.startswith("blit-value-")]
-    t.check("an array: a column each of its columns", dumped[-1] if dumped else out[-3:], "blit-value.csv 2 rows 4 cols ',' | cursor 1,1 | cols column 1# 0# 1# 2# | rows 1:0,0,1,2 2:1,3,4,5")
-    out = t.once(start + "vim:4G0;command:Show the value at the cursor;messagewait:is not a table", V + "/vals.py", size="1400x800")
-    t.check("a string: no table, said", any("word: TypeError: a builtins.str is not a table" in l for l in out), True)
+    t.check("an array: a column each of its columns", dumped[-1] if dumped else out[-3:], "blit-value.csv 2 rows 4 cols ',' | cursor 1,1 | cols index# 0# 1# 2# | rows 1:0,0,1,2 2:1,3,4,5")
+    out = t.once(start + "vim:4G0;command:Show the value at the cursor;messagewait:not a table", V + "/vals.py", size="1400x800")
+    t.check("a string: no table, said", any("word: TypeError: not a table: builtins.str" in l for l in out), True)
 
 
 # A stand-in for a figure drawn at the size asked for: a PNG of w x h

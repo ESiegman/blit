@@ -35,7 +35,6 @@ struct LspServer;
 struct FileList;
 struct FrameDesc;
 struct HdlIndex;
-struct HdlNetUi;
 struct HdlWaveMap;
 struct Netlist;
 struct SchView;
@@ -162,6 +161,7 @@ private:
     void hdl_drivers_text(const std::string& module, const std::string& name, const std::string& note = {}, const std::vector<HdlDriverRow>* more = nullptr);
     void hdl_flat_netlist(std::function<void(const Netlist&)> read, std::function<void(std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then);
     bool hdl_sources(HdlSources* out);
+    std::shared_ptr<class Yosys> yosys();  // (what every view of the design asks: hdlyosys.hpp)
     bool hdl_wave_bits(const std::string& module, const std::string& signal, std::string* bits, u64* key);
     void schematic_paint(u64 doc, SchView& v, bool relayout);  // (its module laid out again or not, painted on a thread)
     void schematic_choose(Doc& d, SchView& v);  // (v.choose_name's node chosen, the view zoomed to it)
@@ -185,7 +185,8 @@ private:
     std::shared_ptr<HdlBitsUi> bits_;
     std::shared_ptr<HdlWaves> hdlw_;
     std::shared_ptr<SchUi> schui_;
-    std::shared_ptr<struct HdlNetUi> hdlnet_;  // gD through the design: yosys's runs
+    std::shared_ptr<class Yosys> yosys_;
+    int nets_asked_ = 0;  // (signals whose drivers and loads yosys was asked for, and has not yet said)
     std::shared_ptr<HdlUi> hdl_;
     std::shared_ptr<HdlGenUi> gen_;
 };

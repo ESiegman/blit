@@ -141,7 +141,6 @@ std::string expand_tabs(std::string_view s, const u8* inks = nullptr, std::vecto
 
 using Span = MdSpan;
 
-
 // An address, or an attribute's value, with its character references (&amp;) read.
 std::string unescaped(std::string_view s) {
     std::string out;

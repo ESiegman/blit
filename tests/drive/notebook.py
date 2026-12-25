@@ -1260,6 +1260,24 @@ def test_a_jupyter_kernel(t):
     t.check("a kernelspec's: its kernel ended with blit", left, [])
     out = rs(once(t, "open:%s;mdwait;command:Run all the cells;nbwait;command:Show the notebook's variables;nbwait;tablewait;frame;tabledump" % nbpath))
     t.check("a kernelspec's: the notebook's variables, asked of it", [l for l in out if l.startswith("Variables")], ["Variables: r.ipynb (1) 1 rows 4 cols ',' | cursor 1,1 | cols nameT typeT shapeT value# | rows 1:x,int,,21"])
+    # Its values and variables are written by the same Python as blit's own
+    # kernel's (test_value_at_the_cursor, test_variables_list): the same table.
+    valpath = t.path("j", "v.ipynb")
+    write_json(valpath, {"cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [],
+                                    "source": src("rows = [{'name': 'a, b', 'n': 1}, {'name': 'b\\nc'}]\nword = 'hi'\nmany = list(range(40))")}],
+                         "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    with open(t.path("cache", "notebook-kernels.json"), "w") as f:
+        json.dump({os.path.realpath(p): {"jupyter": "python3", "kernel": ""} for p in (nbpath, valpath)}, f)
+    show = "open:%s;mdwait;vim:2G;key:shift+Return;nbwait;" % valpath
+    out = rs(once(t, show + "vim:2G0;command:Show the value at the cursor;nbwait;tablewait;frame;tabledump;tabsdump"))
+    dumped = [re.sub(r"blit-value-[0-9]+-[0-9]+", "blit-value-PID-N", l) for l in out if l.startswith("blit-value-")]
+    t.check("a kernelspec's: a value as a table", dumped[-1][:80] if dumped else out[-4:], "blit-value-PID-N.csv 2 rows 2 cols ',' | cursor 1,1 | cols nameT n# | rows 1:a, "[:80])
+    t.check("a kernelspec's: its rows counted, not its lines", any("Value: rows (2 rows)" in l for l in out), True)
+    out = rs(once(t, show + "vim:3G0;command:Show the value at the cursor;messagewait:not a table"))
+    t.check("a kernelspec's: no table, said as blit's own kernel does", any("word: not a table: builtins.str" in l for l in out), True)
+    out = rs(once(t, show + "command:Show the notebook's variables;nbwait;tablewait;frame;tabledump"))
+    t.check("a kernelspec's: the start of a long value", [l for l in out if l.startswith("Variables")],
+            ["Variables: v.ipynb (3) 3 rows 4 cols ',' | cursor 1,1 | cols nameT typeT shape# valueT | rows 1:many,list,40,[0, 1, 2, 3, 4, ...] 2:rows,list,2,[{'n': 1, 'name': 'a, b'}, {'name': 'b\\nc'}] 3:word,str,,'hi'"])
     if subprocess.run([py, "-c", "import jupyter_server"], capture_output=True).returncode != 0:
         return
     import socket

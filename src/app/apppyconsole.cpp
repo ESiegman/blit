@@ -57,7 +57,7 @@ void PyConsoleFeature::ask(const std::string& code, const std::string& here, std
     // (blit's helper there: the functions the line calls.)
     std::string err;
     const std::string helper = "/blit-console-" + std::to_string(::getpid()) + ".py";
-    if (!fs_write(tmp_here + helper, std::string(kPyVarsWriter) + kPyTableWriter, &err)) return status_.notify("Cannot write blit's helper for the console: " + err, 1);
+    if (!fs_write(tmp_here + helper, kPyValues, &err)) return status_.notify("Cannot write blit's helper for the console: " + err, 1);
     std::remove(here.c_str());
     python_.python_send("exec(open(" + py_lit(tmp_there + helper) + ").read() + " + py_lit(code) + ", {})");
     tasks_.job([here, done = std::move(done)](std::stop_token stop) -> std::function<void()> {
@@ -77,7 +77,7 @@ void PyConsoleFeature::vars() {
     static u32 count = 0;
     const std::string name = "/blit-console-vars-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
     status_.notify("Asking the Python console for its variables\xE2\x80\xA6");
-    ask("_blit_vars(vars(__import__('__main__')), " + py_lit(tmp_there + name) + ")", tmp_here + name, [this](std::string csv) {
+    ask("_blit_file(" + py_lit(tmp_there + name) + ", _blit_vars, vars(__import__('__main__')))", tmp_here + name, [this](std::string csv) {
         status_.unnotify("Asking the Python console for its variables\xE2\x80\xA6");
         if (csv.empty()) return status_.notify("The Python console did not answer (busy running something?)", 1);
         size_t n = 0;
@@ -97,15 +97,13 @@ void PyConsoleFeature::value(const std::string& var) {
     console_tmp(root ? *root : workspace_.default_workdir(), &tmp_here, &tmp_there);
     static u32 count = 0;
     const std::string name = "/blit-console-value-" + std::to_string(::getpid()) + "-" + std::to_string(++count) + ".csv";
-    const std::string there = py_lit(tmp_there + name);
     status_.notify("Working out " + var + "\xE2\x80\xA6");
-    ask("_blit_table(vars(__import__('__main__'))[" + py_lit(var) + "], " + there + " + '.part'); __import__('os').replace(" + there + " + '.part', " + there + ")",
-                   tmp_here + name, [this, var, path = tmp_here + name](std::string csv) {
-                       status_.unnotify("Working out " + var + "\xE2\x80\xA6");
-                       if (csv.empty()) return status_.notify(var + ": not shown as a table (the console says why)", 1);
-                       if (!docs_.open_file(path)) return;
-                       panels_.retitle_front("Value: " + var);
-                   });
+    ask("_blit_file(" + py_lit(tmp_there + name) + ", _blit_table, vars(__import__('__main__'))[" + py_lit(var) + "])", tmp_here + name, [this, var, path = tmp_here + name](std::string csv) {
+        status_.unnotify("Working out " + var + "\xE2\x80\xA6");
+        if (csv.empty()) return status_.notify(var + ": not shown as a table (the console says why)", 1);
+        if (!docs_.open_file(path)) return;
+        panels_.retitle_front("Value: " + var);
+    });
 }
 
 }  // namespace blit
