@@ -219,6 +219,7 @@ public:
 
     const Highlights& highlights() const { return hl_; }
     const SyntaxStructure& structure() const { return shape_; }
+    u64 structure_generation() const { return shape_gen_; }  // (another whenever the worker's answer replaces it; an edit moves it along and leaves this)
     // Asked of the tree as it is now (the edits not yet sent go first),
     // waiting up to `wait_ms` for the worker. False: no answer (no tree yet,
     // or the worker is busy past the wait).
@@ -309,6 +310,7 @@ private:
     u64 asked_first_ = 0, asked_last_ = 0;  // lines covered by the last request
     Highlights hl_;
     SyntaxStructure shape_;
+    u64 shape_gen_ = 0;
     std::shared_ptr<const void> facts_;
     u64 facts_version_ = 0;
     std::vector<std::string> names_;

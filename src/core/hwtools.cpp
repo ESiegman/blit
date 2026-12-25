@@ -525,7 +525,7 @@ std::string program_in_line(std::string_view line, int depth) {
         }
         if (at >= words.size() || in(kSettings, words[at])) continue;
         if (in(kShells, base_of(words[at])) && at + 2 < words.size() && words[at + 1] == "-c") return program_in_line(words[at + 2], depth + 1);
-        return std::string(base_of(words[at]));
+        return words[at];
     }
     return {};
 }
@@ -536,7 +536,8 @@ std::string hardware_tool(const std::vector<std::string>& argv) { return tool_of
 
 std::string hardware_tool_in_shell(std::string_view line) { return tool_in_line(line, 0); }
 
-std::string program_run(std::string_view line) { return program_in_line(line, 0); }
+std::string program_run_as(std::string_view line) { return program_in_line(line, 0); }
+std::string program_run(std::string_view line) { return std::string(base_of(program_in_line(line, 0))); }
 
 bool hardware_path(std::string_view path) {
     // "." and ".." taken out, as the path is written.

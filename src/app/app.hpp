@@ -823,6 +823,10 @@ private:
     // The text's shape from its syntax tree (appshape.cpp).
     void shape_marks(FrameDesc& fd);
     std::string shape_dump();  // (the tests: the brackets on show, by depth, how many inks they take, and the pair at the cursor)
+    // (the tests: what the last frame drew over the lines of the split in front: underlines and marks, notes after them, signs by their numbers)
+    void line_marks_read(const FrameDesc& fd);
+    std::string line_marks_dump();
+    std::string* line_marks_to_ = nullptr;
     std::vector<GridDeco> shape_decos_;
     // Expand the selection (to the tree's node around it, then its parent)
     // and shrink it back: the nodes asked for at the first press, kept while
@@ -863,6 +867,7 @@ private:
     void crumbs_layout(FrameDesc& fd, bool focused);
     bool crumbs_mouse_down(const SDL_MouseButtonEvent& b);
     std::string crumbs_dump();  // (the tests: what the split in front's say)
+    void crumbs_click(size_t i);  // (the tests: a click on one of them)
     // Sticky scroll: the lines that open the scopes the top of the view is
     // in, pinned over it (and clicked, gone to).
     void sticky_layout(FrameDesc& fd, const TextView& v);
@@ -1197,7 +1202,8 @@ private:
     // of those there are (foo.cpp: foo_test.cpp, test_foo.py, tests/...;
     // a Python module's C++ bindings), one opened at once, several picked.
     void other_file_open();
-    std::vector<std::string> related_files(const std::string& full, std::vector<std::string>* why = nullptr);
+    void related_open(const std::string& full, const std::string& half);  // (what it found, opened or listed)
+    std::vector<std::string> related_files(const std::string& full, const std::string& half, std::vector<std::string>* why);  // (half: its header or source, LspFeature::other_half_ask's)
     // pybind11 and nanobind (appnav.cpp): the names the project's C++
     // gives Python (m.def("foo", &cpp_foo), .def("bar", &Class::bar),
     // py::class_<T>(m, "Name")), read from its .cpp, .cc and .cxx files on a

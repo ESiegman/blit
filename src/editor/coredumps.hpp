@@ -23,6 +23,12 @@ struct CoreDump {
 // is not a JSON array.
 bool coredumps_read(std::string_view json, std::vector<CoreDump>* out);
 
+// Whether a file of a run's folder is a core the system wrote, by its name
+// and its first bytes: "core" and "core.4312" by the name alone; under a
+// longer one (core_pattern's "core.%e.%p": core.inventory.4312, where a
+// core.cpp may be too), only what starts as a core does (ELF's or Mach-O's).
+bool core_file(std::string_view name, std::string_view head);
+
 // The command (sh) that has coredumpctl write a process's core out into
 // `folder` ("": blit's cache folder on the machine it is run on), which
 // only the user can read, as the core: it holds the program's memory. What

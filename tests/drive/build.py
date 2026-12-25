@@ -1417,6 +1417,12 @@ def test_vcpkg_state_and_chain_loading(t):
             ("%s %s %s %s" % (p["name"], p["inherits"], p["toolchainFile"], " ".join("%s=%s" % kv for kv in sorted(p["cacheVariables"].items())))).replace(t.dir, "~"),
             "arm-vcpkg arm $env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake VCPKG_CHAINLOAD_TOOLCHAIN_FILE=~/vk/cmake/arm.cmake VCPKG_TARGET_TRIPLET=arm64-linux")
     t.check("and the Build tab has it", got, "CMake: >Configure (arm) Configure (arm-vcpkg)")
+    # The user's presets there, and not to be read: left as they are.
+    os.remove(t.path("vk/CMakeUserPresets.json"))
+    os.makedirs(t.path("vk/CMakeUserPresets.json"))
+    got = run(t, R, "vcpkgchain:%s:arm;frame" % R).replace(t.dir, "~")
+    t.check("the user's presets not read: said, nothing written", got.split(": ", 2)[:2] + [got.split(": ")[2].split(" CMake")[0][:30]], ["blit", "Not chain-loaded", "cannot read ~/vk/CMakeUserPres"])
+    os.rmdir(t.path("vk/CMakeUserPresets.json"))
 
 
 def test_a_program_for_another_machine(t):

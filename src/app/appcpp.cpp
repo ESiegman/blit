@@ -3,6 +3,7 @@
 // (what it did not do) and as a table of every remark by pass; coverage
 // from a file (lcov, gcov's JSON or text, coverage.py's JSON).
 #include <algorithm>
+#include <cstdio>
 #include <ctime>
 #include <map>
 #include <memory>
@@ -23,6 +24,7 @@
 #include "gunzip.hpp"
 #include "hwtools.hpp"
 #include "loopreport.hpp"
+#include "lsp.hpp"
 #include "profile.hpp"
 #include "profread.hpp"
 #include "remarks.hpp"
@@ -312,21 +314,36 @@ static i64 mtime_of(const std::string& path) {
     return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
 }
 
+// A file's first bytes, where its format is said.
+static std::string file_head(const std::string& path) {
+    std::string head(64, '\0');
+    std::FILE* const f = std::fopen(path.c_str(), "rb");
+    if (!f) return {};
+    head.resize(std::fread(head.data(), 1, head.size(), f));
+    std::fclose(f);
+    return head;
+}
+
 // A run that crashed (SIGSEGV, SIGABRT...): its core, where the system
 // kept one (systemd's coredumpctl, a core file in the folder it ran in,
 // the Mac's /cores), offered to debug; on a Mac, else its crash report.
 void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir, const std::string& how, i64 started_at) {
     if (is_remote(dir)) return;
-    const std::string program = program_run(cmd);
+    const std::string as_run = program_run_as(cmd), program = program_run(cmd);
     if (program.empty()) return;
-    tasks_.job([this, program, dir, how, started_at](std::stop_token) -> std::function<void()> {
+    tasks_.job([this, as_run, program, dir, how, started_at](std::stop_token) -> std::function<void()> {
+        // (The program's file: as the command names it, from the folder it ran in; else one of its name there, or on the PATH.)
+        std::string file = as_run.starts_with('/') ? as_run : dir + "/" + as_run;
+        if (as_run.find('/') == std::string::npos)
+            if (const std::string on = Lsp::find_program(program); !on.empty()) file = on;
+        if (fs_kind(file) != 1) file = fs_kind(dir + "/" + program) == 1 ? dir + "/" + program : program;
         // (The system writes the core as the program dies: a moment for it.)
         for (int tries = 0; tries < 10; ++tries) {
 #if defined(__APPLE__)
             for (const FsEntry& e : fs_list("/cores"))
                 if (!e.dir && e.name.starts_with("core.") && mtime_of("/cores/" + e.name) >= started_at)
-                    return [this, program, how, core = "/cores/" + e.name] {
-                        status_.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [this, program, core] { debug_.debug_core(program, core); });
+                    return [this, program, file, how, core = "/cores/" + e.name] {
+                        status_.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [this, file, core] { debug_.debug_core(file, core); });
                     };
             const char* home = std::getenv("HOME");
             const std::string reports = std::string(home ? home : "") + "/Library/Logs/DiagnosticReports";
@@ -353,11 +370,9 @@ void CppDepthFeature::run_crashed(const std::string& cmd, const std::string& dir
             }
 #endif
             for (const FsEntry& e : fs_list(dir))
-                if (!e.dir && (e.name == "core" || (e.name.starts_with("core.") && std::isdigit(static_cast<unsigned char>(e.name[5])))) && mtime_of(dir + "/" + e.name) >= started_at)
-                    return [this, program, how, dir, core = dir + "/" + e.name] {
-                        status_.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [this, program, dir, core] {
-                            debug_.debug_core(fs_kind(dir + "/" + program) == 1 ? dir + "/" + program : program, core);
-                        });
+                if (!e.dir && (e.name == "core" || e.name.starts_with("core.")) && mtime_of(dir + "/" + e.name) >= started_at && core_file(e.name, file_head(dir + "/" + e.name)))
+                    return [this, program, file, how, core = dir + "/" + e.name] {
+                        status_.notify_act(program + " crashed (" + how + "), core dumped: " + core, kWarn, "Debug the core", [this, file, core] { debug_.debug_core(file, core); });
                     };
             std::this_thread::sleep_for(std::chrono::milliseconds(300));
         }
@@ -454,7 +469,7 @@ void CppDepthFeature::vcpkg_chain(const std::string& given, const std::string& p
     if (triplet.empty()) return status_.notify("Not chain-loaded: " + why, 1);
     const std::string file = root + "/CMakeUserPresets.json";
     std::string user;
-    fs_read(file, &user);
+    if (std::string unread; !fs_read_whole(file, &user, &unread, 64u << 20, {}) && fs_kind(file) != 0) return status_.notify("Not chain-loaded: cannot read " + file + ": " + unread, 1);  // (not taken for a project with none: it would be written over)
     const std::string made = vcpkg_chain_preset(user, preset, tc, triplet, &why);
     if (made.empty()) return status_.notify("Not chain-loaded: " + why, 1);
     std::string err;

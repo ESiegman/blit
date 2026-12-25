@@ -24,7 +24,7 @@ public:
     void rules_tcl();
 
 private:
-    const BuildProblem* problem_here(bool vivado);
+    const BuildProblem* problem_here(bool vivado);  // (of Vivado's messages, or of Verilator's warnings)
     BufferAccess& docs_;
     PanelHost& panels_;
     Status& status_;

@@ -55,6 +55,7 @@
 #include "trust.hpp"
 #include "lsp.hpp"
 #include "projenv.hpp"
+#include "signatures.hpp"
 #include "engine.hpp"
 #include "install.hpp"
 #include "fsio.hpp"
@@ -311,9 +312,7 @@ struct App::CdbUi {
 };
 
 void App::cdb_check(const std::string& path) {
-    static constexpr std::string_view kHeaderEnds[] = {".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".cuh", ".tcc"};
-    for (const std::string_view h : kHeaderEnds)
-        if (path.ends_with(h)) return;
+    if (sig_header(path)) return;
     if (!cdb_) cdb_ = std::make_shared<CdbUi>();
     if (!cdb_->asked.insert(path).second) return;
     // (A file opened alone: its project is the folder above it that has a

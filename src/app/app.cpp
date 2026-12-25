@@ -2732,6 +2732,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     if (first) studio().studio_end_layout(w, h, fd);  // the run chooser and a tooltip, over everything
     studio().studio_end(w, h, fd);
     if (first) fx_end_layout();
+    if (keys && line_marks_to_) line_marks_read(fd);
 }
 
 bool App::masked_at(u64 off) const {

@@ -161,15 +161,12 @@ std::pair<u32, u32> App::problem_counts() {
         lsp_errors = lsp_warnings = 0;
         std::multiset<std::tuple<std::string, u32, u8>> built;
         for (const BuildProblem& p : builds().build_problems()) built.emplace(p.path, p.line, p.severity);
-        for (const ProblemFile& f : lsp_->problems())
-            for (const ProblemFile::Item& it : f.items) {
-                if (it.severity > 2) continue;
-                if (const auto b = built.find({f.path, it.line + 1, it.severity}); b != built.end()) {
-                    built.erase(b);
-                    continue;
-                }
-                ++(it.severity == 1 ? lsp_errors : lsp_warnings);
-            }
+        lsp_->each_problem([&](const std::string& path, u32 line, u8 severity) {  // (not problems(): made and sorted afresh, after each edit)
+            if (severity > 2) return;
+            if (!built.empty())
+                if (const auto b = built.find({path, line + 1, severity}); b != built.end()) return built.erase(b), void();
+            ++(severity == 1 ? lsp_errors : lsp_warnings);
+        });
     }
     return {build_counts_.errors + lsp_errors, build_counts_.warnings + lsp_warnings};
 }

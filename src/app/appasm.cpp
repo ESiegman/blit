@@ -75,28 +75,36 @@ namespace {
 // compile_commands.json in its folder or one above it (or in a build folder
 // of one, or one level into that: a preset's build/debug; the one its
 // .clangd names first), else the plain compiler for its kind. False: not a
-// file that has one.
+// file that has one. (db_seen: only a database's command is asked for, and
+// this is the one that has it, or with false the first there is; from: the
+// build folder it is of.)
 bool command_for(const std::string& file, const std::string& root, std::vector<std::string>* argv, std::string* dir, std::string* db_seen = nullptr,
                  AsmKind kind = AsmKind::kAssembly, const std::vector<std::string>& extra = {}, std::string* from = nullptr) {
     // (Another machine's: its databases read there, and named by its own paths.)
     std::string host, there;
     const bool far = split_remote(file, &host, &there);
     const std::string& named = far ? there : file;
+    const auto read_db = [&](const std::string& db, std::string* text) {
+        if (!fs_read(db, text, 256u << 20)) return false;
+        if (db_seen && db_seen->empty()) *db_seen = db;
+        return true;
+    };
+    const auto found_in = [&](const std::string& db, const std::string& build) {
+        if (db_seen) *db_seen = db;
+        if (from) *from = build;
+        return true;
+    };
     // (The active CMake configuration's first: its own database, else the one written from CMake's answer.)
     if (!root.empty() && !is_remote(root)) {
         const std::string build = cmake_active_build(root);
         for (const std::string& db : {build + "/compile_commands.json", cache_dir() + "/cmake/" + std::to_string(std::hash<std::string>{}(build)) + "/compile_commands.json"}) {
             std::string text;
-            if (build.empty() || !fs_read(db, &text, 256u << 20)) continue;
-            if (db_seen && db_seen->empty()) *db_seen = db;
-            if (asm_command(text, named, argv, dir, kind, extra)) { if (from) *from = build; return true; }
+            if (build.empty() || !read_db(db, &text)) continue;
+            if (asm_command(text, named, argv, dir, kind, extra)) return found_in(db, build);
         }
         // (Then the one made of what Bazel said: appbazel.cpp.)
         if (const std::string made = bazel_db_made(root); build.empty() && !made.empty())
-            if (std::string text; fs_read(made + "/compile_commands.json", &text, 256u << 20)) {
-                if (db_seen && db_seen->empty()) *db_seen = made + "/compile_commands.json";
-                if (asm_command(text, named, argv, dir, kind, extra)) { if (from) *from = made; return true; }
-            }
+            if (std::string text; read_db(made + "/compile_commands.json", &text) && asm_command(text, named, argv, dir, kind, extra)) return found_in(made + "/compile_commands.json", made);
     }
     for (std::string at = parent_of(file); !at.empty();) {
         std::vector<std::string> dbs{at + "/compile_commands.json"};
@@ -114,9 +122,8 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
         }
         for (const std::string& db : dbs) {
             std::string text;
-            if (!fs_read(db, &text, 256u << 20)) continue;
-            if (db_seen && db_seen->empty()) *db_seen = db;
-            if (asm_command(text, named, argv, dir, kind, extra)) { if (from) *from = parent_of(db); return true; }
+            if (!read_db(db, &text)) continue;
+            if (asm_command(text, named, argv, dir, kind, extra)) return found_in(db, parent_of(db));
         }
         if (at == root || at == "/") break;
         const std::string up = parent_of(at);
@@ -150,8 +157,13 @@ bool command_for(const std::string& file, const std::string& root, std::vector<s
 // compiler's), the column's compiler in place of its own, the column's
 // options after them (so its -O3 is the one that counts), compiling the
 // copy of the file's text. Run in the database's folder (its -I are from
-// there), the file's own folder searched for its "" headers.
-bool column_command(const AsmTab& t, const std::string& root, std::vector<std::string>* argv, std::string* dir) {
+// there), the file's own folder searched for its "" headers. (A worker's
+// call: it reads the database.)
+struct Column {
+    std::string of, path, cc;  // the file compared, the copy of its text, the compiler
+    std::vector<std::string> extra;
+};
+void column_command(const Column& t, const std::string& root, std::vector<std::string>* argv, std::string* dir) {
     std::vector<std::string> own, flags;
     std::string at;
     *dir = parent_of(t.path);
@@ -177,7 +189,6 @@ bool column_command(const AsmTab& t, const std::string& root, std::vector<std::s
     for (const char* w : {"-S", "-g", "-o", "-", "-fno-asynchronous-unwind-tables", "-w"}) argv->emplace_back(w);
     if (!clang) argv->emplace_back("-fno-dwarf2-cfi-asm");
     argv->push_back(t.path);
-    return true;
 }
 
 // The heading of a file's tab until its command is known: what a GPU's vendor calls its code, else plainly.
@@ -570,21 +581,25 @@ void AsmFeature::asm_ask(Doc& d) {
         if (!src || !fs_write(t.path, src->ed.buf.text(0, src->ed.buf.size()), &err)) {
             return asm_said(d, src ? "Cannot write " + t.path + ": " + err : std::string("Its file is no longer open."));
         }
-        std::vector<std::string> argv;
-        std::string dir;
-        const bool ok = column_command(t, workspace_.build_root(), &argv, &dir);
-        return asm_run(d, ok, std::move(argv), std::move(dir));
     }
-    if (t.kind == AsmKind::kAssembly && !t.vendor) t.vendor = gpu_vendor_of({}, t.path);  // (a GPU's, as asm_run will find: said at once, its command still to come)
+    if (t.kind == AsmKind::kAssembly && t.cc.empty() && !t.vendor) t.vendor = gpu_vendor_of({}, t.path);  // (a GPU's, as asm_run will find: said at once, its command still to come)
     {
         // Its compile_commands.json read (another machine's there) on a
         // worker: a big project's is tens of MB of JSON, and the main thread
         // waits on no machine and no such read.
         if (!asm_work_) asm_work_ = std::make_shared<AsmWork>();
         ++asm_work_->reading;
-        asm_work_->threads.emplace_back([this, id, path = t.path, root = workspace_.build_root(), kind = t.kind, extra = t.extra] {
+        asm_work_->threads.emplace_back([this, id, path = t.path, root = workspace_.build_root(), kind = t.kind, extra = t.extra, column = Column{t.of, t.path, t.cc, t.extra}] {
             std::vector<std::string> argv;
             std::string dir, from, text;
+            if (!column.cc.empty()) {
+                column_command(column, root, &argv, &dir);
+                tasks_.main_queue().post([this, id, argv = std::move(argv), dir = std::move(dir)]() mutable {
+                    if (asm_work_ && asm_work_->reading) --asm_work_->reading;
+                    if (Doc* const tab = docs_.find_doc(id); tab && tab->asmv) asm_run(*tab, true, std::move(argv), std::move(dir));
+                });
+                return;
+            }
             // (An assembly's: the command as it is, for asm_run to make of it what the file's compiler, or its GPU's, takes.)
             const bool ok = command_for(path, root, &argv, &dir, nullptr, kind == AsmKind::kAssembly ? AsmKind::kIr : kind, extra, &from);
             if (kind == AsmKind::kAssembly && gpu_vendor_of(argv, path)) fs_read(path, &text, 16u << 20);
