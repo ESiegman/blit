@@ -944,8 +944,9 @@ The workflows in `.github/workflows/` run on GitHub Actions:
   one that passes then is flaky: a warning, not red.
 - **nightly** (on main): every test under AddressSanitizer and
   UndefinedBehaviorSanitizer (at -O1, with asserts; `BLIT_SANITIZED` tells
-  the suites, which give their timed checks more time), the threaded
-  tests under ThreadSanitizer, each libFuzzer target in `fuzz/` for a few
+  the suites, which give their timed checks more time, and a test program
+  multiplies its limits by `kSlowdown`, `tests/slowdown.hpp`), every test
+  but the driven suites under ThreadSanitizer, each libFuzzer target in `fuzz/` for a few
   minutes (an input that crashed one before is kept in `fuzz/corpus`, and
   every build's ctest replays those too: `fuzzreplay-NAME`), the
   release's own Linux build (Release with LTO, in AlmaLinux 9) and packages,

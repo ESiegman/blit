@@ -363,6 +363,10 @@ std::string_view init_template() {
 
 int App::run(const Options& opt) {
     opt_ = opt;
+    // SDL's clock, which its first use sets up with no lock: here, before a
+    // thread's first post_wake asks it for the time. (SDL_Init does it too,
+    // but comes after threads have started, or, headless, never.)
+    (void)SDL_GetTicksNS();
 #if BLIT_DEV
     if (opt_.drive && !drive_begin()) return 1;  // (before init.lua: what it prints is the driver's too)
 #endif
