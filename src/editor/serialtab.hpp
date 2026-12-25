@@ -86,9 +86,9 @@ public:
     void lost(const std::string& why, u64 wall_ns);
     bool release_wanted();
     // The port's line changes, speed and breaks asked for, done now (those
-    // whose time has come); how long until the next is due (ms, at most `most`).
+    // whose time has come); how long until the next is due (ms; -1: none is).
     void run_ops(int fd);
-    int wait_ms(int most);
+    int wait_ms();
 
     // ---- the reader's thread, for a port on another machine: what blit's
     // agent there, run as the port's pump (pump.hpp), says of it, and what

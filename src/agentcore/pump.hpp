@@ -99,12 +99,14 @@ bool pump_news_parse(std::string_view line, PumpNews* out);
 // The end of what one side sends ends the other's writing: a socket's
 // sending side is shut, a pipe closed (and set to -1 here, for its owner
 // not to close again). A side that cannot be written to any more ends
-// that way. Returns when both ways have ended, or when `stop` says so (it
-// is asked a few times a second). A socket may be both of a side's.
+// that way. Returns when both ways have ended, or when `stop` says so: it
+// is asked whenever something comes, on `wake` too (a pipe's reading end,
+// written to when it would now say so); with no `wake`, a few times a
+// second. A socket may be both of a side's.
 struct PumpJoin {
     int a_in = -1, a_out = -1, b_in = -1, b_out = -1;
 };
-void pump_join(PumpJoin& j, const std::function<bool()>& stop = {});
+void pump_join(PumpJoin& j, const std::function<bool()>& stop = {}, int wake = -1);
 
 // ---------------------------------------------------------------- many connections on two streams
 
@@ -116,11 +118,11 @@ void pump_join(PumpJoin& j, const std::function<bool()>& stop = {});
 //   'x'  it is gone at once (it could not be joined, or failed)
 enum : u8 { kMuxOpen = 'o', kMuxData = 'd', kMuxEnd = 'e', kMuxGone = 'x' };
 // The frames read from `in` and written to `out` until `in` ends (or
-// `stop` says so), the connections' sockets read and written as each takes
+// `stop` says so, asked as pump_join asks it), the connections' sockets read and written as each takes
 // them: connections accepted on `listen` (the agent's side), or those
 // `open` makes for a connection the other side says was made (blit's: its
 // socket, or -1 when it cannot be made, which the other side is told).
-void pump_mux(int in, int out, const std::vector<int>& listen, const std::function<int(u32 conn)>& open, const std::function<bool()>& stop = {});
+void pump_mux(int in, int out, const std::vector<int>& listen, const std::function<int(u32 conn)>& open, const std::function<bool()>& stop = {}, int wake = -1);
 // A socket listening on the loopback at `port` (0: one the system gives),
 // v4 or v6; -1 with errno. Non-blocking, closed on exec.
 int pump_listen(bool v6, u16 port);

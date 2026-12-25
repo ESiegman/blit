@@ -66,6 +66,13 @@ inline std::string_view utf8_head(std::string_view s, size_t most) {
         if (!is_cont(static_cast<u8>(s[i])) && n++ == most) return s.substr(0, i);
     return s;
 }
+// Its last `most` characters, the same way.
+inline std::string_view utf8_tail(std::string_view s, size_t most) {
+    size_t from = s.size();
+    for (size_t i = s.size(), n = 0; i > 0 && n < most; --i)
+        if (!is_cont(static_cast<u8>(s[i - 1]))) from = i - 1, ++n;
+    return s.substr(from);
+}
 
 // ---------------------------------------------------------------- widths and clusters
 

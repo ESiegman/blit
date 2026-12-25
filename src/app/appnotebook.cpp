@@ -772,7 +772,7 @@ bool NotebookFeature::cell(CellOp op) {
             }
             const u64 from = k + 1 < cells.size() ? start(cells[k].head) : start(cells[k - 1].end);
             const u64 to = k + 1 < cells.size() ? start(cells[k + 1].head) : ed.buf.size();
-            if (workspace_.windowed()) SDL_SetClipboardText(ed.buf.text(start(cells[k].head), start(cells[k].end) - start(cells[k].head)).c_str());  // (as Jupyter's cut)
+            input_.clip_set(ed.buf.text(start(cells[k].head), start(cells[k].end) - start(cells[k].head)));  // (as Jupyter's cut)
             ed.replace(from, to, k + 1 < cells.size() ? "" : "\n");
             cells = cells_now();
             go(cells[std::min(k, cells.size() - 1)].first);

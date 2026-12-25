@@ -57,16 +57,11 @@ void App::vim_create() {
     vim_->put_other = [this](i64 by) { return paste_other(by); };
 #if defined(__linux__)
     vim_->primary_get = [this]() -> std::string {
-        if (!cfg_.primary_selection) return clip_get();
-        char* t = SDL_GetPrimarySelectionText();
-        std::string s = t ? t : "";
-        SDL_free(t);
-        return s;
+        std::string s;
+        return clip_primary_get(&s) ? s : clip_get();
     };
     vim_->primary_set = [this](const std::string& s) {
-        if (!cfg_.primary_selection) return clip_set(s);
-        SDL_SetPrimarySelectionText(s.c_str());
-        primary_last_ = s;
+        if (!clip_primary_set(s)) clip_set(s);
     };
 #endif
     // (Commands with a capital: the scripts', and blit's own for plugins, which make a Lua state when there is none.)

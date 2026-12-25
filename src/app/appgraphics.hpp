@@ -13,6 +13,7 @@
 
 #include "bufferaccess.hpp"
 #include "frameaccess.hpp"
+#include "inputaccess.hpp"
 #include "layoutaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
@@ -29,7 +30,7 @@ struct Theme;
 
 class GraphicsFeature {
 public:
-    GraphicsFeature(BufferAccess& docs, PanelHost& panels, LayoutAccess& layout, TaskRunner& tasks, Status& status, Workspace& workspace, ViewAccess& views, FrameAccess& frame);
+    GraphicsFeature(BufferAccess& docs, PanelHost& panels, LayoutAccess& layout, TaskRunner& tasks, Status& status, Workspace& workspace, ViewAccess& views, FrameAccess& frame, InputAccess& input);
     ~GraphicsFeature();
     GraphicsFeature(const GraphicsFeature&) = delete;
     GraphicsFeature& operator=(const GraphicsFeature&) = delete;
@@ -76,6 +77,7 @@ private:
     Workspace& workspace_;
     ViewAccess& views_;
     FrameAccess& frame_;
+    InputAccess& input_;
     std::vector<Shared> open_;
     std::string clip_;  // (what y y copied last: the tests')
     int busy_ = 0;

@@ -44,7 +44,7 @@ struct TableFeature::Tables final : TableTabs::Host {
     float scroll_lines() override { return feature.workspace_.config().scroll_lines; }
     void redraw() override { feature.status_.redraw(); }
     void copy(const std::string& text) override {
-        if (feature.workspace_.windowed()) SDL_SetClipboardText(text.c_str());
+        feature.input_.clip_set(text);
     }
     void ask_text(u64 doc, const std::string& title, std::function<void(TableView&, const std::string&)> answer) override {
         feature.status_.ask(title, "", [this, doc, answer = std::move(answer)](const std::string& s) {

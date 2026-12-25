@@ -746,14 +746,14 @@ says so.
 ### The clipboard
 
 `"+` and `"*` are the system clipboard; on Linux `"*`
-is the PRIMARY selection, which is what is selected (with the mouse, or in
-Visual mode) and what the middle button pastes, as X11 and Wayland
-programs do (`blit.opt.editor.primary_selection = false` leaves PRIMARY
+is the PRIMARY selection, which is what is selected (with the mouse, a
+terminal's text too, or in Visual mode) and what the middle button pastes, in
+the text and in a terminal, as X11 and Wayland programs do (`blit.opt.editor.primary_selection = false` leaves PRIMARY
 alone and makes `"*` the clipboard again). `blit.opt.editor.clipboard =
 "unnamedplus"` (`:set clipboard=unnamedplus`, as in Neovim) makes `y`, `d`
 and `p` with no register use the clipboard too: a yank goes there, and `p`
 puts what another program copied since (`"unnamed"` does the same with
-`"*`). The last 50 yanks and copies
+`"*`). The last 50 yanks and copies, a terminal's among them
 (`blit.opt.editor.clipboard_history`; 0 keeps none) are listed by "Show
 the clipboard history" (`\sy`, `:Clipboard`), newest first: Enter pastes
 the one chosen (in Normal mode after the cursor, as `p` does), and in Vim
@@ -1973,7 +1973,9 @@ programs write are drawn masked, as in files
   are refused as in any tab for reading. It does not follow what the
   terminal writes after.
 - Drag to select; double-click a word, triple-click a line; middle or
-  right click pastes.
+  right click pastes the clipboard. (On Linux what is selected is the PRIMARY
+  selection, and a middle click pastes that instead:
+  [The clipboard](#the-clipboard).)
 - A program that asks for the mouse (htop, less with `--mouse`, vim with
   `mouse=a`, tmux) gets it: clicks, drags and the wheel, as xterm sends
   them (modes 1000, 1002 and 1003, told in SGR's form when it asks, 1006).

@@ -1582,6 +1582,8 @@ struct App::Lent final : AppCore {
     void clip_set(const std::string& text) override { app.clip_set(text); }
     std::string clip_get() override { return app.clip_get(); }
     void clip_put(const std::string& text) override { app.clip_put(text); }
+    bool primary_set(const std::string& text) override { return app.clip_primary_set(text); }
+    bool primary_get(std::string* text) override { return app.clip_primary_get(text); }
     std::string clip_picture() override { return app.clip_picture(); }
     void clip_put_picture(std::string png) override { app.clip_put_picture(std::move(png)); }
     std::string clip_file() override { return app.clip_file(); }
@@ -2528,7 +2530,7 @@ struct App::Features {
     BinaryFeature binary{core, core, core, core, core, core, core, core};
     AudioFeature audio{core, core, core, core, core, core};
     ShaderFeature shaders{core, core, core, core, core, core, core};
-    GraphicsFeature graphics{core, core, core, core, core, core, core, core};
+    GraphicsFeature graphics{core, core, core, core, core, core, core, core, core};
     HeapMapFeature heap_map{core, core, core, core, core, core, core, core, core};
     FpgaUseFeature fpga_use{core, core, core, core, core, core, core};
     PowerActivityFeature power_activity{fpga_runs, core, core, core, core, core, core};
@@ -2538,7 +2540,7 @@ struct App::Features {
     GitLabFeature gitlab{core, core, core, core, core, core, core, core, core};
     GpuDumpFeature gpu_dumps{core, core, core, core, core, core, core};
     JsonTreeFeature json_trees{core, core, core, core, core};
-    MessagesFeature messages{core, core, core, core, core, core, core};
+    MessagesFeature messages{core, core, core, core, core, core, core, core};
     IlaFeature ila{core, core, core, core, core, core};
     BusRegsFeature bus_regs{core, core, core, core, core, core, core, core, core};
     TrigFeature triggers{core, core, core, core, core, core};

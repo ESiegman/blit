@@ -66,12 +66,15 @@ void Forward::error(const std::string& why) {
 }
 
 void Forward::listen_loop(std::stop_token stop) {
+    const std::stop_callback woken(stop, [this] { waker_.poke(); });
     while (!stop.stop_requested()) {
-        pollfd p[2] = {{fds_[0], POLLIN, 0}, {fds_[1], POLLIN, 0}};
-        const int r = ::poll(p, 2, 200);
+        // (Until one connects, one has ended, or it is to stop.)
+        pollfd p[3] = {{fds_[0], POLLIN, 0}, {fds_[1], POLLIN, 0}, {waker_.fd(), POLLIN, 0}};
+        const int r = ::poll(p, 3, WakePipe::most(waker_.fd(), -1));
+        if (r > 0 && p[2].revents) waker_.drain();
         conns_.remove_if([](const Conn& c) { return c.done.load(); });  // (those that have ended, let go of)
         if (r <= 0) continue;
-        for (const pollfd& l : p) {
+        for (const pollfd& l : {p[0], p[1]}) {
             if (!(l.revents & POLLIN)) continue;
             const int s = ::accept(l.fd, nullptr, nullptr);
             if (s < 0) continue;
@@ -90,6 +93,7 @@ void Forward::listen_loop(std::stop_token stop) {
             c.thread = std::jthread([this, s, &c](std::stop_token st) {
                 serve(s, st);
                 c.done = true;
+                waker_.poke();
             });
         }
     }
@@ -120,7 +124,11 @@ void Forward::serve(int sock, std::stop_token stop) {
     }
     ++live_;
     PumpJoin j{sock, sock, p.out, p.in};
-    pump_join(j, [&] { return stop.stop_requested(); });
+    {
+        WakePipe waker;
+        const std::stop_callback woken(stop, [&] { waker.poke(); });
+        pump_join(j, [&] { return stop.stop_requested(); }, waker.fd());
+    }
     if (stop.stop_requested()) c->kill(p.id, SIGHUP);
     // Why it ended, if it said (it could not connect there).
     std::string said;
@@ -306,12 +314,14 @@ void Reverse::run(std::stop_token stop) {
             char sink[512];
             while (::read(fd, sink, sizeof sink) > 0) {}
         });
+        WakePipe waker;
+        const std::stop_callback woken(stop, [&] { waker.poke(); });
         pump_mux(p.out, p.in, {}, [this](u32) {
             std::string why;
             const int fd = pump_dial(target_, &why);
             if (fd < 0) error(address() + ": " + why + " here");
             return fd;
-        }, [&] { return stop.stop_requested(); });
+        }, [&] { return stop.stop_requested(); }, waker.fd());
         if (stop.stop_requested()) c->kill(p.id, SIGHUP);
         ::close(p.in);
         ::close(p.out);

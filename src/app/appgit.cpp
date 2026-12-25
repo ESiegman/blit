@@ -2610,7 +2610,7 @@ void GitFeature::permalink() {
     const std::string kind = forge();
     const std::string link = blit::permalink(url, kind, sha, rel, first + 1, last + 1);
     if (link.empty()) return status_.notify("Cannot make a web address of origin's URL (" + url + ")", 1);
-    if (workspace_.windowed()) SDL_SetClipboardText(link.c_str());
+    input_.clip_set(link);
     std::string note;
     if (d.blame_at.empty()) {
         for (const GitHunk& h : d.hunks)

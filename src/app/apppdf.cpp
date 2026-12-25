@@ -28,7 +28,7 @@ struct PdfFeature::Pdfs final : PdfTabs::Host {
     float scroll_lines() override { return f.workspace_.config().scroll_lines; }
     void redraw() override { f.status_.redraw(); }
     void copy(const std::string& text) override {
-        if (f.workspace_.windowed()) SDL_SetClipboardText(text.c_str());
+        f.input_.clip_set(text);
     }
     void say(const std::string& what) override { f.status_.notify(what, 1); }
     void save(const std::string& path, const PdfPassage& passage, const std::string& text, bool ask) override {

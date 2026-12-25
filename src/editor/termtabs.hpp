@@ -78,14 +78,17 @@ public:
     struct Host {
         virtual ~Host() = default;
         virtual TabLooks looks() = 0;
-        // The system's clipboard: false where there is none (a scripted run
-        // has its own, here).
-        virtual bool clipboard_set(const std::string& text) = 0;
+        // The clipboard.
+        virtual void clipboard_set(const std::string& text) = 0;
+        virtual std::string clipboard_get() = 0;
         // Text a terminal's program sent for the clipboard (OSC 52): put
-        // there, asked about, or not, as terminal.osc52 says; false where
-        // there is no system clipboard (a scripted run's own, then).
-        virtual bool clipboard_from_program(const std::string& text) { return clipboard_set(text); }
-        virtual bool clipboard_get(std::string* text) = 0;
+        // there, asked about, or not, as terminal.osc52 says.
+        virtual void clipboard_from_program(const std::string& text) = 0;
+        // Linux's PRIMARY selection: what is selected put there, and what a
+        // click of the middle button pastes. False where there is none
+        // (another system, or editor.primary_selection off).
+        virtual void primary_set(const std::string& text) = 0;
+        virtual bool primary_get(std::string* text) = 0;
         // A search's matches lit in tab `doc` (0: none), and those in its
         // view's rows (first: the line at its top, counted as the search does).
         virtual u64 find_key(u64 doc) = 0;
@@ -371,11 +374,11 @@ public:
 private:
     Host& host_;
     Renderer& gpu_;
-    std::string clip_;  // (a scripted run's clipboard)
     u64 held_until_ns_ = 0;
     u64 guesses_until_ns_ = 0;
     void copy(TermView& v);
-    void paste(TermView& v);
+    std::string selected_text(TermView& v);
+    void paste(TermView& v, const std::string& text);  // (asked about first where a shell would run each line as it comes)
     void type(TermView& v, std::string_view bytes);  // as typed: and to the others, while it broadcasts
     bool type_key(TermView& v, const TermKey& k);
     bool guess(TermView& v, const char* text);  // predictive echo: what is typed guessed where it will show

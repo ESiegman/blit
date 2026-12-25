@@ -979,6 +979,21 @@ esac
 """
 
 
+def test_lines_sent_to_a_slow_console(t):
+    # Lines sent to a Python console whose machine takes longer to answer than
+    # the 5 s a console that never asks for pastes is given: kept until it runs.
+    there = There(t)
+    try:
+        t.write(there.work + "/late/.venv/bin/ipython", '#!/bin/sh\nprintf "\\033[?2004hIn [1]: "\nwhile read -r line; do :; done\n', 0o755)
+        t.write(there.work + "/late/a.py", "print(6 * 7)\n")
+        hung = Later(lambda: there.drop().make().replace("echo refused", "echo hang"))
+        late = ["remotewait;pywait;frame", hung, "wait:1000;command:Send the lines to the Python console;command:Open the Python console;frame;wait:5500;termdump;%s;termwait:print(6 * 7);termdump" % there.back()]
+        got = run(there, late, there.r + "/late/a.py")
+        t.check("connecting to its machine, then with them in its prompt", re.sub(r"@[0-9]+,[0-9]+ [0-9x]+", "@", got), "Connecting to box\u2026 @ ;; In [1]: ^[[200~print(6 * 7)^[[201~ @")
+    finally:
+        there.end()
+
+
 def test_python_and_tests_there(t):
     there = There(t)
     r, w, T, d = there.r, there.work, there.home, t.dir

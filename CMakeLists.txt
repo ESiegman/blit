@@ -733,6 +733,16 @@ if(BLIT_DEV)
   target_link_libraries(blit_termblocks_test PRIVATE blit_core)
   add_test(NAME termblocks COMMAND blit_termblocks_test)
 
+  # A terminal's screen, fed what programs write (tests/term_test.cpp).
+  add_executable(blit_term_test tests/term_test.cpp)
+  target_link_libraries(blit_term_test PRIVATE blit_core)
+  add_test(NAME termscreen COMMAND blit_term_test)
+
+  # Bytes passed between two ends, and what wakes a thread that waits (tests/pump_test.cpp).
+  add_executable(blit_pump_test tests/pump_test.cpp)
+  target_link_libraries(blit_pump_test PRIVATE blit_agentcore)
+  add_test(NAME pump COMMAND blit_pump_test)
+
   # Where a repository is cloned from and to, from what was typed (tests/gitclone_test.cpp).
   add_executable(blit_gitclone_test tests/gitclone_test.cpp src/editor/gitclone.cpp)
   target_link_libraries(blit_gitclone_test PRIVATE blit_core)
