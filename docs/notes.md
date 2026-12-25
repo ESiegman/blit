@@ -1314,6 +1314,8 @@ before it.
 | `\nV` | **Show the notebook's variables** | What that kernel holds, in a table that follows its runs |
 | `\nv` | **Show the value at the cursor** | A data frame, an array or what you select, in a table; in a SQL cell, all of its rows |
 | `\nE` | **Choose the notebook's kernel…** | Another for that language |
+| `\nT` | **Show each cell's time and memory** | All of them, with the run before's, in a table |
+| `\nL` | **Show the kernels kept running** | Those that go on without blit, to join or end |
 | `\nc`, `\nC` | **Clear the cell's outputs**, **Clear all the outputs** | |
 | `\nH`, `\nD`, `\nX` | **Pin the cell's output**, **Compare the cell's output with the pinned one**, **Unpin the cell's output** | What it gave [held against later runs](python.md#pinned-outputs) |
 | `\nl` | **Make the number a slider** | A number in the code with [a slider that runs the cell again](python.md#sliders) |
@@ -1399,10 +1401,20 @@ pictures under the cell that drew them. The variables are in the
 [workspace panel](matlab.md#the-workspace). **Restart the kernel** restarts
 that session for all of them, and closing the note leaves it running.
 
+A note's kernels end with its tab, and go on when blit quits, crashes or is
+updated: the note opened again has them back, with what they defined and what
+its cells gave meanwhile ([Kernels that keep
+running](python.md#kernels-that-keep-running)). That starts no kernel: only
+one you left running is joined. The rows a SQL cell gave are there too, under
+their name. A SQL cell that still waited is not run without blit, nor are the
+Python and R cells after it: run them again. MATLAB's session ends with blit.
+
 ### What a cell gives
 
 After a cell's first line stands how it goes: `● running 4 s`, `○ waiting`,
-then `✓ 0.3 s`, or `✗` with the time or the reason it did not run. Its
+then `✓ 0.3 s`, with [the memory it
+took](python.md#time-and-memory-of-each-cell) and how the run before went if
+that was different, or `✗` with the time or the reason it did not run. Its
 outputs come under it as they are printed:
 
 ```` text

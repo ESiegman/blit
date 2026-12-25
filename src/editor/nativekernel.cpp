@@ -404,12 +404,28 @@ std::string NativeTalk::c_source(u64 cell, std::string_view code, const std::vec
 
 std::string NativeTalk::source(u64 cell, std::string_view code) {
     const std::vector<CellItem> items = cell_split(code, cpp_);
+    running_ = true;
     return cpp_ ? cpp_source(cell, code, items) : c_source(cell, code, items);
 }
 
-std::string NativeTalk::run(u64 cell, std::string_view code) {
-    const std::string s = source(cell, code);
-    return asked({Asked::kCell, cell}, s);
+// Those for later: each made as if the ones before it had ended well,
+// without which it is not sent.
+std::vector<std::pair<std::string, u64>> NativeTalk::bodies(const std::vector<Later>& cells) const {
+    std::vector<std::pair<std::string, u64>> out;
+    NativeTalk then(*this);
+    for (const Later& c : cells) {
+        if (then.running_) then.kept_ = then.next_, then.stale_ = then.next_stale_;
+        std::string s = then.source(c.cell, c.code);
+        out.emplace_back(std::move(s), then.layer_);
+    }
+    return out;
+}
+
+// One that another blit sent, or that was sent with none: it is made
+// again, for what it leaves the cells after it.
+void NativeTalk::sent_before(u64 cell, std::string_view code, u64 more) {
+    layer_ = more - std::min<u64>(more, 1);
+    (void)source(cell, code);
 }
 
 // What a compiler says, in the cells' own words: without the namespaces and
@@ -457,6 +473,7 @@ void NativeTalk::ended(Said* s) {
         s->text = plain_types(own_names(s->text));
         return;
     }
+    running_ = false;
     s->error = plain_types(plain(s->cell, s->error));
     if (s->status == 1000) {
         s->status = 0;

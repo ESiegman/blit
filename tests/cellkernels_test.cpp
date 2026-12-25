@@ -118,7 +118,7 @@ struct Program {
         s.session = true;
         ok = process_start(s, &p);
         if (!ok) return;
-        write(t->hello());
+        write(asked(t->hello(), {}));
         for (const CellTalk::Said& r : until(CellTalk::Said::kReady)) name = r.text, pid = r.pid;
     }
     ~Program() {
@@ -138,6 +138,7 @@ struct Program {
         std::vector<CellTalk::Said> all;
         char buf[4096];
         for (ssize_t k; (k = ::read(p.out, buf, sizeof buf)) > 0;) {
+            heard.append(buf, static_cast<size_t>(k));
             for (CellTalk::Said& s : t->heard({buf, static_cast<size_t>(k)})) all.push_back(std::move(s));
             if (!all.empty() && all.back().kind == kind) return all;
         }
@@ -145,7 +146,7 @@ struct Program {
     }
     // A cell run: what it printed, its status, and the first line of what is said of an error.
     std::string cell(const std::string& code, bool interrupted = false) {
-        write(t->run(++n_, code));
+        write(asked(t->run(++n_, code), code));
         if (interrupted) {
             ::usleep(4'000'000);  // (it is compiled first)
             ::kill(-p.pid, SIGINT);
@@ -157,13 +158,52 @@ struct Program {
         }
         return out;
     }
+    // The blit that asked has gone: what it left for later runs without one
+    // (each its own cell, one after another), and `next` reads all that was
+    // asked and said since the program began, as it was kept (kernelkeep.hpp).
+    std::string joined_again(std::unique_ptr<CellTalk> next, const std::vector<std::string>& later) {
+        std::vector<CellTalk::Later> cells;
+        for (const std::string& code : later) cells.push_back({++n_, code, {}, {}});
+        t->later(&cells);
+        for (const CellTalk::Later& c : cells) {
+            notes.push_back({c.note, c.code, heard.size()});
+            write(c.bytes);
+            const std::string mark = t->done() + c.note.substr(0, c.note.find(' ')) + " ";
+            char buf[4096];
+            for (size_t at = std::string::npos; at == std::string::npos || heard.find(t->done().front(), at + 1) == std::string::npos; at = heard.find(mark)) {
+                const ssize_t k = ::read(p.out, buf, sizeof buf);
+                if (k <= 0) break;
+                heard.append(buf, static_cast<size_t>(k));
+            }
+        }
+        t = std::move(next);
+        std::string out;
+        for (size_t k = 0; k < notes.size(); ++k) {  // (each, then what was said until the next)
+            t->recall(notes[k].note, notes[k].code);
+            const size_t to = k + 1 < notes.size() ? notes[k + 1].after : heard.size();
+            for (const CellTalk::Said& s : t->heard(std::string_view(heard).substr(notes[k].after, to - notes[k].after)))
+                if (s.kind == CellTalk::Said::kDone) out += std::to_string(s.cell) + "=" + std::to_string(s.status) + " ";
+        }
+        t->recalled();
+        return out;
+    }
     std::string variables() {
-        write(t->variables(9));
+        write(asked(t->variables(9), {}));
         const std::vector<CellTalk::Said> all = until(CellTalk::Said::kVariables);
         return all.empty() ? std::string() : all.back().text;
     }
 
 private:
+    const std::string& asked(const std::string& bytes, const std::string& code) {
+        notes.push_back({t->note(), code, heard.size()});
+        return bytes;
+    }
+    struct Note {
+        std::string note, code;
+        size_t after = 0;  // (as much had been said by then)
+    };
+    std::string heard;        // all it said,
+    std::vector<Note> notes;  // and was asked
     u64 n_ = 0;
 };
 
@@ -191,13 +231,15 @@ static std::vector<Step> cpp_cells(const std::string& cxx) {
     const std::string wrong = p.cell("int fine = 1;\nint undefined = nope + 1;");
     s.push_back({"an error, where it is", yes(has(wrong, "=1 ") && has(wrong, "Cell In["), wrong), "yes"});
     s.push_back({"what is beside it is not there", p.cell("fine").substr(0, 3), "=1 "});
+    s.push_back({"joined by another blit, after two cells with none", p.joined_again(std::make_unique<NativeTalk>("Tq7", true), {"int left = twice(x);\nstruct R { int n = 6; };", "R z1; left += z1.n;"}), "1=0 2=0 3=1 4=1 5=0 6=0 "});
+    s.push_back({"  which has all that was made", p.cell("int more = twice(left);\nmore + z1.n + p.a"), "51\n=0"});
     s.push_back({"another type of that name, and one made with the old one", p.cell("struct P { double z = 1.5; };\nP p3;\np3.z + p.a + twice(x) + q + r + v.back()"), "29.5\n=0"});
     s.push_back({"a crash takes back what the cell did", p.cell("x = 100;\nint* z = nullptr;\n*(volatile int*)z = 1;").substr(0, 4) + " " + p.cell("x"), "=139 8\n=0"});
     s.push_back({"nothing catches it", p.cell("#include <stdexcept>\nthrow std::runtime_error(\"bad thing\");"), "=1 std::runtime_error: bad thing"});
     s.push_back({"a template, a lambda, main() and what it returns", p.cell("template <class T> T add(T a, T b) { return a + b; }\nauto f = [](int k) { return k + x; };\nint main() { cout << add(f(1), 1) << endl; return 3; }"), "10\n=3"});
     s.push_back({"a function made anew", p.cell("static int twice(int n) { return n * 3; }\nstring s = \"h\\\"i\";\ntwice(2)"), "6\n=0"});
     s.push_back({"interrupted", p.cell("cout << \"on\" << endl;\nwhile (true) { x = x + 0; }", true), "on\n=130 interrupted"});
-    s.push_back({"its variables", p.variables(), "name,type,shape,value\n\"x\",\"int\",\"\",\"8\"\n\"v\",\"std::vector<int>\",\"4\",\"{1, 2, 3, 8}\"\n\"p\",\"P\",\"\",\"<P>\"\n\"q\",\"int\",\"\",\"1\"\n\"r\",\"int\",\"\",\"2\"\n"
+    s.push_back({"its variables", p.variables(), "name,type,shape,value\n\"x\",\"int\",\"\",\"8\"\n\"v\",\"std::vector<int>\",\"4\",\"{1, 2, 3, 8}\"\n\"p\",\"P\",\"\",\"<P>\"\n\"q\",\"int\",\"\",\"1\"\n\"r\",\"int\",\"\",\"2\"\n\"left\",\"int\",\"\",\"22\"\n\"z1\",\"R\",\"\",\"<R>\"\n\"more\",\"int\",\"\",\"44\"\n"
                                                  "\"p3\",\"P\",\"\",\"<P>\"\n\"s\",\"std::string\",\"3\",\"\"\"h\"\"i\"\"\"\n"});
     return s;
 }
@@ -210,6 +252,8 @@ static std::vector<Step> c_cells(const std::string& cc) {
     s.push_back({"it is ready", yes(!p.name.empty() && p.pid > 0, "no"), "yes"});
     s.push_back({"variables and a value", p.cell("#include <math.h>\n#include <stdio.h>\nint x = 3;\ndouble y = 2;\nx + 1"), "4\n=0"});
     s.push_back({"a function and statements", p.cell("int twice(int n) { return n * 2; }\nfor (int i = 0; i < 2; ++i) printf(\"%d \", twice(i));\nx += 5; y = sqrt(y * 2);"), "0 2 =0"});
+    s.push_back({"joined by another blit, after two cells with none", p.joined_again(std::make_unique<NativeTalk>("Tq7", false), {"int left = twice(x);", "left += 6;"}), "1=0 2=0 3=0 4=0 "});
+    s.push_back({"  which has all that was made", p.cell("int more = twice(left);\nmore + x"), "52\n=0"});
     s.push_back({"types and what is made of them", p.cell("typedef struct { int a, b; } P;\nP p = {1, x};\nint a[] = {1, 2, 3};\nconst char *names[] = {\"a\", \"b\"};\nenum { RED, GREEN = 5 };\nint (*fn)(int) = twice;\np.b + a[1] + GREEN + fn(4)"), "23\n=0"});
     s.push_back({"another type of that name", p.cell("typedef struct { double z; } P;"), "=0"});
     const std::string old = p.cell("p.a");
@@ -218,7 +262,7 @@ static std::vector<Step> c_cells(const std::string& cc) {
     s.push_back({"a crash takes back what the cell did", p.cell("x = 100;\nint *z = NULL;\n*(volatile int *)z = 1;").substr(0, 4) + " " + p.cell("x"), "=139 8\n=0"});
     s.push_back({"a function that gives nothing", p.cell("static void say(const char *s) { puts(s); }\nsay(names[1])"), "b\n=0"});
     s.push_back({"main()", p.cell("int main(int argc, char **argv) { printf(\"%d\\n\", argc); return x; }"), "1\n=8"});
-    s.push_back({"its variables", p.variables(), "name,type,shape,value\n\"x\",\"int\",\"\",\"8\"\n\"y\",\"double\",\"\",\"2\"\n\"a\",\"int []\",\"3\",\"{1, 2, 3}\"\n\"names\",\"const char *[]\",\"2\",\"{a, b}\"\n" + [&] {
+    s.push_back({"its variables", p.variables(), "name,type,shape,value\n\"x\",\"int\",\"\",\"8\"\n\"y\",\"double\",\"\",\"2\"\n\"left\",\"int\",\"\",\"22\"\n\"more\",\"int\",\"\",\"44\"\n\"a\",\"int []\",\"3\",\"{1, 2, 3}\"\n\"names\",\"const char *[]\",\"2\",\"{a, b}\"\n" + [&] {
         const std::string v = p.variables();
         const size_t at = v.find("\"fn\"");
         return at == std::string::npos ? std::string() : v.substr(at);  // (an address)
@@ -235,8 +279,10 @@ static std::vector<Step> lua_cells(const std::string& lua) {
     s.push_back({"a local of one cell", p.cell("local x = 3\ny = {1, 2, a = 'b'}\nx + 1"), "4\n=0"});
     s.push_back({"is there in the next", p.cell("io.write('no line')\nlocal function f(n) return n * 2 end\nf(x), y"), "no line6\t{1, 2, a = \"b\"}\n=0"});
     s.push_back({"an error, where it is", p.cell("print('a')\nerror('bad')"), "a\n=1 Cell In[3], line 2: bad"});
+    s.push_back({"joined by another blit, after two cells with none", p.joined_again(std::make_unique<LuaTalk>("Tq7"), {"local left = f(x)", "left = left + 1"}), "1=0 2=0 3=1 4=0 5=0 "});
+    s.push_back({"  which has all that was made", p.cell("left"), "7\n=0"});
     s.push_back({"one of an earlier cell", p.cell("f(nil)").substr(0, 24), "=1 Cell In[2], line 2: a"});
-    s.push_back({"it does not read", p.cell("x = = 3").substr(0, 24), "=1 Cell In[5], line 1: u"});
+    s.push_back({"it does not read", p.cell("x = = 3").substr(0, 24), "=1 Cell In[8], line 1: u"});
     s.push_back({"its input is empty", p.cell("io.read()"), "nil\n=0"});
     s.push_back({"its variables", p.variables().substr(0, 40), "name,type,shape,value\n\"f\",\"function\",\"\","});
     return s;

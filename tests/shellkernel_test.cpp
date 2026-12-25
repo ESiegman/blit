@@ -55,6 +55,35 @@ static void talk(const char* what, const std::string& bytes, const std::string& 
     }
 }
 
+// A shell's words read again by another, from the notes kept beside them
+// (kernelkeep.hpp): as the first would have, and what is asked next has a
+// number no cell left for later has.
+static void again() {
+    ShellTalk first("T0");
+    std::string notes;
+    first.hello(), notes += first.note();
+    first.run(41, "a"), notes += first.note();
+    std::vector<CellTalk::Later> later = {{43, "c", {}, {}}, {44, "e", {}, {}}};
+    first.later(&later);
+    check("a line for later", std::to_string(later[0].bytes.starts_with(first.ask()) && later[0].bytes.find("'c'") != std::string::npos), "1");
+    const int n = std::atoi(later[0].note.c_str());
+    check("  has its own number, as the next has", std::to_string(std::atoi(later[1].note.c_str()) - n), "1");
+    ShellTalk second("T0");
+    second.recall(notes + later[0].note);
+    const auto hear = [&](const std::string& bytes) {
+        const std::vector<ShellTalk::Said> all = second.heard(bytes);
+        return said(all);
+    };
+    check("what came before, read again", hear("\nbash 5.2.21(1)-release\n77\n" + mark(1, 0) + "HOME=/root\n" + mark(2, 0) + "one\n" + mark(3, 0) + "later\n" + mark(n, 0)),
+          "ready(bash 5.2.21(1)-release,77)start41 text:one\n done41=0 start43 text:later\n done43=0 ");
+    second.recalled();
+    const std::string next = second.run(7, "d");
+    const int own = std::atoi(next.substr(second.ask().size()).c_str());
+    check("then a cell of its own, numbered past those", std::to_string(own > n), "1");
+    check("  read as its own", hear("two" + mark(own, 4)), "start7 text:two done7=4 ");
+    check("notes that make no sense", (second.recall("x;;9 9 9;12"), hear("three" + mark(own, 4))), "");
+}
+
 static std::string value(std::string_view quoted) {
     int words = 0;
     const std::string v = shell_value_read(quoted, &words);
@@ -68,6 +97,10 @@ static void words() {
          "ready(bash 5.2.21(1)-release,77)start41 text:one\ntwo done41=0 start42 text:h\xC3\xA9 \x1eT not a mark\n done42=3 "
          "vars9 4:name,type,shape,value\nPATH,text,\"\",\"/usr/bin\"\nn,number,\"\",\"12\"\nwords,list,\"(2)\",\"'a b' c\"\nx,text,\"\",\"it's\xE2\x8F\x8Etwo\"\n");
     talk("a cell that prints nothing, and a prompt with nothing asked", start + mark(3, 0) + mark(3, 130) + mark(4, 130), "ready(bash 5.2.21(1)-release,77)start41  done41=0 start42  done42=130 ");
+    const std::string grumble = "bash: [3880: 2 (255)] tcsetattr: Inappropriate ioctl for device\n";
+    talk("bash's words of a program ended by a signal", start + "one\nba" + grumble + "sh: [1] bash: [2: 3" + mark(3, 0) + grumble + "bash" + mark(4, 0),
+         "ready(bash 5.2.21(1)-release,77)start41 text:one\nbash: [1] bash: [2: 3 done41=0 start42 text:bash done42=0 ");
+    talk("  a Mac's bash 3.2 too", start + "one\nsh: [25704: 4] tcsetattr: Inappropriate ioctl for device\n" + mark(3, 0), "ready(bash 5.2.21(1)-release,77)start41 text:one\n done41=0 start42 ");
     talk("a shell that does not say what it is", "$ $ \n9\n" + mark(1, 0), "ready(sh,9)");
 
     check("dash's quotes", value("'it'\"'\"'s'"), "it's/-1");
@@ -155,6 +188,7 @@ static void live(const std::string& name) {
     const std::string quote = s.cell("echo 'open\n\necho more");
     check(name + ": a quote left open is that cell's", std::to_string(!quote.ends_with("=0") && !quote.ends_with("=-1")), "1");
     check(name + ": the shell is as it was", s.cell("echo \"$x\""), "5\n=0");
+    check(name + ": a program of a pipe ended by its closing", s.cell("seq 1 200000 | sort -rn | head -2"), "200000\n199999\n=0");
     check(name + ": its input is empty", s.cell("cat; echo read"), "read\n=0");
     check(name + ": errors in their place", s.cell("echo a; echo b >&2; echo c"), "a\nb\nc\n=0");
     check(name + ": the last line a comment", s.cell("echo a # and no more"), "a\n=0");
@@ -178,6 +212,7 @@ static void live(const std::string& name) {
 
 int main() {
     words();
+    again();
     for (const char* name : {"bash", "zsh", "sh"}) live(name);
     std::printf(failed ? "%d FAILED\n" : "all passed\n", failed);
     return failed ? 1 : 0;

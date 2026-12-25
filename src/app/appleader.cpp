@@ -809,6 +809,8 @@ std::vector<Leaf> leader_tree() {
     cmd("n<", "slider down", "Move the slider down");
     cmd("ni", "interrupt kernel", "Interrupt the kernel");
     cmd("nR", "restart kernel", "Restart the kernel");
+    cmd("nT", "cells' time and memory", "Show each cell's time and memory");
+    cmd("nL", "kernels kept running", "Show the kernels kept running");
     cmd("nv", "value at cursor", "Show the value at the cursor");
     cmd("nV", "variables", "Show the notebook's variables");
     cmd("nx", "run stale cells", "Run the stale cells");

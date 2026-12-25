@@ -10,6 +10,7 @@
 #include "appcelldebug.hpp"
 #include "appcython.hpp"
 #include "appfilter.hpp"
+#include "appkeptkernels.hpp"
 #include "appnotebook.hpp"
 #include "appcellpins.hpp"
 #include "appcellslider.hpp"
@@ -65,6 +66,8 @@ BLIT_COMMANDS(Python, 2200) {
     cmds.own("Clear all the outputs", {}, [this, in_note] { if (!in_note(NoteRunFeature::kClearAll)) notebooks().cell(CellOp::kClearAll); });
     cmds.own("Interrupt the kernel", {}, [this] { note_run().here() ? note_run().interrupt() : notebooks().interrupt(); });
     cmds.own("Restart the kernel", {}, [this] { note_run().here() ? note_run().restart() : notebooks().restart(); });
+    cmds.own("Show each cell's time and memory", {}, [this] { note_run().here() ? note_run().costs() : notebooks().costs(); });
+    cmds.own("Show the kernels kept running", {}, [this] { kept_kernels().open(); });
     cmds.own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { note_run().here() ? note_run().choose_kernel() : notebooks().choose_kernel(); });
     // What a cell gave, held against later runs; numbers in its code with sliders. In all three.
     cmds.own("Pin the cell's output", {}, [this] { cell_pins().pin(); });

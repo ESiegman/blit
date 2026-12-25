@@ -489,7 +489,7 @@ std::vector<std::string> merged_env(const std::vector<std::string>* base, std::s
 }
 
 bool pipe_spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, bool quiet, Piped* out, std::string* err,
-                const std::vector<std::string>* base) {
+                const std::vector<std::string>* base, bool /*session*/) {
     const std::vector<std::string> envs = environment(base, env, true, 0);
     Line line;
     if (!command_line(argv, path_of(envs), &line, err)) return false;

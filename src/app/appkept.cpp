@@ -6,41 +6,18 @@
 #include "appkept.hpp"
 
 #include <algorithm>
-#include <cstdio>
-#include <cstdlib>
 #include <utility>
 #include <vector>
 
-#include "amount.hpp"
 #include "common.hpp"
 #include "doc.hpp"
+#include "keptlist.hpp"
 #include "termkeep.hpp"
 #include "termtabs.hpp"
 
 namespace blit {
 
 namespace {
-
-// A folder from ~, where it is in the home folder.
-std::string home_short(const std::string& path) {
-    const char* home = std::getenv("HOME");
-    const std::string h = home ? home : "";
-    if (h.size() < 2 || !path.starts_with(h) || (path.size() > h.size() && path[h.size()] != '/')) return path;
-    return "~" + path.substr(h.size());
-}
-
-// A line of `text` a tab's row can have: no line ends, and not the whole of a script.
-std::string one_line(std::string text) {
-    for (char& c : text)
-        if (static_cast<unsigned char>(c) < ' ') c = ' ';
-    constexpr size_t kMost = 100;
-    if (text.size() > kMost) {
-        size_t n = kMost;
-        while (n && (static_cast<unsigned char>(text[n]) & 0xC0) == 0x80) --n;
-        text = text.substr(0, n) + "\xE2\x80\xA6";
-    }
-    return text;
-}
 
 // A kept terminal, with what only the system knows of it.
 struct Row {
@@ -52,11 +29,11 @@ struct Row {
 std::string how(const Row& r) {
     const KeptInfo& k = r.k;
     std::string s;
-    if (k.ended) s = (k.status == 0 ? "done" : "ended with code " + std::to_string(k.status)) + ", ran for " + time_text(static_cast<double>(k.ran_ms / 1000) * 1e9);
-    else if (k.working()) s = k.shell() ? "running, its shell open for " + time_text(static_cast<double>(k.ran_ms / 1000) * 1e9) : "running for " + time_text(static_cast<double>(k.ran_ms / 1000) * 1e9);
+    if (k.ended) s = (k.status == 0 ? "done" : "ended with code " + std::to_string(k.status)) + ", ran for " + for_text(k.ran_ms / 1000);
+    else if (k.working()) s = k.shell() ? "running, its shell open for " + for_text(k.ran_ms / 1000) : "running for " + for_text(k.ran_ms / 1000);
     else s = "at its prompt";
     if (!k.joined && !k.working()) {
-        const std::string left = time_text(static_cast<double>(k.idle_s > k.quiet_s ? k.idle_s - k.quiet_s : 0) * 1e9);
+        const std::string left = for_text(k.idle_s > k.quiet_s ? k.idle_s - k.quiet_s : 0);
         if (k.idle_s) s += k.ended ? ", listed for " + left + " more" : ", ends in " + left;
     }
     return s;
@@ -134,8 +111,7 @@ void KeptTermsFeature::fill() {
     };
     // (The names and the folders each in a column, as wide as the widest.)
     size_t names = 0, dirs = 0;
-    auto cols = [](const std::string& s) { return static_cast<size_t>(std::ranges::count_if(s, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; })); };
-    for (const Row& r : u.rows) names = std::max(names, std::min<size_t>(cols(r.what), 48)), dirs = std::max(dirs, std::min<size_t>(cols(home_short(r.dir)), 48));
+    for (const Row& r : u.rows) names = std::max(names, std::min<size_t>(columns_of(r.what), 48)), dirs = std::max(dirs, std::min<size_t>(columns_of(home_short(r.dir)), 48));
     auto group = [&](const char* head, auto&& in, const char* none) {
         bool any = false;
         for (size_t i = 0; i < u.rows.size(); ++i) {
@@ -144,7 +120,7 @@ void KeptTermsFeature::fill() {
             if (!any) line(head, 3);
             any = true;
             const std::string dir = one_line(home_short(r.dir));
-            line("  " + r.what + std::string(names + 2 - std::min(names, cols(r.what)), ' ') + dir + std::string(dirs + 2 - std::min(dirs, cols(dir)), ' ') + how(r), 0, i);
+            line("  " + r.what + std::string(names + 2 - std::min(names, columns_of(r.what)), ' ') + dir + std::string(dirs + 2 - std::min(dirs, columns_of(dir)), ' ') + how(r), 0, i);
         }
         if (!any && *none) line(head, 3), line(none, 4);
         if (any || *none) line("", 0);

@@ -26,10 +26,10 @@ RULES = [
     (re.compile(r"(?<![\w.>:])(?:(?:::|std::)?(?:fork|vfork|popen|posix_spawnp?)|(?:::|std::)system)\s*\("),
      {"src/base/process.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp", "src/editor/loginpath.cpp", "src/editor/cosim/blit_cosim.c", "src/editor/cells/blit_cellhost.c"},
      "starts a program by hand: use process_start, process_run or process_start_apart (process.hpp)"),
-    # A pipe: process.hpp's pipe_cloexec, close-on-exec from the start
-    # (blit_cellhost.c is a program of its own, and one thread where it makes them).
+    # A pipe: process.hpp's pipe_cloexec, close-on-exec from the start (the agent has no process.hpp;
+    # blit_cellhost.c is a program of its own, and one thread where it makes them).
     (re.compile(r"(?<![\w.>:])(?:::)?pipe\s*\("),
-     {"src/base/process.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp", "src/agentcore/pump.cpp", "src/editor/cells/blit_cellhost.c"},
+     {"src/base/process.cpp", "src/agentcore/pty.cpp", "src/agent/blit-agent.cpp", "src/agentcore/pump.cpp", "src/agentcore/kernelkeep.cpp", "src/editor/cells/blit_cellhost.c"},
      "a pipe that is not close-on-exec from the start: use pipe_cloexec (process.hpp)"),
     # What a tab is: Doc::kind and its questions (app.hpp: drawn_over,
     # has_own_text, syntax_wanted, restorable), not a list of the views at

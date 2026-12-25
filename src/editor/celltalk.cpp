@@ -44,15 +44,59 @@ std::string cell_line(std::string_view s) {
     return out;
 }
 
+std::string CellTalk::note_of(const Noted& a) { return std::to_string(a.n) + " " + std::to_string(a.kind) + " " + std::to_string(a.id) + " " + std::to_string(a.more) + ";"; }
+
+void CellTalk::recall(std::string_view note, std::string_view code) {
+    for (const std::string_view one : str_split(note, ';')) {
+        Noted a;
+        const std::string s(one);
+        char* end = nullptr;
+        a.n = std::strtoull(s.c_str(), &end, 10), a.kind = std::strtoull(end, &end, 10), a.id = std::strtoull(end, &end, 10), a.more = std::strtoull(end, nullptr, 10);
+        if (a.n) again(a, code);
+    }
+}
+
 // (The first thing asked: that it says what it is.)
 FramedTalk::FramedTalk(std::string token) : token_(std::move(token)) { asked_.emplace(last_, Asked{}); }
 
 std::string FramedTalk::ask() const { return token_ + " "; }
 std::string FramedTalk::done() const { return std::string(1, kCellMark) + token_ + " "; }
 
+std::string FramedTalk::line(u64 n, const Asked& a, std::string_view body) const {
+    return token_ + (a.kind == Asked::kVars ? " look " : " run ") + std::to_string(n) + " " + std::to_string(body.size()) + " " + std::to_string(a.id) + "\n" + std::string(body);
+}
+
 std::string FramedTalk::asked(Asked a, std::string_view body) {
     asked_[++last_] = a;
-    return token_ + (a.kind == Asked::kVars ? " look " : " run ") + std::to_string(last_) + " " + std::to_string(body.size()) + " " + std::to_string(a.id) + "\n" + std::string(body);
+    noted({last_, a.kind, a.id, more()});
+    return line(last_, a, body);
+}
+
+std::string FramedTalk::hello() {
+    noted({1, Asked::kHello});
+    return {};
+}
+
+std::string FramedTalk::run(u64 cell, std::string_view code) {
+    const std::string b = body(cell, code);
+    return asked({Asked::kCell, cell}, b);
+}
+
+void FramedTalk::again(const Noted& a, std::string_view code) {
+    if (a.kind > Asked::kVars) return;
+    asked_[a.n] = {static_cast<Asked::Kind>(a.kind), a.id};
+    last_ = std::max(last_, a.n);
+    if (a.kind == Asked::kCell) sent_before(a.id, code, a.more);
+}
+
+void FramedTalk::later(std::vector<Later>* cells) const {
+    const std::vector<std::pair<std::string, u64>> all = bodies(*cells);
+    u64 n = last_ + kLater;
+    for (size_t k = 0; k < cells->size(); ++k) {
+        Later& c = (*cells)[k];
+        c.note = note_of({++n, Asked::kCell, c.cell, all[k].second});
+        c.bytes = line(n, {Asked::kCell, c.cell}, all[k].first);
+    }
 }
 
 std::vector<CellTalk::Said> FramedTalk::heard(std::string_view bytes) {

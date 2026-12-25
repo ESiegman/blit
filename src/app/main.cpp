@@ -30,6 +30,9 @@
 #include "dumpserver.hpp"
 #include "elfdiff.hpp"
 #include "instance.hpp"
+#if !defined(_WIN32)
+#include "kernelkeep.hpp"
+#endif
 #include "loginpath.hpp"
 #include "luakernel.hpp"
 #include "bundledap.hpp"
@@ -221,6 +224,8 @@ int main(int argc, char** argv) {
 #if !defined(_WIN32)
     // A terminal's program kept running apart from the window (termkeep.hpp).
     if (argc == 2 && !std::strcmp(argv[1], "--keep-terminal")) return blit::keep_terminal_main();
+    // A notebook's or a note's kernel kept running, the same way (kernelkeep.hpp).
+    if (argc == 2 && !std::strcmp(argv[1], "--keep-kernel")) return blit::keep_kernel_main();
 #endif
     // A fetched release checked against its signature, apart from the window (appupdate.cpp).
     if (argc == 4 && !std::strcmp(argv[1], "--verify-release")) return blit::sign_verify_release(argv[2], argv[3]);

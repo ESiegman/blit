@@ -141,7 +141,7 @@ bool pty_spawn(const std::vector<std::string>& argv, const std::string& cwd, con
 }
 
 bool pipe_spawn(const std::vector<std::string>& argv, const std::string& cwd, const std::vector<std::string>& env, bool quiet, Piped* out, std::string* err,
-                const std::vector<std::string>* base) {
+                const std::vector<std::string>* base, bool session) {
     // (A bare name is looked for on the PATH it is given: posix_spawnp looks
     // on this process's.)
     std::string first;
@@ -190,7 +190,7 @@ bool pipe_spawn(const std::vector<std::string>& argv, const std::string& cwd, co
     // server's worker, is ended with it when blit goes.)
     posix_spawnattr_t attr;
     posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGDEF);
+    posix_spawnattr_setflags(&attr, static_cast<short>((session ? POSIX_SPAWN_SETSID : POSIX_SPAWN_SETPGROUP) | POSIX_SPAWN_SETSIGDEF));
     posix_spawnattr_setpgroup(&attr, 0);
     {  // (what the agent ignores, a hangup above all, not ignored by what it starts)
         sigset_t def;

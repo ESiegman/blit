@@ -18,8 +18,11 @@ public:
     // Lua it is ("": the machine's own). $LUA, where the project's
     // environment sets it, is the one run instead.
     std::string command(const std::string& blit) const;
-    std::string run(u64 cell, std::string_view code) override;
     std::string variables(u64 id) override { return asked({Asked::kVars, id}, {}); }
+
+protected:
+    std::string body(u64 cell, std::string_view code) override;
+    std::vector<std::pair<std::string, u64>> bodies(const std::vector<Later>& cells) const override;
 };
 
 // A cell's code with its own `local`s made globals, on the same lines and,

@@ -16,7 +16,7 @@ On this page:
 - [The Plots tab](#the-plots-tab): [Data tips](#data-tips),
   [Plotly, Bokeh and Altair](#plotly-bokeh-and-altair)
 - [Debugging and profiling](#debugging-and-profiling)
-- [Notebooks](#notebooks): [The notebook's view](#the-notebooks-view) · [Running cells](#running-cells)
+- [Notebooks](#notebooks): [The notebook's view](#the-notebooks-view) · [Running cells](#running-cells) · [Time and memory of each cell](#time-and-memory-of-each-cell) · [Kernels that keep running](#kernels-that-keep-running)
 
 ## The project's Python
 
@@ -889,17 +889,69 @@ The status bar of the notebook (or its view) says which kernel it has:
 version and what it runs in (`.venv`, or the program), and `busy` while a
 cell runs or waits, else `idle`.
 
-The kernel ends with the notebook's tab and with blit, with everything a
-cell started (it runs as a group of its own); if blit itself is killed,
-it ends of itself as soon as its input closes. One that ends on its own
-(it could not start, or a cell ended it) is said, with the last line of
-what it wrote; the next cell run starts another.
+The kernel ends with the notebook's tab, with everything a cell started
+(it runs as a group of its own), and [outlives blit
+itself](#kernels-that-keep-running). One that ends on its own (it could not
+start, or a cell ended it) is said, with the last line of what it wrote; the
+next cell run starts another.
 
 For a notebook on another machine the kernel runs there, through blit's
 agent as everything else there does: the program is written to
-`~/.cache/blit` there, and the Python is chosen there as above. If the
-connection is lost, the kernel goes with it: that is said, and the status
-bar reads `kernel lost with HOST` in red until a cell is run again.
+`~/.cache/blit` there, and the Python is chosen there as above. It goes on
+while the connection is down, and what it gave meanwhile comes once blit has
+connected again.
+
+#### Time and memory of each cell
+
+After a cell's `# %%` line stands what its last run took:
+`1.2 s (was 3.4 s) · +340 MB at its peak · +20 MB kept`. That is its time,
+the most memory it had in use beyond what the kernel had before it, and how
+much more the kernel has in use after it. Where the run before was clearly
+different (by more than a tenth, and 20 ms or 1 MB), it is said beside it. Less than 1 MB is
+left out.
+
+"Show each cell's time and memory" (`\` n T) lists them all in a
+[table](files.md#tables), with the run before, which can be sorted (the
+slowest cell first) and saved. It follows the runs while it is open.
+
+The memory is that of the kernel and all it started (worker processes,
+programs run with `!`), looked at from outside, so it is known for every
+language's kernel, on Linux and macOS. A kernel on a Jupyter server and a
+MATLAB script's sections have their time only.
+`blit.opt.notebook.show_costs = false` leaves both off the code; the table
+still has them.
+
+#### Kernels that keep running
+
+A kernel goes on when blit quits, crashes or is updated. Open its file again
+(a notebook, a `# %%` script whose cells ran in a kernel, or [a
+note](notes.md#running-cells)) and it is joined: its variables are there, a
+cell that was running still is, and what the cells gave while blit was gone
+is under them. The cells that waited for it are run meanwhile, one after
+another, until one fails. It is the same for a file on another machine,
+where the kernel goes on there. A cell stopped [in the
+debugger](#debugging-a-cell) when blit goes runs on to its end without it.
+
+- **Show the kernels kept running** (`\` n L) lists every one, here and on
+  the machines connected to: its file, its language, its memory, what it is
+  doing, and whether it is open in this window, in another blit, or nowhere.
+  Enter opens its file and joins it; Delete ends it (asked first if a cell
+  runs); r looks again. When blit starts, it says so if a kernel is still
+  running cells for a file that is not open.
+- One left with no window ends by itself after a day with nothing to do.
+  `blit.opt.notebook.keep_idle = 8` makes that 8 hours, and `0` never. One
+  that runs a cell is never ended for its age.
+- Closing the file's tab ends its kernel, as before.
+- `blit.opt.notebook.keep_kernels = false` has kernels end with blit.
+
+Each has a small process of its own beside it (`blit --keep-kernel`, or
+blit's agent on another machine), which holds what the cells give, up to
+64 MB, until it is saved in the file or a blit has it. A script's outputs
+are saved nowhere else, so they are there for as long as its kernel is.
+Nothing of it is written to a file. Not kept: the kernel of a file never
+saved under a name, MATLAB, and a kernel on a Windows machine. Everything
+ends when the machine restarts, and where the system ends an account's
+processes as it logs out (systemd's `KillUserProcesses=yes`).
 
 "Run the cell (# %%)" in any other script with `# %%` cells sends the
 cell to the [Python console](#the-python-console) instead (started if it
@@ -908,4 +960,5 @@ is not), and what it prints is shown there. "Run the cell in a kernel
 with the notebook's view opened beside the script: its outputs are shown
 there, and the script is saved as its text, the outputs left out. From
 then on Shift+Return and the cell commands run the script's cells in
-that kernel, until its tab is closed.
+that kernel, until its tab is closed. The file opened again after blit
+has quit has [the same kernel](#kernels-that-keep-running).

@@ -579,6 +579,10 @@ if(BLIT_DEV)
   add_executable(blit_shellkernel_test tests/shellkernel_test.cpp src/editor/shellkernel.cpp src/editor/celltalk.cpp)
   target_link_libraries(blit_shellkernel_test PRIVATE blit_core)
   add_test(NAME shellkernel COMMAND blit_shellkernel_test)
+  # What a cell took, said beside it and in a table (tests/cellcost_test.cpp).
+  add_executable(blit_cellcost_test tests/cellcost_test.cpp src/editor/cellcost.cpp)
+  target_link_libraries(blit_cellcost_test PRIVATE blit_core)
+  add_test(NAME cellcost COMMAND blit_cellcost_test)
   # The Jupyter kernels there are, and which runs a note's language (tests/jupyterspecs_test.cpp).
   add_executable(blit_jupyterspecs_test tests/jupyterspecs_test.cpp src/editor/jupyterspecs.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notemd.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_jupyterspecs_test PRIVATE blit_core)
@@ -742,6 +746,10 @@ if(BLIT_DEV)
   add_executable(blit_termkeep_test tests/termkeep_test.cpp)
   target_link_libraries(blit_termkeep_test PRIVATE blit_core)
   add_test(NAME termkeep COMMAND blit_termkeep_test)
+  # Kernels that outlive blit: the keeper, its memory measured, the agent's pump (tests/kernelkeep_test.cpp).
+  add_executable(blit_kernelkeep_test tests/kernelkeep_test.cpp)
+  target_link_libraries(blit_kernelkeep_test PRIVATE blit_agentcore Threads::Threads)
+  add_test(NAME kernelkeep COMMAND blit_kernelkeep_test)
 
   # The files a patch changes (tests/patchfiles_test.cpp).
   add_executable(blit_patchfiles_test tests/patchfiles_test.cpp src/editor/patchfiles.cpp)
@@ -2267,6 +2275,8 @@ if(BLIT_DEV)
     blit_drive_test(session)
     # Terminals that outlive blit: through a quit, a crash and an update, and the list of them.
     blit_drive_test(kept)
+    # Kernels that outlive blit: a notebook, a script and a note joined to theirs again, here and over ssh, the list of them, and each cell's time and memory.
+    blit_drive_test(keptkernels)
     blit_drive_test(build)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
     blit_drive_test(tasks)
