@@ -53,7 +53,7 @@ static std::vector<std::string> room_warnings(const std::string& host, std::stri
         seen.push_back(mount);
         const u64 free_kb = std::strtoull(avail.c_str(), nullptr, 10), size_kb = std::strtoull(size.c_str(), nullptr, 10);
         const int pct = std::atoi(cap.c_str());
-        if (size_kb == 0) continue;
+        if (size_kb == 0 || fs == "devfs") continue;  // (a Mac's /dev always has no room left)
         if (free_kb < (1ull << 20) || pct >= 95) out.push_back(host + ": " + size_text(free_kb * 1024) + " left on " + mount + " (" + std::to_string(pct) + "% full)");
     }
     // quota -w: "Disk quotas for user ..." then a heading, then a line a
