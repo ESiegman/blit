@@ -1486,6 +1486,12 @@ if(BLIT_DEV)
   add_executable(blit_mpiranks_test tests/mpiranks_test.cpp src/editor/mpilaunch.cpp src/editor/mpioutput.cpp src/editor/mpiwait.cpp src/editor/mpivalues.cpp)
   target_link_libraries(blit_mpiranks_test PRIVATE blit_core)
   add_test(NAME mpiranks COMMAND blit_mpiranks_test)
+  # Specifications' checkers read: Quint, TLC, Apalache and Alloy played back,
+  # the report's tab and its diagram (tests/spec_test.cpp, tests/specs/).
+  add_executable(blit_spec_test tests/spec_test.cpp src/editor/spec.cpp src/editor/specalloy.cpp src/editor/specquint.cpp src/editor/spectla.cpp
+    src/editor/specview.cpp src/editor/xmltree.cpp src/editor/raster.cpp src/editor/markdown.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_spec_test PRIVATE blit_core)
+  add_test(NAME spec COMMAND blit_spec_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -1880,6 +1886,8 @@ if(BLIT_DEV)
     blit_drive_test(stepcheck)
     # MPI programs by rank: output split and filtered, a slow rank of eight named by the map of their waiting, a variable compared, by stand-ins for two MPIs and by the real ones where they are (appmpi.cpp).
     blit_drive_test(mpiprograms)
+    # Specifications in Quint, TLA+ and Alloy: the bug of tests/specs found in each by a stand-in checker, its steps and diagram, a text's errors (appspec.cpp).
+    blit_drive_test(specs)
     # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
     blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.

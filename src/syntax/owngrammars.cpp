@@ -3,6 +3,9 @@
 extern "C" const TSLanguage* tree_sitter_gccmd(void);
 extern "C" const TSLanguage* tree_sitter_http(void);
 extern "C" const TSLanguage* tree_sitter_sql(void);
+extern "C" const TSLanguage* tree_sitter_quint(void);
+extern "C" const TSLanguage* tree_sitter_tlaplus(void);
+extern "C" const TSLanguage* tree_sitter_alloy(void);
 
 namespace blit {
 
@@ -95,10 +98,116 @@ constexpr std::string_view kHttpInjections = R"scm(
   (#set! injection.language "json"))
 )scm";
 
+// Formal specifications: Quint, TLA+ (its configuration files' words too,
+// outside any module) and Alloy.
+constexpr std::string_view kQuintHighlights = R"scm(
+(identifier) @variable
+(module_definition name: (_) @module)
+(function_definition name: (identifier) @function)
+(local_definition name: (identifier) @function)
+(parameters name: (identifier) @variable.parameter)
+(type) @type
+((type) @type.builtin
+  (#any-of? @type.builtin "int" "bool" "str" "Set" "List"))
+(type_definition name: (_) @type)
+(variable name: (identifier) @variable.member)
+(assume name: (identifier) @function)
+(type_field name: (identifier) @property)
+(field name: (identifier) @property)
+(method name: (identifier) @function.method.call)
+(call function: (_) @function.call)
+((identifier) @constant
+  (#lua-match? @constant "^[A-Z][A-Z0-9_]+$"))
+((identifier) @constructor
+  (#lua-match? @constructor "^[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*$"))
+(qualifier) @keyword.modifier
+(definer) @keyword.function
+(keyword) @keyword
+["module" "type" "var" "const" "assume"] @keyword
+["import" "export" "from" "as"] @keyword.import
+(boolean) @boolean
+(string) @string
+(number) @number
+(operator) @operator
+(prime) @operator
+["=" "|" "->"] @operator
+["(" ")" "[" "]" "{" "}"] @punctuation.bracket
+["," "." ";" ":" "::"] @punctuation.delimiter
+(comment) @comment
+(block_comment) @comment
+)scm";
+
+constexpr std::string_view kTlaPlusHighlights = R"scm(
+(identifier) @variable
+(source_file (identifier) @keyword
+  (#any-of? @keyword "SPECIFICATION" "INIT" "NEXT" "INVARIANT" "INVARIANTS" "PROPERTY" "PROPERTIES" "CONSTRAINT" "CONSTRAINTS" "ACTION_CONSTRAINT"
+   "ACTION_CONSTRAINTS" "SYMMETRY" "VIEW" "ALIAS" "POSTCONDITION" "CHECK_DEADLOCK"))
+(module_definition name: (identifier) @module)
+(function_definition name: (_) @function)
+(local_definition name: (_) @function)
+(parameters (identifier) @variable.parameter)
+(call function: (identifier) @function.call)
+((identifier) @function.builtin
+  (#lua-match? @function.builtin "^[WS]F_"))
+((identifier) @type.builtin
+  (#any-of? @type.builtin "BOOLEAN" "STRING" "Nat" "Int" "Real" "Seq"))
+"MODULE" @keyword
+["LET" "IN"] @keyword
+(keyword) @keyword
+(pluscal_open) @keyword
+(pluscal_keyword) @keyword
+(quantifier) @keyword.operator
+(temporal) @keyword.operator
+(prime) @operator
+(operator) @operator
+(assign) @operator
+"==" @operator
+(proof_step) @label
+(boolean) @boolean
+(string) @string
+(number) @number
+["(" ")" "[" "]" "{" "}" "<<" ">>"] @punctuation.bracket
+["," "." ":" "!"] @punctuation.delimiter
+(rule) @punctuation.special
+(end) @punctuation.special
+(comment) @comment
+(block_comment) @comment
+)scm";
+
+constexpr std::string_view kAlloyHighlights = R"scm(
+(identifier) @variable
+(class_definition name: (identifier) @type)
+(enum_definition name: (identifier) @type)
+(enum_definition (identifier) @constant)
+(field name: (identifier) @property)
+(function_definition name: (_) @function)
+(fact name: (_) @function)
+(call function: (_) @function.call)
+(modifier) @keyword.modifier
+["module" "sig" "extends" "enum" "pred" "fun" "assert" "fact" "run" "check" "for" "but" "exactly" "expect" "private" "steps" "var" "in" "disj"] @keyword
+["open" "as"] @keyword.import
+(keyword) @keyword
+(quantifier) @keyword
+(temporal) @keyword.operator
+(constant) @type.builtin
+(prime) @operator
+(operator) @operator
+["=" "+" "|" "@"] @operator
+(string) @string
+(number) @number
+["(" ")" "[" "]" "{" "}"] @punctuation.bracket
+["," "." ":" "/"] @punctuation.delimiter
+(comment) @comment
+(block_comment) @comment
+)scm";
+
 constexpr OwnGrammar kOwn[] = {
     {"gccmd", tree_sitter_gccmd, kGccMdHighlights, kGccMdInjections},
     {"http", tree_sitter_http, kHttpHighlights, kHttpInjections},
     {"sql", tree_sitter_sql, kSqlHighlights, {}},
+    {"quint", tree_sitter_quint, kQuintHighlights, {}},
+    {"tlaplus", tree_sitter_tlaplus, kTlaPlusHighlights, {}},
+    {"alloy", tree_sitter_alloy, kAlloyHighlights, {}},
 };
 
 }  // namespace

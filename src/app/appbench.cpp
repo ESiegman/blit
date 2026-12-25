@@ -20,6 +20,7 @@
 
 #include "app.hpp"
 #include "overrides.hpp"
+#include "appspec.hpp"
 #include "appvim.hpp"
 #include "appruns.hpp"
 #include "appsnippet.hpp"
@@ -1101,6 +1102,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         if (what == "mpi") return mpi().dump();
         if (what == "mpimap") return mpi_map().dump();
         if (what == "mpivalues") return mpi_values().dump();
+        if (what == "spec" || what == "specerrors") return specs().dump(what);
         if (what == "precision" || what == "precisionnotes") return precision().dump(what);
         if (what == "steps") return step_check().dump();
         if (what == "scriptevents") return script_debug().dump();

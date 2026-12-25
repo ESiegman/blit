@@ -642,6 +642,11 @@ target_sources(blit PRIVATE
   slxpage.cpp
   snippet.cpp
   spack.cpp
+  spec.cpp
+  specalloy.cpp
+  specquint.cpp
+  spectla.cpp
+  specview.cpp
   spell.cpp
   sphinxinv.cpp
   spice.cpp

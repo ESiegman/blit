@@ -1,0 +1,10 @@
+
+=== blit spec said
+
+ Error [QNT404]: Name 'first' not found
+
+  at /p/wrong/unknown.qnt:3:22
+  3:   action init = x' = first
+                          ^^^^^
+
+error: parsing failed

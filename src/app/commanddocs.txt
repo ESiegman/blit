@@ -104,6 +104,8 @@ Check the project's types -- Runs the project's type checker (ty, mypy or pyrigh
 Check the registers against the RTL and the firmware -- Lists where the register map, the RTL and the firmware's header differ.
 Check the restarted simulation against a full run -- Runs the restarted simulation from the start and says whether the waves agree.
 Check the schematic against the CubeMX pins (KiCad) -- Compares the pins of the KiCad schematic with those of the CubeMX project.
+Check the specification -- Saves the Quint, TLA+ or Alloy file in front and checks it, as it was checked last.
+Check the specification with… -- Asks which checker checks the specification in front, and what it is to do.
 Check the timing diagram -- Checks a WaveDrom timing diagram against the constraints written in it.
 Check this file against CERT C and C++ -- Checks the file in front against the CERT C and C++ rules.
 Choose a theme… -- Lists the colour themes and shows each as you move through them.
@@ -212,6 +214,7 @@ Document the function (Doxygen, docstring or help block) -- Writes a documentati
 Download a DevDocs set… -- Downloads one of DevDocs' documentation sets, to read without a network.
 Download from another machine… -- Copies a file or folder from another machine into a folder here.
 Draw the memory map -- Draws the memory map with its regions and sections to scale.
+Draw the specification's counterexample -- The steps that break a property as a diagram, a box for each state.
 Draw the worst timing path from the vendor's netlist -- Draws the cells and wires of the slowest path.
 Dump a batch job's GPU waves -- Has a Slurm job's programs write their GPU waves to their log, and opens it.
 Dump the GPU's waves -- Has a running GPU program write all its waves to a dump, and opens it.
@@ -1181,6 +1184,7 @@ Show what the compiler definition expands to -- Shows what a TableGen or GCC mac
 Show what the constraints cover -- Shows which clocks and ports each timing constraint applies to.
 Show what the hardware tests measured -- Shows each hardware test's measurements by board, with their limits.
 Show what the log points say -- Lists what the log points printed, with the time and the place.
+Show what the specification's check found -- Opens the Specification tab: each property with how it went, and the steps that break one.
 Show what this is -- Shows the type and documentation of what is at the cursor.
 Show what this process is doing… -- Shows the stack of a running Python process, without stopping it for long.
 Show what to cut to break the cycles -- Lists the fewest lines to change so that no layers or files depend on each other in a ring.
@@ -1247,6 +1251,7 @@ Stop the precision check -- Stops the precision check that is running.
 Stop the regression -- Stops the regression's running jobs and starts no more.
 Stop the request -- Stops the request that is running, or closes its connection.
 Stop the runs in each number format -- Ends the runs of the command in each number format.
+Stop the specification's check -- Ends the check of a specification that is running.
 Stop the sweep -- Stops the sweep after the run under way.
 Stop watching the CAN bus -- Ends the CAN recording.
 Stop when a HIP or CUDA call fails (on or off) -- Stops the GPU debugger at a HIP or CUDA call that returns an error, from the next session on.
@@ -1377,6 +1382,7 @@ Work out a kernel's occupancy… -- Works out how many waves of a kernel fit on 
 Work out checksums… -- Works out a file's checksums (CRC, MD5, SHA) and checks the ones it holds.
 Work out the generator expression -- Works out the CMake `$<...>` expression at the cursor for the active configuration.
 Wrap the lines in variants -- Makes a second, commented-out version of the selected lines, to switch between.
+Write a TLC configuration for this module -- Makes a first .cfg for a TLA+ module that has none.
 Write a UVM testbench for a module… -- Writes a UVM testbench for a Verilog module.
 Write a cocotb testbench for a module… -- Writes a cocotb testbench for a Verilog or VHDL module.
 Write a memory file to place a design with… -- Writes a memory file that marks a block RAM, so that a program can be put in without a new build.

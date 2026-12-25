@@ -309,6 +309,7 @@ add_executable(blit
   appsnippet.cpp
   appslowbuild.cpp
   appspack.cpp
+  appspec.cpp
   appspell.cpp
   appspice.cpp
   appsplit.cpp

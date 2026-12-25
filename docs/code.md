@@ -895,6 +895,9 @@ blit recognises by itself:
 | TableGen | `tablegen` | `.td` |
 | SQL | `sql` (part of blit) | `.sql` ([run on SQLite and PostgreSQL](files.md#sql-files)) |
 | HTTP requests | `http` (part of blit) | `.http`, `.rest` ([sent from the file](files.md#network-requests)) |
+| Quint | `quint` (part of blit) | `.qnt` ([checked](specifications.md)) |
+| TLA+ | `tlaplus` (part of blit) | `.tla`, and a `.cfg` that starts as TLC's do ([checked](specifications.md#tla)) |
+| Alloy | `alloy` (part of blit) | `.als` ([checked](specifications.md#alloy)) |
 | GCC machine description | `gccmd` (part of blit) | a `.md` in GCC's source (see [Compilers' definition files](compilers.md#colours)) |
 
 A `.m` file is MATLAB's or Objective-C's, told apart by its first line:

@@ -1994,7 +1994,7 @@ const struct {
     {"hlsl", "hlsl"}, {"hlsli", "hlsl"}, {"fx", "hlsl"}, {"fxh", "hlsl"}, {"wgsl", "wgsl"}, {"slang", "slang"}, {"metal", "metal"},
     {"cu", "cuda"}, {"cuh", "cuda"},
     {"s", "asm"}, {"asm", "asm"}, {"pio", "pio"}, {"ld", "linkerscript"}, {"lds", "linkerscript"},
-    {"td", "tablegen"}, {"sql", "sql"}, {"http", "http"}, {"rest", "http"},
+    {"td", "tablegen"}, {"sql", "sql"}, {"http", "http"}, {"rest", "http"}, {"qnt", "quint"}, {"tla", "tlaplus"}, {"als", "alloy"},
     {"dts", "devicetree"}, {"dtsi", "devicetree"}, {"dtso", "devicetree"}, {"overlay", "devicetree"},
     {"mlx", "matlab"},  // (a live script: shown as its code, read-only)
     {"mlapp", "matlab"},  // (an App Designer app: its code)
@@ -2023,6 +2023,10 @@ std::string Syntax::language_for(std::string_view path, std::string_view first_l
     if (ext == "md" && (first_line.starts_with(";;") || first_line.starts_with("(define_") || first_line.starts_with("(include \"") ||
                         (name != "README.md" && (path.find("gcc/config/") == 0 || path.find("/gcc/config/") != std::string_view::npos))))
         return "gccmd";
+    // .cfg is many tools': TLC's (what a TLA+ module is checked for) by its first word.
+    if (ext == "cfg")
+        for (const std::string_view w : {"SPECIFICATION", "INIT", "NEXT", "CONSTANT", "INVARIANT", "PROPERT", "CHECK_DEADLOCK", "SYMMETRY", "\\*"})
+            if (first_line.starts_with(w)) return "tlaplus";
     // .m is MATLAB's and Objective-C's: told apart by the first line.
     if (ext == "m") return m_file_is_matlab(first_line) ? "matlab" : "c";
     for (const auto& e : kByEnding)
