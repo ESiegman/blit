@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cstring>
 
+#include "utf8.hpp"
+
 namespace blit {
 
 namespace {
@@ -377,17 +379,26 @@ int fuzzy_path_score(std::span<const FuzzyTerm> terms, std::string_view path, st
     return (words ? total : kInName) - static_cast<int>(std::min<size_t>(path.size(), 240) / 16);
 }
 
+bool word_starts(std::string_view s, size_t at) {
+    return at < s.size() && word_class(decode_utf8(reinterpret_cast<const u8*>(s.data()) + at, s.size() - at).cp) >= 2;
+}
+
+bool word_ends(std::string_view s, size_t end) {
+    if (end == 0) return false;
+    size_t at = end - 1;
+    while (at > 0 && end - at < 4 && is_cont(static_cast<u8>(s[at]))) --at;
+    return word_starts(s.substr(0, end), at);
+}
+
 size_t find_term(std::string_view hay, const FuzzyTerm& term, size_t from) {
     if (!term.word) return find_text(hay, term.text, !term.exact_case, from);
-    // A whole word: the next place it is that has no word's letter (ASCII
-    // or the start of a character past it) just before or just after it.
-    auto wordy = [](u8 b) { return (b >= '0' && b <= '9') || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || b == '_' || b >= 0x80; };
+    // A whole word: the next place it is that has no word's character just before or just after it.
     for (size_t at = from;;) {
         const size_t hit = find_text(hay, term.text, !term.exact_case, at);
         if (hit == std::string_view::npos) return hit;
         const size_t end = hit + term.text.size();
-        const bool starts = hit == 0 || !wordy(static_cast<u8>(hay[hit - 1])) || !wordy(static_cast<u8>(term.text.front()));
-        const bool ends = end >= hay.size() || !wordy(static_cast<u8>(hay[end])) || !wordy(static_cast<u8>(term.text.back()));
+        const bool starts = !word_ends(hay, hit) || !word_starts(term.text, 0);
+        const bool ends = !word_starts(hay, end) || !word_ends(term.text, term.text.size());
         if (starts && ends) return hit;
         at = hit + 1;
     }

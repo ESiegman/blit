@@ -316,8 +316,18 @@ void App::results_fill(Doc& d, i64 near_row, i32 near_hit) {
             }
             put(std::move(r), prefix + line, std::move(runs));
             if (is_hit)
-                for (const size_t i : hit->second)
-                    if (!t.hits[i].label.empty()) put({}, std::string(prefix.size(), ' ') + "\xE2\x86\xB3 " + t.hits[i].label, {{0u, static_cast<u8>(t.hits[i].severity == 1 ? 3 : 4)}});  // ↳
+                for (const size_t i : hit->second) {
+                    std::string lead = std::string(prefix.size(), ' ') + "\xE2\x86\xB3 ";  // ↳
+                    for (std::string_view left = t.hits[i].label; !left.empty();) {  // (each of its lines a row: the rows are the tab's lines)
+                        const size_t nl = std::min(left.find('\n'), left.size());
+                        std::string_view one = left.substr(0, nl);
+                        left.remove_prefix(std::min(nl + 1, left.size()));
+                        if (one.ends_with('\r')) one.remove_suffix(1);
+                        if (one.empty()) continue;
+                        put({}, lead + std::string(one), {{0u, static_cast<u8>(t.hits[i].severity == 1 ? 3 : 4)}});
+                        lead.assign(prefix.size() + 2, ' ');
+                    }
+                }
         }
     }
     if (t.rows.empty()) put({}, "No hits left", {{0u, u8{4}}});
@@ -432,7 +442,7 @@ void App::results_replace() {
         size_t at = 0;
         if (find_open(path, &where, &at)) {
             const Doc& od = *where->docs[at];
-            if (od.read_only || od.loading) failed.push_back(leaf_of(path) + (od.read_only ? " (read only)" : " (still loading)"));
+            if (const char* kept = od.kept_as_is()) failed.push_back(leaf_of(path) + " (" + kept + ")");
             else if (!still_listed(t, path, ls, lines_in(od.ed, {ls.begin(), ls.end()}))) failed.push_back(leaf_of(path) + kChanged);
             else tabs.emplace_back(od.id, &ls);
             continue;
@@ -594,8 +604,8 @@ bool App::results_save(Doc& d) {
         size_t at = 0;
         if (find_open(path, &where, &at)) {
             Doc& od = *where->docs[at];
-            if (od.read_only || od.loading) {
-                failed.push_back(leaf_of(path) + (od.read_only ? " (read only)" : " (still loading)"));
+            if (const char* kept = od.kept_as_is()) {
+                failed.push_back(leaf_of(path) + " (" + kept + ")");
                 continue;
             }
             bool same = true;

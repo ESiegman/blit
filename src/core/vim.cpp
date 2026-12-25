@@ -631,8 +631,6 @@ bool walked(const Editor& ed, Walk& w, u64 start, bool inclusive, bool trim, u64
     return true;
 }
 
-bool wordish(char c) { return kind_of(static_cast<u8>(c), false) == 2; }
-
 // Enter, or Ctrl-J or Ctrl-M (in Insert mode, the same).
 bool is_enter(const VimKey& k) { return k.kind == VimKey::kEnter || (k.ctrl && (k.ch == 'j' || k.ch == 'm')); }
 
@@ -783,7 +781,7 @@ u64 prev_blank(const Buffer& buf, u64 to) {
 size_t find_in(std::string_view hay, const Vim::Pattern& p, size_t from, size_t limit) {
     const size_t n = p.text.size();
     for (size_t at = find_text(hay, p.text, p.ignore_case, from, limit); at != std::string_view::npos; at = find_text(hay, p.text, p.ignore_case, at + 1, limit))
-        if (!p.word || !((at > 0 && wordish(hay[at - 1])) || (at + n < hay.size() && wordish(hay[at + n])))) return at;
+        if (!p.word || !(word_ends(hay, at) || word_starts(hay, at + n))) return at;
     return std::string_view::npos;
 }
 
@@ -937,16 +935,17 @@ u64 Vim::each_match(const Buffer& buf, const Pattern& p, u64 lo, u64 hi, const s
     if (len == 0 || size < len) return kNone;
     hi = std::min(hi, size - len + 1);
     if (lo >= hi) return kNone;
-    auto byte = [&](u64 off) {
-        char c = 0;
-        buf.read(off, &c, 1);
-        return c;
-    };
     // Whether the match at `i` in `c`, which starts at `cs`, is a whole word.
     auto whole = [&](std::string_view c, u64 cs, size_t i) {
-        const u64 at = cs + i;
-        if (at > 0 && wordish(i > 0 ? c[i - 1] : byte(at - 1))) return false;
-        return !(at + len < size && wordish(i + len < c.size() ? c[i + len] : byte(at + len)));
+        // (The characters beside it, of up to 4 bytes, may run into the pieces beside this one.)
+        const u64 at = cs + i, end = at + len;
+        if (i >= 4 || cs == 0) {
+            if (word_ends(c, i)) return false;
+        } else if (const std::string near = buf.text(at - std::min<u64>(at, 4), std::min<u64>(at, 4)); word_ends(near, near.size())) {
+            return false;
+        }
+        if (i + len + 4 <= c.size() || cs + c.size() == size) return !word_starts(c, i + len);
+        return !word_starts(buf.text(end, std::min<u64>(size - end, 4)), 0);
     };
     std::string seam;
     u64 cs = lo;

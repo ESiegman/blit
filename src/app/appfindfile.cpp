@@ -88,6 +88,7 @@ FindScope FindFeature::scope_of() {
             for (const GitEntry& e : st->entries) {
                 const std::string full = st->root + "/" + e.path;
                 if (full.starts_with(base)) rels.push_back(full.substr(base.size()));
+                else if (full.ends_with('/') && base.starts_with(full)) rels.emplace_back();  // (this folder is in a new one: all of it)
             }
         } else {
             f.scope_note = workspace_.config().git ? "not a git repository, or git has not answered yet" : "git is off";
@@ -273,6 +274,11 @@ void FindFeature::file_replace(bool all) {
         say("This tab is for reading: nothing is replaced");
         return;
     }
+    if (d.vendor_locked()) {
+        say("Nothing is replaced: this file is " + std::string(d.vendored == "generated" ? "generated" : d.vendored == "binary" ? "binary" : "vendored") +
+            ". \"Allow editing this vendored file\" lets you change it");
+        return;
+    }
     if (all) {
         const u64 n = Vim::replace_all(ed, f.pattern, f.with, f.regex, 0, ed.buf.size() + 1);
         f.cur_ok = false;
@@ -365,7 +371,7 @@ void FindFeature::files_replace() {
         const std::string full = index_path(*r->index, rel);
         Pane* where = nullptr;
         if (Doc* open = layout_.tab_of_file(full_path(full), &where)) {
-            if (open->read_only || open->loading) failed.push_back(rel + (open->read_only ? " (read only)" : " (still loading)"));
+            if (const char* why = open->kept_as_is()) failed.push_back(rel + " (" + why + ")");
             else tabs.emplace_back(open->id, where);
             continue;
         }
@@ -430,7 +436,11 @@ void FindFeature::files_preview() {
         std::string full = index_path(*r->index, rel), text;
         if (!is_remote(full)) full = full_path(full);
         if (const Doc* open = layout_.tab_of_file(full, nullptr)) {
-            if (!open->loading) text = open->ed.buf.text(0, open->ed.buf.size());
+            if (const char* why = open->kept_as_is()) {
+                failed.push_back(rel + " (" + why + ")");
+                continue;
+            }
+            text = open->ed.buf.text(0, open->ed.buf.size());
         } else if (!fs_read(full, &text, most + 1) || text.size() > most) {
             failed.push_back(rel + (text.size() > most ? " (too large)" : " (cannot be read)"));
             continue;
