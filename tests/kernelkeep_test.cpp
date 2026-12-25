@@ -421,6 +421,42 @@ void test_pump() {
     check("  says so", d.until([&] { return !d.no.empty() || !d.ended.empty(); }));
 }
 
+// A child that writes a byte for each SIGINT it takes, in a group of its own
+// or in this test's: `times` of them sent one at a time, and how many came.
+volatile sig_atomic_t g_say = -1;
+size_t interrupts_taken(bool group, size_t times) {
+    int p[2];
+    if (::pipe(p) != 0) return 0;
+    const pid_t pid = ::fork();
+    if (pid == 0) {
+        if (group) ::setpgid(0, 0);
+        g_say = p[1];
+        ::signal(SIGINT, [](int) { (void)!::write(static_cast<int>(g_say), "i", 1); });
+        (void)!::write(p[1], "r", 1);
+        for (;;) ::pause();
+    }
+    ::close(p[1]);
+    char b[64];
+    bool up = pid > 0 && ::read(p[0], b, 1) == 1;
+    size_t took = 0;
+    for (size_t k = 0; up && k < times; ++k) {
+        signal_group(pid, SIGINT);
+        const ssize_t n = ::read(p[0], b, sizeof b);
+        up = n > 0;
+        took += up ? static_cast<size_t>(n) : 0;
+    }
+    ::usleep(50'000);  // (one more, if one more was sent)
+    if (pid > 0) ::kill(pid, SIGKILL);
+    for (ssize_t n = 0; (n = ::read(p[0], b, sizeof b)) > 0;) took += static_cast<size_t>(n);
+    ::close(p[0]);
+    return took;
+}
+
+void test_signalled_once() {
+    check("a group's leader takes a signal once", std::to_string(interrupts_taken(true, 300)), "300");
+    check("one in no group of its own takes it", std::to_string(interrupts_taken(false, 20)), "20");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -441,6 +477,7 @@ int main(int argc, char** argv) {
     if (!::mkdtemp(dir.data())) return 1;  // (short: a socket's name)
     ::setenv("BLIT_STATE_DIR", dir.c_str(), 1);
     ::setenv("TMPDIR", dir.c_str(), 1);
+    test_signalled_once();
     test_text();
     test_memory();
     test_rejoin();

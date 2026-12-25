@@ -47,8 +47,8 @@ std::vector<std::string> merged_env(const std::vector<std::string>* base, std::s
 
 // A program's process group sent `sig` (its own: a pseudo-terminal's
 // program leads a session, and a program spawned with a group of its own
-// leads that), and the program too while it has not exited (`exited`);
-// with `tty`, its terminal's side, the job in front of it as well, which a
+// leads that), once, and the program by itself where it leads no group (yet)
+// and has not exited (`exited`); with `tty`, its terminal's side, the job in front of it as well, which a
 // shell with job control puts in a group of its own. (The group even when
 // the program has exited: what it started may still be running.)
 void signal_group(pid_t pid, int sig, bool exited = false, int tty = -1);

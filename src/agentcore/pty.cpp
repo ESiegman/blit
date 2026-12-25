@@ -56,7 +56,9 @@ void signal_group(pid_t pid, int sig, bool exited, int tty) {
     if (tty >= 0)
         if (const pid_t front = ::tcgetpgrp(tty); front > 0 && front != pid) ::kill(-front, sig);
     ::kill(-pid, sig);
-    if (!exited) ::kill(pid, sig);
+    // (Not again to one that its group's signal has reached: it could take the
+    // second as another Ctrl+C.)
+    if (!exited && ::getpgid(pid) != pid) ::kill(pid, sig);
 }
 
 
