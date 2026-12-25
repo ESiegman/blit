@@ -59,6 +59,10 @@ int main() {
         check("and said", std::to_string(got.find("ran too long") != std::string::npos), "1");
     }
     {
+        const std::string got = read("blit.opt.lsp.enabled = false\nwhile true do pcall(function() while true do end end) end\n");
+        check("one that catches its own stop: stopped too", std::to_string(got.starts_with("lsp.enabled=false@/p/.blit/init.lua:1") && got.find("ran too long") != std::string::npos), "1");
+    }
+    {
         const std::string got = read("local t = {} for i = 1, 1e9 do t[i] = string.rep('x', 1000) .. i end");
         check("too much memory stopped, and said", std::to_string(got.starts_with(" ! ") && got.find("memory") != std::string::npos), "1");
     }

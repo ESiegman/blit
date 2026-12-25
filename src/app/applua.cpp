@@ -1376,6 +1376,7 @@ void App::script_shutdown() {
     s.pipe_offers.clear();
     s.tasks.clear();
     s.task_projects.clear();
+    s.project_files.clear();
     s.task = s.acting = nullptr;
     for (const auto& [ns, who] : s.diag_sets) build_forget(ScriptUi::kDiagIds | static_cast<u64>(ns));  // (blit.diagnostics.set's problems go with the scripts)
     s.diag_sets.clear();
@@ -3501,25 +3502,26 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
                     for (size_t at; (at = said.find(*root + "/")) != std::string::npos;) said.erase(at, root->size() + 1);
                 said = tilde_text(said);
                 if (t.times > 1) said += "  (" + std::to_string(t.times) + "\xC3\x97)";
+                bool more = false;
                 for (const std::string& line : split_lines(said)) {
-                    std::string cur;
-                    size_t at = 0;
-                    while (at <= line.size() && t.ui_lines.size() < 8) {
-                        size_t sp = line.find(' ', at);
-                        if (sp == std::string::npos) sp = line.size();
-                        std::string word = line.substr(at, sp - at);
-                        const std::string with = cur.empty() ? word : cur + " " + word;
-                        if (!cur.empty() && ui.text_w(with, text_pt) > inner) {
-                            t.ui_lines.push_back(cur);
-                            cur = word;
-                        } else {
-                            cur = with;
-                        }
-                        at = sp + 1;
-                    }
-                    if (t.ui_lines.size() < 8) t.ui_lines.push_back(cur);
+                    if (t.ui_lines.size() >= 8 && line.empty()) continue;
+                    more = more || !str_wrap(line, 8, [&](std::string_view s) { return ui.text_w(s, text_pt) <= inner; }, &t.ui_lines);
                 }
                 while (t.ui_lines.size() > 1 && t.ui_lines.back().empty()) t.ui_lines.pop_back();
+                if (more) {  // (cut: said so, and the whole of it a click away, as in the plain frame)
+                    std::string& last = t.ui_lines.back();
+                    while (!last.empty() && ui.text_w(last + "\xE2\x80\xA6", text_pt) > inner) {
+                        size_t at = last.size() - 1;  // (its last character off)
+                        while (at > 0 && is_cont(static_cast<u8>(last[at]))) --at;
+                        last.resize(at);
+                    }
+                    last += "\xE2\x80\xA6";
+                    if (!t.act) {
+                        t.action = "All of it";
+                        t.act = [this] { messages_show(); };
+                        t.until = std::max<u64>(t.until, now + 20'000'000'000ull);
+                    }
+                }
             }
             static constexpr u32 kNone = 0;
             const int close_room = pt(22);  // (its close button, at the top right)

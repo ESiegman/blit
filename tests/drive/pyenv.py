@@ -117,7 +117,8 @@ def test_uv(t):
     # The same faults made by uv itself: a wheel for another machine and
     # Python put in with --python-platform, a package installed editable
     # and then moved.
-    t.tool("python3", "uv")
+    t.tool("python3")
+    t.tool("uv")
     t.init(INIT)
     env = dict(os.environ, UV_CACHE_DIR=t.path("uvcache"), UV_OFFLINE="1", UV_NO_CONFIG="1")
     P = t.path("p")

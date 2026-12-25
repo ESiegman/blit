@@ -120,7 +120,7 @@ struct ScriptApi {
         return s.called.starts_with('@') ? s.owner_of_source(s.called.c_str()) : std::string();
     }
 
-    // The project whose own .blit/init.lua the call is from: its folder, or "".
+    // The project whose own .blit/init.lua, or a file that one loaded, the call is from: its folder, or "".
     static std::string project_of(lua_State* L) {
         App::ScriptUi& s = ui(L);
         const auto task = [&](lua_State* co) {
@@ -131,13 +131,9 @@ struct ScriptApi {
         lua_Debug ar;
         for (int level = 1; lua_getstack(L, level, &ar); ++level) {
             lua_getinfo(L, "S", &ar);
-            if (ar.source && ar.source[0] == '@') return project_from(ar.source);
+            if (ar.source && ar.source[0] == '@') return s.project_of_source(ar.source);
         }
-        return s.task ? task(s.task) : project_from(s.called);
-    }
-    static std::string project_from(std::string_view source) {
-        constexpr std::string_view kOwn = "/.blit/init.lua";
-        return source.starts_with('@') && source.ends_with(kOwn) ? std::string(source.substr(1, source.size() - 1 - kOwn.size())) : std::string();
+        return s.task ? task(s.task) : s.project_of_source(s.called);
     }
 
     // Where the call is written: the first file of Lua on the stack and its

@@ -116,6 +116,20 @@ static void reading() {
         check("what it sets", n.set.size() == 1 ? n.set[0].key + "=" + n.set[0].value + " " + n.set[0].from : "?", "theme.dark=\"blit-dark\" overrides.conf:13");
         check("the second", f.profiles[1].name + " " + f.profiles[1].monitor + " " + (f.profiles[1].set.empty() ? "" : f.profiles[1].set[0].value), "laptop Built-in Retina Display 12");
     }
+    // A header with no ]: said, and what is under it no one's (not the
+    // profile's above, nor everyone's).
+    const std::string broken = "font.size = 15\n[profile night]\ntheme.dark = \"blit-dark\"\n[profile day\ntheme.dark = \"rose-pine\"\nfont.size = 30\n[profile big]\nfont.size = 20\n";
+    const OverridesFile b = overrides_parse(broken);
+    got.clear();
+    for (const OverridesFile::Line& l : b.settings) got += l.key + "=" + lua_literal(l.value) + " ";
+    for (const SettingsProfile& p : b.profiles) {
+        got += "[" + p.name + "] ";
+        for (const auto& s : p.set) got += s.key + "=" + s.value + " ";
+    }
+    check("a header with no ]: its lines left out", got, "font.size=15 [night] theme.dark=\"blit-dark\" [big] font.size=20 ");
+    check("and said once", b.errors.size() == 1 ? b.errors[0] : std::to_string(b.errors.size()), "overrides.conf:4: a section with no closing ]");
+    const ConfigValue twelve = number(12);
+    check("a setting added before it, not under it", overrides_set("[profile day\nfont.size = 30\n", "font.size", &twelve), "font.size = 12\n\n[profile day\nfont.size = 30\n");
     check("line of a key", std::to_string(overrides_line_of(file, "theme.dark")), "4");
     check("line of a key only in a profile", std::to_string(overrides_line_of(file, "font.zzz")), "0");
 }

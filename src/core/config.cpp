@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <type_traits>
@@ -272,7 +273,7 @@ bool as_number(std::string_view v, double* out) {
     if (s.empty()) return false;
     char* end = nullptr;
     *out = std::strtod(s.c_str(), &end);
-    return end && *end == '\0';
+    return end && *end == '\0' && !std::isnan(*out);  // (0/0 in an init.lua: no number, and in no range)
 }
 
 bool as_bool(std::string_view v, bool* out) {

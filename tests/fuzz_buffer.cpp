@@ -5084,6 +5084,10 @@ void script_test() {
     check(keys("a\nb")[1].kind == MapKey::kEnter && keys("<").size() == 1 && keys("<>").size() == 2, "a line break, a < alone");
     std::string err;
     std::vector<MapKey> bad;
+    {
+        std::vector<MapKey> cr;
+        check(parse_keys("\r\n", "\\", &cr) && cr.size() == 2 && cr[0].kind == MapKey::kEnter && !cr[0].ch && cr[1].kind == MapKey::kEnter, "a carriage return is Enter, as a line feed is");
+    }
     check(!parse_keys("<Nope>", "\\", &bad, &err) && err.find("<Nope>") != std::string::npos && !parse_keys("<C-F99>", "\\", &bad), "a name that is no key's");
     for (const char* n : {"<C-x><C-o>", "<D-S-k>", "<M-Left>", "gc<Space>", "<F5>x", "\xC3\xA9t\xC3\xA9"}) check(keys(key_notation(keys(n))) == keys(n), "notation there and back");
     // Mappings.

@@ -646,6 +646,19 @@ std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, in
     return nullptr;
 }
 
+namespace {
+thread_local u64 asked_until_ns = 0;  // (RemoteUntil's; 0: none)
+// A wait of `ms` from now, no longer than that leaves.
+int wait_left_ms(int ms) {
+    if (!asked_until_ns) return ms;
+    const u64 now = now_ns();
+    return now >= asked_until_ns ? 0 : static_cast<int>(std::min<u64>(static_cast<u64>(ms), (asked_until_ns - now + 999'999) / 1'000'000));
+}
+}  // namespace
+
+RemoteUntil::RemoteUntil(u64 until_ns) : was_(std::exchange(asked_until_ns, until_ns)) {}
+RemoteUntil::~RemoteUntil() { asked_until_ns = was_; }
+
 std::string remote_error(std::string_view path) {
     std::string host, there;
     if (!split_remote(path, &host, &there)) return "not on another machine: " + std::string(path);
@@ -1862,6 +1875,7 @@ struct Remote::Impl {
     // an agent of level 13 is told to stop it: kCancel.)
     bool call(u8 op, const std::string& payload, std::string* answer, int ms = 60'000, std::string tail = {}, bool bulk = false,
               const std::function<bool()>& unwanted = {}, const std::stop_token& wanted_no_more = {}) {
+        ms = wait_left_ms(ms);
         if (is_tree || wanted_no_more.stop_requested()) return false;  // (nobody is at the other end: what a tree answers is asked of it before this)
         Slot slot;
         u32 id;
@@ -2449,7 +2463,7 @@ int Remote::fetch(const std::string& path, u64 offset, u64 length, u64 most, std
         // Its answer, waited for (and whether to stop, looked at now and then).
         {
             std::unique_lock lock(m.mu);
-            const u64 until = now_ns() + 300'000'000'000ull;
+            const u64 until = now_ns() + static_cast<u64>(wait_left_ms(300'000)) * 1'000'000;
             for (;;) {
                 if (p.slot.done) break;
                 bool stopped = stop.stop_requested();

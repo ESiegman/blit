@@ -563,12 +563,12 @@ struct ScriptApi::Area<LayoutLua> : ScriptApi {
         d.owner = owner(L);
         d.text = field_str(L, 2, "text");
         const std::string ink = field_str(L, 2, "ink", "muted"), name_ink = field_str(L, 2, "name_ink");
-        d.ink = ink_style_named(ink).first;
-        if (!d.ink && ink != "text") return fail("blit.tree.decorate: unknown ink \"%s\"", ink.c_str());
+        std::tie(d.ink, d.style) = ink_style_named(ink);
+        if (!d.ink && !d.style && ink != "text") return fail("blit.tree.decorate: unknown ink \"%s\"", ink.c_str());
         if (!name_ink.empty()) {
             d.name = true;
-            d.name_ink = ink_style_named(name_ink).first;
-            if (!d.name_ink && name_ink != "text") return fail("blit.tree.decorate: unknown ink \"%s\"", name_ink.c_str());
+            std::tie(d.name_ink, d.name_style) = ink_style_named(name_ink);
+            if (!d.name_ink && !d.name_style && name_ink != "text") return fail("blit.tree.decorate: unknown ink \"%s\"", name_ink.c_str());
         }
         s.tree_decos[path] = std::move(d);
         ++s.tree_gen;

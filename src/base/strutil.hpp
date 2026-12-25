@@ -4,6 +4,7 @@
 // at the call, not a difference between copies), splitting, lines, words,
 // lower and upper case, a path's last part and its folder, hex. (CSV:
 // csv.hpp; sizes and times in words: amount.hpp; UTF-8: utf8.hpp.)
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,6 +46,11 @@ bool wild_match(std::string_view pattern, std::string_view s, bool any_case = fa
 std::string_view path_base(std::string_view path);
 // Its folder ("a/b" of "a/b/c"; "" with no slash in it, "/" for "/c").
 std::string_view path_dir(std::string_view path);
+// One line of text broken into lines `fits` says yes to, put after what is
+// in `out`: after a space; in a word too wide for a line of its own (a path,
+// Japanese) after a slash, else between two characters. False when `out`
+// would have come to more than `most` lines: it stops there.
+bool str_wrap(std::string_view line, size_t most, const std::function<bool(std::string_view)>& fits, std::vector<std::string>* out);
 // v as 0x and lower-case hex digits, at least `digits` of them.
 std::string hex_u64(u64 v, int digits = 1);
 

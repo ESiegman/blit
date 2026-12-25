@@ -117,7 +117,7 @@ struct Parsed {
     enum Kind { kBlank, kSetting, kSection, kBad } kind = kBlank;
     std::string key;    // a setting's; a section's name ("profile night")
     std::string value;  // a setting's value as written
-    std::string why;    // kBad's
+    std::string why;    // kBad's, and a section's whose header is not one
 };
 
 Parsed parse_line(std::string_view raw) {
@@ -125,8 +125,8 @@ Parsed parse_line(std::string_view raw) {
     const std::string_view t = trim(raw.substr(0, comment_start(raw)));
     if (t.empty()) return p;
     if (t.front() == '[') {
-        if (t.back() != ']') return p.kind = Parsed::kBad, p.why = "a section with no closing ]", p;
-        p.kind = Parsed::kSection;
+        p.kind = Parsed::kSection;  // (one with no closing ] too: the lines under it are not the section's above)
+        if (t.back() != ']') return p.why = "a section with no closing ]", p;
         p.key = std::string(trim(t.substr(1, t.size() - 2)));
         return p;
     }
@@ -295,7 +295,11 @@ OverridesFile overrides_parse(std::string_view text, std::string_view name) {
             case Parsed::kBad: bad(p.why); break;
             case Parsed::kSection: {
                 prof = nullptr;
-                skipping = false;
+                skipping = !p.why.empty();
+                if (skipping) {
+                    bad(p.why);
+                    break;
+                }
                 std::string_view s = p.key;
                 if (!s.starts_with("profile ") || trim(s.substr(8)).empty()) {
                     bad("[" + p.key + "]: the only sections are [profile NAME]");
