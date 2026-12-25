@@ -28,6 +28,7 @@ def setup(t):
     t.env.update(
         {
             "BLIT_DOCKER": os.path.join(t.here, "fake-docker.sh"),
+            "BLIT_PODMAN": t.path("no", "podman"),  # (never this machine's own)
             "BLIT_FAKE_DOCKER_STATE": t.path("state"),
             "BLIT_FAKE_DOCKER_LOG": t.path("log"),
             "BLIT_FAKE_HOME": t.path("home"),
@@ -153,6 +154,26 @@ def test_a_dockerfile(t):
         got = run(t, w, what, env={"BLIT_DOCKER": "", "PATH": without})
         has(t, "docker not installed (%s): said" % what, got, re.escape("blit: docker is not installed on %s" % t.machine))
         hasnt(t, "docker not installed (%s): nothing else said" % what, got, r"did not build|did not start|cannot run")
+
+
+def test_by_podman(t):
+    # No docker, but podman: it makes the container, and the folder is
+    # opened as one of its own; the same one again the next time.
+    w = setup(t)
+    t.env.update({"BLIT_PODMAN": t.env["BLIT_DOCKER"], "BLIT_DOCKER": t.path("no", "docker")})
+    fresh(t, w, JSON % w)
+    got = run(t, w, "Open in the dev container")
+    has(t, "by podman: opened", got, r"^podman:NAME ")
+    has(t, "said", got, r"^blit: In the dev container NAME")
+    has(t, "the folder there to be read, where SELinux is on", read(t.path("log")).splitlines(), "^run .* --security-opt label=disable --cap-add=SYS_PTRACE ubuntu:24.04 ")
+    t.write("log", "")
+    got = run(t, w, "Open in the dev container")
+    has(t, "by podman: opened again", got, r"^podman:NAME ")
+    hasnt(t, "and not made again", read(t.path("log")).splitlines(), "^run ")
+    t.write("log", "")
+    got = run(t, w, "Rebuild the dev container")
+    has(t, "by podman: made anew", read(t.path("log")).splitlines(), "^run ")
+    has(t, "and opened", got, r"^podman:NAME ")
 
 
 def test_a_comma_in_the_path(t):

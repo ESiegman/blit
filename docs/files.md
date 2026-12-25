@@ -1844,7 +1844,8 @@ no docker but there is podman (`$BLIT_PODMAN`), Podman's containers and
 images are listed instead, read from its own JSON. The tab then says
 Podman, and every key asks podman. While the tab is
 open docker's events are followed and the list looked at again when one
-comes; while it is on show (and the window is), each running container's
+comes (and followed again after docker has been restarted or the
+connection has gone); while it is on show (and the window is), each running container's
 CPU and memory are asked every 2 seconds, and not otherwise.
 
 Under them are the machine's other Linux environments: Distrobox's boxes,

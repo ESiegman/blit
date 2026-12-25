@@ -27,7 +27,7 @@ public:
 
 private:
     void extract_go(const std::shared_ptr<const Archive>& a, const std::string& inner, const std::string& dir, std::set<std::string> leave);  // (leave: those there already that are not written over)
-    void errand(std::function<std::function<void()>(std::stop_token)> work);
+    void errand(bool far, std::function<std::function<void()>(std::stop_token)> work);
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

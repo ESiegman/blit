@@ -30,6 +30,15 @@ SQUEUE = """#!/bin/sh
 echo x >> "$BLIT_FAKE_SLURM/asked"
 cat "$BLIT_FAKE_SLURM/queue.json" 2>/dev/null || echo '{"jobs": []}'
 """
+SQUEUE_HELD = """#!/bin/sh
+# As it is when it is asked, said once there is no hold.
+q=$(cat "$BLIT_FAKE_SLURM/queue.json")
+if [ -f "$BLIT_FAKE_SLURM/hold" ]; then
+    touch "$BLIT_FAKE_SLURM/holding"
+    while [ -f "$BLIT_FAKE_SLURM/hold" ]; do sleep 0.05; done
+fi
+printf '%s\\n' "$q"
+"""
 SCONTROL = """#!/bin/sh
 cat "$BLIT_FAKE_SLURM/show-$3.txt" 2>/dev/null || { echo "slurm_load_jobs error: Invalid job id specified" >&2; exit 1; }
 """
@@ -128,6 +137,29 @@ def test_a_job_submitted_watched_and_done(t):
     t.check("sbatch given the file", open(t.path("slurm/submitted")).read().strip(), t.path("proj/job.sh"))
     t.check("done: said once, the row says so, no word on the status bar", [l for l in got if "done" in l or "CD" in l], ["blit: Job 48211 (train): done", "48211 CD train ;; no word"])
     t.check("the queue no longer asked once no job is in it", asked(t) - left["at"], 0)
+
+
+def test_submitted_as_the_queue_is_asked(t):
+    # A second job, submitted while the queue is being asked (slow, and not
+    # yet with it) and not known of by scontrol yet either: watched on.
+    setup(t)
+    t.write("bin/squeue", SQUEUE_HELD, 0o755)
+    t.write("proj/job2.sh", SCRIPT)
+    job = lambda n, state: {"job_id": n, "name": "train", "job_state": [state], "array_job_id": {"set": False, "number": 0}, "array_task_id": {"set": False, "number": 0}}
+    queue(t, [job(48211, "RUNNING")])
+
+    def held(b):
+        t.write("slurm/hold", "")
+        drive.wait_for(lambda: os.path.exists(t.path("slurm/holding")), 20)
+
+    def on(b):
+        queue(t, [job(48211, "RUNNING"), job(48212, "RUNNING")])
+        os.remove(t.path("slurm/hold"))
+
+    got = steps(t, t.path("proj/job.sh"), ["command:Slurm: Submit the file as a job;jobswait:48211 R", held,
+                                           "open:%s;command:Slurm: Submit the file as a job;messagewait:48212" % t.path("proj/job2.sh"), on, "jobswait:48212 R;jobsdump"])
+    t.check("both watched", "48211 R train" in got[-1] and "48212 R train" in got[-1] or got, True)
+    t.check("neither said to be done", [l for l in got if "done" in l or "ended" in l], [])
 
 
 def test_following_and_cancelling(t):

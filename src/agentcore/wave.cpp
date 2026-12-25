@@ -16,6 +16,7 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "maythread.hpp"
 #include "qos.hpp"
 #include "u128.hpp"
 
@@ -802,12 +803,22 @@ void VcdReader::dumpoff(bool on) {
 
 WaveLoad::WaveLoad(std::shared_ptr<Wave> into, ReadAt read_at, u64 size, u64 max_bytes, std::function<void()> notify, Follow follow)
     : wave_(std::move(into)), size_(size), notify_(std::move(notify)) {
-    thread_ = std::jthread([this, read_at = std::move(read_at), max_bytes, follow](std::stop_token stop) { run(stop, read_at, max_bytes, follow); });
+    begin([this, read_at = std::move(read_at), max_bytes, follow](std::stop_token stop) { run(stop, read_at, max_bytes, follow); });
 }
 
 WaveLoad::~WaveLoad() {
     thread_.request_stop();
     if (thread_.joinable()) thread_.join();
+}
+
+void WaveLoad::not_begun() {
+    {
+        std::unique_lock lock(wave_->mu);
+        if (wave_->error.empty()) wave_->error = "it could not be read: the machine starts no more threads now";
+        wave_->header = wave_->done = true;
+    }
+    finished_.store(true, std::memory_order_release);
+    if (notify_) notify_();
 }
 
 void WaveLoad::stop() { thread_.request_stop(); }
@@ -976,9 +987,8 @@ u64 WaveLoad::read_parts(std::stop_token stop, const ReadAt& read_at, u64 from, 
     parts_.store(static_cast<u32>(n), std::memory_order_relaxed);
     in_parts_.store(true, std::memory_order_relaxed);
     {
-        std::vector<std::jthread> workers;
-        for (u32 k = 0; k < std::min<size_t>(threads, n); ++k)
-            workers.emplace_back([&](std::stop_token own) {
+        std::vector<MayThread> workers;
+        const unsigned began = threads_add(workers, static_cast<unsigned>(std::min<size_t>(threads, n)), [&](std::stop_token own) {
                 thread_soon(Soon::kWaitedFor);
                 std::vector<char> buf(4 << 20);
                 for (;;) {
@@ -1007,6 +1017,10 @@ u64 WaveLoad::read_parts(std::stop_token stop, const ReadAt& read_at, u64 from, 
                     cv.notify_all();
                 }
             });
+        if (!began) {  // (no thread to be had: read on from here one part after another)
+            in_parts_.store(false, std::memory_order_relaxed);
+            return at[0];
+        }
         u64 lines = 0, mem = 0, told = now_ns();
         u32 dropped = 0;
         size_t m = 0;
@@ -1045,8 +1059,8 @@ u64 WaveLoad::read_parts(std::stop_token stop, const ReadAt& read_at, u64 from, 
                     grew.fetch_add(g);
                 };
                 {
-                    std::vector<std::jthread> putters;
-                    for (u32 k = 1; k < threads && k < order.size(); ++k) putters.emplace_back(put);
+                    std::vector<MayThread> putters;
+                    threads_add(putters, static_cast<unsigned>(std::min<size_t>(threads, std::max<size_t>(order.size(), 1)) - 1), put);
                     put();
                 }
                 mem += grew.load();
@@ -1088,7 +1102,7 @@ u64 WaveLoad::read_parts(std::stop_token stop, const ReadAt& read_at, u64 from, 
             if (notify_) notify_();
         }
         if (lines || mem || dropped) vcd.went_on(wave_->start, vcd.now(), lines, mem, dropped);
-        for (std::jthread& t : workers) t.request_stop();
+        for (MayThread& t : workers) t.request_stop();
         cv.notify_all();
         in_parts_.store(false, std::memory_order_relaxed);
         return at[m];

@@ -20,6 +20,7 @@
 namespace blit {
 
 struct ContainerRow;
+struct ContainersTab;
 
 class ContainersFeature {
 public:
@@ -37,6 +38,7 @@ private:
     struct ContainersUi;
     void list(Doc& d);
     void watch(Doc& d);  // (its engine's events and stats, once the first list has said which)
+    static void look_later(ContainersTab& t);
     void fill(Doc& d);
     void act(Doc& d, std::vector<std::string> args, const std::string& said);
     void list_envs(Doc& d);  // (the environments that are not docker's: localenvs.hpp)
