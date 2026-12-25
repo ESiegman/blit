@@ -329,6 +329,7 @@ Git: Bisect: the commit checked out is good -- Marks the commit checked out as f
 Git: Blame the line's commit's parent -- Shows who wrote the line before the commit that last changed it.
 Git: Browse the files of a commit… -- Opens a commit, branch or tag as a folder beside the project, with nothing checked out.
 Git: Cherry-pick a commit… -- Copies a commit from another branch onto this one.
+Git: Clone a repository… -- Asks for a repository's address and the folder to put it in, clones it in the terminal and opens it.
 Git: Close the issue… -- Closes the issue, as completed or as not planned.
 Git: Comment on the issue… -- Writes a comment on the issue in front.
 Git: Comment on the pull request… -- Writes a comment on the pull request in front.
@@ -378,6 +379,7 @@ Git: Read the failed CI jobs' logs into Problems -- Reads the errors in the logs
 Git: Rebase interactively onto… -- Lists the commits to rebase as text, to reorder, squash, reword or drop them.
 Git: Rebase onto branch… -- Moves the branch's commits onto another branch.
 Git: Resolve the simple conflicts -- Takes each side's changes in the conflicts where the two do not contradict each other.
+Git: Revert a commit… -- Takes a commit back with a new one: one chosen from History, or typed.
 Git: Revert the change at the cursor -- Puts the change at the cursor back as the last commit has it.
 Git: Review the changes in call order… -- Lists the functions the branch changed, callers before what they call.
 Git: Save commits as patches… -- Writes commits as patch files that can be mailed.
@@ -390,6 +392,7 @@ Git: Show all the changes -- Shows every change not committed in one diff.
 Git: Show or hide the merge's common ancestor -- Shows or hides the lines as they were before either side of the merge changed them.
 Git: Show the commit of the line -- Opens the commit that last changed the cursor's line.
 Git: Show the old text of the change at the cursor -- Shows, under the change at the cursor, what the last commit had there.
+Git: Skip the commit the rebase stopped at -- Goes on with the rebase, cherry-pick or revert under way without the commit it stopped at, after asking.
 Git: Squash the fixups into their commits (autosquash) -- Folds every fixup commit into the commit it fixes.
 Git: Stage all -- Stages every change.
 Git: Stage the change at the cursor -- Stages only the change at the cursor.
@@ -398,6 +401,8 @@ Git: Stash including new files -- Stashes the changes, files git does not follow
 Git: Stash, keeping what is staged -- Stashes what is not staged and leaves the rest as it is.
 Git: Stop applying the mailbox (am --abort) -- Stops applying a mailbox of patches and goes back to before it.
 Git: Switch branch… -- Switches to another branch.
+Git: Take all theirs in the merge -- Takes their side for every conflict of the merge tab in front, those settled already too.
+Git: Take all yours in the merge -- Takes your side for every conflict of the merge tab in front, those settled already too.
 Git: The file's history -- Lists the commits that changed the file, through its renames.
 Git: The history of the lines chosen -- Lists the commits that changed the lines selected.
 Git: Undo the last git action -- Takes back the last commit, merge, rebase or other git action made here.

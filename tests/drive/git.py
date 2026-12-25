@@ -883,8 +883,15 @@ def test_the_merge_tool(t):
     def merge(script):
         return joined(lines(t, "frame;gitwait;command:Git: Merge the file's conflicts;gitwait;" + script, poem))
 
+    def quiet(script):
+        """Without what blit says of it."""
+        return re.sub(r"blit: [^/]*/", "", merge(script))
+
     check(t, "a conflicted file in three columns: two conflicts, one simple; the cursor at the first", merge("mergedump;docdump:1"), "conflict:open conflict(simple):open | open 2/poem.txt (merge)/  one                   │ one                   │ one/> |TWO                   │ <<<<<<< yours         │ two./                        │ two.                  │ /")
     check(t, "theirs taken, then each side's in the simple one; ] past the last stays", merge("key:t;mergedump;key:];key:x;key:a;mergedump;key:]"), "conflict:theirs conflict(simple):open | open 1/conflict:theirs conflict(simple):each | open 0/")
+    check(t, "all taken as theirs, one settled already too; all as yours; opened again one at a time", quiet("key:y;key:shift+T;mergedump;key:shift+Y;mergedump;key:x;mergedump"), "conflict:theirs conflict(simple):theirs | open 0/conflict:yours conflict(simple):yours | open 0/conflict:open conflict(simple):yours | open 1/")
+    check(t, "and by the commands", quiet("command:Git: Take all theirs in the merge;mergedump;command:Git: Take all yours in the merge;mergedump"), "conflict:theirs conflict(simple):theirs | open 0/conflict:yours conflict(simple):yours | open 0/")
+    check(t, "in a tab that is no merge: said", lines(t, "frame;gitwait;command:Git: Take all theirs in the merge;frame;toastdump", poem)[-1], "Not in a merge tab (\"Git: Merge the file's conflicts\" opens one)")
     t.write("nomap.lua", INIT + "blit.opt.editor.minimap = false\n")
     script = "frame;gitwait;command:Git: Merge the file's conflicts;gitwait;docdump:1"
     check(t, "the three columns beside the minimap: laid out left of it", narrower(beside(t, poem, script), beside(t, poem, script, "nomap.lua")), "narrower")
@@ -2649,3 +2656,121 @@ def test_a_search_of_the_history_cut_short(t):
     poem = t.path("ada/poem.txt")
     t.check("a hundred, and more", 'commits 100 found "tidy" and more' in run(t, poem, find % ""), True)
     t.check("the rest", 'commits 120 found "tidy" "' in run(t, poem, find % "git:morehistory;"), True)
+
+
+def said(out):
+    """Without git's own words and blit's messages: the dumps alone."""
+    return [l for l in out if not l.startswith(("hint: ", "Could not apply", "blit: "))]
+
+
+def commits_on_line_two(t):
+    """On main, two commits on the same line; on `work`, from the first commit, one on that line and one on another."""
+    fresh(t)
+    git(t, "ada", "switch", "-q", "-c", "work")
+    t.write("ada/poem.txt", POEM.replace("two", "2"))
+    git(t, "ada", "commit", "-qam", "Clashes")
+    t.write("ada/other.txt", "keep\nmore\n")
+    git(t, "ada", "commit", "-qam", "Fits")
+    git(t, "ada", "switch", "-q", "main")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-qam", "Main two")
+    git(t, "ada", "switch", "-q", "work")
+
+
+def test_a_stopped_commit_is_skipped(t):
+    # A rebase that stops at a commit goes on without it (asked first); so
+    # does a cherry-pick. One told to stop after a commit has none to skip.
+    setup(t)
+    commits_on_line_two(t)
+    poem = t.path("ada/poem.txt")
+    out = said(lines(t, "frame;gitwait;git:rebase:main;gitwait;gitfield;answer:no;git:skipcommit;asked;gitwait;gitdump;answer:yes;git:skipcommit;gitwait;gitdump", poem))
+    t.check("its message in the field", out[0].endswith(": Clashes^"), True)
+    t.check("asked, with the commit's subject", out[1], 'Skip "Clashes"? The rebase goes on without it, and what was done to settle its conflicts is lost.')
+    t.check("no: still stopped", out[2].startswith("(no branch) rebasing | conflicts U:poem.txt"), True)
+    t.check("yes: the rest is rebased", (subjects(t, "ada"), read(poem), "note Skip commit" in out[-1]), ("Fits / Main two / Start", POEM.replace("two", "TWO"), True))
+    git(t, "ada", "rebase", "-i", "HEAD~1", env={"GIT_SEQUENCE_EDITOR": "sed -i.bak s/^pick/edit/"})
+    out = said(lines(t, "frame;gitwait;git:skipcommit;gitwait;gitdump", poem))
+    t.check("stopped after a commit: none to skip", (out[-1].startswith("(no branch) rebasing"), "note Nothing has stopped at a commit to skip" in out[-1]), (True, True))
+    git(t, "ada", "rebase", "--abort")
+    commits_on_line_two(t)
+    git(t, "ada", "switch", "-q", "main")
+    out = said(lines(t, "frame;gitwait;git:pick:work~1;gitwait;gitdump;git:skipcommit;asked;gitwait;gitdump", poem))
+    t.check("a cherry-pick stopped", "cherry-picking" in out[0], True)
+    t.check("and skipped", (out[1].startswith('Skip "Clashes"? The cherry-pick goes on'), "cherry-picking" in out[-1], subjects(t, "ada")), (True, False, "Main two / Start"))
+
+
+def test_a_commit_is_reverted(t):
+    # A commit taken back by a new one: by its key, its menu and the command.
+    # One that conflicts is given up, or settled and continued; a merge is
+    # offered with the side to keep.
+    setup(t)
+    fresh(t)
+    poem = t.path("ada/poem.txt")
+    t.write("ada/other.txt", "keep\nmore\n")
+    git(t, "ada", "commit", "-qam", "More")
+    more = short(t, "ada", "HEAD")
+    t.write("ada/poem.txt", POEM.replace("two", "TWO"))
+    git(t, "ada", "commit", "-qam", "Two")
+    before = git(t, "ada", "rev-parse", "HEAD").strip()
+    menu = "frame;command:Show Git;gitwait;frame;frame;git:menu:%s;frame;finddump" % more
+    out = said(lines(t, menu, poem, size="1400x1400"))
+    t.check("in a commit's menu", ("Revert it" in out[-1], "Copy its hash" in out[-1]), (True, True))
+    lines(t, menu + ";text:Revert;key:Return;gitwait", poem, size="1400x1400")
+    t.check("chosen there", (subjects(t, "ada"), read(t.path("ada/other.txt"))), ('Revert "More" / Two / More / Start', "keep\n"))
+    git(t, "ada", "reset", "-q", "--hard", before)
+    lines(t, "frame;gitwait;command:Git: Revert a commit…;frame;text:More;key:Return;gitwait", poem)
+    t.check("by the command, found by its words", subjects(t, "ada"), 'Revert "More" / Two / More / Start')
+    git(t, "ada", "reset", "-q", "--hard", before)
+    lines(t, "frame;gitwait;command:Git: Revert a commit…;frame;text:HEAD~1;key:Return;gitwait", poem)
+    t.check("or a revision typed", subjects(t, "ada"), 'Revert "More" / Two / More / Start')
+    git(t, "ada", "reset", "-q", "--hard", before)
+    t.write("ada/poem.txt", POEM.replace("two", "2"))
+    git(t, "ada", "commit", "-qam", "Two again")
+    out = said(lines(t, "frame;gitwait;git:revert:HEAD~1;gitwait;gitdump;command:Git: Abort the merge, rebase or cherry-pick;gitwait;gitdump", poem))
+    t.check("one that conflicts: said", out[0].startswith("main +3 reverting | conflicts U:poem.txt"), True)
+    t.check("and given up", (out[-1].startswith("main +3 | branches"), read(poem)), (True, POEM.replace("two", "2")))
+    lines(t, "frame;gitwait;git:revert:HEAD~1;gitwait;command:Git: Merge the file's conflicts;gitwait;key:shift+T;key:cmd+s;gitwait;git:continue;gitwait", poem)
+    t.check("or settled, and continued", (subjects(t, "ada"), read(poem)), ('Revert "Two" / Two again / Two / More / Start', POEM))
+    git(t, "ada", "switch", "-q", "-c", "side", before)
+    t.write("ada/side.txt", "side\n")
+    git(t, "ada", "add", "side.txt")
+    git(t, "ada", "commit", "-qm", "Side")
+    git(t, "ada", "switch", "-q", "main")
+    git(t, "ada", "merge", "-q", "--no-ff", "--no-edit", "side")
+    out = said(lines(t, "frame;gitwait;git:revert:HEAD;gitwait;frame;finddump;key:Return;gitwait", poem))
+    t.check("a merge: offered with the branch it was made on kept", "Take back what it merged" in joined(out), True)
+    t.check("and what it brought taken back", (subjects(t, "ada").split(" / ")[0].startswith('Revert "Merge branch'), os.path.exists(t.path("ada/side.txt")), read(poem)), (True, False, POEM))
+
+
+def test_a_name_is_copied(t):
+    # A commit's whole hash and a branch's name, on the clipboard (as its history has it).
+    setup(t)
+    fresh(t)
+    git(t, "ada", "branch", "feature/long-name")
+    poem = t.path("ada/poem.txt")
+    full = git(t, "ada", "rev-parse", "HEAD").strip()
+    show = "frame;command:Show Git;gitwait;frame;frame;git:menu:%s;frame;text:Copy;key:Return;frame;gitdump;command:Show the clipboard history;frame;finddump"
+    for row, want in ((full[:7], full), ("feature/long-name", "feature/long-name")):
+        out = lines(t, show % row, poem, size="1400x1400")
+        t.check("copied: " + ("a hash" if want == full else want), (out[0].endswith("note Copied " + want), want in out[-1]), (True, True))
+
+
+def test_a_repository_is_cloned(t):
+    # A URL (here a folder's) and the folder to put it in: cloned in the
+    # terminal, then opened. The user having gone on with something else by
+    # then, it is offered.
+    setup(t)
+    fresh(t)
+    server, poem = t.path("server.git"), t.path("bo/poem.txt")
+    os.makedirs(t.path("work"))
+    clone = "frame;gitwait;command:Git: Clone a repository…;frame;text:%s;key:Return;frame;finddump;key:cmd+A;text:%s/;frame;key:Return;%sbuildwait;settle;frame;gitwait;toastdump;lua:print(blit.workdir())"
+    out = lines(t, clone % ("git clone " + server, t.path("work"), ""), poem)
+    t.check("cloned, its commit there", subjects(t, "work/server"), "Start")
+    t.check("and opened", out[-1], "blit: " + t.path("work/server"))
+    out = lines(t, clone % (server, t.path("new/deeper"), "text:x;"), poem)
+    t.check("into a folder that was not there", subjects(t, "new/deeper/server"), "Start")
+    t.check("the file typed in meanwhile: offered, not opened", ("[Open it]" in joined(out), out[-1]), (True, "blit: " + t.path("bo")))
+    out = lines(t, clone % (t.path("none.git"), t.path("work"), ""), poem)
+    t.check("one that is not there: said", "Could not clone none: its terminal says why" in joined(out), True)
+    out = lines(t, "frame;gitwait;command:Git: Clone a repository…;frame;text:https://me:t0ken@example.invalid;key:Return;frame;toastdump", poem)
+    t.check("an address with no repository: said, its token not", out[-1], "Not a repository's address: https://example.invalid")

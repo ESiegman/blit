@@ -40,6 +40,7 @@
 #include "appgit.hpp"
 #include "appgitabsorb.hpp"
 #include "appgitmore.hpp"
+#include "appgitclone.hpp"
 #include "apprangediff.hpp"
 #include "apppr.hpp"
 #include "appmpi.hpp"
@@ -2624,6 +2625,7 @@ struct App::Features {
     GitFeature git{core, core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     GitMoreFeature git_more{core, core, core, core, core};
     GitAbsorbFeature git_absorb{core, core, core, core};
+    GitCloneFeature git_clone{core, core, core, core, core};
     RangeDiffFeature range_diff{core, core, core, core};
     WorksetFeature workset{core, core, core, core, core};
     UpdateFeature updates{core, core, core, core, core, core, core};
@@ -2922,6 +2924,7 @@ PrFeature& App::prs() { return features().prs; }
 GitFeature& App::git() { return features().git; }
 GitMoreFeature& App::git_more() { return features().git_more; }
 GitAbsorbFeature& App::git_absorb() { return features().git_absorb; }
+GitCloneFeature& App::git_clone() { return features().git_clone; }
 RangeDiffFeature& App::range_diff() { return features().range_diff; }
 WorksetFeature& App::workset() { return features().workset; }
 UpdateFeature& App::updates() { return features().updates; }

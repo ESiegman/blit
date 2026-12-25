@@ -335,6 +335,10 @@ void actions() {
         {"merge", kActMerge, branch("x", false), "merge --no-edit x", "jj new @ x"},
         {"rebase", kActRebase, branch("x", false), "rebase x (asks)", "jj rebase -b @ --onto x"},
         {"a commit copied", kActPick, commit, "cherry-pick qpvuntsm", "jj duplicate qpvuntsm --insert-before @"},
+        {"a commit reverted", kActRevert, commit, "revert --no-edit qpvuntsm", "jj revert -r qpvuntsm --insert-before @"},
+        {"a commit named as an option is", kActRevert, named("--abort"), "nothing", "jj revert -r --abort --insert-before @"},
+        {"nothing stopped to skip", kActSkipCommit, {}, "says: Nothing has stopped at a commit to skip", "says: Nothing is ever halfway in a Jujutsu repository"},
+        {"a name copied", kActCopyName, commit, "the tab's own", "the tab's own"},
         {"a branch deleted", kActDeleteBranch, branch("x", false), "branch -d x (asks)", "jj bookmark delete exact:\"x\" (asks)"},
         {"a new branch asks its name", kActNewBranch, {}, "the tab's own", "the tab's own"},
         {"a new branch", kActNewBranch, named("n"), "switch -q -c n", "jj bookmark create -r @ -- n"},
@@ -373,6 +377,21 @@ void actions() {
     check("and the next, to its own server", step_words(jj.push("origin", false, followed)), "jj git push --remote backup --bookmark exact:\"main\"");
     followed.branch.clear(), followed.upstream.clear();
     check("with no bookmark", step_words(jj.push("origin", false, followed)), "jj git push --remote origin --change @");
+
+    // What stopped, and the ways on from there.
+    for (const auto& [flag, what] : {std::pair{&GitStatus::rebasing, "rebase"}, std::pair{&GitStatus::picking, "cherry-pick"}, std::pair{&GitStatus::reverting, "revert"}}) {
+        GitStatus st;
+        st.repo = true;
+        st.head = "aaaaaaa";
+        st.*flag = true;
+        const auto offers = [&](u32 action) { return std::ranges::count(git.rows(st, false), action); };
+        check((std::string(what) + ", stopped where nothing is to be skipped").c_str(), std::to_string(offers(kActContinue)) + std::to_string(offers(kActSkipCommit)), "10");
+        st.skips = true;
+        st.merge_msg = "Three\n\nMore";
+        check((std::string(what) + ", at a commit").c_str(), std::to_string(offers(kActContinue)) + std::to_string(offers(kActSkipCommit)), "11");
+        check((std::string(what) + " without it").c_str(), step_words(git.step(kActSkipCommit, {}, st)), (std::string(what) + " --skip (asks)").c_str());
+        check((std::string(what) + ", continued").c_str(), step_words(git.step(kActContinue, {}, st)), (std::string(what) + " --continue").c_str());
+    }
 
     // Views, and what is told from their words.
     for (const Vcs* v : {&git, &jj}) {

@@ -144,6 +144,7 @@ add_executable(blit
   appgithunk.cpp
   appgitlab.cpp
   appgitabsorb.cpp
+  appgitclone.cpp
   appgitmore.cpp
   apprangediff.cpp
   appgpu.cpp

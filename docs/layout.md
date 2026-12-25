@@ -499,6 +499,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `ghactions.cpp, ghactions.hpp`: GitHub Actions workflows written here
 - `git.cpp, git.hpp`: Git, by running the `git` program.
 - `gitabsorb.cpp, gitabsorb.hpp`: Staged fixes put into the commits they belong to ("Git: Absorb staged fixes into their commits").
+- `gitclone.cpp, gitclone.hpp`: Where a repository is cloned from and to, worked out from what was typed ("Git: Clone a repository…")
 - `giteaapi.cpp, giteaapi.hpp`: Gitea's and Forgejo's API (/api/v1), the same but for the runs of their actions, where each has its own names
 - `githunk.hpp`: A file's changes against git, as each document keeps them for its gutter (Doc::hunks)
 - `gitpanel.cpp, gitpanel.hpp`: The side panel's Git tab (gitpanel.cpp; git.hpp runs git)
@@ -1227,6 +1228,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appghactions.cpp, appghactions.hpp`: "CI: Check the workflows (actionlint)" and "CI
 - `appgit.cpp, appgit.hpp`: Git in the editor: the Git tab of the side panel (gitpanel.hpp draws it and runs its actions), the marks in the line numbers for lines changed since the last...
 - `appgitabsorb.cpp, appgitabsorb.hpp`: "Git: Absorb staged fixes into their commits" (appgitabsorb.cpp)
+- `appgitclone.cpp, appgitclone.hpp`: "Git: Clone a repository…" (appgitclone.cpp)
 - `appgitea.cpp, appgitea.hpp`: A Gitea or a Forgejo (Codeberg's, a school's own) as a ForgeServer
 - `appgithub.cpp, appgithub.hpp`: GitHub as a ForgeServer
 - `appgithunk.cpp`: A hunk edited before it is staged, in a tab of its own (git add -p's e), and a patch file's headings counted again as it is saved

@@ -158,6 +158,7 @@ public:
     void rebase_start();
     void merge_open(const std::string& full);
     void merge_take(u8 take, bool all_simple);
+    void merge_take_all(u8 take);
     // The common ancestor's column in the merge tabs, shown or not (until
     // it is asked for: where there is room for four).
     void merge_base_toggle();

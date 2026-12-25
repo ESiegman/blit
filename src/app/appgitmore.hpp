@@ -23,6 +23,7 @@ public:
     void patches_in();
     void abort();
     void branch_delete_pick();
+    void revert_pick();
     void discard_front();
     void stash_pick(const std::string& verb);
     void rebase_onto_pick();

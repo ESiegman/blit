@@ -622,6 +622,12 @@ def write(r, name, args, line):
         copy = r.put(letters("copy" + str(v["seq"])), c["parents"], v["commits"][i]["desc"], files)
         r.rewrite(wc, parents=[copy], files=merge(r.parent_tree(wc), files, c["files"]))
         return "duplicate 1 commit(s)"
+    if name == "revert":
+        i = r.one(option(args, "-r"))
+        files = merge(r.tree(i), r.parent_tree(wc), r.parent_tree(i))
+        back = r.put(letters("back" + str(v["seq"])), c["parents"], 'Revert "%s"' % v["commits"][i]["desc"].split("\n")[0], files)
+        r.rewrite(wc, parents=[back], files=merge(r.parent_tree(wc), files, c["files"]))
+        return "revert 1 commit(s)"
     if name == "restore":
         paths = paths_of(args)
         source = option(args, "--from")

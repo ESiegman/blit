@@ -509,6 +509,7 @@ are show.
 | Save with sudo | `\fR` |  |  | Saves a file you may not write to, with an administrator's rights. |
 | Save all | `\fw` | `Cmd+Option+S` | `Ctrl+Alt+S` | Saves every file with changes. |
 | New project… | `\fp` | `Cmd+Option+N` | `Ctrl+Alt+N` | Makes a new project from a template, with its build files. |
+| Git: Clone a repository… | `\f+` |  |  | Asks for a repository's address and the folder to put it in, clones it in the terminal and opens it. |
 | Pin this file (or unpin it) | `\fP` | `Option+0` | `Alt+0` | Pins the file to the short list that has keys of its own, or takes it off. |
 | Edit the pinned files | `\fb` |  |  | Opens the list of pinned files as text, to reorder or remove them. |
 | Show the file's local history | `\fh` |  |  | Lists the earlier versions blit kept of the file, to compare or restore one. |
@@ -726,6 +727,8 @@ are show.
 | Git: Unstage all | `\g-u` |  |  | Takes everything out of the next commit and keeps the changes. |
 | Git: Discard the file's changes | `\g-x` |  |  | Throws away the file's changes since the last commit, after asking. |
 | Git: Abort the merge, rebase or cherry-pick | `\g-a` |  |  | Gives up the merge, rebase or cherry-pick under way and goes back to where it started. |
+| Git: Revert a commit… | `\g-r` |  |  | Takes a commit back with a new one: one chosen from History, or typed. |
+| Git: Skip the commit the rebase stopped at | `\g-s` |  |  | Goes on with the rebase, cherry-pick or revert under way without the commit it stopped at, after asking. |
 | Git: Delete a branch… | `\g-b` |  |  | Deletes a branch you choose, after asking. |
 | Git: Rebase interactively onto… | `\gR` |  |  | Lists the commits to rebase as text, to reorder, squash, reword or drop them. |
 | Git: Search the history… | `\g/` |  |  | Finds commits by their message, author or a file they changed. |
@@ -750,6 +753,8 @@ are show.
 | Git: Edit the hunk, then stage it | `\g~` |  |  | Opens the change at the cursor as a patch to edit, and stages what you leave. |
 | Git: Show or hide the merge's common ancestor | `\g\|` |  |  | Shows or hides the lines as they were before either side of the merge changed them. |
 | Git: Resolve the simple conflicts | `\gQ` |  |  | Takes each side's changes in the conflicts where the two do not contradict each other. |
+| Git: Take all theirs in the merge | `\g<` |  |  | Takes their side for every conflict of the merge tab in front, those settled already too. |
+| Git: Take all yours in the merge | `\g>` |  |  | Takes your side for every conflict of the merge tab in front, those settled already too. |
 | Git: Stop applying the mailbox (am --abort) | `\gY` |  |  | Stops applying a mailbox of patches and goes back to before it. |
 | Show the Git LFS files and locks | `\gKs` |  |  | Lists the files kept in Git LFS and who holds a lock on which. |
 | Fetch the Git LFS file | `\gKf` |  |  | Downloads the contents of the file in front from Git LFS. |

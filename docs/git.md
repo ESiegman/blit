@@ -24,7 +24,7 @@ answered. Where git is not installed on the folder's machine, the Git tab says s
 ("git is not installed on lab") in place of "Not a git repository", and
 so does what needs a repository.
 
-On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [Jujutsu](#jujutsu) · [A file's history](#a-files-history) · [A commit's files as a folder](#a-commits-files-as-a-folder) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Absorbing fixes](#absorbing-fixes) · [Comparing two versions of a branch](#comparing-two-versions-of-a-branch) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [Gitea and Forgejo](#gitea-and-forgejo) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
+On this page: [In the text](#in-the-text) · [The Git tab](#the-git-tab) · [Jujutsu](#jujutsu) · [A file's history](#a-files-history) · [A commit's files as a folder](#a-commits-files-as-a-folder) · [Cloning a repository](#cloning-a-repository) · [Merging](#merging) · [Rebasing interactively](#rebasing-interactively) · [Fixups](#fixups) · [Absorbing fixes](#absorbing-fixes) · [Comparing two versions of a branch](#comparing-two-versions-of-a-branch) · [Where HEAD has been](#where-head-has-been) · [Patches](#patches) · [Git's difftool and mergetool](#gits-difftool-and-mergetool) · [Pull requests](#pull-requests) · [Issues](#issues) · [CI runs](#ci-runs) · [Workflows written here](#workflows-written-here) · [CI on the status bar](#ci-on-the-status-bar) · [Gitea and Forgejo](#gitea-and-forgejo) · [GitLab](#gitlab) · [A link to the lines](#a-link-to-the-lines) · [Which kind of server](#which-kind-of-server) · [Compare the file by its syntax](#compare-the-file-by-its-syntax) · [Review in call order](#review-in-call-order) · [A working set per branch](#a-working-set-per-branch) · [Code colours in diffs and merges](#code-colours-in-diffs-and-merges) · [Git LFS](#git-lfs) · [Secrets before a commit](#secrets-before-a-commit)
 
 ## In the text
 
@@ -182,7 +182,10 @@ from outside that repository gets no marks and no blame. From the top:
   quieter). A double click shows one, with its diff, and `f` opens [its
   files as a folder](#a-commits-files-as-a-folder). While History shows
   another branch's commits, `c` cherry-picks the one picked onto the branch
-  checked out; on the branch checked out, `i` rebases from that commit on,
+  checked out. `v` (or "Git: Revert a commit…", `\ g - r`) takes the commit
+  back with a new one (of a merge, what it merged into the branch it was
+  made on, asked first), and `y` copies its whole hash, as it copies a
+  branch's name; on the branch checked out, `i` rebases from that commit on,
   interactively (below). "Git: History of all branches" shows every
   branch's commits together (again: the one checked out's), and "Git:
   Search the history…" lists those whose message or author has the text
@@ -220,8 +223,10 @@ change at the cursor", "Git: Diffs in two columns or one", "Git: The
 file's history", "Git: The history of the lines chosen", "Git: History of
 all branches", "Git: Search the history…", "Git: Rebase interactively
 onto…", "Git: Merge the file's conflicts", "Git: Resolve the simple
-conflicts", "Git: Compare the file with…", "Git: New worktree…", "Git:
-Update the submodules" and "Git: Pull requests…"; and the Git tab's own,
+conflicts", "Git: Take all theirs in the merge", "Git: Take all yours in the
+merge", "Git: Revert a commit…", "Git: Skip the commit the rebase stopped
+at", "Git: Clone a repository…", "Git: Compare the file with…", "Git: New
+worktree…", "Git: Update the submodules" and "Git: Pull requests…"; and the Git tab's own,
 on the file or branch in front or asked for: "Git: Abort the merge,
 rebase or cherry-pick", "Git: Delete a branch…", "Git: Discard the file's
 changes", "Git: Unstage all", "Git: Apply a stash…", "Git: Pop a stash…",
@@ -323,8 +328,8 @@ offers the same by name:
 | Row | Keys |
 | --- | --- |
 | A file | Enter its changes, `s` squash them into the parent, Backspace discard them, `i` ignore a new one, `o` open it |
-| A bookmark | Enter a new change on it, `m` merge it with this change, `r` rebase this change onto it, `b` move it here, `h` its history, Backspace delete it |
-| A change in the history | Enter show it, `n` a new change on it, `e` edit it, `s` squash it into its parent, `r` rebase this change onto it, `b` move the bookmark there, `c` copy it under this change, Backspace abandon it |
+| A bookmark | Enter a new change on it, `m` merge it with this change, `r` rebase this change onto it, `b` move it here, `h` its history, `y` copy its name, Backspace delete it |
+| A change in the history | Enter show it, `n` a new change on it, `e` edit it, `s` squash it into its parent, `r` rebase this change onto it, `b` move the bookmark there, `c` copy it under this change, `v` revert it in a change under this one, `y` copy its id, Backspace abandon it |
 | A tag | Enter show it, `p` push it, Backspace delete it |
 
 **Undo takes back an action and keeps your edits.** `jj undo` puts the
@@ -409,6 +414,18 @@ The files are read from the repository as they are asked for, a few at a
 time; one of 50,000 files is listed in well under a second. Submodules are
 empty folders, and with Git LFS a file is the pointer that was committed.
 
+## Cloning a repository
+
+"Git: Clone a repository…" (`\ f +`) asks for its address (a URL, ssh's
+`git@host:owner/name.git`, a path; the `git clone` before it, copied with it
+from a page, is left out), then for the folder to put it in: beside the
+folder open, to start with, or any other, a new one too. `git clone` runs in
+the build panel's terminal, on the machine that folder is on, where its
+progress shows and it asks for a password if it needs one. The repository is
+opened once it is there; if you have typed or gone elsewhere by then, a
+message offers **Open it** instead. An address with a token in it is not
+kept among the answers blit remembers, nor written to the network log.
+
 ## Merging
 
 A merge or pull that conflicts leaves the files under
@@ -422,7 +439,10 @@ conflict, red, between git's markers in the result. On a conflict `t` takes
 theirs, `y` yours, `b` both (yours first; `B` theirs first) and `x` opens
 it again; where the two sides' changes only touch (git calls those
 conflicts too) `e` takes each side's, and `a` (or "Git: Resolve the simple
-conflicts") does that for all of them. What the result has of each side is
+conflicts") does that for all of them. `T` takes theirs for every conflict in
+the file and `Y` yours, those settled already too ("Git: Take all theirs in
+the merge", `\ g <`; "Git: Take all yours in the merge", `\ g >`): for a lock
+file or a generated one. What the result has of each side is
 green, what it leaves muted. `]` and `[` go to the next conflict and the one
 before. Cmd+S writes the result to the file (with any conflict still open
 between markers) and, once none is, stages it. A file that was settled by
@@ -480,11 +500,15 @@ commits (autosquash)" (`\ g a`) then folds every `fixup!` and `squash!`
 commit into its commit, with `git rebase -i --autosquash` onto the branch
 followed (or from the first commit), without opening the to-do.
 
-A rebase or a cherry-pick that conflicts, or a rebase told to stop, stops
-with "rebasing" or "cherry-picking" beside the branch: change or settle the
-files (a merge tab settles a conflict here too) and stage them, then
-**Continue rebase** (or **Continue cherry-pick**), or give it up with
-**Abort rebase** (**Abort cherry-pick**).
+A rebase, a cherry-pick or a revert that conflicts, or a rebase told to
+stop, stops with "rebasing", "cherry-picking" or "reverting" beside the
+branch: change or settle the files (a merge tab settles a conflict here too)
+and stage them, then **Continue rebase** (or **Continue cherry-pick**,
+**Continue revert**), or give it up with **Abort rebase** (**Abort
+cherry-pick**, **Abort revert**). **Skip this commit** (or "Git: Skip the
+commit the rebase stopped at", `\ g - s`) goes on without the commit it
+stopped at, after asking: what was done to settle its conflicts is lost. A
+rebase told to stop after a commit (`edit`, `break`) has none to skip.
 
 ## Absorbing fixes
 
