@@ -90,7 +90,10 @@ private:
         const u64 mine = overlap(s);
         if (s.row)  // (it is not its caller's own)
             if (Open& o = open_[s.row - 1]; o.span >= 0)
-                if (const TraceSpan& over = ix_.spans()[static_cast<size_t>(o.span)]; over.t0 <= s.t0 && over.t1 > s.t0) o.own -= std::min(o.own, mine);
+                if (const TraceSpan& over = ix_.spans()[static_cast<size_t>(o.span)]; over.t0 <= s.t0 && over.t1 > s.t0) {
+                    const u64 a = std::max(s.t0, lo_), b = std::min({s.t1, over.t1, hi_});  // (only what of it is within that one: tasks of a track may overlap)
+                    if (b > a) o.own -= std::min(o.own, b - a);
+                }
         open_[s.row] = {si, kid(node, s.name), mine};
     }
 

@@ -115,11 +115,13 @@ std::string rapl_script(const std::string& program, const std::string& args, int
 
 std::string rapl_why(const RaplMeasure& m) {
     if (m.no_counters) return "this machine has no RAPL energy counters (no power events in /sys/bus/event_source/devices/power): a virtual machine, or a CPU perf doesn't know";
-    if (m.status == 127 || m.error.find("not found") != std::string::npos) return "perf is not installed (linux-perf, or linux-tools for this kernel)";
-    if (m.error.find("ermission") != std::string::npos || m.error.find("paranoid") != std::string::npos || (m.run.empty() && m.run.unsupported > 0))
+    if (!m.run.empty()) return {};  // (counted: what is in m.error is the program's own)
+    // (perf writes its lines only once the program has run: m.error, and the status, are the program's then too.)
+    if (m.run.unsupported == 0 && m.run.seconds > 0) return "perf counted none of its energy events";
+    if (m.run.unsupported == 0 && (m.status == 127 || m.error.find("not found") != std::string::npos)) return "perf is not installed (linux-perf, or linux-tools for this kernel)";
+    if (m.error.find("ermission") != std::string::npos || m.error.find("paranoid") != std::string::npos || m.run.unsupported > 0)
         return "perf may not count the whole machine's energy as you: sudo sysctl kernel.perf_event_paranoid=0 (or give perf CAP_PERFMON)";
-    if (m.run.empty()) return m.error.empty() ? "perf counted nothing" : m.error;
-    return {};
+    return m.error.empty() ? "perf counted nothing" : m.error;
 }
 
 std::string rapl_markdown(const RaplMeasure& m, const std::string& name, const RaplRun& before, int repeats) {

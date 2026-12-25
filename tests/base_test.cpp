@@ -61,6 +61,11 @@ int main() {
     check("sh_join, also plain", sh_join(std::vector<std::string>{"-DX=1", "+define"}, "=+"), "-DX=1 +define");
 
     check("command_words: what sh_join wrote", sh_join(command_words("cc  -o 'a b' 'it'\\''s' \"c \\\"d\\\"\" e\\ f ''")), "cc -o 'a b' 'it'\\''s' 'c \"d\"' 'e f' ''");
+    check("command_words, spaces and quotes", joined(command_words("  a 'b c'  \"d e\"f\t'' ")), "<a><b c><d ef><>");
+    check("command_words, backslashes", joined(command_words("my\\ app \"a\\nb \\\"q\\\" \\$x\" 'c\\d' \\")), "<my app><a\\nb \"q\" $x><c\\d><\\>");
+    check("command_words, nothing expanded", joined(command_words("$HOME *.c \"open end")), "<$HOME><*.c><open end>");
+    check("command_words, none", joined(command_words(" \t ")), "");
+    check("command_words, then sh_join", sh_join(command_words("--n my\\ app *.c")), "--n 'my app' '*.c'");
 
     // strings and paths
     check("str_trim", str_trim("  \tx y\r\n"), "x y");

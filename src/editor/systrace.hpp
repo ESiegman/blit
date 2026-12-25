@@ -44,15 +44,17 @@ bool read_fs_usage(std::string_view text, const SysClock& clock, TraceIndex* out
 // file descriptors' paths (`sudo`: as root, where the kernel lets no one
 // else attach to a process that is not one's child). fs_usage runs as root
 // (sudo asks its password in the terminal first) and watches by name: it
-// starts, then `command`, and is stopped a moment after the command ends.
+// starts, then `command`, and is stopped a moment after the command ends,
+// or when Ctrl+C, a hang-up or a TERM ends it.
 // Attached to a process by its number, each goes on until Ctrl+C.
 std::string strace_command(const std::string& file, const std::string& command);
 std::string strace_attach_command(const std::string& file, i64 pid, bool sudo);
 std::string fs_usage_command(const std::string& file, const std::string& command);
 std::string fs_usage_attach_command(const std::string& file, i64 pid);
-// The name fs_usage watches a command's program by: its first word's last
-// part, past env's settings and the programs that run another ("./build/app
-// --x" is "app"; "env A=1 python3 x.py" is "python3").
+// The name fs_usage watches a command's program by: the last part of its
+// path, past settings, the programs that run another, and what sh does
+// itself ("./build/app --x" is "app"; "cd build && sudo A=/tmp python3 x.py"
+// is "python3"; "": no program).
 std::string fs_usage_name(std::string_view command);
 
 // One line of bpftrace's JSON output (-f json): the numbers it has, named

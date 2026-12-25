@@ -1081,6 +1081,9 @@ def test_run_configurations(t):
     e = "runconfdump;command:Show Build;frame;key:Home;frame"
     t.check('environments: none chosen to begin with', run(t, r, e + ";builddump;runconfdump"), 'hello | debug: hello one in build GREETING=hi | profile: hello one in build GREETING=hi')
     t.check("the first chosen: its variables after the configuration's own", run(t, r, e + ";key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT | profile: hello one in build GREETING=hi VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT')
+    # (Typed in the Profile tab, they stay when the configuration is taken again.)
+    typed = "runconfdump;profpanel;frame;key:Home;key:Down;key:Return;frame;key:ctrl+U;text:mine;key:Return;frame;"
+    t.check("arguments typed in the Profile tab stay", run(t, r, typed + e + ";key:Return;frame;runconfdump").split(" | ")[-1].split(" VK_")[0], "profile: hello mine in build GREETING=hi")
     t.check("Metal's capture preset: MTL_CAPTURE_ENABLED", run(t, r, e + ";key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi MTL_CAPTURE_ENABLED=1 | profile: hello one in build GREETING=hi MTL_CAPTURE_ENABLED=1')
     t.check('and round to none again', run(t, r, e + ";key:Return;key:Return;key:Return;frame;runconfdump"), 'hello | debug: hello one in build GREETING=hi | profile: hello one in build GREETING=hi')
     # "Capture a frame" under Metal's preset: gpucapture takes one of the

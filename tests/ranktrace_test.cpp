@@ -506,6 +506,31 @@ int show(const std::string& path) {
     return 0;
 }
 
+// ------------------------------------------------------- rocpd
+
+// A trace with more rows than are asked for: what was left out is said.
+void rocpd_cut(const std::string& dir) {
+    std::string why;
+    const std::string path = dir + "/results.db";
+    spill(path, "");
+    const auto db = SqlDb::open_file(path, &why, true);
+    if (!db) return check("a rocpd trace made", false);
+    for (const char* sql : {"CREATE TABLE rocpd_metadata (tag TEXT, value TEXT)", "INSERT INTO rocpd_metadata VALUES ('schema_version', '3')",
+                            "CREATE TABLE regions (category TEXT, name TEXT, pid INTEGER, tid INTEGER, start INTEGER, \"end\" INTEGER, stack_id INTEGER, line_info TEXT)",
+                            "INSERT INTO regions VALUES ('HIP_RUNTIME_API', 'hipMalloc', 1, 1, 100, 200, 1, '{}'), ('HIP_RUNTIME_API', 'hipFree', 1, 1, 300, 400, 2, '{}'), ('HIP_RUNTIME_API', 'hipInit', 1, 1, 500, 600, 3, '{}')"}) {
+        SqlSaid s;
+        db->ask(sql, 1, {}, "", true, &s);
+        if (!s.why.empty()) std::printf("%s in %s\n", s.why.c_str(), sql);
+    }
+    for (const u64 most : {2, 3}) {
+        TraceIndex x;
+        TraceAbout a;
+        check("a rocpd trace read", read_rocpd_trace(*db, {}, &x, &a, &why, most));
+        check("its calls", std::to_string(a.api), std::to_string(most));
+        check("what was left out", a.said, most == 2 ? "cut at 2 rows: regions" : "");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -529,6 +554,7 @@ int main(int argc, char** argv) {
     const std::string dir = std::string(tmp ? tmp : "/tmp") + "/ranktrace-" + std::to_string(::getpid());
     std::filesystem::create_directories(dir);
     nsys_ranks(dir);
+    rocpd_cut(dir);
     std::filesystem::remove_all(dir);
     std::printf("%s\n", failed ? "FAILED" : "ok");
     return failed != 0;

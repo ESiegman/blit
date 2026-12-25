@@ -49,7 +49,7 @@ void SysviewFeature::show() {
     const std::string path = dir + "/" + board + "-" + when + ".SVDat";
     if (!fs_write(path, bytes, &err)) return status_.notify("Cannot write the recording: " + err, 1);
     panels_.open_trace(path);
-    status_.notify(tab->sysview_summary() + ": kept as " + path);
+    status_.notify(tab->sysview_summary() + ": kept for a day as " + path);
 }
 
 // "Restart the SystemView recording": the target told to stop and start

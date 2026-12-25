@@ -66,6 +66,7 @@ void GpuRaceFeature::find(bool choose) {
 void GpuRaceFeature::begin(const std::string& checker) {
     Where w;
     build_.debug_target(&w.program, &w.args, &w.cwd);
+    w.args = sh_join(command_words(w.args));  // (the words F5 gives it, for sh)
     if (w.program.empty() || w.program.starts_with("-m ") || w.program.ends_with(".py")) w.program = build_.build_program(), w.args.clear(), w.cwd.clear();
     if (w.program.empty()) return status_.notify("No program to check: choose one in the Debug tab (F5's), or build one", 1);
     if (!build_.run_config_trusted()) return;

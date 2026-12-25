@@ -110,18 +110,72 @@ const std::set<std::string>& keywords() {
     return k;
 }
 
+// Where a statement's `<=` assigns, if one does: the first operator outside
+// parentheses. Every other `<=` compares (in an if's condition, after the
+// statement's = or <=). `in_for`: whether the statement starts between the
+// ;s of a for's parentheses, and then whether the next one does.
+struct Assigns {
+    size_t nonblocking = std::string_view::npos;
+};
+Assigns assigns_at(std::string_view st, bool* in_for) {
+    Assigns out;
+    int depth = *in_for ? 1 : 0;
+    bool any = false, a_for = *in_for;
+    for (size_t k = 0; k < st.size(); ++k) {
+        const char c = st[k];
+        if (c == '(' || c == '[' || c == '{') {
+            if (depth++ == 0) {
+                size_t e = k;
+                while (e > 0 && std::isspace(static_cast<unsigned char>(st[e - 1]))) --e;
+                a_for = c == '(' && e >= 3 && st.substr(e - 3, 3) == "for" && (e == 3 || !word_char(st[e - 4]));
+            }
+        } else if (c == ')' || c == ']' || c == '}') {
+            depth = std::max(0, depth - 1);
+        } else if (depth == 0 && !any && c == '<' && st.substr(k, 2) == "<=") {
+            out.nonblocking = k++, any = true;
+        } else if (c == '=' || c == '!' || c == '<' || c == '>') {  // (==, !=, >=, <<< and the like passed whole)
+            const size_t from = k;
+            while (k + 1 < st.size() && (st[k + 1] == '=' || st[k + 1] == '<' || st[k + 1] == '>')) ++k;
+            if (depth == 0 && c == '=' && k == from) any = true;
+        }
+    }
+    *in_for = depth > 0 && a_for;
+    return out;
+}
+
+// What an instance's statement connects to a port, "sig" of ".port(sig)"
+// (".port" alone: the same name), and where; false if it does not name it.
+bool connected(std::string_view st, const std::string& port, std::string_view* to, size_t* at) {
+    for (size_t k = 0; (k = st.find("." + port, k)) != std::string_view::npos; ++k) {
+        size_t o = k + 1 + port.size();
+        if (o < st.size() && (word_char(st[o]) || st[o] == '$')) continue;  // (.rst_n, asked for rst)
+        *at = k;
+        while (o < st.size() && std::isspace(static_cast<unsigned char>(st[o]))) ++o;
+        if (o >= st.size() || st[o] != '(') return *to = st.substr(k + 1, port.size()), true;
+        size_t e = o;
+        for (int depth = 0; e < st.size(); ++e) {
+            if (st[e] == '(') ++depth;
+            else if (st[e] == ')' && --depth == 0) break;
+        }
+        return *to = st.substr(o + 1, e - o - 1), true;
+    }
+    return false;
+}
+
 // The statements of a module that drive `sig`.
 std::vector<Driver> drivers(const HdlIndex& ix, const HdlModule& m, std::string_view text, size_t from, size_t to, const std::string& sig) {
     std::vector<Driver> out;
     const std::string_view body = text.substr(from, to - from);
     // Statements: from the last ; (or begin, end, endcase) to the next ;.
     size_t start = 0;
+    bool in_for = false;  // (between the ;s of a for's parentheses)
     for (size_t i = 0; i <= body.size(); ++i) {
         const bool end = i == body.size() || body[i] == ';';
         if (!end) continue;
         const std::string_view st = body.substr(start, i - start);
         const size_t st_at = start;
         start = i + 1;
+        const Assigns assigns = assigns_at(st, &in_for);
         // (where it says the signal is assigned: sig = / sig <= / sig[..] <= / {.., sig, ..} =)
         for (size_t k = 0; k < st.size(); ++k) {
             if (!(st.compare(k, sig.size(), sig) == 0 && (k == 0 || !word_char(st[k - 1])) && (k + sig.size() >= st.size() || !word_char(st[k + sig.size()])))) continue;
@@ -145,13 +199,12 @@ std::vector<Driver> drivers(const HdlIndex& ix, const HdlModule& m, std::string_
                 }
                 ++e;
             }
-            const bool assigned = e < st.size() && ((st[e] == '=' && (e + 1 >= st.size() || st[e + 1] != '=')) || st.compare(e, 2, "<=") == 0);
+            const bool assigned = e < st.size() && ((st[e] == '=' && (e + 1 >= st.size() || st[e + 1] != '=')) || (st.compare(e, 2, "<=") == 0 && e == assigns.nonblocking));
             // (an output port of an instance: .port(sig))
             size_t p = k;
             while (p > 0 && st[p - 1] == ' ') --p;
             const bool in_port = p > 0 && st[p - 1] == '(';
             if (assigned) {
-                // (`<=` in a condition is a comparison: the statement must start before it, plainly)
                 const size_t rhs = e + (st[e] == '<' ? 2 : 1);
                 Driver d;
                 d.off = from + st_at + (st.find_first_not_of(" \t\r\n") == std::string_view::npos ? 0 : st.find_first_not_of(" \t\r\n"));
@@ -203,7 +256,22 @@ struct Where {
     const HdlModule* parent = nullptr;
     const HdlInstance* inst = nullptr;  // (the instance this scope is, in its parent)
     std::string sig;
+    std::vector<HdlParamValue> params;  // (the module's, as the instances down to it give them)
 };
+
+// A module's parameters and localparams by name, those that are numbers:
+// what an instance in it is given is worked out from.
+std::map<std::string, std::string> numbers_of(const HdlModule& m, const std::vector<HdlParamValue>& params) {
+    std::map<std::string, std::string> out;
+    for (const HdlParamValue& p : params)
+        if (u64 v = 0; HdlExpr::literal(p.value, &v)) out[p.name] = p.value;
+    for (const HdlParam& p : m.params) {
+        HdlExpr e;
+        u64 v = 0;
+        if (p.local && e.parse(p.value, nullptr) && e.eval([&](const std::string& n, u64* x) { return out.contains(n) && HdlExpr::literal(out[n], x); }, &v)) out[p.name] = std::to_string(v);
+    }
+    return out;
+}
 
 bool locate(const HdlIndex& ix, const std::string& path, Where* w) {
     std::vector<std::string> parts;
@@ -221,6 +289,7 @@ bool locate(const HdlIndex& ix, const std::string& path, Where* w) {
     auto top = ix.modules.find(parts[first]);
     if (top == ix.modules.end()) return false;
     const HdlModule* m = &top->second;
+    w->params = hdl_param_values(*m, nullptr, {});
     std::string scope;
     for (size_t i = 0; i <= first; ++i) scope += (scope.empty() ? "" : ".") + parts[i];
     for (size_t i = first + 1; i + 1 < parts.size(); ++i) {
@@ -235,6 +304,7 @@ bool locate(const HdlIndex& ix, const std::string& path, Where* w) {
         }
         const auto sub = ix.modules.find(found->module);
         if (sub == ix.modules.end()) return false;
+        w->params = hdl_param_values(sub->second, found, numbers_of(*m, w->params));
         w->parent = m, w->parent_scope = scope, w->inst = found;
         m = &sub->second;
         scope += "." + parts[i];
@@ -340,21 +410,13 @@ std::vector<XStep> x_trace(const HdlIndex& ix, const std::function<bool(const st
                 if (at != std::string::npos) {
                     const size_t semi = pp.find(';', at);
                     const std::string_view st = std::string_view(pp).substr(at, semi == std::string::npos ? std::string::npos : semi - at);
-                    const size_t k = st.find("." + w.sig);
+                    size_t k = 0;
+                    std::string_view tied;
                     std::vector<std::string> conn;
-                    if (k != std::string_view::npos) {
-                        size_t o = st.find('(', k);
-                        if (o != std::string_view::npos) {
-                            int depth = 0;
-                            size_t e = o;
-                            for (; e < st.size(); ++e) {
-                                if (st[e] == '(') ++depth;
-                                else if (st[e] == ')' && --depth == 0) break;
-                            }
-                            conn = names(st.substr(o + 1, e - o - 1));
-                            step.at = {w.parent->at.file, line_of(pp, at + k), 0};
-                            step.line = line_text(ptext, step.at.line);
-                        }
+                    if (connected(st, w.sig, &tied, &k)) {
+                        conn = names(tied);
+                        step.at = {w.parent->at.file, line_of(pp, at + k), 0};
+                        step.line = line_text(ptext, step.at.line);
                     } else if (st.find(".*") != std::string_view::npos) {  // (.* : the same name above)
                         conn.push_back(w.sig);
                     }
@@ -740,12 +802,14 @@ WhyValue why_value(const HdlIndex& ix, const std::function<bool(const std::strin
         if (depth > 8) return false;
         for (const HdlParam& pr : m.params) {
             if (pr.name != name) continue;
-            std::string given = pr.value;
-            if (!pr.local && w.inst)
-                for (const auto& [pn, pv] : w.inst->params)
-                    if (pn == name && HdlExpr::literal(pv, v)) return true;
+            if (!pr.local)
+                for (const HdlParamValue& has : w.params)
+                    if (has.name == name) {
+                        if (HdlExpr::literal(has.value, v)) return true;
+                        if (has.given) return false;  // (given something that is not known here: not its default)
+                    }
             HdlExpr e;
-            if (!e.parse(unscoped(given), nullptr)) return false;
+            if (!e.parse(unscoped(pr.value), nullptr)) return false;
             return e.eval([&](const std::string& n, u64* x) { return lookup(n, at, x, depth + 1); }, v);
         }
         auto in = [&](const HdlEnum& en) {
