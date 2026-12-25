@@ -77,6 +77,10 @@ int trash_into(const TrashBin& bin, const std::string& path, const std::string& 
 // (The other file system's own trash is used only if it, and its files/ and
 // info/, are folders of this user's: its top may be one everyone writes in.)
 int trash_freedesktop(const std::string& path, bool plain, std::string* volume = nullptr, int* volume_why = nullptr, std::string* into = nullptr);
+// The same on a Mac: into `home`'s .Trash, which the Finder shows (one that
+// macOS keeps from this program: the freedesktop one), or, from another
+// volume, into that one's own as above.
+int trash_mac(const std::string& home, const std::string& path, bool plain, std::string* volume = nullptr, int* volume_why = nullptr, std::string* into = nullptr);
 // The second of those: `path` moved into the trash at `top`, the top of the
 // file system it is on (*volume: that trash's folder).
 int trash_on_volume(const std::string& top, const std::string& path, bool plain, std::string* volume = nullptr, std::string* into = nullptr);

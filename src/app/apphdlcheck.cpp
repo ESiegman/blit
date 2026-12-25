@@ -58,7 +58,7 @@ struct HdlFeature::HdlCheckUi {
     std::vector<BuildProblem> found;
     std::string file;       // (the file it ran for, and whether what it found is of that file alone)
     bool one_file = false;
-    std::string again;  // (a file saved while one ran)
+    std::vector<std::string> again;  // (the files saved while one ran, the last one last)
     std::jthread worker;
 };
 
@@ -161,7 +161,8 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     {
         std::lock_guard l(u.mu);
         if (u.busy) {
-            u.again = full;
+            std::erase(u.again, full);
+            u.again.push_back(full);
             return;
         }
         u.busy = true, u.ended = false;
@@ -258,7 +259,8 @@ void HdlFeature::hdl_source_check(const std::string& path) {
 void HdlFeature::hdl_lint_done() {
     if (!hdlcheck_) return;
     HdlCheckUi& u = *hdlcheck_;
-    std::string tool, why, again, file;
+    std::string tool, why, file;
+    std::vector<std::string> again;
     bool one_file = false;
     std::vector<BuildProblem> found;
     {
@@ -277,7 +279,21 @@ void HdlFeature::hdl_lint_done() {
     build_.forget_problems(id);
     if (!why.empty()) status_.notify(why, 1);
     if (!found.empty()) build_.build_crashes(id, "Lint (" + tool + ")" + (one_file ? " " + base_name(file) : std::string()), std::move(found));
-    if (!again.empty()) hdl_source_check(again);
+    // Those saved meanwhile, one after another: each VHDL file, and of the
+    // Verilog the last one, where a lint is of the whole design.
+    const auto vhdl = [](const std::string& f) { return f.ends_with(".vhd") || f.ends_with(".vhdl"); };
+    if (!one_file) {
+        const auto last = std::ranges::find_if_not(again.rbegin(), again.rend(), vhdl);
+        const std::string keep = last == again.rend() ? std::string() : *last;
+        std::erase_if(again, [&](const std::string& f) { return !vhdl(f) && f != keep; });
+    }
+    for (size_t i = 0; i < again.size(); ++i) {
+        hdl_source_check(again[i]);
+        std::lock_guard l(u.mu);
+        if (!u.busy) continue;  // (nothing to lint it with)
+        u.again.insert(u.again.begin(), again.begin() + static_cast<std::ptrdiff_t>(i) + 1, again.end());
+        break;
+    }
     status_.redraw();
 }
 

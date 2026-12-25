@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <vector>
 
 #include "process.hpp"
@@ -16,12 +17,12 @@ namespace {
 
 // A program run with `input` on its standard input; its output and errors
 // collected. The exit status, or -1 if it could not be run.
-int run(const std::vector<std::string>& argv, const std::string& input, std::string* out, std::string* err) {
+int run(const std::vector<std::string>& argv, const std::string& input, std::string* out, std::string* err, std::stop_token stop = {}) {
     ProcessSpec spec;
     spec.argv = argv;
     spec.in = spec.err = Stdio::kPipe;
     std::string said, complaint;
-    const int code = process_run(spec, &said, 0, {}, input, &complaint);
+    const int code = process_run(spec, &said, 0, std::move(stop), input, &complaint);
     if (code == kProcessFailed) {
         if (err) *err = std::strerror(errno);
         return -1;
@@ -66,13 +67,17 @@ bool tool_like() {
 #endif
 }
 
+// Held as a secret is kept or taken out: one kept anew is not lost to the
+// last one still being taken out on a thread.
+std::mutex changing;
+
 }  // namespace
 
-bool secret_get(const std::string& key, std::string* value, std::string* why) {
+bool secret_get(const std::string& key, std::string* value, std::string* why, std::stop_token stop) {
     std::string out, err;
     const bool tool = tool_like();
-    const int code = tool ? run({secret_program(), "lookup", "service", "blit", "account", key}, {}, &out, &err)
-                          : run({"security", "find-generic-password", "-s", "blit", "-a", key, "-w"}, {}, &out, &err);
+    const int code = tool ? run({secret_program(), "lookup", "service", "blit", "account", key}, {}, &out, &err, stop)
+                          : run({"security", "find-generic-password", "-s", "blit", "-a", key, "-w"}, {}, &out, &err, stop);
     if (code < 0) return *why = std::string(secret_program()) + " is not installed here", false;
     if (code != 0) return *why = "", false;  // (none kept under that key)
     if (!tool && !out.empty() && out.back() == '\n') out.pop_back();  // (security ends it with a newline: secret-tool does not)
@@ -81,6 +86,7 @@ bool secret_get(const std::string& key, std::string* value, std::string* why) {
 }
 
 bool secret_set(const std::string& key, const std::string& value, std::string* why) {
+    const std::lock_guard lock(changing);
     std::string out, err;
     int code;
     if (tool_like()) {
@@ -108,13 +114,14 @@ bool secret_set(const std::string& key, const std::string& value, std::string* w
     return true;
 }
 
-bool secret_delete(const std::string& key, std::string* why) {
+bool secret_delete(const std::string& key, std::string* why, std::stop_token stop) {
+    const std::lock_guard lock(changing);
     std::string out, err;
     int code;
     if (tool_like()) {
-        code = run({secret_program(), "clear", "service", "blit", "account", key}, {}, &out, &err);
+        code = run({secret_program(), "clear", "service", "blit", "account", key}, {}, &out, &err, stop);
     } else {
-        code = run({"security", "delete-generic-password", "-s", "blit", "-a", key}, {}, &out, &err);
+        code = run({"security", "delete-generic-password", "-s", "blit", "-a", key}, {}, &out, &err, stop);
         if (code == 44) return true;  // (none to delete)
     }
     if (code < 0) return *why = std::string(secret_program()) + " is not installed here", false;

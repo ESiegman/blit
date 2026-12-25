@@ -174,8 +174,7 @@ void ForwardFeature::forward_open(const std::string& host, const std::string& ty
         if (!forward_spec_remote(typed, &there, &target)) return status_.notify("Not a port: " + typed_in + " (-R PORT, -R PORT:PORT HERE, or -R PORT:HOST:PORT)", 1);
         for (const std::shared_ptr<Reverse>& r : forwardui_->back)
             if (r->host() == host && r->there() == there && there && r->target() == target) return status_.notify("localhost:" + std::to_string(there) + " on " + hop_label(host) + " reaches " + r->target() + " here already");
-        std::shared_ptr<Reverse> r = Reverse::open(host, there, target);
-        r->told = [] { wake(); };
+        std::shared_ptr<Reverse> r = Reverse::open(host, there, target, [] { wake(); });
         forwardui_->back.push_back(r);
         return;  // (said once it listens there: forward_sync)
     }
@@ -245,6 +244,7 @@ void ForwardFeature::forward_stop_pick() {
 void ForwardFeature::forward_sync() {
     if (!forwardui_) return;
     ForwardUi& u = *forwardui_;
+    if (u.watcher.joinable()) ports_watch();  // (the project is on another machine now, or on this one)
     for (const std::shared_ptr<Forward>& f : u.open)
         for (const std::string& e : f->take_errors()) status_.notify(e, 1);
     for (const std::shared_ptr<Reverse>& r : u.back) {
@@ -341,25 +341,35 @@ void ForwardFeature::forward_browse(const std::string& host, u16 port, const std
     if (f) panels_.open_url(url_reached(url, f->port()));
 }
 
-// The watcher, for the project's machine (started again when that changes;
-// none for this machine, whose ports are reached as they are).
-void ForwardFeature::ports_watch() {
-    if (!workspace_.config().ports_detect) return;
-    const std::string root = workspace_.build_root();
-    std::string host, there;
-    if (!split_remote(root, &host, &there)) return;
-    if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
+// The watcher let go of, and what it found: the project is on this machine
+// or another one now, or ports are not looked for any more.
+void ForwardFeature::ports_unwatch() {
+    if (!forwardui_ || !forwardui_->watcher.joinable()) return;
     ForwardUi& u = *forwardui_;
-    if (u.watch_root == root && u.watcher.joinable()) return;
     let_go(u.watcher);
     {
         std::lock_guard lock(u.mu);
-        u.there.clear();  // (the last one's)
+        u.there.clear();
         u.there_new = false;
     }
-    u.watch_root = root, u.watch_host = host;
+    u.watch_root.clear(), u.watch_host.clear();
     u.looked = false;
     u.known.clear();
+    if (u.tab && panels_.tab_open(u.tab)) ports_fill();
+}
+
+// The watcher, for the project's machine (started again when that changes;
+// none for this machine, whose ports are reached as they are).
+void ForwardFeature::ports_watch() {
+    const std::string root = workspace_.build_root();
+    std::string host, there;
+    if (!workspace_.config().ports_detect || !split_remote(root, &host, &there)) return ports_unwatch();
+    if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
+    ForwardUi& u = *forwardui_;
+    if (u.watch_root == root && u.watcher.joinable()) return;
+    ports_unwatch();
+    u.watch_root = root, u.watch_host = host;
+    if (u.tab && panels_.tab_open(u.tab)) ports_fill();  // (its rows were the last machine's)
     std::weak_ptr<ForwardUi> weak = forwardui_;
     u.watcher = std::jthread([weak, root, host](std::stop_token stop) {
         std::mutex m;

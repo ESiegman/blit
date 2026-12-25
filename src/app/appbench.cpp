@@ -1753,7 +1753,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 [&] {
                     if (!Remote::asks().empty()) {  // (ssh has a question: in the box for the script to answer, or answered here from the keychain, and the wait goes on)
                         remote().sync();
-                        return find_ask_id() != 0;
+                        return find_ask_id() != 0 || !remote_busy();
                     }
                     bool loading = false;
                     for (const std::unique_ptr<Pane>& p : panes_)

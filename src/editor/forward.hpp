@@ -80,7 +80,9 @@ private:
 // port there cannot be listened on (said).
 class Reverse {
 public:
-    static std::shared_ptr<Reverse> open(const std::string& host, u16 there, const std::string& target);
+    // `told`: called, by a thread of its own, when there is something new
+    // to take (its state, an error).
+    static std::shared_ptr<Reverse> open(const std::string& host, u16 there, const std::string& target, std::function<void()> told = {});
     ~Reverse();  // no longer listened on there, and its connections ended
     Reverse(const Reverse&) = delete;
     Reverse& operator=(const Reverse&) = delete;
@@ -92,7 +94,6 @@ public:
     std::string address() const;               // "localhost:PORT on HOST"
     std::string state() const;                 // "waiting for HOST", "listening", "failed"
     std::vector<std::string> take_errors();    // as Forward's
-    std::function<void()> told;                // (set before the first word: a thread of its own calls it)
     bool said = false;                         // (the main thread's: its listening said)
 
 private:
@@ -102,6 +103,7 @@ private:
     void set_state(const std::string& s);
 
     std::string host_, target_;
+    std::function<void()> told_;       // (as it was opened with: never changed)
     u16 there_ = 0;
     std::atomic<u16> bound_{0};
     mutable std::mutex mu_;

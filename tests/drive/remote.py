@@ -14,6 +14,7 @@ import socket
 import subprocess
 import sys
 import time
+import zipfile
 
 import drive
 
@@ -1781,6 +1782,50 @@ def test_passwords_kept_in_the_keychain(t):
         there.end()
 
 
+def test_a_locked_keychain(t):
+    # The keychain waiting to be unlocked: the window is not held up, the
+    # box asks after a few seconds, and whichever answers first is taken.
+    there = There(t)
+    r = there.r
+    pw = "not-a-real-password-44"
+    locked = t.write("locked", "")
+    tool = t.write("bin/tool", '#!/bin/sh\n[ "$1" = lookup ] || exit 0\nwhile [ -f "%s" ]; do sleep 0.05; done\nprintf %%s %s\n' % (locked, pw), mode=0o755)
+    env = {"BLIT_FAKE_PASSWORD": pw, "BLIT_SECRET_TOOL": tool}
+    init = t.write("keep.lua", INIT + "blit.opt.remote.remember_passwords = true\n")
+    want = "box ~/work/notes.txt | Ln 1, Col 1 Spaces: 4 LF Plain text"
+    try:
+        got = run(there, "askwait;finddump;text:%s;key:Return;remotewait;frame;statusdump" % pw, r + "/notes.txt", init=init, env=env)
+        t.check("asked in the box meanwhile, and answered there", [re.sub(r' "[^"]*"', "", l) for l in got.replace("⇄ ", "").split(" ;; ") if l.startswith(("ask", "box"))], ["ask box []", want])
+        got = run(there, "askwait;lua:os.remove('%s');askgone;remotewait;frame;finddump;statusdump" % locked, r + "/notes.txt", init=init, env=env)
+        check(t, "unlocked: answered from it, and the box goes", got, "closed ;; " + want)
+    finally:
+        there.end()
+
+
+def test_a_table_the_agent_no_longer_has(t):
+    # A table read there, sorted, and its agent started again since: opened
+    # again as it was, its rows not blank; or, where the file is another now, said in the tab.
+    there = There(t)
+    r, w = there.r, there.work
+    text = "a,b\n" + "".join("%d,%d\n" % (i, i % 7) for i in range(1, 5001))
+    t.write(w + "/big.csv", text)
+    env = {"BLIT_TABLE_FETCH_MOST": "100"}
+    opened = "remotewait;frame;tablewait;frame;tablewait;key:s;tablewait;key:s;tablewait;frame;tablewait"
+    again = "%s;command:Reconnect to the servers that dropped;remotewait;key:2;key:5;key:0;key:0;key:shift+G;frame;tablewait;frame;tabledump" % there.back()
+    # (As text first, then as the table read there: test_a_stalled_link.)
+    show = "command:Show the CSV or TSV file as a table, or as text"
+    # (Sorted down, the cursor stays on the first row, at the end: the middle has not been read before.)
+    turn = "remotewait;frame;tablewait;%s;remotewait;frame;%s;frame;key:cmd+W;frame;%s;frame;tablewait;frame;tablewait;" % (show, show, show)
+    try:
+        got = run(there, [turn + opened, there.drop(), again], r + "/big.csv", env=env)
+        last = got.split(" ;; ")[-1]
+        t.check("sorted down still, its rows there", re.findall(r"(\d+):(\d+),\d+", last)[:1] or got, [("2501", "2501")])
+        got = run(there, [turn + opened, there.drop(), lua_write(w + "/big.csv", "a,b\n1,2\n"), again], r + "/big.csv", env=env)
+        t.check("another file now: said below its rows", got.split(" ;; ")[-1].split(" | ")[-1], "The file has changed on box: open it again")
+    finally:
+        there.end()
+
+
 def test_room_on_the_disk_there(t):
     # As it connects: a disk there nearly full said (df, here a stand-in's
     # answer); one with room enough not.
@@ -1849,6 +1894,28 @@ finally:
     termios.tcsetattr(0, termios.TCSADRAIN, old)
     os.write(1, b"\r\nbye\r\n")
 '''
+
+
+def test_the_ports_tab_on_another_project(t):
+    # The project on this machine now: the last one's ports are not listed
+    # any more, nor asked after; nor once remote.ports_detect is off.
+    # (The port is there a moment after the first look, and so said.)
+    there = There(t)
+    r = there.r
+    asked = t.path("asked")
+    t.write("some/ss", """#!/bin/sh\n[ -f '%s' ] || date +%%s >'%s'\n[ $(($(date +%%s) - $(cat '%s'))) -gt 1 ] || exit 0\necho 'LISTEN 0 128 127.0.0.1:7391 0.0.0.0:* users:(("web",pid=1,fd=3))'\n""" % (asked, asked, asked), mode=0o755)
+    env = {"BLIT_FAKE_PORTS": "1", "PATH": t.path("some") + os.pathsep + t.env.get("PATH", os.environ.get("PATH", ""))}
+    os.makedirs(t.path("mine"), exist_ok=True)
+    tab = "remotewait;command:Show the ports;messagewait:7391;frame;docdump:9;"
+    rows = lambda got: ["7391" in p for p in got.split("Reached here")[1:]]
+    try:
+        for what, step in (("another project", "workdir:%s" % t.path("mine")), ("looked for no more", "lua:blit.opt.remote.ports_detect = false")):
+            if os.path.exists(asked):
+                os.remove(asked)
+            got = run(there, tab + step + ";frame;command:Show the ports;frame;docdump:9", r, env=env)
+            t.check(what + ": the ports listed, then not", rows(got) or got, [True, False])
+    finally:
+        there.end()
 
 
 def test_predictive_echo(t):
@@ -2024,6 +2091,36 @@ def test_a_stalled_link(t):
         since = time.monotonic()
         got = there.clean(l for l in lines_of(there, ["remotewait;key:ctrl+`;frame;termwait:$", there.cut(), "frame;alive"], r + "/notes.txt", env={"BLIT_TERM_SHELL": SHELL}))
         check(t, "quit with a terminal kept there, the link gone", "%s | %s" % (got, "soon" if time.monotonic() - since < 60 * drive.SLOWDOWN else "late"), "running | soon")
+    finally:
+        there.end()
+
+
+def test_compared_with_what_cannot_be_read(t):
+    # "Compare with disk" says why it cannot: the file gone, or a folder now.
+    there = There(t)
+    r, w = there.r, there.work
+    f = w + "/notes.txt"
+    try:
+        for do, want in (("os.remove('%s')" % f, "there is no file ssh://box~/work/notes.txt any more"),
+                         ("os.remove('%s');lua:os.execute('mkdir %s')" % (f, f), "a folder is there now: ssh://box~/work/notes.txt")):
+            shutil.rmtree(f, ignore_errors=True)
+            t.write(f, "hello\n")
+            got = run(there, "remotewait;text:X;lua:%s;command:Compare with disk;remotewait;frame" % do, r + "/notes.txt")
+            t.check("compared: " + want, "blit: Not compared: " + want in got or got, True)
+    finally:
+        there.end()
+
+
+def test_an_archive_here_as_the_link_is_stalled(t):
+    # An archive here taken out here waits for nothing of another machine's.
+    there = There(t)
+    r = there.r
+    os.makedirs(t.path("mine"), exist_ok=True)
+    with zipfile.ZipFile(t.path("mine/a.zip"), "w") as z:
+        z.writestr("in.txt", "in it\n")
+    try:
+        got = run(there, ["remotewait;workdir:%s;frame" % t.path("mine"), there.stall(), "extractto:a.zip|%s/out;frame;clock;extractto:a.zip|%s;messagewait:Extracted;within:10000" % (r, t.path("mine/out")), there.stall(False), "archivewait"], r + "/notes.txt")
+        t.check("taken out meanwhile", ("within 10000 ms" in got, read(t.path("mine/out/in.txt")), read(there.work + "/out/in.txt")) if "within 10000 ms" in got else got, (True, "in it\n", "in it\n"))
     finally:
         there.end()
 

@@ -98,6 +98,8 @@ enum Op : uint8_t {
                  //   kTableFind: u32 table, u64 from, str needle, i64 column (-1: any), u8 forward -> i64 found (-1: none)
                  //   kTableStats: u32 table, u32 column -> bytes (table_stats_encode)
                  //   kTableClose: u32 table -> nothing
+                 //   A table the agent does not have (it was opened over a connection that has gone): u8 kTableGone alone,
+                 //     an answer shorter than any other of these. (An older agent: no rows, or "the table is closed".)
     kEdited,     // u32 edit -> nothing (from agent 9: the files kEdit asked blit to open have had their tabs closed;
                  //   the program waiting for them, `blit-agent --edit` as EDITOR in a terminal, ends)
     kWave,       // u8 what, then by what (from agent 10: a dump there, VCD, FST or an ILA capture's CSV, read there as
@@ -170,6 +172,7 @@ enum : uint8_t { kAskSecret = 1, kAskConfirm = 2 };
 enum : uint8_t { kCancelled = 0, kAnswered = 1, kTimedOut = 2 };
 // kTable's what.
 enum : uint8_t { kTableOpen = 1, kTableRows, kTableOrder, kTableFind, kTableStats, kTableClose };
+constexpr uint8_t kTableGone = 0xff;
 // kWave's what.
 enum : uint8_t { kWaveRead = 1, kWaveDone, kWaveOpen, kWaveLanes, kWaveClose };
 

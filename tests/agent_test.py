@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """blit's agent asked over its own input and output, as ssh carries them,
 for what needs no blit: a folder watched on a mount that is slow to answer,
-a program looked for on the PATH it is given, a port another program has.
+a program looked for on the PATH it is given, a port another program has,
+a machine at its limits (threads, open files), a connection that has gone.
 And the hash its releases are named for (src/agent/check.sh --hash).
 
   tests/agent_test.py build-debug/blit-agent
@@ -10,17 +11,20 @@ And the hash its releases are named for (src/agent/check.sh --hash).
 import os
 import re
 import shutil
+import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 
-from windows_agent import WATCH, Agent, Failed, Got, s, u32
+from windows_agent import GREP, KEEP, LIST, MKDIR, READ, SPAWN_PTY, STAT, WALK, WATCH, WRITE, Agent, Failed, Got, s, u32
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
-PING = 33
+TABLE, WAVE, PING = 29, 31, 33
+EDIT = 107
 ROOT = b"\1"  # (kWatchRoot)
 
 # statfs for a folder whose path has "far" in it: a network file system's
@@ -41,6 +45,41 @@ int statfs(const char* path, struct statfs* s) { return slow(path, s); }
 int statfs64(const char* path, struct statfs64* s) { return slow(path, (struct statfs*)s); }
 """
 
+# Looked at (stat) with "hung" in its path: after 3 s. No thread started
+# while there is a file $NO_THREADS. The first two to connect to a socket:
+# not taken, as by a machine at its limit of open files.
+LIMITS = r"""
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static void wait_for(const char* path) { if (strstr(path, "hung")) sleep(3); }
+int stat(const char* path, struct stat* s) {
+    int (*real)(const char*, struct stat*) = (int (*)(const char*, struct stat*))dlsym(RTLD_NEXT, "stat");
+    return wait_for(path), real(path, s);
+}
+int stat64(const char* path, struct stat64* s) {
+    int (*real)(const char*, struct stat64*) = (int (*)(const char*, struct stat64*))dlsym(RTLD_NEXT, "stat64");
+    return wait_for(path), real(path, s);
+}
+int pthread_create(pthread_t* t, const pthread_attr_t* a, void* (*f)(void*), void* arg) {
+    int (*real)(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*) = (int (*)(pthread_t*, const pthread_attr_t*, void* (*)(void*), void*))dlsym(RTLD_NEXT, "pthread_create");
+    const char* no = getenv("NO_THREADS");
+    return no && access(no, F_OK) == 0 ? EAGAIN : real(t, a, f, arg);
+}
+int accept(int fd, struct sockaddr* a, socklen_t* n) {
+    static int refused[1024];
+    int (*real)(int, struct sockaddr*, socklen_t*) = (int (*)(int, struct sockaddr*, socklen_t*))dlsym(RTLD_NEXT, "accept");
+    if (getenv("NO_FILES") && fd < 1024 && refused[fd]++ < 2) return errno = EMFILE, -1;
+    return real(fd, a, n);
+}
+"""
+
 
 class T:
     wine, start = [], None
@@ -56,6 +95,22 @@ class T:
             raise Failed("%s: %r, not %r" % (what, got, want))
 
 
+def preloaded(t, source):
+    """The agent run with these functions in the system's place ("", or why it cannot be)."""
+    if not sys.platform.startswith("linux") or not shutil.which("cc"):
+        return "Linux's, with a C compiler"
+    with open(t.agent, "rb") as f:
+        built = f.read()
+    if b"__asan_init" in built or b"__tsan_init" in built:
+        return "not under a sanitizer"
+    lib = os.path.join(t.dir, "in_its_place.so")
+    with open(lib[:-3] + ".c", "w") as f:
+        f.write(source)
+    subprocess.run(["cc", "-shared", "-fPIC", "-o", lib, lib[:-3] + ".c", "-ldl"], check=True)
+    t.env["LD_PRELOAD"] = lib
+    return ""
+
+
 def changed(a):
     """The folders told as changed so far, and those told as polled."""
     heard, polled = set(), set()
@@ -68,17 +123,8 @@ def changed(a):
 
 
 def test_a_slow_mount(t):
-    if not sys.platform.startswith("linux") or not shutil.which("cc"):
-        return "Linux's, with a C compiler"
-    with open(t.agent, "rb") as f:
-        built = f.read()
-    if b"__asan_init" in built or b"__tsan_init" in built:
-        return "not under a sanitizer"
-    lib = os.path.join(t.dir, "slow.so")
-    with open(lib[:-3] + ".c", "w") as f:
-        f.write(SLOW)
-    subprocess.run(["cc", "-shared", "-fPIC", "-o", lib, lib[:-3] + ".c", "-ldl"], check=True)
-    t.env["LD_PRELOAD"] = lib
+    if why := preloaded(t, SLOW):
+        return why
     near, far = os.path.join(t.dir, "near"), os.path.join(t.dir, "far")
     os.mkdir(near), os.mkdir(far)
     a = Agent(t)
@@ -95,6 +141,185 @@ def test_a_slow_mount(t):
     a.changed.clear()
     open(os.path.join(far, "y"), "w").close()
     a.wait(lambda: far in changed(a)[0], 20)
+    a.end()
+
+
+def test_two_asked_at_once_one_hung(t):
+    # A file on a mount that hangs, and one that does not, asked after
+    # together: the second is not behind the first on the one idle thread.
+    if why := preloaded(t, LIMITS):
+        return why
+    a = Agent(t)
+    for i in range(3):
+        a.ask(STAT, s(t.dir))  # (a thread there and idle)
+        time.sleep(0.2)
+        both = [(next(a.ids), os.path.join(t.dir, "hung%d" % i)), (next(a.ids), t.dir)]
+        begun = time.monotonic()
+        a.p.stdin.write(b"".join(struct.pack("<IBI", 5 + len(s(p)), STAT, n) + s(p) for n, p in both))
+        a.p.stdin.flush()
+        a.wait(lambda: a.replies.get(both[1][0]))
+        if time.monotonic() - begun > 1.5:
+            raise Failed("answered after the hung one: %.1f s" % (time.monotonic() - begun))
+        a.wait(lambda: a.replies.get(both[0][0]))
+    a.end()
+
+
+def test_no_more_threads(t):
+    # The machine starts no more threads: what needs one says so (or answers
+    # nothing), a save is still written, and the agent goes on.
+    if why := preloaded(t, LIMITS):
+        return why
+    no = t.env["NO_THREADS"] = os.path.join(t.dir, "no-threads")
+    f = os.path.join(t.dir, "a.txt")
+    with open(f, "w") as h:
+        h.write("one\n")
+    open(no, "w").close()
+    a = Agent(t)
+    r = a.ask(MKDIR, s(os.path.join(t.dir, "d")) + b"\0")
+    t.is_("a folder made", (r.u8(), "limit" in r.str()), (0, True))
+    t.is_("a file read", a.ask(READ, s(f) + struct.pack("<Q", 1000)).u8(), 4)
+    for what, op, b in (("stat", STAT, s(f)), ("list", LIST, s(t.dir)), ("walk", WALK, s(t.dir) + b"\0\0" + u32(10) + u32(0)),
+                        ("grep", GREP, u32(1) + u32(0) + s("x") + struct.pack("<Q", 10) + u32(1)), ("a table", TABLE, b"\1" + s(f))):
+        t.is_(what, a.ask(op, b).b, b"")
+    r = a.ask(WRITE, s(f) + s("two\n"))
+    t.is_("a save", (r.u8(), r.str()), (1, ""))
+    with open(f) as h:
+        t.is_("written", h.read(), "two\n")
+    a.send(WATCH, u32(1) + ROOT + s(t.dir))
+    a.wait(lambda: bool(a.changed))
+    t.is_("a folder that cannot be watched: said", a.changed[0][4] & 1, 1)
+    os.remove(no)
+    t.is_("and once there are: read", a.ask(READ, s(f) + struct.pack("<Q", 1000)).u8(), 0)
+    t.is_("its programs", a.run(["echo", "x"])[:2], (0, b"x\n"))
+    a.end()
+
+
+def editing(a, t, then):
+    """A program kept running there that waits for blit to close a file."""
+    f = os.path.join(t.dir, "message")
+    open(f, "w").close()
+    p = next(a.ids)
+    line = "$EDITOR %s; echo $? >%s.new; mv %s.new %s" % (f, then, then, then)
+    a.fine(SPAWN_PTY, u32(p) + s(t.dir) + u32(24) + u32(80) + u32(3) + s("/bin/sh") + s("-c") + s(line) + u32(0) + bytes([KEEP]))
+    return a.wait(lambda: next((b for op, b in a.told if op == EDIT), None), 30)
+
+
+def attached(t, session="test"):
+    """The agent that outlives its connection, attached to."""
+    t.env["BLIT_AGENT_RUN"] = os.path.join(t.dir, "run")
+    return Agent(t, ["--attach"], session)
+
+
+def test_no_open_files_for_a_moment(t):
+    # The sockets blit and its programs find the agent by, as the agent can open no more files
+    # for a moment: listened on again, and the program that asks answered.
+    if why := preloaded(t, LIMITS):
+        return why
+    t.env["NO_FILES"] = "1"
+    a = attached(t)
+    try:
+        r = Got(editing(a, t, os.path.join(t.dir, "ended")))
+        r.u32()
+        t.is_("the file asked for", (r.u32(), r.str()), (1, os.path.join(t.dir, "message")))
+    finally:
+        os.kill(a.pid, signal.SIGTERM)
+        a.end()
+
+
+def test_blit_come_back_on_another_connection(t):
+    # The session taken up again while its last connection is still there:
+    # the program that waited on that one is told, and does not wait forever.
+    ended = os.path.join(t.dir, "ended")
+    a = attached(t)
+    try:
+        editing(a, t, ended)
+        b = attached(t)
+        end = time.monotonic() + 20
+        while not os.path.exists(ended):
+            if time.monotonic() > end:
+                raise Failed("the program still waits for the connection that has gone")
+            time.sleep(0.05)
+        with open(ended) as f:
+            t.is_("told so", f.read(), "1\n")
+        b.end()
+    finally:
+        os.kill(a.pid, signal.SIGTERM)
+        a.end()
+
+
+def lanes(t):
+    return [f for f in os.listdir(t.env["TMPDIR"]) if f.endswith(".lanes")]
+
+
+def test_a_dump_never_fetched(t):
+    # The lanes read for a blit whose connection goes before it fetches them
+    # are let go of with it; and all of them as the agent ends.
+    t.env["TMPDIR"] = os.path.join(t.dir, "tmp")
+    os.mkdir(t.env["TMPDIR"])
+    dump = os.path.join(t.dir, "a.vcd")
+    with open(dump, "w") as f:
+        f.write("$timescale 1ns $end\n$scope module top $end\n$var wire 1 ! clk $end\n$upscope $end\n$enddefinitions $end\n#0\n0!\n#5\n1!\n")
+    a, b = attached(t, "a"), attached(t, "b")
+    read = lambda c: c.fine(WAVE, b"\1" + s(dump) + struct.pack("<Q", 1 << 28)).str()
+    try:
+        first, other = read(a), read(b)
+        t.is_("both there", sorted(lanes(t)), sorted(map(os.path.basename, (first, other))))
+        a.end()
+        end = time.monotonic() + 20
+        while lanes(t) != [os.path.basename(other)]:
+            if time.monotonic() > end:
+                raise Failed("left behind: %s" % lanes(t))
+            time.sleep(0.05)
+        b.send(24, b"")  # (kStop)
+        end = time.monotonic() + 20
+        while lanes(t):
+            if time.monotonic() > end:
+                raise Failed("left behind as it ended: %s" % lanes(t))
+            time.sleep(0.05)
+        b.end()
+    finally:
+        if a.p.poll() is None:
+            a.end()
+        try:
+            os.kill(b.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
+def test_a_table_it_does_not_have(t):
+    f = os.path.join(t.dir, "a.csv")
+    with open(f, "w") as h:
+        h.write("a,b\n1,2\n")
+    a = Agent(t)
+    r = a.ask(TABLE, b"\1" + s(f))
+    t.is_("one opened", (r.u8(), r.str(), r.u32(), r.u64()), (1, "", 1, 1))
+    rows = lambda n: a.ask(TABLE, b"\2" + u32(n) + struct.pack("<QI", 0, 10)).b
+    t.is_("its rows", Got(rows(1)).u32(), 1)
+    t.is_("another's", [rows(7), a.ask(TABLE, b"\5" + u32(7) + u32(0)).b], [b"\xff", b"\xff"])
+    a.end()
+
+
+def test_a_watch_ended_as_it_changes(t):
+    # The folder let go of as its changes come in the same look (the agent
+    # held still until both are there): under a sanitizer, nothing freed is read.
+    d = os.path.join(t.dir, "d")
+    os.mkdir(d)
+    a = Agent(t)
+    for i in range(20):
+        a.send(WATCH, u32(i + 1) + ROOT + s(d))
+        for n in range(200):  # (it begins a moment after it is asked)
+            open(os.path.join(d, "heard%d" % n), "w").close()
+            try:
+                a.wait(lambda: bool(a.changed), 0.3)
+                break
+            except Failed:
+                pass
+        os.kill(a.pid, signal.SIGSTOP)
+        open(os.path.join(d, "x"), "w").close()
+        a.send(WATCH, u32(i + 1) + b"\0" + s(""))
+        os.kill(a.pid, signal.SIGCONT)
+        a.ask(PING)
+        a.changed.clear()
     a.end()
 
 

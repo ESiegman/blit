@@ -104,6 +104,30 @@ def test_containers_no_docker(t):
     t.check("no docker (nor podman): said in the tab", [l for l in got if l.startswith("Containers")], ["Containers: %s | docker is not installed on %s (nor podman)" % (t.machine, t.machine)])
 
 
+def test_containers_events(t):
+    # The events' stream ends (docker restarted, the connection gone): the
+    # list is looked at again and the events are listened to again; and one
+    # that comes as the list is being looked at has it looked at once more.
+    # (Here the second stream stops api, and starts it as the list that
+    # brought is under way.)
+    env, x = setup(t)
+    ended = DOCKER.replace("    events) exec sleep 60 ;;", """    events)
+        [ -f "$STATE/ended" ] || { touch "$STATE/ended"; exit 1; }
+        echo exited >"$STATE/api"; touch "$STATE/slow"
+        echo '{"Type":"container"}'
+        while [ ! -f "$STATE/listing" ]; do sleep 0.05; done
+        echo running >"$STATE/api"
+        echo '{"Type":"container"}'
+        exec sleep 60 ;;""").replace("    ps) ", """    ps) [ ! -f "$STATE/slow" ] || { rm "$STATE/slow"; "$0" ps "$@"; touch "$STATE/listing"; sleep 1; exit; }; """)
+    env["BLIT_DOCKER"] = t.write("docker-ended.sh", ended, mode=0o755)
+    got = t.once("command:Show the containers;containerswait:api ubuntu:24.04 exited;containerswait:api ubuntu:24.04 running;containersdump", x, env=env)
+    t.check("shown as they are now", [re.sub(r" [0-9.]+% \S+", "", l)[:len("Containers: %s | api ubuntu:24.04 running" % t.machine)] for l in got if l.startswith("Containers")],
+            ["Containers: %s | api ubuntu:24.04 running" % t.machine])
+    t.check("no wait given up", [l for l in got if "containerswait" in l], [])
+    with open(t.path("log")) as f:
+        t.check("the events asked for again", len([l for l in f if l.startswith("events")]), 2)
+
+
 PODMAN = r"""#!/bin/sh
 # A stand-in for podman: its JSON as Podman writes it (one array; Names a
 # list, Ports objects); every call written to $LOG.
