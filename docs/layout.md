@@ -11,6 +11,7 @@ says how the parts fit together.
 blit_base, below everything: JSON, regular expressions, shell words, strings, CSV, starting programs, the main thread's queue.
 
 - `amount.cpp, amount.hpp`: Amounts as blit writes them everywhere
+- `casemap.hpp`: Upper and lower case past ASCII
 - `common.hpp`: What every file of blit uses
 - `confine.cpp, confine.hpp`: A program started so that it cannot change the user's files, whatever it runs
 - `csv.cpp, csv.hpp`: CSV as RFC 4180 has it (the tools blit reads write it: rocprofv3, rocprof-compute, a trace's tables)
@@ -82,7 +83,6 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `buildvalidation.cpp`: Part of the build's output read for problems (buildscan.hpp)
 - `calc.cpp, calc.hpp`: Numbers as they are written in code, and a small calculator (appnumber.cpp, calcpage.cpp)
 - `carry.cpp, carry.hpp`: Files and folders carried between this machine and another (dropped on the tree, "Download…")
-- `casemap.hpp`: Upper and lower case past ASCII
 - `codetext.cpp, codetext.hpp`: Code read as text, with no grammar
 - `commandcheck.cpp, commandcheck.hpp`: What is wrong with a keymap and with the command list itself, beyond two things on one key
 - `commanduse.cpp, commanduse.hpp`: How often each command is run, and how
@@ -342,6 +342,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
 - `celloutput.hpp`: How what a note's cell gave says so in the note's text, for what reads and draws it (markdown.hpp, docpdf.hpp, notelive.hpp; noteoutput.hpp writes it)
+- `cellpins.cpp, cellpins.hpp`: What a cell gave, pinned
+- `cellslider.cpp, cellslider.hpp`: A number in a cell's code that a slider sets
 - `cellsplit.cpp, cellsplit.hpp`: A C or C++ cell's code taken apart into what stands at its top, in order
 - `celltalk.cpp, celltalk.hpp`: How blit talks to a program that runs a note's cells and is no Python (kernel.hpp starts it and reads it)
 - `certrules.cpp, certrules.hpp`: The SEI CERT C and C++ coding standards
@@ -752,10 +754,11 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notelists.cpp, notelists.hpp`: A note's lists by the keys
 - `notelive.cpp, notelive.hpp`: A note shown finished where it is edited
 - `notemd.cpp, notemd.hpp`: blit's notes, read: a note is a Markdown file (.md) anywhere in the notes folder, and this finds in its text what makes it a note rather than a page
+- `noteoutline.cpp, noteoutline.hpp`: A note's headings with properties of their own
 - `noteoutput.cpp, noteoutput.hpp`: What a note's cells said, saved in the note
 - `noteplan.cpp, noteplan.hpp`: The notes' tasks on a grid of days and hours
 - `noteprops.cpp, noteprops.hpp`: A note's properties: what its front matter says of it, a key and a value a line ("status: reading", "rating: 4", "paper: [[Groups]]"), read by notemd.hpp.
-- `notequery.cpp, notequery.hpp`: A query in a note: a ```query block that lists the notes, or the tasks, that match, and lists them again as they change.
+- `notequery.cpp, notequery.hpp`: A query in a note: a ```query block that lists the notes, the tasks, or a note's headings, that match, and lists them again as they change.
 - `notequeryrun.cpp, notequeryrun.hpp`: A note's query asked of the notes' index (notequery.hpp, notesall.hpp), on a worker
 - `noterefile.cpp, noterefile.hpp`: A task or a section of a note moved to another note (or elsewhere in its own)
 - `noterepeat.cpp, noterepeat.hpp`: The day a task that repeats is due again
@@ -769,6 +772,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `notesindex.cpp, notesindex.hpp`: The notes' indexes (notesdb.hpp), one for each folder open, kept as the files are, off the main thread
 - `notetasks.cpp, notetasks.hpp`: The notes' tasks as a list to work from
 - `notetemplate.cpp, notetemplate.hpp`: What a new note starts with, from a template
+- `noteview.cpp, noteview.hpp`: A query (notequery.hpp) as a table to work in
 - `notify.cpp, notify.hpp`: A notification of the system's own, for what ends while blit is behind another window (a task, for now).
 - `nsysexport.cpp, nsysexport.hpp`: Nsight Systems' files opened (tracensys.cpp reads what is in them)
 - `numbercol.cpp, numbercol.hpp`: Numbers in a column ("Fill the carets with a sequence…", "Add to the numbers selected…", "Multiply the numbers selected…", "Sum the numbers selected", appcol...
@@ -950,7 +954,9 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `spack.cpp, spack.hpp`: A project's Spack environment
 - `spec.cpp, spec.hpp`: Formal specifications checked
 - `specalloy.cpp`: Alloy 6 (spec.hpp): its commands, run by its own command line, and their instances, read from the XML it writes them in
+- `specpath.cpp`: How far a recorded run fits a specification (specrun.hpp)
 - `specquint.cpp`: Quint (spec.hpp): its simulator, its tests and Apalache through it.
+- `specrun.cpp, specrun.hpp`: A recorded run held against a formal specification (spec.hpp)
 - `spectla.cpp`: TLA+ (spec.hpp): TLC, which goes through every state, and Apalache, which looks at every run of a few steps with a solver.
 - `specview.cpp`: A specification's report as it is shown (spec.hpp)
 - `spell.cpp, spell.hpp`: Spelling, in English
@@ -1138,6 +1144,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…", "Send a CAN frame…" and "Replay a CAN log…" (appcan.cpp, appcanreplay.cpp)
 - `appcanreplay.cpp, appcanreplay.hpp`: "Replay a CAN log…" (appcanreplay.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
+- `appcellpins.cpp, appcellpins.hpp`: Pinned outputs (cellpins.hpp)
+- `appcellslider.cpp, appcellslider.hpp`: Sliders in cells (cellslider.hpp)
 - `appcheckpoint.cpp, appcheckpoint.hpp`: A simulation with checkpoints (appcheckpoint.cpp, simcheckpoint.hpp)
 - `appchip.cpp, appchip.hpp`: What a chip's interrupt controller, memory protection and DMA rings are set to, a tab each (appchip.cpp)
 - `appchrome.cpp`: The studio frame's sizes and colours, which the rest of the window lays itself out by (the toolbar's height, the strips' widths, the side panel's header, a p...
@@ -1342,6 +1350,8 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appnoterun.cpp, appnoterun.hpp`: Runnable cells in notes
 - `appnotes.cpp, appnotes.hpp`: Notes (appnotes.cpp, over notesindex.hpp)
 - `appnoteshere.cpp, appnoteshere.hpp`: The side panel's Notes tab
+- `appnotetable.cpp, appnotetable.hpp`: The notes as a table, each in a tab of its own (appnotetable.cpp, over noteview.hpp)
+- `appnotetableview.cpp`: The notes' table painted (appnotetable.hpp), under its lines of text
 - `appnotetasks.cpp`: The Notes window's Tasks tab (NotesFeature, appnotes.hpp)
 - `appnumber.cpp, appnumber.hpp`: Values in the text: a number, a Base64 text or a JWT decoded for the hover and changed in any of its forms, and a number's base cycled (appnumber.cpp)
 - `appomniprobe.cpp, appomniprobe.hpp`: "Check the GPU kernels' memory accesses (Omniprobe)…" and "Open an Omniprobe report of the GPU's memory accesses…" (appomniprobe.cpp)
@@ -1434,6 +1444,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appsource.cpp`: What App keeps of a source file's tools outside the language servers (theirs are LspFeature's, applsp.cpp)
 - `appspack.cpp, appspack.hpp`: The project's Spack environment (appspack.cpp)
 - `appspec.cpp, appspec.hpp`: "Check the specification" (appspec.cpp, over spec.hpp)
+- `appspecrun.cpp, appspecrun.hpp`: "Check a log, trace or waves against the specification" (appspecrun.cpp, over specrun.hpp)
 - `appspeed.cpp, appspeed.hpp`: What holds a file's code back, marked at its lines (appspeed.cpp)
 - `appspell.cpp, appspell.hpp`: Spelling (appspell.cpp, spell.hpp)
 - `appspice.cpp, appspice.hpp`: "Run the SPICE netlist (ngspice)" (appspice.cpp, over spice.hpp)
