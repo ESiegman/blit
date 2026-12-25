@@ -65,6 +65,7 @@ public:
     bool debug_ready(const std::string& dir, std::function<void()> then);
     std::string adapter(const std::string& dir, std::string* python);
     std::string debugpy_why(const std::string& remote);
+    std::string debugpy_at(const std::string& dir);  // blit's copy, for a folder's Python that has none of its own ("": it has, or there is none)
     std::string dump();
     void settle();
     u64 gen() const { return gen_; }

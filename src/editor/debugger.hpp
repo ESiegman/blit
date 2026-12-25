@@ -175,6 +175,7 @@ public:
         virtual bool ran_there(const std::string& dir) = 0;
         virtual bool run_config_choose(const std::string&) { return false; }  // (debug.chain's next)
         virtual bool sim_debug() { return false; }  // (F5 on an HDL file, nothing else chosen: its project's simulation debugged; false: it says none)
+        virtual bool cell_debug() { return false; }  // (F5 in a notebook's or a note's Python cell, nothing else chosen: that cell debugged; false: there is none)
         virtual bool scripts_debug() { return false; }  // (F5 on one of blit's own Lua scripts, nothing else chosen: the scripts debugged; false: it is none)
         virtual void board_stopped(bool) {}  // (a board's session has stopped, its frames known (true), or ended: the Kernel tab read again)
         // A frame's source that is not here (built in a container, on CI,
@@ -248,6 +249,9 @@ public:
     // what is debugged already. Whether they are.
     void debug_scripts(std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun);
     bool debugging_scripts() const;
+    // A notebook's cell debugged in its kernel (celldebug.hpp), `name` as
+    // the Debug tab has it; `again`: what restarting it does.
+    void debug_cell(const std::string& name, std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun, std::function<void()> again);
     void debug_scripts_loading();  // a file of theirs is about to be run: their breakpoints said again, for its text as it is now
     // A session's start (appdebug.cpp): the debugger started, then told to
     // launch, to attach to a process, or to open a core file.
@@ -582,6 +586,10 @@ public:
     // as a .npy, by an evaluate of numpy's save, and done(path) told where
     // (a path to open: another machine's with its prefix), or done("", why).
     void debug_picture(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done);
+    // Python of blit's own that defines answer(names, ask), run where the
+    // paused program is, given the names of the frame shown (Kernel::python's
+    // sort): the text it gives, or why there is none. false: none is paused.
+    bool debug_python(std::string_view code, std::string_view ask, std::function<void(bool ok, const std::string& text)> then);
     void debug_table(const std::string& expr, std::function<void(const std::string& path, const std::string& why)> done);
     // A value and what is in it, read whole: its members, and what each
     // pointer points at, each place once (a pointer to one already read is

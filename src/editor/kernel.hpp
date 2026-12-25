@@ -21,6 +21,7 @@
 // helper: shellkernel.hpp says what is written to it and reads what it
 // prints, given back as the same events.
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -33,7 +34,7 @@ namespace blit {
 class Kernel {
 public:
     struct Event {
-        enum Kind : u8 { kReady, kStart, kOutput, kClear, kDone, kEnded, kValue } kind = kEnded;  // (kValue: value()'s answer, its JSON in text)
+        enum Kind : u8 { kReady, kStart, kOutput, kClear, kDone, kEnded, kValue, kDap } kind = kEnded;  // (kValue: value()'s answer, its JSON in text; kDap: listen()'s)
         u64 cell = 0;   // what blit called the cell it is of
         i64 count = -1;  // kStart, kDone: its execution count
         bool flag = false;  // kReady: in IPython; kClear: only when the next output comes; kDone: it ran without an error;
@@ -63,7 +64,20 @@ public:
     // its error.
     bool start_shell(std::string_view shell, const std::string& dir, std::function<void()> notify, std::string* err, const std::string& exports = {});
     // A cell's code run, once those before it have (blit's name for it: `cell`).
-    void run(u64 cell, std::string_view code, u32 columns = 0, bool reload = false);  // (reload: its folder's modules changed since, imported again first)
+    // (reload: its folder's modules changed since, imported again first; debug: the debugger dap() began stops it.)
+    void run(u64 cell, std::string_view code, u32 columns = 0, bool reload = false, bool debug = false);
+    // The debugger of its cells: a message of Jupyter's debug protocol to
+    // it (the Debug Adapter Protocol's, and dumpCell: celldebug.hpp), and
+    // who hears what it says, one at a time. poll() calls that with each
+    // (kDap, its JSON in text), and with each cell's end and the kernel's.
+    void dap(std::string_view message);
+    void listen(std::function<void(const Event&)> heard) { heard_ = std::move(heard); }
+    // Python of blit's own run beside the cells' names, which defines
+    // answer(names, ask), a function that gives text; `ask` is JSON. poll()
+    // calls `then` with the text, or with why there is none.
+    using Then = std::function<void(bool ok, const std::string& text)>;
+    void python(std::string_view code, std::string_view ask, Then then);
+    bool asking() const { return !then_.empty(); }  // (its answer still to come)
     // An expression's value, once the cells before it have run, written as a
     // table's CSV where the helper is (a temporary file); the answer comes
     // as a kValue event (its JSON: ok, path, rows, cols, cut; or error).
@@ -110,6 +124,9 @@ public:
 private:
     void begin(std::shared_ptr<Link> l);  // (its reader started)
     std::shared_ptr<Link> link_;
+    std::function<void(const Event&)> heard_;
+    std::map<u64, Then> then_;  // (python()'s, by id)
+    u64 then_id_ = u64{1} << 47;
 };
 
 }  // namespace blit

@@ -63,6 +63,7 @@
 #include "trust.hpp"
 #include "lsp.hpp"
 #include "projenv.hpp"
+#include "pyarrays.hpp"
 #include "engine.hpp"
 #include "install.hpp"
 #include "jsproject.hpp"
@@ -518,6 +519,9 @@ struct LspFeature::Assist {
     // The hover popup: problems at a spot, then what the server says about it.
     bool hover_open = false, hover_pending = false, hover_at_cursor = false;
     bool hover_bits = false;  // an HDL slice's bits are still to come (bits_said)
+    bool hover_array = false;  // and an array of a running Python (array_hover)
+    bool hover_drawn = false;  // (it is there: the debugger's value of it, all its numbers in a line, is not)
+    size_t hover_value = 0;    // (that value's rows, the box's first)
     u64 hover_off = 0, hover_w0 = 0, hover_w1 = 0;
     std::vector<Line> hover_lines;
     std::vector<int> hover_forms;  // each row's as drawn (Line::form)
@@ -990,8 +994,8 @@ void LspFeature::lsp_close(u32 what) {
         status_.redraw();
     }
     if (what & kPopHover) cell_free();
-    if ((what & kPopHover) && (a.hover_open || a.hover_pending || a.hover_bits || a.hover_due_ns)) {
-        a.hover_open = a.hover_pending = a.hover_bits = false;
+    if ((what & kPopHover) && (a.hover_open || a.hover_pending || a.hover_bits || a.hover_array || a.hover_due_ns)) {
+        a.hover_open = a.hover_pending = a.hover_bits = a.hover_array = false;
         a.hover_due_ns = 0;
         status_.redraw();
     }
@@ -1198,7 +1202,7 @@ void LspFeature::sync_lsp() {
             }
             a.hover_open = true;
             status_.redraw();
-        } else if (a.hover_at_cursor && !a.hover_open && !a.hover_bits && docs_.front_doc()->ed.cursor() == a.hover_off) {
+        } else if (a.hover_at_cursor && !a.hover_open && !a.hover_bits && !a.hover_array && docs_.front_doc()->ed.cursor() == a.hover_off) {
             pages_.docs_lookup(a.hover_off);  // (K, and the server has nothing to say: the word's man page or pydoc)
         }
     }
@@ -2837,7 +2841,7 @@ std::string LspFeature::lsp_dump() {
 
 // The hover box as last laid out: its rows, its top and bottom, and the
 // window's height; or none.
-bool LspFeature::hover_waits() const { return assist_ && assist_->hover_bits; }
+bool LspFeature::hover_waits() const { return assist_ && (assist_->hover_bits || assist_->hover_array); }
 
 std::string LspFeature::hover_dump(bool text) {
     const Assist& a = *assist_;
@@ -3311,6 +3315,35 @@ void LspFeature::bits_said(u64 off, const std::vector<BitsLine>& said) {
     status_.redraw();
 }
 
+bool LspFeature::array_hover(u64 off, const std::string& expr, const std::function<void()>& none) {
+    return notebooks_.nb_python(docs_.front_doc()->ed.buf.line_of(off), py_arrays_source(), py_array_ask_look(expr), [this, off, expr, none](bool ok, const std::string& said) {
+        Assist& h = *assist_;
+        if (h.hover_off != off || !std::exchange(h.hover_array, false)) return;  // (put away since)
+        const std::vector<ArrayRow> rows = ok ? py_array_rows(expr, said) : std::vector<ArrayRow>();
+        if (rows.empty()) {
+            if (none) none();
+            else if (h.hover_at_cursor && !h.hover_open && !h.hover_pending && docs_.front_doc()->ed.cursor() == off) pages_.docs_lookup(off);  // (as when the server has nothing to say)
+            return;
+        }
+        h.hover_lines.erase(h.hover_lines.begin(), h.hover_lines.begin() + static_cast<std::ptrdiff_t>(std::min(std::exchange(h.hover_value, 0), h.hover_lines.size())));
+        h.hover_drawn = true;
+        std::vector<Line> lines;
+        for (const ArrayRow& r : rows) {
+            Line l;
+            l.text = r.text;
+            for (const ArrayRow::Run& run : r.runs) {
+                static constexpr Ink kInks[] = {ink::kText, ink::kMuted, ink::kHeading, ink::kAccent, ink::kError};  // (ArrayRow::Kind's)
+                l.runs.push_back({run.end, kInks[run.kind].ink, kInks[run.kind].style});
+            }
+            lines.push_back(std::move(l));
+        }
+        if (!h.hover_lines.empty()) lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
+        h.hover_lines.insert(h.hover_lines.begin(), lines.begin(), lines.end());
+        h.hover_open = true;
+        status_.redraw();
+    });
+}
+
 void LspFeature::show_hover(u64 off, bool at_cursor) {
     Assist& a = *assist_;
     if (!at_cursor) cell_look(off);
@@ -3320,11 +3353,10 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     if (!math) a.hover_math = {};
     std::vector<std::string> cited = code_.cite_hover(off);  // (a citation in Markdown: its entry)
     if (cited.empty() && !at_cursor) cited = code_.matlab_hover(off);  // (a MATLAB function's arguments; K is its help)
-    if (at_cursor && !math && decoded.rows.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && cited.empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr) && !hdl_tools_.hdl_bits_hover(off, nullptr)) {  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
-        if (pages_.docs_lookup(off)) return;  // (the word's man page or pydoc, by the file's language)
-        status_.notify(why_none(*docs_.front_doc()));
-        return;
-    }
+    const bool alone = at_cursor && !math && decoded.rows.empty() && !lsp_->ready() && server_text(*docs_.front_doc()) && !periph_hover(off, false) && !code_.script_sources(true) && board_.ldscript_hover(off).empty() && cited.empty() && !hdl_tools_.xdc_port_info(off, nullptr, nullptr) && !hdl_tools_.hdl_bits_hover(off, nullptr);  // (Vim's K, with nobody to ask; a register while a board is stopped needs none)
+    auto no_one = [this, off] {
+        if (!pages_.docs_lookup(off)) status_.notify(why_none(*docs_.front_doc()));  // (the word's man page or pydoc, by the file's language)
+    };
     u64 w0 = off, w1 = off;
     char b;
     while (w0 > 0 && off - w0 < 200 && docs_.front_doc()->ed.buf.read(w0 - 1, &b, 1) == 1 && word_byte(static_cast<u8>(b))) --w0;
@@ -3332,7 +3364,8 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     const bool bits = hdl_tools_.hdl_bits_hover(off, nullptr);
     if (bits && std::ranges::all_of(docs_.front_doc()->ed.buf.text(w0, w1 - w0), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; })) decoded.rows.clear();  // (an HDL slice's 7 in [7:0]: a place, no value)
     a.hover_lines.clear();
-    a.hover_open = a.hover_pending = a.hover_bits = false;
+    a.hover_open = a.hover_pending = a.hover_bits = a.hover_array = a.hover_drawn = false;
+    a.hover_value = 0;
     if (math) {
         w0 = a.hover_math.from, w1 = a.hover_math.to;
         for (u32 r = 0; r < a.hover_math.rows; ++r) {
@@ -3421,9 +3454,9 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
     a.hover_open = !a.hover_lines.empty();
     if (periph_hover(off)) a.hover_pending = true;
     if (bits && hdl_tools_.hdl_bits_hover(off, [this, off](const std::vector<BitsLine>& said) { bits_said(off, said); })) a.hover_bits = true;
-    // Stopped in the debugger: the value of what the name is (with the
-    // members before it: p->pos.x), first, as the debugger has it now.
-    if (w1 > w0 && debug_.debug_stopped()) {
+    // The name there with the members before it (p->pos.x), "" for a number.
+    const std::string dotted = [&]() -> std::string {
+        if (w1 <= w0) return {};
         const Buffer& tb = docs_.front_doc()->ed.buf;
         const u64 ls = tb.line_start(tb.line_of(w0));
         const std::string before = tb.text(ls, w0 - ls);
@@ -3439,11 +3472,16 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
             e0 = n;
         }
         const std::string expr = before.substr(e0) + tb.text(w0, w1 - w0);
+        return expr.empty() || std::isdigit(static_cast<unsigned char>(expr[0])) ? std::string() : expr;
+    }();
+    // Stopped in the debugger: the value of what it is, first, as the debugger has it now.
+    if (debug_.debug_stopped() && (!alone || notebooks_.nb_python_up(docs_.front_doc()->ed.buf.line_of(off)))) {
+        const std::string& expr = dotted;
         const u64 asked = off;
-        if (!expr.empty() && !std::isdigit(static_cast<unsigned char>(expr[0])))
+        if (!expr.empty())
             if (debug_.debug_hover_value(expr, [this, asked, expr](std::string value, std::string type) {
                     Assist& h = *assist_;
-                    if (h.hover_off != asked) return;
+                    if (h.hover_off != asked || h.hover_drawn) return;
                     std::vector<Line> lines;
                     for (char& ch : value)
                         if (ch == '\n' || ch == '\r') ch = ' ';
@@ -3464,11 +3502,15 @@ void LspFeature::show_hover(u64 off, bool at_cursor) {
                     }
                     if (!h.hover_lines.empty()) lines.push_back({"", 0, 0, true, 0, 0, 0, 0});
                     h.hover_lines.insert(h.hover_lines.begin(), lines.begin(), lines.end());
+                    h.hover_value = lines.size();
                     h.hover_open = true;
                     status_.redraw();
                 }))
                 a.hover_pending = true;
     }
+    // An array of the kernel's, or of the paused Python program's: its shape, range and a small plot.
+    if (!dotted.empty() && dotted.find("->") == std::string::npos && !math && array_hover(off, dotted, alone && !a.hover_pending ? no_one : std::function<void()>())) a.hover_array = true;
+    else if (alone && !a.hover_pending) return no_one();
     if (lsp_->can_hover() && w1 > w0 && !math) {
         lsp_->hover(off);
         a.hover_pending = true;
@@ -3590,7 +3632,7 @@ void LspFeature::lsp_mouse(float x, float y) {
         if (!in_popup && !on_word) lsp_close(kPopHover);
         else return;
     }
-    a.hover_pending = a.hover_bits = false;
+    a.hover_pending = a.hover_bits = a.hover_array = false;
     a.hover_due_ns = line >= 0 && col >= 0 ? now_ns() + static_cast<u64>(workspace_.config().lsp_hover_ms * 1e6f) : 0;
 }
 
@@ -3892,7 +3934,7 @@ bool LspFeature::lsp_key(const SDL_KeyboardEvent& k) {
         const bool asks = (ctrl && k.key == SDLK_SPACE) || (alt && k.key == SDLK_ESCAPE) || (cmd && k.key == SDLK_I) || (k.key == SDLK_F12 && !cmd && !alt);
         if (cmd && k.key == SDLK_I && !shift && !alt && (kPrimaryMod == SDL_KMOD_CTRL || !ctrl)) {  // (a peripheral's register while a board is stopped needs no server; Ctrl is Cmd off a Mac)
             if (a.hover_open && a.hover_at_cursor) return lsp_close(kPopHover), true;
-            if (!code_.value_hover(docs_.front_doc()->ed.cursor(), false).rows.empty() || periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true) || code_.math_at(docs_.front_doc()->ed.cursor(), 0, 0, nullptr) || !code_.cite_hover(docs_.front_doc()->ed.cursor()).empty() || hdl_tools_.hdl_bits_hover(docs_.front_doc()->ed.cursor(), nullptr)) {  // (or a plugin's words: blit.hover; or math, or a citation)
+            if (!code_.value_hover(docs_.front_doc()->ed.cursor(), false).rows.empty() || notebooks_.nb_python_up(docs_.front_doc()->ed.buf.line_of(docs_.front_doc()->ed.cursor())) || periph_hover(docs_.front_doc()->ed.cursor(), false) || code_.script_sources(true) || code_.math_at(docs_.front_doc()->ed.cursor(), 0, 0, nullptr) || !code_.cite_hover(docs_.front_doc()->ed.cursor()).empty() || hdl_tools_.hdl_bits_hover(docs_.front_doc()->ed.cursor(), nullptr)) {  // (or a plugin's words: blit.hover; or math, or a citation)
                 show_hover(docs_.front_doc()->ed.cursor(), true);
                 return true;
             }

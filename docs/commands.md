@@ -1099,6 +1099,7 @@ are show.
 | Run the cells above | `\na` |  |  | Runs every cell above the cursor's. |
 | Run the cell and those below | `\nb` |  |  | Runs the cell and every one below it. |
 | Run the cell in a kernel (# %%) | `\nr` |  |  | Runs the script's cell in a kernel of its own and shows its output. |
+| Debug the cell | `\nD` |  |  | Runs the cell under the debugger, which stops at the breakpoints in its lines. |
 | Insert a cell above | `\nO` |  |  | Adds an empty cell above. |
 | Insert a cell below | `\no` |  |  | Adds an empty cell below. |
 | Delete the cell | `\nd` |  |  | Deletes the cell and keeps its text on the clipboard. |
@@ -1124,6 +1125,7 @@ are show.
 | Switch the variant… | `\nU` |  |  | Chooses which of a block's alternative versions runs; the others are commented out. |
 | Where did this file come from? | `\nW` |  |  | Says which run wrote the file, what that run read, and what has changed since. |
 | Plot the array at the cursor | `\nP` |  |  | Plots the array at the cursor. |
+| Compare two live arrays… | `\nA` |  |  | Compares two arrays that a kernel or a paused Python program holds, and shows where they differ. |
 | Choose the notebook's kernel… | `\nE` |  |  | Chooses the kernel that runs the notebook's cells, or the note's of the language at the cursor. |
 | Open a folder of arrays (Zarr)… | `\nz` |  |  | Shows the arrays in a Zarr folder. |
 | Show the array's chunks and compression | `\nZ` |  |  | Shows how an array is stored in its file: its chunks, compression and size. |

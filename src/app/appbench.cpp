@@ -1272,7 +1272,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             e.button.clicks = 1;
             if (lsp().hover_row(std::atoi(arg.c_str()) - 1, &e.button.x, &e.button.y)) handle(e);
             else std::fprintf(stderr, "hoverclick: no row %s\n", arg.c_str());
-        } else if (verb == "hoverwait") {  // until the bits of an HDL slice, asked for by a hover, are said
+        } else if (verb == "hoverwait") {  // until the bits of an HDL slice, or an array of a running Python, asked for by a hover, are said
             settle_until([&] { return !lsp().hover_waits(); }, 20'000);
         } else if (verb == "lsptext") {
             std::string t = pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size());

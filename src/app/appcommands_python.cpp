@@ -7,6 +7,7 @@
 
 #include "app.hpp"
 #include "appcommands.hpp"
+#include "appcelldebug.hpp"
 #include "appcython.hpp"
 #include "appfilter.hpp"
 #include "appnotebook.hpp"
@@ -37,6 +38,7 @@ BLIT_COMMANDS(Python, 2200) {
     cmds.own("Show the Python console's variables", {}, [this] { py_vars().vars(); });
     cmds.own("Open the plot in the browser", {}, [this] { plots().browse(); });
     cmds.own("Show the notebook's variables", {}, [this] { note_run().here() ? note_run().variables() : notebooks().variables(); });
+    cmds.in_run_cells("Debug the cell", {}, [this] { cell_debug().start(); });
     cmds.in_run_cells("Run all the cells", {}, [this, in_note] { if (!in_note(NoteRunFeature::kAll)) notebooks().run_all(); });
     cmds.own("Run the stale cells", {}, [this, in_note] { if (!in_note(NoteRunFeature::kStale)) notebooks().run_stale(); });
     cmds.own("Gather the code for this output", {}, [this] { notebooks().gather(); });

@@ -776,12 +776,15 @@ std::string PythonFeature::adapter(const std::string& dir, std::string* python) 
         return *python;
     }
     *python = f->command;
-    std::string copy;
-    if (!f->debugpy) {
-        std::lock_guard lock(pyui_->mu);
-        if (const auto at = pyui_->debugpy_at.find(host_of(dir)); at != pyui_->debugpy_at.end()) copy = at->second;
-    }
+    const std::string copy = debugpy_at(dir);
     return (copy.empty() ? std::string() : "PYTHONPATH=" + sh_word(copy) + "${PYTHONPATH:+:$PYTHONPATH}; export PYTHONPATH; ") + "exec " + f->command + " -m debugpy.adapter";
+}
+
+std::string PythonFeature::debugpy_at(const std::string& dir) {
+    if (const std::optional<PyFound> f = known(dir); !f || f->debugpy) return {};
+    std::lock_guard lock(pyui_->mu);
+    const auto at = pyui_->debugpy_at.find(host_of(dir));
+    return at == pyui_->debugpy_at.end() ? std::string() : at->second;
 }
 
 // Why blit's copy of debugpy could not be had for a machine ("ssh://host";

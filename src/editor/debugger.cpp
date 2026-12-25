@@ -555,6 +555,7 @@ struct DebugSession {
     i64 overdue_seq = 0;  // (the request last asked about, its answer not come while stopped: not asked about again)
     bool can_cancel = false;  // (initialize's supportsCancelRequest)
     std::string python;  // a .py program's: the Python debugpy runs in (as words for a shell; there, the shell that chooses it)
+    std::string cell;    // or a notebook's cell, in the kernel it runs in (debug_cell): its name
     const ScriptDebugger* script = nullptr;  // or a language's debugger's (langdebug.hpp: Node's js-debug)
     bool compiled() const { return python.empty() && !script; }  // (a native program's: gdb's or lldb's)
     bool own_scripts() const { return script == &blits_lua(); }  // (blit's own scripts, debugged in this process: debug_scripts)
@@ -1458,7 +1459,7 @@ void Debugger::debug_toggle_break(i64 at) {
     // debugpy would take the line before, maybe another branch's: the next
     // line of code instead, as the cursor's line means.)
     const ScriptDebugger* const by = script_debugger_for(path);
-    if (const std::string_view comment = path.ends_with(".py") ? "#" : path.ends_with(".lua") ? "--" : by ? by->comment : ""; !comment.empty() && !lines.contains(line)) {
+    if (const std::string_view comment = path.ends_with(".py") || path.ends_with(".ipynb") ? "#" : path.ends_with(".lua") ? "--" : by ? by->comment : ""; !comment.empty() && !lines.contains(line)) {
         const Buffer& b = d.ed->buf;
         auto code = [&](u64 l) {
             const std::string t = trimmed(b.text(b.line_start(l), d.ed->line_end(l) - b.line_start(l)));
@@ -2394,7 +2395,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
         const std::string first = adapter.substr(0, adapter.find(' '));
         launch = (base_name(first).find("gdb") != std::string::npos ? formatter_probe() + "echo 'blit-debugger: gdb' >&2; " : "") + adapter;  // (arm-none-eabi-gdb, gdb-multiarch: a gdb)
     }
-    u.python.clear();
+    u.python.clear(), u.cell.clear();
     u.script = nullptr;  // (what opens a language's own says which, after)
     if (python) launch = host_.py_adapter(near.empty() ? dir : parent_of(near), &u.python);  // (the project's Python, with debugpy)
     if (u.serve) {
@@ -4317,6 +4318,18 @@ void Debugger::debug_scripts(std::function<void(const json::Value&)> serve, cons
     debug_begin("attach", "{}");
 }
 
+void Debugger::debug_cell(const std::string& name, std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun, std::function<void()> again) {
+    State& u = *s_;
+    if (u.state != State::kIdle) debug_park();  // (beside the session under way)
+    u.serve = std::move(serve), u.served = begun;
+    if (!debug_open({}, {}, false)) return;
+    u.script = nullptr;
+    u.python = "python3";  // (debugpy's, as Python's sessions are)
+    u.name = u.cell = name;
+    u.again = std::move(again);
+    debug_begin("attach", "{\"justMyCode\":true,\"subProcess\":false,\"redirectOutput\":false}");
+}
+
 bool Debugger::debugging_scripts() const {
     return (s_->state != State::kIdle && s_->own_scripts()) || std::ranges::any_of(s_->others, &DebugSession::own_scripts);
 }
@@ -4378,6 +4391,7 @@ void Debugger::debug_start() {
         }
     }
     if (u.program.empty() && u.from.empty() && host_.sim_debug()) return;  // (an HDL file in front: its simulation)
+    if (u.program.empty() && u.from.empty() && host_.cell_debug()) return;  // (a notebook in front: the cell at its cursor)
     if (u.program.empty() && u.from.empty() && host_.scripts_debug()) return;  // (init.lua or a plugin's file in front: blit's scripts)
     if (u.program.empty() && u.from.empty())  // (none chosen: the program the folder's build made, if it has made one)
         if (std::string made = host_.build_program(); !made.empty()) {
@@ -6213,7 +6227,7 @@ void Debugger::debug_map_frames() {
             if (const std::string here = host_.source_mapped(f.away); !here.empty()) f.path = here, f.away.clear();
             continue;
         }
-        if (f.path.empty() || SDL_GetPathInfo(f.path.c_str(), nullptr)) continue;
+        if (f.path.empty() || is_remote(f.path) || SDL_GetPathInfo(f.path.c_str(), nullptr)) continue;
         if (const std::string here = host_.source_mapped(f.path); !here.empty()) f.path = here;
     }
 }
@@ -6330,10 +6344,10 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                                return false;
                            });
                        }
-                       // (A test debugged under pytest: the exception pytest catches
-                       // to report is stopped at where the test's code raised it,
+                       // (A test debugged under pytest, or a cell in its kernel: the exception
+                       // they catch to report is stopped at where the person's code raised it,
                        // as debugpy's "User Uncaught Exceptions" has it, unless chosen otherwise.)
-                       if (!v.python.empty() && arguments.find("pytest") != std::string::npos)
+                       if (!v.python.empty() && (arguments.find("pytest") != std::string::npos || !v.cell.empty()))
                            for (State::Filter& f : v.filters)
                                if (f.id == "userUnhandled") f.on = true;
                        v.can_restart = c["supportsRestartRequest"].boolean();
@@ -6464,7 +6478,7 @@ void Debugger::debug_end() {
     }
     u.dap.reset();
     u.state = State::kIdle;
-    if (u.own_scripts()) u.script = nullptr, u.used.clear();  // (nothing F5 starts next has its name)
+    if (u.own_scripts() || !u.cell.empty()) u.script = nullptr, u.used.clear(), u.cell.clear();  // (nothing F5 starts next has its name)
     if (u.chosen_before) {  // (a test's session over: the program chosen before it, again)
         State::Chosen& c = *u.chosen_before;
         u.from = std::move(c.from), u.program = std::move(c.program), u.args = std::move(c.args), u.cwd = std::move(c.cwd), u.env = std::move(c.env), u.conf = std::move(c.conf);
@@ -6671,7 +6685,7 @@ void Debugger::debug_frame(u32 i, bool show) {
     // (Its source not here, nor mapped: where it is asked, once a session; one
     // the debugger could not find, only at a breakpoint, where the program's
     // own code is, not a library's stepped into.)
-    if (show && !f.path.empty() && u.remote.empty() && !SDL_GetPathInfo(f.path.c_str(), nullptr) && u.sources_asked.insert(f.path).second) debug_ask_source(f.path);
+    if (show && !f.path.empty() && u.remote.empty() && !is_remote(f.path) && !SDL_GetPathInfo(f.path.c_str(), nullptr) && u.sources_asked.insert(f.path).second) debug_ask_source(f.path);
     if (show && f.path.empty() && !f.away.empty() && u.remote.empty() && i == 0 && u.reason.find("breakpoint") != std::string::npos && u.sources_asked.insert(f.away).second)
         debug_ask_source(f.away);
     if (show && !f.path.empty()) {
@@ -7489,6 +7503,34 @@ void Debugger::debug_table(const std::string& expr, std::function<void(const std
         }
         done(w.remote + path, {});
     });
+}
+
+bool Debugger::debug_python(std::string_view code, std::string_view ask, std::function<void(bool ok, const std::string& text)> then) {
+    State& u = *s_;
+    if (!debug_python_paused() || u.frames.empty()) return false;
+    // (One expression, its answer in hexadecimal: what an evaluate gives is a value's repr.)
+    const std::string py = "(lambda own, names: (__import__('builtins').exec(" + py_literal(code) + ", own), own['answer'](names, __import__('json').loads(" + py_literal(ask) +
+                           ")))[1].encode().hex())({'__name__': 'blit'}, {**globals(), **locals()})";
+    const std::string frame = u.frame < u.frames.size() ? ",\"frameId\":" + std::to_string(u.frames[u.frame].id) : std::string();
+    ++u.asking;
+    u.dap->request("evaluate", "{\"expression\":" + json::quoted(py) + frame + ",\"context\":\"repl\"}", [this, then = std::move(then)](const Dap::Message& m) {
+        State& w = *s_;
+        if (w.asking) --w.asking;
+        const std::string_view said = m.body()["result"].str();
+        if (!m.success) {
+            const std::string_view why = str_trim(m.message.empty() ? said : std::string_view(m.message));
+            return then(false, std::string(why.substr(why.rfind('\n') + 1)));  // (a traceback's last line; npos + 1: all of it)
+        }
+        auto digit = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
+        std::string text;
+        for (size_t k = 0; k + 1 < said.size();) {
+            const int high = digit(said[k]), low = digit(said[k + 1]);
+            if (high < 0 || low < 0) ++k;  // (its quotes)
+            else text += static_cast<char>(high * 16 + low), k += 2;
+        }
+        then(!text.empty(), text);
+    });
+    return true;
 }
 
 // A variable of the Variables (one of the frame's own, not a member) as a table.
@@ -8535,6 +8577,9 @@ void Debugger::debug_panel_draw(TextBox& box, bool focused) {
     if (u.own_scripts()) {
         add(State::kNone, 0, "Scripts", ink::kHeading);
         add(State::kNone, 0, fit_text("init.lua and the plugins", cols > 2 ? cols - 2 : 1), ink::kText, 2).after = "\xC2\xB7 " + u.used;
+    } else if (!u.cell.empty()) {
+        add(State::kNone, 0, "Cell", ink::kHeading);
+        add(State::kNone, 0, fit_text(u.cell, cols > 2 ? cols - 2 : 1), ink::kText, 2).after = "\xC2\xB7 " + u.used;
     } else if (u.state != State::kIdle && !firmware && !by_matlab && !(rc && rc->board.set) && !u.program.empty()) {
         add(State::kProgram, 0, firmware ? "Firmware" : "Program", ink::kHeading);
         std::string line = u.program.substr(u.program.find_last_of('/') + 1) + (u.args.empty() ? "" : " " + u.args);

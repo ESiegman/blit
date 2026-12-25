@@ -636,6 +636,49 @@ IPython's `%autoreload 2`), so a change to a helper module is in the next
 cell run without restarting. `blit.opt.python.autoreload = false` leaves
 modules as they were first imported.
 
+#### Debugging a cell
+
+"Debug the cell" (`\` n D), which F5 does in a notebook, runs the cell the
+cursor is in under debugpy, in the kernel that is running, with everything the cells
+before it have made. **F9** sets a breakpoint on a line, in this cell or in
+any other whose functions it calls, before it has run or after; with none
+set, the cell stops at its first line. A cell that
+stops shows its variables, its stack, stepping, hovers, watches and the
+console as [a program's](debug-and-profile.md#debugging) are shown, and the
+stack's frames lead to the cells they are in. An error stops it where it was
+raised; F5 goes on. *Restart* runs the cell again from its first line, and
+*Stop* interrupts it. The kernel and its variables stay either way, and what
+the cell prints goes under it as always.
+
+It works in a notebook, in [a note's Python cells](notes.md#running-cells),
+and in a script with `# %%` cells (by the command: F5 there debugs the script
+itself), and on another machine. In a Jupyter kernel it goes through Jupyter's
+own debug protocol, which ipykernel and the xeus kernels have; one with no
+debugger says so. debugpy is taken from the kernel's Python, else blit's copy
+is ([which debugger](debug-and-profile.md#which-debugger)).
+
+#### Arrays, seen and compared
+
+With the pointer resting on an array's name (or `K` on it), the hover shows
+its type and shape, its memory and the device it is on, its smallest and
+largest values and their mean, and how many of them are NaN or infinite, with
+where the first ones are. Under that is a small plot: a line for one
+dimension, a shaded map for two or more (the plane of the first NaN, else the
+first plane), each place with a NaN marked `×` in red.
+
+"Compare two live arrays…" (`\` n A) lists the arrays there are; choose the
+one to check, then its reference, or type an expression (`out[0]`, `a.T`).
+The report is that of ["Compare two arrays…"](debug-and-profile.md#comparing-two-arrays)
+for saved ones, with the same tolerances: how many values differ, the largest
+differences and where, the worst twenty, and a map of where they differ.
+
+Both ask the notebook's kernel, or that of the note's cell at the cursor,
+when it is idle, and else a Python program (or a cell) stopped in the
+debugger. An array is a NumPy one or one of CuPy, PyTorch, TensorFlow, JAX or
+MLX, or anything that gives itself through `__array__` or DLPack. A GPU's is
+read piece by piece, never copied whole, and one too large to go over in a
+moment is sampled, which the hover says. NumPy has to be installed there.
+
 #### Stale cells
 
 As each cell runs, the kernel reads the names it uses

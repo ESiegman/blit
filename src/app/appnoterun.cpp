@@ -20,6 +20,7 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "jupyterspecs.hpp"
+#include "celldebug.hpp"
 #include "kernel.hpp"
 #include "look.hpp"
 #include "missing.hpp"
@@ -91,6 +92,8 @@ struct NoteRunFeature::Run {
     bool clear_next = false;
     bool done = false, ok = false;
     bool one_step = false;  // what it gives cannot be put in the note as it comes without taking undo steps away: at its end, as a step of its own
+    bool debug = false;     // run under the debugger
+    bool again = false;     // and, once it has ended, from its start once more
     bool stopped = false;   // an interrupt was asked for
     bool due = false;       // more has come since it was last put there
     u64 began = 0, next_put = 0;
@@ -283,14 +286,14 @@ void NoteRunFeature::clear(Doc& d, Note& n, const At& at, const std::vector<size
     ++n.gen;
 }
 
-void NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells) {
+void NoteRunFeature::queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells, bool debug) {
     if (std::string why; !workspace_.may_run(whole_path(d), &why)) return status_.notify(why, 1);
     const u64 batch = ++n.batches;
     for (const size_t k : cells) {
         const u64 key = at.keys[k];
         if (std::ranges::any_of(n.waiting, [&](const auto& w) { return w->key == key; })) continue;  // (it waits already)
         auto r = std::make_shared<Run>();
-        r->key = key, r->kernel = at.cells[k].kernel, r->code = at.cells[k].code, r->batch = batch;
+        r->key = key, r->kernel = at.cells[k].kernel, r->code = at.cells[k].code, r->batch = batch, r->debug = debug;
         n.waiting.push_back(std::move(r));
         n.wrong.erase(key);
         Runner& of = n.runners[at.cells[k].kernel];
@@ -341,7 +344,99 @@ void NoteRunFeature::send(Doc& d, Note& n, const std::shared_ptr<Run>& run) {
     r.running = run;
     n.took.erase(run->key);
     ++n.gen;
+    if (run->debug) return debug_begin(d, run);
     r.kernel->run(run->key, run->code, 80, workspace_.config().python_autoreload);
+}
+
+// "Debug the cell": it waits its turn as one that is run does, and is then
+// the debugger's to run.
+bool NoteRunFeature::debug_cell(bool quiet) {
+    Doc* const d = front();
+    if (!d) return false;
+    Note& n = note(*d);
+    const At at = aligned(*d, n);
+    const size_t k = cell_at_cursor(*d, at);
+    if (k == kNoCell || (quiet && at.cells[k].kernel != "python")) return false;
+    if (a_shell(at.cells[k].kernel)) return status_.notify("A shell's cell has no debugger", 1), true;
+    if (d->ed.path.empty()) return status_.notify("Save the note first: its breakpoints are its file's", 1), true;
+    queue_debug(*d, n, at, k);
+    return true;
+}
+
+void NoteRunFeature::queue_debug(Doc& d, Note& n, const At& at, size_t cell) {
+    const u64 key = at.keys[cell];
+    queue(d, n, at, {cell}, true);
+    if (const auto r = n.runners.find(at.cells[cell].kernel); r != n.runners.end() && r->second.running && r->second.running->key == key && !r->second.running->debug)
+        status_.notify("The cell is running: it is debugged once it has ended");
+}
+
+void NoteRunFeature::debug_begin(Doc& d, const std::shared_ptr<Run>& run) {
+    const Runner& r = known(d.id)->runners[run->kernel];
+    CellToDebug c;
+    c.path = whole_path(d);
+    c.cell = run->key;
+    if (r.jupyter.empty()) c.python_dir = parent_of(c.path);
+    // Its kernel, while the cell is still the one it runs.
+    auto its = [this, id = d.id, run]() -> Runner* {
+        Note* const n = known(id);
+        const auto at = n ? n->runners.find(run->kernel) : std::map<std::string, Runner>::iterator();
+        return n && at != n->runners.end() && at->second.kernel && at->second.running == run ? &at->second : nullptr;
+    };
+    auto kernel = [this, id = d.id, name = run->kernel]() -> Kernel* {
+        Note* const n = known(id);
+        const auto at = n ? n->runners.find(name) : std::map<std::string, Runner>::iterator();
+        return n && at != n->runners.end() ? at->second.kernel.get() : nullptr;
+    };
+    c.cells = [this, id = d.id, run] {
+        std::vector<DebugCell> out;
+        Doc* const x = docs_.find_doc(id);
+        Note* const n = known(id);
+        if (!x || !n) return out;
+        const At at = aligned(*x, *n);
+        for (size_t k = 0; k < at.cells.size(); ++k) {
+            if (at.cells[k].kernel != run->kernel) continue;
+            const bool ours = at.keys[k] == run->key;
+            out.push_back({ours ? run->code : at.cells[k].code, at.cells[k].cell.line + 1, ours});
+        }
+        return out;
+    };
+    size_t nth = 0;
+    const std::vector<DebugCell> all = c.cells();
+    while (nth < all.size() && !all[nth].debugged) ++nth;
+    c.name = said_language(run->kernel) + " cell " + std::to_string(nth + 1) + " of " + std::string(path_base(c.path));
+    c.tell = [kernel](std::string_view message) {
+        if (Kernel* const k = kernel()) k->dap(message);
+    };
+    c.run = [this, its, run] {
+        if (const Runner* const at = its()) run->began = now_ns(), at->kernel->run(run->key, run->code, 80, workspace_.config().python_autoreload, true);
+    };
+    c.drop = [this, its, id = d.id] {
+        Runner* const at = its();
+        if (!at) return;
+        at->running = nullptr;
+        Note& n = *known(id);
+        ++n.gen;
+        next(*docs_.find_doc(id), n);
+        status_.redraw();
+    };
+    c.stop = [its, run] {
+        if (const Runner* const at = its()) run->stopped = true, at->kernel->interrupt();
+    };
+    c.again = [this, its, run, id = d.id] { its() ? static_cast<void>(run->again = true) : debug_again(id, run->key); };
+    c.listen = [kernel](std::function<void(const Kernel::Event&)> heard) {
+        Kernel* const k = kernel();
+        if (k) k->listen(std::move(heard));
+        return k != nullptr;
+    };
+    notebooks_.nb_debug(std::move(c));
+}
+
+void NoteRunFeature::debug_again(u64 doc, u64 key) {
+    Doc* const d = docs_.find_doc(doc);
+    Note* const n = known(doc);
+    if (!d || !n) return;
+    const At at = aligned(*d, *n);
+    if (const size_t k = at.find(key); k != kNoCell) queue_debug(*d, *n, at, k);
 }
 
 // Whether a kernel can be sent a cell now. One not started is; what must be
@@ -431,6 +526,18 @@ void NoteRunFeature::drop(Note& n, const Runner& r, const std::string& why) {
         return true;
     });
     ++n.gen;
+}
+
+Kernel* NoteRunFeature::idle_kernel(u64 line) {
+    Doc* const d = front();
+    Note* const n = d ? known(d->id) : nullptr;
+    if (!n) return nullptr;
+    for (const NoteRunCell& c : note_run_cells(d->ed.buf.text(0, d->ed.buf.size()))) {
+        if (line < c.cell.line || line >= c.cell.end) continue;
+        const auto r = n->runners.find(c.kernel);
+        return r != n->runners.end() && r->second.kernel && !r->second.kernel->ended() && r->second.kernel->pid() > 0 && !r->second.running ? r->second.kernel.get() : nullptr;
+    }
+    return nullptr;
 }
 
 void NoteRunFeature::interrupt() {
@@ -617,9 +724,11 @@ void NoteRunFeature::sync() {
 void NoteRunFeature::heard(Doc& d, Note& n, Runner& r) {
     const std::vector<Kernel::Event> events = r.kernel->poll();
     if (events.empty()) return;
+    u64 again = 0;  // (the cell whose debugging was begun anew)
     for (const Kernel::Event& e : events) {
         const std::shared_ptr<Run> run = r.running && e.cell == r.running->key ? r.running : nullptr;
         switch (e.kind) {
+            case Kernel::Event::kDap: break;  // (its listener's)
             case Kernel::Event::kReady: {
                 const std::string version = e.text.substr(0, e.text.find('\n'));
                 r.what = a_shell(r.name) && r.jupyter.empty() ? version : r.jupyter.empty() ? "Python " + version : version;
@@ -664,6 +773,7 @@ void NoteRunFeature::heard(Doc& d, Note& n, Runner& r) {
                 run->done = true, run->ok = e.flag;
                 if (!e.flag && run->stopped) n.wrong[run->key] = "interrupted";
                 r.running = nullptr;
+                if (run->again) again = run->key;
                 n.took[run->key] = {now_ns() - run->began, e.flag};
                 n.finishing.push_back(run);
                 if (!e.flag) std::erase_if(n.waiting, [&](const auto& w) { return w->batch == run->batch || w->kernel == run->kernel; });  // (as Jupyter: after an error, nothing more)
@@ -677,6 +787,7 @@ void NoteRunFeature::heard(Doc& d, Note& n, Runner& r) {
     if (r.kernel && r.kernel->ended()) r.kernel.reset();  // (started again when a cell next runs)
     ++n.gen;
     finish(d, n);
+    if (again) debug_again(d.id, again);
     next(d, n);
     status_.redraw();
 }
@@ -1007,7 +1118,7 @@ bool NoteRunFeature::settled() {
     return std::ranges::all_of(open_, [](const auto& o) {
         const Note& n = *o.second;
         return n.waiting.empty() && n.finishing.empty() && std::ranges::none_of(n.pictures, [](const auto& p) { return p.second == Note::kWriting; }) &&
-               std::ranges::none_of(n.runners, [](const auto& r) { return r.second.running || r.second.looking || (r.second.kernel && r.second.vars_asked); });
+               std::ranges::none_of(n.runners, [](const auto& r) { return r.second.running || r.second.looking || (r.second.kernel && (r.second.vars_asked || r.second.kernel->asking())); });
     });
 }
 

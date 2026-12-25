@@ -27,6 +27,7 @@
 namespace blit {
 
 class Font;
+class Kernel;
 class NotebookFeature;
 class NotesFeature;
 struct FrameDesc;
@@ -44,6 +45,8 @@ public:
     bool here() const;
     enum Do : u8 { kRun, kRunStay, kAll, kStale, kAbove, kBelow, kNext, kPrevious, kClear, kClearAll };
     void run(Do what);
+    bool debug_cell(bool quiet);  // the cursor's cell run under the debugger (appcelldebug.hpp); false: the cursor is in none
+    Kernel* idle_kernel(u64 line);  // that of the cell at a line, when it is running and idle, else null
     void interrupt();      // Ctrl+C in the kernel of the cursor's cell; in none, in each that runs
     void restart();        // likewise: ended and started again, with nothing defined
     void variables();      // its variables, in a table that follows its runs
@@ -78,9 +81,12 @@ private:
     At aligned(Doc& d, Note& n) const;
     size_t cell_at_cursor(const Doc& d, const At& at) const;
     std::string kernel_at_cursor(Doc& d, Note& n) const;
-    void queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
+    void queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells, bool debug = false);
     void next(Doc& d, Note& n);
     void send(Doc& d, Note& n, const std::shared_ptr<Run>& run);
+    void debug_begin(Doc& d, const std::shared_ptr<Run>& run);
+    void debug_again(u64 doc, u64 key);
+    void queue_debug(Doc& d, Note& n, const At& at, size_t cell);
     void finish(Doc& d, Note& n);
     bool ready(Doc& d, Note& n, Runner& r);
     bool start(Doc& d, Runner& r);

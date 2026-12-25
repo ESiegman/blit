@@ -355,6 +355,9 @@ void Kernel::Link::heard(std::string_view line) {
         }
         e.kind = Event::kValue;
         e.text = std::string(line);
+    } else if (type == "dap") {
+        e.kind = Event::kDap;
+        json::dump(e.text, v["msg"]);
     } else if (type == "done") {
         e.kind = Event::kDone;
         e.count = v["count"].integer(-1);
@@ -483,13 +486,24 @@ void Kernel::Link::end() {
     if (c && id && c->wait(id, 3000) == -2) c->wait(id, 3000);
 }
 
-void Kernel::run(u64 cell, std::string_view code, u32 columns, bool reload) {
+void Kernel::run(u64 cell, std::string_view code, u32 columns, bool reload, bool debug) {
     if (!link_) return;
     if (link_->talk) return link_->tell([&](ShellTalk& t) { return t.run(cell, code); });
-    std::string line = std::string(kRunOp) + ",\"id\":" + std::to_string(cell) + ",\"columns\":" + std::to_string(columns) + (reload ? ",\"reload\":true" : "") + ",\"code\":";
+    std::string line = std::string(kRunOp) + ",\"id\":" + std::to_string(cell) + ",\"columns\":" + std::to_string(columns) + (reload ? ",\"reload\":true" : "") + (debug ? ",\"debug\":true" : "") + ",\"code\":";
     json::quote(line, code);
     line += "}\n";
     link_->send(line);
+}
+
+void Kernel::dap(std::string_view message) {
+    if (link_ && !link_->talk) link_->send("{\"op\":\"dap\",\"msg\":" + std::string(message) + "}\n");
+}
+
+void Kernel::python(std::string_view code, std::string_view ask, Then then) {
+    if (!link_ || link_->talk) return;
+    const u64 id = ++then_id_;
+    then_[id] = std::move(then);
+    link_->send("{\"op\":\"python\",\"id\":" + std::to_string(id) + ",\"code\":" + json::quoted(code) + ",\"ask\":" + std::string(ask) + "}\n");
 }
 
 void Kernel::value(u64 id, std::string_view expr) {
@@ -559,9 +573,29 @@ void Kernel::interrupt() {
 std::vector<Kernel::Event> Kernel::poll() {
     std::vector<Event> out;
     if (!link_) return out;
-    std::lock_guard lock(link_->mu);
-    out.assign(std::make_move_iterator(link_->queue.begin()), std::make_move_iterator(link_->queue.end()));
-    link_->queue.clear();
+    {
+        std::lock_guard lock(link_->mu);
+        out.assign(std::make_move_iterator(link_->queue.begin()), std::make_move_iterator(link_->queue.end()));
+        link_->queue.clear();
+    }
+    // What was asked for by name goes to who asked, and is no one else's.
+    std::erase_if(out, [&](const Event& e) {
+        if (e.kind == Event::kDap || e.kind == Event::kDone || e.kind == Event::kEnded) {
+            if (const auto heard = heard_) heard(e);
+            if (e.kind == Event::kEnded)
+                for (const auto& [id, then] : std::exchange(then_, {})) then(false, "the kernel has ended");
+            return e.kind == Event::kDap;
+        }
+        const auto it = e.kind == Event::kValue ? then_.find(e.cell) : then_.end();
+        if (it == then_.end()) return false;
+        const Then then = std::move(it->second);
+        then_.erase(it);
+        json::Doc doc;
+        const bool read = doc.parse(e.text);
+        const bool ok = read && doc.root()["ok"].boolean();
+        then(ok, read ? std::string(doc.root()[ok ? "said" : "error"].str()) : std::string());
+        return true;
+    });
     return out;
 }
 
@@ -571,6 +605,8 @@ bool Kernel::remote() const { return link_ && !link_->remote_dir.empty(); }
 
 void Kernel::stop() {
     if (!link_) return;
+    then_.clear();
+    const auto heard = std::exchange(heard_, nullptr);
     std::shared_ptr<Link> l = std::move(link_);
     l->stopping = true;
     // Ended now, from here (a thread just started may not run before blit
@@ -588,6 +624,7 @@ void Kernel::stop() {
         l->up = false;
     }
     std::thread([l = std::move(l)] { l->end(); }).detach();
+    if (heard) heard(Event{});  // (kEnded: a debugging session in it ends with it)
 }
 
 std::string_view Kernel::helper() { return kHelper; }
@@ -619,7 +656,7 @@ const char kHelper[] = R"PY(# blit's notebook kernel: runs a notebook's cells fo
 # in IPython's shell when it can be imported, else in plain Python. blit
 # and it talk in JSON lines over its standard input and output (the
 # program's own output and errors are caught on their way there).
-import ast, base64, builtins, json, linecache, os, signal, sys, tempfile, threading, time, traceback
+import ast, base64, builtins, hashlib, json, linecache, os, shutil, signal, socket, sys, tempfile, threading, time, traceback
 
 out_lock = threading.Lock()
 proto = os.fdopen(os.dup(1), "wb", buffering=0)  # (blit's, kept before the program's output is caught)
@@ -664,7 +701,9 @@ def send(msg):  # (a line of strict JSON, which blit reads: never NaN, which jso
             os._exit(0)
 
 
-def quiet():  # (threads of the helper's own take no Ctrl+C: it goes to the cell's)
+def quiet():  # (threads of the helper's own take no Ctrl+C: it goes to the cell's; nor does the debugger stop them)
+    me = threading.current_thread()
+    me.pydev_do_not_trace = me.is_pydev_daemon_thread = True
     try:
         signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT})
     except (AttributeError, ValueError, OSError):
@@ -775,6 +814,14 @@ def jupyter_bridge(target):
         except Exception:
             pass
 
+    def debug_said(m):
+        """What the kernel's debugger says (its answers on the control
+        channel, its events among the outputs), handed on as it is."""
+        if m is None or (m.get("msg_type") or m.get("header", {}).get("msg_type")) not in ("debug_reply", "debug_event"):
+            return False
+        send({"type": "dap", "msg": m.get("content", {})})
+        return True
+
     class Server:
         """A kernel started on a Jupyter server, talked to over its websocket."""
         def __init__(self, url, name):
@@ -812,7 +859,8 @@ def jupyter_bridge(target):
                         offs = struct.unpack("!%dI" % n, data[4:4 + 4 * n])
                         data = data[offs[0]:offs[1] if n > 1 else len(data)]
                     m = json.loads(data)
-                    (self.iopub if m.get("channel") == "iopub" else self.shell).put(m)
+                    if not debug_said(m):
+                        (self.iopub if m.get("channel") == "iopub" else self.shell).put(m)
             except Exception:
                 self.iopub.put(None)
                 self.shell.put(None)
@@ -843,14 +891,17 @@ def jupyter_bridge(target):
             if pid:  # (its own session, as jupyter_client starts it: its group ended after the helper)
                 after_me("import signal\ntry:\n    os.killpg(int(sys.argv[1]), signal.SIGKILL)\nexcept Exception:\n    try:\n        os.kill(int(sys.argv[1]), signal.SIGKILL)\n    except Exception:\n        pass\n", pid)
             self.iopub, self.shell = queue.Queue(), queue.Queue()
-            for get, into in ((self.kc.get_iopub_msg, self.iopub), (self.kc.get_shell_msg, self.shell)):
-                threading.Thread(target=self.pump, args=(get, into), daemon=True).start()
+            for get, into in ((self.kc.get_iopub_msg, self.iopub), (self.kc.get_shell_msg, self.shell), (getattr(self.kc, "get_control_msg", None), self.shell)):
+                if get:
+                    threading.Thread(target=self.pump, args=(get, into), daemon=True).start()
 
         def pump(self, get, into):
             quiet()
             while True:
                 try:
-                    into.put(get(timeout=3600))
+                    m = get(timeout=3600)
+                    if not debug_said(m):
+                        into.put(m)
                 except queue.Empty:
                     continue
                 except Exception:
@@ -859,7 +910,7 @@ def jupyter_bridge(target):
 
         def request(self, kind, content, channel="shell"):
             msg = self.kc.session.msg(kind, content)
-            self.kc.shell_channel.send(msg)
+            (self.kc.control_channel if channel == "control" else self.kc.shell_channel).send(msg)
             return msg["header"]["msg_id"]
 
         def interrupt(self):
@@ -891,6 +942,15 @@ def jupyter_bridge(target):
     todo = queue.Queue()
     running = [False]
 
+    def debug_ask(msg):
+        """A request of blit's Debug tab, which Jupyter's kernels take as it
+        is, those that say they have a debugger (ipykernel, xeus)."""
+        if info.get("debugger") or "debugger" in info.get("supported_features", []):
+            k.request("debug_request", msg, "control")
+        else:
+            send({"type": "dap", "msg": {"type": "response", "request_seq": msg.get("seq", 0), "command": msg.get("command", ""), "success": False,
+                                         "message": "the Jupyter kernel %s has no debugger" % k.name}})
+
     def interrupt():
         quiet()
         try:
@@ -911,6 +971,8 @@ def jupyter_bridge(target):
             if msg.get("op") == "interrupt":
                 if running[0]:
                     interrupt()
+            elif msg.get("op") == "dap":  # (now, whatever runs: a cell stopped in it runs still)
+                debug_ask(msg.get("msg", {}))
             else:
                 todo.put(msg)
         k.close()
@@ -992,6 +1054,9 @@ def jupyter_bridge(target):
                 import re
                 text = re.sub(r"\x1b\[[0-9;]*m", "", c.get("data", {}).get("text/plain", ""))
                 send({"type": "value", "id": cell, "expr": expr, "doc": True, "ok": bool(c.get("found")), "text": text, "error": "the kernel knows nothing of " + expr})
+            elif op == "python" and lang == "python":
+                said = caught(JUPYTER_PYTHON % (json.dumps(msg.get("code", "")), json.dumps(json.dumps(msg.get("ask", {})))))
+                send({"type": "value", "id": cell, "ok": True, "said": said.strip().splitlines()[-1]})
             elif (op == "vars" and lang.lower() in JUPYTER_VARS) or (op == "value" and lang == "python"):
                 if op == "vars":
                     csv_text = caught(JUPYTER_VARS[lang.lower()])
@@ -1065,6 +1130,15 @@ let q = s -> "\"" * replace(first(replace(string(s), r"\s+" => " "), 120), "\"" 
     end
 end
 """}
+JUPYTER_PYTHON = r"""
+def _blit_ask(code, ask):
+    import json
+    own = {'__name__': 'blit'}
+    exec(code, own)
+    print(own['answer'](get_ipython().user_ns if 'get_ipython' in globals() else globals(), json.loads(ask)))
+_blit_ask(%s, %s)
+del _blit_ask
+"""
 JUPYTER_VALUE = r"""
 def _blit_value(expr):
     import csv, sys
@@ -1237,6 +1311,7 @@ try:
     if importlib.util.find_spec("matplotlib_inline"):  # (plots shown in the notebook, as Jupyter shows them)
         if os.environ.get("MPLBACKEND", "module://blit_mpl") == "module://blit_mpl":  # (blit's own, for its other processes: a notebook's are inline)
             os.environ["MPLBACKEND"] = "module://matplotlib_inline.backend_inline"
+    from IPython.core.compilerop import CachingCompiler
     from IPython.core.interactiveshell import InteractiveShell
     from IPython.core.displayhook import DisplayHook
     from IPython.core.displaypub import DisplayPublisher
@@ -1268,7 +1343,14 @@ try:
             flush_streams()
             send({"type": "clear", "id": cell, "wait": bool(wait)})
 
+    class Named(CachingCompiler):
+        def get_code_name(self, raw_code, transformed_code, number):  # (as cell_file has it: a traceback says "Cell In[N]", but before IPython 8 the name)
+            if hasattr(CachingCompiler, "format_code_name") or debugger.port:
+                return cell_file(raw_code)
+            return super().get_code_name(raw_code, transformed_code, number)
+
     class Shell(InteractiveShell):
+        compiler_class = Type(Named)
         displayhook_class = Type(Result)
         display_pub_class = Type(Shown)
 
@@ -1281,6 +1363,9 @@ try:
             pass
 
     shell = Shell.instance()
+    leading = [t for t in shell.input_transformer_manager.cleanup_transforms if getattr(t, "__name__", "") == "leading_empty_lines"]
+    for t in leading:  # (a cell's lines are counted from its first, blank or not: a breakpoint's)
+        shell.input_transformer_manager.cleanup_transforms.remove(t)
     for scheme in ("Linux", "linux"):  # (a traceback in colour)
         try:
             shell.colors = scheme
@@ -1385,10 +1470,23 @@ def display(*values, **kw):
         send({"type": "output", "id": cell, "output": {"output_type": "display_data", "data": data, "metadata": about}})
 
 
+# A cell's code is named by a file that has its text's hash for a name, so
+# that a breakpoint in it is found whenever it ran, and before it does. The
+# files are there only while the debugger, which looks for them, is; what is
+# shown of one says the cell ("<cell 2>", "Cell In[2]").
+cells_at = os.path.join(os.path.realpath(tempfile.gettempdir()), "blit-cells-%d-%s" % (os.getpid(), os.urandom(4).hex()))
+ran_as = {}  # (the count each last ran as)
+
+
+def cell_file(code):
+    return os.path.join(cells_at, hashlib.sha256(code.encode("utf-8", "replace")).hexdigest()[:16] + ".py")
+
+
 def run_plain(code):
     global count
     count += 1
-    name = "<cell %d>" % count
+    name = cell_file(code)
+    ran_as[name] = count
     linecache.cache[name] = (len(code), None, code.splitlines(True), name)  # (its lines shown in a traceback)
     send({"type": "start", "id": cell, "count": count})
     namespace.setdefault("display", display)
@@ -1409,10 +1507,12 @@ def run_plain(code):
         # (Only the cell's calls and those it made: not the helper's, nor
         # those that read it, before it ran.)
         frames = [f for f in traceback.extract_tb(e.__traceback__) if f.filename != __file__]
-        while frames and not frames[0].filename.startswith("<cell"):
+        while frames and frames[0].filename not in ran_as:
             frames.pop(0)
         lines = ["Traceback (most recent call last):\n"] + traceback.StackSummary.from_list(frames).format() if frames else []
         lines += traceback.format_exception_only(type(e), e)
+        for file, n in ran_as.items():
+            lines = [l.replace('"%s"' % file, '"<cell %d>"' % n) for l in lines]
         flush_streams()
         send({"type": "output", "id": cell, "output": {"output_type": "error", "ename": type(e).__name__, "evalue": str(e),
                                                         "traceback": [l.rstrip("\n") for l in lines]}})
@@ -1608,11 +1708,131 @@ def ids_of(ns):
     return {k: id(v) for k, v in list(ns.items()) if not k.startswith("_") and k not in hidden}
 
 
-# ------------------------------------------------------------ blit
+# ------------------------------------------------------------ the debugger
 
 import queue
 
 todo = queue.Queue()
+
+
+class Debugger:
+    """debugpy in this process, for blit's Debug tab. It is asked as
+    Jupyter's kernels are (their debug protocol): the Debug Adapter
+    Protocol's messages, and dumpCell, which says the file a cell's code is
+    named by. What it is asked is read on the reader's thread, which goes on
+    while a cell is stopped; it is started on the main thread, where the
+    cells run, at the first `initialize`."""
+
+    def __init__(self):
+        self.port, self.sock, self.lock, self.held = 0, None, threading.Lock(), None
+        self.reader, self.leaving = None, False  # (what reads it; and whether it was told to go: `disconnect`)
+
+    def ask(self, m):
+        op, args = m.get("command"), m.get("arguments") or {}
+        if op == "dumpCell":
+            code = args.get("code", "")
+            try:
+                os.makedirs(cells_at, 0o700, exist_ok=True)
+                with open(cell_file(code), "w", encoding="utf-8", errors="replace") as f:
+                    f.write(code)
+            except OSError as e:
+                return self.answer(m, why=str(e))
+            return self.answer(m, {"sourcePath": cell_file(code)})
+        if op == "initialize":
+            with self.lock:
+                self.held = [m]
+            return todo.put({"op": "debugger", "path": args.get("debugpy", "")})
+        if op == "attach":  # (what runs the cells is not stepped into)
+            args["rules"] = [{"path": __file__, "include": False}] + args.get("rules", [])
+        with self.lock:
+            if self.held is not None:
+                return self.held.append(m)
+        self.tell(m)
+
+    def answer(self, m, body=None, why=""):
+        send({"type": "dap", "msg": {"type": "response", "seq": 0, "request_seq": m.get("seq", 0), "command": m.get("command", ""), "success": not why, "message": why,
+                                     "body": body or {}}})
+
+    def tell(self, m):
+        body = json.dumps(m).encode()
+        self.leaving |= m.get("command") == "disconnect"
+        try:
+            self.sock.sendall(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+        except (OSError, AttributeError):
+            self.answer(m, why="the debugger is not connected")
+
+    def start(self, path):  # (on the main thread)
+        why = ""
+        try:
+            if not self.port:
+                os.environ.setdefault("PYDEVD_DISABLE_FILE_VALIDATION", "1")  # (no warning of frozen modules in the cell's output)
+                try:
+                    import debugpy
+                except ImportError:
+                    if not path:
+                        raise
+                    sys.path.append(path)  # (blit's copy)
+                    try:
+                        import debugpy
+                    finally:
+                        sys.path.remove(path)
+                debugpy.configure(subProcess=False)
+                self.port = debugpy.listen(("127.0.0.1", 0))[1]
+            if self.leaving and self.reader:  # (the session before, still ending)
+                self.reader.join(10)
+            if self.sock is None:
+                self.leaving = False
+                self.sock = socket.create_connection(("127.0.0.1", self.port), timeout=20)
+                self.sock.settimeout(None)
+                self.reader = threading.Thread(target=self.read, args=(self.sock,), daemon=True)
+                self.reader.start()
+        except BaseException as e:
+            why = "%s: %s" % (type(e).__name__, e)
+        with self.lock:
+            held, self.held = self.held or [], None
+            for m in held:
+                if why:
+                    self.answer(m, why=why)
+                else:
+                    self.tell(m)
+
+    def read(self, sock):
+        quiet()
+        got = b""
+        while True:
+            try:
+                b = sock.recv(1 << 16)
+            except OSError:
+                b = b""
+            if not b:
+                break
+            got += b
+            while b"\r\n\r\n" in got:
+                head, rest = got.split(b"\r\n\r\n", 1)
+                n = int(head.lower().split(b"content-length:")[1].split(b"\r\n")[0])
+                if len(rest) < n:
+                    break
+                m, got = rest[:n], rest[n:]
+                send({"type": "dap", "msg": json.loads(m)})
+        sock.close()
+        self.tidy()
+        self.sock = None
+
+    def tidy(self):
+        if self.port:
+            shutil.rmtree(cells_at, ignore_errors=True)
+
+    def traced(self):  # (the main thread's calls watched again: they are not once a session has ended)
+        if self.sock is not None:
+            import debugpy
+            debugpy.trace_this_thread(True)
+
+
+debugger = Debugger()
+
+
+# ------------------------------------------------------------ blit
+
 main_thread = threading.main_thread().ident
 
 
@@ -1623,10 +1843,13 @@ def reader():  # what blit asks; when blit has gone, so does this
             msg = json.loads(line)
         except ValueError:
             continue
-        if msg.get("op") in ("run", "value", "doc", "picture", "complete", "vars") or str(msg.get("op", "")).startswith("table_"):
+        if msg.get("op") == "dap":
+            debugger.ask(msg.get("msg", {}))
+        elif msg.get("op") in ("run", "value", "doc", "picture", "complete", "vars", "python") or str(msg.get("op", "")).startswith("table_"):
             todo.put(msg)
         elif msg.get("op") == "interrupt" and running:
             signal.pthread_kill(main_thread, signal.SIGINT)
+    debugger.tidy()
     os._exit(0)
 
 
@@ -2012,6 +2235,15 @@ def complete_of(msg):
     return out
 
 
+def python_of(msg):
+    """A question of blit's own (pyarrays.cpp): its code, defining
+    answer(names, ask), run apart from the cells' names, and what that
+    says."""
+    own = {"__name__": "blit"}
+    exec(msg.get("code", ""), own)
+    return {"type": "value", "id": msg.get("id", 0), "ok": True, "said": own["answer"](shell.user_ns if shell is not None else namespace, msg.get("ask", {}))}
+
+
 held = {}  # (arrays shown as pictures from a remote kernel, by their ids: their parts asked for as they come on show)
 
 
@@ -2073,14 +2305,17 @@ def picture_of(msg):
 
 while True:
     msg = todo.get()
+    if msg.get("op") == "debugger":
+        debugger.start(msg.get("path", ""))
+        continue
     cell = msg.get("id", 0)
-    if msg.get("op") in ("value", "doc", "picture", "complete", "vars") or str(msg.get("op", "")).startswith("table_"):
+    if msg.get("op") in ("value", "doc", "picture", "complete", "vars", "python") or str(msg.get("op", "")).startswith("table_"):
         try:
             op = msg.get("op")
             if op.startswith("table_"):
                 send(table_op(msg))
                 continue
-            send(doc_of(msg) if op == "doc" else vars_of(msg) if op == "vars" else picture_of(msg) if op == "picture" else complete_of(msg) if op == "complete" else value_table(msg))
+            send(python_of(msg) if op == "python" else doc_of(msg) if op == "doc" else vars_of(msg) if op == "vars" else picture_of(msg) if op == "picture" else complete_of(msg) if op == "complete" else value_table(msg))
         except BaseException as e:
             send({"type": "value", "id": cell, "ok": False, "error": "%s: %s" % (type(e).__name__, e)})
         continue
@@ -2096,6 +2331,8 @@ while True:
     before = ids_of(ns)
     try:
         running = True
+        if msg.get("debug"):
+            debugger.traced()
         if msg.get("reload"):
             reload_changed()
         ok = run_ipython(msg.get("code", "")) if shell else run_plain(msg.get("code", ""))

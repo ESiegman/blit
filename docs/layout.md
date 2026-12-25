@@ -329,6 +329,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
+- `celldebug.cpp, celldebug.hpp`: A notebook's cells as the Debug tab debugs them
 - `celloutput.hpp`: How what a note's cell gave says so in the note's text, for what reads and draws it (markdown.hpp, docpdf.hpp, notelive.hpp; noteoutput.hpp writes it)
 - `certrules.cpp, certrules.hpp`: The SEI CERT C and C++ coding standards
 - `changepick.cpp, changepick.hpp`: Changes to files looked over one by one
@@ -781,6 +782,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `protowire.hpp`: Protocol Buffers' wire format, read a field at a time where the bytes are (no libprotobuf, no .proto file)
 - `provlog.cpp, provlog.hpp`: The provenance log (appprov.cpp keeps it, the runs table of the project's state.db, blitstate.hpp)
 - `psinit.cpp, psinit.hpp`: A Zynq-7000's processor system set up by gdb
+- `pyarrays.cpp, pyarrays.hpp`: The arrays of a running Python (a notebook's kernel, or a program paused in the debugger), looked at where they are
 - `pyasync.cpp, pyasync.hpp`: A running Python program's asyncio tasks, as Python 3.14's `python -m asyncio pstree PID` prints them (read from the process without running anything in it)
 - `pydeps.cpp, pydeps.hpp`: What a Python project depends on, read from its files (apppytools.cpp shows it)
 - `pyenvcheck.cpp, pyenvcheck.hpp`: What is wrong with a Python environment ("Check the Python environment", apppyenv.cpp)
@@ -1035,7 +1037,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apparch.cpp, apparch.hpp`: "Show the files that change together", "Show the dependency structure matrix" and "Check the architecture against its sketch" (apparch.cpp)
 - `apparchive.cpp, apparchive.hpp`: "Extract the archive chosen in Files to…" (apparchive.cpp)
 - `apparchrules.cpp`: The architecture's rules checked as one types (archrules.hpp)
-- `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…", "Compare an array in lower precisions…" and "Run a command in each number format…" (apparraycmp.cpp)
+- `apparraycmp.cpp, apparraycmp.hpp`: "Compare two arrays…", "Compare two live arrays…", "Compare an array in lower precisions…" and "Run a command in each number format…" (apparraycmp.cpp)
 - `appartifacts.cpp, appartifacts.hpp`: What a build on another machine made, brought here (appartifacts.cpp, artifactsync.hpp)
 - `appasm.cpp, appasm.hpp`: "Compile to assembly", the ISA tabs and the GPU kit (appasm.cpp, appisa.cpp, appgpukit.cpp)
 - `appaudio.cpp, appaudio.hpp`: A sound file in a tab of its own, as a signal (appaudio.cpp)
@@ -1062,6 +1064,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appcan.cpp, appcan.hpp`: "Watch the CAN bus…", "Open a CAN log…", "Send a CAN frame…" and "Replay a CAN log…" (appcan.cpp, appcanreplay.cpp)
 - `appcanreplay.cpp, appcanreplay.hpp`: "Replay a CAN log…" (appcanreplay.cpp)
 - `appcapture.cpp, appcapture.hpp`: "Capture a frame" under a Metal capture preset, and the Capture tab (appcapture.cpp)
+- `appcelldebug.cpp, appcelldebug.hpp`: A notebook's cell, a note's or a script's "# %%" one debugged in the kernel it runs in, with what the cells before it defined
 - `appcheckpoint.cpp, appcheckpoint.hpp`: A simulation with checkpoints (appcheckpoint.cpp, simcheckpoint.hpp)
 - `appchip.cpp, appchip.hpp`: What a chip's interrupt controller, memory protection and DMA rings are set to, a tab each (appchip.cpp)
 - `appchrome.cpp`: The studio frame's sizes and colours, which the rest of the window lays itself out by (the toolbar's height, the strips' widths, the side panel's header, a p...

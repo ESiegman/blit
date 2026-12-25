@@ -744,6 +744,7 @@ std::vector<Leaf> leader_tree() {
     cmd("na", "run cells above", "Run the cells above");
     cmd("nb", "run cell and below", "Run the cell and those below");
     cmd("nr", "run in a kernel", "Run the cell in a kernel (# %%)");
+    cmd("nD", "debug cell", "Debug the cell");
     cmd("nO", "insert above", "Insert a cell above");
     cmd("no", "insert below", "Insert a cell below");
     cmd("nd", "delete cell", "Delete the cell");
@@ -769,6 +770,7 @@ std::vector<Leaf> leader_tree() {
     cmd("nU", "switch variant\xE2\x80\xA6", "Switch the variant\xE2\x80\xA6");
     cmd("nW", "where file came from", "Where did this file come from?");
     cmd("nP", "plot array at cursor", "Plot the array at the cursor");
+    cmd("nA", "compare live arrays\xE2\x80\xA6", "Compare two live arrays\xE2\x80\xA6");
     cmd("nE", "choose kernel\xE2\x80\xA6", "Choose the notebook's kernel\xE2\x80\xA6");
     cmd("nz", "folder of arrays (Zarr)\xE2\x80\xA6", "Open a folder of arrays (Zarr)\xE2\x80\xA6");
     cmd("nZ", "array's chunks, compression", "Show the array's chunks and compression");

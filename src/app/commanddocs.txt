@@ -154,6 +154,7 @@ Compare two arrays… -- Compares two saved arrays and shows where, and by how m
 Compare two builds' sizes… -- Compares two built programs and lists each section and symbol whose size changed.
 Compare two folders… -- Lists the files that two folders do not share, or that differ between them.
 Compare two kernels of the ISA… -- Compares the machine code of two GPU kernels.
+Compare two live arrays… -- Compares two arrays that a kernel or a paused Python program holds, and shows where they differ.
 Compare two memory snapshots… -- Shows which bytes and variables changed between two memory snapshots.
 Compare utilization by module with… -- Shows which modules grew or shrank against an earlier build or another report.
 Compare with a profile… -- Shows what got slower or faster against another profile.
@@ -188,6 +189,7 @@ Debug init.lua and the plugins -- Debugs init.lua and the plugins inside this wi
 Debug the CMake configure -- Runs CMake's configure under its own debugger, with breakpoints in `CMakeLists.txt`.
 Debug the MEX file in MATLAB -- Builds the MEX file, loads it in MATLAB and attaches the debugger to its C or C++ code.
 Debug the board, connecting under reset -- Debugs the board with the chip held in reset while the probe connects.
+Debug the cell -- Runs the cell under the debugger, which stops at the breakpoints in its lines.
 Debug the firmware against the simulated design -- Runs the firmware in the debugger against the simulated design.
 Debug the firmware under QEMU… -- Starts the firmware in QEMU and debugs it there.
 Debug the property's failing case -- Runs the case that failed the property test under the debugger.

@@ -260,12 +260,12 @@ bool array_compare(const NumArray& a, const NumArray& b, const ArrayTolerance& t
         const double ad = x == y ? 0 : std::fabs(x - y);  // (inf against the same inf: 0)
         d.diff[i] = static_cast<float>(ad);
         sum += std::isfinite(ad) ? ad : 0;
-        const double rel = ad == 0 ? 0 : ad / std::max(std::fabs(y), std::numeric_limits<double>::min());
+        const double rel = ad == 0 || std::isinf(ad) ? ad : ad / std::max(std::fabs(y), std::numeric_limits<double>::min());
         if (ad > d.max_abs) d.max_abs = ad, d.at_abs = i;
         if (rel > d.max_rel) d.max_rel = rel, d.at_rel = i;
         u64 u = 0;
         if (d.ulps) d.max_ulp = std::max(d.max_ulp, u = ulps_apart(x, y, a.size));
-        const bool close = tol.ulp >= 0 ? u <= static_cast<u64>(tol.ulp) : ad <= tol.atol + tol.rtol * std::fabs(y);
+        const bool close = tol.ulp >= 0 ? u <= static_cast<u64>(tol.ulp) : ad == 0 || (std::isfinite(y) && ad <= tol.atol + tol.rtol * std::fabs(y));  // (of an infinity, only itself)
         if (!close) {
             ++d.differ;
             bad.emplace_back(ad, i);
@@ -299,28 +299,37 @@ std::string g(double v) {
 }
 }  // namespace
 
-std::string array_compare_markdown(const std::string& a_name, const NumArray& a, const std::string& b_name, const NumArray& b, const ArrayTolerance& tol, const ArrayDiff& d) {
-    std::string md = "# " + a_name + " against " + b_name + "\n\n";
-    md += "- **A** " + a_name + ": " + a.what + "\n- **B** " + b_name + ": " + b.what + " (the reference: relative differences are of B)\n";
+std::string array_report_markdown(const ArrayReport& r, const ArrayTolerance& tol) {
+    std::string md = "# " + r.a_name + " against " + r.b_name + "\n\n";
+    md += "- **A** " + r.a_name + ": " + r.a_what + "\n- **B** " + r.b_name + ": " + r.b_what + " (the reference: relative differences are of B)\n";
     md += "- Tolerance: " + (tol.ulp >= 0 ? "within " + std::to_string(tol.ulp) + " ULPs" : "|A - B| \xE2\x89\xA4 " + g(tol.atol) + " + " + g(tol.rtol) + " \xC2\xB7 |B|") + (tol.nan_equal ? ", NaN equal to NaN" : "") + "\n\n";
     char pct[32];
-    std::snprintf(pct, sizeof pct, "%.4g%%", d.n ? 100.0 * static_cast<double>(d.differ) / static_cast<double>(d.n) : 0.0);
-    md += d.differ == 0 ? "**All " + std::to_string(d.n) + " values agree.**\n\n" : "**" + std::to_string(d.differ) + " of " + std::to_string(d.n) + " values differ (" + pct + ").**" + (d.nan_only_one ? " " + std::to_string(d.nan_only_one) + " of them are NaN in one and not the other." : std::string()) + "\n\n";
-    md += "| | Largest | At | A | B |\n|---|---|---|---|---|\n";
-    md += "| Absolute difference | " + g(d.max_abs) + " | " + array_index(a.shape, d.at_abs) + " | " + (d.n ? g(a.v[d.at_abs]) : "") + " | " + (d.n ? g(b.v[d.at_abs]) : "") + " |\n";
-    md += "| Relative difference | " + g(d.max_rel) + " | " + array_index(a.shape, d.at_rel) + " | " + (d.n ? g(a.v[d.at_rel]) : "") + " | " + (d.n ? g(b.v[d.at_rel]) : "") + " |\n";
-    if (d.ulps) md += "| ULPs apart | " + std::to_string(d.max_ulp) + " | | | |\n";
-    md += "\nMean absolute difference: " + g(d.mean_abs) + ".\n\n";
-    if (!d.worst.empty()) {
-        md += "## The worst\n\n| Index | A | B | \\|A - B\\| |" + std::string(d.ulps ? " ULPs |" : "") + "\n|---|---|---|---|" + (d.ulps ? "---|" : "") + "\n";
-        for (const u64 i : d.worst) {
-            md += "| " + array_index(a.shape, i) + " | " + g(a.v[i]) + " | " + g(b.v[i]) + " | " + g(std::fabs(a.v[i] - b.v[i])) + " |";
-            if (d.ulps) md += " " + (std::isnan(a.v[i]) || std::isnan(b.v[i]) ? std::string("-") : std::to_string(ulps_apart(a.v[i], b.v[i], a.size))) + " |";
-            md += "\n";
-        }
-        md += "\n";
-    }
-    return md;
+    std::snprintf(pct, sizeof pct, "%.4g%%", r.seen ? 100.0 * static_cast<double>(r.differ) / static_cast<double>(r.seen) : 0.0);
+    const std::string n = std::to_string(r.seen);
+    md += r.differ == 0 ? "**All " + n + " values agree.**" : "**" + std::to_string(r.differ) + " of " + n + " values differ (" + pct + ").**" + (r.nan_only_one ? " " + std::to_string(r.nan_only_one) + (r.nan_only_one == 1 ? " of them is" : " of them are") + " NaN in one and not the other." : std::string());
+    if (r.seen < r.n) md += " There was no time for more: the arrays have " + std::to_string(r.n) + ", and those compared are spread over them.";
+    md += "\n\n| | Largest | At | A | B |\n|---|---|---|---|---|\n";
+    for (const auto& [name, m] : {std::pair{"Absolute", &r.abs}, std::pair{"Relative", &r.rel}}) md += "| " + std::string(name) + " difference | " + g(m->value) + " | " + m->at + " | " + m->a + " | " + m->b + " |\n";
+    if (!r.max_ulp.empty()) md += "| ULPs apart | " + r.max_ulp + " | | | |\n";
+    md += "\nMean absolute difference: " + g(r.mean_abs) + ".\n\n";
+    if (r.worst.empty()) return md;
+    const bool ulps = !r.max_ulp.empty();
+    md += "## The worst\n\n| Index | A | B | \\|A - B\\| |" + std::string(ulps ? " ULPs |" : "") + "\n|---|---|---|---|" + (ulps ? "---|" : "") + "\n";
+    for (const ArrayReport::Worst& w : r.worst) md += "| " + w.at + " | " + w.a + " | " + w.b + " | " + g(w.abs) + " |" + (ulps ? " " + w.ulp + " |" : "") + "\n";
+    return md + "\n";
+}
+
+std::string array_compare_markdown(const std::string& a_name, const NumArray& a, const std::string& b_name, const NumArray& b, const ArrayTolerance& tol, const ArrayDiff& d) {
+    ArrayReport r;
+    r.a_name = a_name, r.b_name = b_name, r.a_what = a.what, r.b_what = b.what;
+    r.n = r.seen = d.n, r.differ = d.differ, r.nan_only_one = d.nan_only_one;
+    auto most = [&](double value, u64 at) { return ArrayReport::Most{value, array_index(a.shape, at), d.n ? g(a.v[at]) : "", d.n ? g(b.v[at]) : ""}; };
+    r.abs = most(d.max_abs, d.at_abs), r.rel = most(d.max_rel, d.at_rel);
+    r.mean_abs = d.mean_abs;
+    if (d.ulps) r.max_ulp = std::to_string(d.max_ulp);
+    for (const u64 i : d.worst)
+        r.worst.push_back({array_index(a.shape, i), g(a.v[i]), g(b.v[i]), std::fabs(a.v[i] - b.v[i]), std::isnan(a.v[i]) || std::isnan(b.v[i]) ? std::string("-") : std::to_string(ulps_apart(a.v[i], b.v[i], a.size))});
+    return array_report_markdown(r, tol);
 }
 
 std::string npy_f32(const std::vector<u64>& shape, const std::vector<float>& v) {

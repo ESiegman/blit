@@ -36,6 +36,7 @@ namespace blit {
 
 class Font;
 struct NotebookCell;
+struct CellToDebug;
 
 // What is done to a script's "# %%" cells (a notebook's, or any): run and
 // stay, run those above or from here down, insert, delete, move, split,
@@ -63,12 +64,15 @@ public:
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), python_(python), notebooks_(notebooks),
           matlab_(matlab), pages_(pages), frame_(frame), layout_(layout), input_(input), views_(views) {}
     void complete_ask(u64 anchor);  // the kernel asked what it would complete at the cursor
+    Kernel* idle_kernel();  // that of the notebook in front, when it is running and idle, else null
     bool kernel_up();  // the document in front is a notebook whose kernel is running, and idle
     bool help_value(Doc& d, const std::string& expr);  // (appnotebook.cpp: K with a notebook's kernel)
     bool load(Doc& d);
     bool save(Doc& d, std::string* err, unsigned flags = 0);
     std::string json_of(Doc& d);
     bool made_new(Doc& d);  // (a new notebook: one empty cell)
+    bool debug_cell(bool quiet);  // the cell at the cursor run under the debugger, its turn come (appcelldebug.hpp); false: the cursor is in none
+    void nb_debug(CellToDebug cell);
     void script_kernel();  // a Python script's # %% cells in a kernel of its own, the notebook's view beside it
     static bool script(const Doc& d);  // (its # %% cells run so: saved as its text)
     bool run_cell();
@@ -119,7 +123,10 @@ private:
     void value_shown(Doc& d, const std::string& json_line);
     void variables_shown(Doc& d, const std::string& csv);
     bool runs(const Doc& d);
-    void queue(Doc& d, const std::vector<size_t>& cells);
+    bool script_begin(Doc& d, bool quiet);
+    void queue(Doc& d, const std::vector<size_t>& cells, bool debug = false);
+    void debug_begin(Doc& d);
+    void debug_again(u64 doc, u64 key);
     bool start(Doc& d);
     void next(Doc& d);
     std::vector<size_t> stale_cells(Doc& d, size_t after = ~size_t{0});

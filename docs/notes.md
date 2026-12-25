@@ -988,6 +988,8 @@ before it.
 | `\nN` | **Run all the cells** | In the order they are written, whatever their languages |
 | `\na`, `\nb` | **Run the cells above**, **Run the cell and those below** | |
 | `\nx` | **Run the stale cells** | Those whose output is out of date |
+| `\nD` | **Debug the cell** | A Python cell under the debugger, stopping at its [breakpoints](python.md#debugging-a-cell) |
+| `\nA` | **Compare two live arrays…** | [Two arrays](python.md#arrays-seen-and-compared) the cell's kernel holds |
 | `\ni` | **Interrupt the kernel** | Ctrl+C in the kernel of the cursor's cell; in no cell, in every one that runs |
 | `\nR` | **Restart the kernel** | Likewise: ended and started again, with nothing defined |
 | `\nV` | **Show the notebook's variables** | What that kernel holds, in a table that follows its runs |

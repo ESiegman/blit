@@ -192,6 +192,9 @@ window that runs them: [Debugging scripts](plugins.md#debugging-scripts).
   to share…* (`\ d X`) writes one file to send to a colleague or attach to
   a bug report, which opens in their blit as the stop was: see
   [Debug bundles](#debug-bundles).
+- **A notebook's cell.** F5 in a notebook, or *Debug the cell* there, in a
+  note or in a script with `# %%` cells, stops in the cell at the cursor, in
+  its running kernel: see [Debugging a cell](python.md#debugging-a-cell).
 - **Python, attached to.** *Attach to debugpy listening…* asks for
   `host:port` (nothing: `localhost:5678`) and connects to a program
   started with `python -m debugpy --listen 5678` (here, or on the
@@ -1715,6 +1718,9 @@ absolute and relative differences with their index in the array's shape
 and the worst twenty. For two dimensions or more, |A - B| is written as a
 `.npy` in blit's cache and opened as a picture, where the differences
 are.
+
+Two arrays that a notebook's kernel or a paused Python program holds need no
+file: ["Compare two live arrays…"](python.md#arrays-seen-and-compared).
 
 ### Tracy
 

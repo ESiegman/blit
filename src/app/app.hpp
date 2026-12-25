@@ -149,6 +149,7 @@ class CheckpointFeature;
 class CosimFeature;
 class SimDebugFeature;
 class ScriptDebugFeature;
+class CellDebugFeature;
 class CiFeature;
 class FolderCompareFeature;
 class BoardActionsFeature;
@@ -2225,6 +2226,7 @@ private:
     CheckpointFeature& checkpoints();
     CosimFeature& cosim();
     SimDebugFeature& sim_debug();
+    CellDebugFeature& cell_debug();  // a notebook's cell debugged in its kernel (appcelldebug.hpp)
     ScriptDebugFeature& script_debug();  // blit's own scripts debugged, their events traced (appscriptdebug.hpp)
     CiFeature& ci();
     FolderCompareFeature& folder_cmp();
