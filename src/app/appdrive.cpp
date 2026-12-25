@@ -218,6 +218,20 @@ bool App::drive_begin() {
     int fds[2];
     if (answers < 0 || !pipe_cloexec(fds)) return false;
     ::fcntl(answers, F_SETFD, FD_CLOEXEC);
+#if defined(__GLIBC__) && (defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__))
+    // (A sanitizer writes its report to fd 2 as it ends blit, UBSan
+    // whatever its log_path says: in the pipe nobody would read it. So fd 2
+    // stays the driver's, and blit's lines get a file of their own.)
+    if (const int own = ::dup(STDERR_FILENO); own >= 0) {
+        if (FILE* const mine = ::fdopen(own, "w")) {
+            ::fcntl(own, F_SETFD, FD_CLOEXEC);
+            std::setvbuf(mine, nullptr, _IONBF, 0);
+            stderr = mine;
+        } else {
+            ::close(own);
+        }
+    }
+#endif
     // (blit's stderr, which on a Mac's offscreen run is not fd 2: main.cpp
     // keeps the system frameworks' own lines out of it, in /dev/null.)
     const int err = ::fileno(stderr);

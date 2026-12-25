@@ -165,7 +165,7 @@ class Blit:
             except subprocess.TimeoutExpired:
                 code = None  # (its output closed, and yet it goes on)
             self.errors.seek(0)
-            report = sanitizer_report(self.proc.pid) or self.errors.read().decode(errors="replace").splitlines()[-12:]
+            report = sanitizer_report(self.proc.pid) or self.errors.read().decode(errors="replace").splitlines()[-40 if SANITIZED else -12:]
             raise Failed("blit ended (exit %s)" % code + "".join("\n      " + l for l in report))
         return _plain_signs(json.loads(line))
 

@@ -44,11 +44,12 @@ struct HdlFeature::HdlWaves {
     using Map = HdlWaveMap;
     std::map<u64, Map> maps;  // by the wave tab's doc
     struct Notes {
+        u64 doc = 0;  // the source's
         u64 key[8] = {};
         std::vector<std::pair<u64, std::vector<u32>>> lines;
         std::vector<std::string> texts;
     };
-    std::map<u64, Notes> notes;  // by the source's doc
+    Notes notes[kMaxViews];  // (each split's own, as the frame points into them: one file can be in two, each at other lines)
     std::vector<GridNote> view_notes[kMaxViews];
     // (the index the values are drawn from, looked at again a second after
     // the last look: it stats each source file)
@@ -537,7 +538,8 @@ void HdlFeature::hdl_wave_marks(FrameDesc& fd, Font& font) {
         if (!hdlw_->ix) return;
         const HdlWaveMap* map = hdl_wave_map(*v, wdoc, hdlw_->ix);
         if (!map || map->of.empty()) return;
-        HdlWaves::Notes& nt = hdlw_->notes[d->id];
+        HdlWaves::Notes& nt = hdlw_->notes[vi];
+        if (nt.doc != d->id) nt = {}, nt.doc = d->id;
         const u64 key[8] = {WaveTabs::change_key(*v), wdoc, d->ed.revision(), g.top_line, g.bottom(), font.generation(), reinterpret_cast<u64>(map->ix.get()), map->vars};
         if (!std::equal(std::begin(key), std::end(key), std::begin(nt.key))) {
             nt.lines.clear();
@@ -634,10 +636,10 @@ bool HdlFeature::hdl_wave_bits(const std::string& module, const std::string& sig
 // (The tests: the values after the lines of the file in front, as last drawn.)
 std::string HdlFeature::hdl_wave_marks_dump() {
     if (!hdlw_ || !docs_.front_doc()) return "none";
-    const auto it = hdlw_->notes.find(docs_.front_doc()->id);
-    if (it == hdlw_->notes.end() || it->second.texts.empty()) return "none";
+    const auto it = std::ranges::find_if(hdlw_->notes, [id = docs_.front_doc()->id](const HdlWaves::Notes& n) { return n.doc == id && !n.texts.empty(); });
+    if (it == std::end(hdlw_->notes)) return "none";
     std::string out;
-    for (const std::string& t : it->second.texts) out += (out.empty() ? "" : " | ") + t;
+    for (const std::string& t : it->texts) out += (out.empty() ? "" : " | ") + t;
     return out;
 }
 

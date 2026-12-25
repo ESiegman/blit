@@ -176,6 +176,8 @@ void ScratchpadFeature::answer() {
 
 void ScratchpadFeature::marks(FrameDesc& fd) {
     std::erase_if(pages_, [&](const auto& p) { return !docs_.find_doc(p.first); });
+    for (auto& [id, p] : pages_)
+        if (p.notes.size() > 500) p.notes.clear();  // (before any split's: the frame points into them)
     notes_.resize(kMaxViews), decos_.resize(kMaxViews);
     const Doc* const front = docs_.front_doc();
     const u64 now = now_ns(), font = frame_.font().generation();
@@ -188,7 +190,6 @@ void ScratchpadFeature::marks(FrameDesc& fd) {
         std::vector<GridDeco>& decos = decos_[vi];
         notes.assign(g.notes.begin(), g.notes.end());
         decos.assign(g.decos.begin(), g.decos.end());
-        if (p.notes.size() > 500) p.notes.clear();
         struct Words {
             const std::string& text;
             u32 ink;

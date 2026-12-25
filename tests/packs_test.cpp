@@ -19,7 +19,7 @@ static void check(const char* what, const std::string& got, const std::string& w
 }
 
 static void put(std::string* to, unsigned v, int bytes) {
-    for (int i = 0; i < bytes; ++i) to->push_back(static_cast<char>(v >> (8 * i) & 0xff));
+    for (int i = 0; i < bytes; ++i) to->push_back(static_cast<char>(i < 4 ? v >> (8 * i) & 0xff : 0));
 }
 
 // A zip of files as they are (stored, not deflated).

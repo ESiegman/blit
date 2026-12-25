@@ -1061,12 +1061,12 @@ void NoteRunFeature::go(u64 doc, const std::string& link, u64 line) {
 // ---------------------------------------------------------------- what is on show
 
 void NoteRunFeature::marks(FrameDesc& fd, Font& font) {
+    const u64 now = now_ns();  // (one time for the whole frame: a note in two splits has the same marks in both)
     for (u32 vi = 0; vi < fd.view_count && vi < kMaxViews; ++vi) {
         GridSpec& g = fd.views[vi].grid;
         Doc* const d = docs_.find_doc(g.doc);
         if (!d || d->nb || !d->has_own_text() || d->loading || d->ed.buf.size() > kMostText || (!note_file(d->ed.path) && !known(d->id))) continue;
         Note& n = note(*d);
-        const u64 now = now_ns();
         u64 second = 0;
         for (const auto& [name, r] : n.runners)
             if (r.running) second = (now - r.running->began) / kSecond;

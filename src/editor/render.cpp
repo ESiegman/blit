@@ -900,7 +900,7 @@ Renderer::Result Renderer::draw(Font& font, LayoutFn layout, FrameStats* stats) 
             const u32 n = fd.popups[i].cols * fd.popups[i].rows;
             if (Font* pf = fd.popups[i].font; pf && pf != &font && !fd.popups[i].own_cells && page_of(pf)) [[unlikely]] {  // (a zoomed split's line numbers: in its font)
                 for (u32 k = 0; k < n; ++k) cells[at + k] = pf->translate(font, fd.popups[i].cells[k]);
-            } else {
+            } else if (n > 0) {  // (one with no cell may have no cells to point to)
                 std::memcpy(cells + at, fd.popups[i].cells, static_cast<size_t>(n) * sizeof(u32));
             }
             if (fd.popups[i].pill > 0) mark_runs(cells + at, fd.popups[i].cols, fd.popups[i].rows);
