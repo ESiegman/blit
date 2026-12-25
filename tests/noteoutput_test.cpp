@@ -154,7 +154,9 @@ static void sql() {
         "```r\nt\n```\n\n"                                    // 6
         "```sh\npwd\n```\n\n"                                 // 7
         "```julia\nt\n```\n\n"                                // 8
-        "```duckdb\nSELECT 1\n```\n";                         // 9
+        "```duckdb\nSELECT 1\n```\n\n"                         // 9
+        "```cpp\nint t;\n```\n\n"                             // 10
+        "```sql\nSELECT 2\n```\n";                            // 11
     const auto above = [](const std::vector<NoteRunCell>& cells, size_t k) {
         std::string out;
         for (const size_t c : note_run_above(cells, k)) out += std::to_string(c) + " ";
@@ -164,6 +166,7 @@ static void sql() {
     check("SQL: after every kernel's cells but a shell's", above(all, 2) + "| " + above(all, 9), "0 | 0 2 3 4 5 6 8 ");
     check("rows with a name: in Python, R and a kernel not started before", above(all, 5) + "| " + above(all, 6) + "| " + above(all, 8), "0 4 | 3 4 | 4 ");
     check("a shell has none of it", above(all, 7), "1 ");
+    check("nor has C++, and SQL none of its", above(all, 10) + "| " + above(all, 11), "| 0 2 3 4 5 6 8 9 ");
     check("rows without a name: nobody's", above(all, 3), "");
 
     std::string ran = text;
@@ -191,9 +194,9 @@ static void sql() {
         return stale(t);
     };
     check("all just run: none out of date", stale(ran), "");
-    check("a frame changed: SQL, and what has rows of it", changed("df = 1", "df = 2"), "0 2 4 5 9 ");
-    check("a query changed: Python and R have nothing of it", changed("* FROM df\n", "a FROM df\n"), "2 4 9 ");
-    check("a named query changed: every kernel's cells below", changed("FROM df, x", "FROM x, df"), "4 5 6 8 9 ");
+    check("a frame changed: SQL, and what has rows of it", changed("df = 1", "df = 2"), "0 2 4 5 9 11 ");
+    check("a query changed: Python and R have nothing of it", changed("* FROM df\n", "a FROM df\n"), "2 4 9 11 ");
+    check("a named query changed: every kernel's cells below", changed("FROM df, x", "FROM x, df"), "4 5 6 8 9 11 ");
     check("a shell's changed: only the shell's", changed("ls\n", "ls -l\n"), "1 7 ");
 }
 

@@ -236,6 +236,7 @@ Explain the Vivado message -- Says what the picked Vivado message means and what
 Explain the failed assertion in the waves -- Marks the signal values that made the assertion fail.
 Explain the file's loops (on or off) -- Says after each loop whether the compiler vectorized it and, if not, why.
 Export the figure… -- Saves the MATLAB figure on show as PNG, SVG or PDF.
+Export the note as a Jupyter notebook… -- Writes the note as a `.ipynb`: its text, its cells and what they gave.
 Export to PDF -- Writes the Markdown file or note in front as a PDF beside it.
 Extract the archive chosen in Files to… -- Unpacks the archive chosen in the Files tab, or a part of it.
 Fetch the Git LFS file -- Downloads the contents of the file in front from Git LFS.
@@ -463,6 +464,7 @@ Hide the contended cache lines' marks -- Takes the marks of contended fields off
 Hide the picked Vivado message in the project -- Leaves the picked Vivado message out of the project's problems from now on.
 Highlight this large file anyway -- Colours the syntax of a file so large that blit leaves it plain.
 Hold the other threads while stepping (on or off) -- Has steps run only the thread on show, with the others held.
+Import a Jupyter notebook as a note… -- Makes a note of the notebook in front, or of one you choose: its text, its cells and what they gave, in order.
 Import a Vivado project (.xpr)… -- Makes a blit project from a Vivado one: its sources, part, constraints and IP.
 Import the live script as a .m -- Writes a MATLAB live script as a plain `.m` file beside it.
 Indent the list item -- Moves the list item and what is under it one level in.

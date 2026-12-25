@@ -241,6 +241,19 @@ def test_without_duckdb(t):
     t.check("Python's run", cell(text, "python", 0), "```output run:X\non\n```\n")
 
 
+def test_beside_lua(t):
+    # Cells of a language without data frames, run while SQL is: neither is
+    # asked for the other's names, nor out of date by it.
+    env = tools(t)
+    p = noterun.setup(t, "```python\nimport pyarrow as pa\nt = pa.table({'a': [3, 4]})\n```\n\n```lua\nt = 5\n```\n\n```sql\n-- blit: as u\nSELECT sum(a) AS s FROM t\n```\n\n```lua\nprint(t, u)\n```\n", bare=False)
+    run(t, "command:Run all the cells;" + DUMP, p, env=env)
+    text = read(p)
+    t.check("SQL", "| 7 |" in cell(text, "sql", 0), True)
+    t.check("Lua", cell(text, "lua", 1), "```output run:X\n5\tnil\n```\n")
+    out = run(t, "%s;key:End;text:5;frame;noterundump:cells" % on(p, "t = 5"), p, env=env)
+    t.check("a Lua cell changed: only Lua's are out of date", [l.split()[1] for l in cells(out) if " stale" in l], ["lua2"])
+
+
 def test_notebook(t):
     # A notebook's cell that starts with %%sql, over its kernel's frames.
     env = tools(t)

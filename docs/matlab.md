@@ -238,6 +238,7 @@ same; `clc` clears the tab; `exit` ends MATLAB, and the next line starts
 another; "Restart MATLAB" (`\ m R`) does both. "Run the lines in MATLAB"
 (`\ m l`) runs the selection, or the line, of the file in front. MATLAB
 starts at the project's folder and runs its `startup.m`, if it has one.
+The MATLAB [cells of a note](notes.md#matlab-cells) run in it too.
 
 ## Sections
 

@@ -1,7 +1,8 @@
 #pragma once
 // Runnable cells in notes: a Markdown file's fenced code run in a kernel
-// for each language in it (the project's Python, a shell, any Jupyter
-// kernel), which keep their state from cell to cell while the note is open,
+// for each language in it (the project's Python, a shell, Lua, C and C++
+// through a compiler, the MATLAB blit keeps running, any Jupyter kernel),
+// which keep their state from cell to cell while the note is open,
 // side by side. What a cell gives is saved in the note under it as it comes
 // (noteoutput.hpp: text, errors, tables, formulas; pictures in files), and
 // is said to be out of date once the cell, or one above it, has changed.
@@ -23,7 +24,9 @@
 #include "frame.hpp"
 #include "grid.hpp"
 #include "inputaccess.hpp"
+#include "kernel.hpp"
 #include "layoutaccess.hpp"
+#include "matlabaccess.hpp"
 #include "panelhost.hpp"
 #include "pythonaccess.hpp"
 #include "status.hpp"
@@ -40,7 +43,7 @@ struct FrameDesc;
 class NoteRunFeature {
 public:
     NoteRunFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, PythonAccess& python, LayoutAccess& layout,
-                   InputAccess& input, NotesFeature& notes, NotebookFeature& notebooks);
+                   InputAccess& input, MatlabAccess& matlab, NotesFeature& notes, NotebookFeature& notebooks);
     ~NoteRunFeature();
     NoteRunFeature(const NoteRunFeature&) = delete;
     NoteRunFeature& operator=(const NoteRunFeature&) = delete;
@@ -88,7 +91,7 @@ private:
     std::string kernel_at_cursor(Doc& d, Note& n) const;
     void queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
     void next(Doc& d, Note& n);
-    void begin(Doc& d, Note& n, const std::shared_ptr<Run>& run);
+    std::vector<std::string> begin(Doc& d, Note& n, const std::shared_ptr<Run>& run);
     void send(Doc& d, Note& n, const std::shared_ptr<Run>& run);
     void sql_plan_for(Doc& d, Note& n, const std::shared_ptr<Run>& run);
     void sql_send(Doc& d, Note& n, const std::shared_ptr<Run>& run, const Asked& asked);
@@ -96,7 +99,7 @@ private:
     static bool sql_here(const Note& n, const std::string& kernel);
     static std::string runs_in(const Note& n, const std::string& kernel);
     static std::shared_ptr<Run> let_go(Note& n, Runner& r);
-    static void stop_run(Note& n, const std::shared_ptr<Run>& run);
+    void stop_run(Note& n, const std::shared_ptr<Run>& run);
     static void give_rows(Note& n, Runner& r);
     void finish(Doc& d, Note& n);
     bool ready(Doc& d, Note& n, Runner& r);
@@ -104,6 +107,10 @@ private:
     void look_for_kernel(Doc& d, Runner& r);
     void drop(Note& n, const Runner& r, const std::string& why);
     void heard(Doc& d, Note& n, Runner& r);
+    void event(Doc& d, Note& n, Runner& r, const Kernel::Event& e);
+    void heard_all(Doc& d, Note& n);
+    void matlab_said(u64 doc, const std::shared_ptr<Run>& run, const MatlabSaid& e);
+    void no_matlab(Doc& d, Note& n, Runner& r);
     void ended(Doc& d, Note& n, Runner& r, const std::string& why, bool lost);
     bool put(Doc& d, Note& n, Run& run);
     void edit(Doc& d, u64 from, u64 to, const std::string& text);
@@ -111,7 +118,6 @@ private:
     void go_cell(Doc& d, const At& at, size_t from, int way);
     void show_line(Doc& d, u64 line);
     void variables_shown(Doc& d, Runner& r, const std::string& json);
-    std::string picture_folder(const Doc& d, bool* wiki) const;
     void chosen_read(const Doc& d, Runner& r) const;
     void chosen_keep(const Doc& d, const Runner& r) const;
 
@@ -123,6 +129,7 @@ private:
     PythonAccess& python_;
     LayoutAccess& layout_;
     InputAccess& input_;
+    MatlabAccess& matlab_;
     NotesFeature& notes_;
     NotebookFeature& notebooks_;
     std::map<u64, std::unique_ptr<Note>> open_;  // (by their tabs' numbers)

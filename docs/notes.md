@@ -29,6 +29,7 @@ On this page:
 - [What is written in a note](#what-is-written-in-a-note)
 - [Code in cells](#code-in-cells)
 - [Running cells](#running-cells)
+- [Jupyter notebooks as notes](#jupyter-notebooks-as-notes)
 - [Finding in notes](#finding-in-notes)
 - [The index](#the-index)
 
@@ -977,7 +978,7 @@ of this but the colours.
 
 A note's cells run where they are, and what each gives is saved in the note
 under it. Every language in a note has a kernel of its own, which keeps what
-its cells defined for as long as the note is open: Python, a shell and R can
+its cells defined for as long as the note is open: Python, a shell and C++ can
 go on side by side, each cell continuing from those of its language that ran
 before it.
 
@@ -1007,12 +1008,74 @@ run](#several-folders-of-notes) they say so and do nothing.
 |---|---|
 | `python`, `py` | The Python of the note's folder (its `.venv`, else yours), as [a notebook's](python.md#running-cells) |
 | `sh`, `bash`, `shell`, `zsh` | bash (`sh` where there is none), or zsh for `zsh`, in the note's folder with your environment. A `cd`, a variable or a function is there for the next cell |
+| `c`, `cpp` (`c++`, `cxx`) | A compiler you have, no interpreter needed: [C and C++ cells](#c-and-c-cells) |
+| `lua` | blit's own Lua, in a process of its own: [Lua cells](#lua-cells) |
+| `matlab`, `octave` | The [MATLAB or Octave](matlab.md#which-matlab) blit keeps running: [MATLAB cells](#matlab-cells) |
 | `sql`, `duckdb` | None of its own: DuckDB, in the Python or R that has the data ([below](#sql-cells)) |
 | any other | [Jupyter's](python.md#a-jupyter-kernel) for that language, if it has one: R's IRkernel, Julia's IJulia. Of several versions, the latest |
 | data, markup and diagrams (`json`, `yaml`, `html`, `mermaid`) | None: not code to run |
 
 If there is no kernel for a language, the cell's first line says so and what
-would give it one, and the others run.
+would give it one, and the others run. **Choose the notebook's kernel…**
+offers Jupyter's kernels for C, C++, Lua and MATLAB too, where it has some.
+
+### C and C++ cells
+
+Each cell is compiled and run once, in one program that keeps what the cells
+before it made. A cell may hold what a source file holds (`#include`s, types,
+functions, templates, variables) and statements beside it, in any order. An
+expression with no `;` at the end of a cell is shown, with its type's
+elements for a container or a plain `struct` in C++.
+
+```` text
+```cpp
+#include <vector>
+std::vector<int> v{3, 1, 2};
+```
+
+```cpp
+std::ranges::sort(v);
+v
+```
+```output run:4be0721d
+{1, 2, 3}
+```
+````
+
+- A name defined again is another from there on. What was compiled with the
+  one before keeps that, until its cell is run again. In C, a function that
+  used a type now defined otherwise is gone until then.
+- A cell that does not compile leaves everything as it was. The errors name
+  the cell and its line. A warning is shown, and the cell runs.
+- A cell that crashes ends the program and says how (`Segmentation fault`).
+  The next cell starts from what there was before it, so nothing has to be run
+  again. **Interrupt the kernel** stops a loop the same way.
+- A cell with a `main` calls it, and shows what it returns if that is not 0.
+
+The compiler is `$CXX` or `$CC` if set, else the first there is of `c++`,
+`g++` and `clang++` (`cc`, `gcc` and `clang`). `$CXXFLAGS` or `$CFLAGS`,
+`$LDFLAGS` and `$LDLIBS` are added to its command line: `-std=c++23 -O2`,
+`-lfftw3`. All of these can come from the [project's
+environment](code.md#the-projects-environment).
+
+### Lua cells
+
+What a cell sets is there in the next, its own `local`s too. An expression is
+shown, a table with what is in it. The cells have Lua's libraries and nothing
+of blit's: `blit` is not there, and a loop that never ends holds up nothing
+but the cell. `$LUA`, if set (`luajit`), is run in place of blit's Lua. In a
+note on another machine it is that machine's `lua`.
+
+### MATLAB cells
+
+These run in the session the [command window](matlab.md#the-command-window)
+has, so the note, the scripts' sections and the console share one workspace,
+and MATLAB starts once. A function a cell defines, with its `end`, is there for
+the note's cells after it. With no MATLAB, or with Octave
+[chosen](matlab.md#which-matlab), it is Octave's. Figures are saved as
+pictures under the cell that drew them. The variables are in the
+[workspace panel](matlab.md#the-workspace). **Restart the kernel** restarts
+that session for all of them, and closing the note leaves it running.
 
 ### What a cell gives
 
@@ -1111,6 +1174,39 @@ for a program of your own that reads Arrow files.
 Data frames are pandas's, Polars's and pyarrow's in Python, and data frames,
 tibbles and data.tables in R. An array has to be made one first
 (`pd.DataFrame(a)`). A [notebook](python.md#sql-in-a-notebook) runs SQL too.
+
+## Jupyter notebooks as notes
+
+**Import a Jupyter notebook as a note…** (`\NJ`) makes a note of the
+notebook in front, or of an `.ipynb` file you choose, and opens it. Its text
+cells are the note's text, its code cells are cells to run, and what they gave
+is under them, with the pictures in the note's `attachments` folder. The
+note goes into the notes folder, under the notebook's name. The notebook is
+not changed.
+
+**Export the note as a Jupyter notebook…** (`\NX`) writes any note or
+Markdown file as an `.ipynb`: its text, its cells and what is saved under
+them, pictures included. No cell is run for it. The notebook's language is that of
+most of the note's cells. A shell cell among Python's starts with `%%bash`, so
+Jupyter runs it, and a SQL cell with [`%%sql`](python.md#sql-in-a-notebook); cells in other languages say theirs as VS Code's do.
+
+A notebook imported and exported again has the same cells, outputs and order.
+For that a copy of the notebook is kept beside the note's pictures, and the
+note's front matter names it (`notebook: Lab 3.ipynb`). A note cannot show
+everything a notebook has (HTML, a widget, each cell's id and tags). What
+belongs to a cell you did not change is taken from that copy. If the copy is
+deleted, the export has what the note shows.
+
+| In the note | In the notebook |
+|---|---|
+| Text | A Markdown cell, up to the next cell |
+| `<!-- cell -->`, `<!-- /cell -->` | Where a Markdown cell starts and ends, if the text alone does not say. No preview shows them |
+| ```` ```python ````, and what is under it | A code cell and its outputs |
+| ```` ```yaml cell ```` | A code cell, though blit does not run that language |
+| ```` ```raw ```` | A raw cell |
+
+A block of data or markup without `cell` (```` ```json ````) stays in the text
+around it.
 
 ## Finding in notes
 

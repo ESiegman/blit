@@ -104,17 +104,18 @@ std::string note_kernel(std::string_view lang) {
     static const std::map<std::string, std::string, std::less<>> kNames = {
         {"py", "python"}, {"python3", "python"}, {"ipython", "python"}, {"ipython3", "python"}, {"sh", "bash"}, {"shell", "bash"}, {"jl", "julia"},
         {"js", "javascript"}, {"node", "javascript"}, {"ts", "typescript"}, {"rs", "rust"}, {"c++", "cpp"}, {"cxx", "cpp"}, {"cc", "cpp"}, {"hs", "haskell"},
-        {"rb", "ruby"}, {"kt", "kotlin"}, {"golang", "go"}, {"cs", "csharp"}, {"c#", "csharp"}, {"f#", "fsharp"}, {"ml", "ocaml"}, {"pl", "perl"}, {"clj", "clojure"}, {"duckdb", "sql"}};
+        {"rb", "ruby"}, {"kt", "kotlin"}, {"golang", "go"}, {"cs", "csharp"}, {"c#", "csharp"}, {"f#", "fsharp"}, {"ml", "ocaml"}, {"pl", "perl"}, {"clj", "clojure"}, {"luajit", "lua"},
+        {"m", "matlab"}, {"octave", "matlab"}, {"duckdb", "sql"}};
     if (const auto it = kNames.find(l); it != kNames.end()) return it->second;
     static constexpr std::string_view kNoCode[] = {
         "", "text", "txt", "plain", "plaintext", "none", "output", "result", "console", "shell-session", "terminal", "log", "json", "jsonc", "json5", "jsonl", "yaml", "yml", "toml", "ini",
         "cfg", "conf", "properties", "csv", "tsv", "xml", "html", "css", "scss", "less", "svg", "markdown", "md", "mdx", "rst", "org", "diff", "patch", "math", "latex", "tex", "bibtex", "bib",
-        "regex", "http", "dockerfile", "docker", "makefile", "make", "cmake", "ninja", "gitignore", "query", "tasks", "cards", "vega", "vega-lite", "dataview", "blocks", "wavedrom", "dot", "graphviz", "gv"};
+        "regex", "http", "dockerfile", "docker", "makefile", "make", "cmake", "ninja", "gitignore", "query", "tasks", "cards", "vega", "vega-lite", "dataview", "blocks", "raw", "wavedrom", "dot", "graphviz", "gv"};
     if (std::ranges::find(kNoCode, l) != std::end(kNoCode) || diagram_fence(l)) return {};
     return l;
 }
 
-bool note_shell(std::string_view kernel) { return kernel == "bash" || kernel == "zsh"; }
+bool note_frames(std::string_view kernel) { return kernel != "bash" && kernel != "zsh" && kernel != "c" && kernel != "cpp" && kernel != "lua" && kernel != "matlab"; }
 
 namespace {
 
@@ -130,7 +131,7 @@ std::vector<size_t> note_run_above(const std::vector<NoteRunCell>& cells, size_t
     if (k >= cells.size()) return out;
     const std::string& own = cells[k].kernel;
     for (size_t c = 0; c < k; ++c)
-        if (cells[c].kernel == own || (own == "sql" && !note_shell(cells[c].kernel)) || (!note_shell(own) && named_rows(cells[c].kernel, cells[c].code))) out.push_back(c);
+        if (cells[c].kernel == own || (own == "sql" && note_frames(cells[c].kernel)) || (note_frames(own) && named_rows(cells[c].kernel, cells[c].code))) out.push_back(c);
     return out;
 }
 
@@ -173,17 +174,17 @@ std::vector<NoteRunCell> note_run_cells(std::string_view text) {
         r.kernel = std::move(kernel);
         r.code = note_cell_code(text, cell);
         if (r.code.ends_with('\n')) r.code.pop_back();
-        const bool shell = note_shell(r.kernel), sql = r.kernel == "sql";
-        if (!shell) kernels.try_emplace("sql", Kernel{});
-        Kernel& k = kernels.try_emplace(r.kernel, Kernel{0, shell ? kFnv : given}).first->second;
+        const bool frames = note_frames(r.kernel), sql = r.kernel == "sql";
+        if (frames) kernels.try_emplace("sql", Kernel{});
+        Kernel& k = kernels.try_emplace(r.kernel, Kernel{0, frames ? given : kFnv}).first->second;
         r.nth = ++k.cells;
         if (named_rows(r.kernel, r.code)) {
             for (auto& [name, other] : kernels)
-                if (!note_shell(name)) other.hash = run_step(other.hash, r.code);
+                if (note_frames(name)) other.hash = run_step(other.hash, r.code);
             given = run_step(given, r.code);
         } else {
             k.hash = run_step(k.hash, r.code);
-            if (!shell && !sql) kernels["sql"].hash = run_step(kernels["sql"].hash, r.code);
+            if (frames && !sql) kernels["sql"].hash = run_step(kernels["sql"].hash, r.code);
         }
         r.end = cell.end;
         // What is saved: blocks and pictures one after another (blank lines
@@ -219,7 +220,8 @@ std::vector<NoteRunCell> note_run_cells(std::string_view text) {
             at = s.end;
             r.said.push_back(std::move(s));
         }
-        r.stale = !r.said.empty() && r.run != hex8(k.hash);
+        r.now = hex8(k.hash);
+        r.stale = !r.said.empty() && r.run != r.now;
         out.push_back(std::move(r));
     }
     return out;

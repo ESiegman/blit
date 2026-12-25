@@ -22,12 +22,13 @@
 #include <thread>
 
 #include "build.hpp"
+#include "celltalk.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "kerneldata.hpp"
 #include "remote.hpp"
 #include "process.hpp"
-#include "shellkernel.hpp"
+#include "strutil.hpp"
 
 extern char** environ;
 
@@ -122,14 +123,14 @@ struct Kernel::Link {
     std::atomic<u64> ask_ids{1ull << 48};
     std::atomic<bool> ended{false}, stopping{false};
     std::jthread reader;
-    // A shell's (start_shell; null: the helper's): what is written to it
+    // Another program's (start_talk; null: the helper's): what is written to it
     // and what it says (under talk_mu: written on one thread, read on
     // another), and whether the cell running was interrupted.
     std::mutex talk_mu, tell_mu;
-    std::unique_ptr<ShellTalk> talk;
+    std::unique_ptr<CellTalk> talk;
     std::atomic<bool> interrupted{false};
 
-    void shell_heard(std::string_view bytes);
+    void talk_heard(std::string_view bytes);
     template <class F>
     void tell(F line) {  // (made and sent in one: they are numbered in the order they are written)
         std::lock_guard lock(tell_mu);
@@ -187,14 +188,18 @@ void Kernel::begin(std::shared_ptr<Link> l) {
     link_ = std::move(l);
 }
 
-bool Kernel::start_shell(std::string_view shell, const std::string& dir, std::function<void()> notify, std::string* err, const std::string& exports) {
-    auto l = std::make_shared<Link>();
-    l->notify = std::move(notify);
-    l->exports = exports + ShellTalk::command(shell);
+std::string Kernel::talk_token() {
     std::random_device random;
     char token[20];
     std::snprintf(token, sizeof token, "%08x%08x", static_cast<unsigned>(random()), static_cast<unsigned>(random()));
-    l->talk = std::make_unique<ShellTalk>(token);
+    return token;
+}
+
+bool Kernel::start_talk(std::unique_ptr<CellTalk> talk, const std::string& command, const std::string& dir, std::function<void()> notify, std::string* err, const std::string& exports) {
+    auto l = std::make_shared<Link>();
+    l->notify = std::move(notify);
+    l->exports = exports + command;
+    l->talk = std::move(talk);
     if (is_remote(dir)) {
         l->remote_dir = dir;
     } else {
@@ -204,13 +209,13 @@ bool Kernel::start_shell(std::string_view shell, const std::string& dir, std::fu
         spec.in = spec.out = spec.err = Stdio::kPipe;
         spec.session = true;  // (no terminal: a program that asks for a password says that it cannot)
         Process p;
-        if (std::string why; !process_start(spec, &p, &why)) return *err = "cannot run the shell: " + why, false;
+        if (std::string why; !process_start(spec, &p, &why)) return *err = "cannot run sh: " + why, false;
         l->pid = p.pid;
         l->in = p.in, l->out = p.out, l->err = p.err;
         l->up = true;
     }
     begin(std::move(l));
-    link_->tell([](ShellTalk& t) { return t.hello(); });
+    link_->tell([](CellTalk& t) { return t.hello(); });
     return true;
 }
 
@@ -248,7 +253,7 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
     p.done = talk ? talk->done() : kDone;
     std::string choose = kChoose;  // (none given: chosen there, run under the wrap's words all the same)
     for (size_t at = 0; (at = choose.find("exec ", at)) != std::string::npos; at += 5 + wrap.size()) choose.insert(at + 5, wrap);
-    if (talk && !c->spawn({"/bin/sh", "-c", exports}, there, {}, &p, &why)) return failed("cannot start the shell there: " + why);
+    if (talk && !c->spawn({"/bin/sh", "-c", exports}, there, {}, &p, &why)) return failed("cannot start it there: " + why);
     if (!talk && !c->spawn({"/bin/sh", "-c", exports + (python.empty() ? choose : "exec " + wrap + python + " \"$@\""), "sh", helper, notebook_dir}, there, {}, &p, &why))
         return failed("cannot start the kernel there: " + why);
     {
@@ -272,29 +277,29 @@ bool Kernel::Link::start_remote(std::stop_token stop) {
 }
 
 // How many pieces of work these lines give it, each done with a `done` of
-// its own: the cells (for a shell, whatever is asked of it).
+// its own: the cells (for another program, whatever is asked of it).
 int Kernel::Link::works(std::string_view lines) const {
-    const std::string_view one = talk ? ShellTalk::kAsk : kRunOp;
+    const std::string one = talk ? talk->ask() : std::string(kRunOp);
     int n = 0;
     for (size_t at = 0; (at = lines.find(one, at)) != std::string::npos; at += one.size())
         if (at == 0 || lines[at - 1] == '\n') ++n;
     return n;
 }
 
-// What a shell said, as the events the helper's lines are.
-void Kernel::Link::shell_heard(std::string_view bytes) {
-    std::vector<ShellTalk::Said> said;
+// What another program said, as the events the helper's lines are.
+void Kernel::Link::talk_heard(std::string_view bytes) {
+    std::vector<CellTalk::Said> said;
     {
         std::lock_guard lock(talk_mu);
         said = talk->heard(bytes);
     }
     std::vector<Event> events;
-    for (ShellTalk::Said& s : said) {
+    for (CellTalk::Said& s : said) {
         Event e;
         e.cell = s.cell;
         json::Writer w;
         switch (s.kind) {
-            case ShellTalk::Said::kReady:
+            case CellTalk::Said::kReady:
                 e.kind = Event::kReady;
                 e.text = s.text + "\n";
                 helper_pid = s.pid;
@@ -303,29 +308,39 @@ void Kernel::Link::shell_heard(std::string_view bytes) {
                     errors.clear();  // (what a shell grumbles when it has no terminal)
                 }
                 break;
-            case ShellTalk::Said::kStart: e.kind = Event::kStart; break;
-            case ShellTalk::Said::kText:
+            case CellTalk::Said::kStart: e.kind = Event::kStart, e.count = static_cast<i64>(s.cell); break;
+            case CellTalk::Said::kText:
                 e.kind = Event::kOutput;
                 w.begin_object().key("output_type").value("stream").key("name").value("stdout").key("text").value(s.text).end_object();
                 e.text = std::move(w.out);
                 break;
-            case ShellTalk::Said::kDone: {
+            case CellTalk::Said::kDone: {
                 const bool stopped = interrupted.exchange(false);
                 e.kind = Event::kDone;
+                e.count = static_cast<i64>(s.cell);
                 e.flag = s.status == 0 && !stopped;
-                if (e.flag) break;
+                if (e.flag && s.error.empty()) break;
                 Event why;
                 why.cell = s.cell;
                 why.kind = Event::kOutput;
+                if (e.flag) {  // (it ran, and something is to be said of it)
+                    w.begin_object().key("output_type").value("stream").key("name").value("stderr").key("text").value(s.error + "\n").end_object();
+                    why.text = std::move(w.out);
+                    events.push_back(std::move(why));
+                    break;
+                }
                 std::string text = "exit status " + std::to_string(s.status);
                 if (stopped) text = "interrupted";
+                else if (!s.error.empty()) text = s.error;
                 else if (const char* name = s.status > 128 && s.status < 160 ? ::strsignal(s.status - 128) : nullptr) text += std::string(" (") + name + ")";
-                w.begin_object().key("output_type").value("error").key("ename").value(text).key("evalue").value("").key("traceback").begin_array().value(text).end_array().end_object();
+                w.begin_object().key("output_type").value("error").key("ename").value(std::string_view(text).substr(0, text.find('\n'))).key("evalue").value("").key("traceback").begin_array();
+                for (const std::string_view line : str_split(text, '\n')) w.value(line);
+                w.end_array().end_object();
                 why.text = std::move(w.out);
                 events.push_back(std::move(why));
                 break;
             }
-            case ShellTalk::Said::kVariables:
+            case CellTalk::Said::kVariables:
                 e.kind = Event::kValue;
                 w.begin_object().key("ok").value(true).key("count").value(static_cast<i64>(s.count)).key("csv").value(s.text).end_object();
                 e.text = "{\"vars\": true, " + w.out.substr(1);  // (as the helper's json.dumps writes it)
@@ -422,7 +437,7 @@ void Kernel::Link::read_loop(std::stop_token stop) {
         if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)) break;
         if (k < 0) continue;
         if (talk) {
-            shell_heard({buf, static_cast<size_t>(k)});
+            talk_heard({buf, static_cast<size_t>(k)});
             if (notify) notify();
             continue;
         }
@@ -510,7 +525,7 @@ void Kernel::jupyter(std::string_view what) {
 
 void Kernel::run(u64 cell, std::string_view code, u32 columns, bool reload) {
     if (!link_) return;
-    if (link_->talk) return link_->tell([&](ShellTalk& t) { return t.run(cell, code); });
+    if (link_->talk) return link_->tell([&](CellTalk& t) { return t.run(cell, code); });
     std::string line = std::string(kRunOp) + ",\"id\":" + std::to_string(cell) + ",\"columns\":" + std::to_string(columns) + (reload ? ",\"reload\":true" : "") + ",\"code\":";
     json::quote(line, code);
     line += "}\n";
@@ -577,7 +592,7 @@ void Kernel::value(u64 id, std::string_view expr) {
 
 void Kernel::variables(u64 id) {
     if (!link_) return;
-    if (link_->talk) return link_->tell([&](ShellTalk& t) { return t.variables(id); });
+    if (link_->talk) return link_->tell([&](CellTalk& t) { return t.variables(id); });
     link_->send("{\"op\":\"vars\",\"id\":" + std::to_string(id) + "}\n");
 }
 

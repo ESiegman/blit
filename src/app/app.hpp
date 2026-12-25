@@ -101,6 +101,7 @@ class SpellFeature;
 class LibraryFeature;
 class CiteFeature;
 class ExportFeature;
+class NoteNotebookFeature;
 class HighlightFeature;
 class CodeNotesFeature;
 class NoteHealthFeature;
@@ -2191,6 +2192,7 @@ private:
     CiteFeature& cites();
     PictureLinkFeature& picture_links();
     ExportFeature& exports();
+    NoteNotebookFeature& note_notebooks();
     HighlightFeature& highlights();
     NoteCardsFeature& note_cards();
     HexDiffFeature& hexdiffs();

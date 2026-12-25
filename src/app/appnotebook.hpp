@@ -113,6 +113,8 @@ public:
     // on the machine of the file `of`, in a table: here, read where they
     // are. False: on another machine, to be asked of its kernel.
     bool rows_shown(const std::string& of, const std::string& path, const std::string& title);
+    // What MATLAB printed, its error or a figure, as Jupyter's JSON has an output ("" none).
+    std::string matlab_output(const MatlabSaid& e) const;
     u64 variables_shown(const std::string& of, const std::string& json_line, u64 tab, std::function<void(const std::string&)> enter);
 
     u64 spent_ns = 0;  // (for the tests: the main thread's time taking in what kernels said)

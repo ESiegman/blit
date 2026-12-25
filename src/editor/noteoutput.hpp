@@ -54,15 +54,16 @@ struct NoteRunCell {
     u32 end = 0;       // the line after all of that (the cell's own end: nothing is)
     std::string run;   // the hash that is of ("" there is none)
     bool stale = false;  // which is not the code's now
+    std::string now;   // the code's now
 };
 // A note's cells that can be run (those with a closing fence), in order.
 std::vector<NoteRunCell> note_run_cells(std::string_view text);
 
 // Those of the cells above cell `k` that it can depend on: its kernel's; for
-// SQL, which reads any kernel's data frames, every one's but a shell's; and
+// SQL, which reads any kernel's data frames, every one's that has them; and
 // SQL whose rows have a name (-- blit: as NAME), which are given to them all.
 std::vector<size_t> note_run_above(const std::vector<NoteRunCell>& cells, size_t k);
-bool note_shell(std::string_view kernel);  // (bash, zsh: no data frames there)
+bool note_frames(std::string_view kernel);  // (whether it can have data frames: a shell has none, nor what blit runs of C, C++, Lua and MATLAB)
 
 // The hash of a cell and those it can depend on, in order, by their code.
 std::string note_run_hash(const std::vector<std::string>& codes);
