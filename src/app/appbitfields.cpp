@@ -33,6 +33,7 @@ SvdCache g_svd;
 void BitFieldsFeature::show() {
     Doc& d = *docs_.front_doc();
     if (d.read_only || d.ed.path.empty()) return status_.notify("Bit fields: open the source with the number in it");
+    if (docs_.vendor_refuse(d)) return;
     const u64 cur = d.ed.cursor(), line = d.ed.buf.line_of(cur), start = d.ed.buf.line_start(line);
     const u64 next = d.ed.buf.line_start(line + 1);
     std::string text = d.ed.buf.text(start, next - start);

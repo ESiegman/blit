@@ -64,6 +64,7 @@
 #include "diagramlang.hpp"
 #include "diagrampage.hpp"
 #include "markdown.hpp"
+#include "mdparse.hpp"
 #include "pdfpassage.hpp"
 #include "picturelink.hpp"
 #include "nbview.hpp"
@@ -71,6 +72,7 @@
 #include "remote.hpp"
 #include "syntax.hpp"
 #include "textbox.hpp"
+#include "uri.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
 
@@ -126,6 +128,7 @@ struct MdView {
     u64 followed = ~0ull;  // the source's line it was last scrolled to
     u64 start = ~0ull;     // in place of its file: the line at the file's top then, to be at its own (until rows come)
     u32 placed = 0;        // and the row that was put there
+    u32 slide = 0;         // presenting: the row its last slide starts at, as last gone through
     double wheel = 0;      // a touchpad's fractions of a row, kept
     // As drawn: the cells, where, and the links in them.
     TextBox box;
@@ -798,6 +801,12 @@ struct MarkdownFeature::Hovered {
     u64 made = 0;  // (how many it has drawn: each a picture of its own name)
 };
 
+// Whether a picture made in memory is a preview's: "math:...", or
+// "diagram:" and its key (a diagram's own tab names its "diagram:TAB:...").
+static bool own_picture(const std::string& name) {
+    return name.starts_with("math:") || (name.starts_with("diagram:") && name.find(':', 8) == std::string::npos);
+}
+
 // The diagrams' pictures no preview names, let go of.
 void MarkdownFeature::unmade() {
     std::vector<const MdView*> views;
@@ -805,7 +814,7 @@ void MarkdownFeature::unmade() {
         if (d.md) views.push_back(d.md.get());
     });
     for (const auto& [split, p] : pieces_) views.push_back(&p->v);
-    views_.pictures_unmade([&](const std::string& name) { return (hovered_ && hovered_->name == name) || std::ranges::any_of(views, [&](const MdView* v) { return v->diagrams.count(name) != 0; }); });
+    views_.pictures_unmade([&](const std::string& name) { return !own_picture(name) || (hovered_ && hovered_->name == name) || std::ranges::any_of(views, [&](const MdView* v) { return v->diagrams.count(name) != 0; }); });
 }
 
 bool MarkdownFeature::math_at(u64 at, u32 cols, u32 rows, MathHover* out) {
@@ -1190,7 +1199,9 @@ void MarkdownFeature::layout(FrameDesc& fd) {
             v.placed = std::min(v.top, v.rows.size() > rows / 2 ? static_cast<u32>(v.rows.size()) - rows / 2 : 0);
         }
         const u32 max_top = v.rows.size() > rows / 2 ? static_cast<u32>(v.rows.size()) - rows / 2 : 0;
-        v.top = std::min(v.top, max_top);
+        // (Presenting, a slide goes to the top however short the last one is.)
+        const u32 last_slide = frame_.presenting() && !v.rows.empty() ? std::min(v.slide, static_cast<u32>(v.rows.size()) - 1) : 0;
+        v.top = std::min(v.top, std::max(max_top, last_slide));
 
         u64 key = 1469598103934665603ull;
         auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
@@ -1519,6 +1530,7 @@ bool MarkdownFeature::slide(Doc& view, int by) {
         while (r < v.rows.size() && (breaks.empty() ? v.rows[r].line < m : v.rows[r].line <= m)) ++r;  // (after the break; at the heading)
         if (r < v.rows.size() && r > starts.back()) starts.push_back(r);
     }
+    v.slide = starts.back();
     u32 to = v.top;
     if (by > 0) {
         for (const u32 s : starts)
@@ -1666,7 +1678,7 @@ bool MarkdownFeature::wheel(const SDL_MouseWheelEvent& w) {
     if (!d) return false;
     MdView& v = *d->md;
     const bool precise = w.y != std::floor(w.y);
-    v.wheel -= w.y * (precise ? 1.0 : 3.0);
+    v.wheel -= w.y * (precise ? 1.0 : static_cast<double>(workspace_.config().scroll_lines));
     const int step = static_cast<int>(v.wheel);
     v.wheel -= step;
     v.top = static_cast<u32>(std::clamp(static_cast<i64>(v.top) + step, i64{0}, static_cast<i64>(v.rows.size())));
@@ -1720,7 +1732,7 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
             // A place in it, its row to the top: the row of that name (a
             // footnote's text), the first row with a mark of a footnote
             // (back from its text), or a heading.
-            const std::string want = link.substr(1);
+            const std::string want = percent_decoded(std::string_view(link).substr(1));
             u32 to = ~0u;
             for (u32 k = 0; k < v.rows.size() && to == ~0u; ++k)
                 if (v.rows[k].id == want) to = k;
@@ -1729,27 +1741,25 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
                 for (u32 k = 0; k < v.rows.size() && to == ~0u; ++k)
                     if (std::ranges::any_of(v.rows[k].runs, [&](const MdRun& r) { return r.link == mark; })) to = k;
             }
-            for (u32 k = 0; k < v.rows.size() && to == ~0u; ++k) {
-                std::string slug;
-                for (const char ch : md_row_text(v.rows[k])) {
-                    if (std::isalnum(static_cast<unsigned char>(ch))) slug += static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-                    else if (ch == ' ' || ch == '-') slug += '-';
-                }
-                if (slug == want) to = k;
-            }
+            for (u32 k = 0; k < v.rows.size() && to == ~0u; ++k)
+                if (!v.rows[k].heading.empty() && v.rows[k].heading == want) to = k;
+            for (u32 k = 0; k < v.rows.size() && to == ~0u; ++k)  // (a heading written as HTML)
+                if (MdSlugs().of(md_row_text(v.rows[k])) == want) to = k;
             if (to != ~0u) v.top = to;
         } else if (link.starts_with("trace:") || link.starts_with("cell:")) {
             notebooks_.nb_trace_go(v.source, link, v.top + row < v.rows.size() ? v.rows[v.top + row].line : 0);  // (a notebook's traceback, a note's cell's: the place it names)
         } else if (link.starts_with("blit-arch:")) {
             perf_.arch_link(link);  // (an architecture report's: what is behind a cell or an edge)
-        } else if (Doc* src = docs_.find_doc(v.source); src && !(v.page ? v.page->path : src->ed.path).empty()) {
+        } else if (Doc* src = docs_.find_doc(v.source); src && src->docs && !v.page) {
+            layout_.docs_link(*src, link, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);  // (the Docs tab's: from its page's address, as Enter on it goes)
+        } else if (src && !(v.page ? v.page->path : src->ed.path).empty()) {
             const std::string of = full_path(v.page ? v.page->path : src->ed.path);
             if (pdf_link_read(link, nullptr, nullptr)) {  // (a PDF's page, wherever the file is now)
                 layout_.open_link(pdf_link_from(link, parent_of(of)), false);
                 break;
             }
             if (results_.follow(link, v.source) || notes_.follow_shown(link, of)) break;
-            if (link.find("://") != std::string::npos && !is_remote(link)) {  // (another program's address, not a file's name)
+            if (link.find("://") != std::string::npos && !is_remote(link) && !link.starts_with("file://")) {  // (another program's address, not a file's name)
                 layout_.open_link(link, false);
                 break;
             }
@@ -1759,7 +1769,7 @@ bool MarkdownFeature::mouse_down(const SDL_MouseButtonEvent& b) {
             // (file#L12: at its line 12)
             const size_t hash = link.find("#L");
             if (hash != std::string::npos && hash + 2 < link.size() && std::isdigit(static_cast<unsigned char>(link[hash + 2]))) docs_.go_to(path, static_cast<u32>(std::atoi(link.c_str() + hash + 2)), 0);
-            else docs_.open_file(path);
+            else docs_.open_file(path, true);  // (one that is not there: said, not made)
         }
         break;
     }

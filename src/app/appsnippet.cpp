@@ -142,12 +142,13 @@ Snippet SnippetsFeature::read(std::string_view body, u64 from, u64 to, const std
         else if (name == "CURRENT_HOUR") *value = two(t.tm_hour);
         else if (name == "CURRENT_MINUTE") *value = two(t.tm_min);
         else if (name == "CURRENT_SECOND") *value = two(t.tm_sec);
-        else if (name == "LINE_COMMENT") *value = workspace_.config().modal ? input_.vim_engine().comment_left : std::string();
+        else if (name == "LINE_COMMENT") *value = input_.comment_left();
         else return false;
         return true;
     };
     Snippet s = parse_snippet(body, vars);
     indent_snippet(s, lead, input_.indent_unit());
+    if (ed.crlf()) crlf_snippet(s);
     return s;
 }
 
@@ -166,6 +167,7 @@ ScriptSnippetAsk SnippetsFeature::asking(u64 at, const std::string& selected) {
 
 // A snippet in place of [from, to), then the cursor to its first stop.
 void SnippetsFeature::expand(std::string_view given, u64 from, u64 to, const std::string& selected, u64 own) {
+    if (front().read_only || docs_.vendor_refuse(front())) return;
     std::string body(given);
     const u64 doc = front().id, rev = front().ed.revision();
     if (own) {
@@ -351,7 +353,7 @@ void SnippetsFeature::go(size_t k) {
 bool SnippetsFeature::key(const SDL_KeyboardEvent& k) {
     if (k.key != SDLK_TAB || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
     Doc& d = front();
-    if (d.read_only || d.drawn_over() || status_.find_open() || layout_.panel_has_keyboard()) return false;
+    if (d.read_only || d.vendor_locked() || d.drawn_over() || status_.find_open() || layout_.panel_has_keyboard()) return false;
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     Editor& ed = d.ed;
     if (live()) {
@@ -453,6 +455,7 @@ void SnippetsFeature::postfix(u64 at, std::vector<CompletionItem>* out, size_t* 
 // One's own snippets for the file in front, to choose from; the one chosen
 // goes in place of what is selected (its TM_SELECTED_TEXT).
 void SnippetsFeature::pick() {
+    if (docs_.vendor_refuse(front())) return;
     if (!scripts_.script_ui() || front().read_only) return;
     const std::string lang = docs_.code_language();
     std::vector<const ScriptUi::OwnSnippet*> mine;

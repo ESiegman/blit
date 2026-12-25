@@ -24,7 +24,7 @@ void FpgaMsgFeature::lint_waive() {
     status_.choose("Waive " + code + " at " + path.substr(path.rfind('/') + 1) + ":" + std::to_string(line),
                      {"In the source: lint_off and lint_on around the line", "In the waiver file (.vlt)"}, [this, path, code, line](int i) {
         if (i == 0) {
-            if (!docs_.open_file(path.c_str()) || !docs_.front_doc()) return;
+            if (!docs_.open_file(path.c_str()) || !docs_.front_doc() || docs_.vendor_refuse(*docs_.front_doc())) return;
             Editor& ed = docs_.front_doc()->ed;
             if (line == 0 || line > ed.buf.line_count()) return;
             const std::string text = ed.buf.text(0, ed.buf.size());

@@ -134,6 +134,7 @@ std::string from_dir(const std::string& path, const std::string& dir) {
 void FpgaGenFeature::hdl_mark_debug() {
     Doc* d = docs_.front_doc();
     if (!d || d->read_only || !hdl_source(d->ed.path)) return status_.notify("Mark a signal in a Verilog or SystemVerilog source", 1);
+    if (docs_.vendor_refuse(*d)) return;
     Editor& ed = d->ed;
     const u64 line = ed.buf.line_of(ed.cursor());
     const std::string here = ed.buf.text(ed.buf.line_start(line), ed.line_end(line) - ed.buf.line_start(line));

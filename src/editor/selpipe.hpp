@@ -2,6 +2,7 @@
 // What "Pipe the selection to…" reads from the text selected (apppipe.cpp):
 // its numbers as columns to plot, its hex bytes, and a C struct laid over
 // those bytes as lines to read. Pure: text in, data out.
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,8 +23,9 @@ struct PipeNumbers {
     std::vector<std::string> names;          // a column each
     std::vector<std::vector<double>> rows;   // names.size() each, NaN where empty
 };
-// False, with why, when the text has no numbers.
-bool pipe_numbers(std::string_view text, PipeNumbers* out, std::string* why);
+// False, with why, when the text has no numbers, or so many names that the
+// rows and columns would not fit in memory (or when it was stopped).
+bool pipe_numbers(std::string_view text, PipeNumbers* out, std::string* why, const std::stop_token& stop = {});
 // As CSV: the names, then a row a line (an empty cell where NaN).
 std::string pipe_numbers_csv(const PipeNumbers& n);
 

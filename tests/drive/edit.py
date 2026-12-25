@@ -185,6 +185,11 @@ def test_more_carets_than_one(t):
     text_start = "cmd+Up" if t.mac else "ctrl+Home"
     vim = t.path("vim.lua")
     t.check("carets on the lines below, typed at each", carets(t, "%s;%s;key:End;text:!" % (BELOW, BELOW), t.path("l.txt")), "one! / two! / three! / four @ *1:5 2:5 3:7")
+    # From a selection, whichever way it was made: above its first line, below its last.
+    above, l = "command:Add a caret on the line above", t.path("l.txt")
+    t.check("a caret above a selection made downward", carets(t, "key:Down;key:Down;key:shift+Down;%s;text:_" % above, l), "one / _two / _four @ 2:2 *3:2")
+    t.check("and one made upward", carets(t, "key:Down;key:Down;key:Down;key:shift+Up;%s;text:_" % above, l), "one / _two / _four @ 2:2 *3:2")
+    t.check("a caret below one made upward", carets(t, "key:Down;key:Down;key:shift+Up;%s;text:_" % BELOW, l), "one / _three / _four @ *2:2 3:2")
     t.check("the next match, thrice, typed over", carets(t, "%s;%s;%s;text:X" % (NEXT, NEXT, NEXT)), "X one / X two / bar X / end /  @ 1:2 2:2 *3:6")
     t.check("every match, deleted, then moved and typed at each (past a line's end: the next line)", carets(t, EVERY + ";key:Backspace;key:Right;text:_"), " _one /  _two / bar  / _end /  @ *1:3 2:3 4:2")
     t.check("one undo for all, the primary's selection back; Esc leaves one", carets(t, EVERY + ";key:Backspace;key:cmd+z;key:Escape"), "foo one / foo two / bar foo / end /  @ *1:4-1:1")
@@ -990,6 +995,66 @@ def test_doc_comments(t):
             "/// F. / /// / /// # Arguments / /// / /// * `a` -  / /// / /// # Returns / /// / /// Description. / #[inline] / pub fn f(a: &'static str) -> u8 { / } /  @ *1:7")
     t.write("g.rs", "/// F.\n\nfn f(a: u8) {\n}\n")
     t.check("/// again under it: Enter", carets(t, "key:Down;text:///;key:Return", t.path("g.rs")).split(" @ ")[0], "/// F. / /// /  / fn f(a: u8) { / } / ")
+
+
+def test_doc_comments_where_the_def_is(t):
+    """A def's end is its colon's, whatever comes after or before it; the
+    command writes only into the def the cursor is in."""
+    setup(t)
+    this = "command:Document the function (Doxygen, docstring or help block);"
+
+    def lines_of(text, script, name="w.py"):
+        with open(t.path(name), "wb") as f:
+            f.write(text.encode())
+        return carets(t, script, t.path(name)).split(" @ ")[0].split(" / ")
+
+    got = lines_of("def f(a):  # noqa: E501\n    return a\n", 'key:End;key:Return;text:""";key:Return;text:F.')
+    t.check("a comment after the colon", got[:2], ["def f(a):  # noqa: E501", '    """F.'])
+    t.check("and the command", lines_of("def f(a):  # noqa\n    return a\n", this + "text:F.")[:2], ["def f(a):  # noqa", '    """F.'])
+    many = "def f(\n" + "".join("    a%d: int = 0,  # a:\n" % k for k in range(10)) + "):\n    return a1\n"
+    got = lines_of(many, "key:Down;key:Down;" + this + "text:F.")
+    t.check("a def of many lines", (got[11:13], sum("a9:" in l for l in got)), (["):", '    """F.'], 2))
+    below = "def f(a):\n    return a\n\n\nx = f(1)\n"
+    t.check("below a def, in none: nothing written", lines_of(below, "key:Down;" * 4 + this), below.split("\n"))
+    inner = "def f(a):\n    def g(b):\n        return b\n    return g(a)\n"
+    got = lines_of(inner, "key:Down;" * 3 + this + "text:F.")
+    t.check("after a def inside it: the outer one's", got[:2], ["def f(a):", '    """F.'])
+    got = lines_of('def f():\n    """One.\n\n    Returns:\n', 'key:Down;key:Down;key:Down;key:End;key:Return;text:""";key:Return;text:x')
+    t.check("a docstring closed under a line that ends in a colon: no second one", ([l for l in got if '"""' in l], any("Summary" in l for l in got)), (['    """One.', '        """'], False))
+    # Line ends as the file's own are.
+    p = t.path("c.c")
+    with open(p, "wb") as f:
+        f.write(b"\r\nint add(int a, int b) {\r\n}\r\n")
+    t.once("frame;text:/**;key:Return;text:Adds.;key:Tab;text:first;save;frame", p, size="1000x600")
+    with open(p, "rb") as f:
+        got = f.read()
+    t.check("in a CRLF file: every line ends so, the stops in their places", (got.count(b"\n") - got.count(b"\r\n"), b"@brief Adds.\r\n" in got, b"@param a first\r\n" in got), (0, True, True))
+
+
+def test_a_snippets_comment_mark(t):
+    """$LINE_COMMENT is the language's, with Vim's modes and without."""
+    setup(t)
+    snip = '\nblit.snippet("note", "${LINE_COMMENT}note $0")\n'
+    for modal, go in (("false", "key:End;key:Tab"), ("true", "text:A;key:Tab")):
+        init = t.write("mark.lua", BASE + "\nblit.opt.editor.modal = %s" % modal + snip)
+        t.write("mark.py", "note\n")
+        t.check("modal = " + modal, carets(t, go, t.path("mark.py"), init).split(" @ ")[0], "# note  / ")
+
+
+def test_vendored_code_is_not_written_into(t):
+    """Vendored code, locked: a snippet's trigger and Tab, a snippet chosen
+    and a documentation comment leave it as it is, and say so."""
+    setup(t)
+    v = t.write("third_party/lib/v.py", "def f(a):\n    return a\npair\n")
+
+    def after(script):
+        out = t.once("workdir:%s;open:%s;frame;%s;frame;lsptext" % (t.dir, v, script), size="1000x600", env={"BLIT_INIT": t.path("snip.lua")})
+        return out[-1], any("endored" in l for l in out if l.startswith("blit: "))
+
+    same = ("def f(a): /     return a / pair / ", True)
+    t.check("Tab after a trigger", after("key:Down;key:Down;key:End;key:Tab"), same)
+    t.check("the command that documents a function", after("command:Document the function (Doxygen, docstring or help block)"), same)
+    t.check("a snippet chosen", after("command:Insert a snippet\u2026;frame;text:pair;key:Return"), same)
 
 
 def test_secrets_hidden_on_screen(t):

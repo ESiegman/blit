@@ -38,4 +38,7 @@ Snippet parse_snippet(std::string_view body, const SnippetVars& vars = {});
 // line's own leading blanks (`lead`). The stops move with the text.
 void indent_snippet(Snippet& s, std::string_view lead, std::string_view indent);
 
+// Its lines ended by "\r\n", for a text whose own are. The stops move with it.
+void crlf_snippet(Snippet& s);
+
 }  // namespace blit

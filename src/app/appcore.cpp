@@ -559,6 +559,7 @@ struct App::Lent final : AppCore {
     }
     std::vector<std::pair<u64, u64>> front_chosen() override { return app.pane_ && app.pane_->doc ? app.carets_chosen() : std::vector<std::pair<u64, u64>>(); }
     bool front_changes(const std::vector<TextChange>& changes, const std::vector<u64>& carets) override { return app.pane_ && app.pane_->doc && app.text_changes(changes, carets); }
+    bool vendor_refuse(Doc& d) override { return app.vendor_refuse(d); }
     bool is_open(const std::string& path) override {
         for (const std::unique_ptr<Pane>& p : app.panes_)
             for (const std::shared_ptr<Doc>& o : p->docs)
@@ -1468,6 +1469,7 @@ struct App::Lent final : AppCore {
     }
     void mouse_at(float* x, float* y) override { *x = app.mouse_x_ * app.density_, *y = app.mouse_y_ * app.density_; }
     void open_link(const std::string& url, bool beside) override { app.docs().open_link(url, beside); }
+    void docs_link(const Doc& tab, const std::string& link, bool outside) override { app.docs().follow(tab, link, outside); }
     u64 open_id(const std::string& full) override {
         Pane* where = nullptr;
         size_t at = 0;

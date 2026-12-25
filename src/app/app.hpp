@@ -1530,8 +1530,11 @@ private:
     // terminal, a plot, the struct decoder, a Python or MATLAB scratch
     // tab, or a comparison (with the clipboard, or with a selection marked).
     bool pipe_take(std::string* text, bool whole);  // the selection's text (whole: the file's with none); Visual mode ends
+    bool pipe_place(u64* lo, u64* hi, bool* chosen, bool whole);  // (where that is)
     void pipe_pick();
-    void pipe_plot(const std::string& text);
+    void pipe_plot(std::string text);
+    void pipe_plotted(const std::string& path, const std::string& why, size_t rows, size_t columns);
+    u32 pipe_plotting_ = 0;  // (plots whose numbers are being read)
     void pipe_struct(const std::string& bytes, const std::string& spec);
     void pipe_scratch(const std::string& text, const std::string& lang);
     void pipe_diff(std::string_view was, std::string_view now, const std::string& title);
@@ -3465,7 +3468,13 @@ private:
     bool format_soon(bool then_save, bool changed_only);  // the same off the main thread, then saved if asked (false: no program)
     bool formatting(u64 doc) const;  // (its program is formatting it: the status bar says so)
     void save_key();                 // Cmd+S, :w: save(), formatted first without waiting (format_soon)
-    std::map<u64, bool> formatting_;  // (the documents format_soon is formatting: saved once it has, or not)
+    // The documents format_soon is formatting: saved once it has, or not, and
+    // then over what changed on disk, or a read-only file, if that was the
+    // answer when it was asked (:w!).
+    struct Formatting {
+        bool save = false, over = false, read_only = false;
+    };
+    std::map<u64, Formatting> formatting_;
     bool format_saving_ = false;     // (a save of a document format_soon has formatted: not formatted again)
     // Formatting of only the lines changed since the last commit (the
     // command, and format.changed_lines on save): the formatter's text put

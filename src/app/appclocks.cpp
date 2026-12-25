@@ -172,6 +172,7 @@ void ClockFeature::write(const ClockWay& w, u64 doc) {
         input_.clip_set(code);
         return status_.notify("No C source was in front to write it in: the code is on the clipboard");
     }
+    if (docs_.vendor_refuse(*d)) return;
     Editor& ed = d->ed;
     const u64 line = ed.buf.line_of(ed.cursor()), at = ed.buf.line_start(line);
     ed.replace(at, at, code);
@@ -206,7 +207,7 @@ void ClockFeature::write_module(const ClockWay& w, u64 doc) {
         if (!text.empty() && !text.ends_with('\n')) text += '\n';
         if (!fs_write(list, text + (path.starts_with(at) ? path.substr(at.size()) : path) + "\n", &err)) said += "; not added to " + file_name(list) + ": " + err;
     }
-    if (!d || d->read_only || !verilog(d->ed.path)) {
+    if (!d || d->read_only || d->vendor_locked() || !verilog(d->ed.path)) {
         docs_.open_file(path, true);
         return status_.notify(said);
     }

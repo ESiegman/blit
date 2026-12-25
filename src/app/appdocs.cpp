@@ -401,6 +401,14 @@ void DocsFeature::replace(const std::string& title, std::string markdown) {
     show(*d);
 }
 
+void DocsFeature::follow(const Doc& tab, const std::string& link, bool outside) {
+    if (!tab.docs) return;
+    const DocsTab& t = *tab.docs;
+    const std::string whole = t.at < t.pages.size() && !t.pages[t.at].url.empty() ? url_join(t.pages[t.at].url, link) : link;
+    if (outside) panels_.open_link_outside(whole);
+    else url(whole);
+}
+
 // Ctrl-O and Ctrl-I in the Docs tab: the page before, the page after.
 bool DocsFeature::key(const SDL_KeyboardEvent& k) {
     Doc* d = docs_.front_doc();
@@ -439,10 +447,7 @@ bool DocsFeature::key(const SDL_KeyboardEvent& k) {
                     if (col >= o && col <= e) url = text.substr(o, e - o);
                 }
         if (url.empty()) return false;
-        const DocsTab& t = *d->docs;
-        if (t.at < t.pages.size() && !t.pages[t.at].url.empty()) url = url_join(t.pages[t.at].url, url);
-        if (k.mod & SDL_KMOD_SHIFT) panels_.open_link_outside(url);
-        else this->url(url);
+        follow(*d, url, (k.mod & SDL_KMOD_SHIFT) != 0);
         panels_.key_taken();
         return true;
     }

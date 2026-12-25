@@ -2772,7 +2772,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "pcapdump") {  // pcapdump[:rows|:tree|:bytes|:clip], the packet capture in front (pcaptabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", captures().dump(arg).c_str());
         } else if (verb == "tablewait") {  // the tables read, and their sorts, filters, finds and counts done (20 s at most)
-            settle_until([&] { return !sql().busy(); }, 20'000);  // (a query buffer's statement first)
+            settle_until([&] { return !sql().busy() && !pipe_plotting_; }, 20'000);  // (a query buffer's statement, a selection's numbers first)
             tables().wait();
         } else if (verb == "tabledump") {  // tabledump[:clip|:info|:opened|:widths], the table tab in front (tabletabs.cpp says what each prints)
             std::fprintf(stderr, "%s\n", tables().dump(arg).c_str());

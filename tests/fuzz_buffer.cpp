@@ -400,6 +400,10 @@ void snippets_test() {
     Snippet body = parse_snippet("if (${1:x}) {\n\t$0\n}");
     indent_snippet(body, "    ", "  ");
     check(body.text == "if (x) {\n      \n    }" && spans(body, 0) == "4-5" && spans(body, 1) == "15-15", "snippet: indented as the line is, a tab one level");
+    crlf_snippet(body);
+    check(body.text == "if (x) {\r\n      \r\n    }" && spans(body, 0) == "4-5" && spans(body, 1) == "16-16", "snippet: its lines ended by CRLF");
+    crlf_snippet(body);
+    check(body.text == "if (x) {\r\n      \r\n    }", "snippet: ended by it already");
     check(body.ends && !vars.ends, "snippet: whether it says where it ends");
 
     // Its stops in the text, side by side: what is typed at an edge is the

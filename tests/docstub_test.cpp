@@ -98,6 +98,22 @@ int main() {
     rust("unsafe fn f(a: u8) -> Result<u8, E> {");
     check("rustdoc", docstub_text("rust", s, ""),
           "/// ${1:Summary.}\n///\n/// # Arguments\n///\n/// * `a` - ${2:}\n///\n/// # Errors\n///\n/// ${3:When it fails.}\n///\n/// # Safety\n///\n/// ${4:What the caller must see to.}$0");
+    // A Python def found in its file's text: to its colon, and to its body's end.
+    const auto def = [](const char* text) {
+        PyDefSpan d;
+        return docstub_python_def(text, &d) ? d.def + " |" + std::to_string(d.colon) + "," + std::to_string(d.end) : std::string("no");
+    };
+    check("a def", def("def f(a):\n    return a\n\n\nx = f(1)\n"), "def f(a): |0,2");
+    check("a comment after its colon", def("def f(a):  # why: \"so\n    return a\n"), "def f(a): |0,2");
+    check("over many lines, colons and brackets in its defaults and comments", def("    async def f(a: int = {1: 2}[1],  # (one:\n          b=\":)\",\n\n          c=')') -> int:\n        pass\n    x = 1\n"),
+          "async def f(a: int = {1: 2}[1],             b=\":)\",            c=')') -> int: |3,5");
+    check("a backslash at a line's end", def("def f(a) \\\n        -> int:\n    pass\n"), "def f(a)          -> int: |1,3");
+    check("its body on its own line", def("def f(a): return a\nx = {\n  1:\n}\n"), "no");
+    check("a docstring that ends in a colon, text further left in it", def("def f():\n    \"\"\"One:\nleft:\n    \"\"\"\n    # note\n\n    return 1\n# after\ny = 2\n"), "def f(): |0,7");
+    check("a def in a def", def("def f():\n    def g():\n        pass\n    return g\ndef h():\n    pass\n"), "def f(): |0,4");
+    check("brackets in the body closed further left", def("def f():\n    x = [\n1,\n]\n    return x\nz = 1\n"), "def f(): |0,5");
+    check("CRLF", def("def f(a,\r\n      b):\r\n    pass\r\n\r\nz = 1\r\n"), "def f(a,\r       b): |1,3");
+    check("cut short, or no def", def("def f(a,\n") + def("define(a):\n  b\n") + def("def f(a)\n    b\n") + def(""), "nononono");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("docstub: all passed\n");
     return failed ? 1 : 0;

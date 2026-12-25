@@ -318,6 +318,7 @@ bool SpellFeature::fix() {
         status_.choose("Spelling of \xE2\x80\x9C" + word + "\xE2\x80\x9D", std::move(rows), [this, guesses, word, at, n, doc, rev](int i) {
             if (i < 0 || !panels_.tab_in_front(doc) || docs_.front_doc()->ed.revision() != rev) return;
             if (static_cast<size_t>(i) < guesses.size()) {
+                if (docs_.vendor_refuse(*docs_.front_doc())) return;
                 if (workspace_.config().modal) docs_.vim_attach();
                 docs_.front_doc()->ed.replace(at, at + n, guesses[static_cast<size_t>(i)]);
             } else {

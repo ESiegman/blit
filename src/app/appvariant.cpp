@@ -14,6 +14,7 @@ void VariantFeature::wrap_lines() {
     Doc& d = *docs_.front_doc();
     const std::string c = variant_comment(d.ed.path.empty() ? std::string(docs_.doc_language(d) == "matlab" ? "x.m" : "x.py") : d.ed.path);
     if (c.empty() || d.read_only || d.term) return status_.notify("Variants: in a Python or MATLAB script");
+    if (docs_.vendor_refuse(d)) return;
     Editor& ed = d.ed;
     u64 a = ed.buf.line_of(std::min(ed.cursor(), ed.anchor())), b = ed.buf.line_of(std::max(ed.cursor(), ed.anchor()));
     if (ed.has_selection() && b > a && ed.buf.line_start(b) == std::max(ed.cursor(), ed.anchor())) --b;  // (a selection that ends at a line's start: not that line)
@@ -32,6 +33,7 @@ void VariantFeature::switch_pick() {
     Doc& d = *docs_.front_doc();
     const std::string c = variant_comment(d.ed.path.empty() ? std::string("x.py") : d.ed.path);
     if (c.empty()) return status_.notify("Variants: in a Python or MATLAB script");
+    if (docs_.vendor_refuse(d)) return;
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const u64 line = d.ed.buf.line_of(d.ed.cursor());
     const std::vector<VariantBlock> blocks = variant_blocks(text, c);

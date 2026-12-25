@@ -241,6 +241,7 @@ void App::vim_after(u32 result) {
                         vim_->say(fs_kind(path) == 2 ? "E17: \"" + q.arg + "\" is a directory" : "E13: File exists (add ! to override)");
                         break;
                     }
+                    close_after_save_ = q.then_close;  // (:wq NAME)
                     save_named(path, id, !q.force);
                     break;
                 }
@@ -254,7 +255,8 @@ void App::vim_after(u32 result) {
                 }
                 if (q.then_close) save();  // (:wq: written before the tab goes, formatted or not)
                 else save_key();           // (:w: formatted first without waiting, with format.on_save)
-                if (q.then_close && (!pane_->doc->ed.modified() || remote().saving(pane_->doc->id) || script_docs().saving(pane_->doc->id) || dired().applying(*pane_->doc))) tab_close(pane_->tab);  // (another machine's: once written)
+                if (q.then_close && naming_file()) close_after_save_ = true;  // (a new file: closed once it has a name and is saved)
+                else if (q.then_close && (!pane_->doc->ed.modified() || remote().saving(pane_->doc->id) || script_docs().saving(pane_->doc->id) || dired().applying(*pane_->doc))) tab_close(pane_->tab);  // (another machine's: once written)
                 else if (q.then_close && save_would_ask(*pane_->doc)) close_after_ask_ = pane_->doc->id;  // (asked first: closed once saved over what is on disk, or the read-only file written)
                 break;
             }
