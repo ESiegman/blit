@@ -484,6 +484,8 @@ struct TestsFeature::TestUi {
     std::vector<std::string> reviewed;                       // (the tests whose expected files are, by their ids)
     std::shared_ptr<const GoldenTrial> trial;                // (the run going on is to write them: its results are not the tests')
     bool pending_coverage = false;  // (and whether with coverage)
+    std::shared_ptr<const GoldenTrial> pending_trial;     // (or to write their expected files)
+    std::shared_ptr<const PropReplaying> pending_replay;  // (or on one case)
     // Coverage: the reports a run with coverage writes (gcov's from a build
     // folder, coverage.py's), and what the last such run ran, by file.
     struct CovReport {
@@ -1096,10 +1098,12 @@ void TestsFeature::sync() {
     ++gen_;
     status_.redraw();
     if (auto ids = std::exchange(u.pending, std::nullopt)) {  // (a run asked for meanwhile)
+        const auto trial = std::exchange(u.pending_trial, nullptr);
+        const auto replay = std::exchange(u.pending_replay, nullptr);
         std::vector<size_t> which;
         for (size_t i = 0; i < u.tests.size(); ++i)
             if (std::ranges::find(*ids, u.tests[i].id) != ids->end()) which.push_back(i);
-        if (ids->empty() || !which.empty()) run(which, std::exchange(u.pending_coverage, false));
+        if (ids->empty() || !which.empty()) run(which, std::exchange(u.pending_coverage, false), trial, replay);
     }
     if (std::exchange(u.pending_here, false)) run_here();
     if (std::exchange(u.pending_touched, false)) run_touched();
@@ -1214,6 +1218,7 @@ void TestsFeature::run(const std::vector<size_t>& which, bool coverage, const st
             if (i < u.tests.size()) ids.push_back(u.tests[i].id);
         u.pending = std::move(ids);
         u.pending_coverage = coverage;
+        u.pending_trial = trial, u.pending_replay = replay;
         find();
         return status_.notify("Looking for the tests\xE2\x80\xA6");
     }

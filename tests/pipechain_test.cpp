@@ -207,6 +207,13 @@ static void running() {
     PipeResult again;
     pipe_read_run(said, "", &again);
     check("looked at again", told(again), "0 2 1 </\n> <>");
+    ProcessSpec soon;  // (stopped as it began: no file of its yet)
+    soon.argv = pipe_look_argv(p, "10");
+    std::string wrong;
+    said.clear(), process_run(std::move(soon), &said, 0, {}, {}, &wrong);
+    PipeResult nothing;
+    pipe_read_run(said, wrong, &nothing);
+    check("one that had not begun", told(nothing) + nothing.failed + wrong, "-1 0 0 <> <>");
     PipeResult none;
     pipe_read_run("", "sh: no such folder\nx", &none);
     check("no answer", none.failed, "sh: no such folder");

@@ -535,11 +535,20 @@ namespace {
 // IPython's %autoreload 2 does), as a notebook's kernel does before a cell.
 constexpr std::string_view kAutoreload = R"PY(
 def _blit_autoreload():
-    import importlib, os, sys
+    import importlib.util, os, sys
     base = os.getcwd() + os.sep
     seen = {}
     busy = [False]
     basic = sys.version_info < (3, 13) or bool(os.environ.get("PYTHON_BASIC_REPL"))
+
+    # (Python's kept bytecode is known by its source's size and second: one
+    # written again within a second, as long as before, would be the old one.)
+    def again(m, f):
+        try:
+            os.remove(importlib.util.cache_from_source(f))
+        except (OSError, NotImplementedError):
+            pass
+        importlib.reload(m)
 
     def scan(reload):
         for name, m in list(sys.modules.items()):
@@ -557,7 +566,7 @@ def _blit_autoreload():
             seen[f] = t
             if reload and was is not None and was != t:
                 try:
-                    importlib.reload(m)
+                    again(m, f)
                 except Exception as e:
                     sys.stderr.write("autoreload of %s: %s: %s\n" % (name, type(e).__name__, e))
 

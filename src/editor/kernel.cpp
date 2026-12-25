@@ -2729,7 +2729,7 @@ def reload_changed(reload=True):
     changed on disk since they were last seen, imported again in place
     (importlib.reload, as IPython's %autoreload 2 does). Said in the cell's
     errors where one cannot be."""
-    import importlib
+    import importlib.util
     base = os.getcwd() + os.sep
     for name, m in list(sys.modules.items()):
         f = getattr(m, "__file__", None)
@@ -2745,6 +2745,10 @@ def reload_changed(reload=True):
         was = _mtimes.get(f)
         _mtimes[f] = t
         if reload and was is not None and was != t:
+            try:  # (its kept bytecode, known by its source's size and second, may be the old one's)
+                os.remove(importlib.util.cache_from_source(f))
+            except (OSError, NotImplementedError):
+                pass
             try:
                 importlib.reload(m)
             except Exception as e:
