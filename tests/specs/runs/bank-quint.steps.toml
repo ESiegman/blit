@@ -1,0 +1,16 @@
+spec = "../bank.qnt"
+run = "clerks.log"
+
+[[start]]
+text = "opened with balance=$left"
+then = "balance == $left"
+
+[[step]]
+text = "clerk $who looks, balance=$left"
+does = "look($who)"
+then = "seen.get($who) == $left"
+
+[[step]]
+text = "clerk $who takes, $left left"
+does = "take($who)"
+then = "balance == $left"

@@ -1,0 +1,6 @@
+2026-12-24T09:00:00.100Z INFO  bank: opened with balance=100
+2026-12-24T09:00:01.250Z INFO  desk 1: clerk ann looks, balance=100
+2026-12-24T09:00:01.300Z DEBUG door: opened
+2026-12-24T09:00:02.000Z INFO  desk 1: clerk ann takes, 20 left
+2026-12-24T09:00:03.500Z INFO  desk 2: clerk bob looks, balance=100
+2026-12-24T09:00:04.750Z INFO  desk 2: clerk bob takes, -60 left

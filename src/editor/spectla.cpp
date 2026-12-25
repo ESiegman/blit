@@ -4,9 +4,11 @@
 // (-tool): each between lines that give its number.
 #include <algorithm>
 #include <cctype>
+#include <utility>
 
 #include "shell.hpp"
 #include "spec.hpp"
+#include "specrun.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -143,6 +145,7 @@ std::vector<BuildProblem> faults(const SpecAsk& ask, std::string_view out) {
         if (std::ranges::none_of(found, [&](const BuildProblem& f) { return f.path == b.path && f.line == b.line && f.message == b.message; })) found.push_back(std::move(b));
     };
     bool warnings = false;
+    std::vector<size_t> unnamed;  // errors that do not say which module they are in
     for (size_t i = 0; i < lines.size(); ++i) {
         const std::string_view l = str_trim(lines[i]);
         if (l.starts_with("*** Errors:")) warnings = false;
@@ -154,7 +157,14 @@ std::vector<BuildProblem> faults(const SpecAsk& ask, std::string_view out) {
             std::string where = said;
             // ("Was expecting "X" / Encountered "Y" at line 5, column 3".)
             if (const size_t at = said.find(" at line "); at != std::string::npos) where = said.substr(at);
+            const size_t had = found.size();
             add(where, said, 1);
+            if (found.size() > had && where.find("of module ") == std::string::npos) unnamed.push_back(had);
+        } else if (l.starts_with("Could not parse module ") && !unnamed.empty()) {
+            // (Which it was comes after them.)
+            const SpecPlace in = place_in("of module " + std::string(l.substr(23)), ask.file);
+            for (const size_t k : std::exchange(unnamed, {}))
+                if (!in.file.empty()) found[k].path = in.file;
         } else if (l.starts_with("line ") && l.find(" of module ") != std::string_view::npos && l.find(" to line ") != std::string_view::npos) {
             // A place by itself, then what is wrong there.
             const std::string_view after = l.substr(l.find(" of module ") + 11);
@@ -251,6 +261,19 @@ void add_state(SpecTrace* t, const std::string& text, const std::string& file) {
     }
     s.vars = state_vars(e == std::string::npos ? std::string_view() : std::string_view(text).substr(e + 1));
     t->states.push_back(std::move(s));
+}
+
+// What went wrong, in one line of an error's many: without the places of all
+// that was being worked out, and what Java calls it.
+std::string tlc_short(std::string_view text) {
+    std::string out;
+    for (const std::string_view line : str_split(text, '\n')) {
+        const std::string_view l = str_trim(line);
+        if (l.starts_with("The error occurred when") || l.starts_with("0. ") || l.starts_with("While working on")) break;
+        if (l.empty() || l.starts_with("@!@!@") || l.starts_with("TLC threw an unexpected exception") || l.starts_with("This was probably caused") || l.starts_with("See the User Output") || l.starts_with("The exception was a") || l == ":") continue;
+        out += (out.empty() ? "" : " ") + std::string(l.starts_with(": ") ? l.substr(2) : l);
+    }
+    return out.substr(0, 400);
 }
 
 std::string first_line(const std::string& text) { return std::string(str_trim(std::string_view(text).substr(0, text.find('\n')))); }
@@ -452,7 +475,164 @@ std::string without_comments(std::string_view t) {
     return out;
 }
 
+// ---- a recorded run held against it, by TLC (specrun.hpp)
+
+// A module that extends the specification's, with the run in it. How far any
+// run gets is printed as it is found: a module of the standard ones keeps the
+// furthest, from 1 (4242 is the number of the place it is kept at).
+constexpr std::string_view kFollow = "blit_run";
+
+// The configuration's constants: all of it that such a run needs.
+std::string constants_of(std::string_view config) {
+    static constexpr std::string_view kOthers[] = {"SPECIFICATION", "INIT", "NEXT", "CONSTRAINT", "CONSTRAINTS", "ACTION_CONSTRAINT", "ACTION_CONSTRAINTS", "INVARIANT", "INVARIANTS",
+                                                   "PROPERTY", "PROPERTIES", "SYMMETRY", "VIEW", "ALIAS", "POSTCONDITION", "CHECK_DEADLOCK", "TYPE", "TYPE_CONSTRAINT"};
+    std::string out;
+    bool in = false;
+    const std::string bare = without_comments(config);
+    for (size_t i = 0; i < bare.size();) {
+        size_t e = i + 1;
+        if (bare[i] == '"') e = std::min(bare.size(), bare.find('"', i + 1)) + (bare.find('"', i + 1) != std::string::npos);
+        else if (word_char(bare[i]))
+            while (e < bare.size() && word_char(bare[e])) ++e;
+        const std::string_view w = std::string_view(bare).substr(i, e - i);
+        if (w == "CONSTANT" || w == "CONSTANTS") in = true;
+        else if (std::ranges::find(kOthers, w) != std::end(kOthers)) in = false, out += '\n';
+        if (in) out += w;
+        i = e;
+    }
+    return out;
+}
+
+// What says the first states: INIT's, or the first name in what
+// SPECIFICATION's is defined as (Spec == Init /\ [][Next]_vars).
+std::string init_of(const SpecAsk& ask) {
+    std::string spec;
+    std::string_view word;
+    const std::string bare = without_comments(ask.config_text), module = without_comments(ask.text);
+    for (size_t i = 0; i < bare.size();) {
+        size_t e = i + 1;
+        while (word_char(bare[i]) && e < bare.size() && word_char(bare[e])) ++e;
+        const std::string_view w = std::string_view(bare).substr(i, e - i);
+        i = e;
+        if (!word_char(w[0])) continue;
+        if (word == "INIT") return std::string(w);
+        if (word == "SPECIFICATION") spec = w;
+        word = w;
+    }
+    for (const std::string_view line : str_split(module, '\n')) {
+        const size_t eq = line.find("==");
+        if (spec.empty() || eq == std::string_view::npos || str_trim(line.substr(0, eq)) != spec) continue;
+        size_t i = static_cast<size_t>(line.data() - module.data()) + eq + 2;
+        while (i < module.size() && !word_char(module[i]) && module[i] != '[') ++i;
+        size_t e = i;
+        while (e < module.size() && word_char(module[e])) ++e;
+        if (e > i) return module.substr(i, e - i);
+    }
+    return "Init";
+}
+
+SpecQuestion tlc_path_ask(const SpecAsk& ask, const SpecPath& path, size_t parts) {
+    const SpecPathCut cut = spec_path_cut(path, parts);
+    const size_t n = cut.steps.size();
+    const bool hidden = !path.hidden.empty();
+    const std::string stem(path_base(ask.file).substr(0, path_base(ask.file).rfind('.'))), name(kFollow), rest = hidden ? " /\\ blit_rest' = 0" : "";
+    SpecCode c;
+    c.put("---- MODULE " + name + " ----\nEXTENDS " + stem + ", Integers\nVARIABLES blit_at, blit_did" + (hidden ? ", blit_rest" : ""));
+    c.put("blit_T == INSTANCE TLC\nASSUME blit_T!TLCSet(4242, 0)");
+    c.put("blit_far(blit_n) == IF blit_n > blit_T!TLCGet(4242) THEN blit_T!TLCSet(4242, blit_n) /\\ blit_T!PrintT(<<\"blit\", blit_n>>) ELSE TRUE");
+    c.put("blit_init == " + (path.init.empty() ? init_of(ask) : path.init) + " /\\ blit_at = 0 /\\ blit_did = 0" + (hidden ? " /\\ blit_rest = 0" : ""));
+    const auto held = [&](const std::vector<int>& of, const std::string& as) -> std::string {
+        if (of.empty()) return "TRUE";
+        c.put(as + " ==");
+        for (const int i : of) c.put("  /\\", i), c.put(path.parts[static_cast<size_t>(i)].code, i, "        ");
+        return as;
+    };
+    // A state after k steps is 2k + 1 far; one where all holds that is to, 2k + 2.
+    std::vector<std::string> after, steps;
+    std::string seen;
+    for (size_t k = 0; k <= n; ++k) {
+        const std::string no = std::to_string(k);
+        after.push_back(held(cut.after[k], "blit_after_" + no));
+        seen = held(cut.seen[k], "blit_seen_" + no);
+        steps.push_back("blit_step_" + std::to_string(k + 1));
+        c.put(steps.back() + " ==\n  /\\ blit_far(" + std::to_string(2 * k + 1) + ")\n  /\\ blit_did > 0 \\/ " + after.back() + "\n  /\\ " + seen);
+        if (k == n) {
+            c.put("  /\\ FALSE");
+            break;
+        }
+        const int part = cut.steps[k];
+        c.put("  /\\ blit_far(" + std::to_string(2 * k + 2) + ")\n  /\\", part);
+        c.put(path.parts[static_cast<size_t>(part)].code, part, "        ");
+        c.put("  /\\ blit_at' = " + std::to_string(k + 1) + " /\\ blit_did' = 0" + rest);
+    }
+    c.put("blit_goal == ~(blit_at = " + std::to_string(n) + " /\\ (blit_did > 0 \\/ " + after.back() + ") /\\ " + seen + ")");
+    std::string next = spec_path_choice(&c, std::move(steps), {"", " == ", "IF ", " THEN ", " ELSE "}, "next");
+    if (hidden) {
+        const std::string holds = spec_path_choice(&c, std::move(after), {"", " == ", "IF ", " THEN ", " ELSE "}, "holds");
+        c.put("blit_hidden ==\n  /\\ blit_rest < " + std::to_string(kSpecHiddenMost) + "\n  /\\ blit_did > 0 \\/ " + holds);
+        for (size_t h = 0; h < path.hidden.size(); ++h) {
+            c.put(std::string(h ? "    " : "  /\\") + " \\/ /\\");
+            c.put(path.hidden[h].text, -1, "              ");
+            c.put("        /\\ blit_did' = " + std::to_string(h + 1));
+        }
+        c.put("  /\\ blit_at' = blit_at /\\ blit_rest' = blit_rest + 1");
+        c.put("blit_any == " + next + " \\/ blit_hidden");
+        next = "blit_any";
+    }
+    c.put("====");
+    const std::string config = "INIT blit_init\nNEXT " + next + "\nINVARIANT blit_goal\nCHECK_DEADLOCK FALSE\n" + constants_of(ask.config_text);
+    SpecQuestion q;
+    q.input = std::move(c.text), q.part_of = std::move(c.part_of);
+    q.script = spec_script(ask, "ln -s \"$PWD\"/*.tla \"$d\"/ 2>/dev/null\ncat > \"$d\"/" + name + ".tla\ncd \"$d\" || exit 1\nprintf '%s\\n' " + sh_word(config) + " > " + name + ".cfg\n" +
+                                    spec_part("said", ask.run + " -tool -metadir \"$d\"/states -workers 1 -config " + name + ".cfg " + name + ".tla 2>&1"));
+    return q;
+}
+
+SpecAnswer tlc_path_read(const SpecAsk& ask, const SpecPath& path, size_t parts, const SpecQuestion& q, std::string_view out) {
+    SpecAnswer a;
+    const std::string said = spec_parts(out)["said"];
+    int far = -1;  // (from 0: 2k, 2k + 1)
+    for (const std::string_view line : str_split(said, '\n')) {
+        if (line.starts_with("<<\"blit\", ")) far = std::max(far, static_cast<int>(number_after(line, ", ")) - 1);
+        else if (!line.starts_with("@!@!@")) a.output.append(line).push_back('\n');
+    }
+    const SpecPathCut cut = spec_path_cut(path, parts);
+    bool finished = false;
+    for (const TlcMessage& m : messages(said)) {
+        if (m.code == 2107) a.reached = true, a.trace = {}, add_state(&a.trace, m.text, ask.file);
+        if (m.code == 2110) a.reached = true;
+        if (m.code == 2217) add_state(&a.trace, m.text, ask.file);
+        if (m.code == 2193) finished = true;
+        if (a.why.empty() && (m.code == 1000 || m.code == 2103 || m.code == 2104 || m.code == 2109 || m.code == 2111 || m.code == 2147 || (m.code >= 2221 && m.code <= 2249))) a.why = tlc_short(m.text);
+    }
+    if (a.reached) {
+        a.ran = true, a.why.clear();
+        spec_path_states(cut, &a.trace);
+        return a;
+    }
+    // (Its run up to an error: the states do get that far.)
+    if (finished || far >= 0) {
+        a.ran = true;
+        const size_t k = static_cast<size_t>(std::max(far, 0)) / 2;
+        if (far < 0) a.none = 0;
+        else if (far % 2) a.at_least = cut.steps[k], a.none = cut.steps[k] + 1;
+        else a.at_least = k ? cut.steps[k - 1] + 1 : 0, a.none = k < cut.steps.size() ? cut.steps[k] : static_cast<int>(parts);
+        a.trace = {};
+        return a;
+    }
+    a.trace = {};
+    a.faults = faults(ask, said);
+    spec_path_faults(&a.faults, std::string(kFollow) + ".tla", ask.file, q);
+    if (a.faults.empty() && a.why.empty())
+        for (const std::string_view line : str_split(a.output, '\n'))
+            if (a.why.empty() && (line.starts_with("Error") || line.contains("rror:"))) a.why = str_trim(line);
+    if (a.faults.empty() && a.why.empty()) a.why = str_trim(a.output).empty() ? "it said nothing" : first_line(std::string(str_trim(a.output)));
+    return a;
+}
+
 }  // namespace
+
+const SpecPathWay kSpecPathTlc = {.most = 2'000, .searched = "every state", .doubt = "", .before = {}, .ask = tlc_path_ask, .read = tlc_path_read};
 
 SpecValue tla_value(std::string_view text) {
     TlaReader r{str_trim(text)};
@@ -530,14 +710,17 @@ const SpecChecker kSpecTlc = {
     .commands = {"tlc", "tlc2"},
     .readers = {"tlasany", "sany", "tla2sany"},
     .jar = "tla2tools*.jar",
-    .jar_run = "-XX:+UseParallelGC -cp JAR tlc2.TLC",
-    .jar_read = "-cp JAR tla2sany.SANY",
+    // (It writes the standard modules out where Java's temporary files go, under
+    // one name for every run: two at once would read each other's half written.)
+    .jar_run = "-XX:+UseParallelGC -Djava.io.tmpdir=\"$d\" -cp JAR tlc2.TLC",
+    .jar_read = "-Djava.io.tmpdir=\"$d\" -cp JAR tla2sany.SANY",
     .ways = {{"check", "every state", "all the states there are, of the sizes the .cfg gives"}, {"simulate", "random runs", "for a design with too many states to go through"}},
     .look = tlc_look,
     .check = tlc_check,
     .faults = faults,
     .report = tlc_report,
     .doing = tlc_doing,
+    .path = &kSpecPathTlc,
 };
 
 const SpecChecker kSpecApalache = {

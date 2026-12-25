@@ -710,7 +710,9 @@ target_sources(blit PRIVATE
   spack.cpp
   spec.cpp
   specalloy.cpp
+  specpath.cpp
   specquint.cpp
+  specrun.cpp
   spectla.cpp
   specview.cpp
   spell.cpp

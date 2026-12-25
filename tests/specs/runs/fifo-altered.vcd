@@ -1,0 +1,96 @@
+$timescale 1ns $end
+$scope module tb $end
+$scope module fifo $end
+$var wire 1 ! clk $end
+$var wire 1 " rst $end
+$var wire 1 # push $end
+$var wire 1 $ pop $end
+$var wire 8 % din $end
+$var wire 8 & dout $end
+$var wire 3 ' count $end
+$upscope $end
+$upscope $end
+$enddefinitions $end
+#0
+0!
+1"
+0#
+0$
+b0 %
+b0 &
+b0 '
+#5
+1!
+#6
+#10
+0!
+0"
+1#
+b10001 %
+#15
+1!
+#16
+b1 '
+#20
+0!
+b10010 %
+#25
+1!
+#26
+b10 '
+#30
+0!
+0#
+1$
+#35
+1!
+#36
+b10001 &
+b1 '
+#40
+0!
+0$
+#45
+1!
+#46
+#50
+0!
+1#
+1$
+b10011 %
+#55
+1!
+#56
+b10010 &
+#60
+0!
+0$
+b10100 %
+#65
+1!
+#66
+b10 '
+#70
+0!
+0#
+1$
+#75
+1!
+#76
+b10100 &
+b1 '
+#80
+0!
+#85
+1!
+#86
+b10101 &
+b0 '
+#90
+0!
+0$
+#95
+1!
+#96
+#100
+0!

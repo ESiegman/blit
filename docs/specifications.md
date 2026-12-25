@@ -44,6 +44,10 @@ says so only when a check is asked for.
 | Write a TLC configuration for this module | `\ c ! t` | for a TLA+ module that has none |
 | Stop the specification's check | `\ c ! x` | |
 
+What a program or a chip really did can be held against the specification
+too, from a log, a trace or waves:
+[Recorded runs against a specification](recorded-runs.md).
+
 The checker runs on the machine the file is on, and leaves nothing in its
 folder. How far it is stands in the tab, where the checker says it.
 What fails is in the Problems list too, at the property's line.
