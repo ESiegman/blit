@@ -443,7 +443,7 @@ std::string it_mark_words(const ItMark& m, const ItRecording& r) {
     return (m.kind == ItMark::kLost ? "place lost at " : "at ") + where + " of " + std::to_string(r.bytes.size()) + ": " + m.text;
 }
 
-bool read_itrace(std::string_view file, TraceIndex* out, TraceAbout* about, std::string* why) {
+bool read_itrace(std::string_view file, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop) {
     ItRecording r;
     if (!it_read(file, &r, why)) return false;
     const auto elf = Elf::read_file(r.program, why);
@@ -451,6 +451,7 @@ bool read_itrace(std::string_view file, TraceIndex* out, TraceAbout* about, std:
     if (!elf || !image.take(elf, why)) return *why = "The trace's program " + r.program + " can't be read: " + *why, false;
     const ItTrace t = it_decode(r, image);
     if (!t.why.empty()) return *why = t.why, false;
+    if (stop.stop_requested()) return *why = "Stopped", false;
     it_timeline(t, it_steps(t, image, AddrSource(elf)), out, about);
     about->program = r.program;
     about->kind = r.chip.empty() ? it_format(r.format)->name : r.chip;

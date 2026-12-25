@@ -12,6 +12,7 @@
 // named numbers and printf's lines, for a plot (StreamPlot) that joins the
 // bus too. Pure: tracerocpd.cpp's read_trace_file and appsystrace.cpp's runs
 // use them.
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -35,8 +36,8 @@ i64 sys_time_of_day(i64 tod_ns, const SysClock& clock);
 // Whether a file's first lines are strace's (with times), or fs_usage's.
 bool looks_like_strace(std::string_view head);
 bool looks_like_fs_usage(std::string_view head);
-bool read_strace(std::string_view text, const SysClock& clock, TraceIndex* out, TraceAbout* about, std::string* why);
-bool read_fs_usage(std::string_view text, const SysClock& clock, TraceIndex* out, TraceAbout* about, std::string* why);
+bool read_strace(std::string_view text, const SysClock& clock, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop = {});
+bool read_fs_usage(std::string_view text, const SysClock& clock, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop = {});
 
 // The command lines that record them to `file`, for a terminal (sh's
 // words; `command` sh's text already). strace runs `command` under sh,

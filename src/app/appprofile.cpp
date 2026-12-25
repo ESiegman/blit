@@ -126,13 +126,7 @@ std::string with_commas(u64 n) {
     return s;
 }
 
-std::string clip(std::string_view s, u32 n) {
-    if (n == 0) return {};
-    if (width_of(s) <= n) return std::string(s);
-    size_t at = 0;
-    for (u32 k = 0; k + 1 < n && at < s.size(); ++k) at += decode_utf8(reinterpret_cast<const u8*>(s.data()) + at, s.size() - at).len;
-    return std::string(s.substr(0, at)) + "\xE2\x80\xA6";
-}
+std::string clip(std::string_view s, u32 n) { return n ? fit_text(s, n) : std::string(); }
 
 std::string short_path(std::string_view path) {
     const size_t slash = path.find_last_of('/');
@@ -344,10 +338,17 @@ struct ProfileFeature::ProfUi {
     std::unique_ptr<ProfileJob> job;
     bool finding_python = false;  // (Record pressed, the project's Python still being looked for)
     u64 job_started_ns = 0;  // (for the system's notification when it ends behind another window: job_notify)
+    std::string job_folder;  // where what it records is kept: the project's it was started in
     SDL_TimerID timer = 0;
     std::string error;
     std::vector<std::shared_ptr<Profile>> done;  // the latest first
-    std::vector<std::string> done_files;          // and the file each is kept in (beside the project)
+    std::vector<std::string> done_files;          // and the file each is kept in, beside the project ("": none), as many
+    // A profile among them, and where it is kept.
+    void add(std::shared_ptr<Profile> p, std::string file) {
+        done.insert(done.begin(), std::move(p));
+        done_files.insert(done_files.begin(), std::move(file));
+        if (done.size() > 20) done.resize(20), done_files.resize(20);
+    }
     std::shared_ptr<Profile> shown;               // whose times are in the code
     // The profiles kept for the project (project_state's "profiles"): the
     // folder, its files (the newest first), and what is done with them on
@@ -424,6 +425,8 @@ std::string ProfileFeature::prof_target() const {
 // ---------------------------------------------------------------- recording
 
 namespace {
+
+std::string unoptimised_build(const std::string& program);  // (below: ProfileRequest::check)
 
 // A Python program: a .py, a module (-m NAME), or a script whose first line
 // runs Python, as uv's and pip's console scripts in .venv/bin are. (One of
@@ -559,6 +562,8 @@ void ProfileFeature::prof_record(bool built) {
     }
     r.args = sh_split(u.args);
     u.error.clear();
+    u.job_folder = prof_kept_folder();
+    r.check = unoptimised_build;
     u.job = std::make_unique<ProfileJob>(std::move(r), wake);
     u.job_started_ns = now_ns();
     if (!u.timer) u.timer = SDL_AddTimer(250, tick, nullptr);
@@ -617,6 +622,8 @@ void ProfileFeature::prof_attach(i64 pid, const std::string& name) {
     r.dwarf = u.dwarf;
     r.kind = u.kind == ProfileRequest::kMemory || u.kind == ProfileRequest::kWaiting ? u.kind : ProfileRequest::kTime;
     u.error.clear();
+    u.job_folder = prof_kept_folder();
+    r.check = unoptimised_build;
     u.job = std::make_unique<ProfileJob>(std::move(r), wake);
     u.job_started_ns = now_ns();
     if (!u.timer) u.timer = SDL_AddTimer(250, tick, nullptr);
@@ -696,6 +703,8 @@ bool ProfileFeature::measure_run(MeasureRun* r) {
 }
 
 void ProfileFeature::measure(const std::string& doing, const std::string& what, std::function<std::function<void()>(std::stop_token)> work) {
+    // (One at a time: two would share the CPU's counters, and Stop would end the later one only.)
+    if (profui_->measuring && !profui_->measuring->stop_requested()) return status_.notify("Something is being measured already: Stop in the Profile tab ends it", 1);
     status_.notify(doing);
     auto measuring = std::make_shared<std::stop_source>();
     profui_->measuring = measuring;
@@ -756,7 +765,8 @@ void ProfileFeature::prof_topdown() {
             return [this, where] { status_.notify("perf on " + where + " has no top-down metrics for its CPU (PipelineL1 on AMD Zen 4 and later, TopdownL1 on Intel)", 1); };
         const std::vector<TopdownShare> shares = topdown_read(out);
         if (shares.empty()) {
-            return [this, where] { status_.notify("Top-down: perf on " + where + " counted none of its metrics", 1); };
+            const std::string said = topdown_said(out);
+            return [this, where, said] { status_.notify("Top-down: perf on " + where + " counted none of its metrics" + (said.empty() ? "" : ": " + said), 1); };
         }
         std::string groups;
         if (const size_t g = out.find("blit: groups "); g != std::string::npos) groups = out.substr(g + 13, out.find('\n', g) - g - 13);
@@ -1073,13 +1083,12 @@ void ProfileFeature::prof_gpu_check() {
     }).detach();
 }
 
-// A profile just made, kept beside the project (written on a thread).
-void ProfileFeature::prof_keep(const std::shared_ptr<Profile>& p) {
+// A profile just made, kept in a folder beside the project (written on a
+// thread): its file ("": there is no folder).
+std::string ProfileFeature::prof_keep(const std::shared_ptr<Profile>& p, const std::string& folder) {
     ProfUi& u = *profui_;
-    const std::string folder = prof_kept_folder();
-    if (folder.empty()) return;
+    if (folder.empty()) return {};
     const std::string name = kept_name(*p);
-    u.done_files.insert(u.done_files.begin(), folder + "/" + name);
     std::shared_ptr<ProfUi::Kept> k = u.kept;
     {
         std::lock_guard lock(k->mu);
@@ -1096,6 +1105,7 @@ void ProfileFeature::prof_keep(const std::shared_ptr<Profile>& p) {
         }
         wake();
     }).detach();
+    return folder + "/" + name;
 }
 
 // "Open a profile…": a file (here, or another machine's) read as whichever
@@ -1156,8 +1166,7 @@ void ProfileFeature::prof_sync() {
             if (u.opening == path) u.opening.clear();
             if (!p) continue;
             if (error.empty() && u.error.starts_with("cannot read ")) u.error.clear();  // (an earlier file's failure: this one read)
-            u.done.insert(u.done.begin(), p);
-            u.done_files.insert(u.done_files.begin(), path);
+            u.add(p, path);
             prof_open(p);
         }
     }
@@ -1182,39 +1191,32 @@ void ProfileFeature::prof_sync() {
     std::shared_ptr<Profile> held = u.job->held();
     const std::string db = u.job->database();
     const std::string trace = u.job->trace(), report = u.job->report(), ran = u.job->request().program;
+    const std::string folder = u.job_folder;  // (another project may be open by now)
     const u64 job_started = u.job_started_ns;
     u.job.reset();
     if (!trace.empty()) return trace_open(trace);  // (VizTracer's)
     if (!p) {
         if (!report.empty()) {
-            prof_python_report(report, ran, {});
+            prof_python_report(report, ran, {}, folder);
             return session_.job_notify("Objects kept", short_path(ran), docs_.front_doc()->id, job_started);
         }
         if (!db.empty()) views_.open_table_file(db);  // (the GPU's counters: the analysis, as the Compute tab)
         return;
     }
     if (held) {  // (allocations: what was still held at the end too, in a tab behind)
-        u.done.insert(u.done.begin(), held);
-        prof_keep(held);
+        u.add(held, prof_keep(held, folder));
         prof_open(held);
     }
-    // (A program built without optimisation: said in the heading, its times
-    // being no guide to an optimised build's.)
-    if (const std::string un = unoptimised_build(p->program); !un.empty())
-        for (Profile* q : {p.get(), held.get()})
-            if (q && q->note.find(un) == std::string::npos) q->note = q->note.empty() ? un : un + "; " + q->note;
-    u.done.insert(u.done.begin(), p);
-    prof_keep(p);
-    if (u.done.size() > 20) u.done.resize(20);
-    u.done_files.resize(std::min(u.done_files.size(), u.done.size()));
+    const std::string file = prof_keep(p, folder);
+    u.add(p, file);
     prof_open(p);
-    if (!report.empty()) prof_python_report(report, ran, kept_name(*p));
+    if (!report.empty()) prof_python_report(report, ran, file.empty() ? kept_name(*p) : short_path(file), folder);
     session_.job_notify("Profile recorded", short_path(p->program), docs_.front_doc()->id, u.job_started_ns);
 }
 
 // What blit's runner said of a Python program's waits or its objects, as a
 // page kept beside its profiles (by the name of the profile it is of, if any).
-void ProfileFeature::prof_python_report(const std::string& said, const std::string& program, const std::string& profile) {
+void ProfileFeature::prof_python_report(const std::string& said, const std::string& program, const std::string& profile, const std::string& folder) {
     std::string host, there;
     const std::string prefix = split_remote(program, &host, &there) ? remote_prefix(host) : std::string();
     const std::string name = short_path(program);
@@ -1229,7 +1231,6 @@ void ProfileFeature::prof_python_report(const std::string& said, const std::stri
         file = kept_name(p);
     }
     file = file.substr(0, file.rfind('.')) + ".md";
-    const std::string folder = prof_kept_folder();
     std::string err;
     if (folder.empty() || !fs_mkdirs(folder, &err) || !fs_write(folder + "/" + file, md, &err) || !panels_.open_report(folder + "/" + file, &md)) panels_.open_page(name, md);  // (nowhere to keep it: shown all the same)
     status_.notify(name + ": " + pyrun_summary(said));
@@ -1317,8 +1318,7 @@ void ProfileFeature::prof_compare_pick() {
 // made, and in a tab.
 void ProfileFeature::prof_take_profile(std::shared_ptr<Profile> p) {
     p->finish();
-    ProfUi& u = *profui_;
-    u.done.insert(u.done.begin(), p);
+    profui_->add(p, {});
     prof_open(std::move(p));
 }
 
@@ -2812,7 +2812,7 @@ ProfileFeature::ProfNotes* ProfileFeature::prof_notes(const Doc& d) {
     ProfNotes& nt = u.notes[d.id];
     if (nt.rev != d.ed.revision() || nt.p != &p || nt.font != font.generation()) {
         nt.made = ++u.notes_made;
-        const bool edited = nt.base_p == &p && nt.rev != d.ed.revision();
+        const bool edited = nt.base_p == &p;  // (or may have been, before the font changed, or another profile was shown)
         nt.rev = d.ed.revision();
         nt.p = &p;
         nt.font = font.generation();

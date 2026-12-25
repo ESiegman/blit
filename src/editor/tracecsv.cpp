@@ -38,7 +38,7 @@ struct Table {
     bool has(const char* name) const { return col.contains(name); }
 };
 
-Table table_of(std::string_view text) {
+Table table_of(std::string_view text, const std::stop_token& stop) {
     Table t;
     bool head = true;
     for (size_t at = 0; at < text.size();) {
@@ -52,6 +52,7 @@ Table table_of(std::string_view text) {
             for (size_t i = 0; i < f.size(); ++i) t.col[f[i]] = i;
             head = false;
         } else {
+            if (t.rows.size() % 1024 == 1023 && stop.stop_requested()) return t;
             t.rows.push_back(std::move(f));
         }
     }
@@ -90,7 +91,7 @@ bool looks_like_rocprof_csv(const std::string& path) {
     return false;
 }
 
-bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& files, TraceIndex* out, TraceAbout* about, std::string* why) {
+bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& files, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop) {
     // (Each file's process: its name's PID_ prefix, else its folder's name.)
     struct Proc {
         std::string name;
@@ -121,7 +122,8 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
         for (const char* k : {"kernel_trace", "hip_api_trace", "hsa_api_trace", "rccl_api_trace", "memory_allocation_trace", "memory_copy_trace", "marker_api_trace"})
             if (l.find(k) != std::string::npos) f.kind = k;
         if (f.kind.empty()) continue;
-        f.t = table_of(text);
+        f.t = table_of(text, stop);
+        if (stop.stop_requested()) return *why = "Stopped", false;
         procs[f.proc].name = f.proc;
         tables.push_back(std::move(f));
     }
@@ -137,6 +139,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
 
     // API calls first (their names, for what made an allocation).
     for (const File& f : tables) {
+        if (stop.stop_requested()) return *why = "Stopped", false;
         if (f.kind != "hip_api_trace" && f.kind != "hsa_api_trace" && f.kind != "rccl_api_trace" && f.kind != "marker_api_trace") continue;
         Proc& p = procs[f.proc];
         for (const auto& r : f.t.rows) {
@@ -158,6 +161,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
         }
     }
     for (const File& f : tables) {
+        if (stop.stop_requested()) return *why = "Stopped", false;
         Proc& p = procs[f.proc];
         if (f.kind == "kernel_trace") {
             for (const auto& r : f.t.rows) {
@@ -192,6 +196,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
     // GPU memory in use: each allocation by its address, a free taking away what was there.
     std::string report;
     for (const File& f : tables) {
+        if (stop.stop_requested()) return *why = "Stopped", false;
         if (f.kind != "memory_allocation_trace") continue;
         Proc& p = procs[f.proc];
         struct Live {
@@ -255,7 +260,7 @@ bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& fi
     about->no_source = "rocprofv3 keeps an API call's place only with its call stacks";
     about->kind = "rocprofv3 CSV";
     if (procs.size() > 1) about->program = std::to_string(procs.size()) + " processes";
-    out->finish();
+    if (!out->finish(stop)) return *why = "Stopped", false;
     if (!about->api && !about->dispatches && !about->copies && !about->markers && about->memory.empty()) return *why = "nothing in the CSV files (traced without --kernel-trace, --hip-trace or --memory-allocation-trace?)", false;
     return true;
 }

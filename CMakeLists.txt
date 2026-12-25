@@ -378,9 +378,13 @@ if(BLIT_DEV)
   target_link_libraries(blit_pio_test PRIVATE blit_core)
   add_test(NAME pio COMMAND blit_pio_test)
   # llvm-mca's input, options and report (tests/mca_test.cpp).
-  add_executable(blit_mca_test tests/mca_test.cpp src/editor/topdown.cpp)
+  add_executable(blit_mca_test tests/mca_test.cpp src/editor/topdown.cpp src/editor/energy.cpp src/editor/omniprobe.cpp)
   target_link_libraries(blit_mca_test PRIVATE blit_core blit_lsp)
   add_test(NAME mca COMMAND blit_mca_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/cputune)
+  # Recordings read and programs recorded, perf a stand-in (tests/recording_test.cpp).
+  add_executable(blit_recording_test tests/recording_test.cpp)
+  target_link_libraries(blit_recording_test PRIVATE blit_core)
+  add_test(NAME recordings COMMAND blit_recording_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/profile)
   # Compilers' IRs read, shown beside their source and made (tests/ir_test.cpp).
   add_executable(blit_ir_test tests/ir_test.cpp src/editor/ir.cpp src/editor/ircompilers.cpp src/editor/irgimple.cpp src/editor/irllvm.cpp src/editor/irmlir.cpp src/editor/irrtl.cpp)
   target_link_libraries(blit_ir_test PRIVATE blit_syntax)
@@ -1761,7 +1765,11 @@ if(BLIT_DEV)
     # And the memory nodes of its blocks' pages, by answers made up (tests/alloc_places.c).
     add_executable(blit_alloc_places_test tests/alloc_places.c src/alloc/blit_alloc.c src/alloc/blit_heapmap.c)
     target_compile_definitions(blit_alloc_places_test PRIVATE BLIT_ALLOC_NO_INTERPOSE BLIT_ALLOC_PLACES_TEST)
-    foreach(alloc_test blit_alloc_stress_test blit_alloc_places_test)
+    # And a signal, a fork or a long name at any moment (tests/alloc_signals.c).
+    add_executable(blit_alloc_signals_test tests/alloc_signals.c src/alloc/blit_alloc.c src/alloc/blit_heapmap.c)
+    target_compile_definitions(blit_alloc_signals_test PRIVATE BLIT_ALLOC_NO_INTERPOSE)
+    set_target_properties(blit_alloc_signals_test PROPERTIES ENABLE_EXPORTS ON)  # (its own functions by name, as dladdr finds them)
+    foreach(alloc_test blit_alloc_stress_test blit_alloc_places_test blit_alloc_signals_test)
       target_include_directories(${alloc_test} PRIVATE src/base)
       target_compile_options(${alloc_test} PRIVATE -fno-omit-frame-pointer)
       target_link_libraries(${alloc_test} PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
@@ -1776,6 +1784,7 @@ if(BLIT_DEV)
     add_test(NAME allocstress COMMAND blit_alloc_stress_test)
     add_test(NAME allocstressplaces COMMAND ${blit_test_home} ${CMAKE_COMMAND} -E env BLIT_ALLOC_PLACE_MS=1 $<TARGET_FILE:blit_alloc_stress_test> 4 50000)
     add_test(NAME allocplaces COMMAND blit_alloc_places_test)
+    add_test(NAME allocsignals COMMAND blit_alloc_signals_test)
   endif()
   # A suite of tests/drive/ (Python, driving blit --drive), labelled
   # "drive" (ctest -LE drive: the tests that are programs of their own): run by

@@ -37,8 +37,8 @@ struct TraceAbout {
     bool wall_clock = false;  // (its times were the wall clock's, Unix ns: the index's start() is when its time 0 was; strace's, fs_usage's)
 };
 
-bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why);
-bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, std::string* why);  // (the text taken, parsed where it is: not copied)
+bool read_chrome_trace(std::string_view text, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop = {});
+bool read_chrome_trace(std::string&& text, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop = {});  // (the text taken, parsed where it is: not copied)
 // (`most`: the rows asked for at most, of each of its views; more: said in
 // TraceAbout::said.)
 bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbout* about, std::string* why, u64 most = 8'000'000);
@@ -47,12 +47,12 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
 bool looks_like_chrome_trace(std::string_view head);
 // A Perfetto trace (its protobuf: rocprofv3's --output-format pftrace,
 // rocprof-sys's, the Perfetto SDK's), deflated packets and all.
-bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why);
+bool read_perfetto_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop = {});
 bool looks_like_perfetto(std::string_view head);
 // rocprofv3's CSV output (tracecsv.cpp): its files (path, text), of one
 // process or of several (each one's PID_ prefix, or folder).
 bool looks_like_rocprof_csv(const std::string& path);
-bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& files, TraceIndex* out, TraceAbout* about, std::string* why);
+bool read_rocprof_csv(const std::vector<std::pair<std::string, std::string>>& files, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop = {});
 // An OTF2 archive (Score-P's: traceotf2.cpp): its anchor's bytes (NAME.otf2),
 // its other files read by their names beside it (`stem`, NAME: "NAME.def",
 // "NAME/3.evt"), each location's as its turn comes.

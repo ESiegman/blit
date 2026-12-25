@@ -100,18 +100,22 @@ EnergyReport energy_regions(std::string_view vcd, double mv, const std::array<st
             // high spans (those that ended in the bin, and one under way) are
             // from the first sample with it high to the first with it low.
             const double b0 = last_current_t + kSampleUs, b1 = t + kSampleUs;
-            bool inside = false;
+            std::vector<std::pair<double, double>> high;  // (when any input was)
             for (size_t k = 0; k < 8; ++k) {
                 if (closed[k].empty() && !level[k]) continue;
                 double ended = 0, going = 0;
-                for (const auto& [x, y] : closed[k]) ended += std::max(0.0, std::min(y, b1) - std::max(x, b0));
-                if (level[k]) going = std::max(0.0, b1 - std::max(rose[k], b0));
+                const auto within = [&](double from, double to) {
+                    from = std::max(from, b0), to = std::min(to, b1);
+                    if (to > from) high.emplace_back(from, to);
+                    return std::max(0.0, to - from);
+                };
+                for (const auto& [x, y] : closed[k]) ended += within(x, y);
+                if (level[k]) going = within(rose[k], b1);
                 const bool any_ended = !closed[k].empty();
                 closed[k].clear();
                 double part = ended + going;
                 if (any_ended) passes_uj[k] += open_uj[k], open_uj[k] = 0;  // (the pass that was under way ended)
                 if (part <= 0) continue;
-                inside = true;
                 EnergyRegion* g = nullptr;
                 for (EnergyRegion& e : r.regions)
                     if (e.channel == static_cast<int>(k)) g = &e;
@@ -128,7 +132,12 @@ EnergyReport energy_regions(std::string_view vcd, double mv, const std::array<st
                 open_uj[k] += uj * going * scale / dt;
                 g->high_us += part;
             }
-            if (!inside) r.outside_uj += uj, r.outside_us += dt;
+            // What of the bin no input was high in is outside them all.
+            std::ranges::sort(high);
+            double covered = 0, upto = b0;
+            for (const auto& [from, to] : high)
+                if (to > upto) covered += to - std::max(from, upto), upto = to;
+            if (const double left = dt - covered; left > dt * 1e-9) r.outside_uj += uj * left / dt, r.outside_us += left;
             last_current_t = t;
         } else if ((line[0] == '0' || line[0] == '1') && line.size() > 1) {
             const std::string_view id = line.substr(1);

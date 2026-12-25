@@ -57,6 +57,11 @@ int main() {
     check("sh_split, backslashes", joined(sh_split("my\\ app \"a\\nb \\\"q\\\" \\$x\" 'c\\d' \\")), "<my app><a\\nb \"q\" $x><c\\d><\\>");
     check("sh_split, nothing expanded", joined(sh_split("$HOME *.c \"open end")), "<$HOME><*.c><open end>");
     check("sh_split, none", joined(sh_split(" \t ")), "");
+    check("sh_run_folder, a program named from the project", sh_run_folder("build/app --n 3", "/p"), "/p");
+    check("sh_run_folder, by its full path, quoted", sh_run_folder("\"/opt/my apps/app\" -v", "/p"), "/opt/my apps");
+    check("sh_run_folder, variables before it", sh_run_folder("LD_LIBRARY_PATH=/opt/lib N=1 /opt/bin/app", "/p"), "/opt/bin");
+    check("sh_run_folder, a path among the arguments", sh_run_folder("./app /etc/hosts", "/p"), "/p");
+    check("sh_run_folder, nothing", sh_run_folder("", "/p"), "/p");
     check("sh_split, then sh_join", sh_join(sh_split("--n my\\ app *.c")), "--n 'my app' '*.c'");
 
     // strings and paths

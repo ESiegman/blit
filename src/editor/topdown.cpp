@@ -128,8 +128,16 @@ std::vector<std::string> topdown_lines(const std::vector<TopdownShare>& shares) 
 std::string topdown_script(const std::string& program, const std::string& args) {
     return "command -v perf >/dev/null 2>&1 || { echo 'blit: no perf'; exit 0; }; "
            "g=; l=$(perf list metricgroups 2>/dev/null); case \"$l\" in *PipelineL1*) g=PipelineL1,PipelineL2 ;; *TopdownL1*) g=TopdownL1,TopdownL2 ;; esac; "
-           "if [ -z \"$g\" ]; then echo 'blit: no top-down metrics'; exit 0; fi; f=$(mktemp) && perf stat -j -M \"$g\" -o \"$f\" -- " +
-           program + (args.empty() ? "" : " " + args) + " >/dev/null 2>&1; echo \"blit: groups $g\"; cat \"$f\"; rm -f \"$f\"";
+           "if [ -z \"$g\" ]; then echo 'blit: no top-down metrics'; exit 0; fi; f=$(mktemp) && e=$(mktemp) && perf stat -j -M \"$g\" -o \"$f\" -- " +
+           program + (args.empty() ? "" : " " + args) + " >/dev/null 2>\"$e\"; echo \"blit: groups $g\"; cat \"$f\"; echo; sed -n '/[^ ]/{s/^/blit: said /p;q;}' \"$e\"; rm -f \"$f\" \"$e\"";
+}
+
+std::string topdown_said(std::string_view out) {
+    constexpr std::string_view kSaid = "blit: said ";
+    const size_t at = out.find(kSaid);
+    if (at == std::string_view::npos) return {};
+    const std::string_view line = out.substr(at + kSaid.size());
+    return std::string(line.substr(0, std::min(line.find('\n'), size_t{300})));
 }
 
 std::string topdown_summary(const std::vector<TopdownShare>& shares) {

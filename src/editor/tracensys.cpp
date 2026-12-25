@@ -676,8 +676,7 @@ bool read_nsys_trace(const std::vector<std::pair<std::string, SqlDb*>>& files, s
     about->messages = run.links.match();
     about->collectives = run.collectives.size();
     out->join(run.links.joined(), kLinks);
-    out->finish();
-    if (stop.stop_requested()) return false;
+    if (!out->finish(stop)) return *why = "Stopped", false;
     if (out->spans().empty() && !about->markers) return *why = "no calls, kernels, copies or ranges in it" + (about->broken.empty() ? std::string() : " (" + about->broken + ")"), false;
     return true;
 }

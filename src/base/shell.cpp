@@ -58,4 +58,14 @@ std::vector<std::string> sh_split(std::string_view line) {
     return out;
 }
 
+std::string sh_run_folder(std::string_view line, const std::string& project) {
+    for (const std::string& word : sh_split(line)) {
+        const size_t slash = word.rfind('/'), eq = word.find('=');
+        if (eq != std::string::npos && eq > 0 && word.find('/') > eq) continue;  // (NAME=value, before the program)
+        if (word.starts_with('/')) return slash ? word.substr(0, slash) : "/";
+        break;
+    }
+    return project;
+}
+
 }  // namespace blit

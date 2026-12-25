@@ -141,7 +141,7 @@ public:
     u64 prof_line_gen(const Doc& d);  // (changes with them)
 
 private:
-    void prof_python_report(const std::string& said, const std::string& program, const std::string& profile);
+    void prof_python_report(const std::string& said, const std::string& program, const std::string& profile, const std::string& folder);
     struct ProfUi;
     struct ProfNotes;  // (a file's labels and its lines' times)
     ProfNotes* prof_notes(const Doc& d);
@@ -149,7 +149,7 @@ private:
     std::string prof_kept_folder() const;
     void prof_list_kept();
     std::string prof_program();  // what Record runs: the one chosen, else the program the folder's build made
-    void prof_keep(const std::shared_ptr<Profile>& p);
+    std::string prof_keep(const std::shared_ptr<Profile>& p, const std::string& folder);
     void prof_open_kept(const std::string& path);
     void prof_thread(struct ProfView& v, int i);
     void prof_compare(std::shared_ptr<struct Profile> before, std::shared_ptr<struct Profile> after);

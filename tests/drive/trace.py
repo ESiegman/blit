@@ -181,6 +181,15 @@ def test_a_chrome_trace(t):
     t.check("its kind", "Chrome trace JSON" in got[1], True)
 
 
+def test_asked_of_while_it_is_read(t):
+    # What is asked of a trace still being read: said so, not that it has none.
+    setup(t)
+    t.write("proj/big.json", '{"traceEvents":[' + ",".join('{"ph":"X","pid":1,"tid":1,"ts":%d,"dur":1,"name":"f%d"}' % (i, i % 7) for i in range(300000)) + "]}")
+    for what in ("Show the trace's GPU memory", "Show where the GPU's waves waited"):
+        got = t.once("workdir:%s;frame;command:Open a trace…;key:ctrl+U;text:%s;key:Return;command:%s;tracewait" % (t.path("proj"), t.path("proj/big.json"), what), size="1400x900")
+        t.check(what, "blit: The trace is still being read" in got, True)
+
+
 def make_calls(t):
     """A Chrome trace of a program of four modules: app calls net four times,
     net json twice each, and a worker writes to disk what net sent it."""

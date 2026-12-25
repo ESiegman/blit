@@ -175,13 +175,16 @@ bool looks_like_sysview(std::string_view head, std::string_view path) {
     return head.find(std::string_view("\0\0\0\0\0\0\0\0\0\0\x0a", 11)) == 0 || (head.starts_with(";") && head.find("SystemView") != std::string_view::npos);
 }
 
-bool read_sysview_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why) {
+bool read_sysview_trace(std::string_view bytes, TraceIndex* out, TraceAbout* about, std::string* why, std::stop_token stop) {
     while (bytes.starts_with(";")) {  // (a .SVDat's header: its lines of text)
         const size_t nl = bytes.find('\n');
         bytes = nl == std::string_view::npos ? std::string_view{} : bytes.substr(nl + 1);
     }
     SysviewDecoder dec;
-    dec.feed(bytes);
+    for (; !bytes.empty(); bytes.remove_prefix(std::min(bytes.size(), size_t{1} << 20))) {
+        if (stop.stop_requested()) return *why = "Stopped", false;
+        dec.feed(bytes.substr(0, size_t{1} << 20));
+    }
     const std::vector<SysviewEvent>& ev = dec.events();
     if (ev.empty()) return *why = "no SystemView packets in it", false;
     // Names: the system's (N=), its interrupts' (I#15=SysTick), the resources' (timers, marks).
@@ -365,7 +368,7 @@ bool read_sysview_trace(std::string_view bytes, TraceIndex* out, TraceAbout* abo
     about->kind = "SystemView";
     about->program = system;
     about->spans = spans;
-    out->finish();
+    if (!out->finish(stop)) return *why = "Stopped", false;
     if (!spans && ev.size() < 2) return *why = "no task, interrupt or idle time in it", false;
     return true;
 }

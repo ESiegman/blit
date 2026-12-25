@@ -96,6 +96,7 @@ void ProfileFeature::trace_memory() {
         layout_.each_tab([&](Doc& d, bool) {
             if (d.trace && !d.trace->v.about.memory.empty()) t = d.trace.get();
         });
+    if (t ? t->loading : trace_loading()) return status_.notify("The trace is still being read", 1);
     if (!t) return status_.notify("No trace open: open rocprofv3's CSV output (run with --memory-allocation-trace --output-format csv)", 1);
     if (t->v.about.memory.empty()) return status_.notify("This trace has no memory allocations: record it with rocprofv3 --memory-allocation-trace --output-format csv", 1);
     panels_.open_page("GPU memory: " + leaf(t->v.path), t->v.about.memory);
@@ -109,6 +110,7 @@ void ProfileFeature::trace_waits() {
         layout_.each_tab([&](Doc& d, bool) {
             if (d.trace && !d.trace->v.about.waits.empty()) t = d.trace.get();
         });
+    if (t ? t->loading : trace_loading()) return status_.notify("The trace is still being read", 1);
     if (!t || t->v.about.waits.empty()) return status_.notify("No AMD GPU profile is open: open an .rgp file, or a RenderDoc capture that has one", 1);
     panels_.open_page("GPU waits: " + leaf(t->v.path), t->v.about.waits);
 }

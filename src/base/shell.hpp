@@ -24,5 +24,9 @@ std::string sh_join(std::span<const std::string> words, std::string_view also_pl
 // nothing expanded ($VAR and * stay as they are). An unclosed quote goes to
 // the end. (sh_join of them: the same words, in a command for sh.)
 std::vector<std::string> sh_split(std::string_view line);
+// The folder a command line typed for sh is run in, in a project: its
+// program's own, when that is named by its full path; else the project's,
+// from which a program named by a path ("build/app") is found.
+std::string sh_run_folder(std::string_view line, const std::string& project);
 
 }  // namespace blit

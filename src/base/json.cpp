@@ -90,6 +90,7 @@ struct Doc::Parser {
     Doc& d;
     const char* p;
     const char* end;
+    const std::stop_token& quit;
     int depth = 0;
 
     static constexpr int kMaxDepth = 600;  // (a profile's call tree takes two for each call)
@@ -149,6 +150,7 @@ struct Doc::Parser {
     bool value(u32* out) {
         space();
         if (p >= end) return false;
+        if (d.nodes_.size() % 4096 == 0 && quit.stop_requested()) return false;
         switch (*p) {
             case '{': {
                 if (++depth > kMaxDepth) return false;
@@ -286,13 +288,13 @@ struct Doc::Parser {
     }
 };
 
-bool Doc::parse(std::string text) {
+bool Doc::parse(std::string text, std::stop_token stop) {
     text_ = std::move(text);
     arena_.clear();
     nodes_.clear();
     nodes_.reserve(text_.size() / 12 + 8);
     nodes_.push_back({});
-    Parser ps{*this, text_.data(), text_.data() + text_.size()};
+    Parser ps{*this, text_.data(), text_.data() + text_.size(), stop};
     u32 root;
     bool ok = ps.value(&root);
     if (ok) {

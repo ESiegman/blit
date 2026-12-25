@@ -1175,7 +1175,8 @@ Each recording opens in a tab of its own:
     import under the one that imported it ("Time a Python import…" makes
     one and opens it: [Python](python.md#what-an-import-costs)).
   - a recording as the profiler left it: `perf.data` (read with `perf
-    script`) or an Instruments `.trace` folder (chosen whole; its Time
+    script`; one of page faults alone is shown as memory, one of context
+    switches with `--switch-events` as waiting) or an Instruments `.trace` folder (chosen whole; its Time
     Profiler, Virtual Memory or System Call table exported with `xctrace
     export`, and the frames xctrace left unnamed named with `atos`).
   - Proton's, Triton's profiler: its `.hatchet` and `.hatchet_msgpack`
