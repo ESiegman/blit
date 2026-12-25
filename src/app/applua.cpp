@@ -1113,6 +1113,7 @@ void App::script_start() {
         profiles_check(false);
         if (!all_settings().empty()) cfg_ = make_config(all_settings());
         remote().settings();  // (overrides.conf's, as below)
+        editing_settings();
         doc_library().sync();
         return;
     }
@@ -1127,6 +1128,7 @@ void App::script_start() {
     profiles_check(false);  // (init.lua's blit.profile and overrides.conf's: which apply)
     if (!all_settings().empty()) cfg_ = make_config(all_settings());  // (all of them as one: see make_config())
     remote().settings();  // (before the next connection: its hello says the times, its bootstrap the agent's folder)
+    editing_settings();
     doc_library().sync();
 }
 

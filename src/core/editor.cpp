@@ -107,7 +107,7 @@ void Editor::opened(const std::string& file) {
     undo_.clear();
     redo_.clear();
     branches_.clear();
-    saved_id_ = 0;
+    base_id_ = saved_id_ = 0;
     saves_.clear();
     ++revision_, ++openings_;
     edits_.note(revision_, 0);  // (all of it)
@@ -580,7 +580,7 @@ u64 Editor::word_edge(u64 off, int dir) const {
         }
         return static_cast<u8>(win[at - base]);
     };
-    bool in_word = false;
+    u32 in_word = 0;  // the kind of word it is in (0: none yet)
     while (dir < 0 ? off > 0 : off < size) {
         u8 c;
         u64 next;
@@ -593,16 +593,18 @@ u64 Editor::word_edge(u64 off, int dir) const {
             if (c >= 0x80) c = byte(next);
         }
         // (Past ASCII by its code point, as Vim's word motions have it: an
-        // em dash or a curly quote is no part of a word.)
-        bool word = char_class(c) == 1;
+        // em dash or a curly quote is no part of a word, and kanji, katakana
+        // and hiragana are words of their own, as in select_word.)
+        u32 word = char_class(c) == 1 ? 2 : 0;
         if (c >= 0x80) {
             u8 b[4] = {};
             const u64 at = dir > 0 ? off : next;
             buf.read(at, reinterpret_cast<char*>(b), 4);
-            word = word_class(decode_utf8(b, 4).cp) >= 2;
+            const u32 w = word_class(decode_utf8(b, 4).cp);
+            word = w >= 2 ? w : 0;
         }
-        if (in_word && !word) return off;
-        in_word = in_word || word;
+        if (in_word && word != in_word) return off;
+        in_word = word;
         off = next;
     }
     return off;
@@ -631,22 +633,18 @@ void Editor::select_all() {
 
 void Editor::select_word(u64 off) {
     off = std::min(off, buf.size());
-    char c;
-    if (buf.read(off, &c, 1) != 1 || c == '\n') {
-        move_to(off, false);
-        return;
-    }
     // (The run of characters of the class of the one there: a word, signs or
     // blanks; past ASCII by code point, so a CJK run or an emoji is one.)
     auto cls_at = [&](u64 at) -> u32 {
         u8 b[4] = {};
         const u64 n = buf.read(at, reinterpret_cast<char*>(b), 4);
-        if (n == 0 || b[0] == '\n') return ~0u;
+        if (n == 0 || b[0] == '\n' || (b[0] == '\r' && b[1] == '\n')) return ~0u;  // (a line's end)
         if (b[0] < 0x80) return static_cast<u32>(char_class(b[0]));
         const u32 w = word_class(decode_utf8(b, static_cast<size_t>(n)).cp);
         return w == 0 ? 0u : w == 1 ? 2u : w == 2 ? 1u : 0x100u + w;  // (char_class's numbers: 1 a word, 2 a sign)
     };
     const u32 cls = cls_at(off);
+    if (cls == ~0u) return move_to(off, false);
     u64 lo = off, hi = next_char(off);
     for (int guard = 0; lo > 0 && guard < (1 << 20); ++guard) {
         const u64 b = prev_char(lo);
@@ -816,8 +814,8 @@ void Editor::caret_typing_join(size_t from) {
 
 // The oldest undo steps let go of, past undo_levels (a group of edits is
 // one step), and the branches that fork from them. The text as it was
-// after the last one let go of is where undo stops now (the saved state,
-// if it was that one).
+// after the last one let go of is where undo stops now, still named by it:
+// it is the saved state if it was, and never the text as it was opened.
 void Editor::undo_trim() {
     if (group_depth_ > 0 || undo_levels == 0 || undo_.size() <= undo_levels) return;
     auto starts = [&](size_t i) { return i == 0 || undo_[i].group == 0 || undo_[i - 1].group != undo_[i].group; };
@@ -828,7 +826,8 @@ void Editor::undo_trim() {
     for (size_t left = steps - undo_levels; cut < undo_.size(); ++cut)
         if (starts(cut) && left-- == 0) break;
     if (cut == 0 || cut >= undo_.size()) return;
-    if (saved_id_ == undo_[cut - 1].id) saved_id_ = 0;
+    base_id_ = undo_[cut - 1].id;
+    trimmed_ += cut;
     // (A branch forking before the cut, or from one that does, goes; the rest fork as far from the new start less.)
     std::vector<bool> gone(branches_.size());
     for (size_t b = 0; b < branches_.size(); ++b) gone[b] = branches_[b].depth < cut;
@@ -1007,7 +1006,7 @@ bool Editor::retake(u64 point) {
     if (!redo_.empty()) return false;
     size_t at = undo_.size();
     while (at > 0 && undo_[at - 1].id != point) --at;
-    if (at == 0 && point != 0) return false;
+    if (at == 0 && point != base_id_) return false;
     if (group_depth_ > 0 && at < group_from_ && undo_.size() > group_from_) return false;  // (a group open around this may have nothing in it yet)
     for (const Branch& b : branches_)
         if (b.parent == -1 && b.depth > at) return false;
@@ -1022,8 +1021,8 @@ bool Editor::retake(u64 point) {
         Edit e = std::move(undo_.back());
         undo_.pop_back();
         swap_edit(e);
-        cursor_ = e.cursor0;
-        anchor_ = e.anchor0;
+        cursor_ = std::min(e.cursor0, buf.size());
+        anchor_ = std::min(e.anchor0, buf.size());
     }
     want_col_ = ~0u;
     if (group_depth_++ == 0 || first < group_from_) group_from_ = first, group_cursor_ = from;
@@ -1041,8 +1040,8 @@ bool Editor::undo() {
         Edit e = std::move(undo_.back());
         undo_.pop_back();
         swap_edit(e);
-        cursor_ = e.cursor0;
-        anchor_ = e.anchor0;
+        cursor_ = std::min(e.cursor0, buf.size());
+        anchor_ = std::min(e.anchor0, buf.size());
         changed_at_ = std::min(changed_at_, e.off);
         redo_.push_back(std::move(e));
     } while (group && !undo_.empty() && undo_.back().group == group);
@@ -1115,7 +1114,7 @@ bool Editor::redo() {
         Edit e = std::move(redo_.back());
         redo_.pop_back();
         swap_edit(e);
-        cursor_ = anchor_ = e.cursor1;
+        cursor_ = anchor_ = std::min(e.cursor1, buf.size());
         changed_at_ = std::min(changed_at_, e.off);
         undo_.push_back(std::move(e));
     } while (group && !redo_.empty() && redo_.back().group == group);
@@ -1184,12 +1183,12 @@ void Editor::apply_remote(u64 off, u64 remove_len, std::string_view text) {
     if (!spans.empty()) shift_spans(off, remove_len, ins);
     // The cursor stays by the text it was by: after what was put in before
     // it or where it is, at the edit's start if what it was in was taken out.
-    auto move = [&](u64& p) {
-        if (p >= off + remove_len) p = p - remove_len + ins;
-        else if (p > off) p = off;
+    auto move_at = [&](u64& p, u64 at) {
+        if (p >= at + remove_len) p = p - remove_len + ins;
+        else if (p > at) p = at;
     };
-    move(cursor_);
-    move(anchor_);
+    move_at(cursor_, off);
+    move_at(anchor_, off);
     ++revision_;
     edits_.note(revision_, off);
 
@@ -1205,18 +1204,19 @@ void Editor::apply_remote(u64 off, u64 remove_len, std::string_view text) {
         for (const Piece& p : e.stash) stash += p.len;
         if (o + r <= e.off) {
             e.off = e.off - r + ins;
-            e.cursor0 = e.cursor0 >= o + r ? e.cursor0 - r + ins : e.cursor0;
-            e.anchor0 = e.anchor0 >= o + r ? e.anchor0 - r + ins : e.anchor0;
-            e.cursor1 = e.cursor1 >= o + r ? e.cursor1 - r + ins : e.cursor1;
+            move_at(e.cursor0, o), move_at(e.anchor0, o), move_at(e.cursor1, o);
         } else if (o >= e.off + e.cur_len) {
+            // (Its cursors are places in the text before and after it, and may be past the edit all the same.)
+            move_at(e.cursor1, o);
             o = o - e.cur_len + stash;
+            move_at(e.cursor0, o), move_at(e.anchor0, o);
         } else {
             cut = i + 1;
             while (cut < undo_.size() && undo_[cut].group != 0 && undo_[cut].group == undo_[cut - 1].group) ++cut;  // (a step's group goes whole)
             break;
         }
     }
-    if (cut) undo_.erase(undo_.begin(), undo_.begin() + static_cast<std::ptrdiff_t>(cut));
+    if (cut) base_id_ = undo_[cut - 1].id, undo_.erase(undo_.begin(), undo_.begin() + static_cast<std::ptrdiff_t>(cut));
     if (!undo_.empty()) undo_.back().sealed = true;  // (what is typed next is a step of its own)
     if (group_depth_ > 0) group_from_ = std::min(group_from_, undo_.size());
     redo_.clear();  // (what was undone is not kept: it was of a text that is no more)

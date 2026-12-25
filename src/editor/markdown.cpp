@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <span>
 #include <utility>
 
@@ -115,19 +116,23 @@ std::string from_col(std::string_view s, int n) {
 // for each byte of what comes back (a tab's for its spaces).
 std::string expand_tabs(std::string_view s, const u8* inks = nullptr, std::vector<u8>* out_inks = nullptr) {
     std::string out;
-    u32 col = 0;
-    for (size_t i = 0; i < s.size(); ++i) {
-        const char c = s[i];
-        if (c == '\t') {
+    u32 col = 0;  // (in the columns it is drawn in: a wide character's two)
+    Joiner j;
+    for (size_t i = 0; i < s.size();) {
+        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + i, s.size() - i);
+        const size_t len = std::max<size_t>(d.len, 1);
+        if (s[i] == '\t') {
             const u32 to = (col / 4 + 1) * 4;
             out.append(to - col, ' ');
             if (inks) out_inks->insert(out_inks->end(), to - col, inks[i]);
             col = to;
+            j = {};
         } else {
-            out += c;
-            if (inks) out_inks->push_back(inks[i]);
-            if (!is_cont(static_cast<u8>(c))) ++col;
+            out += s.substr(i, len);
+            if (inks) out_inks->insert(out_inks->end(), inks + i, inks + i + len);
+            col += j.width(d.cp);
         }
+        i += len;
     }
     return out;
 }
@@ -135,6 +140,19 @@ std::string expand_tabs(std::string_view s, const u8* inks = nullptr, std::vecto
 // ---------------------------------------------------------------- inline
 
 using Span = MdSpan;
+
+
+// An address, or an attribute's value, with its character references (&amp;) read.
+std::string unescaped(std::string_view s) {
+    std::string out;
+    for (size_t i = 0; i < s.size();) {
+        size_t len = 0;
+        if (std::string e; s[i] == '&' && (len = entity_at(s.substr(i), &e))) out += e;
+        if (!len) out += s[i];
+        i += std::max<size_t>(len, 1);
+    }
+    return out;
+}
 
 // The value of an HTML tag's attribute (`name="v"`, `name='v'`, `name=v`), or "".
 std::string attribute(std::string_view tag, std::string_view name) {
@@ -148,10 +166,13 @@ std::string attribute(std::string_view tag, std::string_view name) {
         if (k >= tag.size()) return {};
         if (tag[k] == '"' || tag[k] == '\'') {
             const size_t end = tag.find(tag[k], k + 1);
-            return std::string(tag.substr(k + 1, end == std::string_view::npos ? std::string_view::npos : end - k - 1));
+            return unescaped(tag.substr(k + 1, end == std::string_view::npos ? std::string_view::npos : end - k - 1));
         }
-        const size_t end = tag.find_first_of(" \t\n/>", k);
-        return std::string(tag.substr(k, end == std::string_view::npos ? std::string_view::npos : end - k));
+        // (To a blank or the tag's end: its own / is not the value's.)
+        const size_t end = std::min(tag.find_first_of(" \t\n>", k), tag.size());
+        std::string_view value = tag.substr(k, end - k);
+        if ((end == tag.size() || tag[end] == '>') && value.ends_with('/')) value.remove_suffix(1);
+        return unescaped(value);
     }
     return {};
 }
@@ -816,7 +837,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                                  std::all_of(inner.begin(), inner.begin() + static_cast<std::ptrdiff_t>(colon), [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '+' || ch == '.' || ch == '-'; });
                 const bool mail = !url && in_it('@') && !in_it(' ') && !inner.empty();
                 if (url || mail) {
-                    link_span(inner, url ? std::string(inner) : "mailto:" + std::string(inner));
+                    link_span(inner, url ? unescaped(inner) : "mailto:" + std::string(inner));
                     i = end + 1;
                     continue;
                 }
@@ -946,7 +967,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
                 if (close + 1 < s.size() && s[close + 1] == '(') {
                     const size_t end = marks.bracket_end(close + 1, '(');
                     if (end != std::string_view::npos) {
-                        url = std::string(md_address(s.substr(close + 2, end - close - 2)));
+                        url = unescaped(md_address(s.substr(close + 2, end - close - 2)));
                         next = end + 1;
                     }
                 } else {
@@ -1027,7 +1048,7 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
         }
         if ((c == 'h' || c == 'w') && (i == 0 || s[i - 1] == ' ' || s[i - 1] == '(') && as.link.empty())
             if (const std::string url(web_uri_at(s, i)); !url.empty()) {
-                link_span(s.substr(i, url.size()), url.starts_with("www.") ? "https://" + url : url);
+                link_span(s.substr(i, url.size()), unescaped(url.starts_with("www.") ? "https://" + url : url));
                 i += url.size();
                 continue;
             }
@@ -1130,12 +1151,14 @@ bool list_marker(std::string_view line, Marker* m) {
         ++k;
     }
     if (k < s.size() && s[k] != ' ' && s[k] != '\t') return false;
-    int spaces = 0;
+    const int after = ind + static_cast<int>(k);  // (the column after the marker)
+    int col = after;
     size_t j = k;
-    while (j < s.size() && s[j] == ' ') ++j, ++spaces;
+    for (; j < s.size() && (s[j] == ' ' || s[j] == '\t'); ++j) col = s[j] == ' ' ? col + 1 : (col / 4 + 1) * 4;
+    int spaces = col - after;
     if (j >= s.size()) spaces = 1;          // (an empty item)
     else if (spaces > 4) spaces = 1;        // (code inside the item)
-    m->content = ind + static_cast<int>(k) + spaces;
+    m->content = after + spaces;
     return true;
 }
 
@@ -1184,6 +1207,8 @@ bool math_open(std::string_view s) {
     return s.size() >= 4 && ((s.starts_with("$$") && s.ends_with("$$")) || (s.starts_with("\\[") && s.ends_with("\\]")));
 }
 
+bool html_start(std::string_view s, bool ends_paragraph = false);
+
 // Whether a line starts a block of its own (and so ends a paragraph).
 bool starts_block(std::string_view line) {
     if (blank(line) || indent_of(line) > 3) return false;
@@ -1192,8 +1217,8 @@ bool starts_block(std::string_view line) {
     size_t fl = 0;
     Marker m;
     if (is_fence(s, &fc, &fl) || atx_level(s) || is_rule(s) || s.starts_with('>') || math_open(trim(s))) return true;
-    if (list_marker(line, &m)) return (!m.ordered || m.number == 1) && !blank(std::string_view(s).substr(std::min(s.size(), static_cast<size_t>(m.content - indent_of(line)))));
-    return false;
+    if (list_marker(line, &m)) return (!m.ordered || m.number == 1) && !blank(from_col(line, m.content));
+    return html_start(s, true);
 }
 
 // Whether a line is a definition (": what a term means", under the term).
@@ -1206,8 +1231,9 @@ bool is_definition(std::string_view s) {
 // Whether a line starts a block of HTML (as CommonMark has it): a comment,
 // a tag of a kind that makes blocks (<div>, <p>, <details>, <h1>, <table>
 // ...), or any other tag alone on its line. A paragraph that starts with an
-// inline tag (<kbd>, <b>) is a paragraph.
-bool html_start(std::string_view s) {
+// inline tag (<kbd>, <b>) is a paragraph. (ends_paragraph: whether it does
+// in the middle of one, where a tag of no such kind is text.)
+bool html_start(std::string_view s, bool ends_paragraph) {
     if (s.size() < 2 || s[0] != '<') return false;
     if (s[1] == '!') return true;
     const size_t from = s[1] == '/' ? 2 : 1;
@@ -1219,8 +1245,17 @@ bool html_start(std::string_view s) {
                                                    "html", "li", "main", "nav", "ol", "p", "pre", "script", "section", "style", "summary", "table", "tbody",
                                                    "td", "tfoot", "th", "thead", "tr", "ul"};
     if (std::ranges::find(kBlocks, str_lower(s.substr(from, end - from))) != std::end(kBlocks)) return true;
+    if (ends_paragraph) return false;
     const std::string_view t = trim(s);
     return t.back() == '>' && t.find('>') == t.size() - 1;
+}
+
+// Where a link's definition goes, of what is after its "[label]:".
+std::string definition_address(std::string_view s) {
+    s = trim(s);
+    if (const size_t sp = s.find_first_of(" \t"); sp != std::string_view::npos) s = s.substr(0, sp);
+    if (s.starts_with('<') && s.ends_with('>')) s = s.substr(1, s.size() - 2);
+    return unescaped(s);
 }
 
 std::vector<Block> parse_blocks(const std::vector<Line>& lines, Refs& refs);
@@ -1351,7 +1386,7 @@ void parse_into(const std::vector<Line>& lines, Refs& refs, std::vector<Block>& 
             bool gap = false;
             while (i < n) {
                 Marker mi;
-                if (!list_marker(lines[i].text, &mi) || mi.kind != kind || mi.ordered != list.ordered) break;
+                if (is_rule(lines[i].text) || !list_marker(lines[i].text, &mi) || mi.kind != kind || mi.ordered != list.ordered) break;
                 if (gap) list.loose = true;
                 Block item;
                 item.kind = Block::kItem;
@@ -1515,11 +1550,8 @@ void parse_into(const std::vector<Line>& lines, Refs& refs, std::vector<Block>& 
         if (s.starts_with('[')) {  // a link's definition: [label]: where
             const size_t close = s.find("]:");
             if (close != std::string::npos && close > 1) {
-                std::string_view dest = trim(std::string_view(s).substr(close + 2));
-                if (const size_t sp = dest.find_first_of(" \t"); sp != std::string_view::npos) dest = dest.substr(0, sp);
-                if (dest.starts_with('<') && dest.ends_with('>')) dest = dest.substr(1, dest.size() - 2);
-                if (!dest.empty()) {
-                    refs.set(str_lower(s.substr(1, close - 1)), std::string(dest));
+                if (std::string dest = definition_address(std::string_view(s).substr(close + 2)); !dest.empty()) {
+                    refs.set(str_lower(s.substr(1, close - 1)), std::move(dest));
                     ++i;
                     continue;
                 }
@@ -2586,6 +2618,24 @@ void gather_notes(const std::vector<Block>& bs, std::vector<const Block*>& out) 
     }
 }
 
+// The lines among these blocks and those inside them that are shown as they
+// are or not at all: code, formulas and comments.
+void sample_lines(const std::vector<Block>& bs, std::set<u32>& out) {
+    for (const Block& b : bs) {
+        if (b.kind == Block::kCode || b.kind == Block::kMath) out.insert(b.nos.begin(), b.nos.end());
+        bool comment = false;  // (one is open where the line starts)
+        for (size_t k = 0; b.kind == Block::kHtml && k < b.text.size() && k < b.nos.size(); ++k) {
+            if (comment) out.insert(b.nos[k]);
+            const std::string_view l = b.text[k];
+            for (size_t at = 0; at != std::string_view::npos;) {
+                at = l.find(comment ? "-->" : "<!--", at);
+                if (at != std::string_view::npos) at += comment ? 3 : 4, comment = !comment;
+            }
+        }
+        sample_lines(b.kids, out);
+    }
+}
+
 }  // namespace
 
 std::vector<MdBlock> md_blocks(std::string_view text, MdRefs& refs) {
@@ -2612,9 +2662,18 @@ std::vector<MdBlock> md_blocks(std::string_view text, MdRefs& refs) {
             const bool yaml = t.empty() || t.starts_with('#') || t.starts_with("- ") || t.find(':') != std::string_view::npos || indent_of(lines[k].text) > 0;
             if (!yaml) break;
         }
-    // (links can be defined after they are used: their definitions are gathered first)
-    for (const Line& l : lines) md_definition(l.text, refs);
-    return parse_blocks(lines, refs);
+    // Links' definitions: those that are blocks, and those at a line's start
+    // in others (right under a paragraph or a footnote), unless what holds
+    // the line is code, a formula or a comment.
+    std::vector<Block> blocks = parse_blocks(lines, refs);
+    std::set<u32> samples;
+    sample_lines(blocks, samples);
+    MdRefs more;
+    for (const Line& l : lines)
+        if (l.text.find("]:") != std::string_view::npos && !samples.contains(l.no)) md_definition(l.text, more);
+    for (const auto& [label, dest] : more.to)
+        if (!refs.to.contains(label)) refs.set(label, dest);
+    return blocks;
 }
 
 bool md_definition(std::string_view line, MdRefs& refs) {
@@ -2622,10 +2681,9 @@ bool md_definition(std::string_view line, MdRefs& refs) {
     if (!s.starts_with('[')) return false;
     const size_t close = s.find("]:");
     if (close == std::string_view::npos || close < 2 || s[1] == '^') return false;
-    std::string_view dest = trim(s.substr(close + 2));
-    if (const size_t sp = dest.find_first_of(" \t"); sp != std::string_view::npos) dest = dest.substr(0, sp);
+    std::string dest = definition_address(s.substr(close + 2));
     if (dest.empty()) return false;
-    refs.set(str_lower(s.substr(1, close - 1)), std::string(dest));
+    refs.set(str_lower(s.substr(1, close - 1)), std::move(dest));
     return true;
 }
 bool md_table_head(std::string_view line, std::string_view under) {

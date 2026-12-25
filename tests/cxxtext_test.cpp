@@ -147,6 +147,11 @@ static void macros() {
     const std::string line = "  int v = TWICE(f(1, 2)) + 1;";
     const bool at = macro_call_at(line, 12, &name, &b, &e);
     check("the call at the cursor", std::to_string(at) + " " + name + " " + line.substr(b, e - b), "1 TWICE TWICE(f(1, 2))");
+    const std::string parted = "TWICE(1'000, u8'(', 0xff'ff) + 1";
+    (void)macro_call_at(parted, 0, &name, &b, &e);
+    check("a number's digits parted by '", parted.substr(b, e - b), "TWICE(1'000, u8'(', 0xff'ff)");
+    const std::map<std::string, MacroDef> two = read_defines("#define ADD(a, b) (a + b + 1'000 + b)\n");
+    check("and in what a macro is given, and its body", expand_once("1'0 ADD(1'000, x) ADD('a', 2)", two, &changed), "1'0 (1'000 + x + 1'000 + x) ('a' + 2 + 1'000 + 2)");
 }
 
 static const char* kLayout = R"(
@@ -214,6 +219,9 @@ static void layouts() {
     check("an empty one's name", l[3].name, "E");
     const std::vector<RecordLayout> probe = read_record_layouts(
         "*** Dumping AST Record Layout\n         0 | struct __blit_layout_of0\n         0 |   typeof(const double) __blit_v\n           | [sizeof=8, dsize=8, align=8,\n           |  nvsize=8, nvalign=8]\n");
+    const std::vector<RecordLayout> pointers = read_record_layouts(
+        "*** Dumping AST Record Layout\n         0 | struct P\n         0 |   char (*)[4] a\n         8 |   int (&)[9] b\n        16 |   void (*[2])(int) c\n        32 |   char (*(*)[3])[4] d\n        40 |   char[3] e\n           | [sizeof=48, dsize=43, align=8,\n           |  nvsize=43, nvalign=8]\n");
+    check("pointers and references to arrays", pointers.empty() ? std::string("none") : rows_of(pointers[0]), "struct P 48/8: 0+8 a 8+8 b 16+16 c 32+8 d 40+3 e 43+5 hole pad 5");
     check("a probe's type as written (typeof)", probe.empty() ? std::string("none") : rows_of(probe[0]), "struct __blit_layout_of0 8/8: 0+8 __blit_v pad 0");
 }
 
@@ -252,6 +260,14 @@ static void cmake() {
     check("an alias", std::to_string(added) + " " + why, "0 fmt::fmt is an alias: it has no sources of its own");
     added = cmake_add_source(&lists, "nope", "x.cpp", &why);
     check("none", std::to_string(added) + " " + why, "0 No add_executable, add_library or target_sources for nope in this CMakeLists.txt");
+    std::string away = "#[[ add_executable(app old.cpp)\n add_executable(app older.cpp) ]]\n#[=[ ]] ( ]=] add_executable(app main.cpp #[[ ) ]] [[a b.cpp]])\n";
+    added = cmake_add_source(&away, "app", "new.cpp", &why);
+    check("not in a bracket comment", std::to_string(added) + " " + away, "1 #[[ add_executable(app old.cpp)\n add_executable(app older.cpp) ]]\n#[=[ ]] ( ]=] add_executable(app main.cpp #[[ ) ]] [[a b.cpp]] new.cpp)\n");
+    for (std::string open : {"add_executable(app \"main.cpp)\n", "add_executable(app main.cpp\n", "add_executable(app\n  main.cpp\n  #[[ x )"}) {
+        const std::string was = open;
+        added = cmake_add_source(&open, "app", "new.cpp", &why);
+        check("a call with no end: said, and left", std::to_string(added) + " " + why + (open == was ? "" : " changed"), "0 The add_executable of app in this CMakeLists.txt has no closing parenthesis");
+    }
     std::string ts = "add_executable(app main.cpp)\ntarget_sources(app PRIVATE\n  a.cpp\n  b.cpp)\n";
     added = cmake_add_source(&ts, "app", "c.cpp", &why);
     const auto targets = [](std::string_view s) {

@@ -2958,7 +2958,12 @@ struct Git::Worker {
             res.text = job.stage ? "nothing there to stage" : "nothing there to unstage";
             return;
         }
-        const std::string bytes = job.encoding ? encoding_encode(next, static_cast<Encoding>(job.encoding)) : next;
+        size_t lost = 0;
+        const std::string bytes = job.encoding ? encoding_encode(next, static_cast<Encoding>(job.encoding), &lost) : next;
+        if (lost) {  // (as a save is refused)
+            res.text = rel + " has characters that cannot be written in " + encoding_name(static_cast<Encoding>(job.encoding));
+            return;
+        }
         const Ran h = git(L, {"hash-object", "-w", "--stdin", "--path=" + rel}, bytes, true, top);
         const std::string sha = trimmed(h.out);
         if (h.code != 0 || sha.empty()) {

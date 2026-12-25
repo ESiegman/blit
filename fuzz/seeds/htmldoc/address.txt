@@ -1,0 +1,2 @@
+host.invalid#x/y
+../a/./b?q#w

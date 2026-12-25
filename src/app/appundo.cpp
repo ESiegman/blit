@@ -112,7 +112,7 @@ namespace {
 void undo_order(const std::vector<Editor::UndoState>& all, u64 parent, int depth, std::vector<std::pair<size_t, int>>* out) {
     std::vector<size_t> kids;
     for (size_t i = 0; i < all.size(); ++i)
-        if (all[i].parent == parent && all[i].id != 0) kids.push_back(i);
+        if (all[i].parent == parent && all[i].step != 0) kids.push_back(i);
     std::ranges::sort(kids, [&](size_t x, size_t y) {
         if (all[x].on_path != all[y].on_path) return all[x].on_path;
         return all[x].id < all[y].id;
@@ -150,7 +150,7 @@ void App::undo_tree_show() {
     std::vector<Editor::UndoState> all = d.ed.undo_states();
     if (all.size() <= 1) return notify("Nothing to undo in " + std::string(d.ed.path.empty() ? "this tab" : base_name(d.ed.path)));
     std::vector<std::pair<size_t, int>> order{{0, 0}};
-    undo_order(all, 0, 0, &order);
+    undo_order(all, all[0].id, 0, &order);
     const i64 now = static_cast<i64>(std::time(nullptr));
     std::vector<std::string> rows;
     auto ids = std::make_shared<std::vector<u64>>();
@@ -160,8 +160,8 @@ void App::undo_tree_show() {
         const Editor::UndoState& s = all[i];
         std::string row(static_cast<size_t>(depth) * 2, ' ');
         row += s.current ? "\xE2\x97\x8F " : s.on_path ? "\xE2\x97\x8B " : "\xE2\x97\x87 ";  // ● the text now, ○ on its branch, ◇ another branch
-        if (s.id == 0) {
-            row += "as opened";
+        if (s.step == 0) {  // (the oldest steps are let go of past editor.undo_levels)
+            row += s.id == 0 ? "as opened" : "as far back as undo goes";
         } else {
             row += "step " + std::to_string(s.step) + "  \xC2\xB7 " + ago_text(now - s.when_ms / 1000) + "  \xC2\xB7 " + std::to_string(s.bytes) + (s.bytes == 1 ? " byte" : " bytes");
         }
