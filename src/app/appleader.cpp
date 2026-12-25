@@ -537,6 +537,9 @@ std::vector<Leaf> leader_tree() {
     cmd("c!s", "what was found", "Show what the specification's check found");
     cmd("c!d", "counterexample drawn", "Draw the specification's counterexample");
     cmd("c!t", "write a TLC configuration", "Write a TLC configuration for this module");
+    cmd("c!r", "check a log, trace or waves", "Check a log, trace or waves against the specification");
+    cmd("c!R", "choose a run to check\xE2\x80\xA6", "Choose a log, trace or waves to check against the specification\xE2\x80\xA6");
+    cmd("c!m", "write a steps file", "Write a steps file for this specification");
     cmd("c!x", "stop the check", "Stop the specification's check");
     group("cq", "project shape");
     cmd("cqc", "change together", "Show the files that change together");

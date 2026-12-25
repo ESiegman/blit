@@ -1,0 +1,16 @@
+spec = "../bank.als"
+run = "clerks-both.log"
+
+[atoms]
+who = "Clerk"
+
+[[start]]
+text = "opened with"
+
+[[step]]
+text = "clerk $who looks"
+does = "look[$who]"
+
+[[step]]
+text = "clerk $who takes"
+does = "take[$who]"

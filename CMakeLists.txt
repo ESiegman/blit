@@ -1680,9 +1680,16 @@ if(BLIT_DEV)
   # Specifications' checkers read: Quint, TLC, Apalache and Alloy played back,
   # the report's tab and its diagram (tests/spec_test.cpp, tests/specs/).
   add_executable(blit_spec_test tests/spec_test.cpp src/editor/spec.cpp src/editor/specalloy.cpp src/editor/specquint.cpp src/editor/spectla.cpp
-    src/editor/specview.cpp src/editor/xmltree.cpp src/editor/raster.cpp src/editor/markdown.cpp ${BLIT_DIAGRAM_LANGUAGES})
+    src/editor/specpath.cpp src/editor/specview.cpp src/editor/xmltree.cpp src/editor/raster.cpp src/editor/markdown.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_spec_test PRIVATE blit_core)
   add_test(NAME spec COMMAND blit_spec_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+  # A recorded run read as a specification's steps, from a log, a trace and a
+  # wave, and held against it, the checkers played back (tests/specrun_test.cpp).
+  add_executable(blit_specrun_test tests/specrun_test.cpp src/editor/specrun.cpp src/editor/specpath.cpp src/editor/spec.cpp src/editor/specalloy.cpp src/editor/specquint.cpp
+    src/editor/spectla.cpp src/editor/specview.cpp src/editor/xmltree.cpp src/editor/raster.cpp src/editor/markdown.cpp src/editor/logtable.cpp src/editor/logread.cpp
+    src/editor/timebus.cpp src/editor/traceindex.cpp src/editor/tracereaders.cpp src/editor/traceperfetto.cpp src/editor/sysview.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_specrun_test PRIVATE blit_core)
+  add_test(NAME specrun COMMAND blit_specrun_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
   add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
@@ -2103,6 +2110,8 @@ if(BLIT_DEV)
     blit_drive_test(mpiprograms)
     # Specifications in Quint, TLA+ and Alloy: the bug of tests/specs found in each by a stand-in checker, its steps and diagram, a text's errors (appspec.cpp).
     blit_drive_test(specs)
+    # A log, a trace and a waveform dump held against those: a good one and an altered one, from a step to where it was recorded, the steps file (appspecrun.cpp).
+    blit_drive_test(recordedruns)
     # A memory map made, drawn, changed from its picture, written and linked for Arm and RISC-V; linker scripts read back in and linked the same (appmemmap.cpp).
     blit_drive_test(memmap)
     # JavaScript and TypeScript: a sample project's type error, failing test and breakpoint, by stand-ins and by the real tools.

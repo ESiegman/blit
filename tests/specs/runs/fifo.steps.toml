@@ -1,0 +1,21 @@
+spec = "Fifo.tla"
+run = "fifo.vcd"
+clock = "tb.fifo.clk"
+
+[[start]]
+when = "rst=1"
+
+[[step]]
+when = "rst=0 push=1 pop=0"
+does = "Push($din)"
+then = "Len(held) = $count"
+
+[[step]]
+when = "rst=0 push=0 pop=1"
+does = "Pop"
+then = ["Len(held) = $count", "out = $dout"]
+
+[[step]]
+when = "rst=0 push=1 pop=1"
+does = "Both($din)"
+then = "out = $dout"

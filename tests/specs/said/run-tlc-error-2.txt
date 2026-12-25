@@ -1,0 +1,75 @@
+
+=== blit spec said
+@!@!@STARTMSG 2262:0 @!@!@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+@!@!@ENDMSG 2262 @!@!@
+@!@!@STARTMSG 2187:0 @!@!@
+Running breadth-first search Model-Checking with fp 55 and seed -4224167289697610544 with 1 worker on 4 cores with 3040MB heap and 64MB offheap memory [pid: 2422] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+@!@!@ENDMSG 2187 @!@!@
+@!@!@STARTMSG 2220:0 @!@!@
+Starting SANY...
+@!@!@ENDMSG 2220 @!@!@
+Parsing file /tmp/blit-spec-MU1HpT/blit_run.tla
+Parsing file /p/Bank.tla
+Parsing file /tmp/blit-spec-MU1HpT/Integers.tla
+Parsing file /tmp/blit-spec-MU1HpT/Naturals.tla
+Parsing file /tmp/blit-spec-MU1HpT/TLC.tla
+Parsing file /tmp/blit-spec-MU1HpT/Sequences.tla
+Parsing file /tmp/blit-spec-MU1HpT/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Bank
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module blit_run
+@!@!@STARTMSG 2219:0 @!@!@
+SANY finished.
+@!@!@ENDMSG 2219 @!@!@
+@!@!@STARTMSG 2185:0 @!@!@
+Starting... (2026-12-25 03:07:47)
+@!@!@ENDMSG 2185 @!@!@
+@!@!@STARTMSG 2189:0 @!@!@
+Computing initial states...
+@!@!@ENDMSG 2189 @!@!@
+@!@!@STARTMSG 2190:0 @!@!@
+Finished computing initial states: 1 distinct state generated at 2026-12-25 03:07:47.
+@!@!@ENDMSG 2190 @!@!@
+<<"blit", 1>>
+<<"blit", 2>>
+@!@!@STARTMSG 2110:1 @!@!@
+Invariant blit_goal is violated.
+@!@!@ENDMSG 2110 @!@!@
+@!@!@STARTMSG 2121:1 @!@!@
+The behavior up to this point is:
+@!@!@ENDMSG 2121 @!@!@
+@!@!@STARTMSG 2217:4 @!@!@
+1: <Initial predicate>
+/\ seen = [ann |-> 0, bob |-> 0]
+/\ balance = 100
+/\ blit_did = 0
+/\ step = [ann |-> "look", bob |-> "look"]
+/\ blit_at = 0
+
+@!@!@ENDMSG 2217 @!@!@
+@!@!@STARTMSG 2217:4 @!@!@
+2: <blit_next_1_0 line 28, col 18 to line 28, col 65 of module blit_run>
+/\ seen = [ann |-> 100, bob |-> 0]
+/\ balance = 100
+/\ blit_did = 0
+/\ step = [ann |-> "take", bob |-> "look"]
+/\ blit_at = 1
+
+@!@!@ENDMSG 2217 @!@!@
+@!@!@STARTMSG 2200:0 @!@!@
+Progress(2) at 2026-12-25 03:07:47: 2 states generated (122 s/min), 2 distinct states found (122 ds/min), 0 states left on queue.
+@!@!@ENDMSG 2200 @!@!@
+@!@!@STARTMSG 2199:0 @!@!@
+2 states generated, 2 distinct states found, 0 states left on queue.
+@!@!@ENDMSG 2199 @!@!@
+@!@!@STARTMSG 2194:0 @!@!@
+The depth of the complete state graph search is 2.
+@!@!@ENDMSG 2194 @!@!@
+@!@!@STARTMSG 2186:0 @!@!@
+Finished in 994ms at (2026-12-25 03:07:47)
+@!@!@ENDMSG 2186 @!@!@

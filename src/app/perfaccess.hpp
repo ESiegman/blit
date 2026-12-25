@@ -64,6 +64,10 @@ public:
     // opened that says something of a GPU's memory. And its cursor moved.
     virtual TraceSeen trace_seen(u64 tab) = 0;
     virtual void trace_cursor_to(u64 tab, double ns) = 0;
+    // The same with its cursor at a time (ns of the trace's own); and the
+    // file a tab shows as a trace ("": it shows none).
+    virtual bool trace_time_go(u64 tab, u64 ns) = 0;
+    virtual std::string trace_file(u64 tab) = 0;
 
     // Each split but the keyboard's that shows a tab in front scrolled (smoothly)
     // to have a line of it a third of the way down.

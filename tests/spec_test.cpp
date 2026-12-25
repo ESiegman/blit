@@ -465,7 +465,7 @@ INVARIANT TypeOK
         check("one with a reader of its own", t.at("tlc").run + " " + t.at("tlc").read, "/usr/bin/tlc /usr/bin/tlasany");
         check("a Java program", t.at("alloy").run, "java -jar /j/org.alloytools.alloy.dist.jar");
         const std::map<std::string, SpecTool> j = spec_found("jar tlc /j/tla2tools.jar\n");
-        check("another", j.at("tlc").run + " | " + j.at("tlc").read, "java -XX:+UseParallelGC -cp /j/tla2tools.jar tlc2.TLC | java -cp /j/tla2tools.jar tla2sany.SANY");
+        check("another", j.at("tlc").run + " | " + j.at("tlc").read, "java -XX:+UseParallelGC -Djava.io.tmpdir=\"$d\" -cp /j/tla2tools.jar tlc2.TLC | java -Djava.io.tmpdir=\"$d\" -cp /j/tla2tools.jar tla2sany.SANY");
         check("none", spec_missing("tlaplus", ""), "Neither TLC nor Apalache was found on this machine. Install TLC (https://github.com/tlaplus/tlaplus/releases (tla2tools.jar), run by Java), or Apalache (https://apalache-mc.org), and name its folder in blit.opt.spec.path if it is not on PATH");
         check("none on another machine", spec_missing("quint", "box"), "Quint was not found on box. Install Quint (https://quint-lang.org), and name its folder in blit.opt.spec.path if it is not on PATH");
     }

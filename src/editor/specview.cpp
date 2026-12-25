@@ -33,6 +33,7 @@ const char* kind_word(u8 kind) {
         case SpecProperty::kAssertion: return "assertion";
         case SpecProperty::kExample: return "example";
         case SpecProperty::kTest: return "test";
+        case SpecProperty::kRun: return "recorded run";
         default: return "the run itself";
     }
 }
@@ -41,10 +42,20 @@ const SpecTrace* trace_of(const SpecReport& r, const SpecProperty& p) { return p
 
 std::string count(size_t n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
 
+// Of a recorded run: what does not fit, and what a state came of (null: nothing).
+const SpecRecord* event_of(const SpecReport& r, int n) { return n >= 0 && static_cast<size_t>(n) < r.events.size() ? &r.events[static_cast<size_t>(n)] : nullptr; }
+const SpecRecord* missed(const SpecReport& r, const SpecProperty& p) { return event_of(r, p.missed); }
+std::string recorded(const SpecRecord& e) { return spec_record_place(e) + (e.kind == SpecRecord::kLine && !e.when.empty() ? ", " + e.when : ""); }
+
 // How a property went, in words.
 std::string went(const SpecReport& r, const SpecProperty& p) {
     const SpecTrace* t = trace_of(r, p);
     std::string s;
+    if (p.kind == SpecProperty::kRun) {
+        if (p.verdict != SpecProperty::kBroken) return "fits: " + p.said;
+        const SpecRecord* e = missed(r, p);
+        return "does not fit" + (e ? e->kind == SpecRecord::kLine ? " at line " + std::to_string(e->at) : " at " + e->when : "") + ", " + p.said;
+    }
     switch (p.verdict) {
         case SpecProperty::kOpen: s = "not settled"; break;
         case SpecProperty::kHolds: s = p.kind == SpecProperty::kTest ? "passes" : "holds"; break;
@@ -70,7 +81,7 @@ std::string place_text(const SpecReport& r, const SpecPlace& at) {
 
 std::string step_name(const SpecTrace& t, size_t i) {
     if (!t.states[i].action.empty()) return t.states[i].action;
-    if (!i) return t.states.size() == 1 ? "what was found" : "it starts";
+    if (!i) return t.states.size() == 1 && t.states[0].event < 0 ? "what was found" : "it starts";
     return "a step";
 }
 
@@ -123,6 +134,11 @@ std::string atoms_source(const SpecState& s, const SpecState* before, const Spec
 
 }  // namespace
 
+std::string spec_record_place(const SpecRecord& r) {
+    const std::string file(path_base(r.file));
+    return r.kind == SpecRecord::kLine ? file + ":" + std::to_string(r.at) : file + " at " + r.when;
+}
+
 int spec_first(const SpecReport& r) {
     int first = -1;
     for (size_t i = 0; i < r.properties.size(); ++i) {
@@ -138,7 +154,9 @@ std::string spec_headline(const SpecReport& r) {
     const std::string file(path_base(r.file));
     if (r.properties.empty()) {
         const auto errors = std::ranges::count(r.faults, 1, &BuildProblem::severity);
-        return errors ? file + " was not checked: " + count(static_cast<size_t>(errors), "error", "errors") + " in its text" : file + ": nothing was checked";
+        const auto first = std::ranges::find(r.faults, 1, &BuildProblem::severity);
+        // (Those of a steps file keep a run from being checked, not the specification's.)
+        return errors ? file + " was not checked: " + count(static_cast<size_t>(errors), "error", "errors") + (std::string_view(first->path).ends_with(".steps.toml") ? " in " + std::string(path_base(first->path)) : " in its text") : file + ": nothing was checked";
     }
     size_t bad = 0, open = 0;
     const SpecProperty* one = nullptr;
@@ -146,7 +164,7 @@ std::string spec_headline(const SpecReport& r) {
         if (spec_failed(p)) ++bad, one = one ? one : &p;
         else open += p.verdict == SpecProperty::kOpen;
     }
-    if (bad == 1) return file + ": " + one->name + " " + went(r, *one);
+    if (bad == 1) return file + ": " + one->name + " " + went(r, *one) + (one->missing.empty() ? "" : ": " + one->missing);
     if (bad) return file + ": " + std::to_string(bad) + " of " + std::to_string(r.properties.size()) + " do not come out as they should";
     if (open) return file + ": " + count(open, "property", "properties") + " not settled";
     return file + ": " + (r.properties.size() == 1 ? r.properties[0].name + " " + went(r, r.properties[0]) : "all " + std::to_string(r.properties.size()) + " come out as they should");
@@ -181,14 +199,16 @@ void spec_view(ViewText* t, std::vector<SpecRow>* rows, const SpecReport& r, int
     const SpecProperty& p = r.properties[static_cast<size_t>(chosen)];
     const SpecTrace* run = trace_of(r, p);
     if (!run) return;
-    t->put(p.name, 3), t->put(p.verdict == SpecProperty::kShown ? ": the one found" : p.kind == SpecProperty::kAssertion ? ": a case against it" : ": a run that breaks it");
+    t->put(p.name, 3), t->put(p.verdict == SpecProperty::kShown ? ": the one found" : p.kind == SpecProperty::kAssertion ? ": a case against it" : p.kind != SpecProperty::kRun ? ": a run that breaks it" : p.missed < 0 ? ": the run of the specification that does the same" : ": as far as the specification can do the same");
     t->put(run->states.size() > 1 ? (all ? "   (every variable; a: only what changed)" : "   (what changed; a: every variable)") : "", 4), end({chosen, -1});
     for (size_t i = 0; i < run->states.size(); ++i) {
         const SpecState& s = run->states[i];
-        const SpecRow row{chosen, static_cast<int>(i)};
-        const bool last = i + 1 == run->states.size() && p.verdict == SpecProperty::kBroken && run->back < 0;
+        const SpecRow row{chosen, static_cast<int>(i), s.event};
+        const bool last = i + 1 == run->states.size() && p.verdict == SpecProperty::kBroken && run->back < 0 && (p.kind != SpecProperty::kRun || s.event == p.missed);
         end(row);
         t->right(std::to_string(i + 1), 4, last ? 5 : 3), t->put("  " + step_name(*run, i), last ? 5 : 0);
+        if (const SpecRecord* e = event_of(r, s.event)) t->put("  " + recorded(*e), 4);
+        else if (p.kind == SpecProperty::kRun && i) t->put("  not recorded", 4);
         if (const std::string at = place_text(r, s.at); !at.empty()) t->put("  " + at, 4);
         end(row);
         if (!i || all) {
@@ -212,6 +232,17 @@ void spec_view(ViewText* t, std::vector<SpecRow>* rows, const SpecReport& r, int
         }
     }
     if (const std::string e = ending(*run); !e.empty()) end(), t->put("      " + e, 5), end();
+    if (const SpecRecord* e = missed(r, p)) {
+        const SpecRow row{chosen, -1, p.missed};
+        end(row);
+        // (A step that was done, and what is to hold after it does not: that is its state, above.)
+        if (run->states.empty() || run->states.back().event != p.missed) {
+            t->put("   \xE2\x9C\x97  " + (e->does.empty() ? "what is seen" : e->does), 5), t->put("  " + recorded(*e), 4), end(row);
+        }
+        t->put("      " + p.missing, 5), end(row);
+        if (!e->said.empty()) t->put("      recorded: ", 4), t->put(cut(e->said, 160)), end(row);
+        if (!r.note.empty()) t->put("      " + r.note, 4), end(row);
+    }
 }
 
 std::vector<BuildProblem> spec_problems(const SpecReport& r) {
@@ -220,7 +251,7 @@ std::vector<BuildProblem> spec_problems(const SpecReport& r) {
         if (!spec_failed(p)) continue;
         BuildProblem b;
         b.path = p.at.file.empty() ? r.file : p.at.file, b.line = std::max(p.at.line, 1u), b.col = std::max(p.at.col, 1u), b.severity = 1;
-        b.message = p.name + " " + went(r, p);
+        b.message = p.name + " " + went(r, p) + (p.missing.empty() ? "" : ": " + p.missing);
         out.push_back(std::move(b));
     }
     return out;
@@ -249,7 +280,8 @@ DiagramPage spec_page(const SpecReport& r, int property, const SpecColours& c) {
             DiagramNode node;
             node.id = id, node.about = "State " + std::to_string(i + 1) + ", " + step_name(*t, i) + ":";
             for (const SpecPart& v : t->states[i].vars) node.about += " " + v.name + " = " + spec_text(v.value) + (&v == &t->states[i].vars.back() ? "" : ",");
-            place(&node, t->states[i].at);
+            if (const SpecRecord* e = event_of(r, t->states[i].event); e && e->kind == SpecRecord::kLine) node.file = e->file, node.line = static_cast<u32>(e->at);
+            else place(&node, t->states[i].at);
             if (things) node.into = static_cast<int>(1 + i - first);
             page.nodes.push_back(std::move(node));
         }
@@ -260,7 +292,17 @@ DiagramPage spec_page(const SpecReport& r, int property, const SpecColours& c) {
             arrow(n - 1, to, t->stays ? "stays, for ever" : "again, for ever");
             part.source += "    linkStyle " + std::to_string(n - 1 - first) + " stroke:" + c.broken + ",stroke-width:2.5px\n";
         }
-        if (p.verdict == SpecProperty::kBroken) part.source += "    style s" + std::to_string(n) + " fill:" + c.broken_fill + ",stroke:" + c.broken + ",stroke-width:2.5px\n";
+        std::string bad = "s" + std::to_string(n);
+        if (const SpecRecord* e = missed(r, p)) {
+            // (What was recorded, and has no state of its own.)
+            bad = "missed";
+            part.source += "    missed[" + say_quoted(cut(recorded(*e), 60) + "\n" + cut(p.missing, 60)) + "]\n    s" + std::to_string(n) + " -->|" + say_quoted("recorded, and does not fit") + "| missed\n";
+            DiagramNode node;
+            node.id = bad, node.about = p.missing + (e->said.empty() ? "" : "; recorded: " + e->said);
+            if (e->kind == SpecRecord::kLine) node.file = e->file, node.line = static_cast<u32>(e->at);
+            page.nodes.push_back(std::move(node));
+        }
+        if (p.verdict == SpecProperty::kBroken) part.source += "    style " + bad + " fill:" + c.broken_fill + ",stroke:" + c.broken + ",stroke-width:2.5px\n";
         part.about = r.checker + (r.way.empty() ? "" : ", " + r.way);
         if (first) part.about += "\nThe last " + std::to_string(kMostDrawn) + " of its " + std::to_string(n) + " states: t lists them all";
         page.diagrams.push_back(std::move(part));
@@ -280,10 +322,15 @@ DiagramPage spec_page(const SpecReport& r, int property, const SpecColours& c) {
             if (std::ranges::find(vars, v.name) == vars.end()) vars.push_back(v.name);
     md = "# " + md_escape(p.name) + "\n\n" + md_escape(went(r, p)) + "\n\n| State | Step |";
     std::string rule = "|---:|---|";
+    if (p.kind == SpecProperty::kRun) md += " Recorded |", rule += "---|";
     for (const std::string& v : vars) md += " " + md_escape(v) + " |", rule += "---|";
     md += "\n" + rule + "\n";
     for (size_t i = 0; i < n; ++i) {
         md += "| " + std::to_string(i + 1) + " | " + md_escape(step_name(*t, i)) + " |";
+        if (p.kind == SpecProperty::kRun) {
+            const SpecRecord* e = event_of(r, t->states[i].event);
+            md += " " + (e ? md_escape(recorded(*e)) : std::string()) + " |";
+        }
         for (const std::string& v : vars) {
             const auto it = std::ranges::find(t->states[i].vars, v, &SpecPart::name);
             const bool moved = i && it != t->states[i].vars.end() && std::ranges::any_of(t->states[i - 1].vars, [&](const SpecPart& o) { return o.name == v && !(o.value == it->value); });
@@ -293,6 +340,7 @@ DiagramPage spec_page(const SpecReport& r, int property, const SpecColours& c) {
         md += "\n";
     }
     if (const std::string e = ending(*t); !e.empty()) md += "\nAfter the last state, " + e.substr(4) + ".\n";
+    if (const SpecRecord* e = missed(r, p)) md += "\n" + md_escape(recorded(*e) + ": " + p.missing) + ".\n";
     return page;
 }
 

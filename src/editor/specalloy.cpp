@@ -8,6 +8,7 @@
 
 #include "shell.hpp"
 #include "spec.hpp"
+#include "specrun.hpp"
 #include "strutil.hpp"
 #include "xmltree.hpp"
 
@@ -326,7 +327,131 @@ std::string doing(std::string_view line) {
     return line.size() > 4 && std::isdigit(static_cast<unsigned char>(line[0])) && line.substr(2, 2) == ". " ? "command " + std::string(str_trim(line.substr(4, line.find("  ", 10) == std::string_view::npos ? line.size() : line.find("  ", 10) - 4))) : std::string();
 }
 
+// ---- a recorded run held against it (specrun.hpp)
+
+// The model with one more command at its end, which asks for a run that takes
+// the recorded steps one after the other. What is done in each state is a
+// value of a field of its own.
+constexpr std::string_view kCopy = "blit_run.als";
+
+// The sizes of a command, with as many steps as are wanted: "3 but exactly 2
+// Clerk, 5 steps" is "3 but exactly 2 Clerk, 12 steps".
+std::string scope_with(std::string_view scope, size_t steps) {
+    if (const size_t e = scope.find(" expect "); e != std::string_view::npos) scope = scope.substr(0, e);
+    scope = str_trim(scope);
+    std::string all;
+    if (const size_t b = scope.find(" but "); b != std::string_view::npos) all = str_trim(scope.substr(0, b)), scope = scope.substr(b + 5);
+    else if (!scope.empty() && std::ranges::all_of(scope, [](unsigned char c) { return std::isdigit(c) != 0; })) all = scope, scope = {};
+    std::string out;
+    for (const std::string_view one : str_split(scope, ','))
+        if (const std::string_view o = str_trim(one); !o.empty() && !o.ends_with(" steps")) out += std::string(o) + ", ";
+    return (all.empty() ? "" : all + " but ") + out + std::to_string(steps) + " steps";
+}
+
+SpecQuestion path_ask(const SpecAsk& ask, const SpecPath& path, size_t parts) {
+    const SpecPathCut cut = spec_path_cut(path, parts);
+    const size_t n = cut.steps.size();
+    SpecCode c;
+    c.put(ask.text);
+    const u32 own = static_cast<u32>(c.part_of.size());
+    // Its values: blit_1 the first step ..., blit_h1 a hidden one, blit_end where the run ends.
+    std::string values = "blit_end", rest;
+    for (size_t k = 1; k <= n; ++k) values += ", blit_" + std::to_string(k);
+    for (size_t h = 1; h <= path.hidden.size(); ++h) {
+        const std::string v = "blit_h" + std::to_string(h);
+        values += ", " + v, rest += (h > 1 ? " or " : "") + ("(blit_Run.blit_did = " + v) + " and (" + path.hidden[h - 1].text + "\n))";
+    }
+    c.put("enum blit_Did { " + values + " }\none sig blit_Run { var blit_did: lone blit_Did }\nrun blitgo {");
+    if (!path.init.empty()) c.put("(" + path.init + "\n)");
+    std::map<std::string, std::string> of;  // a signature's variables
+    for (const auto& [name, a] : path.atoms) of[a.first] += (of[a.first].empty() ? "" : ", ") + name;
+    for (const auto& [sig, names] : of) c.put("some disj " + names + ": " + sig + " |");
+    const auto held = [&](const std::vector<int>& what) {
+        for (const int i : what) c.put("(", i), c.put(path.parts[static_cast<size_t>(i)].code, i), c.put(") and", i);
+    };
+    for (size_t k = 0; k <= n; ++k) {
+        c.put("(");
+        held(cut.after[k]);
+        if (!rest.empty()) c.put("((" + rest + ") until (");
+        held(cut.seen[k]);
+        c.put("blit_Run.blit_did = " + (k == n ? std::string("blit_end") : "blit_" + std::to_string(k + 1)));
+        if (k == n) break;
+        const int part = cut.steps[k];
+        c.put("and (", part), c.put(path.parts[static_cast<size_t>(part)].code, part), c.put(")", part);
+        c.put("and after");
+    }
+    std::string close;
+    for (size_t k = 0; k <= n; ++k) close += rest.empty() ? ")" : ")))";
+    std::string scope = path.scope;
+    for (const Command& k : commands(ask.text))
+        if (const size_t f = k.text.rfind(" for "); scope.empty() && f != std::string::npos) scope = k.text.substr(f + 5);
+    c.put(close + "\n} for " + scope_with(scope, n + 3 + (rest.empty() ? 0 : static_cast<size_t>(kSpecHiddenMost))));
+    SpecQuestion q;
+    q.own = own;
+    q.input = std::move(c.text), q.part_of = std::move(c.part_of);
+    // What it opens is beside it, or beside one of the folders its name says it is in ("module chapter6/ring").
+    size_t deep = 0;
+    for (const std::string_view line : str_split(ask.text, '\n'))
+        if (const std::string_view l = str_trim(line); l.starts_with("module ")) {
+            deep = std::min<size_t>(8, static_cast<size_t>(std::ranges::count(l.substr(0, l.find_first_of("[ ", 7)), '/')));
+            break;
+        }
+    std::string at = "\"$d\"", links;
+    for (size_t i = 0; i <= deep; ++i) {
+        if (i) at += "/blit_d", links += "mkdir " + at + "\n";
+        links += "ln -s \"$PWD\"";
+        for (size_t up = i; up < deep; ++up) links += "/..";
+        links += "/* " + at + "/ 2>/dev/null\n";
+    }
+    q.script = spec_script(ask, links + "cat > " + at + "/" + std::string(kCopy) + "\n" + spec_part("said", ask.run + " exec -c blitgo -f -t xml -o \"$d\"/blit_out " + at + "/" + std::string(kCopy) + " 2>&1") +
+                                    "for f in \"$d\"/blit_out/*.xml; do [ -f \"$f\" ] || continue\n" + spec_part("trace", "cat \"$f\"") + "break\ndone\n");
+    return q;
+}
+
+SpecAnswer path_read(const SpecAsk& ask, const SpecPath& path, size_t parts, const SpecQuestion& q, std::string_view out) {
+    SpecAnswer a;
+    std::map<std::string, std::string> said = spec_parts(out);
+    a.output = spec_plain(said["said"]);
+    for (const std::string_view line : str_split(a.output, '\n')) {
+        if (!line.contains("blitgo")) continue;
+        if (line.contains(" UNSAT")) a.ran = true;
+        else if (line.contains(" SAT")) a.ran = a.reached = true;
+    }
+    if (a.ran && !a.reached) return a;
+    if (a.reached) {
+        // What a state's field says is done from it: the next one is what came of that.
+        const SpecPathCut cut = spec_path_cut(path, parts);
+        if (!trace_read(said["trace"], &a.trace)) a.trace = {};
+        int came = -1;
+        for (size_t i = 0; i < a.trace.states.size(); ++i) {
+            SpecState& s = a.trace.states[i];
+            std::string did;
+            for (const SpecPart& v : s.vars)
+                for (const SpecValue* x = v.name == "blit_did" ? &v.value : nullptr; x; x = x->parts.empty() ? nullptr : &x->parts[0].value) did = x->text;
+            std::erase_if(s.vars, [](const SpecPart& v) { return v.name.starts_with("blit_"); });
+            std::erase_if(s.atoms, [](const SpecState::Atom& x) { return x.name.starts_with("blit_"); });
+            std::erase_if(s.links, [](const auto& l) { return l.from.starts_with("blit_"); });
+            s.part = came;
+            if (did == "blit_end") {
+                a.trace.states.resize(i + 1);
+                break;
+            }
+            const bool hid = did.starts_with("blit_h");
+            const size_t k = did.size() > 5 ? std::strtoul(did.c_str() + (hid ? 6 : 5), nullptr, 10) : 0;
+            came = hid ? -1 - static_cast<int>(k) : k >= 1 && k <= cut.steps.size() ? cut.steps[k - 1] : -1;
+        }
+        a.trace.stays = false, a.trace.back = -1;
+        return a;
+    }
+    a.faults = faults(ask, a.output);
+    spec_path_faults(&a.faults, kCopy, ask.file, q);
+    if (std::ranges::none_of(a.faults, [](const BuildProblem& p) { return p.severity == 1; })) a.why = str_trim(a.output).empty() ? "it said nothing" : std::string(str_trim(a.output).substr(0, 300));
+    return a;
+}
+
 }  // namespace
+
+const SpecPathWay kSpecPathAlloy = {.most = 40, .searched = "every run of its sizes", .doubt = "With larger sizes than its first command's (`scope` in the steps file) there may be a run that goes further", .before = {"pred", "fun"}, .ask = path_ask, .read = path_read};
 
 const SpecChecker kSpecAlloy = {
     .id = "alloy",
@@ -344,6 +469,7 @@ const SpecChecker kSpecAlloy = {
     .faults = faults,
     .report = report,
     .doing = doing,
+    .path = &kSpecPathAlloy,
 };
 
 }  // namespace blit

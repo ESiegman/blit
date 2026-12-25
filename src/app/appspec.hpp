@@ -7,8 +7,12 @@
 // of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
+#include <map>
 #include <memory>
+#include <stop_token>
 #include <string>
+#include <vector>
 
 #include "bufferaccess.hpp"
 #include "panelhost.hpp"
@@ -20,6 +24,7 @@ namespace blit {
 
 struct SpecChecker;
 struct SpecPlace;
+struct SpecRecord;
 struct SpecReport;
 struct SpecTool;
 
@@ -38,19 +43,43 @@ public:
     bool busy() const;
     std::string dump(const std::string& what);  // (the tests: "spec" the tab, "specerrors" once no file is being read)
 
+    // ---- for a report made elsewhere and shown here (appspecrun.cpp)
+
+    // What a report is of, and what its tab does with it.
+    struct Shown {
+        std::string front, language;  // the specification or its configuration, as blit names it
+        u64 tab = 0;                  // the tab it was asked for in
+        std::string faults;           // the file whose errors are the report's, in the Problems list
+        std::function<void()> again;  // r ("": the check of the specification)
+        std::function<void(const SpecReport&, size_t)> go;  // Enter on what was recorded: which of its events
+    };
+    // Whether a check may begin (else it is said that one goes on).
+    bool free();
+    // Whether its tab is in front, or its diagram or the checker's output.
+    bool in_front() const;
+    const std::function<void()>& again() const;  // (of the report shown)
+    std::string front() const;                   // (the same: Shown::front)
+    // The checkers a machine has, by their ids.
+    void tools(const std::string& host, std::function<void(const std::map<std::string, SpecTool>&)> then);
+    void missing(const std::string& language, const std::string& host);
+    // Work on the feature's thread, said to go on in the status bar and the
+    // tab; what it returns is done here at its end (nothing, where it was
+    // stopped or its why was said).
+    using Doing = std::function<void(const std::string&)>;
+    void work(const std::string& started, std::function<std::function<void()>(std::stop_token, const Doing&)> job);
+    void take(const Shown& of, SpecReport report, const std::string& why);
+
 private:
     struct Data;
     struct Asked;
     bool asked(Asked* a);
     void read(const Asked& a, std::function<void(Asked)> then);
     void look(const Asked& a);
-    void missing(const std::string& language, const std::string& host);
     void pick(const Asked& a);
     void pick_property(Asked a);
     void begin(const Asked& a);
-    void take(const Asked& a, SpecReport report, const std::string& why);
     void no_config(const Asked& a);
-    void faults(const std::string& file, const SpecChecker& c, SpecReport* r);
+    void faults(const std::string& file, const std::string& checker, SpecReport* r);
     void fill(bool front_line = false);
     void go(const SpecPlace& p);
     BufferAccess& docs_;
