@@ -41,6 +41,7 @@ debugs only if it went well (one that fails says so, and nothing starts).
 | Breakpoint on this line, or not | F9 |
 | A breakpoint's condition, hit count and log message | Shift+F9 |
 | A breakpoint disabled, or enabled again | Space on it in the Debug tab, Alt+click on its dot |
+| The file's next / previous breakpoint, round its ends | `\ d ]` / `\ d [` |
 | Run to the cursor | Ctrl+F10 |
 | Evaluate an expression where it stopped (Tab completes what is typed) | Cmd+Shift+Y |
 | The Debug tab | Cmd+Shift+D |
@@ -305,7 +306,9 @@ window that runs them: [Debugging scripts](plugins.md#debugging-scripts).
   a task in the Build tab. Each error it reports (an invalid read, a use
   of an uninitialised value, a leak) is put in the Problems tab at its
   stack's first frame in a file of the project's, with the rest of the
-  stack under it. Valgrind runs on Linux; where it is not installed, the
+  stack under it, then, each under the words that say what it is, the
+  stacks of what the error is about: where the memory was freed and where
+  it was allocated, where an uninitialised value came from. Valgrind runs on Linux; where it is not installed, the
   task says so.
 
 ### Disassembly, memory and registers

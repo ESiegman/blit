@@ -153,6 +153,7 @@ public:
         virtual void test_output(const std::string& task, const std::string& key, const std::vector<BuildScan::TestResult>& results) = 0;
         virtual bool ran_there(const std::string& dir) = 0;  // (on another machine: what it wrote looked for there, and git with it)
         virtual void git_look() = 0;
+        virtual bool save_file(const std::string&) { return true; }  // (the file a task's command names, vars().file: its changes saved. False: they are not, or not yet)
         virtual bool file_open(const std::string&) { return false; }  // (a file open in a tab: what changes it may be its owner's saves)
         // The batch jobs submitted from this blit (appslurm.cpp), a row each
         // in a Jobs section under the tasks: its id, its state, its name.
@@ -302,6 +303,7 @@ private:
     // What is asked before a task runs (one of its choices, its parameters):
     // `go` given the command. False: nothing to ask.
     bool ask_first(const BuildTask& t, std::function<void(const std::string& cmd)> go);
+    std::string file_command(const BuildTask& t) const;  // (a file of no project's: loosefile.hpp)
     std::string task_command(const BuildTask& t);  // (CMake's build type and target in it)
     bool may_run(const BuildTask& t, const std::string& chosen = {});  // (what it needs is there, its folder trusted, hardware armed: else said)
     // The services a task needs started and waited for, then `go` with the

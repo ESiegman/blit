@@ -555,6 +555,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `look.cpp, look.hpp`: How every box looks, in one place
 - `loopback.cpp, loopback.hpp`: The loopback socket module (evaluation 6.9 item 5; the embedded design's F1)
 - `loopreport.cpp, loopreport.hpp`: What a compiler made of each loop in a file
+- `loosefile.cpp, loosefile.hpp`: A source file with no project around it
 - `luaapi.cpp, luaapi.hpp`: The functions scripts call, as the files of blit's Lua API share them (src/editor/luaapi*.cpp)
 - `luaapi_async.cpp`: blit.async, blit.http, blit.tcp and blit.fs.watch
 - `luaapi_buffer.cpp`: blit.buffer and blit.plot
@@ -832,6 +833,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `termkey.cpp, termkey.hpp`: SDL's key events as a terminal's keys (core/keyreport.hpp).
 - `termtabs.cpp, termtabs.hpp`: The terminal tabs: each a program under a pseudo-terminal (or on another machine through blit's agent, or a serial port's device, or a board's stream), its s...
 - `testpick.cpp, testpick.hpp`: The tests a change touches (pytest-testmon's idea, by the files that depend on each other rather than by the lines a run executed)
+- `testresults.cpp, testresults.hpp`: How each test went, kept between runs of blit (state.db's test_results, blitstate.cpp)
 - `tests.cpp, tests.hpp`: A project's tests, as its runners list them, and what a run of them reported
 - `testtally.cpp, testtally.hpp`: How many tests a run's output says passed, and which failed
 - `tex.cpp, tex.hpp`: LaTeX and Typst documents (apptex.cpp)

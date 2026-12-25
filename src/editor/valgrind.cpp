@@ -29,19 +29,16 @@ std::vector<BuildProblem> valgrind_problems(std::string_view xml, const std::str
         }
         return o;
     };
-    for (size_t at = 0; (at = xml.find("<error>", at)) != std::string_view::npos;) {
-        const size_t end = xml.find("</error>", at);
-        if (end == std::string_view::npos) break;
-        const std::string_view e = xml.substr(at, end - at);
-        at = end;
-        std::string what = unxml(between(e, "<what>", "</what>"));
-        if (what.empty()) what = unxml(between(between(e, "<xwhat>", "</xwhat>"), "<text>", "</text>"));
-        struct Frame {
-            std::string path, fn;
-            u32 line = 0;
-        };
+    struct Frame {
+        std::string path, fn;
+        u32 line = 0;
+    };
+    struct Stack {
+        std::string head;  // (what it is the stack of; empty for the error's own)
         std::vector<Frame> frames;
-        const std::string_view stack = between(e, "<stack>", "</stack>");
+    };
+    const auto frames_of = [&](std::string_view stack) {
+        std::vector<Frame> frames;
         for (size_t f = 0; (f = stack.find("<frame>", f)) != std::string_view::npos;) {
             const size_t fe = stack.find("</frame>", f);
             const std::string_view fr = stack.substr(f, fe == std::string_view::npos ? std::string_view::npos : fe - f);
@@ -53,20 +50,56 @@ std::vector<BuildProblem> valgrind_problems(std::string_view xml, const std::str
             x.line = static_cast<u32>(std::atoi(std::string(between(fr, "<line>", "</line>")).c_str()));
             frames.push_back(std::move(x));
         }
-        size_t at_frame = frames.size();
-        for (size_t i = 0; i < frames.size() && at_frame == frames.size(); ++i)
-            if (!frames[i].path.empty() && !root.empty() && frames[i].path.starts_with(root + "/")) at_frame = i;
-        for (size_t i = 0; i < frames.size() && at_frame == frames.size(); ++i)
-            if (!frames[i].path.empty()) at_frame = i;
-        if (at_frame == frames.size()) continue;  // (no frame with a file: nowhere to put it)
+        return frames;
+    };
+    for (size_t at = 0; (at = xml.find("<error>", at)) != std::string_view::npos;) {
+        const size_t end = xml.find("</error>", at);
+        if (end == std::string_view::npos) break;
+        const std::string_view e = xml.substr(at, end - at);
+        at = end;
+        std::string what = unxml(between(e, "<what>", "</what>"));
+        if (what.empty()) what = unxml(between(between(e, "<xwhat>", "</xwhat>"), "<text>", "</text>"));
+        // Its stacks: where it happened, then those of what it is about (where
+        // the memory was freed and where it came from, a race's other access),
+        // each after the text that says what it is.
+        std::vector<Stack> stacks;
+        std::string head;
+        for (size_t i = 0; (i = e.find('<', i)) != std::string_view::npos;) {
+            const std::string_view rest = e.substr(i);
+            const bool aux = rest.starts_with("<auxwhat>"), xaux = rest.starts_with("<xauxwhat>");
+            if (rest.starts_with("<stack>")) {
+                stacks.push_back({std::exchange(head, {}), frames_of(between(rest, "<stack>", "</stack>"))});
+                i = std::min(e.size(), i + rest.find("</stack>"));
+            } else if (aux || xaux) {
+                if (!head.empty()) stacks.push_back({std::exchange(head, {}), {}});  // (one that no stack follows)
+                head = unxml(aux ? between(rest, "<auxwhat>", "</auxwhat>") : between(between(rest, "<xauxwhat>", "</xauxwhat>"), "<text>", "</text>"));
+                ++i;
+            } else {
+                ++i;
+            }
+        }
+        if (!head.empty()) stacks.push_back({std::move(head), {}});
+        // (Its place: the first stack's, and a later one's only where the
+        // first has no file at all.)
+        const Frame* place = nullptr;
+        for (size_t i = 0; i < stacks.size() && !place; ++i) {
+            for (const Frame& f : stacks[i].frames)
+                if (!place && !root.empty() && f.path.starts_with(root + "/")) place = &f;
+            for (const Frame& f : stacks[i].frames)
+                if (!place && !f.path.empty()) place = &f;
+        }
+        if (!place) continue;  // (no frame with a file: nowhere to put it)
         BuildProblem b;
-        b.path = frames[at_frame].path;
-        b.line = std::max(1u, frames[at_frame].line);
+        b.path = place->path;
+        b.line = std::max(1u, place->line);
         b.severity = 1;
-        b.message = what + (frames[at_frame].fn.empty() ? std::string() : " (in " + frames[at_frame].fn + ")");
+        b.message = what + (place->fn.empty() ? std::string() : " (in " + place->fn + ")");
         b.code = unxml(between(e, "<kind>", "</kind>"));
-        for (const Frame& f : frames)
-            if (!f.path.empty()) b.notes.push_back({f.path, std::max(1u, f.line), 0, (f.fn.empty() ? std::string("?") : f.fn)});
+        for (const Stack& k : stacks) {
+            if (!k.head.empty()) b.notes.push_back({{}, 0, 0, k.head});
+            for (const Frame& f : k.frames)
+                if (!f.path.empty()) b.notes.push_back({f.path, std::max(1u, f.line), 0, (f.fn.empty() ? std::string("?") : f.fn)});
+        }
         out.push_back(std::move(b));
     }
     return out;

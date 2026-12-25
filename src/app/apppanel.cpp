@@ -51,6 +51,8 @@
 #include "remotewatch.hpp"
 #include "watch.hpp"
 #include "look.hpp"
+#include "loosefile.hpp"
+#include "strutil.hpp"
 #include "remote.hpp"
 #include "treehost.hpp"
 #include "textbox.hpp"
@@ -1221,6 +1223,9 @@ void App::project_files_check(const std::string& saved) {
         for (const char* e : kTargetEnds) rescan = rescan || saved.ends_with(e);
         if (rescan) lab_rescan();
     }
+    // (A new C, C++ or Python file in a folder that is no project: one more
+    // that "Run the file" runs, or the first.)
+    if (loose_file(saved) && path_dir(saved) == *root && build_loose_unlisted(saved)) build_changed();
     static const char* const kNames[] = {"CMakeLists.txt", "CMakePresets.json", "CMakeUserPresets.json", "meson.build", "Makefile", "makefile", "GNUmakefile",
                                          "Cargo.toml", "package.json", "pyproject.toml", "setup.py", "configure.ac", "platformio.ini", "justfile", "Justfile",
                                          ".blit/run.json", ".blit/tasks.json", ".blit/init.lua", ".vscode/tasks.json", ".vscode/launch.json", ".git", ".jj", "pytest.ini", "tox.ini",

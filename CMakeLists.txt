@@ -662,8 +662,16 @@ if(BLIT_DEV)
     add_executable(blit_slowbuild_test tests/slowbuild_test.cpp src/editor/slowbuild.cpp src/editor/ninjalog.cpp src/editor/asm.cpp)
     target_link_libraries(blit_slowbuild_test PRIVATE blit_core)
     add_test(NAME slowbuild_parse COMMAND blit_slowbuild_test)
+    # A source file of no project built and run alone (tests/loosefile_test.cpp);
+    # how tests went, kept between runs (tests/testresults_test.cpp);
     # just's recipes and pixi's tasks, and TOML (tests/taskfiles_test.cpp); what
     # a task needs in order, watched files, clean runs (tests/projecttasks_test.cpp).
+    add_executable(blit_loosefile_test tests/loosefile_test.cpp src/editor/loosefile.cpp)
+    target_link_libraries(blit_loosefile_test PRIVATE blit_core)
+    add_test(NAME loosefile COMMAND blit_loosefile_test)
+    add_executable(blit_testresults_test tests/testresults_test.cpp src/editor/testresults.cpp)
+    target_link_libraries(blit_testresults_test PRIVATE blit_core)
+    add_test(NAME testresults COMMAND blit_testresults_test)
     add_executable(blit_taskfiles_test tests/taskfiles_test.cpp src/editor/taskfiles.cpp)
     target_link_libraries(blit_taskfiles_test PRIVATE blit_core)
     add_test(NAME taskfiles COMMAND blit_taskfiles_test)

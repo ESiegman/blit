@@ -624,6 +624,7 @@ std::vector<Leaf> leader_tree() {
     cmd("rM", "mutation report", "Show a mutation report (Stryker, mull)");
     cmd("ru", "test until it fails", "Run the test until it fails");
     cmd("rU", "stress test\xE2\x80\xA6", "Stress the test\xE2\x80\xA6");
+    cmd("rO", "line the test failed at", "Go to the line where the test failed");
     cmd("rF", "test failure diff", "Show the test's failure");
     group("rE", "expected files");
     cmd("rEe", "review the changed ones", "Review the changed expected files");
@@ -756,6 +757,8 @@ std::vector<Leaf> leader_tree() {
     cmd("dE", "enable / disable bp", "Enable or disable the breakpoint");
     cmd("dh", "conditional bp\xE2\x80\xA6", "Add a conditional breakpoint\xE2\x80\xA6");
     cmd("de", "logpoint\xE2\x80\xA6", "Add a logpoint\xE2\x80\xA6");
+    cmd("d]", "next breakpoint", "Go to the next breakpoint");
+    cmd("d[", "previous breakpoint", "Go to the previous breakpoint");
     cmd("dQ", "disable / enable all", "Disable every breakpoint (or enable them)");
     cmd("dZ", "remove all bps", "Remove every breakpoint");
     cmd("df", "break at function", "Break at a function\xE2\x80\xA6");

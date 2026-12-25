@@ -105,10 +105,17 @@ StateSchema blit_state_schema(const std::string& old_undo_dir, const std::string
                             "CREATE TABLE bookmarks(id INTEGER PRIMARY KEY, path TEXT NOT NULL, line INTEGER NOT NULL, note TEXT NOT NULL, text TEXT NOT NULL,"
                             " above TEXT NOT NULL, above_n INTEGER NOT NULL, below TEXT NOT NULL, below_n INTEGER NOT NULL, lost INTEGER NOT NULL, made INTEGER NOT NULL);",
                             {}});
+    // (How each test went last, by project: testresults.hpp.)
+    s.migrations.push_back({5,
+                            "CREATE TABLE test_results(id INTEGER PRIMARY KEY, root TEXT NOT NULL, key TEXT NOT NULL, result INTEGER NOT NULL, message TEXT NOT NULL,"
+                            " seconds REAL NOT NULL, fail_path TEXT NOT NULL, fail_line INTEGER NOT NULL, failure_output TEXT NOT NULL, failure_text TEXT NOT NULL,"
+                            " waves TEXT NOT NULL, flaky INTEGER NOT NULL, stats TEXT NOT NULL, bytes INTEGER NOT NULL, at INTEGER NOT NULL, UNIQUE(root, key));",
+                            {}});
     s.caps.push_back({"undo", "written", "length(history)", 0, 64u << 20});
     s.caps.push_back({"file_tx", "id", "length(tx)", 200, 64u << 20});
     s.caps.push_back({"command_use", "last", "length(title)", 2000, 0});
     s.caps.push_back({"ask_history", "at", "length(answer)", 2000, 1u << 20});
+    s.caps.push_back({"test_results", "at", "bytes", 100'000, 32u << 20});
     s.file_bytes = 192u << 20;
     return s;
 }

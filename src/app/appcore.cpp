@@ -1201,6 +1201,7 @@ struct App::Lent final : AppCore {
     bool panel_narrowed() override { return app.panel_narrowed(); }
     bool git_switched_here() override { return app.git().switched_here(); }
     void state_write(std::string file, std::string text) override { app.state_write(std::move(file), std::move(text)); }
+    void state_run(std::function<void()> f) override { app.state_run(std::move(f)); }
     void keep_message(const std::string& text, int level) override { app.keep_message(text, level); }
     bool hardware_armed(const std::string& what) override { return app.hardware_armed(what); }
     std::shared_ptr<const HwGate> hardware_gate() override { return app.hw_gate_; }

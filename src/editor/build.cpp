@@ -14,6 +14,7 @@
 #include "shell.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "loosefile.hpp"
 #include "match.hpp"
 #include "matlab.hpp"
 #include "projenv.hpp"
@@ -402,11 +403,7 @@ void python_scripts(Look& c) {
         if (e.dir || !e.name.ends_with(".py") || ++looked > 64) continue;
         std::string head;
         fs_read(c.root + "/" + e.name, &head, 8192);
-        bool block = false;
-        each_line(head, [&](std::string_view line) {
-            if (trim(line) == "# /// script" && line.starts_with('#')) block = true;
-        });
-        if (block) c.add("Run " + e.name + " (uv)", "uv run --script " + sh_word(e.name));
+        if (script_names_needs(head)) c.add("Run " + e.name + " (uv)", "uv run --script " + sh_word(e.name));
     }
 }
 
@@ -550,12 +547,46 @@ void pixi(Look& c) { find_pixi(c.root, c.files, c.out); }
 // Rust's (cargo.cpp).
 void cargo(Look& c) { find_cargo(c.root, c.files, c.out); }
 
+// Where a loose file's program is put: blit's own folder for this one (on
+// another machine, there).
+std::string loose_made_in(const std::string& root) {
+    const std::string dir = project_state(root, "loose");
+    std::string host, there;
+    return split_remote(dir, &host, &there) ? there : dir;
+}
+
+// Source files at the top of a folder that is no project's (nothing above
+// found any, but for scripts that name their own needs): the one in front
+// run alone; with none of them in front, the one there is, or which.
+void loose(Look& c) {
+    if (c.file("compile_commands.json")) return;  // (some build's, whose flags its files need)
+    const auto named = [](const std::string& file) { return "Run " + file + " (uv)"; };
+    if (!only_loose(c.out)) return;
+    LooseAround a;
+    a.made_in = loose_made_in(c.root);
+    if (c.file("compile_flags.txt")) a.flags = c.read("compile_flags.txt");
+    a.python = c.dir(".venv") ? ".venv/bin/python" : c.dir("venv") ? "venv/bin/python" : "";
+    std::string host, there;
+    const std::string root = split_remote(c.root, &host, &there) ? there : c.root;
+    std::vector<std::pair<std::string, std::string>> files;
+    bool any = false;  // (one that is not among the scripts already)
+    for (const FsEntry& e : c.files) {
+        if (e.dir || !loose_file(e.name) || files.size() >= 64) continue;
+        const auto script = std::ranges::find(c.out, named(e.name), &BuildTask::name);
+        any = any || script == c.out.end();
+        files.emplace_back(e.name, script == c.out.end() ? loose_run(root + "/" + e.name, a) : script->cmd);
+    }
+    if (!any) return;
+    c.add("Run the file", "${file}", c.out.empty());
+    c.out.back().choices = std::move(files);
+}
+
 struct System {
     const char* name;
     void (*find)(Look&);
 };
 // (C, C++ and HIP's, firmware's, Rust's, Python's and MATLAB's: others are init.lua's to add, with blit.build.add.)
-const System kSystems[] = {{"ESP-IDF", esp_idf}, {"Zephyr", zephyr}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Python", python}, {"MATLAB", matlab}, {"just", just}, {"pixi", pixi}};
+const System kSystems[] = {{"ESP-IDF", esp_idf}, {"Zephyr", zephyr}, {"PlatformIO", platformio}, {"Arduino", arduino}, {"MicroPython", micropython}, {"CMake", cmake}, {"Meson", meson}, {"Make", make}, {"Autotools", autotools}, {"Ninja", ninja}, {"Cargo", cargo}, {"Python", python}, {"MATLAB", matlab}, {"just", just}, {"pixi", pixi}, {kLooseSystem, loose}};
 
 // A string member of run.json's, as text ("" when it is not one).
 std::string text_of(json::Value v) { return std::string(v.str()); }
@@ -1282,6 +1313,24 @@ std::string build_from_nothing(const std::string& root, const BuildTask& t) {
     if (t.system == "Make" && fs_kind(root + "/config.status") == 1)
         return (fs_kind(root + "/configure.ac") == 1 ? "{ [ -x configure ] || autoreconf -fi; } && ./configure && " : "./configure && ") + t.cmd;
     return t.cmd;
+}
+
+bool only_loose(const std::vector<BuildTask>& tasks) {
+    return std::ranges::all_of(tasks, [](const BuildTask& t) { return t.system == kLooseSystem || (t.system == "Python" && t.name.ends_with(" (uv)")); });
+}
+
+std::string loose_command(const std::string& root, const std::string& path, bool unread) {
+    if (!loose_file(path)) return {};
+    LooseAround a;
+    a.made_in = loose_made_in(root);
+    if (!unread) {
+        (void)fs_read(root + "/compile_flags.txt", &a.flags, 1u << 16);
+        if (path.ends_with(".py")) (void)fs_read(path, &a.head, 8192);
+        for (const char* venv : {".venv", "venv"})
+            if (a.python.empty() && fs_kind(root + "/" + venv + "/bin/python") == 1) a.python = std::string(venv) + "/bin/python";
+    }
+    std::string host, there;
+    return loose_run(split_remote(path, &host, &there) ? there : path, a);
 }
 
 std::vector<BuildTask> detect_builds(const std::string& root, const std::vector<FsEntry>& files, const std::vector<std::string>& hidden) {

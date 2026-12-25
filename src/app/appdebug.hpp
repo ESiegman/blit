@@ -75,6 +75,7 @@ public:
     bool stop_place(std::string* path, u32* line) const;
     u32 gutter(const Doc& d, u64 line);
     std::vector<u64> break_lines(const Doc& d);
+    void break_step(int by);  // to the front file's next breakpoint (-1: the one before), round its ends
     bool console_doc(const Doc& d) const;
     void session_take(const std::vector<std::string>& lines);
     void target(std::string* program, std::string* args, std::string* cwd) const;

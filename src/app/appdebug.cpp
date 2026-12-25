@@ -272,6 +272,24 @@ void DebugFeature::wait(const std::string& state) {
 }
 
 u32 DebugFeature::gutter(const Doc& d, u64 line) { return ui_ ? ui_->dbg.debug_gutter(d.id, const_cast<Editor&>(d.ed), line) : 0; }
+void DebugFeature::break_step(int by) {
+    Doc& d = *docs_.front_doc();
+    const std::vector<u64> at = break_lines(d);  // (in order)
+    if (at.empty()) return status_.notify("No breakpoint in this file");
+    Editor& ed = d.ed;
+    const u64 here = ed.buf.line_of(ed.cursor());
+    const size_t n = at.size();
+    size_t i = by > 0 ? static_cast<size_t>(std::ranges::upper_bound(at, here) - at.begin()) : static_cast<size_t>(std::ranges::lower_bound(at, here) - at.begin());
+    const bool round = by > 0 ? i == n : i == 0;
+    i = by > 0 ? (round ? 0 : i) : (round ? n : i) - 1;
+    if (n == 1 && at[0] == here) return status_.notify("The only breakpoint in this file");
+    input_.remember_place();
+    ed.move_to(ed.buf.line_start(std::min(at[i], ed.buf.line_count() - 1)), false);
+    docs_.cursor_shown();
+    status_.redraw();
+    status_.notify("Breakpoint " + std::to_string(i + 1) + " of " + std::to_string(n) + (!round ? "" : by > 0 ? ", from the top" : ", from the end"));
+}
+
 std::vector<u64> DebugFeature::break_lines(const Doc& d) { return ui_ ? ui_->dbg.debug_break_lines(d.id, d.ed) : std::vector<u64>{}; }
 bool DebugFeature::console_doc(const Doc& d) const { return ui_ && ui_->dbg.debug_console_doc(d.id); }
 bool DebugFeature::board_ending() const { return ui_ && ui_->dbg.debug_board_ending(); }

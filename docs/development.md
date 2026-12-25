@@ -284,6 +284,8 @@ src/editor/cmakeproj.*      CMake's file API: the query blit leaves in a build f
 src/app/appcmake.cpp        the active CMake configuration: chosen, kept, and given to clangd, the tests, the assembly view, Run and the Target row
 src/editor/editorconfig.*   .editorconfig read: its files up to the root, its sections' globs, a file's properties
 src/app/appeditorconfig.cpp  a file's .editorconfig in its tab: indentation and tabs when shown, trimming and a last newline when saved
+src/editor/loosefile.*      a C, C++ or Python file of no project: the command that builds and runs it
+src/editor/testresults.*    how each test went, kept in state.db for the next run
 src/editor/taskfiles.*      just's recipes and pixi's tasks read, as the Build tab's
 src/editor/taskplan.*       what a task needs run first, in order, and the services it waits for
 src/editor/servicewait.*    a service asked until it answers: a port, a URL, a command, a file

@@ -51,6 +51,8 @@ BLIT_COMMANDS(Debug, 2000) {
     cmds.own("Enable or disable the breakpoint", {}, [this] { dbg().debug_enable_break(); });
     cmds.own("Add a conditional breakpoint\xE2\x80\xA6", {}, [this] { dbg().debug_edit_break(1); });
     cmds.own("Add a logpoint\xE2\x80\xA6", {}, [this] { dbg().debug_edit_break(2); });
+    cmds.own("Go to the next breakpoint", {}, [this] { debug().break_step(1); });
+    cmds.own("Go to the previous breakpoint", {}, [this] { debug().break_step(-1); });
     cmds.own("Remove every breakpoint", {}, [this] { dbg().debug_breaks_every(true); });
     cmds.own("Disable every breakpoint (or enable them)", {}, [this] { dbg().debug_breaks_every(false); });
     cmds.own("Step over", {key(SDLK_F10)}, [this] { dbg().debug_command("next"); });

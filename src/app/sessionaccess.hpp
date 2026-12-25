@@ -74,6 +74,8 @@ public:
     // A state file written on the session's writer (beside itself, then in its
     // place).
     virtual void state_write(std::string file, std::string text) = 0;
+    // `f` run on that writer in its turn: for what is kept in blit's state (blitstate.hpp).
+    virtual void state_run(std::function<void()> f) = 0;
 
     // A dialog box saying `what` (level: 0 information, 1 a warning, 2 an
     // error; a scripted run writes it to stderr instead).

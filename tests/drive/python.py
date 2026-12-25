@@ -851,6 +851,10 @@ VALGRIND_XML = """<?xml version="1.0"?>
     <frame><ip>0x1</ip><obj>/lib/libc.so.6</obj><fn>memcpy</fn></frame>
     <frame><ip>0x2</ip><obj>@/vg/prog</obj><fn>main</fn><dir>@/vg</dir><file>main.c</file><line>7</line></frame>
   </stack>
+  <auxwhat>Address 0x4a is 0 bytes inside a block of size 8 free&apos;d</auxwhat>
+  <stack>
+    <frame><ip>0x3</ip><obj>@/vg/prog</obj><fn>drop</fn><dir>@/vg</dir><file>main.c</file><line>3</line></frame>
+  </stack>
 </error>
 </valgrindoutput>
 """
@@ -867,7 +871,7 @@ def test_valgrind(t):
     t.write("bin/valgrind", '#!/bin/sh\nfor a; do case "$a" in --xml-file=*) cp %s "${a#--xml-file=}";; esac; done\n' % t.path("vg-report.xml"), 0o755)
     env = {"PATH": t.path("bin") + os.pathsep + os.environ["PATH"]}
     got = run(t, "workdir:%s;frame;debug:program=%s;command:Run the program under Valgrind's memcheck;buildwait;frame;pytools:valgrind;problemsdump" % (t.path("vg"), prog), t.path("vg/main.c"), env=env, keep=lambda l: not l.startswith("blit: "))
-    check(t, "the report's error, in main.c", got, "1 errors ;; button: ▶  | Valgrind 1 | file main.c | >▸E 7 Invalid read of size 4 (in main)")
+    check(t, "the report's error, in main.c", got, "1 errors ;; button: ▶ Run the file | Valgrind 1 | file main.c | >▸E 7 Invalid read of size 4 (in main)")
 
 
 def test_toml_schemas(t):

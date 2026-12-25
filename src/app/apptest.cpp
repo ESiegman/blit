@@ -68,7 +68,10 @@
 #include "missing.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
+#include "sessionaccess.hpp"
 #include "simrun.hpp"
+#include "blitstate.hpp"
+#include "testresults.hpp"
 #include "tests.hpp"
 #include "trust.hpp"
 #include "textbox.hpp"
@@ -400,6 +403,7 @@ struct TestsFeature::TestUi {
         std::string note, missing;
         ProgramSources sources;
         std::vector<TestHardware::File> hardware;
+        KeptResults kept;  // (how the folder's tests went when blit last ran them)
     };
     std::mutex mu;
     std::optional<Found> found;  // (mu)
@@ -528,6 +532,7 @@ struct TestsFeature::TestUi {
     std::string hypo_file;
     double hypo_since = 0;  // (when its run started, in Unix seconds: the observations from then on)
     std::vector<HypoStats> hypo;
+    ResultsKept results;  // (what state.db has of how these tests went)
     u64 reduce_doc = 0;  // (the "Reduced" tab: the file against what is left of it)
     std::jthread worker;  // (last: joined first)
 };
@@ -548,7 +553,7 @@ TestsFeature::TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& ta
                            DebugAccess& debug, HdlAccess& hdl_tools, PythonAccess& python, MatlabAccess& matlab, TestAccess& tests, TermAccess& terms,
                            FrameAccess& frame, ViewAccess& views, LayoutAccess& layout, BoardAccess& board, SessionAccess& session)
     : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), hdl_tools_(hdl_tools),
-      python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views),
+      python_(python), matlab_(matlab), tests_(tests), terms_(terms), frame_(frame), views_(views), session_(session),
       checks_(std::make_unique<TestChecks>(docs, panels, tasks, status, layout)),
       hardware_(std::make_unique<TestHardware>(panels, status, workspace, build, board, session, tests)),
       golden_(std::make_unique<TestGolden>(docs, panels, tasks, status, workspace, session)),
@@ -643,6 +648,7 @@ void TestsFeature::find(bool built) {
     u.worker = std::jthread([&u, root, kept = std::move(kept), py = python_.python_waiter(), runners = tests_.test_runners(), more_builds = suite_folders(workspace_.config().compiler_builds), task_tests](std::stop_token stop) {
         TestUi::Found f;
         f.root = root;
+        if (StateDb* const db = blit_state()) f.kept = test_results_load(*db, root);
         auto configured = [](const std::string& d) { return fs_kind(d + "/CTestTestfile.cmake") == 1; };
         std::vector<std::string> dirs;
         // (Or one CMake says the programs of, in a project with no enable_testing().)
@@ -1018,25 +1024,18 @@ void TestsFeature::sync() {
         return;
     }
     u.looked = true;
-    // How the tests that are still there went last time stays.
+    // How the tests that are still there went last time stays; one not known
+    // yet here went as was kept of it, by this blit or one before.
+    std::unordered_set<std::string> known;
     {
-        auto key = [](const TestCase& t) { return std::to_string(t.runner) + (t.adapter && t.adapter->suite ? t.dir : std::string()) + "\n" + t.id; };  // (a suite's in two builds: each its own)
+        const bool same_root = u.root.empty() || u.root == f->root;  // (another folder's tests of the same names are others)
         std::unordered_map<std::string, TestCase*> were;
-        for (TestCase& old : u.tests) were.emplace(key(old), &old);
+        for (TestCase& old : u.tests)
+            if (std::string key = test_result_key(old); same_root && !key.empty()) known.insert(key), were.emplace(std::move(key), &old);
         size_t suites = 0;
         for (TestCase& t : f->tests) {
             suites += t.adapter && t.adapter->suite;
-            const auto at = were.find(key(t));
-            if (at == were.end()) continue;
-            const TestCase& old = *at->second;
-            t.result = old.result;
-            t.waves = old.waves;
-            t.message = old.message;
-            t.seconds = old.seconds;
-            t.fail_path = old.fail_path;
-            t.fail_line = old.fail_line;
-            t.failure_output = old.failure_output;
-            t.failure_text = old.failure_text;
+            if (const auto at = were.find(test_result_key(t)); at != were.end()) test_result_copy(*at->second, &t);
         }
         // (A compiler's thousands of tests: their folders alone at first.)
         if (suites > kManyTests && !std::exchange(u.shut_many, true))
@@ -1059,6 +1058,13 @@ void TestsFeature::sync() {
     u.sources = std::move(f->sources);
     hardware_->found(std::move(f->hardware));
     hardware_->list(&u.tests, true);
+    u.results.loaded(u.root, f->kept);
+    if (!f->kept.empty())
+        for (TestCase& t : u.tests) {
+            const std::string key = test_result_key(t);
+            if (const auto at = f->kept.find(key); at != f->kept.end() && !known.contains(key)) test_result_copy(at->second, &t);
+        }
+    keep_results();  // (a run that ended while they were looked for)
     if (const std::string why = hardware_->why_none(); !why.empty()) (u.tests.empty() ? u.note : u.missing) = u.tests.empty() || u.missing.empty() ? why : u.missing + "; " + why;
     u.sel = 0;
     ++gen_;
@@ -1083,6 +1089,18 @@ void TestsFeature::sync() {
             if (std::ranges::find(*ids, u.tests[i].id) != ids->end()) which.push_back(i);
         golden_review(which);
     }
+}
+
+// How the tests went written to blit's state: only
+// those that went otherwise than what is there.
+void TestsFeature::keep_results() {
+    TestUi& u = *testui_;
+    if (!u.looked || u.looking || u.root.empty() || !blit_state()) return;
+    ResultChanges c = u.results.changed(u.root, u.tests);
+    if (c.put.empty() && c.gone.empty()) return;
+    session_.state_run([c = std::move(c)] {
+        if (StateDb* const db = blit_state()) (void)test_results_keep(*db, c, now_seconds());
+    });
 }
 
 // Hardware tests run (apptesthw.cpp), then the others asked for with them.
@@ -1116,6 +1134,7 @@ void TestsFeature::run_hardware(std::vector<std::string> ids, std::vector<std::s
         status_.notify(said);
         if (!v.stopping) rest(after);
         v.last_run = asked;
+        keep_results();
         ++gen_;
         status_.redraw();
     }});
@@ -1883,6 +1902,7 @@ void TestsFeature::take(std::vector<std::string> texts) {
         status_.notify("Stopped after " + std::to_string(u.each->ran.size()) + " of " + std::to_string(u.each->total) + " tests run alone");
         u.each.reset();
     }
+    keep_results();
     each_next();
 }
 
@@ -2346,6 +2366,7 @@ StressHooks TestsFeature::stress_hooks() {
             t.failure_output = f->output;
             u.failed_at[t.id] = u.saves;
         }
+        keep_results();
         ++gen_;
         status_.redraw();
     };
@@ -2521,6 +2542,7 @@ void TestsFeature::suites_took(const std::vector<size_t>& failed, bool alone) {
         }
         if (alone && !problems.empty()) build_.forget_problems(term);
         if (!problems.empty()) panels_.problems(&v.check_problems, all ? std::string("Checks that failed") : "Checks that failed in the first " + std::to_string(kChecksShown) + " tests", std::move(problems));
+        keep_results();
         ++gen_;
         status_.redraw();
     });
@@ -2538,6 +2560,68 @@ void TestsFeature::failure_chosen() {
     for (size_t i = 0; i < u.tests.size(); ++i)
         if (u.tests[i].result == TestCase::kFailed) return failure_show(i);
     status_.notify("No test has failed");
+}
+
+namespace {
+// Where a test failed: what its runner said (blit's pytest plugin, a
+// runner's report), else the first place in what it printed, read as a
+// build's output is, that is a file.
+bool failure_place(const TestCase& t, const std::string& root, std::string* path, u32* line) {
+    std::string host, there;
+    const bool remote = split_remote(root, &host, &there);
+    const auto full = [&](const std::string& p) {
+        if (is_remote(p)) return p;
+        if (!p.starts_with('/')) return root + "/" + p;
+        return remote ? remote_path(host, p) : p;
+    };
+    if (!t.fail_path.empty()) {
+        *path = full(t.fail_path), *line = std::max(1u, t.fail_line);
+        return true;
+    }
+    const auto is_file = [](const std::string& p) { return fs_kind(p) == 1; };
+    // (A CTest's or a runner's test prints paths from where it ran; pytest's, from the project's folder.)
+    std::string in = t.runner == TestCase::kPytest || t.runner == TestCase::kOutput ? root : !t.cwd.empty() && t.cwd.starts_with('/') ? t.cwd : t.dir;
+    if (in.empty()) in = root;
+    BuildScan scan(full(in), is_file);
+    scan.feed((t.failure_output.empty() ? t.failure_text.empty() ? t.message : t.failure_text : t.failure_output) + "\n");
+    scan.finish();
+    for (const BuildProblem& p : scan.found())
+        if (p.line && is_file(full(p.path))) {
+            *path = full(p.path), *line = p.line;
+            return true;
+        }
+    return false;
+}
+}  // namespace
+
+// The command's, and o's in the Tests tab: to where a test failed. The
+// failed test at the cursor, else the one chosen in the Tests tab, else
+// the first that failed (in the tab, only the one chosen there).
+void TestsFeature::failure_line(bool in_tab) {
+    TestUi& u = *testui_;
+    std::vector<size_t> of;
+    const auto failed = [&](size_t i) { return i < u.tests.size() && u.tests[i].result == TestCase::kFailed; };
+    if (!in_tab) std::ranges::copy_if(at_cursor(), std::back_inserter(of), failed);
+    if (const int chosen = u.sel < u.rows.size() ? u.rows[u.sel].test : -1; chosen >= 0) {
+        if (in_tab && !failed(static_cast<size_t>(chosen))) return status_.notify(u.tests[static_cast<size_t>(chosen)].name + " has not failed");
+        if (failed(static_cast<size_t>(chosen))) of.push_back(static_cast<size_t>(chosen));
+    }
+    if (in_tab && of.empty()) return status_.notify("Choose a failed test: o goes to the line it failed at");
+    const bool any = !of.empty();
+    if (!any)
+        for (size_t i = 0; i < u.tests.size(); ++i)
+            if (failed(i)) of.push_back(i);
+    if (of.empty()) return status_.notify("No test has failed");
+    std::string path;
+    u32 line = 0;
+    if (!any) of.resize(std::min<size_t>(of.size(), 20));  // (each one's output is read)
+    for (const size_t i : of)
+        if (failure_place(u.tests[i], u.root, &path, &line)) {
+            docs_.open_at(path, line - 1, 0);
+            if (in_tab) panels_.panel_focus(false);
+            return status_.notify(u.tests[i].name + " failed here" + (u.tests[i].message.empty() ? std::string() : ": " + u.tests[i].message.substr(0, u.tests[i].message.find('\n'))));
+        }
+    status_.notify("What " + u.tests[of.front()].name + " printed names no line: \"Show the test's failure\" has all of it");
 }
 
 // For the tests: the failure tab's lines, " | " between them.
@@ -2613,6 +2697,7 @@ void TestsFeature::task_ended(const std::string& task, int status, bool stopped)
             t.result = stopped || status < 0 ? TestCase::kNotRun : status == 0 ? TestCase::kPassed : TestCase::kFailed;
             any = true;
         }
+    keep_results();  // (and what the task's output said of the others)
     if (any) {
         ++gen_;
         status_.redraw();
@@ -3416,8 +3501,8 @@ void TestsFeature::panel_draw(TextBox& box, bool focused) {
     put(box, font, 1, 0, fit_text(head, cols), failed ? ink::kError : ink::kMuted);
     // A runner not installed, whose tests these are not: under it (three lines at most), the list after.
     u.list_y = u.missing.empty() || rows < 10 ? 2 : lines(u.missing, 2, 3, ink::kWarning);
-    static constexpr Hint kKeys[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}, {"v", "failure"}, {"e", "expected files"}, {"u", "until it fails"}, {"w", "waves"}, {"/", "filter"}};
-    static constexpr Hint kBoards[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"v", "failure"}, {"m", "measured"}, {"u", "until it fails"}, {"/", "filter"}};  // (hardware tests)
+    static constexpr Hint kKeys[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}, {"v", "failure"}, {"o", "its line"}, {"e", "expected files"}, {"u", "until it fails"}, {"w", "waves"}, {"/", "filter"}};
+    static constexpr Hint kBoards[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"v", "failure"}, {"o", "its line"}, {"m", "measured"}, {"u", "until it fails"}, {"/", "filter"}};  // (hardware tests)
     static constexpr Hint kFewer[] = {{"Enter", "run"}, {"a", "all"}, {"f", "failed"}, {"c", "coverage"}, {"d", "debug"}};
     static constexpr Hint kRunning[] = {{"s", "stop"}, {"Enter", "run"}, {"d", "debug"}, {"v", "failure"}, {"/", "filter"}};
     static constexpr Hint kRunningFewer[] = {{"s", "stop"}, {"v", "failure"}};
@@ -3605,6 +3690,7 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
             if (k.mod & SDL_KMOD_SHIFT) stress(true);
             else until_fails(0, true);
             break;
+        case SDLK_O: failure_line(true); break;
         case SDLK_M: hardware_show(); break;
         case SDLK_E: golden_review(row_tests(u.sel)); break;  // (the expected files of those that failed)
         default: return false;

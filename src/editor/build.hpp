@@ -358,6 +358,15 @@ std::string cmake_preset_of_dir(const std::string& root, const std::string& dir)
 
 // The built-in systems' names, in the order they are looked for.
 const std::vector<std::string>& build_systems();
+// A source file with no project (loosefile.hpp): the system of the task that
+// runs the one in front ("${file}", the folder's own as its choices), and
+// what runs a file (`path` in full, here or on another machine) in `root`,
+// what it needs read now unless `unread`: "" for one that blit does not run alone.
+inline constexpr const char* kLooseSystem = "File";
+// Whether a folder's tasks are none of a project's: that one, scripts that
+// name their own needs. (A run configuration makes it one.)
+bool only_loose(const std::vector<BuildTask>& tasks);
+std::string loose_command(const std::string& root, const std::string& path, bool unread = false);
 // The tasks of every system found in root, whose entries are `files`
 // (files may be read; on another machine that is a round trip each).
 // Systems named in `hidden` are not looked for.

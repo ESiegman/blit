@@ -46,6 +46,7 @@
 #include "cxxtext.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "loosefile.hpp"
 #include "remote.hpp"
 #include "table.hpp"
 #include "termtabs.hpp"
@@ -352,7 +353,17 @@ void ClangFeature::compile_this_file() {
     auto go = [this, path] {
         CppCommand c;
         std::string why;
-        if (!cpp_command(path, &c, &why, false)) return status_.notify(why, 1);
+        if (!cpp_command(path, &c, &why, false)) {
+            // (A file of no project: as "Run the file" compiles it.)
+            const std::string root = workspace_.build_root();
+            const std::vector<BuildTask> tasks = build_.build_tasks();
+            if (compile_database_path(path, root).empty() && std::ranges::any_of(tasks, [](const BuildTask& t) { return t.system == kLooseSystem; })) {
+                std::string flags;
+                (void)fs_read(root + "/compile_flags.txt", &flags, 1u << 16);
+                c.words = loose_compile(path, flags), c.dir = root, c.source = path, c.header = false;
+            }
+            if (c.words.empty()) return status_.notify(why, 1);
+        }
         std::vector<std::string> extra{"-fdiagnostics-parseable-fixits"};
         for (const std::string& f : define_flags()) extra.push_back(f);
         const std::vector<std::string> words = compile_only_command(c.words, extra);

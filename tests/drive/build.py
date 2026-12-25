@@ -130,7 +130,49 @@ def test_what_each_folder_builds_with(t):
     # A script that says what it needs (PEP 723): run by uv with it.
     t.write("pep/tool.py", '# /// script\n# requires-python = ">=3.11"\n# dependencies = ["rich"]\n# ///\nimport rich\n')
     t.write("pep/plain.py", "print(1)\n")
-    t.check("a PEP 723 script: uv run --script", run(t, d + "/pep", "builddump"), "Python: >Run tool.py (uv)")
+    t.check("a PEP 723 script: uv run --script", run(t, d + "/pep", "builddump"), "Python: >Run tool.py (uv) | File: Run the file")
+
+
+def test_a_file_of_no_project(t):
+    # C, C++ and Python files in a folder that is no project: the one in
+    # front compiled and run, saved first; one compiled alone.
+    setup(t)
+    t.write("loose/hello.cpp", '#include <print>\nint main() { std::puts("hello from cpp"); }\n'.replace("<print>", "<cstdio>"))
+    t.write("loose/sum.c", '#include <math.h>\n#include <stdio.h>\nint main(int n, char **v) { (void)v; printf("sum %d\\n", (int)sqrt(n * 16.0)); return 3; }\n')
+    t.write("loose/say it.py", 'import os\nprint("said by", os.path.basename(__file__))\n')
+    d = t.path("loose")
+    plain = t.write("plain.lua", PLAIN)
+    t.check("one task, for the file in front", run(t, d, "builddump"), "File: >Run the file")
+    for name, says, status in (("hello.cpp", "hello from cpp", 0), ("sum.c", "sum 4", 3), ("say it.py", "said by say it.py", 0)):
+        t.check("%s run" % name, run(t, d, "open:%s/%s;buildrun;buildtextwait:%s;buildwait;builddump" % (d, name, says)), "File: >Run the file (last: %d)" % status)
+    t.check("nothing is left beside the files", sorted(os.listdir(d)), ["hello.cpp", "say it.py", "sum.c"])
+    got = run(t, d, "open:%s/hello.cpp;text:int nope = ;buildrun;buildwait;buildsettle;problemsdump" % d, init=plain)
+    t.check("an edit saved first, its error a problem", ("hello.cpp" in got, open(os.path.join(d, "hello.cpp")).read().startswith("int nope = ")), (True, True))
+    t.write("loose/hello.cpp", "int main() { int unused = 1; }\n")
+    got = run(t, d, "open:%s/hello.cpp;command:Compile this file;buildwait;buildsettle;problemsdump" % d)
+    t.check("Compile this file, with no database: as it is run", "unused variable" in got, True)
+    # The folder's own flags.
+    t.write("loose/compile_flags.txt", "-DGREETING=42\n")
+    t.write("loose/hello.cpp", "int main() { return GREETING; }\n")
+    t.check("compile_flags.txt", run(t, d, "open:%s/hello.cpp;buildrun;buildwait;builddump" % d), "File: >Run the file (last: 42)")
+    # One written there now is found with no look asked for.
+    os.makedirs(t.path("empty"))
+    t.write("empty/notes.txt", "x\n")
+    t.check("no such file: nothing", run(t, t.path("empty"), "builddump"), "nothing")
+    t.check("one made there: its task", run(t, t.path("empty"), "builddump;open:%s;text:print(7);save;buildsettle;builddump" % t.path("empty/new.py"), init=plain), "File: >Run the file")
+    # A project's folder has no such task, nor one with tasks or run
+    # configurations of its own.
+    for kept, has in (("tasks.json", '{"tasks": [{"label": "Go", "command": "true"}]}'), ("run.json", '{"configurations": [{"name": "go", "program": "./go"}]}')):
+        name = kept.split(".")[0]
+        t.write("own-%s/.blit/%s" % (name, kept), has)
+        t.write("own-%s/a.c" % name, "int main(void) { return 0; }\n")
+        t.check(".blit/%s: its own alone" % kept, "File" in run(t, t.path("own-" + name), "builddump"), False)
+    t.write("mixed/Makefile", "all:\n\ttrue\n")
+    t.write("mixed/a.c", "int main(void) { return 0; }\n")
+    t.check("beside a Makefile: make's alone", run(t, t.path("mixed"), "builddump"), "Make: >make make all compile_commands.json")
+    os.remove(t.path("mixed/Makefile"))
+    t.write("mixed/compile_commands.json", "[]\n")
+    t.check("beside another build's compile database: none", run(t, t.path("mixed"), "builddump"), "nothing")
 
 
 def test_the_active_cmake_configuration(t):
@@ -244,7 +286,7 @@ def test_init_luas_own(t):
         '  tasks = function(root, files) return {{name = "Hi", cmd = "echo hi from " .. #files}} end})\n'
         'blit.build.remove("Make")\n',
     )
-    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,Zephyr,PlatformIO,Arduino,MicroPython,CMake,Meson,Autotools,Ninja,Cargo,Python,MATLAB,just,pixi')
+    t.check('functions, first, and a built-in taken away', run(t, t.path("mk"), "lua:local t = blit.build.tasks() print(t[1].system .. ' ' .. t[1].cmd .. ' ' .. #t .. ' ' .. table.concat(blit.build.systems(), ','))", init=fn), 'blit: Mine echo hi from 1 1 Mine,ESP-IDF,Zephyr,PlatformIO,Arduino,MicroPython,CMake,Meson,Autotools,Ninja,Cargo,Python,MATLAB,just,pixi,File')
 
 
 def test_running(t):

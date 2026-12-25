@@ -184,7 +184,8 @@ the Problems tab, its notes under them. Nothing is written: the object goes
 to `/dev/null` and no dependency file is made. A header is compiled
 through a source that includes it (its chosen context, see "C and C++ with
 clangd", else one the include index finds, else the source with its name),
-and the run's title says which. The file is saved first. In Lua,
+and the run's title says which. A file of no project, in no database, is
+compiled as [Run the file](build-and-test.md#building) would. The file is saved first. In Lua,
 `blit.build.compile_command(path)` gives the same command as a table of
 its words. "Show this file's
 compile command" (`\Cm`) opens a read-only tab with the command as a shell

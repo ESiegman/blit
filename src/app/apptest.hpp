@@ -99,6 +99,7 @@ public:
     size_t take_coverage(std::vector<std::pair<std::string, FileCoverage>> files, const std::string& root);  // (a CI run's lcov)
     std::string coverage_dump();
     void failure_chosen();  // (the Tests tab's chosen test, else the one at the cursor, else the first that failed)
+    void failure_line(bool in_tab = false);  // to the line where that test failed (in_tab: only the one chosen there)
     void until_fails(size_t times = 0, bool in_tab = false);  // (0: as test.repeat says; in_tab: the test chosen there)
     void until_fails_recorded();         // "Record the test until it fails (rr chaos mode)"
     void stress(bool in_tab = false);               // "Stress the test": many runs of it at once (appteststress.hpp)
@@ -122,6 +123,7 @@ private:
     void debug_adapted(size_t i, const TestSeed* seed);  // (a TestAdapter's: built, then debugged)
     void debug_suite(size_t i, const TestSeed* seed);
     void take(std::vector<std::string> texts);  // (the run's reports, as read)
+    void keep_results();  // (how they went, for when blit runs next)
     void take_run(std::vector<std::string> texts);
     void take_suites(const std::string& of, const std::vector<JsOutcome>& outcomes, std::vector<BuildProblem>* problems, u32* passed, u32* failed);
     void each(std::vector<size_t> which, std::function<void()> done);  // (done: with what each ran, until it returns)
@@ -154,6 +156,7 @@ private:
     TermAccess& terms_;
     FrameAccess& frame_;
     ViewAccess& views_;
+    SessionAccess& session_;
     std::unique_ptr<TestChecks> checks_;  // (compilers' test suites': what each failed one's checks said)
     std::unique_ptr<TestHardware> hardware_;
     std::unique_ptr<TestGolden> golden_;

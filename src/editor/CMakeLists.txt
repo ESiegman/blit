@@ -506,6 +506,7 @@ target_sources(blit PRIVATE
   rtlcheck.cpp
   rtleval.cpp
   rtlfuzz.cpp
+  loosefile.cpp
   taskfiles.cpp
   taskplan.cpp
   taskwatch.cpp
@@ -601,6 +602,7 @@ target_sources(blit PRIVATE
   langdebug.cpp
   testpick.cpp
   testtally.cpp
+  testresults.cpp
   tests.cpp
   tex.cpp
   texdata.cpp
