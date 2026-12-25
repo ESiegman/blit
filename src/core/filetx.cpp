@@ -11,6 +11,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "safewrite.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -24,10 +25,7 @@ u64 FileTx::bytes() const {
 
 namespace {
 
-std::string leaf(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 }  // namespace
 

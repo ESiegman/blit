@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "amount.hpp"
 #include "squarify.hpp"
 
 namespace blit {
@@ -164,16 +165,6 @@ std::vector<DiskBox> disk_treemap(const DiskTree& t, u32 node, float x, float y,
     std::vector<DiskBox> out;
     if (node < t.nodes.size()) lay(t, node, x, y, w, h, 1, depth, pad, top, std::max<size_t>(most, 1), &out);
     return out;
-}
-
-std::string disk_words(u64 n) {
-    char b[32];
-    if (n >= (u64{1} << 40)) std::snprintf(b, sizeof b, "%.1f TB", static_cast<double>(n) / static_cast<double>(u64{1} << 40));
-    else if (n >= (u64{1} << 30)) std::snprintf(b, sizeof b, "%.1f GB", static_cast<double>(n) / static_cast<double>(u64{1} << 30));
-    else if (n >= (u64{1} << 20)) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / static_cast<double>(u64{1} << 20));
-    else if (n >= 1024) std::snprintf(b, sizeof b, "%.0f KB", static_cast<double>(n) / 1024);
-    else std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));
-    return b;
 }
 
 }  // namespace blit

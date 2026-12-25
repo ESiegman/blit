@@ -194,6 +194,7 @@
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 
+#include "amount.hpp"
 #include "doclib.hpp"
 #include "appcite.hpp"
 #include "appnoteplan.hpp"
@@ -920,9 +921,7 @@ void App::start_syntax(u64 first_line, bool at_launch) {
     // (and only for a file whose language has a grammar).
     if (const u64 size = pane_->doc->ed.buf.size(); size > so.max_bytes && !pane_->doc->big_noted && !(chosen.empty() ? Syntax::language_for(pane_->doc->ed.path, first, cfg_.grammars) : chosen == "-" ? std::string() : chosen).empty()) {
         pane_->doc->big_noted = true;
-        char mb[32];
-        std::snprintf(mb, sizeof mb, "%.0f MB", static_cast<double>(size) / 1048576.0);
-        notify(std::string(base_name(pane_->doc->ed.path)) + " is not highlighted: it is " + mb + ", over syntax.max_file_mb (" + std::to_string(static_cast<int>(cfg_.syntax_max_mb)) + " MB). "
+        notify(std::string(base_name(pane_->doc->ed.path)) + " is not highlighted: it is " + size_text(size) + ", over syntax.max_file_mb (" + std::to_string(static_cast<int>(cfg_.syntax_max_mb)) + " MB). "
                "\"Highlight this large file anyway\" turns it on for it.", 1);
     }
     if (!pane_->doc->syntax.attach(pane_->doc->ed.buf, chosen.empty() ? Syntax::language_for(pane_->doc->ed.path, first, cfg_.grammars) : chosen == "-" ? std::string() : chosen, so)) return;
@@ -1425,7 +1424,7 @@ bool App::open_path(const char* p, bool must_exist) {
         case OpensAs::kText: break;
         case OpensAs::kLfsPointer: {  // (the file not fetched: as text, whatever its name says it is, and said so)
             LfsPointer lfs;
-            if (lfs_pointer_here(full, &lfs)) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + lfs_size(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
+            if (lfs_pointer_here(full, &lfs)) notify("A Git LFS pointer: " + full.substr(full.find_last_of('/') + 1) + " (" + size_text(lfs.size) + ") is not fetched. \"Fetch the Git LFS file\" gets it", 1);
             break;
         }
         case OpensAs::kTable: return tables().open(full);

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "amount.hpp"
 #include "common.hpp"
 #include "doc.hpp"
 #include "termkeep.hpp"
@@ -19,15 +20,6 @@
 namespace blit {
 
 namespace {
-
-std::string span(u64 s) {
-    char b[48];
-    if (s < 60) std::snprintf(b, sizeof b, "%u s", static_cast<unsigned>(s));
-    else if (s < 3600) std::snprintf(b, sizeof b, "%u min", static_cast<unsigned>(s / 60));
-    else if (s < 48 * 3600) std::snprintf(b, sizeof b, s / 60 % 60 ? "%u h %u min" : "%u h", static_cast<unsigned>(s / 3600), static_cast<unsigned>(s / 60 % 60));
-    else std::snprintf(b, sizeof b, "%u days", static_cast<unsigned>(s / 86400));
-    return b;
-}
 
 // A folder from ~, where it is in the home folder.
 std::string home_short(const std::string& path) {
@@ -60,11 +52,11 @@ struct Row {
 std::string how(const Row& r) {
     const KeptInfo& k = r.k;
     std::string s;
-    if (k.ended) s = (k.status == 0 ? "done" : "ended with code " + std::to_string(k.status)) + ", ran for " + span(k.ran_ms / 1000);
-    else if (k.working()) s = k.shell() ? "running, its shell open for " + span(k.ran_ms / 1000) : "running for " + span(k.ran_ms / 1000);
+    if (k.ended) s = (k.status == 0 ? "done" : "ended with code " + std::to_string(k.status)) + ", ran for " + time_text(static_cast<double>(k.ran_ms / 1000) * 1e9);
+    else if (k.working()) s = k.shell() ? "running, its shell open for " + time_text(static_cast<double>(k.ran_ms / 1000) * 1e9) : "running for " + time_text(static_cast<double>(k.ran_ms / 1000) * 1e9);
     else s = "at its prompt";
     if (!k.joined && !k.working()) {
-        const std::string left = span(k.idle_s > k.quiet_s ? k.idle_s - k.quiet_s : 0);
+        const std::string left = time_text(static_cast<double>(k.idle_s > k.quiet_s ? k.idle_s - k.quiet_s : 0) * 1e9);
         if (k.idle_s) s += k.ended ? ", listed for " + left + " more" : ", ends in " + left;
     }
     return s;

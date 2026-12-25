@@ -128,9 +128,9 @@ def test_fixtures(t):
     t.check("each with its scope and tests", [l for l in got if "<br/>" in l or "-->" in l], ['|     db["db<br/>session · 3 tests"]', '|     user["user<br/>function · 2 tests"]', "|     db --> user"])
     got = by_name(b("command:Run the tests;testdump;command:Show the tests' fixtures;fixturewait;frame;diagramwait;diagramtab"))
     node = [l for l in got if '["db<br/>' in l]
-    t.check("run: the slow one stands out", [re.sub(r"\d+ ms", "N ms", l) for l in node], ['|     db["db<br/>session · 3 tests<br/>N ms"]:::bad'])
+    t.check("run: the slow one stands out", [re.sub(r"[\d.]+ ms", "N ms", l) for l in node], ['|     db["db<br/>session · 3 tests<br/>N ms"]:::bad'])
     got = by_name(b("key:Tab;frame;diagramwait;diagramtab"))
-    t.check("chosen first, with where it is written", [re.sub(r"\d+ ms|\d+%|under 1 ms", "N", l) for l in got if l.startswith("> ")], ["> db: db: 3 tests (test_users.py 3) · setup N, teardown N, N of all fixtures' time (conftest.py:6)"])
+    t.check("chosen first, with where it is written", [re.sub(r"[\d.]+ (?:µs|ms|s)\b|\d+%", "N", l) for l in got if l.startswith("> ")], ["> db: db: 3 tests (test_users.py 3) · setup N, teardown N, N of all fixtures' time (conftest.py:6)"])
     t.check("Enter goes there", b.last("key:Return;frame;statusdump").split(" | ")[0], "conftest.py")
 
 

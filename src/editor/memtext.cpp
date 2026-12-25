@@ -4,6 +4,7 @@
 #include <bit>
 #include <format>
 
+#include "amount.hpp"
 #include "elf.hpp"
 #include "strutil.hpp"
 
@@ -428,7 +429,7 @@ MemRows mem_rows(const MemText& m, const MemRowsLook& look) {
     const auto end = [&](i64 word) { put("\n", 0), r.words.push_back(word); };
     const u64 each = m.bytes(), size = m.words.size() * each;
     put(look.name, 3);
-    put(std::format(" \xC2\xB7 {} word{} of {} bits \xC2\xB7 {}{}", m.words.size(), m.words.size() == 1 ? "" : "s", m.bits, size < 1024 ? std::to_string(size) + " B" : std::format("{:.1f} KB", static_cast<double>(size) / 1024),
+    put(std::format(" \xC2\xB7 {} word{} of {} bits \xC2\xB7 {}{}", m.words.size(), m.words.size() == 1 ? "" : "s", m.bits, size_text(size),
                     look.about.empty() ? "" : " \xC2\xB7 " + look.about),
         0);
     end(-1);

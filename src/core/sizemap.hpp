@@ -75,9 +75,6 @@ struct SizeBox {
 };
 std::vector<SizeBox> size_treemap(const SizeTree& t, u32 node, float w, float h, int depth);
 
-// Sizes in words: "41.2 KB", "212 B".
-std::string size_words(u64 bytes);
-
 // Its numbers as the Recent Runs feed keeps them at the commit
 // (runfeed.hpp): each memory region's bytes used ("size: FLASH"), or, with
 // no regions (an ELF read alone), the whole ("size: total"), in bytes.

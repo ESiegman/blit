@@ -27,6 +27,7 @@
 #include "gittree.hpp"
 #include "mlx.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "treehost.hpp"
 #include "remotefiles.hpp"
 #include "scripthooks.hpp"
@@ -78,7 +79,7 @@ void wake() {
     post_wake(Wake::kRemote);
 }
 
-std::string name_of(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+std::string name_of(const std::string& path) { return std::string(path_base(path)); }
 
 }  // namespace
 

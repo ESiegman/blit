@@ -45,7 +45,7 @@ bool connected(const std::string& host) {
     return std::ranges::any_of(Remote::all(), [&](const std::shared_ptr<Remote>& r) { return r->host() == host && r->state() == Remote::kReady; });
 }
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 std::string host_name(const std::string& host) { return machine_name(host); }
 

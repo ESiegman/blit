@@ -7,6 +7,7 @@
 #include <map>
 #include <set>
 
+#include "amount.hpp"
 #include "bininspect.hpp"
 #include "fsio.hpp"
 #include "fwimage.hpp"
@@ -165,7 +166,7 @@ public:
                 if (x.kind == Change::kLibrary) {
                     p.add(more ? "needed now" : "not needed any more", more ? kBinAccent : kBinMuted);
                 } else {
-                    p.add(bin_right(x.before ? size_words(x.before) : "-", 10) + "  " + bin_right(x.now ? size_words(x.now) : "-", 10), kBinMuted);
+                    p.add(bin_right(x.before ? size_text(x.before) : "-", 10) + "  " + bin_right(x.now ? size_text(x.now) : "-", 10), kBinMuted);
                     p.add("  " + bin_right(bin_change(static_cast<i64>(x.now) - static_cast<i64>(x.before)), 11), more ? kBinAccent : kBinPlain);
                     if (!x.before || !x.now) p.add(x.now ? "  new" : "  gone", kBinMuted);
                 }
@@ -176,13 +177,13 @@ public:
         if (!c.bytes) return;
         p.end();
         p.add("Bytes in memory", kBinName);
-        p.add(c.diffs.empty() ? "  the same (" + size_words(c.a.total()) + " in " + std::to_string(c.a.ranges.size()) + (c.a.ranges.size() == 1 ? " range)" : " ranges)")
+        p.add(c.diffs.empty() ? "  the same (" + size_text(c.a.total()) + " in " + std::to_string(c.a.ranges.size()) + (c.a.ranges.size() == 1 ? " range)" : " ranges)")
                               : "  " + std::to_string(c.diffs.size()) + (c.diffs.size() == 1 ? " difference" : " differences"),
               kBinMuted);
         p.end();
         for (u32 i = 0; i < c.diffs.size() && i < kMost; ++i) {
             const FwDiff& d = c.diffs[i];
-            p.add(std::string("  ") + (i == open_ ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ") + bin_span(d.addr, d.len) + "  " + size_words(d.len) + "  ");
+            p.add(std::string("  ") + (i == open_ ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ") + bin_span(d.addr, d.len) + "  " + size_text(d.len) + "  ");
             p.add(d.kind == 0 ? "differ" : "only in " + (d.kind == 1 ? v_.name : c.name));
             if (const BinSymbol* s = f.symbol_at(d.addr)) p.add("  " + std::string(f.name_of(static_cast<size_t>(s - f.symbols.data()))), kBinMuted);
             rows_.push_back({true, i});
@@ -234,7 +235,7 @@ private:
         u32 index = 0;
     };
 
-    static std::string describe(const std::string& name, const BinFile& f) { return name + ": " + f.format + (f.machine.empty() ? "" : ", " + f.machine) + ", " + size_words(f.loaded()); }
+    static std::string describe(const std::string& name, const BinFile& f) { return name + ": " + f.format + (f.machine.empty() ? "" : ", " + f.machine) + ", " + size_text(f.loaded()); }
 
     // The other file read, where it is one still to read, and the two compared.
     void start(std::string name, std::shared_ptr<const BinFile> other, std::string path) {
@@ -271,7 +272,7 @@ private:
         };
         one(v_.name, c_->a);
         one(c_->name, c_->b);
-        if (d.len > kShown) p.line_of("      (the first " + size_words(kShown) + " of " + size_words(d.len) + ": x shows this file's)", kBinMuted);
+        if (d.len > kShown) p.line_of("      (the first " + size_text(kShown) + " of " + size_text(d.len) + ": x shows this file's)", kBinMuted);
     }
 
     void as_table() const {

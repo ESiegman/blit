@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 
+#include "amount.hpp"
 #include "strutil.hpp"
 #include "csv.hpp"
 #include "shell.hpp"
@@ -40,12 +41,6 @@ int to_int(std::string_view s, int otherwise = -1) {
     int n = otherwise;
     if (s.empty() || std::from_chars(s.data(), s.data() + s.size(), n).ec != std::errc{}) return otherwise;
     return n;
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
 }
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
@@ -275,7 +270,7 @@ std::string_view without_encoding(std::string_view m, std::string* note) {
 
 std::string insn_doc(std::string_view mnemonic) {
     std::string note;
-    const std::string m = lower(without_encoding(trim(mnemonic), &note));
+    const std::string m = str_lower(without_encoding(trim(mnemonic), &note));
     if (m.empty()) return {};
     const Family* best = nullptr;
     size_t len = 0;
@@ -480,14 +475,7 @@ std::pair<int, int> vgpr_file(const GpuArch& a, int wave) {
 
 bool unified(const GpuArch& a) { return a.max_vgprs == 512 && a.agprs == 0; }
 
-std::string kb(int bytes) {
-    char b[32];
-    if (bytes < 1024) std::snprintf(b, sizeof b, "%d B", bytes);
-    else if (bytes % 1024 == 0) std::snprintf(b, sizeof b, "%d KB", bytes / 1024);
-    else if (bytes >= 1024) std::snprintf(b, sizeof b, "%.1f KB", bytes / 1024.0);
-    else std::snprintf(b, sizeof b, "%d B", bytes);
-    return b;
-}
+std::string kb(int bytes) { return size_text(static_cast<u64>(std::max(bytes, 0))); }
 
 std::string pad(std::string s, size_t w) {
     size_t cells = 0;
@@ -607,10 +595,10 @@ bool read_occupancy_ask(std::string_view line, OccupancyAsk* out, std::string* w
     if (!word.empty()) words.push_back(std::move(word));
     // ("16 KB": a number, then its unit as a word of its own.)
     for (size_t i = 0; i + 1 < words.size(); ++i)
-        if (const std::string u = lower(words[i + 1]); (u == "kb" || u == "k" || u == "b") && words[i].find('=') != std::string::npos) words[i] += words[i + 1], words.erase(words.begin() + static_cast<long>(i) + 1);
+        if (const std::string u = str_lower(words[i + 1]); (u == "kb" || u == "k" || u == "b") && words[i].find('=') != std::string::npos) words[i] += words[i + 1], words.erase(words.begin() + static_cast<long>(i) + 1);
     auto value = [](std::string v) {
         int mul = 1;
-        std::string l = lower(v);
+        std::string l = str_lower(v);
         if (l.ends_with("kb")) mul = 1024, l.resize(l.size() - 2);
         else if (l.ends_with("k")) mul = 1024, l.pop_back();
         else if (l.ends_with("b")) l.pop_back();
@@ -620,11 +608,11 @@ bool read_occupancy_ask(std::string_view line, OccupancyAsk* out, std::string* w
     for (const std::string& w : words) {
         const size_t eq = w.find('=');
         if (eq == std::string::npos) {
-            if (lower(w).starts_with("gfx")) q.arch = lower(w);
+            if (str_lower(w).starts_with("gfx")) q.arch = str_lower(w);
             else return fail("\"" + w + "\": not an architecture (gfx90a) nor name=value");
             continue;
         }
-        const std::string k = lower(w.substr(0, eq));
+        const std::string k = str_lower(w.substr(0, eq));
         const int v = value(w.substr(eq + 1));
         if (v < 0) return fail("\"" + w + "\": not a number");
         if (k == "vgpr" || k == "vgprs" || k == "v") q.vgprs = v;
@@ -633,7 +621,7 @@ bool read_occupancy_ask(std::string_view line, OccupancyAsk* out, std::string* w
         else if (k == "lds" || k == "shared") q.lds = v;
         else if (k == "group" || k == "wg" || k == "block" || k == "workgroup") q.group = v;
         else if (k == "wave" || k == "wavefront") q.wave = v;
-        else if (k == "arch") q.arch = lower(w.substr(eq + 1));
+        else if (k == "arch") q.arch = str_lower(w.substr(eq + 1));
         else return fail("\"" + k + "\": vgpr, agpr, sgpr, lds, group or wave");
     }
     if (q.arch.empty()) return fail("No architecture named (gfx90a, gfx942, gfx1100, ...)");
@@ -1006,7 +994,7 @@ std::vector<PortHit> cuda_port_lint(std::string_view text) {
             in_comment = true;
             i = s;
         }
-        const std::string low = lower(l);
+        const std::string low = str_lower(l);
         size_t hits_before = out.size();
         auto hit = [&](size_t col, const char* code, std::string msg) {
             for (size_t k = hits_before; k < out.size(); ++k)
@@ -1055,7 +1043,7 @@ std::vector<PortHit> cuda_port_lint(std::string_view text) {
             size_t a = b;
             while (a > 0 && word_char(l[a - 1])) --a;
             const std::string name = l.substr(a, b - a);
-            const std::string lname = lower(name);
+            const std::string lname = str_lower(name);
             const bool compared = l.find("==", a) != std::string::npos || l.find("!=", a) != std::string::npos;
             if (lname.find("warp") == std::string::npos || (lname == "warpsize" && !compared)) continue;
             hit(a, "warp-32", (name == "warpSize" ? std::string("warpSize compared with 32") : name + " is 32") + ": a warp of 32 assumed; AMD's CDNA GPUs have 64 lanes a wavefront (warpSize says)");
@@ -1265,29 +1253,23 @@ std::string sweep_metric(std::string_view output, std::string_view pattern) {
 }
 
 std::string sweep_csv(const Sweep& s, const std::vector<SweepRow>& rows, bool metric, bool kernels) {
-    auto cell = [](const std::string& v) {
-        if (v.find_first_of(",\"\n") == std::string::npos) return v;
-        std::string q = "\"";
-        for (const char c : v) q += c == '"' ? std::string("\"\"") : std::string(1, c);
-        return q + "\"";
-    };
     std::string out;
-    for (const auto& p : s.params) out += cell(p.first) + ",";
+    for (const auto& p : s.params) out += csv_field(p.first) + ",";
     out += "seconds";
     if (metric) out += ",metric";
     if (kernels) out += ",kernel,dispatches,gpu_ms,vgprs,agprs,sgprs,lds,scratch,workgroup,occupancy";
     out += ",status\n";
     char b[32];
     for (const SweepRow& r : rows) {
-        for (const std::string& v : r.point) out += cell(v) + ",";
+        for (const std::string& v : r.point) out += csv_field(v) + ",";
         std::snprintf(b, sizeof b, "%.4f", r.seconds);
         out += b;
-        if (metric) out += "," + cell(r.metric);
+        if (metric) out += "," + csv_field(r.metric);
         if (kernels) {
             const SweepKernel& k = r.kernel;
             auto n = [](int v) { return v < 0 ? std::string() : std::to_string(v); };
             std::snprintf(b, sizeof b, "%.4f", k.gpu_ms);
-            out += "," + cell(k.name) + "," + (k.name.empty() ? std::string() : std::to_string(k.dispatches)) + "," + (k.name.empty() ? std::string() : std::string(b)) + "," + n(k.vgprs) + "," + n(k.agprs) + "," + n(k.sgprs) + "," + n(k.lds) + "," + n(k.scratch) + "," + n(k.group) + "," + cell(k.occupancy);
+            out += "," + csv_field(k.name) + "," + (k.name.empty() ? std::string() : std::to_string(k.dispatches)) + "," + (k.name.empty() ? std::string() : std::string(b)) + "," + n(k.vgprs) + "," + n(k.agprs) + "," + n(k.sgprs) + "," + n(k.lds) + "," + n(k.scratch) + "," + n(k.group) + "," + csv_field(k.occupancy);
         }
         out += "," + std::to_string(r.status) + "\n";
     }

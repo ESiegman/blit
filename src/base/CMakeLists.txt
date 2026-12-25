@@ -1,11 +1,12 @@
 # blit_base: what every other library may use, and which uses none of them:
 # JSON, TOML, the patterns of tree-sitter's predicates, shell quoting, string, path
-# and CSV helpers, starting programs, the main thread's queue. The libraries
+# and CSV helpers, amounts in words, starting programs, the main thread's queue. The libraries
 # above it form layers, each using only those below it (their links; each
 # library's folder is an include directory of it and of those above it, so a
 # header of a library above cannot be included at all, and
 # .github/ci/layers.py checks the includes against the links).
 add_library(blit_base STATIC
+  amount.cpp
   confine.cpp
   csv.cpp
   json.cpp

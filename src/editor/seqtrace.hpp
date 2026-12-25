@@ -70,9 +70,4 @@ std::vector<SeqMessage> agent_sequence(const std::vector<RemoteFrame>& frames, c
 // The diagram tab's page: its tab's title, its heading, then the diagram.
 DiagramPage seq_page(const std::string& title, const std::string& heading, const std::string& diagram);
 
-// "40 B", "1.2 KB", "3.4 MB".
-std::string seq_size(u64 bytes);
-// "850 µs", "12.3 ms", "1.204 s".
-std::string seq_duration(u64 ns);
-
 }  // namespace blit

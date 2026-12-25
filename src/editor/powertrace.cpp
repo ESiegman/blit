@@ -8,26 +8,15 @@
 #include <ctime>
 #include <map>
 
+#include "strutil.hpp"
 #include "timebus.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && static_cast<unsigned char>(s.front()) <= ' ') s.remove_prefix(1);
-    while (!s.empty() && static_cast<unsigned char>(s.back()) <= ' ') s.remove_suffix(1);
-    return s;
-}
-
 bool number(std::string_view s, double* out) {
-    s = trimmed(s);
+    s = str_trim(s);
     if (s.starts_with('+')) s.remove_prefix(1);
     const auto r = std::from_chars(s.data(), s.data() + s.size(), *out);
     return r.ec == std::errc() && r.ptr == s.data() + s.size() && std::isfinite(*out);
@@ -35,7 +24,7 @@ bool number(std::string_view s, double* out) {
 
 // Microamps in one of a unit; 0: not a unit of current.
 double current_unit(std::string_view unit) {
-    std::string u = lower(trimmed(unit));
+    std::string u = str_lower(str_trim(unit));
     for (const std::string_view micro : {"\xC2\xB5", "\xCE\xBC", "\xB5"})  // (µ, μ, and Latin-1's µ)
         if (u.starts_with(micro)) u = "u" + u.substr(micro.size());
     if (u == "a" || u == "amp" || u == "amps") return 1e6;
@@ -47,7 +36,7 @@ double current_unit(std::string_view unit) {
 
 // Seconds in one of a unit; 0: not a unit of time.
 double time_unit(std::string_view unit) {
-    std::string u = lower(trimmed(unit));
+    std::string u = str_lower(str_trim(unit));
     if (u == "\xC2\xB5s" || u == "\xCE\xBCs" || u == "\xB5s") u = "us";
     if (u == "s" || u == "sec" || u == "seconds") return 1;
     if (u == "ms") return 1e-3;
@@ -58,7 +47,7 @@ double time_unit(std::string_view unit) {
 
 // The unit a name ends with: "Current (uA)", "I[mA]", "current_uA" ("": none).
 std::string_view unit_of(std::string_view name) {
-    name = trimmed(name);
+    name = str_trim(name);
     if (name.empty()) return {};
     const char close = name.back(), open = close == ')' ? '(' : close == ']' ? '[' : 0;
     if (open) {
@@ -71,15 +60,15 @@ std::string_view unit_of(std::string_view name) {
 
 // How sure a name is of being a current: 2 it says so, 1 only its unit does.
 int says_current(std::string_view name) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     if (n.find("curr") != std::string::npos || n == "amps" || n.starts_with("amps ") || n == "i") return 2;
     return current_unit(unit_of(name)) > 0 ? 1 : 0;
 }
 
-bool says_volts(std::string_view name) { return lower(name).find("volt") != std::string::npos; }
+bool says_volts(std::string_view name) { return str_lower(name).find("volt") != std::string::npos; }
 
 double volts_unit(std::string_view name) {
-    const std::string u = lower(unit_of(name));
+    const std::string u = str_lower(unit_of(name));
     return u == "mv" ? 1e-3 : 1;
 }
 
@@ -234,21 +223,21 @@ void cells(std::string_view line, char sep, std::vector<std::string_view>* out) 
     for (size_t i = 0; i <= line.size(); ++i) {
         if (i < line.size() && line[i] == '"') quoted = !quoted;
         if (i < line.size() && (quoted || line[i] != sep)) continue;
-        std::string_view c = trimmed(line.substr(from, i - from));
-        if (c.size() >= 2 && c.front() == '"' && c.back() == '"') c = trimmed(c.substr(1, c.size() - 2));
+        std::string_view c = str_trim(line.substr(from, i - from));
+        if (c.size() >= 2 && c.front() == '"' && c.back() == '"') c = str_trim(c.substr(1, c.size() - 2));
         out->push_back(c);
         from = i + 1;
     }
 }
 
 bool time_name(std::string_view name) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     return n.find("time") != std::string::npos || n == "t" || n.starts_with("t (") || n.starts_with("t(") || n.starts_with("t[") || (time_unit(n) > 0 && n != "s");
 }
 
 // "D3", "IN1", "GPI 2": a logic input's column.
 bool input_name(std::string_view name) {
-    std::string n = lower(name);
+    std::string n = str_lower(name);
     std::erase(n, ' ');
     size_t digits = n.size();
     while (digits > 0 && std::isdigit(static_cast<unsigned char>(n[digits - 1]))) --digits;
@@ -264,7 +253,7 @@ bool read_csv(std::string_view text, const std::string& want, PowerTrace* out, s
         if (at >= text.size()) return false;
         size_t nl = text.find('\n', at);
         if (nl == std::string_view::npos) nl = text.size();
-        *l = trimmed(text.substr(at, nl - at));
+        *l = str_trim(text.substr(at, nl - at));
         at = nl + 1;
         return true;
     };
@@ -277,7 +266,7 @@ bool read_csv(std::string_view text, const std::string& want, PowerTrace* out, s
     std::vector<std::string_view> row;
     std::string_view l;
     for (int tries = 0; tries < 100 && currents.empty() && line(&l);) {
-        while (l.starts_with('#')) l = trimmed(l.substr(1));  // (some comment theirs out)
+        while (l.starts_with('#')) l = str_trim(l.substr(1));  // (some comment theirs out)
         if (l.empty()) continue;
         ++tries;
         for (const char s : {';', '\t', ','}) {
@@ -355,7 +344,7 @@ bool read_csv(std::string_view text, const std::string& want, PowerTrace* out, s
         // (A row's inputs are over the same time as its current: from the row before it.)
         const double from = out->at.size() > 1 ? out->at[out->at.size() - 2] : t;
         for (const auto& [c, input] : bits)
-            if (c < row.size() && !row[c].empty()) edge(input, from, row[c] != "0" && lower(row[c]) != "low" && lower(row[c]) != "false" && row[c] != "-");
+            if (c < row.size() && !row[c].empty()) edge(input, from, row[c] != "0" && str_lower(row[c]) != "low" && str_lower(row[c]) != "false" && row[c] != "-");
         if (bits.empty() && packed < row.size())
             for (size_t k = 0; k < std::min<size_t>(8, row[packed].size()); ++k) edge(k, from, row[packed][k] == '1');
     }
@@ -387,7 +376,7 @@ bool power_trace_read(std::string_view text, const std::string& want, PowerTrace
     const std::string_view head = text.substr(0, 1u << 20);
     // (A VCD's header is keywords; a CSV has none of them.)
     if (head.find("$timescale") != std::string_view::npos || head.find("$var") != std::string_view::npos) return read_vcd(text, want, out, others, why);
-    if (trimmed(head).empty()) return *why = "nothing is recorded yet", false;
+    if (str_trim(head).empty()) return *why = "nothing is recorded yet", false;
     return read_csv(text, want, out, others, why);
 }
 
@@ -396,7 +385,7 @@ bool power_trace_vcd(std::string_view head) {
 }
 
 bool current_parse(std::string_view text, double* ua) {
-    text = trimmed(text);
+    text = str_trim(text);
     size_t n = 0;
     while (n < text.size() && (std::isdigit(static_cast<unsigned char>(text[n])) || text[n] == '.')) ++n;
     double v = 0;
@@ -446,7 +435,7 @@ bool wall_time_read(std::string_view* line, i64* unix_ns) {
         s = std::mktime(&t);
     }
     if (bracket && l.starts_with(']')) l.remove_prefix(1);
-    *line = trimmed(l);
+    *line = str_trim(l);
     *unix_ns = s * 1'000'000'000 + frac;
     return true;
 }

@@ -11,11 +11,13 @@
 #include <vector>
 
 #include "appdebug.hpp"
+#include "csv.hpp"
 #include "diagrampage.hpp"
 #include "doc.hpp"
 #include "debugger.hpp"
 #include "fsio.hpp"
 #include "scripthooks.hpp"
+#include "strutil.hpp"
 #include "tabletabs.hpp"
 
 namespace blit {
@@ -24,12 +26,7 @@ namespace {
 
 using Node = Debugger::ValueNode;
 
-std::string trim(std::string s) {
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.pop_back();
-    size_t i = 0;
-    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
-    return s.substr(i);
-}
+std::string trim(std::string s) { return std::string(str_trim(s, " \t")); }
 
 // A type's name as a view is given it: no const, volatile, struct, class,
 // union or enum, and no * or & after it ("const struct ring *" is "ring").
@@ -141,6 +138,7 @@ void DebugFeature::value_view(bool graph) {
         status_.unnotify("Reading " + expr + "\xE2\x80\xA6");
         if (!v) return status_.notify(expr + ": " + why, 1);
         std::string md = "# " + expr + "\n\n";
+        u32 plotted = 2;  // (a plot's columns: what its lines are over, and them)
         if (!v->type.empty()) md += "`" + v->type + "`\n\n";
         std::string said;
         std::string csv;
@@ -200,10 +198,11 @@ void DebugFeature::value_view(bool graph) {
                     }
                     said = expr + ": " + std::to_string(rows.size()) + (rows.size() == 1 ? " row" : " rows");
                 } else if (kind == "plot") {
-                    for (size_t c = 0; c < columns.size(); ++c) csv += (c ? "," : "") + columns[c];
+                    for (size_t c = 0; c < columns.size(); ++c) csv += (c ? "," : "") + csv_field(columns[c]);
                     csv += "\n";
+                    plotted = std::max<u32>(plotted, static_cast<u32>(columns.size()));
                     for (const auto& r : rows) {
-                        for (size_t c = 0; c < r.size(); ++c) csv += (c ? "," : "") + r[c];
+                        for (size_t c = 0; c < r.size(); ++c) csv += (c ? "," : "") + csv_field(r[c]);
                         csv += "\n";
                     }
                     said = expr + ": " + std::to_string(rows.size()) + " values plotted";
@@ -232,7 +231,7 @@ void DebugFeature::value_view(bool graph) {
         if (!docs_.open_file(path)) return;
         if (!csv.empty()) {
             std::vector<u32> ys;
-            for (u32 c = 1; c < std::max<u32>(2, static_cast<u32>(std::count(csv.begin(), csv.begin() + static_cast<std::ptrdiff_t>(csv.find('\n')), ',') + 1)); ++c) ys.push_back(c);
+            for (u32 c = 1; c < plotted; ++c) ys.push_back(c);
             if (Doc* d = docs_.front_doc(); d && d->table) TableTabs::plot_when_read(*d->table, 0, ys);
         } else {
             if (Doc* d = docs_.front_doc()) d->read_only = true;

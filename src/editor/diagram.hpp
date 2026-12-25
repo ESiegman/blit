@@ -213,7 +213,6 @@ constexpr int kDiagramDeepest = 32;
 // without comments, front matter (its title in `title`) or directives.
 std::vector<std::string> diagram_statements(std::string_view src, bool split_semicolons, std::string* title = nullptr);
 std::string_view diagram_trim(std::string_view s);
-std::string diagram_lower(std::string_view s);
 // A label as it is shown: its quotes and Markdown's backticks off, <br>
 // and \n new lines, a few entities and #codes; its lines.
 std::vector<std::string> diagram_label(std::string_view s);

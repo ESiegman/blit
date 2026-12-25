@@ -17,6 +17,7 @@
 #include <set>
 #include <utility>
 
+#include "amount.hpp"
 #include "appdiag.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
@@ -85,12 +86,6 @@ u64 peak_resident_bytes() {
 
 namespace {
 
-std::string mb(u64 bytes) {
-    char b[32];
-    std::snprintf(b, sizeof b, bytes >= (10u << 20) ? "%.0f MB" : "%.1f MB", static_cast<double>(bytes) / (1 << 20));
-    return b;
-}
-
 std::string clock_of(i64 ms) {
     const std::time_t t = static_cast<std::time_t>(ms / 1000);
     std::tm tm{};
@@ -105,7 +100,7 @@ std::string DiagFeature::state_text() {
     std::string out = "blit's own state\n\n";
     const u64 rss = resident_bytes();
     const u64 own = own_memory_bytes();
-    out += "Memory in use (resident): " + (rss ? mb(rss) : std::string("not known here")) + (own ? ", its own " + mb(own) + " (the rest is files' pages, mapped)" : std::string()) + "\n";
+    out += "Memory in use (resident): " + (rss ? size_text(rss) : std::string("not known here")) + (own ? ", its own " + size_text(own) + " (the rest is files' pages, mapped)" : std::string()) + "\n";
     // (Each part's share, where it is cheap to know: estimates.)
     u64 text_bytes = 0;
     size_t docs = 0, terms = 0, pictures = 0, tables = 0, waves = 0, pdfs = 0, profiles = 0;
@@ -122,10 +117,10 @@ std::string DiagFeature::state_text() {
         pdfs += d->pdf != nullptr;
         profiles += d->prof != nullptr;
     });
-    out += "  open tabs: " + std::to_string(docs) + ", their text " + mb(text_bytes) + " (and as much again for undo, at most)\n";
+    out += "  open tabs: " + std::to_string(docs) + ", their text " + size_text(text_bytes) + " (and as much again for undo, at most)\n";
     out += "  terminals: " + std::to_string(terms) + ", pictures: " + std::to_string(pictures) + ", PDFs: " + std::to_string(pdfs) + ", tables: " + std::to_string(tables) +
            ", waves: " + std::to_string(waves) + ", profiles: " + std::to_string(profiles) + "\n";
-    if (u64 lua = 0; scripts_.lua_memory(&lua)) out += "  Lua (init.lua and plugins): " + mb(lua) + "\n";
+    if (u64 lua = 0; scripts_.lua_memory(&lua)) out += "  Lua (init.lua and plugins): " + size_text(lua) + "\n";
     const std::vector<Lsp::ServerRow> servers = code_.language_servers().server_rows();
     out += "  language servers: " + std::to_string(servers.size()) + " (programs of their own: their memory is theirs)\n";
     out += "\nWorking in the background (Stop a background job\xE2\x80\xA6 stops one):\n";

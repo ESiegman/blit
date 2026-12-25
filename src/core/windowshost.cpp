@@ -10,6 +10,7 @@
 #include "base64.hpp"
 #include "fsio.hpp"
 #include "safewrite.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -199,10 +200,7 @@ std::string windows_text(std::string_view said) {
             c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00);
             i += 2;
         }
-        if (c < 0x80) out += static_cast<char>(c);
-        else if (c < 0x800) out += static_cast<char>(0xC0 | c >> 6), out += static_cast<char>(0x80 | (c & 0x3F));
-        else if (c < 0x10000) out += static_cast<char>(0xE0 | c >> 12), out += static_cast<char>(0x80 | (c >> 6 & 0x3F)), out += static_cast<char>(0x80 | (c & 0x3F));
-        else out += static_cast<char>(0xF0 | (c >> 18 & 7)), out += static_cast<char>(0x80 | (c >> 12 & 0x3F)), out += static_cast<char>(0x80 | (c >> 6 & 0x3F)), out += static_cast<char>(0x80 | (c & 0x3F));
+        append_utf8(&out, c);
     }
     return out;
 }

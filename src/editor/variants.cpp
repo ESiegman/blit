@@ -2,20 +2,11 @@
 
 #include <algorithm>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
-
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = text.find('\n', at);
-        const size_t end = nl == std::string_view::npos ? text.size() : nl;
-        out.push_back(text.substr(at, end - at));
-        at = end + 1;
-    }
-    return out;
-}
 
 std::string_view lead(std::string_view l) {
     const size_t a = l.find_first_not_of(" \t");
@@ -48,7 +39,7 @@ bool commented(std::string_view l, std::string_view comment, size_t col) {
 
 std::vector<VariantBlock> variant_blocks(std::string_view text, std::string_view comment) {
     std::vector<VariantBlock> out;
-    const std::vector<std::string_view> ls = lines_of(text);
+    const std::vector<std::string_view> ls = str_lines(text, true);
     VariantBlock cur;
     bool in = false;
     for (u32 i = 0; i < ls.size(); ++i) {
@@ -89,7 +80,7 @@ std::vector<std::string> active_variants(std::string_view text, std::string_view
 
 bool variant_switch(std::string_view text, std::string_view comment, const VariantBlock& b, const std::string& name, std::string* lines) {
     if (std::ranges::none_of(b.variants, [&](const VariantBlock::Variant& v) { return v.name == name; })) return false;
-    const std::vector<std::string_view> ls = lines_of(text);
+    const std::vector<std::string_view> ls = str_lines(text, true);
     const size_t col = b.indent.size();
     lines->clear();
     for (u32 i = b.first; i <= b.end && i < ls.size(); ++i) {
@@ -112,7 +103,7 @@ bool variant_switch(std::string_view text, std::string_view comment, const Varia
 }
 
 std::string variant_wrap(std::string_view lines, std::string_view comment, const std::string& a, const std::string& b) {
-    const std::vector<std::string_view> ls = lines_of(lines);
+    const std::vector<std::string_view> ls = str_lines(lines, true);
     // (The markers as far in as the line of code indented least: that is
     // where the comments go, and where a switch looks for them.)
     const auto blank = [](std::string_view l) { return l.find_first_not_of(" \t\r") == std::string_view::npos; };

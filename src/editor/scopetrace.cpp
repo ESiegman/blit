@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <thread>
 
+#include "amount.hpp"
 #include "strutil.hpp"
 #include "timebus.hpp"
 
@@ -332,7 +333,7 @@ std::string scope_words(const ScopeTrace& t) {
     for (size_t i = 0; i < t.channels.size(); ++i) out += (i == 0 ? "" : i + 1 == t.channels.size() ? " and " : ", ") + t.channels[i].name;
     if (t.channels.empty()) return out;
     const ScopeChannel& c = t.channels.front();
-    out += ", " + std::to_string(c.samples) + " samples" + (t.channels.size() > 1 ? " each, " : ", ") + time_span_text(std::llround(c.dt * 1e9)) + " apart";
+    out += ", " + std::to_string(c.samples) + " samples" + (t.channels.size() > 1 ? " each, " : ", ") + moment_text(std::llround(c.dt * 1e9)) + " apart";
     if (c.dt < 1e-9) out = out.substr(0, out.rfind(", ") + 2) + instrument_number_text(c.dt * 1e12) + " ps apart";
     if (c.of > 1) out += " (the lowest and highest of every " + std::to_string(c.of) + " kept)";
     return out;

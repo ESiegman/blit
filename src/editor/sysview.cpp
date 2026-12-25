@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <optional>
 
+#include "amount.hpp"
 #include "traceindex.hpp"
 #include "tracereaders.hpp"
 
@@ -155,11 +156,7 @@ bool SysviewDecoder::one(std::string_view& in) {
 
 std::string SysviewDecoder::summary() const {
     const u64 span = last_tick_ - first_tick_;
-    char when[48] = "";
-    if (sys_freq_) {
-        const double s = static_cast<double>(span) / sys_freq_;
-        std::snprintf(when, sizeof when, s >= 1 ? ", %.2f s" : ", %.1f ms", s >= 1 ? s : s * 1000);
-    }
+    const std::string when = sys_freq_ ? ", " + time_text(static_cast<double>(span) * 1e9 / sys_freq_) : std::string();
     std::string out = "SystemView: " + with_commas(count_) + " events, " + std::to_string(tasks_.size()) + (tasks_.size() == 1 ? " task" : " tasks") + when;
     if (dropped_) out += ", " + with_commas(dropped_) + " dropped (the RTT buffer was full)";
     return out;

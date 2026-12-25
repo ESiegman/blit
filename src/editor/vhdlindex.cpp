@@ -12,16 +12,11 @@
 
 #include "hdlindex.hpp"
 #include "hdltokens.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 using VTok = HdlTok;
 
@@ -207,7 +202,7 @@ size_t instance(const Scan& s, size_t k, size_t stop, const std::string& scope, 
                 ++arrow;
             }
             const bool named = arrow <= b;
-            std::string formal = named ? lower(text_of(s.src, t, a, arrow - 1)) : std::string();
+            std::string formal = named ? str_lower(text_of(s.src, t, a, arrow - 1)) : std::string();
             const std::string actual = named ? (arrow < b ? text_of(s.src, t, arrow + 1, b) : std::string()) : text_of(s.src, t, a, b);
             if (params) {
                 in.params.emplace_back(std::move(formal), actual);
@@ -215,7 +210,7 @@ size_t instance(const Scan& s, size_t k, size_t stop, const std::string& scope, 
                 // (a part of a port, d(3) => x: the port is d)
                 if (const size_t paren = formal.find('('); paren != std::string::npos) formal.resize(paren);
                 while (!formal.empty() && formal.back() == ' ') formal.pop_back();
-                in.conns.push_back({std::move(formal), lower(actual) == "open" ? std::string() : actual, {s.file, t[a].line, t[a].col},
+                in.conns.push_back({std::move(formal), str_lower(actual) == "open" ? std::string() : actual, {s.file, t[a].line, t[a].col},
                                     {s.file, t[b].line, t[b].col + (t[b].end - t[b].off)}});
             }
         }
@@ -328,7 +323,7 @@ HdlModule& module_named(HdlIndex* ix, const std::string& name) {
 }  // namespace
 
 bool vhdl_source_name(std::string_view path) {
-    const std::string p = lower(path.substr(path.size() > 6 ? path.size() - 6 : 0));
+    const std::string p = str_lower(path.substr(path.size() > 6 ? path.size() - 6 : 0));
     return p.ends_with(".vhd") || p.ends_with(".vhdl");
 }
 
@@ -397,7 +392,7 @@ void vhdl_link(HdlIndex* ix, std::set<std::string>* instantiated) {
     // (a VHDL instance of a Verilog module: the module's name as the Verilog writes it)
     std::map<std::string, std::string> by_lower;
     for (const auto& [name, m] : ix->modules)
-        if (!m.vhdl) by_lower.try_emplace(lower(name), name);
+        if (!m.vhdl) by_lower.try_emplace(str_lower(name), name);
     for (auto& [name, m] : ix->modules) {
         if (!m.vhdl) continue;
         for (HdlInstance& in : m.instances) {
@@ -467,7 +462,7 @@ std::string vhdl_testbench_text(const HdlModule& m, const std::string& tb, const
     s += "    constant CLK_PERIOD" + std::string(w > 10 ? w - 10 : 0, ' ') + " : time := 10 ns;\n";
     for (const HdlPort& p : m.ports) {
         const std::string type = p.type.empty() ? std::string("std_logic") : p.type;
-        const std::string low = lower(type);
+        const std::string low = str_lower(type);
         std::string init;
         if (p.dir == "input") {
             if (low == "std_logic" || low == "std_ulogic" || low == "bit") init = p.name == reset ? (reset_low ? " := '0'" : " := '1'") : " := '0'";

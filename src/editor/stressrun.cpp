@@ -8,48 +8,23 @@
 #include <map>
 
 #include "shell.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
 bool has(std::string_view in, std::string_view what) { return in.find(what) != std::string_view::npos; }
 
 std::string many(u64 n, const char* what) { return std::to_string(n) + " " + what + (n == 1 ? "" : "s"); }
-
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        out.push_back(text.substr(at, nl - at));
-        at = nl + 1;
-    }
-    return out;
-}
 
 // The numbers in a line separated by blanks, after its first `skip` words.
 template <typename T>
 bool number(std::string_view s, T* out) {
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), *out);
     return ec == std::errc{} && end == s.data() + s.size();
-}
-
-std::vector<std::string_view> words_of(std::string_view s) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < s.size();) {
-        while (at < s.size() && std::isspace(static_cast<unsigned char>(s[at]))) ++at;
-        size_t end = at;
-        while (end < s.size() && !std::isspace(static_cast<unsigned char>(s[end]))) ++end;
-        if (end > at) out.push_back(s.substr(at, end - at));
-        at = end;
-    }
-    return out;
 }
 
 }  // namespace
@@ -448,7 +423,7 @@ std::vector<std::pair<std::string, std::string>> stress_files(const StressPlan& 
 // ---------------------------------------------------------------- what they wrote
 
 bool stress_count_read(std::string_view text, StressCount* out) {
-    const std::vector<std::string_view> w = words_of(text);
+    const std::vector<std::string_view> w = str_words(text);
     StressCount c;
     if (w.size() != 5 || w[0].size() != 1 || !has("rdsb", w[0])) return false;
     c.how = w[0][0];
@@ -461,9 +436,9 @@ std::vector<StressFailure> stress_report_read(std::string_view text) {
     std::vector<StressFailure> out;
     StressFailure f;
     bool in = false;
-    for (const std::string_view l : lines_of(text)) {
+    for (const std::string_view l : str_lines(text)) {
         if (!in) {
-            const std::vector<std::string_view> w = words_of(l);
+            const std::vector<std::string_view> w = str_words(l);
             f = {};
             in = w.size() == 6 && w[0] == "run" && number(w[1], &f.run) && number(w[3], &f.seed) && number(w[5], &f.code);
         } else if (l == "end") {
@@ -611,7 +586,7 @@ Said thrown(const std::vector<std::string>& l) {
 void stress_message(std::string_view output, int code, std::string* message, std::string* where) {
     message->clear(), where->clear();
     std::vector<std::string> l;
-    for (const std::string_view s : lines_of(output)) l.push_back(plain(s));
+    for (const std::string_view s : str_lines(output)) l.push_back(plain(s));
     // CTest's own words around a test's output: what it says went wrong is
     // told apart, and the rest left out.
     std::string judged;

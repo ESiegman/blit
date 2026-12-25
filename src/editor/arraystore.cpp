@@ -18,6 +18,7 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -111,14 +112,6 @@ std::string date_text(i64 v, std::string_view unit) {
     return out;
 }
 
-void utf8_add(std::string& s, u32 cp) {
-    if (cp < 0x80) s += static_cast<char>(cp);
-    else if (cp < 0x800) s += static_cast<char>(0xC0 | cp >> 6), s += static_cast<char>(0x80 | (cp & 0x3f));
-    else if (cp < 0x10000) s += static_cast<char>(0xE0 | cp >> 12), s += static_cast<char>(0x80 | ((cp >> 6) & 0x3f)), s += static_cast<char>(0x80 | (cp & 0x3f));
-    else if (cp < 0x110000) s += static_cast<char>(0xF0 | cp >> 18), s += static_cast<char>(0x80 | ((cp >> 12) & 0x3f)), s += static_cast<char>(0x80 | ((cp >> 6) & 0x3f)), s += static_cast<char>(0x80 | (cp & 0x3f));
-    else s += "\xEF\xBF\xBD";
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------- types
@@ -198,7 +191,7 @@ std::string array_value_text(const ArrayType& t, const char* p) {
             for (u32 i = 0; i < t.size / 4; ++i) {
                 const u32 cp = read_as<u32>(p + 4 * i, t.swap);
                 if (!cp) break;
-                utf8_add(s, cp);
+                append_utf8(&s, cp);
             }
             return s;
         }

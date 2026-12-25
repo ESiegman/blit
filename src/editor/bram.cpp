@@ -5,6 +5,7 @@
 #include <format>
 #include <functional>
 
+#include "amount.hpp"
 #include "elf.hpp"
 #include "engine.hpp"
 #include "flash.hpp"
@@ -46,8 +47,6 @@ std::vector<std::string> updatemem(const BramFiles& f) {
     return {sh_word(f.programs[0]) + " -force -meminfo " + sh_word(f.design) + " -data " + sh_word(f.to) + " -bit " + sh_word(f.bitstream) + " -proc " + sh_word(f.instance) + words_of(f.pack) + " -out " +
             sh_word(f.made)};
 }
-
-std::string size_said(u64 b) { return b < 1024 ? std::to_string(b) + " B" : std::format("{:.1f} KB", static_cast<double>(b) / 1024); }
 
 std::string without_ext(const std::string& path) {
     const size_t slash = path.rfind('/'), dot = path.rfind('.');
@@ -171,7 +170,7 @@ BramPlan bram_plan(const BramTool& tool, const std::string& program_name, std::s
     }
     const auto said = [&](u64 used, u64 from) {
         const u64 all = static_cast<u64>(count) * bits / 8;
-        return size_said(used) + (all ? " of " + size_said(all) : std::string()) + std::format(", from 0x{:08x}", from);
+        return size_text(used) + (all ? " of " + size_text(all) : std::string()) + std::format(", from 0x{:08x}", from);
     };
     std::vector<std::string> words;
     if (is_elf(program)) {

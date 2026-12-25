@@ -17,16 +17,6 @@ namespace {
 bool digit(char c) { return c >= '0' && c <= '9'; }
 bool name_char(char c) { return digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '.' || c == '$'; }
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        out.push_back(text.substr(at, nl - at));
-        at = nl + 1;
-    }
-    return out;
-}
-
 // ---------------------------------------------------------------- values numbered again
 
 // The names in a line that a compiler makes up as it prints it: a value's
@@ -264,7 +254,7 @@ PassDiff pass_diff(const PassRecord& r, u32 from, u32 to, u32 unit, bool with_re
         if (b && d.lang.empty()) d.lang = b->lang;
         if (a && was.empty()) was = a->lang;
         if (std::exchange(any, true) && (b || with_removed)) row({}, 0, 0);
-        const std::vector<std::string_view> la = a ? lines_of(a->text) : std::vector<std::string_view>{}, lb = b ? lines_of(b->text) : std::vector<std::string_view>{};
+        const std::vector<std::string_view> la = a ? str_lines(a->text) : std::vector<std::string_view>{}, lb = b ? str_lines(b->text) : std::vector<std::string_view>{};
         auto line = [](const PassText* t, u32 k) { return k < t->line.size() ? t->line[k] : 0; };
         if (a == b) {
             for (u32 k = 0; k < lb.size(); ++k) row(lb[k], line(b, k), 0);
@@ -291,7 +281,7 @@ std::vector<PassHit> pass_find(const PassRecord& r, std::string_view text, u32 u
             if (unit != ~0u && unit != u) continue;
             const PassText* before = nullptr;
             for (const PassText& t : r.units[u].texts) {
-                const std::vector<std::string_view> a = before && !before->gone ? lines_of(before->text) : std::vector<std::string_view>{}, b = lines_of(t.text);
+                const std::vector<std::string_view> a = before && !before->gone ? str_lines(before->text) : std::vector<std::string_view>{}, b = str_lines(t.text);
                 before = &t;
                 if (std::ranges::none_of(a, has) && std::ranges::none_of(b, has)) continue;
                 std::vector<PassHit> hits;
@@ -337,7 +327,7 @@ void PassReader::put(u32 unit, PassText t) {
     if (t.step && !began_ && texts.empty()) {  // (a recording with no word of what the passes got: this is the first that is known)
         t.step = 0;
     } else if (t.step) {
-        for (const Row& w : compare(was ? lines_of(was->text) : std::vector<std::string_view>{}, lines_of(t.text), out_.numbered)) t.added += w.sign == 1, t.removed += w.sign == 2;
+        for (const Row& w : compare(was ? str_lines(was->text) : std::vector<std::string_view>{}, str_lines(t.text), out_.numbered)) t.added += w.sign == 1, t.removed += w.sign == 2;
         if (t.added || t.removed) out_.steps.back().changed = true;
     }
     began_ |= out_.steps.size() == 1;
@@ -450,7 +440,7 @@ std::string pass_run_line(const PassRecorder& by, std::string_view text, const s
         program = program.substr(program.find_last_of('/') + 1);
         return by.tool.starts_with('-') ? program.ends_with(by.tool) : program == by.tool;
     };
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_lines(text);
     for (size_t k = 0; k < lines.size(); ++k) {
         const size_t at = lines[k].find("RUN:");
         if (at == std::string_view::npos) continue;

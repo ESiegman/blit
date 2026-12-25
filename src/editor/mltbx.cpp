@@ -5,6 +5,8 @@
 #include <cctype>
 #include <cstdio>
 
+#include "amount.hpp"
+
 namespace blit {
 
 std::string mltbx_uuid(std::string_view name) {
@@ -58,14 +60,6 @@ std::string rel(const std::string& path, const std::string& root) {
 }
 
 std::string link(const std::string& path, const std::string& root) { return "[" + rel(path, root) + "](" + path + ")"; }
-
-std::string size_text(u64 b) {
-    char s[32];
-    if (b >= 1u << 20) std::snprintf(s, sizeof s, "%.1f MB", static_cast<double>(b) / (1 << 20));
-    else if (b >= 1024) std::snprintf(s, sizeof s, "%.1f KB", static_cast<double>(b) / 1024);
-    else std::snprintf(s, sizeof s, "%llu bytes", static_cast<unsigned long long>(b));
-    return s;
-}
 
 std::string products_md(const std::vector<MlProduct>& products) {
     std::string md;

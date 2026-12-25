@@ -14,6 +14,7 @@
 #include <optional>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "elf.hpp"
 #include "sqtt.hpp"
 #include "traceindex.hpp"
@@ -428,12 +429,7 @@ bool read_rgp_trace(std::string_view bytes, std::stop_token stop, TraceIndex* ou
     bool cut = false;
     const auto clocks = [&](u64 n) {
         std::string s = grouped(n) + (n == 1 ? " clock" : " clocks");
-        if (f.clock) {
-            char t[40];
-            const double us = static_cast<double>(n) * 1e6 / static_cast<double>(f.clock);
-            std::snprintf(t, sizeof t, us < 1 ? " (%.3g ns)" : us < 1000 ? " (%.4g \xC2\xB5s)" : " (%.4g ms)", us < 1 ? us * 1000 : us < 1000 ? us : us / 1000);
-            s += t;
-        }
+        if (f.clock) s += " (" + time_text(static_cast<double>(n) * 1e9 / static_cast<double>(f.clock)) + ")";
         return s;
     };
     struct Drawn {

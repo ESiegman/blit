@@ -4,6 +4,8 @@
 #include <cctype>
 #include <utility>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -15,12 +17,6 @@ constexpr u32 kGuess = 32;          // a signal's bits where its width cannot be
 constexpr u32 kWidest = 16384;      // more is a memory, whose words are not followed
 constexpr u32 kMostElements = 256;  // of an array chosen from by a signal
 constexpr size_t kMostSteps = 4'000'000;
-
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
 
 bool contains_edge(const RtlExpr& e) { return e.op == Op::kEdge || std::ranges::any_of(e.kids, contains_edge); }
 
@@ -54,7 +50,7 @@ std::vector<std::string> brackets(std::string_view part) {
 // A procedure of a language's own library, which changes no signal.
 bool prints(std::string_view task) {
     static constexpr std::string_view kNames[] = {"write", "writeline", "hwrite", "owrite", "bwrite", "swrite", "read", "readline", "hread", "file_open", "file_close", "deallocate", "finish", "stop", "report"};
-    const std::string own = lower(task.substr(task.rfind('.') == std::string_view::npos ? 0 : task.rfind('.') + 1));
+    const std::string own = str_lower(task.substr(task.rfind('.') == std::string_view::npos ? 0 : task.rfind('.') + 1));
     return own.starts_with('$') || std::ranges::contains(kNames, own);
 }
 
@@ -93,7 +89,7 @@ RtlLogic::RtlLogic(const HdlIndex& ix, const std::vector<const RtlFile*>& all, c
         for (const auto& [type, names] : all_enums) {
             u32 bits = 1;
             while (bits < 32 && u64{1} << bits < names.size()) ++bits;
-            types_.try_emplace(lower(type), RtlWidth{{}, {std::to_string(bits - 1) + " downto 0"}, {}, {}});
+            types_.try_emplace(str_lower(type), RtlWidth{{}, {std::to_string(bits - 1) + " downto 0"}, {}, {}});
         }
     };
     if (const auto it = ix_.modules.find(m_.name); it != ix_.modules.end() && it->second.vhdl) {
@@ -133,7 +129,7 @@ RtlLogic::RtlLogic(const HdlIndex& ix, const std::vector<const RtlFile*>& all, c
             for (const auto& [port, conn] : hdl_connections(ix_, i)) {
                 if (of != ix_.modules.end() && std::ranges::any_of(of->second.ports, [&, p = port](const HdlPort& x) { return x.name == p && x.dir == "input"; })) continue;
                 std::string name;
-                for (const char c : it->second.vhdl ? lower(conn.expr) : conn.expr) {
+                for (const char c : it->second.vhdl ? str_lower(conn.expr) : conn.expr) {
                     if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '$') break;
                     name += c;
                 }
@@ -343,7 +339,7 @@ std::optional<RtlLogic::Value> RtlLogic::constant(const std::string& name) {
         const auto of = [&](const std::map<std::string, HdlEnum>& enums) {
             for (const auto& [type, names] : enums)
                 for (const auto& [value, n] : names)
-                    if (!out && (n == name || (vhdl_source_name(ix_.modules.contains(m_.name) ? ix_.modules.at(m_.name).at.file : std::string()) && lower(n) == name))) out = of_number(value, kGuess);
+                    if (!out && (n == name || (vhdl_source_name(ix_.modules.contains(m_.name) ? ix_.modules.at(m_.name).at.file : std::string()) && str_lower(n) == name))) out = of_number(value, kGuess);
         };
         if (const auto it = ix_.modules.find(m_.name); it != ix_.modules.end()) of(it->second.enums);
         of(ix_.enums);
@@ -564,7 +560,7 @@ const std::set<u32>& RtlLogic::depends(Bit b) {
 // (z, ? and VHDL's -).
 std::optional<RtlLogic::Value> RtlLogic::literal(const std::string& text, std::vector<bool>* any) const {
     std::string s;
-    for (const char c : lower(text))
+    for (const char c : str_lower(text))
         if (c != '_' && c != ' ') s += c;
     if (s.empty()) return std::nullopt;
     if (s == "true" || s == "false") return of_number(s == "true", 1);
@@ -781,7 +777,7 @@ RtlLogic::Value RtlLogic::eval(const RtlExpr& e, u32 as, Env* env) {
     }
     if (e.mark == "cast") {
         Value v = kid(0, as);
-        const std::string to = lower(e.path);
+        const std::string to = str_lower(e.path);
         if (e.kids.size() != 1) return unknown("the cast to " + e.path, kids(), as);
         if (to == "signed" || to == "unsigned" || to == "std_logic_vector" || to == "std_ulogic_vector" || to == "const") return v;
         std::optional<u64> width;
@@ -941,7 +937,7 @@ RtlLogic::Value RtlLogic::two(const RtlExpr& e, u32 as, Env* env) {
 }
 
 RtlLogic::Value RtlLogic::call(const RtlExpr& e, u32 as, Env* env) {
-    const std::string name = e.path.substr(e.path.rfind('.') == std::string::npos ? 0 : e.path.rfind('.') + 1), low = lower(name);
+    const std::string name = e.path.substr(e.path.rfind('.') == std::string::npos ? 0 : e.path.rfind('.') + 1), low = str_lower(name);
     // The language's own: what makes one type of another, sizes, reductions and shifts.
     static const std::set<std::string_view> kSame = {
         "signed", "unsigned", "$signed", "$unsigned", "$isunknown_", "std_logic_vector", "std_ulogic_vector", "to_integer", "conv_integer", "to_01", "to_x01", "to_ux01", "to_stdlogicvector",
@@ -1291,7 +1287,7 @@ void RtlLogic::run(const Steps& body, Env* env) {
                 std::vector<RtlArm> moved;
                 if (s.kind == Kind::kCase && !s.arms.empty()) {
                     // (The default last, wherever it is written; a case that names every value has its last for the rest.)
-                    const auto others = [](const RtlArm& a) { return a.when.empty() || std::ranges::any_of(a.when, [](const RtlExpr& w) { return lower(w.shown) == "others"; }); };
+                    const auto others = [](const RtlArm& a) { return a.when.empty() || std::ranges::any_of(a.when, [](const RtlExpr& w) { return str_lower(w.shown) == "others"; }); };
                     const auto d = std::ranges::find_if(s.arms, others);
                     if (d != s.arms.end() && d + 1 != s.arms.end()) {
                         moved = s.arms;

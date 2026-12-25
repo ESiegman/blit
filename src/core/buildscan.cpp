@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdlib>
 
+#include "strutil.hpp"
 #include "windowshost.hpp"
 #include "cxxtext.hpp"
 #include "hops.hpp"
@@ -17,16 +18,9 @@ constexpr size_t kMaxMessage = 600;  // bytes of a problem's message kept
 bool digit(char c) { return c >= '0' && c <= '9'; }
 bool ident(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || digit(c) || c == '_' || c == '.'; }
 
-std::string_view trim_left(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    return s;
-}
+std::string_view trim_left(std::string_view s) { return str_trim_left(s, " \t"); }
 
-std::string_view trim(std::string_view s) {
-    s = trim_left(s);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t"); }
 
 u32 number(std::string_view s) {
     u64 n = 0;

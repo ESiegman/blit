@@ -5,22 +5,19 @@
 #include <cstdio>
 #include <set>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 bool is_clock(const std::string& name) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     return n == "clk" || n == "clock" || n == "aclk" || n == "i_clk" || n == "clk_i" || n.starts_with("clk_") || n.ends_with("_clk") || n.ends_with("_clock");
 }
 
 bool is_reset(const std::string& name, bool* low) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     const bool named = n == "rst" || n == "reset" || n == "rst_n" || n == "resetn" || n == "reset_n" || n == "aresetn" || n == "areset_n" || n == "areset" || n == "i_rst" ||
                        n == "rst_i" || n == "rst_ni" || n.starts_with("rst_") || n.ends_with("_rst") || n.ends_with("_rst_n") || n.ends_with("_reset") || n.ends_with("_resetn");
     if (named) *low = n.ends_with("_n") || n.ends_with("resetn") || n.ends_with("_ni") || n.ends_with("_b");

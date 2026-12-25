@@ -112,7 +112,7 @@ def run(t, script, path, **kw):
     the script: the cursor at line N.)"""
     script = re.sub(r"goto:(\d+);", "command:Go to line\u2026;findwait;text:\\1;key:Return;frame;", script)
     out = "\n".join(t.once("frame;" + script, path, **kw))
-    out = re.sub(r"\b\d+ ms\b|\b\d+\.\d s\b", "T", out)
+    out = re.sub(r"\b[\d.]+ (?:µs|ms|s)\b", "T", out)
     return re.sub(r" +\d+\.\d{3}  ", " T ", out)
 
 
@@ -149,12 +149,12 @@ GET {{host}}/none
 """ % s.port)
         got = answer(run(t, "goto:3;%s;netdump:method;dump" % ENTER, f))
         t.check("a POST: its status, its headers, its body spread over lines", re.sub(r"(?m)^(date|server): .*\n", "", got).split("\nafter")[0],
-                "POST http://127.0.0.1:%d/echo\n200 OK   79 bytes   T\ncontent-type: application/json\ncontent-length: 79\n\n{\n  \"method\": \"POST\",\n  \"body\": \"{\\n  \\\"a\\\": [1, 2]\\n}\",\n  \"key\": \"one\",\n  \"auth\": null\n}" % s.port)
-        t.check("in short after its line, and the tab beside the file, which keeps the keys", got.split("after its line: ")[1], "200 OK, 79 bytes, T\nH(>[api.http*] | [Reply: api.http*])0.50")
+                "POST http://127.0.0.1:%d/echo\n200 OK   79 B   T\ncontent-type: application/json\ncontent-length: 79\n\n{\n  \"method\": \"POST\",\n  \"body\": \"{\\n  \\\"a\\\": [1, 2]\\n}\",\n  \"key\": \"one\",\n  \"auth\": null\n}" % s.port)
+        t.check("in short after its line, and the tab beside the file, which keeps the keys", got.split("after its line: ")[1], "200 OK, 79 B, T\nH(>[api.http*] | [Reply: api.http*])0.50")
         t.check("the body as it is written", s.asked[0][3].decode(), '{\n  "a": [1, 2]\n}')
         t.check("a redirect followed", "from http://127.0.0.1:%d/echo" % s.port in run(t, "goto:12;%s;netdump:method" % ENTER, f), True)
         t.check("bytes in hex", "00000010  10 11 12 13" in run(t, "goto:15;%s;netdump:00000010" % ENTER, f), True)
-        t.check("a 404 is an answer", answer(run(t, "goto:18;%s;netdump:nothing" % ENTER, f)).split("\n")[1], "404 Not Found   13 bytes   T")
+        t.check("a 404 is an answer", answer(run(t, "goto:18;%s;netdump:nothing" % ENTER, f)).split("\n")[1], "404 Not Found   13 B   T")
         t.check("no request there", "blit: No request at the cursor" in run(t, "goto:1;" + ENTER + ";frame", f), True)
         n = t.write("gone.http", "GET http://127.0.0.1:1/x\n\n### Slow\nGET http://127.0.0.1:%d/slow\n" % s.port)
         t.check("nobody there", "No answer: Failed to connect" in run(t, "%s;netdump:No answer" % ENTER, n), True)

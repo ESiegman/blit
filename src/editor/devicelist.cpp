@@ -70,7 +70,7 @@ std::string padded(std::string s, size_t w) {
     return s;
 }
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 // A line of `text` at a time.
 template <class F>

@@ -240,7 +240,7 @@ std::string shown(std::string_view raw) {
     return t;
 }
 
-std::string folder(const std::string& path) { return path.substr(0, path.rfind('/') == std::string::npos ? 0 : path.rfind('/')); }
+std::string folder(const std::string& path) { return std::string(path_dir(path)); }
 
 bool header(std::string_view path) {
     const std::string e = str_lower(path.substr(std::min(path.rfind('.'), path.size())));

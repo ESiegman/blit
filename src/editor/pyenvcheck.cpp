@@ -9,6 +9,7 @@
 #include "json.hpp"
 #include "pydeps.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -24,11 +25,7 @@ std::vector<std::string> split(std::string_view s, std::string_view at) {
     return out;
 }
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, kIsSpace); }
 
 // The numbers of a version, as far as it is numbers ("3.12.0rc1": 3 12 0).
 std::vector<int> release(std::string_view v) {
@@ -198,7 +195,7 @@ std::string escaped(std::string_view s) {
 }
 
 // The folder a path is in, and its last part.
-std::string folder_of(const std::string& p) { return p.substr(0, p.rfind('/') == std::string::npos ? 0 : p.rfind('/')); }
+std::string folder_of(const std::string& p) { return std::string(path_dir(p)); }
 
 bool inside(const std::string& path, const std::string& dir) { return path == dir || (path.starts_with(dir) && path.size() > dir.size() && path[dir.size()] == '/'); }
 

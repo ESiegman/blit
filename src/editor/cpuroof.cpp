@@ -8,6 +8,7 @@
 #include <limits>
 #include <set>
 
+#include "amount.hpp"
 #include "countergroups.hpp"
 #include "shell.hpp"
 
@@ -56,7 +57,7 @@ const std::vector<LikwidSource>& likwid_sources() {
 std::string gflops(double v) { return chart_number(v / 1e9) + " GFLOP/s"; }
 std::string gbytes(double v) { return chart_number(v / 1e9) + " GB/s"; }
 std::string figure(double v) { return std::format("{:.3g}", v); }
-std::string size_words(double b) { return b >= 1048576 ? figure(b / 1048576) + " MB" : figure(b / 1024) + " KB"; }
+std::string size_words(double b) { return size_text(static_cast<u64>(b)); }
 
 // The peak a program's operations are held to: its precision's, where that is known.
 const char* peak_of(const RoofMeasure& m) {

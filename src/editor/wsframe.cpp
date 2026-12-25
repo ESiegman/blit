@@ -6,6 +6,7 @@
 
 #include "base64.hpp"
 #include "checksum.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -14,12 +15,6 @@ namespace {
 constexpr u64 kMostMessage = 32u << 20;
 constexpr size_t kMostHead = 64u << 10;
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 }  // namespace
 
 std::string ws_accept(std::string_view key) { return to_base64(check_work(*check_kind("SHA-1"), std::string(key) + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")); }
@@ -27,9 +22,9 @@ std::string ws_accept(std::string_view key) { return to_base64(check_work(*check
 std::string ws_request(const std::string& server, const std::string& path, const std::string& key, const std::vector<std::pair<std::string, std::string>>& headers) {
     std::string out = "GET " + path + " HTTP/1.1\r\n";
     for (const auto& [name, value] : {std::pair<std::string, std::string>{"Host", server}, {"Upgrade", "websocket"}, {"Connection", "Upgrade"}, {"Sec-WebSocket-Key", key}, {"Sec-WebSocket-Version", "13"}})
-        if (name == "Sec-WebSocket-Key" || std::ranges::none_of(headers, [&](const auto& h) { return lower(h.first) == lower(name); })) out += name + ": " + value + "\r\n";
+        if (name == "Sec-WebSocket-Key" || std::ranges::none_of(headers, [&](const auto& h) { return str_lower(h.first) == str_lower(name); })) out += name + ": " + value + "\r\n";
     for (const auto& [name, value] : headers)
-        if (lower(name) != "sec-websocket-key") out += name + ": " + value + "\r\n";
+        if (str_lower(name) != "sec-websocket-key") out += name + ": " + value + "\r\n";
     return out + "\r\n";
 }
 
@@ -52,7 +47,7 @@ bool ws_answer(std::string_view got, const std::string& key, size_t* used, std::
         const std::string_view line = head.substr(at, nl - at);
         at = nl;
         const size_t colon = line.find(':');
-        if (colon == std::string_view::npos || lower(line.substr(0, colon)) != "sec-websocket-accept") continue;
+        if (colon == std::string_view::npos || str_lower(line.substr(0, colon)) != "sec-websocket-accept") continue;
         std::string_view v = line.substr(colon + 1);
         while (v.starts_with(' ')) v.remove_prefix(1);
         while (v.ends_with(' ')) v.remove_suffix(1);

@@ -1,8 +1,9 @@
 #pragma once
 // Small string and path helpers that many files need alike: trimming (with
 // the characters to trim said, so that a CRLF file's \r is one choice made
-// at the call, not a difference between copies), splitting, lower case, a
-// path's last part and its folder, hex. (CSV: csv.hpp.)
+// at the call, not a difference between copies), splitting, lines, words,
+// lower and upper case, a path's last part and its folder, hex. (CSV:
+// csv.hpp; sizes and times in words: amount.hpp; UTF-8: utf8.hpp.)
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,8 +24,19 @@ std::string_view str_trim_right(std::string_view s, std::string_view set = kSpac
 // The parts of s between each sep (an empty one between two seps in a row,
 // and one at either end when s starts or ends with sep; "" gives one empty part).
 std::vector<std::string_view> str_split(std::string_view s, char sep);
+// Its lines, without their ends (\n or \r\n). What ends with a line's end has
+// no empty line after it, and "" has no lines. (keep_cr: a \r stays on its
+// line, for text whose lines are written back.)
+std::vector<std::string_view> str_lines(std::string_view s, bool keep_cr = false);
+// Its lines, each whole: with its end as it is, so that they make s again.
+std::vector<std::string_view> str_whole_lines(std::string_view s);
+// Its words: the parts between runs of the characters of `set` (none empty).
+std::vector<std::string_view> str_words(std::string_view s, std::string_view set = kSpace);
+// Any of the above as strings of their own, for what outlives s.
+std::vector<std::string> str_owned(const std::vector<std::string_view>& parts);
 // s with A-Z made a-z (ASCII only: other bytes are left as they are).
 std::string str_lower(std::string_view s);
+std::string str_upper(std::string_view s);
 // A path's last part ("c" of "a/b/c"; all of it with no slash in it).
 std::string_view path_base(std::string_view path);
 // Its folder ("a/b" of "a/b/c"; "" with no slash in it, "/" for "/c").

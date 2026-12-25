@@ -21,12 +21,6 @@ std::string c_name(std::string_view s) {
     return out;
 }
 
-std::string upper(std::string s) {
-    for (char& c : s)
-        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
-    return s;
-}
-
 std::string symbol(const std::string& file) { return ".Lblit_" + file + "_"; }
 // An operand's names as symbols ("add" of fir.op's mode).
 std::string symbol(const CustomInsn& c, const InsnOperand& o) { return ".Lblit_" + c_name(c.name) + "_" + o.name + "_"; }
@@ -141,7 +135,7 @@ void c_code(const InsnSetRule& set, const std::vector<const CustomInsn*>& insns,
     for (const CustomInsn* c : insns)
         for (const InsnOperand& o : c->operands)
             if (o.kind == InsnOperand::kRegister) files.insert(o.file);
-    const auto registers = [&](const std::string& f) { return "BLIT_REGISTERS_" + upper(c_name(set.id + "_" + f)); };
+    const auto registers = [&](const std::string& f) { return "BLIT_REGISTERS_" + str_upper(c_name(set.id + "_" + f)); };
     for (const std::string& f : files) {
         *out += "/* Each register's number, for the assembler. */\n#define " + registers(f);
         for (const std::string& l : numbers(set, f)) *out += " \\\n    \"" + l + "\\n\"";

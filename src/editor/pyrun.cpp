@@ -7,9 +7,11 @@
 #include <utility>
 #include <vector>
 
+#include "amount.hpp"
 #include "compat.hpp"
 #include "json.hpp"
 #include "profile.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -43,7 +45,7 @@ bool parsed(std::string_view text, std::string_view kind, json::Doc* doc) {
     return doc->parse(std::string(text)) && doc->root().is_object() && doc->root()["blit_pyrun"].str() == kind;
 }
 
-std::string leaf(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+std::string leaf(std::string_view path) { return std::string(path_base(path)); }
 
 // Text in a table's cell or a sentence, its marks not Markdown's.
 std::string plain(std::string_view s) {
@@ -74,18 +76,9 @@ std::string link(std::string_view file, u32 line, std::string_view prefix) {
     return std::format("[{}:{}]({}#L{})", plain(leaf(file)), line, url, line);
 }
 
-std::string seconds(double ns) {
-    if (ns >= 1e9) return std::format("{:.2f} s", ns * 1e-9);
-    if (ns >= 1e6) return std::format("{:.0f} ms", ns * 1e-6);
-    return ns > 0 ? "<1 ms" : "\xE2\x80\x93";
-}
+std::string seconds(double ns) { return ns > 0 ? time_text(ns) : "\xE2\x80\x93"; }
 
-std::string bytes(double b) {
-    if (b >= 1024.0 * 1024 * 1024) return std::format("{:.2f} GB", b / (1024.0 * 1024 * 1024));
-    if (b >= 1024 * 1024) return std::format("{:.1f} MB", b / (1024 * 1024));
-    if (b >= 1024) return std::format("{:.0f} KB", b / 1024);
-    return std::format("{:.0f} B", b);
-}
+std::string bytes(double b) { return size_text(static_cast<u64>(b)); }
 
 std::string count(i64 n) {
     std::string s = std::to_string(n);
@@ -196,9 +189,9 @@ std::string pyrun_summary(std::string_view text) {
         const json::Value root = doc.root();
         const Waits w = all_waits(root);
         if (root["free"].boolean() && !root["gil_end"].boolean(true))
-            return std::format("no interpreter lock to wait for; {:.2f} s waiting for other locks and threads", w.lock * 1e-9);
+            return "no interpreter lock to wait for; " + time_text(w.lock) + " waiting for other locks and threads";
         const double wanted = w.run + w.core + w.gil;
-        return std::format("{:.2f} s waiting for the interpreter lock, {:.0f}% of the time its threads had Python to run", w.gil * 1e-9, percent(w.gil, wanted));
+        return time_text(w.gil) + std::format(" waiting for the interpreter lock, {:.0f}% of the time its threads had Python to run", percent(w.gil, wanted));
     }
     if (parsed(text, "objects", &doc)) {
         const json::Value root = doc.root();
@@ -220,7 +213,7 @@ std::string pyrun_waits_markdown(std::string_view text, std::string_view program
     const bool lock_there = root["gil_end"].boolean(true) || root["gil_start"].boolean(true);
     const Waits all = all_waits(root);
     std::string md = "# What " + plain(program) + "'s threads waited for\n\n";
-    md += which_python(root) + ", " + std::format("{:.2f} s", root["seconds"].number()) + " with " + many(static_cast<i64>(root["threads"].size()), "thread") + ".\n\n";
+    md += which_python(root) + ", " + time_text(root["seconds"].number() * 1e9) + " with " + many(static_cast<i64>(root["threads"].size()), "thread") + ".\n\n";
     if (!lock_there) md += "**No thread waits for the interpreter lock here: this Python runs without it.**\n\n";
     else if (all.gil * 50 < all.run) md += "**Its threads hardly waited for the interpreter lock** (" + seconds(all.gil) + " in all).\n\n";
     else
@@ -333,7 +326,7 @@ std::string pyrun_objects_markdown(std::string_view text, std::string_view progr
     const double total = root["bytes"].number();
     const auto made = [&](const json::Value& at) { return at.is_array() ? link(at.at(0).str(), static_cast<u32>(at.at(1).integer()), prefix) : std::string(); };
     std::string md = "# What " + plain(program) + " still held when it ended\n\n";
-    md += "Python " + plain(root["python"].str()) + (root["free"].boolean() ? ", free-threaded" : "") + std::format(", {:.2f} s. ", root["seconds"].number()) + "**" + many(root["objects"].integer(), "object") + ", " +
+    md += "Python " + plain(root["python"].str()) + (root["free"].boolean() ? ", free-threaded" : "") + ", " + time_text(root["seconds"].number() * 1e9) + ". " + "**" + many(root["objects"].integer(), "object") + ", " +
           bytes(total) + "**, that the program made and that its modules and threads still reach; at its peak " + bytes(root["peak"].number()) + " was in use.";
     if (root["cut"].boolean()) md += " (There were too many to follow them all: the rest are not counted.)";
     md += "\n\n";

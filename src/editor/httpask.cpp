@@ -6,23 +6,14 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "amount.hpp"
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
 constexpr std::string_view kWhere = "blit-url:";  // (before the address in what curl writes to its errors at the end)
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.remove_suffix(1);
-    return s;
-}
 
 // A method's or a header's name: letters, digits and the marks HTTP lets one have.
 bool token(std::string_view s) {
@@ -52,12 +43,6 @@ std::string seconds(i64 ms) {
     return b;
 }
 
-std::string size_words(u64 bytes) {
-    if (bytes >= (1u << 20)) return std::to_string(bytes >> 20) + " MB";
-    if (bytes >= (1u << 10)) return std::to_string(bytes >> 10) + " KB";
-    return std::to_string(bytes) + " bytes";
-}
-
 // A block of headers at the start of `s`: its status and its fields; what
 // is after its empty line left in `s`. False when none is there.
 bool take_headers(std::string_view& s, int* status, std::vector<std::pair<std::string, std::string>>* fields) {
@@ -75,11 +60,11 @@ bool take_headers(std::string_view& s, int* status, std::vector<std::pair<std::s
             first = false;
             continue;
         }
-        if (trim(line).empty()) return true;
+        if (str_trim(line).empty()) return true;
         const size_t colon = line.find(':');
         if (colon == std::string_view::npos) continue;
-        const std::string name = lower(trim(line.substr(0, colon)));
-        const std::string value(trim(line.substr(colon + 1)));
+        const std::string name = str_lower(str_trim(line.substr(0, colon)));
+        const std::string value(str_trim(line.substr(colon + 1)));
         const auto had = std::ranges::find_if(*fields, [&](const auto& f) { return f.first == name; });
         // (A cookie's own text has commas: those one to a line.)
         if (had != fields->end()) had->second += (name == "set-cookie" ? "\n" : ", ") + value;
@@ -90,7 +75,7 @@ bool take_headers(std::string_view& s, int* status, std::vector<std::pair<std::s
 }  // namespace
 
 std::string http_ask_wrong(const HttpAsk& ask) {
-    const std::string start = lower(ask.url.substr(0, 8));
+    const std::string start = str_lower(ask.url.substr(0, 8));
     const size_t host = start.starts_with("https://") ? 8 : start.starts_with("http://") ? 7 : 0;
     if (!host || ask.url.size() <= host) return "an address that starts with http:// or https:// is wanted";
     if (!one_line(ask.url) || ask.url.find(' ') != std::string::npos) return "the address has a space or a line break in it (write a space as %20)";
@@ -133,7 +118,7 @@ HttpCurl http_curl(const HttpAsk& ask, const std::string& body_file, const std::
     option(c, "user-agent", agent);
     bool typed = false, expects = false;
     for (const auto& [name, value] : ask.headers) {
-        const std::string low = lower(name);
+        const std::string low = str_lower(name);
         typed = typed || low == "content-type";
         expects = expects || low == "expect";
         option(c, "header", value.empty() ? name + ";" : name + ": " + value);  // (";": curl's way to send one with nothing in it)
@@ -151,7 +136,7 @@ HttpAnswer http_answer(const HttpAsk& ask, int code, std::string_view out, std::
     std::string said;
     for (std::string_view rest = err; !rest.empty();) {
         const size_t nl = rest.find('\n');
-        std::string_view line = trim(rest.substr(0, nl));
+        std::string_view line = str_trim(rest.substr(0, nl));
         rest = nl == std::string_view::npos ? std::string_view() : rest.substr(nl + 1);
         if (line.starts_with(kWhere)) {
             a.url = std::string(line.substr(kWhere.size()));
@@ -168,7 +153,7 @@ HttpAnswer http_answer(const HttpAsk& ask, int code, std::string_view out, std::
         if (!said.empty()) said += "; ";
         said += line;
     }
-    const auto large = [&] { return "the answer is larger than " + size_words(ask.most) + " (max_bytes)"; };
+    const auto large = [&] { return "the answer is larger than " + size_text(ask.most) + " (max_bytes)"; };
     if (code != 0) {
         a.why = code == 28 ? "timed out" : code == 63 ? large() : !said.empty() ? said : code > 128 ? "stopped" : "curl exited with code " + std::to_string(code);
         return a;

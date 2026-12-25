@@ -17,6 +17,7 @@
 #include <ctime>
 #include <iterator>
 
+#include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "blitstate.hpp"
@@ -359,12 +360,12 @@ void App::files_list() {
     std::vector<std::pair<bool, size_t>> what;  // (undone?, how many steps to it)
     for (size_t i = 0; i < files_undone_.size(); ++i) {
         const FilesUndo& u = files_undone_[i];
-        rows.push_back("\xE2\x86\xB7 " + said_of(u) + "  \xC2\xB7 undone  \xC2\xB7 " + relative_age(u.tx.when, now));
+        rows.push_back("\xE2\x86\xB7 " + said_of(u) + "  \xC2\xB7 undone  \xC2\xB7 " + ago_text(now - u.tx.when));
         what.emplace_back(true, files_undone_.size() - i);
     }
     for (size_t i = files_done_.size(); i-- > 0;) {
         const FilesUndo& u = files_done_[i];
-        rows.push_back("\xE2\x86\xB6 " + said_of(u) + "  \xC2\xB7 " + relative_age(u.tx.when, now));
+        rows.push_back("\xE2\x86\xB6 " + said_of(u) + "  \xC2\xB7 " + ago_text(now - u.tx.when));
         what.emplace_back(false, files_done_.size() - i);
     }
     find_choose_item("Changes to files (Enter: undo back to it, or redo on to it)", std::move(rows), [this, what](int i) {

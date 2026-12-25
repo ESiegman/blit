@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "plantuml.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -154,7 +155,7 @@ private:
         return day;
     }
     int task(std::string_view name, u32 line) {
-        const std::string key = say_lower(say_trim(name));
+        const std::string key = str_lower(say_trim(name));
         if (const auto it = ids_.find(key); it != ids_.end()) return it->second;
         const int k = static_cast<int>(tasks_.size());
         ids_[key] = k;
@@ -289,7 +290,7 @@ bool Gantt::when(std::string_view s, u32 line, Task::When* w) {
     const size_t e = s.find(']');
     if (e == std::string_view::npos) return false;
     w->of = task(s.substr(1, e - 1), line);
-    const std::string side = say_lower(say_trim(s.substr(e + 1)));
+    const std::string side = str_lower(say_trim(s.substr(e + 1)));
     if (side.ends_with("end")) return true;
     w->end = false;
     return side.ends_with("start");
@@ -428,7 +429,7 @@ bool Gantt::read(std::string* why, u32* at) {
                 more = say_trim(more.substr(2));
                 const size_t end = more.find(']');
                 if (!more.starts_with('[') || end == std::string_view::npos) return fail("a short name is wanted: [Task] as [T]");
-                ids_[say_lower(say_trim(more.substr(1, end - 1)))] = t;
+                ids_[str_lower(say_trim(more.substr(1, end - 1)))] = t;
                 more = say_trim(more.substr(end + 1));
             }
             if (say_starts(more, "on") && say_trim(more.substr(2)).starts_with('{')) {  // on {Alice} {Bob:50%}
@@ -437,7 +438,7 @@ bool Gantt::read(std::string* why, u32* at) {
                 while (more.starts_with('{') && more.find('}') != std::string_view::npos) more = say_trim(more.substr(more.find('}') + 1));
             }
             // What it is said to do, one after the other: "starts ... and lasts ...".
-            std::string low = say_lower(more);
+            std::string low = str_lower(more);
             size_t from = 0;
             while (from < more.size()) {
                 size_t to = more.size(), next = to;
@@ -449,7 +450,7 @@ bool Gantt::read(std::string* why, u32* at) {
             }
             continue;
         }
-        const std::string low = say_lower(s);
+        const std::string low = str_lower(s);
         // Days closed and opened: "saturday are closed", "2026-01-01 to 2026-01-05 is closed".
         const bool shut = low.ends_with(" closed"), open = low.ends_with(" open") || low.ends_with(" opened");
         if (shut || open) {
@@ -513,7 +514,7 @@ bool Gantt::read(std::string* why, u32* at) {
 
 bool puml_mindmap(PumlSource& p, std::string* why, u32* at) {
     std::vector<Item> items;
-    const bool ok = items_of(p, &items, why, at, [&](std::string_view s, u32) { return say_lower(s) == "left side" || say_lower(s) == "right side"; });
+    const bool ok = items_of(p, &items, why, at, [&](std::string_view s, u32) { return str_lower(s) == "left side" || str_lower(s) == "right side"; });
     if (!ok) return false;
     bool second = false;
     for (size_t k = 0; k < items.size(); ++k) {

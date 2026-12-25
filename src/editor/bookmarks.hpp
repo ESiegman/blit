@@ -38,7 +38,6 @@ struct BookmarkLines {
     std::function<std::string_view(u64)> line;
 };
 // A whole text's (the string is to outlive them).
-std::vector<std::string_view> bookmark_split(std::string_view text);
 BookmarkLines bookmark_lines(const std::vector<std::string_view>& lines);
 
 std::string bookmark_trim(std::string_view line);

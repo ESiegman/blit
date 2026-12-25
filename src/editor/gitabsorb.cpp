@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "git.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -13,29 +14,6 @@ namespace {
 
 constexpr u32 kNone = ~0u;
 constexpr size_t kMostCommits = 200;  // (as far back as a change is followed)
-
-std::vector<std::string_view> split(std::string_view s, char by) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at <= s.size();) {
-        size_t end = s.find(by, at);
-        if (end == std::string_view::npos) end = s.size();
-        out.push_back(s.substr(at, end - at));
-        at = end + 1;
-    }
-    return out;
-}
-
-// A text's lines, each with its end.
-std::vector<std::string_view> lines_of(std::string_view s) {
-    std::vector<std::string_view> out;
-    while (!s.empty()) {
-        const size_t nl = s.find('\n');
-        const size_t n = nl == std::string_view::npos ? s.size() : nl + 1;
-        out.push_back(s.substr(0, n));
-        s.remove_prefix(n);
-    }
-    return out;
-}
 
 std::string counted(size_t n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
 
@@ -69,8 +47,8 @@ BranchRefs parse_branch_refs(std::string_view text) {
     std::string upstream;
     std::vector<std::string> remote, local;
     std::map<std::string, std::string, std::less<>> heads;  // (a server's default branch, by the server's name)
-    for (const std::string_view line : split(text, '\n')) {
-        const std::vector<std::string_view> f = split(line, '\x1f');
+    for (const std::string_view line : str_split(text, '\n')) {
+        const std::vector<std::string_view> f = str_split(line, '\x1f');
         if (f.size() < 4) continue;
         const std::string ref(f[1]);
         if (const std::string_view name = after(ref, "refs/heads/"); !name.empty()) {
@@ -115,7 +93,7 @@ namespace {
 // One raw change at z[*at], and past it ("" status: none there).
 bool raw_change(const std::vector<std::string_view>& z, size_t* at, RawChange* out) {
     if (*at >= z.size() || !z[*at].starts_with(':')) return false;
-    const std::vector<std::string_view> f = split(z[*at].substr(1), ' ');
+    const std::vector<std::string_view> f = str_split(z[*at].substr(1), ' ');
     ++*at;
     if (f.size() < 5 || f[4].empty() || *at >= z.size()) return false;
     *out = {std::string(f[0]), std::string(f[1]), std::string(f[2]), std::string(f[3]), f[4][0], std::string(z[*at]), {}};
@@ -133,7 +111,7 @@ bool raw_change(const std::vector<std::string_view>& z, size_t* at, RawChange* o
 }  // namespace
 
 std::vector<RawChange> parse_raw_changes(std::string_view z) {
-    const std::vector<std::string_view> f = split(z, '\0');
+    const std::vector<std::string_view> f = str_split(z, '\0');
     std::vector<RawChange> out;
     RawChange c;
     for (size_t at = 0; raw_change(f, &at, &c);) out.push_back(std::move(c));
@@ -141,7 +119,7 @@ std::vector<RawChange> parse_raw_changes(std::string_view z) {
 }
 
 std::map<std::string, std::vector<RawChange>> parse_raw_commits(std::string_view z) {
-    const std::vector<std::string_view> f = split(z, '\0');
+    const std::vector<std::string_view> f = str_split(z, '\0');
     std::map<std::string, std::vector<RawChange>> out;
     std::vector<RawChange>* now = nullptr;
     for (size_t at = 0; at < f.size();) {
@@ -162,7 +140,7 @@ GitObjects parse_objects(std::string_view s) {
     while (!s.empty()) {
         const size_t nl = s.find('\n');
         if (nl == std::string_view::npos) break;
-        const std::vector<std::string_view> f = split(s.substr(0, nl), ' ');
+        const std::vector<std::string_view> f = str_split(s.substr(0, nl), ' ');
         s.remove_prefix(nl + 1);
         if (f.size() != 3) continue;  // ("... missing")
         size_t n = 0;
@@ -243,7 +221,7 @@ struct Follow {
 
     void run() {
         const std::string_view was = text(file.old_id), now = text(file.new_id);
-        const std::vector<std::string_view> a = lines_of(was), b = lines_of(now);
+        const std::vector<std::string_view> a = str_whole_lines(was), b = str_whole_lines(now);
         const std::vector<u64> head = ids.of(a);
         std::vector<AbsorbHunk> hunks;
         for (const GitHunk& g : diff_lines(head, ids.of(b))) {
@@ -290,7 +268,7 @@ struct Follow {
                 made = static_cast<int>(c);
                 break;
             }
-            std::vector<u64> before = ids.of(lines_of(text(ch->old_id)));
+            std::vector<u64> before = ids.of(str_whole_lines(text(ch->old_id)));
             const std::vector<GitHunk> diff = diff_lines(before, text_now);
             // (at is in order: one walk along both.)
             size_t d = 0;
@@ -484,7 +462,7 @@ bool text_with(const AbsorbPlan& plan, const std::string& path, int c, const std
         if (h.path == path && h.taken() && h.commit <= c) in.push_back(&h);
     const auto obj = plan.objects.find(id);
     if (in.empty() || obj == plan.objects.end()) return false;
-    const std::vector<std::string_view> was = lines_of(*obj->second);
+    const std::vector<std::string_view> was = str_whole_lines(*obj->second);
     out->clear();
     // (Text after a line with no end of its own: it is given one, as a last
     // line of the text it is from may be in the middle of this one.)
@@ -544,11 +522,7 @@ std::string said_by(const GitRan& r) {
 
 const std::vector<std::string> kStaged = {"diff-index", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev", "HEAD", "--"};
 
-std::vector<std::string_view> lines_said(std::string_view s) {
-    std::vector<std::string_view> out = split(s, '\n');
-    std::erase_if(out, [](std::string_view l) { return l.empty(); });
-    return out;
-}
+std::vector<std::string_view> lines_said(std::string_view s) { return str_words(s, "\n"); }
 
 }  // namespace
 
@@ -575,7 +549,7 @@ bool absorb_read(const GitCaller& git, AbsorbPlan* plan, std::string* why) {
     if (!run(args, {}, &out)) return false;
     std::string asked, wanted;
     for (const std::string_view l : lines_said(out)) {
-        const std::vector<std::string_view> f = split(l, '\x1f');
+        const std::vector<std::string_view> f = str_split(l, '\x1f');
         if (f.size() < 4) continue;
         if (f[2].find(' ') != std::string_view::npos) break;  // (a merge: the ones before it are not written again)
         AbsorbCommit c;

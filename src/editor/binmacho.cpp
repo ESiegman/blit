@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "binfile.hpp"
 #include "sizemap.hpp"
 #include "strutil.hpp"
@@ -261,7 +262,7 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
                 f->notes.emplace_back("built for", std::string(cmd == 0x24 ? "macOS " : cmd == 0x25 ? "iOS " : cmd == 0x2f ? "tvOS " : "watchOS ") + version(b.at(at + 8, 4)));
                 break;
             case 0x1d:  // LC_CODE_SIGNATURE
-                f->notes.emplace_back("signed", size_words(b.at(at + 12, 4)) + " of signature");
+                f->notes.emplace_back("signed", size_text(b.at(at + 12, 4)) + " of signature");
                 room("signature", b.at(at + 8, 4), b.at(at + 12, 4));
                 break;
             case 0xb: room("table of indirect symbols", b.at(at + 56, 4), b.at(at + 60, 4) * 4); break;  // LC_DYSYMTAB
@@ -274,7 +275,7 @@ bool macho_read(const BinInput& in, BinFile* f, std::string* why) {
             case 0x33: room("exports", b.at(at + 8, 4), b.at(at + 12, 4)); break;
             case 0x34: room("fixups", b.at(at + 8, 4), b.at(at + 12, 4)); break;
             case 0x21: case 0x2c:  // LC_ENCRYPTION_INFO
-                if (b.at(at + 16, 4)) f->notes.emplace_back("encrypted", size_words(b.at(at + 12, 4)) + " of it");
+                if (b.at(at + 16, 4)) f->notes.emplace_back("encrypted", size_text(b.at(at + 12, 4)) + " of it");
                 break;
             default: break;
         }

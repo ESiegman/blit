@@ -32,6 +32,7 @@
 #include "process.hpp"
 #include "remote.hpp"
 #include "render.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 
 namespace blit {
@@ -45,7 +46,7 @@ constexpr size_t kFilesMost = 5000;
 constexpr u32 kViewsMost = 16;
 constexpr int kCheckMs = 30'000;
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 // The checker's program of a MATLAB ("" for none).
 std::string checker_of(const std::string& root) {

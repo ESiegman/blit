@@ -10,6 +10,7 @@
 #include <ctime>
 #include <memory>
 
+#include "amount.hpp"
 #include "apppython.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
@@ -158,8 +159,7 @@ void PyEnvFeature::import_run(const PyFound& py, const std::string& target) {
         if (!host.empty())
             for (ProfileFunc& f : p->funcs)
                 if (f.file.starts_with('/')) f.file = remote_prefix(host) + f.file;
-        char ms[32];
-        std::snprintf(ms, sizeof ms, "%.1f ms", static_cast<double>(p->weight) * 1e-6);
+        const std::string ms = time_text(static_cast<double>(p->weight));
         const u64 modules = p->samples;
         perf_.take_profile(std::move(p));
         if (!failed.empty()) return status_.notify("Importing " + target + " stopped part way: " + failed, 1);

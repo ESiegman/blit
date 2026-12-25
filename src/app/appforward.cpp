@@ -25,6 +25,7 @@
 #include "fsio.hpp"
 #include "hops.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -85,16 +86,7 @@ void let_go(std::jthread& t) {
 
 constexpr int kPortsEveryS = 5;  // (the project's machine's listening ports looked at that often)
 
-std::string trimmed(std::string t) {
-    while (!t.empty() && t.back() == ' ') t.pop_back();
-    while (!t.empty() && t.front() == ' ') t.erase(0, 1);
-    return t;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
+std::string trimmed(std::string t) { return std::string(str_trim(t, " ")); }
 
 }  // namespace
 
@@ -148,7 +140,7 @@ void ForwardFeature::forward_pick() {
 // that have it; the ports listening there that have it.
 void ForwardFeature::forward_rows() {
     ForwardUi& u = *forwardui_;
-    const std::string typed = trimmed(u.typed), low = lower(typed);
+    const std::string typed = trimmed(u.typed), low = str_lower(typed);
     std::vector<std::string> items;
     u.rows.clear();
     if (!typed.empty() && forward_spec_parses(typed) && !u.host.empty()) {
@@ -158,14 +150,14 @@ void ForwardFeature::forward_rows() {
     for (const auto& [name, p] : workspace_.config().remote_ports) {
         const std::string host = p.host.empty() ? u.host : p.host;
         const std::string row = name + "   " + p.forward + (host.empty() ? "" : " on " + hop_label(host));
-        if (!low.empty() && lower(row).find(low) == std::string::npos) continue;
+        if (!low.empty() && str_lower(row).find(low) == std::string::npos) continue;
         items.push_back(row);
         u.rows.push_back({host, p.forward});
     }
     std::lock_guard lock(u.mu);
     for (const ListeningPort& p : u.listening) {
         const std::string row = std::to_string(p.port) + (p.program.empty() ? "" : "   " + p.program) + (p.where == "all" ? "   (every address)" : "");
-        if (!low.empty() && lower(row).find(low) == std::string::npos) continue;
+        if (!low.empty() && str_lower(row).find(low) == std::string::npos) continue;
         items.push_back(row);
         u.rows.push_back({u.host, std::to_string(p.port)});
     }

@@ -35,24 +35,6 @@ bool hex4(const char*& p, const char* end, u32* out) {
     return true;
 }
 
-void put_utf8(std::string& a, u32 cp) {
-    if (cp < 0x80) {
-        a += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        a += static_cast<char>(0xC0 | (cp >> 6));
-        a += static_cast<char>(0x80 | (cp & 63));
-    } else if (cp < 0x10000) {
-        a += static_cast<char>(0xE0 | (cp >> 12));
-        a += static_cast<char>(0x80 | ((cp >> 6) & 63));
-        a += static_cast<char>(0x80 | (cp & 63));
-    } else {
-        a += static_cast<char>(0xF0 | (cp >> 18));
-        a += static_cast<char>(0x80 | ((cp >> 12) & 63));
-        a += static_cast<char>(0x80 | ((cp >> 6) & 63));
-        a += static_cast<char>(0x80 | (cp & 63));
-    }
-}
-
 // One escape, p just past its backslash, appended to `out` (a \u pair of
 // surrogates as one character, half of one alone as U+FFFD); false if it
 // is cut short or not hex.
@@ -76,7 +58,7 @@ bool unescape(const char*& p, const char* end, std::string& out) {
                 else p = save;
             }
             if (cp >= 0xD800 && cp < 0xE000) cp = 0xFFFD;  // half of a pair on its own
-            put_utf8(out, cp);
+            append_utf8(&out, cp);
             break;
         }
         default: out += e; break;  // \" \\ \/

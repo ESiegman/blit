@@ -7,6 +7,7 @@
 #include <deque>
 #include <set>
 
+#include "amount.hpp"
 #include "bininspect.hpp"
 #include "nest.hpp"
 #include "sizemap.hpp"
@@ -345,7 +346,7 @@ private:
             const bool goes = n.is == Node::kFolder || (n.is == Node::kFound && !n.plain) || (n.is == Node::kFile && n.read);
             const std::string name = flat ? path(at) : std::string(static_cast<size_t>(n.deep) * 2, ' ') + (goes ? n.open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 " : "  ") + n.name;
             p.add("  " + bin_pad(name, kNameWide), n.is == Node::kFound ? kBinAccent : kBinPlain);
-            p.add(bin_right(n.is == Node::kFolder || n.is == Node::kLink ? "" : size_words(n.size), 10) + "  ");
+            p.add(bin_right(n.is == Node::kFolder || n.is == Node::kLink ? "" : size_text(n.size), 10) + "  ");
             p.add(bin_pad(n.is == Node::kFound ? bin_hex(n.found.at + (n.in ? 0 : base(n.piece))) : "", 12), kBinMuted);
             p.add(n.what, kBinMuted);
             p.end(at);

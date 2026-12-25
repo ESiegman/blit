@@ -12,6 +12,7 @@
 #include "findmore.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -133,7 +134,7 @@ bool DocPdfFinder::find(const DocAsk& ask, std::vector<DocHit>* out) {
     };
     // (The documents that are named so, then the pages.)
     for (const DocLibrary::Doc& d : reader_->docs())
-        if (ask.words.empty() || doc_name_score(doc_lower(d.id), {}, ask.words) >= 600) hit(d.path, d.id, -1, std::to_string(d.pages) + (d.pages == 1 ? " page" : " pages"), ask.words.empty() ? 0 : kDocNamed);
+        if (ask.words.empty() || doc_name_score(str_lower(d.id), {}, ask.words) >= 600) hit(d.path, d.id, -1, std::to_string(d.pages) + (d.pages == 1 ? " page" : " pages"), ask.words.empty() ? 0 : kDocNamed);
     if (!ask.words.empty())
         for (DocLibrary::Hit& h : reader_->search(ask.typed, ask.most)) hit(h.path, h.id, h.page, std::move(h.snippet), kDocText);
     doc_best(out, ask.most);

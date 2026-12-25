@@ -18,12 +18,6 @@ namespace {
 
 std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
-
 bool number(std::string_view s, double* out) {
     s = trim(s);
     if (s.starts_with('+')) s.remove_prefix(1);
@@ -63,34 +57,10 @@ std::string power_text(double watts) {
     return fmt("%.3f", watts * times) + " " + unit;
 }
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        std::string_view l = text.substr(at, nl - at);
-        if (l.ends_with('\r')) l.remove_suffix(1);
-        out.push_back(l);
-        at = nl + 1;
-    }
-    return out;
-}
-
-std::vector<std::string_view> words_of(std::string_view s) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < s.size();) {
-        while (at < s.size() && (s[at] == ' ' || s[at] == '\t')) ++at;
-        size_t e = at;
-        while (e < s.size() && s[e] != ' ' && s[e] != '\t') ++e;
-        if (e > at) out.push_back(s.substr(at, e - at));
-        at = e;
-    }
-    return out;
-}
-
 }  // namespace
 
 std::string fpga_use_kind(std::string_view name) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     auto has = [&](std::string_view w) { return n.find(w) != std::string::npos; };
     if (has("uram")) return "URAM";
     if (has("block ram") || has("bram") || n.starts_with("ramb") || has("_ram") || has("ebr") || has("dp16kd") || has("pdpw16kd") || has("lram") || has("block rams") || has("m9k") || has("m10k") || has("m20k") || n == "dpb" || n == "dpx9b" || n == "sdpb" || n == "sdpx9b") return "BRAM";
@@ -106,7 +76,7 @@ namespace {
 
 // Vivado's Design State as how late a stage it is: routed beats placed beats synthesised.
 u8 stage_rank(std::string_view state, std::string_view name) {
-    const std::string s = lower(state), f = lower(name);
+    const std::string s = str_lower(state), f = str_lower(name);
     for (const std::string* w : {&s, &f}) {
         if (w->find("rout") != std::string::npos) return 4;
         if (w->find("place") != std::string::npos || w->find("phys") != std::string::npos) return 3;
@@ -228,7 +198,7 @@ bool vivado_timing(std::string_view name, const std::vector<std::string_view>& l
         const std::string_view t = trim(lines[i]);
         if (!dashes(lines[i + 1])) continue;
         if (t.starts_with("WNS(ns)") && t.find("WHS(ns)") != std::string_view::npos) {
-            const std::vector<std::string_view> w = words_of(lines[i + 2]);
+            const std::vector<std::string_view> w = str_words(lines[i + 2]);
             bool ok = w.size() >= 6;
             for (size_t k = 0; ok && k < 6; ++k) ok = number(w[k], &f[k]);
             design = design || ok;
@@ -374,7 +344,7 @@ bool sta_power(const std::vector<std::string_view>& lines, FpgaResults* r) {
     double had = 0, pins = 0;
     std::vector<FpgaPower> groups, top;
     for (const std::string_view l : lines) {
-        const std::vector<std::string_view> w = words_of(l);
+        const std::vector<std::string_view> w = str_words(l);
         if (w.size() == 5 && w[0] == "Group" && w[1] == "Internal" && w[4] == "Total") {
             table = true, instances = false;
             groups.clear();
@@ -450,7 +420,7 @@ bool vivado_cdc(const std::vector<std::string_view>& lines, FpgaResults* r) {
     for (const std::string_view l : lines) {
         std::vector<std::string_view> w;
         if (const std::vector<std::string_view> c = box_cells(l); c.size() >= 4) w = c;
-        else w = words_of(l);
+        else w = str_words(l);
         if (w.size() < 4 || (w[0] != "Critical" && w[0] != "Warning" && w[0] != "Info") || !w[1].starts_with("CDC-")) continue;
         double n = 0;
         if (!number(w[2], &n)) continue;
@@ -526,7 +496,7 @@ bool nextpnr_log(const std::vector<std::string_view>& lines, FpgaResults* r) {
             const size_t colon = t.find(':'), slash = t.find('/');
             FpgaUse u;
             if (colon != std::string_view::npos && slash != std::string_view::npos && slash > colon && number(t.substr(colon + 1, slash - colon - 1), &u.used)) {
-                const std::vector<std::string_view> w = words_of(t.substr(slash + 1));
+                const std::vector<std::string_view> w = str_words(t.substr(slash + 1));
                 if (!w.empty() && number(w[0], &u.available)) {
                     u.name = std::string(trim(t.substr(0, colon)));
                     u.kind = fpga_use_kind(u.name);
@@ -543,7 +513,7 @@ bool nextpnr_log(const std::vector<std::string_view>& lines, FpgaResults* r) {
             const size_t q = rest.find("': ");
             if (q == std::string_view::npos) continue;
             const std::string_view full = rest.substr(0, q);
-            const std::vector<std::string_view> w = words_of(rest.substr(q + 3));
+            const std::vector<std::string_view> w = str_words(rest.substr(q + 3));
             double mhz = 0, wanted = 0;
             if (w.size() < 2 || !number(w[0], &mhz) || w[1] != "MHz") continue;
             if (w.size() >= 5) number(w[4], &wanted);
@@ -603,13 +573,13 @@ bool yosys_stat(const std::vector<std::string_view>& lines, FpgaResults* r) {
             continue;
         }
         if (!section) continue;
-        if (t.starts_with("Number of cells:") || (t.ends_with(" cells") && words_of(t).size() == 2)) {
+        if (t.starts_with("Number of cells:") || (t.ends_with(" cells") && str_words(t).size() == 2)) {
             cells = true;
             cur.clear();
             continue;
         }
         if (!cells) continue;
-        const std::vector<std::string_view> w = words_of(t);
+        const std::vector<std::string_view> w = str_words(t);
         if (w.size() == 2 && w[1] == "submodules") {  // (modules of the design's own, not cells)
             cells = false;
             continue;
@@ -647,7 +617,7 @@ bool lattice_map(const std::vector<std::string_view>& lines, FpgaResults* r) {
         const size_t colon = t.find(':'), of = t.find(" out of ");
         if (colon == std::string_view::npos || of == std::string_view::npos || of < colon) continue;
         FpgaUse u;
-        const std::vector<std::string_view> w = words_of(t.substr(of + 8));
+        const std::vector<std::string_view> w = str_words(t.substr(of + 8));
         if (!number(t.substr(colon + 1, of - colon - 1), &u.used) || w.empty() || !number(w[0], &u.available)) continue;
         u.name = std::string(t.substr(10, colon - 10));
         u.kind = fpga_use_kind(u.name);
@@ -680,7 +650,7 @@ bool lattice_timing(const std::vector<std::string_view>& lines, FpgaResults* r) 
             wanted = 0;
             if (e == std::string_view::npos) continue;
             name = std::string(t.substr(q + 1, e - q - 1));
-            const std::vector<std::string_view> w = words_of(t.substr(e + 1));
+            const std::vector<std::string_view> w = str_words(t.substr(e + 1));
             if (!w.empty()) number(w[0], &wanted);
             continue;
         }
@@ -699,7 +669,7 @@ bool lattice_timing(const std::vector<std::string_view>& lines, FpgaResults* r) 
         }
         if (t.starts_with("Timing errors:")) {
             double n = 0;
-            const std::vector<std::string_view> w = words_of(t.substr(14));
+            const std::vector<std::string_view> w = str_words(t.substr(14));
             if (!w.empty() && number(w[0], &n)) errors = static_cast<u32>(n), took = true;
         }
     }
@@ -781,14 +751,14 @@ std::string table(const std::vector<std::vector<std::string>>& rows) {
 }  // namespace
 
 bool fpga_results_file(std::string_view name) {
-    const std::string n = lower(name.substr(name.find_last_of('/') + 1));
+    const std::string n = str_lower(name.substr(name.find_last_of('/') + 1));
     for (const std::string_view e : {".rpt", ".twr", ".mrp", ".json", ".txt", ".summary", ".log", ".stat", ".utilization", ".floorplan"})
         if (n.ends_with(e)) return true;
     return false;
 }
 
 std::string_view fpga_tool(std::string_view cmd) {
-    for (const std::string_view w : words_of(cmd)) {
+    for (const std::string_view w : str_words(cmd)) {
         const std::string_view p = w.substr(w.find_last_of('/') + 1);
         if (p == "vivado") return "Vivado";
         if (p == "yosys") return "yosys";
@@ -811,7 +781,7 @@ bool fpga_results_take(std::string_view name, std::string_view text, FpgaResults
         if (took && !name.empty()) r->from.emplace_back(name);
         return took;
     }
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_lines(text);
     bool took = false;
     took = vivado_utilization(name, lines, r) || took;
     took = vivado_timing(name, lines, r) || took;

@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "addrsrc.hpp"
+#include "amount.hpp"
 #include "bininspect.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -60,7 +61,7 @@ public:
             const BinSymbol& s = f.symbols[i];
             p.add("  " + bin_pad(std::string(f.name_of(i)), name + 2), s.needed ? kBinAccent : kBinPlain);
             p.add(bin_pad(s.needed ? "" : bin_hex(s.addr), wide), kBinMuted);
-            p.add(bin_right(s.size ? size_words(s.size) : "", 10) + "  " + bin_pad(s.needed ? "needed" : bin_kind(s.kind), 10));
+            p.add(bin_right(s.size ? size_text(s.size) : "", 10) + "  " + bin_pad(s.needed ? "needed" : bin_kind(s.kind), 10));
             p.add(bin_pad(bin_bind(s), 10) + bin_pad(s.section < f.sections.size() ? bin_section_name(f, f.sections[s.section]) : "", section + 2), kBinMuted);
             const std::string from(from_of(i)), source(source_of(i));
             if (s.needed) {

@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -17,11 +18,7 @@ std::string hex(u64 v, int digits) {
     return b;
 }
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, kIsSpace); }
 
 std::string bytes_words(u64 n) { return std::to_string(n) + (n == 1 ? " byte" : " bytes"); }
 

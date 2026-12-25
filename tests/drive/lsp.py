@@ -1121,7 +1121,7 @@ def test_devdocs(t):
         env = {"BLIT_INIT": t.path("dd.lua"), "PATH": "/usr/bin:/bin"}
         t.write("proj/v.cpp", "std::vector<int> v;\n")
         out = t.once("workdir:%s;frame;command:Download a DevDocs set…;settle;frame;finddump;key:Return;settle;frame" % P, P + "/v.cpp", size="1400x900", env=env)
-        t.check("its sets listed, the one chosen downloaded", [l for l in out if l.startswith("pick ") or "downloaded:" in l][-2:], ["pick [] 1 : >C++  · 2 MB", "blit: DevDocs' C++ downloaded: 2 entries"])
+        t.check("its sets listed, the one chosen downloaded", [l for l in out if l.startswith("pick ") or "downloaded:" in l][-2:], ["pick [] 1 : >C++  · 1.9 MB", "blit: DevDocs' C++ downloaded: 2 entries"])
     finally:
         server.shutdown()
     out = [l for l in t.once("workdir:%s;frame;vim:ff;vim:K;settle;frame;tabsdump;vim:ggVG;frame;seldump;key:Escape;vim:/printf;key:Return;key:Return;settle;frame;tabsdump" % P, P + "/v.cpp", size="1400x900", env=env) if not l.startswith("blit: ")]

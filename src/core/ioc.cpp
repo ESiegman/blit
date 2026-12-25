@@ -8,6 +8,8 @@
 #include <cstdlib>
 #include <set>
 
+#include "utf8.hpp"
+
 namespace blit {
 
 namespace {
@@ -27,9 +29,7 @@ std::string unescape(std::string_view s) {
         else if (c == 'u' && i + 4 < s.size()) {
             const u32 cp = static_cast<u32>(std::strtoul(std::string(s.substr(i + 1, 4)).c_str(), nullptr, 16));
             i += 4;
-            if (cp < 0x80) out += static_cast<char>(cp);
-            else if (cp < 0x800) out += static_cast<char>(0xC0 | (cp >> 6)), out += static_cast<char>(0x80 | (cp & 0x3F));
-            else out += static_cast<char>(0xE0 | (cp >> 12)), out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), out += static_cast<char>(0x80 | (cp & 0x3F));
+            append_utf8(&out, cp);
         } else {
             out += c;
         }

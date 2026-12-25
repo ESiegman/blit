@@ -55,7 +55,7 @@ static void test_report() {
     for (int i = 0; i < 4; ++i) u.note("Keyed", RunBy::kSearch, kNow - 2 * 3600 * 1000);
     for (int i = 0; i < 3; ++i) u.note("Bare", RunBy::kMenu, kNow);
     const std::string r = command_use_report(u, keys, kNow);
-    check("most used", r.find("     4  Keyed  (<C-k>)  2 hours ago\n") != std::string::npos);
+    check("most used", r.find("     4  Keyed  (<C-k>)  2 h ago\n") != std::string::npos);
     check("has a key", r.find("  Keyed: <C-k>  (4 times from the search, 0 times by its key)\n") != std::string::npos);
     check("no key", r.find("  Bare: 3 times, it has no key") != std::string::npos);
     check("how to stop it", r.find("blit.opt.history.commands = false") != std::string::npos);

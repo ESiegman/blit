@@ -63,11 +63,7 @@ namespace blit {
 
 namespace {
 
-std::string hex8(u64 v) {
-    char b[16];
-    std::snprintf(b, sizeof b, "0x%08llx", static_cast<unsigned long long>(v & 0xFFFFFFFFu));
-    return b;
-}
+std::string hex8(u64 v) { return hex_u64(v & 0xFFFFFFFFu, 8); }
 
 std::string base_of(const std::string& p) { return std::string(path_base(p)); }
 

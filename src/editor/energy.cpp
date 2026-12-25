@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
@@ -15,13 +17,6 @@ std::string fixed(double v, int places) {
     char b[64];
     std::snprintf(b, sizeof b, "%.*f", places, v);
     return b;
-}
-
-// A time in µs as people read it.
-std::string span_words(double us) {
-    if (us >= 1e6) return fixed(us / 1e6, 2) + " s";
-    if (us >= 1e3) return fixed(us / 1e3, 2) + " ms";
-    return fixed(us, 0) + " \xC2\xB5s";
 }
 
 // An energy in µJ as people read it.
@@ -161,7 +156,7 @@ EnergyReport energy_regions(std::string_view vcd, double mv, const std::array<st
 std::string energy_markdown(const EnergyReport& r, const std::string& what) {
     std::string md = "# Energy per region\n\n" + what + "\n\n";
     if (!r.why.empty()) return md + r.why + "\n";
-    md += "At " + fixed(r.mv / 1000.0, 2) + " V" + (r.mv_said ? "" : " (assumed: the recording doesn't say)") + ", over " + span_words(r.span_us) + ": " + energy_words(r.uj) +
+    md += "At " + fixed(r.mv / 1000.0, 2) + " V" + (r.mv_said ? "" : " (assumed: the recording doesn't say)") + ", over " + time_text(r.span_us * 1e3) + ": " + energy_words(r.uj) +
           " in all, " + fixed(r.span_us > 0 ? r.uj / (r.mv / 1000.0) / (r.span_us / 1e6) : 0, 1) + " \xC2\xB5" "A on average.\n\n";
     if (r.regions.empty()) {
         md += "No logic input went high, so there are no regions. Drive a GPIO high around the code to measure and wire it to one of the PPK2's D0 to D7.\n";
@@ -171,15 +166,15 @@ std::string energy_markdown(const EnergyReport& r, const std::string& what) {
     for (const EnergyRegion& g : r.regions) {
         const double each = g.passes ? g.passes_uj / g.passes : g.uj;
         const double ua = g.high_us > 0 ? g.uj / (r.mv / 1000.0) / (g.high_us / 1e6) : 0;
-        md += "| " + g.name + " | D" + std::to_string(g.channel) + " | " + std::to_string(g.passes) + " | " + energy_words(each) + (g.passes ? "" : " (still high)") + " | " + span_words(g.high_us) + " | " +
+        md += "| " + g.name + " | D" + std::to_string(g.channel) + " | " + std::to_string(g.passes) + " | " + energy_words(each) + (g.passes ? "" : " (still high)") + " | " + time_text(g.high_us * 1e3) + " | " +
               energy_words(g.uj) + " | " + fixed(r.uj > 0 ? 100.0 * g.uj / r.uj : 0, 1) + "% | " + fixed(ua, 1) + " \xC2\xB5" "A |\n";
     }
     const double out_ua = r.outside_us > 0 ? r.outside_uj / (r.mv / 1000.0) / (r.outside_us / 1e6) : 0;
-    md += "| (in no region) | | | | " + span_words(r.outside_us) + " | " + energy_words(r.outside_uj) + " | " + fixed(r.uj > 0 ? 100.0 * r.outside_uj / r.uj : 0, 1) + "% | " + fixed(out_ua, 1) +
+    md += "| (in no region) | | | | " + time_text(r.outside_us * 1e3) + " | " + energy_words(r.outside_uj) + " | " + fixed(r.uj > 0 ? 100.0 * r.outside_uj / r.uj : 0, 1) + "% | " + fixed(out_ua, 1) +
           " \xC2\xB5" "A |\n\n";
     md += "Regions that overlap each count the time they share. A pass's length, shortest to longest:";
     for (const EnergyRegion& g : r.regions)
-        if (g.passes) md += " " + g.name + " " + span_words(g.shortest_us) + " to " + span_words(g.longest_us) + ";";
+        if (g.passes) md += " " + g.name + " " + time_text(g.shortest_us * 1e3) + " to " + time_text(g.longest_us * 1e3) + ";";
     if (md.back() == ';') md.back() = '.';
     md += "\n";
     return md;

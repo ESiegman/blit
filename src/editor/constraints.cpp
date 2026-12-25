@@ -9,6 +9,7 @@
 
 #include "flowpage.hpp"
 #include "hdlindex.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -17,21 +18,15 @@ namespace {
 using What = ConTarget::What;
 using Kind = Constraint::Kind;
 
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
-
-std::string leaf(const std::string& p) { return p.substr(p.rfind('/') + 1); }
+std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 std::string under(const std::string& path, const std::string& root) { return !root.empty() && path.starts_with(root + "/") ? path.substr(root.size() + 1) : path; }
 
 // A tool's name for a net, a cell or a pin as the design has it: "/" and "|" as dots, in lower case.
 std::string dotted(std::string_view s, const std::string& top) {
-    std::string o = lower(s);
+    std::string o = str_lower(s);
     for (char& c : o)
         if (c == '/' || c == '|') c = '.';
-    const std::string head = lower(top) + ".";
+    const std::string head = str_lower(top) + ".";
     if (o.starts_with(head)) o.erase(0, head.size());
     return o;
 }
@@ -60,7 +55,7 @@ struct Linker {
         if (t.what > What::kCell) return false;
         const std::string n = dotted(t.name, l.top);
         auto same = [&](const std::string& of) {
-            const std::string have = lower(of);
+            const std::string have = str_lower(of);
             if (pins_match(n, have)) return true;
             return t.what != What::kPort && std::ranges::any_of(kBuffered, [&](std::string_view b) { return pins_match(n, have + std::string(b)); });
         };
@@ -73,15 +68,15 @@ struct Linker {
         std::string cell = n;
         if (t.what == What::kPin && cell.find('.') != std::string::npos) {
             const std::string at = cell.substr(0, cell.rfind('.'));
-            if (!k.box.empty() && pins_match(at, lower(k.box))) return true;
+            if (!k.box.empty() && pins_match(at, str_lower(k.box))) return true;
             cell = at;
-        } else if (!k.box.empty() && pins_match(cell, lower(k.box))) {
+        } else if (!k.box.empty() && pins_match(cell, str_lower(k.box))) {
             return true;
         }
         const size_t reg = cell.rfind("_reg");
         if (reg != std::string::npos) cell.erase(reg, 4);
         for (const std::string& x : names)
-            if (pins_match(cell, lower(x))) return true;
+            if (pins_match(cell, str_lower(x))) return true;
         return false;
     }
 
@@ -95,13 +90,13 @@ struct Linker {
     const HdlPort* port(const std::string& name) const {
         const auto m = ix.modules.find(l.top);
         if (m == ix.modules.end()) return nullptr;
-        const auto p = std::ranges::find_if(m->second.ports, [&](const HdlPort& x) { return x.name == name || (m->second.vhdl && x.name == lower(name)); });
+        const auto p = std::ranges::find_if(m->second.ports, [&](const HdlPort& x) { return x.name == name || (m->second.vhdl && x.name == str_lower(name)); });
         return p == m->second.ports.end() ? nullptr : &*p;
     }
 
     void find_clocks() {
         set_by.resize(l.clocks_of.size());
-        for (size_t i = 0; i < l.clocks_of.size(); ++i) clock_at.emplace(lower(l.clocks_of[i].name), i);
+        for (size_t i = 0; i < l.clocks_of.size(); ++i) clock_at.emplace(str_lower(l.clocks_of[i].name), i);
         for (size_t k = 0; k < c.list.size(); ++k) {
             const Constraint& x = c.list[k];
             if (x.kind != Kind::kClock && x.kind != Kind::kMadeClock) continue;
@@ -149,7 +144,7 @@ struct Linker {
             case CdcClock::kBox:
                 for (const std::string& n : k.of) {
                     bool has = false;
-                    if (const auto at = clock_at.find(lower(n)); at != clock_at.end()) {
+                    if (const auto at = clock_at.find(str_lower(n)); at != clock_at.end()) {
                         std::string w;
                         double p = 0;
                         std::vector<size_t> b;
@@ -245,7 +240,7 @@ struct Linker {
             q.bits = bits.size();
             // A clock: one registers run on, one a clock is made from, or one a constraint makes a clock of.
             for (const CdcClock& k : l.clocks_of)
-                q.clock |= p.dir != "output" && ((k.from == CdcClock::kPort && lower(k.name) == lower(p.name)) || (k.from == CdcClock::kBox && k.of.size() == 1 && lower(k.of[0]) == lower(p.name)));
+                q.clock |= p.dir != "output" && ((k.from == CdcClock::kPort && str_lower(k.name) == str_lower(p.name)) || (k.from == CdcClock::kBox && k.of.size() == 1 && str_lower(k.of[0]) == str_lower(p.name)));
             // The constraints whose targets could be of it, found once for all its bits.
             std::vector<size_t> mine;
             for (size_t i = 0; i < c.list.size(); ++i) {
@@ -297,7 +292,7 @@ struct Linker {
                         const auto m = ix.modules.find(l.top);
                         if (m == ix.modules.end()) continue;
                         if (!std::ranges::any_of(m->second.ports, [&](const HdlPort& p) {
-                                const std::string low = m->second.vhdl ? lower(t.name) : t.name;
+                                const std::string low = m->second.vhdl ? str_lower(t.name) : t.name;
                                 return pins_match(low, p.name) || std::ranges::any_of(pins_bits(p.name, p.dir, p.ranged, p.msb, p.lsb), [&](const PinPort& b) { return pins_match(low, b.name); }) ||
                                        (low.starts_with(p.name + "[") && !p.range.empty() && !p.ranged);  // (its range is a parameter's)
                             }))

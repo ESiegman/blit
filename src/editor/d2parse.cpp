@@ -3,6 +3,7 @@
 #include <cctype>
 
 #include "d2.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -10,12 +11,7 @@ namespace {
 
 constexpr int kDeepest = 100;
 
-std::string trimmed(const std::string& s) {
-    size_t a = 0, b = s.size();
-    while (a < b && std::isspace(static_cast<unsigned char>(s[a]))) ++a;
-    while (b > a && std::isspace(static_cast<unsigned char>(s[b - 1]))) --b;
-    return s.substr(a, b - a);
-}
+std::string trimmed(const std::string& s) { return std::string(str_trim(s, kIsSpace)); }
 
 class Parser {
 public:

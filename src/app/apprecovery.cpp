@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <ctime>
 
+#include "amount.hpp"
 #include "bufferaccess.hpp"
 #include "config.hpp"
 #include "discarded.hpp"
@@ -430,7 +431,7 @@ void RecoveryFeature::bring_back() {
     if (all.empty()) return status_.notify("No recovered text was discarded in the last " + std::to_string(kDiscardedDays) + " days");
     const std::string* root = workspace_.open_folder();
     std::vector<std::string> names, notes;
-    for (const DiscardedText& t : all) names.push_back(shown_name(t.path, root)), notes.push_back(relative_age(t.when, now) + ", " + size_words(t.size));
+    for (const DiscardedText& t : all) names.push_back(shown_name(t.path, root)), notes.push_back(ago_text(now - t.when) + ", " + size_text(t.size));
     status_.choose("Bring back discarded text", std::move(names), [this, all](int n) {
         if (n < 0 || static_cast<size_t>(n) >= all.size()) return;
         const DiscardedText& t = all[static_cast<size_t>(n)];

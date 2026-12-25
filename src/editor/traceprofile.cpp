@@ -141,7 +141,7 @@ std::shared_ptr<Profile> trace_profile(const TraceIndex& ix, const TraceAbout& a
     auto p = std::make_shared<Profile>();
     p->program = about.program;
     p->host = about.host;
-    p->backend = about.kind + " \xC2\xB7 " + trace_time(a, about.unit) + " \xE2\x80\x93 " + trace_time(b, about.unit) + " of the trace";
+    p->backend = about.kind + " \xC2\xB7 " + trace_moment(a, about.unit) + " \xE2\x80\x93 " + trace_moment(b, about.unit) + " of the trace";
     p->kind = "trace";
     p->unit = about.unit.empty() ? "ns" : about.unit;
     if (about.unit.empty()) p->seconds = (b - a) * 1e-9;

@@ -103,7 +103,7 @@ void history() {
     for (const GitCommit& c : log)
         got += c.hash + " " + c.author + " " + c.when + " [" + c.subject + "] " + std::to_string(c.parents.size()) + " " + std::to_string(c.marks) + "\n";
     check("the changes, without the root", got,
-          "qpvuntsm Ada a minute ago [] 2 " + std::to_string(GitCommit::kWorking | GitCommit::kEmpty) + "\nkkmpptxz Bo 2 hours ago [Start] 0 " + std::to_string(GitCommit::kImmutable) + "\n");
+          "qpvuntsm Ada 1 min ago [] 2 " + std::to_string(GitCommit::kWorking | GitCommit::kEmpty) + "\nkkmpptxz Bo 2 h ago [Start] 0 " + std::to_string(GitCommit::kImmutable) + "\n");
     std::string refs;
     for (const GitRef& r : refs_of(log.empty() ? std::string() : log[0].refs)) refs += r.name + (r.head ? " (here)" : r.remote ? " (server)" : r.tag ? " (tag)" : "") + ", ";
     std::string plain;

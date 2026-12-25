@@ -15,12 +15,6 @@ std::string number(double v, int digits) {
     return s;
 }
 
-std::string upper(std::string s) {
-    for (char& c : s)
-        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
-    return s;
-}
-
 // The numbers of one coefficient's kind (b or a) as they are written.
 struct Rows {
     std::vector<const std::vector<u64>*> raw;
@@ -93,7 +87,7 @@ std::string c_text(const QuantFilter& q, bool feedback) {
     const FilterAsk& ask = q.ask;
     const bool fixed = ask.format.kind != NumFormat::kFloat, flat = !feedback && q.sections.size() == 1;
     const std::string& n = ask.name;
-    const std::string N = upper(n), type = c_type(ask.format).name;
+    const std::string N = str_upper(n), type = c_type(ask.format).name;
     std::string out = "#ifndef " + N + "_COEFFICIENTS_H\n#define " + N + "_COEFFICIENTS_H\n\n#include <stdint.h>\n\n";
     if (ask.format.kind == NumFormat::kFloat && ask.format.bits == 16) out += "// (" + ask.format.text() + " numbers as their bits: C has no type for them that every compiler takes)\n";
     if (!flat) out += "#define " + N + "_SECTIONS " + std::to_string(q.sections.size()) + "\n";
@@ -131,7 +125,7 @@ std::string c_text(const QuantFilter& q, bool feedback) {
 std::string verilog_text(const QuantFilter& q, bool feedback) {
     const FilterAsk& ask = q.ask;
     const bool fixed = ask.format.kind != NumFormat::kFloat;
-    const std::string N = upper(ask.name), width = std::to_string(ask.format.bits);
+    const std::string N = str_upper(ask.name), width = std::to_string(ask.format.bits);
     const int digits = static_cast<int>((ask.format.bits + 3) / 4);
     std::string out = "localparam " + N + "_SECTIONS = " + std::to_string(q.sections.size()) + ";\nlocalparam " + N + "_WIDTH = " + width + ";\n";
     if (fixed) out += "localparam " + N + "_FRAC = " + std::to_string(ask.format.frac) + ";\n";

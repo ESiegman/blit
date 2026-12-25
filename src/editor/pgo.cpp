@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
@@ -15,12 +17,6 @@ double median(std::vector<double> v) {
     if (v.empty()) return 0;
     std::ranges::sort(v);
     return v.size() % 2 ? v[v.size() / 2] : (v[v.size() / 2 - 1] + v[v.size() / 2]) / 2;
-}
-
-std::string ms(double ns) {
-    char b[32];
-    std::snprintf(b, sizeof b, ns >= 1e9 ? "%.2f s" : "%.1f ms", ns >= 1e9 ? ns / 1e9 : ns / 1e6);
-    return b;
 }
 
 }  // namespace
@@ -114,7 +110,7 @@ std::string pgo_markdown(const std::map<std::string, std::vector<double>>& times
         char vs[48];
         if (std::string_view(key) == "base") std::snprintf(vs, sizeof vs, "\xE2\x80\x94");
         else std::snprintf(vs, sizeof vs, "%+.1f%% (%.2fx)", (b - m) / b * 100, m > 0 ? b / m : 0);
-        md += "| " + std::string(label) + " | " + ms(m) + " | " + vs + " |\n";
+        md += "| " + std::string(label) + " | " + time_text(m) + " | " + vs + " |\n";
     }
     md += "\nA plus is faster. The builds are in " + p.out + " (base, pgo" + (times.contains("bolt") ? ", bolt" : "") +
           "); a short or noisy workload says little, and the profile is only as good as the training run is like real use.\n";

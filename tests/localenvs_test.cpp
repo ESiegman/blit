@@ -78,7 +78,7 @@ int main() {
                "{\"name\":\"default\",\"status\":\"Running\",\"vmType\":\"vz\",\"arch\":\"aarch64\",\"cpus\":4,\"memory\":4294967296}\n"
                "{\"name\":\"old\",\"status\":\"Stopped\",\"vmType\":\"qemu\",\"arch\":\"x86_64\",\"cpus\":2,\"memory\":1610612736}\n"
                "time=\"2026-12-01\" level=warning msg=\"a thing\"\n"),
-          "[default/default/running/Running/vz aarch64/4 CPUs, 4 GiB/][old/old/stopped/Stopped/qemu x86_64/2 CPUs, 1.5 GiB/]");
+          "[default/default/running/Running/vz aarch64/4 CPUs, 4 GB/][old/old/stopped/Stopped/qemu x86_64/2 CPUs, 1.5 GB/]");
     check("with none", read("lima", ""), "");
     check("its words", asks("lima", "old"), "shell shell|old; start start|--tty=false|old; stop stop|old; remove delete|--force|old; inspect list|--json|old");
 

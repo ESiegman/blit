@@ -130,9 +130,6 @@ private:
 // The order the page lists groups in: those that grow, then the largest.
 std::vector<u32> heap_order(const HeapView& v);
 
-// Sizes and times as the page writes them: "1.2 MB", "640 B"; "12.4 s", "2 min 5 s".
-std::string heap_bytes(u64 n);
-std::string heap_time(u64 t, u32 per_ms = 1);
 // The page's first lines: what heap this is, what it holds, and how broken
 // up its free room is.
 std::vector<std::string> heap_lines(const HeapView& v);

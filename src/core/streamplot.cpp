@@ -9,20 +9,16 @@
 #include <cmath>
 #include <cstring>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
 bool space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && space(s.front())) s.remove_prefix(1);
-    while (!s.empty() && space(s.back())) s.remove_suffix(1);
-    return s;
-}
-
 bool number(std::string_view s, double* out) {
-    s = trim(s);
+    s = str_trim(s);
     if (!s.empty() && s.front() == '+') s.remove_prefix(1);
     if (s.empty()) return false;
     const auto r = std::from_chars(s.data(), s.data() + s.size(), *out);
@@ -31,7 +27,7 @@ bool number(std::string_view s, double* out) {
 
 // A name as a VCD's variable has it: no spaces, nor dots (which part scopes).
 std::string name_of(std::string_view s) {
-    s = trim(s);
+    s = str_trim(s);
     std::string out(s.substr(0, 64));
     for (char& c : out)
         if (space(c) || c == '.' || static_cast<u8>(c) < 0x20) c = '_';
@@ -63,7 +59,7 @@ bool plot_parse(std::string_view line, std::vector<std::pair<std::string, double
         }
         line = plain;
     }
-    line = trim(line);
+    line = str_trim(line);
     if (line.empty()) return false;
     if (line.front() == '>') {
         // Teleplot's: >name:value, >name:time:value (several points ';' apart: the last), a unit after '§', flags after '|'.

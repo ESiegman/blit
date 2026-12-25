@@ -42,6 +42,7 @@
 #include "safewrite.hpp"
 #include "secret.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "treehost.hpp"
 #include "encoding.hpp"
 #include "finder.hpp"
@@ -1986,14 +1987,10 @@ void App::find_query() {
     if (f.mode == kFindCommand) {  // the commands whose name or keys have every word typed, the best first
         f.entries.clear();
         // Keys (pressed after Tab, or typed with a +): the commands with exactly those keys.
-        auto lower = [](std::string t) {
-            for (char& ch : t) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-            return t;
-        };
         if (f.chord_query || f.typed.find('+') != std::string::npos) {
-            const std::string want = lower(f.typed);
+            const std::string want = str_lower(f.typed);
             for (u32 i = 0; i < f.items.size(); ++i) {
-                const std::string keys = lower(f.item_keys[i]);
+                const std::string keys = str_lower(f.item_keys[i]);
                 for (size_t at = 0; at <= keys.size();) {
                     const size_t gap = keys.find("  ", at);
                     if (keys.substr(at, gap == std::string::npos ? std::string::npos : gap - at) == want) {

@@ -9,6 +9,8 @@
 #include <cstdlib>
 #include <set>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -602,16 +604,6 @@ struct Maker {
     }
 };
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    while (!text.empty()) {
-        const size_t end = std::min(text.find('\n'), text.size() - 1);
-        out.push_back(text.substr(0, end + 1));
-        text.remove_prefix(end + 1);
-    }
-    return out;
-}
-
 }  // namespace
 
 const SimPart* SimBoard::of(int node) const {
@@ -711,7 +703,7 @@ u32 sim_error_line(std::string_view said) {
 }
 
 bool sim_leave_out(std::string* repl, u32 line, std::string* lost) {
-    const std::vector<std::string_view> lines = lines_of(*repl);
+    const std::vector<std::string_view> lines = str_whole_lines(*repl);
     if (!line || line > lines.size()) return false;
     const auto blank = [&](size_t i) { return lines[i] == "\n"; };
     size_t first = line - 1, end = line;

@@ -20,6 +20,7 @@
 #include "fsio.hpp"
 #include "hdlindex.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "sysblocks.hpp"
 #include "tbgen.hpp"
 
@@ -27,7 +28,7 @@ namespace blit {
 
 namespace {
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 std::string from(const std::string& path, const std::string& dir) {
     const std::string r = std::filesystem::path(path).lexically_relative(dir).generic_string();

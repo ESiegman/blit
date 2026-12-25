@@ -72,18 +72,6 @@ namespace {
 bool word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80; }
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        std::string_view l = text.substr(at, nl - at);
-        if (l.ends_with('\r')) l.remove_suffix(1);
-        out.push_back(l);
-        at = nl + 1;
-    }
-    return out;
-}
-
 // ---------------------------------------------------------------- Python's text, as far as is needed here
 
 // Past the string that starts at s[i], a quote.
@@ -271,7 +259,7 @@ constexpr std::string_view kSaid[] = {"Falsifying example:", "Failing test case:
 
 std::vector<PropCase> hypothesis_read(std::string_view output) {
     std::vector<PropCase> out;
-    const std::vector<std::string_view> lines = lines_of(output);
+    const std::vector<std::string_view> lines = str_lines(output);
     std::string seed;
     for (const std::string_view before : {"--hypothesis-seed=", "@seed("})
         if (const size_t at = output.find(before); at != std::string_view::npos && seed.empty())
@@ -499,7 +487,7 @@ bool hypothesis_write(std::string_view text, u32 def, const PropCase& c, std::ve
 
 std::vector<PropCase> rapidcheck_read(std::string_view output) {
     std::vector<PropCase> out;
-    const std::vector<std::string_view> lines = lines_of(output);
+    const std::vector<std::string_view> lines = str_lines(output);
     std::string token, seed;
     if (const size_t at = output.find("RC_PARAMS=\"reproduce="); at != std::string_view::npos) {
         const std::string_view r = output.substr(at + 21);
@@ -549,7 +537,7 @@ std::vector<PropCase> prop_cases(std::string_view output) {
 
 std::string prop_run_lines(std::string_view output) {
     std::string out;
-    for (const std::string_view l : lines_of(output))
+    for (const std::string_view l : str_lines(output))
         if (l.starts_with("RC_PARAMS=") || l.starts_with("Using configuration: seed=")) out += std::string(l) + "\n";
     return out;
 }

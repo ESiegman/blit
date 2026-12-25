@@ -11,19 +11,6 @@ namespace blit {
 
 namespace {
 
-std::vector<std::string_view> lines_of(std::string_view t) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at <= t.size();) {
-        size_t nl = t.find('\n', at);
-        if (nl == std::string_view::npos) nl = t.size();
-        std::string_view l = t.substr(at, nl - at);
-        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
-        out.push_back(l);
-        at = nl + 1;
-    }
-    return out;
-}
-
 std::string_view trimmed(std::string_view s) { return str_trim(s, " "); }
 
 // The whitespace-separated words of a line, the last `rest` of them... as
@@ -52,7 +39,7 @@ std::string pct(double v) {
 
 void simprof_cfuncs(std::string_view text, SimProf* p) {
     enum { kNone, kModule, kCode } in = kNone;
-    for (const std::string_view raw : lines_of(text)) {
+    for (const std::string_view raw : str_lines(text)) {
         const std::string_view l = trimmed(raw);
         if (l.starts_with("Overall summary by module")) in = kModule;
         else if (l.starts_with("Overall summary by") || l.starts_with("Verilog code profile")) in = kNone;
@@ -91,7 +78,7 @@ void simprof_cfuncs(std::string_view text, SimProf* p) {
 void simprof_gantt(std::string_view text, SimProf* p) {
     std::string heading;
     bool sections = false, done = false;
-    for (const std::string_view raw : lines_of(text)) {
+    for (const std::string_view raw : str_lines(text)) {
         const std::string_view l = trimmed(raw);
         if (l.ends_with(":") && !l.starts_with("+")) {
             heading = std::string(l.substr(0, l.size() - 1));

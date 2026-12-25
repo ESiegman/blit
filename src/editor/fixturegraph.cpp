@@ -5,6 +5,7 @@
 #include <map>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "json.hpp"
 
 namespace blit {
@@ -231,18 +232,10 @@ int width(std::string_view scope) {
 std::string again(const FixtureGraph& g, const Fixture& f) {
     if (g.runner != "pytest" || f.setups < 2 || f.tests < 2 || f.params || !f.own || width(f.scope) >= 3 || !fixture_weight(g, f)) return {};
     if (std::ranges::any_of(f.needs, [&](size_t n) { return width(g.fixtures[n].scope) <= width(f.scope); })) return {};
-    return "set up " + std::to_string(f.setups) + " times: shared by its tests, with a wider scope, it would cost up to " + fixture_time(f.cost() * (f.setups - 1) / f.setups) + " less";
+    return "set up " + std::to_string(f.setups) + " times: shared by its tests, with a wider scope, it would cost up to " + time_text(f.cost() * (f.setups - 1) / f.setups * 1e9) + " less";
 }
 
 }  // namespace
-
-std::string fixture_time(double s) {
-    char b[32];
-    if (s >= 0.9995) std::snprintf(b, sizeof b, "%.2f s", s);
-    else if (s >= 0.001) std::snprintf(b, sizeof b, "%.0f ms", s * 1000);
-    else return "under 1 ms";
-    return b;
-}
 
 int fixture_weight(const FixtureGraph& g, const Fixture& f) {
     const double all = all_cost(g);
@@ -344,7 +337,7 @@ DiagramPage fixture_page(const std::vector<FixtureGraph>& graphs, const std::str
         const double all = all_cost(g);
         const size_t part = page.diagrams.size();
         std::string about = count(g.fixtures.size(), "fixture") + " of " + count(g.tests, "test") + (g.workers ? " (" + std::to_string(g.workers) + " at once, each with fixtures of its own)" : "");
-        about += g.ran ? ", " + fixture_time(all) + " setting them up and taking them down" : ". Run the tests to see what each costs";
+        about += g.ran ? ", " + time_text(all * 1e9) + " setting them up and taking them down" : ". Run the tests to see what each costs";
         // The costly first, then those most tests use.
         std::vector<size_t> order(g.fixtures.size());
         for (size_t i = 0; i < order.size(); ++i) order[i] = i;
@@ -369,18 +362,18 @@ DiagramPage fixture_page(const std::vector<FixtureGraph>& graphs, const std::str
             const std::string path = f.file.empty() ? std::string() : host + f.file;
             const std::string more = again(g, f);
             md += "| " + (path.empty() ? "`" + cell(f.name) + "`" : "[" + cell(f.name) + "](" + path + "#L" + std::to_string(f.line) + ")") + " | " + f.scope + (f.params ? ", with parameters" : "") + " | " + std::to_string(f.tests) + " | " +
-                  (g.ran ? std::to_string(f.setups) : "") + " | " + (f.setups ? fixture_time(f.setup) : "") + " | " + (f.setups ? fixture_time(f.teardown) : "") + " | " + share + " |\n";
+                  (g.ran ? std::to_string(f.setups) : "") + " | " + (f.setups ? time_text(f.setup * 1e9) : "") + " | " + (f.setups ? time_text(f.teardown * 1e9) : "") + " | " + share + " |\n";
             if (!more.empty()) advice += "- **" + f.name + "** was " + more + ".\n";
             if (!drawn[i]) continue;
             const std::string id = "f" + std::to_string(i);
-            d.source += "    " + id + (f.own ? "[\"" : "(\"") + label(f.name) + "<br/>" + label(f.scope) + " \xC2\xB7 " + count(f.tests, "test") + (f.setups ? "<br/>" + fixture_time(f.cost()) + (f.setups > 1 ? " in " + std::to_string(f.setups) + " setups" : "") : "") +
+            d.source += "    " + id + (f.own ? "[\"" : "(\"") + label(f.name) + "<br/>" + label(f.scope) + " \xC2\xB7 " + count(f.tests, "test") + (f.setups ? "<br/>" + time_text(f.cost() * 1e9) + (f.setups > 1 ? " in " + std::to_string(f.setups) + " setups" : "") : "") +
                         (f.own ? "\"]" : "\")") + (weight == 2 ? ":::bad" : weight == 1 ? ":::warn" : f.own ? "" : ":::away") + "\n";
             for (const size_t n : f.needs)
                 if (drawn[n]) d.source += "    f" + std::to_string(n) + " --> " + id + "\n";
             std::string said = f.name + ": " + count(f.tests, "test");
             for (size_t k = 0; k < std::min<size_t>(f.where.size(), 3); ++k) said += (k ? ", " : " (") + f.where[k].first + (f.where[k].second > 1 ? " " + std::to_string(f.where[k].second) : "");
             if (!f.where.empty()) said += f.where.size() > 3 ? ", \xE2\x80\xA6)" : ")";
-            if (f.setups) said += " \xC2\xB7 setup " + fixture_time(f.setup) + ", teardown " + fixture_time(f.teardown) + (share.empty() ? "" : ", " + share + " of all fixtures' time");
+            if (f.setups) said += " \xC2\xB7 setup " + time_text(f.setup * 1e9) + ", teardown " + time_text(f.teardown * 1e9) + (share.empty() ? "" : ", " + share + " of all fixtures' time");
             if (!more.empty()) said += " \xC2\xB7 " + more;
             DiagramNode node;
             node.diagram = part, node.id = id, node.about = said, node.file = path, node.line = f.line;

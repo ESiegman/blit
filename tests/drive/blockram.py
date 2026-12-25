@@ -140,7 +140,7 @@ def test_icestorm(t):
     P = setup(t)
     board(t, "iceprog", {"design": "build/top.asc"})
     out = run(t, "iceprog-sram", LOAD)
-    t.check("said", "blit: fw.elf is in top.bin's block RAM (12 B of 2.0 KB, from 0x00000000)" in out, True)
+    t.check("said", "blit: fw.elf is in top.bin's block RAM (12 B of 2 KB, from 0x00000000)" in out, True)
     t.check("run", logged(t), ["icebram -v .blit/bram/placed.mem .blit/bram/program.mem", "icepack .blit/bram/top.asc .blit/bram/top.bin", "iceprog -S .blit/bram/top.bin"])
     t.check("the image", made(t, "top.bin"), "packed: .device 5k\na00513 593 6f 0")
     with open(P + "/build/top.bin") as f:

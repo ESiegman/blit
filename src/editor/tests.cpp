@@ -353,8 +353,6 @@ std::vector<std::string> parse_test_list(std::string_view text) {
     return out;
 }
 
-namespace {
-}  // namespace
 
 std::string test_runner_command(const TestRunner& r, const std::vector<std::string>& ids, const std::string& junit, const std::string& python, const std::string& cobertura) {
     std::string cmd = ids.empty() || r.some.empty() ? r.run : r.some;
@@ -491,16 +489,6 @@ std::string_view trim_view(std::string_view s) {
     return s;
 }
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at <= text.size();) {
-        const size_t nl = std::min(text.find('\n', at), text.size());
-        out.push_back(text.substr(at, nl - at));
-        at = nl + 1;
-    }
-    return out;
-}
-
 // Where `op` splits an expression at its top level (outside brackets and
 // quotes), else npos.
 size_t top_level(std::string_view s, std::string_view op) {
@@ -524,7 +512,7 @@ size_t top_level(std::string_view s, std::string_view op) {
 }  // namespace
 
 bool failure_values(std::string_view text, FailureValues* out) {
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_split(text, '\n');
     auto value_after = [&](size_t i, std::string_view label) { return std::string(trim_view(trim_view(lines[i]).substr(label.size()))); };
     for (size_t i = 0; i < lines.size(); ++i) {
         std::string_view l = trim_view(lines[i]);
@@ -619,7 +607,7 @@ bool failure_values(std::string_view text, FailureValues* out) {
 
 std::string runner_said_line(std::string_view printed) {
     std::string last;
-    for (std::string_view l : lines_of(printed)) {
+    for (std::string_view l : str_split(printed, '\n')) {
         l = trim_view(l);
         if (l.starts_with("error")) return std::string(l);
         if (!l.empty()) last = std::string(l);
@@ -630,7 +618,7 @@ std::string runner_said_line(std::string_view printed) {
 std::vector<std::string> value_lines(std::string_view v) {
     std::vector<std::string> out;
     if (v.find('\n') != std::string_view::npos) {
-        for (std::string_view l : lines_of(v)) out.emplace_back(l);
+        for (std::string_view l : str_split(v, '\n')) out.emplace_back(l);
         return out;
     }
     const bool container = v.size() > 40 && (v.front() == '[' || v.front() == '{' || v.front() == '(');

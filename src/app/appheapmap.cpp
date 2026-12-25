@@ -25,6 +25,7 @@
 #include <optional>
 #include <utility>
 
+#include "amount.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
@@ -671,7 +672,7 @@ void HeapMapFeature::fill(Tab& t) {
                  (of_trace ? std::string(kDot) + ", . change before, after" + kDot + "m the peak" + (trace_->pools.size() > 1 ? std::string(kDot) + "p other memory" : "") : "") +
                  (of_board && !regs->running ? std::string(kDot) + "r reads again" : "") + (of_program && program_->processes.size() > 1 ? std::string(kDot) + "p process" : ""),
              kMutedStyle);
-        line(t.ages ? "Colours: from bright, just handed out, through " + heap_time(heap_age_ms(v, 0.5f), v.per_ms) + " old, to dark, as old as the heap" : "Colours: who holds it, as listed below; red keeps growing, grey is the rest; a hole is faint", kMutedStyle);
+        line(t.ages ? "Colours: from bright, just handed out, through " + time_text(static_cast<double>(heap_age_ms(v, 0.5f)) * 1e6 / v.per_ms) + " old, to dark, as old as the heap" : "Colours: who holds it, as listed below; red keeps growing, grey is the rest; a hole is faint", kMutedStyle);
         line(t.spot.empty() ? "Click a block for what it is" : t.spot, t.spot.empty() ? kMutedStyle : 0);
         t.map_at = static_cast<int>(rows.size());
         for (int i = 0; i < t.map_lines; ++i) line("");

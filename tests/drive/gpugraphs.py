@@ -124,8 +124,8 @@ def test_traffic(t):
     t.check("over what", ways(out), ["GPU 0 <--> NVLink ×4, 100 GB/s one way", "NVLink ×4, 100 GB/s one way <--> GPU 1", "GPU 0 --> NVLink ×2, 50 GB/s one way", "NVLink ×2, 50 GB/s one way --> GPU 2"])
     t.check("a link chosen", chosen(b("key:j;" + DUMP)),
             "NVLink ×4, 100 GB/s one way · GPU 0 → GPU 1: 90.6 MB at 63.3 GB/s (63%), in 2 copies, busy 33% of the time · GPU 1 → GPU 0: 97.4 MB at 40.8 GB/s (41%), in 2 copies, busy 56% of the time")
-    t.check("Enter: its largest copy, in the trace", b("key:Return;frame;tracedump:status"), ["Copy of 95.4 MB to GPU 0 · 2.00 ms · at 2.00 ms · GPU 1 → GPU 0 · 95.4 MB · 50 GB/s · NVLink ×4, 50% of its 100 GB/s one way · f: 1 linked span"])
-    t.check("a part of the trace: what was sent in it", about(b("key:v;key:l;key:l;" + TRAFFIC + DUMP)).split(" Percent")[0], "about 46.2 MB in 1 pair of GPUs, 2.00 ms to 2.92 ms.")
+    t.check("Enter: its largest copy, in the trace", b("key:Return;frame;tracedump:status"), ["Copy of 95.4 MB to GPU 0 · 2 ms · at 2 ms · GPU 1 → GPU 0 · 95.4 MB · 50 GB/s · NVLink ×4, 50% of its 100 GB/s one way · f: 1 linked span"])
+    t.check("a part of the trace: what was sent in it", about(b("key:v;key:l;key:l;" + TRAFFIC + DUMP)).split(" Percent")[0], "about 46.2 MB in 1 pair of GPUs, 2 ms to 2.92 ms.")
     t.check("the table", b("key:t;settle;docdump")[-2:], ["GPU links: run.sqlite: tables", "> |What the GPUs sent each other: run.sqlite"])
     trace(b, runs + "/amd/run_results.db")
     out = b(TRAFFIC + DUMP)

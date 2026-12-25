@@ -1,6 +1,6 @@
 #pragma once
 // CSV as RFC 4180 has it (the tools blit reads write it: rocprofv3,
-// rocprof-compute, a trace's tables): a record's fields.
+// rocprof-compute, a trace's tables): a record's fields, read and written.
 #include <string>
 #include <string_view>
 #include <vector>
@@ -11,5 +11,8 @@ namespace blit {
 // it is one quote. A \r outside quotes is left out (a CRLF file's line end).
 // (A field with a line end in it is not expected: give it one line at a time.)
 std::vector<std::string> csv_fields(std::string_view line);
+// A field as it is written: in quotes where it needs them (a comma, a quote, a
+// line's end or a carriage return in it).
+std::string csv_field(std::string_view s);
 
 }  // namespace blit

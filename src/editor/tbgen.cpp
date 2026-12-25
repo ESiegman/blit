@@ -6,16 +6,11 @@
 #include <set>
 
 #include "hdltokens.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
 
 std::set<std::string> names_in(std::string_view text) {
     std::set<std::string> out;
@@ -102,7 +97,7 @@ std::string tb_filled(std::string_view text, const std::vector<std::pair<std::st
 }
 
 bool tb_clock_name(std::string_view name) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     for (const std::string_view not_one : {"_en", "_ena", "_enable", "_sel", "_div", "_valid", "_req", "_ack", "_locked", "_ok"})
         if (n.ends_with(not_one)) return false;
     return n == "clk" || n == "clock" || n == "aclk" || n == "ck" || n.starts_with("clk_") || n.starts_with("clock_") || n.starts_with("i_clk") || n.ends_with("_clk") || n.ends_with("_clock") ||
@@ -110,7 +105,7 @@ bool tb_clock_name(std::string_view name) {
 }
 
 bool tb_reset_name(std::string_view name, bool* low) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     const bool named = n.starts_with("rst") || n.starts_with("reset") || n == "areset" || n == "nrst" || n == "nreset" || n == "i_rst" || n.ends_with("_rst") || n.ends_with("_reset") || n.ends_with("_rst_n") ||
                        n.ends_with("_rst_ni") || n.ends_with("_reset_n") || n.ends_with("resetn") || n.ends_with("rstn");
     if (named && low) *low = n.ends_with("_n") || n.ends_with("_ni") || n.ends_with("n_i") || n.ends_with("_b") || n.ends_with("resetn") || n.ends_with("rstn") || n == "nrst" || n == "nreset";
@@ -123,7 +118,7 @@ TbPlan tb_plan(const HdlModule& m, std::string_view source, const HdlIndex& ix) 
     p.vhdl = m.vhdl;
     p.ports = m.ports;
     auto one_bit = [&](const HdlPort& x) {
-        const std::string type = lower(x.type);
+        const std::string type = str_lower(x.type);
         return x.range.empty() && x.array.empty() && (m.vhdl ? type == "std_logic" || type == "std_ulogic" || type == "bit" : type.empty());
     };
     if (!m.vhdl) read_header(source, ix, &p);
@@ -195,7 +190,7 @@ std::vector<std::string> tb_sources(const std::vector<TbSource>& files, bool ord
     // (by name, in lower case: a VHDL design's Verilog modules, and the other way)
     std::map<std::string, std::vector<size_t>> where, completed;
     for (size_t f = 0; f < files.size(); ++f) {
-        for (const std::string& d : declares[f]) where[lower(d)].push_back(f);
+        for (const std::string& d : declares[f]) where[str_lower(d)].push_back(f);
         for (const std::string& d : completes[f]) completed[d].push_back(f);
     }
     std::vector<size_t> order;
@@ -204,20 +199,20 @@ std::vector<std::string> tb_sources(const std::vector<TbSource>& files, bool ord
         if (seen[f]) return;
         seen[f] = 1;
         for (const std::string& u : uses[f]) {
-            const auto at = where.find(lower(u));
+            const auto at = where.find(str_lower(u));
             if (at == where.end()) continue;
             for (const size_t o : at->second)
                 if (vhdl[f] || vhdl[o] || declares[o].contains(u)) self(self, o);
         }
         order.push_back(f);
         for (const std::string& d : declares[f])
-            if (const auto at = completed.find(lower(d)); at != completed.end())
+            if (const auto at = completed.find(str_lower(d)); at != completed.end())
                 for (const size_t o : at->second) self(self, o);
     };
     std::vector<size_t> loose;
     for (size_t f = 0; f < files.size(); ++f)
         if (declares[f].empty() && completes[f].empty()) loose.push_back(f), seen[f] = 1;
-    if (const auto at = where.find(lower(module)); at != where.end())
+    if (const auto at = where.find(str_lower(module)); at != where.end())
         for (const size_t f : at->second) visit(visit, f);
     order.insert(order.begin(), loose.begin(), loose.end());
     if (ordered) std::ranges::sort(order);

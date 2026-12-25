@@ -16,19 +16,13 @@ namespace {
 
 std::string_view base_of(std::string_view path) { return path_base(path); }
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 bool is_dump(std::string_view name) {
-    const std::string l = lower(name);
+    const std::string l = str_lower(name);
     return l.size() > 4 && (l.ends_with(".vcd") || l.ends_with(".fst"));
 }
 
 bool is_source(std::string_view name) {
-    const std::string l = lower(name);
+    const std::string l = str_lower(name);
     return l.ends_with(".v") || l.ends_with(".sv") || l.ends_with(".vh") || l.ends_with(".svh");
 }
 

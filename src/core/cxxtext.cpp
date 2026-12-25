@@ -16,12 +16,6 @@ bool ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || 
 
 std::string_view trim(std::string_view s) { return str_trim(s, kSpace); }
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 void replace_all(std::string* s, std::string_view from, std::string_view to) {
     for (size_t at = 0; (at = s->find(from, at)) != std::string::npos; at += to.size()) s->replace(at, from.size(), to);
 }
@@ -963,7 +957,7 @@ bool cmake_cache_set(std::string* text, std::string_view name, std::string_view 
 namespace {
 
 bool cmake_false(std::string_view v) {
-    const std::string l = lower(trim(v));
+    const std::string l = str_lower(trim(v));
     return l.empty() || l == "0" || l == "false" || l == "off" || l == "n" || l == "no" || l == "ignore" || l == "notfound" || l.ends_with("-notfound");
 }
 
@@ -1021,7 +1015,7 @@ std::string genex_one(std::string_view inner, const GenexContext& c, bool* compl
         if (c.config.empty()) return unknown();
         if (!has_args) return c.config;
         for (const std::string& a : args())
-            if (lower(a) == lower(c.config)) return "1";
+            if (str_lower(a) == str_lower(c.config)) return "1";
         return "0";
     }
     if (name == "PLATFORM_ID") {
@@ -1065,7 +1059,7 @@ std::string genex_one(std::string_view inner, const GenexContext& c, bool* compl
         if (a.size() != 2) return unknown();
         return std::strtoll(a[0].c_str(), nullptr, 0) == std::strtoll(a[1].c_str(), nullptr, 0) ? "1" : "0";
     }
-    if (name == "LOWER_CASE") return lower(args(false)[0]);
+    if (name == "LOWER_CASE") return str_lower(args(false)[0]);
     if (name == "UPPER_CASE") {
         std::string a = args(false)[0];
         for (char& ch : a) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
@@ -1143,7 +1137,7 @@ bool cmake_add_source(std::string* text, std::string_view target, std::string_vi
             continue;
         }
         Call c;
-        c.command = lower(s.substr(i, e - i));
+        c.command = str_lower(s.substr(i, e - i));
         c.open = k;
         int depth = 0;
         size_t j = k;

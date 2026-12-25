@@ -9,6 +9,7 @@
 #include <charconv>
 #include <cstdio>
 
+#include "amount.hpp"
 #include "viewtext.hpp"
 
 namespace blit {
@@ -61,23 +62,6 @@ std::string count(u64 n) {
     std::string s = std::to_string(n);
     for (size_t at = s.size(); at > 3;) s.insert(at -= 3, ",");
     return s;
-}
-
-std::string size_text(u64 n) {
-    if (n < 1024) return std::to_string(n) + " B";
-    char b[32];
-    double v = static_cast<double>(n) / 1024;
-    const char* unit = "KB";
-    if (v >= 1024) v /= 1024, unit = "MB";
-    std::snprintf(b, sizeof b, v < 10 ? "%.1f %s" : "%.0f %s", v, unit);
-    return b;
-}
-
-std::string time_text(u64 ns) {
-    char b[32];
-    if (ns < 1'000'000'000) std::snprintf(b, sizeof b, "%u ms", static_cast<unsigned>(ns / 1'000'000));
-    else std::snprintf(b, sizeof b, "%.1f s", static_cast<double>(ns) / 1e9);
-    return b;
 }
 
 // A line of output as a row: tabs as blanks, what cannot be shown as dots.
@@ -201,7 +185,7 @@ PipePage pipe_page(const PipeChain& c, const std::vector<PipeResult>& results, s
             case PipeResult::kWaits: break;
             case PipeResult::kDone:
                 if (!r.failed.empty()) break;
-                t.put("   " + (r.bytes ? count(r.lines) + (r.lines == 1 ? " line, " : " lines, ") + size_text(r.bytes) : std::string("nothing")) + ", " + time_text(r.took_ns), 4);
+                t.put("   " + (r.bytes ? count(r.lines) + (r.lines == 1 ? " line, " : " lines, ") + size_text(r.bytes) : std::string("nothing")) + ", " + time_text(static_cast<double>(r.took_ns)), 4);
                 if (r.status > 0) t.put("   exit " + std::to_string(r.status), 5);
         }
         end(step);

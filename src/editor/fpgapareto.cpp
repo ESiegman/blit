@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include "csv.hpp"
+
 namespace blit {
 
 std::vector<bool> pareto_front(const std::vector<std::vector<double>>& minimize) {
@@ -71,22 +73,16 @@ std::string num(double v) {
     else std::snprintf(b, sizeof b, "%.3f", v);
     return b;
 }
-std::string csv_cell(const std::string& s) {
-    if (s.find_first_of(",\"\n") == std::string::npos) return s;
-    std::string q = "\"";
-    for (const char c : s) q += c == '"' ? std::string("\"\"") : std::string(1, c);
-    return q + "\"";
-}
 }  // namespace
 
 std::string fpga_pareto_csv(const std::vector<std::string>& params, const std::vector<ParetoPoint>& pts, const ParetoTable& t) {
     std::string out;
-    for (const std::string& p : params) out += csv_cell(p) + ",";
+    for (const std::string& p : params) out += csv_field(p) + ",";
     for (const std::string& k : t.kinds) out += k + ",";
-    if (!t.timing.empty()) out += csv_cell(t.timing) + "," + csv_cell("front: " + t.timing) + ",";
+    if (!t.timing.empty()) out += csv_field(t.timing) + "," + csv_field("front: " + t.timing) + ",";
     out += "front\n";
     for (size_t i = 0; i < pts.size(); ++i) {
-        for (size_t k = 0; k < params.size(); ++k) out += csv_cell(k < pts[i].point.size() ? pts[i].point[k] : std::string()) + ",";
+        for (size_t k = 0; k < params.size(); ++k) out += csv_field(k < pts[i].point.size() ? pts[i].point[k] : std::string()) + ",";
         for (size_t k = 0; k < t.kinds.size(); ++k) out += (pts[i].built ? num(t.used[i][k]) : std::string()) + ",";
         if (!t.timing.empty()) out += num(t.time[i]) + "," + (t.front[i] ? num(t.time[i]) : std::string()) + ",";
         out += t.front[i] ? "1\n" : "0\n";
