@@ -231,12 +231,17 @@ def test_another_editors_background_task(t):
                         "problemMatcher": {"pattern": {"regexp": "^x$"}, "background": {"activeOnStart": True, "beginsPattern": "starting", "endsPattern": "listening on"}},
                     },
                     {"label": "check", "type": "shell", "command": "cat made up", "dependsOn": ["gen", "serve"]},
+                    {"label": "all", "dependsOrder": "sequence", "dependsOn": ["gen", {"type": "shell", "task": "more"}]},
+                    {"label": "more", "type": "shell", "command": "cat made && echo more"},
+                    {"label": "theirs", "dependsOn": [{"type": "npm", "script": "build"}, "gen"]},
                 ],
             }
         ),
     )
     b = t.blit()
     t.check("both run first, the server waited for", b.last("workdir:%s;frame;buildrun:check;buildwait;builddump:text" % t.path("v")).split("|[")[0], "|gen|up")
+    t.check("one with no command of its own: those it names", b.last("buildrun:all;buildwait;builddump:text").split("|[")[0], "|gen|more")
+    t.check("one of theirs is an extension's: said", said(t, b("buildrun:theirs")).split(" / ")[-1], "one of the tasks it depends on is an extension's (npm), which blit cannot run")
 
 
 def test_run_again_once_for_a_burst(t):

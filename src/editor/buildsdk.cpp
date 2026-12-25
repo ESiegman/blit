@@ -595,7 +595,7 @@ std::string arduino_chip(std::string_view fqbn) {
     std::string board(part[2]);
     for (char& ch : board) ch = static_cast<char>(std::tolower(static_cast<u8>(ch)));
     if (part[1] == "esp32") return board.starts_with("esp32") ? board.substr(0, board.find_first_of("_-")) : std::string("esp32");
-    if (part[1] == "rp2040" || part[1] == "mbed_rp2040" || part[1] == "mbed_nano") return board.find("pico2") != std::string::npos || board.find("2350") != std::string::npos ? "rp2350" : "rp2040";
+    if (part[1] == "rp2040" || part[1] == "mbed_rp2040" || (part[1] == "mbed_nano" && board.find("rp2040") != std::string::npos)) return board.find("pico2") != std::string::npos || board.find("2350") != std::string::npos ? "rp2350" : "rp2040";
     if (part[1] == "stm32") return "stm32";
     return {};
 }
@@ -623,6 +623,7 @@ SketchYaml sketch_yaml(std::string_view text) {
     SketchYaml y;
     std::string in_profile;
     bool profiles = false;
+    size_t names_at = 0;  // (how far in the profiles' names are: the first's)
     auto value = [](std::string_view l) {
         std::string_view v = trim(l.substr(l.find(':') + 1));
         if (const size_t hash = v.find(" #"); hash != std::string_view::npos) v = trim(v.substr(0, hash));
@@ -636,6 +637,7 @@ SketchYaml sketch_yaml(std::string_view text) {
         if (indent == 0) {
             profiles = t.starts_with("profiles:");
             in_profile.clear();
+            names_at = 0;
             if (t.starts_with("default_fqbn:")) y.fqbn = value(t);
             else if (t.starts_with("default_port:")) y.port = value(t);
             else if (t.starts_with("default_profile:")) y.profile = value(t);
@@ -643,7 +645,8 @@ SketchYaml sketch_yaml(std::string_view text) {
         }
         if (t.starts_with("baudrate:")) y.baud = std::atoi(value(t).c_str());
         if (!profiles) return;
-        if (indent <= 4 && t.ends_with(":") && t.find(' ') == std::string_view::npos) {
+        if (!names_at) names_at = indent;
+        if (indent == names_at && t.ends_with(":") && t.find(' ') == std::string_view::npos) {
             in_profile = std::string(t.substr(0, t.size() - 1));
             y.profiles.push_back({in_profile, {}});
             return;

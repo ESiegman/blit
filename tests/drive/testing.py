@@ -891,3 +891,36 @@ def test_a_double_click_in_the_tests_tab(t):
     t.check("a file's row: the file", "test_v.py" in last(got), True)
     got = out(t, script + ";lua:print('now');testdump:twice:%d;settle;testdump" % (at - 1), f)
     t.check("the heading over the files: no run", [l for l in got[got.index("blit: now") + 1:] if "passed" in l or "Running" in l], [])
+
+
+def test_names_with_spaces_and_unittest_classes(t):
+    # A parametrised test's id with spaces in it is listed, marked as it ran
+    # and run alone; the tests of a unittest class of any name have their
+    # marks where they are defined.
+    if not has_pytest():
+        t.skip("no pytest")
+    setup(t)
+    f = t.write(
+        "sp/test_sp.py",
+        """import unittest
+
+import pytest
+
+
+@pytest.mark.parametrize("a", ["1 + 2", "x  y"])
+def test_add(a):
+    assert a != "x  y"
+
+
+class SumsWork(unittest.TestCase):
+    def test_one(self):
+        self.assertEqual(1, 1)
+
+    def test_two(self):
+        self.assertEqual(1, 2)
+""",
+    )
+    P = t.path("sp")
+    t.check("listed, and marked in the file", run(t, P, f, "testdump"), "test_sp.py: .test_add[1 + 2] .test_add[x  y] .test_one .test_two | here: 7. 7. 12. 15.")
+    t.check("run: each as it went", run(t, P, f, "command:Run the tests;testdump"), "test_sp.py: +test_add[1 + 2] xtest_add[x  y] +test_one xtest_two | here: 7+ 7x 12+ 15x")
+    t.check("the one at the cursor alone", run(t, P, f, "vim:15G;command:Run the test at the cursor;testdump"), "test_sp.py: .test_add[1 + 2] .test_add[x  y] .test_one xtest_two | here: 7. 7. 12. 15x")
