@@ -36,6 +36,16 @@ public:
         shift_ = 0;
     }
 
+    // The marks from `pos` on let go of, and covering what is before it only: more may be put after.
+    void cut(u64 pos) {
+        const size_t n = lower(pos);
+        move_split(off.size());
+        off.resize(n);
+        style.resize(n);
+        end = pos;
+        seal();
+    }
+
     // Absolute byte offset of mark i. The stored offset and the pending
     // shift are added as 32-bit values: either may wrap on its own, their
     // sum is the true offset from base.

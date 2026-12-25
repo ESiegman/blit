@@ -2,10 +2,13 @@
 // (matlab.hpp), what its session writes (matlabsession.hpp), how it is
 // started and its helpers (octavesession.hpp), and its errors and warnings
 // as problems (buildmatlab.cpp). Its output here is Octave 11.3's.
+#include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -18,6 +21,7 @@
 using namespace blit;
 
 static int failed = 0;
+static std::string folder;  // (a test's folder)
 
 static void check(const char* what, const std::string& got, const std::string& want) {
     if (got == want) return;
@@ -72,6 +76,117 @@ static void stream() {
     check("Octave's prompt is MATLAB's text", said(m, "debug> \n"), "text(q2,debug> \n)");
 }
 
+static void prompts_in_output() {
+    // A program that prints a line of prompts of its own: its text, not
+    // MATLAB waiting; the prompt before a mark (at K>>, what is asked
+    // runs inside what stopped) is one.
+    MatlabStream s;
+    check("a line printed like a prompt", said(s, "\x01" "Bq1\n>> not one\n>> \nmore\n\x01" "Eq1 0\n>> "), "begin(q1,)text(q1,>> not one\n>> \nmore\n)end(q1,0)prompt(,ready)");
+    check("stopped inside it, then asked", said(s, "\x01" "Bq2\nK>> \x01" "Bq3\n3\n\x01" "Eq3 0\n"), "begin(q2,)prompt(,stopped)begin(q3,)text(q3,3\n)end(q3,0)");
+    check("quit: at >>, nothing asked is open", said(s, ">> \x01" "Bq4\n\x01" "Eq4 0\n>> x\n"), "prompt(,ready)begin(q4,)end(q4,0)prompt(,ready)text(,x\n)");
+}
+
+static std::string temp_folder() {
+    const char* const t = std::getenv("TMPDIR");
+    return t && *t ? t : "/tmp";
+}
+
+static void written(const std::string& path, const std::string& text) {
+    std::string err;
+    if (!fs_write(path, text, &err)) check("written", err, "");
+}
+
+static void program(const std::string& path, const std::string& text) {
+    for (size_t at = path.find('/', 1); at != std::string::npos; at = path.find('/', at + 1)) ::mkdir(path.substr(0, at).c_str(), 0755);
+    written(path, text);
+    ::chmod(path.c_str(), 0755);
+}
+
+// What a shell prints for a command of blit's.
+static std::string ran(const std::string& shell, const std::string& command) {
+    const std::string in = folder + "/command";
+    std::string out;
+    written(in, command);
+    if (std::FILE* f = ::popen((shell + " " + in + " 2>/dev/null").c_str(), "r")) {
+        char c[512];
+        while (const size_t n = std::fread(c, 1, sizeof c, f)) out.append(c, n);
+        ::pclose(f);
+    }
+    std::string found;
+    const bool looked = matlab_found(out, &found);
+    if (const size_t at = found.find(folder); at != std::string::npos) found.replace(at, folder.size(), "@");
+    return found + (looked ? "" : "(not looked)");
+}
+
+// Which MATLAB: the PATH's (its own program, a link to it, or a script that
+// runs it), else the newest; here, and by the command another machine is given.
+static void which() {
+    std::string dir = temp_folder() + "/blit-which-XXXXXX";
+    if (!::mkdtemp(dir.data())) return;
+    char real[4096];
+    folder = ::realpath(dir.c_str(), real) ? real : dir;
+    const std::string home = folder + "/home", was_home = std::getenv("HOME") ? std::getenv("HOME") : "", was_path = std::getenv("PATH") ? std::getenv("PATH") : "";
+    ::setenv("HOME", home.c_str(), 1);
+    ::unsetenv("BLIT_PROGRAM_DIRS");
+    auto at = [](std::string root) {
+        if (root.starts_with(folder)) root.replace(0, folder.size(), "@");
+        return root;
+    };
+    program(home + "/MATLAB/R2097a/bin/matlab", "#!/bin/sh\n");
+    program(home + "/.local/MATLAB/R2098b/bin/matlab", "#!/bin/sh\n");
+    program(home + "/bin/matlab", "#!/bin/sh\nexec something-else \"$@\"\n");
+    program(folder + "/tools/bin/matlab", "#!/bin/sh\nexec \"" + home + "/MATLAB/R2097a/bin/matlab\" -nosplash \"$@\"\n");
+    program(folder + "/lab/m/bin/matlab", "#!/bin/sh\n");
+    program(folder + "/lab/m/toolbox/local/x.m", "");
+    check("nothing on the PATH: the newest, wherever it is", at(matlab_root_fresh("")), "@/home/.local/MATLAB/R2098b");
+    check("a script on the PATH that names a MATLAB: that one", at(matlab_root_fresh(folder + "/tools/bin")), "@/home/MATLAB/R2097a");
+    check("one that names none: not a MATLAB in the home folder", at(matlab_root_fresh(home + "/bin")), "@/home/.local/MATLAB/R2098b");
+    check("and the next on the PATH", at(matlab_root_fresh(home + "/bin:" + folder + "/lab/m/bin")), "@/lab/m");
+    const std::vector<MatlabInstall> all = matlab_installs(home + "/bin", home);
+    check("the list: no folder that is no MATLAB", std::to_string(std::ranges::count_if(all, [&](const MatlabInstall& m) { return m.root == home || m.on_path; })), "0");
+
+    ::setenv("PATH", "/usr/bin:/bin", 1);
+    program(home + "/MATLAB/R2099a/bin/matlab", "#!/bin/sh\n");
+    program(home + "/my tools/it's/R2096a/bin/matlab", "#!/bin/sh\n");
+    for (const char* const shell : {"/bin/sh", "/usr/bin/zsh", "/bin/zsh"}) {
+        if (::access(shell, X_OK) != 0) continue;
+        check((std::string("there, by its release: ") + shell).c_str(), ran(shell, matlab_find_command("R2098b")), "@/home/.local/MATLAB/R2098b/bin/matlab");
+        check((std::string("there, a folder with a space and a quote: ") + shell).c_str(), ran(shell, matlab_find_command(home + "/my tools/it's/R2096a")), "@/home/my tools/it's/R2096a/bin/matlab");
+        check((std::string("there, one it has not: ") + shell).c_str(), ran(shell, matlab_find_command("R2001 a")), "");
+        if (!matlab_installs("", "").empty()) continue;  // (a machine with a MATLAB of its own)
+        check((std::string("there, the newest in any folder: ") + shell).c_str(), ran(shell, matlab_find_command("")), "@/home/MATLAB/R2099a/bin/matlab");
+    }
+    check("no answer is not none", ran("/bin/sh", "exit 1"), "(not looked)");
+    ::setenv("HOME", was_home.c_str(), 1);
+    ::setenv("PATH", was_path.c_str(), 1);
+    std::filesystem::remove_all(folder);
+}
+
+// exit in the code run in blit's session ends the run, not MATLAB: said in
+// its place, but not in a text or a comment (a real Octave runs the function, if there is one).
+static void exits() {
+    const std::string helper(matlab_session_helper());
+    const size_t from = helper.find("function out = exits_said(out)"), to = helper.find("\nend\n\n", from);
+    check("the function", from != std::string::npos && to != std::string::npos ? "there" : "", "there");
+    const char* octave = nullptr;
+    for (const char* const p : {"/usr/bin/octave-cli", "/usr/local/bin/octave-cli", "/opt/homebrew/bin/octave-cli"})
+        if (::access(p, X_OK) == 0) octave = p;
+    std::string dir = temp_folder() + "/blit-exits-XXXXXX";
+    if (!octave || from == std::string::npos || !::mkdtemp(dir.data())) return;
+    folder = dir;
+    written(folder + "/exits_said.m", helper.substr(from, to + 5 - from));
+    written(folder + "/in.m", "exit\nx = 'exit'; y = \"a, exit(2)\"; % then exit\nif x', exit(3); end\nquit, disp('it''s; quit');\nz = a.'; exit;\nexiting = 1;");
+    written(folder + "/says.m", "addpath('" + folder + "'); fputs(stdout, exits_said(fileread('" + folder + "/in.m')));");
+    std::string out;
+    if (std::FILE* f = ::popen((std::string(octave) + " --norc --quiet " + folder + "/says.m 2>/dev/null").c_str(), "r")) {
+        char c[512];
+        while (const size_t n = std::fread(c, 1, sizeof c, f)) out.append(c, n);
+        ::pclose(f);
+    }
+    check("exits", out, "blit_session('exit', 0)\nx = 'exit'; y = \"a, exit(2)\"; % then exit\nif x', blit_session('exit', 3); end\nblit_session('exit', 0), disp('it''s; quit');\nz = a.'; blit_session('exit', 0);\nexiting = 1;");
+    std::filesystem::remove_all(folder);
+}
+
 static void section() {
     const std::string script = "%% A\nx = f(1);\n%% B\ny = 2;\nfunction r = f(v)\n  r = v;\nend\n";
     check("a section, with the script's functions at their lines", matlab_section("x = f(1);", script), "x = f(1);\n\n\n\n%blit-function function r = f(v)\n%blit-function   r = v;\n%blit-function end\n");
@@ -123,6 +238,9 @@ static void read_problems() {
 int main() {
     commands();
     stream();
+    prompts_in_output();
+    which();
+    exits();
     section();
     cells();
     started();

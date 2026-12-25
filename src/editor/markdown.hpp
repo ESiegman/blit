@@ -147,6 +147,11 @@ std::vector<MdRow> md_render(std::string_view text, u32 width, const MdPictureFn
 std::vector<MdRow> md_code(std::string_view lang, std::string_view code, u32 width, const MdCodeFn& colour = {});
 std::vector<MdRow> md_table(const std::vector<std::vector<std::string>>& cells, const std::vector<int>& align, u32 width);
 std::string md_escape(std::string_view text);
+// A link to `to`, a path that may hold spaces or brackets (as it is, it would end at the first).
+inline std::string md_link(std::string_view text, std::string_view to) {
+    const bool whole = to.find_first_of(" \t()") == std::string_view::npos;
+    return "[" + std::string(text) + "](" + (whole ? "" : "<") + std::string(to) + (whole ? ")" : ">)");
+}
 // TeX's math as text (what the preview shows of $...$ and $$...$$ when it
 // is not drawn, and a notebook of its outputs' math): Greek, operators, relations and arrows as
 // Unicode's characters (\alpha α, \le ≤, \to →, \int ∫), a power or an

@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #include "appmatlab.hpp"
 #include "appplots.hpp"
@@ -104,6 +105,7 @@ void MatlabFeature::console() {
     const MatlabRunner run = runner();
     layout_.dock_tab(&u.doc, run.name());
     if (made) {
+        u.filled = 0;
         const std::string& program = run.program;
         std::string host, there;
         if (split_remote(workspace_.build_root(), &host, &there)) {  // (the project's machine's MATLAB, through blit's agent there)
@@ -127,11 +129,15 @@ void MatlabFeature::console() {
     status_.redraw();
 }
 
-// The tab's text made again: its lines, then the prompt and the line typed on.
+// The tab's text made to say its lines, then the prompt and the line typed
+// on: what is new put after the lines it has (u.filled), or, with none, all of it.
 void MatlabFeature::console_fill(bool to_input) {
     if (!matlabui_) return;
     MatlabUi& u = *matlabui_;
-    if (u.lines.size() > kMostLines) u.lines.erase(u.lines.begin(), u.lines.end() - static_cast<std::ptrdiff_t>(kMostLines));
+    if (u.lines.size() > kMostLines + kMostLines / 4) {  // (now and then, as all of it is made again)
+        u.lines.erase(u.lines.begin(), u.lines.end() - static_cast<std::ptrdiff_t>(kMostLines));
+        u.filled = 0;
+    }
     Doc* d = u.doc ? docs_.find_doc(u.doc) : nullptr;
     if (!d) return;
     const bool on_line = d->ed.buf.line_of(d->ed.cursor()) + 1 >= d->ed.buf.line_count();
@@ -143,15 +149,25 @@ void MatlabFeature::console_fill(bool to_input) {
         style.push_back(st);
         text += s;
     };
-    for (const MatlabUi::Said& s : u.lines) {
-        add(s.text, s.style);
-        add("\n", 0);
-    }
     const std::string prompt = u.debugging ? "K>> " : ">> ";
-    add(prompt, 3);
-    add(u.input, 0);
+    auto from = [&](size_t first) {
+        for (size_t i = first; i < u.lines.size(); ++i) {
+            add(u.lines[i].text, u.lines[i].style);
+            add("\n", 0);
+        }
+        add(prompt, 3);
+        add(u.input, 0);
+    };
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
-    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), to_input || on_line ? static_cast<i64>(u.lines.size()) : -1, prompt.size() + u.cur);
+    const i64 line = to_input || on_line ? static_cast<i64>(u.lines.size()) : -1;
+    const size_t had = std::exchange(u.filled, u.lines.size());
+    if (had && had <= u.lines.size()) {
+        from(had);
+        if (panels_.view_tail(d->id, had, text, off, style, line, prompt.size() + u.cur)) return;
+        text.clear(), off.clear(), style.clear();
+    }
+    from(0);
+    panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), line, prompt.size() + u.cur);
 }
 
 // The line typed on, again, alone.
@@ -202,9 +218,13 @@ void MatlabFeature::command(const std::string& line, bool shown, std::function<v
         console_fill(true);
     }
     if (code.empty()) return;
-    if (code == "clc") {
+    // (clc, and what may follow it on its line.)
+    if (const size_t after = code.starts_with("clc") ? std::min(code.find_first_not_of(" \t", 3), code.size()) : 0; after && (after == code.size() || code[after] == ';' || code[after] == ',' || code[after] == '\n')) {
         u.lines.clear();
-        return console_fill(true);
+        u.filled = 0;
+        console_fill(true);
+        const size_t rest = code.find_first_not_of(" \t\n;,", after);
+        return rest == std::string::npos ? void() : command(code.substr(rest), false, std::move(ended));
     }
     if (code == "exit" || code == "quit") {
         stop();
@@ -763,10 +783,14 @@ void MatlabFeature::export_figure() {
         {"PDF, 6 x 4.5 in (one column)", "pdf", 432, 324, 72},
         {"PDF, 3.5 x 2.6 in (half a column)", "pdf", 252, 187, 72},
     };
+    // (Its title may hold what no file's name does: "Speed (m/s)".)
+    std::string base = title.empty() ? std::string("figure") : title;
+    for (char& c : base)
+        if (c == '/' || c == ':' || c == '\\') c = '_';
     const bool ours = matlabui_ && pid > 0 && pid == matlabui_->pid && matlabui_->ready;
     if (!ours) {
         const std::string root = workspace_.build_root();
-        return status_.ask("Save the figure's picture as", (root.empty() ? workspace_.default_workdir() : root) + "/" + (title.empty() ? std::string("figure") : title) + ".png",
+        return status_.ask("Save the figure's picture as", (root.empty() ? workspace_.default_workdir() : root) + "/" + base + ".png",
                            [this, path](const std::string& to) {
                                std::string bytes, err;
                                if (!fs_read(path, &bytes, 256u << 20) || !fs_write(trimmed_line(to), bytes, &err)) return status_.notify("Not saved: " + err, 1);
@@ -775,12 +799,9 @@ void MatlabFeature::export_figure() {
     }
     std::vector<std::string> items;
     for (const Preset& p : kPresets) items.emplace_back(p.label);
-    status_.choose("Export the figure (" + std::string(runner().name()) + " draws it)", std::move(items), [this, name, title](int i) {
+    status_.choose("Export the figure (" + std::string(runner().name()) + " draws it)", std::move(items), [this, name, base](int i) {
         if (i < 0 || static_cast<size_t>(i) >= std::size(kPresets)) return;
         const Preset p = kPresets[static_cast<size_t>(i)];
-        std::string base = title.empty() ? std::string("figure") : title;
-        for (char& c : base)
-            if (c == '/' || c == ':' || c == '\\') c = '_';
         const std::string root = workspace_.build_root();
         status_.ask(std::string("Export as ") + p.fmt, (root.empty() ? workspace_.default_workdir() : root) + "/" + base + "." + p.fmt, [this, name, p](const std::string& to) {
             const std::string file = trimmed_line(to);

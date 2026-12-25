@@ -1683,7 +1683,8 @@ OCTAVE = bool(os.environ.get("FAKE_OCTAVE"))  # (tests/fake-octave.py)
 
 def main():
     global SH
-    signal.signal(signal.SIGINT, signal.default_int_handler)
+    # (FAKE_MATLAB_INT=ends: a Ctrl+C ends it, as one that crashes over it)
+    signal.signal(signal.SIGINT, signal.SIG_DFL if os.environ.get("FAKE_MATLAB_INT") == "ends" else signal.default_int_handler)
     statement = sys.argv[1]
     SH = sys.argv[2]
     m = re.search(r"(?:^|; )blit_session\('start', '(.*)', *(\d+)\)", statement)  # (as MATLAB's blit_session.m reads it: a verb's ('done', 0) is not a start)

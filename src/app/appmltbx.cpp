@@ -8,6 +8,7 @@
 #include "cxxtext.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "markdown.hpp"
 #include "matlab.hpp"
 #include "missing.hpp"
 #include "mltbx.hpp"
@@ -78,6 +79,7 @@ void MatlabToolsFeature::depends() {
     const std::string file = docs_.front_path();
     if (file.empty()) return status_.notify("What it needs: a MATLAB file (.m, .mlx) in front", 1);
     if (!file.ends_with(".m") && !file.ends_with(".mlx")) return status_.notify("What it needs: a MATLAB file (.m, .mlx) in front", 1);
+    if (docs_.front_modified()) return status_.notify("Save the file first: MATLAB reads it to say what it needs", 1);
     if (is_remote(file)) return status_.notify("What it needs: asked of the MATLAB here, on this machine's files", 1);
     const std::string root = workspace_.build_root();
     const std::string name = file.substr(file.rfind('/') + 1);
@@ -117,7 +119,7 @@ void MatlabToolsFeature::codegen() {
             if (i < 0) return;
             const std::string kind = i == 0 ? "ert" : i == 1 ? "lib" : "mex";
             const std::string dir = file.substr(0, file.rfind('/'));
-            const std::string out = dir + "/codegen/" + (kind == "mex" ? "mex" : "lib") + "/" + fn;
+            const std::string out = dir + "/codegen/" + kind + "/" + fn;
             // (codegen/ is what MATLAB Coder made: kept out of git, as a build's folder is.)
             const std::string git = workspace_.git_root();
             if (!git.empty() && dir.starts_with(git)) {
@@ -144,7 +146,7 @@ void MatlabToolsFeature::codegen() {
                 if (!doc.parse(json)) return status_.notify("MATLAB Coder: MATLAB's answer could not be read", 1);
                 const std::string failed(doc.root()["error"].str());
                 std::string md = "# MATLAB Coder: " + fn + "\n\n";
-                md += failed.empty() ? "Generated into [" + out.substr(dir.size() + 1) + "](" + out + ").\n\n" : "**Not generated:** " + failed + "\n\n";
+                md += failed.empty() ? "Generated into " + md_link(out.substr(dir.size() + 1), out) + ".\n\n" : "**Not generated:** " + failed + "\n\n";
                 size_t errors = 0;
                 std::string listed;
                 for (const json::Value m : doc.root()["messages"]) {
@@ -152,7 +154,7 @@ void MatlabToolsFeature::codegen() {
                     const int line = static_cast<int>(m["line"].integer());
                     errors += sev == "Error" || sev == "error";
                     listed += "- **" + (sev.empty() ? std::string("Note") : sev) + "**: " + said;
-                    if (!where.empty()) listed += " ([" + where.substr(where.rfind('/') + 1) + (line > 0 ? ":" + std::to_string(line) : std::string()) + "](" + where + (line > 0 ? "#L" + std::to_string(line) : std::string()) + "))";
+                    if (!where.empty()) listed += " (" + md_link(where.substr(where.rfind('/') + 1) + (line > 0 ? ":" + std::to_string(line) : std::string()), where + (line > 0 ? "#L" + std::to_string(line) : std::string())) + ")";
                     listed += "\n";
                 }
                 if (!listed.empty()) md += "## Messages\n\n" + listed + "\n";
@@ -160,7 +162,7 @@ void MatlabToolsFeature::codegen() {
                 for (const json::Value f : doc.root()["files"]) files.emplace_back(f.str());
                 if (!files.empty()) {
                     md += "## Files (" + std::to_string(files.size()) + ")\n\n";
-                    for (const std::string& f : files) md += "- [" + f + "](" + out + "/" + f + ")\n";
+                    for (const std::string& f : files) md += "- " + md_link(f, out + "/" + f) + "\n";
                 }
                 const std::string report(doc.root()["report"].str());
                 if (!report.empty()) md += "\nMATLAB's report: " + report + " (opens in MATLAB's Report Viewer).\n";

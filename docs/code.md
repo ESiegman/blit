@@ -715,8 +715,7 @@ README says (`npm install`, `npm run package`) and put a
 `matlab-language-server` on the `PATH` that runs `node
 /path/to/out/index.js "$@"`. blit gives it the MATLAB it finds as
 `MATLAB.installPath`: the `matlab` on the `PATH`, else the newest
-`/Applications/MATLAB_R*.app` on a Mac, `/usr/local/MATLAB/R*`,
-`/opt/MATLAB/R*` or `~/MATLAB/R*` elsewhere. A MATLAB is heavy (about
+[installed](matlab.md#which-matlab). A MATLAB is heavy (about
 1.5 GB, and a licence's seat), so a project has one server: its folder is
 the nearest with a `buildfile.m`, a MATLAB Project's `.prj`, a
 `startup.m`, a `.blit` or a `.git`, never a package's (`+pkg`), a
