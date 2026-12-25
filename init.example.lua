@@ -214,6 +214,9 @@
 -- blit.opt.python.strip_outputs = false  -- a notebook saved without its cells' outputs and counts (they stay on show until it is opened again)
 -- blit.opt.python.kernel_wrap = {}       -- the words a notebook kernel's Python is run under: { "srun", "--pty" }, { "apptainer", "exec", "img.sif" }
 -- blit.opt.notebook.reactive = false     -- after a cell runs, the cells below it that depend on it run too (as Pluto and marimo do)
+-- blit.opt.notebook.keep_kernels = true  -- the kernel of a notebook, a # %% file or a note runs on when blit quits, crashes or is updated, and is joined again with its file
+-- blit.opt.notebook.keep_idle = 24       -- hours a kernel left with no window may do nothing before it ends (0: until it is ended)
+-- blit.opt.notebook.show_costs = true    -- the time and memory each cell took, beside it
 -- blit.opt.docstring.style = "google"    -- a docstring written from a def's signature (""" then Enter): "google", "numpy" or "sphinx"
 
 ---------------------------------------------------------------- MATLAB

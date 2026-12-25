@@ -82,7 +82,7 @@ DOMAINS = {
     # (and git's hunks in them), the frame and its painters, the look, text
     # as cells, the rasterizer, the file tree, the folders watched and
     # trusted, the programs driven, what scripts add to the window.
-    "ui": """doc celloutput githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
+    "ui": """doc celloutput keptlist githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake trust hwgate loginpath engine watch pathwatch pathmap shell raster scriptitems editorconfig perfhud framepace
         viridis seqtrace timebus refslot diagrampage flowpage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
@@ -157,7 +157,7 @@ DOMAINS = {
         appprofile apptrace appsystrace appomniprobe appgpurace appbenchres appslowbuild""",
     "python": """pydeps pyasync pyenvcheck typecheck pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyenv apppyimports apppython apppytools appcython appvariant""",
-    "notebook": "notebook nbview kernel shellkernel kerneltable cellcost appnotebook appkeptkernels",
+    "notebook": "notebook nbview kernel shellkernel kerneltable cellcost appnotebook",
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
     "tests": "tests testtally cargotests bazeltests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
@@ -166,7 +166,7 @@ DOMAINS = {
         appvulns apparch apparchrules appcallorder appconfigsync""",
     "forge": "forgeread giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
-        apppdf appnotelive appnoterun""",
+        apppdf appnotelive appnoterun appkeptkernels""",
     # The notes folder: a note's Markdown read, the index over every note.
     "notes": "cardschedule notecards codenotes notecells notefiles notefolders noteembed notehealth noteresult noteresultread notelinks notelists notelive notemd noteoutput noteplan noterefile notesall notesdb noteshere notesindex noterepeat notetasks notetemplate reqtrace appnotes appnotefolders appnotehealth appcodenotes appnotelinks appnotemove appnoteplan appnoteshere appnoteresults appnotetasks appreqtrace",
     # A document (Markdown, a note) written: its citations, pictures put into

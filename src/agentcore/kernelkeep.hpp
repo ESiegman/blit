@@ -69,7 +69,7 @@ struct KernelKeep {
     u64 idle_s = 0;      // and ends once idle for this long (0: never)
     bool lines = true;   // it writes lines (else bytes, `done` and `stop` looked for anywhere)
     std::string begin;   // (lines) a cell's begin, how the line starts; "": as soon as it is sent
-    std::string done;    // a piece of work's end (lines: how the line starts),
+    std::string done;    // a piece of work's end (lines: how the line starts; else a digit follows it, or it is none),
     std::string stop;    // (not lines) up to here,
     std::string good;    // and what is between when it went well: the next that waits is sent then
     std::string bulk;    // (lines) output let go of once saved (not lines: all a cell prints)

@@ -251,7 +251,7 @@ def test_the_agent_outlives_the_connection(t):
             size="2400x1500",
             env={"BLIT_INIT": modal},
         )
-        kept = [re.sub(r"^[0-9]*: *", "", re.sub(r"^.*(kernel waiting for box).*$", r"\1", l)) for l in got.split(" ;; ") if re.search(r"kernel|LATE", l)]
+        kept = [re.sub(r"^(?:[0-9]+: *[0-9.]+ s \| )?[0-9]*: *", "", re.sub(r"^.*(kernel waiting for box).*$", r"\1", l)) for l in got.split(" ;; ") if re.search(r"kernel|LATE", l)]
         check(t, "a cell running when the connection went: its output once back", " ;; ".join(kept), "kernel waiting for box ;; LATE")
     finally:
         there.settle()

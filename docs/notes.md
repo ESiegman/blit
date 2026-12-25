@@ -992,6 +992,8 @@ before it.
 | `\nR` | **Restart the kernel** | Likewise: ended and started again, with nothing defined |
 | `\nV` | **Show the notebook's variables** | What that kernel holds, in a table that follows its runs |
 | `\nE` | **Choose the notebook's kernel…** | Another for that language |
+| `\nT` | **Show each cell's time and memory** | All of them, with the run before's, in a table |
+| `\nl` | **Show the kernels kept running** | Those that go on without blit, to join or end |
 | `\nc`, `\nC` | **Clear the cell's outputs**, **Clear all the outputs** | |
 
 The two keys are for the notes of [the folders open](#several-folders-of-notes);
@@ -1012,10 +1014,18 @@ run](#several-folders-of-notes) they say so and do nothing.
 If there is no kernel for a language, the cell's first line says so and what
 would give it one, and the others run.
 
+A note's kernels end with its tab, and go on when blit quits, crashes or is
+updated: the note opened again has them back, with what they defined and what
+its cells gave meanwhile ([Kernels that keep
+running](python.md#kernels-that-keep-running)). That starts no kernel: only
+one you left running is joined.
+
 ### What a cell gives
 
 After a cell's first line stands how it goes: `● running 4 s`, `○ waiting`,
-then `✓ 0.3 s`, or `✗` with the time or the reason it did not run. Its
+then `✓ 0.3 s`, with [the memory it
+took](python.md#time-and-memory-of-each-cell) and how the run before went if
+that was different, or `✗` with the time or the reason it did not run. Its
 outputs come under it as they are printed:
 
 ```` text

@@ -1115,6 +1115,8 @@ are show.
 | Open the cell's outputs in the browser | `\nw` |  |  | Opens the cell's output as a web page. |
 | Interrupt the kernel | `\ni` |  |  | Stops the cell that is running. |
 | Restart the kernel | `\nR` |  |  | Ends the kernel and starts it again with nothing defined. |
+| Show each cell's time and memory | `\nT` |  |  | Lists the notebook's or the note's cells with the time and memory each took, and the run before. |
+| Show the kernels kept running | `\nl` |  |  | Lists the kernels that go on without blit, here and on connected machines, to join or end one. |
 | Show the value at the cursor | `\nv` |  |  | Shows the value at the cursor in the Inspector: an array, table, picture or object. |
 | Show the notebook's variables | `\nV` |  |  | Lists the variables the kernel of the notebook, or of the note's cell, holds. |
 | Run the stale cells | `\nx` |  |  | Runs the cells whose code or inputs changed since they last ran. |

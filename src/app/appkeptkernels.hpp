@@ -12,11 +12,9 @@
 
 #include "bufferaccess.hpp"
 #include "kernelkeep.hpp"
-#include "layoutaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
 #include "taskrunner.hpp"
-#include "workspace.hpp"
 
 namespace blit {
 
@@ -25,9 +23,9 @@ class NoteRunFeature;
 
 class KeptKernelsFeature {
 public:
-    KeptKernelsFeature(BufferAccess& docs, PanelHost& panels, Status& status, TaskRunner& tasks, Workspace& workspace, LayoutAccess& layout, NotebookFeature& notebooks,
+    KeptKernelsFeature(BufferAccess& docs, PanelHost& panels, Status& status, TaskRunner& tasks, NotebookFeature& notebooks,
                        NoteRunFeature& notes)
-        : docs_(docs), panels_(panels), status_(status), tasks_(tasks), workspace_(workspace), layout_(layout), notebooks_(notebooks), notes_(notes) {}
+        : docs_(docs), panels_(panels), status_(status), tasks_(tasks), notebooks_(notebooks), notes_(notes) {}
     void open();
     bool key(const SDL_KeyboardEvent& k);
     void tick();     // the files opened since: their kernels looked for
@@ -49,8 +47,6 @@ private:
     PanelHost& panels_;
     Status& status_;
     TaskRunner& tasks_;
-    Workspace& workspace_;
-    LayoutAccess& layout_;
     NotebookFeature& notebooks_;
     NoteRunFeature& notes_;
     std::set<u64> seen_;      // (the tabs whose kernels have been looked for)

@@ -60,10 +60,10 @@ struct KeptKernelsFeature::Row {
 
 struct KeptKernelsFeature::Ui {
     u64 tab = 0;
-    std::vector<Row> rows;
+    std::vector<Row> rows, coming;    // (those shown; those the machines asked have said so far)
     std::vector<std::string> failed;  // the machines that could not be asked, and why
     std::vector<size_t> lines;        // each line's row (SIZE_MAX: none)
-    size_t asking = 0;                // (how many machines have not answered)
+    size_t asking = 0, ending = 0;    // (how many machines have not answered, and kernels told to end have not)
     bool again = false, asked = false;
 };
 
@@ -72,7 +72,7 @@ KeptKernelsFeature::Ui& KeptKernelsFeature::ui() {
     return *ui_;
 }
 
-bool KeptKernelsFeature::settled() const { return (!ui_ || !ui_->asking) && notebooks_.keeping.looking.empty(); }
+bool KeptKernelsFeature::settled() const { return (!ui_ || (!ui_->asking && !ui_->ending)) && notebooks_.keeping.looking.empty(); }
 
 // ---------------------------------------------------------------- a file opened
 
@@ -150,7 +150,7 @@ void KeptKernelsFeature::look() {
         u.again = true;
         return;
     }
-    u.rows.clear(), u.failed.clear();
+    u.coming.clear(), u.failed.clear();
     const std::vector<std::string> all = hosts();
     u.asking = all.size();
     for (const std::string& host : all) {
@@ -161,10 +161,11 @@ void KeptKernelsFeature::look() {
             return [this, host, kernels = std::move(kernels), why]() {
                 Ui& ui = *ui_;
                 std::string there;
-                for (const KernelKept& k : kernels) ui.rows.push_back({k, host.empty() ? host : host.substr(0, host.size() - 1)});
+                for (const KernelKept& k : kernels) ui.coming.push_back({k, host.empty() ? host : host.substr(0, host.size() - 1)});
                 if (!why.empty()) ui.failed.push_back(why);
                 if (--ui.asking) return;
                 ui.asked = true;
+                ui.rows = std::move(ui.coming);
                 std::ranges::stable_sort(ui.rows, {}, &Row::machine);
                 fill();
                 if (std::exchange(ui.again, false)) look();
@@ -246,9 +247,11 @@ bool KeptKernelsFeature::key(const SDL_KeyboardEvent& k) {
             const Row r = u.rows[row];
             const std::string name = r.path().substr(r.path().rfind('/') + 1);
             if (r.k.busy && !status_.confirm("The kernel of \"" + name + "\" is running a cell. End it?", "End it", "Cancel", false)) return true;
+            ++u.ending;
             tasks_.job([this, r](std::stop_token) -> std::function<void()> {
                 const bool ended = Kernel::end_kept(r.machine.empty() ? r.machine : r.machine + "/", r.k.id);
                 return [this, ended] {
+                    --ui_->ending;
                     if (!ended) status_.notify("It had ended already");
                     look();
                 };

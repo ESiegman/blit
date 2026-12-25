@@ -240,6 +240,29 @@ std::string ShellTalk::run(u64 cell, std::string_view code) { return set_line({A
 
 std::string ShellTalk::variables(u64 id) { return set_line({Asked::kVars, id}) + "( [ -n \"$BASH_VERSION\" ] && set -o posix; set )\n"; }
 
+// What bash says each time a program ends by a signal (the sort of "sort |
+// head"), as it has no terminal to set right: nothing a cell printed. Taken
+// out of the text; and where one may still be coming, at its end (npos: nowhere).
+static size_t ungrumble(std::string* text) {
+    constexpr std::string_view kOpens = "sh: [", kSays = ")] tcsetattr: ";
+    for (size_t at = 0; (at = text->find(kOpens, at)) != std::string::npos;) {
+        const size_t from = at >= 2 && text->compare(at - 2, 2, "ba") == 0 ? at - 2 : at;
+        size_t p = text->find_first_not_of("0123456789: (", at + kOpens.size());
+        const std::string_view rest = p == std::string::npos ? std::string_view() : std::string_view(*text).substr(p);
+        if (!rest.starts_with(kSays) && !kSays.starts_with(rest)) {
+            ++at;
+            continue;
+        }
+        const size_t nl = text->find('\n', at);
+        if (nl == std::string::npos) return text->size() - at < 200 ? from : std::string::npos;
+        if (rest.starts_with(kSays)) text->erase(from, nl + 1 - from), at = from;
+        else ++at;
+    }
+    for (size_t n = kOpens.size() + 1; n; --n)  // ("bash: ", cut anywhere)
+        if (text->ends_with(std::string_view("bash: [").substr(0, n))) return text->size() - n;
+    return std::string::npos;
+}
+
 std::vector<ShellTalk::Said> ShellTalk::heard(std::string_view bytes) {
     std::vector<Said> out;
     text_ += bytes;
@@ -253,7 +276,7 @@ std::vector<ShellTalk::Said> ShellTalk::heard(std::string_view bytes) {
         if (!s.empty()) out.push_back({Said::kText, a.id, 0, -1, std::move(s)});
     };
     for (;;) {
-        const size_t at = text_.find(opens);
+        size_t at = text_.find(opens);
         const size_t shut = at == std::string::npos ? at : text_.find(kMark, at + 1);
         if (shut == std::string::npos) {
             // What is no mark's start can be said now, if a cell prints it.
@@ -262,7 +285,8 @@ std::vector<ShellTalk::Said> ShellTalk::heard(std::string_view bytes) {
                 return out;
             }
             if (asked_.begin()->second.kind != Asked::kCell) return out;
-            size_t keep = at;
+            const size_t grumble = ungrumble(&text_);
+            size_t keep = at = text_.find(opens);
             if (keep == std::string::npos) {
                 keep = text_.size();
                 for (size_t n = std::min(opens.size(), text_.size()); n; --n)
@@ -280,6 +304,7 @@ std::vector<ShellTalk::Said> ShellTalk::heard(std::string_view bytes) {
                     }
                 }
             }
+            keep = std::min(keep, grumble);
             text_of_cell(text_.substr(0, keep));
             text_.erase(0, keep);
             return out;
@@ -300,6 +325,7 @@ std::vector<ShellTalk::Said> ShellTalk::heard(std::string_view bytes) {
         }
         const Asked a = it->second;
         if (a.kind == Asked::kCell) {
+            ungrumble(&said);
             text_of_cell(std::move(said));
             asked_.erase(it);
             const std::string all = std::exchange(end_, {});

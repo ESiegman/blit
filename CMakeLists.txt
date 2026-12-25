@@ -1987,6 +1987,8 @@ if(BLIT_DEV)
     blit_drive_test(session)
     # Terminals that outlive blit: through a quit, a crash and an update, and the list of them.
     blit_drive_test(kept)
+    # Kernels that outlive blit: a notebook, a script and a note joined to theirs again, here and over ssh, the list of them, and each cell's time and memory.
+    blit_drive_test(keptkernels)
     blit_drive_test(build)
     # A folder's own tasks (.blit/tasks.json): variables, long tasks, Stop, the Lua events, notifications.
     blit_drive_test(tasks)

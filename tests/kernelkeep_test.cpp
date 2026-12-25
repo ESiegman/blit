@@ -11,6 +11,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -285,6 +286,7 @@ void test_bytes() {
     Client a(start(k, &id));
     a.say(kKeepJoin, {});
     a.say(kKeepWrite, {{"works", "1"}});  // (its first prompt)
+    a.say(kKeepWrite, {{"bytes", "echo 'PS1=<<$n $?>>'; sleep 0.2\n"}, {"works", "1"}});  // (its variables: the prompt as it is written is no end)
     a.say(kKeepWrite, {{"bytes", "printf 'a<b'; sleep 0.1; printf '<c'\n"}, {"works", "1"}, {"cell", "1"}, {"note", "the note"}});
     a.say(kKeepWrite, {{"bytes", "printf second; false\n"}, {"works", "1"}, {"cell", "1"}});
     check("a shell's cells", a.until([&] { return a.got.find("<<1 >>") != std::string::npos && a.got.ends_with("c:\n"); }));
@@ -294,7 +296,9 @@ void test_bytes() {
         if (a.got.compare(at, 2, "o:") == 0) flat += a.got.substr(at + 2, nl - at - 2);
         at = nl + 1;
     }
-    check("  all of it, once", flat, "<<0 >>a<b<c<<0 >>second<<1 >>");
+    check("  all of it, once", flat, "<<0 >>PS1=<<$n $?>><<0 >>a<b<c<<0 >>second<<1 >>");
+    double ms = 0;
+    check("  a cell's time is its own", std::sscanf(a.cost.c_str(), "%lf", &ms) == 1 && ms < 100 && a.got.starts_with("--\n") && std::ranges::count(a.got, 'c') >= 2 && a.got.find("PS1=") < a.got.find("c:\n"));
     check("  its note", a.got.find("i:the note\n") != std::string::npos);
     a.say(kKeepMark, {{"upto", std::to_string(a.last)}});
     a.say(kKeepEnd, {});

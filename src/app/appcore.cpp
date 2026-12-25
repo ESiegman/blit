@@ -2610,7 +2610,7 @@ struct App::Features {
     HighlightFeature highlighting{notes, doc_library, pdfs, core, core, core, core};
     NoteLiveFeature note_live{md_preview, notes, core, core, core, core};
     NoteRunFeature note_run{core, core, core, core, core, core, core, core, notes, notebooks};
-    KeptKernelsFeature kept_kernels{core, core, core, core, core, core, notebooks, note_run};
+    KeptKernelsFeature kept_kernels{core, core, core, core, notebooks, note_run};
     NoteCardsFeature note_cards{notes, md_preview, core, core, core, core};
     ExportFeature exporting{citing, notes, note_links, md_preview, pdfs, core, core, core, core, core};
     LeaderFeature command_menu{core, core, core, core, core, core, core, core};

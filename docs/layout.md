@@ -36,6 +36,8 @@ blit_agentcore: what blit and its agent are both built with, the same objects fo
 - `finder.cpp, finder.hpp`: Finding files by name and lines by what is in them, under one folder.
 - `fuzzy.cpp, fuzzy.hpp`: Fuzzy matching of the kind fzf does
 - `jobqueue.cpp, jobqueue.hpp`: One pool of threads for the editor's background work, in place of a thread (or two) of each feature's own
+- `keepwire.cpp, keepwire.hpp`: What the processes that keep something running without blit are made of
+- `kernelkeep.cpp, kernelkeep.hpp`: Kernels that outlive blit
 - `pty.cpp, pty.hpp`: Programs run under a pseudo-terminal
 - `pump.cpp, pump.hpp`: blit's agent run as a pump
 - `qos.hpp`: How soon a thread's work is wanted, told to the system's scheduler
@@ -47,6 +49,7 @@ blit_agentcore: what blit and its agent are both built with, the same objects fo
 - `serial_linux.cpp`: A serial port's speed when termios has no name for it, on Linux
 - `table.cpp, table.hpp`: Tables, knowing nothing of the window
 - `timeline.cpp, timeline.hpp`: Lanes: what a timeline shows row by row, kept small and asked about one pixel column at a time.
+- `treemem.cpp, treemem.hpp`: The memory a program and all it has started use together, now and at most
 - `u128.hpp`: u128: an unsigned 128-bit integer, for the sums that do not fit in 64 bits (a time scaled by a ratio, a wide value written in decimal).
 - `usb.cpp, usb.hpp`: The USB devices plugged into this machine, read natively
 - `vfs.cpp, vfs.hpp`: Files and folders on this machine, as blit and its agent both work on them (one of each, for both)
@@ -329,6 +332,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `cdc.cpp, cdc.hpp`: Clock and reset domains, and the crossings between them (the research notes' A8, after Cummings's synchronizer catalogue, SNUG 2008), from the design as yosy...
 - `cdcsource.cpp, cdcsource.hpp`: Clock-domain and reset crossings read from a design's sources alone, in any language rtlmodel.hpp has a reader for
 - `cdcwaive.cpp, cdcwaive.hpp`: The clock-domain problems a project accepts, each with its reason (.blit/cdc-waivers.txt, a line each, so they are read and reviewed as the sources are)
+- `cellcost.cpp, cellcost.hpp`: What running a cell took, as it is said beside it and in a table
 - `celloutput.hpp`: How what a note's cell gave says so in the note's text, for what reads and draws it (markdown.hpp, docpdf.hpp, notelive.hpp; noteoutput.hpp writes it)
 - `certrules.cpp, certrules.hpp`: The SEI CERT C and C++ coding standards
 - `changepick.cpp, changepick.hpp`: Changes to files looked over one by one
@@ -1208,6 +1212,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appjson.cpp, appjson.hpp`: JSON as a tree: "Show as a tree" opens a tab of a JSON file's tree, to fold, filter, copy from and see as a table (appjson.cpp)
 - `appkconfig.cpp, appkconfig.hpp`: "Configure the project (Kconfig)" (appkconfig.cpp)
 - `appkept.cpp, appkept.hpp`: The terminals kept running (appkept.cpp, over termkeep.hpp)
+- `appkeptkernels.cpp, appkeptkernels.hpp`: Kernels that go on without blit (kernelkeep.hpp)
 - `appkicad.cpp, appkicad.hpp`: "Show the schematic (KiCad)" and "Check the schematic against the CubeMX pins (KiCad)" (appkicad.cpp, over kicad.hpp)
 - `appkicadprobe.cpp, appkicadprobe.hpp`: The board and the sources, probed across (appkicadprobe.cpp)
 - `applayout.cpp`: The arrangement of a window's splits as a whole
@@ -1419,6 +1424,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `gitaccess.hpp`: GitAccess: git as a feature sees it
 - `hdlaccess.hpp`: HdlAccess: the HDL tools as a feature sees them
 - `inputaccess.hpp`: InputAccess: where the keys go
+- `keptlist.hpp`: What the lists of things kept running say of each
 - `layoutaccess.hpp`: LayoutAccess: the window's splits and tabs as a feature arranges them
 - `lspaccess.hpp`: LspAccess: the language servers as a feature sees them
 - `main.cpp`: blit's start: its arguments (files, --version, --drive, --bench...), a blit started apart from the terminal, files handed to a blit already running, then the...

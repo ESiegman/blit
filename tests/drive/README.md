@@ -70,7 +70,7 @@ Never for a time. A script waits for what it means:
   (the MATLAB kept running has gone), `gpuwait` (the status bar's GPU word read),
   `debugstoppedwait:N` (N debugging sessions stopped), `tclsays:TEXT` (the Tcl
   console shows TEXT, its command running or not), `machinewait:N|+N`, `buildsettle` (the task look blit makes
-  as it starts), `flashwait`, `wavewait`, `imagewait`, `tablewait`, `remotewait`,
+  as it starts), `kernelslooked` (the kernels kept running looked for, for the files opened and the list), `flashwait`, `wavewait`, `imagewait`, `tablewait`, `remotewait`,
   `gitwait`, `compwait:TEXT` (the completion list has TEXT), `outlinewait` (the right strip's Outline filled for the file
   in front as it is now, the cursor's symbol marked), `snapwait` (the
   unsaved snapshots written), `lspgone:NAME` (that

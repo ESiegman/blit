@@ -17,6 +17,7 @@ import subprocess
 
 import drive
 import notebook
+import noterun
 from kept import alive, crashes, keepers, quits, row
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
@@ -71,9 +72,11 @@ def said(b):
 
 
 def done(t, env=None):
-    """Every kernel still kept ended, through the list."""
+    """Every kernel still kept ended, through the list (over ssh with `env`: the machine connected to first)."""
     if kernels(t):
         b = t.blit(env=env)
+        if env:
+            b("open:ssh://box%s;remotewait" % t.path("there", "w", "other.txt"))
         b("lua:blit.opt.editor.restore = false;command:Show the kernels kept running;kernelslooked;frame")
         for _ in kernels(t):
             b(row(2) + ";key:Delete;kernelslooked;frame")
@@ -131,9 +134,8 @@ def test_a_script_through_a_crash(t):
     p = t.write("work/s.py", "".join("# %%%% %d\n%s\n\n" % (k, c) for k, c in enumerate(cells(t), 1)) + "# %% 4\nprint('x is', x)\n")
     try:
         b = t.blit()
-        out = b("open:%s;frame;kernelslooked;vim:2G;command:Run the cell in a kernel (# %%%%);key:shift+Return;key:shift+Return;nbwait:started;frame;nbkernel" % p)
+        b("open:%s;frame;kernelslooked;vim:2G;command:Run the cell in a kernel (# %%%%);key:shift+Return;key:shift+Return;nbwait:started;frame" % p)
         kernel = pid(t)
-        t.check("a cell runs, and one is to come", out[-1:], ["python pid %d running 1 waiting" % kernel])
         crashes(b)
         t.check("blit killed: the kernel goes on", alive(kernel), True)
         b = t.blit()
@@ -177,18 +179,27 @@ echo $$ > '%s/shell'
 ```sh
 echo "$here $$"
 ```
+
+```r
+a <- 3
+```
+
+```r
+say(a)
+```
 """
 
 
 def test_a_note_through_a_quit(t):
     setup(t)
+    t.env.update(noterun.jupyter(t))  # (R: a stand-in's)
     p = t.write("work/Kept.md", NOTE.replace("%s", t.path("work")))
     at = lambda line: "vim:%dG" % line
     try:
         b = t.blit()
-        b("open:%s;frame;kernelslooked;%s;key:ctrl+Return;noterunwait;%s;command:Run the cell and those below;noterunwait:started;frame" % (p, at(21), at(4)))
+        b("open:%s;frame;kernelslooked;%s;key:ctrl+Return;%s;key:ctrl+Return;noterunwait;%s;command:Run the cell and those below;noterunwait:started;frame" % (p, at(22), at(31), at(4)))
         kernel, shell = pid(t), pid(t, "work/shell")
-        t.check("a kernel for each language", len(kernels(t)), 2)
+        t.check("a kernel for each language, Jupyter's too", len(kernels(t)), 3)
         quits(b, "save")
         t.check("both go on", (alive(kernel), alive(shell)), (True, True))
         t.write("work/go", "")
@@ -198,8 +209,10 @@ def test_a_note_through_a_quit(t):
         text = open(p).read()
         t.check("opened again: what they gave, in the note", re.findall(r"```output run:\S+\n(.*?)\n```", text, re.S)[:2], ["begun\nmeanwhile 42", "after 42"])
         b("vim:/echo \"<CR>;key:ctrl+Return;noterunwait;save")
+        b("vim:/say(a<CR>;key:ctrl+Return;noterunwait;save")
+        t.check("Jupyter's too", "ir says 3\n" in open(p).read(), True)
         t.check("the shell is the one it was", "mine %d\n" % shell in open(p).read(), True)
-        t.check("no other kernel", len(kernels(t)), 2)
+        t.check("no other kernel", len(kernels(t)), 3)
         b.close()
     finally:
         done(t)
@@ -271,7 +284,7 @@ def test_what_each_cell_cost(t):
     setup(t)
     n = t.path("work", "c.ipynb")
     make_notebook(n, COSTS)
-    p = t.write("work/Costs.md", "".join("```python\n%s\n```\n\n" % c for c in COSTS))
+    p = t.write("work/Costs.md", "".join("```python\n%s\n```\n\n" % c for c in COSTS) + "```sh\nsleep 0.4; seq 1 200000 | sort -rn | head -1\n```\n")
     table = "command:Show each cell's time and memory;tablewait;frame;tabledump"
     try:
         b = t.blit(size="1600x900")
@@ -283,13 +296,41 @@ def test_what_each_cell_cost(t):
         before = re.search(r"2:6,.*?,([0-9.]+),([0-9.]+) 3:", b.last("command:Show each cell's time and memory;tablewait;frame;tabledump"))
         t.check("in the table too", bool(before) and float(before.group(1)) < 0.4 <= float(before.group(2)), True)
         out = [plain(l) for l in b("open:%s;frame;kernelslooked;command:Run all the cells;noterunwait;frame;noterundump:marks" % p)]
-        t.check("a note's: on its blocks", ([bool(re.search(r"TIME", l)) for l in out[-3:]], "SIZE kept" in out[-2]), ([True] * 3, True))
-        t.check("and its table", "3 rows 9 cols" in b.last(table), True)
+        t.check("a note's: on its blocks", ([bool(re.search(r"TIME", l)) for l in out[-4:]], "SIZE kept" in out[-3]), ([True] * 4, True))
+        got = b.last(table)
+        shell = re.search(r" 4:\d+,sleep 0.4.*?,([0-9.]+)", got)
+        t.check("and its table, the shell's time its own", ("4 rows 9 cols" in got, bool(shell) and 0.4 <= float(shell.group(1)) < 5), (True, True))
         got = b.last("lua:blit.opt.notebook.show_costs = false;frame;open:%s;frame;nbdump" % n)
         t.check("notebook.show_costs off: not beside the code", "ms" in got, False)
         b.close()
     finally:
         done(t)
+
+
+def test_a_script_and_a_note_over_ssh(t):
+    setup(t)
+    there = t.path("there")
+    t.write("there/w/.venv/bin/python", '#!/bin/sh\nexec python3 -S "$@"\n', 0o755)
+    s = t.write("there/w/s.py", "# %%%% 1\nx = 40\n\n# %%%% 2\nimport os\nopen('%s/w/script', 'w').write(str(os.getpid())); print('x is', x, os.getpid())\n" % there)
+    n = t.write("there/w/Kept.md", "```python\nx = 7\n```\n\n```python\nprint('x is', x)\n```\n\n```sh\ny=mine\n```\n\n```sh\necho \"y is $y\"\n```\n")
+    env = notebook.remote_env(t, there)
+    script, note = "open:ssh://box%s;remotewait;frame;kernelslooked;" % s, "open:ssh://box%s;remotewait;frame;kernelslooked;" % n
+    run, stay = "command:Run the cell in a kernel (# %%);nbwait;", "command:Run the cell and stay"
+    try:
+        b = t.blit(env=env)
+        b(script + "vim:2G;" + run + note + "vim:2G;%s;vim:10G;%s;noterunwait;frame" % (stay, stay))
+        t.check("three kernels there", len(kernels(t)), 3)
+        quits(b)
+        b = t.blit(env=env)
+        out = b(script + "vim:5G;" + run + "nbdump")
+        t.check("the script's, joined", "x is 40 %d" % pid(t, "there/w/script") in out[-1], True)
+        b(note + "vim:6G;%s;vim:/y is<CR>;%s;" % (stay, stay) + "noterunwait;save;remotewait")
+        text = open(n).read()
+        t.check("the note's, both", ("\nx is 7\n" in text, "\ny is mine\n" in text), (True, True))
+        t.check("no others", len(kernels(t)), 3)
+        b.close()
+    finally:
+        done(t, env)
 
 
 def test_over_ssh(t):

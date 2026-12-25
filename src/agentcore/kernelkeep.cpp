@@ -424,7 +424,7 @@ struct Keeper {
             const std::string how = text.substr(at + k.done.size(), shut - at - k.done.size());
             text.erase(0, upto);
             given -= std::min(given, upto);
-            done(how);
+            if (!how.empty() && how[0] >= '0' && how[0] <= '9') done(how);  // (else its own prompt, as a listing of its variables has it)
         }
     }
 

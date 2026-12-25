@@ -317,11 +317,15 @@ by `blit-agent --usb` (the probe picker's rows, and the port picker's); a
 USB device there is not passed through to tools here, as usbip would:
 the tools (flashing, a gdb server) run on the machine the board is on.
 
+A notebook's kernel, or a note's, goes on even when blit quits or the agent
+ends, and is joined again when its file is opened ([Kernels that
+keep running](python.md#kernels-that-keep-running)).
+
 The agent ends:
 
 - when nothing has been working and no blit has been attached for
   `blit.opt.remote.agent_idle` minutes (10). Working: a task while it
-  runs, a profiling run, the kernel while it runs a cell, a terminal while
+  runs, a profiling run, a terminal while
   a program is in front of its shell (a shell at its prompt is not
   working, and is closed then);
 - when blit quits, at once if nothing is working there. If something is,
@@ -330,7 +334,8 @@ The agent ends:
   the first case), End Them ends them (a terminal hung up on, and the
   program in front of its shell, whatever the shell), Cancel stays;
 - on *Stop the agent on the server* (Command search), which asks first
-  and ends everything the agent runs there, for every blit (the server of
+  and ends everything the agent runs there but notebooks' kernels, for
+  every blit (the server of
   the tab in front, or of the folder). It is not made again by itself
   then: the status bar says *agent stopped*, and a click connects again,
   with a new agent;

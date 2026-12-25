@@ -143,7 +143,7 @@ struct Kernel::Link {
     // is all there was, and the events till then; the cells it ran alone.
     u64 last_seq = 0, saved_seq = 0;
     bool live = false, told_end = false, told_no = false;
-    std::vector<Event> past;
+    std::vector<Event> past, over;  // (over: a cell's end, till what it took has come after it: both at once)
     std::vector<std::string> held;  // (the cells its keeper had to run next)
     std::set<u64> alone;
     u64 done_cell = 0, asked_cell = 0, began_ns = 0;
@@ -460,11 +460,16 @@ void Kernel::Link::put(std::vector<Event> events) {
         all.push_back(std::move(cost));
     }
     if (all.empty()) return;
+    if (keeper && live && std::ranges::any_of(all, [](const Event& e) { return e.kind == Event::kDone; })) {
+        over.insert(over.end(), std::make_move_iterator(all.begin()), std::make_move_iterator(all.end()));
+        return;
+    }
     if (keeper && !live) {
         past.insert(past.end(), std::make_move_iterator(all.begin()), std::make_move_iterator(all.end()));
         return;
     }
     std::lock_guard lock(mu);
+    for (Event& e : std::exchange(over, {})) queue.push_back(std::move(e));
     for (Event& e : all) queue.push_back(std::move(e));
     queued_seq = last_seq;
 }
@@ -686,6 +691,10 @@ void Kernel::Link::read_loop(std::stop_token stop) {
     for (;;) {
         if (!open(stop)) break;
         read(stop);
+        {
+            std::lock_guard lock(mu);
+            for (Event& e : std::exchange(over, {})) queue.push_back(std::move(e));
+        }
         if (stop.stop_requested() || stopping || told_end) break;
         if (!keeper) {
             lost = pump_lost();
