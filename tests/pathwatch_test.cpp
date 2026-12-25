@@ -7,6 +7,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -86,6 +87,23 @@ int main() {
         check("the file beside it is not its", changes(w, 0), "");
         fs::remove(top + "/a.txt");
         check("taken away", changes(w, 1), "-a.txt");
+    }
+    {
+        // (Told of each change, by one who only takes them.)
+        std::atomic<int> told = 0;
+        PathWatchSpec s = spec("t.txt");
+        s.notify = [&told] { ++told; };
+        PathWatch w(std::move(s));
+        settle();
+        std::string all;
+        for (int k = 1; k <= 3; ++k) {
+            write("t.txt", std::string(static_cast<size_t>(k), 'x'));
+            for (int i = 0; i < 1000 && told < k; ++i) ::usleep(10'000);
+            all += std::to_string(told) + " ";
+            (void)w.take();
+        }
+        check("each change told of", all, "1 2 3 ");
+        fs::remove(top + "/t.txt");
     }
     {
         PathWatch w(spec("deep/er/x.bin"));

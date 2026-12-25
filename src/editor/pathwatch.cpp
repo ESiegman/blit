@@ -309,6 +309,7 @@ PathWatch::~PathWatch() {
 
 std::vector<FileChange> PathWatch::take() {
     std::lock_guard lock(s_->mu);
+    s_->fresh = false;  // (seen: the next one is told of, whether news() is asked or not)
     return std::exchange(s_->changes, {});
 }
 

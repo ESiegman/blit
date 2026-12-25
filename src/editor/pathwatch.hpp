@@ -23,7 +23,7 @@ struct PathWatchSpec {
     bool ready = false;      // told once: that it is there, and has not changed for quiet_ms
     u32 quiet_ms = 50;
     std::vector<std::string> skip;  // (recursive) folders left out by their names, wherever they are (node_modules)
-    std::function<void()> notify;  // something is new (on the watch's thread)
+    std::function<void()> notify;  // something is new (on the watch's thread; again once take or news was asked)
 };
 
 class PathWatch {
