@@ -121,8 +121,17 @@ bool DiredFeature::apply(Doc& d) {
     // made first, what goes to the Trash last, so that a failure part way
     // puts back all that was done. "Undo the last change to files" takes
     // all of it back, what went to the Trash too.)
-    session_.copy_thread([this, held, id, ops = std::move(ops)](std::stop_token stop) {
-        FileTx tx = filetx_trash_last(dired_tx(held->dir, ops));
+    FileTx tx = filetx_trash_last(dired_tx(held->dir, ops));
+    std::vector<std::pair<std::string, std::string>> moves;
+    for (const FileStep& s : tx.steps)
+        if (s.kind == FileStep::kMove) moves.emplace_back(s.path, s.to);
+    // (The language servers asked of what is moved first.)
+    refactors_.files_moving(moves, [this, held, id, tx = std::move(tx), total = ops.size()] { apply_now(held, id, tx, total); });
+    return true;
+}
+
+void DiredFeature::apply_now(const std::shared_ptr<DirEdit>& held, u64 id, FileTx todo, size_t total) {
+    session_.copy_thread([this, held, id, total, tx = std::move(todo)](std::stop_token stop) mutable {
         std::vector<std::string> failed;
         DirDisk disk;
         const bool ok = !stop.stop_requested() && filetx_run(tx, TxWay::kDo, disk, &failed);
@@ -131,7 +140,7 @@ bool DiredFeature::apply(Doc& d) {
         if (ok)
             for (const FileStep& s : tx.steps)
                 if (s.kind == FileStep::kMove && !base_name(s.to).starts_with(".blit-trash-")) moved.emplace_back(s.path, s.to);  // (not one moved aside on its way to the Trash)
-        tasks_.main_queue().post([this, held, id, ok, total = ops.size(), failed, moved, tx = std::move(tx)]() mutable {
+        tasks_.main_queue().post([this, held, id, ok, total, failed, moved, tx = std::move(tx)]() mutable {
             --busy_;
             held->busy = false;
             if (!moved.empty()) session_.files_renamed(moved);
@@ -143,10 +152,9 @@ bool DiredFeature::apply(Doc& d) {
                 if (ok) read(*t);  // (as it is now)
                 else t->read_only = false, status_.redraw();  // (nothing was done: what was typed stays, to be put right and saved again)
             }
-            if (!moved.empty()) refactors_.files_moved(std::move(moved));  // (the #includes and imports that named them follow, once asked)
+            if (!moved.empty()) refactors_.files_moved(std::move(moved));  // (the #includes, imports and links that named them follow, once asked)
         });
     });
-    return true;
 }
 
 // Enter on a line (Cmd+Enter, Ctrl+Enter elsewhere; Enter itself in Vim's

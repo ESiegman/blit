@@ -22,9 +22,11 @@
 #include "cxxmodules.hpp"
 #include "filewatch.hpp"
 #include "finder.hpp"
+#include "fsio.hpp"
 #include "process.hpp"
 #include "json.hpp"
 #include "matlab.hpp"
+#include "strutil.hpp"
 #include "windowshost.hpp"
 
 #if !defined(_WIN32)
@@ -709,7 +711,7 @@ enum : u8 {
     kInReferences, kInPrepareRename, kInRename, kInFormat, kInActions, kInResolve, kInHints, kInTokens,
     kInPull, kInWorkspacePull, kInApplyEdit, kInRefresh, kInIgnore, kInPlaces, kInHighlight, kInOutline, kInSymbols, kInSwitch,
     kInHierarchy, kInCount, kInProgress, kInItemResolve, kInWatch, kInUnwatch, kInLenses, kInLensResolve, kInLinks, kInLinkResolve,
-    kInCommand, kInShowDocument, kInShowMessage, kInRaw,
+    kInCommand, kInShowDocument, kInShowMessage, kInRaw, kInMoving,
     kInInspHover, kInInspDef, kInInspDecl, kInInspType, kInInspRefs, kInInspImpls,  // (the Inspector's: Lsp::inspect)
     kInInspCallPrep, kInInspTypePrep, kInInspCallers, kInInspCallees, kInInspSupers, kInInspSubs, kInInspHighlight, kInInspExpand,
 };
@@ -951,6 +953,13 @@ void drop_device_lines(const Buffer& b, std::vector<SemanticToken>& tokens, u16 
     });
 }
 
+// Files a server wants to hear of the moves of (a FileOperationFilter).
+struct MoveFilter {
+    std::string glob;
+    bool files = true, folders = true;
+    bool any_case = false;
+};
+
 struct Caps {
     bool utf16 = true;
     int sync = 1;  // 0 none, 1 whole document on every change, 2 just the changes
@@ -967,6 +976,7 @@ struct Caps {
     u8 index = 0;  // clangd's background index (clangd_index())
     std::string completion_triggers, signature_triggers;
     std::vector<std::string> token_types, token_mods;
+    std::vector<MoveFilter> will_move, did_move;  // (workspace.fileOperations: willRename, didRename)
 };
 
 // One message from a worker to the main thread.
@@ -1438,6 +1448,8 @@ struct Lsp::Impl {
     u32 command_id_ = 0;
     std::map<u32, u64> raw_asked_;  // request_raw()'s under way: each one's tag, by its id
     std::vector<RawAnswer> raw_answers_;
+    std::map<u32, std::pair<u64, const Server*>> moving_asked_;  // files_moving()'s under way: the tag and the server, by id
+    std::vector<std::pair<u64, LspWorkspaceEdit>> moving_answers_;
     LspLocation show_;
     bool show_at_ = false, show_utf16_ = false, show_external_ = false;
     std::string command_result_;
@@ -1751,6 +1763,7 @@ struct Lsp::Conn::Worker {
                  R"("diagnostic":{"relatedDocumentSupport":false}},)"
                  R"("workspace":{"configuration":true,"workspaceFolders":true,"applyEdit":true,"workspaceEdit":{"documentChanges":true,"resourceOperations":["create","rename","delete"],"failureHandling":"transactional"},)"
                  R"("didChangeWatchedFiles":{"dynamicRegistration":true,"relativePatternSupport":true},)"
+                 R"("fileOperations":{"willRename":true,"didRename":true},)"
                  R"("executeCommand":{},"semanticTokens":{"refreshSupport":true},"inlayHint":{"refreshSupport":true},)"
                  R"("diagnostics":{"refreshSupport":true},"codeLens":{"refreshSupport":true}},)"
                  R"("window":{"workDoneProgress":true,"showDocument":{"support":true},"showMessage":{"messageActionItem":{"additionalPropertiesSupport":false}}}})");
@@ -1831,6 +1844,16 @@ struct Lsp::Conn::Worker {
         caps.pull = dp.is_object();
         caps.workspace_pull = dp["workspaceDiagnostics"].boolean(false);
         caps.index = clangd_index(c.server);
+        auto moves = [&](const char* name, std::vector<MoveFilter>* out) {
+            for (Value f : sc["workspace"]["fileOperations"][name]["filters"]) {
+                if (const std::string_view scheme = f["scheme"].str(); !scheme.empty() && scheme != "file") continue;
+                const Value p = f["pattern"];
+                const std::string_view what = p["matches"].str();
+                out->push_back({std::string(p["glob"].str()), what != "folder", what != "file", p["options"]["ignoreCase"].boolean(false)});
+            }
+        };
+        moves("willRename", &caps.will_move);
+        moves("didRename", &caps.did_move);
 
         frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
         if (!c.server.settings.empty() && settings.parse(c.server.settings)) {
@@ -2773,6 +2796,14 @@ struct Lsp::Conn::Worker {
                 m.id = n;
                 if (v["error"].exists()) m.text = v["error"]["message"].str();
                 else m.wedit = workspace_edit(result);
+                c.push(std::move(m));
+                break;
+            }
+            case kInMoving: {
+                In m;
+                m.kind = kInMoving;
+                m.id = n;
+                if (!v["error"].exists()) m.wedit = workspace_edit(result);
                 c.push(std::move(m));
                 break;
             }
@@ -5338,6 +5369,68 @@ void Lsp::files_changed(const std::vector<FileChange>& changes) {
     }
 }
 
+// The moves a server wants to hear of, as {"files":[{oldUri, newUri}...]};
+// "" for none.
+std::string Lsp::moves_for(const Server& s, const Moves& moves, bool will) {
+    const std::vector<MoveFilter>& want = will ? s.caps.will_move : s.caps.did_move;
+    if (!s.conn || !s.ready || want.empty()) return {};
+    auto wanted = [&](const std::string& path, bool folder) {
+        return std::ranges::any_of(want, [&](const MoveFilter& f) {
+            if (!(folder ? f.folders : f.files)) return false;
+            std::vector<std::string> pats;
+            expand_braces(f.any_case ? str_lower(f.glob) : f.glob, &pats);
+            const std::string at = f.any_case ? str_lower(path) : path;
+            return std::ranges::any_of(pats, [&](const std::string& p) { return Finder::glob(p, at); });
+        });
+    };
+    std::string out;
+    for (const auto& [from, to] : moves) {
+        if (from == to) continue;
+        std::string a = from, b = to;
+        if (!s.remote.empty()) {  // (another machine's: by its own paths there)
+            if (!from.starts_with(s.remote + "/") || !to.starts_with(s.remote + "/")) continue;
+            a.erase(0, s.remote.size()), b.erase(0, s.remote.size());
+        } else if (from.find("://") != std::string::npos) {
+            continue;
+        }
+        if (!s.root.empty() && !from.starts_with(s.root + "/") && !to.starts_with(s.root + "/")) continue;  // (another project's)
+        // (Another machine is not asked which it is.)
+        const bool folder = s.remote.empty() && fs_kind(will ? from : to) == 2;
+        if (!wanted(a, folder) && (s.remote.empty() || !wanted(a, true))) continue;
+        out += out.empty() ? R"({"files":[{"oldUri":)" : R"(,{"oldUri":)";
+        json::quote(out, path_to_uri(a));
+        out += R"(,"newUri":)";
+        json::quote(out, path_to_uri(b));
+        out += '}';
+    }
+    return out.empty() ? out : out + "]}";
+}
+
+size_t Lsp::files_moving(const Moves& moves, u64 tag) {
+    size_t asked = 0;
+    for (const std::unique_ptr<Server>& s : impl_->servers_) {
+        const std::string params = moves_for(*s, moves, true);
+        if (params.empty()) continue;
+        const u32 id = impl_->next_id_++;
+        send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"workspace/willRenameFiles","params":)" + params + "}", id, kInMoving);
+        ++impl_->sent_;
+        impl_->moving_asked_[id] = {tag, s.get()};
+        ++asked;
+    }
+    return asked;
+}
+
+std::vector<std::pair<u64, LspWorkspaceEdit>> Lsp::take_moving() { return std::exchange(impl_->moving_answers_, {}); }
+
+void Lsp::files_moved(const Moves& moves) {
+    for (const std::unique_ptr<Server>& s : impl_->servers_) {
+        const std::string params = moves_for(*s, moves, false);
+        if (params.empty()) continue;
+        send(*s->conn, R"({"jsonrpc":"2.0","method":"workspace/didRenameFiles","params":)" + params + "}");
+        ++impl_->sent_;
+    }
+}
+
 void Lsp::resolve_completion(size_t i) {
     if (!front_ready() || i >= impl_->items_.size() || impl_->items_[i].resolve.empty()) return;
     Server* s = impl_->front_->server;
@@ -5442,7 +5535,7 @@ const std::string& Lsp::server_shown(u32 id) const {
 
 bool Lsp::asking() const {
     if (impl_->complete_id_ || impl_->item_resolve_id_ || impl_->hover_id_ || impl_->sig_id_ || impl_->def_id_ || impl_->refs_id_ || impl_->prepare_id_ || impl_->rename_id_ || impl_->format_id_ || impl_->actions_id_ || impl_->resolve_id_ ||
-        !impl_->actions_more_.empty() || impl_->command_id_ || !impl_->raw_asked_.empty() ||
+        !impl_->actions_more_.empty() || impl_->command_id_ || !impl_->raw_asked_.empty() || !impl_->moving_asked_.empty() ||
         impl_->place_id_ || impl_->highlight_id_ || impl_->outline_id_ || impl_->found_id_ || impl_->switch_id_ || impl_->hier_id_ || impl_->link_id_ || !impl_->counting_.empty() || !impl_->executing_.empty() ||
         !impl_->applies_.empty() || impl_->unopened_)
         return true;
@@ -6070,6 +6163,15 @@ u32 Lsp::poll() {
             }
             case kInFailed:
             case kInStopped:
+                for (auto it = impl_->moving_asked_.begin(); it != impl_->moving_asked_.end();) {  // (what it was asked has no answer)
+                    if (it->second.second != s) {
+                        ++it;
+                        continue;
+                    }
+                    impl_->moving_answers_.emplace_back(it->second.first, LspWorkspaceEdit{});
+                    it = impl_->moving_asked_.erase(it);
+                    news |= kMoving;
+                }
                 if (m.missing && m.kind == kInFailed && !s->remote.empty()) impl_->missing_.push_back({s->language, at_host(s->remote).substr(1), s->candidates});
                 // (One that was up and went by itself is started again; one
                 // whose connection dropped comes back with it.)
@@ -6152,6 +6254,14 @@ u32 Lsp::poll() {
                 impl_->raw_answers_.push_back({it->second, m.flag, std::move(m.text)});
                 impl_->raw_asked_.erase(it);
                 news |= kRaw;
+                break;
+            }
+            case kInMoving: {
+                const auto it = impl_->moving_asked_.find(m.id);
+                if (it == impl_->moving_asked_.end()) break;
+                impl_->moving_answers_.emplace_back(it->second.first, std::move(m.wedit));
+                impl_->moving_asked_.erase(it);
+                news |= kMoving;
                 break;
             }
             case kInCommand:

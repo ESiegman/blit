@@ -75,8 +75,13 @@ private:
     std::unordered_map<std::string, std::vector<u32>> by_path_, by_title_, by_alias_;  // (in small letters)
 };
 
-// A Markdown link's target with its %20s and backslashes read.
+// A Markdown link's target as the path it says (its %20s and backslashes
+// read), a path as a link writes it (angled: between < and >), and as one in
+// the file `in` names it: "../math/Groups.md".
 std::string note_target_text(std::string_view target);
+std::string link_encoded(std::string_view path, bool angled);
+std::string link_relative(std::string_view path, std::string_view in);
+
 // A Markdown link's target as the file it names, its place: its %20s and
 // backslashes read, the folder `in` is in put before it. "" for one outside
 // the notes' folders, or in one that note's folder may not link to.

@@ -42,9 +42,15 @@ public:
     // it made), then its files (Enter: the preview, at that file).
     virtual void refactor_offer(const std::string& prompt, const std::string& head, RefactorAsk ask) = 0;
 
-    // Files or folders were moved (from, to), and the move kept as a change
-    // to files: the #includes (and Python imports) that named them looked
-    // for off the main thread, and the edits that make them right offered.
+    // Files or folders are about to be moved (from, to): the language
+    // servers asked first what naming them should change; `then`, at once or
+    // a moment later, moves them.
+    virtual void files_moving(const std::vector<std::pair<std::string, std::string>>& moves, std::function<void()> then) = 0;
+
+    // They were moved, and the move kept as a change to files: the
+    // #includes, Python imports and links in documents that named them
+    // looked for off the main thread, and the edits that make them right
+    // (and those the language servers answered with) offered.
     virtual void files_moved(std::vector<std::pair<std::string, std::string>> moves) = 0;
 };
 

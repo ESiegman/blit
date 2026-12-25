@@ -23,6 +23,8 @@
 
 namespace blit {
 
+struct DirEdit;
+
 class DiredFeature {
 public:
     DiredFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, RefactorAccess& refactors,
@@ -40,6 +42,7 @@ public:
     void when_applied(const Doc& d, std::function<void()> then);  // once that is done, and only if it is (closing its tab, quitting)
 
 private:
+    void apply_now(const std::shared_ptr<DirEdit>& held, u64 id, FileTx todo, size_t total);
     BufferAccess& docs_;
 
     PanelHost& panels_;

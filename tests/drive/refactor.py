@@ -4,7 +4,8 @@ files or a move's #includes would change, as one diff with a checkbox for
 each file and each change; what is unticked left as it is, the rest made as
 one change that one undo takes back. And the #includes (and Python imports)
 that named a file moved in the Files tab or in a folder edited as text,
-fixed, in a CMake project that still builds.
+fixed, in a CMake project that still builds; the links in Markdown and HTML
+that did, and what a language server says names it.
 """
 
 import os
@@ -286,3 +287,82 @@ def test_verilog_and_an_open_file(t):
                  size="1400x800")
     t.check("the file open is changed in its tab", out[-1].split(" / ")[0], '`include "params.svh" // mine')
     t.check("not written, as it has changes of its own; the other is", (read(P + "/top.sv").split("\n")[0], read(P + "/alu.sv").split("\n")[0]), ('`include "defs.svh"', '`include "params.svh"'))
+
+
+SITE = {
+    ".hg/keep": "",
+    "README.md": "# Site\n\nRead [the guide](docs/guide.md#start), ![a chart](docs/img/chart.png) and\n[docs/other.md](docs/other.md).\n\n`[code](docs/guide.md)`\n\n[ref]: docs/guide.md \"The guide\"\n",
+    "docs/guide.md": "# Guide\n\nBack [home](../README.md), [other](other.md), ![](img/chart.png), [web](https://example.com/guide.md).\n",
+    "docs/other.md": "See [the guide](./guide.md).\n",
+    "docs/img/chart.png": "png\n",
+    "index.html": '<a href="docs/guide.md">Guide</a>\n<img src="docs/img/chart.png">\n<!-- <a href="docs/guide.md"> -->\n',
+}
+
+
+def site(t):
+    t.init("blit.opt.lsp.enabled = false\n" + BASE % "false")
+    shutil.rmtree(t.path("site"), ignore_errors=True)
+    for name, text in SITE.items():
+        t.write("site/" + name, text)
+    return t.path("site")
+
+
+def rename_in_files(P, name, to):
+    """The Files tab's F2 on the file with that name."""
+    return "workdir:%s;frame;key:cmd+shift+E;panel;text:%s;key:F2;key:cmd+A;text:%s;key:Return;lspwait;treewait;settle;" % (P, name, to)
+
+
+def test_links_follow_a_file(t):
+    P = site(t)
+    env = {"BLIT_STATE_DB": t.path("state/state.db")}
+    out = t.once(rename_in_files(P, "guide", "the manual.md") + "finddump;key:Return;settle", P + "/docs/guide.md", size="1400x800", env=env)
+    t.check("a document renamed: the links to it offered, code and comments left out", [l for l in out if l.startswith("pick")],
+            ["pick [] (on a file: its changes first) 4 : >Update the links: 4 edits in 3 files README.md  2 edits docs/other.md  1 edit index.html  1 edit"])
+    want = dict(SITE)
+    want["docs/the manual.md"] = want.pop("docs/guide.md")
+    want["README.md"] = want["README.md"].replace("(docs/guide.md#start)", "(docs/the%20manual.md#start)").replace("]: docs/guide.md", "]: docs/the%20manual.md")
+    want["docs/other.md"] = "See [the guide](./the%20manual.md).\n"
+    want["index.html"] = want["index.html"].replace('<a href="docs/guide.md">Guide', '<a href="docs/the%20manual.md">Guide')
+    t.check("each as it was written", now(P), want)
+    t.check("said", said(out)[-1], "Links updated: 4 edits in 3 files")
+    t.once("workdir:%s;frame;%s" % (P, UNDO), P + "/README.md", size="1400x800", env=env)
+    t.check("one undo: the name back, and the links", now(P), SITE)
+    # Moved to another folder: what it links to itself, from where it is now.
+    t.once(rename_in_files(P, "guide", "../guide.md") + "key:Return;settle", P + "/docs/guide.md", size="1400x800", env=env)
+    got = now(P)
+    t.check("moved up a folder: its own links too", (got["guide.md"].split("\n")[2], got["docs/other.md"]),
+            ("Back [home](README.md), [other](docs/other.md), ![](docs/img/chart.png), [web](https://example.com/guide.md).", "See [the guide](../guide.md).\n"))
+    P = site(t)
+    out = t.once(rename_in_files(P, "guide", "manual.md") + "key:Escape;settle", P + "/docs/guide.md", size="1400x800", env=env)
+    t.check("not wanted: only the file's name is changed", now(P), {("docs/manual.md" if k == "docs/guide.md" else k): v for k, v in SITE.items()})
+
+
+def test_links_follow_a_folder(t):
+    P = site(t)
+    t.once("workdir:%s;frame;command:Edit the folder as text;remotewait;vim:/img<CR>ccpictures/<Esc>;key:cmd+s;asked;remotewait;settle;key:Return;settle" % P, P + "/docs/guide.md", size="1400x800")
+    got = now(P)
+    t.check("an image's folder renamed: Markdown's images and HTML's", ("docs/pictures/chart.png" in got, got["README.md"].count("docs/pictures/chart.png"), got["docs/guide.md"].count("![](pictures/chart.png)"), got["index.html"].split("\n")[1]),
+            (True, 1, 1, '<img src="docs/pictures/chart.png">'))
+
+
+def moved_with_server(t, flags=""):
+    log = t.path("moves.log")
+    if os.path.exists(log):
+        os.remove(log)
+    P = setup(t, flags='"--moves", "%s", %s' % (log, flags))
+    t.write("proj/a.cpp", "int main() {}\n")
+    t.write("proj/d.cpp", "import a; // a, d\n")
+    t.write("proj/README.md", "[a](a.cpp)\n")
+    out = t.once("workdir:%s;frame;lspsettle;" % P + rename_in_files(P, "a.cpp", "app.cpp").split(";", 2)[2] + "finddump;key:Return;settle;lspsettle", P + "/a.cpp", size="1400x800")
+    return P, out, read(log).split("\n")[:-1] if os.path.exists(log) else []
+
+
+def test_a_language_server_is_asked(t):
+    P, out, log = moved_with_server(t)
+    t.check("what the server says names the file, and the links, in one list", [l for l in out if l.startswith("pick")],
+            ["pick [] (on a file: its changes first) 3 : >Update the imports and links: 3 edits in 2 files README.md  1 edit d.cpp  2 edits"])
+    t.check("made", (read(P + "/d.cpp"), read(P + "/README.md"), os.path.exists(P + "/app.cpp"), os.path.exists(P + "/a.cpp")), ("import app; // app, d\n", "[a](app.cpp)\n", True, False))
+    t.check("asked before, told after", log, ["will a.cpp app.cpp", "did a.cpp app.cpp"])
+    P, out, log = moved_with_server(t, '"--late", "8000", ')
+    t.check("one that never answers: renamed all the same, a few seconds later, and the links offered", (os.path.exists(P + "/app.cpp"), read(P + "/README.md"), read(P + "/d.cpp"), "Asking the language server" in " ".join(out)),
+            (True, "[a](app.cpp)\n", "import a; // a, d\n", True))

@@ -709,6 +709,19 @@ struct LspFeature::Assist {
         std::string tag_said;  // (for the tests: the stretches, as "LINE:COL-COL faded|struck")
     };
     Extras extras[kMaxViews];
+    // Files about to be moved: what the servers were asked of it, not all
+    // answered (`then` moves them), and the answers kept until they are.
+    struct Moving {
+        u64 tag = 0;
+        Lsp::Moves moves;
+        std::function<void()> then;
+        size_t left = 0;     // answers to come
+        u64 due_ns = 0;      // waited for no longer
+        u64 say_ns = 0;      // when what is waited for is said (0: it was)
+        std::vector<LspWorkspaceEdit> got;
+    };
+    std::vector<Moving> moving, moving_done;
+    u64 moving_last = 0;
     u64 extras_due_ns = 0;  // when a text will have stood still long enough to ask about it
 
     // Go to definition: where to land once another file has opened, and
@@ -1604,6 +1617,15 @@ void LspFeature::sync_lsp() {
 
     // A command run for its answer: the places it names, else what it says.
     if (news & Lsp::kRaw) code_.script_lsp_answers();  // (blit.lsp.request's)
+    if (news & Lsp::kMoving) {
+        for (auto& [tag, edit] : lsp_->take_moving()) {
+            const auto it = std::ranges::find(a.moving, tag, &Assist::Moving::tag);
+            if (it == a.moving.end()) continue;  // (too late: they are moved)
+            if (!edit.empty()) it->got.push_back(std::move(edit));
+            if (it->left) --it->left;
+        }
+        moving_look();
+    }
     if ((news & Lsp::kCommand) && !a.command_asked.empty()) {
         const std::string name = std::exchange(a.command_asked, {});
         if (auto then = std::exchange(a.command_then, {})) then(lsp_->command_result(), lsp_->command_failed());
@@ -1822,6 +1844,53 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
     if (!e.unsupported.empty()) *said += "; not done: " + e.unsupported;
     *said += unsaved;
     return true;
+}
+
+// ---------------------------------------------------------------- files moved
+
+namespace {
+constexpr u64 kMovingWait = 5'000'000'000, kMovingSay = 400'000'000;  // (a move waits no longer for the servers; what for is said after)
+constexpr const char* kMovingSaid = "Asking the language server what names it\xE2\x80\xA6";
+}  // namespace
+
+void LspFeature::lsp_files_moving(const std::vector<std::pair<std::string, std::string>>& moves, std::function<void()> then) {
+    Assist& a = *assist_;
+    const size_t asked = lsp_->files_moving(moves, ++a.moving_last);
+    if (!asked) return then();
+    a.moving.push_back({a.moving_last, moves, std::move(then), asked, now_ns() + kMovingWait, now_ns() + kMovingSay, {}});
+}
+
+// Those whose servers have answered, or had their time: moved now.
+void LspFeature::moving_look() {
+    Assist& a = *assist_;
+    const u64 now = now_ns();
+    for (size_t i = 0; i < a.moving.size();) {
+        Assist::Moving& m = a.moving[i];
+        if (m.left && now < m.due_ns) {
+            if (m.say_ns && now >= m.say_ns) m.say_ns = 0, status_.notify(kMovingSaid);
+            ++i;
+            continue;
+        }
+        Assist::Moving done = std::move(m);
+        a.moving.erase(a.moving.begin() + static_cast<std::ptrdiff_t>(i));
+        if (!done.say_ns) status_.unnotify(kMovingSaid);
+        const std::function<void()> then = std::move(done.then);
+        if (!done.got.empty()) a.moving_done.push_back(std::move(done));
+        if (a.moving_done.size() > 16) a.moving_done.erase(a.moving_done.begin());  // (moves that then could not be made)
+        then();
+        i = 0;  // (it may have asked again)
+    }
+}
+
+std::vector<LspWorkspaceEdit> LspFeature::lsp_files_moved(const std::vector<std::pair<std::string, std::string>>& moves) {
+    lsp_->files_moved(moves);
+    std::vector<LspWorkspaceEdit> out;
+    std::erase_if(assist_->moving_done, [&](Assist::Moving& m) {
+        if (std::ranges::find(moves, m.moves.front()) == moves.end()) return false;
+        std::ranges::move(m.got, std::back_inserter(out));
+        return true;
+    });
+    return out;
 }
 
 Doc* LspFeature::lsp_edit_doc(const std::string& path) {
@@ -3591,6 +3660,8 @@ int LspFeature::lsp_wait_ms() const {
     u64 due = a.hover_due_ns;
     if (const u64 stop = lsp_->next_tick_ns(); stop && (!due || stop < due)) due = stop;
     if (a.extras_due_ns && (!due || a.extras_due_ns < due)) due = a.extras_due_ns;
+    for (const Assist::Moving& m : a.moving)
+        if (const u64 next = m.say_ns ? m.say_ns : m.due_ns; !due || next < due) due = next;
     if (a.uses_due_ns && (!due || a.uses_due_ns < due)) due = a.uses_due_ns;
     if (a.lens_due_ns && (!due || a.lens_due_ns < due)) due = a.lens_due_ns;
     // (typing paused: the cursor line's note back then)
@@ -3608,6 +3679,7 @@ void LspFeature::lsp_tick() {
     }
     if (lsp_doc_ && lsp_->has_cells(lsp_doc_->id) && !a.hover_open && !a.hover_pending && !a.link_pending && !lsp_->asking_place()) cell_free();
     if (const Doc* d = docs_.front_doc(); d && lsp_->cells_wait(d->id)) code_.lsp_soon(true);  // (a cell in another language: its server)
+    if (!a.moving.empty()) moving_look();
     if (a.extras_due_ns && now_ns() >= a.extras_due_ns) {  // (a frame asks for the hints and colours now due)
         a.extras_due_ns = 0;
         status_.redraw();

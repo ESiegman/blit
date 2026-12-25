@@ -92,6 +92,7 @@ public:
     std::string dump(Tab t);                      // (the tests: the rows, as words)
 
 private:
+    void rename_to(const std::string& was, const std::string& path);
     struct View;
     std::string note_of(const std::string& path) const;  // a file's place in the notes folders ("": no note of them)
     void ask_names();

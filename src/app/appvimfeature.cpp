@@ -21,6 +21,7 @@
 #include "config.hpp"
 #include "doc.hpp"
 #include "engine.hpp"
+#include "findbox.hpp"
 #include "font.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
@@ -711,6 +712,10 @@ void VimFeature::marks(FrameDesc& fd) {
     mix(std::hash<std::string>{}(pat.text));
     mix(reinterpret_cast<u64>(pat.re.get()));
     mix((pat.ignore_case ? 1u : 0u) | (pat.word ? 2u : 0u));
+    // (The box may look only in what was selected: nothing outside is lit.)
+    const FindBox::Part part = boxed ? input_.find_state().part(ed.buf) : FindBox::Part{0, ed.buf.size() + 1, ed.buf.size()};
+    mix(part.lo);
+    mix(part.end);
     if (key != u.marks_key && pat.re && pat.re == u.marks_gave_up) {
         u.marks_key = key;
         u.marks.clear();
@@ -729,7 +734,7 @@ void VimFeature::marks(FrameDesc& fd) {
         // A match, a piece on each line of the view it is on. (One of
         // nothing, "^" or "\zs" alone, is not lit.)
         auto mark = [&](u64 a, u64 b) {
-            if (b <= a) return;
+            if (b <= a || a < part.lo || b > part.end) return;
             for (u64 line = std::max(ed.buf.line_of(a), grid.top_line); line < bottom && u.marks.size() < kMost; ++line) {
                 const u64 start = ed.buf.line_start(line);
                 if (start >= b) break;
@@ -743,7 +748,8 @@ void VimFeature::marks(FrameDesc& fd) {
             for (u64 line = grid.top_line; line < bottom && u.marks.size() < kMost; ++line) {
                 const u64 start = ed.buf.line_start(line);
                 const std::string text = ed.buf.text(start, std::min(ed.line_end(line) - start, kLineBytes));
-                for (size_t at = Vim::match_in(text, pat, 0); at != std::string::npos; at = Vim::match_in(text, pat, at + pat.text.size())) {
+                for (size_t at = Vim::match_in(text, pat, part.lo > start ? std::min<u64>(part.lo - start, text.size()) : 0); at != std::string::npos; at = Vim::match_in(text, pat, at + pat.text.size())) {
+                    if (start + at + pat.text.size() > part.end) break;
                     const u32 c0 = ed.col_between(start, start + at), c1 = ed.col_between(start, start + at + pat.text.size());
                     u.marks.push_back({line, c0, std::max(c1, c0 + 1), kDecoMatch});
                 }
@@ -751,14 +757,14 @@ void VimFeature::marks(FrameDesc& fd) {
         } else if (!pat.re->multiline()) {  // line by line, a very long one as far as kLineBytes
             for (u64 line = grid.top_line; line < bottom && u.marks.size() < kMost && !gave_up(); ++line) {
                 const u64 start = ed.buf.line_start(line), len = ed.line_end(line) - start;
-                Vim::each_whole(ed.buf, pat, start, start + std::min(len, kLineBytes) + 1, false, [&](const RegexMatch& m) {
+                Vim::each_whole(ed.buf, pat, std::max(start, part.lo), std::min(start + std::min(len, kLineBytes) + 1, part.top), false, [&](const RegexMatch& m) {
                     mark(m.start, m.end);
                     return u.marks.size() < kMost;
                 });
             }
         } else if (grid.top_line < bottom) {  // (a match may run from one line into the next)
             const u64 lo = ed.buf.line_start(grid.top_line), hi = ed.line_end(bottom - 1) + 1;
-            Vim::each_whole(ed.buf, pat, lo, hi, false, [&](const RegexMatch& m) {
+            Vim::each_whole(ed.buf, pat, std::max(lo, part.lo), std::min(hi, part.top), false, [&](const RegexMatch& m) {
                 mark(m.start, m.end);
                 return u.marks.size() < kMost;
             });

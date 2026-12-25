@@ -209,6 +209,12 @@ public:
     bool hover_answers();
     void bits_said(u64 off, const std::vector<struct BitsLine>& said);
     bool periph_hover(u64 off, bool ask = true);  // (ask false: only whether there is one there)
+    // Files or folders about to be moved: the servers that want to hear of it
+    // asked what naming them should change, and `then` called (at once, when
+    // none does; else once they have answered, or have had a few seconds).
+    // Once they are moved: the servers told, and what they had answered.
+    void lsp_files_moving(const std::vector<std::pair<std::string, std::string>>& moves, std::function<void()> then);
+    std::vector<LspWorkspaceEdit> lsp_files_moved(const std::vector<std::pair<std::string, std::string>>& moves);
     bool lsp_ask_command(const std::string& name, const std::string& args, std::function<void(const std::string& result, bool failed)> then);
     void command_answer(const std::string& name, const std::string& result, bool failed, bool utf16);  // (utf16: the columns of the places it names)
     std::string lens_dump();
@@ -284,6 +290,7 @@ public:
 
 private:
     bool project_vars(const std::string& dir, std::vector<std::string>* vars);
+    void moving_look();
     void uses_ask(u64 at);
     void uses_take();
     void use_step_to();

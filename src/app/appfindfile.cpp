@@ -44,10 +44,17 @@ constexpr u64 kMostCounted = 100000;
 constexpr u64 kCountBytes = 64ull << 20, kCountBytesRegex = 8ull << 20;
 
 constexpr int kFindText = FindBox::kFindText, kFindFile = FindBox::kFindFile;
-constexpr int kToggleRegex = FindBox::kToggleRegex, kToggleCase = FindBox::kToggleCase, kToggleWord = FindBox::kToggleWord, kToggleKeepCase = FindBox::kToggleKeepCase;
+constexpr int kToggleRegex = FindBox::kToggleRegex, kToggleCase = FindBox::kToggleCase, kToggleWord = FindBox::kToggleWord, kToggleKeepCase = FindBox::kToggleKeepCase, kToggleSel = FindBox::kToggleSel;
 constexpr int kScopeAll = FindBox::kScopeAll, kScopeChanged = FindBox::kScopeChanged, kScopeOpen = FindBox::kScopeOpen, kScopeFolder = FindBox::kScopeFolder;
 
 }  // namespace
+
+FindBox::Part FindBox::part(const Buffer& text) const {
+    if (!in_sel) return {0, text.size() + 1, text.size()};
+    const u64 end = std::min(sel_hi, text.size()), lo = std::min(sel_lo, end);
+    const bool whole_lines = end > lo && end == text.line_start(text.line_of(end));
+    return {lo, whole_lines ? end : end + 1, end};
+}
 
 FindFeature::FindFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, GitAccess& repo, TermAccess& terms,
                          FrameAccess& frame, LayoutAccess& layout, InputAccess& input, SessionAccess& session,
@@ -144,13 +151,35 @@ bool FindFeature::file_go(u64 from, bool forward, bool at_from) {
     if (d.term) term_take(&from);
     RegexMatch m;
     const u64 after = at_from ? (from == 0 ? ~0ull : from - 1) : from;
-    if (Vim::find(text_of(), f.pattern, forward ? after : from, forward, true, nullptr, ~0ull, &m) == ~0ull) {
+    if (f.in_sel ? !file_go_part(from, forward, at_from, &m) : Vim::find(text_of(), f.pattern, forward ? after : from, forward, true, nullptr, ~0ull, &m) == ~0ull) {
         f.cur_ok = false;
         f.touch();
         return false;
     }
     file_select(m);
     return true;
+}
+
+// The next match in the selection the box was opened with, or the one
+// before, round its ends.
+bool FindFeature::file_go_part(u64 from, bool forward, bool at_from, RegexMatch* out) {
+    const FindBox& f = box();
+    const FindBox::Part part = f.part(text_of());
+    auto look = [&](u64 lo, u64 top, bool last, auto&& wanted) {
+        bool found = false;
+        Vim::each_whole(text_of(), f.pattern, lo, top, false, [&](const RegexMatch& m) {
+            if (m.end > part.end) return false;
+            if (!wanted(m)) return true;
+            *out = m;
+            found = true;
+            return last;
+        });
+        return found;
+    };
+    auto any = [](const RegexMatch&) { return true; };
+    if (!forward) return (from > part.lo && look(part.lo, std::min(from, part.top), true, any)) || look(part.lo, part.top, true, any);
+    if (from < part.top && look(std::max(from, part.lo), part.top, false, [&](const RegexMatch& m) { return m.start > from || (at_from && m.start == from) || from < part.lo; })) return true;
+    return look(part.lo, part.top, false, any);
 }
 
 // A match, selected in the document (with modes, as Visual mode would
@@ -192,16 +221,18 @@ void FindFeature::file_count() {
     mix(d.term ? f.term_rev : 0);
     mix(std::hash<std::string>{}(f.pattern.text));
     mix(reinterpret_cast<u64>(f.pattern.re.get()));
-    mix((f.pattern.ignore_case ? 1u : 0u) | (f.pattern.word ? 2u : 0u));
+    mix((f.pattern.ignore_case ? 1u : 0u) | (f.pattern.word ? 2u : 0u) | (f.in_sel ? 4u : 0u));
     if (key == f.starts_key) return;
     f.starts_key = key;
     f.starts.clear();
     f.ends.clear();
     f.starts_capped = false;
     const Buffer& text = text_of();
-    f.counted = d.id == f.file_doc && !f.pattern.empty() && !f.pattern.bad() && text.size() <= (f.pattern.re ? kCountBytesRegex : kCountBytes);
+    const FindBox::Part part = f.part(text);
+    f.counted = d.id == f.file_doc && !f.pattern.empty() && !f.pattern.bad() && part.end - part.lo <= (f.pattern.re ? kCountBytesRegex : kCountBytes);
     if (!f.counted) return;
-    Vim::each_whole(text, f.pattern, 0, text.size() + 1, false, [&](const RegexMatch& m) {
+    Vim::each_whole(text, f.pattern, part.lo, part.top, false, [&](const RegexMatch& m) {
+        if (m.end > part.end) return false;  // (it runs out of the selection)
         f.starts.push_back(m.start);
         if (d.term) f.ends.push_back(m.end);
         f.starts_capped = f.starts.size() >= kMostCounted;
@@ -280,14 +311,23 @@ void FindFeature::file_replace(bool all) {
         return;
     }
     if (all) {
-        const u64 n = Vim::replace_all(ed, f.pattern, f.with, f.regex, 0, ed.buf.size() + 1);
+        const FindBox::Part part = f.part(ed.buf);
+        u64 top = part.top;
+        if (f.in_sel) Vim::each_whole(ed.buf, f.pattern, part.lo, part.top, false, [&](const RegexMatch& m) {  // (up to one that runs out of the selection)
+            if (m.end <= part.end) return true;
+            top = m.start;
+            return false;
+        });
+        const u64 size = ed.buf.size();
+        const u64 n = Vim::replace_all(ed, f.pattern, f.with, f.regex, part.lo, top);
+        if (f.in_sel) f.sel_hi = part.end + ed.buf.size() - size;
         f.cur_ok = false;
         if (workspace_.config().modal) input_.vim_mouse();
         layout_.split_stale(input_.keys_split());
         docs_.cursor_shown();
         file_count();
         f.touch();
-        say(n == 0 ? std::string("Nothing to replace") : "Replaced " + std::to_string(n) + (n == 1 ? " match" : " matches"));
+        say(n == 0 ? std::string("Nothing to replace") : "Replaced " + std::to_string(n) + (n == 1 ? " match" : " matches") + (f.in_sel ? " in the selection" : ""));
         return;
     }
     if (!f.cur_ok || f.cur_rev != ed.revision()) {
@@ -299,7 +339,9 @@ void FindFeature::file_replace(bool all) {
     Vim::replacement(f.cur, f.with, f.regex, [&](u64 x, u64 y) { return ed.buf.text(x, y > x ? y - x : 0); }, &out);
     if (f.keep_case) Vim::match_case(ed.buf.text(f.cur.start, f.cur.end - f.cur.start), &out);
     const u64 at = f.cur.start, was_end = f.cur.end;
+    const u64 size = ed.buf.size();
     ed.replace(at, was_end, out);
+    if (f.in_sel) f.sel_hi = std::min(f.sel_hi, size) + ed.buf.size() - size;
     // On from after what was put in (one of nothing in place of nothing: from the next character).
     u64 next = at + out.size();
     if (out.empty() && was_end == at) next = ed.next_char(next);
@@ -489,7 +531,7 @@ bool FindFeature::results(std::vector<ResultHit>* out, std::string* what, Result
     return true;
 }
 
-void FindFeature::file_open(bool replace, const std::string& typed) {
+void FindFeature::file_open(bool replace, const std::string& typed, u64 sel_lo, u64 sel_hi) {
     FindBox& f = box();
     Doc& d = front();
     if (d.term) {  // a terminal's stored lines, as they are now (nothing replaced there: it is the program's)
@@ -514,6 +556,7 @@ void FindFeature::file_open(bool replace, const std::string& typed) {
         return;
     }
     input_.find_box_typed(kFindFile, f.regex ? regex_escape(typed, 0) : typed);
+    f.sel_lo = sel_lo, f.sel_hi = sel_hi;
     if (replace) {
         f.replacing = true;
         f.with_all = !f.with.empty();
@@ -575,6 +618,13 @@ const VimPattern* FindFeature::highlight() {
 
 void FindFeature::toggle(int which) {
     FindBox& f = box();
+    if (which == kToggleSel) {  // (what was selected as the box opened: nothing without the box)
+        if (!status_.find_open() || f.mode != kFindFile || front().term) return say("Only finding in a file's text keeps to a selection");
+        if (f.sel_hi <= f.sel_lo) return say("Nothing was selected when Find opened: close it, select the text to keep to, and open it again");
+        f.in_sel = !f.in_sel;
+        input_.find_query();
+        return;
+    }
     bool& on = which == kToggleRegex ? f.regex : which == kToggleCase ? f.exact : which == kToggleWord ? f.word : which == kToggleKeepCase ? f.keep_case : f.vendor_out;
     on = !on;
     if (status_.find_open() && (f.mode == kFindFile || f.mode == kFindText)) {

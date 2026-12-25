@@ -43,7 +43,8 @@ public:
     // with" under it if asked; Search in files with that field (Cmd+Shift+H);
     // Cmd+G's next (1) or previous (-1) match of the last, with the box
     // shut; what the box has typed, to light in the file in front.
-    void file_open(bool replace, const std::string& typed);
+    // [sel_lo, sel_hi): what is selected, for "only in the selection".
+    void file_open(bool replace, const std::string& typed, u64 sel_lo = 0, u64 sel_hi = 0);
     void replace_in_files();
     void replace_shown_first();
     void file_step(int by);
@@ -92,6 +93,7 @@ private:
     FindBox& box();
     Doc& front();
     void say(const std::string& text);
+    bool file_go_part(u64 from, bool forward, bool at_from, RegexMatch* out);  // file_go's, in the selection
     void file_select(const RegexMatch& m);
     const Buffer& text_of();  // what is searched: the file's text, or the terminal's lines
     BufferAccess& docs_;

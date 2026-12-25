@@ -555,8 +555,21 @@ change to files" then takes back the move and the edits together.
   `from pkg import old` and the uses of `old`, and `from .old import f` in
   the same package; comments and strings are left as they are, and
   `import pkg.old as o` keeps `o`.
+- **Links in Markdown and HTML** (`.md`, `.markdown`, `.mdx`, `.html`,
+  `.htm`, `.xhtml`): to a document, a picture or a folder that moved, and
+  those a moved document has itself. In Markdown, links, pictures, the
+  `[name]: path` lines and HTML's tags; in HTML, `href`, `src`, `srcset`,
+  `poster` and an object's `data`. A link keeps its `#heading`, its `./` and
+  the way it was written (spaces as `%20`, or the path in `<>`); one that
+  begins with `/` is from the project's folder. Web addresses, and what is
+  in code or a comment, are left as they are. (In the notes folder a note's
+  links have followed it already: [Notes](notes.md).)
+- **What a language server says names it**: a server that wants to hear of
+  files being renamed (TypeScript's, rust-analyzer and others) is asked
+  before the move, and its changes, to imports mostly, are in the same list.
+  It has five seconds; after that the file is moved without them.
 
-This works on another machine too, for `#include`s. A build file that
+This works on another machine too, for `#include`s and links. A build file that
 lists the moved file by name is not changed.
 
 ### Hints, lenses and colours
@@ -1616,6 +1629,21 @@ first, as it has (`foo` to `bar` replaces `Foo` with `Bar` and `FOO` with
 `BAR`). Words joined by `_` or `-` take theirs each, when what is typed has
 as many (`foo_bar` to `baz_qux` replaces `Foo_Bar` with `Baz_Qux`). Each is in the command search too (**Find: whole
 words on or off**, **Replace: keep each match's case (on or off)**).
+
+**Option+L** (or `Sel` in the field) keeps finding in a file to what was
+selected when the box opened: only the matches that lie in it whole are lit,
+counted and gone to, and Enter and Cmd+Enter with Replace with replace no
+other. The footer says which lines it is. It is off again the next time the
+box opens. **Find: only in the selection (on or off)** (`\sB`) opens the box
+that way, with Replace with, when it is shut.
+
+**Option+Up** in any of these boxes, and in Go to file and Search everywhere,
+brings back what you looked for there before, one search further back each
+time; **Option+Down** comes forward again, to what you were typing. Each box
+has its own, the last 50, and so have Replace with and In files. They are
+kept on this machine from one run to the next, but for what looks like a
+password or a token, unless `blit.opt.history.answers` is false; **Forget the
+command counts and answers** empties them.
 
 **Cmd+Shift+F**, Search in files, finds text in files: the lines that have
 every word typed on them, in any order, with the file and line number of
