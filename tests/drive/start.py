@@ -218,6 +218,7 @@ def test_what_a_kind_lacks(t):
     again = "project:kind=Verilog;frame;settle;project:kind=MATLAB;frame;settle;"
     t.check("and offered to be installed", "verilator on %s" % t.machine in note(again, "installdump").split(" | "), True)
     t.check("in one message, though the kind is looked at twice", note(again + again, "toastdump").count("verilator is not installed"), 1)
+    t.check("two of them", note("project:kind=Verilog;project:sim=Vivado xsim").endswith("(\"Install a missing program\u2026\" installs Verilator)"), True)
     t.check("and with its lint off, nothing", note("project:kind=Verilog;project:lint=false"), "under Kind: RTL and a testbench, Icarus, Verilator or xsim")
     t.check("STM32: Arm's GCC where its toolchain file looks, and dfu-util", note("project:kind=STM32"), "under Kind: STM32H743 firmware, CMake, Arm's GCC")
     t.check("flashed by probe-rs, which is not there", note("project:kind=STM32;project:flash=ST-LINK (probe-rs)").split(":", 2)[1:2], [" probe-rs is not installed on %s" % t.machine])

@@ -1752,7 +1752,7 @@ private:
     void project_wait();    // (for the tests: until what the form waits for has come)
     std::string project_dump();
     std::string project_note();   // the chosen row's note as drawn under it (for the tests)
-    bool project_offer();         // and those blit can install offered (a message with Install on it); whether there are any
+    std::string project_offer();         // and those blit can install offered (a message with Install on it): which of them it can install, in words
     std::string project_lacks();  // what the chosen kind needs that the machine has not got ("" all there, or not looked at yet)
     std::string project_facts_dump();
     void project_cells(u32 cols, u32 rows);

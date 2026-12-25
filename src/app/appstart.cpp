@@ -359,9 +359,10 @@ struct App::StartUi {
         std::string tools, idf_missing;
         bool done = false, applied = false;
     };
-    // (What project_lacks last found missing, by the programs' names, and
-    // where; those offered to be installed already: "PROGRAM\nHOST".)
-    std::vector<std::string> lacking;
+    // (What project_lacks last found missing, each by its program and by the
+    // name it is known by, and where; those offered to be installed already:
+    // "PROGRAM\nHOST".)
+    std::vector<std::pair<std::string, std::string>> lacking;
     std::string lacking_host;
     std::set<std::string> offered;
     std::mutex facts_mu;
@@ -2046,7 +2047,7 @@ void App::project_cells(u32 cols, u32 rows) {
     // (What the kind needs that is not there, as ROCm for HIP: said beside
     // the kind, once what is there has been looked at, and under it.)
     const std::string lacks = project_lacks();
-    const bool offered = project_offer();
+    const std::string installs = project_offer();
     auto put_choice = [&](u32 row, const std::string& value, bool chosen) {
         const u32 end = put(box, font, row, value_col, fit_text(value, value_room > 2 ? value_room - 2 : 0), ink::kText);
         if (chosen) marks(row, end);
@@ -2095,7 +2096,7 @@ void App::project_cells(u32 cols, u32 rows) {
                 if (!lacks.empty())
                     note = lacks + (k->name == "HIP" ? ": a Location of ssh://host/\xE2\x80\xA6 makes it where ROCm is"
                                                        : std::string(": it can be made anyway, or made where ") + (lacks.find(" are not ") != std::string::npos ? "they are" : "it is") + " with a Location of ssh://host/\xE2\x80\xA6") +
-                                   (offered ? " (\"Install a missing program\xE2\x80\xA6\" installs it)" : ""),
+                                   (installs.empty() ? "" : " (\"Install a missing program\xE2\x80\xA6\" installs " + installs + ")"),
                     note_ink = ink::kWarning;
                 break;
             case kFormName: note = "The name of its folder and targets: letters, digits, '-', '_' and '.'"; break;
@@ -2306,7 +2307,7 @@ std::string App::project_lacks() {
     if (k->name == "ESP-IDF") return f.idf_missing;
     std::vector<std::string> lacking;  // (each by the name it is known by)
     auto need = [&](const char* program, const char* name) {
-        if (f.tools.find(std::string(" ") + program + " ") == std::string::npos) lacking.emplace_back(name), s.lacking.emplace_back(program);
+        if (f.tools.find(std::string(" ") + program + " ") == std::string::npos) lacking.emplace_back(name), s.lacking.emplace_back(program, name);
     };
     auto simulator = [&] {
         const std::string sim = value("sim");
@@ -2328,18 +2329,21 @@ std::string App::project_lacks() {
 
 // Those of them that blit can install (install.hpp) offered, as any missing
 // tool is: a message with Install on it, once for each while the tab is
-// open. True if "Install a missing program…" has one to install.
-bool App::project_offer() {
+// open. What "Install a missing program…" can install of them: "it", "them",
+// or the names of those it knows.
+std::string App::project_offer() {
     StartUi& s = *start_;
-    bool any = false;
-    for (const std::string& program : s.lacking) {
+    std::string names;
+    size_t known = 0;
+    for (const auto& [program, name] : s.lacking) {
         if (!install_known(program)) continue;
-        any = true;
+        names += (known++ == 0 ? "" : ", ") + name;
         if (!s.offered.insert(program + "\n" + s.lacking_host).second) continue;
         missing_note(program, s.lacking_host);
         wake();  // (the offer is made at the loop's next turn)
     }
-    return any;
+    if (known == s.lacking.size() && known > 0) return known == 1 ? "it" : "them";
+    return names;
 }
 
 // What the New project tab holds, on one line (for the tests): the fields
