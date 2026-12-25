@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "fnv.hpp"
 #include "font.hpp"
 #include "raster.hpp"
 #include "render.hpp"
@@ -39,13 +40,7 @@ bool exists(const char* path) {
 // it: that seed hashed first, a byte at a time. (Taken as FNV's starting
 // value, it collided: "b" and "f", 4 apart, with seeds 4 apart, two sizes
 // or two inks, were one key, and the cache drew the other's letter.)
-u64 fnv(const void* p, size_t n, u64 seed = 0) {
-    u64 h = 1469598103934665603ull;
-    for (int i = 0; i < 8; ++i) h = (h ^ ((seed >> (i * 8)) & 0xFF)) * 1099511628211ull;
-    const u8* b = static_cast<const u8*>(p);
-    for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
-    return h;
-}
+u64 text_key(std::string_view s, u64 seed) { return fnv1a(s, fnv1a_value(seed, kFnvStart)); }
 
 u64 colour_key(const float rgba[4]) {
     u32 c = 0;
@@ -236,7 +231,7 @@ int UiPaint::code_w(std::string_view s, float pt) { return width_in(mono_, s, pt
 int UiPaint::width_in(int face, std::string_view s, float pt) {
     if (faces_.empty()) return 0;
     const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));
-    const u64 key = fnv(s.data(), s.size(), static_cast<u64>(px) * 16 + static_cast<u64>(face));
+    const u64 key = text_key(s, static_cast<u64>(px) * 16 + static_cast<u64>(face));
     if (const auto it = widths_.find(key); it != widths_.end()) return it->second;
     const int w = shape(s, px, face, nullptr, nullptr);
     if (widths_.size() > 8192) widths_.clear();
@@ -247,7 +242,7 @@ int UiPaint::width_in(int face, std::string_view s, float pt) {
 const UiPaint::Entry* UiPaint::text_entry(std::string_view s, float pt, int face, const float rgba[4]) {
     if (faces_.empty() || !gpu_ || s.empty()) return nullptr;
     const int px = std::max(1, static_cast<int>(std::lround(pt * scale_)));
-    const u64 key = fnv(s.data(), s.size(), (colour_key(rgba) * 1000003ull + static_cast<u64>(px)) * 32 + static_cast<u64>(face) + 1);
+    const u64 key = text_key(s, (colour_key(rgba) * 1000003ull + static_cast<u64>(px)) * 32 + static_cast<u64>(face) + 1);
     if (auto it = cache_.find(key); it != cache_.end()) {
         it->second.used = frame_;
         return &it->second;

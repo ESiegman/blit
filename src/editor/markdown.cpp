@@ -1,5 +1,6 @@
 #include "markdown.hpp"
 
+#include "entities.hpp"
 #include "mdparse.hpp"
 
 #include <algorithm>
@@ -175,34 +176,6 @@ std::string raised(int n) {
 
 constexpr int kMostDepth = 32;  // quotes, lists, emphasis and links nested deeper than this are taken as text
 constexpr size_t kMostWiki = 1024;  // a [[link]] is no longer than this
-
-std::string entity(std::string_view s, size_t* len) {
-    static const std::pair<const char*, const char*> kNamed[] = {{"&amp;", "&"},  {"&lt;", "<"},       {"&gt;", ">"},       {"&quot;", "\""},
-                                                                 {"&#39;", "'"},  {"&apos;", "'"},     {"&nbsp;", "\xC2\xA0"}, {"&copy;", "\xC2\xA9"},
-                                                                 {"&mdash;", "\xE2\x80\x94"}, {"&ndash;", "\xE2\x80\x93"}, {"&hellip;", "\xE2\x80\xA6"}, {"&rarr;", "\xE2\x86\x92"}};
-    for (const auto& [name, text] : kNamed)
-        if (s.starts_with(name)) {
-            *len = std::string_view(name).size();
-            return text;
-        }
-    if (s.starts_with("&#")) {
-        const size_t semi = s.substr(0, 12).find(';');  // (not past where it could be: the rest of a long line, for each &#)
-        if (semi != std::string_view::npos && semi < 12) {
-            const bool hex = s.size() > 2 && (s[2] == 'x' || s[2] == 'X');
-            const std::string num(s.substr(hex ? 3 : 2, semi - (hex ? 3 : 2)));
-            char* end = nullptr;
-            const unsigned long cp = std::strtoul(num.c_str(), &end, hex ? 16 : 10);
-            if (end && *end == 0 && cp > 0 && cp < 0x110000) {
-                *len = semi + 1;
-                std::string out;
-                append_utf8(&out, static_cast<u32>(cp));
-                return out;
-            }
-        }
-    }
-    *len = 0;
-    return {};
-}
 
 // ---------------------------------------------------------------- math
 
@@ -1044,9 +1017,8 @@ void parse_inline(std::string_view s, const Span& as, const Refs& refs, std::vec
             continue;
         }
         if (c == '&') {
-            size_t len = 0;
-            const std::string e = entity(s.substr(i), &len);
-            if (len) {
+            std::string e;
+            if (const size_t len = entity_at(s.substr(i), &e)) {
                 stand(i, e);
                 i += len;
                 continue;

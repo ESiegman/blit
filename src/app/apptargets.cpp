@@ -45,6 +45,7 @@
 #include "amount.hpp"
 #include "asicflow.hpp"
 #include "appstudio.hpp"
+#include "fnv.hpp"
 #include "paths.hpp"
 #include "strutil.hpp"
 #include "app.hpp"
@@ -2297,8 +2298,8 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         if (u.insp.offset != ~0ull) u.insp = {}, ++u.hover_gen;
     }
     const u64 line = src->cur_line;
-    u64 key = 1469598103934665603ull;
-    auto mixk = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
+    u64 key = kFnvStart;
+    auto mixk = [&](u64 v) { key = fnv1a_step(key, v); };
     for (u64 v : {d.id, ed.revision(), line, u.word_off, u.hover_gen, u.gen + u.usb.size() * 7919, static_cast<u64>(width), static_cast<u64>(theme_gen_), git().gen(),
                   build_counts_.prob_gen, lsp_->diagnostics_generation()})
         mixk(v);

@@ -19,6 +19,7 @@
 #include "appdocs.hpp"
 #include "apppython.hpp"
 #include "doc.hpp"
+#include "entities.hpp"
 #include "font.hpp"
 #include "hops.hpp"
 #include "look.hpp"
@@ -131,31 +132,11 @@ std::string docs_markdown(std::string_view md) {
                 continue;
             }
             if (c == '&') {
-                static const std::pair<std::string_view, std::string_view> kEnt[] = {{"&nbsp;", " "}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}, {"&quot;", "\""}, {"&#39;", "'"}};
-                bool took = false;
-                for (const auto& [e, ch] : kEnt)
-                    if (std::string_view(line).substr(i).starts_with(e)) {
-                        t += ch, i += e.size() - 1, took = true;
-                        break;
-                    }
-                if (took) continue;
-                // (a character by its number, &#45; or &#x2014;; mandoc's &zwnj;, which is nothing to see)
-                if (std::string_view(line).substr(i).starts_with("&zwnj;")) {
-                    i += 5;
+                // (mandoc's &zwnj; is nothing to see)
+                const std::string_view rest = std::string_view(line).substr(i);
+                if (const size_t n = rest.starts_with("&zwnj;") ? 6 : entity_at(rest, &t, " ")) {
+                    i += n - 1;
                     continue;
-                }
-                if (i + 2 < line.size() && line[i + 1] == '#') {
-                    const bool hex = line[i + 2] == 'x' || line[i + 2] == 'X';
-                    size_t e = i + (hex ? 3 : 2);
-                    u32 cp = 0;
-                    while (e < line.size() && e < i + 12 && std::isxdigit(static_cast<unsigned char>(line[e])) && (hex || std::isdigit(static_cast<unsigned char>(line[e]))))
-                        cp = cp * (hex ? 16 : 10) + static_cast<u32>(std::isdigit(static_cast<unsigned char>(line[e])) ? line[e] - '0' : (line[e] | 0x20) - 'a' + 10), ++e;
-                    if (e < line.size() && line[e] == ';' && e > i + (hex ? 3u : 2u) && cp > 0 && cp <= 0x10FFFF) {
-                        if (cp == 0xA0) t += ' ';
-                        else append_utf8(&t, cp);
-                        i = e;
-                        continue;
-                    }
                 }
             }
             if (c == '\\' && i + 1 < line.size() && std::ispunct(static_cast<unsigned char>(line[i + 1]))) {

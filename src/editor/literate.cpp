@@ -5,6 +5,7 @@
 #include <set>
 #include <utility>
 
+#include "fnv.hpp"
 #include "git.hpp"
 #include "statedb.hpp"
 #include "strutil.hpp"
@@ -23,10 +24,7 @@ std::vector<u64> numbers(const std::vector<std::string>& lines) {
     std::vector<u64> out;
     out.reserve(lines.size());
     for (const std::string& l : lines) {
-        u64 h = 1469598103934665603ull;
-        if (!blank(l))
-            for (const char c : l) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
-        out.push_back(h);
+        out.push_back(blank(l) ? kFnvStart : fnv1a(l));
     }
     return out;
 }

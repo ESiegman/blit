@@ -10,7 +10,7 @@ blit_agentcore_sources(blit_fuzz_agentcore)
 list(FILTER blit_fuzz_agentcore EXCLUDE REGEX "/(timeline|wave|waveila|wavewire|wavefst)\\.cpp$")
 # What more than one reader needs (from the top of the tree; with libfst and zlib).
 set(blit_fuzz_common src/agentcore/timeline.cpp src/agentcore/wave.cpp src/agentcore/waveila.cpp src/core/waveanalog.cpp src/agentcore/wavewire.cpp src/agentcore/wavefst.cpp
-    src/core/missing.cpp src/base/amount.cpp src/base/escapes.cpp src/base/paths.cpp src/base/shell.cpp src/base/strutil.cpp src/base/uri.cpp)
+    src/core/inflate.cpp src/core/missing.cpp src/core/npy.cpp src/base/amount.cpp src/base/entities.cpp src/base/escapes.cpp src/base/paths.cpp src/base/shell.cpp src/base/strutil.cpp src/base/uri.cpp)
 # Each is fuzz/NAME.cpp with the sources its reader needs more than those,
 # OPENEXR for those that read through OpenEXRCore and zstd, BCDEC for BC1 to BC7, MATH for those
 # that read through MicroTeX, and PICTURES for
@@ -26,8 +26,8 @@ macro(blit_fuzz_targets)
   blit_fuzzer(elf src/core/elf.cpp)
   blit_fuzzer(exr src/editor/texdata.cpp OPENEXR)
   blit_fuzzer(json src/base/json.cpp)
-  blit_fuzzer(archive src/archive/archive.cpp src/core/gunzip.cpp OPENEXR)
-  blit_fuzzer(nest src/archive/archive.cpp src/core/gunzip.cpp src/archive/nest.cpp src/archive/nestarchives.cpp src/archive/nestboot.cpp src/archive/nestext.cpp src/archive/nestfat.cpp src/archive/nestfdt.cpp src/archive/nestlittlefs.cpp src/archive/nestspiffs.cpp src/archive/nestsquashfs.cpp
+  blit_fuzzer(archive src/archive/archive.cpp OPENEXR)
+  blit_fuzzer(nest src/archive/archive.cpp src/archive/nest.cpp src/archive/nestarchives.cpp src/archive/nestboot.cpp src/archive/nestext.cpp src/archive/nestfat.cpp src/archive/nestfdt.cpp src/archive/nestlittlefs.cpp src/archive/nestspiffs.cpp src/archive/nestsquashfs.cpp
     src/archive/nesttables.cpp src/archive/unpack.cpp src/archive/unpacklzma.cpp src/editor/checksum.cpp src/editor/storedcheck.cpp src/sign/sign.cpp third_party/monocypher/monocypher.c third_party/slh-dsa/slh-dsa.c OPENEXR)
   blit_fuzzer(markdown src/editor/markdown.cpp fuzz/nodiagram.cpp)
   blit_fuzzer(math src/editor/mathdraw.cpp src/editor/raster.cpp MATH)
@@ -56,7 +56,7 @@ macro(blit_fuzz_targets)
   blit_fuzzer(texture src/editor/texdata.cpp OPENEXR)
   blit_fuzzer(audio src/editor/audiofile.cpp)
   blit_fuzzer(graphics src/editor/gfxcapture.cpp src/editor/gfxframe.cpp src/editor/gfxpage.cpp src/editor/gfxpicture.cpp src/editor/gfxxml.cpp src/editor/texdata.cpp src/editor/xmltree.cpp src/archive/archive.cpp src/archive/unpack.cpp
-    src/archive/unpacklzma.cpp src/core/gunzip.cpp src/core/sizemap.cpp src/base/squarify.cpp OPENEXR BCDEC)
+    src/archive/unpacklzma.cpp src/core/sizemap.cpp src/base/squarify.cpp OPENEXR BCDEC)
   blit_fuzzer(rgp src/editor/rgpfile.cpp src/editor/sqtt.cpp src/editor/traceindex.cpp src/core/elf.cpp)
   blit_fuzzer(picture PICTURES)
   blit_fuzzer(pdf PICTURES)

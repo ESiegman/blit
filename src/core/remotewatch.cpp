@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "fnv.hpp"
 #include "protocol.hpp"
 #include "remote.hpp"
 
@@ -36,8 +37,8 @@ bool held_stamp(Remote& r, const std::string& dir, i64* stamp) {
     std::vector<std::pair<std::string, std::vector<Remote::Stamped>>> folders;
     if (!r.snapshot(dir, false, ~0u, {}, &folders) || folders.empty()) return false;
     std::ranges::sort(folders[0].second, {}, &Remote::Stamped::name);
-    u64 h = 14695981039346656037ull;
-    const auto mix = [&](u64 v) { h = (h ^ v) * 1099511628211ull, h ^= h >> 32; };
+    u64 h = kFnvStart;
+    const auto mix = [&](u64 v) { h = fnv1a_step(h, v), h ^= h >> 32; };
     for (const Remote::Stamped& e : folders[0].second) {
         for (const char c : e.name) mix(static_cast<u8>(c));
         mix(e.dir ? 256 : 257);

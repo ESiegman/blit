@@ -12,6 +12,7 @@
 #include <numeric>
 #include <set>
 
+#include "fnv.hpp"
 #include "markdown.hpp"
 #include "noteembed.hpp"
 #include "notefiles.hpp"
@@ -977,9 +978,7 @@ std::vector<NoteQueryBuiltin> note_query_builtins(const NoteQuery& q) {
 NoteQueryAnswer note_query_run(const NoteQuery& q, const NoteQueryData& data) { return Runner(q, data).run(); }
 
 u32 note_task_mark(std::string_view text) {
-    u32 h = 2166136261u;
-    for (const char c : text) h = (h ^ static_cast<u8>(c)) * 16777619u;
-    return h;
+    return fnv1a32(text);
 }
 
 std::string note_query_markdown(const NoteQueryAnswer& a, std::string_view block, const NoteFolders& folders, std::string_view today, bool links) {

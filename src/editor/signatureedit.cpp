@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "fnv.hpp"
 #include "signatures.hpp"
 
 namespace blit {
@@ -116,12 +117,6 @@ int likeness(const Signature& a, const Signature& b, const Files& files) {
     return n;
 }
 
-u64 hash_of(std::string_view s) {
-    u64 h = 1469598103934665603ull;
-    for (const char c : s) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
-    return h;
-}
-
 }  // namespace
 
 bool sig_words_same(const SigWords& a, const SigWords& b, const Files& files) {
@@ -146,7 +141,7 @@ std::string sig_diff_words(u32 diff, const Signature& sig) {
 std::vector<u64> sig_names(const SigFile& f, bool defined) {
     std::vector<u64> out;
     for (const Signature& s : f.sigs)
-        if (s.defined == defined && !s.own && !s.no_other) out.push_back(hash_of(s.scope.substr(s.scope.rfind(':') == std::string::npos ? 0 : s.scope.rfind(':') + 1) + "::" + s.name));
+        if (s.defined == defined && !s.own && !s.no_other) out.push_back(fnv1a(s.scope.substr(s.scope.rfind(':') == std::string::npos ? 0 : s.scope.rfind(':') + 1) + "::" + s.name));
     std::ranges::sort(out);
     out.erase(std::ranges::unique(out).begin(), out.end());
     return out;

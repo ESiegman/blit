@@ -15,6 +15,7 @@
 #include "appdebug.hpp"
 #include "appnotelive.hpp"
 #include "applsp.hpp"
+#include "fnv.hpp"
 #include "lsp.hpp"
 #include "tree.hpp"
 #include "uipaint.hpp"
@@ -286,8 +287,8 @@ void App::crumbs_layout(FrameDesc& fd, bool focused) {
     const u64 cur = caret_in(*pane_, d).cursor;
     // What they are made from, cheaply: the file, the cursor, the text, the
     // tree's definitions as they last came, the room, the font.
-    u64 key = 1469598103934665603ull;
-    auto mix = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
+    u64 key = kFnvStart;
+    auto mix = [&](u64 v) { key = fnv1a_step(key, v); };
     mix(d.id);
     mix(cur);
     mix(d.ed.revision());
@@ -310,8 +311,8 @@ void App::crumbs_layout(FrameDesc& fd, bool focused) {
         // cursor is in (where each one's name is, its kind, its name). The
         // cursor moved, or the text changed, inside the same ones, and the
         // parts and their cells are as they were.
-        u64 shown = 1469598103934665603ull;
-        auto add = [&](u64 v) { shown = (shown ^ v) * 1099511628211ull; };
+        u64 shown = kFnvStart;
+        auto add = [&](u64 v) { shown = fnv1a_step(shown, v); };
         add(d.id);
         add(std::hash<std::string>{}(d.ed.path));
         add(panel_root() ? std::hash<std::string>{}(*panel_root()) : 0);
@@ -1176,8 +1177,8 @@ void App::ruler_layout(const TextView& v) {
     auto place_of = [&](u64 line) { return static_cast<u32>(std::min<u64>(places - 1, row_of_line(line) * places / total)); };
     // All but the cursor, made again when what they come from changes (an
     // edit on a line moves none of them: only the count of lines is looked at).
-    u64 key = 1469598103934665603ull;
-    auto mix = [&](u64 x) { key = (key ^ x) * 1099511628211ull; };
+    u64 key = kFnvStart;
+    auto mix = [&](u64 x) { key = fnv1a_step(key, x); };
     mix(d.id);
     mix(d.ed.buf.line_count());
     mix(rows);

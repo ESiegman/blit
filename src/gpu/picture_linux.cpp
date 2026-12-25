@@ -11,6 +11,7 @@
 // with its colours multiplied by alpha, as the GPU blends them, made
 // smaller as it is read when it is larger than wanted. A web address is
 // fetched by curl.
+#include "entities.hpp"
 #include "picture.h"
 #include "process.hpp"
 #include "utf8.hpp"
@@ -1083,35 +1084,6 @@ int pdf_info(BlitPdf* pdf, const std::string& password) {
     return 0;
 }
 
-// &amp; and the like, and &#N; and &#xN;, as their characters.
-std::string unescape(std::string_view s) {
-    std::string o;
-    o.reserve(s.size());
-    for (size_t i = 0; i < s.size(); ++i) {
-        const size_t semi = s[i] == '&' ? s.find(';', i) : std::string_view::npos;
-        if (semi == std::string_view::npos || semi - i > 10) {
-            o += s[i];
-            continue;
-        }
-        const std::string_view e = s.substr(i + 1, semi - i - 1);
-        uint32_t c = 0;
-        if (e == "amp") c = '&';
-        else if (e == "lt") c = '<';
-        else if (e == "gt") c = '>';
-        else if (e == "quot") c = '"';
-        else if (e == "apos") c = '\'';
-        else if (e.starts_with("#x") || e.starts_with("#X")) c = static_cast<uint32_t>(std::strtoul(std::string(e.substr(2)).c_str(), nullptr, 16));
-        else if (e.starts_with("#")) c = static_cast<uint32_t>(std::strtoul(std::string(e.substr(1)).c_str(), nullptr, 10));
-        if (c == 0 || c > 0x10FFFF) {
-            o += s[i];
-            continue;
-        }
-        blit::append_utf8(&o, c);
-        i = semi;
-    }
-    return o;
-}
-
 // An attribute of a tag (its text from "<" to ">"), as written.
 std::string_view attr(std::string_view tag, std::string_view name) {
     for (size_t at = 0; (at = tag.find(name, at)) != std::string_view::npos; at += name.size()) {
@@ -1156,7 +1128,7 @@ Laid lay(std::string_view page) {
             if (close == std::string_view::npos) break;
             Laid::Word& w = l.lines.back().words.emplace_back();
             box(w.box);
-            w.text = unescape(page.substr(at, close - at));
+            w.text = blit::entities_read(page.substr(at, close - at));
             at = close + 7;
         }
     }
@@ -1426,12 +1398,12 @@ int blit_pdf_links(BlitPdf* pdf, int page, BlitPdfLink** out) {
                 const size_t e = body.find('>', i);
                 if (e == std::string_view::npos) break;
                 const std::string_view t = body.substr(i, e + 1 - i);
-                if (t.starts_with("<a ")) spans.push_back({unescape(attr(t, "href")), chars, chars});
+                if (t.starts_with("<a ")) spans.push_back({blit::entities_read(attr(t, "href")), chars, chars});
                 else if (t == "</a>" && !spans.empty()) spans.back().to = chars;
                 i = e + 1;
             } else {
                 const size_t e = std::min(body.find('<', i), body.size());
-                chars += chars_of(unescape(body.substr(i, e - i)));
+                chars += chars_of(blit::entities_read(body.substr(i, e - i)));
                 i = e;
             }
         }
@@ -1494,7 +1466,7 @@ int blit_pdf_outline(BlitPdf* pdf, BlitPdfHeading** out) {
             const size_t close = xml.find("</item>", at);
             if (close == std::string::npos) break;
             BlitPdfHeading h{};
-            h.title = strdup(unescape(std::string_view(xml).substr(at, close - at)).c_str());
+            h.title = strdup(blit::entities_read(std::string_view(xml).substr(at, close - at)).c_str());
             h.depth = std::max(depth, 0);
             const std::string_view pg = attr(t, "page");
             h.page = pg.empty() ? -1 : std::atoi(std::string(pg).c_str()) - 1;

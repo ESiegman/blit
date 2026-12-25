@@ -11,6 +11,7 @@
 #include "codenotes.hpp"
 #include "config.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "instance.hpp"
 #include "mainqueue.hpp"
@@ -409,7 +410,7 @@ Doc* NotesFeature::open_changed(const std::string& path) const {
 u64 NotesFeature::unsaved_gen() const {
     u64 out = 0;
     for (const Doc* d : docs_.open_docs())
-        if (d->title.empty() && note_file(d->ed.path) && d->ed.modified()) out = (out ^ d->id) * 0x100000001B3ull + d->ed.buf.generation() + 1;
+        if (d->title.empty() && note_file(d->ed.path) && d->ed.modified()) out = fnv1a_step(out, d->id) + d->ed.buf.generation() + 1;
     return out;
 }
 

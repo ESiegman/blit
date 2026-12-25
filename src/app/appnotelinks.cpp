@@ -10,6 +10,7 @@
 #include "appnotes.hpp"
 #include "codenotes.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
@@ -379,8 +380,8 @@ bool NoteLinksFeature::showing(const std::string& path, const std::vector<std::s
 
 u64 NoteLinksFeature::showing_gen(const std::string& path, const std::vector<std::string>& embeds) const {
     if (note_of(path).empty()) return 0;
-    u64 h = 1469598103934665603ull;
-    const auto mix = [&](u64 k) { h = (h ^ k) * 1099511628211ull; };
+    u64 h = kFnvStart;
+    const auto mix = [&](u64 k) { h = fnv1a_step(h, k); };
     mix(names_gen_), mix(names_ && !names_asked_ && !notes_.busy());
     if (!embeds.empty())
         for (const Doc* d : docs_.open_docs())

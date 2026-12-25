@@ -46,6 +46,7 @@
 
 #include "amount.hpp"
 #include "casemap.hpp"
+#include "fnv.hpp"
 #include "keymap.hpp"
 #include "strutil.hpp"
 #include "font.hpp"
@@ -1141,8 +1142,8 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
     }
     const int now = ready ? v.current_page() : 0;
     const int percent = static_cast<int>(std::lround(v.scale / tl.density * 100));
-    u64 key = 1469598103934665603ull;
-    auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
+    u64 key = kFnvStart;
+    auto mix = [&](u64 k) { key = fnv1a_step(key, k); };
     mix(cols), mix(rows), mix(font.generation()), mix(v.state), mix(v.pages.size()), mix(static_cast<u64>(now)), mix(static_cast<u64>(percent));
     mix(v.locked), mix(v.unlocking), mix(v.password.size()), mix(std::hash<std::string>{}(v.lock_error)), mix(v.outline.size()), mix(v.outline_open);
     mix(v.finding), mix(std::hash<std::string>{}(v.find)), mix(v.found.size()), mix(v.current), mix(v.find_busy);
@@ -1234,8 +1235,8 @@ void PdfTabs::Impl::layout(PdfView& v, int x, int y, int w, int h, FrameDesc& fd
         v.opad_x = lk.edge, v.opad_y = lk.pad_y;
         const u32 ocols = static_cast<u32>(std::max(1, (v.ow - 2 * v.opad_x) / cw)), orows = static_cast<u32>(std::max(1, (v.oh - 2 * v.opad_y) / ch));
         v.outline_top = std::min<u32>(v.outline_top, v.outline.size() + 1 > orows ? static_cast<u32>(v.outline.size()) + 1 - orows : 0);
-        u64 ok = 1469598103934665603ull;
-        auto omix = [&](u64 k) { ok = (ok ^ k) * 1099511628211ull; };
+        u64 ok = kFnvStart;
+        auto omix = [&](u64 k) { ok = fnv1a_step(ok, k); };
         // (the keyboard's entry kept on show)
         if (v.outline_pick >= 0) {
             const u32 pick = static_cast<u32>(v.outline_pick);

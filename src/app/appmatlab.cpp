@@ -38,6 +38,7 @@
 #include "build.hpp"
 #include "builds.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "job.hpp"
 #include "matlab.hpp"
@@ -705,8 +706,8 @@ void MatlabFeature::tick() {
     };
     if (m.job && m.host != host) stop();
     // What is open: the tabs' files and the folder's tasks, looked at again when that changes.
-    u64 key = 1469598103934665603ull;
-    auto mix = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
+    u64 key = kFnvStart;
+    auto mix = [&](u64 v) { key = fnv1a_step(key, v); };
     mix(std::hash<std::string>{}(host));
     for (const Doc* d : docs_.open_docs()) {
         mix(d->id);

@@ -47,6 +47,7 @@
 #include "doc.hpp"
 #include "elf.hpp"
 #include "flash.hpp"
+#include "fnv.hpp"
 #include "forward.hpp"
 #include "fsio.hpp"
 #include "hops.hpp"
@@ -559,8 +560,7 @@ void RttFeature::make_ready(const BuildTask& c, const std::string& elf, const st
         // The ELF, here.
         std::string bytes;
         (void)fs_mkdirs(local_dir, &why);  // (what is made in it says if this failed)
-        u64 h = 1469598103934665603ull;
-        for (const char ch : elf) h = (h ^ static_cast<u8>(ch)) * 1099511628211ull;
+        const u64 h = fnv1a(elf, kFnvShortStart);
         char hex[24];
         std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
         const std::string copy = local_dir + "/far-" + hex + ".elf";

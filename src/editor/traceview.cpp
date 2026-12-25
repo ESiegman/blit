@@ -1,3 +1,4 @@
+#include "fnv.hpp"
 #include "hops.hpp"
 #include "traceview.hpp"
 
@@ -22,12 +23,6 @@ u32 chars_of(std::string_view s) {
     u32 n = 0;
     for (size_t i = 0; i < s.size(); i += utf8_len(static_cast<unsigned char>(s[i]))) ++n;
     return n;
-}
-
-u64 hash_of(std::string_view s) {
-    u64 h = 1469598103934665603ull;
-    for (const char c : s) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
-    return h;
 }
 
 std::string count_of(u64 n, const char* one, const char* many) {  // ("33,333,325 spans")
@@ -571,7 +566,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                         cell.ch = left_block(static_cast<int>(tc.tail)), cell.ink = 1;
                         continue;
                     }
-                    u8 tone = static_cast<u8>(1 + hash_of(ix->name_of(s.name)) % 6);
+                    u8 tone = static_cast<u8>(1 + fnv1a(ix->name_of(s.name), kFnvShortStart) % 6);
                     if (tc.span != prev_span && tone == prev_tone) tone = static_cast<u8>(1 + tone % 6);  // (two side by side of one colour told apart)
                     if (tc.span == f) tone = 7;
                     cell.tone = tone;
@@ -593,7 +588,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                     const TraceSpan& s = spans[static_cast<size_t>(sp)];
                     const float a = static_cast<float>(std::max<double>(k, (static_cast<double>(s.t0) - t0) / cw));
                     const float b = static_cast<float>(std::min<double>(e, (static_cast<double>(s.t1) - t0) / cw));
-                    u8 tone = static_cast<u8>(1 + hash_of(ix->name_of(s.name)) % 6);
+                    u8 tone = static_cast<u8>(1 + fnv1a(ix->name_of(s.name), kFnvShortStart) % 6);
                     if (!shapes.empty() && shapes.back().kind == Shape::kSpan && shapes.back().row == row && shapes.back().tone == tone && shapes.back().c1 >= a - 0.5f) tone = static_cast<u8>(1 + tone % 6);
                     if (sp == f) tone = 7;
                     shapes.push_back({Shape::kSpan, row, a, std::max(b, a + 0.12f), 0, tone, trace_short_name(ix->name_of(s.name))});

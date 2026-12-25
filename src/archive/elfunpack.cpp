@@ -1,11 +1,11 @@
 #include "elfunpack.hpp"
 
-#include <zlib.h>
 #include <zstd.h>
 
 #include <algorithm>
 
 #include "common.hpp"
+#include "inflate.hpp"
 
 namespace blit {
 
@@ -27,13 +27,10 @@ struct ElfWords {
 bool unpacked(std::string_view in, u64 type, u64 size, std::string* out) {
     constexpr u64 kZlib = 1, kZstd = 2;
     if (size > (2ull << 30)) return false;
+    if (type == kZlib) return inflate_exact(in, Packed::kZlib, size, out);
+    if (type != kZstd) return false;
     out->resize(size);
-    if (type == kZlib) {
-        uLongf n = size;
-        return uncompress(reinterpret_cast<Bytef*>(out->data()), &n, reinterpret_cast<const Bytef*>(in.data()), in.size()) == Z_OK && n == size;
-    }
-    if (type == kZstd) return ZSTD_decompress(out->data(), size, in.data(), in.size()) == size;
-    return false;
+    return ZSTD_decompress(out->data(), size, in.data(), in.size()) == size;
 }
 
 }  // namespace

@@ -18,6 +18,7 @@
 #include "appvalidusage.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
+#include "entities.hpp"
 #include "paths.hpp"
 #include "shell.hpp"
 #include "netlog.hpp"
@@ -231,23 +232,14 @@ std::string plain(std::string_view html) {
             continue;
         }
         if (c == '&') {
-            const size_t e = html.find(';', i);
-            if (e != std::string_view::npos && e - i <= 8) {
-                const std::string_view ent = html.substr(i + 1, e - i - 1);
-                std::string ch;
-                if (ent == "gt") ch = ">";
-                else if (ent == "lt") ch = "<";
-                else if (ent == "amp") ch = "&";
-                else if (ent == "quot") ch = "\"";
-                else if (ent.starts_with('#')) append_utf8(&ch, static_cast<u32>(std::strtoul(std::string(ent.substr(1)).c_str(), nullptr, 10)));
-                if (!ch.empty() && ch != "\xE2\x80\x8B") {  // (a zero-width space: nothing)
+            std::string ch;
+            if (const size_t n = entity_at(html.substr(i), &ch)) {
+                if (ch != "\xE2\x80\x8B") {  // (a zero-width space: nothing)
                     out += ch;
                     fresh = false;
                 }
-                if (!ch.empty() || ent.starts_with('#')) {
-                    i = e;
-                    continue;
-                }
+                i += n - 1;
+                continue;
             }
         }
         if (c == ' ' || c == '\n') {

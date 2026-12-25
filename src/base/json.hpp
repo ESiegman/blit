@@ -126,6 +126,12 @@ std::string unquote(std::string_view s, size_t* at);
 // Appends a parsed value as JSON text ("null" for one that does not exist).
 void dump(std::string& out, Value v);
 
+// JSON as people write it, as JSON: without its comments (// and /* */) and
+// the commas before a closing bracket. `script`: written as JavaScript has
+// it too, its keys with no quotes and its strings in single ones made JSON's
+// (WaveDrom's).
+std::string plain(std::string_view text, bool script = false);
+
 class Writer {
 public:
     std::string out;

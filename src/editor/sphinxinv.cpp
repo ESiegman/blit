@@ -2,7 +2,8 @@
 
 #include <utility>
 
-#include <zlib.h>
+#include "inflate.hpp"
+
 
 namespace blit {
 
@@ -14,19 +15,7 @@ std::map<std::string, std::string> sphinx_read(const std::string& bytes) {
     for (int header = 0; header < 4 && at < bytes.size(); ++header) at = bytes.find('\n', at) + 1;
     if (at == 0 || at >= bytes.size()) return out;
     std::string text;
-    z_stream z{};
-    if (inflateInit(&z) != Z_OK) return out;
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(bytes.data() + at));
-    z.avail_in = static_cast<uInt>(bytes.size() - at);
-    char buf[65536];
-    int rc = Z_OK;
-    while (rc == Z_OK && text.size() < (256u << 20)) {
-        z.next_out = reinterpret_cast<Bytef*>(buf);
-        z.avail_out = sizeof buf;
-        rc = inflate(&z, Z_NO_FLUSH);
-        text.append(buf, sizeof buf - z.avail_out);
-    }
-    inflateEnd(&z);
+    inflate_to(std::string_view(bytes).substr(at), Packed::kZlib, 256u << 20, &text);  // (cut short: what came is read)
     for (size_t p = 0; p < text.size();) {
         size_t nl = text.find('\n', p);
         if (nl == std::string::npos) nl = text.size();

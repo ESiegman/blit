@@ -31,6 +31,7 @@
 #include "appdocs.hpp"
 #include "apphistory.hpp"
 #include "appreport.hpp"
+#include "fnv.hpp"
 #include "scripthooks.hpp"
 #include "git.hpp"
 #include "history.hpp"
@@ -292,8 +293,8 @@ const std::vector<std::pair<u64, u64>>* App::outline_lit(Doc& d) {
         o.lit = kept_lines(o.syms, symbols_kept(f, o.syms, lsp().visibility_of(d, o.syms)), d.ed.buf.line_count());
         o.made = f;
         o.have = true;
-        o.key = 1469598103934665603ull;
-        for (const auto& [a, b] : o.lit) o.key = ((o.key ^ a) * 1099511628211ull ^ b) * 1099511628211ull;
+        o.key = kFnvStart;
+        for (const auto& [a, b] : o.lit) o.key = fnv1a_step(fnv1a_step(o.key, a), b);
     }
     return &o.lit;
 }
@@ -337,8 +338,8 @@ void App::right_tick() {
     }
     // (And what is under way, at its top: drawn again as that changes.)
     if (r.tool == kRightMessages) {
-        u64 h = 1469598103934665603ull;
-        for (const std::string& what : progress_items()) h = (h ^ std::hash<std::string>{}(what)) * 1099511628211ull;
+        u64 h = kFnvStart;
+        for (const std::string& what : progress_items()) h = fnv1a_step(h, std::hash<std::string>{}(what));
         if (h != r.doing_key) r.doing_key = h, dirty_ = true;
     }
 }

@@ -8,7 +8,6 @@
 #include "gfxcapture.hpp"
 
 #include <unistd.h>
-#include <zlib.h>
 
 #include <algorithm>
 #include <bit>
@@ -23,6 +22,7 @@
 #include "amount.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "fsio.hpp"
+#include "inflate.hpp"
 #include "sizemap.hpp"
 #include "strutil.hpp"
 #include "unpack.hpp"
@@ -89,17 +89,9 @@ u64 number(std::string_view s) {
 }
 
 std::string unpacked() {
-    std::string text(1u << 20, '\0');
-    for (;;) {
-        uLongf size = static_cast<uLongf>(text.size());
-        const int r = uncompress(reinterpret_cast<Bytef*>(text.data()), &size, kPacked, static_cast<uLong>(sizeof kPacked));
-        if (r == Z_BUF_ERROR && text.size() < (64u << 20)) {
-            text.resize(text.size() * 2);
-            continue;
-        }
-        text.resize(r == Z_OK ? static_cast<size_t>(size) : 0);
-        return text;
-    }
+    std::string text;
+    if (inflate_to({reinterpret_cast<const char*>(kPacked), sizeof kPacked}, Packed::kZlib, 64u << 20, &text) != Unpacked::kWhole) text.clear();
+    return text;
 }
 
 }  // namespace

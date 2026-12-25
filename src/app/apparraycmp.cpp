@@ -16,6 +16,7 @@
 #include "doc.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
+#include "npy.hpp"
 #include "pyarrays.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -71,7 +72,7 @@ Compared compare(const std::string& pa, const std::string& pb, const ArrayTolera
         const std::string dir = cache_dir() + "/compare";
         out.picture = dir + "/" + file_name(pa) + "-against-" + file_name(pb) + ".npy";
         std::string err;
-        if (fs_mkdirs(dir, &err) && fs_write(out.picture, npy_f32(a.shape, d.diff), &err)) out.report += "|A - B| as a picture: `" + out.picture + "`\n";
+        if (fs_mkdirs(dir, &err) && fs_write(out.picture, npy_write(a.shape, d.diff), &err)) out.report += "|A - B| as a picture: `" + out.picture + "`\n";
         else out.picture.clear();
     }
     return out;

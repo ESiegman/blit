@@ -4,6 +4,7 @@
 #include <map>
 
 #include "bazel.hpp"
+#include "entities.hpp"
 #include "json.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -30,7 +31,7 @@ std::string attribute(std::string_view l, std::string_view name) {
     const size_t at = l.find(open);
     if (at == std::string_view::npos) return {};
     const size_t from = at + open.size();
-    return xml_text(l.substr(from, l.find('"', from) - from));
+    return entities_read(l.substr(from, l.find('"', from) - from));
 }
 
 // "//tests:sums_test": its package's folder and its name.

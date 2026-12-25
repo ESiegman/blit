@@ -28,6 +28,7 @@
 #include "actionrank.hpp"
 #include "applsp.hpp"
 #include "bitslice.hpp"
+#include "fnv.hpp"
 #include "keymods.hpp"
 #include "paths.hpp"
 #include "postfix.hpp"
@@ -3118,7 +3119,7 @@ void LspFeature::own_completions(u64 start, u64 cur) {
     const Buffer& own = docs_.front_doc()->ed.buf;
     Assist::OwnFrom key{docs_.front_doc()->id, start, own.size() - (cur - start), std::hash<std::string>{}(lang), a.own_serial};
     for (const Doc* d : docs_.open_docs())
-        if (d != docs_.front_doc() && !d->loading) key.others = (key.others * 1099511628211ull) ^ (d->id * 1000003 + d->ed.revision());
+        if (d != docs_.front_doc() && !d->loading) key.others = fnv1a_step(key.others, d->id * 1000003 + d->ed.revision());
     if (a.own_typed && key == a.own_from) return;
     a.own_items.clear();
     key.serial = ++a.own_serial;

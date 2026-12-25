@@ -9,6 +9,7 @@
 
 #include "amount.hpp"
 #include "bininspect.hpp"
+#include "elfdiff.hpp"
 #include "fsio.hpp"
 #include "fwimage.hpp"
 #include "strutil.hpp"
@@ -55,7 +56,8 @@ std::map<std::string, Sized, std::less<>> sizes_of(const BinFile& f, bool sectio
             if (f.sections[i].loaded && f.sections[i].size) put(bin_section_name(f, f.sections[i]), f.sections[i].size, i);
     } else {
         for (size_t i = 0; i < f.symbols.size(); ++i)
-            if (const BinSymbol& s = f.symbols[i]; !s.needed && s.kind != BinSymbol::kLabel && s.size && !s.name.empty()) put(std::string(f.name_of(i)), s.size, i);
+            if (const BinSymbol& s = f.symbols[i]; !s.needed && s.kind != BinSymbol::kLabel && s.size && !s.name.empty())
+                put(symbol_key(f.name_of(i), s.bind == BinSymbol::kLocal ? std::string_view(f.places[s.source]) : std::string_view()), s.size, i);
     }
     return out;
 }

@@ -24,6 +24,7 @@
 
 #include "apphexdiff.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "strutil.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -64,9 +65,7 @@ u8 diff_kind_of(const std::string& path, std::string_view head) {
 }
 
 u64 hash_text(std::string_view s) {
-    u64 h = 0xcbf29ce484222325ull;
-    for (const char c : s) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
-    return h;
+    return fnv1a(s);
 }
 
 // (each of a list's items a line, as diff_lines compares them)

@@ -1,7 +1,5 @@
 #include "term.hpp"
 
-#include <zlib.h>
-
 #include <algorithm>
 #include <set>
 #include <array>
@@ -19,6 +17,7 @@
 #include <string>
 
 #include "base64.hpp"
+#include "inflate.hpp"
 #include "keyreport.hpp"
 #include "uri.hpp"
 #include "utf8.hpp"
@@ -1263,25 +1262,6 @@ std::vector<TermNote> Term::take_notes() {
 namespace {
 
 // Bytes zlib compressed (kitty's o=z), no more than `most` of them out.
-bool inflate_all(const std::string& in, size_t most, std::string* out) {
-    z_stream z{};
-    if (inflateInit(&z) != Z_OK) return false;
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
-    z.avail_in = static_cast<uInt>(in.size());
-    out->clear();
-    int rc = Z_OK;
-    char buf[65536];
-    while (rc == Z_OK) {
-        z.next_out = reinterpret_cast<Bytef*>(buf);
-        z.avail_out = sizeof buf;
-        rc = inflate(&z, Z_NO_FLUSH);
-        out->append(buf, sizeof buf - z.avail_out);
-        if (out->size() > most) rc = Z_MEM_ERROR;
-    }
-    inflateEnd(&z);
-    return rc == Z_STREAM_END;
-}
-
 // A sixel picture's colour from DEC's hue (0 blue, 120 red, 240 green), lightness and saturation, in percent.
 u32 from_hls(int h, int l, int s) {
     const double hue = std::fmod((h + 240) % 360, 360.0) / 360.0, light = std::clamp(l, 0, 100) / 100.0, sat = std::clamp(s, 0, 100) / 100.0;
@@ -1558,7 +1538,7 @@ void Term::kitty(std::string_view control, std::string payload) {
         if (ch('o', 0) == 'z') {
             std::string raw;
             const size_t most = f == 100 ? kStringMost : static_cast<size_t>(w) * h * (f / 8);
-            if (!inflate_all(data, most, &raw)) return tell("EINVAL:the data would not decompress");
+            if (inflate_to(data, Packed::kZlib, most, &raw) != Unpacked::kWhole) return tell("EINVAL:the data would not decompress");
             data = std::move(raw);
         }
         auto rgba = std::make_shared<std::vector<u8>>();

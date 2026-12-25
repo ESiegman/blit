@@ -15,7 +15,9 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `common.hpp`: What every file of blit uses
 - `confine.cpp, confine.hpp`: A program started so that it cannot change the user's files, whatever it runs
 - `csv.cpp, csv.hpp`: CSV as RFC 4180 has it (the tools blit reads write it: rocprofv3, rocprof-compute, a trace's tables)
+- `entities.cpp, entities.hpp`: HTML's and XML's character references ("entities")
 - `escapes.cpp, escapes.hpp`: A terminal's escape sequences found in what a program writes, for what reads that text and does not draw it (term.cpp does)
+- `fnv.hpp`: FNV-1a: one hash of bytes, or of numbers, that is the same on every machine and in every version of blit, for the names of files kept on disk and for the key...
 - `heapshare.h`: The live heap map's file, as a program run with blit's allocator writes it
 - `json.cpp, json.hpp`: A small JSON reader and writer, for talking to language servers.
 - `mainqueue.cpp, mainqueue.hpp`: Work for the main thread, posted from any thread
@@ -117,13 +119,13 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `findmore.cpp, findmore.hpp`: blit's finder (finder.hpp, which its agent has too) with what only blit has
 - `fsio.cpp, fsio.hpp`: Files and folders, here or on another machine (ssh://host/path, through blit's agent)
 - `fwimage.cpp, fwimage.hpp`: A firmware image read whole (milestone 18, the embedded design's E12)
-- `gunzip.cpp, gunzip.hpp`: A gzipped file unpacked in memory, whole.
 - `hexfind.cpp, hexfind.hpp`: Bytes looked for in a file's bytes (the hex view's and the binary inspector's "Find bytes…")
 - `hexrows.cpp, hexrows.hpp`: A file's bytes as rows to read and edit (apphex.cpp's hex view), and C structs laid over them.
 - `highlight.hpp`: Style runs for a stretch of the document, as the syntax worker produces them
 - `history.cpp, history.hpp`: Local history: a file's text kept as it was at each save and every few minutes of typing, by the file's path, in blit's data folder
 - `hops.cpp, hops.hpp`: A machine reached through a program rather than by ssh
 - `hwtools.cpp, hwtools.hpp`: Which commands and paths write to hardware
+- `inflate.cpp, inflate.hpp`: What deflate packed, unpacked in memory
 - `ioc.cpp, ioc.hpp`: An STM32CubeMX project (.ioc, milestone 18)
 - `isasamples.hpp`: A GPU's PC samples per instruction (isa.hpp reads them; a profile keeps them, profile.hpp)
 - `itm.cpp, itm.hpp`: A Cortex-M's SWO trace (M18)
@@ -136,6 +138,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `memview.cpp, memview.hpp`: Memory seen as something (milestone 23)
 - `missing.cpp, missing.hpp`: A program a feature runs that is not on the machine it runs on, said the same way wherever that feature shows what went wrong
 - `netlog.cpp, netlog.hpp`: Every request blit itself makes of the network, kept
+- `npy.cpp, npy.hpp`: NumPy's array files (.npy)
 - `nsysfind.hpp`: The sh lines that find Nsight Systems' nsys on a machine, on the PATH or where NVIDIA's packages put it
 - `openmp.cpp, openmp.hpp`: OpenMP in a CPU profile
 - `openwhy.cpp, openwhy.hpp`: Why something opened

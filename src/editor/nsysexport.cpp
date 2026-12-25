@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 
 #include "datafile.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "nsysfind.hpp"
@@ -58,11 +59,9 @@ bool before(std::string_view a, std::string_view b) {
     return a.size() - i < b.size() - k;
 }
 
-// A path's number (FNV-1a), the same from one start of blit to the next.
+// A path's number, the same from one start of blit to the next.
 u64 number_of(std::string_view text) {
-    u64 h = 0xcbf29ce484222325;
-    for (const char c : text) h = (h ^ static_cast<u8>(c)) * 0x100000001b3;
-    return h;
+    return fnv1a(text);
 }
 
 std::string stem_of(const std::string& path) { return path.substr(0, path.find_last_of('.')); }

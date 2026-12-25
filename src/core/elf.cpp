@@ -3,12 +3,13 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <zlib.h>
 
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+
+#include "inflate.hpp"
 
 namespace blit {
 
@@ -19,35 +20,8 @@ constexpr u64 kShfCompressed = 0x800;
 constexpr u16 kEmArm = 40;
 
 // zlib's stream into exactly `size` bytes; false if it is not that many.
-bool inflate_to(std::string_view in, u64 size, std::string* out) {
-    if (size > Elf::kMaxUnpacked) return false;
-    // (zlib packs no better than about 1032 to 1: a size past that is a lie.)
-    if (size / 1032 > in.size() + 64) return false;
-    out->assign(size, '\0');
-    z_stream z{};
-    if (inflateInit(&z) != Z_OK) return false;
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
-    z.next_out = reinterpret_cast<Bytef*>(out->data());
-    u64 in_left = in.size(), out_left = size;
-    int r = Z_OK;
-    while (r == Z_OK) {
-        // (avail_in and avail_out are 32 bits wide; fed in parts.)
-        const uInt take_in = static_cast<uInt>(std::min<u64>(in_left, 1u << 30));
-        const uInt take_out = static_cast<uInt>(std::min<u64>(out_left, 1u << 30));
-        z.avail_in = take_in;
-        z.avail_out = take_out;
-        r = inflate(&z, Z_NO_FLUSH);
-        in_left -= take_in - z.avail_in;
-        out_left -= take_out - z.avail_out;
-        if (r == Z_OK && take_in == z.avail_in && take_out == z.avail_out) break;  // (no progress: cut short)
-        if (r == Z_BUF_ERROR) break;
-    }
-    inflateEnd(&z);
-    if (r != Z_STREAM_END || out_left != 0) {
-        out->clear();
-        return false;
-    }
-    return true;
+bool section_unpacked(std::string_view in, u64 size, std::string* out) {
+    return size <= Elf::kMaxUnpacked && inflate_exact(in, Packed::kZlib, size, out);
 }
 
 }  // namespace
@@ -308,11 +282,11 @@ std::string_view Elf::data(const ElfSection& s) const {
         const u64 at = s.offset;
         const u64 kind = get(at, 4, &ok);
         const u64 size = wide_ ? get(at + 8, 8, &ok) : get(at + 4, 4, &ok);
-        if (ok && kind == 1 && raw.size() >= head && !inflate_to(raw.substr(head), size, out.get())) out->clear();
+        if (ok && kind == 1 && raw.size() >= head && !section_unpacked(raw.substr(head), size, out.get())) out->clear();
     } else if (raw.size() >= 12 && raw.starts_with("ZLIB")) {  // ("ZLIB" and the size, 8 bytes big-endian)
         u64 size = 0;
         for (int i = 0; i < 8; ++i) size = size << 8 | static_cast<u8>(raw[4 + static_cast<size_t>(i)]);
-        if (!inflate_to(raw.substr(12), size, out.get())) out->clear();
+        if (!section_unpacked(raw.substr(12), size, out.get())) out->clear();
     }
     const std::string_view v = *out;
     unpacked_.emplace(index, std::move(out));

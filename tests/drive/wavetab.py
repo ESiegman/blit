@@ -24,6 +24,7 @@ FST still being written said, and read once closed.
 """
 
 import glob
+import gzip
 import os
 import re
 import shutil
@@ -128,6 +129,24 @@ def test_opened(t):
         got,
         "pyvcd.vcd: read, cursor 0 ns, view 0 ns to 1.03 us ;; >top (open) ;;    top.clk = 0 ;;  top.uart (open) ;;    top.uart.tx = 1 ;;    top.uart.state = IDLE ;;    top.uart.volts = 3.3 ;;    top.uart.sent =  ;;  top.uart.fifo (open) ;;    top.uart.fifo.data = zzzz hex ;;    top.uart.fifo.level = 0 signed",
     )
+
+
+def test_a_gzipped_dump(t):
+    # Unpacked and read as it is: gzip's members one after another are one
+    # file (as logs added to are, and pigz or bgzip write); one cut short, as
+    # far as it goes.
+    W = setup(t)
+    with open(W + "/yosys.vcd", "rb") as f:
+        dump = f.read()
+    half = len(dump) // 2
+    want = run(t, "1600x900", "frame;wavewait;key:End;wavedump", W + "/yosys.vcd")
+    got = {}
+    for name, packed in (("one", gzip.compress(dump)), ("two", gzip.compress(dump[:half]) + gzip.compress(dump[half:])), ("cut", gzip.compress(dump)[:-6])):
+        t.write("work/%s.vcd.gz" % name, packed)
+        got[name] = [l.replace(name + ".vcd.gz", "yosys.vcd") for l in run(t, "1600x900", "frame;wavewait;key:End;wavedump", W + "/%s.vcd.gz" % name)]
+    t.check("gzipped", got["one"], want)
+    t.check("in two members", got["two"], want)
+    t.check("cut short after its last byte", got["cut"], want)
 
 
 CLOCKED = """$timescale 1ns $end

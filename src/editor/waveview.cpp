@@ -10,6 +10,7 @@
 #include <cstring>
 #include <limits>
 
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 
@@ -697,8 +698,7 @@ std::string wave_view_path(const std::string& root, const std::string& dump) {
     const std::string stem = dump_stem(dump);
     std::string_view in = stem;
     if (in.starts_with(base) && in.substr(base.size()).starts_with('/')) in.remove_prefix(base.size() + 1);
-    u64 h = 0xcbf29ce484222325ull;  // (FNV-1a's)
-    for (const char c : in) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+    const u64 h = fnv1a(in);
     char hash[16];
     std::snprintf(hash, sizeof hash, "%012llx", static_cast<unsigned long long>(h & 0xffff'ffff'ffffull));
     return project_state(root, "waves") + "/" + stem.substr(stem.find_last_of('/') + 1) + "-" + hash + ".json";

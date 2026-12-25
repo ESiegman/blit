@@ -12,6 +12,7 @@
 #include "arraycmp.hpp"
 #include "gpukit.hpp"
 #include "gpuplace.hpp"
+#include "npy.hpp"
 #include "tracereaders.hpp"
 
 using namespace blit;
@@ -33,8 +34,8 @@ int main() {
     fa[7] = std::nextafter(fb[7], 100.0f);  // one ULP
     fa[10] = fb[10] + 0.25f;                // far
     fa[3] = NAN;
-    if (!array_read("a.npy", npy_f32({3, 4}, fa), "", &a, &why)) std::printf("FAIL: a.npy: %s\n", why.c_str()), ++failed;
-    if (!array_read("b.npy", npy_f32({3, 4}, fb), "", &b, &why)) std::printf("FAIL: b.npy: %s\n", why.c_str()), ++failed;
+    if (!array_read("a.npy", npy_write({3, 4}, fa), "", &a, &why)) std::printf("FAIL: a.npy: %s\n", why.c_str()), ++failed;
+    if (!array_read("b.npy", npy_write({3, 4}, fb), "", &b, &why)) std::printf("FAIL: b.npy: %s\n", why.c_str()), ++failed;
     check("npy read: its type and shape", a.what, "npy <f4 (3, 4)");
     ArrayTolerance tol;
     ArrayDiff d;

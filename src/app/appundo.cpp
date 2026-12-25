@@ -23,6 +23,7 @@
 #include "appcommands.hpp"
 #include "apphistory.hpp"
 #include "blitstate.hpp"
+#include "fnv.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
@@ -40,8 +41,8 @@ constexpr u64 kUndoLargest = 16u << 20;  // files larger than this keep none
 std::string text_hash(const Buffer& b) {
     std::vector<Piece> pieces;
     b.snapshot(&pieces);
-    u64 h = history_hash_start();
-    for (const Piece& p : pieces) h = history_hash_more(h, std::string_view(p.p, p.len));
+    u64 h = kFnvShortStart;
+    for (const Piece& p : pieces) h = history_hash(std::string_view(p.p, p.len), h);
     char head[32];
     std::snprintf(head, sizeof head, "%016llx", static_cast<unsigned long long>(h));
     return head;

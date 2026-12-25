@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "fnv.hpp"
 
 namespace blit {
 
@@ -28,15 +29,8 @@ bool history_read(const std::string& file, std::string* text);
 // Keeps a version of `path`'s text, unless it is the newest's already, and
 // lets the oldest go past `most`. False if it could not be written.
 bool history_keep(const std::string& dir, const std::string& path, std::string_view text, bool saved, i64 when_ms, size_t most, std::string* err);
-// A text's hash, as the versions are named by.
-u64 history_hash(std::string_view text);
-// The same, of a text in parts (a document's pieces: no copy of it made):
-// history_hash_more(history_hash_more(history_hash_start(), a), b) is
-// history_hash(a + b).
-constexpr u64 history_hash_start() { return 1469598103934665603ull; }
-inline u64 history_hash_more(u64 h, std::string_view part) {
-    for (const unsigned char c : part) h = (h ^ c) * 1099511628211ull;
-    return h;
-}
+// A text's hash, as the versions are named by (of one in parts: `h` what
+// those before it came to).
+constexpr u64 history_hash(std::string_view text, u64 h = kFnvShortStart) { return fnv1a(text, h); }
 
 }  // namespace blit

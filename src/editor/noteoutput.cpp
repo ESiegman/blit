@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "diagramlang.hpp"
+#include "fnv.hpp"
 #include "noteblocks.hpp"
 #include "sqltext.hpp"
 #include "strutil.hpp"
@@ -17,11 +18,6 @@ namespace blit {
 namespace {
 
 constexpr size_t kNone = std::string_view::npos;
-u32 fnv(u32 h, std::string_view s) {
-    for (const char c : s) h = (h ^ static_cast<u8>(c)) * 16777619u;
-    return h;
-}
-constexpr u32 kFnv = 2166136261u;
 
 std::string hex8(u32 h) {
     char b[12];
@@ -31,8 +27,7 @@ std::string hex8(u32 h) {
 
 // The hash of cells one after another, each a step from the one before.
 u32 run_step(u32 h, std::string_view code) {
-    h = fnv(h, str_trim_right(code));
-    return (h ^ 0x1e) * 16777619u;
+    return fnv1a32("\x1e", fnv1a32(str_trim_right(code), h));
 }
 
 // Two hashes in one of the same length: the code's, and the files'.
@@ -63,7 +58,7 @@ public:
     using Code = std::function<const std::string&(size_t)>;
     Runs(const std::vector<NoteRunCell>& cells, const Code& code) : cells_(cells), code_(code), uses_(cells.size()) {}
     struct Of {
-        u32 hash = kFnv;
+        u32 hash = kFnv32Start;
         std::set<std::string> files;
     };
     // `by_itself`: with no thought for the cells above it.
@@ -78,7 +73,7 @@ public:
         const Of of = run(k);
         if (names) names->assign(of.files.begin(), of.files.end());
         if (of.files.empty()) return hex8(of.hash);
-        u32 h = kFnv;
+        u32 h = kFnv32Start;
         for (const std::string& f : of.files) {
             const std::string is = files ? files(f) : std::string();
             if (is.empty()) return hex4(of.hash) + std::string(kNotKnown);
@@ -172,7 +167,7 @@ void put_together(std::string_view text, const Note& note, std::vector<NoteRunCe
                         c.uses.push_back({cell->second, {}, {}});
                         continue;
                     }
-                    c.uses.push_back({NoteRunUse::kNone, {}, hex8(run_step(kFnv, code.put_together({n}).text()))});
+                    c.uses.push_back({NoteRunUse::kNone, {}, hex8(run_step(kFnv32Start, code.put_together({n}).text()))});
                     self(self, n);  // (what it uses itself)
                 }
             }
@@ -281,7 +276,7 @@ std::vector<size_t> note_run_above(const std::vector<NoteRunCell>& cells, size_t
 }
 
 std::string note_said_picture(std::string_view run, std::string_view bytes, std::string_view ending) {
-    return "cell-" + std::string(run) + "-" + hex8(fnv(fnv(kFnv, bytes), ending)) + "." + std::string(ending);
+    return "cell-" + std::string(run) + "-" + hex8(fnv1a32(ending, fnv1a32(bytes))) + "." + std::string(ending);
 }
 
 bool note_said_picture(std::string_view name) {

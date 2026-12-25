@@ -17,6 +17,7 @@
 #include "blockdesign.hpp"
 #include "diagramlang.hpp"
 #include "diagramsave.hpp"
+#include "fnv.hpp"
 #include "pngwrite.hpp"
 #include "diagramtab.hpp"
 #include "doc.hpp"
@@ -157,18 +158,14 @@ const std::string& diagram_face() {
 }
 
 u64 look_of(const TabLooks& lk) {
-    u64 h = 1469598103934665603ull;
-    auto mix = [&](const void* p, size_t n) {
-        for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const u8*>(p)[i]) * 1099511628211ull;
-    };
-    mix(&lk.theme_gen, sizeof lk.theme_gen);
+    u64 h = kFnvStart;
+    h = fnv1a_value(lk.theme_gen, h);
     if (lk.font) {
         const std::string path = lk.font->path();
         const float px = lk.font->px();
-        mix(path.data(), path.size()), mix(&px, sizeof px);
+        h = fnv1a_value(px, fnv1a(path, h));
     }
-    mix(&lk.density, sizeof lk.density);
-    return h;
+    return fnv1a_value(lk.density, h);
 }
 
 }  // namespace

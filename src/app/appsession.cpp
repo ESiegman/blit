@@ -44,6 +44,7 @@
 
 #include "app.hpp"
 #include "datafile.hpp"
+#include "fnv.hpp"
 #include "paths.hpp"
 #include "refslot.hpp"
 #include "appcommands.hpp"
@@ -120,8 +121,7 @@ std::string sessions_dir(const Options& opt) {
 
 // A folder's file: its path's hash, so that any path makes a name.
 std::string session_file(const std::string& dir, const std::string& folder) {
-    u64 h = 1469598103934665603ull;
-    for (const char c : folder) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(folder, kFnvShortStart);
     char name[24];
     std::snprintf(name, sizeof name, "/%016llx", static_cast<unsigned long long>(h));
     return dir + name;

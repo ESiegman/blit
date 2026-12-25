@@ -185,8 +185,8 @@ if(BLIT_DEV)
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
   set(BLIT_DIAGRAM_LANGUAGES src/editor/colourvalue.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp src/editor/noteresultdraw.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/queuemodel.cpp src/editor/queuesim.cpp src/editor/queuepage.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/childlink.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
-  target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/childlink.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_fuzz PRIVATE blit_lexbor blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
   endif()
@@ -560,12 +560,12 @@ if(BLIT_DEV)
   target_link_libraries(blit_pyarrays_test PRIVATE blit_core)
   add_test(NAME pyarrays COMMAND blit_pyarrays_test)
   # What a note's cells said, saved in the note: which run and in what, what is out of date, new outputs put in place (tests/noteoutput_test.cpp).
-  add_executable(blit_noteoutput_test tests/noteoutput_test.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
-  target_link_libraries(blit_noteoutput_test PRIVATE blit_core blit_microtex)
+  add_executable(blit_noteoutput_test tests/noteoutput_test.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_noteoutput_test PRIVATE blit_lexbor blit_core blit_microtex)
   add_test(NAME noteoutput COMMAND blit_noteoutput_test)
   # A Jupyter notebook as a note and back, every cell, output and their order kept (tests/notebooknote_test.cpp).
-  add_executable(blit_notebooknote_test tests/notebooknote_test.cpp src/editor/notebooknote.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
-  target_link_libraries(blit_notebooknote_test PRIVATE blit_core blit_microtex)
+  add_executable(blit_notebooknote_test tests/notebooknote_test.cpp src/editor/notebooknote.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_notebooknote_test PRIVATE blit_lexbor blit_core blit_microtex)
   add_test(NAME notebooknote COMMAND blit_notebooknote_test)
   # C, C++ and Lua cells: a cell's code taken apart, what each compiler and Lua there is here makes of cells one after another (tests/cellkernels_test.cpp).
   add_executable(blit_cellkernels_test tests/cellkernels_test.cpp src/editor/cellsplit.cpp src/editor/celltalk.cpp src/editor/nativekernel.cpp src/editor/luakernel.cpp)
@@ -577,8 +577,8 @@ if(BLIT_DEV)
   target_link_libraries(blit_cellslider_test PRIVATE blit_core)
   add_test(NAME cellslider COMMAND blit_cellslider_test)
   # What a cell gave, pinned: the file pins are kept in, which cell each is of after changes, the page that holds one against the cell now (tests/cellpins_test.cpp).
-  add_executable(blit_cellpins_test tests/cellpins_test.cpp src/editor/cellpins.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
-  target_link_libraries(blit_cellpins_test PRIVATE blit_core blit_microtex)
+  add_executable(blit_cellpins_test tests/cellpins_test.cpp src/editor/cellpins.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_cellpins_test PRIVATE blit_lexbor blit_core blit_microtex)
   add_test(NAME cellpins COMMAND blit_cellpins_test)
   # A shell that runs a note's cells: what is written to it and read back, with each shell there is here (tests/shellkernel_test.cpp).
   add_executable(blit_shellkernel_test tests/shellkernel_test.cpp src/editor/shellkernel.cpp src/editor/celltalk.cpp)
@@ -1567,7 +1567,7 @@ if(BLIT_DEV)
   add_test(NAME fsio COMMAND blit_fsio_test)
   # Two ELF files compared (blit --diff a.elf b.elf): small ELFs made in the
   # test (tests/elfdiff_test.cpp).
-  add_executable(blit_elfdiff_test tests/elfdiff_test.cpp)
+  add_executable(blit_elfdiff_test tests/elfdiff_test.cpp src/editor/hexdiff.cpp)
   target_link_libraries(blit_elfdiff_test PRIVATE blit_core)
   add_test(NAME elfdiff COMMAND blit_elfdiff_test)
   # What docker and podman say of their containers, read (tests/containers_test.cpp).
@@ -1800,7 +1800,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_specrun_test PRIVATE blit_core)
   add_test(NAME specrun COMMAND blit_specrun_test WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
   # Valgrind's XML read as problems (tests/valgrind_test.cpp).
-  add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp)
+  add_executable(blit_valgrind_test tests/valgrind_test.cpp src/editor/valgrind.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_valgrind_test PRIVATE blit_core)
   add_test(NAME valgrind COMMAND blit_valgrind_test)
   # A Python project's lock files' pins, its distributions' names (tests/pydeps_test.cpp).
@@ -1892,9 +1892,13 @@ if(BLIT_DEV)
   add_executable(blit_pgo_test tests/pgo_test.cpp src/editor/pgo.cpp)
   target_link_libraries(blit_pgo_test PRIVATE blit_core)
   add_test(NAME pgo COMMAND blit_pgo_test)
+  # The one reader and writer each of zlib's streams, entities, commented JSON and .npy (tests/formats_test.cpp).
+  add_executable(blit_formats_test tests/formats_test.cpp)
+  target_link_libraries(blit_formats_test PRIVATE blit_core ZLIB::ZLIB)
+  add_test(NAME formats COMMAND blit_formats_test)
   # CMSIS-Pack: the index, a description, what is taken out of a pack (tests/packs_test.cpp).
   add_executable(blit_packs_test tests/packs_test.cpp src/editor/packs.cpp src/editor/xmltree.cpp)
-  target_link_libraries(blit_packs_test PRIVATE blit_core ZLIB::ZLIB)
+  target_link_libraries(blit_packs_test PRIVATE blit_archive blit_core)
   add_test(NAME packs COMMAND blit_packs_test)
   # blit's own folder for temporary files (tests/privatetmp_test.cpp).
   add_executable(blit_privatetmp_test tests/privatetmp_test.cpp)

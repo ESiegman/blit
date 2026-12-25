@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "amount.hpp"
+#include "fnv.hpp"
 #include "strutil.hpp"
 #include "config.hpp"
 #include "font.hpp"
@@ -305,8 +306,8 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
         // The bottom row: what it is, how large, how far zoomed, and the keys
         // (made again only when one of those changes).
         const int percent = static_cast<int>(std::lround(v.scale * v.per / density * 100));
-        u64 key = 1469598103934665603ull;
-        auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
+        u64 key = kFnvStart;
+        auto mix = [&](u64 k) { key = fnv1a_step(key, k); };
         mix(cols), mix(rows), mix(font.generation()), mix(p->state), mix(p->gpu), mix(static_cast<u64>(percent)), mix(std::hash<std::string>{}(v.name));
         std::string under;  // (the inspector's: the value under the mouse, and the view)
         if (v.data && p->state == PictureInfo::kReady) {

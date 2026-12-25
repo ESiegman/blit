@@ -10,6 +10,7 @@ add_library(blit_base STATIC
   amount.cpp
   confine.cpp
   csv.cpp
+  entities.cpp
   escapes.cpp
   json.cpp
   mainqueue.cpp

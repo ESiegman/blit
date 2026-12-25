@@ -2,33 +2,15 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <utility>
+
+#include "xmltree.hpp"
 
 namespace blit {
 
 std::vector<BuildProblem> valgrind_problems(std::string_view xml, const std::string& root) {
     std::vector<BuildProblem> out;
-    auto between = [](std::string_view s, std::string_view open, std::string_view close, size_t from = 0) -> std::string_view {
-        const size_t a = s.find(open, from);
-        if (a == std::string_view::npos) return {};
-        const size_t b = s.find(close, a + open.size());
-        return b == std::string_view::npos ? std::string_view{} : s.substr(a + open.size(), b - a - open.size());
-    };
-    auto unxml = [](std::string_view s) {
-        std::string o;
-        for (size_t i = 0; i < s.size(); ++i) {
-            if (s[i] != '&') {
-                o += s[i];
-                continue;
-            }
-            static constexpr std::pair<std::string_view, char> kEnt[] = {{"&lt;", '<'}, {"&gt;", '>'}, {"&amp;", '&'}, {"&quot;", '"'}, {"&apos;", '\''}};
-            bool done = false;
-            for (const auto& [e, c] : kEnt)
-                if (s.substr(i, e.size()) == e) o += c, i += e.size() - 1, done = true;
-            if (!done) o += '&';
-        }
-        return o;
-    };
     struct Frame {
         std::string path, fn;
         u32 line = 0;
@@ -37,45 +19,41 @@ std::vector<BuildProblem> valgrind_problems(std::string_view xml, const std::str
         std::string head;  // (what it is the stack of; empty for the error's own)
         std::vector<Frame> frames;
     };
-    const auto frames_of = [&](std::string_view stack) {
+    const auto frames_of = [](const XmlNode& stack) {
         std::vector<Frame> frames;
-        for (size_t f = 0; (f = stack.find("<frame>", f)) != std::string_view::npos;) {
-            const size_t fe = stack.find("</frame>", f);
-            const std::string_view fr = stack.substr(f, fe == std::string_view::npos ? std::string_view::npos : fe - f);
-            f = fe == std::string_view::npos ? stack.size() : fe;
+        for (const auto& fr : stack.kids) {
+            if (fr->name != "frame") continue;
             Frame x;
-            x.fn = unxml(between(fr, "<fn>", "</fn>"));
-            const std::string dir = unxml(between(fr, "<dir>", "</dir>")), file = unxml(between(fr, "<file>", "</file>"));
+            x.fn = fr->get("fn");
+            const std::string dir = fr->get("dir"), file = fr->get("file");
             if (!file.empty()) x.path = dir.empty() || file.starts_with('/') ? file : dir + "/" + file;
-            x.line = static_cast<u32>(std::atoi(std::string(between(fr, "<line>", "</line>")).c_str()));
+            x.line = static_cast<u32>(std::atoi(fr->get("line").c_str()));
             frames.push_back(std::move(x));
         }
         return frames;
     };
-    for (size_t at = 0; (at = xml.find("<error>", at)) != std::string_view::npos;) {
-        const size_t end = xml.find("</error>", at);
-        if (end == std::string_view::npos) break;
-        const std::string_view e = xml.substr(at, end - at);
-        at = end;
-        std::string what = unxml(between(e, "<what>", "</what>"));
-        if (what.empty()) what = unxml(between(between(e, "<xwhat>", "</xwhat>"), "<text>", "</text>"));
+    // What an error says: its <what>, or an <xwhat>'s <text>.
+    const auto said = [](const XmlNode& n) { return n.name.starts_with('x') ? n.get("text") : n.text; };
+    const std::unique_ptr<XmlNode> doc = xml_parse(xml);
+    std::vector<const XmlNode*> errors;
+    for (const auto& run : doc->kids)
+        for (const auto& e : run->kids)
+            if (e->name == "error") errors.push_back(e.get());
+    for (const XmlNode* e : errors) {
+        std::string what;
         // Its stacks: where it happened, then those of what it is about (where
         // the memory was freed and where it came from, a race's other access),
         // each after the text that says what it is.
         std::vector<Stack> stacks;
         std::string head;
-        for (size_t i = 0; (i = e.find('<', i)) != std::string_view::npos;) {
-            const std::string_view rest = e.substr(i);
-            const bool aux = rest.starts_with("<auxwhat>"), xaux = rest.starts_with("<xauxwhat>");
-            if (rest.starts_with("<stack>")) {
-                stacks.push_back({std::exchange(head, {}), frames_of(between(rest, "<stack>", "</stack>"))});
-                i = std::min(e.size(), i + rest.find("</stack>"));
-            } else if (aux || xaux) {
+        for (const auto& k : e->kids) {
+            if (k->name == "what" || k->name == "xwhat") {
+                if (what.empty()) what = said(*k);
+            } else if (k->name == "stack") {
+                stacks.push_back({std::exchange(head, {}), frames_of(*k)});
+            } else if (k->name == "auxwhat" || k->name == "xauxwhat") {
                 if (!head.empty()) stacks.push_back({std::exchange(head, {}), {}});  // (one that no stack follows)
-                head = unxml(aux ? between(rest, "<auxwhat>", "</auxwhat>") : between(between(rest, "<xauxwhat>", "</xauxwhat>"), "<text>", "</text>"));
-                ++i;
-            } else {
-                ++i;
+                head = said(*k);
             }
         }
         if (!head.empty()) stacks.push_back({std::move(head), {}});
@@ -94,7 +72,7 @@ std::vector<BuildProblem> valgrind_problems(std::string_view xml, const std::str
         b.line = std::max(1u, place->line);
         b.severity = 1;
         b.message = what + (place->fn.empty() ? std::string() : " (in " + place->fn + ")");
-        b.code = unxml(between(e, "<kind>", "</kind>"));
+        b.code = e->get("kind");
         for (const Stack& k : stacks) {
             if (!k.head.empty()) b.notes.push_back({{}, 0, 0, k.head});
             for (const Frame& f : k.frames)

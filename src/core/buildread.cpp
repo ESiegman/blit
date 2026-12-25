@@ -2,8 +2,8 @@
 
 #include <format>
 
-#include "gunzip.hpp"
 #include "hops.hpp"
+#include "inflate.hpp"
 #include "json.hpp"
 #include "remarks.hpp"
 #include "uri.hpp"
@@ -321,7 +321,7 @@ bool read_problems(std::string_view text, const std::string& path, const std::fu
                    std::string* kind) {
     std::string unpacked;
     if (is_gzip(text)) {  // (GCC's record of its optimisations)
-        if (!gunzip(std::string(text), &unpacked, 2ull << 30, kind)) return false;
+        if (!gunzip(text, &unpacked, 2ull << 30, kind)) return false;
         text = unpacked;
     }
     const Where w = where_of(path);

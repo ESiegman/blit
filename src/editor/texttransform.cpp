@@ -8,6 +8,7 @@
 
 #include "base64.hpp"
 #include "casemap.hpp"
+#include "entities.hpp"
 #include "keymap.hpp"
 #include "shell.hpp"
 #include "uri.hpp"
@@ -397,46 +398,13 @@ bool unescape(std::string_view in, std::string* out, std::string* why) {
 }
 
 bool escape_xml(std::string_view in, std::string* out, std::string*) {
-    for (const char ch : in) {
-        if (ch == '&') *out += "&amp;";
-        else if (ch == '<') *out += "&lt;";
-        else if (ch == '>') *out += "&gt;";
-        else if (ch == '"') *out += "&quot;";
-        else if (ch == '\'') *out += "&#39;";
-        else *out += ch;
-    }
+    *out = entities_written(in);
+    for (size_t at = 0; (at = out->find('\'', at)) != std::string::npos; at += 5) out->replace(at, 1, "&#39;");
     return true;
 }
 
-// (An entity not known here stays as it is written.)
-bool unescape_xml(std::string_view in, std::string* out, std::string*) {
-    static constexpr std::pair<std::string_view, std::string_view> kNamed[] = {{"amp", "&"}, {"lt", "<"}, {"gt", ">"}, {"quot", "\""}, {"apos", "'"}, {"nbsp", "\xC2\xA0"}};
-    for (size_t i = 0; i < in.size(); ++i) {
-        const size_t semi = in[i] == '&' ? in.substr(i, 12).find(';') : std::string_view::npos;
-        if (semi == std::string_view::npos) {
-            *out += in[i];
-            continue;
-        }
-        const std::string_view name = in.substr(i + 1, semi - 1);
-        const size_t was = out->size();
-        for (const auto& [from, to] : kNamed)
-            if (name == from) *out += to;
-        if (name.size() > 1 && name[0] == '#') {
-            const bool hex = name[1] == 'x' || name[1] == 'X';
-            u32 v = 0;
-            bool good = name.size() > (hex ? 2u : 1u);
-            for (const char ch : name.substr(hex ? 2 : 1)) {
-                const int d = hex_value(ch);
-                good = good && d >= 0 && (hex || d < 10) && v < 0x110000;
-                v = v * (hex ? 16 : 10) + static_cast<u32>(std::max(d, 0));
-            }
-            if (good && v > 0 && v <= 0x10FFFF && !(v >= 0xD800 && v < 0xE000)) append_utf8(out, v);
-        }
-        if (out->size() == was) *out += in[i];
-        else i += semi;
-    }
-    return true;
-}
+// (An entity not known stays as it is written.)
+bool unescape_xml(std::string_view in, std::string* out, std::string*) { return *out = entities_read(in), true; }
 
 bool escape_regex(std::string_view in, std::string* out, std::string*) {
     for (const char ch : in) {

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "elfdiff.hpp"
+#include "hexdiff.hpp"
 
 using namespace blit;
 
@@ -172,6 +173,21 @@ int main() {
         y2[3].size = 12;
         diff(make_elf(secs, y1), make_elf(secs, y2), &out);
         check("locals by file", has(out, "~ tmp (b.c)") && !has(out, "tmp (a.c)"), out);
+        // The Compare tab's table (hexdiff.hpp) goes by the same.
+        const std::string a = make_elf(secs, y1), b = make_elf(secs, y2);
+        const auto lines = [&](const std::string& was, const std::string& now) { return hex_diff_lay(was, now, hex_diff(was, now), "a.elf", "b.elf").text; };
+        out = lines(a, b);
+        check("locals by file, in the table", has(out, "  tmp (b.c)                                   8          12  +4\n") && !has(out, "tmp (a.c)"), out);
+        // Sections of one name, as an object file's: added up.
+        std::vector<Sec> s1 = secs, s2 = secs;
+        s1.push_back({".text", 1, 6, "1234"}), s2.push_back({".text", 1, 6, "12345678"});
+        std::swap(s1[0].bytes, s1.back().bytes), std::swap(s2[0].bytes, s2.back().bytes);
+        out = lines(make_elf(s1, y1), make_elf(s2, y1));
+        check("sections of one name, in the table", has(out, "  .text                                      68          72  +4\n"), out);
+        const std::string deep(40, 'd');
+        y2[3].name = deep;
+        out = lines(a, make_elf(secs, y2));
+        check("a long name keeps its file", has(out, "  " + deep.substr(0, 26) + ".. (b.c)"), out);
     }
 
     // Files: one that is no ELF is trouble (2); is_elf by the first bytes.

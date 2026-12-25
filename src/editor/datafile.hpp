@@ -25,23 +25,10 @@
 
 #include "common.hpp"
 #include "engine.hpp"
+#include "npy.hpp"
 #include "table.hpp"
 
 namespace blit {
-
-// A .npy's header: what its values are and how they are laid out.
-struct NpyHeader {
-    std::string descr;          // "<f4", "|u1", "<c16", "|b1", "<U8"
-    bool fortran = false;
-    std::vector<u64> shape;     // () for a single value
-    size_t data_at = 0;         // where its values start
-    char kind = 0;              // 'f' 'i' 'u' 'b' 'c' 'U' 'S'
-    u32 size = 0;               // bytes a value
-    bool swap = false;          // its bytes the other way round from this machine's
-    u64 count() const;          // values in all
-    std::string shape_text() const;  // "(480, 640, 3)", "(5,)", "()"
-};
-bool npy_header(std::string_view bytes, NpyHeader* out, std::string* why, bool whole = true);  // (whole: its values all there, else its header alone read)
 
 // A .npy as rows: one dimension a column ("value"); two, its rows and
 // columns; more, the slice `page` of its leading axes (pages() of them),

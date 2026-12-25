@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "binabi.hpp"
+#include "entities.hpp"
 #include "strutil.hpp"
 #include "xmltree.hpp"
 
@@ -278,7 +279,7 @@ std::string attribute(std::string_view tag, std::string_view name) {
         const size_t q = at + name.size();
         if (at == 0 || tag[at - 1] != ' ' || !tag.substr(q).starts_with("='")) continue;
         const size_t end = tag.find('\'', q + 2);
-        return end == std::string_view::npos ? std::string() : xml_unescape(tag.substr(q + 2, end - q - 2));
+        return end == std::string_view::npos ? std::string() : entities_read(tag.substr(q + 2, end - q - 2));
     }
     return {};
 }

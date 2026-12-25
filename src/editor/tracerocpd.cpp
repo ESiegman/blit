@@ -31,7 +31,7 @@
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "gpulinks.hpp"
-#include "gunzip.hpp"
+#include "inflate.hpp"
 #include "itrace.hpp"
 #include "json.hpp"
 #include "nsysexport.hpp"

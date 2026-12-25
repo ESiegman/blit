@@ -27,6 +27,7 @@
 #include "builds.hpp"
 #include "debugger.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "hops.hpp"
 #include "paths.hpp"
 #include "shell.hpp"
@@ -132,12 +133,6 @@ void light_row(TextBox& box, u32 row, bool focused) {
     if (focused) return box.select_row(row);
     if (row >= box.rows) return;
     for (u32 c = 0; c < box.cols; ++c) box.cells[static_cast<size_t>(row) * box.cols + c] |= kCellHover;
-}
-
-u32 hash_of(std::string_view s) {
-    u32 h = 2166136261u;
-    for (const char c : s) h = (h ^ static_cast<u8>(c)) * 16777619u;
-    return h;
 }
 
 void wake() {
@@ -2020,8 +2015,8 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
         v.pad_y = (h - static_cast<int>(rows) * ch) / 2;
 
         if (v.relations && (v.rel_of != (v.sel < v.order.size() ? v.order[v.sel] : ~0u) || v.rel_thread != v.thread)) prof_relations(v);
-        u64 key = 1469598103934665603ull;
-        auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
+        u64 key = kFnvStart;
+        auto mix = [&](u64 k) { key = fnv1a_step(key, k); };
         mix(cols), mix(rows), mix(font.generation()), mix(v.zoom), mix(static_cast<u64>(v.hover + 1)), mix(v.sel), mix(v.top), mix(v.shift), mix(static_cast<u64>(v.thread + 1));
         mix(v.bottom_up), mix(v.relations), mix(v.rel_sel), mix(v.rel_top), mix(v.rel_of), mix(v.dsel), mix(v.dtop);
         mix(std::bit_cast<u64>(v.t0)), mix(std::bit_cast<u64>(v.t1));
@@ -2226,8 +2221,8 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                 // (Compared, colour says how a frame moved: only the one under the mouse is lit.)
                 if (static_cast<int>(node) == v.hover || (!v.diff && node != 0 && p.nodes[node].func == focus_func)) tone = kFocusTone;
                 else if (v.diff) tone = diff_tone(v.diff->node_before[node], p.weight ? static_cast<double>(p.nodes[node].total) / static_cast<double>(p.weight) : 0);
-                else if (ancestor || !f.own) tone = 1 + kOwnTones + hash_of(f.name) % kLibTones;
-                else tone = 1 + hash_of(f.name) % kOwnTones;
+                else if (ancestor || !f.own) tone = 1 + kOwnTones + fnv1a32(f.name) % kLibTones;
+                else tone = 1 + fnv1a32(f.name) % kOwnTones;
                 const bool touching = last_end[r] == c0 && last_layer[r] == tone;
                 if (v.diff && touching && c1 - c0 >= 2) ++c0;  // (compared, the tones mean something: a gap between two of one tone instead)
                 if (!v.diff && tone != kFocusTone && touching)  // (two side by side of one tone would run into one)

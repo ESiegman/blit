@@ -4,6 +4,7 @@
 #include <functional>
 #include <unordered_set>
 
+#include "fnv.hpp"
 #include "statedb.hpp"
 
 namespace blit {
@@ -11,8 +12,8 @@ namespace blit {
 namespace {
 
 u64 result_hash(const TestCase& t) {
-    u64 h = 14695981039346656037ull;
-    const auto mix = [&h](u64 v) { h = (h ^ v) * 1099511628211ull, h ^= h >> 29; };
+    u64 h = kFnvStart;
+    const auto mix = [&h](u64 v) { h = fnv1a_step(h, v), h ^= h >> 29; };
     const auto text = [&](const std::string& s) { mix(std::hash<std::string>{}(s)); };
     mix(t.result), mix(t.fail_line), mix(t.flaky), mix(static_cast<u64>(t.seconds * 1e6));
     text(t.message), text(t.fail_path), text(t.failure_output), text(t.failure_text), text(t.waves), text(t.stats);

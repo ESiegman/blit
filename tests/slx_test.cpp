@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "entities.hpp"
 #include "slx.hpp"
 #include "slxflow.hpp"
 #include "slxpage.hpp"
@@ -44,7 +45,7 @@ int main() {
                                        {"simulink/systems/system_root.xml", kRoot},
                                        {"simulink/systems/system_3.xml", kSub}},
                                       "file");
-    check("characters by number, and what only looks like one", xml_unescape("a&#10;b&#xA;c &#956;&#x3BC; &#8364; &#x1F600; &amp;#65; &#; &#x; &#xD800; &#0; &#65"),
+    check("characters by number, and what only looks like one", entities_read("a&#10;b&#xA;c &#956;&#x3BC; &#8364; &#x1F600; &amp;#65; &#; &#x; &#xD800; &#0; &#65"),
           "a\nb\nc \u03BC\u03BC \u20AC \U0001F600 &#65; &#; &#x; &#xD800; &#0; &#65");
     check("name", m.name, "plant");
     check("systems", std::to_string(m.systems.size()) + (m.systems.size() == 2 ? " " + m.systems[0].path + " " + m.systems[1].path : ""), "2 plant plant/Controller");

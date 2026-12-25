@@ -77,9 +77,17 @@ int main() {
 
     std::map<std::string, std::string> got;
     said.clear();
-    const bool taken = zip_extract(zip_of({{"Docs/rm.pdf", "manual"}, {"../out.pdf", "out"}, {"/abs.pdf", "abs"}, {"SVD\\f.svd", "svd"}, {"other", "other"}}), {"Docs/rm.pdf", "../out.pdf", "/abs.pdf", "SVD/f.svd"}, &got, &why);
+    const bool taken = pack_extract(zip_of({{"Docs/rm.pdf", "manual"}, {"../out.pdf", "out"}, {"/abs.pdf", "abs"}, {"SVD\\f.svd", "svd"}, {"other", "other"}}), {"Docs/rm.pdf", "../out.pdf", "/abs.pdf", "SVD/f.svd"}, &got, &why);
     for (const auto& [name, text] : got) said += name + "=" + text + "; ";
     check("a pack: the files asked for, none named out of its folder", (taken ? "" : why) + said, "Docs/rm.pdf=manual; SVD/f.svd=svd; ");
+    // One that says it unpacks to 4 GB: no room is made for that.
+    std::string lie = zip_of({{"a.svd", "abc"}});
+    const size_t dir = lie.find("PK\1\2");
+    lie[8] = lie[dir + 10] = 8;  // (deflated)
+    for (size_t i = 0; i < 4; ++i) lie[22 + i] = lie[dir + 24 + i] = static_cast<char>(i ? 0xff : 0xfe);
+    got.clear(), why.clear();
+    check("a pack whose sizes are a lie", pack_extract(lie, {"a.svd"}, &got, &why) ? "taken" : why, "a.svd is larger than blit takes out of an archive");
+    check("not a pack", pack_extract("<html>Not found, and more than 22 bytes of it</html>", {"a.svd"}, &got, &why) ? "taken" : why, "no zip directory at its end");
     if (!failed) std::printf("packs: all passed\n");
     return failed != 0;
 }

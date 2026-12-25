@@ -10,6 +10,7 @@
 #include <tuple>
 
 #include "escapes.hpp"
+#include "htmldoc.hpp"
 #include "strutil.hpp"
 #include "base64.hpp"
 #include "json.hpp"
@@ -164,34 +165,6 @@ std::string shown_html(std::string_view html) {
         kept = at = end;
     }
     out.append(html.substr(std::min(kept, html.size())));
-    return out;
-}
-
-// HTML's text as Markdown paragraphs: each block (a paragraph, a line
-// broken, a heading, a list's item) one of its own, the tags gone.
-std::string html_paragraphs(std::string_view html) {
-    std::string out, block;
-    auto end_block = [&] {
-        const std::string_view t = trim(block);
-        if (!t.empty()) out += (out.empty() ? "" : "\n\n") + html_markdown(t);
-        block.clear();
-    };
-    for (size_t i = 0; i < html.size();) {
-        if (html[i] != '<') {
-            block += html[i++];
-            continue;
-        }
-        const size_t close = html.find('>', i);
-        if (close == std::string_view::npos) break;
-        std::string name = str_lower(html.substr(i + 1, close - i - 1));
-        if (name.starts_with('/')) name.erase(0, 1);
-        name = name.substr(0, name.find_first_of(" \t\n/"));
-        static const char* const kBlocks[] = {"p", "br", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "pre", "ul", "ol", "table", "caption"};
-        if (std::ranges::any_of(kBlocks, [&](const char* b) { return name == b; })) end_block();
-        else if (name == "td" || name == "th") block += ' ';
-        i = close + 1;
-    }
-    end_block();
     return out;
 }
 
@@ -557,8 +530,9 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep, const std::map<std::st
         std::vector<NbPart> parts;
         size_t at = 0;
         auto words = [&](std::string_view between) {
-            std::string md = html_paragraphs(between);
-            if (md.empty()) return;
+            if (trim(between).empty()) return;
+            std::string md = html_read(between, "").markdown;
+            if (trim(md).empty()) return;
             NbPart p;
             p.kind = NbPart::kMarkdown;
             p.text = std::move(md);
