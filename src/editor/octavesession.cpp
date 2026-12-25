@@ -469,6 +469,7 @@ switch what
                 export_one(s, f);
             end
         end
+        write_text(answer, '[]');
     case 'export'
         f = [];
         figs = figures_now();

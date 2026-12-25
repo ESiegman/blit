@@ -882,7 +882,8 @@ Each test has a home of its own as well (`tests/testhome.py`, which
 CMakeLists.txt puts before every test's command): a new folder that is its
 `$HOME`, `$TMPDIR` and `$XDG_RUNTIME_DIR`, removed with it. A test that
 leaves a file anywhere else (the account's home, the sources, /tmp) fails,
-and names it. A C++ test names its scratch files with `scratch_name`
+and names it. (What is in /tmp only for a moment is another program's, a
+compiler's say, and is not counted.) A C++ test names its scratch files with `scratch_name`
 (`tests/scratch.hpp`), and a new driven test needs nothing: `self.home` is
 its own.
 

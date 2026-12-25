@@ -31,13 +31,14 @@ public:
 
 private:
     void start(const std::string& root, const std::string& test, const std::string& seed);
-    void stopped(u64 ps, const std::string& waves);
+    void stopped(u64 ps, const std::string& waves, bool making);
     DebugAccess& debug_;
     BufferAccess& docs_;
     Status& status_;
     Workspace& workspace_;
     std::unique_ptr<WaveFollow> follow_;
     std::string typed_;  // the last test and seed
+    bool making_ = false;  // the waves as far as the last stop are still being made (GHDL's)
 };
 
 }  // namespace blit

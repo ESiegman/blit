@@ -11,7 +11,8 @@ of syntax need them.
 A test that leaves, changes or removes a file outside that folder (in the
 account's home, the sources, or /tmp) fails, whatever it said itself, and
 the files are named. (Tests that ran at the same time are told of the same
-file: run alone, the one that did it still fails.)
+file: run alone, the one that did it still fails. What another program only
+has in /tmp for a moment is nobody's doing: see left_in_tmp.)
 
 It refuses to run in a person's own account, since a home folder set by
 the environment stops an accident, not every one: only as the runner's
@@ -32,6 +33,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PREFIX = "blt-"  # (a test's temporary folder's name)
@@ -49,8 +51,11 @@ HOME_LOOK = (
 # What programs the tests start keep in /tmp by their own rules: OpenMP's
 # list of its copies; and an X server's folder of sockets, its display's lock
 # and the keymap it compiles as it starts (Xvfb, tests/xwindows.py: X fixes
-# their names).
-TMP_SKIP = ("__KMP_REGISTERED_LIB_", ".X", "server-")
+# their names). And a here-document of bash 3.2, a Mac's /bin/sh: it writes
+# each to /var/tmp/sh-thd-NUMBER, whatever TMPDIR says, and removes it once read.
+TMP_SKIP = ("__KMP_REGISTERED_LIB_", ".X", "server-", "sh-thd-")
+TMP_TOPS = tuple(sorted({os.path.realpath("/tmp"), os.path.realpath("/var/tmp")}))
+LONGEST = 900  # (seconds a test may take: ctest's --timeout, in .github/ci/ctest.py)
 
 
 def in_container():
@@ -159,18 +164,35 @@ def snapshot(home):
             pass
     if only_for_tests() or os.environ.get("GITHUB_ACTIONS") == "true":
         _walk(SRC, lambda r, n: n in (".git", "__pycache__", ".ccache", ".ci-home", "sanitizer-logs") or r.startswith("build") or r.endswith(".tar"), seen)
-    for top in {"/tmp", "/var/tmp"}:
+    for top in TMP_TOPS:
         try:
-            for e in os.scandir(os.path.realpath(top)):
-                st = e.stat(follow_symlinks=False)
-                # (Only this account's, and only names: a folder in use is
-                # its maker's. A socket is a program's still running, and
-                # its name goes with it.)
-                if st.st_uid == os.getuid() and not stat.S_ISSOCK(st.st_mode) and not e.name.startswith((PREFIX,) + TMP_SKIP):
-                    seen.setdefault(e.path, ("there",))
+            entries = list(os.scandir(top))
         except OSError:
-            pass
+            continue
+        for e in entries:
+            try:
+                st = e.stat(follow_symlinks=False)
+            except OSError:  # (gone meanwhile: that one alone, not all after it)
+                continue
+            # (Only this account's, and only names: a folder in use is
+            # its maker's. A socket is a program's still running, and
+            # its name goes with it.)
+            if st.st_uid == os.getuid() and not stat.S_ISSOCK(st.st_mode) and not e.name.startswith((PREFIX,) + TMP_SKIP):
+                seen.setdefault(e.path, ("there", st.st_ctime))
     return seen
+
+
+def left_in_tmp(before, after, started):
+    """Both, without what is in /tmp only for a moment, a file of another
+    program's (another test's compiler, say) that is seen by chance: one
+    made since, and gone when looked for again; one there before that has
+    gone, and was so new that a test still running had made it."""
+    tmp = lambda p: os.path.dirname(p) in TMP_TOPS
+    if any(tmp(p) and p not in before for p in after):
+        time.sleep(1)
+    after = {p: ("there",) if tmp(p) else v for p, v in after.items() if not tmp(p) or p in before or os.path.lexists(p)}
+    before = {p: ("there",) if tmp(p) else v for p, v in before.items() if not tmp(p) or p in after or len(v) < 2 or v[1] < started - LONGEST}
+    return before, after
 
 
 def differences(before, after):
@@ -188,7 +210,9 @@ def temporary():
     folders in it (this one's, tmp, the suite's, run) and the name of the
     agent's socket take up to 61 more, and with no room for that the agent
     ends with its connection. (blit's own agent is in /tmp/blit-UID.)"""
-    own = os.path.realpath(tempfile.gettempdir())
+    # (Not tempfile.gettempdir(), which makes a file in /tmp to see that it
+    # can: a test that starts or ends at that moment would be told of it.)
+    own = os.path.realpath(os.environ.get("TMPDIR") or "/tmp")
     return own if len(own) <= 42 else "/tmp"
 
 
@@ -237,12 +261,12 @@ def main(argv):
     try:
         env = environment(top)
         home = env["BLIT_TEST_REAL_HOME"]
-        before = snapshot(home)
+        before, started = snapshot(home), time.time()
         child = subprocess.Popen(argv[1:], env=env)
         for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(s, lambda n, _: child.send_signal(n))
         code = child.wait()
-        outside = differences(before, snapshot(home))
+        outside = differences(*left_in_tmp(before, snapshot(home), started))
     finally:
         remove(top)
     if outside:

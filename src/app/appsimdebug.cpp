@@ -53,8 +53,9 @@ bool SimDebugFeature::start_here() {
 
 void SimDebugFeature::start(const std::string& root, const std::string& test, const std::string& seed) {
     follow_->fresh({});
+    making_ = false;
     debug_.debug_sim(root, "{\"root\":" + json::quoted(root) + ",\"test\":" + json::quoted(test) + ",\"seed\":" + json::quoted(seed) + "}",
-                     [this](u64 ps, const std::string& waves) { stopped(ps, waves); });
+                     [this](u64 ps, const std::string& waves, bool making) { stopped(ps, waves, making); });
 }
 
 void SimDebugFeature::step_clock() {
@@ -63,7 +64,8 @@ void SimDebugFeature::step_clock() {
 }
 
 // Told before each of its stops, and again once waves made apart are there.
-void SimDebugFeature::stopped(u64 ps, const std::string& waves) {
+void SimDebugFeature::stopped(u64 ps, const std::string& waves, bool making) {
+    making_ = making;
     if (waves.empty()) return;
     if (follow_->path() != waves) follow_->fresh(waves);
     follow_->stopped(ps);
@@ -74,7 +76,7 @@ void SimDebugFeature::waves_read() {
     if (follow_->read()) status_.redraw();
 }
 
-bool SimDebugFeature::busy() const { return follow_->placing(); }
+bool SimDebugFeature::busy() const { return follow_->placing() || (making_ && debug_.debug_simulation()); }
 
 std::string SimDebugFeature::dump() const {
     const std::string& p = follow_->path();

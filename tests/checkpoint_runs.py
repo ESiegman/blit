@@ -16,6 +16,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = {"verilator": "verilator", "icarus": "iverilog"}
@@ -31,6 +33,41 @@ MIX = """reg [1:0] seen;
     always @(posedge clk2 or negedge rst_n)
         if (!rst_n) seen <= 2'b10;
         else if (go_count == 7'd80) seen <= seen + 1;"""
+
+
+# Verilator's own runtime is most of what a build compiles, and the same in
+# each: the first build's objects (in LENT, held until they are there) are the
+# others' too. Compiled a dozen times it took this test to its time limit on
+# a busy machine.
+LENT = {}
+FIRST = threading.Lock()
+
+
+def build(folder):
+    """build.sh run, with the runtime another build compiled."""
+    script, objects = ["sh", os.path.join(folder, "build.sh")], os.path.join(folder, "obj_dir")
+    if "verilator" not in folder:
+        return subprocess.run(script, capture_output=True, text=True, timeout=300)
+    with FIRST:
+        if not LENT:
+            r = subprocess.run(script, capture_output=True, text=True, timeout=300)
+            for path in glob.glob(os.path.join(objects, "verilated*.o")):
+                with open(path, "rb") as f:
+                    LENT[os.path.basename(path)] = f.read()
+            return r
+    # (Newer than the makefile this build writes, or make compiles them again; afterwards as old as it.)
+    os.makedirs(objects, exist_ok=True)
+    lent = [os.path.join(objects, name) for name in LENT]
+    for path in lent:
+        with open(path, "wb") as f:
+            f.write(LENT[os.path.basename(path)])
+        os.utime(path, (time.time() + 3600,) * 2)
+    r = subprocess.run(script, capture_output=True, text=True, timeout=300)
+    if r.returncode == 0:
+        made = max(map(os.path.getmtime, glob.glob(os.path.join(objects, "*.mk"))))
+        for path in lent:
+            os.utime(path, (made, made))
+    return r
 
 
 class Project:
@@ -57,10 +94,9 @@ class Project:
         w = subprocess.run([self.program, "write", self.tool, self.root, folder, when], capture_output=True, text=True)
         if w.returncode:
             return -1, [w.stdout + w.stderr], w.stdout
-        for script in ("build.sh", "run.sh"):
-            r = subprocess.run(["sh", os.path.join(folder, script)], capture_output=True, text=True, timeout=300)
-            if r.returncode:
-                break
+        r = build(folder)
+        if r.returncode == 0:
+            r = subprocess.run(["sh", os.path.join(folder, "run.sh")], capture_output=True, text=True, timeout=300)
         lines = [line for line in (r.stdout + r.stderr).splitlines() if not NOISE.search(line)]
         return r.returncode, lines, w.stdout
 

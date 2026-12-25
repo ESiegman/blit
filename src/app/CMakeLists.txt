@@ -382,6 +382,7 @@ add_executable(blit
   appworkspaces.cpp
   appwrap.cpp
   wavefollow.cpp
+  windowmake.cpp
   appzoom.cpp
   main.cpp
 )

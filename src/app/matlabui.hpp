@@ -116,6 +116,7 @@ struct MatlabFeature::MatlabUi {
     std::map<std::string, std::string> sizes;  // each variable's size, as last listed ("3x4x2")
     u64 path_doc = 0, shadow_doc = 0;
     bool figures_asked = false;  // (the Plots tab's new limits: asked of it, not answered yet)
+    bool figures_again = false;  // (and more of them since)
 
     MatlabUi();
     ~MatlabUi();

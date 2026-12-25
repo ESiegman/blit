@@ -505,6 +505,7 @@ def test_session_figures(t):
                     break
                 got = b.last("wait:100;frame;plotsaxes")  # (kept: a poll, MATLAB drawing it again in its own time)
             t.check("two clicks: home", got.split(" at ")[1].split(" ", 1)[1].split(" ;")[0], "x 0..10 y 0..100")
+        t.check("(and no failure said for figures that were drawn)", [l for _, a in b.transcript for l in a.get("out", []) if "did not draw" in l], [])
         b("command:Export the figure;frame;key:Return;frame;key:Return;matlabanswered")
         t.check("exported: MATLAB's PNG, as the preset's size", open(t.path("p/Figure 1.png"), "rb").read()[16:24] if os.path.exists(t.path("p/Figure 1.png")) else b"",
                 struct.pack(">II", 800, 600))

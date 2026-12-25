@@ -317,13 +317,13 @@ void App::right_tick() {
     }
     // (Read again when the file in front changes and when blit has written a
     // version, which is what changes the folder: not on a timer.)
-    if (r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || history().written() != r.hist_written)) {
+    if (const u64 written = history().written(); r.tool == kRightHistory && texty(d) && (d.id != r.hist_doc || written != r.hist_written)) {
         const size_t had = r.hist.size();
         r.hist = d.ed.path.empty() ? std::vector<HistoryEntry>() : history_list(history().folder(d));
         std::ranges::sort(r.hist, [](const HistoryEntry& a, const HistoryEntry& b) { return a.when_ms > b.when_ms; });
         if (d.id != r.hist_doc || r.hist.size() != had) r.sel = r.hist.empty() ? -1 : r.hist.size() > 1 ? 1 : 0, r.pv_for = -1, dirty_ = true;  // (the newest is most often the text as it is: the one before it chosen)
         r.hist_doc = d.id;
-        r.hist_written = history().written();
+        r.hist_written = written;  // (as it was before the folder was read: one written meanwhile is read next time)
     }
     if (r.tool == kRightMessages && script_ && script_->messages.size() != r.seen) {
         r.seen = script_->messages.size();

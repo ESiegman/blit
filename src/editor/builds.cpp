@@ -272,6 +272,7 @@ struct Builds::State {
     std::string taken;         // the run configuration Debug and Profile last took (and its command)
     // The program the build made (built_program), looked for again once the folder or its runs change.
     std::string program, program_for;
+    u64 overs = 0;  // (build_overs)
     u64 program_gen = 0, ended = 0, program_at = 0;  // (ended: runs that have ended; program_at: when it was looked for)
     // The worker looking at a folder, and what it found.
     struct Found {
@@ -2247,6 +2248,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
     // a notification of the system's.
     if (State::Run* r = u.run_of(doc); r && r->running) {
         r->running = false;
+        if (!build_live()) ++u.overs;
         r->ended_ns = now_ns();
         r->status = status;
         r->missing = missing;
@@ -2342,6 +2344,7 @@ void Builds::build_forget(u64 doc) {
         host_.board_run_ended(doc, false);
         r->running = false;
         r->stopped = true;
+        if (!build_live()) ++u.overs;
         if (!r->key.empty()) host_.script_build_event(true, r->name, r->kind, r->cmd, -1, r->errors, r->warnings, true, static_cast<double>(now_ns() - r->started_ns) * 1e-9);
     }
     if (u.first && u.first->doc == doc && !u.first->ended) u.first_off("its build was closed");
@@ -3572,6 +3575,8 @@ bool Builds::build_idle() const {
 bool Builds::build_live() const {
     return std::ranges::any_of(s_->runs, [](const State::Run& r) { return r.running; });
 }
+
+u64 Builds::build_overs() const { return s_->overs; }
 
 bool Builds::build_busy() const {
     const State& u = *s_;

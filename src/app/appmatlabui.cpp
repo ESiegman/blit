@@ -743,11 +743,13 @@ void MatlabFeature::restart() {
 void MatlabFeature::figure_asked(long pid) {
     if (!matlabui_ || pid <= 0 || pid != matlabui_->pid || !matlabui_->ready) return;
     MatlabUi& u = *matlabui_;
-    if (u.figures_asked) return;  // (one asked is enough: it reads every line added)
+    if (u.figures_asked) return void(u.figures_again = true);  // (it may have read the lines already: once more after it, for all added since)
     u.figures_asked = true;
     question("figures", {}, [this](const std::string&, const std::string& why) {
-        ui().figures_asked = false;
+        MatlabUi& m = ui();
+        m.figures_asked = false;
         if (!why.empty() && why != "interrupted") status_.notify("MATLAB did not draw the figure again: " + why, 1);
+        if (std::exchange(m.figures_again, false)) figure_asked(m.pid);
     });
 }
 

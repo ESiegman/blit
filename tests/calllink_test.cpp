@@ -48,13 +48,16 @@ static std::string hex(std::string_view b) {
 static std::mutex memory;  // (the probe stops the board for each access)
 static std::atomic<int> made{0};
 static std::atomic<int> takes_ms{0};
+static std::atomic<bool> held{false};  // (a call goes on until this is false)
+static std::atomic<u64> served{0};     // (how often the board has looked for a call, and answered what there was)
 extern "C" const uint32_t blit_board_layer = 0x12345678;
 extern "C" void blit_board_call(uint32_t call, blit_wire* in, blit_wire* out) {
     if (call) return blit_wrong(in, BLIT_NO_SUCH_CALL);
     ++made;
-    if (takes_ms) {  // (its memory can be read meanwhile)
+    if (takes_ms || held) {  // (its memory can be read meanwhile)
         memory.unlock();
         std::this_thread::sleep_for(std::chrono::milliseconds(takes_ms));
+        while (held) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         memory.lock();
     }
     while (in->at < in->end) blit_put_u8(out, static_cast<uint8_t>(blit_get_u8(in) + 1));
@@ -78,6 +81,7 @@ static void board() {
         if (board_runs) {
             const std::lock_guard l(memory);
             blit_board_serve();
+            ++served;
         }
         std::this_thread::sleep_for(std::chrono::microseconds(50));
     }
@@ -313,9 +317,14 @@ static void probe(const char* kind, void (*serve)(int)) {
         check(what("more than it has room for").c_str(), asked(*l, "\x01" + std::string(700, 'x')).substr(0, 40), "no: the board's program has room for 520");
         takes_ms = 40;
         check(what("a slow call").c_str(), asked(*l, kCall + "s"), "0074");
-        check(what("one not answered in its time").c_str(), asked(*l, kCall + "s", 15), "no: the board does not answer");
         takes_ms = 0;
-        std::this_thread::sleep_for(std::chrono::milliseconds(80));
+        // (Its time is long enough for the call to reach the board on a slow
+        // machine: the board has it, and answers only after that time.)
+        held = true;
+        check(what("one not answered in its time").c_str(), asked(*l, kCall + "s", 1000), "no: the board does not answer");
+        const u64 before = served;
+        held = false;
+        while (served == before) std::this_thread::sleep_for(std::chrono::milliseconds(1));
         check(what("the next is answered its own").c_str(), asked(*l, kCall + "t"), "0075");
         check(what("each carried out once").c_str(), made, 4);
         std::atomic<bool> gone{false};

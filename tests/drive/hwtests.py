@@ -136,6 +136,7 @@ class Bench:
         self.log = t.path("log")
         self.ctl = t.path("ctl")
         t.write("log", "")
+        self.read = 0  # (how much of it heard() has given)
         os.mkfifo(self.ctl)
         usb = t.path("usb")
         for n, (vid, pid, maker, name, serial, port) in enumerate((("0483", "374e", "STMicroelectronics", "STLINK-V3", "0671FF", "ttyACM1"), ("1366", "1015", "SEGGER", "J-Link", "000801234567", "ttyACM2"))):
@@ -195,9 +196,13 @@ class Bench:
 
     def heard(self):
         """All that has reached any of the hardware since it was last asked."""
+        # (Read on from there, not emptied: what a tool wrote between the two would be lost.)
         with open(self.log) as f:
-            got = f.read().split("\n")[:-1]
-        self.t.write("log", "")
+            f.seek(self.read)
+            text = f.read()
+        text = text[: text.rfind("\n") + 1]
+        self.read += len(text.encode())
+        got = text.split("\n")[:-1]
         return [l.replace(self.t.dir, "@") for l in got]
 
     def stop(self):
