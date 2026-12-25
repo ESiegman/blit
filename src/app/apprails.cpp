@@ -176,6 +176,7 @@ void RailsFeature::end() {
 
 bool RailsFeature::busy() const {
     if (!ui_) return false;
+    if (ui_->taking) return true;  // (whoever has a supply is letting go of it)
     std::lock_guard l(ui_->mu);
     return !ui_->ready || !ui_->ops.empty() || ui_->working || ui_->running || ui_->posted;
 }
