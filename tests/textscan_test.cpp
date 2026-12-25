@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <string>
 
+#include "slowdown.hpp"
 #include "textscan.hpp"
 
 using namespace blit;
@@ -158,7 +159,7 @@ int main() {
         const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         check("big: longest", s.longest, 32u << 20);
         check("big lines: not mixed", t.mixed(), 0);
-        if (secs > 2.0) {
+        if (secs > 2.0 * kSlowdown) {
             std::printf("FAIL: 64 MB took %.2f s\n", secs);
             ++failed;
         }

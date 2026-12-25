@@ -73,21 +73,29 @@ void Editor::PieceReaders::wait() const {
     while (n->load() > 0) std::this_thread::sleep_for(std::chrono::microseconds(200));
 }
 
+// The bytes the text is made of go now: nothing may be reading them.
+void Editor::before_replace() {
+    for (EditListener* l : listeners_) l->before_replace();
+    piece_readers.wait();
+}
+
 bool Editor::open(const char* file, std::string* err) {
     if (is_remote(file)) {  // (another machine's is read on a thread, and given to open_bytes)
         *err = std::string("cannot open here: ") + file;
         return false;
     }
-    piece_readers.wait();  // (the bytes a snapshot being written points at go now)
-    if (!buf.load_file(file, err)) return false;
-    opened(file);
-    return true;
+    before_replace();
+    const bool read = buf.load_file(file, err);
+    if (read) opened(file);
+    for (EditListener* l : listeners_) l->replaced(buf);
+    return read;
 }
 
 void Editor::open_bytes(const std::string& file, std::string_view bytes) {
-    piece_readers.wait();
+    before_replace();
     buf.load_bytes(bytes);
     opened(file);
+    for (EditListener* l : listeners_) l->replaced(buf);
 }
 
 void Editor::opened(const std::string& file) {

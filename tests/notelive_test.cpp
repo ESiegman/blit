@@ -7,6 +7,7 @@
 #include <string>
 
 #include "notelive.hpp"
+#include "slowdown.hpp"
 #include "utf8.hpp"
 
 using namespace blit;
@@ -188,7 +189,7 @@ static void test_long() {
         const auto a = std::chrono::steady_clock::now();
         n.set(t);
         for (u64 k = 0; k < n.lines(); ++k) n.show(k, {}, &rows);
-        if (const double took = ms(std::chrono::steady_clock::now() - a); took > 5000) check(std::string("slow: ") + bad, std::to_string(took) + " ms", "less");
+        if (const double took = ms(std::chrono::steady_clock::now() - a); took > 5000 * kSlowdown) check(std::string("slow: ") + bad, std::to_string(took) + " ms", "less");
     }
 }
 

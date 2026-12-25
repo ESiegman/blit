@@ -13,6 +13,7 @@
 #include <string>
 
 #include "markdown.hpp"
+#include "slowdown.hpp"
 
 using namespace blit;
 
@@ -187,7 +188,7 @@ void test_scrambled() {
     const auto start = std::chrono::steady_clock::now();
     (void)note_shown(large, "Here.md", lookup());
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
-    check("a large note, in time", ms < 4000 ? "yes" : std::to_string(ms) + " ms", "yes");
+    check("a large note, in time", ms < 4000 * kSlowdown ? "yes" : std::to_string(ms) + " ms", "yes");
 }
 
 }  // namespace

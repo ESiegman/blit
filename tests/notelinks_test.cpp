@@ -11,6 +11,7 @@
 #include <string>
 
 #include "notesdb.hpp"
+#include "slowdown.hpp"
 
 using namespace blit;
 
@@ -128,9 +129,7 @@ void test_quick() {
         worst = std::max(worst, best);
     }
     std::printf("completing among 10,000 notes: %.2f ms at most\n", worst);
-#if !defined(__SANITIZE_ADDRESS__)
-    check("a name of 10,000 notes', within a frame (16 ms)", worst < 16 ? "yes" : std::to_string(worst), "yes");
-#endif
+    check("a name of 10,000 notes', within a frame (16 ms)", worst < 16 * kSlowdown ? "yes" : std::to_string(worst), "yes");
 }
 
 void test_headings() {

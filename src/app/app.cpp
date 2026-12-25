@@ -375,6 +375,10 @@ std::string_view init_template() {
 
 int App::run(const Options& opt) {
     opt_ = opt;
+    // SDL's clock, which its first use sets up with no lock: here, before a
+    // thread's first post_wake asks it for the time. (SDL_Init does it too,
+    // but comes after threads have started, or, headless, never.)
+    (void)SDL_GetTicksNS();
 #if BLIT_DEV
     if (opt_.drive && !drive_begin()) return 1;  // (before init.lua: what it prints is the driver's too)
 #endif
@@ -869,7 +873,7 @@ void App::pick_theme() {
             continue;
         }
         const std::vector<std::string>& names = d.syntax.style_names();
-        d.styles_known = names.size();
+        d.styles_known = d.syntax.names_version();
         std::fill(std::begin(d.style_bits), std::end(d.style_bits), 0u);
         for (size_t s = 1; s < names.size() && s < 256; ++s) {
             d.style_bits[s] = bits_of(names[s]);
@@ -1139,7 +1143,7 @@ void App::sync_syntax() {
         const std::string msg = pane_->doc->syntax.take_message();
         if (!msg.empty()) std::fprintf(stderr, "blit: %s\n", msg.c_str());
         if (!pane_->doc->syntax.active()) pane_->doc->ed.unlisten(&pane_->doc->syntax);
-        if (pane_->doc->syntax.style_names().size() != pane_->doc->styles_known) pick_theme();
+        if (pane_->doc->syntax.names_version() != pane_->doc->styles_known) pick_theme();
         ++pane_->doc->hl_gen;
         dirty_ = true;
     }
@@ -2363,7 +2367,7 @@ void App::measure_widest() {
     d.measuring_rev = rev;
     d.measuring_tab = tab;
     Doc* doc = &d;  // documents do not move while they are open
-    d.measurer = std::jthread([doc, tab, pieces = std::move(pieces)](std::stop_token stop) {
+    d.measurer = std::jthread([doc, tab, pieces = std::move(pieces), held = d.ed.piece_readers.hold()](std::stop_token stop) {
         thread_soon(Soon::kBackground);
         const u64 cols = Editor::widest_columns(pieces, tab, stop);
         if (stop.stop_requested()) return;

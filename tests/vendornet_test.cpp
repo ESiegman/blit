@@ -99,7 +99,7 @@ static std::string param_of(const Netlist& nl, const std::string& module, const 
 static std::string zip(const std::vector<std::pair<std::string, std::string>>& files) {
     auto le = [](u64 v, int n) {
         std::string s;
-        for (int i = 0; i < n; ++i) s += static_cast<char>(v >> (8 * i));
+        for (int i = 0; i < n; ++i) s += static_cast<char>(i < 8 ? v >> (8 * i) : 0);
         return s;
     };
     std::string out, dir;

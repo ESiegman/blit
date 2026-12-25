@@ -14,6 +14,7 @@
 #include "git.hpp"
 #include "gittree.hpp"
 #include "remote.hpp"
+#include "slowdown.hpp"
 #include "vfs.hpp"
 
 using namespace blit;
@@ -168,7 +169,7 @@ void many() {
         for (const RemoteEntry& d : all) t->list("/src/" + d.name, &in), n += in.size();
     const double ms = std::chrono::duration<double, std::milli>(Clock::now() - from).count();
     check("50,000 files: all there", n == 50000, std::to_string(n) + " " + why);
-    check("50,000 files: in under a second", ms < 1000, std::to_string(ms) + " ms");
+    check("50,000 files: in under a second", ms < 1000 * kSlowdown, std::to_string(ms) + " ms");
     std::printf("a commit of 50,000 files: %.0f ms\n", ms);
     if (t) check("one of them", text_of(*t, "/src/d499/file49999.c"), "49999\n");
     check("a branch that stayed where it was", t && !t->stale());

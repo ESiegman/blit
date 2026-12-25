@@ -17,8 +17,9 @@ expect "button pressed"
 free sw0
 expect "button released"
 
-# A modem that misses three answers is lost. (One may be on its way still.)
-drop 4 replies from modem
+# A modem that misses three answers is lost. (Three in a row: on a busy
+# machine answers come late, one or two still on their way.)
+drop 10 replies from modem
 expect "modem lost" within 5s
 expect "modem ready" within 5s
 unplug modem

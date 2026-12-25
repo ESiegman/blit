@@ -73,11 +73,12 @@ struct HdlFeature::HdlCdcUi {
     // When the design was last looked at, and the tab in front then.
     u64 looked_ns = 0, looked_doc = 0, looked_rev = 0;
     struct Drawn {
+        u64 doc = 0;
         u64 key[5] = {};
         std::vector<std::pair<u64, std::vector<u32>>> lines;
         std::vector<std::string> texts;
     };
-    std::map<u64, Drawn> drawn;  // by doc
+    Drawn drawn[kMaxViews];  // (each split's own, as the frame points into them: one file can be in two, each at other lines)
     std::vector<GridNote> view_notes[kMaxViews];
 };
 
@@ -319,7 +320,8 @@ void HdlFeature::cdc_marks(FrameDesc& fd, Font& font) {
         const std::string path = full_path(d->ed.path);
         const auto notes = cdc_->notes.find(path);
         if (notes == cdc_->notes.end()) continue;
-        HdlCdcUi::Drawn& dr = cdc_->drawn[d->id];
+        HdlCdcUi::Drawn& dr = cdc_->drawn[vi];
+        if (dr.doc != d->id) dr = {}, dr.doc = d->id;
         const u64 key[5] = {cdc_->made, d->ed.revision(), g.top_line, g.bottom(), font.generation()};
         const Buffer& buf = d->ed.buf;
         if (!std::equal(std::begin(key), std::end(key), std::begin(dr.key))) {
@@ -360,10 +362,10 @@ void HdlFeature::cdc_marks(FrameDesc& fd, Font& font) {
 // (The tests: what is after the lines of the file in front, as last drawn.)
 std::string HdlFeature::cdc_marks_dump() {
     if (!cdc_ || !docs_.front_doc()) return "none";
-    const auto it = cdc_->drawn.find(docs_.front_doc()->id);
-    if (it == cdc_->drawn.end() || it->second.texts.empty()) return "none";
+    const auto it = std::ranges::find_if(cdc_->drawn, [id = docs_.front_doc()->id](const HdlCdcUi::Drawn& x) { return x.doc == id && !x.texts.empty(); });
+    if (it == std::end(cdc_->drawn)) return "none";
     std::string out;
-    for (const std::string& t : it->second.texts) out += (out.empty() ? "" : " | ") + t;
+    for (const std::string& t : it->texts) out += (out.empty() ? "" : " | ") + t;
     return out;
 }
 

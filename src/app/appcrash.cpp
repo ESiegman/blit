@@ -163,7 +163,8 @@ CrashOptions CrashFeature::options_of(const BuildTask* c) {
 std::function<std::vector<std::string>()> CrashFeature::elfs() {
     const std::string root = workspace_.build_root();
     std::vector<std::string> first;
-    for (const BuildTask* c : {build_.run_config(), build_.board_config()})
+    const BuildTask* const board = build_.board_config();  // (first: it may read the configurations again, and the other would be one of the old ones)
+    for (const BuildTask* c : {build_.run_config(), board})
         if (c && !c->board.elf.empty()) {
             const std::string elf = c->board.elf.starts_with('/') || is_remote(c->board.elf) ? c->board.elf : root + "/" + c->board.elf;
             if (std::ranges::find(first, elf) == first.end()) first.push_back(elf);
