@@ -12,6 +12,7 @@
 
 #include "common.hpp"
 #include "fsio.hpp"
+#include "remote.hpp"
 #include "shell.hpp"
 
 namespace blit {
@@ -138,6 +139,13 @@ struct Board {
     std::vector<std::string> sdk_gdbs;
 };
 
+// A board's probe as probe-rs's --probe takes it: VID:PID:SERIAL, or VID:PID
+// with no serial number ("": the board does not say its ids).
+inline std::string probe_rs_probe(const Board& b) {
+    if (b.probe_usb.size() != 9) return {};
+    return b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe;
+}
+
 // The flash tools' names the board object takes (flash.cpp's table).
 inline constexpr std::string_view kFlashTools[] = {"esptool", "openocd", "probe-rs", "jlink", "picotool", "uf2", "dfu-util", "pyocd", "stm32cubeprogrammer", "openfpgaloader", "vivado", "iceprog", "ecpprog", "pgrcmd", "xsdb", "west"};
 // And for its debug preset (boarddebug.hpp).
@@ -166,6 +174,8 @@ struct BuildTask {
     // Profile and the tests to take as theirs.
     bool config = false;
     std::string program;           // its full path (from the folder's, when written relative)
+    // What is flashed and debugged: its board's ELF, else its program, whole (`root`: the project's folder).
+    std::string elf(const std::string& root) const { return path_in(root, board.elf.empty() ? program : board.elf); }
     std::string args;              // as one line, as a shell splits it
     std::string matlab;            // a MATLAB run configuration's statement (`program` its matlab): F5 and Record use MATLAB's own
     std::string python;            // a Python program's or module's: the words that run the project's Python (Builds::python_put), for a shell on its machine; "" python3

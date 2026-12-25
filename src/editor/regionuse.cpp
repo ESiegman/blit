@@ -163,7 +163,7 @@ RegionRead regions_read(const std::string& root, const std::string& elf, std::st
     RegionRead out;
     const std::vector<RegionUse> said = regions_of_output(log);
     std::vector<std::string> maps;
-    const std::string program = elf.empty() || elf[0] == '/' || is_remote(elf) ? elf : root + "/" + elf;
+    const std::string program = path_in(root, elf);
     if (!program.empty()) {
         const std::string dir = parent_of(program), leaf(path_base(program));
         const std::string stem = leaf.substr(0, leaf.rfind('.'));
@@ -174,7 +174,7 @@ RegionRead regions_read(const std::string& root, const std::string& elf, std::st
                 if (!e.dir && linker_map(e.name)) maps.push_back(dir + "/" + e.name);
     }
     if (maps.empty() && !root.empty() && !is_remote(root))
-        for (std::string& m : files_under(root, {".map"}, 5, 200))
+        for (std::string& m : built_under(root, {".map"}, 5, 200))
             if (linker_map(m)) maps.push_back(std::move(m));
     const i64 from = is_remote(root) ? 0 : since * 1'000'000'000;  // (another machine's clock is its own)
     i64 when = -1;

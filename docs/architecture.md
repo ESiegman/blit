@@ -197,7 +197,7 @@ Quick lookup for the most common targets:
 |---|---|
 | Program start, command-line flags | src/app/main.cpp |
 | Main loop, events, window | src/app/app.cpp, app.hpp; wake-ups from threads: src/editor/wake.hpp (`Wake::k...`), handled in `App::handle` |
-| Settings (blit.opt.*) defaults and ranges | src/core/config.cpp (`{"diag.slow_ms", &Config::slow_ms, 1, 60000}` table), src/core/config.hpp `struct Config`; what each does: src/core/settingdocs.cpp (init.example.lua is written from it); user docs: docs/plugins.md |
+| Settings (blit.opt.*) defaults and ranges | src/core/config.cpp (the `kPlain` table: `{"diag.slow_ms", &Config::slow_ms, 1, 60000}`; the words one of a few can be: the `Choice`s above it), src/core/config.hpp `struct Config`; what each does: src/core/settingdocs.cpp (init.example.lua is written from it); user docs: docs/plugins.md |
 | Settings' layers, the settings screen's overrides.conf, theme and font profiles | `App::all_settings` (src/app/applua.cpp); src/core/overrides.* (the file), profilematch.* (which apply); src/app/appsettings.cpp, appprofiles.cpp |
 | Workspaces and perspectives (layouts by name) | src/core/workspacefile.*; src/app/appworkspaces.cpp |
 | Files saved by themselves (editor.autosave) | src/app/appautosave.cpp |
@@ -273,7 +273,7 @@ Quick lookup for the most common targets:
 | Task runners' files (just, pixi) as the Build tab's tasks | src/editor/taskfiles.* (each runner a reader), TOML by src/base/toml.* |
 | What a task needs first, services waited for, tasks run again as files change, clean runs | src/editor/taskplan.* (the order), servicewait.* (whether one answers), taskwatch.* (globs, bursts), cleanenv.* (the copy, its shell script, why it failed); all run by src/editor/builds.cpp (`needs_first`, `chain_step`, `watch_look`, `run_clean`) |
 | What makes a build slow (critical path, headers timed, files grown, precompiled headers and unity builds) | src/editor/ninjalog.* (Ninja's log and its tools' output), slowbuild.* (the costs and the page; each compiler's precompiled headers and each build system's lines are rows of tables), buildkeep.* and src/core/compiletimes.* (each file's time at each commit), src/app/appslowbuild.cpp (runs Ninja's tools and the compiler) |
-| Tests: what a runner lists and how a run went; a compiler's suites and their failed checks | src/editor/tests.* (the table of runners, a `TestAdapter` for each kind), testresults.* (how each went, kept in `state.db` for the next run), cargotests.*, bazeltests.*, jstests.*; littests.*, dejagnutests.* (a `SuiteKind` too: checkfail.*); src/app/apptest.cpp, apptestchecks.cpp |
+| Tests: what a runner lists and how a run went; a compiler's suites and their failed checks | src/editor/tests.* (the table of runners, a `TestAdapter` for each kind), cpptests.hpp (`kCppTests`: a row a C++ framework, for its lists, its filter and a new project), testresults.* (how each went, kept in `state.db` for the next run), cargotests.*, bazeltests.*, jstests.*; littests.*, dejagnutests.* (a `SuiteKind` too: checkfail.*); src/app/apptest.cpp, apptestchecks.cpp |
 | Tests' expected files that changed: found, diffed, accepted or not | src/editor/goldenfiles.*, changepick.* (a page of changes accepted or not one by one, for any files); src/app/apptestgolden.cpp |
 | One test run many times at once: the scripts that run it, its seeds, what each failure said | src/editor/stressrun.*; src/app/appteststress.* |
 | A property-based test's failing case: replayed, debugged, written as an example | src/editor/propcase.* (`prop_libraries()`: a row a library, with how its failures are read, replayed and kept; the pytest plugin that has Hypothesis say a case in full); src/app/apptestprops.*, `TestsFeature::property_replay` |
@@ -334,7 +334,7 @@ Quick lookup for the most common targets:
 | A CAN bus: its databases, J1939, the bits that change, a log replayed | src/editor/can.* (frames, DBC, decoding), cankcd.cpp (KCD: another format is another reader into `CanNetwork`), j1939.* (ids, messages of several frames), canbits.*, canreplay.* (`CanSink`: a way to a bus; `CanPlayer`: each frame at its time); src/app/appcan.cpp, appcanreplay.cpp |
 | A chip's interrupt priorities, memory protection and DMA rings | src/editor/chiprules.cpp (`kBuiltIn`: each controller, protection unit and DMA engine described in JSON, no code), chipexpr.* (the expressions in it), chipdesc.* (worked out, asking for what is to be read), chipviews.* (the tabs' text); src/app/appchip.cpp reads the target. Test another on a recording: tests/chip/ |
 | What a remote build sends back (`.blit/sync.toml`), flashed from this machine | src/editor/artifactsync.* (the rules, the sums, the copies; `kSumTools`: a row a program that sums files); src/app/appartifacts.cpp (after a task), appflash.cpp (before a flash: `place`, `boards_root()` is where the boards are) |
-| Embedded, boards | src/editor/probes.*, flash.*, boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
+| Embedded, boards | src/editor/probes.* (a row a probe, with what differs in it: compare no USB ids elsewhere), flash.* (`openocd_words`), build.hpp (`BuildTask::elf`, `probe_rs_probe`), builds.hpp (`built_firmware`; `built_under` in core/fsio.hpp), boards.*, rtt.*, svd.*; src/app/appflash.cpp, appserial.cpp, apprtt.cpp, appesp.cpp |
 | Zephyr's builds, runners and boards; the board another tool's project names | src/editor/zephyrproj.* (pure: its files, `zephyr_runners_known`, a row a west runner), buildzephyr.cpp (the tasks), boardfind.* (`board_finders`: a row a kind of project); `probes_for` in probes.* (which probe goes with a board), asked by src/app/appprobe.cpp |
 | A board's core dump opened in the debugger | src/core/dumpimage.* (`dump_formats`: a row a kind of dump; `dump_machines`: gdb's register numbers), dumpserver.* (the dump served to gdb: `blit --dump-server`), crashscan.* (one kept out of a terminal's output); `Debugger::debug_dump` |
 | A chip's memory map (.memmap): regions and sections laid out and drawn, its linker script and C header written, a script read back in | src/editor/memmap.* (its first comment says the text's lines; what differs by processor is a row of `memmap_targets`), memmapld.cpp (a script read), memmapdraw.cpp (the picture, a diagram kind); src/app/appmemmap.cpp (the commands, the picture's keys) |
@@ -475,8 +475,10 @@ reference pages](development.md#the-reference-pages) written from them. How
 it is used, with an example, goes in docs/plugins.md.
 
 **A setting.** Add a field to `struct Config` (src/core/config.hpp), a
-row with its range in the table in src/core/config.cpp, an entry in
-src/core/settingdocs.cpp (the settings screen groups by its headings and
+row in the `kPlain` table in src/core/config.cpp (a number with its range,
+one of a few words with its `Choice`, a list with what it should be): the
+row checks it, reads it and gives the settings screen its words. Then an
+entry in src/core/settingdocs.cpp (the settings screen groups by its headings and
 shows its words), and a line in the docs. docs_check.py will then accept
 the blit.opt name; init.example.lua is one of [the reference
 pages](development.md#the-reference-pages).

@@ -698,6 +698,16 @@ def test_hex_view(t):
     t.write("hdr.h", "struct hdr {\n    uint32_t magic;\n    uint16_t a;\n};\n")
     out = not_told(t.once("frame;command:Open the file as hex;frame;command:Lay a C struct over the bytes\u2026;text:hdr big;key:Return;cppwait;frame;command:Go to the split on the right;lsptext", t.path("b.bin"), size="1000x600"))
     t.check("a struct over the bytes (found in the project), in a tab beside", out[-1] if out else "", "struct hdr at 0x0 (8 bytes, big-endian) / +0x0000  uint32_t  magic  0xff454c46 (4282731590) / +0x0004  uint16_t  a      0x0000 (0)")
+    # A 32-bit ELF's own sizes: a pointer and a long of 4 bytes there, of 8 in a file that says nothing.
+    t.write("node.h", "struct node {\n    uint8_t tag;\n    char *next;\n    long n;\n    size_t used;\n};\n")
+    with open(t.path("fw.elf"), "wb") as f:
+        f.write(b"\x7fELF\x01\x01\x01" + bytes(9) + b"\x02\x00\x28\x00" + bytes(4))  # (cut short: not one for the binary inspector)
+    lay = "frame;command:Open the file as hex;frame;command:Lay a C struct over the bytes\u2026;text:%s;key:Return;cppwait;frame;command:Go to the split on the right;lsptext"
+    for name, file, struct, want in (("a 32-bit ELF's sizes", "fw.elf", "node", ("16 bytes, 32-bit", ["0", "4", "8", "c"])), ("64-bit ones for any other file", "b.bin", "node", ("32 bytes", ["0", "8", "10", "18"])),
+                                     ("32 after its name: a 32-bit machine's", "b.bin", "node 32", ("16 bytes, 32-bit", ["0", "4", "8", "c"]))):
+        out = not_told(t.once(lay % struct, t.path(file), size="1000x600"))
+        got = out[-1] if out else ""
+        t.check(name, (got[got.find("(") + 1:got.find(")")], ["%x" % int(l.split()[0], 16) for l in got.split(" / ")[1:]]), want)
     # And drawn over the bytes: each field's digits and characters in its
     # ink, every other one on a tint, its value after the row it starts on;
     # following a digit typed over. (A field across two rows: on both.)

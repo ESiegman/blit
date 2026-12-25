@@ -363,8 +363,7 @@ void HostLogicFeature::connect(const HostLogicBuild& b) {
         CallProbe p;
         p.server.kind = HwLinkSpec::kProgram, p.server.gate = u.gate;
         p.kind = l.server, p.end = l.end;
-        std::string elf = !c.elf.empty() ? c.elf : !board.elf.empty() ? board.elf : task.program;
-        if (!elf.empty() && elf[0] != '/') elf = u.root + "/" + elf;
+        const std::string elf = c.elf.empty() ? task.elf(u.root) : path_in(u.root, c.elf);
         p.box = [elf](CallProbe::Box* box, std::string* why) { return hostlogic_box(elf, &box->at, &box->big, why); };
         if (l.server.empty()) {
             const std::string preset = board_preset(board);

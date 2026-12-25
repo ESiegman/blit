@@ -5178,6 +5178,19 @@ void script_test() {
         if (!said.empty()) std::fprintf(stderr, "%s = %s: %s", k, toml.c_str(), said.c_str());
         check(said.empty(), "a setting set to what it reads");
     }
+    // One that is one of a few words takes each of them, starts as one, and
+    // refuses another, staying as it was.
+    for (const char* k : config_keys()) {
+        const std::span<const char* const> words = config_choices(k);
+        if (words.empty()) continue;
+        check(std::ranges::find(words, config_get(base, k).text) != words.end(), "a setting starts as one of its words");
+        for (const char* w : words) {
+            Config c = base;
+            check(config_set(c, {k, toml_quote(w), "test"}).empty() && config_get(c, k).text == w, "a setting takes each of its words");
+        }
+        Config c = base;
+        check(!config_set(c, {k, "\"no such word\"", "test"}).empty() && config_get(c, k).text == config_get(base, k).text, "and no other");
+    }
     check(config_get(base, "font").kind == ConfigValue::kNone && config_get(base, "themes.blit-dark.background").kind == ConfigValue::kNone, "sections and colours are not one value");
     // Every setting has its words and its place in settingdocs.cpp, once,
     // which init.example.lua and the settings screen are made from, and it
@@ -10183,6 +10196,36 @@ void editor_parts_test() {
         check(struct_parse("struct __packed s { u8 a; u32 b; }", &sl, &why) && sl.packed && sl.name == "s", "struct: packed by the kernel's word");
         check(struct_parse("struct s { u8 a; u32 b __attribute__((packed)); u8 c; u32 d; }", &sl, &why) && !sl.packed && sl.fields[1].offset == 1 && sl.fields[3].offset == 8, "struct: one field packed");
         check(struct_parse("struct s { u8 a; u32 aligned; } __attribute__((aligned(16)))", &sl, &why) && !sl.packed && sl.fields[1].name == "aligned", "struct: aligned is not packed");
+        // The machine's sizes: a 32-bit ELF's, by its first bytes, or said after the struct.
+        const auto elf = [](char wide, char order, char machine) {
+            std::string h = "\x7f" "ELF" + std::string(16, '\0');
+            h[4] = wide, h[5] = order, h[order == 2 ? 19 : 18] = machine;
+            return h;
+        };
+        const auto laid = [&](const std::string& decl, const std::string& head) {
+            if (!struct_parse(decl, &sl, &why, struct_abi(head))) return why;
+            std::string out;
+            for (const StructField& f : sl.fields) out += std::to_string(f.offset) + "+" + std::to_string(f.size) + " ";
+            return out + "= " + sl.said();
+        };
+        const std::string decl = "struct s { u8 a; long b; size_t c; char *d; u8 e; long long f; double g; int h; uintptr_t i; }";
+        const std::string wide = "0+1 8+8 16+8 24+8 32+1 40+8 48+8 56+4 64+8 = 72 bytes", arm = "0+1 4+4 8+4 12+4 16+1 24+8 32+8 40+4 44+4 = 48 bytes, 32-bit";
+        for (const auto& [what, from, head, want] : std::initializer_list<std::array<std::string, 4>>{
+                 {"no ELF", decl, "MZ", wide},
+                 {"a cut-short ELF", decl, elf(1, 1, 40).substr(0, 10), wide},
+                 {"a 64-bit ELF", decl, elf(2, 1, 62), wide},
+                 {"a 32-bit ARM ELF", decl, elf(1, 1, 40), arm},
+                 {"a big-endian one", decl, elf(1, 2, 20), arm},
+                 {"an i386 ELF", decl, elf(1, 1, 3), "0+1 4+4 8+4 12+4 16+1 20+8 28+8 36+4 40+4 = 44 bytes, 32-bit"},
+                 {"an AVR ELF", decl, elf(1, 1, 83), "0+1 1+4 5+2 7+2 9+1 10+8 18+4 22+2 24+2 = 26 bytes, 16-bit"},
+                 {"32 after it", decl + " 32", "", arm},
+                 {"64 after it, over a 32-bit ELF", decl + "; 64", elf(1, 1, 40), wide},
+                 {"32 and big", "typedef struct { u8 a; long b; } hdr; 32 big", "", "0+1 4+4 = 8 bytes, big-endian, 32-bit"}})
+            check(laid(from, head) == want, ("struct: the sizes of " + what + ": " + laid(from, head)).c_str());
+        std::string name = "hdr 32 big ";
+        check(struct_words(&name) == " big 32" && name == "hdr", "struct: the words after a name");
+        name = "bigger32";
+        check(struct_words(&name).empty() && name == "bigger32", "struct: a name's own end is no word");
     }
     check(struct_find("int x;\ntypedef struct { int a; } thing_t;\nstruct other { int b; };\n", "other") == "struct other { int b; };", "struct: found by name");
     {  // (the pattern grep looks through another machine's files with: a line of each text it is found in, none of one that only uses it)

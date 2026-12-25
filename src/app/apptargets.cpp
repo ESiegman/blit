@@ -76,7 +76,7 @@
 #include "elf.hpp"
 #include "flash.hpp"
 #include "engine.hpp"
-#include "flash.hpp"
+#include "probes.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
@@ -339,6 +339,11 @@ struct LabSeen {
     bool triton = false;  // Python that uses Triton: GPU kernels of its own
     bool hls_run = false;  // a run of an HLS tool that left its schedule (hlsschedule.hpp), Vitis HLS's or another's
     bool chip = false;     // a chip flow's settings (asicflow.hpp)
+    // Which commands it is offered for them (App::CommandNeed).
+    u32 needs() const {
+        return (hdl ? App::kNeedHdl : 0u) | (mcu ? App::kNeedMcu : 0u) | (matlab ? App::kNeedMatlab : 0u) | (hls ? App::kNeedHls | App::kNeedHlsRun : 0u) | (triton ? App::kNeedGpu | App::kNeedGpuCode : 0u) |
+               (hls_run ? App::kNeedHlsRun : 0u) | (chip ? App::kNeedChip : 0u);
+    }
 };
 
 std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const std::vector<std::string>& hosts, const std::stop_token& stop) {
@@ -682,103 +687,143 @@ struct LabAction {
     const char* command;
 };
 
-// The buttons on a card: the most used, a key each.
-std::vector<LabAction> actions_of(LabTarget::Kind k) {
-    switch (k) {
-        case LabTarget::kHost:
-            return {{"Build", 'b', "Build the project"}, {"Debug", 'd', "Start or continue debugging"}, {"Test", 't', "Run the tests"}, {"Profile", 'p', "Show Profile"}};
-        case LabTarget::kStm32:
-            return {{"Build", 'b', "Build the project"}, {"Flash", 'f', "Flash the board"}, {"Debug", 'd', "Start or continue debugging"}, {"Monitor", 'm', "Open the board's serial monitor"}};
-        case LabTarget::kEsp32:
-            return {{"Build", 'b', "Build the project"}, {"Flash", 'f', "Flash the board"}, {"Monitor", 'm', "Open the board's serial monitor"}, {"Config", 'c', "Configure the project (Kconfig)"}};
-        case LabTarget::kFpga:
-            return {{"Build", 'b', "Build the project"}, {"Program", 'p', "Program the FPGA (SRAM)"}, {"Timing", 't', "Show the timing paths"}, {"Pins", 'i', "Show the pins"}};
-        case LabTarget::kGpu:
-            return {{"ISA", 'i', "Show a program's GPU code (ISA)\xE2\x80\xA6"}, {"Profile", 'p', "Show Profile"}, {"Remote", 'r', "Connect to a server\xE2\x80\xA6"}};
-        case LabTarget::kRemote: return {{"Connect", 'c', "Connect to a server\xE2\x80\xA6"}, {"Machine", 'm', "Show the machine"}, {"Terminal", 't', "New terminal"}};
-        case LabTarget::kAdd: return {{"Connect a machine\xE2\x80\xA6", 'c', "Connect to a server\xE2\x80\xA6"}};
-    }
-    return {};
+// A USB device a target is reached through: its vendor's id, its product's
+// (0: any) and what its product's or maker's name says ("": nothing asked).
+struct UsbMatch {
+    u16 vid, pid;
+    std::string_view says;
+};
+
+// A kind of target, each once, here: a new one is a row, and lab_scan finds it.
+struct TargetKind {
+    LabTarget::Kind kind;
+    UiIcon icon;
+    u32 needs;  // which commands a project that has one is offered (App::CommandNeed)
+    std::vector<std::string_view> files;  // a file of these open says the project has one
+    bool owns = false;                    // (and they are its own, in whatever folder)
+    std::vector<UsbMatch> usb;            // the devices it is reached through (none: it is on no USB)
+    std::vector<LabAction> actions;       // the buttons on its card: the most used, a key each
+    std::vector<std::pair<const char*, const char*>> menu;  // its card's menu: everything that can be done with it
+    LabAction setup = {"Look for targets again", 's', "Look for targets again"};  // the one action of one not set up ("\x04" + a program: blit offers to install it; else a command)
+    bool tool = false;  // it is used with a program of its own (LabTarget::tool)
+};
+
+const TargetKind& kind_of(LabTarget::Kind k) {
+    static const std::vector<TargetKind> kKinds = {
+        {.kind = LabTarget::kHost,
+         .icon = UiIcon::kMonitor,
+         .needs = 0,
+         .files = {},
+         .owns = false,
+         .usb = {},
+         .actions = {{"Build", 'b', "Build the project"}, {"Debug", 'd', "Start or continue debugging"}, {"Test", 't', "Run the tests"}, {"Profile", 'p', "Show Profile"}},
+         .menu = {{"Build", "Build the project"}, {"Stop the build", "Stop the build"}, {"Debug", "Start or continue debugging"}, {"Run the tests", "Run the tests"},
+                {"Profile", "Record a profile of the Profile tab's program"}, {"Count events (perf stat)", "Count the Profile tab's program's events (perf stat)"},
+                {"Choose the CMake configuration\xE2\x80\xA6", "Choose the CMake configuration\xE2\x80\xA6"}, {"Edit the run configurations", "Edit the run configurations"}},
+         .tool = false},
+        {.kind = LabTarget::kStm32,
+         .icon = UiIcon::kChip,
+         .needs = App::kNeedStm | App::kNeedMcu,
+         .files = {".ioc", ".elf", ".hex"},
+         .owns = false,
+         .usb = {{0x0483, 0, ""}, {0x1366, 0, ""}, {0, 0, "cmsis-dap"}},
+         .actions = {{"Build", 'b', "Build the project"}, {"Flash", 'f', "Flash the board"}, {"Debug", 'd', "Start or continue debugging"}, {"Monitor", 'm', "Open the board's serial monitor"}},
+         .menu = {{"Build", "Build the project"}, {"Flash", "Flash the board"}, {"Flash anyway", "Flash anyway"}, {"Debug", "Start or continue debugging"},
+                {"Attach to the running board", "Attach to the running board"}, {"Serial monitor", "Open the board's serial monitor"}, {"RTT", "Open the board's RTT"},
+                {"Peripherals", "Show the peripherals"}, {"Fault report", "Show the fault report"}, {"Where the bytes are", "Show where the bytes are"},
+                {"Choose the probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6"}},
+         .setup = {"Install the Arm toolchain", 's', "\x04" "arm-none-eabi-gcc"},
+         .tool = true},
+        {.kind = LabTarget::kEsp32,
+         .icon = UiIcon::kChip,
+         .needs = App::kNeedEsp | App::kNeedMcu,
+         .files = {},
+         .owns = false,
+         .usb = {{0x303a, 0, ""}, {0x10c4, 0, ""}, {0x1a86, 0, ""}},
+         .actions = {{"Build", 'b', "Build the project"}, {"Flash", 'f', "Flash the board"}, {"Monitor", 'm', "Open the board's serial monitor"}, {"Config", 'c', "Configure the project (Kconfig)"}},
+         .menu = {{"Build", "Build the project"}, {"Flash", "Flash the board"}, {"Serial monitor", "Open the board's serial monitor"}, {"Configure (Kconfig)", "Configure the project (Kconfig)"},
+                {"Where the bytes are", "Show where the bytes are"}, {"Choose the probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6"}},
+         .setup = {"Use a machine with ESP-IDF\xE2\x80\xA6", 's', "Connect to a server\xE2\x80\xA6"},
+         .tool = true},
+        {.kind = LabTarget::kFpga,
+         .icon = UiIcon::kCube,
+         .needs = App::kNeedFpga | App::kNeedHdl | App::kNeedHls | App::kNeedHlsRun | App::kNeedChip,
+         .files = {".xdc", ".sv", ".v", ".vhd", ".vhdl", ".bit"},
+         .owns = true,
+         .usb = {{0x0403, 0, "digilent"}, {0x0403, 0x6010, ""}},
+         .actions = {{"Build", 'b', "Build the project"}, {"Program", 'p', "Program the FPGA (SRAM)"}, {"Timing", 't', "Show the timing paths"}, {"Pins", 'i', "Show the pins"}},
+         .menu = {{"Synthesize & implement", "Build the project"}, {"Program (SRAM)", "Program the FPGA (SRAM)"}, {"Program the flash", "Program the FPGA's flash"},
+                {"Timing paths", "Show the timing paths"}, {"Pins", "Show the pins"}, {"ILA", "Show the ILA"}, {"Last run's waves", "Open the last run's waves"},
+                {"Run results", "Show the run's results"}, {"Tcl console\xE2\x80\xA6", "Open the Tcl console\xE2\x80\xA6"}},
+         .setup = {"Install openFPGALoader", 's', "\x04" "openFPGALoader"},
+         .tool = true},
+        {.kind = LabTarget::kGpu,
+         .icon = UiIcon::kGpu,
+         .needs = App::kNeedGpu | App::kNeedGpuCode,
+         .files = {".hip", ".cu"},
+         .owns = false,
+         .usb = {},
+         .actions = {{"ISA", 'i', "Show a program's GPU code (ISA)\xE2\x80\xA6"}, {"Profile", 'p', "Show Profile"}, {"Remote", 'r', "Connect to a server\xE2\x80\xA6"}},
+         .menu = {{"Kernel ISA\xE2\x80\xA6", "Show a program's GPU code (ISA)\xE2\x80\xA6"}, {"Profile", "Show Profile"}, {"Connect to a server\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6"}},
+         .setup = {"Use a machine with ROCm\xE2\x80\xA6", 's', "Connect to a server\xE2\x80\xA6"},
+         .tool = true},
+        {.kind = LabTarget::kRemote,
+         .icon = UiIcon::kServer,
+         .needs = 0,
+         .files = {},
+         .owns = false,
+         .usb = {},
+         .actions = {{"Connect", 'c', "Connect to a server\xE2\x80\xA6"}, {"Machine", 'm', "Show the machine"}, {"Terminal", 't', "New terminal"}},
+         .menu = {{"Connect", "Connect to a server\xE2\x80\xA6"}, {"Machine", "Show the machine"}, {"New terminal", "New terminal"}, {"Remote log", "Show the remote log"}},
+         .tool = false},
+        {.kind = LabTarget::kAdd,
+         .icon = UiIcon::kServer,
+         .needs = 0,
+         .files = {},
+         .owns = false,
+         .usb = {},
+         .actions = {{"Connect a machine\xE2\x80\xA6", 'c', "Connect to a server\xE2\x80\xA6"}},
+         .menu = {{"Connect a machine\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6"}},
+         .tool = false},
+    };
+    return *std::ranges::find(kKinds, k, &TargetKind::kind);
 }
 
-// A card's menu: everything that can be done with that kind of target.
-std::vector<std::pair<const char*, const char*>> menu_of(LabTarget::Kind k) {
-    switch (k) {
-        case LabTarget::kHost:
-            return {{"Build", "Build the project"}, {"Stop the build", "Stop the build"}, {"Debug", "Start or continue debugging"}, {"Run the tests", "Run the tests"},
-                    {"Profile", "Record a profile of the Profile tab's program"}, {"Count events (perf stat)", "Count the Profile tab's program's events (perf stat)"},
-                    {"Choose the CMake configuration\xE2\x80\xA6", "Choose the CMake configuration\xE2\x80\xA6"}, {"Edit the run configurations", "Edit the run configurations"}};
-        case LabTarget::kStm32:
-            return {{"Build", "Build the project"}, {"Flash", "Flash the board"}, {"Flash anyway", "Flash anyway"}, {"Debug", "Start or continue debugging"},
-                    {"Attach to the running board", "Attach to the running board"}, {"Serial monitor", "Open the board's serial monitor"}, {"RTT", "Open the board's RTT"},
-                    {"Peripherals", "Show the peripherals"}, {"Fault report", "Show the fault report"}, {"Where the bytes are", "Show where the bytes are"},
-                    {"Choose the probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6"}};
-        case LabTarget::kEsp32:
-            return {{"Build", "Build the project"}, {"Flash", "Flash the board"}, {"Serial monitor", "Open the board's serial monitor"}, {"Configure (Kconfig)", "Configure the project (Kconfig)"},
-                    {"Where the bytes are", "Show where the bytes are"}, {"Choose the probe\xE2\x80\xA6", "Choose the probe\xE2\x80\xA6"}};
-        case LabTarget::kFpga:
-            return {{"Synthesize & implement", "Build the project"}, {"Program (SRAM)", "Program the FPGA (SRAM)"}, {"Program the flash", "Program the FPGA's flash"},
-                    {"Timing paths", "Show the timing paths"}, {"Pins", "Show the pins"}, {"ILA", "Show the ILA"}, {"Last run's waves", "Open the last run's waves"},
-                    {"Run results", "Show the run's results"}, {"Tcl console\xE2\x80\xA6", "Open the Tcl console\xE2\x80\xA6"}};
-        case LabTarget::kGpu:
-            return {{"Kernel ISA\xE2\x80\xA6", "Show a program's GPU code (ISA)\xE2\x80\xA6"}, {"Profile", "Show Profile"}, {"Connect to a server\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6"}};
-        case LabTarget::kRemote:
-            return {{"Connect", "Connect to a server\xE2\x80\xA6"}, {"Machine", "Show the machine"}, {"New terminal", "New terminal"}, {"Remote log", "Show the remote log"}};
-        case LabTarget::kAdd: return {{"Connect a machine\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6"}};
-    }
-    return {};
-}
-
-UiIcon icon_of(LabTarget::Kind k) {
-    switch (k) {
-        case LabTarget::kHost: return UiIcon::kMonitor;
-        case LabTarget::kStm32:
-        case LabTarget::kEsp32: return UiIcon::kChip;
-        case LabTarget::kFpga: return UiIcon::kCube;
-        case LabTarget::kGpu: return UiIcon::kGpu;
-        case LabTarget::kRemote:
-        case LabTarget::kAdd: return UiIcon::kServer;
-    }
-    return UiIcon::kFile;
-}
+// Whether a kind is a board's, reached over USB.
+bool on_usb(LabTarget::Kind k) { return !kind_of(k).usb.empty(); }
 
 // A USB device a target of this kind is reached through.
 const UsbDevice* probe_for(const std::vector<UsbDevice>& usb, LabTarget::Kind k) {
     for (const UsbDevice& d : usb) {
-        const std::string prod = str_lower(d.product + " " + d.manufacturer);
-        if (k == LabTarget::kStm32 && (d.vid == 0x0483 || d.vid == 0x1366 || prod.find("cmsis-dap") != std::string::npos)) return &d;
-        if (k == LabTarget::kEsp32 && (d.vid == 0x303a || d.vid == 0x10c4 || d.vid == 0x1a86)) return &d;
-        if (k == LabTarget::kFpga && d.vid == 0x0403 && (prod.find("digilent") != std::string::npos || d.pid == 0x6010)) return &d;
+        const std::string says = str_lower(d.product + " " + d.manufacturer);
+        for (const UsbMatch& m : kind_of(k).usb)
+            if ((!m.vid || d.vid == m.vid) && (!m.pid || d.pid == m.pid) && says.find(m.says) != std::string::npos) return &d;
     }
     return nullptr;
 }
 
+// Whether a probe is a chip's boot ROM: nothing to debug through.
+bool boot_rom(const UsbDevice* d) {
+    const ProbeKind* k = d ? probe_kind(*d) : nullptr;
+    return k && k->role == ProbeRole::kBoot;
+}
+
 std::string probe_name(const UsbDevice& d) {
     std::string n = d.product.empty() ? d.manufacturer : d.product;
-    if (d.vid == 0x0483 && d.pid == 0xdf11) n = "STM32 DFU boot ROM";  // (the chip's own loader: no ST-LINK)
-    else if (d.vid == 0x0483) n = "ST-LINK" + std::string(d.pid == 0x374e || d.pid == 0x374f || d.pid == 0x3753 || d.pid == 0x3754 ? "/V3" : "/V2");
+    if (const ProbeKind* k = probe_kind(d); k && d.vid == 0x0483) n = k->name;  // (ST's own names for them: "STM32 STLink")
     if (!d.serial.empty()) n += " \xC2\xB7 SN " + d.serial.substr(0, std::min<size_t>(8, d.serial.size()));
     return n;
 }
 
 // Whether a target can be used here: what it needs is on this machine (or
 // one connected), or its board is plugged in.
-bool usable(const LabTarget& t, const std::vector<UsbDevice>& usb) {
-    if (t.kind == LabTarget::kGpu) return t.tool;
-    if (t.kind == LabTarget::kStm32 || t.kind == LabTarget::kEsp32 || t.kind == LabTarget::kFpga) return t.tool || probe_for(usb, t.kind);
-    return true;
-}
+bool usable(const LabTarget& t, const std::vector<UsbDevice>& usb) { return t.tool || !kind_of(t.kind).tool || probe_for(usb, t.kind); }
 
-// The one action of a target that is not set up. ("\x04" + a program: blit
-// offers to install it; else a command.)
+// The one action of a target that is not set up.
 LabAction setup_of(const LabTarget& t) {
-    switch (t.kind) {
-        case LabTarget::kStm32: return {"Install the Arm toolchain", 's', "\x04" "arm-none-eabi-gcc"};
-        case LabTarget::kFpga: return {"Install openFPGALoader", 's', "\x04" "openFPGALoader"};
-        case LabTarget::kEsp32: return {"Use a machine with ESP-IDF\xE2\x80\xA6", 's', "Connect to a server\xE2\x80\xA6"};
-        case LabTarget::kGpu: return {t.missing == "CUDA" ? "Use a machine with CUDA\xE2\x80\xA6" : "Use a machine with ROCm\xE2\x80\xA6", 's', "Connect to a server\xE2\x80\xA6"};
-        default: return {"Look for targets again", 's', "Look for targets again"};
-    }
+    LabAction a = kind_of(t.kind).setup;
+    if (t.missing == "CUDA") a.label = "Use a machine with CUDA\xE2\x80\xA6";
+    return a;
 }
 
 // A card's buttons: its kind's, or, not set up, the one that sets it up.
@@ -786,12 +831,12 @@ std::vector<LabAction> card_actions(const std::vector<LabTarget>& targets, const
     if (i >= targets.size()) return {};
     const LabTarget& t = targets[i];
     if (!usable(t, usb)) return {setup_of(t)};
-    std::vector<LabAction> out = actions_of(t.kind);
+    std::vector<LabAction> out = kind_of(t.kind).actions;
     // (Its board plugged in, its toolchain not here: setting that up comes
     // first, in Build's place; a board reached through its boot ROM alone
     // has no debugger, so no Debug.)
     if (!t.tool && !out.empty() && out.front().key == 'b') out.front() = setup_of(t);
-    if (const UsbDevice* d = t.kind == LabTarget::kStm32 ? probe_for(usb, t.kind) : nullptr; d && d->vid == 0x0483 && d->pid == 0xdf11)
+    if (boot_rom(probe_for(usb, t.kind)))
         std::erase_if(out, [](const LabAction& a) { return a.key == 'd'; });
     return out;
 }
@@ -851,14 +896,8 @@ struct App::LabUi {
     bool looking = false;  // (a folder is being looked through)
     std::string root = "\x01";  // the folder the targets were looked for in
     bool scanning = false, scanned = false;
-    bool hdl = false;  // the folder has HDL sources
-    bool hls = false;  // the folder is a Vitis HLS project (hls_config.cfg, hls.app)
-    bool hls_run = false;  // (and one with an HLS tool's schedule)
-    bool chip = false;     // the folder has a chip flow's settings
+    LabSeen seen;          // what else the folder has
     std::string hls_told;  // the HLS project told clangd cannot read ap_int.h without a .clangd (once)
-    bool mcu = false;     // (LabSeen's: another microcontroller's sources)
-    bool matlab = false;  // (and MATLAB code)
-    bool triton = false;  // (and Triton's kernels)
     std::vector<LabTarget> targets;
     u64 gen = 1;  // counts up when the targets or what they show change
     // The USB devices: looked at every few seconds while a board target is known.
@@ -989,7 +1028,7 @@ void App::lab_follow() {
             u.board_looked = true;
             if (rc->board.set)
                 for (size_t i = 0; i < u.targets.size(); ++i)
-                    if (u.targets[i].kind == LabTarget::kStm32 || u.targets[i].kind == LabTarget::kEsp32) {
+                    if (kind_of(u.targets[i].kind).needs & kNeedMcu) {
                         u.sel = i, ++u.gen, dirty_ = true;
                         break;
                     }
@@ -1042,16 +1081,10 @@ void App::lab_looked(LabFound& found) {
     if (found.root != u.root) return lab_look();  // (another folder wanted since: this one's targets are stale)
     const std::string was = u.sel < u.targets.size() ? u.targets[u.sel].name : std::string();
     u.targets = std::move(found.targets);
-    u.hdl = found.seen.hdl;
-    u.mcu = found.seen.mcu;
-    u.matlab = found.seen.matlab;
-    u.triton = found.seen.triton;
-    u.hls = found.seen.hls;
-    u.hls_run = found.seen.hls_run;
-    u.chip = found.seen.chip;
+    u.seen = found.seen;
     // (An HLS project with no .clangd: clangd finds no ap_int.h and
     // marks every HLS type an error. Offered once a folder.)
-    if (u.hls && u.hls_told != u.root && !is_remote(u.root) && fs_kind(u.root + "/.clangd") == 0) {
+    if (u.seen.hls && u.hls_told != u.root && !is_remote(u.root) && fs_kind(u.root + "/.clangd") == 0) {
         u.hls_told = u.root;
         notify_act("clangd cannot find Vitis HLS's headers (ap_int.h) here: a .clangd points it at them", 0, "Write .clangd", [this] { hls().clangd(); });
     }
@@ -1103,7 +1136,7 @@ void App::lab_usb(std::vector<UsbDevice> found) {
     dirty_ = true;
 }
 
-bool App::lab_hdl() const { return lab_ && (lab_->hdl || lab_->hls); }
+bool App::lab_hdl() const { return lab_ && (lab_->seen.hdl || lab_->seen.hls); }
 
 bool App::lab_has(int kind) const {
     if (!lab_) return false;
@@ -1134,7 +1167,7 @@ bool App::lab_built_ok() const { return lab_ && lab_->built_at && !lab_->built_f
 bool App::lab_watch_usb() const {
     if (!lab_) return false;
     for (const LabTarget& t : lab_->targets)
-        if (t.kind == LabTarget::kStm32 || t.kind == LabTarget::kEsp32 || t.kind == LabTarget::kFpga) return true;
+        if (on_usb(t.kind)) return true;
     return false;
 }
 
@@ -1208,10 +1241,7 @@ int App::lab_target_of(const std::string& file) const {
         const LabTarget& t = u.targets[i];
         if (t.kind == LabTarget::kAdd || t.kind == LabTarget::kRemote) continue;
         const std::string dir = t.dir.empty() ? u.root : u.root + "/" + t.dir;
-        if (t.kind == LabTarget::kFpga) {
-            const std::string e = str_lower(fs::path(file).extension().string());
-            if (e == ".sv" || e == ".v" || e == ".vhd" || e == ".xdc") return static_cast<int>(i);
-        }
+        if (const TargetKind& k = kind_of(t.kind); k.owns && std::ranges::find(k.files, str_lower(fs::path(file).extension().string())) != k.files.end()) return static_cast<int>(i);
         if (file.starts_with(dir + "/") && (best < 0 || dir.size() > depth)) best = static_cast<int>(i), depth = dir.size();
     }
     return best;
@@ -1263,9 +1293,8 @@ std::vector<std::pair<std::string, std::string>> App::lab_menu(size_t i) const {
         const LabAction a = setup_of(t);
         out.emplace_back(a.label, a.command);
     }
-    const UsbDevice* rom = t.kind == LabTarget::kStm32 ? probe_for(lab_->usb, t.kind) : nullptr;
-    if (rom && !(rom->vid == 0x0483 && rom->pid == 0xdf11)) rom = nullptr;
-    for (const auto& [label, command] : menu_of(t.kind)) {
+    const bool rom = boot_rom(probe_for(lab_->usb, t.kind));
+    for (const auto& [label, command] : kind_of(t.kind).menu) {
         const std::string_view c = command;
         if (c == "Stop the build" && !build_live()) continue;  // (nothing to stop)
 #if defined(__APPLE__)
@@ -1308,24 +1337,24 @@ std::string App::inspector_dump() {
 // ---------------------------------------------------------------- what the project has
 
 // The family beyond the daily work a command is of (init.lua's
-// commands.<family>, Config::cmd_family), or null.
+// commands.<family>), or null.
 namespace {
-const char* command_family_of(std::string_view title) {
+std::string Config::* command_family_of(std::string_view title) {
     struct Family {
-        const char* name;
+        std::string Config::* mode;
         std::initializer_list<std::string_view> has;
     };
     static const Family kFamilies[] = {
-        {"verification", {"UVM", "uvm_config_db", "regression", "functional coverage", "register map", "constraints of the class", "Fuzz the design"}},
-        {"instruments", {"(SCPI)", "oscilloscope's", "supply rail", "to the instrument", "PPK2", "battery", "a current recording", "CAN bus", "CAN log", "CAN frame", "BLE devices", "USB device's descriptors", "MCUboot", "TrustZone", "Wokwi", "board script", "Renode board", "Device images", "Update the device", "the device's running image", "Roll the device"}},
-        {"share", {"Share this session", "shared session"}},
-        {"architecture", {"architecture against its sketch", "dependency structure matrix", "files that change together", "hotspot map", "decision record", "cites this decision", "docs' code references"}},
-        {"eda", {"(KiCad)", "SPICE", "Simulink"}},
-        {"analysis", {"mutation", "Coz", "(RAPL)", "Triton", "projection boxes", "variant", "VUID", "(GitLab)", "Query this database in a buffer"}},
+        {&Config::cmd_verification, {"UVM", "uvm_config_db", "regression", "functional coverage", "register map", "constraints of the class", "Fuzz the design"}},
+        {&Config::cmd_instruments, {"(SCPI)", "oscilloscope's", "supply rail", "to the instrument", "PPK2", "battery", "a current recording", "CAN bus", "CAN log", "CAN frame", "BLE devices", "USB device's descriptors", "MCUboot", "TrustZone", "Wokwi", "board script", "Renode board", "Device images", "Update the device", "the device's running image", "Roll the device"}},
+        {&Config::cmd_share, {"Share this session", "shared session"}},
+        {&Config::cmd_architecture, {"architecture against its sketch", "dependency structure matrix", "files that change together", "hotspot map", "decision record", "cites this decision", "docs' code references"}},
+        {&Config::cmd_eda, {"(KiCad)", "SPICE", "Simulink"}},
+        {&Config::cmd_analysis, {"mutation", "Coz", "(RAPL)", "Triton", "projection boxes", "variant", "VUID", "(GitLab)", "Query this database in a buffer"}},
     };
     for (const Family& f : kFamilies)
         for (const std::string_view s : f.has)
-            if (title.find(s) != std::string_view::npos) return f.name;
+            if (title.find(s) != std::string_view::npos) return f.mode;
     return nullptr;
 }
 }  // namespace
@@ -1340,10 +1369,18 @@ const char* command_family_of(std::string_view title) {
 // open count too (an .xdc or HDL file open is an FPGA's).
 u32 App::lab_have(bool ready, bool guess) const {
     // (init.lua's commands.*: a kind's commands always, or never, whatever the project has.)
-    const std::pair<const std::string*, u32> forced[] = {{&cfg_.cmd_fpga, kNeedFpga | kNeedHls | kNeedHlsRun | kNeedChip}, {&cfg_.cmd_hdl, kNeedHdl}, {&cfg_.cmd_mcu, kNeedMcu}, {&cfg_.cmd_esp, kNeedEsp},
-                                                         {&cfg_.cmd_stm, kNeedStm},   {&cfg_.cmd_gpu, kNeedGpu | kNeedGpuCode}, {&cfg_.cmd_matlab, kNeedMatlab}};
+    static constexpr struct {
+        std::string Config::* mode;
+        u32 bits;
+    } kForced[] = {{&Config::cmd_fpga, kNeedFpga | kNeedHls | kNeedHlsRun | kNeedChip},
+                   {&Config::cmd_hdl, kNeedHdl},
+                   {&Config::cmd_mcu, kNeedMcu},
+                   {&Config::cmd_esp, kNeedEsp},
+                   {&Config::cmd_stm, kNeedStm},
+                   {&Config::cmd_gpu, kNeedGpu | kNeedGpuCode},
+                   {&Config::cmd_matlab, kNeedMatlab}};
     auto force = [&](u32 have) {
-        for (const auto& [mode, bit] : forced) have = *mode == "on" ? have | bit : *mode == "off" ? have & ~bit : have;
+        for (const auto& [mode, bits] : kForced) have = cfg_.*mode == "on" ? have | bits : cfg_.*mode == "off" ? have & ~bits : have;
         return have;
     };
     if (!lab_ || !lab_scanned() || (lab_->scanning && lab_->targets.empty())) return force(guess ? u32{kNeedProject} : 0u);
@@ -1351,37 +1388,22 @@ u32 App::lab_have(bool ready, bool guess) const {
     // has is not known here, so nothing is taken away. An HLS project over
     // ssh had every HLS command hidden with its fir.cpp in front.)
     if (const std::string* r = panel_root(); r ? is_remote(*r) : pane_ && pane_->doc && is_remote(pane_->doc->ed.path)) return force(guess ? u32{kNeedProject} : 0u);
-    bool fpga = lab_has(LabTarget::kFpga), stm = lab_has(LabTarget::kStm32), esp = lab_has(LabTarget::kEsp32), gpu = lab_has(LabTarget::kGpu);
-    bool mcu = lab_->mcu, matlab = lab_->matlab, waves = false, code = false;
+    u32 have = lab_->seen.needs();
+    std::set<std::string> open;  // the kinds of file open
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const auto& d : p->docs) {
             const std::string e = str_lower(fs::path(d->ed.path).extension().string());
-            if (e == ".xdc" || e == ".sv" || e == ".v" || e == ".vhd" || e == ".bit") fpga = true;
-            else if (e == ".ioc" || e == ".elf" || e == ".hex") stm = true;
-            else if (e == ".hip" || e == ".cu") gpu = true;
-            else if (e == ".m" || e == ".mlx" || e == ".slx" || e == ".mdl") matlab = true;
-            if (gpu_vendor_of({}, e)) code = true;
-            if (hdl_original(*d)) waves = true;  // (Veryl's, Amaranth's, SpinalHDL's: a design's sources)
-            if (d->wave) waves = true;  // (a dump open: its waves)
+            if (e == ".m" || e == ".mlx" || e == ".slx" || e == ".mdl") have |= kNeedMatlab;
+            if (gpu_vendor_of({}, e)) have |= kNeedGpuCode;
+            if (hdl_original(*d) || d->wave) have |= kNeedHdl;  // (Veryl's, Amaranth's, SpinalHDL's: a design's sources; a dump open: its waves)
+            open.insert(e);
         }
-    if (ready) {  // (doing something with the target: only once it can be, here)
-        fpga = fpga && lab_ready(LabTarget::kFpga), stm = stm && lab_ready(LabTarget::kStm32), esp = esp && lab_ready(LabTarget::kEsp32), gpu = gpu && lab_ready(LabTarget::kGpu);
-        // (An RP2040's, an nRF's, a PlatformIO or Arduino board's: no card of
-        // its own says whether its tools are here, so flashing it is offered,
-        // and says what it lacks, offering to install it, when it is tried.)
-    }
-    u32 have = 0;
-    if (fpga) have |= kNeedFpga;
-    if (fpga || lab_->chip) have |= kNeedChip;
-    if (fpga || lab_->hls || lab_->hls_run) have |= kNeedHlsRun;
-    if (fpga || lab_->hls) have |= kNeedHls;  // (an HLS project's C++ is an FPGA's, with no .xdc or HDL beside it)
-    if (fpga || lab_->hdl || waves) have |= kNeedHdl;
-    if (stm || esp || mcu) have |= kNeedMcu;
-    if (esp) have |= kNeedEsp;
-    if (stm) have |= kNeedStm;
-    if (gpu || lab_->triton) have |= kNeedGpu;
-    if (gpu || code || lab_->triton) have |= kNeedGpuCode;
-    if (matlab) have |= kNeedMatlab;
+    // (Doing something with the target: only once it can be, here. An
+    // RP2040's, an nRF's, a PlatformIO or Arduino board's: no card of its own
+    // says whether its tools are here, so flashing it is offered, and says
+    // what it lacks, offering to install it, when it is tried.)
+    for (const LabTarget::Kind k : {LabTarget::kStm32, LabTarget::kEsp32, LabTarget::kFpga, LabTarget::kGpu})
+        if ((lab_has(k) || std::ranges::any_of(kind_of(k).files, [&](std::string_view e) { return open.contains(std::string(e)); })) && (!ready || lab_ready(k))) have |= kind_of(k).needs;
     return force(have);
 }
 
@@ -1407,8 +1429,8 @@ bool App::lab_allows(std::string_view title) const {
     }
     // (A family beyond the daily work: init.lua's commands.<family> "off"
     // hides it, "on" offers it whatever the project has.)
-    if (const char* family = command_family_of(title)) {
-        const std::string mode = command_family(cfg_, family);
+    if (std::string Config::* family = command_family_of(title)) {
+        const std::string& mode = cfg_.*family;
         if (mode == "off") return false;
         if (mode == "on") return true;
     }
@@ -1490,7 +1512,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
     {
         int boards = 0, plugged = 0;
         for (const LabTarget& t : u.targets)
-            if (t.kind == LabTarget::kStm32 || t.kind == LabTarget::kEsp32 || t.kind == LabTarget::kFpga) ++boards, plugged += probe_for(u.usb, t.kind) != nullptr;
+            if (on_usb(t.kind)) ++boards, plugged += probe_for(u.usb, t.kind) != nullptr;
         std::string head = std::to_string(u.targets.size()) + (u.targets.size() == 1 ? " target" : " targets");
         if (boards) head += " \xC2\xB7 " + std::to_string(plugged) + " of " + std::to_string(boards) + (boards == 1 ? " board connected" : " boards connected");
         ui.text(cx + pt(2), y + pt(6), pt(20), head, 11.5f, c.muted);
@@ -1576,7 +1598,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
             tile[3] = 1;
             const int tx = cx + pt(12), ty = at + top, ts = pt(34);
             ui.rect(tx, ty, ts, ts, tile, static_cast<float>(pt(3)));
-            ui.icon(icon_of(t.kind), tx + (ts - pt(18)) / 2, ty + (ts - pt(18)) / 2, pt(18), kink);
+            ui.icon(kind_of(t.kind).icon, tx + (ts - pt(18)) / 2, ty + (ts - pt(18)) / 2, pt(18), kink);
             const int nx = tx + ts + pt(10);
             int chip_w = 0;
             if (!state.empty()) {
@@ -2947,7 +2969,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
             title_line(target->name);
             prose(target->sub, kTMuted, 2);
             const UsbDevice* probe = probe_for(u.usb, target->kind);
-            if (target->kind == LabTarget::kStm32 || target->kind == LabTarget::kEsp32 || target->kind == LabTarget::kFpga)
+            if (on_usb(target->kind))
                 kv(target->kind == LabTarget::kFpga ? "jtag" : "probe", probe ? probe_name(*probe) : std::string("none plugged in"), probe ? kTGreen : kTMuted);
             if (!target->image.empty())
                 kv("image", fs::path(target->image).filename().string() + " \xC2\xB7 " + clock_text(target->kind == LabTarget::kHost && u.built_at && !u.built_failed ? u.built_at : target->image_time));
@@ -3688,7 +3710,7 @@ void App::inspector_symbol_more(InspectorFacts& f) {
     // its name there and how it links; the link errors that name it.
     std::string image = image_for(u.targets, f.target, u.sel);
     if (image.empty())  // (else the run configuration's program)
-        if (const BuildTask* rc = run_config(); rc && !rc->program.empty()) image = rc->program[0] == '/' ? rc->program : build_root() + "/" + rc->program;
+        if (const BuildTask* rc = run_config(); rc && !rc->program.empty()) image = path_in(build_root(), rc->program);
     if (!image.empty() && native_lang(f.lang) && fs_kind(image) == 1) {
         inspector_bin_ask(image);
         const BinSym* hit = nullptr;

@@ -24,7 +24,6 @@ namespace {
 
 constexpr u64 kMostImage = u64{512} << 20;
 
-std::string under(const std::string& root, const std::string& path) { return path.empty() || path[0] == '/' || is_remote(path) ? path : root + "/" + path; }
 bool there(const std::string& path) { return !path.empty() && fs_kind(path) == 1; }
 bool fpga(const Board& b) {
     const FlashTool* t = flash_tool(b.flash);
@@ -120,8 +119,8 @@ void find_declared(const FlashAsk& ask, std::stop_token stop, std::vector<FlashL
         if (u64 v = 0; flash_number(part.at, &v)) at = l.mapped && l.base && v >= l.base ? v - l.base : v;
         else if (!part.at.empty()) l.found.push_back({1, name + "'s place is not a number: " + part.at, json, line, {name}});
         FlashPiece p;
-        p.name = name, p.path = part.file.empty() ? std::string() : under(ask.root, part.file), p.file = json, p.line = line;
-        p.program = !p.path.empty() && p.path == under(ask.root, ask.elf);
+        p.name = name, p.path = part.file.empty() ? std::string() : path_in(ask.root, part.file), p.file = json, p.line = line;
+        p.program = !p.path.empty() && p.path == path_in(ask.root, ask.elf);
         program |= p.program;
         const size_t had = l.pieces.size();
         if (!p.path.empty()) (void)put(&l, p, at, stop);
@@ -136,9 +135,9 @@ void find_declared(const FlashAsk& ask, std::stop_token stop, std::vector<FlashL
     // What the board has besides: its bitstream at the start, or its program where it is linked.
     if (fpga(b)) {
         const std::string bit = !b.bitstream.empty() ? b.bitstream : newest_made(ask.root, {".bit", ".bin"});
-        if (!first && !bit.empty() && std::ranges::none_of(l.pieces, [&](const FlashPiece& p) { return p.path == under(ask.root, bit); })) (void)put(&l, {.name = "bitstream", .path = under(ask.root, bit), .file = json, .line = line_of("bitstream")}, 0, stop);
+        if (!first && !bit.empty() && std::ranges::none_of(l.pieces, [&](const FlashPiece& p) { return p.path == path_in(ask.root, bit); })) (void)put(&l, {.name = "bitstream", .path = path_in(ask.root, bit), .file = json, .line = line_of("bitstream")}, 0, stop);
     } else if (!program && !ask.elf.empty()) {
-        const std::string elf = under(ask.root, ask.elf);
+        const std::string elf = path_in(ask.root, ask.elf);
         (void)put(&l, {.path = elf, .program = true, .file = json, .line = line_of("elf")}, {}, stop);
     }
     if (!l.pieces.empty() || !l.slots.empty()) out->push_back(std::move(l));
@@ -147,7 +146,7 @@ void find_declared(const FlashAsk& ask, std::stop_token stop, std::vector<FlashL
 // ---- ESP-IDF's build
 
 void find_esp(const FlashAsk& ask, std::stop_token stop, std::vector<FlashLayout>* out) {
-    const std::string dir = ask.elf.empty() ? ask.root + "/build" : parent_of(under(ask.root, ask.elf));
+    const std::string dir = ask.elf.empty() ? ask.root + "/build" : parent_of(path_in(ask.root, ask.elf));
     std::string text, why, sdk;
     FlashImage img;
     if (!fs_read(dir + "/flasher_args.json", &text) || !esp_flasher_args(text, dir, &img, &why)) return;
@@ -169,7 +168,7 @@ void find_esp(const FlashAsk& ask, std::stop_token stop, std::vector<FlashLayout
         parts = esp_parts_bin(bytes), table = at, table_file = p.path;
     }
     std::string csv = sdkconfig_value(sdk, "CONFIG_PARTITION_TABLE_CUSTOM") == "y" ? sdkconfig_value(sdk, "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME") : std::string();
-    if (!csv.empty()) csv = under(ask.root, csv);
+    if (!csv.empty()) csv = path_in(ask.root, csv);
     std::vector<std::string> errors;
     if (std::string t; !csv.empty() && fs_read(csv, &t)) rows = esp_parts_csv(t, 0, &errors, static_cast<u32>(table ? table : 0x8000));
     if (parts.empty()) parts = rows, table = 0x8000;
@@ -220,7 +219,7 @@ void find_esp(const FlashAsk& ask, std::stop_token stop, std::vector<FlashLayout
 // The program's folder in a Zephyr build ("build/zephyr", "build/app/zephyr").
 std::string zephyr_dir(const FlashAsk& ask) {
     std::vector<std::string> dirs;
-    if (!ask.elf.empty()) dirs.push_back(parent_of(under(ask.root, ask.elf)));
+    if (!ask.elf.empty()) dirs.push_back(parent_of(path_in(ask.root, ask.elf)));
     dirs.push_back(ask.root + "/build/zephyr");
     if (!is_remote(ask.root) && fs_kind(ask.root + "/build") == 2)
         for (const FsEntry& e : fs_list(ask.root + "/build"))
@@ -294,8 +293,8 @@ void find_commands(const FlashAsk& ask, std::stop_token stop, std::vector<FlashL
     auto add = [&](std::vector<FlashWrite> writes, const std::string& from) {
         const std::string dir = from.empty() ? ask.root : parent_of(from);
         for (FlashWrite& w : writes) {
-            std::string path = under(dir, w.file);
-            if (w.known && !there(path) && there(under(ask.root, w.file))) path = under(ask.root, w.file);
+            std::string path = path_in(dir, w.file);
+            if (w.known && !there(path) && there(path_in(ask.root, w.file))) path = path_in(ask.root, w.file);
             all.push_back({std::move(w), std::move(path), from});
         }
     };
@@ -340,7 +339,7 @@ void find_commands(const FlashAsk& ask, std::stop_token stop, std::vector<FlashL
         }
         l.source = tool + " in " + source;
         if (erase && (l.erase.empty() || fpga(ask.board))) l.erase = {{0, erase, ~u64{0} / erase}};
-        const std::string bit = ask.board.bitstream.empty() ? std::string() : under(ask.root, ask.board.bitstream);
+        const std::string bit = ask.board.bitstream.empty() ? std::string() : path_in(ask.root, ask.board.bitstream);
         struct Placed {
             FlashPiece piece;
             bool bits;
@@ -352,7 +351,7 @@ void find_commands(const FlashAsk& ask, std::stop_token stop, std::vector<FlashL
             one.mapped = l.mapped, one.base = l.base;
             const u64 offset = l.mapped && l.base && w->w.offset >= l.base ? w->w.offset - l.base : w->w.offset;
             FlashPiece p;
-            p.path = w->path, p.file = w->from, p.line = w->w.line, p.program = !ask.elf.empty() && w->path.substr(0, w->path.rfind('.')) == under(ask.root, ask.elf).substr(0, under(ask.root, ask.elf).rfind('.'));
+            p.path = w->path, p.file = w->from, p.line = w->w.line, p.program = !ask.elf.empty() && w->path.substr(0, w->path.rfind('.')) == path_in(ask.root, ask.elf).substr(0, path_in(ask.root, ask.elf).rfind('.'));
             const bool ok = put(&one, p, w->w.follows ? end : offset, stop);
             l.notes.insert(l.notes.end(), one.notes.begin(), one.notes.end());
             if (!ok) continue;
@@ -394,9 +393,9 @@ void find_alone(const FlashAsk& ask, std::stop_token stop, std::vector<FlashLayo
     if (fpga(ask.board)) {
         const std::string bit = !ask.board.bitstream.empty() ? ask.board.bitstream : newest_made(ask.root, {".bit", ".bin"});
         if (bit.empty()) return;
-        (void)put(&l, {.name = "bitstream", .path = under(ask.root, bit)}, 0, stop);
+        (void)put(&l, {.name = "bitstream", .path = path_in(ask.root, bit)}, 0, stop);
     } else if (l.size && !ask.elf.empty()) {
-        (void)put(&l, {.path = under(ask.root, ask.elf), .program = true}, {}, stop);
+        (void)put(&l, {.path = path_in(ask.root, ask.elf), .program = true}, {}, stop);
     }
     if (!l.pieces.empty()) out->push_back(std::move(l));
 }

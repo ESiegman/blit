@@ -177,7 +177,7 @@ struct BinaryFeature::Tab : BinHost {
     }
     void edit_bytes(u64 offset) override { f.views_.hex_edit(path, offset); }
     void layout(const std::string& spec, std::function<void(const StructLayout* s, const std::string& why)> then) override {
-        f.views_.struct_layout(spec, path.empty() ? std::string() : parent_of(path), [w = self, v = view.get(), then = std::move(then)](const StructLayout* s, const std::string& why) {
+        f.views_.struct_layout(spec, path.empty() ? std::string() : parent_of(path), struct_abi(view->file->bytes ? std::string_view(*view->file->bytes) : std::string_view()), [w = self, v = view.get(), then = std::move(then)](const StructLayout* s, const std::string& why) {
             if (const auto t = w.lock(); t && t->view.get() == v) then(s, why);
         });
     }
@@ -431,10 +431,7 @@ void BinaryFeature::inspect() {
 
 std::string BinaryFeature::board_elf() {
     const BuildTask* c = build_.board_config();
-    if (!c) return {};
-    std::string p = !c->board.elf.empty() ? c->board.elf : c->program;
-    if (!p.empty() && p[0] != '/' && !is_remote(p)) p = workspace_.build_root() + "/" + p;
-    return p;
+    return c ? c->elf(workspace_.build_root()) : std::string();
 }
 
 // A command that leads to a tab: of the inspector in front, else of the

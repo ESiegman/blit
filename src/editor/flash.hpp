@@ -131,6 +131,11 @@ std::string openocd_target(const Board& b);
 // OpenOCD's words choosing the board's probe: `adapter usb location` where
 // that is known (probe_locate), else `adapter serial`; "" with neither.
 std::string openocd_adapter(const Board& b);
+// The three as OpenOCD takes them: -f INTERFACE [-c ADAPTER] -f TARGET; none
+// when the interface or the target is not known. And as words of a line of
+// sh's, each after a space.
+std::vector<std::string> openocd_words(const Board& b);
+std::string openocd_line(const Board& b);
 // The probe's serial number as OpenOCD, pyOCD and STM32CubeProgrammer take
 // it. An ST-LINK V2's is 12 bytes of binary that the system reads as text
 // (each byte a character, U+0000-U+00FF), and probe-rs, as blit's picker,

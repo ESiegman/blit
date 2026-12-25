@@ -667,22 +667,21 @@ void App::hex_light(u64 doc, const HexLit& lit, bool go) {
 }
 
 // A struct typed ("struct { u32 magic; u16 ver; }", or a name, "big" after
-// either to read it big-endian) laid out: a name is looked for in the tabs
+// either to read it big-endian, "32" for a 32-bit machine's sizes; `abi`: those
+// with no such word) laid out: a name is looked for in the tabs
 // open, then the project's sources (or `near`'s folder with no project).
 // `then` is given it at once, or once a worker has looked through the project.
-void App::struct_layout(const std::string& spec, const std::string& near, std::function<void(const StructLayout* s, const std::string& why)> then) {
-    const auto parsed = [then](const std::string& decl) {
+void App::struct_layout(const std::string& spec, const std::string& near, const StructAbi& abi, std::function<void(const StructLayout* s, const std::string& why)> then) {
+    const auto parsed = [then, abi](const std::string& decl) {
         StructLayout s;
         std::string why;
-        if (struct_parse(decl, &s, &why)) then(&s, {});
+        if (struct_parse(decl, &s, &why, abi)) then(&s, {});
         else then(nullptr, "The struct: " + why);
     };
     if (spec.find('{') != std::string::npos) return parsed(spec);
     // A name: where the project (or a tab open) declares it.
     std::string name = spec;
-    while (!name.empty() && name.back() == ' ') name.pop_back();
-    const std::string big = name.ends_with(" big") ? " big" : "";  // ("hdr big": read big-endian)
-    name.resize(name.size() - big.size());
+    const std::string said = struct_words(&name);
     if (name.starts_with("struct ")) name.erase(0, 7);
     while (!name.empty() && name.back() == ' ') name.pop_back();
     const std::string none = "No struct " + name + " in the project or the tabs open";
@@ -691,13 +690,13 @@ void App::struct_layout(const std::string& spec, const std::string& near, std::f
         for (const std::shared_ptr<Doc>& o : p->docs)
             if (!o->hex && !o->ed.path.empty() && o->ed.buf.size() < (4u << 20)) {
                 const std::string text = o->ed.buf.text(0, o->ed.buf.size());
-                if (const std::string_view found = struct_find(text, name); !found.empty()) return parsed(std::string(found) + big);
+                if (const std::string_view found = struct_find(text, name); !found.empty()) return parsed(std::string(found) + said);
             }
     // (then the project's sources, or the folder of the file when there is no project)
     const std::string* root = panel_root();
     const std::string where = root ? *root : near;
     if (where.empty()) return then(nullptr, none);
-    cpp_job([where, name, big, none, parsed, then](std::stop_token stop) -> std::function<void(App&)> {
+    cpp_job([where, name, said, none, parsed, then](std::stop_token stop) -> std::function<void(App&)> {
         std::string found;
         for (const std::string& f : files_under_with(where, {".h", ".hpp", ".hh", ".c", ".cpp", ".cc"}, 8, 4000, struct_find_regex(name))) {
             std::string text;
@@ -706,9 +705,9 @@ void App::struct_layout(const std::string& spec, const std::string& near, std::f
             found = std::string(struct_find(text, name));
             if (!found.empty()) break;
         }
-        return [found, big, none, parsed, then](App&) {
+        return [found, said, none, parsed, then](App&) {
             if (found.empty()) then(nullptr, none);
-            else parsed(found + big);
+            else parsed(found + said);
         };
     });
 }
@@ -718,7 +717,7 @@ void App::hex_struct(const std::string& spec) {
     if (!d.hex) return notify("Lay a struct over the bytes: the tab in front is not a hex view (Open the file as hex)");
     if (spec.empty()) {
         const u64 id = d.id;
-        return find_choose(kFindInput, "Struct (its name, or struct { u32 magic; u16 ver; })", d.hex->last_struct, [this, id](const std::string& typed) {
+        return find_choose(kFindInput, "Struct (its name, or struct { u32 magic; u16 ver; }; after it: big, 32, 64)", d.hex->last_struct, [this, id](const std::string& typed) {
             Pane* where = nullptr;
             size_t at = 0;
             if (!find_doc(id, &where, &at) || typed.empty()) return;
@@ -728,7 +727,11 @@ void App::hex_struct(const std::string& spec) {
         });
     }
     d.hex->last_struct = spec;
-    struct_layout(spec, parent_of(d.hex->path), [this, id = d.id, at = hex_cursor_byte(*d.hex, d.ed)](const StructLayout* s, const std::string& why) {
+    // (The sizes of the machine the file is for, by its first two rows.)
+    std::string head, unread;
+    const Buffer& rows = d.ed.buf;
+    if (d.hex->first(d.ed, 0) != 0 || !hex_parse(rows.text(0, rows.line_count() > 2 ? rows.line_start(2) : rows.size()), &head, &unread)) head.clear();
+    struct_layout(spec, parent_of(d.hex->path), struct_abi(head), [this, id = d.id, at = hex_cursor_byte(*d.hex, d.ed)](const StructLayout* s, const std::string& why) {
         if (!s) return notify(why, 1);
         hex_struct_lay(id, at, *s);
     });
@@ -744,8 +747,7 @@ void App::hex_struct_lay(u64 doc, u64 at, const StructLayout& s) {
     if (!hex_parse(d.ed.buf.text(0, d.ed.buf.size()), &bytes, &why)) return notify(why, 1);
     std::string text;
     char head[160];
-    std::snprintf(head, sizeof head, "%s at 0x%llx (%llu bytes%s%s)\n", s.name.empty() ? "struct" : ("struct " + s.name).c_str(), static_cast<unsigned long long>(at),
-                  static_cast<unsigned long long>(s.size), s.packed ? ", packed" : "", s.big_endian ? ", big-endian" : "");
+    std::snprintf(head, sizeof head, "%s at 0x%llx (%s)\n", s.name.empty() ? "struct" : ("struct " + s.name).c_str(), static_cast<unsigned long long>(at), s.said().c_str());
     text += head;
     std::vector<u32> off{0};
     std::vector<u8> style{3};

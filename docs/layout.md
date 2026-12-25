@@ -411,6 +411,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `covdb.cpp, covdb.hpp`: Simulators' coverage databases that only their vendor's own tool opens, each a row of `cov_db_kinds`
 - `covlines.cpp, covlines.hpp`: Which lines of an HDL design ran, as the simulators' coverage says it
 - `coz.cpp, coz.hpp`: Causal profiles (Coz, Curtsinger and Berger, SOSP 2015)
+- `cpptests.hpp`: The C++ test frameworks (GoogleTest, Catch2, doctest), a row each
 - `cpuroof.cpp, cpuroof.hpp`: A program on its CPU's roofline
 - `cpuroofbench.cpp`: The program that measures a machine's ceilings for a roofline (cpuroof.hpp)
 - `crash.cpp, crash.hpp`: blit's own crashes, kept where only this machine has them (crash.reports, off unless turned on)

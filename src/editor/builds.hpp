@@ -29,6 +29,11 @@ namespace blit {
 // appended after the others, or a new file with it alone (appqemu.cpp).
 bool run_json_add(const std::string& path, const std::string& config, std::string* why);
 
+// The newest firmware (an ELF for another machine than this one) in the
+// folders a project's build writes into (build*, out, Debug, .pio, ...), as a
+// full path; "" when none is made, and for a project on another machine.
+std::string built_firmware(const std::string& root);
+
 class Editor;
 struct FrameDesc;
 struct GridSpec;

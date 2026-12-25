@@ -257,6 +257,25 @@ constexpr u64 kAskAfterNs = 10'000'000'000ull;  // (a long task that has run thi
 
 }  // namespace
 
+std::string built_firmware(const std::string& root) {
+    std::string elf;
+    if (root.empty() || is_remote(root)) return elf;
+    i64 newest = 0;
+    for (const FsEntry& e : fs_list(root)) {
+        if (!e.dir || !(e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out" || e.name == "Debug" || e.name == "Release" || e.name == "target" || e.name == "Objects" ||
+                        e.name == ".pio" || e.name == ".build"))
+            continue;
+        for (std::string& p : built_under(root + "/" + e.name, {".elf", ".axf"}, 4, 200)) {
+            const i64 when = file_stamp(p);
+            if (when <= newest) break;  // (newest first: none after it is newer)
+            if (foreign_elf(p).empty()) continue;
+            newest = when, elf = std::move(p);
+            break;
+        }
+    }
+    return elf;
+}
+
 struct Builds::State {
     std::vector<BuildTask> tasks;
     std::string root;          // the folder they were found in
@@ -685,14 +704,7 @@ void boards_found(const std::string& root, const std::vector<FsEntry>& files, st
         any = true;
     }
     if (any) return;
-    // (The newest .elf of the build's folders.)
-    std::string elf;
-    i64 newest = 0;
-    if (!is_remote(root))
-        for (const FsEntry& e : files)
-            if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out" || e.name == "Debug" || e.name == "Release" || e.name == "target" || e.name == "Objects"))
-                for (const std::string& p : files_under(root + "/" + e.name, {".elf", ".axf"}, 4, 200))
-                    if (const i64 when = file_stamp(p); when > newest && !foreign_elf(p).empty()) newest = when, elf = p;
+    const std::string elf = built_firmware(root);
     if (elf.empty()) return;
     BuildTask t;
     t.system = "Board";

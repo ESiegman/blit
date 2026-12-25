@@ -79,7 +79,7 @@ bool SimCompareFeature::read(const std::string& root, CompareConfig* out) {
 void SimCompareFeature::ask_of(const std::string& root, const CompareConfig& c, CompareAsk* out) {
     out->root = root, out->config = c;
     out->points = debug_.breakpoints_on();
-    const auto take = [&](const BuildTask& t) { out->board = t.board, out->elf = !t.board.elf.empty() ? t.board.elf : t.program; };
+    const auto take = [&](const BuildTask& t) { out->board = t.board, out->elf = t.elf(root); };
     if (!c.board_name.empty()) {
         for (const BuildTask& t : build_.build_tasks())
             if (t.name == c.board_name) take(t);

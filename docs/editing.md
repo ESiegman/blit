@@ -907,7 +907,8 @@ under `\E>` in the command menu:
   type, name and value. Type the struct as for **Lay a C struct over the
   bytes…** in a hex view: `struct { u32 magic; u16 ver; }`, or a name that
   the tabs open or the project's sources declare, with `big` after it to
-  read it big-endian.
+  read it big-endian and `32` for a 32-bit machine's `long`, `size_t` and
+  pointers.
 - **Send the selection to a Python scratch tab** (`\E>y`) and **Send the
   selection to a MATLAB scratch tab** (`\E>m`): the text added at the end
   of an untitled tab in that language (the same tab again while it is

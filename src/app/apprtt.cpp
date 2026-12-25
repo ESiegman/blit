@@ -663,7 +663,7 @@ void RttFeature::open() {
 void RttFeature::begin(const BuildTask& c) {
     const Board& b = c.board;
     const std::string root = workspace_.build_root();
-    const std::string elf = b.elf.empty() ? c.program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
+    const std::string elf = c.elf(root);
     std::string host, there;
     const bool far = split_remote(root, &host, &there);
     const std::string preset = board_preset(b);
@@ -716,11 +716,11 @@ void RttFeature::start(const BuildTask& rc, const std::string& elf, const std::s
     std::string sh = "pick() { for p; do command -v \"$p\" >/dev/null 2>&1 && { printf '%s' \"$p\"; return 0; }; done; return 1; }; ";
     std::string tool;
     if (preset == "openocd" || preset == "esp") {
-        const std::string iface = openocd_interface(b), tgt = openocd_target(b);
-        if (iface.empty() || tgt.empty()) return status_.notify("OpenOCD needs the probe's interface and the chip's target script (flash.interface, flash.target)", 1);
+        const std::string board = openocd_line(b);
+        if (board.empty()) return status_.notify("OpenOCD needs the probe's interface and the chip's target script (flash.interface, flash.target)", 1);
         tool = preset == "esp" || esp_chip(b.chip) ? "openocd-esp32 openocd" : "openocd";
         sh += "S=$(pick " + tool + ") || { echo \"blit-missing: " + tool + "\" >&2; exit 127; }; exec \"$S\" -c 'gdb_port disabled' -c 'telnet_port disabled'" + s.openocd_words.substr(0, s.openocd_words.find(" -c init")) +
-              " -f " + sh_word(iface) + (openocd_adapter(b).empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(tgt) +
+              board +
               (s.openocd_words.find(" -c init") != std::string::npos ? s.openocd_words.substr(s.openocd_words.find(" -c init")) : std::string(" -c init"));
     } else if (preset == "jlink") {
         const std::string device = !b.flash_device.empty() ? b.flash_device : b.chip;
@@ -847,7 +847,7 @@ void RttFeature::probe_rs(const BuildTask& c, const std::string& elf) {
     u.prs_task = c;
     u.prs_key = u.next_key++;
     u.prs_said.clear();
-    const std::string probe = b.probe_usb.size() == 9 ? (b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe) : std::string();
+    const std::string probe = probe_rs_probe(b);
     std::string args = "{\"chip\":" + json::quoted(b.chip) + (probe.empty() ? std::string() : ",\"probe\":" + json::quoted(probe)) + ",\"cwd\":" + json::quoted(workspace_.build_root()) +
                        ",\"flashingConfig\":{\"flashingEnabled\":false},\"coreConfigs\":[{\"coreIndex\":0,\"programBinary\":" + json::quoted(elf) + ",\"rttEnabled\":true}]}";
     u.prs->request("initialize", "{\"clientID\":\"blit\",\"clientName\":\"blit\",\"adapterID\":\"probe-rs-debug\",\"linesStartAt1\":true,\"columnsStartAt1\":true,\"pathFormat\":\"path\"}",
@@ -901,7 +901,7 @@ void RttFeature::sync() {
         if (!named) continue;
         const BuildTask* c = &*named;
         const std::string root = workspace_.build_root();
-        const std::string elf = c->board.elf.empty() ? c->program : c->board.elf[0] == '/' ? c->board.elf : root + "/" + c->board.elf;
+        const std::string elf = c->elf(root);
         RttElf re;
         std::string why;
         if (const auto e = Elf::read_file(readable(elf), &why)) re = rtt_elf(*e);

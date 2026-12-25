@@ -4440,8 +4440,7 @@ void Debugger::debug_start() {
     // task: not debugged here either, the board's configuration said.)
     if (const BuildTask* bc = host_.board_config(); bc && bc->debug.adapter.empty() && board_preset(bc->board).empty()) {
         const std::string root = host_.build_root();
-        auto full = [&](const std::string& p) { return p.empty() || p.starts_with('/') || root.empty() ? p : root + "/" + p; };
-        if (!u.program.empty() && (u.program == full(bc->board.elf) || u.program == full(bc->program))) {
+        if (!u.program.empty() && (u.program == path_in(root, bc->board.elf) || u.program == path_in(root, bc->program))) {
             u.error = undebuggable_why(*bc);
             if (!host_.panel_px()) host_.panel_toggle();
             host_.panel_show_debug();
@@ -4583,7 +4582,7 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
         c->board.debug_port.empty() && !is_remote(root) && (preset == "probe-rs" || preset == "pyocd" || preset == "jlink" || preset == "west" || ((preset == "renode" || preset == "wokwi") && !attach)))
         if (const u16 p = free_ports(preset == "jlink" ? 3 : preset == "pyocd" ? 2 : 1)) c->board.debug_port = std::to_string(p);
     const Board& b = c->board;
-    *elf = b.elf.empty() ? c->program : b.elf[0] == '/' ? b.elf : root + "/" + b.elf;
+    *elf = c->elf(root);
     std::string host, there;
     const bool load = flash_tool_for(b).empty() || b.debug_load;  // (no tool flashes it: gdb's load)
     const bool remote = split_remote(*elf, &host, &there);

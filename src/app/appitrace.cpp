@@ -100,8 +100,7 @@ void ItraceFeature::record() {
     if (!c) c = build_.board_config();
     if (!c) return status_.notify("No run configuration says which board this is (its \"chip\"): .blit/run.json", 1);
     const std::string root = workspace_.build_root(), chip = c->board.chip;
-    std::string elf = !c->board.elf.empty() ? c->board.elf : c->program;
-    if (!elf.empty() && elf[0] != '/' && !is_remote(elf)) elf = root + "/" + elf;
+    const std::string elf = c->elf(root);
     if (elf.empty() || is_remote(elf)) return status_.notify("The program's ELF must be on this machine: a trace is decoded by its code", 1);
 
     // The chip's unit: the project's own first, then those blit knows.

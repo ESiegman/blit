@@ -13,6 +13,7 @@
 
 #include "bazeltests.hpp"
 #include "cargotests.hpp"
+#include "cpptests.hpp"
 #include "strutil.hpp"
 #include "dejagnutests.hpp"
 #include "littests.hpp"
@@ -680,10 +681,10 @@ bool outcome_is(const TestOutcome& o, const TestCase& t) {
     // (VUnit's "lib.tb.test" is classname "lib.tb", name "test"; SVUnit's "counter_ut.test" the same.)
     if (t.runner == TestCase::kHdl) return o.name == t.id || (!o.classname.empty() && o.classname + "." + o.name == t.id);
     if (t.runner == TestCase::kFormal || t.runner == TestCase::kSuite) return false;  // (kSuite's report is read apart: jstests.hpp)
-    // A program's own: GoogleTest's by its suite and name; Catch2's by its
-    // name (a section's after it: "name/section"); doctest's by its name.
+    // A program's own: by its suite and name, or by its name (a section's
+    // after it: Catch2's "name/section").
     if (t.runner == TestCase::kFramework) {
-        if (t.framework == "GoogleTest") return o.classname + "." + o.name == t.id;
+        if (const CppTests* f = cpp_tests(t.framework); f && f->suites) return o.classname + "." + o.name == t.id;
         return o.name == t.id || (o.name.starts_with(t.id) && o.name.size() > t.id.size() && o.name[t.id.size()] == '/');
     }
     // pytest: "tests/test_a.py::TestK::test_y" is classname "tests.test_a.TestK", name "test_y".
@@ -915,6 +916,8 @@ std::vector<std::pair<std::string, FileCoverage>> parse_coverage_file(std::strin
 std::vector<TestCase> parse_framework_list(std::string_view framework, std::string_view text, const std::string& group, const std::string& dir, const std::string& program,
                                            const std::string& cwd) {
     std::vector<TestCase> out;
+    const CppTests* f = cpp_tests(framework);
+    if (!f) return out;
     auto add = [&](std::string id, std::string name, std::string in) {
         if (id.empty()) return;
         for (const TestCase& t : out)
@@ -941,7 +944,7 @@ std::vector<TestCase> parse_framework_list(std::string_view framework, std::stri
             each(l);
         }
     };
-    if (framework == "GoogleTest") {
+    if (f->listing == CppTests::kSuites) {
         std::string suite;
         lines([&](std::string_view l) {
             const size_t hash = l.find("  #");  // ("  # GetParam() = 1", "  # TypeParam = int")
@@ -959,7 +962,7 @@ std::vector<TestCase> parse_framework_list(std::string_view framework, std::stri
         });
         return out;
     }
-    if (framework == "Catch2") {
+    if (f->listing == CppTests::kJsonOrNames) {
         const size_t first = text.find_first_not_of(" \t\r\n");
         if (first != std::string_view::npos && text[first] == '{') {
             json::Doc doc;
@@ -978,7 +981,7 @@ std::vector<TestCase> parse_framework_list(std::string_view framework, std::stri
         });
         return out;
     }
-    if (framework == "doctest") {
+    if (f->listing == CppTests::kBetweenRules) {
         int state = 0;  // (1: its heading "listing all test case names" seen; 2: past the rule under it, the names; 3: past the next)
         lines([&](std::string_view l) {
             if (l.starts_with("=====")) {
@@ -995,43 +998,23 @@ std::vector<TestCase> parse_framework_list(std::string_view framework, std::stri
 
 std::vector<std::string> framework_args(std::string_view framework, const std::vector<std::string>& ids, const std::string& report) {
     std::vector<std::string> out;
-    if (framework == "GoogleTest") {
-        if (!ids.empty()) {
-            std::string f = "--gtest_filter=";
-            for (size_t i = 0; i < ids.size(); ++i) f += (i ? ":" : "") + ids[i];
-            out.push_back(std::move(f));
+    const CppTests* f = cpp_tests(framework);
+    if (!f) return out;
+    if (!ids.empty()) {
+        std::string all(f->filter);
+        for (size_t i = 0; i < ids.size(); ++i) {
+            if (i) all += f->between;
+            for (const char c : ids[i]) {
+                if (f->escaped.find(c) != std::string_view::npos) all += '\\';
+                all += c;
+            }
         }
-        if (!report.empty()) out.push_back("--gtest_output=xml:" + report);
-        return out;
+        out.push_back(std::move(all));
     }
-    // A name as a test spec: its commas, brackets and backslashes escaped
-    // (Catch2's: a comma would split it, a bracket make a tag; doctest's
-    // filters split at commas too).
-    auto spec = [&](const std::string& id) {
-        std::string s;
-        for (const char c : id) {
-            if (c == ',' || c == '\\' || ((c == '[' || c == ']') && framework == "Catch2")) s += '\\';
-            s += c;
-        }
-        return s;
-    };
-    if (framework == "Catch2") {
-        if (!ids.empty()) {
-            std::string all;
-            for (size_t i = 0; i < ids.size(); ++i) all += (i ? "," : "") + spec(ids[i]);
-            out.push_back(all);
-        }
-        if (!report.empty()) out.insert(out.end(), {"--reporter", "console", "--reporter", "JUnit::out=" + report});
-        return out;
-    }
-    if (framework == "doctest") {
-        if (!ids.empty()) {
-            std::string all = "--test-case=";
-            for (size_t i = 0; i < ids.size(); ++i) all += (i ? "," : "") + spec(ids[i]);
-            out.push_back(all);
-        }
-        if (!report.empty()) out.insert(out.end(), {"--reporters=junit", "--out=" + report});
-    }
+    if (report.empty()) return out;
+    for (const std::string_view a : f->report)
+        if (!a.empty()) out.emplace_back(a);
+    out.back() += report;
     return out;
 }
 
@@ -1111,14 +1094,25 @@ bool suite_test_is(std::string_view id, std::string_view suite, std::string_view
     return false;
 }
 
+// The start of an argument that names the tests to run ("--gtest_filter=",
+// "-tc="), and what goes between two names; "" when it does not start so.
+std::string_view filter_of(std::string_view argument, char* between = nullptr) {
+    for (const CppTests& f : kCppTests)
+        for (const std::string_view lead : {f.filter, f.short_filter})
+            if (!lead.empty() && argument.starts_with(lead)) {
+                if (between) *between = f.between;
+                return lead;
+            }
+    return {};
+}
+
 // What a test is called by its own library: a program's own test's name;
 // for one CTest has, the name CTest gives its program to run it alone.
 std::string library_name(const TestCase& t) {
     if (t.runner == TestCase::kFramework) return t.id;
     if (t.command.size() < 2) return {};
     std::string_view a = t.command[1];
-    for (const std::string_view lead : {"--gtest_filter=", "--test-case=", "-tc="})
-        if (a.starts_with(lead)) a.remove_prefix(lead.size());
+    a.remove_prefix(filter_of(a).size());
     if (a.starts_with('-')) return {};
     std::string out;
     for (size_t i = 0; i < a.size(); ++i) {
@@ -1227,14 +1221,13 @@ bool cpp_test_is(const CppTestDef& d, const TestCase& t) {
 std::vector<std::string> cases_command(const std::vector<const TestCase*>& cases) {
     if (cases.empty() || cases[0]->command.size() < 2) return {};
     std::vector<std::string> out = cases[0]->command;
-    std::string_view lead;
-    for (const std::string_view l : {"--gtest_filter=", "--test-case=", "-tc="})
-        if (out[1].starts_with(l)) lead = l;
+    char between = ',';
+    const std::string_view lead = filter_of(out[1], &between);
     if (lead.empty() && out[1].starts_with('-')) return {};
     for (size_t i = 1; i < cases.size(); ++i) {
         const std::vector<std::string>& c = cases[i]->command;
         if (c.size() != out.size() || c[0] != out[0] || !c[1].starts_with(lead) || (lead.empty() && c[1].starts_with('-'))) return {};
-        out[1] += (lead == "--gtest_filter=" ? ":" : ",") + c[1].substr(lead.size());
+        out[1] += between + c[1].substr(lead.size());
     }
     return out;
 }
@@ -1242,8 +1235,9 @@ std::vector<std::string> cases_command(const std::vector<const TestCase*>& cases
 std::string_view cpp_test_library(std::string_view text) {
     for (size_t at = 0; (at = text.find("#include", at)) != std::string_view::npos; ++at) {
         const std::string_view l = text.substr(at, text.find('\n', at) - at);
-        for (const auto& [word, library] : {std::pair<std::string_view, std::string_view>{"gtest/", "GoogleTest"}, {"gmock/", "GoogleTest"}, {"catch2/", "Catch2"}, {"catch.hpp", "Catch2"}, {"catch_", "Catch2"}, {"doctest", "doctest"}})
-            if (l.find(word) != std::string_view::npos) return library;
+        for (const CppTests& f : kCppTests)
+            for (const std::string_view word : f.includes)
+                if (!word.empty() && l.find(word) != std::string_view::npos) return f.name;
     }
     return {};
 }

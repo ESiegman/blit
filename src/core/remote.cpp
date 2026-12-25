@@ -626,6 +626,13 @@ std::string remote_prefix(std::string_view host) {
     return std::format("ssh://{}", host);
 }
 
+std::string path_in(const std::string& root, const std::string& path) {
+    if (path.empty() || root.empty() || is_remote(path)) return path;
+    if (path[0] != '/') return root + "/" + path;
+    std::string host, there;
+    return split_remote(root, &host, &there) ? remote_prefix(host) + path : path;
+}
+
 bool remote_prompt_keepable(std::string_view prompt) {
     std::string p(prompt);
     for (char& c : p) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));

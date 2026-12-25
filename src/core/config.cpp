@@ -304,40 +304,190 @@ bool as_string_array(std::string_view v, std::vector<std::string>* out) {
 // One setting at a time (see make_config() and config_set()): its key, its
 // value as a literal ("14", "\"text\"", "true", "[\"a\", \"b\"]"), and
 // where it was made, for the warning if it is wrong.
-// The settings that are one plain value (a switch, a number in a range, a
-// text), each once, here: this both sets it (Parser::set, which checks
-// it) and reads it (config_get, config_keys). A new one of these is a line
-// here, with what it does in settingdocs.cpp (init.example.lua and the
-// settings screen are made from that) and its field in config.hpp. The rest, whose values are lists,
-// choices, colours or several settings in one, are set in Parser::set and
-// read in kGetters.
+// The words a setting can be, for one of a few: the settings screen offers
+// them (config_choices), and nothing else is taken. `on` and `off` are what
+// true and false stand for, where they are taken too; `also` is one more
+// that is taken as it is written, and not offered.
+struct Choice {
+    const char* words[6];
+    const char *on = nullptr, *off = nullptr;
+    const char* also = nullptr;
+    constexpr std::span<const char* const> all() const {
+        size_t n = 0;
+        while (n < std::size(words) && words[n]) ++n;
+        return {words, n};
+    }
+};
+constexpr Choice kAutoOnOff{{"auto", "on", "off"}, "on", "off"};
+constexpr Choice kClipboards{{"unnamedplus", "unnamed", "unnamed,unnamedplus", ""}, nullptr, nullptr, "unnamedplus,unnamed"};
+constexpr Choice kAutosaves{{"off", "focus", "pause"}};
+constexpr Choice kMotion{{"system", "on", "off"}, "on", "off"};
+constexpr Choice kGpus{{"auto", "integrated", "discrete"}};
+constexpr Choice kPolls{{"network", "always", "never"}};
+constexpr Choice kDocstrings{{"google", "numpy", "sphinx"}};
+constexpr Choice kForges{{"auto", "github", "gitlab", "gitea", "bitbucket", "sourcehut"}};  // (git.forges.HOST: all but the first)
+constexpr Choice kWarmBuilds{{"auto", "always", "never"}};
+constexpr Choice kLints{{"auto", "verilator", "verible", "none"}};
+constexpr Choice kDrivers{{"design", "text"}};
+constexpr Choice kSimulators{{"auto", "icarus", "verilator", "xsim", "ghdl", "nvc"}};
+constexpr Choice kCitations{{"numbers", "author-year"}};
+constexpr Choice kPapers{{"letter", "a4"}};
+constexpr Choice kLineEnds{{"cr", "lf", "crlf"}};
+constexpr Choice kOsc52{{"allow", "ask", "off"}, "allow", "off"};
+constexpr Choice kChannels{{"stable", "preview"}};
+
+// "a", "b" or "c".
+std::string one_of(std::span<const char* const> words) {
+    std::string out;
+    for (size_t i = 0; i < words.size(); ++i) out += (i == 0 ? "\"" : i + 1 == words.size() ? " or \"" : ", \"") + std::string(words[i]) + "\"";
+    return out;
+}
+
+// The settings that have one value (a switch, a number in a range, a text,
+// one of a few words, a list of texts), each once, here: the row both sets
+// it (Parser::set, which checks it) and reads it (config_get, config_keys),
+// and has the words the settings screen offers (config_choices). A new one
+// is a row here, with what it does in settingdocs.cpp (init.example.lua and
+// the settings screen are made from that) and its field in config.hpp.
+// Parser::set has by hand only what is not one value: a table by name
+// (remote.hosts.NAME, themes.NAME), or a setting that sets two (theme).
+enum Adds : u8 { kAdds };  // a list that each setting of it adds to: the project file's to the user's
 struct Plain {
     const char* key;
-    std::variant<bool Config::*, float Config::*, double Config::*, int Config::*, u32 Config::*, std::string Config::*> member;
-    double lo = 0, hi = 0;  // (a number's range)
+    std::variant<bool Config::*, float Config::*, double Config::*, int Config::*, u32 Config::*, std::string Config::*, std::vector<std::string> Config::*> member;
+    double lo = 0, hi = 0;           // (a number's range)
+    const Choice* choice = nullptr;  // (a text that is one of a few)
+    const char* should = nullptr;    // what it should be, in words (a list's; a number's where its range does not say it all)
+    bool adds = false;
+
+    constexpr Plain(const char* k, bool Config::*m) : key(k), member(m) {}
+    template <typename T>
+    constexpr Plain(const char* k, T Config::*m, double least, double most, const char* words = nullptr) : key(k), member(m), lo(least), hi(most), should(words) {}
+    constexpr Plain(const char* k, std::string Config::*m) : key(k), member(m) {}
+    constexpr Plain(const char* k, std::string Config::*m, const Choice& c) : key(k), member(m), choice(&c) {}
+    constexpr Plain(const char* k, std::vector<std::string> Config::*m, const char* words) : key(k), member(m), should(words) {}
+    constexpr Plain(const char* k, std::vector<std::string> Config::*m, Adds, const char* words) : key(k), member(m), should(words), adds(true) {}
 };
 const Plain kPlain[] = {
-    {"editor.colour_swatches", &Config::colour_swatches},
     {"font.ligatures", &Config::ligatures},
-    {"remote.remember_passwords", &Config::remember_passwords},
-    {"remote.ports_detect", &Config::ports_detect},
-    {"remote.host_colors", &Config::host_colors},
-    {"build.provenance", &Config::provenance},
-    {"history.commands", &Config::history_commands},
+    {"font.size", &Config::font_size, 4, 200},
+    {"font.line_height", &Config::line_height, 0.5, 4},
+    {"font.family", &Config::font_family},
+    {"font.style", &Config::font_style},
+    {"font.features", &Config::font_features, "a list like [\"ss01\", \"zero\"]"},
+    {"font.contrast", &Config::font_contrast, 0, 2},
+    {"theme.dark", &Config::theme_dark},
+    {"theme.light", &Config::theme_light},
+    {"editor.colour_swatches", &Config::colour_swatches},
     {"editor.likeliest_first", &Config::likeliest_first},
-    {"history.answers", &Config::history_answers},
-    {"build.notify", &Config::build_notify},
-    {"crash.reports", &Config::crash_reports},
-    {"perf.hud", &Config::perf_hud},
-    {"terminal.shell_integration", &Config::term_integration},
-    {"terminal.notify", &Config::term_notify},
-    {"terminal.bell", &Config::term_bell},
-    {"terminal.command_times", &Config::term_command_times},
-    {"terminal.keep", &Config::term_keep},
+    {"editor.tab_width", &Config::tab_width, 1, 32},
+    {"editor.indent_width", &Config::indent_width, 0, 32},
+    {"editor.scrolloff", &Config::scrolloff, 0, 999},
+    {"editor.ruler", &Config::ruler, 0, 999},
+    {"editor.clipboard_history", &Config::clipboard_history, 0, 1000},
+    {"editor.large_file_mb", &Config::large_file_mb, 0, 2047},
+    {"editor.long_line", &Config::long_line, 0, 1u << 30},
+    {"editor.autosave_ms", &Config::autosave_ms, 100, 600'000},
+    {"editor.leader", &Config::leader},
+    {"editor.undo_levels", &Config::undo_levels, 1, 1'000'000},
+    {"editor.clipboard", &Config::clipboard, kClipboards},
+    {"editor.ignore_case", &Config::ignore_case},
+    {"editor.smart_case", &Config::smart_case},
+    {"editor.whitespace", &Config::whitespace},
+    {"editor.redact_secrets", &Config::redact_secrets},
+    {"editor.line_numbers", &Config::line_numbers},
+    {"editor.relative_numbers", &Config::relative_numbers},
+    {"editor.indent_guides", &Config::indent_guides},
+    {"editor.tab_bar", &Config::tab_bar},
+    {"editor.toolbar", &Config::toolbar},
+    {"editor.status_bar", &Config::status_bar},
+    {"editor.quiet_progress", &Config::quiet_progress},
+    {"editor.quiet_gutter", &Config::quiet_gutter},
+    {"editor.start_screen", &Config::start_screen},
+    {"editor.breadcrumbs", &Config::breadcrumbs},
+    {"editor.sticky_scroll", &Config::sticky_scroll},
+    {"editor.close_pairs", &Config::close_pairs},
+    {"editor.restore", &Config::restore},
+    {"editor.local_history", &Config::local_history},
+    {"editor.persistent_undo", &Config::persistent_undo},
+    {"editor.paste_reindent", &Config::paste_reindent},
+    {"editor.paste_strip_prompts", &Config::paste_strip_prompts},
+    {"editor.trim_trailing", &Config::trim_trailing},
+    {"editor.trim_whole_file", &Config::trim_whole_file},
+    {"editor.primary_selection", &Config::primary_selection},
+    {"editor.keep_scratch", &Config::keep_scratch},
+    {"editor.minimap", &Config::minimap},
+    {"editor.spell_check", &Config::spell},
+    {"editor.soft_wrap", &Config::soft_wrap},
+    {"editor.autosave", &Config::autosave, kAutosaves},
+    {"editor.soft_wrap_languages", &Config::soft_wrap_languages, "a list like [\"markdown\", \"text\"]"},
+    {"editor.modal", &Config::modal},
+    {"editor.word_completion", &Config::word_completion},
+    {"editor.postfix_completion", &Config::postfix_completion},
+    {"editor.final_newline", &Config::final_newline},
+    {"scroll.lines", &Config::scroll_lines, 0.1, 100},
+    {"scroll.ease_ms", &Config::scroll_ease_ms, 0, 2000},
+    {"scroll.momentum", &Config::scroll_momentum},
+    {"look.colour_blind", &Config::look_colour_blind},
+    {"look.jump_pulse", &Config::look_jump_pulse},
+    {"look.presentation_keys", &Config::presentation_keys},
+    {"look.presentation_quiet", &Config::presentation_quiet},
+    {"look.rounding", &Config::look_rounding, 0, 16},
+    {"look.cursor_glide_ms", &Config::look_cursor_glide_ms, 0, 1000},
+    {"look.dim_inactive", &Config::look_dim_inactive, 0, 0.6},
+    {"look.presentation_size", &Config::presentation_size, 0, 96, "a size from 6 to 96, or 0"},
+    {"look.ui_scale", &Config::ui_scale, 0.75, 2.5, "a number from 0.75 to 2.5 (1 is the usual size)"},
+    {"look.shadows", &Config::look_shadows},
+    {"look.animations", &Config::look_animations},
+    {"look.reduce_motion", &Config::reduce_motion, kMotion},
+    {"window.width", &Config::window_width, 200, 16000},
+    {"window.height", &Config::window_height, 100, 16000},
+    {"window.gpu", &Config::window_gpu, kGpus},
+    {"panel.open", &Config::panel_open},
+    {"panel.reveal", &Config::panel_reveal},
+    {"panel.width", &Config::panel_width, 12, 200},
+    {"panel.watch", &Config::watch},
+    {"panel.watch_poll", &Config::watch_poll, kPolls},
+    {"layout.debug", &Config::layout_debug},
+    {"keys.timeout_ms", &Config::key_timeout_ms, 0, 60000},
+    {"keys.leader", &Config::key_leader},
+    {"search.vendor_read_only", &Config::vendor_read_only},
+    {"search.preview", &Config::search_preview},
+    {"search.ignore", &Config::search_ignore, "a list like [\"*.log\", \"/dist/\"]"},
+    {"search.gitignore", &Config::search_gitignore},
+    {"search.hidden", &Config::search_hidden},
+    {"search.vendor", &Config::vendor_globs, "a list like [\"third_party/\", \"*.pb.cc\"]"},
+    {"files.native_dialogs", &Config::native_dialogs},
     {"paths.auto", &Config::path_auto},
+    {"project.state_in_repo", &Config::state_in_repo},
+    {"trust.projects", &Config::trust_projects},
+    {"history.commands", &Config::history_commands},
+    {"history.answers", &Config::history_answers},
     {"syntax.enabled", &Config::syntax},
+    {"syntax.auto_install", &Config::syntax_auto_install},
+    {"syntax.max_file_mb", &Config::syntax_max_mb, 0, 2047},
+    {"syntax.parser_dirs", &Config::parser_dirs, "a list of folders"},
+    {"syntax.query_dirs", &Config::query_dirs, "a list of folders"},
+    {"syntax.install", &Config::syntax_install, "a list like [\"cpp\", \"python\"]"},
+    {"syntax.italic", &Config::syntax_italic},
+    {"syntax.bold", &Config::syntax_bold},
+    {"syntax.bracket_colors", &Config::syntax_brackets},
+    {"lsp.max_file_mb", &Config::lsp_max_mb, 0, 2047},
+    {"lsp.hover_ms", &Config::lsp_hover_ms, 0, 10000},
+    {"lsp.enabled", &Config::lsp},
+    {"lsp.completion", &Config::lsp_completion},
+    {"lsp.inline_diagnostics", &Config::lsp_inline},
+    {"lsp.format_on_save", &Config::lsp_format_on_save},
+    {"lsp.inlay_hints", &Config::lsp_inlay_hints},
+    {"lsp.semantic_colors", &Config::lsp_semantic},
+    {"lsp.highlight_uses", &Config::lsp_uses},
+    {"lsp.reference_counts", &Config::lsp_ref_counts},
+    {"lsp.code_lenses", &Config::lsp_code_lenses},
+    {"lsp.signature_marks", &Config::lsp_signatures},
+    {"lsp.code_actions_on_save", &Config::lsp_actions_on_save, "a list like {\"source.organizeImports\", \"source.fixAll\"}"},
     {"format.on_save", &Config::format_on_save},
     {"format.changed_lines", &Config::format_changed_lines},
+    {"docstring.style", &Config::docstring_style, kDocstrings},
     {"git.enabled", &Config::git},
     {"git.working_set", &Config::working_set},
     {"git.change_coupling", &Config::change_coupling},
@@ -345,115 +495,145 @@ const Plain kPlain[] = {
     {"git.secret_scan", &Config::secret_scan},
     {"git.config_status", &Config::config_status},
     {"git.blame_ignore_revs", &Config::git_blame_ignore_revs},
-    {"python.plots", &Config::python_plots},
-    {"python.activate", &Config::python_activate},
+    {"git.forge", &Config::git_forge, kForges},
+    {"commands.verification", &Config::cmd_verification, kAutoOnOff},
+    {"commands.instruments", &Config::cmd_instruments, kAutoOnOff},
+    {"commands.share", &Config::cmd_share, kAutoOnOff},
+    {"commands.architecture", &Config::cmd_architecture, kAutoOnOff},
+    {"commands.eda", &Config::cmd_eda, kAutoOnOff},
+    {"commands.analysis", &Config::cmd_analysis, kAutoOnOff},
+    {"commands.fpga", &Config::cmd_fpga, kAutoOnOff},
+    {"commands.hdl", &Config::cmd_hdl, kAutoOnOff},
+    {"commands.mcu", &Config::cmd_mcu, kAutoOnOff},
+    {"commands.esp32", &Config::cmd_esp, kAutoOnOff},
+    {"commands.stm32", &Config::cmd_stm, kAutoOnOff},
+    {"commands.gpu", &Config::cmd_gpu, kAutoOnOff},
+    {"commands.matlab", &Config::cmd_matlab, kAutoOnOff},
+    {"bench.warmup", &Config::bench_warmup, 0, 1000},
+    {"bench.runs", &Config::bench_runs, 5, 10000},
+    {"bench.seconds", &Config::bench_seconds, 0, 3600},
+    {"build.provenance", &Config::provenance},
+    {"build.notify", &Config::build_notify},
+    {"build.region_warn", &Config::region_warn, 0, 100},
+    {"check.rules", &Config::check_rules, kAdds, "a list like [\"~/src/semgrep-rules/c\"]"},
+    {"compiler.builds", &Config::compiler_builds, kAdds, "a list like [\"~/build/llvm\"]"},
+    {"crash.reports", &Config::crash_reports},
+    {"debug.inline_values", &Config::debug_inline_values},
+    {"debug.registers", &Config::debug_registers},
+    {"debug.debuginfod", &Config::debug_debuginfod},
+    {"debug.precision_path", &Config::debug_precision_path},
+    {"debug.bundle_leave_out", &Config::debug_bundle_leave_out, "a list like [\"projectname\"]"},
+    {"devices.machines", &Config::devices_machines, "a list like [\"labpc\"]"},
+    {"diag.slow_ms", &Config::slow_ms, 1, 60000},
+    {"docs.devdocs", &Config::docs_devdocs},
+    {"docs.packs", &Config::docs_packs},
+    {"docs.hosts", &Config::docs_hosts, "a list like [\"docs.example.com\"]"},
+    {"docs.search_without", &Config::docs_search_without, "a list like [\"notes\", \"man pages\"]"},
+    {"docs.pdfs", &Config::docs_pdfs, kAdds, "a list like [\"~/Documents/Datasheets\"]"},
+    {"docs.sphinx", &Config::docs_sphinx, "a list like [\"mypkg=https://mypkg.readthedocs.io/en/latest/\"]"},
+    {"farm.coordinator", &Config::farm_coordinator},
+    {"farm.lease_minutes", &Config::farm_lease_minutes, 1, 100'000},
+    {"flash.dump_look", &Config::flash_dump_look},
+    {"flash.rated_erases", &Config::flash_rated_erases, 100, 10'000'000},
+    {"fpga.warm_build", &Config::fpga_warm_build, kWarmBuilds},
+    {"gpu.status", &Config::gpu_status},
+    {"gpu.arch", &Config::gpu_arch},
+    {"gpu.scabbard_path", &Config::gpu_scabbard_path},
+    {"hdl.checks", &Config::hdl_checks},
+    {"hdl.signal_notes", &Config::hdl_signal_notes},
+    {"hdl.filelist", &Config::hdl_filelist},
+    {"hdl.lint", &Config::hdl_lint, kLints},
+    {"hdl.drivers", &Config::hdl_drivers, kDrivers},
+    {"hdl.simulator", &Config::hdl_simulator, kSimulators},
+    {"markdown.web_pictures", &Config::markdown_web_pictures},
+    {"markdown.pdf_font", &Config::markdown_pdf_font},
+    {"markdown.citation_style", &Config::markdown_citation_style, kCitations},
+    {"markdown.paper", &Config::markdown_paper, kPapers},
     {"matlab.checks", &Config::matlab_checks},
     {"matlab.checkcode", &Config::matlab_checkcode},
     {"matlab.session", &Config::matlab_session},
+    {"matlab.release", &Config::matlab_release},
     {"notebook.keep_kernels", &Config::notebook_keep_kernels},
     {"notebook.reactive", &Config::notebook_reactive},
     {"notebook.show_costs", &Config::notebook_show_costs},
-    {"python.autoreload", &Config::python_autoreload},
-    {"hdl.checks", &Config::hdl_checks},
-    {"hdl.signal_notes", &Config::hdl_signal_notes},
-    {"gpu.status", &Config::gpu_status},
-    {"wave.source_values", &Config::wave_source_values},
-    {"debug.inline_values", &Config::debug_inline_values},
-    {"debug.registers", &Config::debug_registers},
-    {"flash.dump_look", &Config::flash_dump_look},
-    {"debug.debuginfod", &Config::debug_debuginfod},
-    {"debug.precision_path", &Config::debug_precision_path},
-    {"spec.path", &Config::spec_path},
-    {"spec.errors", &Config::spec_errors},
-    {"test.hypothesis_stats", &Config::test_hypothesis},
-    {"python.strip_outputs", &Config::python_strip_outputs},
-    {"panel.open", &Config::panel_open},
-    {"panel.reveal", &Config::panel_reveal},
-    {"search.vendor_read_only", &Config::vendor_read_only},
-    {"search.preview", &Config::search_preview},
-    {"markdown.web_pictures", &Config::markdown_web_pictures},
+    {"notebook.keep_idle", &Config::notebook_keep_idle, 0, 8760},
     {"notes.live", &Config::notes_live},
-    {"markdown.pdf_font", &Config::markdown_pdf_font},
-    {"look.colour_blind", &Config::look_colour_blind},
-    {"look.jump_pulse", &Config::look_jump_pulse},
-    {"look.presentation_keys", &Config::presentation_keys},
-    {"look.presentation_quiet", &Config::presentation_quiet},
-    {"layout.debug", &Config::layout_debug},
-    {"trust.projects", &Config::trust_projects},
-    {"syntax.auto_install", &Config::syntax_auto_install},
-    {"font.size", &Config::font_size, 4, 200},
-    {"font.line_height", &Config::line_height, 0.5, 4},
-    {"editor.tab_width", &Config::tab_width, 1, 32},
-    {"editor.indent_width", &Config::indent_width, 0, 32},
-    {"editor.scrolloff", &Config::scrolloff, 0, 999},
-    {"editor.ruler", &Config::ruler, 0, 999},
+    {"notes.new_cards", &Config::notes_new_cards, 0, 10000},
+    {"notes.folder", &Config::notes_folder},
+    {"notify.job_seconds", &Config::notify_job_seconds, 0, 86400},
+    {"notify.muted", &Config::notify_muted, "a list of kinds like [\"build\", \"git\"]"},
+    {"perf.hud", &Config::perf_hud},
+    {"perf.cache_line", &Config::perf_cache_line, 0, 4096},
+    {"pins.max", &Config::pins_max, 1, 99},
+    {"pipeline.reads", &Config::pipeline_reads, kAdds, "a list like [\"kubectl\", \"mytool\"]"},
+    {"python.plots", &Config::python_plots},
+    {"python.activate", &Config::python_activate},
+    {"python.autoreload", &Config::python_autoreload},
+    {"python.strip_outputs", &Config::python_strip_outputs},
+    {"python.interpreter", &Config::python_interpreter},
+    {"python.pytest_args", &Config::python_pytest_args},
+    {"python.kernel_wrap", &Config::python_kernel_wrap, "a list like [\"srun\", \"--pty\"]"},
+    {"remote.remember_passwords", &Config::remember_passwords},
+    {"remote.ports_detect", &Config::ports_detect},
+    {"remote.host_colors", &Config::host_colors},
     {"remote.agent_idle", &Config::agent_idle, 1, 1440},
     {"remote.askpass_timeout", &Config::askpass_timeout, 1, 3600},
     {"remote.poll", &Config::remote_poll, 1, 600},
     {"remote.agent_keep", &Config::agent_keep, 1, 720},
-    {"terminal.split_height", &Config::term_split_height, 0.1, 500},
-    {"notebook.keep_idle", &Config::notebook_keep_idle, 0, 8760},
-    {"terminal.keep_idle", &Config::term_keep_idle, 0, 8760},
-    {"terminal.notify_after", &Config::term_notify_after, 0, 86400},
-    {"flash.rated_erases", &Config::flash_rated_erases, 100, 10'000'000},
-    {"farm.coordinator", &Config::farm_coordinator},
-    {"farm.lease_minutes", &Config::farm_lease_minutes, 1, 100'000},
-    {"serial.baud", &Config::serial_baud, 50, 20'000'000},
-    {"timeline.max_mb", &Config::timeline_max_mb, 16, 1 << 20},
-    {"wave.remote_fetch_mb", &Config::wave_remote_fetch_mb, 1, 1 << 20},
-    {"syntax.max_file_mb", &Config::syntax_max_mb, 0, 2047},
-    {"editor.clipboard_history", &Config::clipboard_history, 0, 1000},
-    {"lsp.max_file_mb", &Config::lsp_max_mb, 0, 2047},
-    {"editor.large_file_mb", &Config::large_file_mb, 0, 2047},
-    {"editor.long_line", &Config::long_line, 0, 1u << 30},
-    {"editor.autosave_ms", &Config::autosave_ms, 100, 600'000},
-    {"lsp.hover_ms", &Config::lsp_hover_ms, 0, 10000},
-    {"test.max_runs", &Config::test_repeat, 2, 100000},
-    {"test.stress_runs", &Config::test_stress_runs, 1, 1000000},
-    {"test.stress_jobs", &Config::test_stress_jobs, 0, 1024},
-    {"test.stress_seconds", &Config::test_stress_seconds, 1, 86400},
-    {"panel.width", &Config::panel_width, 12, 200},
-    {"scroll.lines", &Config::scroll_lines, 0.1, 100},
-    {"scroll.ease_ms", &Config::scroll_ease_ms, 0, 2000},
-    {"look.rounding", &Config::look_rounding, 0, 16},
-    {"look.cursor_glide_ms", &Config::look_cursor_glide_ms, 0, 1000},
-    {"look.dim_inactive", &Config::look_dim_inactive, 0, 0.6},
-    {"window.width", &Config::window_width, 200, 16000},
-    {"window.height", &Config::window_height, 100, 16000},
-    {"keys.timeout_ms", &Config::key_timeout_ms, 0, 60000},
+    {"remote.askpass", &Config::askpass},
+    {"remote.askpass_terminals", &Config::askpass_terminals},
+    {"rtt.line_end", &Config::rtt_line_end, kLineEnds},
     {"script.timeout_ms", &Config::script_timeout_ms, 100, 600000},
-    {"shader.timeout_ms", &Config::shader_timeout_ms, 100, 600000},
     {"script.input_timeout_ms", &Config::script_input_timeout_ms, 10, 600000},
     {"script.memory_mb", &Config::script_memory_mb, 16, 16384},
     {"script.storage_mb", &Config::script_storage_mb, 1, 16384},
     {"script.hardware_arm_minutes", &Config::script_hardware_arm_minutes, 1, 1440},
-    {"bench.warmup", &Config::bench_warmup, 0, 1000},
-    {"bench.runs", &Config::bench_runs, 5, 10000},
-    {"bench.seconds", &Config::bench_seconds, 0, 3600},
-    {"build.region_warn", &Config::region_warn, 0, 100},
-    {"notify.job_seconds", &Config::notify_job_seconds, 0, 86400},
-    {"perf.cache_line", &Config::perf_cache_line, 0, 4096},
-    {"notes.new_cards", &Config::notes_new_cards, 0, 10000},
-    {"diag.slow_ms", &Config::slow_ms, 1, 60000},
-    {"font.family", &Config::font_family},
-    {"font.style", &Config::font_style},
-    {"editor.leader", &Config::leader},
-    {"theme.dark", &Config::theme_dark},
-    {"theme.light", &Config::theme_light},
-    {"slurm.salloc", &Config::slurm_salloc},
+    {"serial.baud", &Config::serial_baud, 50, 20'000'000},
+    {"serial.line_end", &Config::serial_line_end, kLineEnds},
+    {"shader.timeout_ms", &Config::shader_timeout_ms, 100, 600000},
     {"share.name", &Config::share_name},
-    {"python.interpreter", &Config::python_interpreter},
-    {"docs.devdocs", &Config::docs_devdocs},
-    {"docs.packs", &Config::docs_packs},
-    {"notes.folder", &Config::notes_folder},
-    {"matlab.release", &Config::matlab_release},
-    {"hdl.filelist", &Config::hdl_filelist},
-    {"gpu.arch", &Config::gpu_arch},
-    {"gpu.scabbard_path", &Config::gpu_scabbard_path},
+    {"slurm.salloc", &Config::slurm_salloc},
+    {"slurm.poll", &Config::slurm_poll, 1, 3600},
+    {"spec.path", &Config::spec_path},
+    {"spec.errors", &Config::spec_errors},
+    {"sql.check", &Config::sql_check},
+    {"terminal.shell_integration", &Config::term_integration},
+    {"terminal.notify", &Config::term_notify},
+    {"terminal.bell", &Config::term_bell},
+    {"terminal.command_times", &Config::term_command_times},
+    {"terminal.keep", &Config::term_keep},
+    {"terminal.split_height", &Config::term_split_height, 0.1, 500},
+    {"terminal.keep_idle", &Config::term_keep_idle, 0, 8760},
+    {"terminal.notify_after", &Config::term_notify_after, 0, 86400},
+    {"terminal.paste_confirm", &Config::term_paste_confirm},
+    {"terminal.predict", &Config::term_predict, kAutoOnOff},
+    {"terminal.osc52", &Config::term_osc52, kOsc52},
+    {"terminal.scrollback", &Config::term_scrollback, 0, 1'000'000},
+    {"terminal.fold_over", &Config::term_fold_over, 0, 1'000'000},
+    {"terminal.env_project", &Config::term_env_project},
+    {"terminal.env_preset", &Config::term_env_preset},
+    {"terminal.env_run", &Config::term_env_run},
+    {"terminal.env_file", &Config::term_env_file},
+    {"test.hypothesis_stats", &Config::test_hypothesis},
+    {"test.max_runs", &Config::test_repeat, 2, 100000},
+    {"test.stress_runs", &Config::test_stress_runs, 1, 1000000},
+    {"test.stress_jobs", &Config::test_stress_jobs, 0, 1024},
+    {"test.stress_seconds", &Config::test_stress_seconds, 1, 86400},
     {"test.golden_update", &Config::test_golden_update},
-    {"python.pytest_args", &Config::python_pytest_args},
-    {"keys.leader", &Config::key_leader},
+    {"test.jobs", &Config::test_jobs, 0, 1024},
+    {"test.golden_files", &Config::test_golden_files, "a list like [\"tests/data/*.txt\"]"},
+    {"timeline.max_mb", &Config::timeline_max_mb, 16, 1 << 20},
+    {"updates.check", &Config::update_check},
+    {"updates.auto", &Config::update_auto},
+    {"updates.channel", &Config::update_channel, kChannels},
+    {"wave.source_values", &Config::wave_source_values},
+    {"wave.remote_fetch_mb", &Config::wave_remote_fetch_mb, 1, 1 << 20},
 };
+
+const Plain* plain_of(std::string_view key) {
+    const Plain* p = std::ranges::find(kPlain, key, [](const Plain& x) { return std::string_view(x.key); });
+    return p == std::end(kPlain) ? nullptr : p;
+}
 
 struct Parser {
     Config& c;
@@ -463,10 +643,41 @@ struct Parser {
 
     void warn(const std::string& what) { c.warnings += (from.empty() ? std::string("init.lua") : from) + ": " + what + "\n"; }
 
-    void text(std::string_view key, std::string_view v, std::string* out) {
-        if (!as_string(v, out)) warn(std::string(key) + " should be a quoted string");
+    // (Each of these leaves what it had where the value is wrong, and says so.)
+    bool text(std::string_view key, std::string_view v, std::string* out) {
+        if (as_string(v, out)) return true;
+        warn(std::string(key) + " should be a quoted string");
+        return false;
     }
-    void number(std::string_view key, std::string_view v, double lo, double hi, auto* out) {
+    bool flag(std::string_view key, std::string_view v, bool* out) {
+        if (as_bool(v, out)) return true;
+        warn(std::string(key) + " should be true or false");
+        return false;
+    }
+    bool chosen(std::string_view key, std::string_view v, const Choice& of, std::string* out) {
+        std::string w;
+        bool b = false;
+        if (of.on && as_bool(v, &b)) w = b ? of.on : of.off;
+        else if (!as_string(v, &w) || (std::ranges::find(of.all(), w, [](const char* x) { return std::string_view(x); }) == of.all().end() && !(of.also && w == of.also))) {
+            warn(std::string(key) + " should be " + one_of(of.all()));
+            return false;
+        }
+        *out = std::move(w);
+        return true;
+    }
+    bool texts(std::string_view key, std::string_view v, bool adds, const char* should, std::vector<std::string>* out) {
+        std::vector<std::string> l;
+        if (!as_string_array(v, &l)) {
+            warn(std::string(key) + " should be " + should);
+            return false;
+        }
+        if (!adds) *out = std::move(l);
+        else
+            for (std::string& f : l)
+                if (std::ranges::find(*out, f) == out->end()) out->push_back(std::move(f));
+        return true;
+    }
+    bool number(std::string_view key, std::string_view v, double lo, double hi, const char* should, auto* out) {
         double d;
         if (!as_number(v, &d) || !(d >= lo && d <= hi)) {
             // (Whole numbers as they are, others with no trailing zeros.)
@@ -475,10 +686,11 @@ struct Parser {
                 std::snprintf(b, sizeof b, "%g", x);
                 return std::string(b);
             };
-            warn(std::string(key) + " should be a number from " + shown(lo) + " to " + shown(hi));
-            return;
+            warn(std::string(key) + " should be " + (should ? std::string(should) : "a number from " + shown(lo) + " to " + shown(hi)));
+            return false;
         }
         *out = static_cast<std::remove_pointer_t<decltype(out)>>(d);
+        return true;
     }
     void colour(std::string_view key, std::string_view v, Rgb* out) {
         std::string s;
@@ -504,59 +716,32 @@ struct Parser {
         for (const auto& [name, e] : per_theme) c.themes.find(name)->second.set_syntax(e);
     }
 
-    void plain(const Plain& p, std::string_view key, std::string_view v) {
-        std::visit(
+    bool plain(const Plain& p, std::string_view v) {
+        return std::visit(
             [&](auto m) {
                 using T = std::remove_reference_t<decltype(c.*m)>;
-                if constexpr (std::is_same_v<T, bool>) {
-                    if (!as_bool(v, &(c.*m))) warn(std::string(key) + " should be true or false");
-                } else if constexpr (std::is_same_v<T, std::string>) {
-                    text(key, v, &(c.*m));
-                } else {
-                    number(key, v, p.lo, p.hi, &(c.*m));
-                }
+                if constexpr (std::is_same_v<T, bool>) return flag(p.key, v, &(c.*m));
+                else if constexpr (std::is_same_v<T, std::string>) return p.choice ? chosen(p.key, v, *p.choice, &(c.*m)) : text(p.key, v, &(c.*m));
+                else if constexpr (std::is_same_v<T, std::vector<std::string>>) return texts(p.key, v, p.adds, p.should, &(c.*m));
+                else return number(p.key, v, p.lo, p.hi, p.should, &(c.*m));
             },
             p.member);
     }
 
     void set(std::string_view key, std::string_view v) {
-        for (const Plain& p : kPlain)
-            if (key == p.key) return plain(p, key, v);
-        if (key == "font.contrast") return number(key, v, 0, 2, &c.font_contrast);
-        if (key == "font.features") {
-            if (!as_string_array(v, &c.font_features)) warn("font.features should be a list like [\"ss01\", \"zero\"]");
+        if (const Plain* p = plain_of(key)) {
+            if (!plain(*p, v)) return;
+            if (key == "lsp.reference_counts") c.lsp_ref_counts_set = true;
+            if (key == "docs.search_without")
+                for (std::string& s : c.docs_search_without) {
+                    s = str_lower(s);
+                    if (s != "docsets" && s != "man pages" && s != "pdfs" && s != "project" && s != "notes") warn("docs.search_without: \"" + s + "\" should be docsets, man pages, pdfs, project or notes");
+                }
             return;
         }
         if (key == "theme") {  // one theme for both modes
             text(key, v, &c.theme_dark);
             c.theme_light = c.theme_dark;
-            return;
-        }
-        if (key == "editor.undo_levels") return number(key, v, 1, 1'000'000, &c.undo_levels);
-        if (key == "editor.clipboard") {
-            std::string s;
-            if (!as_string(v, &s) || (s != "" && s != "unnamed" && s != "unnamedplus" && s != "unnamed,unnamedplus" && s != "unnamedplus,unnamed"))
-                return warn("editor.clipboard should be \"unnamedplus\", \"unnamed\", \"unnamed,unnamedplus\" or \"\"");
-            c.clipboard = s;
-            return;
-        }
-        if (key == "pins.max") return number(key, v, 1, 99, &c.pins_max);
-        if (key.starts_with("commands.") && std::ranges::find(kCommandFamilies, key.substr(9)) != std::end(kCommandFamilies)) {
-            std::string m;
-            bool b = false;
-            if (as_bool(v, &b)) m = b ? "on" : "off";
-            else if (!as_string(v, &m) || (m != "auto" && m != "on" && m != "off")) return warn(std::string(key) + " should be \"auto\", \"on\" or \"off\"");
-            c.cmd_family[std::string(key.substr(9))] = m;
-            return;
-        }
-        if (key == "editor.ignore_case" || key == "editor.smart_case" || key == "editor.whitespace" || key == "editor.redact_secrets") {
-            bool* out = key == "editor.ignore_case" ? &c.ignore_case : key == "editor.smart_case" ? &c.smart_case : key == "editor.whitespace" ? &c.whitespace : &c.redact_secrets;
-            if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
-            return;
-        }
-        if (key == "slurm.poll") return number(key, v, 1, 3600, &c.slurm_poll);
-        if (key == "remote.askpass" || key == "remote.askpass_terminals") {
-            if (!as_bool(v, key == "remote.askpass" ? &c.askpass : &c.askpass_terminals)) warn(std::string(key) + " should be true or false");
             return;
         }
         if (key.starts_with("remote.ports.")) {  // remote.ports.NAME.host, .forward
@@ -565,7 +750,7 @@ struct Parser {
             const std::string_view name = dot == std::string_view::npos ? std::string_view{} : rest.substr(0, dot), field = dot == std::string_view::npos ? rest : rest.substr(dot + 1);
             if (name.empty() || (field != "host" && field != "forward")) return warn(std::string(key) + ": a port's settings are host and forward");
             PortPreset& pp = c.remote_ports[std::string(name)];
-            return text(key, v, field == "host" ? &pp.host : &pp.forward);
+            return void(text(key, v, field == "host" ? &pp.host : &pp.forward));
         }
         if (key.starts_with("remote.hosts.")) {
             // remote.hosts.NAME.env.VAR, .wrap, .agent_dir, .via (NAME may have
@@ -623,147 +808,12 @@ struct Parser {
             h.env.push_back(var + "=" + s);
             return;
         }
-        if (key == "look.ui_scale") {
-            double n = 0;
-            if (!as_number(v, &n) || n < 0.75 || n > 2.5) return warn("look.ui_scale should be a number from 0.75 to 2.5 (1 is the usual size)");
-            c.ui_scale = static_cast<float>(n);
-            return;
-        }
-        if (key == "look.presentation_size") {
-            double n = 0;
-            if (!as_number(v, &n) || n < 0 || n > 96) return warn("look.presentation_size should be a size from 6 to 96, or 0");
-            c.presentation_size = static_cast<float>(n);
-            return;
-        }
-        if (key == "editor.line_numbers" || key == "editor.relative_numbers" || key == "editor.indent_guides" || key == "editor.tab_bar" || key == "editor.toolbar" || key == "editor.status_bar" || key == "editor.quiet_progress" || key == "editor.quiet_gutter" || key == "editor.start_screen" ||
-            key == "editor.restore" || key == "scroll.momentum" || key == "editor.modal" || key == "editor.breadcrumbs" || key == "editor.sticky_scroll" || key == "editor.close_pairs" || key == "editor.local_history" || key == "editor.persistent_undo" || key == "editor.paste_reindent" || key == "editor.paste_strip_prompts" || key == "editor.trim_whole_file" || key == "editor.trim_trailing" || key == "editor.primary_selection" || key == "editor.keep_scratch" || key == "editor.minimap" || key == "editor.spell_check" || key == "editor.soft_wrap" || key == "panel.watch" || key == "updates.check" || key == "updates.auto") {
-            bool* out = key == "editor.modal"          ? &c.modal
-                        : key == "editor.line_numbers" ? &c.line_numbers
-                        : key == "editor.relative_numbers" ? &c.relative_numbers
-                        : key == "editor.indent_guides" ? &c.indent_guides
-                        : key == "editor.tab_bar"       ? &c.tab_bar
-                        : key == "editor.toolbar"       ? &c.toolbar
-                        : key == "editor.status_bar"    ? &c.status_bar
-                        : key == "editor.quiet_progress" ? &c.quiet_progress
-                        : key == "editor.quiet_gutter" ? &c.quiet_gutter
-                        : key == "editor.start_screen"  ? &c.start_screen
-                        : key == "editor.restore"       ? &c.restore
-                        : key == "editor.breadcrumbs"   ? &c.breadcrumbs
-                        : key == "editor.sticky_scroll" ? &c.sticky_scroll
-                        : key == "editor.close_pairs"   ? &c.close_pairs
-                        : key == "editor.local_history" ? &c.local_history
-                        : key == "editor.persistent_undo" ? &c.persistent_undo
-                        : key == "editor.paste_reindent" ? &c.paste_reindent
-                        : key == "editor.paste_strip_prompts" ? &c.paste_strip_prompts
-                        : key == "editor.trim_whole_file" ? &c.trim_whole_file
-                        : key == "editor.trim_trailing" ? &c.trim_trailing
-                        : key == "editor.primary_selection" ? &c.primary_selection
-                        : key == "editor.keep_scratch" ? &c.keep_scratch
-                        : key == "editor.minimap"       ? &c.minimap
-                        : key == "editor.spell_check"   ? &c.spell
-                        : key == "editor.soft_wrap"     ? &c.soft_wrap
-                        : key == "panel.watch"          ? &c.watch
-                        : key == "updates.check"        ? &c.update_check
-                        : key == "updates.auto"         ? &c.update_auto
-                                                        : &c.scroll_momentum;
-            if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
-            return;
-        }
         if (key.starts_with("paths.map.")) {  // paths.map["/build/src"] = "src"
             const std::string printed(key.substr(10));
             std::string to;
             if (printed.empty() || !as_string(v, &to)) return warn(std::string(key) + " should be a folder, like paths.map[\"/build/src\"] = \"src\"");
             std::erase_if(c.path_map, [&](const auto& m) { return m.first == printed; });
             if (!to.empty()) c.path_map.emplace_back(printed, to);
-            return;
-        }
-        if (key == "commands.fpga" || key == "commands.hdl" || key == "commands.mcu" || key == "commands.esp32" || key == "commands.stm32" || key == "commands.gpu" ||
-            key == "commands.matlab") {
-            std::string m;
-            bool b = false;
-            if (as_bool(v, &b)) m = b ? "on" : "off";
-            else if (!as_string(v, &m) || (m != "auto" && m != "on" && m != "off")) return warn(std::string(key) + " should be \"auto\", \"on\" or \"off\"");
-            (key == "commands.fpga"    ? c.cmd_fpga
-             : key == "commands.hdl"   ? c.cmd_hdl
-             : key == "commands.mcu"   ? c.cmd_mcu
-             : key == "commands.esp32" ? c.cmd_esp
-             : key == "commands.stm32" ? c.cmd_stm
-             : key == "commands.gpu"   ? c.cmd_gpu
-                                       : c.cmd_matlab) = m;
-            return;
-        }
-        if (key == "terminal.predict") {
-            std::string m;
-            bool b = false;
-            if (as_bool(v, &b)) m = b ? "on" : "off";
-            else if (!as_string(v, &m) || (m != "auto" && m != "on" && m != "off")) return warn("terminal.predict should be \"auto\", \"on\" or \"off\"");
-            c.term_predict = m;
-            return;
-        }
-        if (key == "terminal.osc52") {
-            std::string m;
-            bool b = false;
-            if (as_bool(v, &b)) m = b ? "allow" : "off";
-            else if (!as_string(v, &m) || (m != "allow" && m != "ask" && m != "off")) return warn("terminal.osc52 should be \"allow\", \"ask\" or \"off\"");
-            c.term_osc52 = m;
-            return;
-        }
-        if (key == "terminal.scrollback") return number(key, v, 0, 1'000'000, &c.term_scrollback);
-        if (key == "terminal.fold_over") return number(key, v, 0, 1'000'000, &c.term_fold_over);
-        if (key == "terminal.paste_confirm" || key == "terminal.env_project" || key == "terminal.env_preset" || key == "terminal.env_run" || key == "terminal.env_file") {
-            bool* out = key == "terminal.paste_confirm" ? &c.term_paste_confirm
-                        : key == "terminal.env_project" ? &c.term_env_project
-                        : key == "terminal.env_preset"  ? &c.term_env_preset
-                        : key == "terminal.env_run"     ? &c.term_env_run
-                                                        : &c.term_env_file;
-            if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
-            return;
-        }
-        if (key == "serial.line_end") {
-            std::string s;
-            if (!as_string(v, &s) || (s != "cr" && s != "lf" && s != "crlf")) return warn("serial.line_end should be \"cr\", \"lf\" or \"crlf\"");
-            c.serial_line_end = s;
-            return;
-        }
-        if (key == "rtt.line_end") {
-            std::string s;
-            if (!as_string(v, &s) || (s != "cr" && s != "lf" && s != "crlf")) return warn("rtt.line_end should be \"cr\", \"lf\" or \"crlf\"");
-            c.rtt_line_end = s;
-            return;
-        }
-        if (key == "editor.soft_wrap_languages") {
-            if (!as_string_array(v, &c.soft_wrap_languages)) warn("editor.soft_wrap_languages should be a list like [\"markdown\", \"text\"]");
-            return;
-        }
-        if (key == "syntax.parser_dirs" || key == "syntax.query_dirs") {
-            if (!as_string_array(v, key == "syntax.parser_dirs" ? &c.parser_dirs : &c.query_dirs))
-                warn(std::string(key) + " should be a list of folders");
-            return;
-        }
-        if (key == "lsp.enabled" || key == "lsp.completion" || key == "lsp.inline_diagnostics" || key == "lsp.format_on_save" ||
-            key == "lsp.inlay_hints" || key == "lsp.semantic_colors" || key == "lsp.highlight_uses" || key == "lsp.reference_counts" ||
-            key == "lsp.code_lenses" || key == "lsp.signature_marks" || key == "sql.check" || key == "editor.word_completion" || key == "editor.postfix_completion" ||
-            key == "editor.final_newline") {
-            bool* out = key == "lsp.enabled"          ? &c.lsp
-                        : key == "lsp.completion"     ? &c.lsp_completion
-                        : key == "editor.word_completion" ? &c.word_completion
-                        : key == "editor.postfix_completion" ? &c.postfix_completion
-                        : key == "editor.final_newline" ? &c.final_newline
-                        : key == "lsp.format_on_save" ? &c.lsp_format_on_save
-                        : key == "lsp.inlay_hints"    ? &c.lsp_inlay_hints
-                        : key == "lsp.semantic_colors" ? &c.lsp_semantic
-                        : key == "lsp.highlight_uses" ? &c.lsp_uses
-                        : key == "lsp.reference_counts" ? &c.lsp_ref_counts
-                        : key == "lsp.code_lenses"    ? &c.lsp_code_lenses
-                        : key == "lsp.signature_marks" ? &c.lsp_signatures
-                        : key == "sql.check"          ? &c.sql_check
-                                                      : &c.lsp_inline;
-            if (!as_bool(v, out)) warn(std::string(key) + " should be true or false");
-            else if (key == "lsp.reference_counts") c.lsp_ref_counts_set = true;
-            return;
-        }
-        if (key == "lsp.code_actions_on_save") {  // lsp.code_actions_on_save = { "source.organizeImports", "source.fixAll" }
-            if (!as_string_array(v, &c.lsp_actions_on_save)) warn("lsp.code_actions_on_save should be a list like {\"source.organizeImports\", \"source.fixAll\"}");
             return;
         }
         if (key.starts_with("format.programs.")) {  // format.programs.LANGUAGE = { "ruff", "format", "-" }
@@ -839,8 +889,8 @@ struct Parser {
                 at.emplace_back(path, std::move(json));
                 return;
             }
-            if (field == "init_options") return text(key, v, &s->init_options);
-            if (field == "settings") return text(key, v, &s->settings);
+            if (field == "init_options") return void(text(key, v, &s->init_options));
+            if (field == "settings") return void(text(key, v, &s->settings));
             if (field == "language_id" || ids != std::string_view::npos) {
                 const std::string language(ids != std::string_view::npos ? key.substr(ids + 13) : std::string_view{});
                 std::string id;
@@ -851,18 +901,13 @@ struct Parser {
                 return;
             }
         }
-        if (key == "git.forge" || key.starts_with("git.forges.")) {
+        if (key.starts_with("git.forges.")) {
             // git.forge: every remote's; git.forges.HOST (git.forges["git.example.edu"]: HOST may have dots in it), one host's.
+            const std::span<const char* const> hosts = kForges.all().subspan(1);
             std::string f;
-            if (!as_string(v, &f) || (f != "auto" && f != "github" && f != "gitlab" && f != "gitea" && f != "bitbucket" && f != "sourcehut") ||
-                (f == "auto" && key != "git.forge"))
-                return warn(std::string(key) + " should be " + (key == "git.forge" ? "\"auto\", " : "") + "\"github\", \"gitlab\", \"gitea\", \"bitbucket\" or \"sourcehut\"");
-            if (key == "git.forge") c.git_forge = f;
-            else if (key.size() > 11) {
-                std::string host(key.substr(11));
-                for (char& ch : host) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-                c.git_forges[host] = f;
-            } else return warn(std::string(key) + ": the host is missing (git.forges[\"git.example.edu\"] = \"gitlab\")");
+            if (!as_string(v, &f) || std::ranges::find(hosts, f, [](const char* x) { return std::string_view(x); }) == hosts.end()) return warn(std::string(key) + " should be " + one_of(hosts));
+            if (key.size() > 11) c.git_forges[str_lower(key.substr(11))] = f;
+            else warn(std::string(key) + ": the host is missing (git.forges[\"git.example.edu\"] = \"gitlab\")");
             return;
         }
         if (key.starts_with("git.forge_urls")) {
@@ -874,172 +919,7 @@ struct Parser {
             c.git_forge_urls[host] = url;
             return;
         }
-        if (key == "python.kernel_wrap") {
-            if (!as_string_array(v, &c.python_kernel_wrap)) warn("python.kernel_wrap should be a list like [\"srun\", \"--pty\"]");
-            return;
-        }
-        if (key == "docs.sphinx") {
-            if (!as_string_array(v, &c.docs_sphinx)) warn("docs.sphinx should be a list like [\"mypkg=https://mypkg.readthedocs.io/en/latest/\"]");
-            return;
-        }
-        if (key == "debug.bundle_leave_out") {
-            if (!as_string_array(v, &c.debug_bundle_leave_out)) warn("debug.bundle_leave_out should be a list like [\"projectname\"]");
-            return;
-        }
-        if (key == "devices.machines") {
-            if (!as_string_array(v, &c.devices_machines)) warn("devices.machines should be a list like [\"labpc\"]");
-            return;
-        }
-        if (key == "docs.hosts") {
-            if (!as_string_array(v, &c.docs_hosts)) warn("docs.hosts should be a list like [\"docs.example.com\"]");
-            return;
-        }
-        if (key == "docs.search_without") {
-            if (!as_string_array(v, &c.docs_search_without)) return warn("docs.search_without should be a list like [\"notes\", \"man pages\"]");
-            for (std::string& s : c.docs_search_without) {
-                for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-                if (s != "docsets" && s != "man pages" && s != "pdfs" && s != "project" && s != "notes") warn("docs.search_without: \"" + s + "\" should be docsets, man pages, pdfs, project or notes");
-            }
-            return;
-        }
-        if (key == "docs.pdfs") {  // (each setting adds its folders: the project file's to the user's)
-            std::vector<std::string> more;
-            if (!as_string_array(v, &more)) return warn("docs.pdfs should be a list like [\"~/Documents/Datasheets\"]");
-            for (std::string& f : more)
-                if (std::ranges::find(c.docs_pdfs, f) == c.docs_pdfs.end()) c.docs_pdfs.push_back(std::move(f));
-            return;
-        }
-        if (key == "compiler.builds") {  // (each setting adds its folders)
-            std::vector<std::string> more;
-            if (!as_string_array(v, &more)) return warn("compiler.builds should be a list like [\"~/build/llvm\"]");
-            for (std::string& f : more)
-                if (std::ranges::find(c.compiler_builds, f) == c.compiler_builds.end()) c.compiler_builds.push_back(std::move(f));
-            return;
-        }
-        if (key == "check.rules") {  // (each setting adds its folders: the project file's to the user's)
-            std::vector<std::string> more;
-            if (!as_string_array(v, &more)) return warn("check.rules should be a list like [\"~/src/semgrep-rules/c\"]");
-            for (std::string& f : more)
-                if (std::ranges::find(c.check_rules, f) == c.check_rules.end()) c.check_rules.push_back(std::move(f));
-            return;
-        }
-        if (key == "pipeline.reads") {  // (each setting adds its commands)
-            std::vector<std::string> more;
-            if (!as_string_array(v, &more)) return warn("pipeline.reads should be a list like [\"kubectl\", \"mytool\"]");
-            for (std::string& f : more)
-                if (std::ranges::find(c.pipeline_reads, f) == c.pipeline_reads.end()) c.pipeline_reads.push_back(std::move(f));
-            return;
-        }
-        if (key == "hdl.lint") {
-            std::string w;
-            if (!as_string(v, &w) || (w != "auto" && w != "verilator" && w != "verible" && w != "none")) return warn(std::string(key) + " should be \"auto\", \"verilator\", \"verible\" or \"none\"");
-            c.hdl_lint = w;
-            return;
-        }
-        if (key == "hdl.simulator") {
-            std::string w;
-            if (!as_string(v, &w) || (w != "auto" && w != "icarus" && w != "verilator" && w != "xsim" && w != "ghdl" && w != "nvc"))
-                return warn(std::string(key) + " should be \"auto\", \"icarus\", \"verilator\", \"xsim\", \"ghdl\" or \"nvc\"");
-            c.hdl_simulator = w;
-            return;
-        }
-        if (key == "docstring.style") {
-            std::string w;
-            if (!as_string(v, &w) || (w != "google" && w != "numpy" && w != "sphinx")) return warn(std::string(key) + " should be \"google\", \"numpy\" or \"sphinx\"");
-            c.docstring_style = w;
-            return;
-        }
-        if (key == "hdl.drivers") {
-            std::string w;
-            if (!as_string(v, &w) || (w != "design" && w != "text")) return warn(std::string(key) + " should be \"design\" or \"text\"");
-            c.hdl_drivers = w;
-            return;
-        }
-        if (key == "fpga.warm_build") {
-            std::string w;
-            if (!as_string(v, &w) || (w != "auto" && w != "always" && w != "never")) return warn(std::string(key) + " should be \"auto\", \"always\" or \"never\"");
-            c.fpga_warm_build = w;
-            return;
-        }
-        if (key == "test.jobs") return number(key, v, 0, 1024, &c.test_jobs);
-        if (key == "test.golden_files") {
-            if (!as_string_array(v, &c.test_golden_files)) warn("test.golden_files should be a list like [\"tests/data/*.txt\"]");
-            return;
-        }
         if (key == "git.blame") return warn(std::string("git.blame is no longer a setting: blame shows in a file when the command Show or hide who changed each line (git blame), or the Git tab's Blame, turns it on"));
-        if (key == "search.ignore") {
-            if (!as_string_array(v, &c.search_ignore)) warn("search.ignore should be a list like [\"*.log\", \"/dist/\"]");
-            return;
-        }
-        if (key == "search.gitignore" || key == "search.hidden") {
-            if (!as_bool(v, key == "search.gitignore" ? &c.search_gitignore : &c.search_hidden)) warn(std::string(key) + " should be true or false");
-            return;
-        }
-        if (key == "search.vendor") {
-            if (!as_string_array(v, &c.vendor_globs)) warn("search.vendor should be a list like [\"third_party/\", \"*.pb.cc\"]");
-            return;
-        }
-        if (key == "look.shadows" || key == "look.animations") {
-            if (!as_bool(v, key == "look.shadows" ? &c.look_shadows : &c.look_animations)) warn(std::string(key) + " should be true or false");
-            return;
-        }
-        if (key == "look.reduce_motion") {  // "system", or on and off (true and false too)
-            std::string s;
-            bool b = false;
-            if (as_bool(v, &b)) s = b ? "on" : "off";
-            else if (!as_string(v, &s) || (s != "system" && s != "on" && s != "off")) return warn("look.reduce_motion should be \"system\", \"on\" or \"off\"");
-            c.reduce_motion = s;
-            return;
-        }
-        if (key == "markdown.citation_style") {
-            std::string s;
-            if (!as_string(v, &s) || (s != "numbers" && s != "author-year")) return warn("markdown.citation_style should be \"numbers\" or \"author-year\"");
-            c.markdown_citation_style = s;
-            return;
-        }
-        if (key == "markdown.paper") {
-            std::string s;
-            if (!as_string(v, &s) || (s != "letter" && s != "a4")) return warn("markdown.paper should be \"letter\" or \"a4\"");
-            c.markdown_paper = s;
-            return;
-        }
-        if (key == "editor.autosave") {
-            std::string s;
-            if (!as_string(v, &s) || (s != "off" && s != "focus" && s != "pause")) return warn("editor.autosave should be \"off\", \"focus\" or \"pause\"");
-            c.autosave = s;
-            return;
-        }
-        if (key == "panel.watch_poll") {
-            std::string s;
-            if (!as_string(v, &s) || (s != "network" && s != "always" && s != "never")) return warn("panel.watch_poll should be \"network\", \"always\" or \"never\"");
-            c.watch_poll = s;
-            return;
-        }
-        if (key == "project.state_in_repo" || key == "files.native_dialogs") {
-            if (!as_bool(v, key == "project.state_in_repo" ? &c.state_in_repo : &c.native_dialogs)) warn(std::string(key) + " should be true or false");
-            return;
-        }
-        if (key == "updates.channel") {
-            std::string w;
-            if (!as_string(v, &w) || (w != "stable" && w != "preview")) return warn("updates.channel should be \"stable\" or \"preview\"");
-            c.update_channel = w;
-            return;
-        }
-        if (key == "window.gpu") {
-            std::string w;
-            if (!as_string(v, &w) || (w != "auto" && w != "integrated" && w != "discrete")) return warn(std::string(key) + " should be \"auto\", \"integrated\" or \"discrete\"");
-            c.window_gpu = w;
-            return;
-        }
-        if (key == "notify.muted") {
-            if (!as_string_array(v, &c.notify_muted)) warn("notify.muted should be a list of kinds like [\"build\", \"git\"]");
-            return;
-        }
-
-        if (key == "syntax.install") {
-            if (!as_string_array(v, &c.syntax_install)) warn("syntax.install should be a list like [\"cpp\", \"python\"]");
-            return;
-        }
         if (key.starts_with("syntax.grammars.")) {
             // syntax.grammars.NAME.FIELD: where one grammar comes from.
             const size_t dot = key.rfind('.');
@@ -1053,12 +933,12 @@ struct Parser {
                 g = &c.grammars.back();
                 g->name = name;
             }
-            if (field == "repo") return text(key, v, &g->repo);
-            if (field == "rev") return text(key, v, &g->rev);
-            if (field == "path") return text(key, v, &g->path);
-            if (field == "parser") return text(key, v, &g->parser);
-            if (field == "comment") return text(key, v, &g->comment);
-            if (field == "name") return text(key, v, &g->display);
+            if (field == "repo") return void(text(key, v, &g->repo));
+            if (field == "rev") return void(text(key, v, &g->rev));
+            if (field == "path") return void(text(key, v, &g->path));
+            if (field == "parser") return void(text(key, v, &g->parser));
+            if (field == "comment") return void(text(key, v, &g->comment));
+            if (field == "name") return void(text(key, v, &g->display));
             if (field == "filenames") {
                 std::vector<std::string> list;
                 if (!as_string_array(v, &list)) return warn(std::string(key) + " should be a list like [\"Kconfig\", \"*_defconfig\"]");
@@ -1086,11 +966,6 @@ struct Parser {
                 g->extensions = std::move(list);
                 return;
             }
-        }
-        if (key == "syntax.italic" || key == "syntax.bold" || key == "syntax.bracket_colors") {
-            if (!as_bool(v, key == "syntax.italic" ? &c.syntax_italic : key == "syntax.bold" ? &c.syntax_bold : &c.syntax_brackets))
-                warn(std::string(key) + " should be true or false");
-            return;
         }
         if (key.starts_with("syntax.styles.")) {
             // How one kind of token is drawn in every theme.
@@ -1404,13 +1279,6 @@ std::string toml_quote(std::string_view s) {
 
 namespace {
 
-// The other settings that are one value (not kPlain's), each with how to
-// read it. (What sets them is Parser::set(); a test holds the two lists to
-// one another.)
-struct Getter {
-    const char* key;
-    ConfigValue (*get)(const Config&);
-};
 ConfigValue flag(bool b) {
     ConfigValue v;
     v.kind = ConfigValue::kBool, v.flag = b;
@@ -1431,152 +1299,20 @@ ConfigValue list(const std::vector<std::string>& l) {
     v.kind = ConfigValue::kList, v.list = l;
     return v;
 }
-#define BLIT_GET(key, expr) {key, [](const Config& c) { return expr; }}
-const Getter kGetters[] = {
-    BLIT_GET("font.features", list(c.font_features)),
-    BLIT_GET("font.contrast", num(c.font_contrast)),
-    BLIT_GET("editor.undo_levels", num(c.undo_levels)),
-    BLIT_GET("editor.clipboard", str(c.clipboard)),
-    BLIT_GET("pins.max", num(c.pins_max)),
-    BLIT_GET("commands.verification", str(command_family(c, "verification"))),
-    BLIT_GET("commands.instruments", str(command_family(c, "instruments"))),
-    BLIT_GET("commands.share", str(command_family(c, "share"))),
-    BLIT_GET("commands.architecture", str(command_family(c, "architecture"))),
-    BLIT_GET("commands.eda", str(command_family(c, "eda"))),
-    BLIT_GET("commands.analysis", str(command_family(c, "analysis"))),
-    BLIT_GET("editor.ignore_case", flag(c.ignore_case)),
-    BLIT_GET("editor.smart_case", flag(c.smart_case)),
-    BLIT_GET("editor.whitespace", flag(c.whitespace)),
-    BLIT_GET("editor.colour_swatches", flag(c.colour_swatches)),
-    BLIT_GET("editor.likeliest_first", flag(c.likeliest_first)),
-    BLIT_GET("editor.redact_secrets", flag(c.redact_secrets)),
-    BLIT_GET("remote.askpass", flag(c.askpass)),
-    BLIT_GET("remote.askpass_terminals", flag(c.askpass_terminals)),
-    BLIT_GET("slurm.poll", num(c.slurm_poll)),
-    BLIT_GET("editor.line_numbers", flag(c.line_numbers)),
-    BLIT_GET("editor.relative_numbers", flag(c.relative_numbers)),
-    BLIT_GET("editor.indent_guides", flag(c.indent_guides)),
-    BLIT_GET("editor.tab_bar", flag(c.tab_bar)),
-    BLIT_GET("editor.toolbar", flag(c.toolbar)),
-    BLIT_GET("editor.status_bar", flag(c.status_bar)),
-    BLIT_GET("editor.quiet_progress", flag(c.quiet_progress)),
-    BLIT_GET("editor.quiet_gutter", flag(c.quiet_gutter)),
-    BLIT_GET("editor.start_screen", flag(c.start_screen)),
-    BLIT_GET("editor.breadcrumbs", flag(c.breadcrumbs)),
-    BLIT_GET("editor.sticky_scroll", flag(c.sticky_scroll)),
-    BLIT_GET("editor.close_pairs", flag(c.close_pairs)),
-    BLIT_GET("editor.restore", flag(c.restore)),
-    BLIT_GET("editor.local_history", flag(c.local_history)),
-    BLIT_GET("editor.persistent_undo", flag(c.persistent_undo)),
-    BLIT_GET("editor.paste_reindent", flag(c.paste_reindent)),
-    BLIT_GET("editor.paste_strip_prompts", flag(c.paste_strip_prompts)),
-    BLIT_GET("editor.trim_trailing", flag(c.trim_trailing)),
-    BLIT_GET("editor.trim_whole_file", flag(c.trim_whole_file)),
-    BLIT_GET("editor.primary_selection", flag(c.primary_selection)),
-    BLIT_GET("editor.keep_scratch", flag(c.keep_scratch)),
-    BLIT_GET("editor.minimap", flag(c.minimap)),
-    BLIT_GET("editor.spell_check", flag(c.spell)),
-    BLIT_GET("editor.soft_wrap", flag(c.soft_wrap)),
-    BLIT_GET("panel.watch", flag(c.watch)),
-    BLIT_GET("editor.autosave", str(c.autosave)),
-    BLIT_GET("panel.watch_poll", str(c.watch_poll)),
-    BLIT_GET("markdown.citation_style", str(c.markdown_citation_style)),
-    BLIT_GET("markdown.paper", str(c.markdown_paper)),
-    BLIT_GET("project.state_in_repo", flag(c.state_in_repo)),
-    BLIT_GET("files.native_dialogs", flag(c.native_dialogs)),
-    BLIT_GET("updates.check", flag(c.update_check)),
-    BLIT_GET("updates.auto", flag(c.update_auto)),
-    BLIT_GET("updates.channel", str(c.update_channel)),
-    BLIT_GET("look.presentation_size", num(c.presentation_size)),
-    BLIT_GET("look.ui_scale", num(c.ui_scale)),
-    BLIT_GET("editor.soft_wrap_languages", list(c.soft_wrap_languages)),
-    BLIT_GET("editor.modal", flag(c.modal)),
-    BLIT_GET("syntax.parser_dirs", list(c.parser_dirs)),
-    BLIT_GET("syntax.query_dirs", list(c.query_dirs)),
-    BLIT_GET("syntax.install", list(c.syntax_install)),
-    BLIT_GET("syntax.italic", flag(c.syntax_italic)),
-    BLIT_GET("syntax.bold", flag(c.syntax_bold)),
-    BLIT_GET("syntax.bracket_colors", flag(c.syntax_brackets)),
-    BLIT_GET("lsp.enabled", flag(c.lsp)),
-    BLIT_GET("lsp.completion", flag(c.lsp_completion)),
-    BLIT_GET("editor.word_completion", flag(c.word_completion)),
-    BLIT_GET("editor.postfix_completion", flag(c.postfix_completion)),
-    BLIT_GET("editor.final_newline", flag(c.final_newline)),
-    BLIT_GET("lsp.inline_diagnostics", flag(c.lsp_inline)),
-    BLIT_GET("lsp.format_on_save", flag(c.lsp_format_on_save)),
-    BLIT_GET("lsp.inlay_hints", flag(c.lsp_inlay_hints)),
-    BLIT_GET("lsp.semantic_colors", flag(c.lsp_semantic)),
-    BLIT_GET("lsp.highlight_uses", flag(c.lsp_uses)),
-    BLIT_GET("lsp.reference_counts", flag(c.lsp_ref_counts)),
-    BLIT_GET("lsp.code_lenses", flag(c.lsp_code_lenses)),
-    BLIT_GET("lsp.signature_marks", flag(c.lsp_signatures)),
-    BLIT_GET("sql.check", flag(c.sql_check)),
-    BLIT_GET("lsp.code_actions_on_save", list(c.lsp_actions_on_save)),
-    BLIT_GET("git.forge", str(c.git_forge)),
-    BLIT_GET("terminal.paste_confirm", flag(c.term_paste_confirm)),
-    BLIT_GET("terminal.predict", str(c.term_predict)),
-    BLIT_GET("terminal.osc52", str(c.term_osc52)),
-    BLIT_GET("terminal.scrollback", num(c.term_scrollback)),
-    BLIT_GET("terminal.fold_over", num(c.term_fold_over)),
-    BLIT_GET("commands.fpga", str(c.cmd_fpga)),
-    BLIT_GET("commands.hdl", str(c.cmd_hdl)),
-    BLIT_GET("commands.mcu", str(c.cmd_mcu)),
-    BLIT_GET("commands.esp32", str(c.cmd_esp)),
-    BLIT_GET("commands.stm32", str(c.cmd_stm)),
-    BLIT_GET("commands.gpu", str(c.cmd_gpu)),
-    BLIT_GET("commands.matlab", str(c.cmd_matlab)),
-    BLIT_GET("terminal.env_project", flag(c.term_env_project)),
-    BLIT_GET("terminal.env_preset", flag(c.term_env_preset)),
-    BLIT_GET("terminal.env_run", flag(c.term_env_run)),
-    BLIT_GET("terminal.env_file", flag(c.term_env_file)),
-    BLIT_GET("serial.line_end", str(c.serial_line_end)),
-    BLIT_GET("rtt.line_end", str(c.rtt_line_end)),
-    BLIT_GET("test.jobs", num(c.test_jobs)),
-    BLIT_GET("test.golden_files", list(c.test_golden_files)),
-    BLIT_GET("python.kernel_wrap", list(c.python_kernel_wrap)),
-    BLIT_GET("docs.hosts", list(c.docs_hosts)),
-    BLIT_GET("devices.machines", list(c.devices_machines)),
-    BLIT_GET("debug.bundle_leave_out", list(c.debug_bundle_leave_out)),
-    BLIT_GET("docs.search_without", list(c.docs_search_without)),
-    BLIT_GET("docs.pdfs", list(c.docs_pdfs)),
-    BLIT_GET("check.rules", list(c.check_rules)),
-    BLIT_GET("pipeline.reads", list(c.pipeline_reads)),
-    BLIT_GET("compiler.builds", list(c.compiler_builds)),
-    BLIT_GET("docs.sphinx", list(c.docs_sphinx)),
-    BLIT_GET("hdl.lint", str(c.hdl_lint)),
-    BLIT_GET("docstring.style", str(c.docstring_style)),
-    BLIT_GET("hdl.drivers", str(c.hdl_drivers)),
-    BLIT_GET("hdl.simulator", str(c.hdl_simulator)),
-    BLIT_GET("fpga.warm_build", str(c.fpga_warm_build)),
-    BLIT_GET("scroll.momentum", flag(c.scroll_momentum)),
-    BLIT_GET("search.ignore", list(c.search_ignore)),
-    BLIT_GET("search.gitignore", flag(c.search_gitignore)),
-    BLIT_GET("search.hidden", flag(c.search_hidden)),
-    BLIT_GET("search.vendor", list(c.vendor_globs)),
-    BLIT_GET("look.shadows", flag(c.look_shadows)),
-    BLIT_GET("look.animations", flag(c.look_animations)),
-    BLIT_GET("look.reduce_motion", str(c.reduce_motion)),
-    BLIT_GET("window.gpu", str(c.window_gpu)),
-    BLIT_GET("notify.muted", list(c.notify_muted)),
-};
-#undef BLIT_GET
-
 }  // namespace
 
 ConfigValue config_get(const Config& c, std::string_view key) {
-    for (const Plain& p : kPlain)
-        if (key == p.key)
-            return std::visit(
-                [&](auto m) {
-                    using T = std::remove_cvref_t<decltype(c.*m)>;
-                    if constexpr (std::is_same_v<T, bool>) return flag(c.*m);
-                    else if constexpr (std::is_same_v<T, std::string>) return str(c.*m);
-                    else return num(static_cast<double>(c.*m));
-                },
-                p.member);
-    for (const Getter& g : kGetters)
-        if (key == g.key) return g.get(c);
-    return {};
+    const Plain* p = plain_of(key);
+    if (!p) return {};
+    return std::visit(
+        [&](auto m) {
+            using T = std::remove_cvref_t<decltype(c.*m)>;
+            if constexpr (std::is_same_v<T, bool>) return flag(c.*m);
+            else if constexpr (std::is_same_v<T, std::string>) return str(c.*m);
+            else if constexpr (std::is_same_v<T, std::vector<std::string>>) return list(c.*m);
+            else return num(static_cast<double>(c.*m));
+        },
+        p->member);
 }
 
 std::string config_lua(const ConfigValue& v) {
@@ -1611,32 +1347,15 @@ std::string config_lua(const ConfigValue& v) {
     }
 }
 
-// The words a setting can be, for one that is one of a few ("" none: any value of its kind).
 std::span<const char* const> config_choices(std::string_view key) {
-    static constexpr const char* kOnOff[] = {"auto", "on", "off"};
-    static constexpr const char* kEnds[] = {"cr", "lf", "crlf"};
-    static constexpr const char* kMotion[] = {"system", "on", "off"};
-    static constexpr const char* kAutosave[] = {"off", "focus", "pause"};
-    static constexpr const char* kPoll[] = {"network", "always", "never"};
-    static constexpr const char* kChannels[] = {"stable", "preview"};
-    static constexpr const char* kStyles[] = {"numbers", "author-year"};
-    static constexpr const char* kPaper[] = {"letter", "a4"};
-    if (key == "markdown.citation_style") return kStyles;
-    if (key == "markdown.paper") return kPaper;
-    if (key == "terminal.predict" || key.starts_with("commands.")) return kOnOff;
-    if (key == "serial.line_end" || key == "rtt.line_end") return kEnds;
-    if (key == "look.reduce_motion") return kMotion;
-    if (key == "editor.autosave") return kAutosave;
-    if (key == "panel.watch_poll") return kPoll;
-    if (key == "updates.channel") return kChannels;
-    return {};
+    const Plain* p = plain_of(key);
+    return p && p->choice ? p->choice->all() : std::span<const char* const>{};
 }
 
 std::span<const char* const> config_keys() {
     static const std::vector<const char*> keys = [] {
         std::vector<const char*> k;
         for (const Plain& p : kPlain) k.push_back(p.key);
-        for (const Getter& g : kGetters) k.push_back(g.key);
         return k;
     }();
     return keys;

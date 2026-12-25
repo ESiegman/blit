@@ -53,11 +53,10 @@ std::string chip_lower(const std::string& chip) {
 // protection when STM32CubeProgrammer is not there: probe-rs erases, but
 // cannot take an STM32 back from level 1.
 std::string stm32_openocd(const Board& b) {
-    std::string iface = openocd_interface(b);
-    if (iface.empty()) iface = "interface/stlink.cfg";
-    const std::string target = openocd_target(b);
-    if (target.empty()) return {};
-    return "openocd -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(target) + " -c init";
+    Board on = b;
+    if (openocd_interface(b).empty()) on.flash_interface = "interface/stlink.cfg";
+    const std::string start = openocd_start(on);
+    return start.empty() ? start : "openocd" + start;
 }
 
 // The option bytes' read: STM32CubeProgrammer's -ob displ where it is
@@ -161,8 +160,7 @@ std::vector<BoardAction> actions_for(const Board& b) {
         add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (probe-rs erase --allow-erase-all --connect-under-reset: everything in its flash goes)",
             "probe-rs", board_run_of("probe-rs", "probe-rs") + " erase" + p + " --allow-erase-all --connect-under-reset");
     } else if (tool == "openocd") {
-        const std::string iface = openocd_interface(b), target = openocd_target(b);
-        if (!iface.empty() && !target.empty()) {
+        if (const std::string board = openocd_line(b), target = openocd_target(b); !board.empty()) {
             const std::string base = board_run_of("openocd", "openocd") + openocd_start(b);
             // (Every bank the target declares: an STM32H7 with two has its
             // second at 0x08100000, which erasing bank 0 alone leaves.)
@@ -171,8 +169,7 @@ std::vector<BoardAction> actions_for(const Board& b) {
             add("reset", "Reset the board (OpenOCD)", "openocd", base + " -c 'reset run' -c exit");
             add("halt", "Halt the core (OpenOCD)", "openocd", base + " -c halt -c exit");
             add("resume", "Resume the core (OpenOCD)", "openocd", base + " -c resume -c exit");
-            const std::string ur = board_run_of("openocd", "openocd") + " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " +
-                                   sh_word(target) + " -c 'reset_config srst_only srst_nogate connect_assert_srst' -c init";
+            const std::string ur = board_run_of("openocd", "openocd") + board + " -c 'reset_config srst_only srst_nogate connect_assert_srst' -c init";
             add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (OpenOCD connect_assert_srst: everything in its flash goes)", "openocd",
                 ur + " -c 'reset halt'" + erase + " -c exit");
         }
@@ -200,7 +197,7 @@ std::vector<BoardAction> actions_for(const Board& b) {
         // running its program is taken into BOOTSEL first; an RP2040's boot
         // ROM's serial number is no board's own: flash.cpp).
         const std::string pick = board_run_of("picotool", "picotool"), run = pick.substr(0, pick.size() - 4) + bootsel_touch(b, "\"$S\"") + "\"$S\"";
-        const std::string which = (b.probe.empty() || b.probe_usb == "2e8a:0003" ? std::string() : " --ser " + sh_word(b.probe)) + " -f";
+        const std::string which = (b.probe.empty() || probe_serial(b) == ProbeSerial::kNone ? std::string() : " --ser " + sh_word(b.probe)) + " -f";
         const auto pico = [&](const char* id, const char* title, const std::string& words) {
             add(id, title, "picotool", run + words + which);
             out.back().shown = "picotool" + words + which;
@@ -215,7 +212,7 @@ std::vector<BoardAction> actions_for(const Board& b) {
         // its own; plain DFU has neither, only the way into its boot loader
         // and a USB reset out of it.
         const std::string base = board_run_of("dfu-util", "dfu-util") + dfu_util_device(b);
-        if (b.probe_usb == "0483:df11" || !b.flash_address.empty() || chip.starts_with("stm32")) {
+        if (board_dfuse(b) || !b.flash_address.empty() || chip.starts_with("stm32")) {
             add("erase", "Erase the chip (dfu-util, DfuSe mass-erase)", "dfu-util", base + " -s :mass-erase:force");
             add("reset", "Leave the boot ROM and run its program (dfu-util, DfuSe leave)", "dfu-util", base + " -s " + sh_word((b.flash_address.empty() ? std::string("0x08000000") : b.flash_address) + ":leave"));
         } else {

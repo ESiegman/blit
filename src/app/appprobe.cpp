@@ -22,6 +22,7 @@
 #include "boarddebug.hpp"
 #include "boards.hpp"
 #include "build.hpp"
+#include "builds.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
 #include "probes.hpp"
@@ -137,22 +138,13 @@ Wrote write_board(const std::string& root, std::string config, const ProbeRow& r
         }
     } else {
         config = root.substr(root.find_last_of('/') + 1);
-        // (None for this machine: firmware, the newest .elf a build folder
-        // has; an FPGA's board is not given one.)
-        if (program.empty() && !is_remote(root) && !fpga) {
-            i64 newest = 0;
-            for (const FsEntry& e : fs_list(root))
-                if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out"))
-                    for (const std::string& elf : files_under(root + "/" + e.name, {".elf"}, 3, 200))
-                        if (const i64 when = file_stamp(elf); when > newest) newest = when, program = elf;
-        }
+        // (None for this machine: firmware, the newest a build made; an FPGA's board is not given one.)
+        if (program.empty() && !fpga) program = built_firmware(root);
         if (fpga && !program.ends_with(".bit")) program.clear();  // (the build's program: a testbench's, not what the board is given)
         // (An FPGA's: its bitstream, the newest a build made, else the one
         // its Tcl script writes, else the project template's.)
         if (fpga && program.empty() && !is_remote(root)) {
-            i64 newest = 0;
-            for (const std::string& bit : files_under(root, {".bit"}, 4, 200))
-                if (const i64 when = file_stamp(bit); when > newest) newest = when, program = bit;
+            for (std::string& bit : built_under(root, {".bit"}, 4)) program = std::move(bit);
             for (const std::string& tcl : files_under(root, {".tcl"}, 2, 32)) {
                 std::string t;
                 if (!program.empty() || !fs_read(tcl, &t, 1u << 20)) continue;

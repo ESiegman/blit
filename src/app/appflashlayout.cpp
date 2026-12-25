@@ -64,7 +64,7 @@ FlashAsk FlashLayoutFeature::ask() const {
     if (!c) c = build_.run_config();
     if (c) {
         a.board = c->board;
-        a.elf = !c->board.elf.empty() ? c->board.elf : c->program;
+        a.elf = c->elf(a.root);
     }
     for (const BuildTask& t : build_.build_tasks())
         if (!t.config && !t.cmd.empty()) a.commands.push_back(t.cmd);

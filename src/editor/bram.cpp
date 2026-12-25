@@ -216,9 +216,8 @@ BramDone bram_replace(const std::string& root, const Board& board, const std::st
     BramDone d;
     const Board::Memory& mem = board.memory;
     std::string host, there;
-    split_remote(root, &host, &there);
-    const std::string machine = host.empty() ? std::string() : root.substr(0, root.size() - there.size());
-    const auto at = [&](const std::string& path) { return path.starts_with('/') ? machine + path : is_remote(path) ? path : root + "/" + path; };
+    const std::string machine = split_remote(root, &host, &there) ? remote_prefix(host) : std::string();
+    const auto at = [&](const std::string& path) { return path_in(root, path); };
     const auto is_there = [&](const std::string& path) { return !path.empty() && fs_kind(at(path)) == 1; };
     const auto no = [&](const std::string& why) {
         d.why = why;

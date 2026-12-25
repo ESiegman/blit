@@ -70,8 +70,7 @@ void BinaryFeature::sizes(const std::string& before) {
     const BuildTask* c = build_.debug_board_config();
     if (!c) c = build_.run_config();
     const std::string root = workspace_.build_root();
-    std::string elf = c ? (!c->board.elf.empty() ? c->board.elf : c->program) : std::string();
-    if (!elf.empty() && elf[0] != '/' && !is_remote(elf)) elf = root + "/" + elf;
+    std::string elf = c ? c->elf(root) : std::string();
     // (An inspector in front, of another file than the board's: its sizes.)
     std::string shown;
     if (BinView* const v = front_view(&shown); v && before.empty() && (elf.empty() || shown != elf)) return v->show("Size");
