@@ -109,7 +109,8 @@ static void kcd() {
     check("a length worked out", std::to_string(mux->length), "6");
     check("the other bus's, extended", nets[1].dbc.find(0x18FEF100, true) ? "found" : "none", "found");
     errors.clear();
-    check("not a KCD", std::to_string(can_networks("<html></html>", &errors).size()) + " " + errors.front(), "0 not a KCD file: it has no NetworkDefinition");
+    const size_t none = can_networks("<html></html>", &errors).size();
+    check("not a KCD", std::to_string(none) + " " + (errors.empty() ? "" : errors.front()), "0 not a KCD file: it has no NetworkDefinition");
     errors.clear();
     check("a DBC is told apart", std::to_string(can_networks(kDbc, &errors).front().dbc.messages.size()), "3");
 }

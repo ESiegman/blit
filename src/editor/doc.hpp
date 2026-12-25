@@ -92,7 +92,7 @@ struct Doc {
     std::jthread measurer;
     // Cell bits for each of its syntax style ids (see App::pick_theme()).
     u32 style_bits[256] = {};
-    size_t styles_known = 0;
+    u64 styles_known = 0;  // (its Syntax::names_version when they were chosen)
 
     // Git's view of it (appgit.cpp): the lines that differ from the
     // committed text and who last changed each line, each with the

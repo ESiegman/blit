@@ -249,8 +249,10 @@ def test_the_machine_tabs_gpus(t):
     # driver's files: busy and VRAM.
     t.write("bin/amd-smi", '#!/bin/sh\ncase "$1" in metric) cat "%s";; process) cat "%s";; esac\n' % (fixture(t, "metric.json"), fixture(t, "process.json")), mode=0o755)
     t.init(INIT)
+    # (A slow machine has looked more than twice by then: a bar for each look, alike.)
+    steady = lambda said: [re.sub("([\u2581\u2587\u2588])\\1+$", "\\1", l) for l in said.split(" | ")]
     got = t.once("command:Show the machine;machinewait:2;frame;machinedump:gpu", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]})
-    t.check("amd-smi's: each GPU's figures, then the processes", got[-1].split(" | "), [
+    t.check("amd-smi's: each GPU's figures, then the processes", steady(got[-1]), [
         "GPUs  \u00b7 amd-smi  \u00b7 Enter on one: the project's runs see it alone",
         "GPU 0    \u258e\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7   1%   \u2581",
         "         868 MB of 20.0 GB VRAM  \u00b7 memory 0% busy  \u00b7 26 W  \u00b7 38 \u00b0C",
@@ -271,7 +273,7 @@ def test_the_machine_tabs_gpus(t):
     sysfs(t, 81, 65 << 30, 192 << 30)
     path = os.pathsep.join(p for p in t.env["PATH"].split(os.pathsep) if not os.path.exists(os.path.join(p, "amd-smi")))
     got = t.once("command:Show the machine;machinewait:2;frame;machinedump:gpu", env={"BLIT_GPU_SYSFS": t.path("drm"), "PATH": path})
-    t.check("the driver's files: busy and VRAM", got[-1].split(" | "), [
+    t.check("the driver's files: busy and VRAM", steady(got[-1]), [
         "GPUs  \u00b7 the driver's files (amd-smi is not there): busy and VRAM only  \u00b7 Enter on one: the project's runs see it alone",
         "GPU 0    " + "\u2588" * 19 + "\u258c" + "\u00b7" * 4 + "  81%   \u2587",
         "         65 GB of 192 GB VRAM",

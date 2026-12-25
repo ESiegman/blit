@@ -674,7 +674,7 @@ printf '==9==ERROR: LeakSanitizer: detected memory leaks\n\nDirect leak of 64 by
 exit 1
 """.replace("S/", s + "/"),
     )
-    t.write("san/Makefile", "reports:\n\tsh reports.sh\nasan:\n\tcc -g -O0 -fsanitize=address -o a a.c && ./a\n")
+    t.write("san/Makefile", "reports:\n\tsh reports.sh\nasan:\n\tcc -g -O0 -fsanitize=address -o a a.c && env -u ASAN_OPTIONS ./a\n")  # (blit's own options, in a sanitizer's build, send the report to a file)
     after_run = lambda got: re.sub(r"^button: [^|]*\| [^|]*\| ", "", got)
     t.check("the sanitizers' reports: where in the program's own code, and what (each with its stack's frames, shut)", after_run(run(t, s, "buildrun:make reports;buildwait;problemsdump")), 'file a.c | >▸E 5:12 AddressSanitizer: heap-buffer-overflow: READ of size 4 | ▸E 3:5 LeakSanitizer: detected memory leaks: Indirect leak of 8 byte(s) in 1 object(s) | file t.c | E 2:5 runtime error: signed integer overflow: 2147483647 + 1 cannot be represented in type int | ▸E 1:5 ThreadSanitizer: data race: Write of size 4 | ▸E 3:5 LeakSanitizer: detected memory leaks: Direct leak of 64 byte(s) in 1 object(s)')
     t.check("opened: every frame, a heading over each stack, a leak's own stack", after_run(

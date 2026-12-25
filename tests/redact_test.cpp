@@ -11,6 +11,7 @@
 
 #include "redact.hpp"
 #include "secretscan.hpp"
+#include "slowdown.hpp"
 
 using namespace blit;
 
@@ -161,7 +162,7 @@ int main() {
         redact_line(std::string(1 << 20, '"'), RedactKind::kConfig);
         const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         check("every pair in a long line", std::to_string(n), "80000");
-        check("long lines looked at quickly", s < 2.0 ? "quick" : std::to_string(s) + " s", "quick");
+        check("long lines looked at quickly", s < 2.0 * kSlowdown ? "quick" : std::to_string(s) + " s", "quick");
     }
 
     if (failed) std::printf("%d failed\n", failed);

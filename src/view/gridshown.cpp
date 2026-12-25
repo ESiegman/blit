@@ -15,7 +15,7 @@ void shown_grid(const GridSpec& g, u32* cells) {
         u32* const row = cells + static_cast<size_t>(s.row) * g.cols + lead;
         const u32 n = std::min(s.count, cols);
         if (g.pict_rows) g.pict_rows[s.row] = 1;  // (it may have a pictograph in colour: looked for)
-        std::memcpy(row, s.cells, static_cast<size_t>(n) * sizeof(u32));
+        if (n) std::memcpy(row, s.cells, static_cast<size_t>(n) * sizeof(u32));  // (none: there may be no cells to point at)
         std::memset(row + n, 0, static_cast<size_t>(cols - n) * sizeof(u32));
         // The cells that stand for [from, to) of the line.
         const auto each = [&](u64 from, u64 to, auto&& fn) {

@@ -14,6 +14,7 @@
 #include "confine.hpp"
 #include "matlive.hpp"
 #include "matliverun.hpp"
+#include "slowdown.hpp"
 
 using namespace blit;
 
@@ -177,7 +178,7 @@ static void octave(const std::string& self, const std::string& dir) {
         const i64 took = process_now_ms() - from;
         check(what, got.substr(got.find('!') == std::string::npos ? 0 : got.find('!')), want);
         // (A second for the code; the rest is a loaded machine's.)
-        if (took > 3000) std::printf("FAIL %s: back after %lld ms\n", what, static_cast<long long>(took)), ++failed;
+        if (took > 3000 * kSlowdown) std::printf("FAIL %s: back after %lld ms\n", what, static_cast<long long>(took)), ++failed;
     }
     check("exit", ran(r, at, "a = 1;\nexit\n", "c7"), "1: a=1\n! 2: the program ended here\n");
     check("no file made or changed", ran(r, at, "f = fopen('new.txt', 'w');\ng = fopen('bad.m', 'a');\n[st, ~] = unlink('bad.m');\ns = system('echo no > made.txt 2>/dev/null') != 0;\n", "c8") +

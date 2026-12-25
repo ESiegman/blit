@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "secretscan.hpp"
+#include "slowdown.hpp"
 
 using namespace blit;
 
@@ -57,7 +58,7 @@ int main() {
         const auto t0 = std::chrono::steady_clock::now();
         const auto found = secret_scan_diff("+++ b/big.js\n@@ -0,0 +1 @@\n" + long_line);
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-        check((std::string("a 400,000-character run after ") + (lead + 1) + ": quick").c_str(), ms < 500 ? "yes" : std::to_string(ms) + " ms", "yes");
+        check((std::string("a 400,000-character run after ") + (lead + 1) + ": quick").c_str(), ms < 500 * kSlowdown ? "yes" : std::to_string(ms) + " ms", "yes");
     }
     check("a long key after sk-: found", secret_scan_diff("+++ b/k\n@@ -0,0 +1 @@\n+k = sk-" + std::string(40'000, 'A') + "\n").size() == 1 ? "yes" : "no", "yes");
     check("token=\" and no closing quote: nothing", std::to_string(secret_scan_diff("+++ b/k\n@@ -0,0 +1 @@\n+token=\"" + std::string(40'000, 'x') + "\n").size()), "0");
@@ -67,7 +68,7 @@ int main() {
         const auto t0 = std::chrono::steady_clock::now();
         const auto found = secret_scan_diff(big);
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-        check("a megabyte of added lines: quick, nothing found", found.empty() && ms < 1000 ? "yes" : std::to_string(found.size()) + " found, " + std::to_string(ms) + " ms", "yes");
+        check("a megabyte of added lines: quick, nothing found", found.empty() && ms < 1000 * kSlowdown ? "yes" : std::to_string(found.size()) + " found, " + std::to_string(ms) + " ms", "yes");
     }
 
     // The same as the patterns they replaced, on lines made of pieces of

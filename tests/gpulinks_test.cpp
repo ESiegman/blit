@@ -141,7 +141,7 @@ void tools() {
             const size_t at = dice(s.size());
             if (dice(3) == 0) s.erase(at, 1 + dice(40));
             else if (dice(2)) s.insert(at, s.substr(dice(s.size()), dice(30)));
-            else s[at] = "\t\n 09X[]{}\",:\x1b"[dice(16)];
+            else s[at] = "\t\n 09X[]{}\",:\x1b"[dice(15)];
         }
         t = machine({0, 1, 2, 3});
         gpu_links_read(s, "box", &t);
