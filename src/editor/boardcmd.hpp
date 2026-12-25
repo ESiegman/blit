@@ -21,7 +21,8 @@ struct Board;
 std::string board_prelude(const Board& b);
 // The first of `programs` that is installed, run ("$S"); none: `first` is
 // said to be missing, and the exit status is 127.
-std::string board_run_of(const std::string& programs, const std::string& first);
+// `tidy`: what is run before giving up when none is there ("rm -f \"$f\"; ").
+std::string board_run_of(const std::string& programs, const std::string& first, const std::string& tidy = {});
 // A command as it is shown before it runs: board_run_of's search for the
 // program written as the program's name ("probe-rs erase ...").
 std::string board_shown(const std::string& c);

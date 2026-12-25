@@ -19,6 +19,7 @@
 #include "build.hpp"
 #include "flash.hpp"
 #include "fsio.hpp"
+#include "probes.hpp"
 #include "remote.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
@@ -192,11 +193,45 @@ std::vector<BoardAction> actions_for(const Board& b) {
         add("mass-erase", "Mass-erase a chip that will not connect, connecting under reset (pyOCD erase --chip --connect under-reset: everything in its flash goes)", "pyocd",
             board_run_of("pyocd", "pyocd") + " erase --chip --connect under-reset" + p);
     } else if (tool == "jlink") {
-        const auto jl = [&](const char* lines) { return jlink_run(b, lines); };
-        add("erase", "Erase the chip (J-Link erase)", "JLinkExe", jl("erase\\n"));
-        add("reset", "Reset the board (J-Link)", "JLinkExe", jl("r\\ng\\n"));
-        add("halt", "Halt the core (J-Link)", "JLinkExe", jl("h\\n"));
-        add("resume", "Resume the core (J-Link)", "JLinkExe", jl("g\\n"));
+        // (Shown without the command file's own steps.)
+        const auto jlink = [&](const char* id, const char* title, const std::string& lines) {
+            const std::string c = jlink_run(b, lines), shown = board_shown(c);
+            add(id, title, "JLinkExe", c);
+            const size_t from = shown.find("JLinkExe "), to = shown.find(" -CommandFile ");
+            out.back().shown = "printf '" + lines + "exit\\n' >FILE && " + shown.substr(from, to - from) + " -CommandFile FILE";
+        };
+        jlink("erase", "Erase the chip (J-Link erase)", "erase\\n");
+        jlink("reset", "Reset the board (J-Link)", "r\\ng\\n");
+        jlink("halt", "Halt the core (J-Link)", "h\\n");
+        jlink("resume", "Resume the core (J-Link)", "g\\n");
+    } else if (tool == "picotool") {
+        // picotool 2.3.1 (`picotool help erase`, `help reboot`): -a all of the
+        // flash, -u into BOOTSEL; --ser and -f as its flash has them (a board
+        // running its program is taken into BOOTSEL first; an RP2040's boot
+        // ROM's serial number is no board's own: flash.cpp).
+        const std::string pick = board_run_of("picotool", "picotool"), run = pick.substr(0, pick.size() - 4) + bootsel_touch(b, "\"$S\"") + "\"$S\"";
+        const std::string which = (b.probe.empty() || b.probe_usb == "2e8a:0003" ? std::string() : " --ser " + sh_word(b.probe)) + " -f";
+        const auto pico = [&](const char* id, const char* title, const std::string& words) {
+            add(id, title, "picotool", run + words + which);
+            out.back().shown = "picotool" + words + which;
+        };
+        pico("erase", "Erase the flash (picotool erase -a)", " erase -a");
+        pico("reset", "Reset the board (picotool reboot)", " reboot");
+        pico("bootsel", "Reset the board into BOOTSEL (picotool reboot -u)", " reboot -u");
+    } else if (tool == "dfu-util") {
+        // dfu-util 0.11 (src/main.c lines 169-201, src/dfuse.c lines 60-135):
+        // a DfuSe boot ROM (ST's, and those like it, whose flash is written at
+        // an address) erases itself and starts its program by a command of
+        // its own; plain DFU has neither, only the way into its boot loader
+        // and a USB reset out of it.
+        const std::string base = board_run_of("dfu-util", "dfu-util") + dfu_util_device(b);
+        if (b.probe_usb == "0483:df11" || !b.flash_address.empty() || chip.starts_with("stm32")) {
+            add("erase", "Erase the chip (dfu-util, DfuSe mass-erase)", "dfu-util", base + " -s :mass-erase:force");
+            add("reset", "Leave the boot ROM and run its program (dfu-util, DfuSe leave)", "dfu-util", base + " -s " + sh_word((b.flash_address.empty() ? std::string("0x08000000") : b.flash_address) + ":leave"));
+        } else {
+            add("reset", "Reset the board out of its DFU boot loader (dfu-util -e -R)", "dfu-util", base + " -e -R");
+            add("bootloader", "Take the running program into its DFU boot loader (dfu-util -e)", "dfu-util", base + " -e");
+        }
     }
     if (chip.starts_with("nrf")) {
         const std::string s = b.probe.empty() ? std::string() : " --serial-number " + sh_word(b.probe);
@@ -222,6 +257,8 @@ void BoardActionsFeature::actions() {
     // (An ESP32's board with no port: the one port here it could be on.)
     BuildTask config = *c;
     if (flash_tool_for(config.board) == "esptool" || esp_chip(config.board.chip)) config.board.port = esp_port_here(chip_lower(config.board.chip), config.board.port);
+    // (A DFU boot ROM by where it is plugged in, as its flash takes it.)
+    if (flash_tool_for(config.board) == "dfu-util") probe_locate(&config.board, root);
     const std::vector<BoardAction> acts = actions_for(config.board);
     if (acts.empty()) return status_.notify(c->name + "'s board has no actions blit knows for its flash tool (" + (flash_tool_for(c->board).empty() ? std::string("none") : flash_tool_for(c->board)) + ")", 1);
     // What cannot be undone is not listed until the board's configuration
@@ -260,7 +297,7 @@ void BoardActionsFeature::action(const BuildTask& config, const BoardAction& a) 
     // (What writes the chip, an erase, read-out protection: what blit
     // flashed last is no longer known to be there, and the next flash
     // writes the whole image. Asked first, and forgotten once it runs.)
-    const bool writes = a.id != "reset" && a.id != "reset-ur" && a.id != "halt" && a.id != "resume" && a.id != "option-bytes" && a.id != "efuses";
+    const bool writes = a.id != "reset" && a.id != "reset-ur" && a.id != "halt" && a.id != "resume" && a.id != "bootsel" && a.id != "bootloader" && a.id != "option-bytes" && a.id != "efuses";
     // (Whoever has the probe or the port lets go of it meanwhile, a debug
     // session, a serial monitor, and has it back: the session not after
     // what wrote the chip.)

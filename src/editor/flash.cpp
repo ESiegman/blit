@@ -667,6 +667,19 @@ SectorDiff flash_sector_diff(const FlashContents& was, const FlashContents& now,
 
 // ---------------------------------------------------------------- a flash's command
 
+std::string dfu_util_device(const Board& b) {
+    const bool placed = !b.probe_location.empty();  // (by where it is, its serial number not to be trusted: probe_location)
+    return (b.probe_usb.empty() ? std::string() : " -d " + sh_word(b.probe_usb)) + (placed ? " -p " + sh_word(b.probe_location) : b.probe.empty() ? std::string() : " -S " + sh_word(b.probe)) + " -a " +
+           sh_word(b.flash_alt.empty() ? std::string("0") : b.flash_alt);
+}
+
+std::string bootsel_touch(const Board& b, const std::string& picotool) {
+    if (!b.touch || b.port.empty()) return {};
+    const std::string port = sh_word(b.port);
+    return "echo " + sh_word("Resetting into BOOTSEL: " + b.port + " at 1200 baud") + "; { stty -f " + port + " 1200 || stty -F " + port +
+           " 1200; } 2>/dev/null; i=0; until " + picotool + " info >/dev/null 2>&1 || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done; ";
+}
+
 FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::string& program, const FlashImage& image, FlashMode mode) {
     FlashPlan plan;
     plan.tool = tool_name;
@@ -859,15 +872,13 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         cmd.clear();
         for (const std::string& l : script) cmd += (cmd.empty() ? "" : "\n") + l;
         script.clear();
-    } else if (tool_name == "picotool" && b.touch && !b.port.empty()) {
+    } else if (tool_name == "picotool") {
         // (Firmware picotool cannot reset, Arduino's cores' (their boards'
         // manifests say use_1200bps_touch): its USB serial port opened and
         // closed at 1200 baud, which they take as "into the boot ROM", as
         // Arduino's and PlatformIO's uploads do; stty sets the speed, -f on
         // macOS, -F on Linux. Then the boot ROM waited for, 5 s at most.)
-        const std::string port = sh_word(b.port), picotool = sh_word(program);
-        cmd = "echo " + sh_word("Resetting into BOOTSEL: " + b.port + " at 1200 baud") + "; { stty -f " + port + " 1200 || stty -F " + port +
-              " 1200; } 2>/dev/null; i=0; until " + picotool + " info >/dev/null 2>&1 || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done; " + cmd;
+        cmd = bootsel_touch(b, sh_word(program)) + cmd;
     } else if (tool_name == "pgrcmd") {  // (its return code, which says what went wrong, in words)
         cmd += "; s=$?; case $s in";
         for (const auto& [status, words] : kPgrcmdCodes) cmd += " " + std::to_string(status) + ") echo " + sh_word("pgrcmd: " + std::string(words) + " (return code " + std::to_string(status - 256) + ")") + ";;";
