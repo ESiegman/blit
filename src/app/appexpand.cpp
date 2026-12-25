@@ -29,7 +29,7 @@ namespace blit {
 
 namespace {
 
-std::string leaf(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 std::string writing(const std::string& path) { return "Writing out " + leaf(path) + "\xE2\x80\xA6"; }
 
 std::vector<const IrAdapter*> trees() {

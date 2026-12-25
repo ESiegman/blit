@@ -44,24 +44,6 @@ void utf8_counts(std::string_view s, bool whole, size_t* good, size_t* bad) {
     }
 }
 
-void put_utf8(std::string& out, u32 cp) {
-    if (cp < 0x80) {
-        out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        out += static_cast<char>(0xC0 | (cp >> 6));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        out += static_cast<char>(0xE0 | (cp >> 12));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-        out += static_cast<char>(0xF0 | (cp >> 18));
-        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-}
-
 }  // namespace
 
 Encoding encoding_guess(std::string_view head, bool whole) {
@@ -102,7 +84,7 @@ bool encoding_decode(std::string_view bytes, Encoding e, std::string* out) {
             return true;
         case Encoding::kLatin1:
             out->reserve(bytes.size() + bytes.size() / 8);
-            for (const char c : bytes) put_utf8(*out, static_cast<u8>(c));
+            for (const char c : bytes) append_utf8(out, static_cast<u8>(c));
             return true;
         case Encoding::kUtf16Le:
         case Encoding::kUtf16Be: {
@@ -122,7 +104,7 @@ bool encoding_decode(std::string_view bytes, Encoding e, std::string* out) {
                 } else if (u >= 0xDC00 && u < 0xE000) {
                     return false;
                 }
-                put_utf8(*out, u);
+                append_utf8(out, u);
             }
             return true;
         }

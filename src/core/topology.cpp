@@ -5,17 +5,15 @@
 #include <cstdio>
 #include <set>
 
+#include "amount.hpp"
 #include "profile.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string_view trim_sv(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim_sv(std::string_view s) { return str_trim(s, " \t\r"); }
 
 u64 num(std::string_view s) {
     u64 v = 0;
@@ -62,14 +60,6 @@ u64 size_bytes(std::string_view s) {
     else if (s.ends_with('M')) n <<= 20;
     else if (s.ends_with('G')) n <<= 30;
     return n;
-}
-
-std::string bytes_text(u64 b) {
-    char out[32];
-    if (b >= (1ull << 20) && b % (1ull << 20) == 0) std::snprintf(out, sizeof out, "%llu MB", static_cast<unsigned long long>(b >> 20));
-    else if (b >= (1ull << 20)) std::snprintf(out, sizeof out, "%.1f MB", static_cast<double>(b) / (1 << 20));
-    else std::snprintf(out, sizeof out, "%llu KB", static_cast<unsigned long long>(b >> 10));
-    return out;
 }
 
 std::string pad(std::string s, size_t n) {
@@ -233,7 +223,7 @@ std::string topology_summary(const Topology& t) {
     std::string out = std::to_string(cores.size()) + " cores, " + std::to_string(t.cpus.size()) + " threads";
     if (groups.size() > 1 || groups[0].level) {
         out += "; " + std::to_string(groups.size()) + " L" + std::to_string(groups[0].level) + (groups.size() == 1 ? " group (" : " groups (");
-        for (size_t i = 0; i < groups.size(); ++i) out += (i ? ", " : "") + bytes_text(groups[i].bytes);
+        for (size_t i = 0; i < groups.size(); ++i) out += (i ? ", " : "") + size_text(groups[i].bytes);
         out += ")";
     }
     const size_t nodes = std::max<size_t>(1, t.nodes.size());
@@ -247,10 +237,10 @@ std::string topology_text(const Topology& t, const Profile* p) {
         out += "\n";
         for (const Topology::Level& l : t.levels) {
             out += l.name + ": " + std::to_string(l.cores) + " cores";
-            if (l.l1d) out += ", L1d " + bytes_text(l.l1d);
-            if (l.l1i) out += ", L1i " + bytes_text(l.l1i);
-            if (l.l2) out += ", L2 " + bytes_text(l.l2) + (l.per_l2 ? " shared by " + std::to_string(l.per_l2) + " cores" : std::string());
-            if (l.l3) out += ", L3 " + bytes_text(l.l3);
+            if (l.l1d) out += ", L1d " + size_text(l.l1d);
+            if (l.l1i) out += ", L1i " + size_text(l.l1i);
+            if (l.l2) out += ", L2 " + size_text(l.l2) + (l.per_l2 ? " shared by " + std::to_string(l.per_l2) + " cores" : std::string());
+            if (l.l3) out += ", L3 " + size_text(l.l3);
             out += "\n";
         }
         out += "\nmacOS places threads itself (by their quality of service), and names no CPU to pin one to.\n";
@@ -263,7 +253,7 @@ std::string topology_text(const Topology& t, const Profile* p) {
         std::string s;
         for (const TopoCache& c : t.caches)
             if (c.level < below && std::ranges::find(c.cpus, cpu) != c.cpus.end())
-                s += "   L" + std::to_string(c.level) + cache_word(c) + " " + bytes_text(c.bytes) + (c.cpus.size() > 2 && c.level >= 2 ? " (shared by " + std::to_string(c.cpus.size()) + " CPUs)" : "");
+                s += "   L" + std::to_string(c.level) + cache_word(c) + " " + size_text(c.bytes) + (c.cpus.size() > 2 && c.level >= 2 ? " (shared by " + std::to_string(c.cpus.size()) + " CPUs)" : "");
         return s;
     };
     u64 most = 0, least = ~0ull;
@@ -274,7 +264,7 @@ std::string topology_text(const Topology& t, const Profile* p) {
         for (const auto& [k, cpus] : cores)
             if (std::ranges::find(g.cpus, cpus.front()) != g.cpus.end()) in.push_back(k);
         out += "\n";
-        if (g.level) out += "L" + std::to_string(g.level) + " group " + std::to_string(gi + 1) + ": " + bytes_text(g.bytes) + " L" + std::to_string(g.level) + ", ";
+        if (g.level) out += "L" + std::to_string(g.level) + " group " + std::to_string(gi + 1) + ": " + size_text(g.bytes) + " L" + std::to_string(g.level) + ", ";
         else out += "All: ";
         out += std::to_string(in.size()) + " cores, CPUs " + list_text(g.cpus);
         if (groups.size() > 1 && most != least && g.bytes == most) out += "   (the largest L" + std::to_string(g.level) + ")";
@@ -297,7 +287,7 @@ std::string topology_text(const Topology& t, const Profile* p) {
         const TopoGroup& big = *std::ranges::find_if(groups, [&](const TopoGroup& g) { return g.bytes == most; });
         char ratio[32];
         std::snprintf(ratio, sizeof ratio, "%.0f", static_cast<double>(most) / static_cast<double>(least));
-        out += "\nThe L" + std::to_string(big.level) + " groups differ: the largest has " + bytes_text(most) + ", " + ratio + " times the smallest's " + bytes_text(least) +
+        out += "\nThe L" + std::to_string(big.level) + " groups differ: the largest has " + size_text(most) + ", " + ratio + " times the smallest's " + size_text(least) +
                ". A program whose data fits in the larger but not the smaller runs faster there, and the scheduler may put it on either: "
                "taskset -c " + list_text(big.cpus) + " PROGRAM keeps it on the larger.\n";
     }

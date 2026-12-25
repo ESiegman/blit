@@ -7,6 +7,8 @@
 #include <set>
 #include <utility>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -16,11 +18,6 @@ bool digit(char c) { return c >= '0' && c <= '9'; }
 bool in_name(char c) { return letter(c) || digit(c); }
 bool blank(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && blank(s.front())) s.remove_prefix(1);
-    while (!s.empty() && blank(s.back())) s.remove_suffix(1);
-    return s;
-}
 bool same_letters(std::string_view a, std::string_view b) {
     return a.size() == b.size() && std::ranges::equal(a, b, [](char x, char y) { return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y)); });
 }
@@ -76,11 +73,11 @@ std::vector<std::string_view> cut(std::string_view s, std::string_view separator
         if (c == '(' || c == '[' || c == '{') ++depth;
         else if (c == ')' || c == ']' || c == '}') --depth;
         else if (depth == 0 && separators.find(c) != std::string_view::npos) {
-            out.push_back(trimmed(s.substr(from, k - from)));
+            out.push_back(str_trim(s.substr(from, k - from)));
             from = k + 1;
         }
     }
-    out.push_back(trimmed(s.substr(from)));
+    out.push_back(str_trim(s.substr(from)));
     return out;
 }
 std::string_view name_at(std::string_view s, bool dotted) {
@@ -103,13 +100,13 @@ std::vector<Statement> statements(std::string_view text) {
     int depth = 0;     // (brackets open: their lines are one statement)
     int hidden = 0;    // (%{ ... %} blocks)
     auto end = [&] {
-        now.code = trimmed(now.code);
+        now.code = str_trim(now.code);
         if (!now.code.empty() || !now.note.empty()) out.push_back(std::move(now));
         now = {};
     };
     for (size_t at = 0; at < text.size();) {
         const size_t nl = std::min(text.find('\n', at), text.size());
-        const std::string_view l = text.substr(at, nl - at), t = trimmed(l);
+        const std::string_view l = text.substr(at, nl - at), t = str_trim(l);
         const u64 line_at = at;
         at = nl + 1;
         if (t == "%{") {
@@ -150,16 +147,16 @@ std::vector<Statement> statements(std::string_view text) {
         }
         if (std::string_view n = l.substr(code); n.starts_with('%')) {
             while (n.starts_with('%')) n.remove_prefix(1);
-            n = trimmed(n);
-            if (trimmed(now.code).empty() && depth == 0 && code > 0 && !trimmed(l.substr(0, code)).empty() && !out.empty() && out.back().note.empty()) {
+            n = str_trim(n);
+            if (str_trim(now.code).empty() && depth == 0 && code > 0 && !str_trim(l.substr(0, code)).empty() && !out.empty() && out.back().note.empty()) {
                 out.back().note = n;  // ("x = 1;  % this": the statement's, ended by its ;)
                 now = {};
                 continue;
             }
             if (now.note.empty()) now.note = n;
-            if (trimmed(now.code).empty() && now.note.empty()) now.note = " ";  // (an empty comment line: still one)
+            if (str_trim(now.code).empty() && now.note.empty()) now.note = " ";  // (an empty comment line: still one)
         }
-        if (depth > 0 && !trimmed(now.code).empty() && now.code.size() < 20'000) {
+        if (depth > 0 && !str_trim(now.code).empty() && now.code.size() < 20'000) {
             now.code += ' ';
             continue;
         }
@@ -211,25 +208,25 @@ std::optional<MlParam> declared(const Statement& s) {
     const size_t dot = name.rfind('.');
     p.name = name.substr(dot == std::string_view::npos ? 0 : dot + 1);
     if (dot != std::string_view::npos) p.group = name.substr(0, dot);
-    c = trimmed(c.substr(name.size()));
+    c = str_trim(c.substr(name.size()));
     if (c.starts_with('(')) {
         const size_t e = closing(c, 0);
         if (e == std::string_view::npos) return {};
         p.size = c.substr(0, e + 1);
-        c = trimmed(c.substr(e + 1));
+        c = str_trim(c.substr(e + 1));
     }
     const std::string_view type = name_at(c, true);
     p.type = type;
-    c = trimmed(c.substr(type.size()));
+    c = str_trim(c.substr(type.size()));
     if (c.starts_with('{')) {
         const size_t e = closing(c, 0);
         if (e == std::string_view::npos) return {};
         p.checks = c.substr(0, e + 1);
-        c = trimmed(c.substr(e + 1));
+        c = str_trim(c.substr(e + 1));
     }
-    if (c.starts_with('=')) p.preset = trimmed(c.substr(1)), p.optional = true;
+    if (c.starts_with('=')) p.preset = str_trim(c.substr(1)), p.optional = true;
     else if (!c.empty()) return {};
-    p.note = trimmed(s.note);
+    p.note = str_trim(s.note);
     members(p.checks, &p);
     if (p.values.empty() && p.type == "logical") p.values = {"true", "false"};
     if (p.values.empty() && p.type == "matlab.lang.OnOffSwitchState") p.values = {"on", "off"}, p.quoted = true;
@@ -243,21 +240,21 @@ bool block_word(std::string_view w) {
 
 MlFunction header(std::string_view code) {
     MlFunction f;
-    std::string_view s = trimmed(code.substr(8));
+    std::string_view s = str_trim(code.substr(8));
     if (s.starts_with('[')) {
         if (const size_t e = closing(s, 0); e != std::string_view::npos) {
             for (const std::string_view o : cut(s.substr(1, e - 1), ", "))
                 if (!o.empty()) f.outputs.emplace_back(o);
-            s = trimmed(s.substr(e + 1));
-            if (s.starts_with('=')) s = trimmed(s.substr(1));
+            s = str_trim(s.substr(e + 1));
+            if (s.starts_with('=')) s = str_trim(s.substr(1));
         }
-    } else if (const std::string_view n = name_at(s, true); trimmed(s.substr(n.size())).starts_with('=')) {
+    } else if (const std::string_view n = name_at(s, true); str_trim(s.substr(n.size())).starts_with('=')) {
         f.outputs.emplace_back(n);
-        s = trimmed(s.substr(s.find('=') + 1));
+        s = str_trim(s.substr(s.find('=') + 1));
     }
     const std::string_view n = name_at(s, true);
     f.name = n;
-    s = trimmed(s.substr(n.size()));
+    s = str_trim(s.substr(n.size()));
     if (s.starts_with('(')) {
         const size_t e = std::min(closing(s, 0), s.size());
         for (const std::string_view a : cut(s.substr(1, e - 1), ",")) {
@@ -273,16 +270,16 @@ MlFunction header(std::string_view code) {
 
 // "MODE  Do it": the first line of help, without the name it starts with.
 std::string help_line(std::string_view note, std::string_view name) {
-    note = trimmed(note);
-    if (const std::string_view w = name_at(note, true); same_letters(w, name)) note = trimmed(note.substr(w.size()));
-    if (note.starts_with("- ")) note = trimmed(note.substr(2));
+    note = str_trim(note);
+    if (const std::string_view w = name_at(note, true); same_letters(w, name)) note = str_trim(note.substr(w.size()));
+    if (note.starts_with("- ")) note = str_trim(note.substr(2));
     return std::string(note);
 }
 
 bool settable(std::string_view attributes) {
     for (const std::string_view a : cut(attributes, ",")) {
         const size_t eq = a.find('=');
-        const std::string_view k = trimmed(a.substr(0, eq)), v = eq == std::string_view::npos ? std::string_view("true") : trimmed(a.substr(eq + 1));
+        const std::string_view k = str_trim(a.substr(0, eq)), v = eq == std::string_view::npos ? std::string_view("true") : str_trim(a.substr(eq + 1));
         const bool off = same_letters(v, "false");
         if ((same_letters(k, "Constant") || same_letters(k, "Hidden")) && !off) return false;
         if ((same_letters(k, "Access") || same_letters(k, "SetAccess")) && !same_letters(unquoted(v), "public")) return false;
@@ -291,7 +288,7 @@ bool settable(std::string_view attributes) {
 }
 // What is in the brackets after a block's word: "methods (Static)".
 std::string_view attributes(std::string_view code, size_t word) {
-    const std::string_view s = trimmed(code.substr(word));
+    const std::string_view s = str_trim(code.substr(word));
     if (!s.starts_with('(')) return {};
     const size_t e = closing(s, 0);
     return e == std::string_view::npos ? std::string_view{} : s.substr(1, e - 1);
@@ -299,7 +296,7 @@ std::string_view attributes(std::string_view code, size_t word) {
 bool has_attribute(std::string_view all, std::string_view name) {
     return std::ranges::any_of(cut(all, ","), [&](std::string_view a) {
         const size_t eq = a.find('=');
-        return same_letters(trimmed(a.substr(0, eq)), name) && (eq == std::string_view::npos || !same_letters(trimmed(a.substr(eq + 1)), "false"));
+        return same_letters(str_trim(a.substr(0, eq)), name) && (eq == std::string_view::npos || !same_letters(str_trim(a.substr(eq + 1)), "false"));
     });
 }
 
@@ -318,7 +315,7 @@ std::string_view scope(std::string_view text, u64 at) {
     size_t from = 0;
     for (size_t k = 0; k < at;) {
         const size_t nl = std::min(text.find('\n', k), text.size());
-        if (first_word(trimmed(text.substr(k, nl - k))) == "function") from = k;
+        if (first_word(str_trim(text.substr(k, nl - k))) == "function") from = k;
         k = nl + 1;
     }
     size_t line = static_cast<size_t>(at);
@@ -349,16 +346,16 @@ std::string given(std::string_view code, std::string_view name, bool* made) {
                 if (p.name == name) *made = true;
             continue;
         }
-        if (w == "for" || w == "parfor") c = trimmed(c.substr(w.size()));
+        if (w == "for" || w == "parfor") c = str_trim(c.substr(w.size()));
         if (c.starts_with('[')) {
             const size_t e = closing(c, 0);
-            if (e == std::string_view::npos || !trimmed(c.substr(e + 1)).starts_with('=')) continue;
+            if (e == std::string_view::npos || !str_trim(c.substr(e + 1)).starts_with('=')) continue;
             if (std::ranges::any_of(cut(c.substr(1, e - 1), ", "), [&](std::string_view o) { return o == name; })) *made = true, out.clear();
             continue;
         }
         if (first_word(c) != name) continue;
-        const std::string_view rest = trimmed(c.substr(name.size()));
-        if (rest.starts_with('=') && !rest.starts_with("==")) *made = true, out = trimmed(rest.substr(1));
+        const std::string_view rest = str_trim(c.substr(name.size()));
+        if (rest.starts_with('=') && !rest.starts_with("==")) *made = true, out = str_trim(rest.substr(1));
         else if (const std::optional<MlParam> p = declared(s); p && p->group.empty() && !(p->type.empty() && p->preset.empty())) *made = true, out = p->type;
     }
     return out;
@@ -537,7 +534,7 @@ MlFile matlab_outline(std::string_view text) {
     for (size_t i = 0; i < all.size(); ++i) {
         const std::string_view c = all[i].code, w = first_word(c);
         const std::string_view in = open.empty() ? std::string_view{} : open.back();
-        if (w == "end" && trimmed(c.substr(3)).empty()) {
+        if (w == "end" && str_trim(c.substr(3)).empty()) {
             if (!open.empty()) open.pop_back();
             continue;
         }
@@ -547,8 +544,8 @@ MlFile matlab_outline(std::string_view text) {
             continue;
         }
         if (w == "classdef" && out.cls.empty()) {
-            std::string_view s = trimmed(c.substr(8));
-            if (s.starts_with('(')) s = trimmed(s.substr(std::min(closing(s, 0), s.size() - 1) + 1));
+            std::string_view s = str_trim(c.substr(8));
+            if (s.starts_with('(')) s = str_trim(s.substr(std::min(closing(s, 0), s.size() - 1) + 1));
             out.cls = first_word(s);
             if (const size_t lt = s.find('<'); lt != std::string_view::npos)
                 for (const std::string_view p : cut(s.substr(lt + 1), "&"))
@@ -585,14 +582,14 @@ MlFile matlab_outline(std::string_view text) {
             if (!all[i].note.empty()) f.help = help_line(all[i].note, f.name);
             for (notes(); k < all.size() && first_word(all[k].code) == "arguments"; notes()) {
                 const std::string_view a = attributes(all[k].code, 9);
-                if (a.empty() && trimmed(std::string_view(all[k].code).substr(9)) != "") break;  // (a variable of that name)
+                if (a.empty() && str_trim(std::string_view(all[k].code).substr(9)) != "") break;  // (a variable of that name)
                 const bool output = has_attribute(a, "Output"), again = has_attribute(a, "Repeating");
                 f.block = f.block || !output;
                 std::string above;
                 for (++k; k < all.size() && all[k].code != "end"; ++k) {
                     const std::string_view l = all[k].code;
                     if (l.empty()) {
-                        above = trimmed(all[k].note);
+                        above = str_trim(all[k].note);
                         continue;
                     }
                     if (output) continue;
@@ -699,7 +696,7 @@ std::optional<MlCall> matlab_call(std::string_view text, u64 at) {
         if (!l.substr(matlab_code_end(l)).starts_with("...")) break;
         from = before;
     }
-    if (first_word(trimmed(text.substr(from, static_cast<size_t>(at) - from))) == "function") return {};
+    if (first_word(str_trim(text.substr(from, static_cast<size_t>(at) - from))) == "function") return {};
     struct Open {
         char c;
         std::string name;

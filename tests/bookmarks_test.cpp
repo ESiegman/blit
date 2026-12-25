@@ -15,6 +15,7 @@
 #include "bookmarks.hpp"
 #include "scratch.hpp"
 #include "statedb.hpp"
+#include "strutil.hpp"
 
 using namespace blit;
 
@@ -28,7 +29,7 @@ static void check(const char* what, const std::string& got, const std::string& w
 
 // Where line `line` (from 1) of `was` is in `now` ("?": not sure).
 static std::string found(const std::string& was, u64 line, const std::string& now) {
-    const auto a = bookmark_split(was), b = bookmark_split(now);
+    const auto a = str_split(was, '\n'), b = str_split(now, '\n');
     const BookmarkFound f = bookmark_find(bookmark_lines(b), bookmark_anchor(bookmark_lines(a), line - 1), line - 1);
     return std::to_string(f.line + 1) + (f.sure ? "" : "?");
 }
@@ -60,7 +61,7 @@ struct Edited {
     BookmarkPlace at;
     std::string says;
     Edited(std::string t, u64 line) : text(std::move(t)) {
-        const auto l = bookmark_split(text);
+        const auto l = str_split(text, '\n');
         says = bookmark_trim(l[line - 1]);
         at.at = static_cast<u64>(l[line - 1].data() - text.data()) + std::min(l[line - 1].find_first_not_of(" \t"), l[line - 1].size());
     }

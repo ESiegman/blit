@@ -5,14 +5,10 @@
 #include <functional>
 
 #include "moduleuse.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 namespace {
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 size_t width(std::string_view s) {
     size_t n = 0;
@@ -83,9 +79,9 @@ UseText module_use_text(const ModuleUse& m, const UseView& v) {
     // (Under a filter: the modules it names, and those they are in, open.)
     std::vector<char> shown(m.nodes.size(), v.filter.empty() ? 1 : 0);
     if (!v.filter.empty()) {
-        const std::string f = lower(v.filter);
+        const std::string f = str_lower(v.filter);
         for (u32 i = 0; i < m.nodes.size(); ++i)
-            if (lower(m.nodes[i].name + " " + m.nodes[i].type).find(f) != std::string::npos)
+            if (str_lower(m.nodes[i].name + " " + m.nodes[i].type).find(f) != std::string::npos)
                 for (u32 k = i; !shown[k]; k = m.nodes[k].parent) shown[k] = 1;
     }
     std::vector<Row> rows;

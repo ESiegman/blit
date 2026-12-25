@@ -198,10 +198,10 @@ def test_opening(t):
     t.init(INIT)
     p = make_analysis(t.path("rocprof_compute_vadd.db"))
     t.check("an analysis database: the Compute tab, its heading", run(t, "tablewait;frame;tabledump", p),
-            "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop")
+            "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop")
     t.check("its tab's name", run(t, "tablewait;frame;tabsdump", p), "Compute: vadd")
     t.check("the kernels, the most time first, each one's share", run(t, "tablewait;tabledump:kernels", p),
-            "All kernels 4 8.00 µs 100.0% | vector_add 3 6.00 µs 75.0% | reduce_sum(float const*, float*, int) 1 2.00 µs 25.0%")
+            "All kernels 4 8 µs 100.0% | vector_add 3 6 µs 75.0% | reduce_sum(float const*, float*, int) 1 2 µs 25.0%")
     t.check("every block, in the report's order (2.1.10 after 2.1.2)", run(t, "tablewait;tabledump:blocks", p),
             "2 System Speed-of-Light / Speed-of-Light 3 | 3 Memory Chart | 3 Memory Chart 10 | 4 Roofline | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2")
     t.check("a block whole: its columns as the database names its values", run(t, "tablewait;tabledump:block", p),
@@ -242,18 +242,18 @@ def test_roofline(t):
             "roofline x 0.01..1000 y 43.01..490k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP32 81.7k GFLOP/s, MFMA FP32 163k GFLOP/s | levels HBM L2 L1 LDS | marks 7")
     got = run(t, "tablewait;key:4;frame;tablewait;key:j;tablewait;frame;tablewait;tabledump:roof;tabledump;key:j;tablewait;frame;tabledump:roof", p)
     t.check("j/k on it: a kernel, its points ringed and read out, the blocks following it", roof(got),
-            "roofline x 0.01..1000 y 43.01..490k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP32 81.7k GFLOP/s, MFMA FP32 163k GFLOP/s | levels HBM L2 L1 LDS | marks 7 | vector_add · HBM 0.083 FLOP/byte · 1500 GFLOP/s | vector_add · L2 0.25 FLOP/byte · 1500 GFLOP/s | vector_add · L1 0.5 FLOP/byte · 1500 GFLOP/s ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel vector_add | blocks | at the roofline ;; roofline x 0.01..1000 y 43.01..490k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP32 81.7k GFLOP/s, MFMA FP32 163k GFLOP/s | levels HBM L2 L1 LDS | marks 7 | reduce_sum(float const*, float*, int) · HBM 0.5 FLOP/byte · 440 GFLOP/s | reduce_sum(float const*, float*, int) · L2 2 FLOP/byte · 440 GFLOP/s | reduce_sum(float const*, float*, int) · L1 4 FLOP/byte · 440 GFLOP/s | reduce_sum(float const*, float*, int) · LDS 8 FLOP/byte · 440 GFLOP/s")
+            "roofline x 0.01..1000 y 43.01..490k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP32 81.7k GFLOP/s, MFMA FP32 163k GFLOP/s | levels HBM L2 L1 LDS | marks 7 | vector_add · HBM 0.083 FLOP/byte · 1500 GFLOP/s | vector_add · L2 0.25 FLOP/byte · 1500 GFLOP/s | vector_add · L1 0.5 FLOP/byte · 1500 GFLOP/s ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8 µs | kernel vector_add | blocks | at the roofline ;; roofline x 0.01..1000 y 43.01..490k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP32 81.7k GFLOP/s, MFMA FP32 163k GFLOP/s | levels HBM L2 L1 LDS | marks 7 | reduce_sum(float const*, float*, int) · HBM 0.5 FLOP/byte · 440 GFLOP/s | reduce_sum(float const*, float*, int) · L2 2 FLOP/byte · 440 GFLOP/s | reduce_sum(float const*, float*, int) · L1 4 FLOP/byte · 440 GFLOP/s | reduce_sum(float const*, float*, int) · LDS 8 FLOP/byte · 440 GFLOP/s")
     got = run(t, "tablewait;key:4;frame;tablewait;key:l;frame;tablewait;tabledump:roof;key:t;frame;tablewait;tabledump:roof;key:t;frame;tablewait;tabledump:roof;key:t;frame;tablewait;tabledump:roof;key:t;frame;tablewait;tabledump", p)
     t.check("l: one level of points; t: the data types the benchmark measured", roof(got),
-            "roofline x 0.01..1000 y 43.01..490k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP32 81.7k GFLOP/s, MFMA FP32 163k GFLOP/s | levels HBM | marks 2 ;; roofline x 0.01..1000 y 43.01..245k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP64 81.7k GFLOP/s | levels HBM | marks 2 ;; roofline x 0.01..1000 y 43.01..3.92M | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP16 163k GFLOP/s, MFMA FP16 1.31M GFLOP/s | levels HBM | marks 2 ;; roofline x 0.01..1000 y 43.01..7.84M | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, MFMA I8 2.61M GOP/s | levels HBM | marks 2 ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | blocks | at the roofline")
+            "roofline x 0.01..1000 y 43.01..490k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP32 81.7k GFLOP/s, MFMA FP32 163k GFLOP/s | levels HBM | marks 2 ;; roofline x 0.01..1000 y 43.01..245k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP64 81.7k GFLOP/s | levels HBM | marks 2 ;; roofline x 0.01..1000 y 43.01..3.92M | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP16 163k GFLOP/s, MFMA FP16 1.31M GFLOP/s | levels HBM | marks 2 ;; roofline x 0.01..1000 y 43.01..7.84M | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, MFMA I8 2.61M GOP/s | levels HBM | marks 2 ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8 µs | kernel All kernels | blocks | at the roofline")
     at = run(t, "tablewait;key:4;frame;tablewait;tabledump:roof", p).split(" | first mark at ")[1]
     got = run(t, "tablewait;key:4;frame;tablewait;mouse:%s;frame;tabledump:roof;click:%s;frame;tablewait;tabledump" % (at, at), p)
     t.check("the pointer on a point: read out; a click: its kernel chosen", roof(got),
-            "roofline x 0.01..1000 y 43.01..490k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP32 81.7k GFLOP/s, MFMA FP32 163k GFLOP/s | levels HBM L2 L1 LDS | marks 7 | pointer vector_add · HBM 0.083 FLOP/byte · 1500 GFLOP/s ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel vector_add | blocks | at the roofline | vector_add · HBM 0.083 FLOP/byte · 1500 GFLOP/s")
+            "roofline x 0.01..1000 y 43.01..490k | HBM 4300 GB/s, L2 14.5k GB/s, L1 34k GB/s, LDS 65k GB/s, VALU FP32 81.7k GFLOP/s, MFMA FP32 163k GFLOP/s | levels HBM L2 L1 LDS | marks 7 | pointer vector_add · HBM 0.083 FLOP/byte · 1500 GFLOP/s ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8 µs | kernel vector_add | blocks | at the roofline | vector_add · HBM 0.083 FLOP/byte · 1500 GFLOP/s")
     q = make_analysis(t.path("noroof.db"), roofline=False)
     got = run(t, "tablewait;tabledump:blocks;key:4;tabledump;tabledump:roof", q)
     t.check("no roofline in it: no block 4", got,
-            "2 System Speed-of-Light / Speed-of-Light 3 | 3 Memory Chart | 3 Memory Chart 10 | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2 ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | No block 4 ;; no roofline")
+            "2 System Speed-of-Light / Speed-of-Light 3 | 3 Memory Chart | 3 Memory Chart 10 | 7 Wavefront / Wavefront Launch Stats 1 | 10 Compute Units - Instruction Mix / Overall Instruction Mix 2 ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | No block 4 ;; no roofline")
 
 
 def test_memory_chart(t):
@@ -261,10 +261,10 @@ def test_memory_chart(t):
     p = make_analysis(t.path("rocprof_compute_vadd.db"))
     got = run(t, "tablewait;key:3;frame;tablewait;frame;tablewait;tabledump;tabledump:chart items", p)
     t.check("3: the memory chart from its layout, every metric and arrow in the chart's order", got,
-            "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | blocks | at the memory chart ;; memory chart CU, L1s, L2, Data Fabric; xGMI above the fabric. | blocks 6 arrows 6 items 10 | Compute Units Wave Occ 1,210 Wavefronts | Compute Units to VL1D Buffer Request Read 512 Requests | Compute Units to VL1D Buffer Request Write 256 Requests | Compute Units to LDS Instr 0 Requests | VL1D Hit 12.5% | LDS Util 0.0% | VL1D to L2 Read BW 3,900.50 Gb/s | L2 Hit 48.2% | L2 to Data Fabric Read BW 3,800 Gb/s | Data Fabric to xGMI Read BW 0 Gb/s")
+            "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8 µs | kernel All kernels | blocks | at the memory chart ;; memory chart CU, L1s, L2, Data Fabric; xGMI above the fabric. | blocks 6 arrows 6 items 10 | Compute Units Wave Occ 1,210 Wavefronts | Compute Units to VL1D Buffer Request Read 512 Requests | Compute Units to VL1D Buffer Request Write 256 Requests | Compute Units to LDS Instr 0 Requests | VL1D Hit 12.5% | LDS Util 0.0% | VL1D to L2 Read BW 3,900.50 Gb/s | L2 Hit 48.2% | L2 to Data Fabric Read BW 3,800 Gb/s | Data Fabric to xGMI Read BW 0 Gb/s")
     got = run(t, "tablewait;key:3;frame;tablewait;key:j;key:j;tabledump:chart;key:shift+K;tabledump:desc;key:Escape;key:Return;tabledump", p)
     t.check("j/k its items, K one's description, Enter its row in block 3's table", got,
-            "memory chart CU, L1s, L2, Data Fabric; xGMI above the fabric. | blocks 6 arrows 6 items 10 | chosen Compute Units to VL1D Buffer Request Write 256 Requests ;; 3.1.2 VL1D Wr / VL1D Wr, as the chart shows it. ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | blocks | at 3.1.2 VL1D Wr Value 256 Requests")
+            "memory chart CU, L1s, L2, Data Fabric; xGMI above the fabric. | blocks 6 arrows 6 items 10 | chosen Compute Units to VL1D Buffer Request Write 256 Requests ;; 3.1.2 VL1D Wr / VL1D Wr, as the chart shows it. ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8 µs | kernel All kernels | blocks | at 3.1.2 VL1D Wr Value 256 Requests")
     got = run(t, "tablewait;key:j;tablewait;key:3;frame;tablewait;frame;tablewait;tabledump:chart items", p)
     t.check("a kernel chosen: its values", got,
             "memory chart CU, L1s, L2, Data Fabric; xGMI above the fabric. | blocks 6 arrows 6 items 10 | Compute Units Wave Occ 1,500 Wavefronts | Compute Units to VL1D Buffer Request Read 600 Requests | Compute Units to VL1D Buffer Request Write 300 Requests | Compute Units to LDS Instr 0 Requests | VL1D Hit 10.0% | LDS Util 0.0% | VL1D to L2 Read BW 4,100 Gb/s | L2 Hit 40.0% | L2 to Data Fabric Read BW 4,000 Gb/s | Data Fabric to xGMI Read BW 0 Gb/s")
@@ -289,18 +289,18 @@ def test_schema_2_2(t):
     p = make_analysis(t.path("old.db"), schema="2.2.0", short_names=False, percent=False)
     got = run(t, "tablewait;frame;tabledump;tabledump:kernels;tabledump:chart", p)
     t.check("an older analysis: read, its kernels by their names, percent of peak worked out", got,
-            "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.2.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop ;; All kernels 4 8.00 µs 100.0% | vector_add(float const*, float const*, float*, int) 3 6.00 µs 75.0% | reduce_sum(float const*, float*, int) 1 2.00 µs 25.0% ;; no memory chart")
+            "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.2.0 | kernels 2 dispatches 4 8 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop ;; All kernels 4 8 µs 100.0% | vector_add(float const*, float const*, float*, int) 3 6 µs 75.0% | reduce_sum(float const*, float*, int) 1 2 µs 25.0% ;; no memory chart")
 
 
 def test_compared(t):
     t.init(INIT)
     p = make_compared(t.path("vadd-vs-before.db"))
-    head = "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs"
+    head = "compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8 µs"
     t.check("two workloads (analyze -p A -p B): the last, against the first as its baseline", run(t, "tablewait;frame;tabledump", p),
-            head + " | against vadd-before 16.00 µs −50.0% | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)")
+            head + " | against vadd-before 16 µs −50.0% | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)")
     t.check("its tab's name", run(t, "tablewait;frame;tabsdump", p), "Compute: vadd")
     t.check("each kernel's time and the baseline's, matched by name", run(t, "tablewait;tabledump:kernels", p),
-            "All kernels 4 8.00 µs 100.0% was 16.00 µs −50.0% | vector_add 3 6.00 µs 75.0% was 12.00 µs −50.0% | reduce_sum(float const*, float*, int) 1 2.00 µs 25.0% was 4.00 µs −50.0%")
+            "All kernels 4 8 µs 100.0% was 16 µs −50.0% | vector_add 3 6 µs 75.0% was 12 µs −50.0% | reduce_sum(float const*, float*, int) 1 2 µs 25.0% was 4 µs −50.0%")
     t.check("a block: each metric's baseline and change, one under 2% not a change", run(t, "tablewait;frame;tabledump:block", p),
             "2 System Speed-of-Light / Speed-of-Light | Avg, Peak, Percent of Peak | 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)"
             " | 2.1.2 L2 Cache Hit Rate Avg 61.50 Peak 100 Percent of Peak 61.5% Pct | baseline 61 +0.8% | 2.1.10 HBM Bandwidth Avg 4,200.50 Peak 5,300 Percent of Peak 79.2% Gb/s | baseline 4,200.50 +0.0%")
@@ -313,7 +313,7 @@ def test_compared(t):
     got = run(t, "tablewait;key:b;comparewait;frame;finddump;key:Return;tablewait;frame;tabledump;key:b;comparewait;frame;finddump;key:Return;tablewait;frame;tabledump", p)
     t.check("b: compared with another of its workloads, or with none (no folder beside it)", got,
             "pick [] 1 : >No baseline ;; " + head + " | workload 2 of 2 | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop"
-            " ;; pick [] 1 : >vadd-before (in this database) ;; " + head + " | against vadd-before 16.00 µs −50.0% | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)")
+            " ;; pick [] 1 : >vadd-before (in this database) ;; " + head + " | against vadd-before 16 µs −50.0% | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)")
     os.makedirs(t.path("alone"), exist_ok=True)
     one = make_analysis(t.path("alone", "rocprof_compute_vadd.db"))
     said = "No workload to compare vadd with: none other in its database, and no workload folder beside it in " + t.path("alone")
@@ -325,7 +325,7 @@ def test_tables_and_sql(t):
     p = make_analysis(t.path("rocprof_compute_vadd.db"))
     got = run(t, "tablewait;key:BackSpace;frame;tabledump;key:BackSpace;frame;tabledump", p)
     t.check("Backspace: its tables; again: the Compute tab", " ;; ".join(l.split(" | cursor")[0] for l in got.split(" ;; ")),
-            "rocprof_compute_vadd.db 8 rows 4 cols tables ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop")
+            "rocprof_compute_vadd.db 8 rows 4 cols tables ;; compute vadd | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8 µs | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop")
     got = run(t, "tablewait;key:shift+semicolon;text:select kernel_name from compute_kernel order by 1;key:Return;tablewait;frame;tabledump", p)
     t.check(": asks the database in SQL", got.split(" | cursor")[0], "rocprof_compute_vadd.db 2 rows 1 cols select kernel_name from compute_kernel order by 1")
 
@@ -361,9 +361,9 @@ def make_reports(t):
 
 def test_an_nsight_compute_report(t):
     p, _ = make_reports(t)
-    head = "compute stencil | Test GPU compute capability 8.6  | Nsight Compute 2026.4.1 | kernels 2 dispatches 2 5.00 ms | kernel "
+    head = "compute stencil | Test GPU compute capability 8.6  | Nsight Compute 2026.4.1 | kernels 2 dispatches 2 5 ms | kernel "
     t.check("a .ncu-rep: the Compute tab, its heading, all kernels' mean, least and most", run(t, "tablewait;frame;tabledump", p), head + "All kernels | list | at 1.1.1 Duration Avg 2.50 Min 1 Max 4 ms")
-    t.check("its kernels", run(t, "tablewait;tabledump:kernels", p), "All kernels 2 5.00 ms 100.0% | stencil<float>(float*, int) 1 4.00 ms 80.0% | reduce(float*) 1 1.00 ms 20.0%")
+    t.check("its kernels", run(t, "tablewait;tabledump:kernels", p), "All kernels 2 5 ms 100.0% | stencil<float>(float*, int) 1 4 ms 80.0% | reduce(float*) 1 1 ms 20.0%")
     t.check("the sections it carries, as blocks", run(t, "tablewait;tabledump:blocks", p).split(" | 5 ")[0],
             "1 GPU Speed Of Light Throughput 2 | 1 GPU Speed Of Light Throughput / Throughput 2 | 2 Launch Statistics 3 | 2 Launch Statistics / Clocks 2 | 2 Launch Statistics / Opcodes 2 | 3 Roofline | 3 Roofline Model 1")
     t.check("a kernel chosen: its values", run(t, "tablewait;key:j;tablewait;frame;tabledump:block", p).split(" | ", 1)[1], "Value | 1.1.1 Duration Value 4 ms | 1.1.2 SM Frequency Value 1.50 GHz")
@@ -391,9 +391,9 @@ def test_nsight_compute_reports_compared(t):
     before, after = make_reports(t)
     got = run(t, "tablewait;key:b;comparewait;frame;finddump;key:Return;tablewait;frame;tabledump;tabledump:kernels;key:t;frame;tabledump:blocks;key:b;comparewait;frame;finddump", after).split(" ;; ")
     t.check("b: the reports beside it", got[0], "pick [] 1 : >before.ncu-rep")
-    t.check("one chosen: against it", got[1].split(" | ")[3:5] + got[1].split(" | ")[-2:], ["kernels 2 dispatches 2 3.00 ms", "against before.ncu-rep 5.00 ms −40.0%", "at 1.1.1 Duration Avg 1.50 Min 1 Max 2 ms", "baseline 2.50 −40.0% (changed)"])
+    t.check("one chosen: against it", got[1].split(" | ")[3:5] + got[1].split(" | ")[-2:], ["kernels 2 dispatches 2 3 ms", "against before.ncu-rep 5 ms −40.0%", "at 1.1.1 Duration Avg 1.50 Min 1 Max 2 ms", "baseline 2.50 −40.0% (changed)"])
     t.check("the kernels matched by name", got[2],
-            "All kernels 2 3.00 ms 100.0% was 5.00 ms −40.0% | stencil<float>(float*, int) 1 2.00 ms 66.7% was 4.00 ms −50.0% | reduce(float*) 1 1.00 ms 33.3% was 1.00 ms +0.0%")
+            "All kernels 2 3 ms 100.0% was 5 ms −40.0% | stencil<float>(float*, int) 1 2 ms 66.7% was 4 ms −50.0% | reduce(float*) 1 1 ms 33.3% was 1 ms +0.0%")
     t.check("t: only what changed", got[3], "1 GPU Speed Of Light Throughput 1 | 1 GPU Speed Of Light Throughput / Throughput 2 | 2 Launch Statistics 1 | 3 Roofline | 5 Every metric / gpu 2 | 5 Every metric / launch 1 | 5 Every metric / sm 1")
     t.check("and with none again", got[4], "pick [] 2 : >No baseline before.ncu-rep")
 

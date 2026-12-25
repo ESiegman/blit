@@ -7,6 +7,7 @@
 
 #include "../core/elf.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -170,11 +171,7 @@ private:
     size_t at_ = 0;
 };
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
-    while (!s.empty() && s.back() == ' ') s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, " "); }
 
 // ---------------------------------------------------------------- the file
 

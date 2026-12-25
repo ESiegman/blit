@@ -514,16 +514,6 @@ std::string cut(std::string s, size_t most) {
     return s;
 }
 
-std::vector<std::string_view> split(std::string_view s, char at) {
-    std::vector<std::string_view> out;
-    for (size_t from = 0;;) {
-        const size_t to = s.find(at, from);
-        out.push_back(s.substr(from, to == std::string_view::npos ? to : to - from));
-        if (to == std::string_view::npos) return out;
-        from = to + 1;
-    }
-}
-
 // The number after `word` in a message (0: none), and where the word starts.
 u32 number_after(std::string_view s, std::string_view word, size_t* at) {
     *at = s.find(word);
@@ -537,7 +527,7 @@ u32 number_after(std::string_view s, std::string_view word, size_t* at) {
 std::string message_of(std::string_view said, u32* line) {
     std::string out;
     size_t at = 0;
-    for (std::string_view l : split(said, '\x1f')) {
+    for (std::string_view l : str_split(said, '\x1f')) {
         while (!l.empty() && l.back() == ' ') l.remove_suffix(1);
         while (!l.empty() && l.front() == ' ') l.remove_prefix(1);
         if (l.empty() || l.starts_with(">>>") || l == "^") continue;
@@ -622,7 +612,7 @@ MatlivePlan matlive_plan(std::string_view text, const MatliveAsk& ask) {
         at = p.at + p.del;
     }
     code += text.substr(std::min<u64>(at, text.size()));
-    std::vector<std::string_view> lines = split(code, '\n');
+    std::vector<std::string_view> lines = str_split(code, '\n');
     if (!lines.empty() && lines.back().empty()) lines.pop_back();
     // (Octave defines a script's functions as it comes to them: they go
     // first, after a statement that makes the file a script to it.)
@@ -670,7 +660,7 @@ MatliveValues matlive_values(const MatlivePlan& plan, std::string_view record, b
         const i32 l = line >= 1 && line <= plan.from.size() ? plan.from[line - 1] : -1;
         return l < 0 ? here : static_cast<u32>(l);
     };
-    for (const std::string_view l : split(record, '\n')) {
+    for (const std::string_view l : str_split(record, '\n')) {
         if (l == "d") done = true;
         if (l.size() < 3 || l[1] != ' ') continue;
         const std::string_view rest = l.substr(2);
@@ -683,7 +673,7 @@ MatliveValues matlive_values(const MatlivePlan& plan, std::string_view record, b
         } else if (l[0] == 'v' && n > 0 && n < plan.slots.size()) {
             any = true;
             std::string text;
-            for (const std::string_view v : split(said, '\t')) {
+            for (const std::string_view v : str_split(said, '\t')) {
                 const size_t eq = v.find('=');
                 text += (text.empty() ? "" : ", ") + std::string(v.substr(0, eq == std::string_view::npos ? 0 : eq + 1)) + cut(std::string(eq == std::string_view::npos ? v : v.substr(eq + 1)), kValueMost);
             }

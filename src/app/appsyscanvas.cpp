@@ -10,6 +10,7 @@
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "keymods.hpp"
+#include "strutil.hpp"
 #include "sysblocks.hpp"
 
 namespace blit {
@@ -36,7 +37,7 @@ struct SysCanvasFeature::Drag {
 namespace {
 
 std::string text_in(const Doc& d) { return d.ed.buf.text(0, d.ed.buf.size()); }
-std::string leaf(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 }  // namespace
 

@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "amount.hpp"
 #include "buildscan.hpp"
 #include "strutil.hpp"
 
@@ -119,17 +120,6 @@ void counts(std::string_view s, u32* passed, u32* failed, u32* skipped) {
     }
 }
 
-// Bytes as a few figures: "120 B", "4.1 KB", "256 KB", "1.5 MB" (KB 1024 bytes, as ld's).
-std::string bytes(u64 n) {
-    if (n < 1024) return std::to_string(n) + " B";
-    char buf[32];
-    const bool mb = n >= 1024 * 1024;
-    std::snprintf(buf, sizeof buf, "%.1f", static_cast<double>(n) / (mb ? 1024.0 * 1024.0 : 1024.0));
-    std::string s = buf;
-    if (s.ends_with(".0")) s.resize(s.size() - 2);
-    return s + (mb ? " MB" : " KB");
-}
-
 // ld's "4080 B", "256 KB", "1 MB", "2 GB".
 bool ld_size(std::string_view n, std::string_view unit, u64* out) {
     if (!all_digits(n)) return false;
@@ -158,16 +148,16 @@ std::string BuildScan::summary_of(const Outcome& o, const std::vector<SizeUsed>*
     for (const SizeUsed& s : o.sizes) {
         if ((s.total > 0) != regions) continue;
         if (!sizes.empty()) sizes += ", ";
-        sizes += s.name + " " + bytes(s.used);
+        sizes += s.name + " " + size_text(s.used);
         if (s.total) {
             char pct[32];
             std::snprintf(pct, sizeof pct, " (%.1f%%)", 100.0 * static_cast<double>(s.used) / static_cast<double>(s.total));
-            sizes += " / " + bytes(s.total) + pct;
+            sizes += " / " + size_text(s.total) + pct;
         }
         if (before)
             for (const SizeUsed& b : *before)
                 if (b.name == s.name && b.total == s.total && b.used != s.used)
-                    sizes += s.used > b.used ? " +" + bytes(s.used - b.used) : " -" + bytes(b.used - s.used);
+                    sizes += s.used > b.used ? " +" + size_text(s.used - b.used) : " -" + size_text(b.used - s.used);
     }
     if (!sizes.empty()) parts.push_back(std::move(sizes));
     if (!o.timing.empty()) parts.push_back(o.timing);

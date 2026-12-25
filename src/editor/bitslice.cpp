@@ -4,6 +4,7 @@
 #include <cctype>
 #include <memory>
 
+#include "strutil.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -19,12 +20,6 @@ using Kind = BitsLine::Kind;
 constexpr size_t kMostPieces = 1024;
 constexpr u32 kMostDrawnBits = 24;  // (a constant of more: in hex)
 constexpr const char* kDot = " \xC2\xB7 ";
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 u32 width_of(std::string_view s) {  // (in cells)
     u32 w = 0;
@@ -302,7 +297,7 @@ struct Worker {
                 const auto it = all.find(type);
                 if (it == all.end()) return false;
                 for (const auto& [value, n] : it->second)
-                    if (n == name || (lang.any_case && lower(n) == name)) v = value;
+                    if (n == name || (lang.any_case && str_lower(n) == name)) v = value;
                 return v.has_value();
             };
             std::string type;
@@ -359,7 +354,7 @@ struct Worker {
                 return n ? std::optional(n) : say(cut(e.shown, 24) + " says no width");
             }
             case Op::kSized: {
-                if (const auto t = types.find(lang.any_case ? lower(e.text) : e.text); t != types.end())
+                if (const auto t = types.find(lang.any_case ? str_lower(e.text) : e.text); t != types.end())
                     if (const std::optional<RtlShape> s = shape(t->second)) return s->all();
                 const std::optional<i64> n = number(e.text);
                 return n && *n > 0 ? std::optional(static_cast<u64>(*n)) : say(unknown(e.text));
@@ -715,7 +710,7 @@ const Reg* bits_register(const std::vector<std::pair<std::string, RegMap>>& maps
         for (const auto& [name, map] : maps)
             for (const RegBlock& b : map.blocks)
                 for (const Reg& r : b.regs) {
-                    std::string last = lower(r.name.substr(r.name.rfind('.') == std::string::npos ? 0 : r.name.rfind('.') + 1));
+                    std::string last = str_lower(r.name.substr(r.name.rfind('.') == std::string::npos ? 0 : r.name.rfind('.') + 1));
                     if (const size_t open = last.find('['); open != std::string::npos) last.resize(open);
                     if (last != want || r.width != width || r.fields.empty()) continue;
                     if (found && !alike(*found, r)) return nullptr;

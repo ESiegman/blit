@@ -41,6 +41,7 @@
 #include "remote.hpp"
 #include "render.hpp"
 #include "signatures.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 
 namespace blit {
@@ -49,7 +50,7 @@ namespace {
 
 constexpr size_t kFilesMost = 4000;  // nor all of a project with more C and C++ files
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 std::string up(const std::string& path) { return path.substr(0, std::min(path.rfind('/'), path.size())); }
 
 // This machine's: 64 on most, 128 on Apple's.

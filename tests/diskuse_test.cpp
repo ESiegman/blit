@@ -75,10 +75,6 @@ int main() {
     check("the rest lumped", got, "build 900|src 652|rest 11|");
     check("a file: no treemap", std::to_string(disk_treemap(t, app, 0, 0, 10, 10, 2, 1, 1).size()), "0");
 
-    check("words: B", disk_words(12), "12 B");
-    check("words: KB", disk_words(340 * 1024), "340 KB");
-    check("words: MB", disk_words(5 * 1024 * 1024 + 300 * 1024), "5.3 MB");
-    check("words: GB", disk_words(u64{3} << 30), "3.0 GB");
 
     // A folder walked: a symbolic link to a large file is not followed, a
     // hard link is counted once.

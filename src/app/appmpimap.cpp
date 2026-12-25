@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "amount.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
 #include "imagetabs.hpp"
@@ -176,7 +177,7 @@ void MpiMapFeature::sites() {
     std::vector<std::string> rows;
     for (const int i : order) {
         const MpiSite& s = w->sites[static_cast<size_t>(i)];
-        rows.push_back(mpi_site_words(s) + "  \xC2\xB7 " + mpi_time_words(static_cast<double>(s.ns)) + " over " + std::to_string(s.calls) + (s.calls == 1 ? " call" : " calls") + ", the longest " + mpi_time_words(static_cast<double>(s.most)));
+        rows.push_back(mpi_site_words(s) + "  \xC2\xB7 " + time_text(static_cast<double>(s.ns)) + " over " + std::to_string(s.calls) + (s.calls == 1 ? " call" : " calls") + ", the longest " + time_text(static_cast<double>(s.most)));
     }
     if (rows.empty()) return status_.notify("The ranks waited in no MPI call");
     status_.choose("The ranks waited in", std::move(rows), [this, order](int i) {

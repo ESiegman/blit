@@ -198,7 +198,7 @@ installs with (pacman, apt, dnf or yum, zypper, apk, Homebrew or MacPorts,
 and uv for Python's tools) and whether its package lists have the program,
 then asks you first, saying where it comes from and how much it fetches
 with what it needs ("hunspell hunspell-en-us from archive.ubuntu.com
-(0.8 MB, 5 packages with what they need)"). blit installs only through
+(1.2 MB, 5 packages with what they need)"). blit installs only through
 those: where none of the machine's package managers has the program, it
 says so and installs nothing. A step that needs root runs as it is where
 blit is root, with sudo where sudo asks nothing, with doas where doas asks

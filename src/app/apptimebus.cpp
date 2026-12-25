@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <functional>
 
+#include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appdocs.hpp"
@@ -229,7 +230,7 @@ BLIT_COMMANDS(TimeBus, 1120) {
             if (!duration_parse(typed, &by)) return notify("Not a length of time: " + typed + " (1.5 ms, -20 us, 3 s)");
             b.nudge(id, by);
             if (b.find(id)->linked) b.link(id, true);  // (to the shared cursor again, where it is now in its time)
-            notify("This tab's time shifted by " + time_span_text(by));
+            notify("This tab's time shifted by " + moment_text(by));
             dirty_ = true;
         });
     });

@@ -9,6 +9,7 @@
 
 #include "shell.hpp"
 #include "hls.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -92,19 +93,7 @@ std::vector<std::string> words(const std::string& s) {
     return out;
 }
 
-std::vector<std::string> lines_of(const std::string& s) {
-    std::vector<std::string> out;
-    std::string cur;
-    for (const char c : s + "\n") {
-        if (c == '\n') {
-            if (!cur.empty()) out.push_back(cur);
-            cur.clear();
-        } else {
-            cur += c;
-        }
-    }
-    return out;
-}
+std::vector<std::string> lines_of(const std::string& s) { return str_owned(str_words(s, "\n")); }
 
 // A name for build systems' targets: what it was called, with what they cannot have made _.
 std::string target_name(const std::string& name) {
@@ -119,16 +108,6 @@ std::string cmake_target(const std::string& real) {
     for (const char* reserved : {"all", "clean", "help", "install", "package", "test", "edit_cache", "rebuild_cache", "list_install_components", "package_source", "install/local", "install/strip"})
         if (real == reserved) return real + "_app";
     return real;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
-std::string upper(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return s;
 }
 
 // A word for sh: as it is when it is plain (= + too), else quoted (shell.hpp).
@@ -196,7 +175,7 @@ Api api_of(Lang lang, const std::string& id, bool header_only) {
     Api a;
     const std::string include = id + "/" + id + (lang == Lang::kC ? ".h" : ".hpp");
     if (lang == Lang::kC) {
-        const std::string guard = upper(id) + "_H";
+        const std::string guard = str_upper(id) + "_H";
         a.header = "#ifndef " + guard + "\n#define " + guard + "\n\nint " + id + "_add(int a, int b);\n\n#endif\n";
         a.source = "#include \"" + include + "\"\n\nint " + id + "_add(int a, int b) { return a + b; }\n";
         a.call = id + "_add(2, 3)";
@@ -351,7 +330,7 @@ ProjectPlan cmake_plan(const ProjectValues& values, Lang lang) {
     if (!modules.empty()) {
         finds.push_back("find_package(PkgConfig REQUIRED)");
         for (const std::string& m : modules) {
-            const std::string var = upper(project_ident(m));
+            const std::string var = str_upper(project_ident(m));
             finds.push_back("pkg_check_modules(" + var + " REQUIRED IMPORTED_TARGET " + m + ")");
             uses.push_back("target_link_libraries(" + lib + " " + scope + " PkgConfig::" + var + ")");
         }
@@ -729,7 +708,7 @@ ProjectPlan c_plan(const ProjectValues& values) {
 ProjectPlan python_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
-    const std::string name = v["name"], pkg = lower(project_ident(name));
+    const std::string name = v["name"], pkg = str_lower(project_ident(name));
     const bool uv = v["manager"] != "pip";
     const std::string type = v["type"];
     const bool script = type == "Script", library = type == "Library", app = !script && !library;
@@ -2051,7 +2030,7 @@ void app_main(void) {
 ProjectPlan matlab_plan(const ProjectValues& values) {
     const Get v{values};
     ProjectPlan p;
-    const std::string name = v["name"], pkg = lower(project_ident(name));
+    const std::string name = v["name"], pkg = str_lower(project_ident(name));
     const bool tests = v.on("tests"), check = v.on("check");
     p.files.push_back({"+" + pkg + "/add.m", filled(R"(function c = add(a, b)
 %ADD The sum of two numbers: @PKG@.add(2, 3) is 5.

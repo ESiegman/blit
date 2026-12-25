@@ -25,12 +25,7 @@ constexpr size_t kMostFiles = 20'000;
 constexpr int kDeepest = 8;
 constexpr u64 kLargestPdf = u64{1} << 30;
 
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
-bool is_pdf(const std::string& name) { return name.size() > 4 && lower(name.substr(name.size() - 4)) == ".pdf"; }
+bool is_pdf(const std::string& name) { return name.size() > 4 && str_lower(name.substr(name.size() - 4)) == ".pdf"; }
 
 std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
@@ -309,10 +304,10 @@ std::vector<DocLibrary::Doc> DocLibraryReader::docs() const {
 
 std::vector<std::string> DocLibrary::named(const std::string& file) const {
     std::vector<std::string> out;
-    const std::string want = lower(file);
+    const std::string want = str_lower(file);
     Stmt q(reader().db(), "SELECT path FROM docs ORDER BY path");
     while (q.row())
-        if (std::string path = q.col(0); lower(leaf(path)) == want) out.push_back(std::move(path));
+        if (std::string path = q.col(0); str_lower(leaf(path)) == want) out.push_back(std::move(path));
     return out;
 }
 
@@ -329,10 +324,10 @@ std::vector<std::pair<std::string, int>> DocLibrary::having(const std::string& w
 
 std::string DocLibrary::path_of(const std::string& id) const {
     if (id.empty()) return {};
-    const std::string want = lower(id);
+    const std::string want = str_lower(id);
     std::string best;
     for (const Doc& d : docs()) {
-        const std::string name = lower(d.id);
+        const std::string name = str_lower(d.id);
         if (name == want) return d.path;
         if (best.empty() && name.size() > want.size() && name.starts_with(want) && std::strchr("_- .", name[want.size()])) best = d.path;
     }

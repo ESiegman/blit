@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "amount.hpp"
 #include "json.hpp"
 
 namespace blit {
@@ -65,16 +66,6 @@ std::vector<LfsLock> lfs_locks(std::string_view text) {
         if (!k.path.empty()) out.push_back(std::move(k));
     }
     return out;
-}
-
-std::string lfs_size(u64 b) {
-    char buf[32];
-    const double d = static_cast<double>(b);
-    if (b >= (1ull << 30)) std::snprintf(buf, sizeof buf, "%.2f GiB", d / (1ull << 30));
-    else if (b >= (1ull << 20)) std::snprintf(buf, sizeof buf, "%.1f MiB", d / (1ull << 20));
-    else if (b >= 1024) std::snprintf(buf, sizeof buf, "%.1f KiB", d / 1024);
-    else std::snprintf(buf, sizeof buf, "%llu B", static_cast<unsigned long long>(b));
-    return buf;
 }
 
 std::string lfs_markdown(const std::vector<LfsFile>& files, const std::vector<LfsLock>& locks, bool locks_read, const std::string& locks_why) {

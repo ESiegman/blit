@@ -17,21 +17,11 @@
 #include <map>
 #include <vector>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
-
-std::vector<std::string_view> words(std::string_view line) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < line.size();) {
-        const size_t from = line.find_first_not_of(" \t\r;", at);
-        if (from == std::string_view::npos) break;
-        const size_t to = std::min(line.find_first_of(" \t\r;", from), line.size());
-        out.push_back(line.substr(from, to - from));
-        at = to;
-    }
-    return out;
-}
 
 std::string hex(std::string_view s) { return std::format("0x{:08x}", std::strtoull(std::string(s).c_str(), nullptr, 0)); }
 
@@ -46,7 +36,7 @@ bool psinit_gdb(std::string_view tcl, std::string* out, std::string* why) {
         const size_t end = std::min(tcl.find('\n', at), tcl.size());
         const std::string_view line = tcl.substr(at, end - at);
         at = end + 1;
-        const std::vector<std::string_view> w = words(line);
+        const std::vector<std::string_view> w = str_words(line, " \t\r;");
         if (w.empty() || w[0].starts_with('#')) continue;
         if (depth == 0 && w[0] == "proc" && w.size() > 1) in = &procs[std::string(w[1])];
         else if (in && depth > 0) in->push_back(w);

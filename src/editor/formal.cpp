@@ -13,17 +13,7 @@ namespace {
 
 std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
-std::vector<std::string> words(std::string_view s) {
-    std::vector<std::string> out;
-    for (size_t at = 0; at < s.size();) {
-        while (at < s.size() && std::isspace(static_cast<unsigned char>(s[at]))) ++at;
-        size_t end = at;
-        while (end < s.size() && !std::isspace(static_cast<unsigned char>(s[end]))) ++end;
-        if (end > at) out.emplace_back(s.substr(at, end - at));
-        at = end;
-    }
-    return out;
-}
+std::vector<std::string> words(std::string_view s) { return str_owned(str_words(s)); }
 
 template <typename F>
 void each_line(std::string_view text, F&& f) {

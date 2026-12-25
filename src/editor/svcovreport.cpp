@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 
+#include "strutil.hpp"
 #include "svcov.hpp"
 #include "xmltree.hpp"
 
@@ -28,11 +29,7 @@ bool next_line(std::string_view text, size_t* at, std::string_view* l) {
     return true;
 }
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
-    while (!s.empty() && s.back() == ' ') s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " "); }
 
 bool number(std::string_view s, u64* n) {
     if (s.empty() || s.size() > 19 || !std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; })) return false;

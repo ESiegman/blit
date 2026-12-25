@@ -11,6 +11,7 @@
 #include <set>
 
 #include "diagramsay.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -123,7 +124,7 @@ private:
     std::string css_of(const Attrs& a, bool link, char* line);
     void not_drawn(const Attrs& a, bool root);
     bool table(int thing, const Attrs& a) const {
-        const std::string s = say_lower(get(a, "shape"));
+        const std::string s = str_lower(get(a, "shape"));
         return thing > 0 && (s == "sql_table" || s == "class");
     }
     std::string rows(int thing, const Attrs& a);
@@ -146,7 +147,7 @@ private:
 
 std::string joined(const D2Path& p, size_t from = 0) {
     std::string s;
-    for (size_t k = from; k < p.size(); ++k) s += (k > from ? "." : "") + say_lower(p[k].text);
+    for (size_t k = from; k < p.size(); ++k) s += (k > from ? "." : "") + str_lower(p[k].text);
     return s;
 }
 
@@ -184,9 +185,9 @@ std::string Board::filled(const std::string& s, u32 line) {
 }
 
 int Board::child(int of, const D2Word& w, u32 line) {
-    const std::string low = say_lower(w.text);
+    const std::string low = str_lower(w.text);
     for (const int k : things_[static_cast<size_t>(of)].kids)
-        if (say_lower(things_[static_cast<size_t>(k)].key) == low && !things_[static_cast<size_t>(k)].gone) return k;
+        if (str_lower(things_[static_cast<size_t>(k)].key) == low && !things_[static_cast<size_t>(k)].gone) return k;
     const int k = static_cast<int>(things_.size());
     Thing t;
     t.key = w.text, t.parent = of, t.line = line;
@@ -202,7 +203,7 @@ int Board::descend(int from, const D2Path& p, u32 line) {
             continue;
         }
         if (!w.quoted && w.text.find('*') != std::string::npos) return leave(line, "a glob (*) is not followed"), -1;
-        if (!w.quoted && reserved(say_lower(w.text))) return fail(line, "\"" + w.text + "\" is a word of D2's own: in quotes, it is a name"), -1;
+        if (!w.quoted && reserved(str_lower(w.text))) return fail(line, "\"" + w.text + "\" is a word of D2's own: in quotes, it is a name"), -1;
         from = child(from, w, line);
     }
     return from;
@@ -251,7 +252,7 @@ bool Board::classes(const D2Map& m) {
 bool Board::set(int thing, const D2Path& p, const D2Value& v, u32 line) {
     for (size_t k = 0; k < p.size(); ++k) {
         const D2Word& w = p[k];
-        const std::string low = say_lower(w.text);
+        const std::string low = str_lower(w.text);
         if (!w.quoted) {
             if (w.text == "_") {
                 thing = std::max(0, things_[static_cast<size_t>(thing)].parent);
@@ -362,7 +363,7 @@ bool Board::into(int thing, const D2Map& m) {
 
 bool Board::read(const D2Map& m) {
     for (const D2Entry& e : m.entries)
-        if (!e.path.empty() && e.ends.empty() && !e.path[0].quoted && say_lower(e.path[0].text) == "vars") {
+        if (!e.path.empty() && e.ends.empty() && !e.path[0].quoted && str_lower(e.path[0].text) == "vars") {
             D2Entry in = e;
             in.path.erase(in.path.begin());
             if (!in.path.empty()) {
@@ -381,7 +382,7 @@ bool Board::read(const D2Map& m) {
 std::string Board::label_of(const Attrs& a, const std::string& otherwise) {
     const auto it = a.find("label");
     if (it == a.end()) return otherwise;
-    const std::string lang = say_lower(it->second.language);
+    const std::string lang = str_lower(it->second.language);
     if (lang == "latex" || lang == "tex") leave(it->second.line, "LaTeX is shown as it is written");
     std::string s = lang == "md" || lang == "markdown" ? from_markdown(it->second.text) : it->second.text;
     if (get(a, "style.bold") == "true" && !s.empty()) s = "\x02" + s + "\x02";
@@ -395,7 +396,7 @@ std::string Board::css_of(const Attrs& a, bool link, char* line) {
     auto colour = [&](const char* key, const char* as) {
         const auto it = a.find(key);
         if (it == a.end()) return;
-        const std::string c = say_lower(say_trim(it->second.text));
+        const std::string c = str_lower(say_trim(it->second.text));
         if (c.find("gradient") != std::string::npos || c.find_first_of(",;: ()") != std::string::npos) return leave(it->second.line, "a gradient is not drawn");
         add(std::string(as) + ":" + (c == "transparent" ? "none" : c));
     };
@@ -426,7 +427,7 @@ void Board::not_drawn(const Attrs& a, bool root) {
 
 // A table's or a class's lines, its cells apart by tabs.
 std::string Board::rows(int thing, const Attrs& a) {
-    const bool sql = say_lower(get(a, "shape")) == "sql_table";
+    const bool sql = str_lower(get(a, "shape")) == "sql_table";
     std::string first, second;
     for (const int k : things_[static_cast<size_t>(thing)].kids) {
         const Thing& t = things_[static_cast<size_t>(k)];
@@ -435,7 +436,7 @@ std::string Board::rows(int thing, const Attrs& a) {
         if (sql) {
             std::string keys;
             for (const std::string& c : say_split(get(t.attrs, "constraint"))) {
-                const std::string l = say_lower(c);
+                const std::string l = str_lower(c);
                 keys += (keys.empty() ? "" : ", ") + (l == "primary_key" ? "PK" : l == "foreign_key" ? "FK" : l == "unique" ? "UNQ" : c);
             }
             first += "\n" + t.key + (type.empty() && keys.empty() ? "" : "\t" + type) + (keys.empty() ? "" : "\t" + keys);
@@ -456,7 +457,7 @@ DiagramSaid Board::flowchart(const std::string& name, std::vector<std::pair<int,
     static const std::map<std::string, std::string> kWays = {{"up", "BT"}, {"down", "TD"}, {"left", "RL"}, {"right", "LR"}};
     const Attrs& root = things_[0].attrs;
     SayFlow flow;
-    if (const std::string d = say_lower(get(root, "direction")); !d.empty()) {
+    if (const std::string d = str_lower(get(root, "direction")); !d.empty()) {
         if (const auto it = kWays.find(d); it != kWays.end()) flow.dir = it->second;
         else fail(root.at("direction").line, "direction is up, down, left or right");
     }
@@ -481,7 +482,7 @@ DiagramSaid Board::flowchart(const std::string& name, std::vector<std::pair<int,
         const Attrs a = whole(t.attrs, t.classes);
         not_drawn(a, t.parent == 0);
         const int group = t.parent == 0 ? -1 : -ends[up] - 1;
-        const std::string shape = say_lower(get(a, "shape"));
+        const std::string shape = str_lower(get(a, "shape"));
         const bool is_table = table(static_cast<int>(k), a), sequence = shape == "sequence_diagram";
         const bool holds = std::ranges::any_of(t.kids, [&](int c) { return !things_[static_cast<size_t>(c)].gone; });
         const std::string label = label_of(a, t.key);
@@ -499,7 +500,7 @@ DiagramSaid Board::flowchart(const std::string& name, std::vector<std::pair<int,
             const int g = flow.group("\x01" + std::to_string(k), label, group, t.line);
             SayFlow::Group& gr = flow.groups[static_cast<size_t>(g)];
             gr.css = css_of(a, false, nullptr);
-            if (const auto it = kWays.find(say_lower(get(a, "direction"))); it != kWays.end()) gr.dir = it->second;
+            if (const auto it = kWays.find(str_lower(get(a, "direction"))); it != kWays.end()) gr.dir = it->second;
             if (!shape.empty() && shape != "rectangle" && shape != "square") leave(a.at("shape").line, "a container is drawn as a box, not as " + std::string(shape == "oval" ? "an " : "a ") + shape);
             ends[k] = SayFlow::of_group(g);
             continue;
@@ -508,7 +509,7 @@ DiagramSaid Board::flowchart(const std::string& name, std::vector<std::pair<int,
         ends[k] = n;
         SayFlow::Node& nd = flow.nodes[static_cast<size_t>(n)];
         nd.label = label, nd.group = group, nd.css = css_of(a, false, nullptr);
-        const std::string language = a.contains("label") ? say_lower(a.at("label").language) : std::string();
+        const std::string language = a.contains("label") ? str_lower(a.at("label").language) : std::string();
         if (shape.empty()) {
             nd.shape = language == "md" || language == "markdown" ? "text" : "rect";
         } else if (const auto it = kShapes.find(shape); it != kShapes.end()) {
@@ -560,7 +561,7 @@ DiagramSaid Board::flowchart(const std::string& name, std::vector<std::pair<int,
         auto head = [&](bool there, const std::string& key, std::string* h, std::string* words) {
             *h = there ? "arrow" : "none";
             *words = get(at_, key + ".label");
-            const std::string s = say_lower(get(at_, key + ".shape")), filled = get(at_, key + ".style.filled");
+            const std::string s = str_lower(get(at_, key + ".shape")), filled = get(at_, key + ".style.filled");
             if (!there || (s.empty() && filled.empty())) return;
             const bool full = filled == "true";
             if (s == "arrow") *h = "arrow";
@@ -623,7 +624,7 @@ DiagramSaid Board::sequence(const std::vector<const D2Map*>& maps, const std::st
 
     auto known = [&](const std::string& key) {
         for (size_t k = 0; k < actors.size(); ++k)
-            if (say_lower(actors[k].key) == say_lower(key)) return static_cast<int>(k);
+            if (str_lower(actors[k].key) == str_lower(key)) return static_cast<int>(k);
         return -1;
     };
     auto actor = [&](const D2Word& w, u32 line) {
@@ -679,7 +680,7 @@ DiagramSaid Board::sequence(const std::vector<const D2Map*>& maps, const std::st
             }
             if (e.path.empty()) continue;
             const D2Word& w = e.path[0];
-            if (!w.quoted && reserved(say_lower(w.text))) continue;
+            if (!w.quoted && reserved(str_lower(w.text))) continue;
             if (!w.quoted && w.text.find('*') != std::string::npos) {
                 leave(e.line, "a glob (*) is not followed");
                 continue;
@@ -695,12 +696,12 @@ DiagramSaid Board::sequence(const std::vector<const D2Map*>& maps, const std::st
             auto about = [&](const D2Path& p, size_t from, const D2Value& v, u32 line) {
                 if (from >= p.size()) return;
                 const std::string key = joined(p, from);
-                if (p[from].quoted || !reserved(say_lower(p[from].text))) {
-                    if (ends.contains(say_lower(actors[static_cast<size_t>(k)].key) + "." + key)) return;  // (a span)
+                if (p[from].quoted || !reserved(str_lower(p[from].text))) {
+                    if (ends.contains(str_lower(actors[static_cast<size_t>(k)].key) + "." + key)) return;  // (a span)
                     const std::string text = v.kind == D2Value::kText || v.kind == D2Value::kBlock ? filled(v.text, line) : p.back().text;
-                    steps.push_back({.kind = Step::kNote, .from = k, .text = say_lower(v.language) == "md" ? from_markdown(text) : text, .line = line});
+                    steps.push_back({.kind = Step::kNote, .from = k, .text = str_lower(v.language) == "md" ? from_markdown(text) : text, .line = line});
                 } else if (key == "shape") {
-                    actors[static_cast<size_t>(k)].shape = say_lower(v.text);
+                    actors[static_cast<size_t>(k)].shape = str_lower(v.text);
                 } else if (key == "label") {
                     actors[static_cast<size_t>(k)].label = filled(v.text, line);
                 } else {
@@ -775,7 +776,7 @@ void Board::write(std::vector<DiagramSaid>* out, const std::string& name, int de
     for (const D2Map* m : maps)
         for (const D2Entry& e : m->entries) {
             if (built_on_.contains(m) || e.path.size() != 1 || e.path[0].quoted || !e.ends.empty() || !e.value.map) continue;
-            const std::string w = say_lower(e.path[0].text);
+            const std::string w = str_lower(e.path[0].text);
             if (w != "layers" && w != "scenarios" && w != "steps") continue;
             for (const D2Entry& b : e.value.map->entries)
                 if (b.path.size() == 1 && b.value.map) more.push_back({b.value.map.get(), (name.empty() ? "" : name + " / ") + b.path[0].text, w[0] == 'l' ? 'l' : w[1]});
@@ -783,7 +784,7 @@ void Board::write(std::vector<DiagramSaid>* out, const std::string& name, int de
     const Board base = *this;
     if (things_.size() > 1 || more.empty()) {
         std::vector<std::pair<int, std::string>> sequences;
-        if (say_lower(get(things_[0].attrs, "shape")) == "sequence_diagram") say(sequence(maps, name, {}));
+        if (str_lower(get(things_[0].attrs, "shape")) == "sequence_diagram") say(sequence(maps, name, {}));
         else {
             say(flowchart(name, &sequences));
             for (const auto& [k, label] : sequences) say(sequence(things_[static_cast<size_t>(k)].maps, label, label));

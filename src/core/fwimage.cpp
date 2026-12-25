@@ -6,17 +6,11 @@
 #include <map>
 
 #include "elf.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return o;
-}
 
 int hexval(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -252,7 +246,7 @@ std::string uf2_family(u32 id) {
 }
 
 std::string fw_kind(std::string_view name, std::string_view head) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     const size_t dot = n.rfind('.');
     const std::string ext = dot == std::string::npos ? std::string() : n.substr(dot);
     if (is_elf(head)) return "elf";

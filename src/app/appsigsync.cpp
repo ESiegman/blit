@@ -31,6 +31,7 @@
 #include "remote.hpp"
 #include "render.hpp"
 #include "signatures.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 
 namespace blit {
@@ -53,7 +54,7 @@ constexpr u64 kFileMost = 2u << 20;       // a file larger is not read
 constexpr size_t kFilesMost = 4000;       // nor all of a project with more C and C++ files, for those that include a header
 constexpr u64 kListAgain = 30'000'000'000ull;  // (its list of files made anew after)
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 std::string up(const std::string& path) { return path.substr(0, std::min(path.rfind('/'), path.size())); }
 std::string stem_of(const std::string& path) {
     const std::string l = leaf(path);

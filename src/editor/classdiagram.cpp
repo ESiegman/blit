@@ -11,6 +11,7 @@
 #include <map>
 
 #include "diagram.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -44,7 +45,7 @@ Paint parse_paint(std::string_view css) {
         at = i + 1;
         const size_t colon = part.find(':');
         if (colon == std::string_view::npos) continue;
-        const std::string key = diagram_lower(diagram_trim(part.substr(0, colon)));
+        const std::string key = str_lower(diagram_trim(part.substr(0, colon)));
         std::string_view value = diagram_trim(part.substr(colon + 1));
         if (value.ends_with("!important")) value = diagram_trim(value.substr(0, value.size() - 10));
         if (key == "fill" || key == "background" || key == "background-color") diagram_colour(value, &p.fill);
@@ -872,7 +873,7 @@ struct ClassModel {
 };
 
 char direction_of(std::string_view d) {
-    const std::string l = diagram_lower(diagram_trim(d));
+    const std::string l = str_lower(diagram_trim(d));
     return l.starts_with("lr") ? 'R' : l.starts_with("rl") ? 'L' : l.starts_with("bt") ? 'U' : 'D';
 }
 
@@ -956,7 +957,7 @@ size_t relation_at(std::string_view s) {
 
 bool parse_class(const std::vector<std::string>& st, ClassModel& m, std::string* err) {
     {
-        const std::string l = diagram_lower(st[0]);
+        const std::string l = str_lower(st[0]);
         if (const size_t sp = l.find(' '); sp != std::string::npos) m.dir = direction_of(l.substr(sp + 1));
     }
     std::vector<std::pair<bool, int>> open;  // what { opened: a class's body (true) or a namespace
@@ -969,7 +970,7 @@ bool parse_class(const std::vector<std::string>& st, ClassModel& m, std::string*
     };
     for (size_t k = 1; k < st.size(); ++k) {
         std::string_view s = st[k];
-        const std::string l = diagram_lower(s);
+        const std::string l = str_lower(s);
         auto fail = [&](const std::string& why) {
             *err = "line " + std::to_string(k + 1) + ": " + why;
             return false;
@@ -1076,7 +1077,7 @@ bool parse_class(const std::vector<std::string>& st, ClassModel& m, std::string*
         if (keyword(l, "note")) {
             std::string_view rest = diagram_trim(s.substr(4));
             Note n;
-            if (diagram_lower(rest).starts_with("for ")) {
+            if (str_lower(rest).starts_with("for ")) {
                 rest = diagram_trim(rest.substr(4));
                 const size_t q = rest.find('"');
                 if (q == std::string_view::npos) return fail("a note's text is wanted, in quotes");
@@ -1335,7 +1336,7 @@ bool classdiagram(const std::vector<std::string>& st, const DiagramStyle& style,
             base += note_line;
         }
         base = y + py + static_cast<float>(b.notes.size()) * note_line + (line - font.ascent(size) - font.descent(size)) / 2 + font.ascent(size);
-        const bool abstract = std::any_of(c.notes.begin(), c.notes.end(), [](const std::string& s) { return diagram_lower(s) == "abstract"; });
+        const bool abstract = std::any_of(c.notes.begin(), c.notes.end(), [](const std::string& s) { return str_lower(s) == "abstract"; });
         for (const std::string& t : b.name) {
             say(d, t, n.x, base, size, tc, font, 1, true, abstract);
             base += line;
@@ -1431,7 +1432,7 @@ int entity_of(ErModel& m, std::string_view token) {
 
 // A cardinality in words (zero or one, one or more, only one, 1+, many(0), ...).
 u8 said(std::string_view s) {
-    const std::string l = diagram_lower(diagram_trim(s));
+    const std::string l = str_lower(diagram_trim(s));
     if (l == "one or zero" || l == "zero or one") return kEndZeroOrOne;
     if (l == "one or more" || l == "one or many" || l == "many(1)" || l == "1+") return kEndOneOrMore;
     if (l == "zero or more" || l == "zero or many" || l == "many(0)" || l == "0+") return kEndZeroOrMore;
@@ -1445,7 +1446,7 @@ bool parse_er(const std::vector<std::string>& st, ErModel& m, std::string* err) 
     size_t lines = 0;
     for (size_t k = 1; k < st.size(); ++k) {
         std::string_view s = st[k];
-        const std::string l = diagram_lower(s);
+        const std::string l = str_lower(s);
         auto fail = [&](const std::string& why) {
             *err = "line " + std::to_string(k + 1) + ": " + why;
             return false;
@@ -1466,7 +1467,7 @@ bool parse_er(const std::vector<std::string>& st, ErModel& m, std::string* err) 
                     std::string key = w[i];
                     if (key.ends_with(',')) key.pop_back();
                     if (key.empty()) continue;
-                    const std::string up = diagram_lower(key);
+                    const std::string up = str_lower(key);
                     if (up != "pk" && up != "fk" && up != "uk") return fail("PK, FK or UK is wanted at \"" + key + "\"");
                     if (!keys.empty()) keys += ", ";
                     for (char& ch : key) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
@@ -1551,7 +1552,7 @@ bool parse_er(const std::vector<std::string>& st, ErModel& m, std::string* err) 
             if (r.end_a == kEndNone || r.end_b == kEndNone) return fail("a relation like ||--o{ is wanted at \"" + rel + "\"");
         } else if (w.size() >= 5) {
             std::string mid;
-            for (size_t i = 1; i + 1 < w.size(); ++i) mid += (i > 1 ? " " : "") + diagram_lower(w[i]);
+            for (size_t i = 1; i + 1 < w.size(); ++i) mid += (i > 1 ? " " : "") + str_lower(w[i]);
             size_t to = mid.find(" optionally to ");
             size_t skip = 15;
             r.dashed = to != std::string::npos;

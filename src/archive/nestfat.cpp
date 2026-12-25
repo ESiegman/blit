@@ -8,6 +8,7 @@
 #include "nest.hpp"
 #include "strutil.hpp"
 #include "unpack.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -79,9 +80,7 @@ struct Fat {
                 for (const u32 o : {1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30}) {
                     const u32 c = e.u16_at(o);
                     if (!c || c == 0xFFFF) break;
-                    if (c < 0x80) part += static_cast<char>(c);
-                    else if (c < 0x800) part += static_cast<char>(0xC0 | c >> 6), part += static_cast<char>(0x80 | (c & 0x3F));
-                    else part += static_cast<char>(0xE0 | c >> 12), part += static_cast<char>(0x80 | (c >> 6 & 0x3F)), part += static_cast<char>(0x80 | (c & 0x3F));
+                    append_utf8(&part, c);
                 }
                 long_name = first & 0x40 ? part : part + long_name;
                 continue;

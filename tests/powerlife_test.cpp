@@ -190,7 +190,7 @@ static void causes() {
     std::string stuck = "$comment unix_ns=" + std::to_string(kOrigin) + " $end\n$timescale 1ms $end\n$var real 64 a current_mA $end\n$enddefinitions $end\n";
     for (int i = 1; i <= 1000; ++i) stuck += "#" + std::to_string(i * 10) + "\nr" + (i <= 200 ? "0.004" : "8") + " a\n";
     r = power_report(read(stuck), {}, kNoNames, {at(4, "Entering STOP2")});
-    check("a sleep that did not come is said", r.notes.size() == 1 && std::fabs(r.notes[0].first - 4) < 1e-6 && r.notes[0].second == "The board said it was going to sleep (STOP2), but its current stayed at 8.00 mA for 6.00 s.");
+    check("a sleep that did not come is said", r.notes.size() == 1 && std::fabs(r.notes[0].first - 4) < 1e-6 && r.notes[0].second == "The board said it was going to sleep (STOP2), but its current stayed at 8.00 mA for 6 s.");
     same("without a clock no log is read", wakes_of(power_report(read(known_ppk2(100000, false)), {}, kNoNames, log)), "Not said 10");
 
     // By the inputs: what wakes it wired to one, asleep said by another, by the board's names too.
@@ -251,7 +251,7 @@ static void use() {
     const std::string md = power_markdown(r, config(R"({ "battery": { "mAh": 1000 } })"), "From `x`.");
     check("the page says its life first", md.starts_with("# Sleep, wakes and battery life\n\nFrom `x`.\n\n**A 1000 mAh battery lasts "));
     
-    check("and each waking", md.find("| 2.500 s | Awake | 20.0 ms | 10.0 mA | Button |") != std::string::npos);
+    check("and each waking", md.find("| 2.500 s | Awake | 20 ms | 10.0 mA | Button |") != std::string::npos);
 }
 
 static void written() {

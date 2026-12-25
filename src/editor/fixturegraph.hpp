@@ -54,8 +54,6 @@ int fixture_weight(const FixtureGraph& g, const Fixture& f);
 // is put before their files' paths ("ssh://lab", or "").
 DiagramPage fixture_page(const std::vector<FixtureGraph>& graphs, const std::string& host);
 
-std::string fixture_time(double seconds);  // "2.40 s", "35 ms", "under 1 ms"
-
 // blit's pytest plugin (blit_fixtures.py): the fixtures the run's tests use,
 // with what each cost, written to $BLIT_FIXTURES as the run ends.
 extern const std::string_view kFixturePytest;

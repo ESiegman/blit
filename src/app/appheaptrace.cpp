@@ -14,16 +14,13 @@
 #include "doc.hpp"
 #include "heaptrace.hpp"
 #include "lsp.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string hexs(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%08llx", static_cast<unsigned long long>(v));
-    return b;
-}
+std::string hexs(u64 v) { return hex_u64(v, 8); }
 
 // The heap's own functions: their callers are the call site.
 bool heap_own(std::string_view f) {

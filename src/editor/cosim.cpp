@@ -65,11 +65,7 @@ std::string words(const std::vector<std::string>& v) {
     return out;
 }
 
-std::string hex(u64 v) {
-    char b[32];
-    std::snprintf(b, sizeof b, "0x%08llx", static_cast<unsigned long long>(v));
-    return b;
-}
+std::string hex(u64 v) { return hex_u64(v, 8); }
 
 bool number(std::string_view s, u64* v) {
     std::string t;
@@ -83,8 +79,6 @@ bool number(std::string_view s, u64* v) {
 }
 
 bool ident(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
-
-std::string_view base_name(std::string_view p) { return p.substr(p.rfind('/') + 1); }
 
 bool is_cxx(std::string_view p) {
     return p.ends_with(".cpp") || p.ends_with(".cc") || p.ends_with(".cxx") || p.ends_with(".C");
@@ -768,7 +762,7 @@ bool cosim_run(const Cosim& c, const std::string& root, const std::string& dir, 
         bool cxx = false;
         for (size_t i = 0; i < c.sources.size(); ++i) {
             const std::string& f = c.sources[i];
-            std::string o(base_name(f));
+            std::string o(path_base(f));
             for (char& ch : o)
                 if (!ident(ch) && ch != '.') ch = '_';
             o = "\"$D/" + std::to_string(i) + "-" + o + ".o\"";

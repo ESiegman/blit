@@ -49,6 +49,7 @@
 #include "package.hpp"
 #include "process.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 #include "sign.hpp"
 #include "updatekeep.hpp"
@@ -95,10 +96,7 @@ std::string running() {
     return own.empty() ? std::string(BLIT_VERSION) : own;
 }
 
-std::string folder_of(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? std::string(".") : s == 0 ? std::string("/") : p.substr(0, s);
-}
+std::string folder_of(const std::string& p) { return path_dir(p).empty() ? "." : std::string(path_dir(p)); }
 
 bool is_dir(const std::string& p) {
     struct stat st{};

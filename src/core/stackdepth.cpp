@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <functional>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
@@ -239,21 +241,16 @@ StackBudget stack_budget(const StackGraph& g, u64 size, bool fpu) {
 
 std::string stack_budget_words(const StackBudget& b) {
     if (b.main.empty()) return {};
-    auto bytes = [](u64 n) {
-        if (n >= 1024 && n % 1024 == 0) return std::to_string(n / 1024) + " KB";
-        if (n >= 10240) return std::to_string((n + 512) / 1024) + " KB";
-        return std::to_string(n) + " B";
-    };
-    std::string s = b.main + " " + bytes(b.main_depth);
+    std::string s = b.main + " " + size_text(b.main_depth, 2);
     if (!b.isr.empty()) {
-        s += " + interrupts " + bytes(b.isr_depth + b.frame) + " (the deepest handler, " + b.isr + ", and a " + std::to_string(b.frame) + " B frame";
-        if (b.handlers > 1) s += "; " + bytes(b.nested - b.main_depth) + (b.handlers == 2 ? std::string(" if both nest") : " if all " + std::to_string(b.handlers) + " nest");
+        s += " + interrupts " + size_text(b.isr_depth + b.frame, 2) + " (the deepest handler, " + b.isr + ", and a " + std::to_string(b.frame) + " B frame";
+        if (b.handlers > 1) s += "; " + size_text(b.nested - b.main_depth, 2) + (b.handlers == 2 ? std::string(" if both nest") : " if all " + std::to_string(b.handlers) + " nest");
         s += ")";
     }
     if (b.size) {
         const u64 need = b.main_depth + (b.isr.empty() ? 0 : b.isr_depth + b.frame);
-        s += " of " + bytes(b.size);
-        if (need > b.size) s += ": too small by " + bytes(need - b.size);
+        s += " of " + size_text(b.size, 2);
+        if (need > b.size) s += ": too small by " + size_text(need - b.size, 2);
         else if (b.nested > b.size && b.handlers > 1) s += ": enough unless interrupts nest";
     } else {
         s += ", the stack's size not found in the ELF (_Min_Stack_Size, or __StackTop and __StackLimit)";

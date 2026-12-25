@@ -44,6 +44,7 @@
 #include "logtable.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -58,12 +59,6 @@ const char* level_name(u8 l) { return log_level_name(l); }
 // v cycles through these: the least serious level shown.
 constexpr u8 kShown[] = {kDebug, kInfo, kWarning, kError};
 const char* shown_name(u8 l) { return l == kDebug ? "all" : l == kInfo ? "info and above" : l == kWarning ? "warnings and errors" : "errors"; }
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 }  // namespace
 
@@ -319,7 +314,7 @@ void LogFeature::fill(Doc& d) {
     style.push_back(t.ended && !t.why.empty() ? 3 : 4);
     text += head + "\n";
     t.shown.clear();
-    const std::string f = lower(t.filter);
+    const std::string f = str_lower(t.filter);
     size_t pw = 8;
     for (const LogEntry& e : t.kept) pw = std::max(pw, std::min<size_t>(28, e.process.size() + (e.pid ? std::to_string(e.pid).size() + 2 : 0)));
     // (A log file's: its line numbers, the times its lines start with, the
@@ -332,7 +327,7 @@ void LogFeature::fill(Doc& d) {
     for (size_t i = 0; i < t.kept.size(); ++i) {
         const LogEntry& e = t.kept[i];
         if (e.level > t.least) continue;
-        if (!f.empty() && lower(e.process).find(f) == std::string::npos && lower(e.message).find(f) == std::string::npos) continue;
+        if (!f.empty() && str_lower(e.process).find(f) == std::string::npos && str_lower(e.message).find(f) == std::string::npos) continue;
         if (file) {
             std::string n = std::to_string(e.line);
             n.insert(0, nw - n.size(), ' ');

@@ -18,6 +18,7 @@
 #include "mainqueue.hpp"
 #include "process.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "trust.hpp"
 
 namespace blit {
@@ -32,10 +33,7 @@ constexpr u32 kLookMs = 15'000;
 constexpr u64 kTextMost = 1u << 20;    // a larger text is not read for pipelines
 constexpr const char* kShellLanguage = "bash";
 
-std::string parent(const std::string& path) {
-    const size_t slash = path.rfind('/');
-    return slash == std::string::npos ? std::string() : slash ? path.substr(0, slash) : "/";
-}
+std::string parent(const std::string& path) { return std::string(path_dir(path)); }
 
 }  // namespace
 

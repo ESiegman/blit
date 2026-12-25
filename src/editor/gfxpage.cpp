@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "amount.hpp"
 #include "sizemap.hpp"
 
 namespace blit {
@@ -33,7 +34,7 @@ GfxNode gfx_tree(const GfxFrame& f, const std::string& name) {
         GfxNode& n = root.add(count(f.unread, "call", "calls") + " could not be read", f.unread_why);
         n.bad = true;
     }
-    if (!c.profile.empty()) root.add("AMD's profile of the frame (RGP)", size_words(c.profile.size()) + ", a opens it as a trace").heading = true;
+    if (!c.profile.empty()) root.add("AMD's profile of the frame (RGP)", size_text(c.profile.size()) + ", a opens it as a trace").heading = true;
     if (!c.thumbnail.empty()) {
         GfxNode& n = root.add("Picture of the frame");
         n.heading = true;

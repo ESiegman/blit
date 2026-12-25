@@ -135,7 +135,7 @@ bool statemachine_read(std::string_view source, StateMachine* out, std::string* 
     *out = {};
     std::vector<DiagramLine> st = diagram_lines(source);
     for (DiagramLine& l : st) l.text = std::string(diagram_trim(l.text));
-    if (st.empty() || !diagram_lower(st[0].text).starts_with("statediagram")) {
+    if (st.empty() || !str_lower(st[0].text).starts_with("statediagram")) {
         *err = "not a state diagram (stateDiagram-v2)";
         return false;
     }
@@ -158,7 +158,7 @@ bool statemachine_read(std::string_view source, StateMachine* out, std::string* 
             if (q != std::string_view::npos) {
                 title = title_of(rest.substr(0, q + 1));
                 rest = diagram_trim(rest.substr(q + 1));
-                if (diagram_lower(rest).starts_with("as ")) rest = diagram_trim(rest.substr(3));
+                if (str_lower(rest).starts_with("as ")) rest = diagram_trim(rest.substr(3));
             }
         }
         return std::pair{std::string(rest), title};
@@ -166,7 +166,7 @@ bool statemachine_read(std::string_view source, StateMachine* out, std::string* 
     std::set<std::string> composites;
     for (size_t k = 1; k < st.size(); ++k) {
         const std::string_view s = st[k].text;
-        if (diagram_lower(s).starts_with("state ") && s.ends_with('{'))
+        if (str_lower(s).starts_with("state ") && s.ends_with('{'))
             if (const std::string n = block_name(s.substr(6, s.size() - 7)).first; !n.empty()) composites.insert(n);
     }
     struct Open {
@@ -204,7 +204,7 @@ bool statemachine_read(std::string_view source, StateMachine* out, std::string* 
     for (size_t k = 1; k < st.size(); ++k) {
         const std::string_view s = st[k].text;
         const u32 no = static_cast<u32>(st[k].no);
-        const std::string l = diagram_lower(s);
+        const std::string l = str_lower(s);
         if (in_note) {
             in_note = l != "end note";
             continue;
@@ -237,7 +237,7 @@ bool statemachine_read(std::string_view source, StateMachine* out, std::string* 
             auto [rest, title] = block_name(s.substr(6, s.size() - 6 - (block ? 1 : 0)));
             u8 kind = SmState::kState;
             if (const size_t lt = rest.find("<<"); lt != std::string::npos) {
-                const std::string w = diagram_lower(std::string_view(rest).substr(lt));
+                const std::string w = str_lower(std::string_view(rest).substr(lt));
                 kind = w.find("choice") != std::string::npos ? SmState::kChoice : w.find("fork") != std::string::npos ? SmState::kFork : w.find("join") != std::string::npos ? SmState::kJoin : SmState::kState;
                 rest = std::string(diagram_trim(std::string_view(rest).substr(0, lt)));
             }
@@ -906,7 +906,7 @@ std::vector<DiagramFence> diagram_fences(std::string_view text) {
     auto kind = [](DiagramFence& f) {
         const std::vector<DiagramLine> l = diagram_lines(f.source);
         f.timing = wavedrom_source(f.source);
-        f.state = !f.timing && !l.empty() && diagram_lower(diagram_trim(l[0].text)).starts_with("statediagram");
+        f.state = !f.timing && !l.empty() && str_lower(diagram_trim(l[0].text)).starts_with("statediagram");
     };
     const std::vector<std::string_view> lines = str_split(text, '\n');
     std::string fence, heading;  // (the fence open: its marks)

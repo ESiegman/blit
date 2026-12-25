@@ -10,7 +10,9 @@
 #include <unordered_map>
 #include <utility>
 
+#include "amount.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -51,12 +53,6 @@ constexpr std::string_view kTimeKeys[] = {
 constexpr std::string_view kMessageKeys[] = {
     "msg", "message", "fields.message", "@m", "@mt", "short_message", "textPayload", "jsonPayload.message", "body.stringValue", "body", "eventMessage", "MESSAGE", "event", "log", "text",
 };
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
@@ -191,7 +187,7 @@ int log_level_word(std::string_view w) {
         {"trace", kLogDebug}, {"trc", kLogDebug}, {"trce", kLogDebug}, {"verbose", kLogDebug}, {"vrb", kLogDebug}, {"silly", kLogDebug}, {"config", kLogDebug}, {"fine", kLogDebug},
         {"finer", kLogDebug}, {"finest", kLogDebug}, {"d1", kLogDebug}, {"d2", kLogDebug}, {"d3", kLogDebug}, {"d4", kLogDebug}, {"d5", kLogDebug}};
     if (const size_t more = w.find_first_of("+-"); more != std::string_view::npos && more > 0) w = w.substr(0, more);  // (Go's slog: "INFO+2")
-    const std::string l = lower(w);
+    const std::string l = str_lower(w);
     for (const auto& [word, level] : kWords)
         if (l == word) return level;
     return -1;
@@ -276,23 +272,7 @@ std::string log_gap(const LogEntry& a, const LogEntry& b) {
     if (a.clock == kLogNoClock || a.clock != b.clock) return {};
     i64 d = b.at - a.at;
     if (a.clock == kLogDay && d < -kDay / 2) d += kDay;  // (past midnight)
-    const char* const sign = d < 0 ? "-" : "+";
-    if (d < 0) d = -d;
-    char s[64];
-    const double v = static_cast<double>(d);
-    auto tenths = [&](double unit, const char* name) {
-        const double n = v / unit;
-        std::snprintf(s, sizeof s, n < 10 && d % static_cast<i64>(unit) ? "%s%.1f %s" : "%s%.0f %s", sign, n, name);
-    };
-    if (d == 0) return "0";
-    if (d < 1000) std::snprintf(s, sizeof s, "%s%lld ns", sign, static_cast<long long>(d));
-    else if (d < 999'500) tenths(1e3, "\xC2\xB5s");
-    else if (d < 999'500'000) tenths(1e6, "ms");
-    else if (d < 60 * kSecond) std::snprintf(s, sizeof s, "%s%.2f s", sign, v / 1e9);
-    else if (d < 3600 * kSecond) std::snprintf(s, sizeof s, "%s%lld m %02lld s", sign, static_cast<long long>(d / (60 * kSecond)), static_cast<long long>(d / kSecond % 60));
-    else if (d < 2 * kDay) std::snprintf(s, sizeof s, "%s%lld h %02lld m", sign, static_cast<long long>(d / (3600 * kSecond)), static_cast<long long>(d / (60 * kSecond) % 60));
-    else std::snprintf(s, sizeof s, "%s%lld d %02lld h", sign, static_cast<long long>(d / kDay), static_cast<long long>(d / (3600 * kSecond) % 24));
-    return s;
+    return d == 0 ? "0" : (d > 0 ? "+" : "") + time_text(static_cast<double>(d));
 }
 
 const LogField* log_field(const LogEntry& e, std::string_view name) {
@@ -344,11 +324,11 @@ bool log_filter_read(std::string_view s, LogFilter* f, std::string* why) {
             } else {
                 t.is_number = number_read(t.value, &t.number);
                 t.level = log_level_word(t.value);
-                t.value = lower(t.value);
+                t.value = str_lower(t.value);
             }
         } else {
             if (s[at] == '!' && at + 1 < s.size() && s[at + 1] != ' ') t.op = LogTerm::kNoText, ++at;
-            t.value = lower(value());
+            t.value = str_lower(value());
             if (t.value.empty()) continue;
         }
         f->terms.push_back(std::move(t));
@@ -388,7 +368,7 @@ bool holds(const LogTerm& t, const LogEntry& e) {
     if (t.rx) return t.rx->search(*v) == (t.op == LogTerm::kMatch);
     double n = 0;
     if (t.is_number && number_read(*v, &n)) return compared(t.op, n < t.number ? -1 : n > t.number ? 1 : 0);
-    return compared(t.op, lower(*v).compare(t.value));
+    return compared(t.op, str_lower(*v).compare(t.value));
 }
 
 }  // namespace

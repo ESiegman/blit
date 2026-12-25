@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 
+#include "amount.hpp"
 #include "appcan.hpp"
 #include "appcanreplay.hpp"
 #include "devicelist.hpp"
@@ -71,13 +72,7 @@ struct CanFeature::CanUi {
 
 namespace {
 
-std::string period_text(double s) {
-    char b[32];
-    if (s <= 0) return "";
-    if (s < 1) std::snprintf(b, sizeof b, "%.1f ms", s * 1000);
-    else std::snprintf(b, sizeof b, "%.2f s", s);
-    return b;
-}
+std::string period_text(double s) { return s > 0 ? time_text(s * 1e9) : ""; }
 
 }  // namespace
 

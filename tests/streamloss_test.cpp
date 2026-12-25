@@ -106,8 +106,8 @@ int main() {
     check("bytes", loss_words({0, 240'000'000, 2150, L::kBytes, L::kAbout, "the RTT buffer was full"}), "about 2.1 KB over 240 ms: the RTT buffer was full");
     check("one packet", loss_words({0, 0, 1, L::kPackets, L::kExact, "x"}), "1 packet: x");
     check("at least", loss_much({0, 0, 3, L::kPackets, L::kAtLeast, {}}), "at least 3 packets");
-    check("not known", loss_words({0, 12'300'000'000, 0, L::kBytes, L::kAbout, {}}), "an unknown amount over 12 s");
-    check("megabytes", loss_much({0, 0, 3u << 20, L::kBytes, L::kExact, {}}), "3.0 MB");
+    check("not known", loss_words({0, 12'300'000'000, 0, L::kBytes, L::kAbout, {}}), "an unknown amount over 12.3 s");
+    check("megabytes", loss_much({0, 0, 3u << 20, L::kBytes, L::kExact, {}}), "3 MB");
     check("messages", loss_much({0, 0, 5, L::kMessages, L::kExact, {}}), "5 messages");
     check("frames", loss_much({0, 0, 1, L::kFrames, L::kAtLeast, {}}), "at least 1 frame");
 

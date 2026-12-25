@@ -31,7 +31,7 @@ bool any_glob(const std::vector<std::string>& globs, const std::string& path) {
     return std::ranges::any_of(globs, [&](const std::string& g) { return arch_glob(g, path); });
 }
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 }  // namespace
 

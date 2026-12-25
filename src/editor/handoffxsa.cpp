@@ -13,6 +13,7 @@
 
 #include "archive.hpp"
 #include "handoff.hpp"
+#include "strutil.hpp"
 #include "xmltree.hpp"
 
 namespace blit {
@@ -279,7 +280,7 @@ void reached(const Design& d, const Module& master, const std::vector<std::strin
     }
 }
 
-std::string base_name(std::string_view path) { return std::string(path.substr(path.rfind('/') == std::string_view::npos ? 0 : path.rfind('/') + 1)); }
+std::string base_name(std::string_view path) { return std::string(path_base(path)); }
 
 bool xsa_is(std::string_view head) { return head.starts_with("PK\x03\x04"); }
 

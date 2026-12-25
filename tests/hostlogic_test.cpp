@@ -462,7 +462,6 @@ static void recordings(const std::string& from, const std::string& root) {
     hw_function_read("get(address:u16)->i32", &other);
     check("a function it has not", p.answer(other, "\1", &c), false);
 
-    check("times as they are said", call_time(0) + ", " + call_time(820.4) + ", " + call_time(1420) + ", " + call_time(123456) + ", " + call_time(2.1e6), "0 us, 820 us, 1.42 ms, 123 ms, 2.10 s");
     CallTally t;
     for (const u32 us : {300u, 100u, 9000u}) t.add({0, us, 0, "ab", "c", false}, 5000);
     check("a function's times", std::to_string(t.typical_us()) + " " + std::to_string(t.worst_us) + " " + std::to_string(t.late) + " " + std::to_string(t.bytes), "300 9000 1 9");

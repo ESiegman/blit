@@ -59,8 +59,8 @@ int main() {
     check("the times", std::to_string(t.at("base").size()) + " " + std::to_string(t.at("pgo").size()) + " " + std::to_string(t.at("bolt").size()), "3 3 1");
     const std::string md = pgo_markdown(t, p, "clang (/usr/bin/clang++)");
     check("the page", md.substr(md.find("| Build")),
-          "| Build | Time | Against the baseline |\n|---|---:|---:|\n| Release (the baseline) | 21.0 ms | \xE2\x80\x94 |\n| With the profile (PGO) | 18.0 ms | +14.3% (1.17x) |\n"
-          "| PGO, then BOLT | 16.0 ms | +23.8% (1.31x) |\n\nA plus is faster. The builds are in /p/build-pgo (base, pgo, bolt); a short or noisy workload says little, and the profile is only as good as the training run is like real use.\n");
+          "| Build | Time | Against the baseline |\n|---|---:|---:|\n| Release (the baseline) | 21 ms | \xE2\x80\x94 |\n| With the profile (PGO) | 18 ms | +14.3% (1.17x) |\n"
+          "| PGO, then BOLT | 16 ms | +23.8% (1.31x) |\n\nA plus is faster. The builds are in /p/build-pgo (base, pgo, bolt); a short or noisy workload says little, and the profile is only as good as the training run is like real use.\n");
     check("no times", pgo_markdown({}, p, "").substr(pgo_markdown({}, p, "").find("No times")), "No times were written: the build or the runs failed (the terminal has why).\n");
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("pgo: all passed\n");

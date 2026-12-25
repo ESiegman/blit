@@ -14,6 +14,8 @@
 #include <set>
 #include <utility>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -78,12 +80,6 @@ constexpr std::string_view kScript =
 constexpr size_t kMostBlocks = 1 << 20;
 
 u64 up(u64 x, u64 align) { return (x + align - 1) / align * align; }
-
-std::string hex_of(u64 x) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(x));
-    return b;
-}
 
 }  // namespace
 
@@ -161,7 +157,7 @@ struct HeapWalk {
     void add(HeapArena a, std::vector<HeapBlock> blocks, Chain how, u64 at) {
         if (how == kNeeds) return;
         if (how == kLost) {
-            say(a.name + ": the header at " + hex_of(at) + " is no block's: written over, by the block before it as a rule", true);
+            say(a.name + ": the header at " + hex_u64(at) + " is no block's: written over, by the block before it as a rule", true);
             a.hi = std::max(at, a.lo);
         }
         v.arenas.push_back(std::move(a));
@@ -521,11 +517,11 @@ constexpr HeapAllocator kAllocators[] = {
 void name_blocks(HeapView* v, const RtosView& kernel) {
     std::map<u64, std::string> known;
     for (const RtosTask& t : kernel.tasks) {
-        const std::string who = t.name.empty() ? hex_of(t.tcb) : t.name;
+        const std::string who = t.name.empty() ? hex_u64(t.tcb) : t.name;
         if (t.stack) known[t.stack] = who + "'s stack";
         known[t.tcb] = who + "'s control block";
     }
-    for (const RtosQueue& q : kernel.queues) known[q.addr] = q.kind + " " + (q.name.empty() ? hex_of(q.addr) : q.name);
+    for (const RtosQueue& q : kernel.queues) known[q.addr] = q.kind + " " + (q.name.empty() ? hex_u64(q.addr) : q.name);
     std::map<std::string, u32, std::less<>> groups;
     for (const HeapArena& a : v->arenas)
         for (size_t i = a.first; i < a.first + a.count; ++i) {

@@ -6,6 +6,7 @@
 #include <map>
 #include <set>
 
+#include "strutil.hpp"
 #include "timingpaths.hpp"
 
 namespace blit {
@@ -13,12 +14,6 @@ namespace blit {
 namespace {
 
 u64 key_of(u32 a, u64 b) { return (static_cast<u64>(a) << 32) ^ b; }
-
-std::string low(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
 
 }  // namespace
 
@@ -231,16 +226,16 @@ std::optional<NetCell> NetView::find(std::string_view name) {
 std::optional<NetCell> NetView::search(std::string_view what, std::optional<NetCell> from) {
     if (const std::optional<NetCell> whole = find(what); whole && whole != from) return whole;
     const std::lock_guard l(mu_);
-    const std::string want = low(what);
+    const std::string want = str_lower(what);
     std::optional<NetCell> first, next;
     bool past = !from;
     const std::function<void(u32)> look = [&](u32 inst) {
-        const std::string in = low(insts_[inst].path);
+        const std::string in = str_lower(insts_[inst].path);
         const bool all = in.find(want) != std::string::npos;
         const NlModule& m = mod(inst);
         for (u32 c = 0; c < m.cells.size() && !next; ++c) {
             const NetCell at{inst, c};
-            if (all || low(in.empty() ? m.cells[c].name : in + "/" + m.cells[c].name).find(want) != std::string::npos) {
+            if (all || str_lower(in.empty() ? m.cells[c].name : in + "/" + m.cells[c].name).find(want) != std::string::npos) {
                 if (past) next = at;
                 else if (!first) first = at;
             }

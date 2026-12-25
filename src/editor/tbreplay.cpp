@@ -6,6 +6,7 @@
 #include <span>
 
 #include "hdlexpr.hpp"
+#include "strutil.hpp"
 #include "wave.hpp"
 
 namespace blit {
@@ -14,16 +15,10 @@ namespace {
 
 constexpr u64 kLongestGap = 1u << 30;  // (VHDL's integers have 32 bits: a longer wait is several steps)
 
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
-
 // A port's variable in a scope (VHDL's names in any case), or -1.
 i64 port_var(const Wave& w, u32 scope, const std::string& name, bool vhdl) {
     for (const u32 v : w.scopes[scope].vars)
-        if (w.vars[v].name == name || (vhdl && lower(w.vars[v].name) == name)) return v;
+        if (w.vars[v].name == name || (vhdl && str_lower(w.vars[v].name) == name)) return v;
     return -1;
 }
 
@@ -70,7 +65,7 @@ std::string unit_text(u32 mult, i32 exp, bool spaced) {
 std::string literal_value(const std::string& value, bool vhdl) {
     if (value.empty()) return {};
     if (value[0] == '"' || (value[0] == '\'' && value.size() == 3)) return value;
-    if (vhdl && (lower(value) == "true" || lower(value) == "false")) return lower(value);
+    if (vhdl && (str_lower(value) == "true" || str_lower(value) == "false")) return str_lower(value);
     u64 x = 0;
     if (!HdlExpr::literal(value, &x)) {
         // (a real: 1.5)
@@ -84,7 +79,7 @@ std::string literal_value(const std::string& value, bool vhdl) {
 
 // How a VHDL port's type takes bits and gives them; false: one it does not.
 bool vhdl_convert(const ReplayPort& p, std::string* type, std::string* from, std::string* to) {
-    const std::string t = lower(p.port.type), base = t.substr(0, t.find_first_of("( "));
+    const std::string t = str_lower(p.port.type), base = t.substr(0, t.find_first_of("( "));
     const std::string size = "(" + std::to_string(p.width - 1) + " downto 0)";
     const std::string slice = "tb_step(" + std::to_string(p.at + p.width - 1) + " downto " + std::to_string(p.at) + ")", bit = "tb_step(" + std::to_string(p.at) + ")", n = p.port.name;
     if ((base == "std_logic" || base == "std_ulogic") && p.width == 1) return *type = base, *from = bit, *to = "std_logic(" + n + ")", true;

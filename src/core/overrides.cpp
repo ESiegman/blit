@@ -142,17 +142,6 @@ Parsed parse_line(std::string_view raw) {
     return p;
 }
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        out.push_back(text.substr(at, nl - at));
-        at = nl + 1;
-    }
-    return out;
-}
-
 }  // namespace
 
 bool lua_literal_parse(std::string_view s, ConfigValue* out, std::string* why) {
@@ -293,7 +282,7 @@ bool days_parse(const std::vector<std::string>& words, u8* days, std::string* wh
 
 OverridesFile overrides_parse(std::string_view text, std::string_view name) {
     OverridesFile f;
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_lines(text, true);
     SettingsProfile* prof = nullptr;
     bool skipping = false;  // (inside a section that is not a profile's: its lines said once, at its head)
     for (size_t li = 0; li < lines.size(); ++li) {
@@ -364,7 +353,7 @@ std::string overrides_set(std::string_view text, std::string_view key, const Con
         base += "\n";
     }
     std::vector<std::string> lines;
-    for (std::string_view l : lines_of(base)) lines.emplace_back(l);
+    for (std::string_view l : str_lines(base, true)) lines.emplace_back(l);
     const std::string line = v ? std::string(key) + " = " + lua_literal(*v) : std::string();
     size_t section = lines.size();  // the first section's line: settings outside profiles come before it
     for (size_t i = 0; i < lines.size(); ++i)
@@ -416,7 +405,7 @@ std::string overrides_set(std::string_view text, std::string_view key, const Con
 }
 
 u32 overrides_line_of(std::string_view text, std::string_view key) {
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_lines(text, true);
     for (size_t i = 0; i < lines.size(); ++i) {
         const Parsed p = parse_line(lines[i]);
         if (p.kind == Parsed::kSection) break;

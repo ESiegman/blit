@@ -24,7 +24,7 @@ void each_line(std::string_view text, Fn fn) {
     }
 }
 
-std::string leaf(std::string_view path) { return std::string(path.substr(path.rfind('/') + 1)); }
+std::string leaf(std::string_view path) { return std::string(path_base(path)); }
 
 // A test program: what Cargo says of it as it builds it.
 struct Program {

@@ -12,6 +12,9 @@
 #include <unordered_map>
 #include <utility>
 
+#include "amount.hpp"
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -81,10 +84,7 @@ std::vector<std::string> ids_of(std::string_view s) {
 
 i64 number(std::string_view s) { return std::strtoll(std::string(s).c_str(), nullptr, 10); }
 
-std::string without_end(std::string_view s) {
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.remove_suffix(1);
-    return std::string(s);
-}
+std::string without_end(std::string_view s) { return std::string(str_trim_right(s, " \r\n")); }
 
 // What jj complained of, without the warnings before it.
 std::string complaint(const JjRan& r) {
@@ -234,7 +234,7 @@ std::vector<GitCommit> parse_jj_log(std::string_view text, i64 now) {
         c.hash = take(&r, '\x1f');
         c.author = take(&r, '\x1f');
         c.time = number(take(&r, '\x1f'));
-        c.when = relative_age(c.time, now);
+        c.when = ago_text(now - c.time);
         c.subject = take(&r, '\x1f');
         c.full = take(&r, '\x1f');
         c.parents = ids_of(take(&r, '\x1f'));
@@ -361,7 +361,7 @@ JjRead jj_read(const JjRun& run, const JjRepo& repo, const JjAsk& ask, const JjR
         last_ask->log_most == ask.log_most && last->log_of == ask.log_of) {
         out.branches = last->branches;
         out.log = last->log;
-        for (GitCommit& c : out.log) c.when = relative_age(c.time, now);
+        for (GitCommit& c : out.log) c.when = ago_text(now - c.time);
         out.log_more = last->log_more;
         out.tags = last->tags;
         const GitStatus& was = last->status;

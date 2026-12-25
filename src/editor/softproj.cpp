@@ -12,6 +12,7 @@
 #include "memmap.hpp"
 #include "psinit.hpp"
 #include "softcore.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -32,15 +33,7 @@ bool has_word(std::string_view list, std::string_view w) {
     }
     return false;
 }
-std::vector<std::string_view> split(std::string_view list) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < list.size();) {
-        const size_t end = std::min(list.find(' ', at), list.size());
-        if (end > at) out.push_back(list.substr(at, end - at));
-        at = end + 1;
-    }
-    return out;
-}
+std::vector<std::string_view> split(std::string_view list) { return str_words(list, " "); }
 
 std::string quoted(std::string_view s) {
     std::string out;

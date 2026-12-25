@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <ctime>
 
+#include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "apphistory.hpp"
@@ -161,7 +162,7 @@ void App::undo_tree_show() {
         if (s.id == 0) {
             row += "as opened";
         } else {
-            row += "step " + std::to_string(s.step) + "  \xC2\xB7 " + relative_age(s.when_ms / 1000, now) + "  \xC2\xB7 " + std::to_string(s.bytes) + (s.bytes == 1 ? " byte" : " bytes");
+            row += "step " + std::to_string(s.step) + "  \xC2\xB7 " + ago_text(now - s.when_ms / 1000) + "  \xC2\xB7 " + std::to_string(s.bytes) + (s.bytes == 1 ? " byte" : " bytes");
         }
         if (s.saved) row += "  \xC2\xB7 saved";
         if (s.current) at = rows.size(), was = s.id;

@@ -6,6 +6,7 @@
 #include <memory>
 #include <set>
 
+#include "amount.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -16,15 +17,6 @@ namespace {
 std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 bool word_char(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
-
-// (One style: bytes under a KB, else KB to a tenth: 4.1 KB, 1 KB.)
-std::string kb(i64 bytes) {
-    if (bytes < 1024) return std::to_string(bytes) + " B";
-    if (bytes % 1024 == 0) return std::to_string(bytes / 1024) + " KB";
-    char b[32];
-    std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(bytes) / 1024.0);
-    return b;
-}
 
 template <typename F>
 void each_line(std::string_view text, F f) {
@@ -63,7 +55,7 @@ std::vector<ResourceSaid> resources_said(const KernelResources& r) {
             const i64 n = r.count(in.substr(0, colon));
             known |= n >= 0, some |= n > 0;
             if (colon == std::string_view::npos) s.value += std::to_string(std::max<i64>(0, n));
-            else if (in.substr(colon + 1) == "b") s.value += kb(std::max<i64>(0, n));
+            else if (in.substr(colon + 1) == "b") s.value += size_text(static_cast<u64>(std::max<i64>(0, n)));
             v.remove_prefix(close + 1);
         }
         if (!known || (!some && (c.how & CountShown::kNotZero))) continue;

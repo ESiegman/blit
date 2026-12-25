@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <optional>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -130,8 +132,6 @@ std::string said(std::string_view s) {
     }
     return out;
 }
-
-std::string_view leaf(std::string_view path) { return path.substr(path.find_last_of('/') + 1); }
 
 bool is_pdf(std::string_view path) {
     if (path.size() < 5) return false;
@@ -313,14 +313,14 @@ std::string pdf_passage_entry(std::string_view text, std::string_view path, cons
         out += "> " + said(std::string_view(flat).substr(at, nl - at)) + "\n>\n";
         at = nl + 1;
     }
-    std::string name(leaf(path));
+    std::string name(path_base(path));
     if (is_pdf(name)) name.resize(name.size() - 4);
     out += "> [" + said(name) + (p.page2 > p.page ? ", pages " + std::to_string(p.page + 1) + "-" + std::to_string(p.page2 + 1) : ", page " + std::to_string(p.page + 1)) + "](" + pdf_link(path, p) + ")\n";
     return out;
 }
 
 std::string pdf_passage_note(std::string_view path) {
-    std::string name(leaf(path));
+    std::string name(path_base(path));
     if (is_pdf(name)) name.resize(name.size() - 4);
     // (What a note's name cannot have in it: note_new_file.)
     for (char& c : name)

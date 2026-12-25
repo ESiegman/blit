@@ -15,18 +15,13 @@
 #include "json.hpp"
 #include "missing.hpp"
 #include "process.hpp"
+#include "strutil.hpp"
 
 extern char** environ;
 
 namespace blit {
 
 namespace {
-
-std::string hex_of(u64 v) {
-    char buf[24];
-    std::snprintf(buf, sizeof buf, "0x%llx", static_cast<unsigned long long>(v));
-    return buf;
-}
 
 // A gdb server's port as boarddebug.cpp sets it: the board's, else the
 // preset's own.
@@ -139,7 +134,7 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
             // server looks for the block every 10 ms while the board runs,
             // gdbserver/gdbserver.py lines 299 and 490-500.)
             std::string y = "rtt:\n  - control-block:\n";
-            if (have_addr) y += "      address: " + hex_of(addr) + "\n" + (size ? "      size: " + std::to_string(size) + "\n" : std::string());
+            if (have_addr) y += "      address: " + hex_u64(addr) + "\n" + (size ? "      size: " + std::to_string(size) + "\n" : std::string());
             else y += "      auto-detect: true\n";
             y += "    channel:\n";
             for (const int ch : chans) {
@@ -168,7 +163,7 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
             // else looked for in RAM.)
             const u16 telnet = base ? base : free_port();
             s.server_words += " -RTTTelnetPort " + std::to_string(telnet);
-            if (have_addr && !standalone) s.after.push_back("monitor exec SetRTTAddr " + hex_of(addr));
+            if (have_addr && !standalone) s.after.push_back("monitor exec SetRTTAddr " + hex_u64(addr));
             for (const int ch : chans) channel_tab(ch, telnet, jlink_channel(ch));
         }
         if (b.semihosting) {

@@ -47,17 +47,11 @@ constexpr FpgaBoard kBoards[] = {
     {"zedboard", "ZedBoard", "xc7z020clg484", "0403:6014"},
 };
 
-std::string lower(std::string_view s) {
-    std::string out;
-    for (const char c : s) out += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-    return out;
-}
-
 std::string trim(std::string_view s) { return std::string(str_trim(s, " \t\r")); }
 
 // "0x0403:0x6010" as the probe picker writes ids: "0403:6010".
 std::string usb_ids(std::string_view s) {
-    std::string out = lower(s);
+    std::string out = str_lower(s);
     for (size_t at; (at = out.find("0x")) != std::string::npos;) out.erase(at, 2);
     return out;
 }
@@ -123,7 +117,7 @@ namespace {
 
 // The cable openFPGALoader takes for a scanned one ("" none it is asked through).
 std::string ofl_cable_name(const OflCable& c) {
-    if (c.usb.starts_with("0403:")) return ofl_ftdi_cable(c.usb, lower(c.manufacturer).find("digilent") != std::string::npos || lower(c.product).find("digilent") != std::string::npos);
+    if (c.usb.starts_with("0403:")) return ofl_ftdi_cable(c.usb, str_lower(c.manufacturer).find("digilent") != std::string::npos || str_lower(c.product).find("digilent") != std::string::npos);
     if (std::ranges::find(kJtagCables, c.probe_type) != std::end(kJtagCables)) return c.probe_type;
     return {};
 }

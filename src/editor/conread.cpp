@@ -6,6 +6,7 @@
 #include <map>
 
 #include "constraints.hpp"
+#include "strutil.hpp"
 #include "tclread.hpp"
 
 namespace blit {
@@ -14,12 +15,6 @@ namespace {
 
 using What = ConTarget::What;
 using Kind = Constraint::Kind;
-
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
 
 bool number(const std::string& s, double* v) {
     if (s.empty()) return false;
@@ -162,7 +157,7 @@ void read_lpf(const std::string& path, std::string_view text, std::vector<Constr
     for (const TclCmd& s : pins_statements(text, true)) {
         const std::vector<std::string>& w = s.words;
         std::vector<std::string> l;
-        for (const std::string& x : w) l.push_back(lower(x));
+        for (const std::string& x : w) l.push_back(str_lower(x));
         auto at = [&](size_t k, std::string_view is) { return k < l.size() && l[k] == is; };
         if (at(0, "define") && at(1, "port") && at(2, "group") && w.size() > 3) {
             groups[w[3]].assign(w.begin() + 4, w.end());
@@ -195,7 +190,7 @@ void read_lpf(const std::string& path, std::string_view text, std::vector<Constr
             if (c.on.empty()) c.on.push_back({What::kClocks, {}, false});
             if (k < w.size()) {
                 std::string n = w[k], unit = k + 1 < l.size() ? l[k + 1] : std::string();
-                if (const size_t e = n.find_first_not_of("0123456789."); e != std::string::npos) unit = lower(n.substr(e)), n.resize(e);  // (100MHz)
+                if (const size_t e = n.find_first_not_of("0123456789."); e != std::string::npos) unit = str_lower(n.substr(e)), n.resize(e);  // (100MHz)
                 if (number(n, &v) && v > 0) {
                     if (at(0, "frequency")) c.period = unit == "khz" ? 1e6 / v : unit == "ghz" ? 1 / v : 1000 / v;
                     else c.period = unit == "ps" ? v / 1000 : unit == "us" ? v * 1000 : v;
@@ -252,7 +247,7 @@ constexpr Format kFormats[] = {
 };
 
 const Format* format_of(std::string_view path) {
-    const std::string name = lower(path.substr(path.rfind('/') + 1));
+    const std::string name = str_lower(path.substr(path.rfind('/') + 1));
     const auto it = std::ranges::find_if(kFormats, [&](const Format& f) { return name.ends_with(f.ending); });
     return it == std::end(kFormats) ? nullptr : it;
 }

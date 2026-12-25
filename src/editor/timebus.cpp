@@ -7,6 +7,8 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "amount.hpp"
+#include "strutil.hpp"
 #include "u128.hpp"
 
 namespace blit {
@@ -55,11 +57,7 @@ const char* kind_name(TimeBus::Kind k) {
     return "other";
 }
 
-std::string trimmed(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.remove_suffix(1);
-    return std::string(s);
-}
+std::string trimmed(std::string_view s) { return std::string(str_trim(s)); }
 
 bool all_digits(std::string_view s) {
     return !s.empty() && std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; });
@@ -337,17 +335,8 @@ bool duration_parse(std::string_view text, i64* ns) {
     return true;
 }
 
-std::string time_span_text(i64 ns) {
-    const std::string sign = ns < 0 ? "-" : "";
-    const double a = std::fabs(static_cast<double>(ns));
-    if (a < 1e3) return sign + std::to_string(std::llabs(ns)) + " ns";
-    if (a < 1e6) return sign + fixed_trimmed(a / 1e3, 3) + " \xC2\xB5s";
-    if (a < 1e9) return sign + fixed_trimmed(a / 1e6, 3) + " ms";
-    return sign + fixed_trimmed(a / 1e9, 3) + " s";
-}
-
 std::string bus_time_text(i64 ns) {
-    if (ns < 100'000'000'000'000'000ll) return time_span_text(ns);
+    if (ns < 100'000'000'000'000'000ll) return moment_text(ns);
     const i64 day_ns = 86'400'000'000'000ll;
     const i64 days = ns / day_ns, in_day = ns % day_ns;
     i64 y = 0;
@@ -508,7 +497,7 @@ std::string TimeBus::report() const {
         else clock = "its own, not lined up";
         const std::string offset = !s.map.known && !s.linked ? "\xE2\x80\x94"
                                    : std::llabs(s.map.offset) >= 100'000'000'000'000'000ll ? "0 at " + bus_time_text(s.map.offset)
-                                                                                           : time_span_text(s.map.offset);
+                                                                                           : moment_text(s.map.offset);
         std::string drift = "\xE2\x80\x94";
         if (s.map.known && s.pairs.size() >= 2) {
             if (std::fabs(s.map.drift) >= 0.01) {
@@ -524,7 +513,7 @@ std::string TimeBus::report() const {
         std::string there = "\xE2\x80\x94";
         if (has_cursor() && (s.linked || s.map.known)) {
             const i64 l = s.map.to_local(cursor_);
-            there = s.kind == Kind::kLog ? bus_time_text(l) : time_span_text(l);
+            there = s.kind == Kind::kLog ? bus_time_text(l) : moment_text(l);
         }
         out += "| " + cell(s.name) + " | " + kind_name(s.kind) + " | " + (s.linked ? "yes" : "no") + " | " + clock + " | " + offset + " | " + drift + " | " +
                std::to_string(s.pairs.size()) + " | " + there + " |\n";

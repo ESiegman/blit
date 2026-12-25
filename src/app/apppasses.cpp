@@ -35,7 +35,7 @@ namespace {
 
 constexpr u32 kHead = 3;  // the list's lines above its rows
 
-std::string leaf(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 std::string counted(size_t n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
 
 // Text in runs of one style each, as view_fill takes it.

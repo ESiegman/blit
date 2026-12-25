@@ -30,8 +30,8 @@ def setup(t):
 def tidy(t, line):
     """A line with the folders made here written ~, a run's time T."""
     line = line.replace(t.dir, "~")
-    line = re.sub(r"after [0-9.]* s\]", "after T]", line)
-    return re.sub(r"in [0-9.]* s\]", "in T]", line)
+    line = re.sub(r"after [0-9.]+ (?:µs|ms|s)\]", "after T]", line)
+    return re.sub(r"in [0-9.]+ (?:µs|ms|s)\]", "in T]", line)
 
 
 def run(t, folder, script, init=None, env=None):
@@ -390,14 +390,14 @@ def test_the_notification(t):
         if not os.path.exists(said):
             return "nothing"
         with open(said) as f:
-            return "".join(re.sub(r"[0-9][0-9.]* s", "T s", l, count=1) + "/" for l in f.read().split("\n")[:-1])
+            return "".join(re.sub(r"[0-9][0-9.]* (?:µs|ms|s)\b", "T", l, count=1) + "/" for l in f.read().split("\n")[:-1])
 
     if t.mac:
-        said_failed = "-e|on run argv|-e|display notification (item 2 of argv) with title (item 1 of argv)|-e|end run|It's flashed|Failed with exit code 2 after T s · 1 error|/"
-        said_done = "-e|on run argv|-e|display notification (item 2 of argv) with title (item 1 of argv)|-e|end run|Fine|Done in T s|/"
+        said_failed = "-e|on run argv|-e|display notification (item 2 of argv) with title (item 1 of argv)|-e|end run|It's flashed|Failed with exit code 2 after T · 1 error|/"
+        said_done = "-e|on run argv|-e|display notification (item 2 of argv) with title (item 1 of argv)|-e|end run|Fine|Done in T|/"
     else:
-        said_failed = "call|--session|--dest|org.freedesktop.Notifications|--object-path|/org/freedesktop/Notifications|--method|org.freedesktop.Notifications.Notify|'blit'|0|'blit'|'It\\'s flashed'|'Failed with exit code 2 after T s · 1 error'|['default', 'Show']|{}|int32 -1|/"
-        said_done = "call|--session|--dest|org.freedesktop.Notifications|--object-path|/org/freedesktop/Notifications|--method|org.freedesktop.Notifications.Notify|'blit'|0|'blit'|'Fine'|'Done in T s'|['default', 'Show']|{}|int32 -1|/"
+        said_failed = "call|--session|--dest|org.freedesktop.Notifications|--object-path|/org/freedesktop/Notifications|--method|org.freedesktop.Notifications.Notify|'blit'|0|'blit'|'It\\'s flashed'|'Failed with exit code 2 after T · 1 error'|['default', 'Show']|{}|int32 -1|/"
+        said_done = "call|--session|--dest|org.freedesktop.Notifications|--object-path|/org/freedesktop/Notifications|--method|org.freedesktop.Notifications.Notify|'blit'|0|'blit'|'Fine'|'Done in T'|['default', 'Show']|{}|int32 -1|/"
     stubs = t.path("stub")
     t.check("a task that ends behind another window: the system told", heard(stubs, "blur;buildrun:It's flashed;buildwait"), said_failed)
     t.check("one that went well", heard(stubs, "blur;buildrun:Fine;buildwait"), said_done)
@@ -406,7 +406,7 @@ def test_the_notification(t):
     quiet = t.write("quiet.lua", "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.build.notify = false\n")
     t.check("build.notify off: nothing", heard(stubs, "blur;buildrun:Fine;buildwait", init=quiet), "nothing")
     if not t.mac:
-        t.check("no gdbus: notify-send", heard(t.path("stub2"), "blur;buildrun:Fine;buildwait"), "--app-name=blit|--icon=blit|--|Fine|Done in T s|/")
+        t.check("no gdbus: notify-send", heard(t.path("stub2"), "blur;buildrun:Fine;buildwait"), "--app-name=blit|--icon=blit|--|Fine|Done in T|/")
     # None of them installed: said in the window, once, naming the one it would
     # use and this machine.
     tool = "osascript" if t.mac else "notify-send"

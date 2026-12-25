@@ -20,6 +20,7 @@
 #include <chrono>
 #include <cstdio>
 
+#include "amount.hpp"
 #include "buildscan.hpp"
 #include "strutil.hpp"
 
@@ -861,11 +862,8 @@ void BuildScan::progress_end() {
             // run's own time, from when it started, not "in 0.0 s".)
             const double came = prog_start_ > 0 ? now_s() - prog_start_ : -1;
             const double t = prog_took_ >= 0 ? prog_took_ : prog_seconds_ >= 0 ? prog_seconds_ : came >= 0.05 ? came : made_ > 0 ? now_s() - made_ : came;
-            if (t >= 0 && (wrote || !prog_unchanged_)) {  // (some parts already there, another written: that one's time)
-                char buf[32];
-                std::snprintf(buf, sizeof buf, " in %.1f s", t);
-                s += buf;
-            }
+            if (t >= 0 && (wrote || !prog_unchanged_))   // (some parts already there, another written: that one's time)
+                s += " in " + time_text(t * 1e9);
             if (prog_verified_) s += ", verified";
         }
     }

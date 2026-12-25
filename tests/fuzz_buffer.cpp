@@ -8672,9 +8672,6 @@ void git_test(int seeds) {
         check(blame.lines[0] == 0 && blame.lines[1] == 0 && blame.lines[2] == 1 && blame.commits[0].author == "Ada" && blame.commits[0].time == 1700000000 &&
                   blame.commits[0].summary == "First" && blame.commits[1].time == 0,
               "blame: who and when, and a line not committed yet");
-        check(relative_age(1000, 1030) == "just now" && relative_age(0, 3 * 86400) == "3 days ago" && relative_age(0, 3600) == "an hour ago" &&
-                  relative_age(0, 800 * 86400) == "2 years ago",
-              "ages");
     }
     // Lines: the same text in one piece and cut anywhere gives the same numbers.
     {

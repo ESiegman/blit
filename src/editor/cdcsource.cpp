@@ -11,6 +11,7 @@
 #include "hdlexpr.hpp"
 #include "rtlcheck.hpp"
 #include "rtlwidth.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -22,11 +23,6 @@ using Body = std::vector<RtlStmt>;
 
 constexpr size_t kMostInstances = 4000;
 constexpr int kDeepest = 300;  // (of logic followed back)
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 // A signal of the design, wherever in it: its net, the field of it, the part.
 struct Ref {
@@ -141,7 +137,7 @@ bool is_cast(const RtlExpr& e) {
     if (e.op != Op::kUnknown || e.kids.size() != 1) return false;
     static const std::set<std::string, std::less<>> kCasts = {"$signed", "$unsigned", "signed", "unsigned", "std_logic_vector", "std_ulogic_vector", "to_stdlogicvector",
                                                               "to_stdulogicvector", "to_x01", "to_ux01", "std_logic", "std_ulogic"};
-    return kCasts.contains(lower(e.shown));
+    return kCasts.contains(str_lower(e.shown));
 }
 
 // Under inverses and conversions.
@@ -158,7 +154,7 @@ void each_signal(const RtlExpr& e, const std::function<void(const RtlExpr&)>& f)
 }
 
 bool gray_name(const std::string& s) {
-    const std::string l = lower(s);
+    const std::string l = str_lower(s);
     return l.find("gray") != std::string::npos || l.find("grey") != std::string::npos || l.find("gry") != std::string::npos;
 }
 
@@ -230,7 +226,7 @@ struct Design {
             HdlExpr e;
             std::string why;
             u64 x = 0;
-            if (!text.empty() && e.parse(rtl_unscoped(m.vhdl ? lower(text) : text), &why) && e.eval([&](const std::string& n, u64* y) { return known.contains(n) ? (*y = known.at(n), true) : rtl_constant(sources.constants, n, y); }, &x)) known[p.name] = x;
+            if (!text.empty() && e.parse(rtl_unscoped(m.vhdl ? str_lower(text) : text), &why) && e.eval([&](const std::string& n, u64* y) { return known.contains(n) ? (*y = known.at(n), true) : rtl_constant(sources.constants, n, y); }, &x)) known[p.name] = x;
         }
         return known;
     }
@@ -286,7 +282,7 @@ struct Design {
                 each_signal(file->expr(rtl, expr.empty() ? port : expr), [&](const RtlExpr& s) {
                     const Ref r = *ref(parent, s);
                     nets[r.net].boxes.push_back(box);
-                    box_nets[box].push_back(r), box_ports[box].push_back({lower(port), dir});
+                    box_nets[box].push_back(r), box_ports[box].push_back({str_lower(port), dir});
                 });
             };
             if (hollow) {
@@ -618,8 +614,8 @@ struct Design {
             if (p->range.size() > 2) w.packed.push_back(p->range.substr(1, p->range.size() - 2));
         }
         return rtl_bits(w, sources.types, [&](const std::string& n, u64* v) {
-            const auto it = in.values.find(in.hdl->vhdl ? lower(n) : n);
-            if (it == in.values.end()) return rtl_constant(sources.constants, in.hdl->vhdl ? lower(n) : n, v);
+            const auto it = in.values.find(in.hdl->vhdl ? str_lower(n) : n);
+            if (it == in.values.end()) return rtl_constant(sources.constants, in.hdl->vhdl ? str_lower(n) : n, v);
             *v = it->second;
             return true;
         });

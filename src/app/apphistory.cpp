@@ -15,6 +15,7 @@
 #include <thread>
 #include <utility>
 
+#include "amount.hpp"
 #include "apphistory.hpp"
 #include "doc.hpp"
 #include "secretscan.hpp"
@@ -222,7 +223,7 @@ std::string when_text(const HistoryEntry& e) {
     localtime_r(&t, &tm);
     char clock[32];
     std::strftime(clock, sizeof clock, "%a %e %b %H:%M", &tm);
-    return relative_age(e.when_ms / 1000, static_cast<i64>(std::time(nullptr))) + "  \xC2\xB7 " + (e.saved ? "saved" : "while typing") + "  \xC2\xB7 " + clock;
+    return ago_text(static_cast<i64>(std::time(nullptr)) - e.when_ms / 1000) + "  \xC2\xB7 " + (e.saved ? "saved" : "while typing") + "  \xC2\xB7 " + clock;
 }
 
 }  // namespace

@@ -206,7 +206,7 @@ static void waits() {
     check("slices as wide on each", w.ranks[1].slot_ns == 8 * kMs && w.ranks[1].slots.size() == w.ranks[0].slots.size());
     w = run_of(1, slow5);
     m = best(w);
-    check("no steps: slices of time", m.rule.time && mpi_step_words(m, 1) == "8.00 ms to 16.0 ms");
+    check("no steps: slices of time", m.rule.time && mpi_step_words(m, 1) == "8 ms to 16 ms");
 
     MpiWaits none;
     std::string why;

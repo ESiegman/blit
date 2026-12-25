@@ -223,7 +223,7 @@ void test_runs(const Place& p) {
     s = p.get(build);
     check("a newer one", how(s) + " " + std::to_string(s.result.at - kDay), "live 60");
     has("against the one before", s.result.facts[0].second, "(+");
-    check("the same as before: only it", s.result.facts[1].second, "2.0 KB");
+    check("the same as before: only it", s.result.facts[1].second, "2 KB");
     check("whichever was last", p.get("build: ~/lab/cpu").result.title, "Build firmware");
     check("one that failed", p.get("build: ~/lab/cpu\ntask: other").result.how == '-' ? "failed" : "ok", "failed");
 

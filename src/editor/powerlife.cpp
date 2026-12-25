@@ -9,8 +9,10 @@
 #include <memory>
 #include <optional>
 
+#include "amount.hpp"
 #include "json.hpp"
 #include "regex.hpp"
+#include "strutil.hpp"
 #include "timebus.hpp"
 
 namespace blit {
@@ -30,13 +32,6 @@ namespace {
 
 constexpr double kYearHours = 8766;  // (365.25 days)
 constexpr double kEarly = 0.05;      // seconds a line's time may be before what it is about (the clocks' own error)
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return out;
-}
 
 std::string_view trimmed(std::string_view s, std::string_view of = " \t\r\n") {
     const size_t a = s.find_first_not_of(of);
@@ -69,14 +64,6 @@ std::string charge_words(double uc) {
     if (a >= 1e6) return figures(uc / 1e6) + " C";
     if (a >= 1e3) return figures(uc / 1e3) + " mC";
     return figures(uc) + " \xC2\xB5" "C";
-}
-
-std::string span_words(double s) {
-    if (s >= 7200) return figures(s / 3600) + " h";
-    if (s >= 120) return figures(s / 60) + " min";
-    if (s >= 0.9995) return figures(s) + " s";
-    if (s >= 0.9995e-3) return figures(s * 1e3) + " ms";
-    return figures(s * 1e6) + " \xC2\xB5s";
 }
 
 std::string life_words(double hours) {
@@ -211,7 +198,7 @@ double level_between(const PowerTrace& t) {
 
 const PowerTrace::Input* input_of(const PowerTrace& t, std::string_view name, const std::array<std::string, 8>& names) {
     for (const PowerTrace::Input& in : t.inputs)
-        if (lower(in.name) == lower(name)) return &in;
+        if (str_lower(in.name) == str_lower(name)) return &in;
     for (size_t k = 0; k < names.size(); ++k)
         if (!names[k].empty() && names[k] == name)
             for (const PowerTrace::Input& in : t.inputs)
@@ -269,7 +256,7 @@ std::string plain(std::string_view s) {
 // What woke it, as the project names it: its text's own name, or its number's bits'.
 std::string cause_of(const std::string& said, const PowerConfig& c) {
     std::string s(trimmed(said, " \t\r\n.,;:!\"'()[]"));
-    if (lower(s).starts_with("the ")) s.erase(0, 4);
+    if (str_lower(s).starts_with("the ")) s.erase(0, 4);
     std::optional<u64> n;
     {
         const bool hex = s.starts_with("0x") || s.starts_with("0X");
@@ -279,7 +266,7 @@ std::string cause_of(const std::string& said, const PowerConfig& c) {
         if (r.ec == std::errc() && r.ptr == end) n = v;
     }
     for (const auto& [text, name] : c.names) {
-        if (lower(text) == lower(s)) return name;
+        if (str_lower(text) == str_lower(s)) return name;
         if (!n) continue;
         const bool hex = text.starts_with("0x") || text.starts_with("0X");
         u64 v = 0;
@@ -340,7 +327,7 @@ std::vector<Said> said_in(const std::vector<PowerLogLine>& log, i64 origin, cons
 std::string state_named(const std::string& said, const PowerConfig& c) {
     auto bare = [](std::string_view s) {
         std::string out;
-        for (const char ch : lower(s))
+        for (const char ch : str_lower(s))
             if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')) out += ch;
         if (out.ends_with("mode")) out.resize(out.size() - 4);
         return out;
@@ -357,7 +344,7 @@ std::string state_named(const std::string& said, const PowerConfig& c) {
 // ---------------------------------------------------------------- .blit/power.json
 
 bool power_rate_parse(std::string_view text, double* per_second) {
-    const std::string s = lower(trimmed(text));
+    const std::string s = str_lower(trimmed(text));
     if (s == "never") return *per_second = 0, true;
     auto seconds_in = [](std::string_view unit) -> double {
         unit = trimmed(unit);
@@ -536,13 +523,13 @@ void work_out_life(PowerReport& r, const PowerConfig& c) {
             for (const auto& [name, often] : c.use)
                 if (name == "*") rate = often;
             for (const auto& [name, often] : c.use)
-                if (lower(name) == lower(w.cause)) rate = often, any = true;
+                if (str_lower(name) == str_lower(w.cause)) rate = often, any = true;
             rates.push_back(rate);
             awake += rate * w.each_seconds();
         }
         for (const auto& [name, often] : c.use) {
             any |= name == "*" && !r.wakes.empty();
-            if (name != "*" && often > 0 && std::ranges::none_of(r.wakes, [&](const PowerWake& w) { return lower(w.cause) == lower(name); }))
+            if (name != "*" && often > 0 && std::ranges::none_of(r.wakes, [&](const PowerWake& w) { return str_lower(w.cause) == str_lower(name); }))
                 r.notes.emplace_back(-1, "\"" + name + "\" is in \"use\", but it woke nothing in this recording, so what it costs is not known and is left out: record one.");
         }
         if (!r.slept) {
@@ -647,7 +634,7 @@ PowerReport power_report(const PowerTrace& t, const PowerConfig& c, const std::a
                     for (const PowerPeriod& p : r.periods)
                         if (p.from <= s.at && s.at < p.to) in = &p;
                     if (in && !in->asleep)
-                        r.notes.emplace_back(s.at, "The board said it was going to sleep" + (s.what.empty() ? std::string() : " (" + state_named(s.what, c) + ")") + ", but its current stayed at " + current_words(t.charge(s.at, in->to) / (in->to - s.at)) + " for " + span_words(in->to - s.at) + ".");
+                        r.notes.emplace_back(s.at, "The board said it was going to sleep" + (s.what.empty() ? std::string() : " (" + state_named(s.what, c) + ")") + ", but its current stayed at " + current_words(t.charge(s.at, in->to) / (in->to - s.at)) + " for " + time_text((in->to - s.at) * 1e9) + ".");
                 }
                 continue;
             }
@@ -742,7 +729,7 @@ std::string power_markdown(const PowerReport& r, const PowerConfig& c, const std
             md += std::string("| ") + name + " | " + life_words(battery_hours({.mah = mah}, r.battery_ua)) + " |\n";
         md += "\nThese are whole capacities. Give your own as `\"battery\": { \"mAh\": 230 }` in `.blit/power.json`.\n\n";
     }
-    md += "The recording is " + span_words(r.seconds) + " at " + current_words(r.mean()) + " on average, " + charge_words(r.uc) + " in all.";
+    md += "The recording is " + time_text(r.seconds * 1e9) + " at " + current_words(r.mean()) + " on average, " + charge_words(r.uc) + " in all.";
     if (r.by_use) md += " Used as `.blit/power.json` says, the average is " + current_words(r.board_ua) + ".";
     md += "\n\n## What drains it\n\n| Drain | Average | Share |" + std::string(b.mah > 0 ? " Life without it |" : "") + "\n|---|---:|---:|" + (b.mah > 0 ? "---:|" : "") + "\n";
     for (const PowerDrain& d : r.drains) {
@@ -765,7 +752,7 @@ std::string power_markdown(const PowerReport& r, const PowerConfig& c, const std
         md += r.input.empty() ? "Asleep is below " + current_words(r.threshold) + (c.sleep_below > 0 ? ".\n\n" : ", found between its two levels.\n\n") : "Asleep is by the input " + r.input + ".\n\n";
         md += "| State | Times | Time | Of the recording | Mean current | Charge |\n|---|---:|---:|---:|---:|---:|\n";
         for (const PowerSleep& s : r.sleeps)
-            md += "| " + cell(s.state) + " | " + std::to_string(s.times) + " | " + span_words(s.seconds) + " | " + percent(s.seconds, r.seconds) + " | " + current_words(s.uc / s.seconds) + " | " + charge_words(s.uc) + " |\n";
+            md += "| " + cell(s.state) + " | " + std::to_string(s.times) + " | " + time_text(s.seconds * 1e9) + " | " + percent(s.seconds, r.seconds) + " | " + current_words(s.uc / s.seconds) + " | " + charge_words(s.uc) + " |\n";
     }
 
     md += "\n## What woke it\n\n";
@@ -774,7 +761,7 @@ std::string power_markdown(const PowerReport& r, const PowerConfig& c, const std
     } else {
         md += "| Woken by | Wakes | Awake each time | Longest | Charge each time | Mean current | Charge |\n|---|---:|---:|---:|---:|---:|---:|\n";
         for (const PowerWake& w : r.wakes)
-            md += "| " + cell(w.cause) + " | " + std::to_string(w.times) + " | " + span_words(w.each_seconds()) + " | " + span_words(w.longest) + " | " + charge_words(w.each_uc()) + " | " + current_words(w.uc / w.seconds) + " | " + charge_words(w.uc) + " |\n";
+            md += "| " + cell(w.cause) + " | " + std::to_string(w.times) + " | " + time_text(w.each_seconds() * 1e9) + " | " + time_text(w.longest * 1e9) + " | " + charge_words(w.each_uc()) + " | " + current_words(w.uc / w.seconds) + " | " + charge_words(w.uc) + " |\n";
         const bool unsaid = std::ranges::any_of(r.wakes, [](const PowerWake& w) { return w.cause == "Not said"; });
         if (unsaid && !r.log_placed) md += "\nThis recording doesn't say when it was made, so a log can't be read beside it. Open its waves, put its cursor on a moment you know in the log, and use \"Align this tab's time with the shared cursor\"; then ask again.\n";
         else if (unsaid && !r.log_lines) md += "\nNothing the board said was at hand. Have the firmware print what woke it (\"Wakeup cause: RTC\") with its serial or RTT monitor open as you record, or wire what wakes it to an input and name it in `\"wakes\"`.\n";
@@ -785,7 +772,7 @@ std::string power_markdown(const PowerReport& r, const PowerConfig& c, const std
     md += "\n## Each sleep and waking\n\n| From | State | For | Mean current | Woken by |\n|---:|---|---:|---:|---|\n";
     for (size_t i = 0; i < std::min(kMost, r.periods.size()); ++i) {
         const PowerPeriod& p = r.periods[i];
-        md += "| " + fixed(std::max(0.0, p.from), 3) + " s | " + cell(p.state) + " | " + span_words(p.seconds()) + " | " + current_words(p.mean()) + " | " + cell(p.woke) + " |\n";
+        md += "| " + fixed(std::max(0.0, p.from), 3) + " s | " + cell(p.state) + " | " + time_text(p.seconds() * 1e9) + " | " + current_words(p.mean()) + " | " + cell(p.woke) + " |\n";
     }
     if (r.periods.size() > kMost) md += "\nThe first " + std::to_string(kMost) + " of " + std::to_string(r.periods.size()) + "; the waves have them all.\n";
     return md;

@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <map>
 
+#include "amount.hpp"
 #include "json.hpp"
 
 namespace blit {
@@ -224,16 +225,12 @@ std::string coz_report(const CozProfile& p, const std::string& title, const std:
         if (!file.empty() && file[0] != '/' && !dir.empty()) file = dir + "/" + file;
         return "[" + esc(shown + (line.empty() ? "" : ":" + line)) + "](" + file + (line.empty() ? "" : "#L" + line) + ")";
     };
-    char b[160];
     md += "Causal profile: how much faster the program goes if a line is made faster (Coz slows everything else down instead, so it can measure that). " +
           std::to_string(p.lines.size()) + (p.lines.size() == 1 ? " line" : " lines") + " measured in " + std::to_string(p.experiments) +
           (p.experiments == 1 ? " experiment" : " experiments") + ", against " + std::to_string(p.points.size()) + (p.points.size() == 1 ? " progress point" : " progress points") + " (";
     for (size_t k = 0; k < p.points.size(); ++k) md += (k ? ", " : "") + esc(p.points[k]);
     md += ")";
-    if (p.runtime_s > 0) {
-        std::snprintf(b, sizeof b, "; the program ran %.1f s", p.runtime_s);
-        md += b;
-    }
+    if (p.runtime_s > 0) md += "; the program ran " + time_text(p.runtime_s * 1e9);
     md += ".";
     if (p.min_points < 10) md += " (Few measurements: a curve with " + std::to_string(p.min_points) + " or more is shown; a longer run makes them surer.)";
     md += "\n\n";
@@ -248,7 +245,6 @@ std::string coz_report(const CozProfile& p, const std::string& title, const std:
     }
     if (shown < p.lines.size()) md += "\n(" + std::to_string(p.lines.size() - shown) + " more lines with smaller impact.)\n";
     md += "\n## Curves\n\nEach line made so much faster (left) and the program's progress at each point then (right).\n";
-    static const char* bars[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
     for (size_t k = 0; k < std::min<size_t>(shown, 10); ++k) {
         const CozLine& l = p.lines[k];
         md += "\n### " + place(l.where) + "\n\n";
@@ -258,7 +254,7 @@ std::string coz_report(const CozProfile& p, const std::string& title, const std:
             std::string spark;
             for (const CozMeasure& m : c.m) {
                 const double t = std::clamp((m.progress - lo) / (hi - lo), 0.0, 1.0);
-                spark += bars[static_cast<int>(std::lround(t * 7))];
+                spark += level_block(1 + static_cast<int>(std::lround(t * 7)));
             }
             md += "- " + esc(c.point) + (c.latency ? " (latency)" : "") + ": " + spark + "  ";
             for (size_t j = 0; j < c.m.size(); ++j) md += (j ? ", " : "") + pct(c.m[j].speedup, false) + " \xE2\x86\x92 " + pct(c.m[j].progress);

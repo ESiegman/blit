@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "json.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -91,14 +92,6 @@ struct Reader {
         return true;
     }
 
-    static void utf8(u32 c, std::string* out) {
-        if (c < 0x80) return out->push_back(static_cast<char>(c));
-        if (c < 0x800) out->push_back(static_cast<char>(0xc0 | c >> 6));
-        else if (c < 0x10000) out->push_back(static_cast<char>(0xe0 | c >> 12)), out->push_back(static_cast<char>(0x80 | (c >> 6 & 0x3f)));
-        else out->push_back(static_cast<char>(0xf0 | c >> 18)), out->push_back(static_cast<char>(0x80 | (c >> 12 & 0x3f))), out->push_back(static_cast<char>(0x80 | (c >> 6 & 0x3f)));
-        out->push_back(static_cast<char>(0x80 | (c & 0x3f)));
-    }
-
     bool escape(std::string* out, bool lines) {
         ++i;  // the backslash
         const char c = at();
@@ -119,7 +112,7 @@ struct Reader {
                     v = v * 16 + static_cast<u32>(h <= '9' ? h - '0' : (h | 0x20) - 'a' + 10);
                 }
                 if (v > 0x10ffff || (v >= 0xd800 && v < 0xe000)) return false;
-                utf8(v, out);
+                append_utf8(out, v);
                 return true;
             }
             default: break;

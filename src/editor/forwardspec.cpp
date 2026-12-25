@@ -6,6 +6,8 @@
 #include <cstring>
 #include <utility>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -92,11 +94,7 @@ bool all_digits(std::string_view s) { return !s.empty() && s.size() <= 5 && s.fi
 
 int port_number(std::string_view s) { return all_digits(s) ? std::atoi(std::string(s).c_str()) : 0; }
 
-std::string trimmed(std::string t) {
-    while (!t.empty() && t.back() == ' ') t.pop_back();
-    while (!t.empty() && t.front() == ' ') t.erase(0, 1);
-    return t;
-}
+std::string trimmed(std::string t) { return std::string(str_trim(t, " ")); }
 
 }  // namespace
 

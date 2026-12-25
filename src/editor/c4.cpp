@@ -11,6 +11,7 @@
 #include <cctype>
 
 #include "diagramsay.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -61,7 +62,7 @@ Args args_of(std::string_view s) {
     Args a;
     for (const std::string& part : say_split(s)) {
         const size_t eq = part.starts_with('$') ? part.find('=') : std::string::npos;
-        if (eq != std::string::npos) a.named[say_lower(say_trim(std::string_view(part).substr(1, eq - 1)))] = say_unquoted(std::string_view(part).substr(eq + 1));
+        if (eq != std::string::npos) a.named[str_lower(say_trim(std::string_view(part).substr(1, eq - 1)))] = say_unquoted(std::string_view(part).substr(eq + 1));
         else a.list.push_back(say_unquoted(part));
     }
     return a;
@@ -259,7 +260,7 @@ bool C4::plain(std::string_view s, u32 no) {
         std::string word;
         const std::string_view rest = say_word(s, &word);
         if (word != "direction") return false;
-        flow.dir = say_lower(rest) == "lr" ? "LR" : say_lower(rest) == "rl" ? "RL" : say_lower(rest) == "bt" ? "BT" : "TD";
+        flow.dir = str_lower(rest) == "lr" ? "LR" : str_lower(rest) == "rl" ? "RL" : str_lower(rest) == "bt" ? "BT" : "TD";
         return true;
     }
     if (s == "left to right direction") return flow.dir = "LR", true;
@@ -347,7 +348,7 @@ std::vector<DiagramSaid> c4_read(std::string_view source) {
             continue;
         }
         if (s.starts_with("!include")) {  // (the macros themselves: known)
-            const std::string file = say_lower(s);
+            const std::string file = str_lower(s);
             if (file.find("c4") == std::string::npos) out.left_out(l.no, "!include is not followed (nothing else is read)");
             if (file.find("c4_sequence") != std::string::npos) return {say_failed(l.no, "C4's sequence diagrams are not drawn (write a sequence diagram)")};
             c.head(file);

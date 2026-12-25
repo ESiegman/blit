@@ -32,8 +32,6 @@ struct MapKey {
 bool parse_keys(std::string_view notation, std::string_view leader, std::vector<MapKey>* out, std::string* err = nullptr);
 // And back again, for showing them.
 std::string key_notation(std::span<const MapKey> keys);
-// A character, as UTF-8, onto the end of a string.
-void append_utf8(std::string* out, u32 cp);
 
 class Keymaps {
 public:

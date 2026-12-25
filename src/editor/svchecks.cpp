@@ -34,17 +34,6 @@ std::vector<std::string_view> lines_of(std::string_view text) {
     return out;
 }
 
-std::vector<std::string_view> words_of(std::string_view s) {
-    std::vector<std::string_view> out;
-    for (size_t i = 0; i < s.size();) {
-        while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
-        const size_t b = i;
-        while (i < s.size() && s[i] != ' ' && s[i] != '\t') ++i;
-        if (i > b) out.push_back(s.substr(b, i - b));
-    }
-    return out;
-}
-
 bool count_of(std::string_view w, u32* n) {
     if (w.empty() || w.size() > 18 || !std::ranges::all_of(w, [](unsigned char c) { return std::isdigit(c) != 0; })) return false;
     *n = static_cast<u32>(std::min<unsigned long long>(std::strtoull(std::string(w).c_str(), nullptr, 10), 0xFFFFFFFFull));
@@ -193,7 +182,7 @@ void read_questa(const std::vector<std::string_view>& lines, CheckResults* out) 
                 std::string_view f = rest.substr(0, open);
                 if (covers && f.find("  ") != std::string_view::npos) f = trimmed(f.substr(f.rfind("  ")));
                 if (covers) {
-                    const std::vector<std::string_view> w = words_of(f);
+                    const std::vector<std::string_view> w = str_words(f);
                     if (w.size() > 1) f = w.back();
                 }
                 file = std::string(trimmed(f));
@@ -202,7 +191,7 @@ void read_questa(const std::vector<std::string_view>& lines, CheckResults* out) 
             }
             if (!placed) continue;
         }
-        const std::vector<std::string_view> w = words_of(rest);
+        const std::vector<std::string_view> w = str_words(rest);
         u32 a = 0, b = 0;
         if (name.empty() || w.empty() || !count_of(w[0], &a)) continue;
         if (!covers && (w.size() < 2 || !count_of(w[1], &b))) continue;
@@ -225,7 +214,7 @@ void read_vcs(const std::vector<std::string_view>& lines, CheckResults* out) {
         const std::string path(l.substr(1, q - 1));
         u32 passes = 0, fails = 0;
         bool said = false;
-        const std::vector<std::string_view> w = words_of(l.substr(q + 3));
+        const std::vector<std::string_view> w = str_words(l.substr(q + 3));
         for (size_t k = 0; k + 1 < w.size(); k += 2) {
             u32 n = 0;
             if (!count_of(w[k], &n)) break;
@@ -244,7 +233,7 @@ void read_xcelium(const std::vector<std::string_view>& lines, CheckResults* out)
     Rows rows;
     size_t finish = kNone, failed = kNone, columns = 0;
     for (const std::string_view l : lines) {
-        const std::vector<std::string_view> w = words_of(l);
+        const std::vector<std::string_view> w = str_words(l);
         if (l.find("Finish") != std::string_view::npos && l.find("Assertion Name") != std::string_view::npos) {
             finish = failed = kNone, columns = w.size() - 2;
             for (size_t k = 0; k < columns; ++k) {
@@ -358,14 +347,14 @@ void read_osvvm_log(const std::vector<std::string_view>& lines, CheckResults* ou
     auto after = [](std::string_view l, std::string_view key) {
         u32 n = 0;
         if (const size_t at = l.find(key); at != std::string_view::npos)
-            if (const std::vector<std::string_view> w = words_of(l.substr(at + key.size())); !w.empty()) count_of(w[0], &n);
+            if (const std::vector<std::string_view> w = str_words(l.substr(at + key.size())); !w.empty()) count_of(w[0], &n);
         return n;
     };
     for (size_t i = 0; i < lines.size(); ++i) {
         std::string_view l = lines[i];
         if (!l.starts_with("%%")) continue;
         l.remove_prefix(2);
-        const std::vector<std::string_view> w = words_of(l);
+        const std::vector<std::string_view> w = str_words(l);
         const size_t alert = static_cast<size_t>(std::ranges::find(w, std::string_view("Alert")) - w.begin());
         if (alert <= 2 && alert + 2 < w.size()) {
             const std::string_view sev = w[alert + 1];
@@ -487,7 +476,7 @@ void read_uvvm(const std::vector<std::string_view>& lines, CheckResults* out) {
             continue;
         }
         if (!t.starts_with("*** ") || !t.ends_with("***") || t.find(" #") == std::string_view::npos) continue;
-        const std::vector<std::string_view> w = words_of(t);
+        const std::vector<std::string_view> w = str_words(t);
         const std::string_view sev = w.size() > 1 ? w[1] : std::string_view();
         const bool warns = sev == "WARNING" || sev == "TB_WARNING" || sev == "MANUAL_CHECK";
         if (!warns && sev != "ERROR" && sev != "TB_ERROR" && sev != "FAILURE" && sev != "TB_FAILURE") continue;

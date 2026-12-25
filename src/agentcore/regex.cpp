@@ -55,24 +55,6 @@ u32 upper(u32 c) {
 
 bool cased(u32 c) { return fold(c) != c || upper(c) != c; }
 
-void put_utf8(std::string& s, u32 cp) {
-    if (cp < 0x80) {
-        s += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        s += static_cast<char>(0xC0 | (cp >> 6));
-        s += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        s += static_cast<char>(0xE0 | (cp >> 12));
-        s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        s += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-        s += static_cast<char>(0xF0 | (cp >> 18));
-        s += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        s += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-}
-
 // ---------------------------------------------------------------- the program
 
 struct CharClass {
@@ -1119,7 +1101,7 @@ bool literal_of(const std::vector<Node>& ns, u32 at, bool icase, std::string* wh
     switch (n.kind) {
         case Node::kLit:
             if (icase && n.c >= 0x80 && cased(n.c)) return false;  // (memchr's way with case is ASCII's)
-            put_utf8(*whole, n.c);
+            append_utf8(whole, n.c);
             return true;
         case Node::kAssertN:
         case Node::kZsN:
@@ -2405,7 +2387,7 @@ std::unique_ptr<RegexProgram> make_program(const std::vector<Node>& nodes, u32 r
         bool all = false;
         auto lead = [&](u32 cp) {
             std::string s;
-            put_utf8(s, cp);
+            append_utf8(&s, cp);
             prog->first[static_cast<u8>(s[0])] = true;
         };
         while (!todo.empty() && !all) {
@@ -2512,7 +2494,7 @@ std::shared_ptr<const VimRegex> VimRegex::compile(std::string_view pattern, cons
         for (const u32 k : seq) {
             const Node& n = ns[k];
             // (Not one with \n in it: that takes a "\r\n" whole, as plain text cannot.)
-            if (n.kind == Node::kLit && !(icase && n.c >= 0x80 && cased(n.c))) put_utf8(text, n.c);
+            if (n.kind == Node::kLit && !(icase && n.c >= 0x80 && cased(n.c))) append_utf8(&text, n.c);
             else plain = false;
             if (!plain) break;
         }
@@ -2613,7 +2595,7 @@ void regex_expand(std::string_view r, const RegexMatch& m, const std::function<s
             if (c == kUpper) cp = upper(cp);
             else if (c == kLower) cp = fold(cp);
             if (cp == was) out->append(s.substr(i, d.len));  // (as it is written, bytes that are no UTF-8 too)
-            else put_utf8(*out, cp);
+            else append_utf8(out, cp);
             i += d.len;
         }
     };

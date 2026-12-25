@@ -7,6 +7,7 @@
 
 #include "common.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -42,18 +43,6 @@ const char* basic(char c) {
     }
 }
 
-void put_utf8(std::string* out, u32 c) {
-    if (c < 0x80) {
-        *out += static_cast<char>(c);
-    } else if (c < 0x800) {
-        *out += static_cast<char>(0xc0 | c >> 6), *out += static_cast<char>(0x80 | (c & 63));
-    } else if (c < 0x10000) {
-        *out += static_cast<char>(0xe0 | c >> 12), *out += static_cast<char>(0x80 | (c >> 6 & 63)), *out += static_cast<char>(0x80 | (c & 63));
-    } else {
-        *out += static_cast<char>(0xf0 | c >> 18), *out += static_cast<char>(0x80 | (c >> 12 & 63)), *out += static_cast<char>(0x80 | (c >> 6 & 63)), *out += static_cast<char>(0x80 | (c & 63));
-    }
-}
-
 // Punycode (RFC 3492), its delimiter an underscore; empty: it is not.
 std::string unpuny(std::string_view s) {
     std::u32string text;
@@ -85,7 +74,7 @@ std::string unpuny(std::string_view s) {
         text.insert(text.begin() + static_cast<std::ptrdiff_t>(i++), static_cast<char32_t>(n));
     }
     std::string out;
-    for (const char32_t c : text) put_utf8(&out, c);
+    for (const char32_t c : text) append_utf8(&out, c);
     return out;
 }
 
@@ -380,7 +369,7 @@ struct Name {
             else if (v == '\r') t += "\\r";
             else if (v == '\'' || v == '\\') t += '\\', t += static_cast<char>(v);
             else if (v < 32 || v == 127) t += "\\u{" + hex_u64(v).substr(2) + "}";
-            else if (v <= 0x10ffff) put_utf8(&t, static_cast<u32>(v));
+            else if (v <= 0x10ffff) append_utf8(&t, static_cast<u32>(v));
             else ok = false;
             put(t + "'");
             break;

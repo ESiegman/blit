@@ -22,9 +22,11 @@
 #include <thread>
 #include <utility>
 
+#include "amount.hpp"
 #include "embcheck.hpp"
 #include "json.hpp"
 #include "process.hpp"
+#include "textbox.hpp"
 
 namespace blit {
 
@@ -174,14 +176,6 @@ double CallLimits::of(std::string_view function) const {
     return i == own_us.end() ? all_us : i->second;
 }
 
-std::string call_time(double us) {
-    char b[48];
-    if (us < 999.5) std::snprintf(b, sizeof b, "%.0f us", us);
-    else if (us < 999'500) std::snprintf(b, sizeof b, us < 99'950 ? "%.2f ms" : "%.0f ms", us / 1000);
-    else std::snprintf(b, sizeof b, "%.2f s", us / 1e6);
-    return b;
-}
-
 void calls_text(ChipText* out, const CallsShown& s) {
     static const std::vector<HwFunction> kNone;
     static const std::vector<CallTally> kNoTallies;
@@ -197,7 +191,7 @@ void calls_text(ChipText* out, const CallsShown& s) {
     for (const HwFunction& f : fs) wide = std::max(wide, f.name.size());
     wide = std::min<size_t>(wide, 40) + 2;
     const auto right = [&](std::string_view text, size_t to, u8 style) {
-        out->to(to - std::min(to, text.size()));
+        out->to(to - std::min<size_t>(to, width_of(text)));
         out->put(text, style);
     };
     out->put("Function", 4);
@@ -215,10 +209,10 @@ void calls_text(ChipText* out, const CallsShown& s) {
         const u8 plain = t.made ? 0 : 4;
         out->put(cut(f.name, 37), s.only == static_cast<i64>(i) ? 3 : plain);
         right(std::to_string(t.made), wide + 8, plain);
-        right(t.made ? call_time(t.typical_us()) : "-", wide + 19, t.made && t.typical_us() > limit ? 5 : plain);
-        right(t.made ? call_time(t.worst_us) : "-", wide + 30, t.made && t.worst_us > limit ? 5 : plain);
-        right(call_time(limit), wide + 41, 4);
-        if (slow) out->put("  too slow for this link, which takes " + call_time(link) + " by itself", 5);
+        right(t.made ? time_text(t.typical_us() * 1e3) : "-", wide + 19, t.made && t.typical_us() > limit ? 5 : plain);
+        right(t.made ? time_text(t.worst_us * 1e3) : "-", wide + 30, t.made && t.worst_us > limit ? 5 : plain);
+        right(time_text(limit * 1e3), wide + 41, 4);
+        if (slow) out->put("  too slow for this link, which takes " + time_text(link * 1e3) + " by itself", 5);
         else if (t.late) out->put("  over its limit " + (t.late == t.made ? std::string(t.made == 1 ? "the one time" : "each time") : std::to_string(t.late) + " of " + std::to_string(t.made) + " times"), 5);
         out->end({static_cast<i64>(i), 0});
     }
@@ -234,7 +228,7 @@ void calls_text(ChipText* out, const CallsShown& s) {
         char at[32];
         std::snprintf(at, sizeof at, "%10.4f s", static_cast<double>(c.at_us) / 1e6);
         out->put(at, 4);
-        right(call_time(c.took_us), 23, c.took_us > s.limits.of(f.name) ? 5 : 4);
+        right(time_text(c.took_us * 1e3), 23, c.took_us > s.limits.of(f.name) ? 5 : 4);
         out->put("  " + f.name + "(" + cut(hw_asked_text(f, c.asked), 160) + ")");
         const std::string told = cut(hw_told_text(f, c.asked, c.told), 240);
         if (!told.empty()) out->put(" = " + told);
@@ -508,7 +502,7 @@ struct CallBroker::Shared {
             if (!board->ask(body, &told_, &why, spec.answer_ms, stop)) {
                 ready = false;
                 change([&](Look& l) { l.state = board->held() ? kReaching : kGone, l.why = why; });
-                return refuse(why + (board->held() ? " (waited " + call_time(spec.answer_ms * 1000.0) + ")" : ""));
+                return refuse(why + (board->held() ? " (waited " + time_text(spec.answer_ms * 1000.0 * 1e3) + ")" : ""));
             }
             if (told_.empty() || told_[0]) return refuse(status(told_.empty() ? 3 : static_cast<u8>(told_[0])));
             c.took_us = static_cast<u32>(std::min<u64>((now_ns() - sent) / 1000, ~0u));

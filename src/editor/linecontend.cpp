@@ -13,6 +13,7 @@
 #include "binfile.hpp"
 #include "debuginfo.hpp"
 #include "markdown.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -33,19 +34,8 @@ void each_line(std::string_view text, const Fn& fn) {
     }
 }
 
-std::vector<std::string_view> tokens(std::string_view l) {
-    std::vector<std::string_view> out;
-    for (size_t p = 0; (p = l.find_first_not_of(' ', p)) != std::string_view::npos;) {
-        const size_t e = std::min(l.find(' ', p), l.size());
-        out.push_back(l.substr(p, e - p));
-        p = e;
-    }
-    return out;
-}
-
 u64 number(std::string_view s) { return std::strtoull(std::string(s).c_str(), nullptr, s.starts_with("0x") ? 16 : 10); }
 bool digits(std::string_view s) { return !s.empty() && s.find_first_not_of("0123456789") == std::string_view::npos; }
-std::string_view leaf(std::string_view path) { return path.substr(path.rfind('/') + 1); }
 
 // The compiler's and the system's own files: not where a field of the program's is.
 bool systems(std::string_view path) {
@@ -102,7 +92,7 @@ ContendRun contend_read(std::string_view text) {
         if (events) run.counted += (run.counted.empty() ? "" : ", ") + std::string(l.substr(l.find(" : ") + 3));
         if (l.find("Shared Cache Line Distribution Pareto") != std::string_view::npos) table = true;
         if (!table || l.starts_with("#")) return;
-        const std::vector<std::string_view> w = tokens(l);
+        const std::vector<std::string_view> w = str_words(l, " ");
         if (w.size() > 4 && w.back().starts_with("0x") && std::ranges::all_of(w.begin(), w.end() - 1, digits)) {  // a line's own: its number, its counts, its address
             columns.clear();
             for (size_t i = 1; i + 1 < w.size(); ++i) columns.push_back(static_cast<double>(number(w[i])));
@@ -160,7 +150,7 @@ std::vector<std::string> contend_modules(const ContendRun& run) {
     for (const ContendMap& m : run.maps) {
         if (systems(m.path) || std::ranges::find(out, m.path) != out.end()) continue;
         if (std::ranges::any_of(run.lines, [&](const ContendLine& l) {
-                return (l.address >= m.lo && l.address < m.lo + m.size) || std::ranges::any_of(l.at, [&](const ContendAccess& a) { return a.object == leaf(m.path) || (a.code >= m.lo && a.code < m.lo + m.size); });
+                return (l.address >= m.lo && l.address < m.lo + m.size) || std::ranges::any_of(l.at, [&](const ContendAccess& a) { return a.object == path_base(m.path) || (a.code >= m.lo && a.code < m.lo + m.size); });
             }))
             out.push_back(m.path);
     }
@@ -633,7 +623,7 @@ std::string contend_markdown(const ContendRun& run, const Contended& c, const st
             std::string by;
             for (const ContendWho& w : f.who) {
                 const std::string what = w.waits && w.stores ? "reads, writes" : w.stores ? "writes" : w.waits ? "reads" : "";
-                by += (by.empty() ? "" : ", ") + ("`" + call(w.function) + "`") + (w.path.empty() ? "" : std::format(" [{}:{}]({}#L{})", md_escape(leaf(w.path)), w.line, w.path, w.line)) + (what.empty() ? "" : " " + what);
+                by += (by.empty() ? "" : ", ") + ("`" + call(w.function) + "`") + (w.path.empty() ? "" : std::format(" [{}:{}]({}#L{})", md_escape(path_base(w.path)), w.line, w.path, w.line)) + (what.empty() ? "" : " " + what);
             }
             const std::string name = f.path.empty() ? "`" + f.name + "`" : std::format("[`{}`]({}#L{})", f.name, f.path, f.at);
             md += std::format("| {} | {} | {} | {} | {} |\n", f.offset, name, f.waits, f.stores, by);

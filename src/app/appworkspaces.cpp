@@ -23,6 +23,7 @@
 #include "fsio.hpp"
 #include "overrides.hpp"
 #include "scripthooks.hpp"
+#include "strutil.hpp"
 #include "workspacefile.hpp"
 #include "treehost.hpp"
 
@@ -54,10 +55,7 @@ void take_old_layouts(const std::string& dir, const std::string& root) {
         if (fs_read(old + "/" + n + ".layout", &text)) (void)fs_write(dir + "/" + n + kPerspective, text, &err);
 }
 
-std::string base_name(const std::string& path) {
-    const size_t slash = path.find_last_of('/');
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
+std::string base_name(const std::string& path) { return std::string(path_base(path)); }
 
 }  // namespace
 

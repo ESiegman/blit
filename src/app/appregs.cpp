@@ -25,6 +25,7 @@
 #include <optional>
 #include <set>
 
+#include "amount.hpp"
 #include "appregs.hpp"
 #include "asm.hpp"
 #include "build.hpp"
@@ -548,7 +549,7 @@ void RegsFeature::snapshot_read(const std::string& name, u64 addr, u64 len, std:
                     return status_.notify("No snapshot: reading " + p.name + "." + r.name + " changes it, and it is in there", 1);
     ui.taking = true;
     debug_.debugger_line("set mem inaccessible-by-default off", [](bool, std::string) {});
-    if (len > 1u << 20) status_.notify("Reading " + std::to_string(len >> 10) + " KB\xE2\x80\xA6");
+    if (len > 1u << 20) status_.notify("Reading " + size_text(len) + "\xE2\x80\xA6");
     debug_.read_memory(addr, len, [this, name, addr, len, then = std::move(then)](std::string bytes, u64) {
         ui_->taking = false;
         if (bytes.empty()) return status_.notify("No snapshot: the memory of " + name + " could not be read", 1);

@@ -30,12 +30,7 @@ namespace {
 
 constexpr int kRiscv = 243;
 
-std::string hex(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
-    return b;
-}
-std::string bare_hex(u64 v) { return hex(v).substr(2); }
+std::string bare_hex(u64 v) { return hex_u64(v).substr(2); }
 
 class QemuDriver final : public BoardDriver {
 public:
@@ -69,7 +64,7 @@ public:
                     if (v["type"].str() == "child<i2c-bus>") bus = std::string(v["name"].str());
             if (bus.empty()) return *why = "QEMU's " + q.machine + " has no I2C bus where " + s.tree->title(bus_node) + " is", false;
             buses.emplace_back(n, owner + "/" + bus);
-            q.devices.push_back(m->qemu + ",id=blit" + std::to_string(n) + ",bus=" + bus + ",address=" + hex(reg->cells()[0].v));
+            q.devices.push_back(m->qemu + ",id=blit" + std::to_string(n) + ",bus=" + bus + ",address=" + hex_u64(reg->cells()[0].v));
         }
         if (!q.devices.empty()) {
             end();
@@ -117,7 +112,7 @@ public:
                 if (!qmp("qom-set", "\"path\":\"/machine/peripheral/blit" + std::to_string(a.node) + "\",\"property\":" + json::quoted(a.text) + ",\"value\":" + v, &d)) return *why = "QEMU: " + error_, false;
                 return true;
             }
-            case SimAction::kWrite: return qtest("writel " + hex(a.at) + " " + hex(static_cast<u64>(a.value) & 0xffffffff), why);
+            case SimAction::kWrite: return qtest("writel " + hex_u64(a.at) + " " + hex_u64(static_cast<u64>(a.value) & 0xffffffff), why);
             case SimAction::kStick: case SimAction::kFree: return stick(a, why);
             case SimAction::kPowerOff: {
                 json::Doc d;
@@ -317,7 +312,7 @@ private:
     }
     bool power_on(std::string* why) {
         for (const SimMemory& m : ram_)
-            if (!m.keeps && !qtest("memset " + hex(m.base) + " " + hex(std::min<u64>(m.size, 64u << 20)) + " 0xa5", why)) return false;
+            if (!m.keeps && !qtest("memset " + hex_u64(m.base) + " " + hex_u64(std::min<u64>(m.size, 64u << 20)) + " 0xa5", why)) return false;
         json::Doc d;
         if (!qmp("system_reset", "", &d)) return *why = "QEMU: " + error_, false;
         bool changed = false;
@@ -347,7 +342,7 @@ private:
     bool watch(u64 at, bool on, std::string* why) {
         std::string body;
         if (!gdb_ask((on ? "Z2," : "z2,") + bare_hex(at) + ",1", &body, why)) return false;
-        return body == "OK" ? true : (*why = "QEMU cannot watch " + hex(at), false);
+        return body == "OK" ? true : (*why = "QEMU cannot watch " + hex_u64(at), false);
     }
     // The bytes as their stuck bits have them (the program is stopped).
     bool put_back(bool* changed, std::string* why) {

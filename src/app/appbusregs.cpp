@@ -25,6 +25,7 @@
 #include "regsource.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
+#include "strutil.hpp"
 #include "tcpclient.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
@@ -42,11 +43,7 @@ constexpr size_t kMostFiles = 4000;       // of maps, of firmware
 constexpr size_t kMostText = 64u << 20;   // of firmware read for its registers
 constexpr int kAnswerMs = 5000;           // a server's connection, and each answer of it
 
-std::string hex(u64 v, u32 bits) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%0*llx", static_cast<int>(std::max(1u, (std::min(bits, 64u) + 3) / 4)), static_cast<unsigned long long>(v));
-    return b;
-}
+std::string hex(u64 v, u32 bits) { return hex_u64(v, static_cast<int>(std::max(1u, (std::min(bits, 64u) + 3) / 4))); }
 
 bool c_family(const std::string& lang) { return lang == "c" || lang == "cpp" || lang == "objc" || lang == "objcpp"; }
 

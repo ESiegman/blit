@@ -32,25 +32,13 @@ bool number(std::string_view s, u32* out) {
     return *out = n, true;
 }
 
-std::vector<std::string_view> words(std::string_view s) {
-    std::vector<std::string_view> out;
-    for (size_t i = 0; i < s.size();) {
-        while (i < s.size() && kIsSpace.contains(s[i])) ++i;
-        size_t j = i;
-        while (j < s.size() && !kIsSpace.contains(s[j])) ++j;
-        if (j > i) out.push_back(s.substr(i, j - i));
-        i = j;
-    }
-    return out;
-}
-
 // "x#" and a first number: x0, x1, ... for each of the file's registers.
 void read_registers(json::Value v, InsnRegisters* out) {
     const json::Value names = v.is_object() ? v["names"] : v;
     if (names.is_array())
         for (const json::Value n : names) out->names.emplace_back(n.str());
     else
-        for (const std::string_view n : words(names.str())) out->names.emplace_back(n);
+        for (const std::string_view n : str_words(names.str())) out->names.emplace_back(n);
     for (const json::Value a : v["also"]) {
         const std::string name(a.key());
         const u32 n = static_cast<u32>(std::max<i64>(0, a.integer()));
@@ -66,7 +54,7 @@ void read_registers(json::Value v, InsnRegisters* out) {
 // "x", "x out", "x inout": a register file, and which way.
 InsnSetRule::Field read_field(std::string_view s) {
     InsnSetRule::Field f;
-    const std::vector<std::string_view> w = words(s);
+    const std::vector<std::string_view> w = str_words(s);
     if (!w.empty()) f.file = std::string(w[0]);
     f.written = w.size() > 1 && w[1] != "in";
     return f;
@@ -146,7 +134,7 @@ bool read_operand(const InsnSetRule& set, json::Value v, InsnOperand* o, std::st
         if (const auto f = set.fields.find(o->name); f != set.fields.end()) o->kind = InsnOperand::kRegister, o->file = f->second.file, o->written = f->second.written, o->read = !o->written;
         return true;
     }
-    const std::vector<std::string_view> w = words(v.str());
+    const std::vector<std::string_view> w = str_words(v.str());
     const auto wrong = [&] {
         std::string files;
         for (const auto& [name, r] : set.files) files += name + ", ";
@@ -205,7 +193,7 @@ bool read_encoding(const InsnSetRule& set, json::Value operands, CustomInsn* c, 
         c->operands.push_back(std::move(o));
         return static_cast<i64>(c->operands.size()) - 1;
     };
-    for (const std::string_view w : words(c->encoding)) {
+    for (const std::string_view w : str_words(c->encoding)) {
         Part p;
         if (insn_bits(w, &p.fixed)) {
             p.width = p.fixed.bits;
@@ -394,7 +382,7 @@ bool InsnBook::read(const std::string& text) {
         c.line = line_of(text, at == std::string::npos ? from : at);
         c.syntax = std::string(str_trim(v["syntax"].str())), c.encoding = std::string(str_trim(v["encoding"].str()));
         c.says = std::string(v["says"].str());
-        const std::vector<std::string_view> w = words(c.syntax);
+        const std::vector<std::string_view> w = str_words(c.syntax);
         c.name = v["name"].str().empty() ? w.empty() ? std::string() : std::string(w[0]) : std::string(v["name"].str());
         const std::string who = c.name.empty() ? "instruction " + std::to_string(insns_.size() + 1) : c.name;
         const auto fault = [&](const std::string& says, bool error = true) { faults_.push_back({c.line, error, who + ": " + says}); };

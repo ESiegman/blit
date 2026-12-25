@@ -8,6 +8,7 @@
 
 #include "remote.hpp"
 #include "sqldb.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -32,7 +33,7 @@ std::shared_ptr<SqlDb> opened(const std::string& path, bool write, std::string* 
 
 bool owns(std::string_view address) { return address.find("://") == std::string_view::npos || is_remote(address); }
 
-std::string shown(std::string_view address) { return std::string(address.substr(address.find_last_of('/') + 1)); }
+std::string shown(std::string_view address) { return std::string(path_base(address)); }
 
 bool reaches(std::string_view address) { return is_remote(address); }
 

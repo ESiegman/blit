@@ -7,9 +7,11 @@
 #include <format>
 #include <tuple>
 
+#include "amount.hpp"
 #include "markdown.hpp"
 #include "profile.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -26,24 +28,12 @@ void each_line(std::string_view text, const Fn& fn) {
     }
 }
 
-std::vector<std::string> words(std::string_view l) {
-    std::vector<std::string> out;
-    for (size_t p = 0; (p = l.find_first_not_of(" \t", p)) != std::string_view::npos;) {
-        const size_t e = std::min(l.find_first_of(" \t", p), l.size());
-        out.emplace_back(l.substr(p, e - p));
-        p = e;
-    }
-    return out;
-}
+std::vector<std::string> words(std::string_view l) { return str_owned(str_words(l)); }
 u64 number(const std::string& s) { return std::strtoull(s.c_str(), nullptr, 10); }
 int whole(const std::string& s) { return static_cast<int>(std::strtol(s.c_str(), nullptr, 10)); }
 
-std::string size_words(double b) {
-    if (b >= 1024.0 * 1048576) return std::format("{:.3g} GB", b / (1024.0 * 1048576));
-    if (b >= 1048576) return std::format("{:.3g} MB", b / 1048576);
-    return b >= 1024 ? std::format("{:.3g} KB", b / 1024) : std::format("{:.0f} bytes", b);
-}
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string size_words(double b) { return size_text(static_cast<u64>(b)); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 // "all on node 0", "75% on node 0, 25% on node 1".
 template <class N>
@@ -212,7 +202,7 @@ std::string mem_place_said(const MemPlaces& m) {
 std::string mem_place_markdown(const MemPlaces& m, const std::string& program) {
     std::string md = "# Memory nodes: " + program + "\n\n";
     if (!m.error.empty()) return md + "Not known: " + m.error + ".\n";
-    md += "What it allocated in " + std::format("{:.3g} s", m.seconds) + " (" + std::to_string(m.count) + (m.count == 1 ? " allocation, " : " allocations, ") + size_words(static_cast<double>(m.allocated)) + "): " + mem_place_said(m) + ".\n\n";
+    md += "What it allocated in " + time_text(m.seconds * 1e9) + " (" + std::to_string(m.count) + (m.count == 1 ? " allocation, " : " allocations, ") + size_words(static_cast<double>(m.allocated)) + "): " + mem_place_said(m) + ".\n\n";
     md += "A page lands on a node when it is first written or read, on the node of the CPU that does so (unless `numactl` or the program says otherwise): not when it is allocated.\n\n";
     const std::map<int, double> landed = m.landed();
     if (!m.nodes.empty()) {
@@ -232,7 +222,7 @@ std::string mem_place_markdown(const MemPlaces& m, const std::string& program) {
 
     md += "\n## Moved later\n\n";
     if (m.moves.empty()) {
-        md += std::string("No page was seen on another node than it landed on (looked at every ") + std::format("{:.0f} ms", m.every * 1e3) + ", and as each block was freed)." + (m.balancing ? "" : " The kernel does not move them by itself here: `kernel.numa_balancing` is off.") + "\n";
+        md += std::string("No page was seen on another node than it landed on (looked at every ") + time_text(m.every * 1e9) + ", and as each block was freed)." + (m.balancing ? "" : " The kernel does not move them by itself here: `kernel.numa_balancing` is off.") + "\n";
     } else {
         md += "| At | Allocated by | From | To | Bytes |\n|---:|---|---:|---:|---:|\n";
         for (size_t i = 0; i < std::min(m.moves.size(), kMovesMost); ++i) {

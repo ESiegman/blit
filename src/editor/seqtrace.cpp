@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <map>
 
+#include "amount.hpp"
 #include "protocol.hpp"
 #include "remote.hpp"
 
@@ -85,23 +86,6 @@ std::string seq_escape(std::string_view s) {
     return out;
 }
 
-std::string seq_size(u64 b) {
-    char t[32];
-    if (b < 1000) std::snprintf(t, sizeof t, "%llu B", static_cast<unsigned long long>(b));
-    else if (b < 1000 * 1000) std::snprintf(t, sizeof t, "%.1f KB", static_cast<double>(b) / 1e3);
-    else if (b < 1000ull * 1000 * 1000) std::snprintf(t, sizeof t, "%.1f MB", static_cast<double>(b) / 1e6);
-    else std::snprintf(t, sizeof t, "%.1f GB", static_cast<double>(b) / 1e9);
-    return t;
-}
-
-std::string seq_duration(u64 ns) {
-    char t[32];
-    if (ns < 1'000'000) std::snprintf(t, sizeof t, "%llu \xC2\xB5s", static_cast<unsigned long long>(ns / 1000));
-    else if (ns < 1'000'000'000) std::snprintf(t, sizeof t, "%.1f ms", static_cast<double>(ns) / 1e6);
-    else std::snprintf(t, sizeof t, "%.3f s", static_cast<double>(ns) / 1e9);
-    return t;
-}
-
 DiagramPage seq_page(const std::string& title, const std::string& heading, const std::string& diagram) {
     DiagramPage p;
     p.title = title, p.heading = heading;
@@ -146,7 +130,7 @@ std::string seq_mermaid(const std::vector<std::string>& participants, const std:
         std::string text = m.text;
         if (runs[r].n > 1) text += " \xC3\x97" + std::to_string(runs[r].n);
         text = seq_cut(seq_printable(text));
-        if (timed) text = "+" + seq_duration(m.ns >= t0 ? m.ns - t0 : 0) + "  " + text;
+        if (timed) text = "+" + time_text(static_cast<double>(m.ns >= t0 ? m.ns - t0 : 0)) + "  " + text;
         const std::string a = who(m.from);
         if (m.arrow == kSeqNote) {
             body += "    Note over " + a + (m.to.empty() || m.to == m.from ? std::string() : "," + who(m.to)) + ": " + seq_escape(text) + "\n";
@@ -277,7 +261,7 @@ std::vector<SeqMessage> agent_sequence(const std::vector<RemoteFrame>& frames, c
         const std::string name = agent_op_name(f.op);
         if (f.sent && f.id) {
             m.arrow = kSeqCall;
-            m.text = name + " #" + std::to_string(f.id) + " (" + seq_size(f.size) + ")";
+            m.text = name + " #" + std::to_string(f.id) + " (" + size_text(f.size) + ")";
             asked[f.id] = {f.op, f.ns};
         } else if (!f.sent && f.id && (f.op == blit_wire::kReply || f.op == blit_wire::kPart)) {
             m.arrow = kSeqReply;
@@ -286,8 +270,8 @@ std::vector<SeqMessage> agent_sequence(const std::vector<RemoteFrame>& frames, c
             if (f.op == blit_wire::kPart) {
                 m.text = of + std::to_string(f.id) + " part";  // (the pieces of a large reply: one, ×N)
             } else {
-                m.text = of + std::to_string(f.id) + " reply (" + seq_size(f.size);
-                if (it != asked.end()) m.text += ", " + seq_duration(f.ns >= it->second.ns ? f.ns - it->second.ns : 0);
+                m.text = of + std::to_string(f.id) + " reply (" + size_text(f.size);
+                if (it != asked.end()) m.text += ", " + time_text(static_cast<double>(f.ns >= it->second.ns ? f.ns - it->second.ns : 0));
                 m.text += ")";
                 if (it != asked.end()) asked.erase(it);
             }

@@ -9,17 +9,13 @@
 #include <set>
 #include <utility>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
-
-std::string upper(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return o;
-}
 
 bool same_nocase(std::string_view a, std::string_view b) {
     return a.size() == b.size() && std::ranges::equal(a, b, [](char x, char y) { return std::toupper(static_cast<unsigned char>(x)) == std::toupper(static_cast<unsigned char>(y)); });
@@ -430,10 +426,10 @@ void reg_macros(std::string_view text, RegMacros* out, std::vector<std::string>*
 
 RegIndex::RegIndex(std::shared_ptr<const Svd> svd) : svd_(std::move(svd)) {
     // (The names as the SVD writes them first, then what else each may go by, where no other has that name.)
-    for (const SvdPeripheral& p : svd_->peripherals) peripherals_.emplace(upper(p.name), &p);
+    for (const SvdPeripheral& p : svd_->peripherals) peripherals_.emplace(str_upper(p.name), &p);
     std::map<std::string, std::vector<const SvdPeripheral*>, std::less<>> numbered;  // ("UART": UART0, UART1)
     for (const SvdPeripheral& p : svd_->peripherals) {
-        const std::string n = upper(p.name);
+        const std::string n = str_upper(p.name);
         for (const std::string_view end : {"_NS", "_S"})  // (a security state's own copy, as some name them)
             if (n.ends_with(end)) peripherals_.emplace(n.substr(0, n.size() - end.size()), &p);
         numbered[std::string(undigited(n))].push_back(&p);
@@ -447,15 +443,15 @@ RegIndex::RegIndex(std::shared_ptr<const Svd> svd) : svd_(std::move(svd)) {
     for (const SvdPeripheral& p : svd_->peripherals) {
         auto& regs = regs_[&p];
         for (const SvdRegister& r : p.registers) {
-            regs.emplace(upper(r.name), &r);
+            regs.emplace(str_upper(r.name), &r);
             by_address_.emplace(r.address, At{&p, &r});
         }
         // ("RCC_CSR" in RCC, "UARTDR" in UART0: also by what is after the
         // peripheral's or its group's name; "ISER[0]" and "BRR.BRR0" also
         // as ISER0 and BRR0.)
-        const std::string n = upper(p.name), g = upper(p.group);
+        const std::string n = str_upper(p.name), g = str_upper(p.group);
         for (const SvdRegister& r : p.registers) {
-            const std::string full = upper(r.name);
+            const std::string full = str_upper(r.name);
             for (const std::string_view before : {std::string_view(n), std::string_view(g), undigited(n)}) {
                 if (before.empty() || full.size() <= before.size() || !full.starts_with(before)) continue;
                 std::string_view rest = std::string_view(full).substr(before.size());
@@ -472,18 +468,18 @@ RegIndex::RegIndex(std::shared_ptr<const Svd> svd) : svd_(std::move(svd)) {
 }
 
 RegIndex::At RegIndex::look(std::string_view peripheral, std::string_view reg, bool exact, bool family) const {
-    auto p = peripherals_.find(upper(peripheral));
+    auto p = peripherals_.find(str_upper(peripheral));
     if (p == peripherals_.end() && family) {
-        if (const auto f = families_.find(upper(peripheral)); f != families_.end()) p = peripherals_.find(upper(f->second->name)), exact = false;
+        if (const auto f = families_.find(str_upper(peripheral)); f != families_.end()) p = peripherals_.find(str_upper(f->second->name)), exact = false;
     }
     if (p == peripherals_.end()) return {};
-    if (exact && peripheral != p->second->name && peripheral != upper(peripheral)) return {};
+    if (exact && peripheral != p->second->name && peripheral != str_upper(peripheral)) return {};
     const auto& regs = regs_.at(p->second);
-    const std::string name = upper(reg);
+    const std::string name = str_upper(reg);
     if (const auto r = regs.find(name); r != regs.end()) return {p->second, r->second};
     // (The register with the family's name before it: "GPIO_OCTL" of GPIOA,
     // "UART_REG_TXCTRL" of UART0.)
-    const std::string full = upper(p->second->name), group = upper(p->second->group);
+    const std::string full = str_upper(p->second->name), group = str_upper(p->second->group);
     for (size_t u = name.find('_', 2); u != std::string::npos && u + 1 < name.size(); u = name.find('_', u + 1)) {
         std::string_view before(name.data(), u);
         const bool reg_word = before.ends_with("_REG");
@@ -513,7 +509,7 @@ struct LineNames {
 LineNames names_on(const std::vector<Token>& raw, const std::vector<Token>& expanded) {
     LineNames out;
     for (const Token& t : raw)
-        if (t.name()) out.names.push_back(upper(t.text));
+        if (t.name()) out.names.push_back(str_upper(t.text));
     for (size_t i = 0; i + 2 < expanded.size(); ++i) {
         if (!expanded[i].number() || expanded[i + 1].text != "<<") continue;
         const std::optional<u64> v = number_of(expanded[i].text);
@@ -526,8 +522,8 @@ LineNames names_on(const std::vector<Token>& raw, const std::vector<Token>& expa
 
 bool field_named(const SvdRegister& r, const SvdField& f, const LineNames& on) {
     if ((on.bits & f.mask()) && !(f.width >= r.size)) return true;
-    const std::string n = upper(f.name);
-    if (n.empty() || f.width >= r.size || n == upper(r.name)) return false;
+    const std::string n = str_upper(f.name);
+    if (n.empty() || f.width >= r.size || n == str_upper(r.name)) return false;
     for (std::string_view w : on.names) {
         for (const std::string_view end : {"_MSK", "_POS", "_MASK", "_SHIFT", "_BIT", "_BITS", "_LSB", "_M", "_S", "_V"})
             if (w.size() > end.size() && w.ends_with(end)) {
@@ -652,7 +648,7 @@ std::optional<RegUse> RegIndex::at(std::string_view line, size_t col, const RegM
         // Its name a register's, or one of its fields'.
         for (const RegMacros& with : {macros, RegMacros{}})
             if (const std::vector<RegUse> named = find_in(here->text, with, language, true); !named.empty()) return of({named[0].peripheral, named[0].reg});
-        std::string n = upper(here->text);
+        std::string n = str_upper(here->text);
         for (const std::string_view end : {"_MSK", "_POS", "_MASK", "_SHIFT", "_BIT", "_BITS", "_LSB", "_OFFSET", "_WIDTH", "_RESET", "_FIELD", "_BM", "_BP"})
             if (n.size() > end.size() && n.ends_with(end)) {
                 n.resize(n.size() - end.size());
@@ -664,7 +660,7 @@ std::optional<RegUse> RegIndex::at(std::string_view line, size_t col, const RegM
                 const At a = look(head.substr(0, u), head.substr(u + 1), false, true);
                 if (!a.reg) continue;
                 for (const SvdField& f : a.reg->fields)
-                    if (upper(f.name) == field) {
+                    if (str_upper(f.name) == field) {
                         RegUse r = of(a);
                         r.fields.push_back(&f);
                         return r;
@@ -685,13 +681,13 @@ bool RegIndex::names(std::string_view line, const RegMacros& macros, std::string
         return std::ranges::any_of(those, [&](const SvdRegister* r) {
             if (r->name != u.reg->name) return false;
             const auto it = by_address_.find(r->address);
-            return it != by_address_.end() && upper(undigited(it->second.peripheral->name)) == upper(undigited(u.peripheral->name));
+            return it != by_address_.end() && str_upper(undigited(it->second.peripheral->name)) == str_upper(undigited(u.peripheral->name));
         });
     };
     if (language != "rust" && line[from] == '#') {
         const std::vector<Token> t = tokens_of(line);
         // (A peripheral's base is its first register's address too: not that register's name.)
-        if (t.size() < 3 || t[1].text != "define" || upper(t[2].text).ends_with("BASE")) return false;
+        if (t.size() < 3 || t[1].text != "define" || str_upper(t[2].text).ends_with("BASE")) return false;
         const std::optional<RegUse> u = at(line, t[2].begin, macros, language);
         if (!u || !(wanted(*u) || alike(*u))) return false;
         return *use = *u, true;

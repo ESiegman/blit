@@ -122,7 +122,7 @@ def test_battery_life(t):
         t.check("the battery's life, as worked out by hand (within a waking's worth)", abs(lasts(got) - 164.3) < 8 or got[:12], True)
         text = "\n".join(got)
         t.check("the sleeps by the state's name, at 1 mA", bool(re.search(r"\| Stop \| \d+ \| .* \| 1\.00 mA \|", text)) or got, True)
-        t.check("what woke it, by the input the board names: 10 ms and 50 uC each time", bool(re.search(r"\| Radio \| \d+ \| 10\.0 ms \| 10\.0 ms \| 50\.0 \u00b5C \| 5\.00 mA \|", text)) or got, True)
+        t.check("what woke it, by the input the board names: 10 ms and 50 uC each time", bool(re.search(r"\| Radio \| \d+ \| 10 ms \| 10 ms \| 50\.0 \u00b5C \| 5\.00 mA \|", text)) or got, True)
         rows = [re.sub(r" = [^,]*", "", l).strip(">").strip() for l in b("frame;wavewait;frame;wavedump")[1:]]
         t.check("its waves: the state and what woke it over the current, then the inputs", rows[:3], ["power.state", "power.woken_by", "power.current_uA, a plot 4 rows tall from 1000 to 5000"])
         # From its waves, the same recording again (not the waves blit made of it).
@@ -168,7 +168,7 @@ def test_another_meter(t):
         got = page(t)
         t.check("the same life from another meter", abs(lasts(got) - 230 / 1.4) < 1.65 or got[:12], True)
         woke = got[got.index("## What woke it"):got.index("## Each sleep and waking")]
-        t.check("what woke it, from the log's lines", [l for l in woke if l.startswith("| ")][1:], ["| RTC alarm | 19 | 10.0 ms | 10.0 ms | 50.0 \u00b5C | 5.00 mA | 950 \u00b5C |", "| button | 1 | 10.0 ms | 10.0 ms | 50.0 \u00b5C | 5.00 mA | 50.0 \u00b5C |"])
+        t.check("what woke it, from the log's lines", [l for l in woke if l.startswith("| ")][1:], ["| RTC alarm | 19 | 10 ms | 10 ms | 50.0 \u00b5C | 5.00 mA | 950 \u00b5C |", "| button | 1 | 10 ms | 10 ms | 50.0 \u00b5C | 5.00 mA | 50.0 \u00b5C |"])
         t.write("proj/.blit/power.json", '{ "battery": { "mah": 230 } }\n')
         t.check("a mistake in .blit/power.json is said", b("command:Open a current recording\u2026;findwait;key:ctrl+u;text:%s;key:Return;settle" % t.path("proj/run 7.csv"))[-1:], ['blit: .blit/power.json: "battery" has no "mah" (mAh, usable, self_discharge, volts, efficiency)'])
     finally:

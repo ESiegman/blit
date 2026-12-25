@@ -51,12 +51,6 @@ constexpr size_t kDescriptionsMost = 400;   // (of a project's, listed)
 constexpr u64 kPauseNs = 250'000'000;       // (typing in the bytes has paused)
 constexpr u32 kOpenedMost = 200'000;        // (read by "open all" of what waits, at most)
 
-std::string hex_of(u64 v) {
-    char s[24];
-    std::snprintf(s, sizeof s, "0x%llx", static_cast<unsigned long long>(v));
-    return s;
-}
-
 bool description(const std::string& path, std::string* text) { return fs_read(path, text, kDescriptionMost); }
 
 std::string beside(const std::string& path, const std::string& root) {
@@ -204,9 +198,9 @@ void MessagesFeature::choose(const std::string& path, std::shared_ptr<const std:
                         });
                     }});
     if (cursor && cursor != from && cursor < bytes->size())
-        rows.push_back({"From the hex view's cursor on (" + hex_of(cursor) + ")\xE2\x80\xA6", "", [this, path, bytes, cursor] { choose(path, bytes, cursor, cursor); }});
+        rows.push_back({"From the hex view's cursor on (" + hex_u64(cursor) + ")\xE2\x80\xA6", "", [this, path, bytes, cursor] { choose(path, bytes, cursor, cursor); }});
     if (from) rows.push_back({"From the start\xE2\x80\xA6", "", [this, path, bytes, cursor] { choose(path, bytes, 0, cursor); }});
-    pick("Read " + name + (from ? " from " + hex_of(from) + " on" : "") + " as", std::move(rows));
+    pick("Read " + name + (from ? " from " + hex_u64(from) + " on" : "") + " as", std::move(rows));
 }
 
 // Which of a .proto's messages the bytes are, one of them or a run of them.
@@ -447,7 +441,7 @@ std::string MessagesFeature::at(u64 doc) const {
     if (node >= t.nodes.size()) return v->name;
     const std::string path = t.path(node);
     const MsgNode& n = t[node];
-    return (path.empty() ? n.name : path) + (n.len ? "  " + hex_of(n.at) + ", " + std::to_string(n.len) + (n.len == 1 ? " byte" : " bytes") : "");
+    return (path.empty() ? n.name : path) + (n.len ? "  " + hex_u64(n.at) + ", " + std::to_string(n.len) + (n.len == 1 ? " byte" : " bytes") : "");
 }
 
 // ---------------------------------------------------------------- keys

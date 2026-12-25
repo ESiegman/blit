@@ -29,8 +29,8 @@ def tools(t, *names):
 
 def tidy(t, line):
     line = line.replace(t.dir, "~")
-    line = re.sub(r"after [0-9.]* s\]", "after T]", line)
-    return re.sub(r"in [0-9.]* s\]", "in T]", line)
+    line = re.sub(r"after [0-9.]+ (?:µs|ms|s)\]", "after T]", line)
+    return re.sub(r"in [0-9.]+ (?:µs|ms|s)\]", "in T]", line)
 
 
 def said(t, out):

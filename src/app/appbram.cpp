@@ -19,6 +19,7 @@
 #include <random>
 #include <vector>
 
+#include "amount.hpp"
 #include "bram.hpp"
 #include "build.hpp"
 #include "calc.hpp"
@@ -118,7 +119,7 @@ void BramFeature::run(const BuildTask& c, Then then) {
                 });
             }
             if (!d.why.empty()) return status_.notify(d.why, 1, d.output.empty() ? std::string() : d.why + "\n" + d.output);
-            status_.notify(d.said + std::format(", in {:.1f} s", took) + (then == Then::kNothing ? ": " + d.made : ""));
+            status_.notify(d.said + ", in " + time_text(took * 1e9) + (then == Then::kNothing ? ": " + d.made : ""));
             if (then == Then::kNothing) return;
             BuildTask load = c;
             load.config = true;  // (its image is made: nothing is built first)

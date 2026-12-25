@@ -113,7 +113,10 @@ private:
     const TraceIndex* whole_of_ = nullptr;
 };
 
-std::string trace_time(double ns, std::string_view unit = {});  // "850 ns", "12.3 µs", "4.56 ms", "1.234 s"; of another unit (TraceAbout's), "1,234 instructions"
+// How long (time_text), or a place on the trace's axis (moment_text): of
+// another unit (TraceAbout's), "1,234 instructions".
+std::string trace_time(double ns, std::string_view unit = {});
+std::string trace_moment(double at, std::string_view unit = {});
 std::string trace_short_name(std::string_view n);  // a kernel's or a function's name without its return type and arguments
 
 // The range [a, b) of a trace as a profile, the Profile tab's: each span's

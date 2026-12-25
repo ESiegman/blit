@@ -92,9 +92,9 @@ def test_runs(t):
     note = t.write("Notes/Lab.md", "# Lab\n\n```result\nbuild: %s\ntask: Build firmware\n```\n\n```result\ntest: %s\n```\n\nAfter\n" % (p, p))
     b = notes(t, d, note, size="1500x1100")
     got = text(b(SHOW))
-    t.check("the build", re.search(r"Build firmware \u2713 ok, [\d.]+ s", got) is not None, True)
+    t.check("the build", re.search(r"Build firmware \u2713 ok, [0-9.]+ (?:µs|ms|s)", got) is not None, True)
     t.check("the program's size", re.search(r"fw: 10\.7 KB", got) is not None, True)
-    t.check("the tests, and the one that failed", re.search(r"Unit tests \u2717 3 passed, 1 failed, [\d.]+ s", got) is not None and "lexer" in got, True)
+    t.check("the tests, and the one that failed", re.search(r"Unit tests \u2717 3 passed, 1 failed, [0-9.]+ (?:µs|ms|s)", got) is not None and "lexer" in got, True)
     t.check("which run: the newest, frozen by a link", got.count("The newest run \u00b7 Freeze"), 2)
     t.check("what is after them", got.endswith("After"), True)
     # Run again meanwhile, by another blit.
@@ -103,7 +103,7 @@ def test_runs(t):
     code(t, p, "buildrun:Build firmware;buildwait;settle;buildrun:Unit tests;buildwait;settle")
     came = drive.wait_for(lambda: "4 passed" in text(b("settle;frame;mdwait;mddump")) and "11.7 KB" in text(b("mddump")))
     t.check("the newer ones, by themselves", came, True)
-    t.check("against the one before", "11.7 KB (+1.0 KB)" in text(b("mddump")), True)
+    t.check("against the one before", "11.7 KB (+1 KB)" in text(b("mddump")), True)
     t.check("the note says what it said", read(note).count("```result"), 2)
     t.check("nothing was run by the note", ran(p), 4)
     b.close()
@@ -122,7 +122,7 @@ def test_elsewhere(t):
     shutil.move(p, t.path("lab/away"))
     b = notes(t, d, note, size="1500x900")
     got = text(b(SHOW))
-    t.check("what was saved", re.search(r"Build firmware \u2713 ok, [\d.]+ s", got) is not None, True)
+    t.check("what was saved", re.search(r"Build firmware \u2713 ok, [0-9.]+ (?:µs|ms|s)", got) is not None, True)
     t.check("marked as saved, and why", "Saved copy: the project's folder is not on this machine" in got, True)
     b.close()
     b = notes(t, d, t.write("Notes/Other.md", "```result\ntest: %s\n```\n" % p), size="1500x900")
@@ -160,7 +160,7 @@ def test_frozen(t):
     got = text(b("mddump"))
     t.check("a newer one: said, not shown", came and "10.7 KB" in got and "11.7 KB" not in got, True)
     out = b(left + END + "key:Up;key:Up;command:Freeze a live result at a run\u2026;noteswait;frame;finddump")
-    t.check("the runs there are", len(re.findall(r"ok, [\d.]+ s", "\n".join(out))), 2)
+    t.check("the runs there are", len(re.findall(r"ok, [0-9.]+ (?:µs|ms|s)", "\n".join(out))), 2)
     b("key:Return;settle;frame;save;settle")
     t.check("the newest followed again", read(note), "Text\n\n" + block)
     b(HOME + "command:Freeze a live result at a run\u2026;noteswait;frame")
@@ -187,12 +187,12 @@ def test_edited(t):
     dump = "settle;frame;mdwait;frame;mdwait;frame;notelivedump"
     out = b("frame;" + dump)
     got = live(out)
-    t.check("the tests and the build", (re.search(r"Unit tests \u2717 3 passed, 1 failed", got) is not None, re.search(r"Build firmware \u2713 ok, [\d.]+ s", got) is not None), (True, True))
+    t.check("the tests and the build", (re.search(r"Unit tests \u2717 3 passed, 1 failed", got) is not None, re.search(r"Build firmware \u2713 ok, [0-9.]+ (?:µs|ms|s)", got) is not None), (True, True))
     t.check("the plot, drawn", ("temp over time, 3 rows" in got, "{diagram}" in got), (True, True))
     t.check("no block's own lines", "```" in got or "build: " in got, False)
     t.write("lab/cpu/size", "12024")
     code(t, p, "buildrun:Build firmware;buildwait;settle")
-    t.check("the newer one, by itself", drive.wait_for(lambda: "11.7 KB (+1.0 KB)" in live(b(dump))), True)
+    t.check("the newer one, by itself", drive.wait_for(lambda: "11.7 KB (+1 KB)" in live(b(dump))), True)
     # The row the build's Freeze is on: the rows of the lines before it, and those of its own.
     row, at, inside = 0, None, False
     for l in b("notelivedump"):

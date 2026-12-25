@@ -73,26 +73,6 @@ int kind_at(Peek& p, u64 at, bool big) {
     return w == 0 ? 0 : big ? 2 : static_cast<int>(w);
 }
 
-std::string utf8_of(u32 cp) {
-    std::string s;
-    if (cp < 0x80) {
-        s += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        s += static_cast<char>(0xC0 | (cp >> 6));
-        s += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        s += static_cast<char>(0xE0 | (cp >> 12));
-        s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        s += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-        s += static_cast<char>(0xF0 | (cp >> 18));
-        s += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        s += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        s += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-    return s;
-}
-
 char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
 
 // The display columns text takes from column `col` on: a tab to the next
@@ -321,10 +301,7 @@ bool c_label(std::string_view t) {
     return (w == "public" || w == "private" || w == "protected" || w == "default") && t.size() == w.size() + 1;
 }
 
-std::string_view trim_left(std::string_view t) {
-    while (!t.empty() && (t[0] == ' ' || t[0] == '\t')) t.remove_prefix(1);
-    return t;
-}
+std::string_view trim_left(std::string_view t) { return str_trim_left(t, " \t"); }
 
 // C's: a head with no brace, whose one statement is on the next line ("if
 // (x)", "} else if (x)", "for (...)", "while (...)", "else", "do").
@@ -4558,7 +4535,6 @@ bool bump_number(const std::string& text, size_t from, size_t limit, bool select
 }
 
 }  // namespace
-
 
 void Vim::leave_visual(Editor& ed) {
     if (visual()) {

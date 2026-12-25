@@ -7,6 +7,7 @@
 #include "common.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -100,19 +101,6 @@ bool is_number(std::string_view s) {
     return s[whole] == '.' && whole + 1 < s.size() && s.find_first_not_of("0123456789", whole + 1) == std::string_view::npos;
 }
 
-void put_utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out += static_cast<char>(c);
-    } else if (c < 0x800) {
-        out += static_cast<char>(0xC0 | (c >> 6));
-        out += static_cast<char>(0x80 | (c & 63));
-    } else {
-        out += static_cast<char>(0xE0 | ((c >> 12) & 15));
-        out += static_cast<char>(0x80 | ((c >> 6) & 63));
-        out += static_cast<char>(0x80 | (c & 63));
-    }
-}
-
 std::string unquoted(std::string_view s) {
     if (s.size() < 2 || (s[0] != '"' && s[0] != '\'') || s.back() != s[0]) return std::string(s);
     const std::string_view body = s.substr(1, s.size() - 2);
@@ -132,7 +120,7 @@ std::string unquoted(std::string_view s) {
         if (digits && i + digits < body.size() && body.substr(i + 1, digits).find_first_not_of("0123456789abcdefABCDEF") == std::string_view::npos) {
             u32 c = 0;
             for (const char d : body.substr(i + 1, digits)) c = c * 16 + static_cast<u32>(d <= '9' ? d - '0' : (d | 32) - 'a' + 10);
-            put_utf8(u, c);
+            append_utf8(&u, c);
             i += digits;
             continue;
         }
