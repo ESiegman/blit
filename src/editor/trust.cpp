@@ -57,16 +57,20 @@ std::map<std::string, std::string> read_trusted() {
     return out;
 }
 
-void write_trusted(const std::map<std::string, std::string>& all) {
+bool write_trusted(const std::map<std::string, std::string>& all, std::string* why = nullptr) {
     std::string text, err;
     for (const auto& [folder, hash] : all) text += folder + (hash.empty() ? "" : "\t" + hash) + "\n";
     (void)fs_mkdirs(cache_dir(), &err);  // (not remembered: the folder is asked about again next time)
-    (void)fs_write(cache_dir() + "/trusted-folders", text, &err);
+    const bool ok = fs_write(cache_dir() + "/trusted-folders", text, &err);
+    if (!ok && why) *why = err;
+    return ok;
 }
+
+bool in_folder(const std::string& path, const std::string& folder) { return path == folder || path.starts_with(folder.ends_with('/') ? folder : folder + "/"); }
 
 bool inside(const std::string& root, const std::map<std::string, std::string>& all) {
     for (const auto& [t, hash] : all)
-        if (root == t || root.starts_with(t.ends_with('/') ? t : t + "/")) return true;
+        if (in_folder(root, t)) return true;
     return false;
 }
 
@@ -97,6 +101,25 @@ void folder_trust(const std::string& root) {
     std::lock_guard l(g_mu);
     std::map<std::string, std::string> all = read_trusted();
     if (all.try_emplace(key).second) write_trusted(all);
+}
+
+std::vector<std::string> folder_trust_covers(const std::string& root) {
+    const std::string key = trust_key(root);
+    std::vector<std::string> out;
+    if (key.empty()) return out;
+    std::lock_guard l(g_mu);
+    for (const auto& [t, hash] : read_trusted())
+        if (in_folder(key, t) || in_folder(t, key)) out.push_back(t);
+    return out;
+}
+
+bool folder_untrust(const std::string& root, std::string* why) {
+    const std::string key = trust_key(root);
+    if (key.empty()) return *why = "no folder", false;
+    std::lock_guard l(g_mu);
+    std::map<std::string, std::string> all = read_trusted();
+    std::erase_if(all, [&](const auto& t) { return in_folder(key, t.first) || in_folder(t.first, key); });
+    return write_trusted(all, why);
 }
 
 bool folder_held_back(const std::string& root) { return on() && !folder_trusted(root); }

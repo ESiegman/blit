@@ -57,6 +57,7 @@ struct RemoteFiles::Impl {
         bool reload = false;  // only if it has changed there since known
         i64 known = 0;
         bool compare = false;  // (read for "Compare with disk")
+        bool revert = false;   // (or for "Revert to disk")
     };
     std::mutex mu;
     std::condition_variable_any cv;
@@ -137,7 +138,7 @@ RemoteFiles::RemoteFiles() : impl_(std::make_unique<Impl>()) {
                 u->reading = j.doc;
                 u->reading_stop = {};
             }
-            Done d{j.doc, j.path, 0, {}, {}, 0, j.reload, 0, j.compare};
+            Done d{j.doc, j.path, 0, {}, {}, 0, j.reload, 0, j.compare, j.revert};
             std::string there;
             bool keep = true;
             if (const std::shared_ptr<Remote> r = remote_for(j.path, &there, kRemoteWaitMs); !r) {
@@ -286,10 +287,10 @@ void RemoteFiles::load(u64 doc, const std::string& path, bool reload, i64 known)
     impl_->cv.notify_all();  // (the saver and the lister wait on it too)
 }
 
-void RemoteFiles::compare(u64 doc, const std::string& path) {
+void RemoteFiles::compare(u64 doc, const std::string& path, bool revert) {
     {
         std::lock_guard lock(impl_->mu);
-        impl_->jobs.push_back({doc, path, false, 0, true});
+        impl_->jobs.push_back({doc, path, false, 0, true, revert});
     }
     impl_->cv.notify_all();
 }

@@ -538,7 +538,7 @@ def test_saved_over_a_change_on_disk_unseen(t):
     out = t.once("frame;" + DOCEND + ";text:MINE;%s;save;frame;finddump;key:Escape;frame" % disk_write(f, "alpha\nTHERE\n"), f, size="1000x600", env={"BLIT_INIT": off})
     with open(f) as h:
         t.check("saved with the panel closed after another program wrote it: asked, and Esc writes nothing", " ;; ".join(out[-2:]) + " | " + h.read().replace("\n", " "),
-                ask + " ;; pick [] (x.txt changed on disk since it was read here) 2 : >Save over it Compare with disk | alpha THERE ")
+                ask + " ;; pick [] (x.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk | alpha THERE ")
     t.write("deep/er/x.txt", "alpha\nbeta\n")
     t.once("frame;" + DOCEND + ";text:MINE;%s;save;frame;key:Return;frame" % disk_write(f, "alpha\nTHERE\n"), f, size="1000x600", env={"BLIT_INIT": off})
     with open(f) as h:
@@ -649,6 +649,28 @@ def test_hex_view(t):
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0x0f  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / no struct laid over it")
 
 
+def test_revert_to_disk(t):
+    # "Revert to disk": what is on disk in place of the changes here, one
+    # step to undo; there too when a save asks whether to write over it.
+    setup(t)
+    f = t.write("r.txt", "alpha\nbeta\ngamma\n")
+    env = {"BLIT_INIT": t.write("plain.lua", BASE + "\nblit.opt.editor.modal = false\n")}
+    go = "frame;" + DOCEND + ";text:MINE;frame;"
+    text = lambda script, path=f: t.once(script + ";frame;lsptext;statusdump", path, size="1000x600", env=env)[-3:]
+    t.check("reverted, and not changed any more", text(go + "command:Revert to disk"),
+            ["blit: r.txt is as it is on disk (undo brings back what it had here)", "alpha / beta / gamma / ", "r.txt | Ln 4, Col 1 Spaces: 4 LF Plain text"])
+    t.check("undone: the changes are back, unsaved", text(go + "command:Revert to disk;key:cmd+Z")[-2:], ["alpha / beta / gamma / MINE", "r.txt \u25cf | Ln 4, Col 5 Spaces: 4 LF Plain text"])
+    out = text(go + "%s;save;frame;key:Down;key:Down;key:Return;frame" % disk_write(f, "alpha\nTHERE\n"))
+    t.check("from the question of a save: what another program wrote", out[-2:-1], ["alpha / THERE / "])
+    t.check("and that can be saved again unasked", text(go + "%s;save;frame;key:Down;key:Down;key:Return;frame;text:X;save;frame;finddump" % disk_write(f, "alpha\nTHAT\n"))[0], "closed")
+    with open(t.path("u16.txt"), "wb") as h:
+        h.write("\ufeffone\ntwo\n".encode("utf-16-le"))
+    t.check("a UTF-16 file: undone too", text(go + "command:Revert to disk;lsptext;key:cmd+Z", t.path("u16.txt"))[0:2], ["one / two / ", "one / two / MINE"])
+    out = text(go + "lua:os.remove('%s');command:Revert to disk;frame" % f)
+    t.check("one that is gone: said, the text kept", (out[0].replace(t.dir, "~"), out[1]), ("blit: No file ~/r.txt", "alpha / THAT / X / MINE"))
+    t.check("a tab with no file", t.once("frame;key:cmd+N;command:Revert to disk", size="1000x600", env=env)[-1:], ["blit: The tab in front is not a saved file: nothing on disk to go back to"])
+
+
 def test_hex_view_changed_on_disk(t):
     """Its file written by another program: saving the hex view asks before
     it writes over it, as saving text does; and quitting saves it by its
@@ -671,7 +693,7 @@ def test_hex_view_changed_on_disk(t):
     os.utime(path, (1, 1))
     out = b("save;frame;finddump")
     t.check("asked, nothing written", ([l for l in out if l.startswith("pick")], get()),
-            (["pick [] (h.bin changed on disk since it was read here) 2 : >Save over it Compare with disk"], b"\x01\x02\x03\x04"))
+            (["pick [] (h.bin changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk"], b"\x01\x02\x03\x04"))
     t.check("compared: the rows of both", "04" in b.last("key:Down;key:Return;frame;lsptext"), True)
     b("command:Close the tab;frame;save;frame;key:Return;frame")
     t.check("Save over it: written", get(), b"\x0f\x02\x03")

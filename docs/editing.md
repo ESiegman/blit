@@ -1071,6 +1071,22 @@ keeps its own undo history, selection and place in the file. Closing the
 last tab leaves a new empty file; Cmd+W never closes blit itself (Cmd+Q
 does, and Vim's `:q` in the last window).
 
+**Several tabs at once**, from the command search, the command menu or a
+tab's right-click menu:
+
+- "Close the other tabs" (`\ bc`) closes every tab of the split but the one
+  in front.
+- "Close all tabs" (`\ bx`) closes those of every split of the window. The
+  terminals' split along the bottom and the reference slot stay.
+- "Reopen the closed tab" (Cmd+Shift+T, `\ bu`) opens the file closed last
+  again, in its split and at its place in the bar, its cursor and view where
+  they were. Again, it opens the one closed before that. After another
+  folder is opened, it starts over with that folder's.
+
+Each tab with unsaved changes, or with a program running in it, is asked
+about as when it is closed alone. **Cancel** leaves that tab and those after
+it open.
+
 Line numbers run down the left of the text, with the cursor's line picked
 out; a click on a number selects its line. After the numbers is a cell for
 git's bar beside a line changed since the last commit. Before them is the
@@ -2021,6 +2037,10 @@ key, `"off"` never.
   bracketed (where each line would run as it comes) asks first, "Paste the
   N lines", "Paste them as one line" (the line breaks as spaces) or
   "Cancel". `blit.opt.terminal.paste_confirm = false` pastes them as they are.
+- A file or folder dropped on a terminal types its path at the prompt,
+  quoted for the shell where it has to be, with a space after it (in the
+  Python console, a string of Python's). On a board's port or a terminal
+  whose program has ended, it is opened, as anywhere else in the window.
 - A program in a terminal may set the clipboard (OSC 52, as tmux and Vim
   over ssh do; it may never read it). blit says so each time it does;
   `blit.opt.terminal.osc52 = "ask"` asks first (a message with Allow), `"off"`

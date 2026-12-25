@@ -25,6 +25,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <set>
 #include <optional>
 #include <stop_token>
 #include <thread>
@@ -48,6 +49,7 @@
 #include "libraries.hpp"
 #include "look.hpp"
 #include "matlab.hpp"
+#include "install.hpp"
 #include "missing.hpp"
 #include "notefolders.hpp"
 #include "notemd.hpp"
@@ -357,6 +359,11 @@ struct App::StartUi {
         std::string tools, idf_missing;
         bool done = false, applied = false;
     };
+    // (What project_lacks last found missing, by the programs' names, and
+    // where; those offered to be installed already: "PROGRAM\nHOST".)
+    std::vector<std::string> lacking;
+    std::string lacking_host;
+    std::set<std::string> offered;
     std::mutex facts_mu;
     Facts facts;  // (facts_mu: its worker fills it in)
     // The worker looking now. One looking for a Location changed since is told
@@ -2039,6 +2046,7 @@ void App::project_cells(u32 cols, u32 rows) {
     // (What the kind needs that is not there, as ROCm for HIP: said beside
     // the kind, once what is there has been looked at, and under it.)
     const std::string lacks = project_lacks();
+    const bool offered = project_offer();
     auto put_choice = [&](u32 row, const std::string& value, bool chosen) {
         const u32 end = put(box, font, row, value_col, fit_text(value, value_room > 2 ? value_room - 2 : 0), ink::kText);
         if (chosen) marks(row, end);
@@ -2086,7 +2094,8 @@ void App::project_cells(u32 cols, u32 rows) {
                 note = k->description;
                 if (!lacks.empty())
                     note = lacks + (k->name == "HIP" ? ": a Location of ssh://host/\xE2\x80\xA6 makes it where ROCm is"
-                                                       : std::string(": it can be made anyway, or made where ") + (lacks.find(" are not ") != std::string::npos ? "they are" : "it is") + " with a Location of ssh://host/\xE2\x80\xA6"),
+                                                       : std::string(": it can be made anyway, or made where ") + (lacks.find(" are not ") != std::string::npos ? "they are" : "it is") + " with a Location of ssh://host/\xE2\x80\xA6") +
+                                   (offered ? " (\"Install a missing program\xE2\x80\xA6\" installs it)" : ""),
                     note_ink = ink::kWarning;
                 break;
             case kFormName: note = "The name of its folder and targets: letters, digits, '-', '_' and '.'"; break;
@@ -2290,12 +2299,14 @@ std::string App::project_lacks() {
     split_remote(s.where, &host, &there);
     std::lock_guard lock(s.facts_mu);
     const StartUi::Facts& f = s.facts;
+    s.lacking.clear();
+    s.lacking_host = host;
     if (!f.done) return {};
     if (k->name == "HIP") return f.rocm_root.empty() ? "No ROCm on " + machine_name(host) : std::string();
     if (k->name == "ESP-IDF") return f.idf_missing;
     std::vector<std::string> lacking;  // (each by the name it is known by)
     auto need = [&](const char* program, const char* name) {
-        if (f.tools.find(std::string(" ") + program + " ") == std::string::npos) lacking.emplace_back(name);
+        if (f.tools.find(std::string(" ") + program + " ") == std::string::npos) lacking.emplace_back(name), s.lacking.emplace_back(program);
     };
     auto simulator = [&] {
         const std::string sim = value("sim");
@@ -2313,6 +2324,22 @@ std::string App::project_lacks() {
     std::string names;
     for (size_t i = 0; i < lacking.size(); ++i) names += (i == 0 ? "" : i + 1 == lacking.size() ? " and " : ", ") + lacking[i];
     return names + (lacking.size() == 1 ? " is" : " are") + " not installed on " + machine_name(host);
+}
+
+// Those of them that blit can install (install.hpp) offered, as any missing
+// tool is: a message with Install on it, once for each while the tab is
+// open. True if "Install a missing program…" has one to install.
+bool App::project_offer() {
+    StartUi& s = *start_;
+    bool any = false;
+    for (const std::string& program : s.lacking) {
+        if (!install_known(program)) continue;
+        any = true;
+        if (!s.offered.insert(program + "\n" + s.lacking_host).second) continue;
+        missing_note(program, s.lacking_host);
+        wake();  // (the offer is made at the loop's next turn)
+    }
+    return any;
 }
 
 // What the New project tab holds, on one line (for the tests): the fields

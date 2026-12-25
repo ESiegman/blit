@@ -1547,6 +1547,7 @@ struct App::Lent final : AppCore {
     }
     bool session_dropped(u64 doc, const std::string& why) override { return app.session_dropped(doc, why); }
     void disk_compare_show(u64 doc, std::string_view disk) override { app.disk_compare_show(doc, disk); }
+    void disk_reverted(u64 doc, std::string_view disk, i64 stamp) override { app.disk_reverted(doc, disk, stamp); }
     void disk_changed_under(Doc& d) override { app.disk_changed_under(d); }
     std::string nb_json(Doc& d) override { return app.notebooks().json_of(d); }
     void tab_close_in(Pane* in, size_t at) override {

@@ -946,13 +946,16 @@ when that happens and when the window gets focus, keeping the cursor's
 place. A tab with unsaved changes of its own is left alone, and a notice
 says so. Its next save asks first, in the box, whether to save over what
 is on disk now; **Compare with disk** (there, or as a command) shows what
-the tab has against what is on disk, in a tab beside it. **Save all** asks
+the tab has against what is on disk, in a tab beside it, and **Revert to
+disk** (there, or as a command, `\ f!`) takes what is on disk, for any file
+with unsaved changes. Undo brings your changes back; for a notebook, a live
+script or a file over 256 MB it cannot, so blit asks first. **Save all** asks
 about each such file in turn, and the question of a save on another
 machine that comes back while another box is open waits for that box to
 close. Closing such a tab with **Save** (or Vim's `:wq`), or quitting
 with **Save**, asks the same (quitting, about each file in turn): **Save over it** saves, and
-the tab closes or blit quits once it is written; **Compare with disk**
-or Esc keeps the tab open with its changes, and nothing closes or quits.
+the tab closes or blit quits once it is written; **Compare with disk**,
+**Revert to disk** or Esc keeps the tab open, and nothing closes or quits.
 
 ```lua
 blit.opt.git.enabled = false   -- no git at all

@@ -112,6 +112,7 @@ public:
     virtual void folder_shown(const std::string& path) = 0;
     virtual bool session_dropped(u64 doc, const std::string& why) = 0;
     virtual void disk_compare_show(u64 doc, std::string_view disk) = 0;
+    virtual void disk_reverted(u64 doc, std::string_view disk, i64 stamp) = 0;  // (a file's text there put in its tab: "Revert to disk")
     virtual void disk_changed_under(Doc& d) = 0;
 
     // Saves there and what waits for them: a save that found its file

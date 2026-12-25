@@ -126,7 +126,9 @@ Choose which files a remote build sends back -- Opens the file that says what a 
 Clear all the outputs -- Deletes every output of the notebook.
 Clear the cell's outputs -- Deletes the cell's output.
 Clear this tab's time alignment -- Forgets how this tab's time was lined up with the others.
+Close all tabs -- Closes every tab of the window but the terminals' along the bottom, asking about each with changes not saved.
 Close the other splits -- Closes every split but this one.
+Close the other tabs -- Closes the split's tabs but the one in front, asking about each with changes not saved.
 Close the reference slot -- Closes the reference slot and its tabs.
 Close the split -- Closes the split; its tabs go to the one beside it.
 Close the tab -- Closes the tab in front, after asking about changes not saved.
@@ -776,6 +778,7 @@ Remove the unused #includes -- Deletes the `#include` lines clangd marks as unus
 Rename or move this note… -- Renames or moves the note in front and rewrites every link to it.
 Rename the symbol, showing each edit… -- Renames a symbol after showing every edit as a diff, to tick or untick.
 Rename the symbol… -- Renames the symbol at the cursor everywhere it is used.
+Reopen the closed tab -- Opens the file whose tab was closed last again, where its cursor was; again, the one before it.
 Reopen the last finder -- Opens the last search box again as it was.
 Repeat the last command -- Runs the last command again with the same answers.
 Repeat the last command, asking again -- Runs the last command again, with its answers filled in to change.
@@ -805,6 +808,7 @@ Restart the simulation from a checkpoint… -- Runs the changed design on from a
 Restart the simulation from the checkpoint before the cursor -- Builds the changed design and runs it on from the saved state before the wave cursor.
 Restart this file's language server -- Restarts the language server of the file in front.
 Reveal in the file manager -- Shows the file in the system's file manager.
+Revert to disk -- Puts the text on disk back in the tab, dropping changes not saved. Undo brings them back.
 Review the cards in notes -- Asks the cards due today, and spaces each one's next time by how well you knew it.
 Review the changed expected files -- Shows how the tests' output differs from their expected files, to accept or reject each change.
 Review the recovered text -- Opens the text kept from a crash as a diff against the files, to accept or discard.
@@ -1248,6 +1252,7 @@ Stop the regression -- Stops the regression's running jobs and starts no more.
 Stop the request -- Stops the request that is running, or closes its connection.
 Stop the runs in each number format -- Ends the runs of the command in each number format.
 Stop the sweep -- Stops the sweep after the run under way.
+Stop trusting this folder -- No longer lets this folder's own settings, scripts and tasks run.
 Stop watching the CAN bus -- Ends the CAN recording.
 Stop when a HIP or CUDA call fails (on or off) -- Stops the GPU debugger at a HIP or CUDA call that returns an error, from the next session on.
 Stress the test… -- Runs one test many times at once, to find a failure that comes and goes.

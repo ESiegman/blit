@@ -901,6 +901,9 @@ private:
     bool save_asks_waiting();          // (one of those still to be asked about)
     void disk_compare();              // "Compare with disk": the file in front against what is on disk (appdesktop.cpp)
     void disk_compare_show(u64 doc, std::string_view disk);
+    void disk_revert(bool vim = false);  // "Revert to disk" (and :e!): the file in front as it is on disk, its changes gone, as a step undo takes back
+    void disk_reverted(u64 doc, std::string_view disk, i64 stamp);  // (with what is on disk, read)
+    bool save_would_ask(const Doc& d) const;  // it did not save, and a question about that is open: changed on disk, or read-only
     void request_quit();
     bool save_unnamed(std::function<void()> then);
     int view_h() const { return std::max(1, pane_->y1 - pane_->text_y); }  // height of the focused pane's text area
@@ -969,6 +972,12 @@ private:
     void tab_new();
     void tab_close_doc(u64 doc);  // (the tab it is in now, if it still has one)
     bool tab_close(size_t i, bool force = false, bool quit_if_last = false);  // false: the user said no (force: without asking)
+    void tabs_close(std::vector<std::pair<u64, u64>> tabs, u64 keep);  // several (each a split's id and a document's), one after another, each asked about as alone; then `keep` in front
+    void tabs_close_on();           // the next of them, once what the last one waits for is done
+    bool tab_close_waits(const Doc& d);  // it closes by itself later: once it has a name, is saved, or its save's question is answered
+    void tabs_close_others();       // "Close the other tabs": those of the split with the keyboard
+    void tabs_close_all();          // "Close all tabs": every split's of this window, but the terminals' along the bottom and the reference slot's
+    void tab_reopen();              // "Reopen the closed tab": the last file closed that is not open
     void tab_move(size_t from, size_t to);
     void tab_step(int by);
     void for_each_doc(function_ref<void()> fn);  // runs fn with each document in front in turn
@@ -1743,6 +1752,7 @@ private:
     void project_wait();    // (for the tests: until what the form waits for has come)
     std::string project_dump();
     std::string project_note();   // the chosen row's note as drawn under it (for the tests)
+    bool project_offer();         // and those blit can install offered (a message with Install on it); whether there are any
     std::string project_lacks();  // what the chosen kind needs that the machine has not got ("" all there, or not looked at yet)
     std::string project_facts_dump();
     void project_cells(u32 cols, u32 rows);
@@ -2027,6 +2037,7 @@ private:
     std::vector<u32> perf_cells_;
     int perf_box_[4] = {};
     bool term_hit(int px, int py, Pane** pane);
+    bool term_dropped(const std::string& file, float x, float y);  // a file dropped on a terminal: its path typed there (false: not onto one that is typed into)
     bool term_mouse_down(const SDL_MouseButtonEvent& b);
     bool term_mouse_motion(const SDL_MouseMotionEvent& m);
     void term_mouse_up();
@@ -2094,6 +2105,7 @@ private:
     void trust_ask(const TrustAsk& a);
     void trust_folder(const std::string& dir);
     void trust_here();
+    void untrust_here();            // "Stop trusting this folder"
     void local_ignored_check(const std::string& dir);  // .blit/local.lua kept out of git, or offered to be
     void local_settings_open();                        // .blit/local.lua opened (made, and ignored, if it is not there)
     // Perspectives (appworkspaces.cpp): layouts by name, the splits, their
@@ -2547,6 +2559,7 @@ private:
     bool blame_shown(const Doc& d) const { return cfg_.git && d.blame_on; }
     void reload_changed();
     void reread(Pane& p, Doc& d, const std::string* bytes);
+    void reread_took(Pane& p, Doc& d);  // (its lines put in place: what was known of its text gone)
     // A file blit has just written (a report): its tab, if one is open, shows
     // the new text now (a read-only tab is not read again on its own).
     void reread_written(const std::string& path, const std::string& text);
@@ -2678,6 +2691,8 @@ private:
     LayoutShot layout_shot(u32 win);
     bool layout_carry_out(const LayoutPlan& plan, u32 win);
     void layout_steps_forget();     // (another session's arrangement: nothing to go back to)
+    void layout_closed_place(Pane& p, Doc& d, u64 line, u64 col, double top, double left);
+    void layout_closed_aside();     // (another folder's files: no longer what "Reopen the closed tab" opens)
     void layout_doc_gone(const Doc& d);  // (a file about to close: where it was, for a split brought back with it)
     std::pair<size_t, size_t> layout_steps();  // how many there are to undo, and to redo
     u64 split_key(u32 win);         // a window's splits, whichever way they are arranged
@@ -3289,6 +3304,7 @@ private:
     std::string asked_;               // (scripted runs: the last question there was nobody to ask, for the tests)
     std::string asked_default_;       // (and the button Return would have pressed)
     bool answer_save_ = false;        // (and closing or quitting with changes answered Save there, not Don't Save)
+    bool answer_cancel_ = false;      // (and closing answered Cancel there)
     bool answer_keep_ = false;        // (and quitting with jobs on other machines answered Keep Running there, not End Them)
     struct RemoteGone {  // (the files on other machines let go here, with their connections: before the documents, whose text a save there reads, and before profiling's recordings there)
         App* app;
@@ -3374,6 +3390,9 @@ private:
     bool saving_all_ = false;        // (Save all: a second file to ask about waits for the first's answer)
     std::vector<u64> save_waiting_;  // files whose save asks first, waiting for the box to be free (appdesktop.cpp)
     u64 close_after_ask_ = 0;        // the tab that closes once its save's question is answered "Save over it"
+    std::vector<std::pair<u64, u64>> closing_;  // the tabs still to close, of several (apptabs.cpp)
+    bool closing_asked_ = false;     // (the first of them has been closed, and waits for something)
+    u64 closing_keep_ = 0;           // (the tab to show once they are)
     bool quit_after_ask_ = false;    // and quitting, once each file asked about is
     bool lsp_pending_ = false;  // start a language server after the next frame
     bool grammars_pending_ = false;  // and see whether a grammar should be fetched

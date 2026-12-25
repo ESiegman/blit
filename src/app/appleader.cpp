@@ -165,6 +165,7 @@ std::vector<Leaf> leader_tree() {
     cmd("f=", "line ends all CRLF", "Make the line ends CRLF");
     cmd("f.", "scratch tab", "New scratch tab");
     cmd("fd", "diff with disk", "Compare with disk");
+    cmd("f!", "revert to disk", "Revert to disk");
     group("f'", "recovered text");
     cmd("f'r", "review it", "Review the recovered text");
     cmd("f'y", "accept this change", "Accept this recovered change");
@@ -186,6 +187,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fr", "reveal in file manager", "Reveal in the file manager");
     cmd("fL", "private settings", "Open the project's private settings (.blit/local.lua)");
     cmd("fT", "trust folder", "Trust this folder");
+    cmd("fy", "stop trusting folder", "Stop trusting this folder");
     cmd("fa", "extract archive to\xE2\x80\xA6", "Extract the archive chosen in Files to\xE2\x80\xA6");
     group("fU", "updates of blit");
     cmd("fUu", "check for updates", "Check for updates");
@@ -309,6 +311,9 @@ std::vector<Leaf> leader_tree() {
     group("b", "tab");
     fn("bb", "pick tab", [](ScriptAccess&, LeaderFeature& f) { f.buffers(); });
     cmd("bd", "close tab", "Close the tab");
+    cmd("bc", "close the others", "Close the other tabs");
+    cmd("bx", "close all", "Close all tabs");
+    cmd("bu", "reopen closed", "Reopen the closed tab");
     cmd("bn", "next", "Go to the next tab");
     cmd("bp", "previous", "Go to the previous tab");
     cmd("bl", "last", "Go to the last tab");

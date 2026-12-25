@@ -97,6 +97,7 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | The file's outline / a symbol in the project | Cmd+Option+O / Cmd+Option+P | Ctrl+Alt+O / Ctrl+Alt+P |
 | Format the file (or the lines selected); fixes and refactorings here | Option+Shift+F; Option+Enter | Alt+Shift+F; Alt+Enter |
 | New file / close tab | Cmd+N (or Cmd+T) / Cmd+W | Ctrl+N (or Ctrl+T) / Ctrl+W (or Ctrl+F4) |
+| Reopen the closed tab | Cmd+Shift+T | Ctrl+Shift+T |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab, or Cmd+Shift+] / [ | Ctrl+Tab / Ctrl+Shift+Tab, or Ctrl+PageDown / PageUp |
 | Tab 1 to 8, last tab | Cmd+1 ... Cmd+8, Cmd+9 | Ctrl+1 ... Ctrl+8, Ctrl+9 |
 | Move the tab left / right | Cmd+Option+Shift+[ / ], or Ctrl+Shift+PageUp / PageDown | Ctrl+Alt+Shift+[ / ], or Ctrl+Shift+PageUp / PageDown |
@@ -521,6 +522,7 @@ are show.
 | Make the line ends CRLF | `\f=` |  |  | Makes every line of the file end in CRLF. |
 | New scratch tab | `\f.` |  |  | Opens an untitled tab whose text is kept when blit quits. |
 | Compare with disk | `\fd` |  |  | Compares the text in front with the file as it is on disk. |
+| Revert to disk | `\f!` |  |  | Puts the text on disk back in the tab, dropping changes not saved. Undo brings them back. |
 | Review the recovered text | `\f'r` |  |  | Opens the text kept from a crash as a diff against the files, to accept or discard. |
 | Accept this recovered change | `\f'y` |  |  | Keeps the change at the cursor in the file's tab. |
 | Discard this recovered change | `\f'n` |  |  | Leaves out the change at the cursor, and goes back to the file's own text. |
@@ -540,6 +542,7 @@ are show.
 | Reveal in the file manager | `\fr` |  |  | Shows the file in the system's file manager. |
 | Open the project's private settings (.blit/local.lua) | `\fL` |  |  | Opens the project's own settings that git ignores. |
 | Trust this folder | `\fT` |  |  | Lets this folder's own settings, scripts and tasks run. |
+| Stop trusting this folder | `\fy` |  |  | No longer lets this folder's own settings, scripts and tasks run. |
 | Extract the archive chosen in Files to… | `\fa` |  |  | Unpacks the archive chosen in the Files tab, or a part of it. |
 | Check for updates | `\fUu` |  |  | Asks whether there is a newer blit. |
 | Skip this update | `\fUs` |  |  | Passes over the newest release, so that it is neither installed nor mentioned. |
@@ -658,6 +661,9 @@ are show.
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
 | Close the tab | `\bd` | `Cmd+W` | `Ctrl+W` or `Ctrl+F4` | Closes the tab in front, after asking about changes not saved. |
+| Close the other tabs | `\bc` |  |  | Closes the split's tabs but the one in front, asking about each with changes not saved. |
+| Close all tabs | `\bx` |  |  | Closes every tab of the window but the terminals' along the bottom, asking about each with changes not saved. |
+| Reopen the closed tab | `\bu` | `Cmd+Shift+T` | `Ctrl+Shift+T` | Opens the file whose tab was closed last again, where its cursor was; again, the one before it. |
 | Go to the next tab | `\bn` | `Ctrl+Tab` or `Cmd+Shift+]` | `Ctrl+Tab` or `Ctrl+Shift+]` or `Ctrl+PageDown` | Goes to the tab on the right. |
 | Go to the previous tab | `\bp` | `Ctrl+Shift+Tab` or `Cmd+Shift+[` | `Ctrl+Shift+Tab` or `Ctrl+Shift+[` or `Ctrl+PageUp` | Goes to the tab on the left. |
 | Go to the last tab | `\bl` | `Cmd+9` | `Ctrl+9` | Goes to the last tab of the split. |

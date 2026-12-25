@@ -39,6 +39,7 @@
 #include "apphistory.hpp"
 #include "appcompare.hpp"
 #include "appencoding.hpp"
+#include "appscriptdocs.hpp"
 #include "appgit.hpp"
 #include "apphdl.hpp"
 #include "apphexdiff.hpp"
@@ -50,6 +51,7 @@
 #include "encoding.hpp"
 #include "hexrows.hpp"
 #include "fsio.hpp"
+#include "safewrite.hpp"
 #include "gpu_pick.hpp"
 #include "git.hpp"
 #include "strutil.hpp"
@@ -66,6 +68,7 @@
 #include "toolchains.hpp"
 #include "watch.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -391,7 +394,8 @@ void App::disk_changed_under(Doc& d) {
 // box that is open is not taken; the question waits for it to close, as
 // the second file of Save all waits for the first's answer.) Closing its
 // tab, or quitting, that saved it goes on once it is saved over it, and is
-// called off by anything else (Compare with disk, Esc, or another box).
+// called off by anything else (Compare with disk, Revert to disk, Esc, or
+// another box).
 void App::save_ask(u64 doc, bool wait, bool sudo) {
     const Doc* d = find_doc(doc);
     if (!d) return;
@@ -404,7 +408,7 @@ void App::save_ask(u64 doc, bool wait, bool sudo) {
         if (close_after_ask_ == doc) close_after_ask_ = 0;
         quit_after_ask_ = false;
     };
-    find_preview_item("Save " + name, {"Save over it", "Compare with disk"}, 0, nullptr, [this, doc, off, sudo](int i) {
+    find_preview_item("Save " + name, {"Save over it", "Compare with disk", "Revert to disk"}, 0, nullptr, [this, doc, off, sudo](int i) {
         Pane* where = nullptr;
         size_t at = 0;
         Doc* const now = find_doc(doc, &where, &at);
@@ -413,6 +417,7 @@ void App::save_ask(u64 doc, bool wait, bool sudo) {
         focus_pane(where);
         tab_show(at);
         if (i == 1) return disk_compare();
+        if (i == 2) return disk_revert();
         now->save_over = true;
         if (sudo) return desktop().save_sudo();
         const bool saved = save();
@@ -528,6 +533,92 @@ void App::disk_compare_show(u64 doc, std::string_view disk) {
     pane_ = keep;
     pick_theme();
     dirty_ = true;
+}
+
+bool App::save_would_ask(const Doc& d) const {
+    if (d.disk_moved) return true;
+    if (!find_is_open()) return false;
+    const std::string full = d.ed.path.empty() || is_remote(d.ed.path) ? std::string() : full_path(d.ed.path);
+    return !full.empty() && file_read_only(full) && read_only_writable(full);
+}
+
+namespace {
+bool reread_lines(Editor& ed, std::string_view now);
+i64 disk_stamp_of(const std::string& path);
+constexpr u64 kRevertMost = 256u << 20;  // (a larger file is read again whole, with no undo)
+}  // namespace
+
+// "Revert to disk": the file in front as it is on disk now, whatever was
+// changed here since it was read. One step, which undo takes back; a
+// notebook, a live script, an app and a very large file are read again from
+// the start, with nothing to undo, so that is asked first (Vim's :e! has
+// said it already). Another machine's file is read on a thread.
+void App::disk_revert(bool vim) {
+    Doc& d = *pane_->doc;
+    if (!d.given.empty()) return void(script_docs().refresh(d.id, true));  // (a script's document: as the script has it)
+    auto say = [&](const std::string& text) {
+        if (vim) vim_->say(text);
+        else notify(text, 1);
+    };
+    if (!has_file(d) || d.read_only || d.loading || (d.drawn_over() && !d.hex)) return say(vim ? "E32: No file name" : "The tab in front is not a saved file: nothing on disk to go back to");
+    const std::string path = file_of(d), name = std::string(base_name(path));
+    if (remote().saving(d.id)) return say(name + " is being saved: not reverted");
+    if (d.hex) {
+        const i64 stamp = hex_stamp(path);
+        if (!stamp) return say("No file " + path);
+        const bool changed = d.ed.modified();
+        hex_reread(d);
+        if (d.ed.modified()) return;  // (it could not be read: said)
+        d.disk_stamp = stamp, d.gone = false;
+        if (!vim) notify(name + " is as it is on disk" + (changed ? " (undo brings back what it had here)" : ""));
+        return;
+    }
+    std::string disk, why;
+    i64 stamp = 0;
+    if (!is_remote(path)) {
+        if (SDL_PathInfo info; !SDL_GetPathInfo(path.c_str(), &info) || info.type != SDL_PATHTYPE_FILE) return say("No file " + path);
+        stamp = disk_stamp_of(path);
+        if (!fs_read(path, &disk, 1ull << 30)) return say("Cannot read " + path);
+    }
+    if (const bool whole = d.nb || d.mlx || d.app || d.binary || disk.size() > kRevertMost || d.ed.buf.size() > kRevertMost;
+        whole && !vim && d.ed.modified() && !confirm("Revert " + name + " to what is on disk?\n\nWhat was changed here since it was saved is lost: undo does not bring it back.", "Revert", "Cancel", false))
+        return;
+    if (is_remote(path)) return remote().revert(d);  // (disk_reverted, when it has been read)
+    disk_reverted(d.id, disk, stamp);
+}
+
+void App::disk_reverted(u64 doc, std::string_view disk, i64 stamp) {
+    Pane* where = nullptr;
+    Doc* const d = find_doc(doc, &where);
+    if (!d || !where) return;
+    const bool changed = d->ed.modified(), whole = d->nb || d->mlx || d->app || d->binary || disk.size() > kRevertMost || d->ed.buf.size() > kRevertMost;
+    if (whole) {
+        const std::string bytes(disk);
+        reread(*where, *d, &bytes);
+    } else {
+        // (In the encoding its bytes have now, as opening it would find.)
+        const std::string_view head = disk.substr(0, 64u << 10);
+        Encoding e = encoding_guess(head, head.size() == disk.size());
+        std::string text;
+        if (e == Encoding::kUtf8 || !encoding_decode(disk, e, &text)) e = Encoding::kUtf8, text = disk;
+        d->hist_disk = false;  // (as reread: another program's text may be)
+        if (!reread_lines(d->ed, text)) {  // (lines that cannot be lined up: all of it)
+            const u64 line = d->ed.buf.line_of(d->ed.cursor());
+            const u32 col = d->ed.col_between(d->ed.buf.line_start(line), d->ed.cursor());
+            d->ed.begin_group();
+            d->ed.replace(0, d->ed.buf.size(), text);
+            d->ed.end_group();
+            d->ed.mark_saved();
+            d->ed.move_to(d->ed.off_at(std::min(line, d->ed.buf.line_count() - 1), col), false);
+        }
+        d->encoding = static_cast<u8>(e);
+        reread_took(*where, *d);
+    }
+    d->disk_stamp = stamp;
+    d->gone = false;
+    if (!is_remote(d->ed.path)) project_files_check(d->ed.path);  // (as when another program's change is read)
+    if (changed) notify(std::string(base_name(d->ed.path)) + " is as it is on disk" + (whole ? "" : " (undo brings back what it had here)"));
+    else notify(std::string(base_name(d->ed.path)) + " is as it is on disk");
 }
 
 std::string App::a11y_dump() const { return a11y_ ? "on: " + a11y_key_ : "off"; }
@@ -768,15 +859,7 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
         if (!now && fs_read(d.ed.path, &read, kInPlaceMost + 1) && read.size() <= kInPlaceMost) now = &read;
         if (now && now->size() <= kInPlaceMost && encoding_guess(std::string_view(*now).substr(0, 64u << 10), now->size() <= (64u << 10)) == Encoding::kUtf8 &&
             reread_lines(d.ed, *now)) {
-            d.ed.crlf_from_text();  // (another program may have made its line ends the other kind)
-            git_->forget(d.id);
-            d.disk_moved = false;  // (what is on disk is what it has now)
-            d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = d.widest_rev = d.indent_rev = ~0ull;
-            d.blame.reset();
-            ++d.blame_gen;
-            p.cache_rev = ~0ull;
-            dirty_ = true;
-            return;
+            return reread_took(p, d);
         }
     }
     Pane* const focused = pane_;
@@ -816,6 +899,17 @@ void App::reread(Pane& p, Doc& d, const std::string* bytes) {
     dirty_ = true;
 }
 
+void App::reread_took(Pane& p, Doc& d) {
+    d.ed.crlf_from_text();  // (another program may have made its line ends the other kind)
+    git_->forget(d.id);
+    d.disk_moved = false;  // (what is on disk is what it has now)
+    d.hunks_asked = d.hunks_rev = d.blame_asked = d.blame_rev = d.widest_rev = d.indent_rev = ~0ull;
+    d.blame.reset();
+    ++d.blame_gen;
+    p.cache_rev = ~0ull;
+    dirty_ = true;
+}
+
 // blit --diff A B and blit --merge LOCAL REMOTE BASE MERGED (and git
 // difftool -d's two folders): the tab made, whose closing ends the wait
 // (0: none made).
@@ -844,6 +938,7 @@ void App::open_url(const std::string& url) {
 BLIT_COMMANDS(Desktop, 550) {
     cmds.own("Reveal in the file manager", {}, [this] { reveal_in_file_manager(pane_->doc->file()); });
     cmds.own("Compare with disk", {}, [this] { disk_compare(); });
+    cmds.own("Revert to disk", {}, [this] { disk_revert(); });
     cmds.own("Review the recovered text", {}, [this] { recovery().review(); });
     cmds.own("Accept this recovered change", {}, [this] { recovery().decide_here(true); });
     cmds.own("Discard this recovered change", {}, [this] { recovery().decide_here(false); });

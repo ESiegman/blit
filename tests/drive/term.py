@@ -429,9 +429,9 @@ def test_addresses_printed(t):
     t.check("and not one printed here: not offered", [l for l in out if "printed" in l], [])
 
 
-def py(t, script):
-    """Every line a run of the Python cases printed (900x700, no folder chosen first)."""
-    return t.once(script, size="900x700")
+def py(t, script, size="900x700"):
+    """Every line a run of the Python cases printed (no folder chosen first)."""
+    return t.once(script, size=size)
 
 
 def test_the_python_console(t):
@@ -993,6 +993,22 @@ def test_a_paste_of_lines(t):
     t.check("as one line", run(t, "%s;%s;key:Down;key:Return;termwait:$ alpha beta gamma delta;termdump" % (two, yank)), r"$ printf 'alpha beta\ngamma delta\n'|alpha beta|gamma delta|$ alpha beta gamma delta @3,24 15x74")
     t.check("Cancel: nothing pasted", run(t, "%s;%s;key:Up;key:Return;frame;termdump" % (two, yank)), r"$ printf 'alpha beta\ngamma delta\n'|alpha beta|gamma delta|$ @3,2 15x74")
     t.check("terminal.paste_confirm = false: pasted at once", run(t, "lua:blit.opt.terminal.paste_confirm = false;%s;%s;finddump" % (two, yank)), "closed")
+
+
+def test_a_file_dropped(t):
+    # A file dropped on a terminal: its path typed at the prompt, quoted for
+    # the shell where it has to be, a space after it; one after another. In
+    # the Python console a string of Python's. On a terminal whose program
+    # has ended, it is opened, as anywhere else.
+    k = setup(t)
+    plain, odd = t.write("work/a.txt", "x\n"), t.write("work/it's $HOME.txt", "x\n")
+    got = lines(t, "term;frame;termwait:$;text:ls ;dropfile:%s;dropfile:%s;termwait:HOME.txt;key:Return;termlast:$;termtext" % (plain, odd), size="2800x700")[-1]
+    t.check("typed, and read back by the shell as the two files", (got.count("@/work/a.txt"), "No such file" in got), (2, False))
+    t.check("quoted", "'@/work/it'\\''s $HOME.txt'" in got, True)
+    out = py(t, "workdir:%s;command:Open the Python console;termwait:>>>;text:len(;dropfile:%s;termwait:HOME.txt;text:);key:Return;termwait:%d;termtext" % (t.path("work"), odd, len(odd)), size="2000x700")
+    t.check("a string in the Python console", any('len("%s" )' % odd in l for l in out) and any(str(len(odd)) in l for l in out), True)
+    out = lines(t, "term;frame;termwait:$;text:exit 3;key:Return;termend;frame;dropfile:%s;frame;dump" % plain)
+    t.check("one that has ended: opened", "a.txt*" in out[-1] if out else out, True)
 
 
 def test_typing_broadcast(t):

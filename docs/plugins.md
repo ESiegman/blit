@@ -170,6 +170,12 @@ by the work tree's top folder (on another machine, by its `ssh://` path);
 opened in a folder further in, the box shows the top folder's files too.
 A project made with New project is trusted as it is made.
 
+"Stop trusting this folder" (`\ fy`) takes it back: none of the folder's own
+files run from then on, and what its `.blit/init.lua` had set goes. A folder
+trusted because it is inside another trusted one, or with trusted folders of
+its own inside it, is shown with those first, as they stop being trusted
+with it. A program already running goes on.
+
 A trusted folder's `.blit/init.lua`, `.blit/local.lua` and `.blit/env` are
 each trusted as the box showed it: one that is new or changed since (a
 pull, a checkout) waits, and blit asks again. So does one no box showed
