@@ -38,24 +38,26 @@ u32 FpgaMsgFeature::hide(std::vector<BuildProblem>* found) {
 }
 
 // The problem picked in the Problems tab, else the build's first at the
-// cursor's line in the file in front, if it is Vivado's (another tool's is
-// not in AMD's documentation, and no rule of Vivado's hides it). Null for none.
-const BuildProblem* FpgaMsgFeature::problem_here() {
+// cursor's line in the file in front: its code. Of Vivado's alone, where
+// `vivado` (another tool's is not in AMD's documentation, and no rule of
+// Vivado's hides it). Null for none.
+const BuildProblem* FpgaMsgFeature::problem_here(bool vivado) {
+    const auto taken = [&](const BuildProblem& p) { return !p.code.empty() && (!vivado || vivado_id(p.code)); };
     const std::vector<BuildProblem>& bp = build_.build_problems();
     const size_t i = panels_.panel_problem();
-    if (i < bp.size() && !bp[i].code.empty()) return vivado_id(bp[i].code) ? &bp[i] : nullptr;
+    if (i < bp.size() && !bp[i].code.empty()) return taken(bp[i]) ? &bp[i] : nullptr;
     if (!docs_.front_doc()) return nullptr;
     const std::string path = full_path(docs_.front_doc()->ed.path);
     const u32 line = static_cast<u32>(docs_.front_cursor_line()) + 1;
     for (const BuildProblem& p : bp)
-        if (p.path == path && p.line == line && vivado_id(p.code)) return &p;
+        if (p.path == path && p.line == line && taken(p)) return &p;
     return nullptr;
 }
 
 // "Explain the Vivado message": the picked problem's ID, what it says and
 // what it means; then every message the table has (all: those alone).
 void FpgaMsgFeature::explain(bool all) {
-    const BuildProblem* p = all ? nullptr : problem_here();
+    const BuildProblem* p = all ? nullptr : problem_here(true);
     if (!all && !p) return status_.notify("No Vivado message picked: pick one in the Problems tab, or put the cursor on its line", 1);
     std::string text;
     std::vector<u32> off;
@@ -98,7 +100,7 @@ void FpgaMsgFeature::explain(bool all) {
 // "Hide the picked Vivado message in the project": its ID added to the
 // project's rules (made, if there are none).
 void FpgaMsgFeature::hide_picked() {
-    const BuildProblem* p = problem_here();
+    const BuildProblem* p = problem_here(true);
     if (!p) return status_.notify("No Vivado message picked: pick one in the Problems tab", 1);
     const std::string* root = workspace_.open_folder();
     if (!root || is_remote(*root)) return status_.notify("Hiding messages needs a working folder on this machine", 1);

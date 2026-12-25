@@ -1585,6 +1585,8 @@ def test_another_tools_problem(t):
     got = run(t, "workdir:%s;buildsettle;buildrun:Build;buildwait;command:Hide the picked Vivado message in the project;frame;toastdump;command:Explain the Vivado message;frame;tabsdump" % p, p + "/top.v", cwd=p)
     t.check("nothing to hide", ("No Vivado message picked" in got, os.path.exists(p + "/.blit/messages.txt")), (True, False))
     t.check("nor to explain: no tab opened for it", got.split(" ;; ")[-1], "top.v")
+    got = run(t, "workdir:%s;buildsettle;buildrun:Build;buildwait;command:Waive the Verilator warning…;frame;finddump" % p, p + "/top.v", cwd=p)
+    t.check("it is still Verilator's to waive", "In the source: lint_off and lint_on around the line" in got, True)
 
 
 DEBUG_TOP = """module top (
