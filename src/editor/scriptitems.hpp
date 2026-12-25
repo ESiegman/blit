@@ -54,8 +54,8 @@ struct ScriptIcon {
 };
 struct ScriptTreeDeco {
     std::string text, owner;
-    u32 ink = 0, name_ink = 0;
-    bool name = false;  // whether name_ink is the name's
+    u32 ink = 0, style = 0, name_ink = 0, name_style = 0;
+    bool name = false;  // whether name_ink and name_style are the name's
 };
 struct ContextItem {
     std::string label, keys;

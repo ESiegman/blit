@@ -37,6 +37,26 @@ extern const luaL_Reg kTop[];
 extern const char* const kPrelude;
 }  // namespace script
 
+namespace {
+// The sections of blit.opt whose names are the user's own, and what each
+// name in them is set to, as lua-language-server's types say it.
+constexpr struct {
+    std::string_view name;
+    const char* type;
+} kOpenSections[] = {
+    {"themes", "table<string, table>"},
+    {"lsp.servers", "table<string, table>"},
+    {"syntax.grammars", "table<string, table>"},
+    {"syntax.styles", "table<string, string>"},
+    {"format.programs", "table<string, string|string[]>"},
+    {"remote.hosts", "table<string, table>"},
+    {"remote.ports", "table<string, table>"},
+    {"paths.map", "table<string, string>"},
+    {"git.forges", "table<string, string>"},
+    {"git.forge_urls", "table<string, string>"},
+};
+}  // namespace
+
 template <>
 struct ScriptApi::Area<CoreLua> : ScriptApi {
     // Whether a task that runs a slice at a time may stop here and go on at
@@ -130,7 +150,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
             const std::string_view name(k);
             if (name.size() > key.size() && name.starts_with(key) && name[key.size()] == '.') return true;
         }
-        for (const std::string_view open : {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs", "remote.hosts", "remote.ports", "paths.map", "git.forges", "git.forge_urls"})
+        for (const auto& [open, type] : kOpenSections)
             if (key == open || (key.size() > open.size() && key.starts_with(open) && key[open.size()] == '.')) return true;
         return false;
     }
@@ -604,6 +624,7 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
     // blit.group(name): the handlers of that group gone, and its name.
     static int group(lua_State* L) {
         lua_settop(L, 1);
+        if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.group: a group's name is wanted");
         if (const int r = off(L); r < 0) return r;
         lua_settop(L, 1);
         return 1;
@@ -764,6 +785,22 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         lua_pop(L, 1);
     }
 
+    // _loads(path): a file about to be loaded by dofile, loadfile or
+    // require, in the caller's name: a project's if the caller is (what of
+    // the user's own it asks for, beside init.lua or a plugin's, stays the
+    // user's, whoever asks first).
+    static int loads(lua_State* L) {
+        if (!is_str(L, 1)) return 0;
+        App::ScriptUi& s = ui(L);
+        const std::string path(str_at(L, 1)), project = project_of(L);
+        const std::string whole = full_path(from_tilde(path)), root = full_path(from_tilde(project));
+        const bool here = !project.empty() && whole.starts_with(root + "/.blit/");
+        const auto under = [&](const std::string& dir) { return !dir.empty() && whole.starts_with(full_path(dir) + "/"); };
+        if (project.empty() || (!here && (under(s.config_dir) || under(s.data_dir) || !s.owner_of_source("@" + path).empty()))) s.project_files.erase(path);
+        else s.project_files[path] = project;
+        return 0;
+    }
+
     // ------------------------------------------------ plugins
     // blit.plug("owner/name"), or blit.plug({"owner/name" or url, name =, rev =}) -> its name.
     static int plug(lua_State* L) {
@@ -799,6 +836,14 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         // (Named again, as :Reload runs init.lua again: the last one counts.)
         std::vector<ScriptUi::Plugin>& all = ui(L).declared;
         const auto had = std::ranges::find(all, name, &ScriptUi::Plugin::name);
+        // (Another's of the same name: they would share one folder, and one's code be taken for the other's.)
+        const auto same = [](std::string_view u) {
+            while (u.ends_with('/')) u.remove_suffix(1);
+            if (u.ends_with(".git")) u.remove_suffix(4);
+            return u;
+        };
+        if (had != all.end() && same(had->url) != same(url))
+            return fail("blit.plug: %s and %s are both called \"%s\": give one a name of its own, { \"%s\", name = \"...\" }", had->url.c_str(), url.c_str(), name.c_str(), src.c_str());
         if (had != all.end()) *had = {name, url, rev};
         else all.push_back({name, url, rev});
         lua_pushlstring(L, name.data(), name.size());
@@ -821,21 +866,17 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
     }
 
     // blit.cmd(line): a command line, as typed after ":".
-    // blit.run(name): a command of the command search's, by its name (the
-    // name whole, else the first that starts so). False: there is none.
+    // blit.run(name): a command of the command search's, by its name or one
+    // it had (the name whole, else the first that starts so). False: there is none.
     static int run_command(lua_State* L) {
-        if (!is_str(L, 1)) return fail("blit.run: a command's name is wanted");
+        if (!is_str(L, 1) || str_at(L, 1).empty()) return fail("blit.run: a command's name is wanted");
         App& a = app(L);
         if (!a.font_) return fail("blit.run: not until the window is up");
         const std::string_view name = str_at(L, 1);
-        const std::vector<App::PaletteItem> items = a.palette_items();
-        for (int pass = 0; pass < 2; ++pass)
-            for (const App::PaletteItem& it : items)
-                if (pass == 0 ? it.title == name : it.title.starts_with(name)) {
-                    a.palette_run(it.id, RunBy::kScript);
-                    lua_pushboolean(L, 1);
-                    return 1;
-                }
+        if (a.command_run_named(name, RunBy::kScript)) {
+            lua_pushboolean(L, 1);
+            return 1;
+        }
         ui(L).command_asked({"blit.run", std::string(name), {}, {}, owner(L), place(L)});
         lua_pushboolean(L, 0);
         return 1;
@@ -1199,7 +1240,8 @@ struct ScriptApi::Area<CoreLua> : ScriptApi {
         App::ScriptUi& s = ui(L);
         i64 id = 0;
         const bool by_id = lua_type(L, 1) == LUA_TNUMBER && int_at(L, 1, &id);
-        if (!by_id && !is_str(L, 1)) return fail("blit.off: a handler's number or a group's name is wanted");
+        // ("" is no group's name: it is what a handler in none has.)
+        if (!by_id && (!is_str(L, 1) || str_at(L, 1).empty())) return fail("blit.off: a handler's number or a group's name is wanted");
         const std::string group = by_id ? std::string() : std::string(str_at(L, 1));
         for (size_t i = 0; i < s.handlers.size();) {
             if (by_id ? s.handlers[i].id == static_cast<u64>(id) : s.handlers[i].group == group) {
@@ -2041,7 +2083,7 @@ const luaL_Reg kTop[] = {
     {"split", api<Api::split>},         {"trim", api<Api::trim>},            {"plug", api<Api::plug>},
     {"has", api<Api::has>},             {"calc", api<Api::calc>},           {"clipboard_history", api<Api::clipboard_history>},
     {"plot", api<Api::plot>},
-    {"_eval", api<Api::eval>},          {nullptr, nullptr}};
+    {"_eval", api<Api::eval>},          {"_loads", api<Api::loads>},          {nullptr, nullptr}};
 const luaL_Reg kUi[] = {{"float", api<Api::float_open>}, {"set", api<Api::float_set>},  {"close", api<Api::float_close>},
                         {"status", api<Api::status>},    {"select", api<Api::ui_select>}, {"input", api<Api::ui_input>},
                         {nullptr, nullptr}};
@@ -2101,7 +2143,7 @@ const LuaDocs kTopDocs{
         {"cmd", "fun(line: string)",
          "Runs a command line, as typed after `:`."},
         {"run", "fun(name: string): boolean",
-         "Runs a command of the command search by its name, or by the start of it. False when there is none."},
+         "Runs a command of the command search by its name (one it had before it was renamed too), or by the start of it. False when there is none."},
         {"normal", "fun(keys: string)",
          "Runs keys as Vim's own, with no mappings. An error when Vim's modes are off."},
         {"feed", "fun(keys: string, remap?: boolean)",
@@ -2127,7 +2169,7 @@ const LuaDocs kTopDocs{
         {"on", "fun(events: string|string[], opts: { pattern?: string|string[], once?: boolean, group?: string }|fun(e: blit.Event), fn?: fun(e: blit.Event)): integer",
          "Calls a function when one of blit's events comes ([the events](plugins.md#scripts-and-plugins)). Its number is for `blit.off`."},
         {"off", "fun(which: integer|string)",
-         "Takes away the handler with that number, or every handler of a group."},
+         "Takes away the handler with that number, or every handler of a group. `\"\"` is no group."},
         {"group", "fun(name: string): string",
          "Takes away the handlers of that group and gives its name back, so that a file run again does not add its handlers twice."},
         {"emit", "fun(name: string, data?: any)",
@@ -2187,7 +2229,7 @@ const LuaDocs kTopDocs{
         {"plot", "fun(of: blit.Buffer|{ x?: blit.Buffer|{ name?: string, start?: number, step?: number }, title?: string, markers?: boolean, doc?: integer }, opts?: { title?: string, markers?: boolean, doc?: integer }): integer",
          R"lua(Plots a buffer, or several (`{ {"name", buffer}, ..., x = ... }`), in a tab, and gives the tab's number; given back as `doc`, the plot is drawn there again. See [Buffers of numbers and plots](plugins.md#buffers-of-numbers-and-plots).)lua"},
         {"plug", "fun(spec: string|{ [1]: string, name?: string, rev?: string }): string",
-         R"lua(Uses a plugin, `"owner/name"` on GitHub or a git URL, and gives its name; `:PlugInstall` fetches it.)lua"},
+         R"lua(Uses a plugin, `"owner/name"` on GitHub or a git URL, and gives its name; `:PlugInstall` fetches it. Two with one name are refused: `name` gives one of them its own.)lua"},
         {"reload", "fun()",
          "Runs init.lua and the plugins again from the start."},
         {"has", "fun(what: string): boolean",
@@ -2273,11 +2315,12 @@ end
 -- waited for: no longer than a script may run (script.timeout_ms), stopped
 -- past it, so that a hook running a slow command cannot freeze typing (Lua's
 -- own wait for it as long as it takes, on the main thread). io.popen's
--- handle has the command's whole output to read (its close says true); one
--- opened to write runs the command at its close, with what was written as
--- its input. io.read reads nothing: blit's own input is not a script's.
+-- handle has the command's whole output to read, and its close says how the
+-- command ended; one opened to write runs the command at its close, with
+-- what was written as its input. io.read reads nothing: blit's own input is not a script's.
 do
-  local system, tmpfile = blit.system, io.tmpfile
+  local system, tmpfile, ioclose = blit.system, io.tmpfile, io.close
+  local ended = setmetatable({}, { __mode = "k" })  -- (each handle to read: what its command gave)
   local function run(what, cmd, input)
     local ok, r = pcall(system, { "/bin/sh", "-c", cmd }, { stdin = input })
     if ok then return r end
@@ -2310,9 +2353,43 @@ do
     local f = tmpfile()
     f:write(r.stdout)
     f:seek("set")
+    ended[f] = { code = r.code }
     return f
   end
+  local file = getmetatable(io.stdout).__index
+  local close = file.close
+  local function closed(how, f, ...)
+    local r = f ~= nil and ended[f]
+    if not r then return how(f, ...) end
+    ended[f] = nil
+    how(f)
+    return status(r)
+  end
+  file.close = function(f, ...) return closed(close, f, ...) end
+  io.close = function(...)
+    if select("#", ...) == 0 then return ioclose() end
+    return closed(ioclose, ...)
+  end
   pcall(io.input, "/dev/null")
+end
+-- What a project's .blit/init.lua loads is the project's too (its secrets and
+-- storage are its folder's): each file is told of as it is loaded.
+do
+  local loads, dofile_, loadfile_, find = blit._loads, dofile, loadfile, package.searchers[2]
+  blit._loads = nil
+  dofile = function(...)
+    if type((...)) == "string" then loads((...)) end
+    return dofile_(...)
+  end
+  loadfile = function(...)
+    if type((...)) == "string" then loads((...)) end
+    return loadfile_(...)
+  end
+  package.searchers[2] = function(name)
+    local f, path = find(name)
+    if type(f) == "function" and type(path) == "string" then loads(path) end
+    return f, path
+  end
 end
 )lua";
 
@@ -2438,8 +2515,7 @@ std::string lua_meta_text() {
         sections[sec].push_back(std::string(dot == std::string_view::npos ? key : key.substr(dot + 1)));
         for (size_t d = key.find('.'); d != std::string_view::npos; d = key.find('.', d + 1)) section_names.insert(std::string(key.substr(0, d)));
     }
-    const std::string_view open[] = {"themes", "lsp.servers", "syntax.grammars", "syntax.styles", "format.programs", "remote.hosts", "remote.ports"};
-    for (const std::string_view o : open) {
+    for (const auto& [o, type] : kOpenSections) {
         const size_t dot = o.rfind('.');
         if (dot != std::string_view::npos) section_names.insert(std::string(o.substr(0, dot)));
     }
@@ -2454,10 +2530,10 @@ std::string lua_meta_text() {
             const std::string parent = s.rfind('.') == std::string::npos ? std::string() : s.substr(0, s.rfind('.'));
             if (parent == sec) out += "---@field " + s.substr(s.rfind('.') == std::string::npos ? 0 : s.rfind('.') + 1) + " " + class_of(s) + "\n";
         }
-        for (const std::string_view o : open) {
+        for (const auto& [o, type] : kOpenSections) {
             const size_t dot = o.rfind('.');
             const std::string parent = dot == std::string_view::npos ? std::string() : std::string(o.substr(0, dot));
-            if (parent == sec) out += "---@field " + std::string(dot == std::string_view::npos ? o : o.substr(dot + 1)) + " table<string, table>\n";
+            if (parent == sec) out += "---@field " + std::string(dot == std::string_view::npos ? o : o.substr(dot + 1)) + " " + type + "\n";
         }
         if (const auto it = sections.find(sec); it != sections.end())
             for (const std::string& name : it->second) {

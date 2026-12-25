@@ -1,4 +1,5 @@
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -95,6 +96,59 @@ std::string_view path_dir(std::string_view path) {
     const size_t slash = path.rfind('/');
     if (slash == std::string_view::npos) return {};
     return slash == 0 ? path.substr(0, 1) : path.substr(0, slash);
+}
+
+namespace {
+// How much of `s`, wider than a line, goes on this one: whole characters (at
+// least one past `from`, where its last word starts), to a slash of that
+// word's if that leaves the line at least half full. 0: none of the word fits.
+size_t wrap_cut(std::string_view s, size_t from, const std::function<bool(std::string_view)>& fits) {
+    constexpr size_t kLongest = 2048;  // (bytes looked at: no line is so long)
+    std::vector<size_t> ends;          // where each character ends, a mark on one with it
+    Joiner joined;
+    for (size_t at = 0; at < s.size() && at < kLongest;) {
+        const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + at, s.size() - at);
+        const bool goes_on = joined.extends(d.cp) && !ends.empty();
+        at += d.len;
+        if (goes_on) ends.back() = at;
+        else ends.push_back(at);
+    }
+    const auto first = std::ranges::upper_bound(ends, from);
+    const auto past = std::partition_point(first, ends.end(), [&](size_t end) { return fits(s.substr(0, end)); });
+    if (past == first) return from || first == ends.end() ? 0 : *first;
+    const size_t cut = *(past - 1), slash = s.substr(0, cut).rfind('/');
+    return slash != std::string_view::npos && slash >= from && slash + 1 >= cut / 2 ? slash + 1 : cut;
+}
+}  // namespace
+
+bool str_wrap(std::string_view line, size_t most, const std::function<bool(std::string_view)>& fits, std::vector<std::string>* out) {
+    std::string cur;
+    const auto put = [&](std::string_view s) {
+        if (out->size() >= most) return false;
+        out->emplace_back(s);
+        return true;
+    };
+    for (const std::string_view word : str_split(line, ' ')) {
+        const size_t from = cur.empty() ? 0 : cur.size() + 1;
+        std::string with = cur.empty() ? std::string(word) : cur + " " + std::string(word);
+        if (fits(with)) {
+            cur = std::move(with);
+            continue;
+        }
+        if (fits(word)) {
+            if (!cur.empty() && !put(cur)) return false;
+            cur = word;
+            continue;
+        }
+        std::string_view rest = with;
+        for (size_t start = from; !rest.empty() && !fits(rest); start = 0) {
+            const size_t cut = wrap_cut(rest, start, fits);
+            if (!put(cut ? rest.substr(0, cut) : std::string_view(cur))) return false;
+            rest.remove_prefix(cut ? cut : start);
+        }
+        cur = std::string(rest);
+    }
+    return put(cur);
 }
 
 std::string hex_u64(u64 v, int digits) {

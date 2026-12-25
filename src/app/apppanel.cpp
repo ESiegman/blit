@@ -2868,7 +2868,7 @@ BLIT_PANEL(Files, 100) {
                         marks_w = extra_w + own_w + (extra_w && own_w ? 1 : 0);
                         if (marks_w && cols > c0 + 5 + marks_w + 4) {
                             u32 c = cols - marks_w;
-                            if (!extra.empty()) c = put(box, font, r, c, extra, Ink{deco->ink, 0}) + (own_w ? 1 : 0);
+                            if (!extra.empty()) c = put(box, font, r, c, extra, Ink{deco->ink, deco->style}) + (own_w ? 1 : 0);
                             if (!count.empty()) c = put(box, font, r, c, count, count_ink) + (letter.empty() ? 0 : 1);
                             if (!letter.empty()) put(box, font, r, c, letter, letter_ink);
                         } else {
@@ -2878,7 +2878,7 @@ BLIT_PANEL(Files, 100) {
                 }
                 const u32 fits = cols > c0 + 5 + (marks_w ? marks_w + 1 : 0) ? cols - c0 - 5 - (marks_w ? marks_w + 1 : 0) : 0;
                 const bool top = s.tree.is_extra(n);  // (another of the session's folders: as the first's heading is)
-                const Ink in = is_open ? ink::kAccentStrong : top ? ink::kStrong : deco && deco->name ? Ink{deco->name_ink, 0} : dim ? ink::kMuted : ink::kText;
+                const Ink in = is_open ? ink::kAccentStrong : top ? ink::kStrong : deco && deco->name ? Ink{deco->name_ink, deco->name_style} : dim ? ink::kMuted : ink::kText;
                 name_at(r, c0 + 5, n->name, fits, in);
                 if (static_cast<int>(i) == selected) light_row(box, r, s.focus);
                 else if (!s.chosen.empty() && std::ranges::find(s.chosen, s.tree.path_of(n)) != s.chosen.end()) light_row(box, r, false);
