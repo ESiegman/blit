@@ -171,10 +171,10 @@ DOMAINS = {
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
         apppdf appnotelive appnoterun""",
     # The notes folder: a note's Markdown read, the index over every note.
-    "notes": "kanban cardschedule notecards codenotes notecells notefiles notefolders noteembed notehealth noteresult noteresultread notelinks notelists notelive notemd noteoutline noteoutput noteplan noteprops notequery notequeryrun noterefile notesall notesdb noteshere notesindex noterepeat notetasks notetemplate noteview reqtrace appnotes appnotefolders appnotehealth appcodenotes appnotelinks appnotemove appnoteplan appnoteprops appnotequeries appnoteshere appnoteresults appnotetable appnotetableview appnotetasks appkanban appreqtrace",
+    "notes": "kanban cardschedule notecards codenotes notecells notefiles notefolders noteembed notehealth noteresult noteresultread notelinks notelists notelive notemd noteoutline noteoutput noteplan noteprops notequery notequeryrun noterefile notesall notesdb noteshere notesindex noterepeat notetasks notetemplate noteview reqtrace frontput runbook appnotes appnotefolders appnotehealth appcodenotes appnotelinks appnotemove appnoteplan appnoteprops appnotequeries appnoteshere appnoteresults appnotetable appnotetableview appnotetasks appkanban appreqtrace",
     # A document (Markdown, a note) written: its citations, pictures put into
     # it, its pages as a PDF; every kind of documentation searched at once.
-    "pages": """bibtex notebooknote notesaid jupyterspecs citations picturelink docpdf docsearch docsources pdfwrite appdocsearch appexport appnotenotebook appnotecards apphighlight
+    "pages": """bibtex notebooknote notesaid jupyterspecs citations picturelink docpdf dochtml docink exportprofile docsearch docsources pdfwrite appdocsearch appexport apprunbook appnotenotebook appnotecards apphighlight
         apppicturelink""",
     # The tabs that show data of every kind (a table of any source, a
     # picture, a PDF, a packet capture, a folder's disk use) and the features that open them.

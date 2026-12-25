@@ -212,7 +212,10 @@ target_sources(blit PRIVATE
   dired.cpp
   diskuse.cpp
   doclib.cpp
+  dochtml.cpp
   docpdf.cpp
+  exportprofile.cpp
+  frontput.cpp
   docsearch.cpp
   docsources.cpp
   docstub.cpp
@@ -516,6 +519,7 @@ target_sources(blit PRIVATE
   notelinks.cpp
   notebooknote.cpp
   noteoutput.cpp
+  runbook.cpp
   notesaid.cpp
   jupyterspecs.cpp
   celltalk.cpp

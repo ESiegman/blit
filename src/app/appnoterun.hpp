@@ -9,6 +9,7 @@
 // Nothing runs but what is asked for: opening a note starts nothing.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -51,6 +52,12 @@ public:
     void restart();        // likewise: ended and started again, with nothing defined
     void variables();      // its variables, in a table that follows its runs
     void choose_kernel();  // for the language of the cursor's cell
+    // A step of a runbook (apprunbook.cpp): the cells whose first lines are in
+    // [from, to) run in a file open in a tab, in front or not, and `done` told
+    // once what they gave is in its text: whether all ran without an error,
+    // the last thing said if one did not, how long they took. False: none was
+    // started (the user was told), and it is not told.
+    bool run_lines(u64 doc, u32 from, u32 to, std::function<void(bool ok, const std::string& said, u64 ns)> done);
 
     // Shift+Enter and Ctrl+Enter (Cmd+Enter) with the cursor in a cell of a note of the notes folders.
     bool key(const SDL_KeyboardEvent& k);
@@ -75,13 +82,15 @@ private:
     struct Runner;
     struct Note;
     struct At;
+    struct Asked;
+    void asked_over();
     Doc* front() const;
     Note& note(Doc& d);
     Note* known(u64 doc) const;
     At aligned(Doc& d, Note& n) const;
     size_t cell_at_cursor(const Doc& d, const At& at) const;
     std::string kernel_at_cursor(Doc& d, Note& n) const;
-    void queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
+    bool queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells);
     void next(Doc& d, Note& n);
     void send(Doc& d, Note& n, const std::shared_ptr<Run>& run);
     void finish(Doc& d, Note& n);
@@ -117,6 +126,7 @@ private:
     NotebookFeature& notebooks_;
     std::map<u64, std::unique_ptr<Note>> open_;  // (by their tabs' numbers)
     std::vector<GridNote> marks_[kMaxViews];
+    std::vector<Asked> asked_;  // what run_lines started, not over yet
 };
 
 }  // namespace blit

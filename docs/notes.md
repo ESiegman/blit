@@ -155,6 +155,10 @@ The notes' commands are in the command menu (`\`) of every window, under
 | | `\NQ` | Insert a query of the notes… |
 | | `\NR` | Embed a live result… |
 | | `\NF` | Freeze a live result at a run… |
+| | `\NSs` | Start or continue the runbook |
+| | `\NSn` | Do the runbook's next step |
+| | `\NSk`, `\NSf` | Skip the runbook's step…, or mark it as failed… |
+| | `\Ne`, `\NW` | Export to PDF, or with a profile… |
 | | `\Nq` | Review the cards in notes |
 | | `\NC` | Check the notes for problems |
 | | `\Nc` | Capture a note… |
@@ -1459,6 +1463,60 @@ deleted, the export has what the note shows.
 
 A block of data or markup without `cell` (```` ```json ````) stays in the text
 around it.
+## Runbooks
+
+A runbook is a note (or any Markdown file) whose tasks are the steps of
+something done again and again: a release, a board brought up, a server
+restarted. A step can have code under it:
+
+````
+- [ ] Say that it starts
+- [ ] Stop the service
+  ```sh
+  systemctl --user stop demo
+  ```
+- [ ] Look at the graphs
+````
+
+**Start or continue the runbook** (`\NSs`) begins a run of it: a copy, a
+note of its own beside the runbook (`Deploy run 2026-12-24 18.30.md`), which
+opens at its first step. The runbook stays as it is. **Do the runbook's next
+step** (`\NSn`) does one step and stops:
+
+- a step with code runs it, as [Running cells](#running-cells) does, in the
+  kernel the run's other steps used, with what it prints saved under it;
+- one without is yours to do: blit asks what came out (it may be empty).
+
+Either way it is ticked, who did it, when, how long it took and what came out
+go on a line under it, the note is saved, and `← step 3 of 7` marks the one
+that is next:
+
+```
+- [x] Stop the service
+  - done 2026-12-24 18:32 (3 s) by Test Person
+- [ ] Copy the files
+  - failed 2026-12-24 18:33 (120 ms) by Test Person: no space left on device
+```
+
+A step whose code fails stays the next one: put right what is wrong and do it
+again, **Skip the runbook's step…** (`\NSk`, which asks why), or say yourself
+that one went wrong with **Mark the runbook's step as failed…** (`\NSf`).
+Every attempt keeps its line.
+
+A run can be left at any step, for a minute or a week. **Start or continue
+the runbook** on the runbook lists the runs that are not finished, each with
+the step it is at, before it begins a new one; in the run itself it goes to
+that step. The steps before it are not run again, and since the kernel is a
+new one after blit was closed, a step should not count on a variable an
+earlier one set. That a step has begun is in the note before its code
+runs, so if blit or the machine goes down in the middle, the next time it says
+that how the step ended is not known, and asks: run it again, it was done, or
+skip it.
+
+*Who* is git's `user.name` there, else the name of your account. A task with
+tasks under it is their heading: they are the steps. The steps of a run are
+not in the Tasks tab, and neither are a runbook's that says `runbook: yes` in
+its front matter.
 
 ## Finding in notes
 

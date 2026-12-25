@@ -332,6 +332,10 @@ public:
     // cursor goes back to where it was before, not to the range.) False:
     // the text's guard refused it, and the text is as it was.
     bool replace(u64 start, u64 end, std::string_view text);
+    // The whole text made `text`, as one step: only what is between what is
+    // the same at both ends is replaced, and the cursor stays by its line.
+    // False: it is that already, or it cannot be changed.
+    bool become(std::string_view text);
     // An edit someone else made (a shared session's, appshare.cpp): the
     // text changes and every listener hears of it as of any edit, the
     // cursors and marks move with it, but it is no step of this editor's
