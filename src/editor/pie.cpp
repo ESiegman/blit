@@ -8,6 +8,7 @@
 #include <cstdlib>
 
 #include "diagram.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -83,12 +84,12 @@ bool pie_layout(const std::vector<std::string>& st, const DiagramStyle& style, D
     const DiagramFont& font = *style.font;
     std::string title;
     std::vector<Slice> slices;
-    const std::string head = diagram_lower(st[0]);
+    const std::string head = str_lower(st[0]);
     bool show = head.find("showdata") != std::string::npos;
     if (const size_t t = head.find("title"); t != std::string::npos) title = std::string(diagram_trim(std::string_view(st[0]).substr(t + 5)));  // (pie title Pets)
     for (size_t k = 1; k < st.size(); ++k) {
         const std::string_view s = st[k];
-        const std::string l = diagram_lower(s);
+        const std::string l = str_lower(s);
         if (l.starts_with("title ") || l == "title") {
             title = std::string(diagram_trim(s.substr(5)));
             continue;

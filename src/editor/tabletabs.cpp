@@ -17,6 +17,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "arraytable.hpp"
 #include "chunkadvice.hpp"
 #include "strutil.hpp"
@@ -2198,15 +2199,10 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                         line("spread", figure(s.sd), kInkNumber);
                         ++r;
                         const u64 top = *std::ranges::max_element(s.bins);
-                        static const char* const kEighth[] = {"", "\xE2\x96\x8F", "\xE2\x96\x8E", "\xE2\x96\x8D", "\xE2\x96\x8C", "\xE2\x96\x8B", "\xE2\x96\x8A", "\xE2\x96\x89"};
-                        const u32 bar = iw > 2 ? iw - 2 : 1;
+                        const int bar = iw > 2 ? static_cast<int>(iw) - 2 : 1;
                         for (u64 b : s.bins) {
                             if (r + 1 >= rows) break;
-                            const u64 eighths = top ? (b * bar * 8 + top - 1) / top : 0;
-                            std::string s8;
-                            for (u64 k = 0; k < eighths / 8; ++k) s8 += "\xE2\x96\x88";
-                            s8 += kEighth[eighths % 8];
-                            put(r++, ix, s8, kInkAccent);
+                            put(r++, ix, bar_text(top ? static_cast<double>(b) / static_cast<double>(top) : 0, bar, ""), kInkAccent);
                         }
                     } else if (!s.numeric) {
                         line("shortest", s.shortest);

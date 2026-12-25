@@ -10,6 +10,7 @@ says how the parts fit together.
 
 blit_base, below everything: JSON, regular expressions, shell words, strings, CSV, starting programs, the main thread's queue.
 
+- `amount.cpp, amount.hpp`: Amounts as blit writes them everywhere
 - `common.hpp`: What every file of blit uses
 - `confine.cpp, confine.hpp`: A program started so that it cannot change the user's files, whatever it runs
 - `csv.cpp, csv.hpp`: CSV as RFC 4180 has it (the tools blit reads write it: rocprofv3, rocprof-compute, a trace's tables)
@@ -25,7 +26,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `strutil.cpp, strutil.hpp`: Small string and path helpers that many files need alike
 - `toml.cpp, toml.hpp`: TOML read (pixi.toml, a pyproject.toml's tables), given back as JSON, to be picked apart as json.hpp does
 - `tomllines.cpp, tomllines.hpp`: A TOML file read into plain values (1.0: tables, arrays of tables, dotted keys, the four kinds of string, inline tables, arrays over several lines), each wit...
-- `utf8.hpp`: UTF-8 decoded, and Unicode as the layout needs it
+- `utf8.hpp`: UTF-8 decoded and written, and Unicode as the layout needs it
 - `yaml.cpp, yaml.hpp`: The plain part of YAML, as files that people write by hand use it (a regression's list, a FuseSoC core, a Kaitai Struct description), made JSON text for json...
 
 ## src/agentcore

@@ -12,17 +12,12 @@
 
 #include "fft.hpp"
 #include "regspace.hpp"
+#include "strutil.hpp"
 #include "wave.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
 
 std::string hex_of(u64 v, u32 bits) {
     static constexpr char kDigits[] = "0123456789abcdef";
@@ -205,7 +200,7 @@ bool uart(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std
     if (!d.num("bits", 8, &bits) || bits < 5 || bits > 9) return *why = "bits= is 5 to 9", false;
     if (!d.num("stop", 1, &stop) || (stop != 1 && stop != 1.5 && stop != 2)) return *why = "stop= is 1, 1.5 or 2", false;
     d.num("invert", 0, &invert);
-    const std::string parity = lower(d.get("parity").empty() ? "none" : d.get("parity"));
+    const std::string parity = str_lower(d.get("parity").empty() ? "none" : d.get("parity"));
     if (parity != "none" && parity != "even" && parity != "odd") return *why = "parity= is none, even or odd", false;
     // A bit's length in the dump's time.
     double unit_s = 0;
@@ -279,7 +274,7 @@ bool spi(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std:
     d.num("cpha", cpha, &cpha);
     if (!d.num("bits", 8, &bits) || bits < 1 || bits > 64) return *why = "bits= is 1 to 64", false;
     d.num("cs_active", 0, &active);
-    const bool lsb = lower(d.get("order")) == "lsb";
+    const bool lsb = str_lower(d.get("order")) == "lsb";
     const bool rise = (cpol != 0) == (cpha != 0);
     const u32 nb = static_cast<u32>(bits);
     Out om, oi;
@@ -503,7 +498,7 @@ struct Beat {
 bool bus_registers(const WaveDecode& d, const RegSpace* regs, const SvdPeripheral** port, u64* base, bool* on, std::string* why) {
     const std::string want = d.get("regs");
     *on = !want.empty() && regs && !regs->empty();
-    if (!*on || lower(want) == "all") return true;
+    if (!*on || str_lower(want) == "all") return true;
     if (want[0] >= '0' && want[0] <= '9') {
         char* end = nullptr;
         *base = std::strtoull(want.c_str(), &end, 0);
@@ -701,7 +696,7 @@ bool wishbone(const Wave& w, const WaveDecode& d, const RegSpace* regs, std::vec
     // range leaves the low bits out): addr= says it where its width does not.
     const u32 wide = std::max(dw.given() ? dw.width : 0, dr.given() ? dr.width : 0) / 8;
     const u32 low = static_cast<u32>(std::bit_width(std::max(1u, wide)) - 1);
-    const std::string counts = lower(d.get("addr"));
+    const std::string counts = str_lower(d.get("addr"));
     if (!counts.empty() && counts != "word" && counts != "byte") return *why = "addr= is word or byte (what the bus's address counts)", false;
     i32 lsb = 0;
     for (const WaveVar& v : w.vars)
@@ -774,7 +769,7 @@ bool wishbone(const Wave& w, const WaveDecode& d, const RegSpace* regs, std::vec
 // The variables of the scope `var` is in, then every other, by leaf name.
 i64 near(const Wave& w, i64 var, std::initializer_list<std::string_view> names, bool one_bit) {
     auto fits = [&](u32 v) {
-        const std::string n = lower(w.vars[v].name);
+        const std::string n = str_lower(w.vars[v].name);
         for (std::string_view want : names)
             if (n == want) return !one_bit || w.vars[v].width == 1;
         return false;
@@ -790,7 +785,7 @@ i64 near(const Wave& w, i64 var, std::initializer_list<std::string_view> names, 
 // A prefix shared by the signal and its fellows: tb.dut.s_axi_awaddr -> tb.dut.s_axi_.
 std::string prefix_of(const Wave& w, i64 var, std::initializer_list<std::string_view> ends) {
     auto try_one = [&](u32 v) -> std::string {
-        const std::string p = w.path(v), lp = lower(p);
+        const std::string p = w.path(v), lp = str_lower(p);
         for (std::string_view e : ends)
             if (lp.ends_with(e)) return p.substr(0, p.size() - e.size());
         return "";
@@ -848,7 +843,7 @@ bool wave_decode_parse(std::string_view text, WaveDecode* out, std::string* why)
         while (i < text.size() && text[i] != ' ' && text[i] != '\t') ++i;
         return text.substr(s, i - s);
     };
-    const std::string p = lower(word());
+    const std::string p = str_lower(word());
     bool known = false;
     for (const WaveProtocol& k : kWaveProtocols) known |= k.word == p;
     if (p == "axi-stream" || p == "axi4-stream" || p == "wishbone") known = true;
@@ -860,7 +855,7 @@ bool wave_decode_parse(std::string_view text, WaveDecode* out, std::string* why)
     for (std::string_view w = word(); !w.empty(); w = word()) {
         const size_t eq = w.find('=');
         if (eq == std::string_view::npos || eq == 0) return *why = std::string(w) + ": words after the protocol are key=value", false;
-        out->set(lower(w.substr(0, eq)), std::string(w.substr(eq + 1)));
+        out->set(str_lower(w.substr(0, eq)), std::string(w.substr(eq + 1)));
     }
     return true;
 }
@@ -906,11 +901,11 @@ std::string wave_decode_guess(const Wave& w, std::string_view protocol, i64 var,
     }
     if ((protocol == "axi" || protocol == "wb") && regs && !regs->empty()) {
         // (A bus in the scope of an instance named for a peripheral is its own port.)
-        const std::string scopes = "." + lower(d.get("prefix"));
+        const std::string scopes = "." + str_lower(d.get("prefix"));
         std::string of = "all";
         size_t longest = 0;
         for (const SvdPeripheral& p : regs->svd()->peripherals) {
-            const std::string n = lower(p.name);
+            const std::string n = str_lower(p.name);
             for (const std::string& scope : {"." + n + ".", ".u_" + n + ".", ".i_" + n + ".", "." + n + "_i."})
                 if (n.size() > longest && scopes.find(scope) != std::string::npos) of = p.name, longest = n.size();
         }

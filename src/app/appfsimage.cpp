@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <functional>
 
+#include "amount.hpp"
 #include "appesp.hpp"
 #include "boardcmd.hpp"
 #include "remote.hpp"
@@ -29,24 +30,10 @@ namespace {
 
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
-std::string hexs(u32 v) {
-    char b[16];
-    std::snprintf(b, sizeof b, "0x%x", v);
-    return b;
-}
-
 u64 fs_size(const std::string& path) {
     std::error_code ec;
     const auto n = std::filesystem::file_size(path, ec);
     return ec ? 0 : static_cast<u64>(n);
-}
-
-std::string size_words(u64 n) {
-    char b[32];
-    if (n >= 1024 * 1024) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / (1024.0 * 1024.0));
-    else if (n >= 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024.0);
-    else std::snprintf(b, sizeof b, "%llu bytes", static_cast<unsigned long long>(n));
-    return b;
 }
 
 }  // namespace
@@ -95,7 +82,7 @@ void EspFeature::fs_partition_then(std::function<void(const EspPart&, FsKind)> f
     };
     if (found.size() == 1) return fn(found.front(), kind_of(found.front()));
     std::vector<std::string> items;
-    for (const EspPart& p : found) items.push_back(p.name + "  \xC2\xB7 " + fs_kind_name(kind_of(p)) + "  \xC2\xB7 " + hexs(p.offset) + ", " + size_words(p.size));
+    for (const EspPart& p : found) items.push_back(p.name + "  \xC2\xB7 " + fs_kind_name(kind_of(p)) + "  \xC2\xB7 " + hex_u64(p.offset) + ", " + size_text(p.size));
     status_.choose("Partition", items, [found, fn, kind_of](int i) {
         if (i >= 0 && static_cast<size_t>(i) < found.size()) fn(found[static_cast<size_t>(i)], kind_of(found[static_cast<size_t>(i)]));
     });
@@ -139,7 +126,7 @@ void EspFeature::fs_build() {
     }
     status_.ask("Image: KIND SIZE ADDRESS (littlefs, spiffs or fat; for an RP2040 or RP2350 the flash address, 0x10...)",
                 fs_last_.out.empty() || fs_last_.esp ? std::string("littlefs 1M 0x10100000")
-                                                      : std::string(fs_kind_name(fs_last_.kind)) + " " + std::to_string(fs_last_.size) + " " + hexs(fs_last_.offset),
+                                                      : std::string(fs_kind_name(fs_last_.kind)) + " " + std::to_string(fs_last_.size) + " " + hex_u64(fs_last_.offset),
                 [this, with_folder, go](const std::string& typed) {
                     char kind[32] = "", size[32] = "", addr[32] = "";
                     if (std::sscanf(typed.c_str(), "%31s %31s %31s", kind, size, addr) != 3) return status_.notify("Type the kind, size and address: littlefs 1M 0x10100000", 1);
@@ -156,7 +143,7 @@ void EspFeature::fs_flash() {
     if (fs_kind(fs_last_.out) != 1) return status_.notify(fs_last_.out + " is not there: build it again", 1);
     std::string chip, port;
     board(&chip, &port);
-    if (!fs_last_.esp && fs_last_.offset < 0x10000000) return status_.notify("The image's address " + hexs(fs_last_.offset) + " is not in an RP2040's or RP2350's flash (0x10000000 on)", 1);
+    if (!fs_last_.esp && fs_last_.offset < 0x10000000) return status_.notify("The image's address " + hex_u64(fs_last_.offset) + " is not in an RP2040's or RP2350's flash (0x10000000 on)", 1);
     device_run(devices_, tasks_, status_, claim(port, "flashing its filesystem image"), workspace_.work_root(), fs_flash_command(fs_last_.esp, chip, port, fs_last_.offset, fs_last_.out), "Flash the filesystem image (" + fs_last_.name + ")", DeviceAfter::kAsWas, [this, esp = fs_last_.esp](int status) {
         if (status == 127) return status_.notify(esp ? "esptool is not installed" : "picotool is not installed", 1);
         if (status != 0) return status_.notify("The filesystem image was not written: the output is in its tab", 1);
@@ -237,12 +224,12 @@ void EspFeature::fs_unpack(const std::string& image, FsKind kind, u32 size) {
                 } else {
                     const u64 s = fs_size(path);
                     total += s, ++n;
-                    md += "| [" + r + "](file://" + path + ") | " + size_words(s) + " |\n";
+                    md += "| [" + r + "](file://" + path + ") | " + size_text(s) + " |\n";
                 }
             }
         };
         walk(dir, "");
-        md += "\n" + std::to_string(n) + (n == 1 ? " file, " : " files, ") + size_words(total) + ".\n";
+        md += "\n" + std::to_string(n) + (n == 1 ? " file, " : " files, ") + size_text(total) + ".\n";
         panels_.open_page("Files: " + leaf(image), md);
     });
 }

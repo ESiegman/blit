@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "amount.hpp"
 #include "appmatlabcheckup.hpp"
 #include "config.hpp"
 #include "fsio.hpp"
@@ -256,9 +257,7 @@ void MatlabCheckupFeature::startup() {
             end();
             show(s.engine + "'s startup", matlab_start_page(s));
             const std::vector<std::string> advice = matlab_start_advice(s);
-            char took[32];
-            std::snprintf(took, sizeof took, "%.1f s", s.total);
-            status_.notify(s.engine + " starts in " + took + (advice.empty() ? std::string(": nothing to shorten") : ": " + std::to_string(advice.size()) + (advice.size() == 1 ? " thing" : " things") + " to look at"));
+            status_.notify(s.engine + " starts in " + time_text(s.total * 1e9) + (advice.empty() ? std::string(": nothing to shorten") : ": " + std::to_string(advice.size()) + (advice.size() == 1 ? " thing" : " things") + " to look at"));
         };
     });
 }

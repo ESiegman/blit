@@ -42,7 +42,7 @@ constexpr int kRunMs = 600'000;         // a script's, at most
 constexpr u64 kMostLog = 256ull << 20;  // a log's bytes read
 constexpr float kLuaMs = 8;             // Lua's at each look
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 // "timing run": the output kept of the run that wrote the dump, beside the
 // dump's view; another machine's dump's here, with blit's own state (its

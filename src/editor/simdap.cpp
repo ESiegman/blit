@@ -48,6 +48,7 @@
 #include "shell.hpp"
 #include "simbuild.hpp"
 #include "simdrive.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -56,7 +57,6 @@ namespace {
 constexpr size_t kMostThreads = 300;
 
 std::string num(i64 n) { return std::to_string(n); }
-std::string_view leaf(std::string_view path) { return path.substr(path.rfind('/') + 1); }
 std::string outer(const std::string& scope) {
     const size_t dot = scope.rfind('.');
     return dot == std::string::npos ? std::string() : scope.substr(0, dot);
@@ -288,7 +288,7 @@ void Adapter::compiled(int status) {
         i = e;
     }
     output(kept);
-    for (const auto& [path, why] : built_.left) output("blit: no stops in " + std::string(leaf(path)) + ": " + why + "\n");
+    for (const auto& [path, why] : built_.left) output("blit: no stops in " + std::string(path_base(path)) + ": " + why + "\n");
     begin();
 }
 
@@ -371,7 +371,7 @@ bool Adapter::hit(const std::string& path, Break& b) {
         bool yes = false;
         std::string why;
         if (!holds(b.condition, &yes, &why)) {
-            if (!std::exchange(b.said, true)) output("blit: the condition of the breakpoint at " + std::string(leaf(path)) + ":" + num(b.line) + " cannot be worked out: " + why + "\n", "stderr");
+            if (!std::exchange(b.said, true)) output("blit: the condition of the breakpoint at " + std::string(path_base(path)) + ":" + num(b.line) + " cannot be worked out: " + why + "\n", "stderr");
             return false;
         }
         if (!yes) return false;
@@ -825,7 +825,7 @@ void Adapter::request(const json::Value& req) {
         for (Frame& f : stack(args["threadId"].integer())) {
             const std::string& path = built_.design.files[f.file];
             body += (n++ ? "," : "") + ("{\"id\":" + num(static_cast<i64>(frames_.size()) + 1) + ",\"name\":" + json::quoted(f.name) + ",\"line\":" + num(f.line) + ",\"column\":" +
-                                        num(f.site >= 0 ? built_.design.sites[static_cast<size_t>(f.site)].col : 1) + ",\"source\":{\"name\":" + json::quoted(leaf(path)) + ",\"path\":" + json::quoted(path) + "}}");
+                                        num(f.site >= 0 ? built_.design.sites[static_cast<size_t>(f.site)].col : 1) + ",\"source\":{\"name\":" + json::quoted(path_base(path)) + ",\"path\":" + json::quoted(path) + "}}");
             frames_.push_back(std::move(f));
         }
         respond(req, true, "{\"stackFrames\":[" + body + "],\"totalFrames\":" + num(static_cast<i64>(n)) + "}");

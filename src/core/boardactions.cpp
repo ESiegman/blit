@@ -125,12 +125,6 @@ std::vector<BoardValue> parse_efuses(std::string_view out) {
 
 namespace {
 
-std::string upper(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return out;
-}
-
 // An option byte's value as a number, as STM32CubeProgrammer reads it
 // ("0xCC", "0x00cc", "0XCC", "204"; "cc", hex digits alone, too); false
 // when it is not one.
@@ -402,7 +396,7 @@ int option_rdp_level(std::string_view chip, std::string_view out) {
 
 std::string option_byte_warning(std::string_view chip, std::string_view name, std::string_view value) {
     (void)chip;
-    const std::string n = upper(name);
+    const std::string n = str_upper(name);
     unsigned long long v = 0;
     const bool number = ob_number(value, &v);
     // (Level 0 is RDP 0xAA, or RDPRT 0 on an F0/F1/F3; level 2, RDP 0xCC
@@ -413,7 +407,7 @@ std::string option_byte_warning(std::string_view chip, std::string_view name, st
 }
 
 std::string option_byte_effect(std::string_view chip, std::string_view name, std::string_view value) {
-    const std::string n = upper(name);
+    const std::string n = str_upper(name);
     std::string val(value);
     for (char& c : val) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     unsigned long long v = 0;
@@ -435,7 +429,7 @@ std::string option_byte_effect(std::string_view chip, std::string_view name, std
 }
 
 std::string option_byte_question(std::string_view chip, std::string_view name, std::string_view value) {
-    const std::string n = upper(name);
+    const std::string n = str_upper(name);
     unsigned long long v = 0;
     const bool number = ob_number(value, &v);
     if (n == "RDP" || n == "RDPRT") {

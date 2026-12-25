@@ -59,6 +59,7 @@
 #include "folderopts.hpp"
 #include "vfs.hpp"
 #include <sys/stat.h>
+#include "strutil.hpp"
 #include "trust.hpp"
 #include "grammars.hpp"
 #include "missing.hpp"
@@ -3066,12 +3067,8 @@ void App::script_jobs() {
 // is kept for :messages whatever the plugin does with it, and with
 // show = true its output is too, and a failure is a toast.
 void App::script_system_done(const std::string& owner, const std::string& program, bool show, int code, std::string_view out, std::string_view err) {
-    auto trimmed = [](std::string_view t) {
-        while (!t.empty() && (t.back() == '\n' || t.back() == '\r')) t.remove_suffix(1);
-        return std::string(t);
-    };
     const std::string who = (owner.empty() ? std::string("init.lua") : owner) + ": " + program;
-    const std::string o = trimmed(out), e = trimmed(err);
+    const std::string o = std::string(str_trim_right(out, "\r\n")), e = std::string(str_trim_right(err, "\r\n"));
     if (code == 0) {
         if (show && (!o.empty() || !e.empty())) keep_message(who + ":\n" + o + (o.empty() || e.empty() ? "" : "\n") + e, kInfo);
         return;

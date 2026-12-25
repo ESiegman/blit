@@ -5,6 +5,7 @@
 
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 #include "shell.hpp"
+#include "strutil.hpp"
 #include "svpre.hpp"
 
 namespace blit {
@@ -28,17 +29,7 @@ std::string words(const std::vector<std::string>& v) {
     return out;
 }
 
-std::vector<std::string> listed(std::string_view s) {
-    std::vector<std::string> out;
-    for (size_t i = 0; i < s.size();) {
-        const size_t e = std::min(s.find(' ', i), s.size());
-        if (e > i) out.emplace_back(s.substr(i, e - i));
-        i = e + 1;
-    }
-    return out;
-}
-
-std::string_view leaf(std::string_view path) { return path.substr(path.rfind('/') + 1); }
+std::vector<std::string> listed(std::string_view s) { return str_owned(str_words(s, " ")); }
 
 bool ends(const std::string& path, std::initializer_list<std::string_view> with) {
     return std::ranges::any_of(with, [&](std::string_view e) {
@@ -169,7 +160,7 @@ bool sim_debug_build(const SimDebugAsk& ask, const FileListIo& io, SimDebugBuild
             files.push_back(fl.files[i]);
             continue;
         }
-        files.push_back(dir + "/src/" + std::to_string(i) + "_" + std::string(leaf(fl.files[i])));
+        files.push_back(dir + "/src/" + std::to_string(i) + "_" + std::string(path_base(fl.files[i])));
         out->files.emplace_back(files.back(), std::move(sources[of[i]].text));
     }
     fl.files = std::move(files);

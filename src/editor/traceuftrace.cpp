@@ -29,6 +29,7 @@
 
 #include "addrsrc.hpp"
 #include "match.hpp"
+#include "strutil.hpp"
 #include "tracecpu.hpp"
 #include "utf8.hpp"
 
@@ -74,8 +75,6 @@ u64 time_of(std::string_view line) {  // timestamp=SECONDS.NANOSECONDS
     const size_t dot = t.find('.');
     return number(t.substr(0, dot)) * 1'000'000'000 + (dot == std::string_view::npos ? 0 : number(t.substr(dot + 1)));
 }
-
-std::string_view leaf_of(std::string_view path) { return path.substr(path.find_last_of('/') + 1); }
 
 template <class T>
 T load(std::string_view b, size_t at) {
@@ -277,7 +276,7 @@ public:
             auto p = processes.find(t.pid);
             if (p == processes.end()) {
                 const Session* s = session_of(t, kNever);
-                const std::string name = s ? std::string(leaf_of(s->program)) : std::string("Process");
+                const std::string name = s ? std::string(path_base(s->program)) : std::string("Process");
                 p = processes.emplace(t.pid, out_.track(name + " " + std::to_string(t.pid), -1, TraceKind::kGroup, static_cast<u32>(processes.size()))).first;
             }
             const auto called = called_.find(t.tid);
@@ -351,7 +350,7 @@ private:
         m = std::make_unique<Module>();
         m->path = path, m->id = id;
         auto it = symbol_files_.find(path);
-        if (it == symbol_files_.end()) it = symbol_files_.find(std::string(leaf_of(path)));
+        if (it == symbol_files_.end()) it = symbol_files_.find(std::string(path_base(path)));
         if (it == symbol_files_.end()) return m.get();
         const std::string* file = &it->second.front().second;
         for (const auto& [its, name] : it->second)
@@ -469,7 +468,7 @@ private:
             char text[32];
             std::snprintf(text, sizeof text, "0x%llx", static_cast<unsigned long long>(addr));
             f.name = out_.name(text);
-            if (m) f.cat = out_.name(leaf_of(m->path));
+            if (m) f.cat = out_.name(path_base(m->path));
         } else {
             const std::string shown = demangled(y->name);
             f.name = out_.name(shown);
@@ -492,7 +491,7 @@ private:
                         m = l.module, y = there;
                         break;
                     }
-            f.cat = out_.name(leaf_of(m->path));
+            f.cat = out_.name(path_base(m->path));
             f.place = out_.name(place_of(*m, *y));
         }
         functions_.push_back(std::move(f));

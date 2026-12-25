@@ -10,6 +10,7 @@
 #include <tuple>
 #include <utility>
 
+#include "amount.hpp"
 #include "mpioutput.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -406,18 +407,6 @@ MpiMap mpi_map(const MpiWaits& w, const MpiStepRule& rule, size_t most) {
 
 // ---- in words
 
-std::string mpi_time_words(double ns) {
-    static constexpr std::pair<double, const char*> kUnits[] = {{1e9, " s"}, {1e6, " ms"}, {1e3, " \xC2\xB5s"}, {1, " ns"}};
-    for (const auto& [unit, word] : kUnits) {
-        if (ns < unit && unit > 1) continue;
-        const double v = ns / unit;
-        char b[32];
-        std::snprintf(b, sizeof b, v >= 99.95 || unit == 1 ? "%.0f" : v >= 9.995 ? "%.1f" : "%.2f", v);
-        return b + std::string(word);
-    }
-    return "0 ns";
-}
-
 std::string mpi_verdict_words(const MpiWaits& w, const MpiMap& m) {
     const MpiVerdict& v = m.verdict;
     const std::string at = v.where < 0 ? std::string() : ", most of it in " + mpi_site_words(w.sites[static_cast<size_t>(v.where)]);
@@ -425,7 +414,7 @@ std::string mpi_verdict_words(const MpiWaits& w, const MpiMap& m) {
         case MpiVerdict::kSlow: {
             const bool one = v.slow.size() == 1;
             return (one ? "Rank " : "Ranks ") + mpi_ranks_words(v.slow) + (one ? " is slow" : " are slow") + ": the others wait for " + (one ? "it " : "them ") + percent(v.lost) + " of the run (" +
-                   mpi_time_words(static_cast<double>(v.lost_ns)) + " each)" + at;
+                   time_text(static_cast<double>(v.lost_ns)) + " each)" + at;
         }
         case MpiVerdict::kMoves: return "The ranks wait for one another " + percent(v.lost) + " of the run, not for the same one each time" + at;
         case MpiVerdict::kAlike: return "Every rank waits alike, " + percent(v.alike) + " of the run: for the messages themselves, not for a slow rank" + at;
@@ -438,7 +427,7 @@ std::string mpi_step_words(const MpiMap& m, size_t step) {
     if (m.rule.time) {
         u64 from = 0;
         for (size_t s = 0; s < step; ++s) from += m.at(0, s).ns;
-        return mpi_time_words(static_cast<double>(from)) + " to " + mpi_time_words(static_cast<double>(from + m.at(0, step).ns));
+        return time_text(static_cast<double>(from)) + " to " + time_text(static_cast<double>(from + m.at(0, step).ns));
     }
     const size_t from = step * m.per + 1, to = std::min(m.all, from + m.per - 1);
     return from == to ? "step " + std::to_string(from) : "steps " + std::to_string(from) + "-" + std::to_string(to);
@@ -446,8 +435,8 @@ std::string mpi_step_words(const MpiMap& m, size_t step) {
 
 std::string mpi_cell_words(const MpiWaits& w, const MpiMap& m, size_t rank, size_t step) {
     const MpiCell& c = m.at(rank, step);
-    std::string s = "rank " + std::to_string(w.ranks[rank].rank) + ", " + mpi_step_words(m, step) + ": waited " + mpi_time_words(static_cast<double>(c.wait));
-    if (!m.rule.time) s += " of " + mpi_time_words(static_cast<double>(c.ns));
+    std::string s = "rank " + std::to_string(w.ranks[rank].rank) + ", " + mpi_step_words(m, step) + ": waited " + time_text(static_cast<double>(c.wait));
+    if (!m.rule.time) s += " of " + time_text(static_cast<double>(c.ns));
     s += " (" + percent(c.share()) + ")";
     if (c.top >= 0) s += ", most in " + mpi_site_words(w.sites[static_cast<size_t>(c.top)]);
     if (m.late[step] == static_cast<int>(rank)) s += " \xC2\xB7 the others waited for it";

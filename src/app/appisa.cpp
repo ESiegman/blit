@@ -17,6 +17,7 @@
 #include <mutex>
 #include <thread>
 
+#include "amount.hpp"
 #include "appasm.hpp"
 #include "appgpu.hpp"
 #include "build.hpp"
@@ -85,17 +86,6 @@ const std::map<std::string, InsnSamples>* line_samples(const IsaSamples* s, cons
     }
     auto l = f->second.find(line);
     return l == f->second.end() ? nullptr : &l->second;
-}
-
-std::string bar(double frac, int cells) {
-    static const char* kEighths[] = {"", "\xE2\x96\x8F", "\xE2\x96\x8E", "\xE2\x96\x8D", "\xE2\x96\x8C", "\xE2\x96\x8B", "\xE2\x96\x8A", "\xE2\x96\x89"};
-    const int eighths = static_cast<int>(std::clamp(frac, 0.0, 1.0) * cells * 8 + 0.5);
-    std::string s;
-    int used = 0;
-    for (int i = 0; i < eighths / 8; ++i, ++used) s += "\xE2\x96\x88";
-    if (eighths % 8) s += kEighths[eighths % 8], ++used;
-    s.append(static_cast<size_t>(std::max(0, cells - used)), ' ');
-    return s;
 }
 
 std::string top_stall(const InsnSamples& s) {
@@ -189,7 +179,7 @@ void AsmFeature::isa_fill(Doc& d, i64 to) {
                 const double frac = static_cast<double>(s.samples) / static_cast<double>(total);
                 char head[32];
                 std::snprintf(head, sizeof head, "%5.1f%% ", frac * 100);
-                std::string col = head + bar(frac * 4, 4);  // (a quarter of all of them fills it)
+                std::string col = head + bar_text(frac * 4, 4);  // (a quarter of all of them fills it)
                 if (s.issued_known) {
                     char iss[16];
                     std::snprintf(iss, sizeof iss, " %3.0f%%", 100.0 * static_cast<double>(s.issued) / static_cast<double>(s.samples));

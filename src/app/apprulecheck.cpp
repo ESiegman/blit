@@ -26,6 +26,7 @@
 #include "rulecheck.hpp"
 #include "rulewaive.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
 #include "syntax.hpp"
 #include "trust.hpp"
 
@@ -35,7 +36,7 @@ namespace {
 
 constexpr const char* kWaivers = "/.blit/rule-waivers.txt";
 
-std::string name_of(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string name_of(const std::string& path) { return std::string(path_base(path)); }
 
 std::string relative(const std::string& root, const std::string& path) { return path.starts_with(root + "/") ? path.substr(root.size() + 1) : path; }
 

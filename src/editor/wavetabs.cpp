@@ -53,6 +53,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
@@ -102,13 +103,6 @@ std::string fit_middle(std::string_view s, u32 cols) {
 }
 
 std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
-
-std::string size_text(u64 bytes) {
-    char b[32];
-    if (bytes < 1024 * 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(bytes) / 1024);
-    else std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(bytes) / (1024 * 1024));
-    return b;
-}
 
 u64 mix(u64 h, u64 v) { return (h ^ v) * 1099511628211ull; }
 u64 mix_text(u64 h, std::string_view s) {

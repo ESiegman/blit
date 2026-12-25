@@ -648,7 +648,7 @@ def test_large_file_notice(t):
     setup(t)
     t.write("big.lua", BASE + "\nblit.opt.editor.modal = false\nblit.opt.syntax.max_file_mb = 1\n")
     t.write("big.c", "int x;\n" * 200000)
-    out = t.once("frame;messagewait:is not highlighted: it is 1 MB, over syntax.max_file_mb (1 MB)", t.path("big.c"), size="1000x600", env={"BLIT_INIT": t.path("big.lua")})
+    out = t.once("frame;messagewait:is not highlighted: it is 1.3 MB, over syntax.max_file_mb (1 MB)", t.path("big.c"), size="1000x600", env={"BLIT_INIT": t.path("big.lua")})
     t.check("said as it opens", any(l.startswith("messagewait:") for l in out), False)
 
 

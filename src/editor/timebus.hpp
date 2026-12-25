@@ -118,11 +118,10 @@ bool vcd_time_origin(std::string_view head, i64* unix_ns);
 // units ns, us (µs), ms, s, min, h. False when it is not one.
 bool duration_parse(std::string_view text, i64* ns);
 
-// Times as the report writes them: a span ("-12.5 µs", "3.2 s"), and a
-// bus time as a UTC date and time to the ns ("2026-12-20 03:44:01.123456789
-// UTC"), or as a span from 0 where it is too early to be a date (a bus of
-// simulations' times, linked without a wall clock).
-std::string time_span_text(i64 ns);
+// A bus time as the report writes it: a UTC date and time to the ns
+// ("2026-12-20 03:44:01.123456789 UTC"), or a span from 0 where it is too
+// early to be a date (a bus of simulations' times, linked without a wall
+// clock).
 std::string bus_time_text(i64 ns);
 
 class TimeBus {

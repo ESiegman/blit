@@ -34,6 +34,7 @@
 #include <mutex>
 #include <thread>
 
+#include "amount.hpp"
 #include "buildscan.hpp"
 #include "config.hpp"
 #include "crashscan.hpp"
@@ -1752,8 +1753,7 @@ void TermTabs::say_ended(TermView& v, int status, const std::string& missing) {
                                        : "\r\n\x1b[2m[exited with code " + std::to_string(v.status.load()) + "]\x1b[0m");
         return;
     }
-    char took[48];
-    std::snprintf(took, sizeof took, "%.1f s", static_cast<double>(now_ns() - v.started_ns) * 1e-9);
+    const std::string took = time_text(static_cast<double>(now_ns() - v.started_ns));
     const int exited = v.status.load();
     if (v.stopped)
         v.term.feed(std::string("\r\n\x1b[33m[stopped after ") + took + "]\x1b[0m");

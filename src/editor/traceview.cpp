@@ -8,12 +8,12 @@
 #include <limits>
 #include <map>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
 
-const char* const kLower[8] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};  // ▁ to █
-const char* const kLeft[8] = {"\xE2\x96\x8F", "\xE2\x96\x8E", "\xE2\x96\x8D", "\xE2\x96\x8C", "\xE2\x96\x8B", "\xE2\x96\x8A", "\xE2\x96\x89", "\xE2\x96\x88"};  // ▏ to █
 constexpr const char* kDot = "\xC2\xB7";
 
 size_t utf8_len(unsigned char c) { return c < 0x80 ? 1 : c >> 5 == 6 ? 2 : c >> 4 == 14 ? 3 : c >> 3 == 30 ? 4 : 1; }
@@ -39,21 +39,14 @@ std::string count_of(u64 n, const char* one, const char* many) {  // ("33,333,32
 }  // namespace
 
 std::string trace_time(double ns, std::string_view unit) {
-    char b[48];
-    if (!unit.empty()) {
-        std::string n = std::to_string(std::llround(ns));
-        if (n == "1") return n + " " + std::string(unit.substr(0, unit.size() - 1));
-        for (size_t i = n.size(); i > (n[0] == '-' ? 4u : 3u); i -= 3) n.insert(i - 3, ",");
-        return n + " " + std::string(unit);
-    }
-    if (std::abs(ns) < 0.5) ns = 0;  // (not "-0 ns")
-    const double a = std::abs(ns);
-    if (a < 1e3) std::snprintf(b, sizeof b, "%.0f ns", ns);
-    else if (a < 1e6) std::snprintf(b, sizeof b, a < 1e4 ? "%.2f \xC2\xB5s" : a < 1e5 ? "%.1f \xC2\xB5s" : "%.0f \xC2\xB5s", ns / 1e3);
-    else if (a < 1e9) std::snprintf(b, sizeof b, a < 1e7 ? "%.2f ms" : a < 1e8 ? "%.1f ms" : "%.0f ms", ns / 1e6);
-    else std::snprintf(b, sizeof b, "%.3f s", ns / 1e9);
-    return b;
+    if (unit.empty()) return time_text(ns);
+    std::string n = std::to_string(std::llround(ns));
+    if (n == "1") return n + " " + std::string(unit.substr(0, unit.size() - 1));
+    for (size_t i = n.size(); i > (n[0] == '-' ? 4u : 3u); i -= 3) n.insert(i - 3, ",");
+    return n + " " + std::string(unit);
 }
+
+std::string trace_moment(double at, std::string_view unit) { return unit.empty() ? moment_text(std::llround(at)) : trace_time(at, unit); }
 
 std::string trace_short_name(std::string_view n) {
     if (n.ends_with(" [clone .kd]")) n.remove_suffix(12);  // (a kernel's descriptor's symbol, as Perfetto traces name kernels)
@@ -365,7 +358,7 @@ std::vector<std::string> TraceView::span_details(u32 span) const {
     std::string where = ix->tracks()[s.track].name;
     for (i32 p = ix->tracks()[s.track].parent; p >= 0; p = ix->tracks()[static_cast<size_t>(p)].parent) where = ix->tracks()[static_cast<size_t>(p)].name + " \xE2\x80\xBA " + where;
     out.push_back(ix->name_of(s.name));
-    out.push_back(where + " " + kDot + " " + trace_time(static_cast<double>(s.t1 - s.t0), about.unit) + " from " + trace_time(static_cast<double>(s.t0), about.unit) + " to " + trace_time(static_cast<double>(s.t1), about.unit));
+    out.push_back(where + " " + kDot + " " + trace_time(static_cast<double>(s.t1 - s.t0), about.unit) + " from " + trace_moment(static_cast<double>(s.t0), about.unit) + " to " + trace_moment(static_cast<double>(s.t1), about.unit));
     if (s.detail) out.push_back(ix->detail_of(s.detail));
     if (s.place) out.push_back("source: " + ix->name_of(s.place));
     if (s.corr) {
@@ -377,7 +370,7 @@ std::vector<std::string> TraceView::span_details(u32 span) const {
             const TraceTrack& on = ix->tracks()[o.track];
             // (Another process's: its name too, as every rank's threads are named alike.)
             const std::string of = on.parent >= 0 && on.parent != ix->tracks()[s.track].parent && ix->tracks()[s.track].name == on.name ? ix->tracks()[static_cast<size_t>(on.parent)].name + " \xE2\x80\xBA " : std::string();
-            f += " " + std::string(kDot) + " " + trace_short_name(ix->name_of(o.name)) + " on " + of + on.name + " at " + trace_time(static_cast<double>(o.t0), about.unit);
+            f += " " + std::string(kDot) + " " + trace_short_name(ix->name_of(o.name)) + " on " + of + on.name + " at " + trace_moment(static_cast<double>(o.t0), about.unit);
         }
         if (joined.size() > kSaid) f += " " + std::string(kDot) + " and " + std::to_string(joined.size() - kSaid) + " more";
         out.push_back(f);
@@ -392,14 +385,14 @@ std::string TraceView::status() const {
         const auto it = std::ranges::partition_point(c, [&](const auto& p) { return static_cast<double>(p.first) <= cursor; });
         char v[64] = "no value yet";
         if (it != c.begin()) std::snprintf(v, sizeof v, "%g", std::prev(it)->second);
-        s = ix->tracks()[lines[line].track].name + ": " + v + " at " + trace_time(cursor, about.unit);
+        s = ix->tracks()[lines[line].track].name + ": " + v + " at " + trace_moment(cursor, about.unit);
     } else if (const i64 f = focus(); f >= 0) {
         const TraceSpan& sp = ix->spans()[static_cast<size_t>(f)];
-        s = trace_short_name(ix->name_of(sp.name)) + " " + kDot + " " + trace_time(static_cast<double>(sp.t1 - sp.t0), about.unit) + " " + kDot + " at " + trace_time(static_cast<double>(sp.t0), about.unit);
+        s = trace_short_name(ix->name_of(sp.name)) + " " + kDot + " " + trace_time(static_cast<double>(sp.t1 - sp.t0), about.unit) + " " + kDot + " at " + trace_moment(static_cast<double>(sp.t0), about.unit);
         if (sp.detail) s += " " + std::string(kDot) + " " + ix->detail_of(sp.detail);
         if (const size_t n = ix->flow(static_cast<u32>(f)).size()) s += " " + std::string(kDot) + " f: " + count_of(n, "linked span", "linked spans");
     } else {
-        s = "at " + trace_time(cursor, about.unit);
+        s = "at " + trace_moment(cursor, about.unit);
     }
     if (mark >= 0) s += " " + std::string(kDot) + " " + trace_time(cursor - mark, about.unit) + " from the mark";
     return s;
@@ -437,8 +430,8 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
     if (!about.said.empty()) counts += " " + std::string(kDot) + " " + about.said;
     if (!about.broken.empty()) counts += " " + std::string(kDot) + " incomplete";
     g.put(0, c + 2, counts, 1);
-    std::string win = trace_time(std::max(0.0, t0), about.unit) + " \xE2\x80\x93 " + trace_time(std::min(len, t1), about.unit) + " (" + trace_time(t1 - t0, about.unit) + " shown)";
-    if (double a = 0, b = 0; range(&a, &b)) win += "   range " + trace_time(a, about.unit) + " \xE2\x80\x93 " + trace_time(b, about.unit) + " (" + trace_time(b - a, about.unit) + ") \xC2\xB7 Enter: a profile of it, z: zoom to it";
+    std::string win = trace_moment(std::max(0.0, t0), about.unit) + " \xE2\x80\x93 " + trace_moment(std::min(len, t1), about.unit) + " (" + trace_time(t1 - t0, about.unit) + " shown)";
+    if (double a = 0, b = 0; range(&a, &b)) win += "   range " + trace_moment(a, about.unit) + " \xE2\x80\x93 " + trace_moment(b, about.unit) + " (" + trace_time(b - a, about.unit) + ") \xC2\xB7 Enter: a profile of it, z: zoom to it";
     if (!find.empty()) win += "   /" + find + ": " + (hits ? count_of(hits, "span", "spans") : std::string("none"));
     g.put(1, 1, win, 1);
 
@@ -463,7 +456,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
         for (u32 k = 0; k < lanes; ++k) {
             TraceGridCell& cell = g.at(mini_row, lane_col + k);
             if (whole_rows_[k]) shapes.push_back({Shape::kBusy, mini_row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(whole_rows_[k]) / static_cast<float>(most_rows), 0, {}});
-            if (whole_[k] > 0) cell.ch = kLower[std::clamp(static_cast<int>(std::ceil(whole_[k] * 8)) - 1, 0, 7)], cell.ink = 1;
+            if (whole_[k] > 0) cell.ch = level_block(static_cast<int>(std::ceil(whole_[k] * 8))), cell.ink = 1;
             const double a = len * k / lanes, b = len * (k + 1) / lanes;
             if (b > t0 && a < t1) cell.tone = 8;
         }
@@ -482,7 +475,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
         for (double t = std::ceil(t0 / step) * step; t < t1; t += step) {
             const i64 k = col_of(t);
             if (k < 0 || k >= static_cast<i64>(lanes)) continue;
-            std::string time = trace_time(t, about.unit);
+            std::string time = trace_moment(t, about.unit);
             if (!about.unit.empty()) time.resize(time.find(' '));  // (the unit is in the lines above)
             g.put(ruler, lane_col + static_cast<u32>(k), "\xE2\x96\x8F" + time, 1, lanes - static_cast<u32>(k));
         }
@@ -546,7 +539,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                     }
             for (u32 k = 0; k < lanes; ++k)
                 if (busy[k] > 0) {
-                    g.at(row, lane_col + k).ch = kLower[std::clamp(static_cast<int>(std::ceil(busy[k] * 8)) - 1, 0, 7)], g.at(row, lane_col + k).ink = 1;
+                    g.at(row, lane_col + k).ch = level_block(static_cast<int>(std::ceil(busy[k] * 8))), g.at(row, lane_col + k).ink = 1;
                     shapes.push_back({Shape::kBusy, row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(busy[k]), 0, {}});
                 }
         } else if (tr.kind == TraceKind::kCounter) {  // a strip: each column's mean, from the window's least to its most
@@ -556,7 +549,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                 if (std::isnan(mean[k])) continue;
                 const int level = hi > lo ? static_cast<int>(std::lround((mean[k] - lo) / (hi - lo) * 7)) : 3;
                 TraceGridCell& cell = g.at(row, lane_col + lead_cols + k);
-                cell.ch = kLower[std::clamp(level, 0, 7)], cell.ink = 2;
+                cell.ch = level_block(level + 1), cell.ink = 2;
                 const float at = static_cast<float>(lead_cols + k);
                 shapes.push_back({Shape::kLevel, row, at, at + 1, hi > lo ? static_cast<float>((mean[k] - lo) / (hi - lo)) : 0.5f, 0, {}});
             }
@@ -575,7 +568,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                         continue;
                     }
                     if (part_tail) {  // (it ends in the first part)
-                        cell.ch = kLeft[tc.tail - 1], cell.ink = 1;
+                        cell.ch = left_block(static_cast<int>(tc.tail)), cell.ink = 1;
                         continue;
                     }
                     u8 tone = static_cast<u8>(1 + hash_of(ix->name_of(s.name)) % 6);
@@ -584,7 +577,7 @@ void TraceView::render(TraceGrid& g, u32 cols, u32 rows) {
                     cell.tone = tone;
                     prev_span = tc.span, prev_tone = tone;
                 } else if (tc.busy > 0) {
-                    cell.ch = kLower[std::clamp(static_cast<int>(std::ceil(tc.busy * 8)) - 1, 0, 7)], cell.ink = 1;
+                    cell.ch = level_block(static_cast<int>(std::ceil(tc.busy * 8))), cell.ink = 1;
                     shapes.push_back({Shape::kBusy, row, static_cast<float>(k), static_cast<float>(k + 1), static_cast<float>(tc.busy), 0, {}});
                     prev_span = -1, prev_tone = 0;
                 } else {

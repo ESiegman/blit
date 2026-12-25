@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <utility>
 
+#include "amount.hpp"
 #include "mcuboot.hpp"
 #include "sign.hpp"
 
@@ -18,12 +19,6 @@ constexpr u32 kEraseAnswer = 40'000;  // one that erases a slot first
 constexpr u64 kGone = 60'000 * kMs;   // how long a link may be gone in the middle of something
 constexpr u64 kBackMost = 180'000 * kMs;  // how long a device may take to swap its images and start
 constexpr u64 kStill = 8'000 * kMs;       // one that answers after its reset as it did before may not have reset yet
-
-std::string kb(size_t n) {
-    char b[32];
-    std::snprintf(b, sizeof b, n < 10 * 1024 ? "%.1f" : "%.0f", static_cast<double>(n) / 1024);
-    return b;
-}
 
 std::string version_of(const SmpImage* i) { return !i ? "nothing" : i->version.empty() ? "an image with no version" : i->version; }
 
@@ -190,8 +185,8 @@ double SmpSession::progress() const {
 }
 
 std::string SmpSession::sent_text(u64 now) const {
-    std::string s = kb(off_) + " of " + kb(file_.bytes.size()) + " KB";
-    if (began_ && off_ > from_ && now > began_ + 500 * kMs) s += ", " + kb(static_cast<size_t>(static_cast<double>(off_ - from_) * 1e9 / static_cast<double>(now - began_))) + " KB/s";
+    std::string s = size_text(off_) + " of " + size_text(file_.bytes.size());
+    if (began_ && off_ > from_ && now > began_ + 500 * kMs) s += ", " + size_text(static_cast<u64>(static_cast<double>(off_ - from_) * 1e9 / static_cast<double>(now - began_))) + "/s";
     return s;
 }
 

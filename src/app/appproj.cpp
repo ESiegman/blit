@@ -24,6 +24,7 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 
 namespace blit {
@@ -130,16 +131,6 @@ signal.alarm(0)
 real.write(json.dumps(out))
 )PY";
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t from = 0;;) {
-        const size_t to = text.find('\n', from);
-        out.push_back(text.substr(from, to == std::string_view::npos ? to : to - from));
-        if (to == std::string_view::npos) return out;
-        from = to + 1;
-    }
-}
-
 std::string trim(std::string s) {
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back();
     const size_t a = s.find_first_not_of(" \t");
@@ -153,7 +144,7 @@ public:
     // The function the line is in, as its indentation says.
     bool target(const std::string& text, u64 line, ProjTarget* t, std::string* why) override {
         static const std::regex kDef(R"(^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\()");
-        const std::vector<std::string_view> lines = lines_of(text);
+        const std::vector<std::string_view> lines = str_split(text, '\n');
         constexpr size_t kBlank = ~size_t{0};
         auto indent_of = [](std::string_view s) { return s.find_first_not_of(" \t\r"); };
         size_t cur = kBlank;
@@ -233,7 +224,7 @@ private:
 // CALL", "% example: CALL").
 std::string example_of(const std::string& text, const ProjTarget& t) {
     static const std::regex kEx(R"(^\s*[#%]+\s*example:\s*(.+)$)");
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_split(text, '\n');
     for (u64 l = t.line >= 3 ? t.line - 3 : 0; l <= t.last && l < lines.size(); ++l) {
         const std::string said(lines[l]);
         std::smatch m;

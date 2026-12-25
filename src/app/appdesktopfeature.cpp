@@ -30,6 +30,7 @@
 #endif
 #include "remote.hpp"
 #include "render.hpp"
+#include "strutil.hpp"
 #include "termtabs.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
@@ -103,7 +104,7 @@ std::string last_line(const std::string& out) {
     return out.substr(start == std::string::npos || end == 0 ? 0 : start + 1, end - (start == std::string::npos || end == 0 ? 0 : start + 1));
 }
 
-std::string name_of(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+std::string name_of(const std::string& path) { return std::string(path_base(path)); }
 
 i64 file_stamp(const std::string& path) {
     SDL_PathInfo info;

@@ -6,17 +6,10 @@
 #include <ctime>
 #include <utility>
 
+#include "strutil.hpp"
+
 namespace blit {
 
-namespace {
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-}  // namespace
 
 int log_line_level(std::string_view l) {
     auto word_at = [&](size_t at, size_t n) {
@@ -81,7 +74,7 @@ bool log_entry_read(const json::Value& v, LogEntry* e) {
     if (v["eventMessage"].exists() || v["messageType"].exists()) {  // (macOS's log stream --style ndjson)
         const std::string_view ts = v["timestamp"].str();  // "2026-12-03 12:34:56.789012-0800"
         e->time = ts.size() >= 23 ? std::string(ts.substr(11, 12)) : std::string(ts);
-        const std::string type = lower(v["messageType"].str());
+        const std::string type = str_lower(v["messageType"].str());
         e->level = type == "fault" ? kLogFault : type == "error" ? kLogError : type == "debug" ? kLogDebug : type == "info" ? kLogInfo : kLogNotice;
         std::string_view img = v["processImagePath"].str();
         if (const size_t s = img.rfind('/'); s != std::string_view::npos) img.remove_prefix(s + 1);

@@ -98,20 +98,8 @@ std::u32string term_cluster(u32 cp) {
 }
 
 void term_append_utf8(std::string* out, u32 cp) {
-    auto put = [&](u32 c) {
-        if (c < 0x80) {
-            *out += static_cast<char>(c);
-        } else if (c < 0x800) {
-            *out += static_cast<char>(0xC0 | c >> 6), *out += static_cast<char>(0x80 | (c & 0x3F));
-        } else if (c < 0x10000) {
-            *out += static_cast<char>(0xE0 | c >> 12), *out += static_cast<char>(0x80 | (c >> 6 & 0x3F)), *out += static_cast<char>(0x80 | (c & 0x3F));
-        } else {
-            *out += static_cast<char>(0xF0 | c >> 18), *out += static_cast<char>(0x80 | (c >> 12 & 0x3F)), *out += static_cast<char>(0x80 | (c >> 6 & 0x3F)),
-                *out += static_cast<char>(0x80 | (c & 0x3F));
-        }
-    };
-    if (!(cp >> kTermClusterShift)) return put(cp);
-    for (const char32_t c : term_cluster(cp)) put(static_cast<u32>(c));
+    if (!(cp >> kTermClusterShift)) return append_utf8(out, cp);
+    for (const char32_t c : term_cluster(cp)) append_utf8(out, static_cast<u32>(c));
 }
 
 namespace {

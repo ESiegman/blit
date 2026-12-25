@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "amount.hpp"
 #include "app.hpp"
 #include "appplugins.hpp"
 #include "applsp.hpp"
@@ -635,7 +636,7 @@ void App::right_layout(int w, int h, FrameDesc& fd) {
             row_box(i, y, i == r.sel);
             const float* lamp = e.saved ? c.green : c.blue;
             ui.rect(lx + pt(4), y + pt(9), pt(7), pt(7), lamp);
-            ui.text(lx + pt(18), y + pt(2), pt(18), relative_age(e.when_ms / 1000, now_s), 12, c.text, i == r.sel, lr - lx - pt(18));
+            ui.text(lx + pt(18), y + pt(2), pt(18), ago_text(now_s - e.when_ms / 1000), 12, c.text, i == r.sel, lr - lx - pt(18));
             ui.text(lx + pt(18), y + pt(18), pt(16), std::string(e.saved ? "saved" : "while typing") + " \xC2\xB7 " + clock_of(e.when_ms), 11, c.muted, false, lr - lx - pt(18));
         }
     } else {

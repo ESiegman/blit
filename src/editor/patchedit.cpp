@@ -6,21 +6,11 @@
 #include <functional>
 #include <unordered_set>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
-
-// Lines, each with its end.
-std::vector<std::string_view> lines_in(std::string_view s) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < s.size();) {
-        const size_t nl = s.find('\n', at);
-        const size_t end = nl == std::string_view::npos ? s.size() : nl + 1;
-        out.push_back(s.substr(at, end - at));
-        at = end;
-    }
-    return out;
-}
 
 std::string_view bare(std::string_view l) {
     if (l.ends_with('\n')) l.remove_suffix(1);
@@ -125,7 +115,7 @@ bool patch_path(std::string_view path) { return path.ends_with(".patch") || path
 
 std::vector<LineEdit> patch_recount(std::string_view text) {
     std::vector<LineEdit> out;
-    const std::vector<std::string_view> ls = lines_in(text);
+    const std::vector<std::string_view> ls = str_whole_lines(text);
     bool git = false, in_file = false;
     i64 shift = 0;  // what the file's hunks so far add, less what they take away
     for (size_t i = 0; i < ls.size();) {
@@ -179,7 +169,7 @@ struct Signed {
 };
 std::vector<Signed> signed_lines(std::string_view body) {
     std::vector<Signed> out;
-    for (const std::string_view l : lines_in(body)) {
+    for (const std::string_view l : str_whole_lines(body)) {
         const char c = sign_of(l);
         if (c == '\\') {
             if (!out.empty() && out.back().text.ends_with('\n')) out.back().text.pop_back();
@@ -281,7 +271,7 @@ HunkEdit hunk_edited(std::string_view source, const GitDiff& diff, size_t hunk, 
     // second one would be another hunk.)
     std::string body;
     u32 headings = 0;
-    for (const std::string_view l : lines_in(edited)) {
+    for (const std::string_view l : str_whole_lines(edited)) {
         if (l.starts_with("@@")) ++headings;
         else body += l;
     }

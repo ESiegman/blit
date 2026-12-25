@@ -54,7 +54,7 @@ def asked(t):
 
 def tidy(t, line):
     line = line.replace(os.path.realpath(t.dir), "@").replace(t.dir, "@")
-    return re.sub(r"in [0-9.]+ s\]", "in T]", line)
+    return re.sub(r"in [0-9.]+ (?:µs|ms|s)\]", "in T]", line)
 
 
 def lines(t, got):

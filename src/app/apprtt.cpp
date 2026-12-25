@@ -60,6 +60,7 @@
 #include "remote.hpp"
 #include "serialtab.hpp"
 #include "rtt.hpp"
+#include "strutil.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -68,12 +69,6 @@ namespace {
 
 void wake() {
     post_wake(Wake::kRtt);
-}
-
-std::string hex_of(u64 v) {
-    char buf[24];
-    std::snprintf(buf, sizeof buf, "0x%llx", static_cast<unsigned long long>(v));
-    return buf;
 }
 
 // A port no one listens on here, and none handed out before by this blit
@@ -146,7 +141,7 @@ struct RttDriver {
         tries = 0;
         block = 0, asked = 0, refused = 0;
         rings.clear();
-        send("rtt setup " + hex_of(addr) + " " + std::to_string(size ? size : 0x400) + " {SEGGER RTT}");
+        send("rtt setup " + hex_u64(addr) + " " + std::to_string(size ? size : 0x400) + " {SEGGER RTT}");
     }
     void closed() {
         std::lock_guard lock(mu);
@@ -250,7 +245,7 @@ struct RttDriver {
         if (!addr || !channels || refused >= 5) return;
         asked = block ? rtt_rings_size(channels, ptr) : static_cast<u32>(std::clamp<u64>((size + 3) & ~3ull, 256, 65536));
         asked_at = now;
-        send("read_memory " + hex_of(block ? block : addr) + " 32 " + std::to_string(asked / 4));
+        send("read_memory " + hex_u64(block ? block : addr) + " 32 " + std::to_string(asked / 4));
     }
     bool close() {
         std::lock_guard lock(mu);

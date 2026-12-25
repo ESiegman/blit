@@ -10,9 +10,11 @@
 #include <set>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "elf.hpp"
 #include "runfeed.hpp"
 #include "squarify.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -33,27 +35,7 @@ u32 SizeTree::add(u32 parent, SizeNode n) {
     return id;
 }
 
-std::string size_words(u64 b) {
-    char out[32];
-    if (b < 1024) std::snprintf(out, sizeof out, "%llu B", static_cast<unsigned long long>(b));
-    else if (b < 1024 * 1024) std::snprintf(out, sizeof out, "%.1f KB", static_cast<double>(b) / 1024);
-    else std::snprintf(out, sizeof out, "%.2f MB", static_cast<double>(b) / (1024 * 1024));
-    return out;
-}
-
 namespace {
-
-std::vector<std::string_view> words(std::string_view s) {
-    std::vector<std::string_view> w;
-    size_t i = 0;
-    while (i < s.size()) {
-        while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r')) ++i;
-        const size_t a = i;
-        while (i < s.size() && s[i] != ' ' && s[i] != '\t' && s[i] != '\r') ++i;
-        if (i > a) w.push_back(s.substr(a, i - a));
-    }
-    return w;
-}
 
 bool hexnum(std::string_view s, u64* v, bool need_0x = true) {
     if (s.starts_with("0x") || s.starts_with("0X")) s.remove_prefix(2);
@@ -67,20 +49,6 @@ bool hexnum(std::string_view s, u64* v, bool need_0x = true) {
     }
     *v = n;
     return true;
-}
-
-std::vector<std::string_view> lines_of(std::string_view s) {
-    std::vector<std::string_view> out;
-    size_t at = 0;
-    while (at < s.size()) {
-        size_t nl = s.find('\n', at);
-        if (nl == std::string_view::npos) nl = s.size();
-        std::string_view l = s.substr(at, nl - at);
-        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
-        out.push_back(l);
-        at = nl + 1;
-    }
-    return out;
 }
 
 // A file as the tree names it: its last part ("libc.a(printf.o)" for an
@@ -306,10 +274,10 @@ bool read_gnu(const std::vector<std::string_view>& ls, const Elf* elf, SizeTree*
         if (part == kArchive) {
             if (l.empty()) continue;
             if (l[0] != ' ') member = std::string(l);
-            else if (!member.empty()) whys[member] = std::string(words(l).empty() ? std::string_view() : l.substr(l.find_first_not_of(' ')));
+            else if (!member.empty()) whys[member] = std::string(str_words(l).empty() ? std::string_view() : l.substr(l.find_first_not_of(' ')));
             continue;
         }
-        const std::vector<std::string_view> w = words(l);
+        const std::vector<std::string_view> w = str_words(l);
         if (part == kMemory) {
             u64 o = 0, n = 0;
             if (w.size() >= 3 && w[0] != "Name" && w[0] != "*default*" && hexnum(w[1], &o) && hexnum(w[2], &n)) t->regions.push_back({std::string(w[0]), o, n, 0});
@@ -409,7 +377,7 @@ bool read_lld(const std::vector<std::string_view>& ls, const Elf* elf, SizeTree*
     for (size_t li = 1; li < ls.size(); ++li) {
         const std::string_view l = ls[li];
         if (l.size() <= out_col) continue;
-        const std::vector<std::string_view> w = words(l.substr(0, out_col));
+        const std::vector<std::string_view> w = str_words(l.substr(0, out_col));
         u64 vma = 0, lma = 0, size = 0;
         if (w.size() < 4 || !hexnum(w[0], &vma, false) || !hexnum(w[1], &lma, false) || !hexnum(w[2], &size, false)) continue;
         const std::string_view rest = l.substr(out_col);
@@ -440,10 +408,10 @@ bool read_lld(const std::vector<std::string_view>& ls, const Elf* elf, SizeTree*
 }  // namespace
 
 bool size_from_map(std::string_view map, const Elf* elf, SizeTree* out, std::string* why) {
-    const std::vector<std::string_view> ls = lines_of(map);
+    const std::vector<std::string_view> ls = str_lines(map);
     *out = {};
     if (ls.empty()) return *why = "it is empty", false;
-    const std::vector<std::string_view> w = words(ls[0]);
+    const std::vector<std::string_view> w = str_words(ls[0]);
     if (w.size() >= 4 && w[0] == "VMA" && w[1] == "LMA") return read_lld(ls, elf, out, why);
     if (map.find("Linker script and memory map") != std::string_view::npos || map.find("Memory Configuration") != std::string_view::npos) return read_gnu(ls, elf, out, why);
     return *why = "not a linker map GNU ld or LLD writes", false;

@@ -14,30 +14,16 @@
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "statedb.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string trimmed(std::string s) {
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
-    size_t a = 0;
-    while (a < s.size() && (s[a] == ' ' || s[a] == '\t')) ++a;
-    return s.substr(a);
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return out;
-}
+std::string trimmed(std::string s) { return std::string(str_trim(s)); }
 
 // A path's folder ("" for one with no slash).
-std::string folder_of(const std::string& p) {
-    const size_t at = p.find_last_of('/');
-    return at == std::string::npos ? std::string() : at == 0 ? std::string("/") : p.substr(0, at);
-}
+std::string folder_of(const std::string& p) { return std::string(path_dir(p)); }
 
 std::string joined(const std::string& base, const std::string& rel) { return !rel.empty() && rel[0] == '/' ? rel : base + "/" + rel; }
 
@@ -117,7 +103,7 @@ std::string feed_kind(std::string_view task_kind, std::string_view name, std::st
     if (task_kind == "flash" || task_kind == "program") return "flash";
     if (task_kind == "simulation") return "sim";
     if (task_kind == "synthesis") return "build";
-    const std::string n = lower(name), c = lower(cmd);
+    const std::string n = str_lower(name), c = str_lower(cmd);
     // (The command's first word, its folder taken off.)
     std::string first = c.substr(0, c.find_first_of(" \t;&|"));
     if (const size_t s = first.rfind('/'); s != std::string::npos) first = first.substr(s + 1);

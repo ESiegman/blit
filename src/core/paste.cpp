@@ -3,21 +3,11 @@
 #include <algorithm>
 #include <vector>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
-
-// The lines of a text, each with its line break (the last may have none).
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t i = 0; i < text.size();) {
-        const size_t e = text.find('\n', i);
-        const size_t end = e == std::string_view::npos ? text.size() : e + 1;
-        out.push_back(text.substr(i, end - i));
-        i = end;
-    }
-    return out;
-}
 
 bool blank(std::string_view line) {
     return std::ranges::all_of(line, [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; });
@@ -36,7 +26,7 @@ u32 lead_cols(std::string_view line, u32 tab_width, size_t* bytes) {
 
 std::string paste_reindent(std::string_view text, std::string_view indent, u32 tab_width) {
     tab_width = std::max<u32>(1, tab_width);
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_whole_lines(text);
     bool tabs = indent.find('\t') != std::string_view::npos;
     const u32 want = lead_cols(indent, tab_width, nullptr);
     i64 by = 0;
@@ -81,7 +71,7 @@ std::string paste_reindent_at(std::string_view text, std::string_view line, size
 }
 
 bool paste_strip_prompts(std::string* text, bool python) {
-    const std::vector<std::string_view> lines = lines_of(*text);
+    const std::vector<std::string_view> lines = str_whole_lines(*text);
     auto prompt = [&](std::string_view l, bool py) -> size_t {  // its length, 0: none
         if (py) {
             if (l.starts_with(">>> ") || l.starts_with("... ")) return 4;

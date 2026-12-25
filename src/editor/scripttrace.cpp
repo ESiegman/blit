@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <ctime>
 
+#include "amount.hpp"
+
 namespace blit {
 
 ScriptTrace::Row* ScriptTrace::find(u64 id) {
@@ -72,17 +74,6 @@ void ScriptTrace::clear() {
     ++gen_;
 }
 
-std::string trace_time(u64 ns) {
-    char b[32];
-    const auto n = static_cast<double>(ns);
-    if (ns < 1000) std::snprintf(b, sizeof b, "%u ns", static_cast<unsigned>(ns));
-    else if (ns < 9'950) std::snprintf(b, sizeof b, "%.1f \xC2\xB5s", n / 1e3);
-    else if (ns < 999'500) std::snprintf(b, sizeof b, "%.0f \xC2\xB5s", n / 1e3);
-    else if (ns < 999'500'000) std::snprintf(b, sizeof b, "%.*f ms", ns < 99'950'000 ? 2 : 0, n / 1e6);
-    else std::snprintf(b, sizeof b, "%.2f s", n / 1e9);
-    return b;
-}
-
 void scripttrace_text(ViewText* out, std::vector<ScriptTraceLine>* lines, const ScriptTrace& trace, bool handled_only) {
     lines->clear();
     const auto end = [&](ScriptTraceLine l = {}) { out->end(), lines->push_back(l); };
@@ -91,7 +82,7 @@ void scripttrace_text(ViewText* out, std::vector<ScriptTraceLine>* lines, const 
     for (const ScriptTrace::Row& r : rows) all += r.depth ? 0 : r.ns();
     out->put("Script events", 3);
     out->put(" \xC2\xB7 " + std::to_string(rows.size()) + (rows.size() == 1 ? " row" : " rows") + (trace.let_go() ? " (" + std::to_string(trace.let_go()) + " before them let go)" : std::string()) +
-             " \xC2\xB7 " + trace_time(all) + " in scripts" + (trace.paused ? " \xC2\xB7 paused" : ""));
+             " \xC2\xB7 " + time_text(static_cast<double>(all)) + " in scripts" + (trace.paused ? " \xC2\xB7 paused" : ""));
     end();
     out->put("Enter: the function \xC2\xB7 h: hide what ran nothing, or show it \xC2\xB7 p: pause \xC2\xB7 c: clear", 4);
     end(), end();
@@ -116,12 +107,12 @@ void scripttrace_text(ViewText* out, std::vector<ScriptTraceLine>* lines, const 
         if (!r.about.empty()) out->put("  " + r.about, 4);
         if (r.times > 1) out->put("  \xC3\x97" + std::to_string(r.times), 3);
         if (r.hooks.empty()) out->put("  nothing ran", 4);
-        else if (r.hooks.size() > 1) out->put("  " + trace_time(r.ns()));
+        else if (r.hooks.size() > 1) out->put("  " + time_text(static_cast<double>(r.ns())));
         end({row, -1});
         for (size_t k = 0; k < r.hooks.size(); ++k) {
             const ScriptTrace::Hook& h = r.hooks[k];
             out->put(std::string(16 + r.depth * 2, ' '));
-            out->right(trace_time(h.ns), 9);
+            out->right(time_text(static_cast<double>(h.ns)), 9);
             out->put("  ");
             out->left(h.place + (h.line ? ":" + std::to_string(h.line) : std::string()), h.owner.empty() ? 0 : place + 2, 3);
             if (!h.owner.empty()) out->put(h.owner, 4);

@@ -7,8 +7,10 @@
 #include <format>
 #include <limits>
 
+#include "amount.hpp"
 #include "json.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -28,11 +30,7 @@ void each_line(std::string_view text, const Fn& fn) {
     }
 }
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, " \t"); }
 
 // A number as a tool prints it; NaN for "nan", "-", "<not counted>", "".
 double number(std::string_view s) {
@@ -330,7 +328,7 @@ std::string counter_markdown(const CounterReading& r, const CounterTool& tool, c
         for (const std::string& m : r.missing) s += (s.empty() ? "`" : ", `") + m + "`";
         return s;
     }() + ".\n");
-    md += "Counted by " + std::string(tool.name) + (r.cpu.empty() ? "" : " on " + r.cpu) + (r.seconds > 0 ? std::format(", over {:.3g} s", r.seconds) : "") + ".\n\n";
+    md += "Counted by " + std::string(tool.name) + (r.cpu.empty() ? "" : " on " + r.cpu) + (r.seconds > 0 ? ", over " + time_text(r.seconds * 1e9) : "") + ".\n\n";
     const bool several = r.cpus.size() > 1;
     if (several) md += "Its counters are the CPUs', whatever ran on them: another program running at the same time counts too.\n\n";
     if (!r.metrics.empty()) {

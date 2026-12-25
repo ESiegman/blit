@@ -11,6 +11,8 @@
 #include <cstdio>
 #include <cstring>
 
+#include "utf8.hpp"
+
 namespace blit {
 
 namespace {
@@ -383,30 +385,12 @@ std::string complex_num(double re, double im, bool single) {
     return s + num(std::fabs(im), single) + "i";
 }
 
-void utf8(std::string& out, u32 cp) {
-    if (cp < 0x80) {
-        out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        out += static_cast<char>(0xC0 | (cp >> 6));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        out += static_cast<char>(0xE0 | (cp >> 12));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-        out += static_cast<char>(0xF0 | (cp >> 18));
-        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-}
-
 // Element i of a numeric value, as text.
 std::string element_text(const MatValue& v, u64 i) {
     if (i >= v.re.size()) return {};
     if (v.cls == mxCHAR) {
         std::string s;
-        utf8(s, static_cast<u32>(whole(v.re[i], kMostCode)));
+        append_utf8(&s, static_cast<u32>(whole(v.re[i], kMostCode)));
         return s;
     }
     if (v.logical) return v.re[i] != 0 ? "true" : "false";
@@ -428,8 +412,8 @@ std::string char_row(const MatValue& v, u64 r) {
             high = c;
             continue;
         }
-        if (c >= 0xDC00 && c < 0xE000 && high) utf8(s, 0x10000 + ((high - 0xD800) << 10) + (c - 0xDC00));
-        else utf8(s, c);
+        if (c >= 0xDC00 && c < 0xE000 && high) append_utf8(&s, 0x10000 + ((high - 0xD800) << 10) + (c - 0xDC00));
+        else append_utf8(&s, c);
         high = 0;
     }
     return s;
@@ -1430,8 +1414,8 @@ void decode(const Mcos& m, MatValue& v, int depth) {
                     high = c;
                     continue;
                 }
-                if (c >= 0xDC00 && c < 0xE000 && high) utf8(s, 0x10000 + ((high - 0xD800) << 10) + (c - 0xDC00));
-                else utf8(s, c);
+                if (c >= 0xDC00 && c < 0xE000 && high) append_utf8(&s, 0x10000 + ((high - 0xD800) << 10) + (c - 0xDC00));
+                else append_utf8(&s, c);
                 high = 0;
             }
             v.texts.push_back("\"" + s + "\"");

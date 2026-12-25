@@ -19,6 +19,7 @@
 #include <map>
 #include <set>
 
+#include "amount.hpp"
 #include "tracereaders.hpp"
 #include "strutil.hpp"
 #include "csv.hpp"
@@ -67,19 +68,9 @@ u64 agent_of(const std::string& s) {
 }
 
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
-std::string parent(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? std::string() : p.substr(0, s);
-}
+std::string parent(const std::string& p) { return std::string(path_dir(p)); }
 
-std::string bytes_text(double b) {
-    char buf[32];
-    if (b >= 1024.0 * 1024 * 1024) std::snprintf(buf, sizeof buf, "%.2f GiB", b / (1024.0 * 1024 * 1024));
-    else if (b >= 1024.0 * 1024) std::snprintf(buf, sizeof buf, "%.1f MiB", b / (1024.0 * 1024));
-    else if (b >= 1024.0) std::snprintf(buf, sizeof buf, "%.1f KiB", b / 1024.0);
-    else std::snprintf(buf, sizeof buf, "%.0f B", b);
-    return buf;
-}
+std::string bytes_text(double b) { return size_text(static_cast<u64>(b)); }
 
 }  // namespace
 

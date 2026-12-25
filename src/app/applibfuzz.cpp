@@ -14,6 +14,7 @@
 #include "libfuzz.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -25,7 +26,7 @@ const char* kFindTargets =
     "find \"$d\" -type f \\( -perm -u+x -o -name '*.exe' \\) -size -400M ! -name '*.so' ! -name '*.dylib' ! -name '*.a' ! -name '*.o' 2>/dev/null; done | head -4000 | "
     "while read -r f; do grep -l -a -m1 LLVMFuzzerTestOneInput \"$f\" 2>/dev/null; done";
 
-std::string base(const std::string& p) { return p.substr(p.rfind('/') + 1); }
+std::string base(const std::string& p) { return std::string(path_base(p)); }
 
 }  // namespace
 

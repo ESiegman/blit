@@ -43,6 +43,7 @@
 #include <set>
 #include <thread>
 
+#include "amount.hpp"
 #include "appmachine.hpp"
 #include "datafile.hpp"
 #include "debugger.hpp"
@@ -65,31 +66,8 @@ namespace {
 constexpr size_t kHistory = 600;  // (ten minutes of looks, a second apart)
 constexpr u32 kMost = 12;         // (processes of each kind)
 
-std::string bytes_text(u64 n) {
-    char b[32];
-    if (n >= (1ull << 30)) std::snprintf(b, sizeof b, "%.1f GB", static_cast<double>(n) / (1ull << 30));
-    else if (n >= (1ull << 20)) std::snprintf(b, sizeof b, "%.0f MB", static_cast<double>(n) / (1ull << 20));
-    else std::snprintf(b, sizeof b, "%.0f KB", static_cast<double>(n) / 1024);
-    return b;
-}
-
-// A bar of `cells` cells, `pct` of it full (eighths at its end).
-std::string bar(double pct, u32 cells) {
-    static const char* const part[] = {"", "\xE2\x96\x8F", "\xE2\x96\x8E", "\xE2\x96\x8D", "\xE2\x96\x8C", "\xE2\x96\x8B", "\xE2\x96\x8A", "\xE2\x96\x89"};
-    const double f = std::clamp(pct, 0.0, 100.0) / 100.0 * cells;
-    const u32 whole = static_cast<u32>(f);
-    const u32 eighths = static_cast<u32>((f - whole) * 8);
-    std::string out;
-    for (u32 i = 0; i < whole; ++i) out += "\xE2\x96\x88";
-    u32 used = whole;
-    if (whole < cells && eighths) out += part[eighths], ++used;
-    for (; used < cells; ++used) out += "\xC2\xB7";
-    return out;
-}
-
 // A strip of values (0 to 100) as block heights, the newest at its end, `cells` wide.
 std::string strip(const std::deque<float>& v, u32 cells) {
-    static const char* const h[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
     std::string out;
     if (v.empty()) return out;
     // (each cell the most of its share of the looks)
@@ -98,7 +76,7 @@ std::string strip(const std::deque<float>& v, u32 cells) {
     for (size_t at = 0; at < n; at += per) {
         float m = 0;
         for (size_t k = at; k < std::min(n, at + per); ++k) m = std::max(m, v[k]);
-        out += h[std::clamp(static_cast<int>(m / 100.0f * 7.999f), 0, 7)];
+        out += level_block(1 + static_cast<int>(m / 100.0f * 7.999f));
     }
     return out;
 }
@@ -370,7 +348,7 @@ void MachineFeature::fill(Doc& d) {
     auto meter_line = [&](const std::string& head, double pct, const std::string& said, const std::deque<float>* hist, const std::string& after) {
         const u32 line = static_cast<u32>(t.lines.size()), col = width_of(head);
         t.meters.push_back({Meter::kBar, line, col, 24, static_cast<float>(std::clamp(pct, 0.0, 100.0)), {}});
-        std::string out = head + bar(pct, 24) + " " + said + "   ";
+        std::string out = head + bar_text(pct / 100, 24, "\xC2\xB7") + " " + said + "   ";
         if (hist && !hist->empty()) {
             const std::string st = strip(*hist, 60);
             // (Nothing after it: drawn as wide as a full one from the first look, filling from the right.)
@@ -423,8 +401,7 @@ void MachineFeature::fill(Doc& d) {
     holders_part();
     put(meter_line("CPU      ", s.cpu, pct_text(s.cpu), &t.cpu_hist, ""), 0);
     std::string cores = "cores    ";
-    static const char* const h[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
-    for (const double c : s.cores) cores += h[std::clamp(static_cast<int>(c / 100.0 * 7.999), 0, 7)];
+    for (const double c : s.cores) cores += level_block(1 + static_cast<int>(c / 100.0 * 7.999));
     if (!s.cores.empty()) {
         // (Nothing after them on their line: drawn wider than a cell each, up to the meters' width.)
         const u32 per = std::clamp<u32>(24 / static_cast<u32>(s.cores.size()), 1, 3);
@@ -435,17 +412,17 @@ void MachineFeature::fill(Doc& d) {
     put(cores, 4);
     const double mem = s.mem_total ? 100.0 * static_cast<double>(s.mem_used) / static_cast<double>(s.mem_total) : 0;
     put(meter_line("Memory   ", mem, pct_text(mem), &t.mem_hist, ""), 0);
-    put("         " + bytes_text(s.mem_used) + " of " + bytes_text(s.mem_total) + " used, " + bytes_text(s.mem_cached) + " cached", 4);
+    put("         " + size_text(s.mem_used) + " of " + size_text(s.mem_total) + " used, " + size_text(s.mem_cached) + " cached", 4);
     if (s.swap_total) {
         const double sw = 100.0 * static_cast<double>(s.swap_used) / static_cast<double>(s.swap_total);
-        put(meter_line("Swap     ", sw, pct_text(sw), nullptr, bytes_text(s.swap_used) + " of " + bytes_text(s.swap_total)), 0);
+        put(meter_line("Swap     ", sw, pct_text(sw), nullptr, size_text(s.swap_used) + " of " + size_text(s.swap_total)), 0);
     }
     if (!t.root.empty()) {
         struct statvfs v{};
         if (::statvfs(t.root.c_str(), &v) == 0 && v.f_blocks) {
             const u64 total = static_cast<u64>(v.f_blocks) * v.f_frsize, free = static_cast<u64>(v.f_bavail) * v.f_frsize;
             const double used = 100.0 * static_cast<double>(total - free) / static_cast<double>(total);
-            put(meter_line("Disk     ", used, pct_text(used), nullptr, bytes_text(free) + " free of " + bytes_text(total) + " where the project is"), 0);
+            put(meter_line("Disk     ", used, pct_text(used), nullptr, size_text(free) + " free of " + size_text(total) + " where the project is"), 0);
         }
     }
     // The GPUs, each a line of figures and its busy over time, then the processes on them.
@@ -462,7 +439,7 @@ void MachineFeature::fill(Doc& d) {
             const double busy = std::max(0.0, g.busy);
             put(meter_line(b, busy, g.busy >= 0 ? pct_text(g.busy) : std::string(" N/A"), i < t.gpu_hist.size() ? &t.gpu_hist[i] : nullptr, ""), 0);
             std::string more = "         ";
-            if (g.vram_total > 0) more += bytes_text(static_cast<u64>(g.vram_used * 1048576.0)) + " of " + bytes_text(static_cast<u64>(g.vram_total * 1048576.0)) + " VRAM";
+            if (g.vram_total > 0) more += size_text(static_cast<u64>(g.vram_used * 1048576.0)) + " of " + size_text(static_cast<u64>(g.vram_total * 1048576.0)) + " VRAM";
             auto add = [&](double v, const std::string& before, const std::string& after) {
                 if (v < 0) return;
                 more += "  \xC2\xB7 " + before + std::to_string(static_cast<long long>(std::lround(v))) + after;
@@ -479,7 +456,7 @@ void MachineFeature::fill(Doc& d) {
             put("     PID  GPU        VRAM   CU  COMMAND", 4);
             for (const GpuProc& p : t.gpu_procs) {
                 char b[96];
-                std::snprintf(b, sizeof b, "%8lld  %3d  %10s  %3s  ", static_cast<long long>(p.pid), p.gpu, bytes_text(static_cast<u64>(p.vram)).c_str(),
+                std::snprintf(b, sizeof b, "%8lld  %3d  %10s  %3s  ", static_cast<long long>(p.pid), p.gpu, size_text(static_cast<u64>(p.vram)).c_str(),
                               p.cu_occupancy >= 0 ? std::to_string(p.cu_occupancy).c_str() : "");
                 put(b + p.name, 0, {static_cast<i32>(p.pid), p.name});
             }
@@ -488,11 +465,11 @@ void MachineFeature::fill(Doc& d) {
     auto procs = [&](const char* head, const std::vector<MachineProc>& ps) {
         put("", 0);
         put(head, 3);
-        put("     PID  USER        %CPU       RSS  COMMAND", 4);
+        put("     PID  USER        %CPU        RSS  COMMAND", 4);
         for (const MachineProc& p : ps) {
             char b[96];
             std::string user = p.user.size() > 10 ? p.user.substr(0, 10) : p.user;
-            std::snprintf(b, sizeof b, "%8d  %-10s %5.1f  %8s  ", p.pid, user.c_str(), p.cpu, bytes_text(p.rss).c_str());
+            std::snprintf(b, sizeof b, "%8d  %-10s %5.1f  %9s  ", p.pid, user.c_str(), p.cpu, size_text(p.rss).c_str());
             std::string cmd = p.command;
             if (cmd.size() > 160) cmd.resize(160);
             put(b + cmd, 0, {p.pid, p.command});

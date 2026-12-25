@@ -52,6 +52,7 @@
 #include "git.hpp"
 #include "lsp.hpp"
 #include "remotewatch.hpp"
+#include "utf8.hpp"
 #include "watch.hpp"
 #include "look.hpp"
 #include "remote.hpp"
@@ -70,12 +71,6 @@ namespace {
 // their numbers: Files is the first (its block is at the end of this file).
 // A plugin's tab (blit.panel) is numbered one past them all (Side::plugin_tab).
 constexpr u32 kTabFiles = 0;
-// A tab's icon (a code point of the Private Use Area: three bytes) as text.
-std::string utf8_of(u32 cp) {
-    if (cp < 0x80) return std::string(1, static_cast<char>(cp));
-    if (cp < 0x800) return {static_cast<char>(0xC0 | (cp >> 6)), static_cast<char>(0x80 | (cp & 0x3F))};
-    return {static_cast<char>(0xE0 | (cp >> 12)), static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
-}
 constexpr u32 kHeadRows = 2;  // the tab bar and the line under it that names the project folder
 constexpr u64 kAheadNs = 1'000'000'000;  // letters typed ahead in the tree within this of each other make one name
 
@@ -1610,11 +1605,7 @@ void App::panel_commit_input() {
         if (ok && !is_remote(s.input_at)) {  // (another machine's is renamed on the tree's thread: see sync_panel)
             renamed_on_disk(s.input_at, to);  // an open file, or a folder above one, may be what was renamed
             s.selected = to;
-            auto lower = [](std::string x) {
-                for (char& c : x) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                return x;
-            };
-            if (lower(s.input_at) != lower(to))  // (a change to files that "Undo the last change to files" takes back, appfiletx.cpp; not one of case alone, one file on some disks)
+            if (str_lower(s.input_at) != str_lower(to))  // (a change to files that "Undo the last change to files" takes back, appfiletx.cpp; not one of case alone, one file on some disks)
                 panel_moved({{s.input_at, to}}, "the rename in the file tree");
             else refactors().files_moved({{s.input_at, to}});
         }
@@ -2446,7 +2437,6 @@ BLIT_COMMANDS(SidePanel, 500) {
     cmds.own("Go to the previous problem", {key(SDLK_F8, kS)}, [this] { problem_step(-1); });
     cmds.own("Merge the build's and the language servers' problems, or keep them apart", {}, [this] { problems_merge_toggle(); });
 }
-
 
 // The Files tab: the project folder's tree (and a name typed in it, for a
 // new file or folder or a rename).

@@ -2,19 +2,12 @@
 
 #include <algorithm>
 
+#include "amount.hpp"
 #include "json.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string size_words(u64 n) {
-    char b[32];
-    if (n < 1024) std::snprintf(b, sizeof b, "%llu bytes", static_cast<unsigned long long>(n));
-    else if (n < 1024 * 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024);
-    else std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / 1024 / 1024);
-    return b;
-}
 
 std::string padded(std::string s, size_t n) {
     size_t cells = 0;
@@ -200,7 +193,7 @@ BundlePage bundle_page(const Bundle& b, const StopRecord* stop) {
     heading("Files");
     size_t wide = 0;
     for (const BundleFile& f : b.files) wide = std::max(wide, std::min<size_t>(f.path.size(), 44));
-    for (const BundleFile& f : b.files) put("  " + padded(f.path, wide) + "  ", 0), put(padded(size_words(f.size), 10) + "  " + f.what, 4), end({f.path, 0});
+    for (const BundleFile& f : b.files) put("  " + padded(f.path, wide) + "  ", 0), put(padded(size_text(f.size), 10) + "  " + f.what, 4), end({f.path, 0});
     heading("Versions");
     wide = 0;
     for (const auto& [what, v] : b.versions) wide = std::max(wide, what.size());

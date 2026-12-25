@@ -5,6 +5,7 @@
 #include <map>
 
 #include "lsp.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -26,17 +27,7 @@ u32 line_at(const std::vector<u64>& starts, u64 off) {
 
 // A stretch of whole lines cut into them (each without its line end; the
 // last one's end, if it has one, starts no line after it).
-std::vector<std::string> cut_lines(std::string_view text) {
-    std::vector<std::string> out;
-    if (text.empty()) return out;
-    if (text.back() == '\n') text.remove_suffix(1);
-    for (size_t at = 0;;) {
-        const size_t nl = text.find('\n', at);
-        out.emplace_back(text.substr(at, nl == std::string_view::npos ? nl : nl - at));
-        if (nl == std::string_view::npos) return out;
-        at = nl + 1;
-    }
-}
+std::vector<std::string> cut_lines(std::string_view text) { return str_owned(str_lines(text, true)); }
 
 // The lines an edit touches: from the first, and how many (0: whole lines
 // put in between two).

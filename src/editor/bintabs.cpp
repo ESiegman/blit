@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "amount.hpp"
 #include "bininspect.hpp"
 #include "fwimage.hpp"
 #include "strutil.hpp"
@@ -31,8 +32,8 @@ public:
         std::string head = v_.name + " \xC2\xB7 " + f.format;
         for (const std::string& s : {f.kind, f.machine})
             if (!s.empty()) head += " \xC2\xB7 " + s;
-        if (const u64 n = f.loaded()) head += " \xC2\xB7 " + size_words(n) + " in memory";
-        if (f.bytes) head += " \xC2\xB7 " + size_words(f.bytes->size()) + " file";
+        if (const u64 n = f.loaded()) head += " \xC2\xB7 " + size_text(n) + " in memory";
+        if (f.bytes) head += " \xC2\xB7 " + size_text(f.bytes->size()) + " file";
         if (f.has_entry) head += " \xC2\xB7 entry " + bin_hex(f.entry);
         p.line_of(head, kBinAccent);
         std::string facts;
@@ -63,7 +64,7 @@ public:
             for (const BinPart& s : f.parts) w = std::max(w, std::min<size_t>(s.name.size(), 48));
             for (size_t i = 0; i < f.parts.size(); ++i) {
                 const BinPart& s = f.parts[i];
-                p.add("  " + bin_pad(s.name, w + 2) + bin_right(size_words(s.size), 10));
+                p.add("  " + bin_pad(s.name, w + 2) + bin_right(size_text(s.size), 10));
                 p.add("  " + s.what, kBinMuted);
                 row(p, {Row::kPart, static_cast<u32>(i)});
             }
@@ -79,7 +80,7 @@ public:
                 title(p, "Ranges", ranges_.size());
                 for (size_t i = 0; i < ranges_.size(); ++i) {
                     const Range& r = ranges_[i];
-                    p.add("  " + bin_span(r.addr, r.size) + "  " + size_words(r.size));
+                    p.add("  " + bin_span(r.addr, r.size) + "  " + size_text(r.size));
                     if (!r.from.empty()) p.add("  " + r.from, kBinMuted);
                     row(p, {Row::kRange, static_cast<u32>(i)});
                 }
@@ -94,7 +95,7 @@ public:
                 const BinSegment& s = f.segments[i];
                 p.add("  " + bin_pad(s.name, w + 2) + bin_hex(s.addr));
                 if (s.stored != s.addr) p.add(" (stored at " + bin_hex(s.stored) + ")", kBinMuted);
-                p.add("  file " + size_words(s.file_size) + "  memory " + size_words(s.size) + "  " + s.flags);
+                p.add("  file " + size_text(s.file_size) + "  memory " + size_text(s.size) + "  " + s.flags);
                 row(p, {Row::kSegment, static_cast<u32>(i)});
             }
         }
@@ -196,7 +197,7 @@ public:
             const BinSection& s = f.sections[i];
             p.add("  " + bin_pad(bin_section_name(f, s), name + 2));
             p.add(bin_pad(s.loaded ? bin_hex(s.addr) : "", wide), kBinMuted);
-            p.add(bin_right(size_words(s.size), 10) + "  " + bin_pad(bin_use(s.use), 11));
+            p.add(bin_right(size_text(s.size), 10) + "  " + bin_pad(bin_use(s.use), 11));
             p.add(bin_pad(s.flags, 7) + bin_pad(s.type, type + 2), kBinMuted);
             if (!s.bytes.empty()) p.add(bits(s.entropy) + "  "), p.add(bin_spark(s.heat, 24), kBinAccent);
             p.end(i);

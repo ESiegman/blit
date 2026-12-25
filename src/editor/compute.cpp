@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "amount.hpp"
 #include "chart.hpp"
 #include "grid.hpp"
 #include "look.hpp"
@@ -57,25 +58,7 @@ std::string value_text(double v) {
     return (v < 0 ? "-" : "") + commas(std::strtoull(s.substr(0, dot).c_str(), nullptr, 10)) + s.substr(dot);
 }
 
-std::string duration(double ns) {
-    char b[64];
-    if (!std::isfinite(ns) || ns <= 0) return "0";
-    if (ns < 1e3) std::snprintf(b, sizeof b, "%.0f ns", ns);
-    else if (ns < 1e6) std::snprintf(b, sizeof b, "%.2f \xC2\xB5s", ns / 1e3);
-    else if (ns < 1e9) std::snprintf(b, sizeof b, "%.2f ms", ns / 1e6);
-    else std::snprintf(b, sizeof b, "%.2f s", ns / 1e9);
-    return b;
-}
-
-// A bar of `cells` cells filled to f (0 to 1), in eighths.
-std::string bar(double f, u32 cells) {
-    static const char* const kEighth[] = {"", "\xE2\x96\x8F", "\xE2\x96\x8E", "\xE2\x96\x8D", "\xE2\x96\x8C", "\xE2\x96\x8B", "\xE2\x96\x8A", "\xE2\x96\x89"};
-    if (!std::isfinite(f)) return {};
-    const u64 eighths = static_cast<u64>(std::lround(std::clamp(f, 0.0, 1.0) * cells * 8));
-    std::string s;
-    for (u64 k = 0; k < eighths / 8; ++k) s += "\xE2\x96\x88";
-    return s + kEighth[eighths % 8];
-}
+std::string duration(double ns) { return std::isfinite(ns) && ns > 0 ? time_text(ns) : "0"; }
 
 std::string pad_left(const std::string& s, u32 w) {
     const u32 n = width_of(s);
@@ -909,7 +892,7 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
         const ComputeKernel& kn = m.kernels[k];
         const double share = m.total > 0 ? kn.total / m.total : 0;
         if (k > 0) {
-            put(r, c_share, bar(share, kShareBar), kInkAccent);
+            put(r, c_share, bar_text(share, kShareBar, ""), kInkAccent);
             char pc[16];
             std::snprintf(pc, sizeof pc, "%5.1f%%", share * 100);
             put(r, c_share + kShareBar + 1, pc, ink_number);
@@ -1065,7 +1048,7 @@ void compute_layout(ComputeView& v, TextBox& box, Font& font, u32 cols, u32 rows
                     const double val = value_in(vs, wd.cols[c]);
                     const std::string s = cell_text(wd.cols[c], val);
                     if (wd.cols[c] == kPercentOfPeak && !s.empty()) {
-                        put(r, x, bar(val / 100, kBar), kInkAccent);
+                        put(r, x, bar_text(val / 100, kBar, ""), kInkAccent);
                         put(r, x + wd.w[c] - width_of(s), s, ink_number);
                     } else {
                         put(r, x + wd.w[c] - width_of(s), s, ink_number);

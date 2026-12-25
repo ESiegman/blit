@@ -35,14 +35,12 @@ const std::vector<CountShown> kCounts = {
     {"samplers", "{samplers}", CountShown::kNotZero},
 };
 
-std::string_view base_name(std::string_view p) { return p.substr(p.find_last_of('/') + 1); }
-
 // ---------------------------------------------------------------- the command
 
 bool metal_command(const std::vector<std::string>& argv) {
     if (argv.empty()) return false;
-    if (base_name(argv[0]) == "metal") return true;
-    return base_name(argv[0]) == "xcrun" && std::ranges::find(argv, std::string("metal")) != argv.end();
+    if (path_base(argv[0]) == "metal") return true;
+    return path_base(argv[0]) == "xcrun" && std::ranges::find(argv, std::string("metal")) != argv.end();
 }
 
 // The compiler is Xcode's, found by xcrun; it is asked to write to a file, as its own guide has it.

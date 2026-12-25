@@ -28,6 +28,7 @@
 #include <thread>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "strutil.hpp"
 #include "json.hpp"
 #include "shell.hpp"
@@ -2266,8 +2267,7 @@ void Builds::build_ended(u64 doc, int status, const std::string& missing) {
         host_.gpu_run_ended(doc, r->dir, r->cmd, status, r->stopped, r->started_at);
         if (!r->stopped && ended_words(status).starts_with("crashed")) host_.run_crashed(r->cmd, r->dir, ended_words(status).substr(9), r->started_at);
         if (!host_.front() && host_.notify_runs() && !r->stopped) {
-            char secs[32];
-            std::snprintf(secs, sizeof secs, "%.1f s", took);
+            const std::string secs = time_text(took * 1e9);
             std::string body = status == 0 && r->kind == "simulation" && r->errors > 0 ? std::string("Failed after ") + secs
                                : status == 0      ? std::string("Done in ") + secs
                                : !missing.empty() ? "Failed: " + missing
@@ -3388,12 +3388,9 @@ std::string Builds::build_activity(int window_w) const {
     // (What it came to, as the Run button says it ("Flashed 3.6 KB in 6.5 s"),
     // else how long it took.)
     if (!u.summary.empty()) return label + (r->warnings ? ", " : " \xC2\xB7 ") + u.summary;
-    char took[48];
     const double s = r->ended_ns > r->started_ns ? static_cast<double>(r->ended_ns - r->started_ns) * 1e-9 : 0;
-    if (s < 60) std::snprintf(took, sizeof took, "Done in %.1f s", s);
-    else std::snprintf(took, sizeof took, "Done in %d min %02d s", static_cast<int>(s) / 60, static_cast<int>(s) % 60);
     (void)window_w;
-    return label + (r->warnings ? ", " : " \xC2\xB7 ") + took;
+    return label + (r->warnings ? ", " : " \xC2\xB7 ") + "Done in " + time_text(s * 1e9);
 }
 
 // At the window's top right, at the end of the tab bar there: the task

@@ -20,6 +20,7 @@
 #include "match.hpp"
 #include "matlab.hpp"
 #include "qos.hpp"
+#include "strutil.hpp"
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -919,15 +920,10 @@ void Syntax::Engine::marks(Highlights* out) const {
 // ---------------------------------------------------------------- injections
 
 std::string Syntax::injection_for(std::string_view host, std::string_view node, std::string_view text, std::string_view before) {
-    auto lower = [](std::string_view w) {
-        std::string out(w);
-        for (char& c : out) c = static_cast<char>(std::tolower(static_cast<u8>(c)));
-        return out;
-    };
     const bool raw = node == "raw_string_literal";
     // A word in a comment just before the string: /* glsl */ R"(...)", or "// hlsl" on the line above.
     if (raw) {
-        const std::string b = lower(before.substr(before.size() > 120 ? before.size() - 120 : 0));
+        const std::string b = str_lower(before.substr(before.size() > 120 ? before.size() - 120 : 0));
         const size_t block = b.rfind("/*"), line = b.rfind("//");
         const size_t from = block == std::string::npos ? line : line == std::string::npos ? block : std::max(block, line);
         if (from != std::string::npos) {
@@ -949,7 +945,7 @@ std::string Syntax::injection_for(std::string_view host, std::string_view node, 
     size_t e = i;
     while (e < text.size() && std::isalpha(static_cast<u8>(text[e]))) ++e;
     if (e == i || e >= text.size() || !std::isspace(static_cast<u8>(text[e]))) return {};
-    const std::string word = lower(text.substr(i, e - i));
+    const std::string word = str_lower(text.substr(i, e - i));
     static constexpr std::string_view kSql[] = {"select", "insert", "update", "delete", "with", "create", "alter", "drop"};
     if (std::ranges::find(kSql, word) == std::end(kSql)) return {};
     // A statement, not a sentence: the word in capitals or in small
@@ -959,7 +955,7 @@ std::string Syntax::injection_for(std::string_view host, std::string_view node, 
     const bool upper = std::ranges::all_of(as_written, [](char c) { return std::isupper(static_cast<u8>(c)) != 0; });
     const bool small = std::ranges::all_of(as_written, [](char c) { return std::islower(static_cast<u8>(c)) != 0; });
     if (!upper && !small) return {};
-    const std::string rest = lower(text.substr(e, 300)) + " ";
+    const std::string rest = str_lower(text.substr(e, 300)) + " ";
     auto has = [&](std::string_view w) { return rest.find(w) != std::string::npos; };
     const bool fits = word == "select"   ? has(" from ") || has(" from\n") || rest.starts_with(" 1 ") || rest.starts_with(" *")
                       : word == "insert" ? has(" into ")

@@ -120,7 +120,7 @@ def test_generate(t):
     got = got.replace(t.path("").rstrip("/"), "~")
     import re
 
-    got = re.sub(r"generate-\d+\.txt", "generate-N.txt", re.sub(r"in [0-9.]* s\]", "in T]", got))
+    got = re.sub(r"generate-\d+\.txt", "generate-N.txt", re.sub(r"in [0-9.]+ (?:µs|ms|s)\]", "in T]", got))
     t.check("g: CubeMX in script mode, the project loaded and generated", got, "|STM32CubeMX -q (generate-N.txt)|config load ~/blinky/blinky.ioc|project generate|exit|[done in T]")
 
 
@@ -214,7 +214,7 @@ def test_a_linker_script(t):
     ld = p + "/STM32H743ZITX_FLASH.ld"
     t.check("gd on RAM_D1 in ORIGIN(RAM_D1): its line in MEMORY", last(t, p, "open:%s;vim:3G18|;vim:gd;caretdump" % ld), "*7:3")
     t.check("the hover over a region", last(t, p, "open:%s;vim:7G3|;embdump:hover" % ld),
-            "emb: RAM_D1 (xrw): a memory region | origin 0x24000000, length 512.0 KB, to 0x24080000 | used 512 B of 512.0 KB (0.1%) by the newest map; 511.5 KB free | sections: .data")
+            "emb: RAM_D1 (xrw): a memory region | origin 0x24000000, length 512 KB, to 0x24080000 | used 512 B of 512 KB (0.1%) by the newest map; 511.5 KB free | sections: .data")
     t.check("over a section", last(t, p, "open:%s;vim:12G4|;embdump:hover" % ld), "emb: .data: an output section | placed in RAM_D1, loaded from FLASH (copied at start)")
     t.check("over a symbol", last(t, p, "open:%s;vim:3G2|;embdump:hover" % ld), "emb: _estack = ORIGIN(RAM_D1) + LENGTH(RAM_D1) | a symbol the script defines (line 3)")
     t.check("completion: its own names first, then ld's words", last(t, p, "open:%s;vim:Go;text:  .bss : { } >RA;key:ctrl+space;frame;compdump" % ld).split(" | ")[0],

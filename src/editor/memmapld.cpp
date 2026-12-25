@@ -6,6 +6,7 @@
 #include <cctype>
 
 #include "memmap.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -13,12 +14,6 @@ namespace {
 
 bool space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 bool ident(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '$'; }
-
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && space(s.front())) s.remove_prefix(1);
-    while (!s.empty() && space(s.back())) s.remove_suffix(1);
-    return s;
-}
 
 // Without its white space, to compare.
 std::string bare(std::string_view s) {
@@ -83,7 +78,7 @@ private:
     }
 
     void lost(size_t at, size_t end, const char* what) {
-        std::string s(trim(raw_.substr(at, std::min(end, raw_.find('\n', at)) - at)));
+        std::string s(str_trim(raw_.substr(at, std::min(end, raw_.find('\n', at)) - at)));
         if (left_) left_->push_back("line " + std::to_string(line_of(at)) + ", " + what + ": " + s);
     }
     MemItem item(u8 kind, size_t from, size_t to) const {
@@ -101,9 +96,9 @@ private:
             if (memmap_generated(raw_.substr(c.from, c.to - c.from))) continue;
             for (size_t p = 0; p <= in.size();) {
                 const size_t nl = std::min(in.find('\n', p), in.size());
-                std::string_view l = trim(in.substr(p, nl - p));
-                while (!l.empty() && l.front() == '*') l = trim(l.substr(1));
-                while (!l.empty() && l.back() == '*') l = trim(l.substr(0, l.size() - 1));
+                std::string_view l = str_trim(in.substr(p, nl - p));
+                while (!l.empty() && l.front() == '*') l = str_trim(l.substr(1));
+                while (!l.empty() && l.back() == '*') l = str_trim(l.substr(0, l.size() - 1));
                 p = nl + 1;
                 if (l.empty()) continue;
                 MemItem it = item(MemItem::kComment, c.from, c.to);
@@ -121,7 +116,7 @@ private:
         // (Lines after the first lose what the first is indented by.)
         size_t col = 0;
         while (from > col && (raw_[from - col - 1] == ' ' || raw_[from - col - 1] == '\t')) ++col;
-        const std::string_view s = trim(raw_.substr(from, to - from));
+        const std::string_view s = str_trim(raw_.substr(from, to - from));
         for (size_t p = 0; p < s.size();) {
             const size_t nl = std::min(s.find('\n', p), s.size());
             std::string_view l = s.substr(p, nl - p);
@@ -165,7 +160,7 @@ private:
                 if (c == '=' && word != ".") {
                     MemItem it = item(MemItem::kConst, i, semi);
                     it.name = std::string(word);
-                    it.size.text = std::string(trim(std::string_view(t_).substr(n + 1, semi - n - 1)));
+                    it.size.text = std::string(str_trim(std::string_view(t_).substr(n + 1, semi - n - 1)));
                     std::ranges::replace(it.size.text, '\n', ' ');
                     if (ld_expression(it.size.text) == it.size.text.size()) m_->items.push_back(std::move(it)), passed(semi);
                     else script(i, std::min(semi + 1, end));
@@ -236,7 +231,7 @@ private:
                 i = skip(i + 1, end);
                 const size_t n = ld_expression(std::string_view(t_).substr(i, end - i));
                 ok = n != 0;
-                (origin ? it.at : it.size).text = std::string(trim(std::string_view(t_).substr(i, n)));
+                (origin ? it.at : it.size).text = std::string(str_trim(std::string_view(t_).substr(i, n)));
                 i += n;
                 if (origin) i = skip(i, end), ok = ok && i < end && t_[i] == ',';
             }
@@ -250,7 +245,7 @@ private:
             // A comment on its own line is its note.
             const size_t eol = std::min(t_.find('\n', i), end);
             if (next_ < comments_.size() && comments_[next_].from >= i && comments_[next_].to <= eol) {
-                it.note = std::string(trim(raw_.substr(comments_[next_].from + 2, comments_[next_].to - comments_[next_].from - 4)));
+                it.note = std::string(str_trim(raw_.substr(comments_[next_].from + 2, comments_[next_].to - comments_[next_].from - 4)));
                 std::ranges::replace(it.note, '"', '\'');
                 ++next_;
             }
@@ -303,22 +298,22 @@ private:
             if (k == at) break;
             to = k, at = skip(k, end);
         }
-        if (to > tail) it.tail = std::string(trim(std::string_view(t_).substr(tail, to - tail)));
+        if (to > tail) it.tail = std::string(str_trim(std::string_view(t_).substr(tail, to - tail)));
         if (at < end && t_[at] == ',') to = at + 1;
         if (it.region.empty() || it.name.empty() || colon == open) {
             script(i, to);
             return to;
         }
-        std::string_view before = trim(std::string_view(t_).substr(n, colon - n));
+        std::string_view before = str_trim(std::string_view(t_).substr(n, colon - n));
         if (before.ends_with(')')) {  // (its type, unless that is the end of its address: ALIGN(8))
             const size_t p = before.rfind('(');
-            const std::string_view in = trim(before.substr(p + 1, before.size() - p - 2)), ahead = trim(before.substr(0, p));
+            const std::string_view in = str_trim(before.substr(p + 1, before.size() - p - 2)), ahead = str_trim(before.substr(0, p));
             const bool type = in.starts_with("TYPE") || in.starts_with("READONLY") || in == "NOLOAD" || in == "DSECT" || in == "COPY" || in == "INFO" || in == "OVERLAY";
             if (type) it.type = std::string(in), before = ahead;
         }
         it.at.text = std::string(before);
-        const std::string_view after = trim(std::string_view(t_).substr(colon + 1, open - colon - 1));
-        if (after.starts_with("ALIGN(") && after.find(')') == after.size() - 1) it.align.text = std::string(trim(after.substr(6, after.size() - 7)));
+        const std::string_view after = str_trim(std::string_view(t_).substr(colon + 1, open - colon - 1));
+        if (after.starts_with("ALIGN(") && after.find(')') == after.size() - 1) it.align.text = std::string(str_trim(after.substr(6, after.size() - 7)));
         else it.head = std::string(after);
         // (What the map's words cannot say is kept as ld's.)
         const bool said = (it.at.text.empty() || ld_expression(it.at.text) == it.at.text.size()) && (it.head + it.tail + it.type).find_first_of("\"\n") == std::string::npos;
@@ -341,7 +336,7 @@ private:
             const size_t nl = std::min(in.find('\n', p), in.size());
             std::string_view l = in.substr(p, nl - p);
             while (!l.empty() && space(l.back())) l.remove_suffix(1);
-            if (ls.empty()) l = trim(l);  // (beside the {)
+            if (ls.empty()) l = str_trim(l);  // (beside the {)
             ls.push_back(l);
             p = nl + 1;
         }
@@ -382,8 +377,8 @@ void fold(MemMap* m) {
         const std::string sized = "ASSERT(SIZEOF(" + it.name + ")<=";
         if (const int k = scripts(sized); k >= 0) {
             const std::string body = m->items[static_cast<size_t>(k)].body;
-            const std::string_view rest = trim(std::string_view(body).substr(body.find("<=") + 2));
-            if (const size_t n = ld_expression(rest); n && trim(rest.substr(n)).starts_with(',')) it.size.text = std::string(trim(rest.substr(0, n))), gone[static_cast<size_t>(k)] = true;
+            const std::string_view rest = str_trim(std::string_view(body).substr(body.find("<=") + 2));
+            if (const size_t n = ld_expression(rest); n && str_trim(rest.substr(n)).starts_with(',')) it.size.text = std::string(str_trim(rest.substr(0, n))), gone[static_cast<size_t>(k)] = true;
         }
     }
     for (MemItem& it : m->items) {
@@ -392,7 +387,7 @@ void fold(MemMap* m) {
         mine.has_body = false, mine.body.clear();
         const bool room = it.name == ".stack" || it.name == ".heap" || it.body.find("*(") == std::string::npos;
         if (const size_t p = it.body.find(". += "); room && p != std::string::npos) {
-            mine.size.text = std::string(trim(std::string_view(it.body).substr(p + 5, it.body.find(';', p) - p - 5)));
+            mine.size.text = std::string(str_trim(std::string_view(it.body).substr(p + 5, it.body.find(';', p) - p - 5)));
             mine.reserve = it.name != ".stack" && it.name != ".heap";
             if (mine.type == "NOLOAD") mine.type.clear();
         }

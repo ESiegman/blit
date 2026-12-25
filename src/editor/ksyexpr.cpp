@@ -3,25 +3,13 @@
 #include <cstdlib>
 
 #include "ksyfile.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
 namespace {
 
 constexpr int kDeepest = 100;
-
-void put_utf8(std::string& out, u32 c) {
-    if (c < 0x80) {
-        out += static_cast<char>(c);
-    } else if (c < 0x800) {
-        out += static_cast<char>(0xC0 | (c >> 6));
-        out += static_cast<char>(0x80 | (c & 63));
-    } else {
-        out += static_cast<char>(0xE0 | ((c >> 12) & 15));
-        out += static_cast<char>(0x80 | ((c >> 6) & 63));
-        out += static_cast<char>(0x80 | (c & 63));
-    }
-}
 
 struct Parser {
     std::string_view s;
@@ -225,14 +213,14 @@ struct Parser {
             }
             const char c = s[++i];
             if (c == 'u' && i + 4 < s.size()) {
-                put_utf8(*out, static_cast<u32>(std::strtoul(std::string(s.substr(i + 1, 4)).c_str(), nullptr, 16)));
+                append_utf8(out, static_cast<u32>(std::strtoul(std::string(s.substr(i + 1, 4)).c_str(), nullptr, 16)));
                 i += 4;
             } else if (c >= '0' && c <= '7') {
                 u32 v = 0;
                 size_t n = 0;
                 for (; n < 3 && at(n) >= '0' && at(n) <= '7'; ++n) v = v * 8 + static_cast<u32>(at(n) - '0');
                 i += n - 1;
-                put_utf8(*out, v);
+                append_utf8(out, v);
             } else {
                 static constexpr std::string_view kFrom = "abtnvfre", kTo = "\a\b\t\n\v\f\r\x1b";
                 const size_t k = kFrom.find(c);

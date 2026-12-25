@@ -5,6 +5,7 @@
 #include <map>
 
 #include "plantuml.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -103,7 +104,7 @@ bool Sequence::declare(std::string_view word, std::string_view rest, size_t* k) 
         s = say_trim(s.substr(0, at));
     }
     std::string name = std::string(s), alias;
-    if (const size_t as = say_lower(s).find(" as "); as != std::string::npos) name = std::string(say_trim(s.substr(0, as))), alias = std::string(say_trim(s.substr(as + 4)));
+    if (const size_t as = str_lower(s).find(" as "); as != std::string::npos) name = std::string(say_trim(s.substr(0, as))), alias = std::string(say_trim(s.substr(as + 4)));
     if (name.empty()) return false;
     if (alias.starts_with('"') && !name.starts_with('"')) std::swap(name, alias);  // (X as "a long name")
     const int w = who(alias.empty() ? name : alias, no);
@@ -189,7 +190,7 @@ bool Sequence::read(std::string* why, u32* at) {
         const std::string_view s = say_trim(ls[k].text);
         std::string word;
         const std::string_view rest = say_word(s, &word);
-        const std::string low = say_lower(s);
+        const std::string low = str_lower(s);
         auto fail = [&](const std::string& w) { return *why = w, *at = no, false; };
         PumlArrow a;
         const size_t colon = puml_colon(s);
@@ -206,7 +207,7 @@ bool Sequence::read(std::string* why, u32* at) {
             size_t j = k;
             if (kind == "participant" || kind == "actor" || kind == "boundary" || kind == "control" || kind == "entity" || kind == "database" || kind == "collections" || kind == "queue") (void)declare(kind, name, &j);
             else name = rest;
-            if (const size_t as = say_lower(name).find(" as "); as != std::string::npos) name = say_trim(name.substr(0, as)).starts_with('"') ? say_trim(name.substr(as + 4)) : say_trim(name.substr(0, as));
+            if (const size_t as = str_lower(name).find(" as "); as != std::string::npos) name = say_trim(name.substr(0, as)).starts_with('"') ? say_trim(name.substr(as + 4)) : say_trim(name.substr(0, as));
             if (name.empty()) return fail("create whom?");
             add("\x01made " + std::to_string(who(name, no)), no);
             continue;
@@ -420,7 +421,7 @@ private:
     std::string id(std::string_view name, u32 line) {
         std::string key = say_unquoted(name);
         if (key == "[*]") return key;
-        const std::string low = say_lower(key);
+        const std::string low = str_lower(key);
         const bool history = low.ends_with("[h]") || low.ends_with("[h*]");
         const auto [it, fresh] = ids_.try_emplace(key, states_.size());
         if (fresh) {
@@ -526,12 +527,12 @@ bool States::read(std::string* why, u32* at) {
             std::string_view tail = head.substr(h);
             colours = puml_colours(tail.substr(0, tail.find("<<")));
             const size_t lt = tail.find("<<");
-            if (lt != std::string_view::npos) mark = say_lower(say_trim(tail.substr(lt)));
+            if (lt != std::string_view::npos) mark = str_lower(say_trim(tail.substr(lt)));
             head = say_trim(head.substr(0, h));
         }
-        if (const size_t lt = head.find("<<"); lt != std::string_view::npos) mark = say_lower(head.substr(lt)), head = say_trim(head.substr(0, lt));
+        if (const size_t lt = head.find("<<"); lt != std::string_view::npos) mark = str_lower(head.substr(lt)), head = say_trim(head.substr(0, lt));
         std::string name(head), label;
-        if (const size_t as = say_lower(head).find(" as "); as != std::string::npos) {
+        if (const size_t as = str_lower(head).find(" as "); as != std::string::npos) {
             label = std::string(say_trim(head.substr(0, as))), name = std::string(say_trim(head.substr(as + 4)));
             if (name.starts_with('"')) std::swap(name, label);
         }

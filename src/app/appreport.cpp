@@ -13,6 +13,7 @@
 #include <memory>
 
 #include "appreport.hpp"
+#include "csv.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
@@ -22,13 +23,6 @@
 namespace blit {
 
 namespace {
-
-std::string csv_field(const std::string& s) {
-    if (s.find_first_of(",\"\n") == std::string::npos) return s;
-    std::string o = "\"";
-    for (const char c : s) o += c == '"' ? std::string("\"\"") : std::string(1, c);
-    return o + "\"";
-}
 
 // A cell's or a net's name as the report writes it, as the design names it: a cell's pin off (.../C, .../Q).
 std::string design_name(std::string word) {

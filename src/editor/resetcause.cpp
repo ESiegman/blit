@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -144,12 +145,6 @@ constexpr const char* kBuiltIn = R"json({ "resets": [
       "19": "a glitch on the clock", "20": "the eFuses failed their check", "21": "the USB serial port asked for it", "22": "USB JTAG asked for it", "23": "a glitch on the supply", "24": "JTAG reset the CPU" } } ] }
 ] })json";
 
-std::string upper(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return o;
-}
-
 std::vector<std::string> split(std::string_view s, char at) {
     std::vector<std::string> out;
     for (size_t i = 0; i <= s.size();) {
@@ -264,7 +259,7 @@ ResetPlan reset_plan(const std::vector<ResetRule>& rules, const RegIndex* chip) 
                 if ((*had)[i]) return;  // (another of its registers has it: a core's own copy)
                 for (const std::string& f : fields)
                     for (const SvdField& s : r.fields)
-                        if (upper(s.name) == upper(f)) {
+                        if (str_upper(s.name) == str_upper(f)) {
                             plan.places.push_back({r.name, s.name, r.address, s.lsb, s.width, i, code});
                             (*had)[i] = true;
                             return;

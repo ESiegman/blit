@@ -1,23 +1,13 @@
 // Why something opened, in words (openwhy.hpp).
 #include "openwhy.hpp"
 
-#include <algorithm>
+#include "amount.hpp"
 
 namespace blit {
 
-static std::string when(i64 ms) {
-    const i64 s = std::max<i64>(0, ms) / 1000;
-    auto say = [](i64 n, const char* one) { return std::to_string(n) + " " + one + (n == 1 ? "" : "s") + " ago"; };
-    if (s < 5) return "just now";
-    if (s < 60) return say(s, "second");
-    if (s < 3600) return say(s / 60, "minute");
-    if (s < 48 * 3600) return say(s / 3600, "hour");
-    return say(s / (24 * 3600), "day");
-}
-
 std::string open_why(const std::string& thing, const OpenCause& c, i64 now) {
     if (c.by == OpenBy::kUnknown) return thing + ": blit did not note what opened it.";
-    std::string s = thing + " opened " + when(now - c.at) + ": ";
+    std::string s = thing + " opened " + ago_text((now - c.at) / 1000) + ": ";
     const std::string how = c.how.empty() ? std::string() : " " + c.how;
     switch (c.by) {
         case OpenBy::kCommand: s += "you ran the command \"" + c.what + "\"" + (c.key.empty() ? how : " with " + c.key); break;

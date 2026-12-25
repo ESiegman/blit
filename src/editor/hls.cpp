@@ -26,17 +26,6 @@ std::vector<std::string_view> cells(std::string_view line) {
     return out;
 }
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        out.push_back(text.substr(at, nl - at));
-        at = nl + 1;
-    }
-    return out;
-}
-
 // "* Version:        2026.2 (Build ...)" -> "2026.2 (Build ...)"
 bool info(std::string_view line, std::string_view key, std::string* out) {
     const std::string_view t = trim(line);
@@ -63,7 +52,7 @@ std::string res(std::string_view s) {
 
 bool hls_read_csynth(std::string_view text, HlsReport* out, std::string* why) {
     HlsReport r;
-    const std::vector<std::string_view> lines = lines_of(text);
+    const std::vector<std::string_view> lines = str_lines(text);
     bool in_table = false, any = false;
     for (std::string_view line : lines) {
         const std::string_view t = trim(line);
@@ -129,7 +118,7 @@ bool hls_read_csynth(std::string_view text, HlsReport* out, std::string* why) {
 
 bool hls_read_cosim(std::string_view text, HlsReport* out) {
     bool any = false;
-    for (std::string_view line : lines_of(text)) {
+    for (std::string_view line : str_lines(text)) {
         const std::vector<std::string_view> c = cells(line);
         if (c.size() < 9) continue;
         const std::string_view rtl = trim(c[0]), status = trim(c[1]);
@@ -193,10 +182,7 @@ std::string hls_markdown(const HlsReport& r) {
 
 namespace {
 
-std::string parent(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? std::string() : p.substr(0, s);
-}
+std::string parent(const std::string& p) { return std::string(path_dir(p)); }
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 int depth_of(const std::string& p) { return static_cast<int>(std::ranges::count(p, '/')); }
 

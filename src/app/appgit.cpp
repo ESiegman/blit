@@ -20,6 +20,7 @@
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_mouse.h>
 
+#include "amount.hpp"
 #include "appgit.hpp"
 #include "doc.hpp"
 #include "jobqueue.hpp"
@@ -1703,11 +1704,7 @@ void GitFeature::hunk_edit() {
 // tab leaves everything as it was.
 namespace {
 
-std::string_view trimmed_view(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed_view(std::string_view s) { return str_trim(s, kIsSpace); }
 
 constexpr std::string_view kRebaseHelp =
     "\n\n# p pick, r reword (to the subject written here), e edit (it stops there), s squash into the one before, f fixup (its message dropped), d drop\n"
@@ -2712,7 +2709,7 @@ void GitFeature::note(FrameDesc& fd) {
     const u64 key = (d.id * 1000003 + d.blame_gen) * 1000003 + cur_line + (static_cast<u64>(font.generation()) << 48);
     if (key != g.note_key) {
         g.note_key = key;
-        std::string text = c.time ? c.author + ", " + relative_age(c.time, static_cast<i64>(std::time(nullptr))) + " \xC2\xB7 " + c.summary : c.author;
+        std::string text = c.time ? c.author + ", " + ago_text(static_cast<i64>(std::time(nullptr)) - c.time) + " \xC2\xB7 " + c.summary : c.author;
         text = fit_text(text, 120);
         g.blame_said = text;
         TextBox box;

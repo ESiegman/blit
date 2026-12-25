@@ -20,6 +20,7 @@
 #include <ctime>
 #include <memory>
 
+#include "amount.hpp"
 #include "appgitlab.hpp"
 #include "buildscan.hpp"
 #include "doc.hpp"
@@ -69,11 +70,7 @@ std::string ago(std::string_view iso) {
     if (iso.size() < 19 || std::sscanf(std::string(iso).c_str(), "%d-%d-%dT%d:%d:%d", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) != 6) return {};
     tm.tm_year -= 1900, tm.tm_mon -= 1;
     const i64 s = static_cast<i64>(std::time(nullptr)) - static_cast<i64>(timegm(&tm));
-    if (s < 0) return {};
-    if (s < 60) return "just now";
-    if (s < 3600) return std::to_string(s / 60) + " min ago";
-    if (s < 86400) return std::to_string(s / 3600) + " h ago";
-    return std::to_string(s / 86400) + " d ago";
+    return ago_text(s);
 }
 
 // A runner's path (/builds/GROUP/PROJECT/x.c) taken as the repository's here.

@@ -19,12 +19,6 @@ bool plain_number(std::string_view s, u64* out) {
     return !*end;
 }
 
-std::string hex(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
-    return b;
-}
-
 struct Planner {
     const SimScript& s;
     const DtTree& t;
@@ -132,7 +126,7 @@ struct Planner {
         if (!address(op->step.what, &op->at)) return false;
         op->at += static_cast<u64>(op->step.bit / 8), op->bit = op->step.bit % 8;
         const bool memory = std::ranges::any_of(board.memories, [&](const SimMemory& m) { return op->at >= m.base && op->at < m.base + m.size; });
-        if (!memory && !can.registers) return fail(std::string(can.title) + " can hold a bit of memory, not a register's: " + hex(op->at) + " is in none of the board's memories");
+        if (!memory && !can.registers) return fail(std::string(can.title) + " can hold a bit of memory, not a register's: " + hex_u64(op->at) + " is in none of the board's memories");
         return true;
     }
     bool channel(SimPlan::Op* op) {
@@ -482,7 +476,7 @@ void BoardRun::run(const SimPlan::Op& op, u64 now) {
             actions_.push_back({.kind = SimAction::kRegister, .line = s.line, .node = op.node, .text = s.bytes, .at = s.at});
             break;
         case BoardStep::kWrite:
-            say(Said::kDone, s.line, s.what + " = " + hex(static_cast<u64>(s.value)), now);
+            say(Said::kDone, s.line, s.what + " = " + hex_u64(static_cast<u64>(s.value)), now);
             actions_.push_back({.kind = SimAction::kWrite, .line = s.line, .text = {}, .value = s.value, .at = op.at});
             break;
         case BoardStep::kFeed:

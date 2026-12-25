@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "amount.hpp"
 #include "fsio.hpp"
 #include "importtime.hpp"
 #include "json.hpp"
@@ -331,7 +332,7 @@ bool parse_scalene(std::string text, Profile* out, std::string* why) {
     p.program = std::string(base_of(root["program"].str()));
     if (const double mb = root["max_footprint_mb"].number(0); mb > 0) {
         char b[160];
-        std::snprintf(b, sizeof b, "its memory at most %.1f MB (line %lld of %s)", mb, static_cast<long long>(root["max_footprint_lineno"].integer()),
+        std::snprintf(b, sizeof b, "its memory at most %s (line %lld of %s)", size_text(static_cast<u64>(mb * 1048576)).c_str(), static_cast<long long>(root["max_footprint_lineno"].integer()),
                       std::string(base_of(root["max_footprint_fname"].str())).c_str());
         p.note = b;
     }
@@ -339,8 +340,6 @@ bool parse_scalene(std::string text, Profile* out, std::string* why) {
     return true;
 }
 
-namespace {
-}  // namespace
 
 bool parse_pc_samples(std::string samples, std::string kernels, Profile* out, std::string* why) {
     Profile& p = *out;

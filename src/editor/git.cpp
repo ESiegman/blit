@@ -25,6 +25,7 @@
 #include "jobqueue.hpp"
 #include "lsp.hpp"
 #include "missing.hpp"
+#include "strutil.hpp"
 #include "utf8.hpp"
 #include "windowshost.hpp"
 #include "process.hpp"
@@ -554,22 +555,6 @@ std::string message_without_comments(std::string_view text) {
     return out;
 }
 
-std::string relative_age(i64 then, i64 now) {
-    const i64 s = std::max<i64>(0, now - then);
-    static const struct {
-        i64 seconds;
-        const char* one;
-        const char* many;
-    } units[] = {{365 * 86400, "a year", "years"}, {30 * 86400, "a month", "months"}, {7 * 86400, "a week", "weeks"},
-                 {86400, "a day", "days"},         {3600, "an hour", "hours"},        {60, "a minute", "minutes"}};
-    for (const auto& u : units)
-        if (s >= u.seconds) {
-            const i64 n = s / u.seconds;
-            return n == 1 ? std::string(u.one) + " ago" : std::to_string(n) + " " + u.many + " ago";
-        }
-    return "just now";
-}
-
 // ---------------------------------------------------------------- comparing lines
 
 std::vector<u64> line_hashes(std::string_view text) {
@@ -764,18 +749,8 @@ bool touches(u32 a0, u32 a1, u32 b0, u32 b1) {
     return a0 < b1 && b0 < a1;
 }
 
-// Whole lines, each with its end; and a number for each that is equal for
-// equal lines (the end counts: a last line without one differs).
-std::vector<std::string_view> whole_lines(std::string_view s) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < s.size();) {
-        const size_t nl = s.find('\n', at);
-        const size_t end = nl == std::string_view::npos ? s.size() : nl + 1;
-        out.push_back(s.substr(at, end - at));
-        at = end;
-    }
-    return out;
-}
+// A number for each line that is equal for equal lines (the end counts: a
+// last line without one differs).
 std::vector<u64> hashes_of(const std::vector<std::string_view>& lines) {
     std::vector<u64> out;
     out.reserve(lines.size());
@@ -1019,17 +994,7 @@ bool mark_changes(Cells& a, Cells& b) {
 
 namespace {
 
-std::vector<std::string> split_lines(std::string_view s) {
-    std::vector<std::string> out;
-    size_t at = 0;
-    while (at < s.size()) {
-        size_t nl = s.find('\n', at);
-        nl = nl == std::string_view::npos ? s.size() : nl + 1;
-        out.emplace_back(s.substr(at, nl - at));
-        at = nl;
-    }
-    return out;
-}
+std::vector<std::string> split_lines(std::string_view s) { return str_owned(str_whole_lines(s)); }
 
 }  // namespace
 
@@ -1507,7 +1472,7 @@ void diff_view(std::string_view text, const GitDiff& diff, u32 cols, u32 tab_wid
 }
 
 std::string stage_lines(std::string_view head, std::string_view index, std::string_view now, u32 line0, u32 line1, bool stage) {
-    const std::vector<std::string_view> idx = whole_lines(index), cur = whole_lines(now);
+    const std::vector<std::string_view> idx = str_whole_lines(index), cur = str_whole_lines(now);
     const std::vector<Spans> iw = spans_of(diff_lines(hashes_of(idx), hashes_of(cur)));
     std::string out;
     if (stage) {
@@ -1536,7 +1501,7 @@ std::string stage_lines(std::string_view head, std::string_view index, std::stri
         return static_cast<u32>(std::max<i64>(0, static_cast<i64>(line) - shift));
     };
     const u32 i0 = in_index(line0), i1 = std::max(i0, in_index(line1));
-    const std::vector<std::string_view> old = whole_lines(head);
+    const std::vector<std::string_view> old = str_whole_lines(head);
     u32 i = 0;
     for (const Spans& sp : spans_of(diff_lines(hashes_of(old), hashes_of(idx)))) {
         if (!touches(sp.new0, sp.new1, i0, i1)) continue;
@@ -1986,10 +1951,7 @@ std::string stamp(const std::string& path) {
     return std::to_string(sb.st_size) + "." + std::to_string(ns) + "." + std::to_string(sb.st_ino);
 }
 
-std::string trimmed(std::string s) {
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
-    return s;
-}
+std::string trimmed(std::string s) { return std::string(str_trim_right(s, " \r\n")); }
 
 // The git repository a Jujutsu one keeps its commits in: .jj/repo is the
 // repository's folder, or in a second workspace a file that names it;
@@ -2013,10 +1975,7 @@ std::string joined(std::span<const Piece> pieces) {
     return s;
 }
 
-std::string parent_dir(const std::string& path) {
-    const size_t slash = path.rfind('/');
-    return slash == std::string::npos ? std::string() : path.substr(0, slash);
-}
+std::string parent_dir(const std::string& path) { return std::string(path.rfind('/') == 0 ? std::string_view() : path_dir(path)); }
 
 // The records of a status (porcelain v2, -z) about submodules: when they
 // change, the submodules' own status is worth reading again.

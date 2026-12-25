@@ -22,6 +22,7 @@
 
 #include <unistd.h>
 
+#include "amount.hpp"
 #include "appprofile.hpp"
 #include "apppython.hpp"
 #include "appcoz.hpp"
@@ -29,6 +30,7 @@
 #include "debugger.hpp"
 #include "doc.hpp"
 #include "hops.hpp"
+#include "strutil.hpp"
 #include "topdown.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
@@ -92,27 +94,19 @@ std::string change_text(double d) {
 // An amount of what a profile counts: time ("ns"), bytes, or a count of
 // its unit (samples, instructions); signed, a change of one.
 std::string amount_text(double w, const std::string& unit, bool sign = false) {
-    char buf[48];
+    std::string s;
     const double a = std::abs(w);
     auto three = [&](double v, const char* u) {  // (three figures at most)
-        std::snprintf(buf, sizeof buf, v >= 99.95 ? "%.0f %s" : v >= 9.995 ? "%.1f %s" : "%.2f %s", v, u);
+        s = std::format("{:.{}f} {}", v, v >= 99.95 ? 0 : v >= 9.995 ? 1 : 2, u);
     };
     if (unit == "ns") {
-        if (a >= 1e9) three(a * 1e-9, "s");
-        else if (a >= 1e6) three(a * 1e-6, "ms");
-        else if (a >= 1e3) three(a * 1e-3, "\xC2\xB5s");
-        else std::snprintf(buf, sizeof buf, "%.0f ns", a);
+        s = time_text(a);
     } else if (unit == "bytes") {
-        if (a >= 1073741824.0) three(a / 1073741824.0, "GB");
-        else if (a >= 1048576.0) three(a / 1048576.0, "MB");
-        else if (a >= 1024.0) three(a / 1024.0, "KB");
-        else std::snprintf(buf, sizeof buf, "%.0f B", a);
+        s = size_text(static_cast<u64>(a));
     } else if (a >= 1e9) three(a * 1e-9, "G");
     else if (a >= 1e6) three(a * 1e-6, "M");
     else if (a >= 1e4) three(a * 1e-3, "k");
-    else std::snprintf(buf, sizeof buf, "%.0f", a);
-    std::string s = buf;
-    if (s.ends_with(' ')) s.pop_back();
+    else s = std::format("{:.0f}", a);
     if (sign) {
         if (std::lround(a) == 0 || s.starts_with("0 ") || s == "0") return "0";
         s.insert(0, w < 0 ? "\xE2\x88\x92" : "+");  // (a minus sign)
@@ -134,10 +128,7 @@ std::string clip(std::string_view s, u32 n) {
     return std::string(s.substr(0, at)) + "\xE2\x80\xA6";
 }
 
-std::string short_path(std::string_view path) {
-    const size_t slash = path.find_last_of('/');
-    return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
-}
+std::string short_path(std::string_view path) { return std::string(path_base(path)); }
 
 // A row that is picked: lit as selected while the panel has the keyboard,
 // in the quieter tone of the mouse's while it does not.
@@ -408,8 +399,7 @@ void ProfileFeature::folder_left(const std::string& was, const std::string& now)
 
 std::string ProfileFeature::prof_target() const {
     const ProfUi& u = *profui_;
-    auto last = [](const std::string& path) { return path.substr(path.find_last_of('/') + 1); };  // (a file's name, a folder's)
-    std::string out = last(u.program) + (u.args.empty() ? "" : " " + u.args) + " in " + last(u.cwd);
+    std::string out = std::string(path_base(u.program)) + (u.args.empty() ? "" : " " + u.args) + " in " + std::string(path_base(u.cwd));
     for (const std::string& e : u.env) out += " " + e;
     return out;
 }
@@ -1517,17 +1507,16 @@ void ProfileFeature::prof_panel_draw(TextBox& box, bool focused) {
         if (on) put(box, font, r, 0, "\xE2\x96\xB8", ink::kAccent);  // (the one shown)
         const u32 c = put(box, font, r, 2, fit_text(short_path(p.program), cols > 2 ? cols - 2 : 1), on ? ink::kStrong : ink::kText);
         char t[96];
-        if (p.kind == "memory") std::snprintf(t, sizeof t, "%s  memory %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
-        else if (p.kind == "allocations") std::snprintf(t, sizeof t, "%s  allocated %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
-        else if (p.kind == "held") std::snprintf(t, sizeof t, "%s  held %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
-        else if (p.kind == "heap") std::snprintf(t, sizeof t, "%s  heap %.1f MB", p.when.c_str(), static_cast<double>(p.weight) / 1048576.0);
-        else if (p.kind == "build") std::snprintf(t, sizeof t, "%s  build %.1f s", p.when.c_str(), static_cast<double>(p.weight) * 1e-9);
-        else if (p.kind == "imports") std::snprintf(t, sizeof t, "%s  imports %.0f ms", p.when.c_str(), static_cast<double>(p.weight) * 1e-6);
-        else if (p.kind == "waiting") std::snprintf(t, sizeof t, "%s  waiting %.2f s", p.when.c_str(), static_cast<double>(p.weight) * 1e-9);
-        else if (p.kind == "gpu") std::snprintf(t, sizeof t, "%s  GPU %.2f ms", p.when.c_str(), static_cast<double>(p.weight) * 1e-6);
+        if (p.kind == "memory") std::snprintf(t, sizeof t, "%s  memory %s", p.when.c_str(), size_text(p.weight).c_str());
+        else if (p.kind == "allocations") std::snprintf(t, sizeof t, "%s  allocated %s", p.when.c_str(), size_text(p.weight).c_str());
+        else if (p.kind == "held") std::snprintf(t, sizeof t, "%s  held %s", p.when.c_str(), size_text(p.weight).c_str());
+        else if (p.kind == "heap") std::snprintf(t, sizeof t, "%s  heap %s", p.when.c_str(), size_text(p.weight).c_str());
+        else if (p.kind == "build") std::snprintf(t, sizeof t, "%s  build %s", p.when.c_str(), time_text(static_cast<double>(p.weight)).c_str());
+        else if (p.kind == "imports") std::snprintf(t, sizeof t, "%s  imports %s", p.when.c_str(), time_text(static_cast<double>(p.weight)).c_str());
+        else if (p.kind == "waiting") std::snprintf(t, sizeof t, "%s  waiting %s", p.when.c_str(), time_text(static_cast<double>(p.weight)).c_str());
+        else if (p.kind == "gpu") std::snprintf(t, sizeof t, "%s  GPU %s", p.when.c_str(), time_text(static_cast<double>(p.weight)).c_str());
         else if (p.kind == "gpusamples") std::snprintf(t, sizeof t, "%s  %s samples", p.when.c_str(), with_commas(p.samples).c_str());
-        else if (p.seconds < 1) std::snprintf(t, sizeof t, "%s  %.0f ms", p.when.c_str(), p.seconds * 1000);  // (a short one: not "0.0 s")
-        else std::snprintf(t, sizeof t, "%s  %.1f s", p.when.c_str(), p.seconds);
+        else std::snprintf(t, sizeof t, "%s  %s", p.when.c_str(), time_text(p.seconds * 1e9).c_str());
         if (c + 4 < cols) put(box, font, r, c + 2, fit_text(t, cols - c - 2), ink::kMuted);
     }
     for (u32 i = 0; i < kept.size() && r < rows; ++i, ++r) {
@@ -2086,21 +2075,21 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
             if (c + width_of(where) + 3 < cols) say(0, cols - width_of(where) - 1, where, kInkMuted, 0, true);
             char sum[160];
             if (p.kind == "memory")  // (bytes first touched, from the faults that touched them)
-                std::snprintf(sum, sizeof sum, "%.1f MB new \xC2\xB7 %s faults \xC2\xB7 %u thread%s", static_cast<double>(p.weight) / 1048576.0, with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
+                std::snprintf(sum, sizeof sum, "%s new \xC2\xB7 %s faults \xC2\xB7 %u thread%s", size_text(p.weight).c_str(), with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "allocations" || p.kind == "held")  // (bytes, from the allocations sampled)
-                std::snprintf(sum, sizeof sum, "%.1f MB %s \xC2\xB7 %s sampled", static_cast<double>(p.weight) / 1048576.0, p.kind == "held" ? "held at the end" : "allocated", with_commas(p.samples).c_str());
+                std::snprintf(sum, sizeof sum, "%s %s \xC2\xB7 %s sampled", size_text(p.weight).c_str(), p.kind == "held" ? "held at the end" : "allocated", with_commas(p.samples).c_str());
             else if (p.kind == "heap")  // (massif's, heaptrack's: what was allocated at the heap's peak)
-                std::snprintf(sum, sizeof sum, "%.1f MB in use at the peak \xC2\xB7 from %s", static_cast<double>(p.weight) / 1048576.0, p.backend.c_str());
+                std::snprintf(sum, sizeof sum, "%s in use at the peak \xC2\xB7 from %s", size_text(p.weight).c_str(), p.backend.c_str());
             else if (p.kind == "build")  // (the time traces' spans, ninja's steps: each lane a file compiled, or a job)
-                std::snprintf(sum, sizeof sum, "%.2f s of work \xC2\xB7 over %.2f s \xC2\xB7 %u lane%s", static_cast<double>(p.weight) * 1e-9, p.seconds, p.threads, p.threads == 1 ? "" : "s");
+                std::snprintf(sum, sizeof sum, "%s of work \xC2\xB7 over %s \xC2\xB7 %u lane%s", time_text(static_cast<double>(p.weight)).c_str(), time_text(p.seconds * 1e9).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "imports")  // (python -X importtime's: each module a sample)
-                std::snprintf(sum, sizeof sum, "%s modules imported \xC2\xB7 %.1f ms", with_commas(p.samples).c_str(), static_cast<double>(p.weight) * 1e-6);
+                std::snprintf(sum, sizeof sum, "%s modules imported \xC2\xB7 %s", with_commas(p.samples).c_str(), time_text(static_cast<double>(p.weight)).c_str());
             else if (p.unit == "instructions")  // (callgrind's)
                 std::snprintf(sum, sizeof sum, "%s instructions", with_commas(p.weight).c_str());
             else if (p.kind == "gpu")  // (a rocpd trace: each kernel dispatch and memory copy a sample, weighing its time)
-                std::snprintf(sum, sizeof sum, "%s dispatch%s and copies \xC2\xB7 %.2f ms on the GPU \xC2\xB7 %u lane%s", with_commas(p.samples).c_str(), p.samples == 1 ? "" : "es", static_cast<double>(p.weight) * 1e-6, p.threads, p.threads == 1 ? "" : "s");
+                std::snprintf(sum, sizeof sum, "%s dispatch%s and copies \xC2\xB7 %s on the GPU \xC2\xB7 %u lane%s", with_commas(p.samples).c_str(), p.samples == 1 ? "" : "es", time_text(static_cast<double>(p.weight)).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "trace")  // (a range of a trace: each span's own time in it)
-                std::snprintf(sum, sizeof sum, "%s spans \xC2\xB7 %.2f ms of them in %.2f ms \xC2\xB7 %u track%s", with_commas(p.samples).c_str(), static_cast<double>(p.weight) * 1e-6, p.seconds * 1e3, p.threads, p.threads == 1 ? "" : "s");
+                std::snprintf(sum, sizeof sum, "%s spans \xC2\xB7 %s of them in %s \xC2\xB7 %u track%s", with_commas(p.samples).c_str(), time_text(static_cast<double>(p.weight)).c_str(), time_text(p.seconds * 1e9).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "gpucycles" && !p.isa)  // (Proton's instrumented kernels: each core's cycles in a scope of theirs)
                 std::snprintf(sum, sizeof sum, "%s cycles \xC2\xB7 %u GPU%s", with_commas(p.weight).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "gpucycles")  // (a thread trace's stats: each instruction's cycles)
@@ -2108,13 +2097,11 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
             else if (p.kind == "gpusamples" && p.seconds <= 0)  // (not said when they were taken)
                 std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "gpusamples")  // (rocprofv3's PC samples: each where a kernel was)
-                std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %.2f s \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
+                std::snprintf(sum, sizeof sum, "%s PC samples \xC2\xB7 %s \xC2\xB7 %u GPU%s", with_commas(p.samples).c_str(), time_text(p.seconds * 1e9).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else if (p.kind == "waiting")
-                std::snprintf(sum, sizeof sum, "%.2f s waited \xC2\xB7 %s waits \xC2\xB7 %u thread%s", static_cast<double>(p.weight) * 1e-9, with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
-            else if (p.seconds > 0 && p.seconds < 1)  // (a short one, a Python's profile of a moment: not "0.00 s")
-                std::snprintf(sum, sizeof sum, "%s samples \xC2\xB7 %.1f ms \xC2\xB7 %u thread%s", with_commas(p.samples).c_str(), p.seconds * 1e3, p.threads, p.threads == 1 ? "" : "s");
+                std::snprintf(sum, sizeof sum, "%s waited \xC2\xB7 %s waits \xC2\xB7 %u thread%s", time_text(static_cast<double>(p.weight)).c_str(), with_commas(p.samples).c_str(), p.threads, p.threads == 1 ? "" : "s");
             else
-                std::snprintf(sum, sizeof sum, "%s samples \xC2\xB7 %.2f s \xC2\xB7 %u thread%s", with_commas(p.samples).c_str(), p.seconds, p.threads, p.threads == 1 ? "" : "s");
+                std::snprintf(sum, sizeof sum, "%s samples \xC2\xB7 %s \xC2\xB7 %u thread%s", with_commas(p.samples).c_str(), time_text(p.seconds * 1e9).c_str(), p.threads, p.threads == 1 ? "" : "s");
             v.sum = sum;
             c = say(1, 1, sum, kInkMuted);
             if (v.thread >= 0) c = say(1, c, " \xC2\xB7 " + v.root_name() + " " + percent(v.whole, p.weight), 0);
@@ -2158,7 +2145,6 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                         const u32 b = std::min<u32>(v.tl_cols - 1, static_cast<u32>(s.t / span * static_cast<double>(v.tl_cols)));
                         lanes[static_cast<size_t>(lane - v.lane_ids.begin())][b] += s.w;
                     }
-                    static const char* const kLevel[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
                     v.lane_col = v.tl_col;
                     for (u32 l = 0; l < v.tl_rows; ++l) {
                         const u32 r = v.tl_row + l;
@@ -2171,7 +2157,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                             if (paint) {  // (a bar as tall as it ran, drawn over the cells)
                                 if (ran && most) v.lane_levels.back()[b] = static_cast<float>(static_cast<double>(ran) / static_cast<double>(most));
                             } else if (!ran) box.put(font, r, v.tl_col + b, "\xC2\xB7", kInkMuted);  // (not running)
-                            else box.put(font, r, v.tl_col + b, kLevel[std::min<u64>(7, (ran * 8 + most - 1) / most - 1)], kInkAccent);
+                            else box.put(font, r, v.tl_col + b, level_block(static_cast<int>((ran * 8 + most - 1) / most)), kInkAccent);
                             const double b0 = static_cast<double>(b) / static_cast<double>(v.tl_cols) * span, b1 = static_cast<double>(b + 1) / static_cast<double>(v.tl_cols) * span;
                             if (v.t0 >= 0 && b1 > v.t0 && b0 <= v.t1) box.cells[static_cast<size_t>(r) * cols + v.tl_col + b] |= kCellSelected;
                         }
@@ -2190,16 +2176,13 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                     const u32 label = std::min<u32>(16, cols / 5), col0 = label + 2, n = cols > col0 + 2 ? cols - col0 - 1 : 1;
                     const u32 r = above - 1 + v.tl_rows;
                     v.heap_row = r + 1;
-                    char text[48];
-                    std::snprintf(text, sizeof text, "heap %.1f MB", static_cast<double>(peak) / 1048576.0);
-                    say(r, 1, clip(text, label), kInkMuted);
+                    say(r, 1, clip("heap " + size_text(peak), label), kInkMuted);
                     std::vector<u64> most(n, 0);
                     for (size_t k = 0; k < whole.heap.size(); ++k) {  // (held from each point to the next)
                         const double a = whole.heap[k].t, b = k + 1 < whole.heap.size() ? whole.heap[k + 1].t : a;
                         const u32 c0 = std::min<u32>(n - 1, static_cast<u32>(a / hspan * n)), c1 = std::min<u32>(n - 1, static_cast<u32>(b / hspan * n));
                         for (u32 b2 = c0; b2 <= c1; ++b2) most[b2] = std::max(most[b2], whole.heap[k].bytes);
                     }
-                    static const char* const kHeapLevel[] = {"\xE2\x96\x81", "\xE2\x96\x82", "\xE2\x96\x83", "\xE2\x96\x84", "\xE2\x96\x85", "\xE2\x96\x86", "\xE2\x96\x87", "\xE2\x96\x88"};
                     if (paint) {
                         v.heap_col = col0;
                         v.heap_levels.assign(n, -1.0f);
@@ -2208,7 +2191,7 @@ void ProfileFeature::prof_layout(FrameDesc& fd) {
                     }
                     for (u32 b2 = 0; b2 < n && !paint; ++b2) {
                         if (!most[b2]) box.put(font, r, col0 + b2, "\xC2\xB7", kInkMuted);
-                        else box.put(font, r, col0 + b2, kHeapLevel[std::min<u64>(7, (most[b2] * 8 + peak - 1) / peak - 1)], kInkAccent);
+                        else box.put(font, r, col0 + b2, level_block(static_cast<int>((most[b2] * 8 + peak - 1) / peak)), kInkAccent);
                     }
                 }
             }
@@ -2747,15 +2730,10 @@ bool ProfileFeature::prof_key(const SDL_KeyboardEvent& k) {
 
 namespace {
 
-// A line's time in the gutter's few cells: "1.24 s", "312 ms", "45 \xC2\xB5s".
+// A line's time in the gutter's few cells: "1.24 s", "312 ms", "2 min".
 std::string line_time(u64 ns) {
-    const double t = static_cast<double>(ns);
-    if (t >= 99.95e9) return std::format("{:.0f} s", t * 1e-9);
-    if (t >= 9.995e9) return std::format("{:.1f} s", t * 1e-9);
-    if (ns >= 999'500'000) return std::format("{:.2f} s", t * 1e-9);
-    if (t >= 9.95e6) return std::format("{:.0f} ms", t * 1e-6);
-    if (ns >= 999'500) return std::format("{:.1f} ms", t * 1e-6);
-    return std::format("{:.0f} \xC2\xB5s", std::max(1.0, t * 1e-3));
+    const std::string s = time_text(static_cast<double>(ns));
+    return s.substr(0, s.find(' ', s.find(' ') + 1));  // ("2 min 5 s" has no room there)
 }
 
 }  // namespace

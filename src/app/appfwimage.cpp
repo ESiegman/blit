@@ -9,6 +9,7 @@
 
 #include <functional>
 
+#include "amount.hpp"
 #include "appbinary.hpp"
 #include "bininspect.hpp"
 #include "build.hpp"
@@ -81,7 +82,7 @@ void FwImageFeature::readback() {
         });
     };
     if (debug_.board_stopped()) {
-        status_.notify("Reading back " + size_words(want->total()) + " from the board\xE2\x80\xA6");
+        status_.notify("Reading back " + size_text(want->total()) + " from the board\xE2\x80\xA6");
         ++busy_;
         auto got = std::make_shared<FwImage>();
         got->format = "read back";
@@ -140,7 +141,7 @@ void FwImageFeature::readback() {
     DeviceDesk& desk = devices_.devices();
     desk.borrow(board_claim(b, workspace_.build_root(), "reading its flash back"), [this, &desk, want, spec = std::move(spec)](u64 loan, const std::string& no) mutable {
         if (!loan) return status_.notify("The flash was not read back: " + no, 1);
-        status_.notify("Reading back " + size_words(want->total()) + " through OpenOCD\xE2\x80\xA6");
+        status_.notify("Reading back " + size_text(want->total()) + " through OpenOCD\xE2\x80\xA6");
         ++busy_;
         spec.sink = [this, &desk, loan, done = std::move(spec.sink)](JobEvent&& e) {
             const bool over = e.kind == JobEvent::kExit;

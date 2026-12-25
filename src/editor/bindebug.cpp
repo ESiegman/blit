@@ -8,6 +8,7 @@
 #include <iterator>
 #include <set>
 
+#include "amount.hpp"
 #include "bininspect.hpp"
 #include "debuginfo.hpp"
 #include "sizemap.hpp"
@@ -142,9 +143,9 @@ private:
         for (const DebugUnit& u : d.units()) files += !u.types && !u.joined, missing += u.missing, first = u.missing && first.empty() ? u.split : first, versions.insert(u.version);
         u64 stored = 0;
         for (const DebugSection& s : d.sections()) stored += s.stored;
-        std::string said = size_words(d.total()) + " of debug information for " + count(files, "file", "files") + kDot + "DWARF ";
+        std::string said = size_text(d.total()) + " of debug information for " + count(files, "file", "files") + kDot + "DWARF ";
         for (auto it = versions.begin(); it != versions.end(); ++it) said += (it == versions.begin() ? "" : std::next(it) == versions.end() ? " and " : ", ") + std::to_string(*it);
-        if (stored != d.total()) said += std::string(kDot) + "packed in " + size_words(stored);
+        if (stored != d.total()) said += std::string(kDot) + "packed in " + size_text(stored);
         if (d.file().bytes) said += std::string(kDot) + share(stored, d.file().bytes->size()) + " of the file";
         p.line_of(said, kBinAccent);
         if (!v_.info_from().empty()) p.line_of("read from " + v_.info_from(), kBinMuted);
@@ -188,9 +189,9 @@ private:
         const auto sizes = [&](const std::array<u64, kDebugParts>& by) {
             u64 n = 0;
             for (const u64 b : by) n += b;
-            p.add(bin_right(size_words(n), 10));
+            p.add(bin_right(size_text(n), 10));
             p.add(bin_right(share(n, whole), 7), kBinMuted);
-            for (const u64 b : by) p.add(bin_right(b ? size_words(b) : "", 10));
+            for (const u64 b : by) p.add(bin_right(b ? size_text(b) : "", 10));
         };
         const size_t shown = std::min(rows.size(), kMost);
         for (size_t n = 0; n < shown; ++n) {
@@ -199,7 +200,7 @@ private:
             const bool open = open_[kFiles].contains(i);
             p.add(open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ");
             sizes(u.bytes);
-            p.add(bin_right(u.code_size ? size_words(u.code_size) : "", 10), kBinMuted);
+            p.add(bin_right(u.code_size ? size_text(u.code_size) : "", 10), kBinMuted);
             p.add("  " + u.name);
             end(p, {Row::kUnit, i});
             if (open) about(p, d, i);
@@ -232,7 +233,7 @@ private:
             u64 n = 0;
             for (const DebugSpan& x : s.spans)
                 if (x.unit == i) n += x.size;
-            if (n) fact(s.name.c_str(), size_words(n) + " of " + size_words(s.size));
+            if (n) fact(s.name.c_str(), size_text(n) + " of " + size_text(s.size));
         }
     }
 
@@ -265,7 +266,7 @@ private:
             const DebugType& t = d.types()[i];
             const bool open = open_[kTypes].contains(i);
             p.add(open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ");
-            p.add(bin_right(t.size ? size_words(t.size) : "", 10) + "  "), p.add(bin_pad(debug_kind(t.kind), 9), kBinMuted);
+            p.add(bin_right(t.size ? size_text(t.size) : "", 10) + "  "), p.add(bin_pad(debug_kind(t.kind), 9), kBinMuted);
             p.add(bin_pad(t.name, name + 2)), p.add(bin_right(t.copies > 1 ? std::to_string(t.copies) : "", 7) + "  " + from(d, t.unit, t.file, t.line), kBinMuted);
             end(p, {Row::kType, i});
             if (open) members(p, d, i);
@@ -287,14 +288,14 @@ private:
                 p.add("another name of ", kBinMuted), p.add(m.type, kBinFieldA);
             } else {
                 const std::string bits = m.bits ? "bit " + std::to_string(m.bit) + (m.bits > 1 ? "\xE2\x80\x93" + std::to_string(m.bit + m.bits - 1) : "") : std::string();
-                p.add(bin_pad(m.kind == DebugMember::kStatic ? "static" : "+" + hex_u64(m.at, 2), 9) + bin_right(m.bits ? bits : size_words(m.size), 10) + "  ", kBinMuted);
+                p.add(bin_pad(m.kind == DebugMember::kStatic ? "static" : "+" + hex_u64(m.at, 2), 9) + bin_right(m.bits ? bits : size_text(m.size), 10) + "  ", kBinMuted);
                 if (m.kind == DebugMember::kHole) p.add("nothing uses these", kBinBad), lost += m.bits ? m.bits : m.size * 8;
                 else p.add(bin_pad(m.type, wide + 2), kBinFieldA), p.add(m.kind == DebugMember::kBase ? "(what it is made from)" : m.name.empty() ? "(no name)" : m.name, m.kind == DebugMember::kBase || m.name.empty() ? kBinMuted : kBinPlain);
             }
             end(p, {Row::kMember, i, m.of});
         }
         if (all.empty()) p.add("      nothing in it", kBinMuted), end(p, {Row::kMember, i, 0});
-        if (lost) p.add("      " + (lost % 8 ? std::to_string(lost) + " bits" : size_words(lost / 8)) + " of " + size_words(t.size) + " used by nothing", kBinMuted), end(p, {Row::kMember, i, 0});
+        if (lost) p.add("      " + (lost % 8 ? std::to_string(lost) + " bits" : size_text(lost / 8)) + " of " + size_text(t.size) + " used by nothing", kBinMuted), end(p, {Row::kMember, i, 0});
     }
 
     // ---- Variables and functions.
@@ -336,7 +337,7 @@ private:
         for (size_t n = 0; n < shown; ++n) {
             const u32 i = rows[n];
             const DebugVariable& v = d.variables()[i];
-            p.add("  " + bin_pad(at[n], place + 2), kBinMuted), p.add(bin_right(sizes_[i] ? size_words(sizes_[i]) : "", 10) + "  " + bin_pad(v.name, name + 2));
+            p.add("  " + bin_pad(at[n], place + 2), kBinMuted), p.add(bin_right(sizes_[i] ? size_text(sizes_[i]) : "", 10) + "  " + bin_pad(v.name, name + 2));
             p.add(bin_pad(typed[n], type + 2), kBinFieldA), p.add(from(d, v.unit, v.file, v.line) + (v.exported ? "" : "  static"), kBinMuted);
             end(p, {Row::kVariable, i, v.addr});
         }
@@ -358,7 +359,7 @@ private:
             const DebugFunction& f = d.functions()[i];
             const bool open = open_[kFunctions].contains(i);
             p.add(open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 "), p.add(bin_pad(d.place(f.addr), place + 2), kBinMuted);
-            p.add(bin_right(size_words(f.size), 10) + "  " + bin_pad(f.name, name + 2)), p.add(from(d, f.unit, f.file, f.line), kBinMuted);
+            p.add(bin_right(size_text(f.size), 10) + "  " + bin_pad(f.name, name + 2)), p.add(from(d, f.unit, f.file, f.line), kBinMuted);
             end(p, {Row::kFunction, i, f.addr});
             if (open) locals(p, d, i);
         }
@@ -440,7 +441,7 @@ private:
                 p.add(std::string(10, ' ') + "the end of a run of code", kBinMuted), p.end();
                 continue;
             }
-            p.add(bin_right(all[n].size ? size_words(all[n].size) : "", 8) + "  ");
+            p.add(bin_right(all[n].size ? size_text(all[n].size) : "", 8) + "  ");
             p.add(bin_pad(r.line ? from(d, lines_of_, r.file, r.line) + (r.col ? ":" + std::to_string(r.col) : "") : "(of no line)", at + 2)), p.add(marks(r), kBinMuted);
             end(p, {Row::kLine, r.file, r.addr, r.line});
         }

@@ -4,6 +4,8 @@
 #include <cctype>
 #include <set>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -29,10 +31,7 @@ std::string normal(const std::string& p) {
     return out.empty() ? "." : out;
 }
 
-std::string folder_of(const std::string& path) {
-    const size_t slash = path.rfind('/');
-    return slash == std::string::npos ? std::string(".") : slash == 0 ? std::string("/") : path.substr(0, slash);
-}
+std::string folder_of(const std::string& path) { return path_dir(path).empty() ? "." : std::string(path_dir(path)); }
 
 std::string absolute(const std::string& p, const std::string& base, const std::function<std::string(const std::string&)>& env) {
     if (p.starts_with("~/") && env) return normal(env("HOME") + p.substr(1));

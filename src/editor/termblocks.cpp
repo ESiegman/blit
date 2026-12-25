@@ -4,6 +4,9 @@
 #include <cctype>
 #include <cstdio>
 
+#include "amount.hpp"
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -42,25 +45,9 @@ void blanks_off(std::string* s, size_t from) {
 
 u64 kept_rows(const Term& t) { return t.history() + t.rows(); }
 
-std::string lowered(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 }  // namespace
 
-std::string term_took_text(u64 ns) {
-    const u64 ms = ns / 1'000'000, s = (ms + 500) / 1000;
-    if (ms == 0) return "<1 ms";
-    if (ms < 1000) return std::to_string(ms) + " ms";
-    if (ms < 59'950) {
-        const u64 tenths = (ms + 50) / 100;
-        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " s";
-    }
-    if (s < 3600) return std::to_string(s / 60) + " min" + (s % 60 ? " " + std::to_string(s % 60) + " s" : "");
-    return std::to_string(s / 3600) + " h" + (s / 60 % 60 ? " " + std::to_string(s / 60 % 60) + " min" : "");
-}
+std::string term_took_text(u64 ns) { return ns < 1'000'000 ? "<1 ms" : time_text(static_cast<double>(ns)); }
 
 size_t text_chars(std::string_view s) {
     return static_cast<size_t>(std::ranges::count_if(s, [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
@@ -157,7 +144,7 @@ std::shared_ptr<const TermFilter> TermFilter::make(const std::string& typed, std
         return f;
     }
     for (const char c : typed) f->exact_ |= std::isupper(static_cast<unsigned char>(c)) != 0;
-    f->text_ = f->exact_ ? typed : lowered(typed);
+    f->text_ = f->exact_ ? typed : str_lower(typed);
     return f;
 }
 
@@ -166,7 +153,7 @@ bool TermFilter::matches(std::string_view line) const {
         RegexMatch m;
         return re_->search(line, 0, line.size() + 1, &m);
     }
-    return (exact_ ? line.find(text_) : lowered(line).find(text_)) != std::string_view::npos;
+    return (exact_ ? line.find(text_) : str_lower(line).find(text_)) != std::string_view::npos;
 }
 
 // ---------------------------------------------------------------- the rows shown

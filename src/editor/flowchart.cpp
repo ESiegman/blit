@@ -16,6 +16,7 @@
 #include <set>
 
 #include "diagram.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -99,7 +100,7 @@ Style parse_css(std::string_view css) {
             }
             continue;
         }
-        const std::string key = diagram_lower(diagram_trim(std::string_view(part).substr(0, colon)));
+        const std::string key = str_lower(diagram_trim(std::string_view(part).substr(0, colon)));
         std::string_view value = diagram_trim(std::string_view(part).substr(colon + 1));
         if (value.ends_with("!important")) value = diagram_trim(value.substr(0, value.size() - 10));
         last = key;
@@ -232,7 +233,7 @@ struct Graph {
 };
 
 char direction(std::string_view d) {
-    const std::string l = diagram_lower(diagram_trim(d));
+    const std::string l = str_lower(diagram_trim(d));
     return l.starts_with("lr") ? 'R' : l.starts_with("rl") ? 'L' : l.starts_with("bt") ? 'U' : 'D';
 }
 
@@ -250,7 +251,7 @@ void link_style_line(Graph& g, std::string_view s) {
     if (sp == std::string_view::npos) return;
     const Style css = parse_css(rest.substr(sp + 1));
     const std::string_view which = rest.substr(0, sp);
-    if (diagram_lower(which) == "default") return g.link_default.over(css);
+    if (str_lower(which) == "default") return g.link_default.over(css);
     std::vector<int> nums;
     for (size_t at = 0; at <= which.size();) {
         const size_t c = std::min(which.find(',', at), which.size());
@@ -290,7 +291,7 @@ u8 shape_named(std::string_view name) {
                   {"st-rect", kShapeStack},       {"procs", kShapeStack},          {"processes", kShapeStack},    {"text", kShapeText},
                   {"table", kShapeTable},         {"actor", kShapeActor},          {"interface", kShapeInterface}, {"boundary", kShapeBoundary},
                   {"control", kShapeControl},     {"entity", kShapeEntity},        {"note", kShapeNote}};
-    const std::string l = diagram_lower(diagram_trim(name));
+    const std::string l = str_lower(diagram_trim(name));
     for (const auto& n : kNames)
         if (l == n.name) return n.shape;
     return kShapeRect;
@@ -340,7 +341,7 @@ bool parse_node(std::string_view s, size_t& i, Graph& g, int cluster, int* out, 
         while (at < body.size()) {
             const size_t colon = body.find(':', at);
             if (colon == std::string_view::npos) break;
-            const std::string key = diagram_lower(diagram_trim(body.substr(at, colon - at)));
+            const std::string key = str_lower(diagram_trim(body.substr(at, colon - at)));
             size_t end = colon + 1;
             while (end < body.size() && body[end] == ' ') ++end;
             if (end < body.size() && body[end] == '"') end = body.find('"', end + 1);
@@ -464,7 +465,7 @@ bool parse_flowchart(const std::vector<std::string>& st, Graph& g, std::string* 
     std::vector<int> open;  // the subgraphs being read
     for (size_t k = 1; k < st.size(); ++k) {
         const std::string_view s = st[k];
-        const std::string l = diagram_lower(s);
+        const std::string l = str_lower(s);
         const int cluster = open.empty() ? -1 : open.back();
         auto fail = [&](const std::string& why) {
             *err = "line " + std::to_string(k + 1) + ": " + why;
@@ -609,12 +610,12 @@ bool parse_state(const std::vector<std::string>& st, Graph& g, std::string* err)
     std::set<std::string> composites;
     for (size_t k = 1; k < st.size(); ++k) {
         std::string_view s = st[k];
-        if (!diagram_lower(s).starts_with("state ") || !s.ends_with('{')) continue;
+        if (!str_lower(s).starts_with("state ") || !s.ends_with('{')) continue;
         std::string_view rest = diagram_trim(s.substr(6, s.size() - 7));
         if (rest.starts_with('"')) {
             const size_t q = rest.find('"', 1);
             rest = q == std::string_view::npos ? std::string_view() : diagram_trim(rest.substr(q + 1));
-            if (diagram_lower(rest).starts_with("as ")) rest = diagram_trim(rest.substr(3));
+            if (str_lower(rest).starts_with("as ")) rest = diagram_trim(rest.substr(3));
         }
         if (!rest.empty()) composites.emplace(rest);
     }
@@ -671,7 +672,7 @@ bool parse_state(const std::vector<std::string>& st, Graph& g, std::string* err)
     };
     // A note: beside a state, in the scope that state is in.
     auto note = [&](std::string_view head, std::vector<std::string> text) {
-        const std::string l = diagram_lower(head);
+        const std::string l = str_lower(head);
         const bool left = l.find(" left of ") != std::string::npos;
         const size_t of = l.find(" of ");
         if (of == std::string::npos) return;
@@ -696,7 +697,7 @@ bool parse_state(const std::vector<std::string>& st, Graph& g, std::string* err)
     for (size_t k = 1; k < st.size(); ++k) {
         if (deep) return too_deep(k);  // (the statement before this one)
         std::string_view s = st[k];
-        const std::string l = diagram_lower(s);
+        const std::string l = str_lower(s);
         if (in_note) {
             if (l == "end note") {
                 in_note = false;
@@ -767,13 +768,13 @@ bool parse_state(const std::vector<std::string>& st, Graph& g, std::string* err)
                 if (q != std::string_view::npos) {
                     desc = diagram_label(rest.substr(0, q + 1));
                     rest = diagram_trim(rest.substr(q + 1));
-                    if (diagram_lower(rest).starts_with("as ")) rest = diagram_trim(rest.substr(3));
+                    if (str_lower(rest).starts_with("as ")) rest = diagram_trim(rest.substr(3));
                 }
             }
             std::string_view name = rest;
             u8 shape = kShapeState;
             if (const size_t lt = rest.find("<<"); lt != std::string_view::npos) {
-                const std::string kind = diagram_lower(rest.substr(lt));
+                const std::string kind = str_lower(rest.substr(lt));
                 name = diagram_trim(rest.substr(0, lt));
                 shape = kind.find("history") != std::string::npos ? kShapeCircle : kind.find("choice") != std::string::npos ? kShapeDiamond : (kind.find("fork") != std::string::npos || kind.find("join") != std::string::npos) ? kShapeBar : kShapeState;
             }

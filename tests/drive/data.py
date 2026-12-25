@@ -213,7 +213,7 @@ def test_arrays_page(t):
     p = arrays(t, "three.zarr.zip", "three.zarr")
     got = t.once("workdir:%s;%s;key:/;frame;text:t_blosc;key:Return;settle;settle;command:Show the array's chunks and compression;settle;frame;settle;frame;docdump:80" % (t.dir, READ), p, size="1400x700")
     text = "\n".join(got)
-    for what, part in (("its chunks", "Chunks: 2 × 60 × 100, 47 KB each unpacked; 2 in all"), ("its packing", "blosc zstd"), ("the costs", "| Reading "),
+    for what, part in (("its chunks", "Chunks: 2 × 60 × 100, 46.9 KB each unpacked; 2 in all"), ("its packing", "blosc zstd"), ("the costs", "| Reading "),
                        ("the advice", "## Advice"), ("the command", "rechunk((2, 90, 100))")):
         t.check("the page: " + what, part in text or text, True)
     got = run(t, READ + ";key:/;frame;text:t_blosc;key:Return;settle;settle;key:Return;" + READ + ";key:shift+p;settle;imagewait;frame;settle;frame;imagedump", p)
@@ -276,7 +276,7 @@ def test_hdf5(t):
     t.check("a netCDF-4 file, HDF5 inside: its array's numbers worked out", [place(got[1]), rows(got[1]).split(" ")[1].split(",")[:3]], ["/deep/temp [time 0, :, :] (degC)", ["2:5", "5.5", "6"]])
     t.check("a count before ] stops at the last", place(got[2]), "/deep/temp [time 5, :, :] (degC)")
     page = "\n".join(t.once(READ + ";key:j;key:j;key:c;settle;frame;settle;frame;docdump:80", p, size="1400x700"))
-    for what, part in (("its chunks", "Chunks: 1 × 20 × 25, 1000 bytes each unpacked; 24 in all"), ("its packing", "Packing: shuffle, gzip 4"), ("the command", "nccopy -c deep/temp:")):
+    for what, part in (("its chunks", "Chunks: 1 × 20 × 25, 1000 B each unpacked; 24 in all"), ("its packing", "Packing: shuffle, gzip 4"), ("the command", "nccopy -c deep/temp:")):
         t.check("the page: " + what, part in page or page, True)
 
 
@@ -514,7 +514,7 @@ def test_a_structured_log(t):
              "1 12:00:00.000Z info 200 start",
              "2 12:00:00.250Z +250 ms warning 200 812.5 slow",
              "3 warning Traceback (most recent call last):",
-             "4 12:00:02.250Z +2.00 s error 503 /api/v2 failed"])
+             "4 12:00:02.250Z +2 s error 503 /api/v2 failed"])
     with open(log, "a") as f:
         f.write('{"time":1796299205000,"level":50,"app":"web","msg":"again","status":500}\nnot JSON either\n')
     dump = lambda: b.last("logdump")
@@ -530,7 +530,7 @@ def test_a_structured_log(t):
     b("key:v;key:v;key:c;key:cmd+A;text:took;key:Return;key:pageup;key:pageup;key:Down;key:Down;key:Down;key:t")
     rows = [" ".join(l.strip("> ").replace("|", "").split()) for l in b("docdump:20")]
     t.check("c: the columns asked for; t: times counted from the row", [r for r in rows if r.startswith(("2026", "1 ", "4 "))],
-            ["2026-12-03 since level took message", "1 12:00:00.000Z -250 ms info start status=200", "4 12:00:02.250Z +2.00 s error failed status=503 req.path=/api/v2"])
+            ["2026-12-03 since level took message", "1 12:00:00.000Z -250 ms info start status=200", "4 12:00:02.250Z +2 s error failed status=503 req.path=/api/v2"])
     t.check("o: the entry whole", [l.strip("> |") for l in b("key:o;docdump:20")],
             ["app.jsonl:2", "Line 2  2026-12-03T12:00:00.250Z  warning", "", "slow", "", "app     web", "status  200", "took    812.5", ""])
     b("command:Close the tab")

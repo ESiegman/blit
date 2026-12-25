@@ -23,24 +23,6 @@ const Named kKeys[] = {
     {"Right", 0x2192},  {"PageUp", 0x21DE},   {"PageDown", 0x21DF}, {"Home", 0x2196},  {"End", 0x2198},
 };
 
-void append_utf8(std::string& out, u32 cp) {
-    if (cp < 0x80) {
-        out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        out += static_cast<char>(0xC0 | (cp >> 6));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        out += static_cast<char>(0xE0 | (cp >> 12));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else {
-        out += static_cast<char>(0xF0 | (cp >> 18));
-        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
-}
-
 // One chord ("Cmd+Shift+P") in symbols, modifiers in Apple's order (⌃⌥⇧⌘).
 std::string chord_symbols(std::string_view chord, Font& font) {
     bool ctrl = false, opt = false, shift = false, cmd = false;
@@ -57,13 +39,13 @@ std::string chord_symbols(std::string_view chord, Font& font) {
         key.remove_prefix(plus + 1);
     }
     std::string out;
-    if (ctrl) append_utf8(out, 0x2303);
-    if (opt) append_utf8(out, 0x2325);
-    if (shift) append_utf8(out, 0x21E7);
-    if (cmd) append_utf8(out, 0x2318);
+    if (ctrl) append_utf8(&out, 0x2303);
+    if (opt) append_utf8(&out, 0x2325);
+    if (shift) append_utf8(&out, 0x21E7);
+    if (cmd) append_utf8(&out, 0x2318);
     for (const Named& n : kKeys)
         if (key == n.word) {
-            if (font.can_draw(n.symbol)) append_utf8(out, n.symbol);
+            if (font.can_draw(n.symbol)) append_utf8(&out, n.symbol);
             else out += key;
             return out;
         }

@@ -6,10 +6,12 @@
 #include <filesystem>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "slowbuild.hpp"
 #include "asm.hpp"
 #include "cxxtext.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -20,10 +22,8 @@ std::string whole(const std::string& path, const std::string& dir) {
     return (p.is_absolute() ? p : std::filesystem::path(dir) / p).lexically_normal().string();
 }
 
-std::string_view leaf_of(std::string_view p) { return p.substr(p.find_last_of('/') + 1); }  // (npos + 1 is 0)
-
 std::string_view ext_of(std::string_view p) {
-    const std::string_view l = leaf_of(p);
+    const std::string_view l = path_base(p);
     const size_t dot = l.find_last_of('.');
     return dot == std::string_view::npos ? std::string_view{} : l.substr(dot);
 }
@@ -35,7 +35,7 @@ bool is_source(std::string_view p) {
 
 bool is_launcher(std::string_view w) {
     static constexpr std::string_view kThem[] = {"ccache", "sccache", "distcc", "icecc", "buildcache"};
-    return std::ranges::find(kThem, leaf_of(w)) != std::end(kThem);
+    return std::ranges::find(kThem, path_base(w)) != std::end(kThem);
 }
 
 // Options with a value in the next word that are the compile's own (what it
@@ -43,7 +43,7 @@ bool is_launcher(std::string_view w) {
 bool names_output(std::string_view w) { return w == "-o" || w == "-MF" || w == "-MT" || w == "-MQ"; }
 
 // A precompiled header by its name: what is made, or CMake's header for one.
-bool pch_name(std::string_view w) { return w.ends_with(".pch") || w.ends_with(".gch") || leaf_of(w).starts_with("cmake_pch."); }
+bool pch_name(std::string_view w) { return w.ends_with(".pch") || w.ends_with(".gch") || path_base(w).starts_with("cmake_pch."); }
 
 bool within(std::string_view path, const std::string& root) { return !root.empty() && path.size() > root.size() && path.starts_with(root) && path[root.size()] == '/'; }
 
@@ -139,7 +139,7 @@ std::map<std::string, FileUses> header_uses(const std::vector<SlowUnit>& units, 
         reader.emplace(u.source, &u);
         for (const std::string_view p : u.reads.paths) {
             if (!seen.insert(p).second) continue;
-            by_leaf[leaf_of(p)].push_back(p);
+            by_leaf[path_base(p)].push_back(p);
             reader.emplace(std::string(p), &u);
         }
     }
@@ -152,7 +152,7 @@ std::map<std::string, FileUses> header_uses(const std::vector<SlowUnit>& units, 
         std::vector<HeaderUse>& mine = of.headers;
         const std::string here = file.substr(0, file.find_last_of('/'));
         for (const IncludeLine& inc : include_lines(text)) {
-            const auto named = by_leaf.find(leaf_of(inc.name));
+            const auto named = by_leaf.find(path_base(inc.name));
             if (named == by_leaf.end()) continue;  // (left out by an #if: no compile read it)
             const std::string beside = inc.angled ? std::string() : whole(inc.name, here), end = "/" + inc.name;
             std::string_view found;
@@ -228,7 +228,7 @@ constexpr PchWay kPchWays[] = {
 }  // namespace
 
 const PchWay* pch_way(std::string_view program, std::string_view version) {
-    const std::string_view name = leaf_of(program);
+    const std::string_view name = path_base(program);
     if (name.find("clang") != std::string_view::npos || version.find("clang version") != std::string_view::npos) return &kPchWays[1];
     if (name.starts_with("gcc") || name.starts_with("g++") || name.find("-gcc") != std::string_view::npos || name.find("-g++") != std::string_view::npos ||
         version.find("Free Software Foundation") != std::string_view::npos)
@@ -346,12 +346,12 @@ struct Group {
     double seconds = 0;
     std::string name() const {
         if (!units[0]->target.empty()) return units[0]->target;
-        return std::string(leaf_of(units[0]->source)) + " and " + std::to_string(units.size() - 1) + " more";
+        return std::string(path_base(units[0]->source)) + " and " + std::to_string(units.size() - 1) + " more";
     }
 };
 
 bool is_unity(const SlowUnit& u) {
-    const std::string_view l = leaf_of(u.source);
+    const std::string_view l = path_base(u.source);
     return (l.starts_with("unity_") && u.source.find("/Unity/") != std::string::npos) || l.find("-unity") != std::string_view::npos;  // (CMake's, Meson's)
 }
 
@@ -597,14 +597,7 @@ void slow_build_time(SlowBuild* b, SlowTimer& t) {
 
 namespace {
 
-std::string secs(double s) {
-    char t[48];
-    if (s < 0.9995) std::snprintf(t, sizeof t, "%.0f ms", s * 1000);
-    else if (s < 59.95) std::snprintf(t, sizeof t, "%.1f s", s);
-    else std::snprintf(t, sizeof t, "%lld min %lld s", std::llround(s) / 60, std::llround(s) % 60);
-    return t;
-}
-std::string ms_text(double ms) { return secs(ms / 1000); }
+std::string ms_text(double ms) { return time_text(ms * 1e6); }
 
 std::string times_text(double x) {
     char t[32];
@@ -613,14 +606,6 @@ std::string times_text(double x) {
 }
 
 std::string count_text(size_t n, const char* one, const char* many) { return std::to_string(n) + " " + (n == 1 ? one : many); }
-
-std::string ago(i64 then, i64 now) {
-    const i64 s = std::max<i64>(now - then, 0);
-    if (s < 90) return "just now";
-    if (s < 5400) return std::to_string(s / 60) + " min ago";
-    if (s < 48 * 3600) return std::to_string(s / 3600) + " h ago";
-    return std::to_string(s / 86400) + " days ago";
-}
 
 std::string shown(const SlowBuild& b, const std::string& path) { return within(path, b.root) ? path.substr(b.root.size() + 1) : path; }
 
@@ -672,8 +657,8 @@ const BuildSystem& system_of(const SlowBuild& b) {
 }
 
 std::string saves(const SlowBuild& b, double s) {
-    std::string t = "about " + secs(s) + " of compiling";
-    if (b.at_once() >= 1.5) t += ", " + secs(s / b.at_once()) + " on the clock with " + times_text(b.at_once()) + " steps at once";
+    std::string t = "about " + time_text(s * 1e9) + " of compiling";
+    if (b.at_once() >= 1.5) t += ", " + time_text(s / b.at_once() * 1e9) + " on the clock with " + times_text(b.at_once()) + " steps at once";
     return t;
 }
 
@@ -738,12 +723,12 @@ std::string slow_build_markdown(const SlowBuild& b, i64 now) {
     const double compiling = b.compiling();
     const std::string dir = within(b.dir, b.root) ? shown(b, b.dir) : b.dir;
     t += "The last build in " + cell(dir) + " ran " + count_text(b.path.ran, "step", "steps") + " in " + ms_text(static_cast<double>(b.path.wall)) + ", " +
-         ms_text(static_cast<double>(b.path.work)) + " of work with up to " + std::to_string(b.path.jobs) + " at once. Its " + count_text(b.units.size(), "file takes ", "files take ") + secs(compiling) + " to compile in all.\n\n";
+         ms_text(static_cast<double>(b.path.work)) + " of work with up to " + std::to_string(b.path.jobs) + " at once. Its " + count_text(b.units.size(), "file takes ", "files take ") + time_text(compiling * 1e9) + " to compile in all.\n\n";
 
     // What matters most, a line each.
     if (!b.headers.empty() && b.headers[0].all() > 0) {
         const HeaderCost& h = b.headers[0];
-        t += "- **Slowest header:** " + cell(header_name(b, h)) + " takes " + secs(h.own) + " in each of " + count_text(h.files, "file", "files") + ", " + secs(h.all()) + " in all.\n";
+        t += "- **Slowest header:** " + cell(header_name(b, h)) + " takes " + time_text(h.own * 1e9) + " in each of " + count_text(h.files, "file", "files") + ", " + time_text(h.all() * 1e9) + " in all.\n";
     }
     if (b.graph && !b.path.steps.empty()) {
         const double part = b.path.wall ? static_cast<double>(b.path.ms) / static_cast<double>(b.path.wall) : 0;
@@ -785,7 +770,7 @@ std::string slow_build_markdown(const SlowBuild& b, i64 now) {
         for (size_t i = 0; i < b.headers.size() && i < 15; ++i) {
             const HeaderCost& h = b.headers[i];
             if (h.all() < 0.001) break;
-            t += "| " + cell(header_name(b, h)) + " | " + std::to_string(h.files) + " | " + secs(h.own) + " | " + secs(h.each) + " | " + secs(h.all()) + " |\n";
+            t += "| " + cell(header_name(b, h)) + " | " + std::to_string(h.files) + " | " + time_text(h.own * 1e9) + " | " + time_text(h.each * 1e9) + " | " + time_text(h.all() * 1e9) + " |\n";
         }
         if (b.untimed) t += "\nThe " + count_text(b.untimed, "header", "headers") + " that bring the least text for the files that read them were not timed, to be done in a minute.\n";
         if (!b.alone.empty()) {
@@ -815,10 +800,10 @@ std::string slow_build_markdown(const SlowBuild& b, i64 now) {
         const bool parts = !b.traces.empty();
         t += parts ? "| File | Takes | Reading it | Making code |\n|---|--:|--:|--:|\n" : "| File | Takes |\n|---|--:|\n";
         for (const SlowUnit* u : by) {
-            t += "| " + cell(shown(b, u->source)) + " | " + secs(u->seconds) + " |";
+            t += "| " + cell(shown(b, u->source)) + " | " + time_text(u->seconds * 1e9) + " |";
             if (parts) {
                 const auto it = b.traces.find(u->out);
-                t += it == b.traces.end() ? "  |  |" : " " + secs(it->second.front) + " | " + secs(it->second.back) + " |";
+                t += it == b.traces.end() ? "  |  |" : " " + time_text(it->second.front * 1e9) + " | " + time_text(it->second.back * 1e9) + " |";
             }
             t += "\n";
         }
@@ -829,7 +814,7 @@ std::string slow_build_markdown(const SlowBuild& b, i64 now) {
         t += "Nothing to compare with yet. Each build run from blit keeps how long every file took at its commit.\n";
     } else {
         if (b.growth.all > 1)
-            t += "Every file takes " + times_text(b.growth.all) + " times as long since " + cell(b.growth.all_commit.substr(0, 10)) + " (" + ago(b.growth.all_at, now) +
+            t += "Every file takes " + times_text(b.growth.all) + " times as long since " + cell(b.growth.all_commit.substr(0, 10)) + " (" + ago_text(now - b.growth.all_at) +
                  "): a header they share, the compiler or its flags, or a busier machine.\n\n";
         if (b.growth.files.empty()) {
             t += "No file" + std::string(b.growth.all > 1 ? " stands out from the rest" : " takes longer than it did") + ", of the times kept at " + std::to_string(b.growth.commits) + " commits.\n";
@@ -837,7 +822,7 @@ std::string slow_build_markdown(const SlowBuild& b, i64 now) {
             t += "Of the times kept at " + std::to_string(b.growth.commits) + " commits, with the machine's faster and slower days taken out.\n\n| File | Before | Now | Since |\n|---|--:|--:|---|\n";
             for (size_t i = 0; i < b.growth.files.size() && i < 15; ++i) {
                 const CompileGrowth::File& f = b.growth.files[i];
-                t += "| " + cell(source_shown(b, f.out)) + " | " + ms_text(f.before) + " | " + ms_text(f.now) + " | " + cell(f.commit.substr(0, 10)) + ", " + ago(f.at, now) + " |\n";
+                t += "| " + cell(source_shown(b, f.out)) + " | " + ms_text(f.before) + " | " + ms_text(f.now) + " | " + cell(f.commit.substr(0, 10)) + ", " + ago_text(now - f.at) + " |\n";
             }
         }
     }
@@ -849,9 +834,9 @@ std::string slow_build_markdown(const SlowBuild& b, i64 now) {
             t += "**" + p.target + "** (" + count_text(p.units, "file", "files") + "): ";
             if (p.has) t += "has one already.\n\n";
             else if (!p.no.empty()) t += "not timed, " + p.no + ".\n\n";
-            else if (!worth(p)) t += "one would save too little to be worth it (" + (p.saved > 0 ? secs(p.saved) : std::string("nothing")) + ").\n\n";
+            else if (!worth(p)) t += "one would save too little to be worth it (" + (p.saved > 0 ? time_text(p.saved * 1e9) : std::string("nothing")) + ").\n\n";
             else
-                t += "would save " + saves(b, p.saved) + ". Each file reads these for " + secs(p.read) + "; precompiled, they are made once in " + secs(p.make) + " and loaded in " + secs(p.load) + ".\n\n" +
+                t += "would save " + saves(b, p.saved) + ". Each file reads these for " + time_text(p.read * 1e9) + "; precompiled, they are made once in " + time_text(p.make * 1e9) + " and loaded in " + time_text(p.load * 1e9) + ".\n\n" +
                      sys.pch(b, p) + "\n";
         }
         t += "\n## Unity builds\n\n";
@@ -859,7 +844,7 @@ std::string slow_build_markdown(const SlowBuild& b, i64 now) {
             t += "**" + u.target + "** (" + count_text(u.units, "file", "files") + "): ";
             if (u.has) t += "is one already.\n\n";
             else if (!u.no.empty()) t += "not timed, " + u.no + ".\n\n";
-            else if (!worth(u)) t += "one would save too little to be worth it (" + (u.saved > 0 ? secs(u.saved) : std::string("nothing")) + ").\n\n";
+            else if (!worth(u)) t += "one would save too little to be worth it (" + (u.saved > 0 ? time_text(u.saved * 1e9) : std::string("nothing")) + ").\n\n";
             else
                 t += "compiled " + (u.batches == 1 ? std::string("as one file") : std::to_string(u.batch) + " files at a time") + ", it would save " + saves(b, u.saved) + ": headers read once for all of " +
                      (u.batches == 1 ? "them" : "those") + ".\n\n" + sys.unity(b, u) + "\n";

@@ -189,7 +189,7 @@ void hex() {
 void symbols() {
     Seen s("prog-rv32.elf");
     s.v.show("Symbols");
-    s.want("symbols", {"biggest first", "zeroed", "4.0 KB", "rv-prog.o", "rv-help.o"});
+    s.want("symbols", {"biggest first", "zeroed", "4 KB", "rv-prog.o", "rv-help.o"});
     s.press(kEnter, "add_up");
     check("its source", s.w.gone == "./prog.c:9 add_up", s.w.gone);
     s.w.typed = "rv-help";

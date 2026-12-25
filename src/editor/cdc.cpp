@@ -5,6 +5,8 @@
 #include <map>
 #include <set>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -15,11 +17,6 @@ const NlConn* pin(const NlCell& c, std::string_view name) {
     for (const NlConn& k : c.conns)
         if (k.port == name) return &k;
     return nullptr;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
 }
 
 struct FlopBit {
@@ -188,7 +185,7 @@ CdcReport cdc_report(const Netlist& nl) {
         u32 stages = 1;
         size_t at = x.to_bits.front(), next = 0;
         while (stages < 6 && feeds_only_flop(flops[at], &next)) ++stages, at = next;
-        const bool gray = lower(c.from_reg).find("gray") != std::string::npos || lower(c.from_reg).find("gry") != std::string::npos || lower(c.to_reg).find("gray") != std::string::npos;
+        const bool gray = str_lower(c.from_reg).find("gray") != std::string::npos || str_lower(c.from_reg).find("gry") != std::string::npos || str_lower(c.to_reg).find("gray") != std::string::npos;
         // An enable synchronized into this domain: a select on its way in from a synchronizer's output.
         std::string enable;
         for (const size_t b : x.to_bits)

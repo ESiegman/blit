@@ -61,15 +61,15 @@ taller" is kept for the next runs.
 **Stop** (`■ Stop`, or Cmd+.) ends the run's program as Ctrl+C in a
 terminal would (a tool's own way to stop, which lets go of a probe), and
 a second Stop kills one that will not end. Its tab stays, with what it
-wrote and the problems found in it, and says `[stopped after 4.2 s]`;
+wrote and the problems found in it, and says `[stopped after 4.21 s]`;
 its row says "stopped", and a run that was stopped is not a failure.
 With several runs going, **Stop a running task…** (`\rq`) lists them and
 stops the one you pick; Delete on the row of a running long task stops
 that one.
 
 When a run ends while blit is behind another window, the system says so
-in a notification: the task's name, and "Done in 3.2 s" or "Failed with
-exit code 2 after 3.2 s · 3 errors". On macOS blit.app's own (the first
+in a notification: the task's name, and "Done in 3.24 s" or "Failed with
+exit code 2 after 3.24 s · 3 errors". On macOS blit.app's own (the first
 one asks for leave to show them, as the system does); a blit that is no
 app bundle (one run from its build folder) hands it to `osascript`. On
 Linux freedesktop's Notify over D-Bus, through `gdbus` (or else
@@ -421,8 +421,8 @@ stage or its percent changes. Where the side panel is too narrow for
 the whole row, the stage under way and its percent stay: the stages done
 are counted first (`flash · ✓ 2 · Program 62%`), then left out, then the
 kind of work, then the stage's bytes. After, what it came to is kept on the row
-and the button: `Flashed 40.2 KB in 1.8 s, verified` (the tool's own time
-where it says one), `Loaded into SRAM in 2.1 s`, `Unchanged, verified`
+and the button: `Flashed 40.2 KB in 1.83 s, verified` (the tool's own time
+where it says one), `Loaded into SRAM in 2.14 s`, `Unchanged, verified`
 (the tool found all of it there already, as Espressif's OpenOCD says), or,
 for a failed or stopped one, where it stopped (`stopped in Program at
 38%`). (The button has a third of the window at most: when

@@ -70,9 +70,9 @@ int main() {
     for (int i = 0; i < 257; ++i) many += "1\n";
     check("too many words", planned(bram_plan(ice, "fw.hex", many, "seed.hex", "aa", nullptr, {}, 0)), "no: fw.hex has 257 words, and the memory 256");
     p = bram_plan(update, "fw.mem", "1 2", {}, {}, &all[0], {}, 0);
-    check("a processor's memory, from its address", planned(p) + " " + p.to.substr(0, 28), "8 B of 8.0 KB, from 0x00001000 @00001000\n00000001\n00000002\n");
+    check("a processor's memory, from its address", planned(p) + " " + p.to.substr(0, 28), "8 B of 8 KB, from 0x00001000 @00001000\n00000001\n00000002\n");
     p = bram_plan(update, "fw.mem", "1 2", {}, {}, &all[1], {}, 0);
-    check("a memory's, from 0", planned(p) + " " + p.to.substr(0, 27), "16 B of 4.0 KB, from 0x00000000 @00000000\n0000000000000001\n");
+    check("a memory's, from 0", planned(p) + " " + p.to.substr(0, 27), "16 B of 4 KB, from 0x00000000 @00000000\n0000000000000001\n");
 
     check("not placed with it", bram_explained("No memory instances were replaced.\n", "seed.hex").substr(0, 66), "the design's block RAM does not hold what seed.hex says it was pla");
     check("alike", bram_explained("Conflicting from pattern for bit slice from_hexfile[511:256][3]!\n", "seed.hex").substr(0, 28), "parts of seed.hex are alike,");

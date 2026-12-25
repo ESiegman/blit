@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <utility>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
@@ -12,12 +14,6 @@ namespace {
 constexpr u64 kMs = 1'000'000;
 constexpr u64 kSendMost = 10'000 * kMs;  // a send that takes longer has failed
 constexpr size_t kUnread = 1u << 20;
-
-std::string ms_text(u64 ns) {
-    char b[32];
-    std::snprintf(b, sizeof b, ns < 10 * kMs ? "%.1f ms" : "%.0f ms", static_cast<double>(ns) / 1e6);
-    return b;
-}
 
 }  // namespace
 
@@ -156,7 +152,7 @@ bool PacketRun::take(std::string_view bytes, u64 now) {
     }
     for (const auto& [as, name] : s.keep) kept_[as] = r.field(name)->raw;
     const std::string words = r.words();
-    said_.push_back({0, want.name + (words.empty() ? "" : "  ") + words + "  (" + ms_text(now - sent_at_) + ")"});
+    said_.push_back({0, want.name + (words.empty() ? "" : "  ") + words + "  (" + time_text(static_cast<double>(now - sent_at_)) + ")"});
     step_done(now);
     return true;
 }

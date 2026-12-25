@@ -5,17 +5,12 @@
 
 #include "filelist.hpp"
 #include "srcgraph.hpp"
+#include "strutil.hpp"
 #include "tclread.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
 
 // A command that reads files, or says how they are read: a row each. `name`
 // may be two words ("prj_src add"). What its words after the options are:
@@ -67,11 +62,11 @@ constexpr std::string_view kTakesValue[] = {"-library", "-lib", "-work", "-files
                                             "-section_id", "-ref", "-cell", "-cells", "-of_objects", "-scan_for_includes", "-std", "-fsm_extraction", "-directive", "-generic", "-param", "-chparam"};
 
 bool constraint_name(std::string_view p) {
-    const std::string l = lower(p.substr(p.rfind('/') + 1));
+    const std::string l = str_lower(p.substr(p.rfind('/') + 1));
     return std::ranges::any_of(std::initializer_list<std::string_view>{".xdc", ".sdc", ".lpf", ".pdc", ".fdc", ".ldc", ".pcf", ".cst"}, [&](std::string_view e) { return l.ends_with(e); });
 }
 bool source_name(std::string_view p) {
-    const std::string l = lower(p.substr(p.rfind('/') + 1));
+    const std::string l = str_lower(p.substr(p.rfind('/') + 1));
     return std::ranges::any_of(std::initializer_list<std::string_view>{".v", ".sv", ".vh", ".svh", ".vhd", ".vhdl", ".verilog"}, [&](std::string_view e) { return l.ends_with(e); });
 }
 
@@ -94,10 +89,7 @@ std::string whole(std::string_view p, const std::string& base) {
     return head.empty() ? "/" : head;
 }
 
-std::string folder(const std::string& p) {
-    const size_t slash = p.rfind('/');
-    return slash == std::string::npos ? "." : slash == 0 ? "/" : p.substr(0, slash);
-}
+std::string folder(const std::string& p) { return path_dir(p).empty() ? "." : std::string(path_dir(p)); }
 
 bool matches(std::string_view p, std::string_view n) {  // * and ?
     size_t i = 0, k = 0, star = std::string_view::npos, mark = 0;
@@ -169,7 +161,7 @@ struct Script {
         for (const Command& k : kCommands) {
             const size_t space = k.name.find(' ');
             if (k.name.ends_with('*') ? !w[0].starts_with(k.name.substr(0, k.name.size() - 1)) : w[0] != k.name.substr(0, space)) continue;
-            if (space != std::string_view::npos && (w.size() < 2 || lower(w[1]) != k.name.substr(space + 1))) continue;
+            if (space != std::string_view::npos && (w.size() < 2 || str_lower(w[1]) != k.name.substr(space + 1))) continue;
             if (!k.when.empty() && std::ranges::find(w, k.when) == w.end()) continue;
             is = &k, from = space == std::string_view::npos ? 1 : 2;
             break;

@@ -17,6 +17,7 @@
 #include <set>
 
 #include "diagram.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -80,7 +81,7 @@ const char* const kMonths[] = {"january", "february", "march", "april", "may", "
 const char* const kDays[] = {"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"};
 
 int day_named(std::string_view s) {
-    const std::string l = diagram_lower(diagram_trim(s));
+    const std::string l = str_lower(diagram_trim(s));
     for (int i = 0; i < 7; ++i)
         if (l == kDays[i]) return i;
     return -1;
@@ -121,7 +122,7 @@ bool parse_with(std::string_view s, std::string_view fmt, i64* out) {
             for (int m = 0; m < 12; ++m) {
                 const std::string_view name = kMonths[m];
                 for (const size_t n : {name.size(), size_t{3}})
-                    if (at + n <= s.size() && diagram_lower(s.substr(at, n)) == name.substr(0, n) && n > len) found = m, len = n;
+                    if (at + n <= s.size() && str_lower(s.substr(at, n)) == name.substr(0, n) && n > len) found = m, len = n;
             }
             if (found < 0) return false;
             c.mo = found + 1, at += len;
@@ -153,7 +154,7 @@ bool parse_with(std::string_view s, std::string_view fmt, i64* out) {
             for (size_t n = at - from; n < 3; ++n) v *= 10;
             c.ms = static_cast<int>(v);
         } else if (token("A") || token("a")) {
-            const std::string l = diagram_lower(s.substr(at, 2));
+            const std::string l = str_lower(s.substr(at, 2));
             if (l != "am" && l != "pm") return false;
             pm = l == "pm", ampm = true, at += 2;
         } else if (token("X") || token("x")) {  // seconds (milliseconds) from 1970
@@ -379,7 +380,7 @@ bool parse_gantt(const std::vector<DiagramLine>& lines, Gantt& g, std::string* e
     bool described = false;  // (in accDescr { ... })
     for (size_t k = 1; k < lines.size(); ++k) {
         const std::string_view s = diagram_trim(lines[k].text);
-        const std::string l = diagram_lower(s);
+        const std::string l = str_lower(s);
         auto fail = [&](const std::string& why) {
             *err = "line " + std::to_string(lines[k].no) + ": " + why;
             return false;
@@ -401,7 +402,7 @@ bool parse_gantt(const std::vector<DiagramLine>& lines, Gantt& g, std::string* e
             std::replace(list.begin(), list.end(), '\t', ' ');
             std::replace(list.begin(), list.end(), ',', ' ');
             for (const std::string& w : split(list, ' ')) {
-                const std::string lw = diagram_lower(w);
+                const std::string lw = str_lower(w);
                 if (lw.empty()) continue;
                 if (ex && lw == "weekends") g.weekends = true;
                 else if (const int d = day_named(lw); ex && d >= 0) g.excluded_day[d] = true;
@@ -409,7 +410,7 @@ bool parse_gantt(const std::vector<DiagramLine>& lines, Gantt& g, std::string* e
             }
         } else if (word("todaymarker")) {
             g.today_css = rest(11);
-            g.today = diagram_lower(g.today_css) != "off";
+            g.today = str_lower(g.today_css) != "off";
         } else if (word("inclusiveenddates")) g.inclusive = true;
         else if (word("topaxis")) g.top_axis = true;
         else if (word("weekday")) {
@@ -433,7 +434,7 @@ bool parse_gantt(const std::vector<DiagramLine>& lines, Gantt& g, std::string* e
             if (const size_t cut = data.find_first_of("#;"); cut != std::string::npos) data.resize(cut);
             std::vector<std::string> parts = split(data, ',');
             for (bool more = true; more && !parts.empty();) {
-                const std::string p = diagram_lower(parts.front());
+                const std::string p = str_lower(parts.front());
                 more = p == "done" || p == "active" || p == "crit" || p == "milestone" || p == "vert";
                 if (!more) break;
                 t.done |= p == "done", t.active |= p == "active", t.crit |= p == "crit", t.milestone |= p == "milestone" || p == "vert";
@@ -494,7 +495,7 @@ bool resolve(Gantt& g, std::string* err) {
             };
             // Its start: after tasks (the latest of their ends), a date, or the task before's end.
             i64 from = 0;
-            const std::string ls = diagram_lower(t.start);
+            const std::string ls = str_lower(t.start);
             if (t.start.empty()) {
                 const Task& b = g.tasks[static_cast<size_t>(t.before)];
                 if (!b.known) continue;
@@ -516,7 +517,7 @@ bool resolve(Gantt& g, std::string* err) {
             }
             // Its end: a date, a length, or until tasks (the earliest of their starts).
             i64 to = 0;
-            const std::string le = diagram_lower(t.end);
+            const std::string le = str_lower(t.end);
             t.manual_end = false;
             if (parse_with(t.end, diagram_trim(g.date_format), &to)) {
                 t.manual_end = true;
@@ -676,7 +677,7 @@ void draw_gantt(Gantt& g, const DiagramStyle& style, Drawing* d, DiagramGeometry
         return (x1 - x0) * static_cast<float>(static_cast<double>(m[1] - m[0]) / span) >= most + 14 * u;
     };
     if (!g.tick_interval.empty()) {
-        const std::string ti = diagram_lower(g.tick_interval);
+        const std::string ti = str_lower(g.tick_interval);
         size_t n = 0;
         while (n < ti.size() && std::isdigit(static_cast<unsigned char>(ti[n]))) ++n;
         const i64 step = n && n < 7 ? std::atoll(ti.substr(0, n).c_str()) : 0;
@@ -886,7 +887,7 @@ void draw_gantt(Gantt& g, const DiagramStyle& style, Drawing* d, DiagramGeometry
             for (const std::string& part : split(g.today_css, ',')) {
                 const size_t colon = part.find(':');
                 if (colon == std::string::npos) continue;
-                const std::string key = diagram_lower(diagram_trim(std::string_view(part).substr(0, colon)));
+                const std::string key = str_lower(diagram_trim(std::string_view(part).substr(0, colon)));
                 const std::string_view v = diagram_trim(std::string_view(part).substr(colon + 1));
                 if (key == "stroke") diagram_colour(v, &mark);
                 else if (key == "stroke-width") width = std::clamp(static_cast<float>(std::atof(std::string(v).c_str())), 0.5f, 12.0f) * u;
@@ -918,7 +919,7 @@ bool parse_timeline(const std::vector<DiagramLine>& lines, Timeline& t, std::str
     bool described = false;
     for (size_t k = 1; k < lines.size(); ++k) {
         const std::string_view s = diagram_trim(lines[k].text);
-        const std::string l = diagram_lower(s);
+        const std::string l = str_lower(s);
         auto word = [&](std::string_view w) { return l.starts_with(w) && (l.size() == w.size() || l[w.size()] == ' ' || l[w.size()] == '\t' || l[w.size()] == ':'); };
         if (described) {
             described = s.find('}') == std::string_view::npos;
@@ -1097,7 +1098,7 @@ bool diagram_dated(std::string_view source) {
     const std::vector<DiagramLine> lines = diagram_lines(source);
     if (lines.empty()) return false;
     const std::string_view head = diagram_trim(lines[0].text);
-    if (diagram_lower(head.substr(0, head.find_first_of(" \t"))) != "gantt") return false;
+    if (str_lower(head.substr(0, head.find_first_of(" \t"))) != "gantt") return false;
     Gantt g;
     std::string err;
     return parse_gantt(lines, g, &err) && g.today;

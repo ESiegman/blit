@@ -29,11 +29,6 @@ constexpr char kBoard[] = {
 #endif
     0};
 
-std::string hex(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
-    return b;
-}
 std::string number(double v) {
     char b[40];
     std::snprintf(b, sizeof b, "%.10g", v);
@@ -88,7 +83,7 @@ public:
             const bool own = !p->model || p->model->type.empty();
             if (bus && bus->model && bus->model->kind == SimModel::kSpi) {
                 if (!ask("blit Watch " + p->path + " \"" + p->name + "\"", why)) return false;
-            } else if (!bus || !ask("blit Tap " + bus->path + " " + hex(static_cast<u64>(p->address)) + " \"" + p->name + "\" " + (own ? "true" : "false"), why)) {
+            } else if (!bus || !ask("blit Tap " + bus->path + " " + hex_u64(static_cast<u64>(p->address)) + " \"" + p->name + "\" " + (own ? "true" : "false"), why)) {
                 return false;
             }
         }
@@ -198,12 +193,12 @@ private:
     // starts, and the chip says why it was reset.
     bool power_on(std::string* why) {
         for (const SimMemory& m : board_.memories)
-            if (!m.keeps && !ask("blit Scribble sysbus " + hex(m.base) + " " + hex(std::min<u64>(m.size, 64u << 20)), why)) return false;
+            if (!m.keeps && !ask("blit Scribble sysbus " + hex_u64(m.base) + " " + hex_u64(std::min<u64>(m.size, 64u << 20)), why)) return false;
         if (!ask("machine Reset", why) || !program(why)) return false;
         for (const SimPart& p : board_.parts) {
             if (!p.model || std::ranges::find(lost_, p.name) != lost_.end()) continue;
             for (const auto& [reg, v] : p.model->stub.brownout)
-                if (!ask("sysbus WriteDoubleWord " + hex(p.base + reg) + " " + hex(v), why)) return false;
+                if (!ask("sysbus WriteDoubleWord " + hex_u64(p.base + reg) + " " + hex_u64(v), why)) return false;
         }
         return true;
     }
@@ -241,12 +236,12 @@ std::vector<std::string> renode_commands(const SimAction& a, const SimBoard& b, 
         case SimAction::kPin: return p ? std::vector{"blit Level " + p->path + " " + std::to_string(a.pin) + (a.high ? " true " : " false ") + (p->model && !p->model->pins_drive.empty() ? p->model->pins_drive : "-1")} : std::vector<std::string>();
         case SimAction::kSend: return {"blit Put " + std::to_string(uart(a.node)) + " \"" + sim_hex(a.text) + "\""};
         case SimAction::kChannel: return {"blit Channel" + name + " \"" + a.text + "\" \"" + number(a.value) + "\""};
-        case SimAction::kRegister: return {"blit Registers" + name + " " + hex(a.at) + " \"" + sim_hex(a.text) + "\""};
-        case SimAction::kWrite: return {"sysbus WriteDoubleWord " + hex(a.at) + " " + hex(static_cast<u64>(a.value))};
+        case SimAction::kRegister: return {"blit Registers" + name + " " + hex_u64(a.at) + " \"" + sim_hex(a.text) + "\""};
+        case SimAction::kWrite: return {"sysbus WriteDoubleWord " + hex_u64(a.at) + " " + hex_u64(static_cast<u64>(a.value))};
         case SimAction::kDrop: return {"blit Drop" + name + " " + std::to_string(a.count)};
         case SimAction::kPlug: return {"blit Plug" + name + (a.high ? " true" : " false")};
-        case SimAction::kStick: return {"blit Stick sysbus " + hex(a.at) + " " + std::to_string(a.bit) + (a.high ? " true" : " false")};
-        case SimAction::kFree: return {"blit Free sysbus " + hex(a.at) + " " + std::to_string(a.bit)};
+        case SimAction::kStick: return {"blit Stick sysbus " + hex_u64(a.at) + " " + std::to_string(a.bit) + (a.high ? " true" : " false")};
+        case SimAction::kFree: return {"blit Free sysbus " + hex_u64(a.at) + " " + std::to_string(a.bit)};
         case SimAction::kMonitor: return {a.text};
         case SimAction::kPowerOff: case SimAction::kPowerOn: break;
     }

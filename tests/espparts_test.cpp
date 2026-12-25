@@ -66,7 +66,7 @@ int main() {
     check("what was not read", errors.empty() ? "" : errors[0], "line 9: type apps is not app, data or a number");
     std::string md = esp_parts_markdown("partitions.csv", ps, 4 * 1024 * 1024, errors);
     check("the page's first line", md.substr(md.find('\n') + 2, md.find('\n', md.find('\n') + 2) - md.find('\n') - 2),
-          "7 partitions, 5060 KB of a 4 MB flash, 2 with problems.");
+          "7 partitions, 4.94 MB of a 4 MB flash, 2 with problems.");
     check("the flash's size from sdkconfig", std::to_string(esp_flash_size("CONFIG_X=y\nCONFIG_ESPTOOLPY_FLASHSIZE=\"8MB\"\n")), "8388608");
     check("the built-in single app table", parts_text(esp_parts_csv(esp_parts_builtin("single"), 0, &errors)), "nvs data/nvs 0x9000+0x6000 | phy_init data/phy 0xf000+0x1000 | factory app/factory 0x10000+0x100000");
 

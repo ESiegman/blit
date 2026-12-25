@@ -68,13 +68,11 @@ KernelResources& kernel(std::vector<KernelResources>* res, std::string_view name
 
 bool is_arch(std::string_view a) { return a.starts_with("sm_") || a.starts_with("compute_") || a == "native"; }
 
-std::string_view base_name(std::string_view p) { return p.substr(p.find_last_of('/') + 1); }
-
-bool is_clang(const std::vector<std::string>& argv) { return !argv.empty() && base_name(argv[0]).find("clang") != std::string_view::npos; }
+bool is_clang(const std::vector<std::string>& argv) { return !argv.empty() && path_base(argv[0]).find("clang") != std::string_view::npos; }
 
 bool cuda_command(const std::vector<std::string>& argv) {
     if (argv.empty()) return false;
-    if (base_name(argv[0]).starts_with("nvcc")) return true;
+    if (path_base(argv[0]).starts_with("nvcc")) return true;
     for (size_t i = 1; i < argv.size(); ++i) {
         const std::string_view w = argv[i];
         if (w == "-xcuda" || w == "-xcu" || w == "--language=cu") return true;

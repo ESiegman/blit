@@ -287,16 +287,10 @@ constexpr FtdiCable kFtdiCables[] = {
     {"0403:6010", "digilent", "ft2232"}, {"0403:6011", "digilent_ft4232", "ft4232"}, {"0403:6014", "digilent_hs2", "ft232"}, {"0403:6043", "", "ft4232hp"},
 };
 
-std::string lower(std::string_view s) {
-    std::string out;
-    for (const char c : s) out += c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-    return out;
-}
-
 // A chip's name as the tables have it: "ESP32-S3" is "esp32s3".
 std::string chip_key(std::string_view chip) {
     std::string out;
-    for (const char c : lower(chip))
+    for (const char c : str_lower(chip))
         if (c != '-' && c != '_' && c != ' ') out += c;
     return out;
 }
@@ -742,7 +736,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         const std::string cfgmem = into_flash ? vivado_cfgmem(b) : std::string();
         if (into_flash && cfgmem.empty()) return plan.why = "Vivado needs the board's flash part to write its flash: flash.cfgmem, as get_cfgmem_parts names it", plan;
         const Vars lines = {{"target", b.probe.empty() ? "*" : tcl_word("*/" + b.probe + "*")},
-                            {"chip", tcl_word(lower(part))},
+                            {"chip", tcl_word(str_lower(part))},
                             {"image", tcl_word(first.path)},
                             {"cfgmem", tcl_word(cfgmem)},
                             {"width", std::to_string(image.spi_width)}};
@@ -751,7 +745,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
             if (l.when == kBoth || (l.when == kIntoFlash) == into_flash)
                 if (expand(l.text, lines, &line)) script.push_back(line);
         vars = {{"script", "\"$f\""}};
-        same += "|" + lower(part) + (into_flash ? "|" + cfgmem : std::string());
+        same += "|" + str_lower(part) + (into_flash ? "|" + cfgmem : std::string());
     } else if (tool_name == "picotool") {
         if (image.parts.size() > 1) return plan.why = "picotool loads one file", plan;
         // (An RP2040's boot ROM's serial number is its version, the same on
@@ -780,7 +774,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         same += "|" + b.flash_alt;
     } else if (tool_name == "pyocd") {
         if (image.parts.size() > 1 && !image.sectors) return plan.why = "pyOCD loads one file", plan;
-        const std::string target = lower(!b.flash_device.empty() ? b.flash_device : chip);
+        const std::string target = str_lower(!b.flash_device.empty() ? b.flash_device : chip);
         if (target.empty()) return plan.why = "pyOCD needs the board's chip (its target), or flash.device", plan;
         const bool bin = !first.address.empty();
         vars = {{"target", word(target)}, {"serial", word(probe_serial_bytes(b))}, {"address", bin ? word(first.address) : std::string()}, {"format", bin ? "bin" : ""}, {"image", word(first.path)}};
@@ -921,7 +915,7 @@ FlashCheck flash_check(const Board& b, const std::string& tool, const std::strin
     } else if (tool == "stm32cubeprogrammer") {
         c.command = sh_word(program) + " -c port=SWD" + (b.probe.empty() ? std::string() : " sn=" + sh_word(probe_serial_bytes(b))) + " -r32 " + at + " 16";
     } else if (tool == "pyocd") {
-        const std::string target = lower(!b.flash_device.empty() ? b.flash_device : chip);
+        const std::string target = str_lower(!b.flash_device.empty() ? b.flash_device : chip);
         if (target.empty()) return c;
         c.command = sh_word(program) + " cmd -t " + sh_word(target) + (b.probe.empty() ? std::string() : " -u " + sh_word(probe_serial_bytes(b))) + " -c " + sh_word("read32 " + std::string(at) + " 16");
     }

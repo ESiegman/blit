@@ -20,6 +20,7 @@
 #include "keymods.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
@@ -70,9 +71,6 @@ std::vector<std::string> wrapped(std::string_view text, u32 cols) {
     return out;
 }
 
-
-
-
 // A row of the commit message as the field shows it: its bytes of the
 // message, the line of the message it is part of, and the column of that
 // line it starts at.
@@ -122,15 +120,6 @@ u32 caret_row(const std::vector<MsgRow>& rows, size_t caret) {
     for (u32 i = 0; i < rows.size(); ++i)
         if (rows[i].b0 <= caret) r = i;
     return r;
-}
-
-// A character as UTF-8 (the graph's are all below U+10000).
-std::string utf8_of(char32_t c) {
-    std::string out;
-    if (c < 0x80) out += static_cast<char>(c);
-    else if (c < 0x800) out += static_cast<char>(0xC0 | c >> 6), out += static_cast<char>(0x80 | (c & 0x3F));
-    else out += static_cast<char>(0xE0 | c >> 12), out += static_cast<char>(0x80 | (c >> 6 & 0x3F)), out += static_cast<char>(0x80 | (c & 0x3F));
-    return out;
 }
 
 }  // namespace
@@ -225,11 +214,7 @@ bool pushed_rejected(const std::string& text) {
 }
 
 // What git said, without the blank lines and spaces around it.
-std::string git_trim(const std::string& s) {
-    const size_t a = s.find_first_not_of(" \t\r\n");
-    if (a == std::string::npos) return {};
-    return s.substr(a, s.find_last_not_of(" \t\r\n") - a + 1);
-}
+std::string git_trim(const std::string& s) { return std::string(str_trim(s)); }
 
 // A commit's sign in History's lanes.
 const char* commit_sign(VcsKind kind, u8 marks) {

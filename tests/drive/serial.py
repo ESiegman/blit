@@ -111,7 +111,7 @@ def clean(t, lines):
     for l in lines:
         l = l.replace(t.dir, "@")
         l = re.sub(r"[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}", "HH:MM:SS.mmm", l)
-        l = re.sub(r"[0-9]+\.[0-9] s", "N s", l)
+        l = re.sub(r"[0-9.]+ (?:µs|ms|s)\b", "N s", l)
         out.append(l)
     return out
 

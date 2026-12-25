@@ -1,6 +1,8 @@
 #include "luadebug.hpp"
 
 #include <lua.hpp>
+
+#include "strutil.hpp"
 extern "C" {
 #include <ldebug.h>
 #include <lobject.h>
@@ -29,7 +31,7 @@ constexpr const char* kErrorFilter = "error";
 
 std::string num(i64 n) { return std::to_string(n); }
 
-std::string leaf(std::string_view path) { return std::string(path.substr(path.rfind('/') + 1)); }
+std::string leaf(std::string_view path) { return std::string(path_base(path)); }
 
 // The part of blit's API that is Lua (stripped of its lines: "=?").
 bool is_blits(std::string_view source) { return source == "=blit" || source == "=?"; }

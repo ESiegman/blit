@@ -91,7 +91,7 @@ def flash(t, task, program, sample, script, width=3000, timed=False):
     lines = t.once("workdir:%s;frame;buildrun:%s;%s" % (t.path("proj"), task, go(t, script)), size="%dx700" % width)
     lines = [l.replace(t.dir, "~") for l in lines]
     if not timed:
-        lines = [re.sub(r" in [0-9]*\.[0-9] s", " in N s", l) for l in lines]
+        lines = [re.sub(r" in [0-9.]+ (?:µs|ms|s)", " in N s", l) for l in lines]
     return "\n".join(lines)
 
 
@@ -190,7 +190,7 @@ def test_espressifs_openocd(t):
         "Espressif's OpenOCD: one file of three written, verified",
         flash(t, "openocd", "openocd", "openocd-esp32", "progresswait:Program;progressdump;" + END, timed=True),
         """button: ■ Program | row: Program
-button: ▶ openocd · Flashed in 2.3 s, verified | row: done · Flashed in 2.3 s, verified
+button: ▶ openocd · Flashed in 2.31 s, verified | row: done · Flashed in 2.31 s, verified
 problems: 0""",
     )
     t.check(
@@ -210,7 +210,7 @@ def test_probe_rs(t):
         "probe-rs: its bars, then the summary",
         flash(t, "probe-rs", "probe-rs", "probe-rs", "progresswait:Program 0%;progressdump;" + END, timed=True),
         """button: ■ Program 0% | row: Erase ✓ · Program 0%
-button: ▶ probe-rs · Flashed 1 KB in 2.1 s, verified | row: done · Flashed 1 KB in 2.1 s, verified
+button: ▶ probe-rs · Flashed 1 KB in 2.07 s, verified | row: done · Flashed 1 KB in 2.07 s, verified
 problems: 0""",
     )
 
@@ -221,7 +221,7 @@ def test_j_link(t):
     t.check(
         "J-Link: the summary",
         flash(t, "J-Link", "JLinkExe", "jlink", END, timed=True),
-        """button: ▶ J-Link · Flashed 128 KB in 3.9 s, verified | row: done · Flashed 128 KB in 3.9 s, verified
+        """button: ▶ J-Link · Flashed 128 KB in 3.94 s, verified | row: done · Flashed 128 KB in 3.94 s, verified
 problems: 0""",
     )
 
@@ -245,9 +245,9 @@ button: ▶ openFPGALoader · Loaded into SRAM in N s | row: done · Loaded into
 problems: 0""",
     )
     # (Its output held until it ends, its lines all at once: the run's own
-    # time, from when it started, not "in 0.0 s" from its lines.)
+    # time, from when it started, not "in 0 s" from its lines.)
     got = flash(t, "openFPGALoader", "openFPGALoader", "ofl-sram-once", "buildwait;progressdump", timed=True)
-    t.check("openFPGALoader on a pipe, its lines all at once: the run's time", ("in 0.0 s" in got, re.sub(r"in [0-9.]+ s", "in N s", got)),
+    t.check("openFPGALoader on a pipe, its lines all at once: the run's time", ("in 0 " in got, re.sub(r"in [0-9.]+ (?:µs|ms|s)", "in N s", got)),
             (False, "button: ▶ openFPGALoader · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s"))
     t.check(
         "openFPGALoader: into flash, verified",
@@ -582,7 +582,7 @@ def warm(t, script, build, setting=""):
         os.remove(runs)
     env = {"HOME": t.path("home"), "PATH": t.path("wbin") + ":" + os.environ.get("PATH", ""), "FAKE_VIVADO_RUNS": runs}
     lines = t.once("workdir:%s;frame;%s" % (t.path("w"), script), size="3000x700", env=env)
-    got = [re.sub(r" in [0-9]*\.[0-9] s", " in N s", l.replace(t.dir, "~")) for l in lines if not l.startswith("[")]
+    got = [re.sub(r" in [0-9.]+ (?:µs|ms|s)", " in N s", l.replace(t.dir, "~")) for l in lines if not l.startswith("[")]
     return got, open(runs).read().split() if os.path.exists(runs) else []
 
 
@@ -620,7 +620,7 @@ def test_vivado_writing_the_fpgas_flash(t):
         "Vivado: the FPGA's flash erased, written and verified",
         flash(t, "Vivado", "vivado", "vivado-flash", "progresswait:Program;progressdump;" + END, timed=True),
         """button: ■ Program | row: Connect ✓ · Load ✓ · Erase ✓ · Program
-button: ▶ Vivado · Flashed in 54.0 s, verified | row: done · Flashed in 54.0 s, verified
+button: ▶ Vivado · Flashed in 54 s, verified | row: done · Flashed in 54 s, verified
 problems: 0""",
     )
     t.check(

@@ -8,6 +8,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appbookmarks.hpp"
@@ -1020,7 +1021,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                     cell.resize(kBlameCols - 2, 1);
                     const u32 end_col = cell.put(font, 0, 0, who, kInkMuted);
                     if (c.time) {
-                        const std::string age = relative_age(c.time, today);
+                        const std::string age = ago_text(today - c.time);
                         const u32 need = width_of(age);
                         if (need + 2 <= kBlameCols - 2) {
                             // (at the column's right; a long name gives way to it)

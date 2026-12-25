@@ -263,7 +263,7 @@ void otf2_ranks(bool big) {
             }
     check("ranks on one clock, to 5 us" + at + " (" + std::to_string(worst) + " ns)", worst <= 5000);
     const TraceSpan* send = span(x, "MPI Rank 1 ", "MPI_Isend", 3);
-    check("a send: to whom, how much" + at, said(x, send).substr(said(x, send).find(' ') + 1), "MPI \xC2\xB7 to MPI Rank 2, 64.0 KB");
+    check("a send: to whom, how much" + at, said(x, send).substr(said(x, send).find(' ') + 1), "MPI \xC2\xB7 to MPI Rank 2, 64 KB");
     check("joined to its receive on the other rank" + at, joined(x, send), "MPI Rank 2 MPI_Recv; ");
     const TraceSpan* recv = span(x, "MPI Rank 2 ", "MPI_Recv", 3);
     check("which ends after the send began" + at, send && recv && recv->t1 > send->t0);
@@ -428,8 +428,8 @@ void nsys_ranks(const std::string& dir) {
     check("a kernel on rank 0", said(x, span(x, "Rank 0 ", "void halo::sweep<float>(float *, int)")), "1700+2000 grid 64\xC3\x97" "64\xC3\x97" "1 \xC2\xB7 block 256\xC3\x97" "1\xC3\x97" "1 \xC2\xB7 24 registers \xC2\xB7 shared 2 KB");
     check("and on rank 1, on the same clock", said(x, span(x, "Rank 1 ", "void halo::sweep<float>(float *, int)")).substr(0, 9), "1700+2000");
     check("a kernel joined to its own rank's launch", joined(x, span(x, "Rank 1 ", "void halo::sweep<float>(float *, int)")), "Rank 1 cudaLaunchKernel; ");
-    check("a copy: from where to where, its size and speed", said(x, span(x, "Rank 0 ", "Host to device 7.629 MB")), "650+1000 Pinned \xE2\x86\x92 Device \xC2\xB7 7.629 MB \xC2\xB7 stream 7 \xC2\xB7 8 GB/s");
-    check("a call without the version in its name, joined to its copy", joined(x, span(x, "Rank 0 ", "cuMemcpyHtoDAsync_v2")), "Rank 0 Host to device 7.629 MB; ");
+    check("a copy: from where to where, its size and speed", said(x, span(x, "Rank 0 ", "Host to device 7.6 MB")), "650+1000 Pinned \xE2\x86\x92 Device \xC2\xB7 7.6 MB \xC2\xB7 stream 7 \xC2\xB7 8 GB/s");
+    check("a call without the version in its name, joined to its copy", joined(x, span(x, "Rank 0 ", "cuMemcpyHtoDAsync_v2")), "Rank 0 Host to device 7.6 MB; ");
     check("a call that failed", said(x, span(x, "Rank 0 ", "cudaMemAlloc")), "5000+100 CUDA API \xC2\xB7 returned 2");
     check("OpenACC's: its function and line", said(x, span(x, "Rank 0 ", "acc_ev_enqueue_launch_start")), "780+80 OpenACC \xC2\xB7 in sweep_acc @/work/halo.c:42");
     check("a table this reader was not told of", said(x, span(x, "Rank 0 ", "futureCall")), "0+20 Future api");

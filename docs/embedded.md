@@ -530,7 +530,7 @@ has a board). Its build runs first (the configuration's `build`, else
 the Build tab's Build or `make`; when there is none, nothing), and if
 that went well, the board's tool, in the output terminal, as a task of
 kind `flash`: the Run button and the configuration's row show its stage
-and percent as it goes, then what it came to (`Flashed 40.2 KB in 1.8 s,
+and percent as it goes, then what it came to (`Flashed 40.2 KB in 1.83 s,
 verified`), and a failure is a problem in the tool's own words.
 
 The tool is the board's `flash`, else the one its probe's kind says:
@@ -617,7 +617,7 @@ Linux. It is copied a piece at a time, each flushed, the Run button
 showing the bytes that go into the flash (`Program 52% 16.0/30.8 KB`,
 half the file's: a UF2 block carries 256 bytes of flash), and is done
 when the volume goes, the boot ROM restarting the board once it has every
-block (`Flashed 30.8 KB in 3.0 s`); still there 10 s after, it failed. A
+block (`Flashed 30.8 KB in 3.02 s`); still there 10 s after, it failed. A
 `.uf2` that is not a UF2, or that has no block of the RP2040's family
 for an RP2040, is said before anything is copied. With no picotool and no
 volume, blit says so (`picotool is not installed on this Mac, and no
@@ -699,7 +699,7 @@ image puts bytes into is compared with the same sector as the last image
 left it (the image's bytes, 0xff where it has none, as an erased sector
 reads); those that differ are written whole as `.bin` files in the
 project's `.blit/flash/` (ignored by git), next ones joined, and the
-summary says how many: `Flashed 40.2 KB in 1.2 s, verified · 1 of 3
+summary says how many: `Flashed 40.2 KB in 1.24 s, verified · 1 of 3
 sectors written, 2 unchanged`. OpenOCD is given `program FILE ADDRESS
 verify` for each run of sectors (each erases only the sectors it
 covers), probe-rs a download of each `.bin` at its base address, pyOCD
@@ -780,7 +780,7 @@ Unsuccessful. Part selected s25fl032p, but part mx25l3273f detected.`).
 The bitstream is written for the SPI bus width it was made with
 (`BITSTREAM.CONFIG.SPI_BUSWIDTH`, 1 unless set), which blit reads from it,
 as `write_cfgmem` takes no other. After, the FPGA boots from its flash,
-and the summary is `Flashed in 54.0 s, verified` (the time
+and the summary is `Flashed in 54 s, verified` (the time
 `program_hw_cfgmem` gives itself).
 
 ```json
@@ -1619,7 +1619,7 @@ of the [binary inspector](binaries.md) as a tree, with a treemap beside it:
 ![where the bytes are: a Cortex-M firmware as a tree of region, section, object and symbol, with a treemap](https://raw.githubusercontent.com/ESiegman/blit/gh-pages/media/sizes.png)
 
 ```
-FLASH 4.0 KB of 512.0 KB (0.8%) · RAM 352 B of 128.0 KB (0.3%)
+FLASH 4.0 KB of 512 KB (0.8%) · RAM 352 B of 128 KB (0.3%)
 from fw.map (GNU ld map)
 ▾ FLASH  4.0 KB
   ▾ .text  3.9 KB  97.7%
@@ -1665,7 +1665,7 @@ region's name after `>` or in `ORIGIN(RAM)` to its line in MEMORY, from a
 symbol to where the script assigns it (`_estack = ...`, `PROVIDE(end =
 .)`). The hover over a region says its origin, length and end, how much
 of it the newest linker map uses (beside the board's ELF, else under the
-folder: `used 212.4 KB of 512.0 KB (41.5%)`), and the sections in it; over
+folder: `used 212.4 KB of 512 KB (41.5%)`), and the sections in it; over
 a section, where it is placed and loaded from; over a symbol, what it is
 set to. Completion offers the script's own regions, sections and symbols
 first (each with what it is: `RAM_D1  region 0x24000000, 512K`), then
@@ -3166,7 +3166,7 @@ It knows these allocators, and shows each one the firmware has:
 | ESP-IDF | multi_heap, an arena for each region of memory it has |
 
 The map is read as [a program's](debug-and-profile.md#a-live-heap-map) is.
-**A leak** is red, and the tab says `Keeps growing: blocks of 128 B, +3.0 KB
+**A leak** is red, and the tab says `Keeps growing: blocks of 128 B, +3 KB
 in 24 blocks over 12.0 s`. **A fragmented heap** is full of empty gaps, and the
 third line says how much free memory is in how many holes and how large the
 largest is. The keys are the same (`+ - 0`, `c`, `a`), and **r** reads it
@@ -3939,10 +3939,10 @@ cable pulled) the tab stays, says `[gone at 14:02:03.120 (hung up);
 waiting for A58565170D696C53]`, and waits for a device with the same
 serial number (and the same interface) to come back, at whatever path it
 comes back at, then opens it again; that line becomes `[gone from
-14:02:03.120 to 14:02:05.880, 2.8 s (hung up)]`. "Flash the board" lets
+14:02:03.120 to 14:02:05.880, 2.76 s (hung up)]`. "Flash the board" lets
 go of the board's port (by its probe's serial number, or its port) before
 the flash tool starts, so the tool can open it, and opens it again when
-the tool has ended (`[released for flashing from ... to ..., 6.3 s]`), as
+the tool has ended (`[released for flashing from ... to ..., 6.31 s]`), as
 everything that needs the port does ([Devices](#one-owner-at-a-time)).
 
 ### On another machine
@@ -3959,7 +3959,7 @@ board sends comes back as the pump's output, under the connection's flow
 control, and what is typed goes as it is (a 0xFF byte too). When the
 connection goes, the pump goes with it, so the port is free there
 meanwhile; once connected again the tab opens it again, and one line
-marks the gap (`[gone from ... to ..., 4.1 s (connection to box lost)]`).
+marks the gap (`[gone from ... to ..., 4.12 s (connection to box lost)]`).
 
 **Commands** (Command search; they act on the serial tab in front, else
 the one on show, else the only one open):
@@ -4226,7 +4226,7 @@ A firmware that writes faster than its probe reads loses some of it: RTT's
 ring is full and what doesn't fit is skipped, the ITM makes more than the
 SWO pin carries, a logger's own buffer runs over. blit says so when it
 happens, with how much and for how long (`RTT 0: Terminal lost about 2.1
-KB over 240 ms: the RTT buffer (1.0 KB) was full`), notes it in the stream's tab
+KB over 240 ms: the RTT buffer (1 KB) was full`), notes it in the stream's tab
 where it is missing (`[lost here: ...]`) and in the tab's title, and
 lists it in the **Stream health** tab. It is said once a minute at most
 for each stream; the notes and the tab have them all.

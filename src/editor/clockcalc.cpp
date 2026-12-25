@@ -10,6 +10,7 @@
 #include "calc.hpp"
 #include "compat.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -46,12 +47,6 @@ constexpr char kOthers[] = {
 constexpr size_t kMostWays = 8;
 constexpr size_t kMostTries = 40'000'000;   // (a project's own description may say any range)
 constexpr size_t kMostDividers = 1u << 20;
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
-    return out;
-}
 
 std::string number(double v, int places = 6) {
     char b[64];
@@ -164,10 +159,10 @@ Names names_of(const ClockWay& w) {
     for (size_t i = 0; i < s.outputs.size(); ++i) {
         const auto made = std::ranges::find(w.outs, i, &ClockMade::output);
         const bool on = made != w.outs.end();
-        const std::string name = lower(s.outputs[i].name);
+        const std::string name = str_lower(s.outputs[i].name);
         n.put(name, on ? made->div : 0), n.put(name + "_then", on ? made->then : 0), n.put("f_" + name, on ? made->hz : 0);
     }
-    for (const ClockWay::Bus& b : w.buses) n.put(lower(b.name), b.div), n.put("f_" + lower(b.name), b.hz);
+    for (const ClockWay::Bus& b : w.buses) n.put(str_lower(b.name), b.div), n.put("f_" + str_lower(b.name), b.hz);
     return n;
 }
 
@@ -290,7 +285,7 @@ struct Search {
         const double* const d_said = fixed_of(ask, "d");
         const double* const m_said = fixed_of(ask, "m");
         const double* post_said = fixed_of(ask, "post");
-        if (!post_said && !s.post_output.empty()) post_said = fixed_of(ask, lower(s.post_output));
+        if (!post_said && !s.post_output.empty()) post_said = fixed_of(ask, str_lower(s.post_output));
         check = d_said && m_said;
         size_t tries = 0;
         bool pfd_reached = false;
@@ -408,7 +403,7 @@ std::vector<ClockUnit> clock_units_read(std::string_view text, std::vector<std::
         ClockUnit u;
         u.name = name_of(v);
         u.clock = std::string(v["clock"].str()), u.note = std::string(v["note"].str()), u.usual = std::string(v["usual"].str());
-        for (const json::Value x : v["chips"]) u.chips.push_back(lower(x.str()));
+        for (const json::Value x : v["chips"]) u.chips.push_back(str_lower(x.str()));
         for (const json::Value x : v["files"]) u.files.emplace_back(x.str());
         for (const json::Value x : v["ioc"]) u.ioc.emplace_back(x.str());
         ClockSetup base;
@@ -468,7 +463,7 @@ bool clock_ask_read(std::string_view text, const ClockUnit& unit, ClockAsk* out,
     const auto known = [&](const std::string& name) {
         for (const ClockSetup& s : unit.setups)
             for (const ClockOutput& o : s.outputs)
-                if (name == lower(o.name) || name == lower(o.name) + "_then" || (!o.what.empty() && name == lower(o.what))) return true;
+                if (name == str_lower(o.name) || name == str_lower(o.name) + "_then" || (!o.what.empty() && name == str_lower(o.what))) return true;
         return name == "d" || name == "m" || name == "post";
     };
     const auto read = [](const std::string& w, double* v) {  // (MHz, where no unit is said)
@@ -490,7 +485,7 @@ bool clock_ask_read(std::string_view text, const ClockUnit& unit, ClockAsk* out,
             if (w.empty()) continue;
         }
         if (w == "to" || w == "from") continue;
-        const std::string small = lower(w);
+        const std::string small = str_lower(w);
         if (small == "mhz" || small == "khz" || small == "hz") {  // ("100 MHz")
             const double by = small == "mhz" ? 1 : small == "khz" ? 1e-3 : 1e-6;
             if (!out->outs.empty()) out->outs.back() *= by;
@@ -502,11 +497,11 @@ bool clock_ask_read(std::string_view text, const ClockUnit& unit, ClockAsk* out,
             const std::string value = w.substr(eq + 1);
             if (name == "grade") {
                 for (const ClockSetup& s : unit.setups)
-                    if (lower(s.grade) == lower(value) || lower(s.grade) == "-" + lower(value)) out->grade = s.grade;
+                    if (str_lower(s.grade) == str_lower(value) || str_lower(s.grade) == "-" + str_lower(value)) out->grade = s.grade;
                 if (out->grade.empty()) return *why = unit.name + " has no grade " + value, false;
                 continue;
             }
-            const auto source = std::ranges::find_if(unit.setups, [&](const ClockSetup& s) { return !s.source.empty() && lower(s.source) == name; });
+            const auto source = std::ranges::find_if(unit.setups, [&](const ClockSetup& s) { return !s.source.empty() && str_lower(s.source) == name; });
             if (source != unit.setups.end()) {  // ("HSE=25 168")
                 if (!read(value, &out->in)) return *why = "\"" + w + "\" is not a clock: " + source->source + "=8MHz", false;
                 out->source = source->source, first = false;
@@ -522,7 +517,7 @@ bool clock_ask_read(std::string_view text, const ClockUnit& unit, ClockAsk* out,
         if (first) {
             first = false;
             for (const ClockSetup& s : unit.setups)
-                if (!s.source.empty() && lower(s.source) == small) out->source = s.source;
+                if (!s.source.empty() && str_lower(s.source) == small) out->source = s.source;
             if (!out->source.empty()) continue;
             if (!read(w, &out->in)) return *why = "\"" + w + "\" is not a clock: 8MHz, or 100 -> 25, 148.5", false;
             continue;
@@ -547,7 +542,7 @@ ClockAnswer clock_solve(const ClockUnit& unit, const ClockAsk& ask) {
         Search search{s, ask, ask.in ? ask.in : s.hz, {}, false, &a.ways};
         const auto asked = [&](const ClockOutput& o, const std::vector<std::pair<std::string, double>>& of, const char* after = "") -> const double* {
             for (const auto& [name, v] : of)
-                if (name == lower(o.name) + after || (!o.what.empty() && name == lower(o.what) + after)) return &v;
+                if (name == str_lower(o.name) + after || (!o.what.empty() && name == str_lower(o.what) + after)) return &v;
             return nullptr;
         };
         size_t placed = 0, named = 0, said = 0;

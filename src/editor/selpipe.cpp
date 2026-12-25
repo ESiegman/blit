@@ -9,33 +9,20 @@
 #include <cstdio>
 #include <limits>
 
+#include "csv.hpp"
 #include "hexrows.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 std::string_view unquote(std::string_view s) {
     s = trim(s);
     if (s.size() >= 2 && (s.front() == '"' || s.front() == '\'') && s.back() == s.front()) s = trim(s.substr(1, s.size() - 2));
     return s;
-}
-
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at <= text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        out.push_back(text.substr(at, nl - at));
-        at = nl + 1;
-    }
-    return out;
 }
 
 std::vector<std::string_view> cells_of(std::string_view line, char delim) {
@@ -92,7 +79,7 @@ bool pipe_number(std::string_view cell, double* out) {
 bool pipe_numbers(std::string_view text, PipeNumbers* out, std::string* why) {
     *out = {};
     std::vector<std::string_view> lines;
-    for (const std::string_view l : lines_of(text))
+    for (const std::string_view l : str_split(text, '\n'))
         if (!trim(l).empty()) lines.push_back(trim(l));
     if (lines.empty()) {
         if (why) *why = "the selection is empty";
@@ -163,14 +150,9 @@ std::string pipe_numbers_csv(const PipeNumbers& n) {
     std::string out;
     for (size_t i = 0; i < n.names.size(); ++i) {
         if (i) out += ',';
-        const std::string& name = n.names[i];
-        if (name.find_first_of(",\"\n") == std::string::npos) {
-            out += name;
-            continue;
-        }
-        out += '"';
-        for (const char c : name) out += c == '"' ? std::string("\"\"") : std::string(1, c == '\n' ? ' ' : c);
-        out += '"';
+        std::string name = n.names[i];
+        std::ranges::replace(name, '\n', ' ');
+        out += csv_field(name);
     }
     out += '\n';
     for (const std::vector<double>& r : n.rows) {

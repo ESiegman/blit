@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "strutil.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -63,7 +64,7 @@ std::vector<u8> diagram_series(const DiagramPalette& p, u8 avoid) {
 
 bool diagram_colour(std::string_view s, DiagramColour* out) {
     s = diagram_trim(s);
-    const std::string l = diagram_lower(s);
+    const std::string l = str_lower(s);
     auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1; };
     if (l.starts_with('#')) {
         const std::string h = l.substr(1);
@@ -371,17 +372,7 @@ std::string DiagramGeometry::dump() const {
 
 // ---------------------------------------------------------------- Mermaid's text
 
-std::string_view diagram_trim(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
-
-std::string diagram_lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
+std::string_view diagram_trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
 std::vector<std::string> diagram_statements(std::string_view src, bool split_semicolons, std::string* title) {
     std::vector<std::string> out;
@@ -480,12 +471,7 @@ std::vector<std::string> diagram_label(std::string_view s) {
         if (e > at + 1 && e < t.size() && t[e] == ';') {
             const u32 cp = static_cast<u32>(std::strtoul(t.c_str() + at + 1, nullptr, 10));
             std::string u;
-            if (cp && cp < 0x80) u += static_cast<char>(cp);
-            else if (cp < 0x800) u += static_cast<char>(0xC0 | (cp >> 6)), u += static_cast<char>(0x80 | (cp & 0x3F));
-            else if (cp < 0x10000) u += static_cast<char>(0xE0 | (cp >> 12)), u += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), u += static_cast<char>(0x80 | (cp & 0x3F));
-            else if (cp < 0x110000)
-                u += static_cast<char>(0xF0 | (cp >> 18)), u += static_cast<char>(0x80 | ((cp >> 12) & 0x3F)), u += static_cast<char>(0x80 | ((cp >> 6) & 0x3F)),
-                    u += static_cast<char>(0x80 | (cp & 0x3F));
+            if (cp) append_utf8(&u, cp);
             const size_t from = at > 0 && t[at - 1] == '&' ? at - 1 : at;
             t.replace(from, e + 1 - from, u);
             at = from + u.size();
@@ -1094,7 +1080,7 @@ u8 diagram_make(std::string_view source, const DiagramStyle& style, Drawing* out
         *err = "empty";
         return kDiagramError;
     }
-    const std::string kind = diagram_lower(st[0].substr(0, st[0].find(' ')));
+    const std::string kind = str_lower(st[0].substr(0, st[0].find(' ')));
     bool ok = false;
     if (kind == "graph" || kind == "flowchart" || kind == "flowchart-elk") ok = flowchart_layout(diagram_statements(source, true), false, style, out, err, geo);
     else if (kind == "statediagram" || kind == "statediagram-v2") ok = flowchart_layout(st, true, style, out, err, geo);

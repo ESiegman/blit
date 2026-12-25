@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
@@ -12,19 +14,6 @@ namespace {
 constexpr u64 kSuits = 1 << 20;        // a chunk of about this many bytes suits most readers
 constexpr u64 kLeast = 128 << 10;      // and one under this costs more to find than to read
 constexpr double kFine = 4;            // times what is wanted: not worth changing
-
-std::string bytes_text(u64 n) {
-    char b[48];
-    if (n < 1024) std::snprintf(b, sizeof b, "%llu bytes", static_cast<unsigned long long>(n));
-    else {
-        static const char* const kUnits[] = {"KB", "MB", "GB", "TB", "PB", "EB"};
-        double v = static_cast<double>(n) / 1024;
-        size_t u = 0;
-        while (v >= 1023.95 && u + 1 < std::size(kUnits)) v /= 1024, ++u;
-        std::snprintf(b, sizeof b, v < 9.95 ? "%.1f %s" : "%.0f %s", v, kUnits[u]);
-    }
-    return b;
-}
 
 std::string commas(u64 n) {
     std::string s = std::to_string(n);
@@ -227,7 +216,7 @@ std::vector<std::string> chunk_advice(const ArrayNode& n, const ArrayStorage& m)
     else if (best) out.push_back("Its chunks suit every way of reading it: none unpacks much more than is wanted, or no chunks would do much better.");
     // What is kept between reads.
     if (m.cache && one > m.cache)
-        out.push_back("A chunk is " + bytes_text(one) + " unpacked, more than the " + bytes_text(m.cache) + " the library keeps: reading a few cells at a time unpacks the same chunk again each time. Read a whole chunk at a time, or open the file with a larger cache (h5py: `rdcc_nbytes=" +
+        out.push_back("A chunk is " + size_text(one) + " unpacked, more than the " + size_text(m.cache) + " the library keeps: reading a few cells at a time unpacks the same chunk again each time. Read a whole chunk at a time, or open the file with a larger cache (h5py: `rdcc_nbytes=" +
                       std::to_string(one * 2) + "`).");
     else if (m.cache && nd >= 2) {
         // A page after another, along the axis before: the chunks of one page are used again by the next.
@@ -237,13 +226,13 @@ std::vector<std::string> chunk_advice(const ArrayNode& n, const ArrayStorage& m)
         const size_t next = nd > 2 ? nd - 3 : 0;
         const AccessCost c = access_cost(n, m.chunk, page);
         if (m.chunk[next] > 1 && n.shape[next] > 1 && c.unpacked > m.cache)
-            out.push_back("Going along **" + md(n.axis(next)) + "** one at a time uses the same " + commas(c.pieces) + " chunks " + std::to_string(std::min(m.chunk[next], n.shape[next])) + " times over, and " + bytes_text(c.unpacked) + " of them do not fit the " + bytes_text(m.cache) +
+            out.push_back("Going along **" + md(n.axis(next)) + "** one at a time uses the same " + commas(c.pieces) + " chunks " + std::to_string(std::min(m.chunk[next], n.shape[next])) + " times over, and " + size_text(c.unpacked) + " of them do not fit the " + size_text(m.cache) +
                           " the library keeps, so each is unpacked every time. Read " + std::to_string(std::min(m.chunk[next], n.shape[next])) + " at once, or open the file with a larger cache (h5py: `rdcc_nbytes=" + std::to_string(c.unpacked) + "`).");
     }
     if (one < (16 << 10) && count > 1000)
-        out.push_back("There are " + commas(count) + " chunks of only " + bytes_text(one) + ": finding each costs more than reading it. " + (m.file_each && m.shard.empty() ? "Larger ones, or many to a shard, " : "Larger ones ") + "(about 1 MB) are read faster.");
+        out.push_back("There are " + commas(count) + " chunks of only " + size_text(one) + ": finding each costs more than reading it. " + (m.file_each && m.shard.empty() ? "Larger ones, or many to a shard, " : "Larger ones ") + "(about 1 MB) are read faster.");
     else if (m.file_each && m.shard.empty() && count > 100'000) out.push_back("Each chunk is a file: " + commas(count) + " of them. Larger chunks, or shards (Zarr 3), keep many in one.");
-    if (one > (256ull << 20)) out.push_back("A chunk is " + bytes_text(one) + " unpacked, and that much memory is used to read one cell of it.");
+    if (one > (256ull << 20)) out.push_back("A chunk is " + size_text(one) + " unpacked, and that much memory is used to read one cell of it.");
     // How it is packed.
     const ArrayFilter* packs = nullptr;
     bool shuffles = false;
@@ -283,21 +272,21 @@ std::string array_page(const ArrayNode& n, const std::string& format, const Arra
     fact("Shape", md(n.shape_text()) + (n.dims_text().empty() ? "" : ", " + md(n.dims_text())));
     fact("Type", md(n.type.name));
     fact("Format", format);
-    fact("Unpacked", bytes_text(all) + (n.type.size || n.type.kind == 'V' ? "" : " (text: a guess)"));
+    fact("Unpacked", size_text(all) + (n.type.size || n.type.kind == 'V' ? "" : " (text: a guess)"));
     if (m.stored != ArrayStorage::kNotKnown) {
         const u64 written = m.there == ArrayStorage::kNotKnown ? all : std::min(all, times(m.there, one));
-        fact("In the file", bytes_text(m.stored) + (m.stored && written ? " (" + times_text(static_cast<double>(written) / static_cast<double>(m.stored)) + " to 1)" : std::string()));
+        fact("In the file", size_text(m.stored) + (m.stored && written ? " (" + times_text(static_cast<double>(written) / static_cast<double>(m.stored)) + " to 1)" : std::string()));
     } else fact("In the file", "not known (too many files to ask the size of each)");
     if (m.chunk.empty()) fact("Kept", m.records ? "a record at a time, between other variables' records" : "in one piece, not packed");
     else {
         u64 count = 1;
         for (size_t k = 0; k < n.shape.size(); ++k) count = times(count, pieces_along(n.shape[k], m.chunk[k]));
-        fact("Chunks", shape_of(m.chunk) + ", " + bytes_text(one) + " each unpacked; " + commas(count) + " in all");
+        fact("Chunks", shape_of(m.chunk) + ", " + size_text(one) + " each unpacked; " + commas(count) + " in all");
         if (!m.shard.empty()) fact("Shards", shape_of(m.shard) + " (a file each)");
         if (m.there != ArrayStorage::kNotKnown) fact(m.shard.empty() ? "Written" : "Shards written", commas(m.there) + (m.shard.empty() && m.there < count ? ", the others all the fill value" : ""));
-        if (m.least != ArrayStorage::kNotKnown) fact("Smallest and largest", bytes_text(m.least) + ", " + bytes_text(m.most));
+        if (m.least != ArrayStorage::kNotKnown) fact("Smallest and largest", size_text(m.least) + ", " + size_text(m.most));
         fact("Packing", md(m.filters_text()));
-        if (m.cache) fact("Kept unpacked", bytes_text(m.cache) + " by the library, unless a program asks for more");
+        if (m.cache) fact("Kept unpacked", size_text(m.cache) + " by the library, unless a program asks for more");
     }
     fact("Fill value", md(n.fill));
     s += "\n";
@@ -310,7 +299,7 @@ std::string array_page(const ArrayNode& n, const std::string& format, const Arra
             const std::string better = fine ? std::string("as it is") : shape_of(c.better);
             // (Few and narrow columns: the page is read in half a window.)
             if (chunks) cells.push_back({md(c.what), commas(c.pieces), times_text(c.times()), better});
-            else cells.push_back({md(c.what), bytes_text(c.wanted), commas(c.pieces), better});
+            else cells.push_back({md(c.what), size_text(c.wanted), commas(c.pieces), better});
         }
         s += table(cells) + "\n";
         s += chunks ? "Chunks: how many are read. Times: how much is unpacked for each byte wanted. Suited by: chunks that would cost that way of reading least.\n\n"

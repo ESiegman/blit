@@ -22,16 +22,11 @@
 #include "base64.hpp"
 #include "process.hpp"
 #include "serial.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string upper(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
-    return out;
-}
 
 // A link over a pair of descriptors (the same one twice for a socket or a
 // device): a line written, a line read with a timeout.
@@ -238,7 +233,7 @@ ScpiAddress scpi_address(std::string_view text, std::string* why) {
         if (a.baud <= 0) a.kind = ScpiAddress::kNone, *why = "not a speed after @";
         return a;
     }
-    const std::string up = upper(t);
+    const std::string up = str_upper(t);
     if (up.find("::") != std::string::npos) {
         // TCPIP[n]::HOST::PORT::SOCKET: a socket, no VISA needed.
         if (up.starts_with("TCPIP") && up.ends_with("::SOCKET")) {

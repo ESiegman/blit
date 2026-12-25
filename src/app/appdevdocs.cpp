@@ -12,6 +12,7 @@
 #include <mutex>
 #include <thread>
 
+#include "amount.hpp"
 #include "appdevdocs.hpp"
 #include "config.hpp"
 #include "netlog.hpp"
@@ -199,7 +200,7 @@ void DevDocsFeature::done() {
                 if (slug.empty()) continue;
                 const i64 bytes = s["db_size"].integer();
                 choices.push_back({slug, name + (version.empty() ? "" : " " + version)});
-                items.push_back(choices.back().name + (bytes > 0 ? "  \xC2\xB7 " + std::to_string((bytes + (1 << 19)) >> 20) + " MB" : std::string()) +
+                items.push_back(choices.back().name + (bytes > 0 ? "  \xC2\xB7 " + size_text(static_cast<u64>(bytes)) : std::string()) +
                                 (sets().sets.contains(slug) ? "  \xC2\xB7 downloaded" : ""));
             }
             status_.choose("DevDocs set to download", std::move(items), [this, choices](int i) {

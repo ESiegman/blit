@@ -1650,7 +1650,6 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
     std::map<std::string, std::string> from;  // (a path renamed to: where its text is now)
     std::map<std::string, std::string> texts;  // (a file's text as the steps so far leave it, once read)
     std::vector<std::pair<Doc*, const LspFileEdit*>> tabs;
-    auto name = [](const std::string& p) { return std::string(base_name(p)); };
     auto real = [&](std::string p) {
         for (auto it = from.find(p); it != from.end(); it = from.find(p)) p = it->second;
         return p;
@@ -1668,7 +1667,7 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
                 if (there(op.path)) {
                     if (op.ignore && !op.overwrite) return;
                     std::string was;
-                    if (!op.overwrite || !text_of(op.path, &was)) return failed.push_back(name(op.path) + " (is there already)");
+                    if (!op.overwrite || !text_of(op.path, &was)) return failed.push_back(std::string(path_base(op.path)) + " (is there already)");
                     tx.steps.push_back({FileStep::kText, op.path, {}, was, {}});
                 } else {
                     tx.steps.push_back({FileStep::kMake, op.path, {}, {}, {}});
@@ -1679,11 +1678,11 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
                 if (there(op.to)) {
                     if (op.ignore && !op.overwrite) return;
                     std::string was;
-                    if (!op.overwrite || fs_kind(real(op.to)) != 1 || !text_of(op.to, &was)) return failed.push_back(name(op.to) + " (is there already)");
+                    if (!op.overwrite || fs_kind(real(op.to)) != 1 || !text_of(op.to, &was)) return failed.push_back(std::string(path_base(op.to)) + " (is there already)");
                     tx.steps.push_back({FileStep::kDelete, op.to, {}, was, {}});
                     texts.erase(op.to);
                 }
-                if (!there(op.path)) return failed.push_back(name(op.path) + " (not there)");
+                if (!there(op.path)) return failed.push_back(std::string(path_base(op.path)) + " (not there)");
                 tx.steps.push_back({FileStep::kMove, op.path, op.to, {}, {}});
                 if (auto it = texts.find(op.path); it != texts.end()) texts[op.to] = std::move(it->second), texts.erase(op.path);
                 from[op.to] = op.path;
@@ -1691,16 +1690,16 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
             }
             case LspFileOp::kDelete: {
                 if (!there(op.path)) {
-                    if (!op.ignore) failed.push_back(name(op.path) + " (not there)");
+                    if (!op.ignore) failed.push_back(std::string(path_base(op.path)) + " (not there)");
                     return;
                 }
-                if (const Doc* d = lsp_edit_doc(real(op.path)); d && d->ed.modified()) return failed.push_back(name(op.path) + " (has changes not saved)");
+                if (const Doc* d = lsp_edit_doc(real(op.path)); d && d->ed.modified()) return failed.push_back(std::string(path_base(op.path)) + " (has changes not saved)");
                 std::string was;
                 if (fs_kind(real(op.path)) == 2) {
-                    if (!op.recursive && !fs_list(real(op.path)).empty()) return failed.push_back(name(op.path) + " (has files in it)");
+                    if (!op.recursive && !fs_list(real(op.path)).empty()) return failed.push_back(std::string(path_base(op.path)) + " (has files in it)");
                     tx.steps.push_back({FileStep::kTrash, op.path, {}, {}, {}});  // (a folder: to the Trash, to be taken back by hand)
                 } else if (!text_of(op.path, &was)) {
-                    return failed.push_back(name(op.path) + " (cannot be read)");
+                    return failed.push_back(std::string(path_base(op.path)) + " (cannot be read)");
                 } else {
                     tx.steps.push_back({FileStep::kDelete, op.path, {}, was, {}});
                 }
@@ -1715,13 +1714,13 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
         if (k == e.files.size()) break;
         const LspFileEdit& f = e.files[k];
         if (Doc* d = lsp_edit_doc(real(f.path))) {
-            if (d->read_only || d->loading) failed.push_back(name(f.path) + (d->read_only ? " (read only)" : " (still loading)"));
+            if (d->read_only || d->loading) failed.push_back(std::string(path_base(f.path)) + (d->read_only ? " (read only)" : " (still loading)"));
             else tabs.emplace_back(d, &f);
             continue;
         }
         std::string text;
         if (!text_of(f.path, &text)) {
-            failed.push_back(name(f.path) + " (cannot be read)");
+            failed.push_back(std::string(path_base(f.path)) + " (cannot be read)");
             continue;
         }
         const std::vector<PlanEdit> c = plan_edits(text, f.edits, e.utf16);

@@ -14,6 +14,7 @@
 
 #include "remote.hpp"
 #include "remotewatch.hpp"
+#include "strutil.hpp"
 #include "watch.hpp"
 
 namespace blit {
@@ -59,11 +60,7 @@ i64 wall_ns() {
     return static_cast<i64>(ts.tv_sec) * 1'000'000'000 + ts.tv_nsec;
 }
 
-std::string folder_of(const std::string& path) {
-    const size_t slash = path.rfind('/');
-    if (slash == std::string::npos) return ".";
-    return slash == 0 ? "/" : path.substr(0, slash);
-}
+std::string folder_of(const std::string& path) { return path_dir(path).empty() ? "." : std::string(path_dir(path)); }
 
 // The system's watcher, here or there.
 struct Ear {

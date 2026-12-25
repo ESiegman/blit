@@ -782,7 +782,7 @@ def test_a_big_save_there(t):
         got = run(there, "remotewait;text:Y;save;remotewait;frame;statusdump", r + "/big/big.txt", env={"BLIT_AGENT_LEVEL": "2"})
         with open(big, "rb") as f:
             head = f.read(3).decode()
-        check(t, 'and to an agent from before parts: whole', "%s | %s %d" % (got, head, os.path.getsize(big)), 'blit: big.txt is large (16 MB): no language server and no soft wrap. "Use the language server and soft wrap in this large file" turns them on. ;; box ~/work/big/big.txt | Ln 1, Col 2 Spaces: 4 LF Plain text | YX0 16777218')
+        check(t, 'and to an agent from before parts: whole', "%s | %s %d" % (got, head, os.path.getsize(big)), 'blit: big.txt is large (16.0 MB): no language server and no soft wrap. "Use the language server and soft wrap in this large file" turns them on. ;; box ~/work/big/big.txt | Ln 1, Col 2 Spaces: 4 LF Plain text | YX0 16777218')
     finally:
         there.end()
 
@@ -1658,7 +1658,7 @@ def test_room_on_the_disk_there(t):
                        "tmpfs 10000000 1000 9999000 1% /tmp\n")
     try:
         got = run(there, "remotewait;messagewait:left on", r + "/notes.txt", env={"BLIT_FAKE_DF": df})
-        t.check("the full one said, the other not", [l for l in got.split(" ;; ") if "left on" in l], ["blit: box: 781 MB left on /home (99% full)"])
+        t.check("the full one said, the other not", [l for l in got.split(" ;; ") if "left on" in l], ["blit: box: 781.2 MB left on /home (99% full)"])
     finally:
         there.end()
 

@@ -411,7 +411,7 @@ void ProfileFeature::trace_calls_draw(u64 tab, int by, std::vector<std::string> 
     const TraceView& v = d->trace->v;
     CallsAsk ask;
     ask.by = static_cast<CallsBy>(by), ask.modules = std::move(modules), ask.t0 = t0, ask.t1 = t1, ask.tab = tab, ask.unit = v.about.unit;
-    const std::string name = leaf(v.path), when = t0 == 0 && t1 >= v.ix->length() ? std::string() : trace_time(static_cast<double>(t0), ask.unit) + " \xE2\x80\x93 " + trace_time(static_cast<double>(t1), ask.unit) + " of the trace. ";
+    const std::string name = leaf(v.path), when = t0 == 0 && t1 >= v.ix->length() ? std::string() : trace_moment(static_cast<double>(t0), ask.unit) + " \xE2\x80\x93 " + trace_moment(static_cast<double>(t1), ask.unit) + " of the trace. ";
     // (A place as the trace has it: in full, or from the project's folder.)
     std::string host, there, root = workspace_.build_root();
     if (split_remote(v.path, &host, &there)) root.clear();

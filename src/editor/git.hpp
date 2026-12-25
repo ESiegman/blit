@@ -339,8 +339,6 @@ struct LineEdit {
     std::string text;
 };
 std::vector<LineEdit> changed_line_edits(std::string_view base, std::string_view now, std::string_view formatted);
-// "3 days ago", from two times in seconds.
-std::string relative_age(i64 then, i64 now);
 
 // `git ARGS` in a repository (here, or on the machine it is on; a Jujutsu
 // one's commits too), run to its end by whoever asks: a worker's call, for

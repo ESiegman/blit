@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <optional>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -82,17 +84,6 @@ bool number(std::string_view s, u64* v) {
     return ec == std::errc() && p == s.data() + s.size();
 }
 
-std::vector<std::string_view> words(std::string_view l) {
-    std::vector<std::string_view> w;
-    for (size_t at = 0; at < l.size();) {
-        while (at < l.size() && (l[at] == ' ' || l[at] == '\t' || l[at] == '\r')) ++at;
-        const size_t e = std::min(l.find_first_of(" \t\r", at), l.size());
-        if (e > at) w.push_back(l.substr(at, e - at));
-        at = e;
-    }
-    return w;
-}
-
 }  // namespace
 
 std::string gdb_python_command(std::string_view script) {
@@ -111,7 +102,7 @@ bool RtosLayout::read(std::string_view text) {
     bool any = false;
     for (size_t at = 0; at < text.size();) {
         const size_t nl = std::min(text.find('\n', at), text.size());
-        const std::vector<std::string_view> w = words(text.substr(at, nl - at));
+        const std::vector<std::string_view> w = str_words(text.substr(at, nl - at));
         at = nl + 1;
         u64 a = 0, b = 0;
         if (w.size() == 5 && w[0] == "T" && number(w[3], &a) && number(w[4], &b)) {
@@ -298,12 +289,6 @@ struct Walk {
         return out;
     }
 };
-
-std::string hex_of(u64 x) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(x));
-    return b;
-}
 
 void freertos_heap(Walk& w, RtosHeap& h, bool list);
 
@@ -634,7 +619,7 @@ void zephyr_walk(const RtosLayout& l, RtosMemory& m, RtosView* view, const RtosH
         RtosTask t;
         t.tcb = th;
         if (name) t.name = w.text(th + name->off, name->size);
-        if (t.name.empty()) t.name = hex_of(th);
+        if (t.name.empty()) t.name = hex_u64(th);
         if (const std::optional<u64> pr = w.at(th, "zthread", "base.prio")) {
             const RtosField* f = l.field("zthread", "base.prio");
             const u64 bits = 8 * std::min<u64>(f->size, 8);
@@ -653,7 +638,7 @@ void zephyr_walk(const RtosLayout& l, RtosMemory& m, RtosView* view, const RtosH
             t.state = "blocked";
             const std::optional<u64> on = w.at(th, "zthread", "base.pended_on");
             t.event_list = on.value_or(0);
-            t.waiting = on && *on ? "a wait queue at " + hex_of(*on) : std::string("a wait queue");
+            t.waiting = on && *on ? "a wait queue at " + hex_u64(*on) : std::string("a wait queue");
         } else if (state & 4) {
             t.state = "blocked", t.waiting = "a delay (or not started)";
         } else {
@@ -711,7 +696,7 @@ void threadx_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
         RtosTask t;
         t.tcb = th;
         if (const std::optional<u64> n = w.at(th, "txthread", "tx_thread_name"); n && *n) t.name = w.text(*n, 32);
-        if (t.name.empty()) t.name = hex_of(th);
+        if (t.name.empty()) t.name = hex_u64(th);
         t.prio = static_cast<i64>(w.at(th, "txthread", "tx_thread_priority").value_or(~0ull));
         t.signed_prio = t.prio >= 0;
         const u64 state = w.at(th, "txthread", "tx_thread_state").value_or(0);
@@ -731,7 +716,7 @@ void threadx_walk(const RtosLayout& l, RtosMemory& m, RtosView* view) {
                 // (The object's name, after its id: a ULONG, padded to a pointer.)
                 const std::optional<u64> n = on ? w.word(on + l.ptr, l.ptr) : std::nullopt;
                 const std::string named = n && *n ? w.text(*n, 32) : std::string();
-                t.waiting = std::string(what) + (named.empty() ? on ? " at " + hex_of(on) : std::string() : " " + named);
+                t.waiting = std::string(what) + (named.empty() ? on ? " at " + hex_u64(on) : std::string() : " " + named);
             }
         } else {
             t.state = "state " + std::to_string(state);
@@ -945,7 +930,7 @@ std::map<u64, std::string> rtos_where_read(std::string_view out) {
     std::map<u64, std::string> at;
     for (size_t i = 0; i < out.size();) {
         const size_t nl = std::min(out.find('\n', i), out.size());
-        const std::vector<std::string_view> w = words(out.substr(i, nl - i));
+        const std::vector<std::string_view> w = str_words(out.substr(i, nl - i));
         i = nl + 1;
         u64 tcb = 0, depth = 0;
         if (w.size() != 5 || w[0] != "W" || !number(w[1], &tcb) || !number(w[2], &depth)) continue;
@@ -1020,7 +1005,7 @@ std::vector<std::string> rtos_heap_lines(const RtosHeap& h) {
         if (!h.blocks.empty()) s += ", largest " + std::to_string(largest) + " B, " + std::to_string(sum) + " B in all";
         if (h.cut) s += " (the list goes on past what was walked)";
         out.push_back(s);
-        for (size_t i = 0; i < h.blocks.size() && i < 64; ++i) out.push_back("  " + hex_of(h.blocks[i].first) + "  " + std::to_string(h.blocks[i].second) + " B");
+        for (size_t i = 0; i < h.blocks.size() && i < 64; ++i) out.push_back("  " + hex_u64(h.blocks[i].first) + "  " + std::to_string(h.blocks[i].second) + " B");
         if (h.blocks.size() > 64) out.push_back("  \xE2\x80\xA6 " + std::to_string(h.blocks.size() - 64) + " more");
     }
     if (!h.note.empty()) out.push_back(h.note);

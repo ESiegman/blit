@@ -31,12 +31,6 @@ namespace {
 
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
 
-std::string hex32(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
-    return b;
-}
-
 std::string byte_text(u8 v, bool flag) {
     if (v == 0xFF) return "unset";
     if (flag && v == 0x01) return "set";
@@ -216,13 +210,13 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
         std::string md = "# MCUboot's slots\n\n" + mcuboot_swap_text(mcuboot_swap_type(pt, st)) + "\n\n";
         md += "| Slot | Address | Image | Size | Flags | Trailer | image_ok | copy_done |\n|---|---|---|---|---|---|---|---|\n";
         auto row = [&](const char* name, u64 at, const McubootImage& img, const McubootTrailer& t) {
-            md += std::string("| ") + name + " | " + hex32(at) + " | " + (img.ok ? img.version() : img.problem) + " | " + (img.ok ? std::to_string(img.img_size) : std::string()) + " | " +
+            md += std::string("| ") + name + " | " + hex_u64(at) + " | " + (img.ok ? img.version() : img.problem) + " | " + (img.ok ? std::to_string(img.img_size) : std::string()) + " | " +
                   (img.ok ? mcuboot_flags(img.flags) : std::string()) + " | " + (t.magic ? "good magic" : t.magic_erased ? "erased" : "unknown magic") + " | " + byte_text(t.image_ok, true) +
                   " | " + byte_text(t.copy_done, true) + " |\n";
         };
         row("primary", a, pi, pt);
         row("secondary", b, si, st);
-        md += "\nEach slot is " + hex32(size) + " bytes; its trailer is read from its last " + std::to_string(kMcubootTrailerTail) + " (MCUboot's BOOT_MAX_ALIGN of 8).\n";
+        md += "\nEach slot is " + hex_u64(size) + " bytes; its trailer is read from its last " + std::to_string(kMcubootTrailerTail) + " (MCUboot's BOOT_MAX_ALIGN of 8).\n";
         panels_.open_page("MCUboot slots", md);
     };
     if (debug_.board_stopped()) {
@@ -231,7 +225,7 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
         *next = [this, pieces, got, show, self = std::weak_ptr<std::function<void(size_t)>>(next)](size_t i) {
             if (i >= pieces.size()) return show(*got);
             debug_.read_memory(pieces[i].addr, pieces[i].len, [this, i, got, more = self.lock(), at = pieces[i].addr](std::string bytes, u64) {
-                if (bytes.empty()) return status_.notify("The board's memory at " + hex32(at) + " could not be read", 1);
+                if (bytes.empty()) return status_.notify("The board's memory at " + hex_u64(at) + " could not be read", 1);
                 got->push_back(std::move(bytes));
                 if (more) (*more)(i + 1);
             });
@@ -256,14 +250,14 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
         cmd = "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi";
         for (size_t i = 0; i < pieces.size(); ++i)
             cmd += (i ? " && " : "; ") + std::string("\"$E\" --chip ") + sh_word(chip) + (bd.port.empty() ? std::string() : " -p " + sh_word(bd.port)) + " read_flash " +
-                   hex32(pieces[i].addr) + " " + std::to_string(pieces[i].len) + " " + sh_word(files[i]);
+                   hex_u64(pieces[i].addr) + " " + std::to_string(pieces[i].len) + " " + sh_word(files[i]);
     } else {
         const std::string iface = openocd_interface(bd), tgt = openocd_target(bd);
         if (iface.empty() || tgt.empty())
             return status_.notify("Reading the slots needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
         cmd = "openocd -c 'gdb_port disabled' -c 'tcl_port disabled' -c 'telnet_port disabled' -f " + sh_word(iface) +
               (openocd_adapter(bd).empty() ? std::string() : " -c " + sh_word(openocd_adapter(bd))) + " -f " + sh_word(tgt) + " -c init";
-        for (size_t i = 0; i < pieces.size(); ++i) cmd += " -c " + sh_word("dump_image " + files[i] + " " + hex32(pieces[i].addr) + " " + std::to_string(pieces[i].len));
+        for (size_t i = 0; i < pieces.size(); ++i) cmd += " -c " + sh_word("dump_image " + files[i] + " " + hex_u64(pieces[i].addr) + " " + std::to_string(pieces[i].len));
         cmd += " -c shutdown";
     }
     for (const std::string& f : files) ::unlink(f.c_str());

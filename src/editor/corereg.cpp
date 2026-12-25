@@ -4,23 +4,12 @@
 #include <cctype>
 #include <cstdio>
 
+#include "strutil.hpp"
 #include "svd.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
-
-std::string hexs(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
-    return b;
-}
 
 // The Cortex-M exception numbers' names (IPSR, ICSR's VECTACTIVE).
 std::string cm_exception(u32 n) {
@@ -86,7 +75,7 @@ const char* kPrivilege[] = {"U", "S", "H", "M"};
 }  // namespace
 
 std::string core_reg_words(std::string_view name, u64 v) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     if (n == "xpsr" || n == "psr") {
         std::string o = flags(v, {{31, 'n'}, {30, 'z'}, {29, 'c'}, {28, 'v'}, {27, 'q'}});
         if (const u64 ge = (v >> 16) & 0xF) o += " GE=" + std::to_string(ge >> 3 & 1) + std::to_string(ge >> 2 & 1) + std::to_string(ge >> 1 & 1) + std::to_string(ge & 1);
@@ -106,7 +95,7 @@ std::string core_reg_words(std::string_view name, u64 v) {
     }
     if (n == "primask" || n == "primask_s" || n == "primask_ns") return v & 1 ? "interrupts masked" : "interrupts on";
     if (n == "faultmask" || n == "faultmask_s" || n == "faultmask_ns") return v & 1 ? "all but NMI masked" : "off";
-    if (n == "basepri" || n == "basepri_s" || n == "basepri_ns") return (v & 0xFF) ? "masks priority " + hexs(v & 0xFF) + " and lower (higher numbers)" : "off";
+    if (n == "basepri" || n == "basepri_s" || n == "basepri_ns") return (v & 0xFF) ? "masks priority " + hex_u64(v & 0xFF) + " and lower (higher numbers)" : "off";
     if (n == "mstatus") {
         std::string o = flags(v, {{3, 'M'}, {1, 'S'}}) == "MS" ? "MIE SIE" : std::string(v & 8 ? "MIE" : "mie") + (v & 2 ? " SIE" : " sie");
         o += std::string(v & 0x80 ? " MPIE" : " mpie") + " MPP=" + kPrivilege[(v >> 11) & 3];
@@ -119,7 +108,7 @@ std::string core_reg_words(std::string_view name, u64 v) {
 }
 
 int core_cm_arch(std::string_view cpu) {
-    const std::string c = lower(cpu);
+    const std::string c = str_lower(cpu);
     if (c == "cm0" || c == "cm0plus" || c == "cm0+" || c == "cm1" || c == "sc000") return 6;
     if (c == "cm23" || c == "cm33" || c == "cm35p" || c == "cm52" || c == "cm55" || c == "cm85" || c == "armv8mbl" || c == "armv8mml" || c == "armv81mml") return 8;
     return 7;

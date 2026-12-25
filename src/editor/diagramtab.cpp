@@ -6,6 +6,7 @@
 
 #include "chart.hpp"
 #include "diagramlang.hpp"
+#include "strutil.hpp"
 #include "sysblocks.hpp"
 
 namespace blit {
@@ -27,7 +28,7 @@ void shift(Drawing* d, float dx, float dy) {
 bool styled(std::string_view source) {
     if (sys_is_source(source)) return true;
     for (const std::string& s : diagram_statements(source, true)) {
-        const std::string first = diagram_lower(diagram_trim(s));
+        const std::string first = str_lower(diagram_trim(s));
         return first.starts_with("graph") || first.starts_with("flowchart") || first.starts_with("statediagram") || first.starts_with("classdiagram");
     }
     return false;
@@ -129,7 +130,7 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
         std::string e;
         // (a Gantt chart fills the room it is given: a tab's has no end)
         DiagramStyle fit = st;
-        if (diagram_lower(diagram_trim(source.substr(0, source.find('\n')))).starts_with("gantt") || source.find("\ngantt") != std::string::npos) fit.room = std::min(st.room, size * 80);
+        if (str_lower(diagram_trim(source.substr(0, source.find('\n')))).starts_with("gantt") || source.find("\ngantt") != std::string::npos) fit.room = std::min(st.room, size * 80);
         const u8 made = diagram_make(source, fit, &chart, &e, &geo);
         if (geo_out) *geo_out = geo;
         if (made == kDiagramDrawn) drawn = true;

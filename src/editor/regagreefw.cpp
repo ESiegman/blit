@@ -14,6 +14,7 @@
 
 #include "regagree.hpp"
 #include "regsource.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -22,18 +23,7 @@ namespace {
 using What = RegDiffer::What;
 using Tokens = std::vector<RegToken>;
 
-std::string upper(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return o;
-}
 bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
-
-std::string hex(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
-    return b;
-}
 
 // A name as its words, whatever it is written like: "TIMER__CTRL__EN",
 // "kTimerCtrlEn" and "chan[2].ctrl" are TIMER_CTRL_EN and CHAN2_CTRL.
@@ -135,7 +125,7 @@ constexpr WayRow kWays[] = {
     {"MODIFY", Way::kChange}, {"UPDATE", Way::kChange}, {"RMW", Way::kChange}, {"SETBITS", Way::kChange}, {"CLRBITS", Way::kChange},
 };
 Way way_of(std::string_view function) {
-    const std::string w = upper(function);
+    const std::string w = str_upper(function);
     // ("writel", "ioread32": the word may have more after it.)
     const bool reads = w.find("READ") != w.npos, writes = w.find("WRITE") != w.npos;
     if (reads && writes) return Way::kChange;
@@ -614,8 +604,8 @@ struct Firmware {
                 // (One alone, of a peripheral that nothing places: an address in the system.)
                 if (!placed(*t.p) && told == 1 && *r->value > 0xffff) continue;
                 const u64 offset = t.r->address - t.p->base;
-                const std::string there = form == Form::kAddress && placed(*t.p) ? hex(t.r->address) : form == Form::kWord ? "word " + std::to_string(offset / std::max(1u, t.r->size / 8)) : "offset " + hex(offset);
-                differ(What::kAddress, t, r->c->name + " is " + hex(*r->value) + "; the map has " + shown(t) + " at " + there, r->at);
+                const std::string there = form == Form::kAddress && placed(*t.p) ? hex_u64(t.r->address) : form == Form::kWord ? "word " + std::to_string(offset / std::max(1u, t.r->size / 8)) : "offset " + hex_u64(offset);
+                differ(What::kAddress, t, r->c->name + " is " + hex_u64(*r->value) + "; the map has " + shown(t) + " at " + there, r->at);
             }
         }
 
@@ -639,7 +629,7 @@ struct Firmware {
                     if (is) good(t, r.at);
                     continue;
                 }
-                differ(What::kWidth, t, r.c->name + " is " + hex(v) + "; the map has " + shown(t) + " at bit " + std::to_string(t.f->lsb) + " (" + hex(t.f->mask()) + ")", r.at);
+                differ(What::kWidth, t, r.c->name + " is " + hex_u64(v) + "; the map has " + shown(t) + " at bit " + std::to_string(t.f->lsb) + " (" + hex_u64(t.f->mask()) + ")", r.at);
                 continue;
             }
             if (!r.value) {
@@ -670,21 +660,21 @@ struct Firmware {
     // What is wrong with a constant that says what it is.
     std::optional<std::pair<What, std::string>> wrong_with(const Read& r, const Target& t) const {
         const u64 v = *r.value;
-        const auto is = [&](What what, const std::string& of) { return std::optional(std::pair{what, r.c->name + " is " + hex(v) + "; the map " + of}); };
+        const auto is = [&](What what, const std::string& of) { return std::optional(std::pair{what, r.c->name + " is " + hex_u64(v) + "; the map " + of}); };
         const u64 all = !t.r || t.r->size >= 64 ? ~u64{0} : (u64{1} << t.r->size) - 1;
         switch (r.is == Is::kWidth && v > 64 ? Is::kMask : r.is) {  // (the Pico SDK's _BITS is a mask)
             case Is::kBase:
                 if (!placed(*t.p) || v == t.p->base || !v) return std::nullopt;  // (0: of a header made from one peripheral's map, which knows no other)
-                return is(What::kAddress, "has " + t.p->name + " at " + hex(t.p->base));
+                return is(What::kAddress, "has " + t.p->name + " at " + hex_u64(t.p->base));
             case Is::kReset:
                 if (!t.r) return std::nullopt;
                 if (t.f) {
                     const u64 mask = t.f->mask() >> t.f->lsb;
                     if (!(t.r->reset_mask & t.f->mask()) || v == (t.r->reset >> t.f->lsb & mask) || v == (t.r->reset & t.f->mask())) return std::nullopt;
-                    return is(What::kReset, "resets " + shown(t) + " to " + hex(t.r->reset >> t.f->lsb & mask));
+                    return is(What::kReset, "resets " + shown(t) + " to " + hex_u64(t.r->reset >> t.f->lsb & mask));
                 }
                 if (!((v ^ t.r->reset) & t.r->reset_mask & all)) return std::nullopt;
-                return is(What::kReset, "resets " + shown(t) + " to " + hex(t.r->reset));
+                return is(What::kReset, "resets " + shown(t) + " to " + hex_u64(t.r->reset));
             case Is::kWidth: {
                 const u32 bits = t.f ? t.f->width : t.r->size;
                 if (v == bits || (t.f && v == t.f->mask())) return std::nullopt;
@@ -699,10 +689,10 @@ struct Firmware {
                 if (!t.f) {  // (all of its fields', or all of it)
                     const u64 fields = fields_of(*t.r);
                     if ((v & all) == all || (v & all) == fields || t.r->fields.empty()) return std::nullopt;
-                    return is(What::kWidth, "has fields at " + hex(fields) + " of " + shown(t));
+                    return is(What::kWidth, "has fields at " + hex_u64(fields) + " of " + shown(t));
                 }
                 if ((v & all) == t.f->mask() || v == t.f->mask() >> t.f->lsb || (~v & all) == t.f->mask()) return std::nullopt;
-                return is(What::kWidth, "has " + shown(t) + " at " + hex(t.f->mask()));
+                return is(What::kWidth, "has " + shown(t) + " at " + hex_u64(t.f->mask()));
             }
             case Is::kShift:
                 if (!t.f || v == t.f->lsb) return std::nullopt;
@@ -1068,7 +1058,7 @@ struct Firmware {
                 const std::string shown_ = m.name + (m.list ? "[" + std::to_string(n) + "]" : "");
                 const i64 by = static_cast<i64>(there) - static_cast<i64>(offset);
                 if (by != off && std::ranges::none_of(*those, [&](const Target& x) { return there == x.r->address - x.p->base; })) {
-                    differ(What::kAddress, t, (name.empty() ? tag : name) + " has " + shown_ + " at offset " + hex(there) + "; the map has " + shown(t) + " at " + hex(offset) + (o.members.back().at > m.at ? " (what follows it is moved too)" : ""), here);
+                    differ(What::kAddress, t, (name.empty() ? tag : name) + " has " + shown_ + " at offset " + hex_u64(there) + "; the map has " + shown(t) + " at " + hex_u64(offset) + (o.members.back().at > m.at ? " (what follows it is moved too)" : ""), here);
                     off = by, wrong_by = by;
                     continue;
                 }
@@ -1149,7 +1139,7 @@ struct Firmware {
         };
         // A function of its own: timer0_load_write(1), Xil_Out32(address, 1).
         if (t[a].name() && b < t.size() + 1 && (b == a + 1 ? b < t.size() && t[b].text == "(" : t[a + 1].text == "(") && !macros.contains(t[a].text)) {
-            const std::string name = upper(t[a].text);
+            const std::string name = str_upper(t[a].text);
             if (reg_accessor(t[a].text) || name.ends_with("_WRITE") || name.ends_with("_READ")) return {name.ends_with("_WRITE") ? Way::kWrite : name.ends_with("_READ") ? Way::kRead : way_of(t[a].text), bits_in(t[a].text)};
         }
         Tokens open = reg_expanded(Tokens(t.begin() + static_cast<std::ptrdiff_t>(a), t.begin() + static_cast<std::ptrdiff_t>(b)), macros);

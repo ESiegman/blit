@@ -252,13 +252,13 @@ def test_the_machine_tabs_gpus(t):
     got = t.once("command:Show the machine;machinewait:2;frame;machinedump:gpu", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]})
     t.check("amd-smi's: each GPU's figures, then the processes", got[-1].split(" | "), [
         "GPUs  \u00b7 amd-smi  \u00b7 Enter on one: the project's runs see it alone",
-        "GPU 0    \u258f\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7   1%   \u2581",
+        "GPU 0    \u258e\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7\u00b7   1%   \u2581",
         "         868 MB of 20.0 GB VRAM  \u00b7 memory 0% busy  \u00b7 26 W  \u00b7 38 \u00b0C",
         "GPU 1    " + "\u00b7" * 24 + "  N/A   \u2581",
         "         25 MB of 512 MB VRAM  \u00b7 42 \u00b0C",
         "On the GPUs",
         "     PID  GPU        VRAM   CU  COMMAND",
-        "    1783    0      145 MB    0  /home/u/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12",
+        "    1783    0    145.0 MB    0  /home/u/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/bin/python3.12",
     ])
     got = t.once("command:Show the machine;machinewait:2;frame;machinedump:go:1783", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]})
     t.check("a GPU process's line is its, for K", got[-1], "on 1783")
@@ -267,8 +267,8 @@ def test_the_machine_tabs_gpus(t):
     got = t.once("command:Show the machine;machinewait:2;frame;machinedump:gpu", env={"BLIT_GPU_SYSFS": t.path("drm"), "PATH": path})
     t.check("the driver's files: busy and VRAM", got[-1].split(" | "), [
         "GPUs  \u00b7 the driver's files (amd-smi is not there): busy and VRAM only  \u00b7 Enter on one: the project's runs see it alone",
-        "GPU 0    " + "\u2588" * 19 + "\u258d" + "\u00b7" * 4 + "  81%   \u2587",
-        "         65.0 GB of 192.0 GB VRAM",
+        "GPU 0    " + "\u2588" * 19 + "\u258c" + "\u00b7" * 4 + "  81%   \u2587",
+        "         65 GB of 192 GB VRAM",
     ])
 
 

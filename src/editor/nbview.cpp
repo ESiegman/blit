@@ -40,12 +40,6 @@ u32 cols_of(std::string_view s) {
 
 std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 // A JSON string, or (as Jupyter writes a long one) the lines of one.
 std::string text_of(json::Value v) {
     if (v.is_string()) return std::string(v.str());
@@ -109,7 +103,7 @@ std::string html_markdown(std::string_view text) {
 
 // The value of a tag's attribute, or "".
 std::string attribute(std::string_view tag, std::string_view name) {
-    const std::string low = lower(tag);
+    const std::string low = str_lower(tag);
     for (size_t at = 0; (at = low.find(name, at)) != std::string::npos; at += name.size()) {
         if (at == 0 || !std::isspace(static_cast<unsigned char>(low[at - 1]))) continue;
         size_t k = at + name.size();
@@ -130,8 +124,8 @@ std::string attribute(std::string_view tag, std::string_view name) {
 
 // How a tag says its text is aligned (style="text-align: right", align=...): -1 left, 0 centre, 1 right, 2 not said.
 int align_of(std::string_view tag) {
-    std::string a = lower(attribute(tag, "align"));
-    const std::string style = lower(attribute(tag, "style"));
+    std::string a = str_lower(attribute(tag, "align"));
+    const std::string style = str_lower(attribute(tag, "style"));
     if (const size_t at = style.find("text-align"); at != std::string::npos) {
         const size_t colon = style.find(':', at);
         if (colon != std::string::npos) a = std::string(trim(style.substr(colon + 1, style.find(';', colon) - colon - 1)));
@@ -146,7 +140,7 @@ int align_of(std::string_view tag) {
 // (Read once, from the start: what is left is kept as it comes.)
 std::string shown_html(std::string_view html) {
     static constexpr std::string_view kCut[][2] = {{"<!--", "-->"}, {"<script", "</script>"}, {"<style", "</style>"}};
-    const std::string low = lower(html);
+    const std::string low = str_lower(html);
     std::string out;
     out.reserve(html.size());
     size_t kept = 0;
@@ -187,7 +181,7 @@ std::string html_paragraphs(std::string_view html) {
         }
         const size_t close = html.find('>', i);
         if (close == std::string_view::npos) break;
-        std::string name = lower(html.substr(i + 1, close - i - 1));
+        std::string name = str_lower(html.substr(i + 1, close - i - 1));
         if (name.starts_with('/')) name.erase(0, 1);
         name = name.substr(0, name.find_first_of(" \t\n/"));
         static const char* const kBlocks[] = {"p", "br", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "pre", "ul", "ol", "table", "caption"};
@@ -215,7 +209,7 @@ bool html_table(std::string_view table, std::vector<std::vector<std::string>>* c
     std::vector<bool> in_head;
     std::vector<u32> spanned;  // for each column, rows still taken by a cell above
     std::vector<Cell> spanning;
-    const std::string low = lower(table);
+    const std::string low = str_lower(table);
     // Where each tag that ends a cell's text is next, looked for again only
     // once passed (a table without one is not searched to its end for each cell).
     struct Next {
@@ -655,7 +649,7 @@ NbOutput read_output(json::Value o, const NbKeepFn& keep, const std::map<std::st
     };
     auto html = [&](bool tables_only) {
         const std::string h = shown_html(text_of(data["text/html"]));
-        const std::string low = lower(h);
+        const std::string low = str_lower(h);
         if (tables_only && low.find("<table") == std::string::npos) return false;
         std::vector<NbPart> parts;
         size_t at = 0;

@@ -9,7 +9,9 @@
 #include <random>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -28,10 +30,7 @@ std::string source_of_text(json::Value s) {
 // A cell's text: its "source".
 std::string source_of(json::Value cell) { return source_of_text(cell["source"]); }
 
-std::string_view chomp(std::string_view s) {
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view chomp(std::string_view s) { return str_trim_right(s, "\r\n"); }
 
 // The last line of a text with something in it.
 std::string last_line(std::string_view s) {
@@ -334,18 +333,8 @@ std::string scalar(json::Value v) {
     return v.type() == json::Type::Null ? "None" : "\xE2\x80\xA6";
 }
 
-// A progress bar's value as tqdm draws it: ten cells, eighths in the last.
-std::string bar(double value, double lo, double hi) {
-    const double f = hi > lo ? std::clamp((value - lo) / (hi - lo), 0.0, 1.0) : 0.0;
-    const int eighths = static_cast<int>(f * 80);
-    static const char* const parts[] = {"", "\xE2\x96\x8F", "\xE2\x96\x8E", "\xE2\x96\x8D", "\xE2\x96\x8C", "\xE2\x96\x8B", "\xE2\x96\x8A", "\xE2\x96\x89"};
-    std::string out;
-    int cells = 0;
-    for (; cells < eighths / 8; ++cells) out += "\xE2\x96\x88";
-    if (cells < 10 && eighths % 8) out += parts[eighths % 8], ++cells;
-    for (; cells < 10; ++cells) out += ' ';
-    return out;
-}
+// A progress bar's value as tqdm draws it, in ten cells.
+std::string bar(double value, double lo, double hi) { return bar_text(hi > lo ? (value - lo) / (hi - lo) : 0, 10); }
 
 std::string widget_line(json::Value state, std::string_view id, int depth) {
     const json::Value m = state[id];

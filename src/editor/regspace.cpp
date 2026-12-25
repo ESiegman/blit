@@ -7,27 +7,14 @@
 #include <set>
 
 #include "json.hpp"
+#include "strutil.hpp"
 #include "svreg.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string upper(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-    return o;
-}
-
-bool ends_nocase(std::string_view s, std::string_view end) { return s.size() >= end.size() && upper(s.substr(s.size() - end.size())) == upper(end); }
-
-std::string_view leaf(std::string_view path) { return path.substr(path.rfind('/') == std::string_view::npos ? 0 : path.rfind('/') + 1); }
-
-std::string hex(u64 v, int digits = 1) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%0*llx", digits, static_cast<unsigned long long>(v));
-    return b;
-}
+bool ends_nocase(std::string_view s, std::string_view end) { return s.size() >= end.size() && str_upper(s.substr(s.size() - end.size())) == str_upper(end); }
 
 bool number(std::string_view s, u64* v) {
     std::string d;
@@ -303,7 +290,7 @@ std::string reg_config_text(const RegConfig& c) {
     std::string out = "{\n  \"maps\": [\n";
     for (size_t i = 0; i < c.maps.size(); ++i) {
         const RegMapUse& m = c.maps[i];
-        out += "    { \"file\": " + quoted(m.file) + (m.name.empty() ? "" : ", \"name\": " + quoted(m.name)) + ", \"base\": " + quoted(hex(m.base, 8)) + " }" + (i + 1 < c.maps.size() ? "," : "") + "\n";
+        out += "    { \"file\": " + quoted(m.file) + (m.name.empty() ? "" : ", \"name\": " + quoted(m.name)) + ", \"base\": " + quoted(hex_u64(m.base, 8)) + " }" + (i + 1 < c.maps.size() ? "," : "") + "\n";
     }
     out += "  ],\n  \"bridge\": { \"kind\": " + quoted(c.bridge.kind);
     if (c.bridge.host != BusBridge{}.host) out += ", \"host\": " + quoted(c.bridge.host);
@@ -326,7 +313,7 @@ RegSpace::RegSpace(const std::vector<RegMapText>& files, RegConfig config) : con
         Read r{&f, {}, 0};
         std::string why;
         if (!reg_file_read(f.path, f.text, &r.file, &why)) {
-            notes_.push_back(std::string(leaf(f.path)) + ": " + why);
+            notes_.push_back(std::string(path_base(f.path)) + ": " + why);
             continue;
         }
         for (const SvdPeripheral& p : r.file.svd.peripherals)
@@ -343,7 +330,7 @@ RegSpace::RegSpace(const std::vector<RegMapText>& files, RegConfig config) : con
         for (size_t i = 0; i < r.file.svd.peripherals.size(); ++i) {
             SvdPeripheral p = r.file.svd.peripherals[i];
             if (!name.empty()) p.name = r.file.svd.peripherals.size() == 1 ? name : name + "_" + p.name;
-            if (p.name.empty()) p.name = std::string(leaf(r.from->path).substr(0, leaf(r.from->path).find('.')));
+            if (p.name.empty()) p.name = std::string(path_base(r.from->path).substr(0, path_base(r.from->path).find('.')));
             p.base += base;
             for (SvdRegister& s : p.registers) s.address += base;
             put.push_back({&r, i, std::move(p)});
@@ -363,7 +350,7 @@ RegSpace::RegSpace(const std::vector<RegMapText>& files, RegConfig config) : con
             const size_t had = put.size();
             place_map(r, {}, 0);
             for (size_t i = put.size(); i-- > had;)
-                if (std::any_of(put.begin(), put.begin() + static_cast<std::ptrdiff_t>(had), [&](const Put& o) { return o.p.base == put[i].p.base && upper(o.p.name) == upper(put[i].p.name); }))
+                if (std::any_of(put.begin(), put.begin() + static_cast<std::ptrdiff_t>(had), [&](const Put& o) { return o.p.base == put[i].p.base && str_upper(o.p.name) == str_upper(put[i].p.name); }))
                     put.erase(put.begin() + static_cast<std::ptrdiff_t>(i));
         }
     }
@@ -372,7 +359,7 @@ RegSpace::RegSpace(const std::vector<RegMapText>& files, RegConfig config) : con
     std::set<std::string> names;
     for (Put& x : put) {
         const std::string name = x.p.name;
-        for (int n = 2; !names.insert(upper(x.p.name)).second; ++n) x.p.name = name + "_" + std::to_string(n);
+        for (int n = 2; !names.insert(str_upper(x.p.name)).second; ++n) x.p.name = name + "_" + std::to_string(n);
         std::ranges::copy(x.read->file.svd.interrupts, std::back_inserter(svd->interrupts));
         svd->peripherals.push_back(std::move(x.p));
     }
@@ -392,7 +379,7 @@ RegSpace::RegSpace(const std::vector<RegMapText>& files, RegConfig config) : con
     for (size_t i = 0; i + 1 < by_address_.size(); ++i) {
         const Entry &a = by_address_[i], &b = by_address_[i + 1];
         if (a.at.peripheral == b.at.peripheral || b.begin >= a.end || !said.insert({a.at.peripheral, b.at.peripheral}).second) continue;
-        notes_.push_back(a.at.peripheral->name + " and " + b.at.peripheral->name + " are both at " + hex(b.begin) + ": .blit/registers.json can say where each is (\"base\")");
+        notes_.push_back(a.at.peripheral->name + " and " + b.at.peripheral->name + " are both at " + hex_u64(b.begin) + ": .blit/registers.json can say where each is (\"base\")");
     }
     svd_ = std::move(svd);
 }
@@ -412,9 +399,9 @@ std::vector<RegSpace::At> RegSpace::among(u64 address, u64 n) const {
 }
 
 const SvdPeripheral* RegSpace::peripheral(std::string_view name) const {
-    const std::string want = upper(name);
+    const std::string want = str_upper(name);
     for (const SvdPeripheral& p : svd_->peripherals)
-        if (upper(p.name) == want) return &p;
+        if (str_upper(p.name) == want) return &p;
     return nullptr;
 }
 
@@ -423,9 +410,9 @@ RegSpace::At RegSpace::named(std::string_view full) const {
     for (size_t dot = full.find('.'); dot != std::string_view::npos; dot = full.find('.', dot + 1)) {
         const SvdPeripheral* p = peripheral(full.substr(0, dot));
         if (!p) continue;
-        const std::string want = upper(full.substr(dot + 1));
+        const std::string want = str_upper(full.substr(dot + 1));
         for (const SvdRegister& r : p->registers)
-            if (upper(r.name) == want) return {p, &r};
+            if (str_upper(r.name) == want) return {p, &r};
     }
     return {};
 }
@@ -524,7 +511,7 @@ std::string bus_words(const RegSpace& space, const SvdPeripheral* port, const Bu
             continue;
         }
         // (A digit whose bits the transfer left alone: "-".)
-        std::string digits = hex(value, static_cast<int>(std::max<u32>(1, (r.size + 3) / 4)));
+        std::string digits = hex_u64(value, static_cast<int>(std::max<u32>(1, (r.size + 3) / 4)));
         for (size_t d = 0; d + 2 < digits.size(); ++d)
             if (!(touched >> (4 * d) & 15)) digits[digits.size() - 1 - d] = '-';
         s += digits;
@@ -544,7 +531,7 @@ std::string bus_words(const RegSpace& space, const SvdPeripheral* port, const Bu
         for (const SvdField* f : shown) {
             const u64 v = svd_field_value(*f, value);
             const std::string name = svd_value_name(*f, v);
-            s += "  " + f->name + "=" + (name.empty() || std::isdigit(static_cast<unsigned char>(name[0])) ? (v > 9 ? hex(v) : std::to_string(v)) : name);
+            s += "  " + f->name + "=" + (name.empty() || std::isdigit(static_cast<unsigned char>(name[0])) ? (v > 9 ? hex_u64(v) : std::to_string(v)) : name);
         }
         if (left) s += "  +" + std::to_string(left);
         if (a.write && r.access == "read-only") s += "  (read only)";

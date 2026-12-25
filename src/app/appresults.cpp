@@ -69,19 +69,7 @@ std::string padded(u32 n, u32 width) {
 }
 
 // A file's text cut into lines (a \r before a \n left off).
-std::vector<std::string> split_lines(std::string_view text) {
-    std::vector<std::string> out;
-    size_t at = 0;
-    while (at <= text.size()) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        std::string_view l = text.substr(at, nl - at);
-        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
-        out.emplace_back(l);
-        at = nl + 1;
-    }
-    return out;
-}
+std::vector<std::string> split_lines(std::string_view text) { return str_owned(str_lines(text)); }
 
 }  // namespace
 

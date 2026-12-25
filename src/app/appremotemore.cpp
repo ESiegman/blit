@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <sstream>
 
+#include "amount.hpp"
 #include "appremote.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
@@ -22,6 +23,7 @@
 #include "missing.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
+#include "strutil.hpp"
 #include "termtabs.hpp"
 #include "textbox.hpp"
 #include "wake.hpp"
@@ -31,13 +33,7 @@ namespace blit {
 
 namespace {
 
-std::string mb_said(u64 kb) {
-    if (kb >= 10ull << 20) return std::to_string(kb >> 20) + " GB";
-    if (kb >= 1ull << 20) return std::to_string(kb >> 20) + "." + std::to_string(((kb & ((1ull << 20) - 1)) * 10) >> 20) + " GB";
-    return std::to_string(kb >> 10) + " MB";
-}
-
-std::string name_of(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+std::string name_of(const std::string& path) { return std::string(path_base(path)); }
 
 }  // namespace
 
@@ -56,7 +52,7 @@ static std::vector<std::string> room_warnings(const std::string& host, std::stri
         const u64 free_kb = std::strtoull(avail.c_str(), nullptr, 10), size_kb = std::strtoull(size.c_str(), nullptr, 10);
         const int pct = std::atoi(cap.c_str());
         if (size_kb == 0) continue;
-        if (free_kb < (1ull << 20) || pct >= 95) out.push_back(host + ": " + mb_said(free_kb) + " left on " + mount + " (" + std::to_string(pct) + "% full)");
+        if (free_kb < (1ull << 20) || pct >= 95) out.push_back(host + ": " + size_text(free_kb * 1024) + " left on " + mount + " (" + std::to_string(pct) + "% full)");
     }
     // quota -w: "Disk quotas for user ..." then a heading, then a line a
     // file system: its name, blocks used (a * past the soft limit), quota, limit.
@@ -70,7 +66,7 @@ static std::vector<std::string> room_warnings(const std::string& host, std::stri
         const u64 limit = soft_kb ? soft_kb : hard_kb;
         if (!limit) continue;
         if (past || used_kb * 10 >= limit * 9)
-            out.push_back(host + ": " + mb_said(used_kb) + " of the quota's " + mb_said(limit) + " used on " + fs + (past ? " (past it)" : ""));
+            out.push_back(host + ": " + size_text(used_kb * 1024) + " of the quota's " + size_text(limit * 1024) + " used on " + fs + (past ? " (past it)" : ""));
     }
     return out;
 }

@@ -177,8 +177,8 @@ def test_compared_runs(t):
     lines = t.once("tablewait;frame;key:b;comparewait;frame;finddump;key:Return;comparewait;frame;tablewait;frame;tabsdump;tabledump", os.path.join(kept, dbs[1]), size="1600x900")
     got = " ;; ".join(l.replace(first, "FIRST").replace(second, "SECOND") for l in lines if l.startswith(("pick ", "Compute:", "compute ")))
     t.check("b in the later run's Compute tab: the earlier run's workload offered, compared by rocprof-compute there, the comparison opened", got,
-            "pick [] 1 : >FIRST \u00b7 gfx942 ;; Compute: SECOND | Compute: SECOND ;; compute SECOND | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8.00 \u00b5s"
-            " | against FIRST 16.00 \u00b5s \u221250.0% | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)")
+            "pick [] 1 : >FIRST \u00b7 gfx942 ;; Compute: SECOND | Compute: SECOND ;; compute SECOND | MI300X gfx942 SPX NPS1 | ROCm 10.2.0 | rocprof-compute 3.10.0 schema 2.5.0 | kernels 2 dispatches 4 8 \u00b5s"
+            " | against FIRST 16 \u00b5s \u221250.0% | kernel All kernels | list | at 2.1.0 VALU FLOPs Avg 1,234.50 Peak 163,400 Percent of Peak 0.8% Gflop | baseline 617.25 +100.0% (changed)")
     with open(t.path("log")) as f:
         said = at(t, f.read()).strip()
     t.check("analyze -p BASE -p THIS, its database named for both", said.replace(first, "FIRST").replace(second, "SECOND"),

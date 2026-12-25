@@ -9,29 +9,14 @@
 #include <memory>
 #include <tuple>
 
+#include "strutil.hpp"
 #include "xmltree.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-std::vector<std::string> tokens(std::string_view l) {
-    std::vector<std::string> out;
-    for (size_t i = 0; i < l.size();) {
-        while (i < l.size() && (l[i] == ' ' || l[i] == '\t' || l[i] == '\r')) ++i;
-        size_t e = i;
-        while (e < l.size() && l[e] != ' ' && l[e] != '\t' && l[e] != '\r') ++e;
-        if (e > i) out.emplace_back(l.substr(i, e - i));
-        i = e;
-    }
-    return out;
-}
+std::vector<std::string> tokens(std::string_view l) { return str_owned(str_words(l)); }
 
 bool number(std::string_view s, u64* n) {
     if (s.empty() || s.size() > 18) return false;
@@ -226,21 +211,21 @@ bool cov_read_text(std::string_view text, FuncCov* out) {
         if (l.starts_with("# ")) l.remove_prefix(2);
         std::vector<std::string> t = tokens(l);
         if (t.empty()) continue;
-        if (u64 n = 0; !held.empty() && (number(t[0], &n) || lower(t[0]) == "hit")) {
+        if (u64 n = 0; !held.empty() && (number(t[0], &n) || str_lower(t[0]) == "hit")) {
             t = tokens(held + " " + std::string(l));
         }
         held.clear();
-        const std::string w = lower(unend(t[0]));
+        const std::string w = str_lower(unend(t[0]));
         const size_t indent = l.find_first_not_of(" \t");
         auto name_from = [&](size_t k) {
-            while (k < t.size() && (lower(unend(t[k])) == "type" || lower(unend(t[k])) == "instance" || t[k] == ":")) ++k;  // ("type: cg", "instance : cg")
+            while (k < t.size() && (str_lower(unend(t[k])) == "type" || str_lower(unend(t[k])) == "instance" || t[k] == ":")) ++k;  // ("type: cg", "instance : cg")
             std::string s;
             for (; k < t.size() && !is_percent(t[k]); ++k) s += (s.empty() ? "" : " ") + t[k];
             return unend(s);
         };
         if (w == "type" || w == "covergroup" || w == "instance" || w == "cg") {
             const std::string n = name_from(1);
-            if (n.empty() || lower(n).starts_with("coverage") || lower(n).starts_with("metric ") || lower(n) == "bins" || n.find('%') != std::string::npos || n.starts_with("===")) continue;
+            if (n.empty() || str_lower(n).starts_with("coverage") || str_lower(n).starts_with("metric ") || str_lower(n) == "bins" || n.find('%') != std::string::npos || n.starts_with("===")) continue;
             if (w == "covergroup" && t.size() > 2 && std::ranges::all_of(t.begin() + 1, t.end(), [](const std::string& x) { return std::isdigit(static_cast<unsigned char>(x[0])) || x == "na"; })) continue;
             if (w == "type") types.push_back(n);
             gi = static_cast<size_t>(&cov_group(out, n) - out->groups.data());
@@ -268,7 +253,7 @@ bool cov_read_text(std::string_view text, FuncCov* out) {
         bool ignored = false;
         if (w == "bin" || w == "bins" || w == "auto") k = 1;
         else if (w == "ignore_bin" || w == "ignore_bins" || w == "illegal_bin" || w == "illegal_bins") k = 1, ignored = true;
-        else if (w == "default" && t.size() > 1 && lower(t[1]) == "bin") k = 2, ignored = true;  // (never part of the coverage)
+        else if (w == "default" && t.size() > 1 && str_lower(t[1]) == "bin") k = 2, ignored = true;  // (never part of the coverage)
         else if (indent <= point_indent) {
             in_group = in_point = false;  // (the next section: its tables have a name and a count too)
             continue;
@@ -285,10 +270,10 @@ bool cov_read_text(std::string_view text, FuncCov* out) {
         }
         // ("hit": in a report of some of a merged database's tests, which does not say how often)
         u64 hits = 0, least = 1;
-        const bool only_hit = n < t.size() && lower(t[n]) == "hit" && k;
+        const bool only_hit = n < t.size() && str_lower(t[n]) == "hit" && k;
         if (!only_hit && (n >= t.size() || !number(t[n], &hits))) continue;
         if (n + 1 < t.size()) number(t[n + 1], &least);
-        if (n + 2 < t.size() && (lower(t[n + 2]) == "excluded" || lower(t[n + 2]) == "ignore" || lower(t[n + 2]) == "illegal")) ignored = true;
+        if (n + 2 < t.size() && (str_lower(t[n + 2]) == "excluded" || str_lower(t[n + 2]) == "ignore" || str_lower(t[n + 2]) == "illegal")) ignored = true;
         least = std::max<u64>(1, least);
         u64 of = 1;
         if (k && t.size() > n + 3 && !number(t[n + 2], &of)) of = 1;
@@ -323,7 +308,7 @@ bool cov_read_xml(std::string_view text, FuncCov* out) {
         return s;
     };
     std::function<void(const XmlNode&, CovGroup*, CovPoint*)> walk = [&](const XmlNode& n, CovGroup* g, CovPoint* p) {
-        const std::string tag = lower(n.name);
+        const std::string tag = str_lower(n.name);
         if (tag.find("covergroup") != std::string::npos || tag == "cg" || tag == "cgtype" || tag == "cginstance") {
             g = &cov_group(out, name_of(n).empty() ? std::string("covergroup") : name_of(n));
             p = nullptr;
@@ -337,7 +322,7 @@ bool cov_read_xml(std::string_view text, FuncCov* out) {
                 else if (!n.get(k).empty() && number(n.get(k), &hits)) break;
             for (const char* k : {"at_least", "atleast", "goal"})
                 if (!n.attr(k).empty()) number(n.attr(k), &least);
-            const std::string kind = lower(n.attr("type") + n.attr("kind"));
+            const std::string kind = str_lower(n.attr("type") + n.attr("kind"));
             put_bin(bins, *p, {name_of(n), hits, std::max<u64>(1, least), tag.starts_with("ignore") || tag.starts_with("illegal") || kind.find("ignore") != std::string::npos ||
                                                                                 kind.find("illegal") != std::string::npos});
             any = true;

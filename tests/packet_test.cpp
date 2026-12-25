@@ -241,7 +241,7 @@ static void test_serial() {
     check("both sensors", run(b, "both sensors", sensor, &said, &took), "passed");
     check("two requests", std::to_string(asked), "2");
     yes("it waited between them", took >= 106 * kMs && took < 120 * kMs);
-    has("what came is said", said.empty() ? "" : said.front().text, "reading  len=4 cmd=129 status=OK value=21.5  (3.0 ms)");
+    has("what came is said", said.empty() ? "" : said.front().text, "reading  len=4 cmd=129 status=OK value=21.5  (3 ms)");
 
     torn = true;
     check("a reply among noise, in pieces", run(b, "both sensors", sensor), "passed");

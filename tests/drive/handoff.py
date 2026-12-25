@@ -301,7 +301,7 @@ def test_debug_zynq(t):
     t.env["SERIAL"] = t.path("serial")
     line = 1 + next(k for k, l in enumerate(read(P + "/software/src/main.c").split("\n")) if "tick" in l and "print" in l)
     got = run(t, DEBUG + "debugwait:stopped;debugdump;progressdump;break:%d;key:F5;debugwait:stopped;key:F5;debugwait:stopped;debugdump;key:shift+F5;debugwait:idle" % line, P + "/software/src/main.c", size="2200x900")
-    t.check("programmed, loaded, run to main, then to a breakpoint in its loop", re.sub(r"in [0-9.]+ s", "in N s", at(got)),
+    t.check("programmed, loaded, run to main, then to a breakpoint in its loop", re.sub(r"in [0-9.]+ (?:µs|ms|s)", "in N s", at(got)),
             "stopped (breakpoint); stack: main@6; vars: ;; button: ▶ software (hw_server) · Loaded into SRAM in N s | row: done · Loaded into SRAM in N s ;; stopped (breakpoint); stack: main@9; vars: n=1")
     t.check("what was run", log(t), ["xsdb software/hw/program.tcl", "hw_server -s tcp:127.0.0.1:3121"])
     t.check("the program really ran", "tick 1" in read(t.path("serial")), True)

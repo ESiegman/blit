@@ -26,6 +26,7 @@
 #include "hipify.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "termtabs.hpp"
 #include "wake.hpp"
 
@@ -97,7 +98,7 @@ void GpuDumpFeature::tick() {
         this);
 }
 
-static std::string dump_leaf(std::string_view path) { return std::string(path.substr(path.find_last_of('/') + 1)); }
+static std::string dump_leaf(std::string_view path) { return std::string(path_base(path)); }
 
 void GpuDumpFeature::dump_pick() {
     const std::string start = workspace_.build_root();

@@ -48,7 +48,6 @@ struct DocWords {
     const std::string& longest() const;  // ("" none)
 };
 DocWords doc_words(std::string_view typed);
-std::string doc_lower(std::string_view s);  // (ASCII's letters; the rest as it is)
 
 // A name's score (-1: it is no answer). Every word must be in the name or
 // in what stands beside it (its kind, its set, its section), in small

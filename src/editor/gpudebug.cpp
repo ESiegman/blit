@@ -27,16 +27,6 @@ void each_line(std::string_view text, F&& f) {
     }
 }
 
-std::vector<std::string_view> words_of(std::string_view line) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; (at = line.find_first_not_of(" \t\r", at)) != std::string_view::npos;) {
-        const size_t end = std::min(line.find_first_of(" \t\r", at), line.size());
-        out.push_back(line.substr(at, end - at));
-        at = end;
-    }
-    return out;
-}
-
 // ---------------------------------------------------------------- rocgdb
 
 std::string rocm_prepare() {
@@ -227,7 +217,7 @@ std::vector<GpuWave> cuda_waves(std::span<const std::string> said) {
     // "*      0   0    1 Active 0x00000003 (3,1,1) (64,1,1) vadd(a=0x7fff..., n=168)"
     std::map<i64, Kernel> kernels;
     each_line(said[1], [&](std::string_view line) {
-        std::vector<std::string_view> w = words_of(line);
+        std::vector<std::string_view> w = str_words(line);
         if (!w.empty() && w[0] == "*") w.erase(w.begin());
         const auto grid = std::ranges::find_if(w, [](std::string_view s) { return s.starts_with('('); });
         if (w.empty() || !std::isdigit(static_cast<unsigned char>(w[0][0])) || w.end() - grid < 3) return;
@@ -243,7 +233,7 @@ std::vector<GpuWave> cuda_waves(std::span<const std::string> said) {
         const size_t at = line.find(" 0x");
         if (at == std::string_view::npos || line.find('(') == std::string_view::npos) return;
         const std::string_view rest = line.substr(at + 1);
-        const std::vector<std::string_view> w = words_of(rest);
+        const std::vector<std::string_view> w = str_words(rest);
         if (w.size() < 3 || !std::isdigit(static_cast<unsigned char>(w.back()[0]))) return;
         const size_t from = static_cast<size_t>(w[1].data() - rest.data()), to = static_cast<size_t>(w.back().data() - rest.data());
         place.emplace(w[0], std::pair(std::string(str_trim(rest.substr(from, to - from), " \t")), static_cast<u32>(number(w.back()))));
@@ -252,7 +242,7 @@ std::vector<GpuWave> cuda_waves(std::span<const std::string> said) {
     std::vector<GpuWave> out;
     i64 device = -1, sm = -1;
     each_line(said[2], [&](std::string_view line) {
-        std::vector<std::string_view> w = words_of(line);
+        std::vector<std::string_view> w = str_words(line);
         if (w.size() == 4 && w[0] == "Device" && w[2] == "SM") {
             device = number(w[1]), sm = number(w[3]);
             return;
@@ -292,7 +282,7 @@ std::vector<CudaLane> cuda_lane_rows(std::string_view said) {
     // "*  5 active 0x00007fff25a00630   (5,0,0) Warp Illegal Address"
     std::vector<CudaLane> out;
     each_line(said, [&](std::string_view line) {
-        std::vector<std::string_view> w = words_of(line);
+        std::vector<std::string_view> w = str_words(line);
         const bool current = !w.empty() && w[0] == "*";
         if (current) w.erase(w.begin());
         if (w.size() < 2 || !std::isdigit(static_cast<unsigned char>(w[0][0]))) return;
@@ -335,7 +325,7 @@ std::vector<GpuLane> cuda_positions(std::string_view said) {
 GpuVectorRegs cuda_registers(std::string_view said) {
     GpuVectorRegs r;
     each_line(said, [&](std::string_view line) {
-        const std::vector<std::string_view> w = words_of(line);
+        const std::vector<std::string_view> w = str_words(line);
         if (w.size() < 2 || w[0].size() < 2 || w[0][0] != 'R' || !std::ranges::all_of(w[0].substr(1), [](unsigned char c) { return std::isdigit(c); }) || !w[1].starts_with("0x")) return;
         r.names.emplace_back(w[0]);
         r.values.push_back({static_cast<u32>(std::strtoull(std::string(w[1]).c_str(), nullptr, 16))});
@@ -345,7 +335,7 @@ GpuVectorRegs cuda_registers(std::string_view said) {
 
 // "*      0   0    1 Active ...", a kernel's row: its number.
 std::string cuda_kernel(std::string_view line) {
-    std::vector<std::string_view> w = words_of(line);
+    std::vector<std::string_view> w = str_words(line);
     if (!w.empty() && w[0] == "*") w.erase(w.begin());
     return w.size() < 8 || !std::ranges::all_of(w[0], [](unsigned char c) { return std::isdigit(c); }) || !w[4].starts_with("0x") || !w[5].starts_with('(') ? std::string() : std::string(w[0]);
 }

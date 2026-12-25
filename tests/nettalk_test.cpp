@@ -98,10 +98,10 @@ int main() {
     const NetAsk get = ask_of("GET http://h/x?k={{secret:k}}\n");
     HttpAnswer a{.status = 200, .url = "http://h/x?k=hush", .headers = {{"content-type", "application/json"}}, .body = R"({"a":[1.50,{}],"b":"x: {hush,","c":[]})", .why = {}};
     check("an answer", net_reply_view(get, a, 34).text,
-          "GET http://h/x\n200 OK   38 bytes   34 ms\ncontent-type: application/json\n\n{\n  \"a\": [\n    1.50,\n    {}\n  ],\n  \"b\": \"x: {{{secret:k}},\",\n  \"c\": []\n}\n");
-    check("in short", net_reply_said(a, 1500), "200 OK, 38 bytes, 1.5 s");
+          "GET http://h/x\n200 OK   38 B   34 ms\ncontent-type: application/json\n\n{\n  \"a\": [\n    1.50,\n    {}\n  ],\n  \"b\": \"x: {{{secret:k}},\",\n  \"c\": []\n}\n");
+    check("in short", net_reply_said(a, 1500), "200 OK, 38 B, 1.5 s");
     a = {.status = 404, .url = "http://h/x", .headers = {}, .body = std::string("\0hush\xff", 6), .why = {}};
-    check("bytes", net_reply_view(get, a, 1).text, "GET http://h/x\n404 Not Found   6 bytes   1 ms\n\n00000000  00 2a 2a 2a 2a ff                                 .****.\n");
+    check("bytes", net_reply_view(get, a, 1).text, "GET http://h/x\n404 Not Found   6 B   1 ms\n\n00000000  00 2a 2a 2a 2a ff                                 .****.\n");
     a = {.status = 0, .url = {}, .headers = {}, .body = {}, .why = "Could not resolve host: h"};
     check("none", net_reply_view(get, a, 1).text, "GET http://h/x\nNo answer: Could not resolve host: h\n");
     check("not JSON", json_spread("{a"), "");

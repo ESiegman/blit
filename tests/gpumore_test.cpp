@@ -91,7 +91,7 @@ int main() {
     for (const TraceTrack& tr : ix.tracks()) tracks += (tracks.empty() ? "" : ", ") + tr.name;
     check("tracks: the collectives first, each rank's, its threads and memory", tracks, "RCCL collectives, Process 11, Process 12, Thread 11, Process 11, Thread 12, Process 12, GPU 2 memory in use (MiB)");
     check("counts", std::to_string(about.api) + " API, " + about.program, "4 API, 2 processes");
-    check("what was never freed, and what allocated it", about.memory.find("| `0x7f00` | 2.0 MiB | 2 | `hipMalloc` | 1 |") != std::string::npos ? "yes" : about.memory, "yes");
+    check("what was never freed, and what allocated it", about.memory.find("| `0x7f00` | 2 MB | 2 | `hipMalloc` | 1 |") != std::string::npos ? "yes" : about.memory, "yes");
 
     // ---- what an instruction does: insn_doc_table's families, each found by
     // its own name (none hidden behind another's, none empty)

@@ -5,6 +5,8 @@
 #include <cmath>
 #include <limits>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -12,12 +14,6 @@ namespace {
 const std::vector<u32> kNoSpans;
 const std::vector<std::pair<u64, double>> kNoSamples;
 const std::vector<std::pair<u64, u32>> kNoInstants;
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 }  // namespace
 
@@ -266,10 +262,10 @@ std::vector<u32> TraceIndex::flow(u32 span) const {
 
 std::vector<u32> TraceIndex::find(std::string_view text) const {
     std::vector<u32> out;
-    const std::string want = lower(text);
+    const std::string want = str_lower(text);
     if (want.empty()) return out;
     for (u32 i = 1; i < names_.size(); ++i)
-        if (!named(i).empty() && lower(names_[i]).find(want) != std::string::npos) out.push_back(i);
+        if (!named(i).empty() && str_lower(names_[i]).find(want) != std::string::npos) out.push_back(i);
     return out;
 }
 

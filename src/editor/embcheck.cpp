@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "amount.hpp"
 #include "strutil.hpp"
 #include "json.hpp"
 
@@ -15,19 +16,9 @@ namespace blit {
 
 namespace {
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
-std::string hex_text(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%08llx", static_cast<unsigned long long>(v));
-    return b;
-}
+std::string hex_text(u64 v) { return hex_u64(v, 8); }
 
 bool ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
@@ -113,7 +104,7 @@ namespace {
 // A decoder's "crc": a name, or an object with a "type", or with a "poly" of
 // its own; numbers written as numbers or as "0x31".
 bool crc_read(const json::Value& v, CrcKind* out, std::string* why) {
-    const std::string type = lower(v.is_object() ? v["type"].str() : v.str());
+    const std::string type = str_lower(v.is_object() ? v["type"].str() : v.str());
     const auto num = [&](const char* key, u32 otherwise) {
         const json::Value n = v[key];
         return n.is_string() ? static_cast<u32>(std::strtoull(std::string(n.str()).c_str(), nullptr, 0)) : static_cast<u32>(n.integer(otherwise));
@@ -153,7 +144,7 @@ bool frame_spec_read(const json::Value& v, const std::string& name, FrameSpec* o
     for (const json::Value f : v["fields"]) {
         FrameField ff;
         ff.name = std::string(f["name"].str());
-        std::string t = lower(f["type"].str());
+        std::string t = str_lower(f["type"].str());
         if (t.ends_with("be")) ff.big = true, t.resize(t.size() - 2);
         else if (t.ends_with("le")) t.resize(t.size() - 2);
         if (t.ends_with("_")) t.pop_back();
@@ -563,8 +554,8 @@ std::vector<DmaProblem> dma_check(const std::string& file, const std::vector<Dma
     std::vector<DmaProblem> out;
     for (const DmaUse& u : uses) {
         // (Which DMA: BDMA serves D3's peripherals; MDMA its own calls; the rest DMA1 or DMA2.)
-        std::string periph = lower(u.handle);
-        if (const auto h = handles.find(u.handle); h != handles.end()) periph = lower(h->second);
+        std::string periph = str_lower(u.handle);
+        if (const auto h = handles.find(u.handle); h != handles.end()) periph = str_lower(h->second);
         const bool mdma = u.call.starts_with("HAL_MDMA");
         bool bdma = false;
         for (const char* d3 : {"lpuart1", "spi6", "i2c4", "sai4", "adc3", "dfsdm2", "bdma"})
@@ -661,9 +652,9 @@ std::string udev_rules_text(std::string_view serial_group, bool plugdev) {
 }
 
 std::string udev_rule_for(std::string_view vid, std::string_view pid) {
-    const std::string v = lower(vid);
+    const std::string v = str_lower(vid);
     for (const UdevDevice& d : kUdev)
-        if (v == d.vid && (!*d.pid || lower(pid) == d.pid)) return d.name;
+        if (v == d.vid && (!*d.pid || str_lower(pid) == d.pid)) return d.name;
     return {};
 }
 
@@ -841,7 +832,7 @@ std::vector<std::string> gpio_lines(char port, const GpioRegs& r) {
 }
 
 u64 gpio_base(std::string_view chip, char port) {
-    const std::string c = lower(chip);
+    const std::string c = str_lower(chip);
     if (port < 'A' || port > 'K') return 0;
     const u64 n = static_cast<u64>(port - 'A');
     if (c.starts_with("stm32h7")) return 0x58020000 + 0x400 * n;
@@ -856,15 +847,7 @@ u64 gpio_base(std::string_view chip, char port) {
 
 std::string cycles_words(u64 cycles, double hz) {
     std::string s = std::to_string(cycles) + (cycles == 1 ? " cycle" : " cycles");
-    if (hz > 0) {
-        const double t = static_cast<double>(cycles) / hz;
-        char b[64];
-        if (t < 1e-3) std::snprintf(b, sizeof b, ", %.3g \xC2\xB5s", t * 1e6);
-        else if (t < 1) std::snprintf(b, sizeof b, ", %.4g ms", t * 1e3);
-        else std::snprintf(b, sizeof b, ", %.4g s", t);
-        s += b;
-        s += " at " + hz_text(hz);
-    }
+    if (hz > 0) s += ", " + time_text(static_cast<double>(cycles) / hz * 1e9) + " at " + hz_text(hz);
     return s;
 }
 
@@ -902,11 +885,7 @@ namespace {
 
 bool ld_ident(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '$'; }
 
-std::string ld_trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return std::string(s);
-}
+std::string ld_trim(std::string_view s) { return std::string(str_trim(s, kIsSpace)); }
 
 // (The block after a keyword: where its { is and where its } is, or npos.)
 std::pair<size_t, size_t> ld_block(std::string_view t, size_t open) {

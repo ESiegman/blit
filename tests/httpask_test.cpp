@@ -103,7 +103,7 @@ int main() {
     check("too large", said(http_answer(g, 63, "", "curl: (63) Maximum file size exceeded\n")), "none: the answer is larger than 32 MB (max_bytes)");
     HttpAsk small = g;
     small.most = 4;
-    check("too large, its size not said before", said(http_answer(small, 0, "HTTP/1.1 200 OK\r\n\r\nhello", at)), "none: the answer is larger than 4 bytes (max_bytes)");
+    check("too large, its size not said before", said(http_answer(small, 0, "HTTP/1.1 200 OK\r\n\r\nhello", at)), "none: the answer is larger than 4 B (max_bytes)");
     check("stopped", said(http_answer(g, 143, "", "")), "none: stopped");
     check("no curl", said(http_answer(g, -1, "", "curl is not installed on this machine")), "none: curl is not installed on this machine");
     check("not HTTP", said(http_answer(g, 0, "220 ftp ready\r\n", at)), "none: the answer is not HTTP");

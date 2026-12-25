@@ -7,6 +7,7 @@
 #include "json.hpp"
 #include "redact.hpp"
 #include "secretscan.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -25,17 +26,10 @@ constexpr const char* kAsked = "words you asked to leave out";
 bool word(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
 bool name_char(char c) { return word(c) || c == '.' || c == '-'; }
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return out;
-}
-
 // A value that is no secret whatever its name: a setting's word, a
 // variable's name, a pattern, one character over and over.
 bool says_nothing(std::string_view v) {
-    const std::string l = lower(v);
+    const std::string l = str_lower(v);
     for (const char* w : {"true", "false", "none", "null", "enabled", "disabled", "password", "passwd", "secret", "string", "default", "optional", "required"})
         if (l == w) return true;
     if (v.starts_with("${") || v.starts_with("{{") || v.starts_with("$(") || v.starts_with(kGone) || v.find('%') != std::string_view::npos) return true;
@@ -99,7 +93,7 @@ void pairs_named(std::string_view s, std::vector<SecretSpan>* out) {
         size_t to = v;
         while (to < s.size() && !std::string_view(" \t\r\"',;").contains(s[to])) ++to;
         // ("Authorization: Bearer x": what comes after the word.)
-        if (const std::string l = lower(s.substr(v, to - v)); (l == "bearer" || l == "basic") && to < s.size() && s[to] == ' ') {
+        if (const std::string l = str_lower(s.substr(v, to - v)); (l == "bearer" || l == "basic") && to < s.size() && s[to] == ' ') {
             v = to + 1, to = v;
             while (to < s.size() && !std::string_view(" \t\r\"',;").contains(s[to])) ++to;
         }
@@ -258,7 +252,7 @@ u32 replace_path(std::string* s, std::string_view path, std::string_view with, b
 // Names every machine has: replacing them would hide nothing and break words.
 bool common_name(std::string_view n) {
     if (n.size() < 3) return true;
-    const std::string l = lower(n);
+    const std::string l = str_lower(n);
     for (const char* w : {"root", "user", "admin", "pi", "ubuntu", "debian", "arch", "archlinux", "fedora", "localhost", "machine", "linux", "mac", "host", "home", "build", "test", "runner", "docker", "main", "local"})
         if (l == w) return true;
     return false;
@@ -268,7 +262,7 @@ bool common_name(std::string_view n) {
 
 bool secret_name(std::string_view name) {
     if (redact_secret_key(name)) return true;
-    const std::string l = lower(name);
+    const std::string l = str_lower(name);
     // (A cipher's: aes_key, hmacKey, device_key; not a keyboard's or a map's key.)
     if (l.ends_with("key"))
         for (const std::string_view w : {"aes", "hmac", "device", "shared", "root", "encrypt", "crypt", "tls", "ecdsa", "ed25519", "rsa", "sign", "network", "net", "app", "link", "join", "nwk"})
@@ -286,7 +280,7 @@ bool secret_name(std::string_view name) {
 }
 
 CleanAs clean_as(std::string_view path) {
-    const std::string name = lower(path.substr(path.find_last_of('/') + 1));
+    const std::string name = str_lower(path.substr(path.find_last_of('/') + 1));
     if (secret_file(path) || name.starts_with("sdkconfig") || name.starts_with(".config") || redact_kind(path) != RedactKind::kText) return CleanAs::kConfig;
     for (const char* e : {".conf", ".cfg", ".ini", ".toml", ".yaml", ".yml", ".json", ".properties", ".env", ".defaults"})
         if (name.ends_with(e)) return CleanAs::kConfig;
@@ -309,7 +303,7 @@ void secret_values(std::string_view text, CleanAs as, std::set<std::string>* out
 }
 
 bool secret_values_in(std::string_view path) {
-    const std::string name = lower(path.substr(path.find_last_of('/') + 1));
+    const std::string name = str_lower(path.substr(path.find_last_of('/') + 1));
     if (secret_file(path) || name.starts_with("sdkconfig") || name.starts_with(".config")) return true;
     for (const char* e : {".h", ".hpp", ".hh", ".c", ".cc", ".cpp", ".cxx", ".ino", ".rs", ".zig", ".go", ".py", ".s", ".inc", ".conf", ".cfg", ".ini", ".toml", ".yaml", ".yml", ".json", ".properties", ".env", ".cmake", ".overlay", ".defaults"})
         if (name.ends_with(e)) return true;
@@ -442,7 +436,7 @@ bool BundleCleaner::json(std::string_view s, std::string* out) {
     if (!doc.parse(std::string(s))) return false;
     json::Writer w;
     const auto env_key = [](std::string_view k) {
-        const std::string l = lower(k);
+        const std::string l = str_lower(k);
         return l == "env" || l == "environment" || l == "environmentvariables" || l == "envfile" || l == "penv";
     };
     const auto walk = [&](const auto& self, const json::Value& v, std::string_view key, bool env) -> void {
