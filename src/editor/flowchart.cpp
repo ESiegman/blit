@@ -569,6 +569,7 @@ bool parse_flowchart(const std::vector<std::string>& st, Graph& g, std::string* 
             if (!parse_edge(s, i, &e)) return fail("an arrow is wanted at \"" + std::string(s.substr(i, 12)) + "\"");
             std::vector<int> right;
             if (!group(right)) return fail(*err);
+            if (g.edges.size() + left.size() * right.size() > kMostEdges) return fail("too large to draw");
             for (const int a : left)
                 for (const int b : right) {
                     Edge ed = e;
@@ -1980,8 +1981,7 @@ struct Ink {
 
 DiagramColour readable_on(DiagramColour fill, const DiagramPalette& p) {
     if (fill.none() || fill.a < 0.5f) return p.of(kMdText);
-    const float lum = fill.r * 0.3f + fill.g * 0.59f + fill.b * 0.11f;
-    return lum > 0.55f ? DiagramColour{0.1f, 0.1f, 0.12f, 1} : DiagramColour{0.96f, 0.96f, 0.97f, 1};
+    return diagram_ink_on(fill);
 }
 
 DiagramVec axis_of(char dir) { return dir == 'U' ? DiagramVec{0, -1} : dir == 'R' ? DiagramVec{1, 0} : dir == 'L' ? DiagramVec{-1, 0} : DiagramVec{0, 1}; }

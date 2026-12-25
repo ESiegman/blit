@@ -84,6 +84,9 @@ std::string unquote(std::string_view s) {
     return std::string(s);
 }
 
+// Whether it can be one class's name: something, with a space only in `ticks`.
+bool one_name(std::string_view s) { return !s.empty() && (s.find(' ') == std::string_view::npos || s.starts_with('`')); }
+
 // Where c first is in s outside quotes (npos: nowhere).
 size_t find_bare(std::string_view s, char c, size_t from = 0) {
     bool quoted = false;
@@ -140,8 +143,7 @@ Ink inks(const DiagramPalette& p) {
 
 DiagramColour readable_on(DiagramColour fill, const DiagramPalette& p) {
     if (fill.none() || fill.a < 0.5f) return p.of(kMdText);
-    const float lum = fill.r * 0.3f + fill.g * 0.59f + fill.b * 0.11f;
-    return lum > 0.55f ? DiagramColour{0.1f, 0.1f, 0.12f, 1} : DiagramColour{0.96f, 0.96f, 0.97f, 1};
+    return diagram_ink_on(fill);
 }
 
 // A line of text, its baseline's left end at (x, y) (align 1: centred on x).
@@ -835,6 +837,7 @@ Member member_of(std::string_view raw) {
             (ret.front() == '$' ? m.is_static : m.is_abstract) = true;
             ret = std::string(diagram_trim(std::string_view(ret).substr(1)));
         }
+        if (ret.starts_with(':')) ret = std::string(diagram_trim(std::string_view(ret).substr(1)));  // (name() : Type)
         m.text = generics(head) + (ret.empty() ? "" : " : " + generics(ret));
     } else {
         m.text = generics(t);
@@ -1148,7 +1151,7 @@ bool parse_class(const std::vector<std::string>& st, ClassModel& m, std::string*
                 r.card_b = std::string(right.substr(1, q - 1));
                 right = diagram_trim(right.substr(q + 1));
             }
-            if (left.empty() || right.empty() || left.find(' ') != std::string_view::npos || (right.find(' ') != std::string_view::npos && !right.starts_with('`')))
+            if (!one_name(left) || !one_name(right))
                 return fail("a class is wanted either side of \"" + std::string(s.substr(from, to - from)) + "\"");
             r.a = class_of(m, left, space());
             r.b = class_of(m, right, space());
@@ -1158,7 +1161,7 @@ bool parse_class(const std::vector<std::string>& st, ClassModel& m, std::string*
         // A member: A : +name
         if (const size_t colon = label_colon(s); colon != std::string_view::npos) {
             const std::string_view who = diagram_trim(s.substr(0, colon)), what = diagram_trim(s.substr(colon + 1));
-            if (who.empty() || who.find(' ') != std::string_view::npos) return fail("a class is wanted before \":\"");
+            if (!one_name(who)) return fail("a class is wanted before \":\"");
             Class& c = m.classes[static_cast<size_t>(class_of(m, who, space()))];
             if (what.starts_with("<<") && what.find(">>") != std::string_view::npos) {
                 c.notes.push_back(std::string(diagram_trim(what.substr(2, what.find(">>") - 2))));
@@ -1502,12 +1505,11 @@ bool parse_er(const std::vector<std::string>& st, ErModel& m, std::string* err) 
             const std::vector<std::string> w = words(s.substr(6));
             if (w.size() < 2) return fail("a class wants entities and a name");
             std::vector<std::string> who;
-            size_t at = 0;
-            for (size_t i = 0; i <= w[0].size(); ++i)
-                if (i == w[0].size() || w[0][i] == ',') {
-                    who.emplace_back(diagram_trim(std::string_view(w[0]).substr(at, i - at)));
-                    at = i + 1;
-                }
+            for (size_t at = 0; at <= w[0].size();) {
+                const size_t comma = std::min(find_bare(w[0], ',', at), w[0].size());
+                who.push_back(unquote(std::string_view(w[0]).substr(at, comma - at)));
+                at = comma + 1;
+            }
             css_of.push_back({who, w[1]});
             continue;
         }

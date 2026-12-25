@@ -49,6 +49,10 @@ struct DiagramPalette {
     bool dark() const { return bg[0] * 0.3f + bg[1] * 0.59f + bg[2] * 0.11f < 0.5f; }
 };
 
+// The ink that reads on a colour: near black or near white, whichever has
+// more contrast with it (WCAG's ratio).
+DiagramColour diagram_ink_on(DiagramColour fill);
+
 // How much (0 to 1), as one hue from near the background to far from it.
 DiagramColour diagram_heat(double k, bool dark);
 
@@ -212,6 +216,11 @@ constexpr int kDiagramDeepest = 32;
 // Mermaid's statements: its lines (and what ; separates, outside quotes),
 // without comments, front matter (its title in `title`) or directives.
 std::vector<std::string> diagram_statements(std::string_view src, bool split_semicolons, std::string* title = nullptr);
+// The same of a line at a time, for a reader of its own: the statements ;
+// separates, onto `out`. A ; that ends an entity (#59;, #quot;) is part of
+// the text, and a state diagram's note of several lines is left as it is
+// (`in_note`: inside one, kept from line to line).
+void diagram_split(std::string_view line, bool* in_note, std::vector<std::string>* out);
 std::string_view diagram_trim(std::string_view s);
 // A label as it is shown: its quotes and Markdown's backticks off, <br>
 // and \n new lines, a few entities and #codes; its lines.

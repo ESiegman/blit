@@ -1,11 +1,12 @@
 #include "sphinxinv.hpp"
 
-#include <string_view>
 #include <utility>
 
 #include <zlib.h>
 
 namespace blit {
+
+bool sphinx_inventory(std::string_view bytes) { return bytes.starts_with("# Sphinx inventory version"); }
 
 std::map<std::string, std::string> sphinx_read(const std::string& bytes) {
     std::map<std::string, std::string> out;

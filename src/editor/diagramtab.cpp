@@ -6,6 +6,7 @@
 
 #include "chart.hpp"
 #include "diagramlang.hpp"
+#include "mdparse.hpp"
 #include "strutil.hpp"
 #include "sysblocks.hpp"
 
@@ -194,9 +195,8 @@ bool diagram_tab_draw(const DiagramPage& page, size_t part, int chosen, const Di
             RasterPath disc;
             disc.ellipse(at.x + margin, at.y + y, r, r);
             const DiagramColour fill = st.palette.of(kMdAccent);
-            const bool pale = fill.r * 0.3f + fill.g * 0.59f + fill.b * 0.11f > 0.55f;
             out->shape(std::move(disc), fill, {st.palette.bg[0], st.palette.bg[1], st.palette.bg[2], 1}, size * 0.12f);
-            out->text(b.text, at.x + margin, at.y + y + font.ascent(size * 0.95f) * 0.36f, size * 0.95f, pale ? DiagramColour{0.1f, 0.1f, 0.12f, 1} : DiagramColour{0.96f, 0.96f, 0.97f, 1}, font, 1, true);
+            out->text(b.text, at.x + margin, at.y + y + font.ascent(size * 0.95f) * 0.36f, size * 0.95f, diagram_ink_on(fill), font, 1, true);
             break;
         }
     }
@@ -263,13 +263,17 @@ std::string md_plain(std::string_view l, std::string* link = nullptr) {
             ++i;
         } else if (c == '[') {  // [text](url): its text
             const size_t close = l.find("](", i);
-            const size_t end = close == std::string_view::npos ? close : l.find(')', close);
+            size_t end = close == std::string_view::npos ? close : close + 2;
+            for (int open = 1; end < l.size(); ++end)  // (a path may have brackets of its own)
+                if (l[end] == '(') ++open;
+                else if (l[end] == ')' && --open == 0) break;
+            if (end >= l.size()) end = std::string_view::npos;
             if (end == std::string_view::npos) {
                 out += c;
                 continue;
             }
             out += md_plain(l.substr(i + 1, close - i - 1));
-            if (link && link->empty()) *link = std::string(l.substr(close + 2, end - close - 2));
+            if (link && link->empty()) *link = std::string(md_address(l.substr(close + 2, end - close - 2)));
             i = end;
         } else if (c == '<' && (l.substr(i, 4) == "<br>" || l.substr(i, 5) == "<br/>")) {
             out += ' ';

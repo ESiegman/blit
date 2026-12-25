@@ -28,6 +28,16 @@ DiagramColour DiagramPalette::tone(u8 which, float k) const {
     return {bg[0] + (c[0] - bg[0]) * k, bg[1] + (c[1] - bg[1]) * k, bg[2] + (c[2] - bg[2]) * k, 1};
 }
 
+DiagramColour diagram_ink_on(DiagramColour fill) {
+    constexpr DiagramColour kDark{0.1f, 0.1f, 0.12f, 1}, kLight{0.96f, 0.96f, 0.97f, 1};
+    const auto light_of = [](DiagramColour c) {  // (relative luminance; sRGB by a cubic, as pow differs between systems)
+        const auto linear = [](float v) { return v * (v * (v * 0.305306011f + 0.682171111f) + 0.012522878f); };
+        return linear(c.r) * 0.2126f + linear(c.g) * 0.7152f + linear(c.b) * 0.0722f + 0.05f;
+    };
+    const float l = light_of(fill);
+    return l / light_of(kDark) >= light_of(kLight) / l ? kDark : kLight;
+}
+
 DiagramColour diagram_heat(double k, bool dark) {
     static constexpr u32 kSteps[] = {0xcce3fd, 0x9dc8f7, 0x6aabf1, 0x338ced, 0x2370cd, 0x1757ac, 0x0e3d7e};
     const double at = std::clamp(k, 0.0, 1.0) * 6;
@@ -374,9 +384,46 @@ std::string DiagramGeometry::dump() const {
 
 std::string_view diagram_trim(std::string_view s) { return str_trim(s, " \t\r"); }
 
+void diagram_split(std::string_view line, bool* in_note, std::vector<std::string>* out) {
+    const auto add = [&](std::string_view s) {
+        if (s = diagram_trim(s); !s.empty()) out->emplace_back(s);
+    };
+    const std::string low = str_lower(diagram_trim(line));
+    if (*in_note) {
+        *in_note = low != "end note";
+        return add(line);
+    }
+    if (low.starts_with("note ") && low.find(" of ") != std::string::npos && low.find(':') == std::string::npos) {
+        *in_note = true;
+        return add(line);
+    }
+    // (#999; at the end of a style is a colour, elsewhere a character's number)
+    const auto entity = [&](size_t from, size_t semi) {
+        size_t at = semi;
+        while (at > from && std::isalnum(static_cast<unsigned char>(line[at - 1]))) --at;
+        if (at == semi || at == from) return false;
+        const std::string_view name = line.substr(at, semi - at);
+        const char mark = line[at - 1];
+        if (mark == '#' && std::ranges::all_of(name, [](char c) { return c >= '0' && c <= '9'; })) {
+            const std::string s = str_lower(diagram_trim(line.substr(from, semi - from)));
+            return !s.starts_with("style ") && !s.starts_with("classdef ") && !s.starts_with("linkstyle ");
+        }
+        return (mark == '#' || mark == '&') && (name == "quot" || name == "amp" || name == "lt" || name == "gt" || name == "nbsp");
+    };
+    bool quoted = false;
+    size_t from = 0;
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (line[i] == '"') quoted = !quoted;
+        if (line[i] != ';' || quoted || entity(from, i)) continue;
+        add(line.substr(from, i - from));
+        from = i + 1;
+    }
+    add(line.substr(from));
+}
+
 std::vector<std::string> diagram_statements(std::string_view src, bool split_semicolons, std::string* title) {
     std::vector<std::string> out;
-    bool first = true, front = false;
+    bool first = true, front = false, in_note = false;
     for (size_t at = 0; at <= src.size();) {
         const size_t nl = src.find('\n', at);
         std::string_view l = src.substr(at, nl == std::string_view::npos ? std::string_view::npos : nl - at);
@@ -398,19 +445,8 @@ std::vector<std::string> diagram_statements(std::string_view src, bool split_sem
             continue;
         }
         if (const size_t c = l.find("%%"); c != std::string_view::npos) l = l.substr(0, c);
-        if (split_semicolons) {
-            bool quoted = false;
-            size_t from = 0;
-            for (size_t i = 0; i < l.size(); ++i) {
-                if (l[i] == '"') quoted = !quoted;
-                if (l[i] == ';' && !quoted) {
-                    if (!diagram_trim(l.substr(from, i - from)).empty()) out.emplace_back(diagram_trim(l.substr(from, i - from)));
-                    from = i + 1;
-                }
-            }
-            l = l.substr(from);
-        }
-        if (!diagram_trim(l).empty()) out.emplace_back(diagram_trim(l));
+        if (split_semicolons) diagram_split(l, &in_note, &out);
+        else if (!diagram_trim(l).empty()) out.emplace_back(diagram_trim(l));
     }
     return out;
 }
@@ -1101,8 +1137,8 @@ u8 diagram_make(std::string_view source, const DiagramStyle& style, Drawing* out
     const std::string kind = str_lower(st[0].substr(0, st[0].find(' ')));
     bool ok = false;
     if (kind == "graph" || kind == "flowchart" || kind == "flowchart-elk") ok = flowchart_layout(diagram_statements(source, true), false, style, out, err, geo);
-    else if (kind == "statediagram" || kind == "statediagram-v2") ok = flowchart_layout(st, true, style, out, err, geo);
-    else if (kind == "sequencediagram") ok = sequence_layout(st, style, out, err, geo);
+    else if (kind == "statediagram" || kind == "statediagram-v2") ok = flowchart_layout(diagram_statements(source, true), true, style, out, err, geo);
+    else if (kind == "sequencediagram") ok = sequence_layout(diagram_statements(source, true), style, out, err, geo);
     else if (kind == "pie") ok = pie_layout(st, style, out, err, geo);
     else if (kind == "classdiagram" || kind == "classdiagram-v2") ok = classdiagram_layout(st, style, out, err, geo);
     else if (kind == "erdiagram") ok = erdiagram_layout(st, style, out, err, geo);
