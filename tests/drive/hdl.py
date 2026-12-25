@@ -130,6 +130,34 @@ def test_schematic(t):
     t.check("a click on the submodule's box chooses it", "lit u_cnt | stack" in got, True)
 
 
+def test_the_schematic_of_a_file_by_itself(t):
+    # A folder whose file is no top's: the module it declares, not a word of its comment.
+    import shutil
+    if not shutil.which("yosys"):
+        t.skip("yosys is not installed here")
+    t.write("s/top.sv", TOP.split("module top")[1].join(["module top", ""]))
+    t.write("s/count.sv", "// The module old_counter was here: this module replaces it.\n" + TOP.split("module top")[0])
+    t.init(INIT)
+    p = t.path("s")
+    got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;schematicdump" % p, p + "/count.sv", cwd=p)
+    t.check("its module's", "schematic counter" in got, True)
+
+
+def test_the_schematic_painted_again_and_again(t):
+    # Many moves at once: the last one's picture, each before it let go; into a
+    # module and moved in before it is laid out, that module's nodes.
+    import shutil
+    if not shutil.which("yosys"):
+        t.skip("yosys is not installed here")
+    t.write("s/top.sv", TOP)
+    t.init(INIT)
+    p = t.path("s")
+    got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;%sframe;schematicwait;schematicdump" % (p, "key:l;key:h;" * 40 + "key:l;key:l;"), p + "/top.sv", cwd=p)
+    t.check("the last move's node", "lit u_cnt | stack" in got, True)
+    got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;key:l;key:l;key:Return;key:l;key:h;schematicwait;frame;schematicwait;schematicdump" % p, p + "/top.sv", cwd=p)
+    t.check("inside: its own nodes", (re.search(r"schematic counter( #\(W=4\))?:", got) is not None, "sub counter" in got.split("schematic counter")[-1]), (True, False))
+
+
 def test_source_to_schematic(t):
     # "Show the name at the cursor in the schematic": the module the cursor
     # is in (gone into from the top), its signal's or instance's node chosen.
@@ -545,9 +573,48 @@ def test_another_machines_design(t):
         got = far("command:Show the schematic;settle;schematicwait;frame;schematicwait;schematicdump;key:l;key:l;schematicwait;key:g;key:d;settle;frame;statusdump")
         t.check("its schematic, made by the yosys there", "sub counter" in got and "u_cnt (clk en rst -> q:4)" in got, True)
         t.check("gd from it: the source there", "box top.sv" in got.split(" ;; ")[-1], True)
+    # A list that names the home folder of that machine, as a shell there would.
+    t.write("home/lib/far_leaf.sv", "module far_leaf; endmodule\n")
+    t.write("far/files.f", "top.sv\n~/lib/far_leaf.sv\n$HOME/lib/gone.sv\n")
+    got = run(t, "workdir:%s;remotewait;frame;problemswait:no such file;problemsdump" % p, p + "/files.f", env=env)
+    t.check("~ and $HOME in its list: the home there", (got.count("no such file"), "@/home/lib/gone.sv" in got), (1, True))
     t.write("far/files.f", "top.sv\ngone.sv\n")
     got = run(t, "workdir:%s;remotewait;frame;problemswait:no such file;problemsdump" % p, p + "/files.f", env=env)
     t.check("its list's problems, read there", "no such file: ssh://box@/far/gone.sv" in got, True)
+
+
+def test_the_vhdl_servers_list(t):
+    # vhdl_ls's list, written for a folder with no vhdl_ls.toml, whatever the folder's name has in it.
+    import tomllib
+
+    t.write("bin/vhdl_ls", '#!/bin/sh\ncp "$VHDL_LS_CONFIG" "%s"\nexec cat >/dev/null\n' % t.path("list.toml"), 0o755)
+    t.write("Bob's \"fpga\"/count.vhd", "entity count is end;\n")
+    t.init("blit.opt.git.enabled = false\nblit.opt.lsp.enabled = true\n")
+    p = t.path("Bob's \"fpga\"")
+    run(t, "workdir:%s;lspsettle;lspdump" % p, p + "/count.vhd", cwd=p, env={"PATH": t.path("bin") + ":" + os.environ["PATH"]})
+    with open(t.path("list.toml"), "rb") as f:
+        t.check("its library's files", tomllib.load(f)["libraries"]["work"]["files"], [p + "/**/*.vhd", p + "/**/*.vhdl"])
+
+
+def test_a_large_designs_first_index(t):
+    # Two hundred sources and more are read off the main loop: what needs them
+    # is said to wait, and comes once they have been.
+    t.write("big/files.f", "".join("rtl/m%d.sv\n" % i for i in range(220)) + "top.sv\n")
+    for i in range(220):
+        t.write("big/rtl/m%d.sv" % i, "module m%d(input logic a, output logic y);\n    assign y = !a;\nendmodule\n" % i)
+    t.write("big/top.sv", "module top(input logic a, output logic y);\n    logic n;\n    m7 u_7(.a(a), .y(n));\n    m9 u_9(.a(n), .y(y));\nendmodule\n")
+    t.init(INIT + "blit.opt.editor.modal = true\nblit.opt.hdl.drivers = \"text\"\n")
+    p = t.path("big")
+    got = run(t, "workdir:%s;vim:3Gfn;command:Mark the signal for debug;toastdump;settle;frame;vim::w<CR>;frame;vim:3G$Fn;command:Show the drivers and loads of the signal at the cursor;settle;frame;finddump" % p, p + "/top.sv", cwd=p)
+    t.check("said while it is read", "Reading the design" in got.split(" ;; ")[0], True)
+    t.check("then done", '    (* mark_debug = "true" *) logic n;\n' in open(p + "/top.sv").read(), True)
+    t.check("and what comes after it", ">drives  3: m7 u_7" in got, True)
+    got = run(t, "workdir:%s;command:Show the schematic;settle;schematicwait;frame;schematicwait;schematicdump" % p, p + "/top.sv", cwd=p)
+    t.check("its schematic too", "u_9 (a -> y)" in got or not shutil.which("yosys"), True)
+    # The checks of the file opened come once it has been read.
+    t.write("big/top.sv", "module top(input logic a, output logic y);\n    logic c;\n    always_comb c <= a;\n    m7 u_7(.a(c), .y(y));\nendmodule\n")
+    got = run(t, "workdir:%s;problemswait:Non-blocking;problemsdump" % p, p + "/top.sv", cwd=p)
+    t.check("the checks of the file opened", "Non-blocking assignment (<=) to c" in got, True)
 
 
 def test_two_instances(t):
@@ -699,6 +766,17 @@ def test_results(t):
         t.check("the Results page: " + what, line in page, True)
     got = run(t, "workdir:%s;buildsettle;command:Show the run's results;frame;toastdump;tabsdump" % P, cwd=P)
     t.check("none run in this session: the reports the builds left in the project", ("No FPGA build's results yet" in got, "Docs: Results: fpga" in got), (False, True))
+    # A run that writes a timing report alone, its paths and no summary of it.
+    import json as js
+
+    text = open(os.path.join(rep, "timing.rpt")).read()
+    at = text.index("Slack (")
+    t.write("alone/paths.rpt", "| Tool Version : Vivado v.2026.2\n| Command      : report_timing -max_paths 2\n\nTiming Report\n\n" + text[at:].split("\nMin Delay Paths")[0])
+    t.write("alone/.blit/tasks.json", js.dumps({"tasks": [{"label": "Paths", "command": "mkdir -p out; cp paths.rpt out/", "kind": "synthesis"}]}))
+    A = t.path("alone")
+    os.utime(A + "/paths.rpt", (1e9, 1e9))
+    got = run(t, "workdir:%s;buildsettle;buildrun:Paths;buildwait;resultswait;command:Show the timing paths;frame;timingdump" % A, cwd=A)
+    t.check("a run that writes timing paths alone: they are kept", "Paths" in got.split(" ;; ")[-1] and "no paths" not in got.split(" ;; ")[-1], True)
 
 
 BLINK = """module blink (input wire clk, output wire led);
@@ -959,6 +1037,11 @@ def test_tcl_console(t):
     got = run(t, "workdir:%s;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;text:source rep.tcl;key:Return;tclwait;frame;tcldump;timingdump" % P, cwd=P)
     t.check("a report a command wrote: named", "@wrote build/post_route_timing.rpt (its paths in the Timing tab)" in got, True)
     t.check("and its paths in the Timing tab", "Timing" in got.split(" ;; ")[-1] and "no paths" not in got.split(" ;; ")[-1], True)
+    # Another command typed before the one that writes it has ended: named all the same.
+    os.remove(P + "/build/post_route_timing.rpt")
+    t.write("tcl/slow.tcl", "source rep.tcl\nafter 1000\n")
+    got = run(t, "workdir:%s;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;text:source slow.tcl;key:Return;wait:400;text:puts next;key:Return;tclwait;frame;tcldump" % P, cwd=P)
+    t.check("a report written while another command waits: named, once", got.split(" ;; ")[-1].count("@wrote build/post_route_timing.rpt"), 1)
     # Lines sent with no session, then no tool chosen: they are not run by the one started later.
     t.write("tcl/late.tcl", "puts {should not run}\n")
     got = run(t, "workdir:%s;command:Send the lines to the Tcl console;frame;key:Escape;frame;command:Open the Tcl console…;text:tclsh;key:Return;frame;tclwait;"
@@ -1489,6 +1572,21 @@ def test_vivado_messages(t):
     t.check("init.lua's explanation listed", "[Synth 8-9999] a message of ours" in got and "What our own words say." in got, True)
 
 
+def test_another_tools_problem(t):
+    # Verilator's warning, with a code of its own, is no message of Vivado's:
+    # not explained as one, nor hidden by a rule for it.
+    import json
+
+    p = t.path("v")
+    t.write("v/top.v", "module top(input a); endmodule\n")
+    t.write("v/out.txt", "%%Warning-UNUSEDSIGNAL: %s/top.v:1:18: Signal is not used: 'a'\n" % p)
+    t.write("v/.blit/tasks.json", json.dumps({"tasks": [{"label": "Build", "command": "cat out.txt"}]}))
+    t.init(INIT)
+    got = run(t, "workdir:%s;buildsettle;buildrun:Build;buildwait;command:Hide the picked Vivado message in the project;frame;toastdump;command:Explain the Vivado message;frame;tabsdump" % p, p + "/top.v", cwd=p)
+    t.check("nothing to hide", ("No Vivado message picked" in got, os.path.exists(p + "/.blit/messages.txt")), (True, False))
+    t.check("nor to explain: no tab opened for it", got.split(" ;; ")[-1], "top.v")
+
+
 DEBUG_TOP = """module top (
     input  wire       clk,
     input  wire [3:0] sw,
@@ -1518,11 +1616,26 @@ def test_mark_debug_and_the_ila(t):
     t.check("a port in the header marked", '    (* mark_debug = "true" *) output reg  [3:0] led\n' in text, True)
     run(t, "workdir:%s;vim:7G$Fc;command:Mark the signal for debug;frame;vim::w<CR>;frame" % p, p + "/top.v", cwd=p)
     t.check("again: taken off", "    reg [7:0] count = 0;\n" in open(p + "/top.v").read(), True)
+    # Declared over lines, with another: before the declaration, both said to be marked.
+    t.write("d/more.v", "module more (input wire clk, output reg q);\n    reg [7:0]\n        lo,\n        hi;\n    always @(posedge clk) hi <= lo;\n    always @(posedge clk) q <= hi[0];\nendmodule\n")
+    t.write("d/files.f", "top.v\nmore.v\n")
+    got = run(t, "workdir:%s;vim:5Gfh;command:Mark the signal for debug;frame;toastdump;vim:6Gfq;command:Mark the signal for debug;frame;vim::w<CR>;frame" % p, p + "/more.v", cwd=p)
+    t.check("over lines, and a header on one", open(p + "/more.v").read().split("    always")[0],
+            'module more (input wire clk, (* mark_debug = "true" *) output reg q);\n    (* mark_debug = "true" *) reg [7:0]\n        lo,\n        hi;\n')
+    t.check("those declared with it said", "declared with it" in got, True)
+    t.write("d/files.f", "top.v\n")
     got = run(t, "workdir:%s;command:Set up an ILA for the signals marked for debug…;frame;key:Return;frame;vim::w<CR>;frame;toastdump" % p, p + "/top.v", cwd=p)
     ila = open(p + "/ila.tcl").read()
     t.check("ila.tcl: the marked nets, the clock asked for", "get_nets -hierarchical" in ila.replace("-quiet ", "") and "set clk [get_nets -quiet clk_IBUF_BUFG]" in ila, True)
     t.check("build.tcl: it sourced after synthesis, the probes written beside the bitstream", open(p + "/build.tcl").read(),
             "read_verilog top.v\nsynth_design -top top -part xc7a35tcpg236-1\nsource ila.tcl\nplace_design\nroute_design\nwrite_bitstream -force build/top.bit\nwrite_debug_probes -force build/top.ltx\n")
+    # Commands over several lines: the new lines after the whole of each.
+    script = "read_verilog top.v\nsynth_design \\\n    -top top \\\n    -part xc7a35tcpg236-1\nplace_design\nwrite_bitstream \\\n    -force \\\n    build/top.bit\n"
+    t.write("d/build.tcl", script)
+    os.remove(p + "/ila.tcl")
+    run(t, "workdir:%s;command:Set up an ILA for the signals marked for debug…;frame;key:Return;frame;vim::w<CR>;frame" % p, p + "/top.v", cwd=p)
+    t.check("commands over lines: after the last of each", open(p + "/build.tcl").read(),
+            script.replace("cpg236-1\n", "cpg236-1\nsource ila.tcl\n") + "write_debug_probes -force build/top.ltx\n")
 
 
 def test_testbench_written(t):
@@ -1548,6 +1661,12 @@ def test_testbench_written(t):
     ):
         t.check("the testbench: " + what, part in tb, True)
     t.check("added to the file list", open(p + "/files.f").read(), "rtl/fifo.sv\ntb/fifo_tb.sv\n")
+    # A list longer than 1 MiB: all of it kept.
+    os.remove(p + "/tb/fifo_tb.sv")
+    long = "// %s\n" % ("x" * 98) * 11_000 + "rtl/fifo.sv\n"
+    t.write("w/files.f", long)
+    run(t, "workdir:%s;command:Write a testbench for a module…;frame;text:fifo;key:Return;frame;tabsdump" % p, p + "/rtl/fifo.sv", cwd=p)
+    t.check("a long list: added at its end, the rest as it was", open(p + "/files.f").read() == long + "tb/fifo_tb.sv\n", True)
 
 
 def test_xdc_and_the_rtl(t):

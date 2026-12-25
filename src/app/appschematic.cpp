@@ -33,6 +33,7 @@
 #include "hdlyosys.hpp"
 #include "fsio.hpp"
 #include "imagetabs.hpp"
+#include "jobqueue.hpp"
 #include "missing.hpp"
 #include "netlist.hpp"
 #include "picturestore.hpp"
@@ -91,24 +92,24 @@ struct HdlFeature::SchUi {
     std::vector<Done> done;
     std::map<std::string, int> slang;  // (under mu) whether yosys has read_slang: 1 yes, 0 no
     std::map<std::string, int> ghdl;   // (under mu) whether it reads VHDL (yosys_ghdl)
-    std::vector<std::jthread> threads;
+    // (main thread) Each tab's yosys, a lane of its own; the painting, one at a
+    // time, and what stops each tab's last, which a newer one makes useless.
+    std::map<u64, JobLane> makes;
+    JobLane paints{"schematic:paint"};
+    std::map<u64, std::stop_source> painting;
     int busy = 0;
 };
 
 namespace {
 
-std::string module_of_text(const std::string& text) {
-    size_t at = 0;
-    while ((at = text.find("module", at)) != std::string::npos) {
-        const bool word = (at == 0 || !std::isalnum(static_cast<unsigned char>(text[at - 1]))) && at + 6 < text.size() && std::isspace(static_cast<unsigned char>(text[at + 6]));
-        at += 6;
-        if (!word) continue;
-        while (at < text.size() && std::isspace(static_cast<unsigned char>(text[at]))) ++at;
-        size_t end = at;
-        while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_' || text[end] == '$')) ++end;
-        if (end > at) return text.substr(at, end - at);
-    }
-    return {};
+// The first module (or entity) a source declares ("" none), as the index reads it: not a word in a comment.
+std::string first_module(const std::string& path, const std::string& text) {
+    const HdlFileIndex one = hdl_index_file(path, text);
+    const HdlIndex ix = hdl_index_merge({&one});
+    const HdlModule* first = nullptr;
+    for (const auto& [name, m] : ix.modules)
+        if (!first || std::pair(m.at.line, m.at.col) < std::pair(first->at.line, first->at.col)) first = &m;
+    return first ? first->name : std::string();
 }
 
 std::string source_module(std::string module);
@@ -149,7 +150,7 @@ bool HdlFeature::hdl_sources(HdlSources* out) {
                     out->top = t;
                     break;
                 }
-        if (out->top.empty()) out->top = module_of_text(text);
+        if (out->top.empty()) out->top = first_module(here, text);
     }
     return true;
 }
@@ -157,7 +158,7 @@ bool HdlFeature::hdl_sources(HdlSources* out) {
 void HdlFeature::schematic_open(bool fsm, std::string cone, std::string module, std::string name) {
     if (!schui_) schui_ = std::make_shared<SchUi>();
     // The sources: the project's file list, else this file's folder's.
-    if (hdl_wait_far([this, fsm, cone, module, name] { schematic_open(fsm, cone, module, name); })) return;  // (another machine's design: once it has been read)
+    if (hdl_wait_far([this, fsm, cone, module, name] { schematic_open(fsm, cone, module, name); })) return;  // (another machine's design, or a large one: once it has been read)
     HdlSources src;
     if (!hdl_sources(&src)) return;
     // (A schematic of the design open already, made and not a cone: that one,
@@ -230,7 +231,8 @@ void HdlFeature::schematic_make(u64 id, const SchView& v, int mode) {
             for (std::string& f : *list)
                 if (std::string h, t; split_remote(f, &h, &t)) f = t;
     }
-    schui_->threads.emplace_back([keep, id, root = there_root, host, top, files, incdirs, defines, fsm, gate](std::stop_token stop) {
+    schui_->makes.try_emplace(id, "schematic:make").first->second.post([keep, id, root = there_root, host, top, files, incdirs, defines, fsm, gate](const CancelToken& tok) {
+        const std::stop_token stop = tok.stop();
         SchUi::Done r;
         r.doc = id;
         r.gate = gate;
@@ -321,7 +323,7 @@ void HdlFeature::schematic_make(u64 id, const SchView& v, int mode) {
             keep->done.push_back(std::move(r));
         }
         post_wake(Wake::kSchematic);
-    });
+    }, {.supersede = false});
 }
 
 namespace {
@@ -410,7 +412,10 @@ void HdlFeature::schematic_done() {
     for (SchUi::Done& r : done) {
         --schui_->busy;
         Doc* d = docs_.find_doc(r.doc);
-        if (!d || !d->sch) continue;
+        if (!d || !d->sch) {
+            schui_->painting.erase(r.doc);  // (its tab is closed)
+            continue;
+        }
         SchView& v = *d->sch;
         if (!r.painted) {  // a netlist
             v.making = false;
@@ -463,6 +468,7 @@ void HdlFeature::schematic_done() {
                     for (Fsm& f : fsm_from_netlist(m, source)) v.fsms.push_back(std::move(f));
                 // (States known only by their codes, as yosys-slang leaves them:
                 // named from the enum their signal is declared as, in the source.)
+                std::vector<std::string> texts;  // (the sources', read once, at the first that needs them)
                 for (Fsm& f : v.fsms) {
                     if (std::ranges::none_of(f.states, [](const FsmState& st) { return st.name == "S" + st.code; })) continue;
                     std::string file, decl, all;
@@ -478,11 +484,12 @@ void HdlFeature::schematic_done() {
                             if (at != std::string::npos) decl = all.substr(at, all.find('\n', at) - at);
                         }
                     }
-                    for (const std::string& other : v.files)
-                        if (other != file) {
-                            std::string more;
-                            if (hdl_text(other, &more)) all += "\n" + more;
-                        }
+                    if (texts.empty()) {
+                        texts.resize(v.files.size());
+                        for (size_t i = 0; i < texts.size(); ++i) (void)hdl_text(v.files[i], &texts[i]);
+                    }
+                    for (size_t i = 0; i < texts.size(); ++i)
+                        if (v.files[i] != file) all += "\n" + texts[i];
                     if (fsm_names_from_source(&f, decl, all)) continue;
                     // (A plain-Verilog machine, its states localparams: their
                     // names as the index has them, from the case on the signal.)
@@ -576,12 +583,12 @@ void HdlFeature::schematic_done() {
             schematic_paint(d->id, v, true);
             continue;
         }
+        if (r.gen != v.gen) continue;  // (another since)
         v.painting = false;
         if (!r.why.empty()) {
             v.message = r.why;
             continue;
         }
-        if (r.gen != v.gen) continue;  // (another since)
         if (r.sch) v.sch = std::move(r.sch);
         v.picture = "schematic:" + std::to_string(d->id) + ":" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
         panels_.picture_made(v.picture, r.rgba.data(), r.w, r.h, true);  // (painted over the theme's background)
@@ -705,7 +712,8 @@ void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
     const float density = std::max(1.0f, lk.density);
     const std::vector<FontFile> fallbacks = font_fallbacks();
     std::shared_ptr<const Netlist> nl = v.gate ? v.gate_nl : v.nl;
-    std::shared_ptr<const Schematic> had = relayout ? nullptr : v.sch;
+    if (relayout) v.sch = nullptr;  // (it is another module's from now on: not to be painted under this one's title while this one is laid out)
+    std::shared_ptr<const Schematic> had = v.sch;
     std::vector<bool> cone = v.gate ? v.cone : std::vector<bool>{};
     const std::string module = m->name;
     const int lit = v.lit;
@@ -719,9 +727,20 @@ void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
         };
         mermaid = fsm_mermaid(v.fsms[static_cast<size_t>(v.fsm)], v.state, hex(pal.tone(kMdAccent, 0.3f)), hex(pal.of(kMdAccent)));
     }
-    ui->threads.emplace_back([ui, id, nl, had, module, lit, gen, pal, font_path, font_index, size, density, fallbacks, mermaid, cone](std::stop_token stop) {
+    std::stop_source& last = ui->painting[id];
+    last.request_stop();
+    last = std::stop_source();
+    ui->paints.post([ui, id, nl, had, module, lit, gen, pal, font_path, font_index, size, density, fallbacks, mermaid, cone, mine = last](const CancelToken& tok) mutable {
+        const std::stop_callback quit(tok.stop(), [&mine] { mine.request_stop(); });
+        const std::stop_token stop = mine.get_token();
         SchUi::Done r;
         r.doc = id, r.painted = true, r.gen = gen;
+        if (stop.stop_requested()) {  // (another asked for before this one began)
+            std::lock_guard l(ui->mu);
+            ui->done.push_back(std::move(r));
+            post_wake(Wake::kSchematic);
+            return;
+        }
         DiagramFont font;
         font.open(font_path, font_index, fallbacks);
         DiagramStyle st;
@@ -776,7 +795,7 @@ void HdlFeature::schematic_paint(u64 id, SchView& v, bool relayout) {
             ui->done.push_back(std::move(r));
         }
         post_wake(Wake::kSchematic);
-    });
+    }, {.priority = Priority::kNormal, .supersede = false});
 }
 
 bool HdlFeature::schematic_key(const SDL_KeyboardEvent& k) {

@@ -33,6 +33,7 @@ std::string place_link(const HdlPlace& p, const std::string& root) {
 }  // namespace
 
 void HdlFeature::hdl_blocks_show(const std::string& want) {
+    if (hdl_wait_far([this, want] { hdl_blocks_show(want); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     if (!ix || ix->modules.empty()) return status_.notify("No Verilog modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
     std::string module = want;

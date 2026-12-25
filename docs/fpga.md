@@ -103,7 +103,8 @@ what to do about it, then the 45 or so common messages blit explains
 unstandardised ports, a clock on a pin that is not clock-capable, failed
 timing, `get_ports` that matched nothing...). **Show Vivado's messages
 explained** opens that list alone. A message blit does not know is said
-to be not, with its ID to look up. init.lua adds its own, or says one of
+to be not, with its ID to look up. Another tool's problem (GCC's,
+Verilator's) is not taken for one of Vivado's. init.lua adds its own, or says one of
 blit's its own way: `blit.vivado.explain("Synth 8-7137", "register has
 both set and reset", "Our flops have one or the other: ...")`.
 
@@ -736,7 +737,8 @@ installed the tab says which it looked for and shows the words alone.
 cursor on a signal's name, puts `(* mark_debug = "true" *)` before the
 statement that declares it in the module around it (a port in the
 module's header too); on one marked, it takes it off. The other names
-that statement declares are marked with it, as Verilog has it. **Set up an
+that statement declares are marked with it, as Verilog has it, which is
+said. **Set up an
 ILA for the signals marked for debug…** (`\ h v L`) asks which clock the
 ILA samples on (the top's clock input to begin with) and writes `ila.tcl`
 in the working folder: after `synth_design` it makes an ILA (1024

@@ -38,16 +38,17 @@ u32 FpgaMsgFeature::hide(std::vector<BuildProblem>* found) {
 }
 
 // The problem picked in the Problems tab, else the build's first at the
-// cursor's line in the file in front: its code. Null for none.
+// cursor's line in the file in front, if it is Vivado's (another tool's is
+// not in AMD's documentation, and no rule of Vivado's hides it). Null for none.
 const BuildProblem* FpgaMsgFeature::problem_here() {
     const std::vector<BuildProblem>& bp = build_.build_problems();
     const size_t i = panels_.panel_problem();
-    if (i < bp.size() && !bp[i].code.empty()) return &bp[i];
+    if (i < bp.size() && !bp[i].code.empty()) return vivado_id(bp[i].code) ? &bp[i] : nullptr;
     if (!docs_.front_doc()) return nullptr;
     const std::string path = full_path(docs_.front_doc()->ed.path);
     const u32 line = static_cast<u32>(docs_.front_cursor_line()) + 1;
     for (const BuildProblem& p : bp)
-        if (p.path == path && p.line == line && !p.code.empty()) return &p;
+        if (p.path == path && p.line == line && vivado_id(p.code)) return &p;
     return nullptr;
 }
 
@@ -98,7 +99,7 @@ void FpgaMsgFeature::explain(bool all) {
 // project's rules (made, if there are none).
 void FpgaMsgFeature::hide_picked() {
     const BuildProblem* p = problem_here();
-    if (!p) return status_.notify("No message picked: pick one in the Problems tab", 1);
+    if (!p) return status_.notify("No Vivado message picked: pick one in the Problems tab", 1);
     const std::string* root = workspace_.open_folder();
     if (!root || is_remote(*root)) return status_.notify("Hiding messages needs a working folder on this machine", 1);
     const std::string path = rules_path(*root), code = p->code;

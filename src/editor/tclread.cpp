@@ -10,6 +10,28 @@
 
 namespace blit {
 
+size_t tcl_command_end(std::string_view s, size_t at) {
+    std::string in;  // (what closes each {, [ and " it is in)
+    for (size_t i = at; i < s.size(); ++i) {
+        const char c = s[i];
+        if (c == '\\') {
+            if (i + 2 < s.size() && s[i + 1] == '\r' && s[i + 2] == '\n') ++i;
+            ++i;
+        } else if (!in.empty() && c == in.back()) {
+            in.pop_back();
+        } else if (c == '{' && (in.empty() || in.back() != '"')) {
+            in += '}';
+        } else if (c == '[' && (in.empty() || in.back() != '}')) {
+            in += ']';
+        } else if (c == '"' && (in.empty() || in.back() == ']')) {
+            in += '"';
+        } else if (in.empty() && (c == '\n' || c == ';' || c == '}' || c == ']')) {
+            return i;
+        }
+    }
+    return s.size();
+}
+
 std::vector<TclCmd> tcl_commands(std::string_view s) {
     std::vector<TclCmd> out;
     TclCmd cmd;

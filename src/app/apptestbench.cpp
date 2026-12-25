@@ -65,7 +65,10 @@ std::string tb_folder(const std::string* root, const std::string& source) {
 std::string tb_listed(HdlAccess& hdl_tools, const std::string& path, const std::string& name) {
     std::string list, text, err;
     hdl_tools.hdl_project_list(&list);
-    if (list.empty() || !fs_read(list, &text, 1 << 20) || text.find(name) != std::string::npos) return {};
+    if (list.empty()) return {};
+    // (All of it, as all of it is written back.)
+    if (!fs_read_whole(list, &text, &err, 64u << 20, {})) return "Not added to " + list + ": " + err;
+    if (text.find(name) != std::string::npos) return {};
     const std::string dir = parent_of(list);
     if (!text.empty() && !text.ends_with('\n')) text += '\n';
     text += (path.starts_with(dir + "/") ? path.substr(dir.size() + 1) : path) + "\n";
@@ -119,6 +122,7 @@ TestbenchFeature::Design TestbenchFeature::design_of(const HdlModule& m) {
 // The design's modules with ports to choose from, the one the cursor is in first.
 void TestbenchFeature::choose_module(const std::string& what, bool vhdl, std::function<void(const HdlModule&)> then) {
     if (const std::string* root = workspace_.open_folder(); root && is_remote(*root)) return status_.notify(what + " is written for a project on this machine: this one is on another", 1);
+    if (hdl_tools_.hdl_wait_far([this, what, vhdl, then] { choose_module(what, vhdl, then); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
     if (!ix || ix->modules.empty())
         return status_.notify(std::string("No Verilog ") + (vhdl ? "or VHDL " : "") + "modules found: no file list (files.f) in the working folder, and none beside the file in front", 1);
@@ -268,6 +272,7 @@ void TestbenchFeature::replay() {
     if (!v) return status_.notify("No wave tab open: a replay is of the waves in one", 1);
     if (replaying_) return status_.notify("A replay is being written already");
     if (const std::string* root = workspace_.open_folder(); root && is_remote(*root)) return status_.notify("A replay is written for a project on this machine: this one is on another", 1);
+    if (hdl_tools_.hdl_wait_far([this] { replay(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
     if (!ix || ix->modules.empty()) return status_.notify("No Verilog or VHDL modules found to replay the waves on: no file list (files.f) in the working folder, and none beside the file in front", 1);
     const std::shared_ptr<const Wave> w = WaveTabs::dump(*v);

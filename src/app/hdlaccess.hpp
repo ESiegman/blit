@@ -77,8 +77,8 @@ public:
     // be, or another session it would end is to be kept).
     virtual bool tcl_vivado() = 0;
 
-    // Whether the HDL design is another machine's, still to come (`then`
-    // run once it has); a signal of a module added to the waves; the schematic
+    // Whether the HDL design is still to be read (another machine's, or a
+    // large one's first index: `then` run once it has been); a signal of a module added to the waves; the schematic
     // opened (fsm: its state machines; cone: the gates back from that cell or
     // net).
     virtual bool hdl_wait_far(std::function<void()> then) = 0;

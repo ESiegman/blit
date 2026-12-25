@@ -139,6 +139,7 @@ bool flat_design(HdlNetUi* keep, const YosysRun& run, const std::string& host, c
 
 void HdlFeature::hdl_drivers(const std::string& module, const std::string& name) {
     if (workspace_.config().hdl_drivers != "design") return hdl_drivers_text(module, name);
+    if (hdl_wait_far([this, module, name] { hdl_drivers(module, name); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_index_now();
     const auto mit = ix ? ix->modules.find(module) : decltype(ix->modules.end()){};
     if (!ix || mit == ix->modules.end()) return status_.notify("No module " + module + " in the sources", 1);
@@ -185,6 +186,7 @@ void HdlFeature::hdl_drivers(const std::string& module, const std::string& name)
 // folder only) and looked into by `read` there, then `then` on the UI
 // thread with it (or why not).
 void HdlFeature::hdl_flat_netlist(std::function<void(const Netlist&)> read, std::function<void(std::shared_ptr<const Netlist>, const std::string& why, const std::string& root)> then) {
+    if (hdl_wait_far([this, read, then] { hdl_flat_netlist(read, then); })) return;
     HdlSources src;
     if (!hdl_sources(&src)) return;
     if (is_remote(src.root)) return status_.notify("This reads the design with yosys on this machine: a folder here", 1);

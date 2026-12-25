@@ -326,7 +326,13 @@ void TclFeature::command(const std::string& cmd) {
     if (first.size() < cmd.size()) first += " \xE2\x80\xA6";  // (a command of several lines: its first, and an ellipsis)
     u.lines.push_back({std::string(kPrompt) + first, 3, {}, {}});
     if (!u.session || u.session->ended()) u.lines.push_back({"The session has ended: open the Tcl console again", 2, {}, {}});
-    else u.rpts = reports(u.dir), send(cmd);  // (the reports there were looked at before it is sent: a quick one wrote its report before a look after)
+    else {
+        // (The reports there were looked at before it is sent: a quick one wrote
+        // its report before a look after. Not while another typed before it is
+        // still to answer: what that one writes is told from the look before it.)
+        if (std::ranges::none_of(u.asked, [](const auto& a) { return !a.second.quiet; })) u.rpts = reports(u.dir);
+        send(cmd);
+    }
     fill(true);
 }
 

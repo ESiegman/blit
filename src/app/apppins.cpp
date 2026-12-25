@@ -133,6 +133,7 @@ void PinsFeature::saved(const std::string& path) {
     if (!pins_constraint_file(path)) return;
     const std::string* root = workspace_.open_folder();
     if (!root || is_remote(*root) || !full_path(path).starts_with(*root + "/")) return;
+    if (hdl_tools_.hdl_wait_far([this, path] { saved(path); })) return;
     std::string why;
     if (!prepare(&why)) return;
     read_all();

@@ -232,7 +232,21 @@ static void broken() {
     }
 }
 
+// Where a command ends, whatever it goes on over.
+static void ends() {
+    const auto cmd = [](std::string_view s, size_t at = 0) { return std::string(s.substr(at, tcl_command_end(s, at) - at)); };
+    check("one line", cmd("synth_design -top top\nplace_design\n"), "synth_design -top top");
+    check("lines that go on with a backslash", cmd("synth_design \\\n  -top top \\\n  -part p\nplace_design\n"), "synth_design \\\n  -top top \\\n  -part p");
+    check("the same, Windows' line ends", cmd("a \\\r\n  b\nc"), "a \\\r\n  b");
+    check("braces, quotes and brackets", cmd("a {b\n;c} \"d;\n[e \"f\n\"]\" [g;\nh]\ni"), "a {b\n;c} \"d;\n[e \"f\n\"]\" [g;\nh]");
+    check("a quote in braces, a brace in quotes", cmd("a {\"} \"{\"\nb"), "a {\"} \"{\"");
+    check("at its ;", cmd("a b; c"), "a b");
+    check("in an if's braces: at the one that closes them", cmd("if {$x} { a b }\n", 10), "a b ");
+    check("no newline after the last", cmd("a b"), "a b");
+}
+
 int main() {
+    ends();
     tcl();
     lists();
     macros();

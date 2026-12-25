@@ -115,6 +115,8 @@ FileListIo here_io() {
     return io;
 }
 
+constexpr const char* kSimHere = "The simulations of .blit/sim.json run on this machine: a project on another machine has \"Run this testbench\"";
+
 bool hdl_file(const std::string& p) { return p.ends_with(".sv") || p.ends_with(".svh") || p.ends_with(".v") || p.ends_with(".vh"); }
 
 // A template for .blit/sim.json, from the file lists the folder has.
@@ -182,6 +184,10 @@ const SimConfigs* SvFeature::configs(const std::string& root, std::string* why) 
     SvUi& u = ui();
     const std::string path = root + "/.blit/sim.json";
     const i64 st = mtime(path);
+    if (is_remote(root)) {  // (they run here alone: what is there is not looked for)
+        if (why) *why = kSimHere;
+        return nullptr;
+    }
     if (u.cfg_path != path || u.cfg_stamp != st) {
         u.cfg_path = path, u.cfg_stamp = st, u.cfg_why.clear();
         u.cfgs = {};
@@ -235,6 +241,7 @@ std::shared_ptr<const FileList> SvFeature::project_list(const std::string& root,
 void SvFeature::config_pick() {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("No project folder open", 1);
+    if (is_remote(*root)) return status_.notify(kSimHere, 1);
     std::string why;
     const SimConfigs* cs = configs(*root, &why);
     if (!cs || cs->configs.empty()) {
@@ -269,6 +276,7 @@ void SvFeature::config_pick() {
 void SvFeature::config_edit() {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("No project folder open", 1);
+    if (is_remote(*root)) return status_.notify(kSimHere, 1);
     const std::string path = *root + "/.blit/sim.json";
     if (fs_kind(path) != 1) {
         std::vector<std::string> names;
@@ -287,6 +295,7 @@ void SvFeature::config_edit() {
 void SvFeature::run_ask() {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("No project folder open", 1);
+    if (is_remote(*root)) return status_.notify(kSimHere, 1);
     std::string why;
     const SimConfigs* cs = configs(*root, &why);
     if (!cs || !sim_config_find(*cs)) return status_.notify((cs ? std::string("No configurations") : why) + ": \"Edit the simulation configurations\" makes one", 1);
@@ -403,6 +412,9 @@ void SvFeature::run_once(const std::string& test, const std::string& seed) {
     const SimConfigs* cs = configs(*root, &why);
     const SimConfig* c = cs ? sim_config_find(*cs) : nullptr;
     if (!c) return status_.notify(why.empty() ? std::string("No simulation configuration") : why, 1);
+    // (Its build is the regression's jobs' too: made again it would go from under them.)
+    if (u.reg && !u.reg->done && u.reg->root == *root && u.reg->compile.contains(c->name))
+        return status_.notify("A regression is running with " + c->name + "'s build: run the simulation once it has ended, or stop it first (\"Stop the regression\")", 1);
     const FileList fl = sim_config_list(*c, *root, here_io());
     for (const FileListProblem& p : fl.problems)
         if (!p.warning) status_.notify(leaf(p.list) + ":" + std::to_string(p.line) + ": " + p.message, 1);
@@ -431,13 +443,13 @@ void SvFeature::run_once(const std::string& test, const std::string& seed) {
 void SvFeature::profile() {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("No project folder open", 1);
+    if (is_remote(*root)) return status_.notify(kSimHere, 1);
     std::string why;
     const SimConfigs* cs = configs(*root, &why);
     const SimConfig* found = cs ? sim_config_find(*cs) : nullptr;
     if (!found) return status_.notify(why.empty() ? std::string("No simulation configuration: \"Edit the simulation configurations\" makes one") : why, 1);
     if (found->tool != "verilator") return status_.notify("Profiling a simulation: a Verilator configuration (" + found->name + " is " + std::string(sim_tool_name(found->tool)) + "'s)", 1);
     if (!found->command.empty()) return status_.notify(found->name + " runs a command of its own: profiling needs blit's Verilator build", 1);
-    if (is_remote(*root)) return status_.notify("Profiling a simulation: a project on this machine, for now", 1);
     SimConfig c = *found;
     const FileList fl = sim_config_list(c, *root, here_io());
     const std::string flat = write_flat(*root, c, fl);
@@ -520,6 +532,7 @@ void SvFeature::run_ended(u64 doc, int status) {
 void SvFeature::regress_pick() {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("No project folder open", 1);
+    if (is_remote(*root)) return status_.notify(kSimHere, 1);
     // The file in front, if it is one; else those in the project whose names say so.
     if (docs_.front_doc() && !docs_.front_doc()->ed.path.empty()) {
         const std::string p = full_path(docs_.front_doc()->ed.path);
@@ -896,14 +909,18 @@ void SvFeature::log_pick() {
 }
 
 void SvFeature::log_open(const std::string& path, const std::string& title, u32 at) {
+    constexpr u64 kMost = 256u << 20;
     std::string text;
-    if (!fs_read(path, &text, 256u << 20)) return status_.notify("Could not read " + path, 1);
+    if (!fs_read(path, &text, kMost + 1)) return status_.notify("Could not read " + path, 1);
+    const bool cut = text.size() > kMost;
+    if (cut) text.resize(text.rfind('\n', kMost) == std::string::npos ? kMost : text.rfind('\n', kMost));
     Doc* d = show_tab(title.empty() ? "Log: " + leaf(path) : title, kSvLog);
     SvTab& t = *d->sv;
     t.path = path;
     t.lines.clear();
     t.parsed.clear();
-    for (size_t pos = 0; pos < text.size() && t.lines.size() < 1'000'000;) {
+    size_t pos = 0;
+    while (pos < text.size() && t.lines.size() < kSvLogLines) {
         size_t nl = text.find('\n', pos);
         if (nl == std::string::npos) nl = text.size();
         std::string l = text.substr(pos, nl - pos);
@@ -912,6 +929,7 @@ void SvFeature::log_open(const std::string& path, const std::string& title, u32 
         t.parsed.push_back(log_line(l));
         t.lines.push_back(std::move(l));
     }
+    t.cut = cut || pos < text.size();
     log_fill(*d, at);
 }
 
@@ -929,7 +947,7 @@ std::string source_of(const std::string& name, const std::string& near, const st
             if (f.ends_with(tail)) return f;
     }
     if (!root.empty())
-        for (const std::string& f : files_under(root, {leaf(name)}, 6, 2))
+        for (const std::string& f : files_under(root, {leaf(name)}, 6, 4000))  // (those whose names only end so among them)
             if (leaf(f) == leaf(name)) return f;
     return {};
 }
@@ -946,10 +964,14 @@ void SvFeature::log_fill(Doc& d, u32 at) {
     const char* least = t.least == LogSev::kNone ? "all lines" : t.least == LogSev::kInfo ? "UVM's reports and worse" : t.least == LogSev::kWarning ? "warnings and worse" : "errors";
     o.put(std::string("  \xC2\xB7 showing ") + least + (t.component.empty() ? "" : ", of " + t.component) + (t.id.empty() ? "" : ", [" + t.id + "]"), kStMuted);
     o.end();
+    if (t.cut) {
+        o.put("Only its first " + std::to_string(t.lines.size()) + " lines are read: the log is longer, and what comes after them is not counted here", kStWarn);
+        o.end();
+    }
     o.put("Enter the source \xC2\xB7 t its time in the waves \xC2\xB7 v severity \xC2\xB7 c component \xC2\xB7 i id \xC2\xB7 F all \xC2\xB7 d compare with another log \xC2\xB7 a assertions \xC2\xB7 x randomize() failures", kStMuted);
     o.end();
     i64 cursor = -1;  // (the tab's line of the log's line `at`, where it is shown)
-    u32 shown = 2;
+    u32 shown = t.cut ? 3 : 2;
     for (size_t i = 0; i < t.lines.size(); ++i) {
         const LogLine& l = t.parsed[i];
         if (t.least != LogSev::kNone && static_cast<u8>(l.sev) < static_cast<u8>(t.least)) continue;
@@ -1308,6 +1330,9 @@ void SvFeature::rand_here() {
     if (!sv_rand_class(files, file, line, {}, &rc)) return status_.notify("The cursor is in no class", 1);
     Doc* d = show_tab("Constraints: " + rc.name, kSvRand);
     SvTab& t = *d->sv;
+    // (Another class than the one shown: a preview being made is of that one.)
+    if (t.rc.name != rc.name || t.path != file)
+        if (SvUi& u = ui(); u.rand_engine && u.rand_engine->running()) u.rand_engine->cancel();
     t.rc = std::move(rc);
     t.samples.clear();
     t.conflicts.clear();
@@ -1440,23 +1465,25 @@ void SvFeature::rand_preview(u64 doc) {
     auto out = std::make_shared<std::string>();
     auto mu = std::make_shared<std::mutex>();
     u.rand_pending = true;
+    ++u.rand_made;
     u.rand_engine = Engine::run(
         std::move(es),
         [out, mu](std::string_view line, Engine::Stream) {
             std::lock_guard l(*mu);
             if (out->size() < (8u << 20)) out->append(line).push_back('\n');
         },
-        [this, doc, out, mu, tool = c.tool](const EngineExit& x) {
+        [this, doc, out, mu, tool = c.tool, made = u.rand_made, cls = t.rc.name, file = t.path](const EngineExit& x) {
             std::string text;
             {
                 std::lock_guard l(*mu);
                 text = *out;
             }
-            tasks_.main_queue().post([this, doc, text, x, tool] {
-                ui().rand_pending = false;
+            tasks_.main_queue().post([this, doc, text, x, tool, made, cls, file] {
+                if (ui().rand_made == made) ui().rand_pending = false;
                 Doc* dd = docs_.find_doc(doc);
                 if (!dd || !dd->sv) return;
                 SvTab& tt = *dd->sv;
+                if (ui().rand_made != made || x.cancelled || tt.rc.name != cls || tt.path != file) return;  // (the tab has gone on to another class, or another preview)
                 std::vector<std::string> names;
                 for (const SvRandVar& v : tt.rc.vars)
                     if (v.scalar) names.push_back(v.name);
@@ -1572,7 +1599,7 @@ void SvFeature::regs_write(bool header) {
     const RegMap& m = d->sv->map;
     std::string base = d->sv->path;
     base = base.substr(0, base.find_last_of('.'));
-    const std::string name = m.name.empty() ? leaf(base) : m.name;
+    const std::string name = m.name.empty() ? leaf(base) : reg_file_name(m.name);
     const std::string out = folder(d->sv->path) + "/" + (header ? name + "_regs.h" : name + "_ral_pkg.sv");
     std::string err;
     if (!fs_write(out, header ? reg_c_header(m) : reg_sv_package(m), &err)) return status_.notify("Could not write " + out + ": " + err, 1);
@@ -1589,6 +1616,7 @@ void SvFeature::xtrace() {
     if (chosen < 0) return status_.notify("Choose the signal that is X in the wave tab first", 1);
     const std::vector<std::string> paths = WaveTabs::var_paths(*v);
     if (static_cast<size_t>(chosen) >= paths.size()) return;
+    if (hdl_tools_.hdl_wait_far([this] { xtrace(); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
     if (!ix) return status_.notify("No Verilog sources found (a file list, files.f, in the working folder)", 1);
     std::map<std::string, u32> by_path;
@@ -1658,6 +1686,7 @@ void SvFeature::why_failed(const std::string& path_in, i64 at) {
         if (chosen < 0 || static_cast<size_t>(chosen) >= paths.size()) return status_.notify("Choose the signal in the wave tab first", 1);
         path = paths[static_cast<size_t>(chosen)];
     }
+    if (hdl_tools_.hdl_wait_far([this, path, at] { why_failed(path, at); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_tools_.hdl_index_now();
     if (!ix) return status_.notify("No Verilog sources found (a file list, files.f, in the working folder)", 1);
     std::map<std::string, u32> by_path;
@@ -1899,8 +1928,10 @@ void SvFeature::pipeline() {
         if (std::ranges::find(mark, c) != mark.end()) c = static_cast<char>('0' + k % 10);
         mark.push_back(c);
     }
-    const u32 idw = 12;
-    tab.col0 = 2 + idw;
+    char idb[32];
+    size_t idw = 12;  // (the widest id's, and a space after it)
+    for (const WavePipeInsn& in : p.insns) idw = std::max(idw, static_cast<size_t>(std::snprintf(idb, sizeof idb, "0x%llx", static_cast<unsigned long long>(in.id))) + 1);
+    tab.col0 = static_cast<u32>(2 + idw);
     std::string ruler(tab.col0, ' ');
     for (size_t c = 0; c < p.times.size(); c += 5) {
         const std::string n = std::to_string(c);
@@ -1909,7 +1940,6 @@ void SvFeature::pipeline() {
     }
     o.put(ruler, kStMuted);
     o.end();
-    char idb[32];
     for (const WavePipeInsn& in : p.insns) {
         std::snprintf(idb, sizeof idb, "0x%llx", static_cast<unsigned long long>(in.id));
         o.put("  " + pad(idb, idw), in.retired ? kStPlain : kStMuted);

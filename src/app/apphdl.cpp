@@ -16,6 +16,7 @@
 #include "apppins.hpp"
 #include "apppio.hpp"
 #include "builds.hpp"
+#include "config.hpp"
 #include "doc.hpp"
 #include "flash.hpp"
 #include "buildscan.hpp"
@@ -76,6 +77,7 @@ struct HdlFeature::HdlUi {
     std::map<std::string, Part> index_new;           // (under mu: the worker's, as it left them)
     std::shared_ptr<const HdlIndex> index_new_ix;    // (under mu)
     std::vector<std::string> index_new_files;        // (under mu)
+    std::vector<std::function<void()>> index_then;   // (main thread) what waits for the first (hdl_wait_far)
     // "Show the design hierarchy": its rows as shown, each instance's level
     // made when it is opened (from slang-server's elaborated scopes where it
     // runs for the file, else from the index).
@@ -109,9 +111,13 @@ struct HdlFeature::HdlUi {
 
 namespace {
 
-i64 stamp_of(const std::string& path) {
+constexpr const char* kReadingDesign = "Reading the design\xE2\x80\xA6";
+
+i64 stamp_of(const std::string& path, u64* size = nullptr) {
     SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
+    if (!SDL_GetPathInfo(path.c_str(), &info)) return 0;
+    if (size) *size = info.size;
+    return static_cast<i64>(info.modify_time);
 }
 
 FileListIo local_io() {
@@ -290,7 +296,7 @@ bool HdlFeature::hdl_far(const std::string& root, std::function<void()> then, bo
                 RemoteStat st;
                 return r->stat(p, &st) && st.kind == (dir ? 2 : 1);
             };
-            io.env = [](const std::string&) { return std::string(); };
+            io.env = [&](const std::string& n) { return n == "HOME" ? r->home() : std::string(); };  // (of its variables, the one known here)
             // (its list: the one named, else the likely one in the folder)
             std::string list;
             if (!want.empty()) {
@@ -345,7 +351,13 @@ bool HdlFeature::hdl_far(const std::string& root, std::function<void()> then, bo
                 f.stamps.push_back({prefix + x, t});
             }
             for (size_t i = 0; same && i < files.size(); ++i) same = had.stamps[i] == f.stamps[i];
-            for (const auto& [p, text] : open) same = same && had.texts->contains(p) && had.texts->at(p) == text;
+            for (const std::string& x : files) {  // (those of them open here: as they were in their tabs)
+                if (!same) break;
+                const auto now = open.find(prefix + x);
+                if (now == open.end()) continue;
+                const auto was = had.texts->find(prefix + x);
+                same = was != had.texts->end() && was->second == now->second;
+            }
             if (same) {
                 f.index = had.index, f.texts = had.texts;
             } else {
@@ -390,7 +402,11 @@ void HdlFeature::hdl_far_done() {
             came = true;
         }
     }
-    if (came) hdl_tools_.wave_names_again();  // (a state machine new in it: its waves' states named)
+    if (came) {
+        hdl_tools_.wave_names_again();  // (a state machine new in it: its waves' states named)
+        if (!h.index_then.empty()) status_.unnotify(kReadingDesign);
+        for (auto& f : std::exchange(h.index_then, {})) f();
+    }
     if (!h.far_busy) return;
     h.far_busy = false;
     std::string why;
@@ -451,14 +467,19 @@ std::vector<std::pair<std::string, std::shared_ptr<const HdlFileIndex>>> HdlFeat
     return out;
 }
 
-// What waits for another machine's design: true (and `then` kept for when
-// it has come, which is said) when the design in front is another
-// machine's and is still to come.
+// What waits for the design to be read: true (and `then` kept for when it
+// has been, which is said) when the design in front is another machine's and
+// is still to come, or is a large one here whose first index is being made.
 bool HdlFeature::hdl_wait_far(std::function<void()> then) {
     const std::string* root = workspace_.open_folder();
     std::string r = root && is_remote(*root) ? *root : std::string();
     if (r.empty() && docs_.front_doc() && is_remote(docs_.front_doc()->ed.path)) r = docs_.front_doc()->ed.path.substr(0, docs_.front_doc()->ed.path.rfind('/'));
-    if (r.empty()) return false;
+    if (r.empty()) {
+        if (hdl_index_now() || !hdl_->index_busy) return false;
+        hdl_->index_then.push_back(std::move(then));
+        status_.notify(kReadingDesign);
+        return true;
+    }
     if (hdl_far(r)) return false;
     hdl_far(r, std::move(then));
     std::string host, there;
@@ -480,7 +501,7 @@ void HdlFeature::hdl_server_args(LspServer* s, const std::string& folder) {
         // library of a third party's: no warnings in it.)
         const std::string* root = folder.empty() ? workspace_.open_folder() : &folder;
         if (!root || is_remote(*root)) return;
-        std::string text = "# written by blit for " + *root + "\n[libraries]\nwork.files = [\n  '" + *root + "/**/*.vhd',\n  '" + *root + "/**/*.vhdl',\n]\n";
+        std::string text = "# written by blit for " + *root + "\n[libraries]\nwork.files = [\n  " + toml_quote(*root + "/**/*.vhd") + ",\n  " + toml_quote(*root + "/**/*.vhdl") + ",\n]\n";
         static const std::string unisim = [] {  // (Vivado's, once: data/vhdl/src/unisims beside its bin)
             const std::string v = vivado_installed("");
             if (v.size() < 10) return std::string();
@@ -488,8 +509,8 @@ void HdlFeature::hdl_server_args(LspServer* s, const std::string& folder) {
             return fs_kind(d + "/unisim_VCOMP.vhd") == 1 ? d : std::string();
         }();
         if (!unisim.empty())
-            text += "unisim.files = [\n  '" + unisim + "/unisim_VCOMP.vhd',\n  '" + unisim + "/unisim_VPKG.vhd',\n  '" + unisim + "/primitive/*.vhd',\n  '" + unisim +
-                    "/retarget/*.vhd',\n]\nunisim.is_third_party = true\n";
+            text += "unisim.files = [\n  " + toml_quote(unisim + "/unisim_VCOMP.vhd") + ",\n  " + toml_quote(unisim + "/unisim_VPKG.vhd") + ",\n  " + toml_quote(unisim + "/primitive/*.vhd") + ",\n  " +
+                    toml_quote(unisim + "/retarget/*.vhd") + ",\n]\nunisim.is_third_party = true\n";
         const std::string dir = cache_dir() + "/hdl";
         std::string err;
         if (!fs_mkdirs(dir, &err)) return;
@@ -557,7 +578,7 @@ std::shared_ptr<const HdlIndex> HdlFeature::hdl_index_now() {
         // folder's usual places for them, so that the Pins and Timing views
         // find the design with its .xdc or a report in front, as the
         // FPGA template lays it out: src/, rtl/, hdl/.)
-        const std::string here = full_path(docs_.front_doc()->ed.path);
+        const std::string here = docs_.front_doc() ? full_path(docs_.front_doc()->ed.path) : std::string();
         std::vector<std::string> dirs;
         if (!here.empty() && !is_remote(here)) dirs.push_back(here.substr(0, here.rfind('/')));
         if (const std::string* root = workspace_.open_folder(); root && !is_remote(*root))
@@ -569,39 +590,51 @@ std::shared_ptr<const HdlIndex> HdlFeature::hdl_index_now() {
     }
     if (files.empty()) return nullptr;
     if (h.index_busy) return h.index;  // (being made again: the one before it meanwhile)
+    // (Another design than the one indexed, or that and much more, as when the
+    // folder of a file opened by itself is: its first index is still to be made.)
+    if (h.index && static_cast<size_t>(std::ranges::count_if(files, [&](const std::string& f) { return h.parts.contains(f); })) * 2 < files.size()) h.index = nullptr;
     // Each source as it is now: an open one's text as it is in its tab
     // (what is not saved yet too), by its revision; the others' by their
     // change time.
     std::map<std::string, const Doc*> open;
     for (Doc* d : docs_.open_docs())
         if (!d->loading && !d->ed.path.empty()) open.try_emplace(d->ed.path, d);
-    std::vector<std::pair<std::string, std::string>> texts;  // (those to read again)
+    struct Again {  // (one to read again: its text, if it is open here; else the file's, read where the index is made)
+        std::string file, text;
+        bool open = false;
+    };
+    std::vector<Again> texts;
     std::map<std::string, HdlUi::Part> now;
-    size_t bytes = 0;
+    u64 bytes = 0;
+    const auto opens = [](const std::string& f) {
+        std::FILE* const x = std::fopen(f.c_str(), "rb");
+        return x && std::fclose(x) == 0;
+    };
     for (const std::string& f : files) {
         HdlUi::Part p;
+        u64 size = 0;
         const auto d = open.find(f);
         p.open = d != open.end();
         if (p.open) p.rev = d->second->ed.revision();
-        else p.stamp = stamp_of(f);
+        else p.stamp = stamp_of(f, &size);
         const auto had = h.parts.find(f);
-        if (had != h.parts.end() && had->second.open == p.open && had->second.rev == p.rev && had->second.stamp == p.stamp) {
-            p.part = had->second.part;
+        if (had != h.parts.end() && had->second.open == p.open && had->second.rev == p.rev && had->second.stamp == p.stamp && (had->second.part || !opens(f))) {
+            p.part = had->second.part;  // (none: it could not be read, and still cannot)
         } else if (!now.contains(f)) {
-            std::string text;
-            if (p.open) text = d->second->ed.buf.text(0, d->second->ed.buf.size());
-            else if (!fs_read(f, &text, 16u << 20)) continue;
-            bytes += text.size();
-            texts.push_back({f, std::move(text)});
+            Again a{f, {}, p.open};
+            if (p.open) a.text = d->second->ed.buf.text(0, d->second->ed.buf.size()), size = a.text.size();
+            bytes += size;
+            texts.push_back(std::move(a));
         }
         now.try_emplace(f, std::move(p));
     }
     if (h.index && texts.empty() && files == h.index_files) return h.index;
     // (The parts read again, and the index from all of them.)
-    auto make = [](std::map<std::string, HdlUi::Part> got, std::vector<std::pair<std::string, std::string>> read, const std::vector<std::string>& order, std::stop_token stop) {
-        for (auto& [f, text] : read) {
+    auto make = [](std::map<std::string, HdlUi::Part> got, std::vector<Again> read, const std::vector<std::string>& order, std::stop_token stop) {
+        for (Again& a : read) {
             if (stop.stop_requested()) return std::pair{std::move(got), std::shared_ptr<const HdlIndex>()};
-            got[f].part = std::make_shared<const HdlFileIndex>(hdl_index_file(f, text));
+            if (a.open || fs_read(a.file, &a.text, 16u << 20)) got[a.file].part = std::make_shared<const HdlFileIndex>(hdl_index_file(a.file, a.text));
+            a.text = {};
         }
         std::vector<const HdlFileIndex*> all;
         for (const std::string& f : order)
@@ -609,9 +642,10 @@ std::shared_ptr<const HdlIndex> HdlFeature::hdl_index_now() {
         auto ix = std::make_shared<const HdlIndex>(hdl_index_merge(all));
         return std::pair{std::move(got), ix};
     };
-    // A small change, or the first index: made here. A large design's
-    // again: on a worker, the index before it served till it is done.
-    if (!h.index || (bytes < (1u << 20) && h.parts.size() < 200)) {
+    // A small change, or a small design's first index: made here. A large
+    // design's: on a worker, the index before it served till it is done (the
+    // first: none is, and hdl_wait_far waits for it).
+    if (bytes < (1u << 20) && now.size() < 200) {
         auto [parts, ix] = make(std::move(now), std::move(texts), files, {});
         h.parts = std::move(parts);
         h.index = std::move(ix);

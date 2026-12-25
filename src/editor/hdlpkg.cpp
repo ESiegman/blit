@@ -130,7 +130,7 @@ bool fusesoc_read(std::string_view text, const std::string& path, HdlCore* out, 
     c.kind = "FuseSoC", c.path = path, c.dir = dir_of(path);
     c.name = std::string(r["name"].str());
     c.description = std::string(r["description"].str());
-    if (c.name.empty()) return *why = "no name: (a CAPI2 core's VLNV)", false;
+    if (c.name.find_first_not_of(':') == std::string::npos) return *why = "no name: (a CAPI2 core's VLNV)", false;  // (nor one of colons alone)
     for (const json::Value fs : r["filesets"]) {
         HdlFileset f;
         f.name = std::string(fs.key());

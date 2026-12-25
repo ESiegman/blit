@@ -283,6 +283,7 @@ void BusRegsFeature::at_cursor(std::function<void(Found)> then) {
     const u64 start = wave ? 0 : d->ed.buf.line_start(line);
     const size_t col = wave || d->ed.cursor() < start ? 0 : static_cast<size_t>(d->ed.cursor() - start);
     const std::string text = wave || d->ed.buf.size() > (16u << 20) ? std::string() : d->ed.buf.text(0, d->ed.buf.size());
+    if ((!signal.empty() || hdl_source_name(path)) && hdl_tools_.hdl_wait_far([this, then] { at_cursor(then); })) return;
     look([this, then = std::move(then), name, signal, path, lang, line, on, col, text] {
         BusUi& v = *ui_;
         Found f;

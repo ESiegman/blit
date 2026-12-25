@@ -176,6 +176,16 @@ std::vector<std::pair<std::string, HdlConn>> hdl_connections(const HdlIndex& ix,
 // its ports each by name and lined up, `ind` before each line.
 std::string hdl_instance_text(const HdlModule& m, const std::string& name, const std::string& ind);
 
+// Where the declaration of the name at `name` (an offset into a Verilog
+// source) starts, which an attribute goes before: its statement, or its port
+// in a module's header, on whatever line that is; and whether it declares
+// other names too (`reg a, b;`).
+struct HdlDeclaration {
+    size_t at = 0;
+    bool shared = false;
+};
+HdlDeclaration hdl_declaration_at(std::string_view src, size_t name);
+
 // VHDL (vhdlindex.cpp), in the same index: an entity is a module (its
 // generics its parameters), its architectures' signals, constants,
 // enumeration types, generate labels and instances (`u : entity work.e
