@@ -36,6 +36,11 @@ int main() {
     same("operators, by their names", std::string(co_operator("operator[]") ? "y" : "n") + (co_operator("Vec::operator()") ? "y" : "n") + (co_operator("operator bool") ? "y" : "n") +
                                           (co_operator("operator_of") ? "y" : "n") + (co_operator("operator") ? "y" : "n") + (co_operator("dump") ? "y" : "n"),
          "yyynnn");
+    same("a Python definition is none", calls("run", {"def run(self):", "    async def run(x):", "    run(1)", "    default = run(2)"}), "3 4");
+    std::string tests;
+    for (const char* p : {"src/json_test.cpp", "tests/x.cpp", "test.c", "src/JsonTest.cpp", "a/FooTests.java", "x_spec.rb", "rtl/fifo_tb.sv", "a/test_x.py", "src/apptest.cpp", "src/latest.cpp", "src/contest.py", "src/Latest.java"})
+        tests += co_test_path(p) ? "y" : "n";
+    same("files of tests, by their names", tests, "yyyyyyyynnnn");
     const std::string line = "use.c:4:    return first(1) + last(2);\n";
     CoFunc first, last;
     first.name = "first", last.name = "last", first.path = last.path = "many.c";

@@ -29,6 +29,12 @@ bool encoding_decode(std::string_view bytes, Encoding e, std::string* utf8);
 // (like: the one the file was read in before, for what the bytes alone do
 // not say). Bytes that are none of them come as they are.
 std::string encoding_text(std::string_view bytes, Encoding like = Encoding::kUtf8);
+// A file's bytes made the text Search in files looks through and its hits
+// are places in: UTF-16 with a BOM as UTF-8, any other as it is (kUtf8).
+// encoding_encode writes that text back in the encoding returned.
+Encoding encoding_searched(std::string* bytes);
+// The bytes encoding_searched was given, from the text it made and what it returned.
+std::string encoding_before(std::string text, Encoding e);
 // UTF-8 text in the encoding (its BOM first, for those that have one).
 // *lost: how many characters it has no way to write (Latin-1's past U+00FF,
 // written as "?").

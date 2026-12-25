@@ -239,6 +239,37 @@ def test_keep_case(t):
     t.check("each word of a name", got.split(" | ")[3], "baz_qux Baz_Qux BAZ_QUX")
 
 
+def test_utf16(t):
+    # A file in UTF-16 (with a BOM): searched, and replaced in, in its own encoding.
+    t.init(INIT)
+    w = fresh(t)
+    p = t.write("work/src/wide.txt", "")
+
+    def wide(text):
+        with open(p, "wb") as f:
+            f.write(b"\xff\xfe" + text.encode("utf-16-le"))
+
+    def text():
+        with open(p, "rb") as f:
+            data = f.read()
+        return data[:2] == b"\xff\xfe" and data[2:].decode("utf-16-le")
+
+    def go(script):
+        return last(t.once("workdir:%s;frame;%s" % (w, script), w + "/README.md", size="1400x800"))
+
+    files = "key:cmd+shift+H;key:alt+G;text:*.txt;key:Tab;text:gr\u00f6\u00dfe;key:Tab;text:l\u00e4nge;"
+    wide("eins\ndie gr\u00f6\u00dfe\r\n")
+    t.check("found, by its characters", go("key:cmd+shift+F;text:gr\u00f6\u00dfe;findwait;finddump"), "text [gr\u00f6\u00dfe] 1 of 1 : >src/wide.txt:2:5")
+    go(files + "findwait;key:cmd+Return;key:Return;settle;frame")
+    t.check("replaced in the file, still UTF-16", text(), "eins\ndie l\u00e4nge\r\n")
+    hits = "command:Open Search in files' hits as a tab;settle"
+    wide("eins\ndie gr\u00f6\u00dfe\r\n")
+    go(files + "findwait;%s;command:Replace in the hits left;key:Return;settle;frame" % hits)
+    t.check("from a results tab too", text(), "eins\ndie l\u00e4nge\r\n")
+    got = go("key:cmd+shift+F;text:l\u00e4nge;findwait;%s;command:Edit the results in place;vim:/die<CR>cweine<Esc>;save;resultsdump" % hits)
+    t.check("and a line changed there", (text(), got), ("eins\neine l\u00e4nge\r\n", "Search: l\u00e4nge editing: src/wide.txt  (1 hit)|  1  eins|>  2: eine l\u00e4nge"))
+
+
 def test_structural(t):
     t.init(INIT)
     bin_dir = t.path("bin")

@@ -68,6 +68,21 @@ bool decl_word(std::string_view w) {
            w == "genvar" || w == "tri" || w == "string" || w == "event";
 }
 
+// A module, interface or program that begins at t[i], and not a class's
+// `virtual interface axi_if vif`, an `interface class`, or an `extern
+// module`, which has no body.
+bool design_starts(const std::vector<Tok>& t, size_t i) {
+    const std::string& w = t[i].text;
+    if (w != "module" && w != "macromodule" && w != "interface" && w != "program") return false;
+    return !(i > 0 && (t[i - 1].text == "virtual" || t[i - 1].text == "extern")) && !(i + 1 < t.size() && t[i + 1].text == "class");
+}
+// Its last token: the endmodule, endinterface or endprogram (or the text's end).
+size_t design_ends(const std::vector<Tok>& t, size_t i) {
+    const std::string_view end = t[i].text == "interface" ? "endinterface" : t[i].text == "program" ? "endprogram" : "endmodule";
+    while (i < t.size() && t[i].text != end) ++i;
+    return i;
+}
+
 // The declarations in [from, to): after a declaring word (and its types and
 // ranges), each name, until ; or the next declaring word. A parameter's
 // value, as written, with it; a name declared with a type of a name
@@ -280,16 +295,15 @@ HdlFileIndex hdl_index_file(const std::string& path, std::string_view src) {
             i = stop;
             continue;
         }
-        if (!(w == "module" || w == "macromodule" || w == "interface" || w == "program")) continue;
+        if (!design_starts(t, i)) continue;
         size_t n = i + 1;
         if (t[n].text == "automatic" || t[n].text == "static") ++n;
         if (n >= t.size() || !t[n].ident) continue;
         HdlModule m;
         m.name = t[n].text;
         m.at = {path, t[n].line, t[n].col};
-        const std::string end = w == "interface" ? "endinterface" : w == "program" ? "endprogram" : "endmodule";
-        size_t stop = n + 1;
-        while (stop < t.size() && t[stop].text != end) ++stop;
+        m.is_interface = w == "interface";
+        const size_t stop = std::max(design_ends(t, i), n + 1);
         declarations(t, n + 1, stop, path, src, &m);
         // Its instances: at a statement's start, a module's name (one of
         // the sources', or any word not a keyword followed by #( or a
@@ -723,14 +737,13 @@ struct CaseFacts {
     }
 };
 
-CaseFacts case_facts(const std::vector<Tok>& t, const HdlIndex* ix) {
-    CaseFacts f;
-    f.ix = ix;
-    const size_t n = t.size();
-    for (size_t i = 0; i < n; ++i)
+// Those of the tokens [from, n), added to f: what it has already stays.
+void case_facts(const std::vector<Tok>& t, size_t from, size_t n, CaseFacts& f) {
+    const HdlIndex* const ix = f.ix;
+    for (size_t i = from; i < n; ++i)
         if (t[i].text == "typedef") i = typedef_at(t, i, n, "", nullptr, &f.enums);
     auto skip = [&](size_t k) { return k < n && (t[k].text == "(" || t[k].text == "[" || t[k].text == "{") ? skip_group(t, k) + 1 : k + 1; };
-    for (size_t i = 0; i < n; ++i) {
+    for (size_t i = from; i < n; ++i) {
         const std::string& w = t[i].text;
         if (w == "parameter" || w == "localparam") {  // (NAME = literal, each one)
             for (size_t k = i + 1; k < n && t[k].text != ";" && t[k].text != ")"; k = skip(k))
@@ -778,7 +791,6 @@ CaseFacts case_facts(const std::vector<Tok>& t, const HdlIndex* ix) {
                 if (t[q].ident && !keyword(t[q].text) && (t[q - 1].text == type || t[q - 1].text == ",")) f.types.try_emplace(t[q].text, type);
         }
     }
-    return f;
 }
 
 struct Checker {
@@ -962,14 +974,33 @@ struct Checker {
 std::vector<HdlCheck> hdl_checks(std::string_view text, const HdlIndex* ix) {
     std::vector<HdlCheck> out;
     const std::vector<Tok> t = tokens(text);
-    const CaseFacts facts = case_facts(t, ix);
+    // (Each module's names are its own; those outside them all, a package's or the file's, are every one's.)
+    std::vector<std::pair<size_t, size_t>> outside;
+    for (size_t i = 0, from = 0; i <= t.size(); ++i) {
+        if (i < t.size() && !design_starts(t, i)) continue;
+        if (i > from) outside.emplace_back(from, i);
+        if (i < t.size()) i = design_ends(t, i);
+        from = i + 1;
+    }
+    auto facts_of = [&](size_t from, size_t to) {
+        CaseFacts f;
+        f.ix = ix;
+        if (to > from) case_facts(t, from, to, f);
+        for (const auto& [a, b] : outside) case_facts(t, a, b, f);
+        return f;
+    };
+    const CaseFacts outer = facts_of(0, 0);
+    CaseFacts own;
+    size_t within = 0;  // (the end of the module `own` is of; 0: in none)
     for (size_t i = 0; i < t.size(); ++i) {
         const std::string& w = t[i].text;
+        if (i >= within) within = 0;
+        if (!within && design_starts(t, i)) own = facts_of(i, within = design_ends(t, i));
         if (w != "always" && w != "always_comb" && w != "always_ff") continue;
         Checker c(t);
         c.stop = t.size();
         c.out = &out;
-        c.facts = &facts;
+        c.facts = within ? &own : &outer;
         size_t k = i + 1;
         std::string kind = w;
         if (w == "always_comb") {
@@ -1084,7 +1115,7 @@ HdlDeclaration hdl_declaration_at(std::string_view src, size_t name) {
             imports = ports = false;
             depth = 0;
             start = i + 1;
-        } else if (w == "module" || w == "macromodule" || w == "interface" || w == "program") {
+        } else if (design_starts(t, i)) {
             header = true;
         } else if (w == "import") {
             imports = header;

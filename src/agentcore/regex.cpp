@@ -152,6 +152,7 @@ public:
     std::vector<Node> nodes;
     std::vector<CharClass> classes;
     u32 groups = 0;
+    u32 referred = 0;  // (the highest group a back-reference names)
     bool set_icase = false, set_noicase = false;
     bool backtrack = false;  // something in it only the backtracker can do
     bool backref = false;    // a back-reference in particular
@@ -830,6 +831,7 @@ private:
                     return kNoChar;
                 }
                 n.kind = Node::kBackrefN, n.c = t.c;
+                referred = std::max(referred, t.c);
                 backtrack = backref = true;
                 return node(std::move(n));
             case Tok::kOptional: return optional_seq();
@@ -2437,6 +2439,7 @@ const std::string& VimRegex::required() const {
 std::shared_ptr<const VimRegex> VimRegex::compile(std::string_view pattern, const Options& o, std::string* error) {
     Parser ps(pattern, o);
     const u32 root = ps.parse();
+    if (ps.error.empty() && ps.referred > ps.groups) ps.error = "E65: Illegal back reference";  // (one before its group is there, for a look-behind after it: but a group there must be)
     if (!ps.error.empty() || root == kNoChar) {
         if (error) *error = ps.error.empty() ? "E383: Invalid search string" : ps.error;
         return nullptr;

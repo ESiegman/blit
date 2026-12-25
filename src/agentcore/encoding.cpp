@@ -1,5 +1,8 @@
 #include "encoding.hpp"
 
+#include <utility>
+
+#include "utf16.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -90,26 +93,15 @@ bool encoding_decode(std::string_view bytes, Encoding e, std::string* out) {
         case Encoding::kUtf16Be: {
             const bool le = e == Encoding::kUtf16Le;
             if ((le && bytes.starts_with("\xFF\xFE")) || (!le && bytes.starts_with("\xFE\xFF"))) bytes.remove_prefix(2);
-            if (bytes.size() % 2) return false;
-            out->reserve(bytes.size() / 2 * 3 / 2);
-            auto unit = [&](size_t i) { return le ? static_cast<u32>(static_cast<u8>(bytes[i])) | static_cast<u32>(static_cast<u8>(bytes[i + 1])) << 8 : static_cast<u32>(static_cast<u8>(bytes[i])) << 8 | static_cast<u8>(bytes[i + 1]); };
-            for (size_t i = 0; i < bytes.size(); i += 2) {
-                u32 u = unit(i);
-                if (u >= 0xD800 && u < 0xDC00) {
-                    if (i + 3 >= bytes.size()) return false;
-                    const u32 lo = unit(i + 2);
-                    if (lo < 0xDC00 || lo >= 0xE000) return false;
-                    u = 0x10000 + ((u - 0xD800) << 10) + (lo - 0xDC00);
-                    i += 2;
-                } else if (u >= 0xDC00 && u < 0xE000) {
-                    return false;
-                }
-                append_utf8(out, u);
-            }
-            return true;
+            return utf16_decode(bytes, le, out);
         }
     }
     return false;
+}
+
+Encoding encoding_searched(std::string* bytes) {
+    const Encoding e = bytes->starts_with("\xFF\xFE") ? Encoding::kUtf16Le : Encoding::kUtf16Be;
+    return utf16_to_utf8(bytes) ? e : Encoding::kUtf8;
 }
 
 std::string encoding_text(std::string_view bytes, Encoding like) {
@@ -154,5 +146,7 @@ std::string encoding_encode(std::string_view s, Encoding e, size_t* lost) {
     }
     return out;
 }
+
+std::string encoding_before(std::string text, Encoding e) { return e == Encoding::kUtf8 ? std::move(text) : encoding_encode(text, e); }
 
 }  // namespace blit

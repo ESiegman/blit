@@ -21,8 +21,12 @@ bool reset_port(const std::string& name) {
            n.starts_with("i_rst") || n.ends_with("rst_ni") || n.ends_with("rst_i");
 }
 
-// The identifiers in an expression that are the module's signals (a[3], {a, b}, a + 1).
-std::vector<std::string> nets_in(const std::string& expr, const HdlModule& m) {
+// The interfaces a module makes (axi_if bus();), each instance's name and its interface's.
+using Interfaces = std::map<std::string, std::string>;
+
+// The identifiers in an expression that are the module's signals (a[3],
+// {a, b}, a + 1) or its interfaces' instances (bus, bus.master).
+std::vector<std::string> nets_in(const std::string& expr, const HdlModule& m, const Interfaces& made) {
     std::vector<std::string> out;
     for (size_t i = 0; i < expr.size();) {
         if (expr[i] == '\'' ) {  // (a sized number's base and digits: 8'hFF)
@@ -34,7 +38,7 @@ std::vector<std::string> nets_in(const std::string& expr, const HdlModule& m) {
             size_t e = i;
             while (e < expr.size() && (std::isalnum(static_cast<unsigned char>(expr[e])) || expr[e] == '_' || expr[e] == '$')) ++e;
             const std::string w = expr.substr(i, e - i);
-            if (m.signals.contains(w) && std::ranges::find(out, w) == out.end()) out.push_back(w);
+            if ((m.signals.contains(w) || made.contains(w)) && std::ranges::find(out, w) == out.end()) out.push_back(w);
             i = e;
             continue;
         }
@@ -130,6 +134,9 @@ HdlBlocks hdl_blocks(const HdlIndex& ix, const std::string& module) {
                                       at == m.signals.end() ? m.at : at->second});
         }
     }
+    Interfaces made;
+    for (const HdlInstance& in : m.instances)
+        if (const auto x = ix.modules.find(in.module); x != ix.modules.end() && x->second.is_interface) made.emplace(in.name, in.module);
     for (const HdlInstance& in : m.instances) {
         const size_t box = b.boxes.size();
         const auto cit = ix.modules.find(in.module);
@@ -148,7 +155,7 @@ HdlBlocks hdl_blocks(const HdlIndex& ix, const std::string& module) {
         std::vector<HdlConn> wild;
         if (in.wildcard && cm)
             for (const HdlPort& p : cm->ports)
-                if (!named.contains(p.name) && m.signals.contains(p.name)) wild.push_back({p.name, p.name, in.at, in.at});
+                if (!named.contains(p.name) && (m.signals.contains(p.name) || made.contains(p.name))) wild.push_back({p.name, p.name, in.at, in.at});
         for (const HdlConn& c : wild) conns.emplace_back(&c, c.port);
         std::vector<std::string> names;
         for (const auto& [c, port] : conns) names.push_back(port);
@@ -158,7 +165,7 @@ HdlBlocks hdl_blocks(const HdlIndex& ix, const std::string& module) {
             if (cm)
                 for (const HdlPort& q : cm->ports)
                     if (q.name == port) p = &q;
-            const std::vector<std::string> nets = nets_in(c->expr, m);
+            const std::vector<std::string> nets = nets_in(c->expr, m, made);
             if (clock_port(port)) {
                 if (b.boxes[box].clock.empty() && !nets.empty()) b.boxes[box].clock = nets[0];
                 continue;
@@ -167,9 +174,13 @@ HdlBlocks hdl_blocks(const HdlIndex& ix, const std::string& module) {
                 if (b.boxes[box].reset.empty() && !nets.empty()) b.boxes[box].reset = nets[0];
                 continue;
             }
-            const int dir = !p ? 0 : p->dir == "output" ? 1 : p->dir == "input" ? -1 : 0;
-            const u32 w = p ? width_of(*p) : 0;
-            const std::string iface = p && ix.modules.contains(p->type) ? p->type : std::string();
+            // (An interface's signals go both ways: no direction and no width, whatever the port before it on the list has.)
+            const auto joined = nets.empty() ? made.end() : made.find(nets[0]);
+            const bool plain = p && joined == made.end();
+            const int dir = !plain ? 0 : p->dir == "output" ? 1 : p->dir == "input" ? -1 : 0;
+            const u32 w = plain ? width_of(*p) : 0;
+            std::string iface = p && ix.modules.contains(p->type) ? p->type : std::string();
+            if (iface.empty() && joined != made.end()) iface = joined->second;
             for (const std::string& n : nets) by_net[n].push_back({box, port, iface.empty() ? bun.at(port) : port, dir, nets.size() == 1 ? w : 0, p && w > 0 && nets.size() == 1, iface, c->at});
         }
     }

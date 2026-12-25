@@ -2551,6 +2551,26 @@ void match_test() {
             fail("regex", 0, 0);
         }
     };
+    // Counted repeats, word edges, lazy ones, escapes by name; one it has not got is no pattern.
+    re("DEADBEEF", "^[0-9A-F]{8}$", true);
+    re("DEADBEE", "^[0-9A-F]{8}$", false);
+    re("aab", "^a{2,}b", true);
+    re("ab", "^a{2,}b", false);
+    re("aaaab", "^a{1,3}b", false);
+    re("ababab", "^(ab){3}$", true);
+    re("b", "^a{0,2}b", true);
+    re("a{b", "a{b", true);
+    re("a{,2}", "a{,2}", true);
+    re("a foo b", "\\bfoo\\b", true);
+    re("a food b", "\\bfoo\\b", false);
+    re("a food b", "\\bfoo\\B", true);
+    re("foo", "\\bfoo$", true);
+    re("aXb", "^a.*?b$", true);
+    re("a\tb", "a\\tb", true);
+    re("atb", "a\\tb", false);
+    re("a\nb", "a[\\n]b", true);
+    re("A", "^\\x41$", true);
+    for (const char* const bad : {"(a)\\1", "\\p{Lu}", "[[:alpha:]]", "a{3,2}", "a{5000}", "((a{1000}){1000}){1000}"}) check(!Regex(bad).ok(), bad);
     lua("FOO_BAR", "^[A-Z][A-Z_0-9]*$", true);
     lua("Foo", "^[A-Z][A-Z_0-9]*$", false);
     lua("Foo", "^%u", true);
@@ -6047,11 +6067,20 @@ void remote_test() {
     std::vector<FindHit> hits;
     std::vector<u32> files;
     bool capped = true;
-    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, &hits, &files, &capped) && hits.size() == 2 && files.size() == 2 && !capped && hits[0].line == 0 &&
+    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, false, &hits, &files, &capped) && hits.size() == 2 && files.size() == 2 && !capped && hits[0].line == 0 &&
               hits[1].text == "a needle here",
           "remote: the finder's search");
     const std::vector<u32> only = {2};
-    check(r->grep(walk, &only, "needle", 8 << 20, 100, &hits, &files, &capped) && hits.size() == 1 && hits[0].file == 2, "remote: a search in some files");
+    check(r->grep(walk, &only, "needle", 8 << 20, 100, false, &hits, &files, &capped) && hits.size() == 1 && hits[0].file == 2, "remote: a search in some files");
+    // Files that say they were generated left out, and UTF-16 (with a BOM) read.
+    r->make_dir(work + "/more", true, &err);
+    r->write(work + "/more/gen.cpp", "// @generated\nint needle;\n", &err);
+    r->write(work + "/more/wide.txt", std::string("\xFF\xFE" "a\0 \0n\0e\0e\0d\0l\0e\0\n\0", 20), &err);
+    FileIndex more;
+    check(r->walk(work + "/more", o, &more, &walk) && r->grep(walk, nullptr, "needle", 8 << 20, 100, false, &hits, &files, &capped) && hits.size() == 2, "remote: generated and UTF-16 files searched");
+    check(std::ranges::any_of(hits, [&](const FindHit& h) { return more.path(h.file) == "wide.txt" && h.col == 2 && h.text == "a needle"; }), "remote: a UTF-16 file's line, as UTF-8");
+    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, true, &hits, &files, &capped) && hits.size() == 1 && more.path(hits[0].file) == "wide.txt",
+          "remote: generated files left out");
 #if defined(__APPLE__)
     const std::string bin = home + "/.Trash";  // (the Finder's)
 #else
@@ -6431,6 +6460,12 @@ void find_test() {
         fuzzy_path_score(t, "src/render.cpp", &at);
         check(at.size() == 4 && at[0] == 4 && at[1] == 11 && at[3] == 13, "positions are in the whole path");
     }
+    {
+        std::string apart = "a" + std::string(200, 'x') + "b" + std::string(200, 'y') + "c";
+        const std::vector<FuzzyTerm> t = fuzzy_terms("abc");
+        check(fuzzy_score(t[0], apart) >= 0 && fuzzy_path_score(t, "src/" + apart + "/notes") >= 0 && fuzzy_score(t[0], "a" + std::string(400, 'x') + "b") < 0, "letters far apart are a match all the same");
+        check(fuzzy_score(t[0], "abc") > fuzzy_score(t[0], apart), "and a worse one");
+    }
     check(find_term("int Main() {}", term("main")) == 4 && find_term("int main", term("Main")) == std::string_view::npos &&
               find_term("aXa xa", term("xa"), 2) == 4 && find_term("abc", term("abcd")) == std::string_view::npos && find_term("aab", term("ab")) == 1,
           "a word found in a text as it stands");
@@ -6443,9 +6478,10 @@ void find_test() {
     check(Finder::glob("doc/*.txt", "doc/a.txt") && !Finder::glob("doc/*.txt", "doc/sub/a.txt") && Finder::glob("[a-c]?", "bz") && !Finder::glob("[a-c]?", "dz") &&
               Finder::glob("[!a]x", "bx") && !Finder::glob("?", "/") && Finder::glob("a\\*", "a*") && !Finder::glob("a\\*", "ab"),
           "sets, single characters and escapes");
-    check(Finder::glob("src/**.py", "src/a.py") && Finder::glob("src/**.py", "src/a/b.py") && !Finder::glob("src/**.py", "src/a/b.c") && Finder::glob("x**/y", "xa/b/y") && !Finder::glob("x**/y", "xy") &&
-              Finder::glob("**", "a/b") && Finder::glob("**", "") && !Finder::glob("a/**/c", "a/bc"),
-          "two stars that are no whole part are any text");
+    check(Finder::glob("**.log", "debug.log") && !Finder::glob("**.log", "a/debug.log") && Finder::glob("src/**.py", "src/a.py") && !Finder::glob("src/**.py", "src/a/b.py") &&
+              Finder::glob("x**/y", "xa/y") && !Finder::glob("x**/y", "xa/b/y") && !Finder::glob("x**/y", "xy") && !Finder::glob("a/b**", "a/b/c") && Finder::glob("**/**.o", "a/b/c.o"),
+          "two stars that are no whole part of the path are one, as git has it");
+    check(Finder::glob("**", "a/b") && Finder::glob("**", "") && !Finder::glob("a/**/c", "a/bc"), "two stars alone are any path");
     check(!Finder::glob("[ab", "a") && Finder::glob("[ab", "[ab") && !Finder::glob("[!a]", "/") && Finder::glob("[]a]", "]"), "a set that is not closed, a slash, a bracket in one");
     check(!Finder::glob("*****b", std::string(20000, 'a')) && !Finder::glob("**/**/**/**/*a*a*a*a*b", [] {
               std::string deep;
@@ -6463,10 +6499,10 @@ void find_test() {
                     if (t.find('/', i) == std::string_view::npos) return false;
                 }
             }
-            const bool deep = p.starts_with("**");
+            const bool two = p.starts_with("**"), deep = p == "**" && start;
             if (p[0] == '*') {
                 for (size_t i = 0;; ++i) {
-                    if (match(p.substr(deep ? 2 : 1), t.substr(i), false)) return true;
+                    if (match(p.substr(two ? 2 : 1), t.substr(i), false)) return true;
                     if (i >= t.size() || (!deep && t[i] == '/')) return false;
                 }
             }
@@ -10159,6 +10195,11 @@ void editor_parts_test() {
     std::string text;
     check(encoding_decode(le, Encoding::kUtf16Le, &text) && text == "hi\n", "encoding: UTF-16 read");
     check(encoding_encode("hi\n", Encoding::kUtf16Le) == le, "encoding: and written back, BOM and all");
+    {
+        std::string wide = le, plain = "caf\xe9", odd = le + "x";
+        check(encoding_searched(&wide) == Encoding::kUtf16Le && wide == "hi\n" && encoding_before(wide, Encoding::kUtf16Le) == le, "encoding: UTF-16 as a search reads it");
+        check(encoding_searched(&plain) == Encoding::kUtf8 && plain == "caf\xe9" && encoding_searched(&odd) == Encoding::kUtf8 && odd == le + "x", "encoding: any other as it is");
+    }
     const std::string be("\0h\0i", 4);
     check(encoding_guess(be, true) == Encoding::kUtf16Be, "encoding: UTF-16 without a BOM, by its NULs");
     check(encoding_guess("caf\xe9\n", true) == Encoding::kLatin1 && encoding_decode("caf\xe9\n", Encoding::kLatin1, &text) && text == "caf\xc3\xa9\n", "encoding: Latin-1");

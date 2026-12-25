@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <initializer_list>
 #include <map>
 #include <utility>
+
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -35,6 +38,24 @@ struct Tok {
 };
 
 bool ident(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$' || static_cast<unsigned char>(c) >= 0x80; }
+
+// Where a character in single quotes at t[i] ends ('"', '\n', '\x41', VHDL's
+// '\'), or i if it is none: a lifetime, a transpose, an attribute, a sized
+// number's quote. `after`: what is just before the quote, with no space.
+size_t char_end(std::string_view t, size_t i, std::string_view after) {
+    if (!after.empty() && (ident(after.back()) || after.back() == ')' || after.back() == ']') &&
+        std::ranges::none_of(std::initializer_list<std::string_view>{"L", "u", "U", "u8", "b"}, [&](std::string_view p) { return p == after; }))
+        return i;
+    size_t j = i + 1;
+    if (j >= t.size() || t[j] == '\'' || t[j] == '\n') return i;
+    if (t[j] == '\\') {
+        if (t.compare(j + 1, 1, "'") == 0 && t.compare(j + 2, 1, "'") != 0) return j + 2;  // ('\', whole)
+        for (j += 2; j < t.size() && j < i + 12 && t[j] != '\'' && t[j] != '\n';) ++j;
+    } else {
+        j += decode_utf8(reinterpret_cast<const u8*>(t.data()) + j, t.size() - j).len;
+    }
+    return j < t.size() && t[j] == '\'' ? j + 1 : i;
+}
 
 std::vector<Tok> tokens(std::string_view lang, std::string_view t) {
     const Comments cm = comments_of(lang);
@@ -75,6 +96,8 @@ std::vector<Tok> tokens(std::string_view lang, std::string_view t) {
         } else if (c == '"' || (sq && c == '\'')) {
             while (j < t.size() && t[j] != c && t[j] != '\n') j += t[j] == '\\' ? 2 : 1;
             j = std::min(j + 1, t.size());
+        } else if (const size_t e = c == '\'' ? char_end(t, i, k.ws.empty() && !out.empty() ? std::string_view(out.back().s) : std::string_view()) : i; e != i) {
+            j = e;
         } else if (ident(c)) {
             while (j < t.size() && (ident(t[j]) || (std::isdigit(static_cast<unsigned char>(c)) && (t[j] == '.' || t[j] == '\'')))) ++j;
         }
@@ -192,13 +215,16 @@ std::string squeezed(const std::string& l) {
 std::vector<std::string> line_diff(const std::vector<std::string>& a, const std::vector<std::string>& b) {
     const size_t n = a.size(), m = b.size();
     if (n * m > 4'000'000) return {"(too long to show line by line)"};
+    std::vector<std::string> sa, sb;
+    for (const std::string& l : a) sa.push_back(squeezed(l));
+    for (const std::string& l : b) sb.push_back(squeezed(l));
     std::vector<std::vector<u32>> L(n + 1, std::vector<u32>(m + 1));
     for (size_t i = n; i-- > 0;)
-        for (size_t j = m; j-- > 0;) L[i][j] = squeezed(a[i]) == squeezed(b[j]) ? L[i + 1][j + 1] + 1 : std::max(L[i + 1][j], L[i][j + 1]);
+        for (size_t j = m; j-- > 0;) L[i][j] = sa[i] == sb[j] ? L[i + 1][j + 1] + 1 : std::max(L[i + 1][j], L[i][j + 1]);
     std::vector<std::string> all;
     size_t i = 0, j = 0;
     while (i < n || j < m) {
-        if (i < n && j < m && squeezed(a[i]) == squeezed(b[j])) all.push_back(" " + b[j]), ++i, ++j;
+        if (i < n && j < m && sa[i] == sb[j]) all.push_back(" " + b[j]), ++i, ++j;
         else if (j < m && (i == n || L[i][j + 1] >= L[i + 1][j])) all.push_back("+" + b[j++]);
         else all.push_back("-" + a[i++]);
     }
@@ -335,7 +361,9 @@ std::string syntax_diff_markdown(const std::string& file, const std::string& aga
                                                                : "";
         if (c.moved) what = "moved from line " + std::to_string(c.old_line) + (what.empty() ? "" : ", " + what);
         const u32 line = c.kind == SynChange::kRemoved ? c.old_line : c.new_line;
-        out += "| `" + c.name + "` | " + what + " | " + (line ? std::to_string(line) : "") + " |\n";
+        std::string name = c.name;  // (operator|: no end of the cell)
+        for (size_t at = 0; (at = name.find('|', at)) != std::string::npos; at += 2) name.insert(at, 1, '\\');
+        out += "| `" + name + "` | " + what + " | " + (line ? std::to_string(line) : "") + " |\n";
     }
     for (const SynChange& c : rows) {
         if (c.diff.empty()) continue;

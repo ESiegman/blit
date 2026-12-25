@@ -1,6 +1,7 @@
 // Names in a design looked up in its sources' index (hdlindex.hpp): a
 // signal called state_reg and Vivado's state_reg for state; and VHDL's
 // declarations gone past to what comes after them.
+#include "hdlblocks.hpp"
 #include "hdlindex.hpp"
 
 #include <cstdio>
@@ -65,6 +66,61 @@ int main() {
         same("VHDL after a function with a type: " + type,
              e == h.modules.end() ? "no e" : std::to_string(e->second.instances.size()) + (e->second.signals.contains("after_it") ? " signal" : "") + (h.modules.contains("later") ? " later" : ""),
              "1 signal later");
+    }
+    // VHDL's processes and blocks gone past, whatever their ends and heads say.
+    for (const std::string part : {"process begin wait; end postponed process;", "postponed process (c) begin end postponed process p;", "b : block is begin end block;", "b : block (c = '1') is signal s : bit; begin end block b;",
+                                   "b : block is begin process begin wait; end process; end block;"}) {
+        const HdlIndex h = hdl_index({{"/p/a.vhd", "entity e is port (c : in bit); end entity;\narchitecture rtl of e is\nbegin\n" + part + "\n  u : entity work.later port map (c => c);\nend architecture;\n"
+                                                   "entity later is port (c : in bit); end entity;\n"}});
+        const auto e = h.modules.find("e");
+        same("the instance after " + part, e == h.modules.end() ? "no e" : std::to_string(e->second.instances.size()) + (h.modules.contains("later") ? " later" : ""), "1 later");
+    }
+    // What only names an interface, or a class of that kind, is none.
+    {
+        const HdlIndex h = hdl_index({{"/p/drv.sv", "class drv;\n  virtual interface axi_if vif;\n  virtual axi_if w;\nendclass\ninterface class shape;\nendclass\nextern module far(input logic a);\nmodule real_one;\nendmodule\n"},
+                                      {"/p/if.sv", "interface axi_if;\n  logic valid;\nendinterface\n"}});
+        std::string all;
+        for (const auto& [name, m] : h.modules) all += name + (m.is_interface ? "(interface) " : " ");
+        same("the design units alone", all, "axi_if(interface) real_one ");
+        same("the interface where it is written", h.modules.contains("axi_if") ? h.modules.find("axi_if")->second.at.file : "none", "/p/if.sv");
+    }
+    // A routine's arguments are no ports; an array of instances is no signal.
+    {
+        const HdlIndex h = hdl_index({{"/p/t.sv", "module t(input logic c);\n  function automatic logic f(input logic x);\n    return x;\n  endfunction\n  task go(output logic y);\n  endtask\n  rx u[3:0](.c(c));\nendmodule\nmodule rx(input logic c);\nendmodule\n"}});
+        const HdlModule& m = h.modules.find("t")->second;
+        same("ports, instances", std::to_string(m.ports.size()) + " " + (m.instances.empty() ? "none" : m.instances[0].name + ":" + m.instances[0].module) + (m.signals.contains("u") ? " signal" : ""), "1 u:rx");
+    }
+    // A case is full by its own module's widths.
+    {
+        const auto module = [](const char* name, const char* width) {
+            return std::string("module ") + name + "(input logic " + width + " sel, output logic y);\n  always_comb\n    case (sel)\n      2'd0: y = 0;\n      2'd1: y = 1;\n      2'd2: y = 0;\n      2'd3: y = 1;\n    endcase\nendmodule\n";
+        };
+        auto latches = [](const std::string& text) {
+            std::string out;
+            for (const HdlCheck& c : hdl_checks(text)) out += (out.empty() ? "" : " ") + std::to_string(c.line);
+            return out;
+        };
+        const std::string two = module("a", "[1:0]"), three = module("b", "[2:0]");
+        const std::string only = latches(three);
+        same("a full case", latches(two), "");
+        same("one that leaves values out", only.empty() ? "none" : "said", "said");
+        same("the wider one after", latches(two + three), std::to_string(std::stoi(only) + 9));
+        same("the wider one before", latches(three + two), only);
+    }
+    // Two instances joined by an interface: an edge, also where its port comes after an input.
+    for (const std::string before : {"", "input logic clk, "}) {
+        const std::string clk = before.empty() ? "" : ".clk(clk), ";
+        const HdlIndex h = hdl_index({{"/p/s.sv", "interface axi_if;\n  logic valid;\nendinterface\n"
+                                                  "module src(" + before + "axi_if.master axi);\nendmodule\nmodule dst(" + before + "axi_if.slave axi);\nendmodule\n"
+                                                  "module top(input logic clk);\n  axi_if bus();\n  src u_src(" + clk + ".axi(bus));\n  dst u_dst(" + clk + ".axi(bus.slave));\nendmodule\n"}});
+        const HdlBlocks b = hdl_blocks(h, "top");
+        std::string edges;
+        for (const HdlEdge& e : b.edges) {
+            edges += b.boxes[e.from].name + ">" + b.boxes[e.to].name + " " + e.protocol + " " + (e.width_known ? std::to_string(e.width) : "?") + " [";
+            for (const std::string& n : e.nets) edges += n;
+            edges += "]";
+        }
+        same("a block diagram's edge by an interface, " + before, edges, "u_src>u_dst interface axi_if ? [bus]");
     }
     if (!failed) std::puts("hdlnames: ok");
     return failed ? 1 : 0;

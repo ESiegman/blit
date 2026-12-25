@@ -15,6 +15,7 @@
 
 #include "maythread.hpp"
 #include "qos.hpp"
+#include "utf16.hpp"
 
 namespace blit {
 
@@ -103,8 +104,8 @@ bool left_out(std::string_view rel, std::string_view name, bool dir, std::span<c
 }
 
 // Reads a file whole, if it is no bigger than max_bytes. With text_only, a
-// file with a zero byte in its first 8 KB is taken for one that is not text,
-// and left there unread past that (false).
+// file with a zero byte in its first 8 KB is taken for one that is not text
+// (but UTF-16 with a BOM), and left there unread past that (false).
 bool read_file(const std::string& path, u64 max_bytes, std::string* into, bool text_only = false) {
     const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     if (fd < 0) return false;
@@ -119,7 +120,7 @@ bool read_file(const std::string& path, u64 max_bytes, std::string* into, bool t
                 const ssize_t k = ::read(fd, p + got, (text_only && got < kFirst ? std::min(n, kFirst) : n) - got);
                 if (k <= 0) break;
                 got += static_cast<size_t>(k);
-                if (text_only && got <= kFirst && (got == n || got == kFirst) && std::memchr(p, 0, got)) {
+                if (text_only && got <= kFirst && (got == n || got == kFirst) && std::memchr(p, 0, got) && !utf16_bom({p, got})) {
                     got = 0;  // not text
                     break;
                 }
@@ -180,6 +181,8 @@ size_t set_match(std::string_view p, char c, bool* in) {
 // Goes back only to the last "*", and past that to the last "**": what an
 // earlier one could take instead, the later one can too. So a pattern of
 // nothing but stars over a long path is done at once.
+// (Two stars are folders only as a whole part of the path, as git has it:
+// in "**.log" and "a**" they are one.)
 bool Finder::glob(std::string_view p, std::string_view t) {
     constexpr size_t kNone = std::string_view::npos;
     size_t pi = 0, ti = 0;
@@ -190,11 +193,11 @@ bool Finder::glob(std::string_view p, std::string_view t) {
         if (pi < p.size() && p[pi] == '*') {
             size_t e = pi;
             while (e < p.size() && p[e] == '*') ++e;
-            if (e - pi == 1) {
+            if (e - pi == 1 || (pi > 0 && p[pi - 1] != '/') || (e < p.size() && p[e] != '/')) {
                 star = pi = e, star_at = ti;
                 continue;
             }
-            folders = e < p.size() && p[e] == '/' && (pi == 0 || p[pi - 1] == '/');
+            folders = e < p.size();
             deep = pi = e + folders, deep_at = ti;
             star = kNone;
             if (pi == p.size() && !folders) return true;
@@ -389,12 +392,17 @@ std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOpt
             if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0))) continue;
             if (o.gitignore && std::strcmp(name, ".gitignore") == 0) has_rules = true;
             if (!o.hidden && name[0] == '.') continue;
-            bool dir = e->d_type == DT_DIR;
-            if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK) {
+            bool dir = e->d_type == DT_DIR, link = e->d_type == DT_LNK;
+            if (e->d_type == DT_UNKNOWN || link) {
                 struct stat st;
-                if (::stat((here + name).c_str(), &st) != 0) continue;
+                const std::string full = here + name;
+                if (!link) {  // (a file system that does not say what an entry is)
+                    if (::lstat(full.c_str(), &st) != 0) continue;
+                    link = S_ISLNK(st.st_mode);
+                }
+                if (link && ::stat(full.c_str(), &st) != 0) continue;
                 if (S_ISDIR(st.st_mode)) {
-                    if (e->d_type == DT_LNK) continue;  // a link to a folder is not followed: it may lead round in a circle
+                    if (link) continue;  // a link to a folder is not followed: it may lead round in a circle
                     dir = true;
                 } else if (!S_ISREG(st.st_mode)) {
                     continue;
@@ -806,6 +814,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
             } else {
                 path.assign(ix->root).append("/").append(ix->path(i));
                 if (!read_file(path, max_bytes, &text, true)) continue;
+                (void)utf16_to_utf8(&text);
             }
             if (scope.skip_generated && generated_marker(text)) continue;
             found.clear();
@@ -842,7 +851,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         std::string asked = typed;
         if (!words) {
             asked = pat->required();
-            for (char& ch : asked) ch = static_cast<char>(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch);
+            asked = small_letters(asked);
             if (asked.size() < 2) {
                 auto r = fresh();
                 r->note = "On another machine a pattern needs two letters or more of plain text in it";
@@ -852,7 +861,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         }
         std::string why;
         // (A search typed past meanwhile is not waited for, and is stopped there.)
-        if (!hooks_->grep_elsewhere(*ix, among, asked, max_bytes, kMaxLines, &hits, &hit_files, &capped, [&] { return job.cancelled(); }, &why)) {
+        if (!hooks_->grep_elsewhere(*ix, among, asked, max_bytes, kMaxLines, scope.skip_generated, &hits, &hit_files, &capped, [&] { return job.cancelled(); }, &why)) {
             if (job.cancelled()) return;
             auto none = fresh();  // (no answer: why, not that no line has it)
             none->note = std::move(why);
