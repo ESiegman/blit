@@ -23,6 +23,7 @@ on:
     paths: &agent-paths
       - src/agent/**
       - src/agentcore/**
+      - src/base/*.hpp
       - third_party/libfst/**
       - third_party/sqlite/**
       - .github/workflows/agents.yml

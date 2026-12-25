@@ -94,8 +94,7 @@ std::vector<std::string> beyond(const std::vector<std::string>& base, const std:
 }
 
 // The shell line that asks: the environment it starts with, then the login
-// shell's in the folder (the account's own shell where it takes sh's words,
-// else sh), each as hex after its tag. `own_env`: the folder's .blit/env as
+// shell's in the folder, each as hex after its tag. `own_env`: the folder's .blit/env as
 // it was checked to be trusted (trust.hpp), run as that text (not the file
 // read again, which may have changed since); "" for none. `setup`: what a
 // feature has run there (project_env_setup).
@@ -109,8 +108,7 @@ std::string asking(const std::string& folder, const std::string& own_env, const 
         "if command -v mise >/dev/null 2>&1; then eval \"$(mise env -s bash 2>/dev/null)\"; fi; "
         "printf '\\nblit-env:'; " + hex + "; printf '\\n'";
     return "printf 'blit-env-base:'; " + hex + "; printf '\\n'; "
-           "s=\"${SHELL:-/bin/sh}\"; case \"${s##*/}\" in bash|zsh|sh|dash|ksh|mksh|yash) ;; *) s=/bin/sh ;; esac; "
-           "exec \"$s\" -lc " + sh_word(inner) + " sh " + sh_word(folder) + (own_env.empty() ? "" : " " + sh_word(own_env));
+           "set -- " + sh_word("set -- " + sh_word(folder) + (own_env.empty() ? "" : " " + sh_word(own_env)) + "; " + inner) + "; " + std::string(kLoginSh);
 }
 
 void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::string& setup, bool slow) {

@@ -179,6 +179,14 @@ def test_following(t):
     # Typing stops following.
     g("text:x;sharewait")
     t.check("typing stops following", "following" in dump(g), False)
+    # And the host, who follows a guest.
+    h("open:%s;sharefollow:bob" % os.path.join(work, "a.txt"))
+    dump(h, "following bob")
+    g("key:PageDown;sharewait")
+    dump(h, "here: b.txt")
+    t.check("the host follows a guest, and what the guest types does not stop it", (g("text:y;sharewait"), h("sharetextwait:b.txt||y"), "following bob" in dump(h))[2], True)
+    h("text:z;sharewait")
+    t.check("the host's typing does", "following" in dump(h), False)
 
 
 def test_the_terminal_shown(t):

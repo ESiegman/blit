@@ -6,7 +6,10 @@
 #include <cerrno>
 #include <csignal>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <string>
 #include <string_view>
@@ -136,6 +139,54 @@ int main() {
         none.argv = {"blit-no-such-program"};
         code = process_run(none, &out);
         check("process_run, no such program", std::to_string(code) + (errno == ENOENT ? " ENOENT" : " other"), std::to_string(kProcessFailed) + " ENOENT");
+        // (A bare name: on the PATH the program is given, not on blit's own.)
+        const std::string temp = std::filesystem::temp_directory_path().string();
+        std::string dir = temp + "/blit-base-XXXXXX";
+        if (!::mkdtemp(dir.data())) check("mkdtemp", "failed", "made");
+        const std::string tool = dir + "/blit-only-there", fish = dir + "/fish";
+        auto program = [](const std::string& at, const char* text) {
+            if (FILE* f = std::fopen(at.c_str(), "wb")) {
+                std::fputs(text, f);
+                std::fclose(f);
+            }
+            ::chmod(at.c_str(), 0755);
+        };
+        program(tool, "#!/bin/sh\necho found\n");
+        const std::vector<std::string> with = {"PATH=/nowhere:" + dir + ":/usr/bin:/bin"}, relative = {"PATH=" + dir.substr(temp.size() + 1)}, without = {"PATH=/usr/bin:/bin"};
+        ProcessSpec named;
+        named.argv = {"blit-only-there"};
+        named.env = &with;
+        code = process_run(named, &out);
+        check("process_run, on the PATH given", std::to_string(code) + " " + out, "0 found\n");
+        named.env = &relative;
+        named.cwd = temp;
+        code = process_run(named, &out);
+        check("process_run, a folder of that PATH from the program's own", std::to_string(code) + " " + out, "0 found\n");
+        named.env = &without;
+        code = process_run(named, &out);
+        check("process_run, not on the PATH given", std::to_string(code) + (errno == ENOENT ? " ENOENT" : " other"), std::to_string(kProcessFailed) + " ENOENT");
+
+        // ---- sh's words in a login shell that may not take them (kLoginSh)
+        // (a stand-in for fish: it reads its own files, then takes a command
+        // of one line that starts a program, and nothing else of sh's)
+        program(fish, "#!/bin/sh\n[ \"$1\" = -lc ] || { echo \"asked $1\"; exit 9; }\ncase \"$2\" in 'exec /bin/sh -c '*) ;; *) echo 'fish: unknown command'; exit 127 ;; esac\n"
+                      "FROM_LOGIN=yes; export FROM_LOGIN\neval \"$2\"\n");
+        const std::string script = "x='a  b'; for i in 1 2; do printf '%s|' \"$x$i\"; done\nif [ -z \"${BLIT_SH-}\" ]; then echo \"$FROM_LOGIN\"; fi; exit 3";
+        auto login = [&](const std::string& shell, const std::string& words) {
+            ProcessSpec l;
+            l.argv = {"/bin/sh", "-c", std::string(kLoginSh), "sh", words};
+            const std::vector<std::string> vars = {"PATH=/usr/bin:/bin", "HOME=" + dir, "FROM_LOGIN=no", "SHELL=" + shell};
+            l.env = &vars;
+            const int st = process_run(l, &out);
+            return std::to_string(st) + " " + out;
+        };
+        check("a login shell that is not sh's kind", login(fish, script), "3 a  b1|a  b2|yes\n");
+        check("one that is", login("/bin/sh", script), "3 a  b1|a  b2|no\n");
+        check("an account with none", login("/usr/bin/false", script), "3 a  b1|a  b2|no\n");
+        for (const char* real : {"/usr/bin/fish", "/opt/homebrew/bin/fish", "/usr/bin/tcsh", "/bin/tcsh"})
+            if (::access(real, X_OK) == 0) check(real, login(real, script), "3 a  b1|a  b2|no\n");
+        std::error_code gone;
+        std::filesystem::remove_all(dir, gone);
         // (A signal blit ignores is not ignored by what it starts: `yes | head -1` ends.)
         std::signal(SIGPIPE, SIG_IGN);
         code = process_run(sh("yes | head -1"), &out, 5000);

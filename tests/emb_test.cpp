@@ -132,6 +132,46 @@ int main() {
           "6:0 msg (0x24000040, 8 bytes, in AXI SRAM) is used by HAL_UART_Transmit_DMA on hlpuart1, which BDMA serves | "
           "7:1 adc_buf (0x24000100, 64 bytes, in AXI SRAM) is used by HAL_ADC_Start_DMA with the data cache on and no non-cacheable MPU region over it, and the sources never invalidate (SCB_InvalidateDCache_by_Addr after the transfer) | "
           "10:1 local (HAL_UART_Transmit_DMA) is no global or static in the ELF | ");
+    // (Which argument is the buffer, and which way it goes, call by call.)
+    {
+        const char* calls =
+            "void go(void) {\n"
+            "  HAL_I2C_Master_Transmit_DMA(&hi2c1, ADDR << 1, out, 4);\n"
+            "  HAL_I2C_Slave_Receive_DMA(&hi2c1, in, 4);\n"
+            "  HAL_I2C_Mem_Read_DMA(&hi2c1, ADDR, REG, I2C_MEMADD_SIZE_8BIT, in, 4);\n"
+            "  HAL_DAC_Start_DMA(&hdac1, DAC_CHANNEL_1, (uint32_t *)wave, 32, DAC_ALIGN_12B_R);\n"
+            "  HAL_DCMI_Start_DMA(&hdcmi, DCMI_MODE_CONTINUOUS, (uint32_t)frame, 100);\n"
+            "  HAL_SPI_TransmitReceive_DMA(&hspi1, out, in, 4);\n"
+            "  HAL_TIM_PWM_Start_DMA(&htim3, TIM_CHANNEL_1, (uint32_t *)duty, 8);\n"
+            "  HAL_DMA_Start_IT(&hdma, (uint32_t)&huart3.Instance->RDR, (uint32_t)in, 4);\n"
+            "  HAL_DMA_Start(&hdma, (uint32_t)out, USART1_BASE + 0x28, 4);\n"
+            "  HAL_QSPI_Receive_DMA(&hqspi, in);\n"
+            "  HAL_SD_ReadBlocks_DMA(&hsd1, in, 0, 1);\n"
+            "}\n";
+        got.clear();
+        for (const DmaUse& u : dma_uses(calls)) got += std::to_string(u.line) + (u.written ? " w " : " r ") + u.buffer + " | ";
+        check("the buffers of each call", got, "2 r out | 3 w in | 4 w in | 5 r wave | 6 w frame | 7 r out | 7 w in | 8 r duty | 9 w in | 10 r out | 11 w in | 12 w in | ");
+        CacheUse cleans;
+        cleans.enabled = cleans.cleaned = true;
+        got.clear();
+        for (const DmaProblem& p : dma_check("a.c", dma_uses("  HAL_SPI_TransmitReceive_DMA(&hspi1, out, in, 32);\n"), {{"out", {0x24000000, 32}}, {"in", {0x24000020, 32}}}, {}, cleans, {}))
+            got += p.text.substr(0, 2) + (p.text.contains("never invalidate") ? " invalidate" : " clean") + " | ";
+        check("a transfer both ways: only what it receives is to be invalidated", got, "in invalidate | ");
+    }
+    // (A function's own static, as each compiler names it in the ELF.)
+    for (const char* name : {"rx.0", "rx.12", "go.rx", "_ZZ2govE2rx", "_ZZ2govE2rx_0", "_ZL2rx", "_ZN12_GLOBAL__N_12rxE", "rx.lto_priv.3"}) {
+        got.clear();
+        for (const DmaProblem& p : dma_check("a.c", dma_uses("HAL_UART_Receive_DMA(&huart3, rx, 64);"), {{name, {0x20000100, 64}}}, {}, {}, {})) got += p.text.substr(0, p.text.find(" is"));
+        check(name, got, "rx (0x20000100, 64 bytes, in DTCM)");
+    }
+    got.clear();
+    for (const DmaProblem& p : dma_check("a.c", dma_uses("HAL_UART_Receive_DMA(&huart3, rx, 64);"), {{"rx.1", {0x20000100, 64}}, {"rx.2", {0x24000100, 64}}, {"prx", {0x20000000, 4}}, {"rx.part", {0x20000000, 4}}}, {}, {}, {}))
+        got += p.text;
+    check("two functions' statics of one name, one of them well placed: nothing said", got, "");
+    check("the family: an include", stm32_family("#pragma once\n#include \"stm32f4xx_hal.h\"\n"), "stm32f4");
+    check("the family: a device's header", stm32_family("#  include <stm32h743xx.h>\n"), "stm32h7");
+    check("the family: CubeMX's", stm32_family("Mcu.CPN=STM32H743ZIT6\nMcu.Family=STM32H7\n"), "stm32h7");
+    check("the family: none said", stm32_family("// stm32h7\n#include \"main.h\"\n#include \"stm32.h\"\n"), "");
     check("an H7's RAMs", h7_ram(0x20000000) + "," + h7_ram(0x24000000) + "," + h7_ram(0x30020000) + "," + h7_ram(0x38000000) + "," + h7_ram(0x08000000), "DTCM,AXI SRAM,SRAM2,SRAM4,");
 
     // ---- udev

@@ -35,7 +35,7 @@ enum class Stdio : u8 {
 };
 
 struct ProcessSpec {
-    std::vector<std::string> argv;  // argv[0]: a path, or (no '/') a name looked for on PATH
+    std::vector<std::string> argv;  // argv[0]: a path, or (no '/') a name looked for on PATH (env's, where env has one)
     std::string cwd;                // "": blit's
     const std::vector<std::string>* env = nullptr;  // the whole environment, NAME=value each; null: blit's own
     Stdio in = Stdio::kNull, out = Stdio::kPipe, err = Stdio::kNull;

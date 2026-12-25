@@ -266,6 +266,10 @@ if(BLIT_DEV)
   add_executable(blit_livewatch_test tests/livewatch_test.cpp src/editor/livewatch.cpp src/editor/loopback.cpp)
   target_link_libraries(blit_livewatch_test PRIVATE blit_core blit_lsp)
   add_test(NAME livewatch COMMAND blit_livewatch_test)
+  # The link to a tool's port: tried again, stopped, and a port listened on for "localhost" (tests/loopback_test.cpp).
+  add_executable(blit_loopback_test tests/loopback_test.cpp src/editor/loopback.cpp)
+  target_link_libraries(blit_loopback_test PRIVATE blit_core)
+  add_test(NAME loopback COMMAND blit_loopback_test)
   # What a board's stream lost: RTT rings watched over simulated time (tests/streamloss_test.cpp).
   add_executable(blit_streamloss_test tests/streamloss_test.cpp src/editor/streamloss.cpp)
   target_link_libraries(blit_streamloss_test PRIVATE blit_core)
@@ -1957,6 +1961,8 @@ if(BLIT_DEV)
     # init.example.lua) are what this blit has, and every command, setting
     # and Lua function has a description (docs/generate.py).
     add_test(NAME manualpages COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/docs/generate.py $<TARGET_FILE:blit> --check)
+    # The agent asked over its own input and output, and its sources' hash (tests/agent_test.py).
+    add_test(NAME agentdirect COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/agent_test.py $<TARGET_FILE:blit-agent>)
     # blit with no window, from the command line: --lua, --headless,
     # --lua-test and --diff of two ELFs (tests/headless_test.py).
     add_test(NAME headless COMMAND ${blit_test_home} ${BLIT_PYTHON} ${CMAKE_SOURCE_DIR}/tests/headless_test.py $<TARGET_FILE:blit>)
