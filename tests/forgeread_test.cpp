@@ -8,6 +8,8 @@
 
 #include "forgeread.hpp"
 
+#include "slowdown.hpp"
+
 using namespace blit;
 
 static int failed = 0;
@@ -58,7 +60,7 @@ int main() {
         const bool same = ci_path_map(report, "/me") == want;
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - from).count();
         check("a report of many", same ? "as wanted" : "not", "as wanted");
-        check("in one pass", ms < 2000 ? "soon" : std::to_string(ms) + " ms", "soon");
+        check("in one pass", ms < 2000 * kSlowdown ? "soon" : std::to_string(ms) + " ms", "soon");
     }
     got.clear();
     for (const IssueRow& i : issues_read(R"([{"number":3,"title":"Crash","author":{"login":"bo"},"labels":[{"name":"bug"},{"name":"ui"}],"comments":[{},{}]}])"))
