@@ -164,6 +164,44 @@ def test_qemu_memory_checked(t):
     t.check("a machine whose memory has it: nothing said", "linked for memory" in got, False)
 
 
+def test_a_recording_checks_what_was_built(t):
+    # "Record the firmware under QEMU" builds first, then looks at the ELF's
+    # memory: an old ELF for another chip's does not stop it, and one the
+    # build makes for it does. The configuration's name is a word wherever
+    # the shell reads it. (Stand-ins for QEMU's programs.)
+    P = t.path("fw")
+    os.makedirs(P + "/.blit")
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    t.env["SHELL"] = "/bin/sh"
+
+    def elf(name, at, machine=40, wide=False):
+        with open(P + "/" + name, "wb") as f:
+            if wide:
+                f.write(b"\x7fELF\x02\x01\x01" + b"\x00" * 9 + struct.pack("<HHIQQQIHHHHHH", 2, machine, 1, at, 64, 0, 0, 64, 56, 1, 64, 0, 0) + struct.pack("<IIQQQQQQ", 1, 5, 120, at, at, 8, 8, 4) + b"\x00" * 8)
+            else:
+                f.write(b"\x7fELF\x01\x01\x01" + b"\x00" * 9 + struct.pack("<HHIIIIIHHHHHH", 2, machine, 1, at, 52, 0, 0x05000200, 52, 32, 1, 40, 0, 0) + struct.pack("<IIIIIIII", 1, 84, at, at, 8, 8, 5, 4) + b"\x00" * 8)
+
+    elf("here.elf", 0), elf("stm.elf", 0x08000000), elf("rv64.elf", 0x80000000, 243, True)
+    t.write("bin/qemu-img", "#!/bin/sh\nexit 0\n", 0o755)
+    for q in ("qemu-system-arm", "qemu-system-riscv32", "qemu-system-riscv64"):
+        t.write("bin/" + q, '#!/bin/sh\necho "%s $2" >> "%s"\n' % (q, t.path("ran")), 0o755)
+    env = {"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])}
+
+    def record(was, made, machine="mps2-an385"):
+        shutil.copy(P + "/" + was, P + "/fw.elf")
+        t.write("fw/.blit/tasks.json", '{ "tasks": [ { "label": "Make it", "command": "cp %s fw.elf" } ] }\n' % made)
+        t.write("fw/.blit/run.json", '{ "configurations": [ { "name": "fw $(touch bad)\\" `touch bad`", "program": "fw.elf", "build": "Make it", "board": { "chip": "%s", "debug": { "preset": "qemu", "machine": "%s" } } } ] }\n' % (machine, machine))
+        if os.path.exists(t.path("ran")):
+            os.remove(t.path("ran"))
+        out = " ;; ".join(t.once("workdir:%s;frame;buildsettle;command:Record the firmware under QEMU;buildwait;settle;buildwait;settle;frame" % P, size="1600x900", cwd=P, env=env))
+        return "linked for memory" in out, open(t.path("ran")).read().strip() if os.path.exists(t.path("ran")) else "not run"
+
+    t.check("an old ELF for another chip, the one built for this: recorded", record("stm.elf", "here.elf"), (False, "qemu-system-arm mps2-an385"))
+    t.check("one built for another chip: said, not run", record("here.elf", "stm.elf"), (True, "not run"))
+    t.check("a 64-bit RISC-V one: QEMU's for it", record("here.elf", "rv64.elf", "virt"), (False, "qemu-system-riscv64 virt"))
+    t.check("nothing in the name was run", [os.path.join(d, "bad") for d in (P, t.dir) if os.path.exists(os.path.join(d, "bad"))], [])
+
+
 def test_qemu_record_and_replay(t):
     # Time travel under QEMU: "Record the firmware under QEMU" runs cm.elf
     # in QEMU's record mode (-icount rr=record) until the run is stopped;

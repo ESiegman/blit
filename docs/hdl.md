@@ -428,7 +428,7 @@ the checkpoint; the page names it. At most 100 checkpoints are kept: with
 
 **Fuzz the design with coverage (Verilator)…**
 (`\ h u z`) asks for a module with inputs (the one the cursor is in
-first) and how many seconds, then writes a harness for it in the
+first) and how long (seconds, or with a unit: `10 min`), then writes a harness for it in the
 project's state folder (`hdl/fuzz-MODULE`), builds it with Verilator
 (`--coverage-line --assert --trace`) and runs it as a simulation task,
 as RFUZZ fuzzes RTL. Each input is 32 clock cycles of bytes driving the

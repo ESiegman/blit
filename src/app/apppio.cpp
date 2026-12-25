@@ -395,7 +395,10 @@ void PioFeature::source_check(const std::string& path) {
         if (!pioasm.empty()) {
             std::string out, err;
             int code = 0;
-            if (engine_capture("", {pioasm, "-o", "c-sdk", full, "/dev/null"}, "", 20'000, stop, &out, &err, &code, &why)) found = pioasm_problems(err, full);
+            if (engine_capture("", {pioasm, "-o", "c-sdk", full, "/dev/null"}, "", 20'000, stop, &out, &err, &code, &why)) {
+                found = pioasm_problems(err, full);
+                if (code != 0 && found.empty()) why = err.empty() ? "it ended with " + std::to_string(code) : err.substr(0, err.find('\n'));
+            }
         }
         std::lock_guard l(u.mu);
         u.found = std::move(found), u.check_why = why;
@@ -408,16 +411,20 @@ void PioFeature::check_done() {
     if (!ui_) return;
     PioUi& u = *ui_;
     std::vector<BuildProblem> found;
-    std::string again;
+    std::string again, why;
     {
         std::lock_guard l(u.mu);
         if (!u.ended) return;
         u.ended = false, u.busy = false;
         found = std::move(u.found);
         again = std::exchange(u.again, {});
+        why = std::exchange(u.check_why, {});
     }
     if (u.worker.joinable()) u.worker.join();
-    if (u.heading) build_.forget_problems(u.heading);
+    // (A check that did not run to its end says nothing of the file: the
+    // problems found before stay.)
+    if (!why.empty()) status_.notify("pioasm did not check the file: " + why, 1);
+    else if (u.heading) build_.forget_problems(u.heading);
     if (!found.empty()) panels_.problems(&u.heading, "PIO (pioasm)", std::move(found));
     if (!again.empty()) source_check(again);
     status_.redraw();

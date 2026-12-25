@@ -4,6 +4,7 @@
 // gutters, a failing input's waves opened, as any Verilator run's are),
 // and, as it ends, its coverage over time plotted.
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -16,6 +17,7 @@
 #include "filelist.hpp"
 #include "fsio.hpp"
 #include "hdlindex.hpp"
+#include "libfuzz.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"
 #include "rtlfuzz.hpp"
@@ -64,10 +66,20 @@ void FuzzFeature::hdl_fuzz() {
     status_.choose("Fuzz which module", names, [this, names](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
         const std::string top = names[static_cast<size_t>(i)];
-        status_.ask("Fuzz " + top + " for how many seconds", "60", [this, top](const std::string& typed) {
-            const double secs = std::atof(typed.c_str());
-            if (secs > 0) hdl_fuzz_run(top, secs);
-        });
+        // (A name escaped in the source, \\a+b, is no file's name, nor Verilator's for its class.)
+        if (!std::ranges::all_of(top, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }))
+            return status_.notify("Fuzzing: " + top + " is not a plain name (letters, digits and _). Fuzz a module around it", 1);
+        hdl_fuzz_ask(top, "60");
+    });
+}
+
+void FuzzFeature::hdl_fuzz_ask(const std::string& top, const std::string& start) {
+    status_.ask("Fuzz " + top + " for how many seconds", start, [this, top](const std::string& typed) {
+        if (typed.empty()) return;
+        double secs = 0;
+        if (fuzz_seconds(typed, &secs) && secs > 0) return hdl_fuzz_run(top, secs);
+        status_.notify("Not a time to fuzz for: " + typed + " (seconds, or with a unit: 90, 10 min, 2 h)", 1);
+        hdl_fuzz_ask(top, typed);
     });
 }
 
@@ -122,7 +134,7 @@ void FuzzFeature::hdl_fuzz_run(const std::string& top, double seconds) {
     char secs[32];
     std::snprintf(secs, sizeof secs, "%g", seconds);
     const std::string cmd = "rm -f coverage.dat coverage.csv crash-*.bin crash-*.vcd && verilator --cc --exe --build -j 0 -O2 --coverage-line --assert --trace -Wno-fatal -Wno-MULTITOP --top-module " +
-                            top + " --Mdir obj_dir" + incs + srcs + " fuzz.cpp -o fuzz && ./obj_dir/fuzz " + secs;
+                            sh_word(top) + " --Mdir obj_dir" + incs + srcs + " fuzz.cpp -o fuzz && ./obj_dir/fuzz " + secs;
     BuildTask t;
     t.name = "Fuzz " + top;
     t.cmd = cmd;

@@ -22,6 +22,7 @@ private:
     struct PackJob;
     void index(const std::string& chip);
     void list(const std::string& chip);
+    std::string index_url() const;
     void take(const PackRef& ref, const std::string& chip, const std::string& root, const std::string& config);
     Status& status_;
     Workspace& workspace_;

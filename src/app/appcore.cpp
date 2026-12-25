@@ -2320,7 +2320,7 @@ struct App::Features {
     WokwiFeature wokwi{core, core, core, core};
     ProfileFeature profiling{core, core, core, core, core, core, core, core, core, core, core, core, core, core};
     AsmFeature assembly{core, core, core, core, core, core, core, core, core, core, core, core};
-    MutationFeature mutation{core, core, core, core, core, core};
+    MutationFeature mutation{core, core, core, core, core, core, core};
     KicadFeature kicad{core, core, core, core, core};
     KicadProbeFeature kicad_probe{kicad, core, core, core, core, core, core, core};
     CxxLayoutFeature cxx_layouts{core, core, core, core};

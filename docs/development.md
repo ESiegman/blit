@@ -730,8 +730,8 @@ each such source a sum of them (`cmake/embedsums.cmake`).
 `--script` replays input through the real event handlers and `--shot` saves
 what the renderer drew, with no window involved.
 
-`-DBLIT_PCH=ON` precompiles `src/app/app.hpp` for the App files (about 185
-of them include it), for a faster full build. `-DBLIT_WERROR=ON` makes
+`-DBLIT_PCH=ON` precompiles `src/app/app.hpp` for the files that include it,
+themselves or through another header, for a faster full build. `-DBLIT_WERROR=ON` makes
 a warning in blit's own code an error, as the Linux build in tests.yml
 does. The editor's files that a test program, `blit_fuzz` or
 `blit_bench` also uses are compiled once, as the editor's, into

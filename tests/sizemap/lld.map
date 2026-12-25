@@ -1,0 +1,30 @@
+     VMA      LMA     Size Align Out     In      Symbol
+ 8000000  8000000       28     4 .text
+ 8000000  8000000       20     4         a.o:(.text.startup.main)
+ 8000000  8000000        0     1                 $t
+ 8000001  8000001       20     1                 main
+ 8000018  8000018        0     1                 $d
+ 8000020  8000020        4     2         a.o:(.text.Reset_Handler)
+ 8000020  8000020        0     1                 $t
+ 8000021  8000021        4     1                 Reset_Handler
+ 8000024  8000024        4     2         libhelp.a(b.o):(.text.helper)
+ 8000024  8000024        0     1                 $t
+ 8000025  8000025        4     1                 helper
+20000000  8000028        4     4 .data
+20000000  8000028        4     4         a.o:(.data.counter)
+20000000  8000028        0     1                 $d
+20000000  8000028        4     1                 counter
+20000004 20000004      100     1 .bss
+20000004 20000004      100     1         a.o:(.bss.buf)
+20000004 20000004      100     1                 buf
+20000004 20000004        0     1                 $d
+       0        0       41     1 .comment
+       0        0       41     1         <internal>:(.comment)
+       0        0       2e     1 .ARM.attributes
+       0        0       2e     1         a.o:(.ARM.attributes)
+       0        0       e0     4 .symtab
+       0        0       e0     4         <internal>:(.symtab)
+       0        0       45     1 .shstrtab
+       0        0       45     1         <internal>:(.shstrtab)
+       0        0       41     1 .strtab
+       0        0       41     1         <internal>:(.strtab)

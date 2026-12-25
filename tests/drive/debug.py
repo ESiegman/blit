@@ -486,6 +486,21 @@ def test_logpoints_and_functions(t):
     check(t, "a breakpoint by a function's name: it stops where the function starts", got, "square() ;; stopped (breakpoint); stack: square@7 main@15")
 
 
+def test_asked_about_what_is_at_the_cursor(t):
+    # Evaluate, and an expression added to the watched ones, start with the
+    # expression chosen in the code, else the name at the cursor with what it
+    # is a member of; what is typed takes its place.
+    prog = fake_setup(t) + "/prog"
+    f = t.write("at/a.c", "int f(struct p *p) {\n    return p->pos.x + 1;\n}\n")
+    asked = lambda out: re.findall(r"input [^;]*?\[(.*?)\] ", out)
+    go = "debug:program=%s;key:F5;debugwait:stopped;open:%s;frame;vim::2<CR>;" % (prog, f)
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = true\n")
+    out = fake(t, go + "vim:fx;command:Evaluate an expression while stopped\u2026;frame;finddump;key:Escape;debugpanel;debugpick:add;frame;finddump;text:n * 2;frame;finddump", f)
+    t.check("the member at the cursor, in both; then what is typed", asked(out), ["p->pos.x", "p->pos.x", "n * 2"])
+    out = fake(t, go + "vim:0fxv$h;command:Evaluate an expression while stopped\u2026;frame;finddump", f)
+    t.check("what is chosen", asked(out), ["x + 1;"])
+
+
 def test_set_watch_run_to_jump(t):
     # A variable set where it stopped, a variable's writes watched, running to the
     # cursor (the breakpoints as they were after), and jumping to it where the

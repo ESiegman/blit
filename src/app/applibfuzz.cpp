@@ -6,6 +6,7 @@
 // "Debug a fuzzing crash…": the target run on a crash's input in the
 // debugger.
 
+#include <cmath>
 #include <memory>
 
 #include "applibfuzz.hpp"
@@ -23,7 +24,7 @@ namespace {
 const char* kFindTargets =
     "for d in build* cmake-build-* out _build target; do [ -d \"$d\" ] || continue; "
     "find \"$d\" -type f \\( -perm -u+x -o -name '*.exe' \\) -size -400M ! -name '*.so' ! -name '*.dylib' ! -name '*.a' ! -name '*.o' 2>/dev/null; done | head -4000 | "
-    "while read -r f; do grep -l -a -m1 LLVMFuzzerTestOneInput \"$f\" 2>/dev/null; done";
+    "tr '\\n' '\\0' | xargs -0 grep -l -a LLVMFuzzerTestOneInput 2>/dev/null";
 
 std::string base(const std::string& p) { return p.substr(p.rfind('/') + 1); }
 
@@ -34,47 +35,60 @@ void LibFuzzFeature::pick() {
     if (root.empty() || is_remote(root)) return status_.notify("Fuzzing: a project folder on this machine", 1);
     status_.notify("Looking for fuzz targets in the build\xE2\x80\xA6");
     tasks_.host_run({}, {"sh", "-c", kFindTargets}, root, [this, root](int, const std::string& out, const std::string&) {
-        status_.unnotify("Looking for fuzz targets in the build\xE2\x80\xA6");
-        auto bins = std::make_shared<std::vector<std::string>>();
-        std::vector<std::string> shown;
-        size_t at = 0;
-        while (at < out.size()) {
-            size_t nl = out.find('\n', at);
-            if (nl == std::string::npos) nl = out.size();
-            std::string f = out.substr(at, nl - at);
-            at = nl + 1;
-            if (f.empty()) continue;
-            if (f.starts_with("./")) f = f.substr(2);
-            std::string bytes;
-            if (!fs_read(root + "/" + f, &bytes, 512u << 20) || fuzz_kind(bytes) == FuzzKind::kNone) continue;
-            bins->push_back(root + "/" + f);
-            shown.push_back(f + (fuzz_kind(bytes) == FuzzKind::kAfl ? "  (AFL++)" : "  (libFuzzer)"));
-        }
-        if (bins->empty())
-            return status_.notify("No fuzz target in the build: a program with LLVMFuzzerTestOneInput, built with -fsanitize=fuzzer (libFuzzer) or afl-clang-fast (AFL++)", 1);
-        status_.choose("Fuzz", std::move(shown), [this, bins, root](int i) {
-            if (i < 0 || static_cast<size_t>(i) >= bins->size()) return;
-            const std::string bin = (*bins)[static_cast<size_t>(i)];
-            status_.ask("Fuzz " + base(bin) + " for how many seconds (0: until stopped)", fuzz_seconds_, [this, bin, root](const std::string& typed) {
-                fuzz_seconds_ = typed.empty() ? "600" : typed;
-                run(bin, root, std::atoi(fuzz_seconds_.c_str()));
-            });
+        // (Each read whole, up to 512 MB, to tell its kind: on a worker.)
+        tasks_.job([this, root, out](std::stop_token stop) -> std::function<void()> {
+            std::vector<Target> found;
+            for (size_t at = 0; at < out.size() && !stop.stop_requested();) {
+                size_t nl = out.find('\n', at);
+                if (nl == std::string::npos) nl = out.size();
+                std::string f = out.substr(at, nl - at);
+                at = nl + 1;
+                if (f.starts_with("./")) f = f.substr(2);
+                std::string bytes;
+                if (f.empty() || !fs_read(root + "/" + f, &bytes, 512u << 20)) continue;
+                if (const FuzzKind kind = fuzz_kind(bytes); kind != FuzzKind::kNone) found.push_back({root + "/" + f, f, kind});
+            }
+            return [this, root, found] { choose(root, found); };
         });
     });
 }
 
-void LibFuzzFeature::run(const std::string& bin, const std::string& root, int seconds) {
-    std::string bytes;
-    fs_read(bin, &bytes, 512u << 20);
+void LibFuzzFeature::choose(const std::string& root, const std::vector<Target>& found) {
+    status_.unnotify("Looking for fuzz targets in the build\xE2\x80\xA6");
+    if (found.empty())
+        return status_.notify("No fuzz target in the build: a program with LLVMFuzzerTestOneInput, built with -fsanitize=fuzzer (libFuzzer) or afl-clang-fast (AFL++)", 1);
+    std::vector<std::string> shown;
+    for (const Target& t : found) shown.push_back(t.shown + (t.kind == FuzzKind::kAfl ? "  (AFL++)" : "  (libFuzzer)"));
+    status_.choose("Fuzz", std::move(shown), [this, found, root](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < found.size()) ask_seconds(root, found[static_cast<size_t>(i)], fuzz_seconds_);
+    });
+}
+
+void LibFuzzFeature::ask_seconds(const std::string& root, const Target& target, const std::string& typed) {
+    status_.ask("Fuzz " + base(target.path) + " for how many seconds (0: until stopped)", typed, [this, target, root](const std::string& answer) {
+        double seconds = 600;
+        if (!answer.empty() && !fuzz_seconds(answer, &seconds)) {
+            status_.notify("Not a time: " + answer + " (seconds, or with a unit: 90, 10 min, 2 h)", 1);
+            return ask_seconds(root, target, answer);
+        }
+        fuzz_seconds_ = answer.empty() ? "600" : answer;
+        run(target, root, static_cast<int>(std::ceil(seconds)));
+    });
+}
+
+void LibFuzzFeature::run(const Target& target, const std::string& root, int seconds) {
+    const std::string& bin = target.path;
     FuzzRun r;
-    r.kind = fuzz_kind(bytes);
-    if (r.kind == FuzzKind::kNone) return status_.notify(base(bin) + " is not a fuzz target", 1);
+    r.kind = target.kind;
     const std::string name = base(bin);
     r.binary = bin, r.seconds = seconds;
     // (A corpus the project keeps already, by the usual names; else fuzz/corpus/NAME.)
     r.corpus = root + "/fuzz/corpus/" + name;
-    for (const std::string& c : {root + "/fuzz/" + name + "/corpus", root + "/corpus/" + name, root + "/" + name + "_corpus", root + "/fuzz/corpus/" + name})
-        if (fs_kind(c) == 2) r.corpus = c;
+    for (const std::string& c : {root + "/fuzz/" + name + "/corpus", root + "/corpus/" + name, root + "/" + name + "_corpus"})
+        if (fs_kind(c) == 2) {
+            r.corpus = c;
+            break;
+        }
     for (const std::string& s : {root + "/fuzz/seeds/" + name, root + "/fuzz/" + name + "/seeds"})
         if (fs_kind(s) == 2) r.seeds = s;
     r.artifacts = root + (r.kind == FuzzKind::kAfl ? "/fuzz/afl/" : "/fuzz/crashes/") + name;

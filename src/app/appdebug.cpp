@@ -27,10 +27,12 @@
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "highlight.hpp"
+#include "debugtext.hpp"
 #include "hungstacks.hpp"
 #include "langdebug.hpp"
 #include "look.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "svd.hpp"
 #include "tokens.hpp"
 #include "tabletabs.hpp"
@@ -79,6 +81,7 @@ struct DebugFeature::Host final : Debugger::Host {
         Doc& d = *f.docs_.front_doc();
         return {d.id, &d.ed, !d.ed.path.empty() && d.has_own_text(), d.loading};
     }
+    std::string expr_at_cursor() override { return f.expr_here(); }
     Editor* editor_of(u64 doc) override {
         Doc* d = f.docs_.find_doc(doc);
         return d ? &d->ed : nullptr;
@@ -361,28 +364,23 @@ bool DebugFeature::live_key(const SDL_KeyboardEvent& k) {
     terms_.term_drop_text();
     return true;
 }
-void DebugFeature::probe_here() {
-    const Editor& ed = docs_.front_doc()->ed;
-    std::string e;
-    if (ed.has_selection()) {
-        e = ed.buf.text(ed.sel_min(), std::min<u64>(ed.sel_max() - ed.sel_min(), 200));
-    } else {  // (the name the cursor is in, a member's path with it: cfg.rate, p->len)
-        const u64 line = ed.buf.line_of(ed.cursor()), start = ed.buf.line_start(line);
-        const std::string text = ed.buf.text(start, ed.line_end(line) - start);
-        const size_t at = static_cast<size_t>(ed.cursor() - start);
-        const auto word = [](char ch) { return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_'; };
-        size_t a = std::min(at, text.size()), b = a;
-        for (;;) {
-            if (a > 0 && (word(text[a - 1]) || text[a - 1] == '.')) --a;
-            else if (a > 1 && text.compare(a - 2, 2, "->") == 0) a -= 2;
-            else break;
-        }
-        while (b < text.size() && word(text[b])) ++b;
-        while (a < b && !word(text[a]) ) ++a;
-        e = text.substr(a, b - a);
+// What is asked about in the file in front: what is selected in it, in Vim's
+// Visual mode or not (one line of it), else the name at the cursor with what
+// it is a member of (cfg.rate, p->len).
+std::string DebugFeature::expr_here() {
+    Doc& d = *docs_.front_doc();
+    if (d.ed.path.empty() || !d.has_own_text() || d.loading) return {};
+    Editor& ed = d.ed;
+    u64 lo = ed.sel_min(), hi = ed.sel_max();
+    if (workspace_.config().modal ? input_.vim_selected(&lo, &hi) : ed.has_selection()) {
+        if (hi - lo > 400) return {};
+        const std::string chosen(str_trim(ed.buf.text(lo, hi - lo)));
+        return chosen.find('\n') == std::string::npos ? chosen : std::string();
     }
-    ui_->dbg.debug_probe(e);
+    const u64 line = ed.buf.line_of(ed.cursor()), start = ed.buf.line_start(line), end = ed.line_end(line);
+    return end - start > 10'000 ? std::string() : expr_at(ed.buf.text(start, end - start), ed.cursor() - start);
 }
+void DebugFeature::probe_here() { ui_->dbg.debug_probe(expr_here()); }
 std::vector<DebugProbeNote> DebugFeature::probe_notes(u32 vi) const { return ui_ ? ui_->dbg.debug_probe_notes(vi) : std::vector<DebugProbeNote>{}; }
 // "Debug the CMake configure": the active build folder's (else build/) configured under CMake's debugger.
 void DebugFeature::cmake_configure() {

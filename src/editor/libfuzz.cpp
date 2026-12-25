@@ -1,9 +1,11 @@
 #include "libfuzz.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
 
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 namespace blit {
 
@@ -24,6 +26,31 @@ FuzzKind fuzz_kind(std::string_view b) {
     if (b.find("__AFL_SHM_ID") != std::string_view::npos && (entry || b.find("__afl_area_ptr") != std::string_view::npos)) return FuzzKind::kAfl;
     if (entry && (b.find("INFO: Seed: ") != std::string_view::npos || b.find("-runs=") != std::string_view::npos || b.find("artifact_prefix") != std::string_view::npos)) return FuzzKind::kLibFuzzer;
     return FuzzKind::kNone;
+}
+
+bool fuzz_seconds(std::string_view typed, double* seconds) {
+    size_t i = 0, digits = 0;
+    double v = 0, place = 1;
+    bool dot = false;
+    const std::string t = str_lower(str_trim(typed));
+    for (; i < t.size(); ++i) {
+        if (t[i] == '.' && !dot) {
+            dot = true;
+        } else if (t[i] >= '0' && t[i] <= '9') {
+            ++digits;
+            if (dot) v += (t[i] - '0') * (place /= 10);
+            else v = v * 10 + (t[i] - '0');
+        } else {
+            break;
+        }
+    }
+    if (!digits) return false;
+    const std::string_view unit = str_trim(std::string_view(t).substr(i));
+    static constexpr std::pair<std::string_view, double> kUnits[] = {{"", 1},    {"s", 1},     {"sec", 1},   {"secs", 1},   {"second", 1},  {"seconds", 1}, {"m", 60},     {"min", 60},
+                                                                     {"mins", 60}, {"minute", 60}, {"minutes", 60}, {"h", 3600}, {"hour", 3600}, {"hours", 3600}, {"d", 86400}, {"day", 86400}, {"days", 86400}};
+    for (const auto& [name, each] : kUnits)
+        if (unit == name) return *seconds = v * each, *seconds <= 1e9;  // (what an int holds)
+    return false;
 }
 
 std::string fuzz_command(const FuzzRun& r) {

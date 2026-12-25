@@ -12,6 +12,7 @@
 #include <cmath>
 #include <ctime>
 #include <mutex>
+#include <optional>
 
 #include <sys/stat.h>
 
@@ -28,6 +29,8 @@
 namespace blit {
 
 namespace {
+
+constexpr u64 kMostRead = 256u << 20;  // (of a results file)
 
 std::string trim_nl(std::string s) {
     while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
@@ -127,7 +130,14 @@ bool VariantFeature::bench_store(const std::string& root, const std::string& fro
     ::localtime_r(&now, &local);
     char when[32];
     std::strftime(when, sizeof when, "%Y-%m-%d-%H%M%S", &local);
-    *name = std::string(when) + (at.commit.empty() ? "" : "-" + at.commit + (at.dirty ? "+dirty" : ""));
+    // (Two kept in one second, as a task that writes two files keeps them:
+    // the second is NAME_02, which sorts as the newer of the two.)
+    static std::mutex naming;
+    std::lock_guard l(naming);
+    const std::string base = std::string(when) + (at.commit.empty() ? "" : "-" + at.commit + (at.dirty ? "+dirty" : ""));
+    auto taken = [&dir](const std::string& n) { return std::ranges::any_of(std::array{".json", ".jsonl", ".meta"}, [&](const char* e) { return fs_kind(dir + "/" + n + e) != 0; }); };
+    *name = base;
+    for (int n = 2; taken(*name); ++n) *name = base + (n < 10 ? "_0" : "_") + std::to_string(n);
     if (!fs_write(dir + "/" + *name + ext, text, &why)) return *err = "Could not write " + dir + "/" + *name + ext + ": " + why, false;
     // (a note beside the results, which are kept: without it they show no commit)
     (void)fs_write(dir + "/" + *name + ".meta", "from " + from + "\ncommit " + (at.commit.empty() ? "none" : at.commit) + (at.dirty ? " dirty" : "") + "\npower " + at.power + "\n" + note, &why);
@@ -138,42 +148,59 @@ bool VariantFeature::bench_store(const std::string& root, const std::string& fro
 // asked for) copied into the project's bench/, with the commit, whether the tree was
 // dirty, the file it came from and the power state now beside it.
 void VariantFeature::bench_keep() {
-    std::string path = docs_.front_doc() ? full_path(docs_.front_doc()->ed.path) : std::string();
-    if (path.empty() || !(path.ends_with(".json") || path.ends_with(".jsonl")))
-        return status_.ask("Benchmark results (a file)", {}, [this](const std::string& typed) {
-            if (typed.empty()) return;
-            const std::string* root = workspace_.open_folder();
-            const std::string full = typed[0] == '/' || !root ? typed : *root + "/" + typed;
-            std::string text;
-            if (!fs_read(full, &text, 256u << 20)) return status_.notify("No such file: " + full, 1);
-            bench_keep_text(full, text);
-        });
-    std::string text;
-    if (!fs_read(path, &text, 256u << 20)) return status_.notify("Could not read " + path, 1);
-    bench_keep_text(path, text);
+    const std::string path = docs_.front_doc() ? full_path(docs_.front_doc()->ed.path) : std::string();
+    if (path.ends_with(".json") || path.ends_with(".jsonl")) return bench_keep_all({{path, {}, false}}, {}, {});
+    status_.ask("Benchmark results (a file)", {}, [this](const std::string& typed) {
+        if (typed.empty()) return;
+        const std::string* root = workspace_.open_folder();
+        const std::string full = typed[0] == '/' || !root ? typed : *root + "/" + typed;
+        if (fs_kind(full) != 1) return status_.notify("No such file: " + full, 1);
+        bench_keep_all({{full, {}, false}}, {}, {});
+    });
 }
 
-void VariantFeature::bench_keep_text(const std::string& from, const std::string& text, bool lines) {
-    std::vector<BenchRun> runs;
-    std::vector<std::string> names;
-    std::string why;
-    if (!bench_read(text, &runs, &names, &why)) return status_.notify(from + ": " + why, 1);
-    const std::string* root = workspace_.open_folder();
-    const BenchAt at = root ? bench_at(*root) : BenchAt{"", bench_power()};
-    std::string name, err;
-    if (!bench_store(root ? *root : workspace_.default_workdir(), from, text, lines || from.ends_with(".jsonl") ? ".jsonl" : ".json", at,
-                     bench_variants_.empty() ? std::string() : "variants " + bench_variants_ + "\n", &name, &err))
-        return status_.notify(err, 1);
-    status_.notify("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + at.power + ")" + bench_failed_words(runs.back()), runs.back().failed.empty() ? 0 : 1);
-    // (Its numbers kept at the commit too, for "What changed": the last run's.)
-    if (root && !is_remote(*root)) {
-        std::vector<FeedMetric> m;
-        for (const BenchRow& row : runs.back().rows) m.push_back({"bench: " + row.name, row.value, row.unit});
-        tasks_.job([proj = *root, m = std::move(m)](std::stop_token) -> std::function<void()> {
-            feed_keep_metrics(proj, m);
-            return nullptr;
-        });
-    }
+// Results kept, and said, on a worker: files of hundreds of megabytes are
+// read, and git is asked for the commit. With `none`, what is not a run's
+// results is passed over without a word, and `none` called when nothing was.
+void VariantFeature::bench_keep_all(std::vector<BenchFrom> from, const std::string& note, std::function<void()> none) {
+    const std::string* open = workspace_.open_folder();
+    tasks_.job([this, from = std::move(from), note, none = std::move(none), root = open ? *open : std::string(), dir = open ? *open : workspace_.default_workdir()](std::stop_token stop) -> std::function<void()> {
+        std::vector<std::pair<std::string, int>> said;
+        std::optional<BenchAt> at;  // (asked once: every file is of this moment)
+        bool kept = false;
+        for (const BenchFrom& f : from) {
+            if (stop.stop_requested()) break;
+            std::string read, why;
+            if (f.text.empty() && !fs_read(f.name, &read, kMostRead)) {
+                if (!none) said.emplace_back("Could not read " + f.name, 1);
+                continue;
+            }
+            const std::string& text = f.text.empty() ? read : f.text;
+            std::vector<BenchRun> runs;
+            std::vector<std::string> names;
+            if (!bench_read(text, &runs, &names, &why)) {
+                if (!none) said.emplace_back(f.name + ": " + why, 1);
+                continue;
+            }
+            kept = true;
+            if (!at) at = root.empty() ? BenchAt{"", bench_power()} : bench_at(root);
+            std::string name, err;
+            if (!bench_store(dir, f.name, text, f.lines || f.name.ends_with(".jsonl") ? ".jsonl" : ".json", *at, note, &name, &err)) {
+                said.emplace_back(err, 1);
+                continue;
+            }
+            said.emplace_back("Kept as " + name + " (" + runs.front().tool + ", " + std::to_string(runs.front().rows.size()) + " benchmarks; " + at->power + ")" + bench_failed_words(runs.back()), runs.back().failed.empty() ? 0 : 1);
+            // (Its numbers kept at the commit too, for "What changed": the last run's.)
+            if (root.empty() || is_remote(root)) continue;
+            std::vector<FeedMetric> m;
+            for (const BenchRow& row : runs.back().rows) m.push_back({"bench: " + row.name, row.value, row.unit});
+            feed_keep_metrics(root, m);
+        }
+        return [this, said, none = kept ? std::function<void()>() : none] {
+            for (const auto& [text, level] : said) status_.notify(text, level);
+            if (none) none();
+        };
+    });
 }
 
 // A task's run has ended well (Builds' bench_ended): the benchmark results it
@@ -205,14 +232,12 @@ void VariantFeature::bench_task_ended(u64 term, const std::string& dir, const st
     }
     if (in_word) words.push_back(w);
     // (The variants its scripts have active, noted with what it keeps.)
-    struct Noted {
-        std::string& v;
-        ~Noted() { v.clear(); }
-    } noted{bench_variants_};
+    std::string variants;
     for (const std::string& word : words)
         if (!word.empty() && word[0] != '-')
-            if (const std::string v = variants_active(word[0] == '/' ? word : dir + "/" + word); !v.empty()) bench_variants_ += (bench_variants_.empty() ? "" : "; ") + v;
-    bool kept = false;
+            if (const std::string v = variants_active(word[0] == '/' ? word : dir + "/" + word); !v.empty()) variants += (variants.empty() ? "" : "; ") + v;
+    const std::string note = variants.empty() ? std::string() : "variants " + variants + "\n";
+    std::vector<BenchFrom> files;
     for (size_t i = 0; i < words.size(); ++i)
         for (const std::string_view flag : {"--benchmark_out", "--export-json", "--benchmark-json"}) {
             std::string file;
@@ -222,15 +247,14 @@ void VariantFeature::bench_task_ended(u64 term, const std::string& dir, const st
             if (file[0] != '/') file = dir + "/" + file;
             struct stat st{};
             if (::stat(file.c_str(), &st) != 0 || st.st_mtime + 1 < started) continue;  // (not written by this run)
-            std::string text;
-            std::vector<BenchRun> runs;
-            std::vector<std::string> names;
-            std::string why;
-            if (!fs_read(file, &text, 256u << 20) || !bench_read(text, &runs, &names, &why)) continue;
-            bench_keep_text(file, text);
-            kept = true;
+            files.push_back({file, {}, false});
         }
-    if (kept) return;
+    if (files.empty()) return bench_keep_output(term, name, note);
+    bench_keep_all(std::move(files), note, [this, term, name, note] { bench_keep_output(term, name, note); });
+}
+
+// The results in a task's output, where that is a run's JSON.
+void VariantFeature::bench_keep_output(u64 term, const std::string& name, const std::string& note) {
     const Doc* d = docs_.find_doc(term);
     TermLines lines;
     if (!d || !d->term || !panels_.term_lines(*d, &lines)) return;
@@ -251,11 +275,7 @@ void VariantFeature::bench_task_ended(u64 term, const std::string& dir, const st
     if (a == std::string::npos || b == std::string::npos || b <= a) return;
     const std::string text = out.substr(a, b - a);
     if (text.find("\"benchmarks\"") == std::string::npos && text.find("\"results\"") == std::string::npos && text.find("\"side\"") == std::string::npos) return;
-    std::vector<BenchRun> runs;
-    std::vector<std::string> names;
-    std::string why;
-    if (!bench_read(text, &runs, &names, &why)) return;
-    bench_keep_text("the output of " + name, text, text.find("}\n{") != std::string::npos);
+    bench_keep_all({{"the output of " + name, text, text.find("}\n{") != std::string::npos}}, note, [] {});
 }
 
 // "Compare benchmark results…": a base and a new run, each from the runs
@@ -288,44 +308,46 @@ void VariantFeature::bench_compare_pick() {
             });
         });
     };
-    pick("The base", rows, [this, pick, rows](std::string base) {
-        // (a file of blit's bench tool with its two sides: those, compared)
-        std::string text;
-        std::vector<BenchRun> runs;
-        std::vector<std::string> names;
-        std::string why;
-        if (fs_read(base, &text, 256u << 20) && bench_read(text, &runs, &names, &why) && runs.size() >= 2) return bench_compare_files(base, base);
-        pick("Compared with", rows, [this, base](std::string now) { bench_compare_files(base, now); });
+    pick("The base", rows, [this, pick, rows](const std::string& path) {
+        tasks_.job([this, pick, rows, path](std::stop_token) -> std::function<void()> {
+            return [this, pick, rows, base = bench_file(path)] {
+                if (!base->why.empty()) return status_.notify(base->why, 1);
+                // (a file of blit's bench tool with its two sides: those, compared)
+                if (base->runs.size() >= 2) return bench_compare_files(base, {});
+                pick("Compared with", rows, [this, base](const std::string& now) { bench_compare_files(base, now); });
+            };
+        });
     });
 }
 
-// Two runs' comparison, as a table in a tab of its own.
-void VariantFeature::bench_compare_files(const std::string& base_path, const std::string& now_path) {
-    auto read_one = [this](const std::string& path, std::vector<BenchRun>* runs, std::vector<std::string>* names, std::string* power) {
-        std::string text, why;
-        if (!fs_read(path, &text, 256u << 20)) return status_.notify("Could not read " + path, 1), false;
-        if (!bench_read(text, runs, names, &why)) return status_.notify(path + ": " + why, 1), false;
-        std::string meta;
-        if (fs_read(path.substr(0, path.rfind('.')) + ".meta", &meta))
-            if (const size_t at = meta.find("power "); at != std::string::npos) *power = meta.substr(at + 6, meta.find('\n', at) - at - 6);
-        return true;
-    };
-    std::vector<BenchRun> b, n;
-    std::vector<std::string> bn, nn;
-    std::string bpower, npower;
-    if (!read_one(base_path, &b, &bn, &bpower)) return;
-    BenchRun base = b.front(), now;
-    std::string base_name = base_path.substr(base_path.rfind('/') + 1), now_name;
-    if (base_path == now_path && b.size() >= 2) {  // (the sides of one file: the first against the last)
-        now = b.back();
-        now_name = base_name + " " + nn.emplace_back(bn.back());
-        base_name += " " + bn.front();
-        npower = bpower;
-    } else {
-        if (!read_one(now_path, &n, &nn, &npower)) return;
-        now = n.back();
-        now_name = now_path.substr(now_path.rfind('/') + 1);
-    }
+// A results file read: its runs, and the power state noted beside it; `why`
+// when it could not be. (On a worker.)
+std::shared_ptr<const VariantFeature::BenchFile> VariantFeature::bench_file(const std::string& path) {
+    auto f = std::make_shared<BenchFile>();
+    f->name = path.substr(path.rfind('/') + 1);
+    std::string text, why, meta;
+    if (!fs_read(path, &text, kMostRead)) f->why = "Could not read " + path;
+    else if (!bench_read(text, &f->runs, &f->names, &why)) f->why = path + ": " + why;
+    else if (fs_read(path.substr(0, path.rfind('.')) + ".meta", &meta))
+        if (const size_t at = meta.find("power "); at != std::string::npos) f->power = meta.substr(at + 6, meta.find('\n', at) - at - 6);
+    return f;
+}
+
+// Two runs' comparison, as a table in a tab of its own: a file's against
+// another's, or (no other) the sides of one, the first against the last.
+void VariantFeature::bench_compare_files(const std::shared_ptr<const BenchFile>& b, const std::string& now_path) {
+    tasks_.job([this, b, now_path, nth = ++bench_compares_](std::stop_token) -> std::function<void()> {
+        const std::shared_ptr<const BenchFile> n = now_path.empty() ? b : bench_file(now_path);
+        if (!n->why.empty()) return [this, n] { status_.notify(n->why, 1); };
+        return bench_compared(*b, *n, nth);
+    });
+}
+
+// (On a worker: the table written, and what shows it.)
+std::function<void()> VariantFeature::bench_compared(const BenchFile& b, const BenchFile& n, u32 nth) {
+    const bool sides = &b == &n;
+    const BenchRun &base = b.runs.front(), &now = n.runs.back();
+    const std::string base_name = b.name + (sides ? " " + b.names.front() : ""), now_name = n.name + (sides ? " " + n.names.back() : "");
     const std::vector<BenchChange> changes = bench_compare(base, now);
     std::string csv = "benchmark,base,new,unit,change %,verdict,by\n";
     int faster = 0, slower = 0;
@@ -345,17 +367,17 @@ void VariantFeature::bench_compare_files(const std::string& base_path, const std
         }
         csv += csv_field(c.name) + "," + num(c.base) + "," + num(c.now) + "," + c.unit + "," + change + "," + verdict + "," + csv_field(c.how) + "\n";
     }
-    const std::string dir = cache_dir() + "/bench";
+    const std::string dir = cache_dir() + "/bench", out = dir + "/compare-" + std::to_string(nth) + ".csv";
     std::string err;
-    if (!fs_mkdirs(dir, &err)) return status_.notify(err, 1);
-    const std::string out = dir + "/compare-" + std::to_string(++bench_compares_) + ".csv";
-    if (!fs_write(out, csv, &err)) return status_.notify(err, 1);
-    if (!docs_.open_file(out.c_str())) return;
+    if (!fs_mkdirs(dir, &err) || !fs_write(out, csv, &err)) return [this, err] { status_.notify(err, 1); };
     std::string title = "Bench: " + base_name + " \xE2\x86\x92 " + now_name + " (" + std::to_string(faster) + " faster, " + std::to_string(slower) + " slower)";
-    if (!bpower.empty() && !npower.empty() && bpower != npower) title += " \xC2\xB7 power differs: " + bpower + " \xE2\x86\x92 " + npower;
-    docs_.front_doc()->title = title;
-    panels_.table_cell_inks(docs_.front_doc()->id, inks);
-    status_.redraw();
+    if (!b.power.empty() && !n.power.empty() && b.power != n.power) title += " \xC2\xB7 power differs: " + b.power + " \xE2\x86\x92 " + n.power;
+    return [this, out, title, inks = std::move(inks)] {
+        if (!docs_.open_file(out)) return;
+        docs_.front_doc()->title = title;
+        panels_.table_cell_inks(docs_.front_doc()->id, inks);
+        status_.redraw();
+    };
 }
 
 }  // namespace blit

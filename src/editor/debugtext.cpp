@@ -264,6 +264,29 @@ bool register_value(std::string_view s, u64* v) {
     return true;
 }
 
+std::string expr_at(std::string_view line, size_t at) {
+    auto word = [&](size_t i) {
+        const auto b = static_cast<unsigned char>(line[i]);
+        return std::isalnum(b) || b == '_' || b >= 0x80;
+    };
+    size_t end = std::min(at, line.size());
+    while (end < line.size() && word(end)) ++end;
+    size_t start = std::min(at, line.size());
+    while (start > 0 && word(start - 1)) --start;
+    if (start == end || std::isdigit(static_cast<unsigned char>(line[start]))) return {};
+    for (;;) {  // (back over ".name" and "->name")
+        size_t k = start;
+        if (k >= 1 && line[k - 1] == '.') k -= 1;
+        else if (k >= 2 && line[k - 2] == '-' && line[k - 1] == '>') k -= 2;
+        else break;
+        size_t n = k;
+        while (n > 0 && word(n - 1)) --n;
+        if (n == k) break;
+        start = n;
+    }
+    return std::string(line.substr(start, end - start));
+}
+
 std::vector<std::string> completions_of(const std::string& typed, const json::Value& targets, bool commands) {
     // The word being typed, which a completion takes the place of (where the debugger says no other place).
     size_t word = typed.size();

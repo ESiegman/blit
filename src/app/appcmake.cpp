@@ -241,9 +241,13 @@ void clangd_fallback_flags(LspServer* s, const std::vector<std::string>& flags) 
 // every file, as a firmware's -fcallgraph-info, a macOS SDK's C headers
 // named; HIP's commands made for the host's or a GPU's view as the project
 // chose, appgpukit.cpp), else `db` itself.
-std::string clangd_db_dir(const std::string& db, const std::string& stub, const std::string& pass, const std::string& arch) {
-    std::string text, had, err;
-    if (!fs_read(db + "/compile_commands.json", &text, 256u << 20)) return db;
+// And the compilers its commands name, by whole paths (17 at most).
+struct ClangdDb {
+    std::string dir;
+    std::vector<std::string> compilers;
+};
+std::string clangd_db_dir(const std::string& db, const std::string& text, const std::string& stub, const std::string& pass, const std::string& arch) {
+    std::string had, err;
     // (HIP's flags only where it has HIP's files: a C++ project's commands as they are.)
     const bool hip = text.find(".hip\"") != std::string::npos || text.find("-x hip") != std::string::npos || text.find("\"hip\"") != std::string::npos;
     std::string without = stub.empty() || !hip ? std::string() : hip_db_without_rocm(text, stub);
@@ -258,9 +262,64 @@ std::string clangd_db_dir(const std::string& db, const std::string& stub, const 
     return dir;
 }
 
+// The first words of a database's commands, where they are whole paths. (A
+// Homebrew GCC's commands read without GCC's own headers are read with
+// libc++'s, and the SDK's C headers ahead of them.)
+std::vector<std::string> db_compilers(const std::string& text) {
+    std::vector<std::string> out;
+    json::Doc doc;
+    if (!doc.parse(text)) return out;
+    for (const json::Value c : doc.root()) {
+        std::string first;
+        if (c["arguments"].is_array() && c["arguments"].size()) first = std::string(c["arguments"].at(0).str());
+        else first = std::string(c["command"].str().substr(0, c["command"].str().find(' ')));
+        if (first.size() > 1 && (first.front() == '\'' || first.front() == '"')) first = first.substr(1, first.size() - 2);
+        if (first.starts_with('/') && std::ranges::find(out, first) == out.end()) out.push_back(first);
+        if (out.size() > 16) break;
+    }
+    return out;
+}
+
+// Both, kept from the last time while the database and what is asked of it
+// are as they were: it is up to 256 MB, and each clangd started asks.
+ClangdDb clangd_db(const std::string& db, const std::string& stub, const std::string& pass, const std::string& arch) {
+    static std::mutex kept_mu;
+    static std::map<std::string, std::pair<std::string, ClangdDb>> kept;
+    const std::string sig = file_sig(db + "/compile_commands.json");
+    if (sig.empty()) return {db, {}};
+    const std::string key = sig + "|" + stub + "|" + pass + "|" + arch + "|" + cache_dir();
+    {
+        std::lock_guard lock(kept_mu);
+        if (const auto it = kept.find(db); it != kept.end() && it->second.first == key && fs_kind(it->second.second.dir + "/compile_commands.json") == 1) return it->second.second;
+    }
+    std::string text;
+    if (!fs_read(db + "/compile_commands.json", &text, 256u << 20)) return {db, {}};
+    ClangdDb made{clangd_db_dir(db, text, stub, pass, arch), db_compilers(text)};
+    std::lock_guard lock(kept_mu);
+    kept[db] = {key, made};
+    return made;
+}
+
 }  // namespace
 
 namespace {
+
+// The C++ compilers a new configuration is offered with, and the C one of
+// each: with a version after it too (g++-14, clang++-19).
+struct CompilerPair {
+    std::string_view cxx, cc;
+};
+constexpr CompilerPair kCompilers[] = {{"g++", "gcc"}, {"clang++", "clang"}, {"icpx", "icx"}, {"nvc++", "nvc"}};
+
+// The C compiler beside a C++ one of that name ("" for another program).
+std::string cc_for(std::string_view name) {
+    for (const auto& [cxx, cc] : kCompilers) {
+        if (!name.starts_with(cxx)) continue;
+        const std::string_view version = name.substr(cxx.size());
+        if (version.empty() || (version.size() <= 3 && version.size() > 1 && version[0] == '-' && std::isdigit(static_cast<unsigned char>(version[1])))) return std::string(cc) + std::string(version);
+    }
+    return {};
+}
 
 // A program whose name says it is a compiler (gcc, g++, clang, clang++, cc,
 // c++, a cross compiler's arm-none-eabi-gcc, emcc, hipcc, nvcc, icx ...):
@@ -270,9 +329,9 @@ bool compiler_named(const std::string& path) {
     std::string name = path.substr(path.find_last_of('/') + 1);
     while (!name.empty() && (std::isdigit(static_cast<unsigned char>(name.back())) || name.back() == '.' || name.back() == '-')) name.pop_back();  // (gcc-14, clang++-19)
     if (name.ends_with("cc") || name.ends_with("++") || name.ends_with("clang")) return true;
-    for (const char* n : {"icx", "icpx", "icpc", "armcl", "xlc", "xlC"})
+    for (const std::string_view n : {"icpc", "armcl", "xlc", "xlC"})
         if (name == n) return true;
-    return false;
+    return std::ranges::any_of(kCompilers, [&](const CompilerPair& p) { return name == p.cxx || name == p.cc; });
 }
 
 }  // namespace
@@ -310,33 +369,17 @@ void CmakeFeature::server_args(LspServer* s, const std::string& folder) {
                 found = at;
                 break;
             }
-    if (!found.empty() && !has_db)
-        if (const std::string dir = clangd_db_dir(found, stub, pass, arch); !db.empty() || dir != found) s->command.push_back("--compile-commands-dir=" + dir);
+    const ClangdDb read = found.empty() ? ClangdDb{} : clangd_db(found, stub, pass, arch);
+    if (!found.empty() && !has_db && (!db.empty() || read.dir != found)) s->command.push_back("--compile-commands-dir=" + read.dir);
     // (clangd runs each --query-driver program to ask it for its headers,
     // and compile_commands.json can name any program: so none from a folder
     // that is not trusted (its database and its build folder's CMake answer
     // are its own, trust.hpp), and in one that is, only programs named as
     // compilers are.)
     if (folder_held_back(*root)) compilers.clear();
-    else if (!has_driver) {
-        // (From the database's commands too: the first word of each, where it
-        // is a whole path. A Homebrew GCC's commands read without GCC's own
-        // headers are read with libc++'s, and the SDK's C headers ahead of them.)
-        const std::string& from = found;
-        if (!from.empty()) {
-            std::string text;
-            json::Doc doc;
-            if (fs_read(from + "/compile_commands.json", &text, 256u << 20) && doc.parse(text))
-                for (const json::Value c : doc.root()) {
-                    std::string first;
-                    if (c["arguments"].is_array() && c["arguments"].size()) first = std::string(c["arguments"].at(0).str());
-                    else first = std::string(c["command"].str()).substr(0, std::string(c["command"].str()).find(' '));
-                    if (first.size() > 1 && (first.front() == '\'' || first.front() == '"')) first = first.substr(1, first.size() - 2);
-                    if (first.starts_with('/') && std::ranges::find(compilers, first) == compilers.end()) compilers.push_back(first);
-                    if (compilers.size() > 16) break;
-                }
-        }
-    }
+    else  // (from the database's commands too)
+        for (const std::string& c : read.compilers)
+            if (std::ranges::find(compilers, c) == compilers.end() && compilers.size() <= 16) compilers.push_back(c);
     if (!has_driver) {
         std::string list;
         for (const std::string& c : compilers)
@@ -367,7 +410,7 @@ void CmakeFeature::choose() {
         const Choice& c = (*choices)[static_cast<size_t>(i)];
         if (c.dir.empty()) return status_.notify("Its build folder is not known here (a binaryDir with $env{}): configure it with its task", 1);
         cmake_active_set(root, c.dir);
-        const std::string build = root + "/" + c.dir;
+        const std::string build = cmake_active_build(root);
         std::string why;
         if (!cmake_query(build, &why)) return status_.notify("Cannot ask CMake about " + c.dir + ": " + why, 2);
         CmakeModel m;
@@ -387,7 +430,8 @@ void CmakeFeature::choose() {
         std::vector<Choice>& list = *choices;
         std::vector<std::string> presets = code == 0 ? cmake_listed_presets(out) : cmake_preset_names(root);
         for (const std::string& p : presets) {
-            const std::string dir = cmake_preset_dir(root, p);
+            std::string dir = cmake_preset_dir(root, p);
+            if (dir.starts_with(root + "/")) dir = dir.substr(root.size() + 1);  // (the same folder, as the list below names it)
             list.push_back({"Preset " + p + (dir.empty() ? "" : "  \xC2\xB7 " + dir), dir, "Configure (" + p + ")"});
         }
         auto configured = [&](const std::string& d) { return fs_kind(root + "/" + d + "/CMakeCache.txt") == 1; };
@@ -405,7 +449,7 @@ void CmakeFeature::choose() {
         if (list.empty()) list.push_back({"Folder build  \xC2\xB7 not configured yet", "build", "Configure"});
         const std::string now = cmake_active(root);
         std::vector<std::string> items;
-        for (const Choice& c : list) items.push_back((c.dir == now ? "\xE2\x97\x8F " : "  ") + c.shown);
+        for (const Choice& c : list) items.push_back((!now.empty() && c.dir == now ? "\xE2\x97\x8F " : "  ") + c.shown);
         items.push_back("  New configuration\xE2\x80\xA6 (another compiler, another build type)");
         if (input_.find_waiting("CMake configuration")) status_.find_set_items(std::move(items));
     });
@@ -427,16 +471,13 @@ void CmakeFeature::new_config(const std::string& root) {
             dirs.emplace_back(rest.substr(0, colon));
             rest = colon == std::string_view::npos ? std::string_view() : rest.substr(colon + 1);
         }
-    for (const char* extra : {"/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin", "/opt/homebrew/bin", "/usr/bin"}) dirs.emplace_back(extra);
+    for (const char* extra : {"/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin", "/opt/homebrew/bin", "/usr/bin", "/opt/intel/oneapi/compiler/latest/bin"}) dirs.emplace_back(extra);
     std::vector<std::string> seen;
     for (const std::string& d : dirs) {
         for (const FsEntry& e : fs_list(d)) {
             if (e.dir) continue;
-            std::string c;
-            const std::string& n = e.name;
-            if (n == "g++" || (n.starts_with("g++-") && n.size() <= 7 && std::isdigit(static_cast<unsigned char>(n[4])))) c = "gcc" + n.substr(3);
-            else if (n == "clang++" || (n.starts_with("clang++-") && n.size() <= 11 && std::isdigit(static_cast<unsigned char>(n[8])))) c = "clang" + n.substr(7);
-            else continue;
+            const std::string &n = e.name, c = cc_for(n);
+            if (c.empty()) continue;
             const std::string cxx = d + "/" + n, cc = d + "/" + c;
             if (!have(cc) || std::ranges::find(seen, cxx) != seen.end()) continue;
             seen.push_back(cxx);
@@ -445,7 +486,11 @@ void CmakeFeature::new_config(const std::string& root) {
             found.push_back({shown, cc, cxx});
         }
     }
-    if (found.empty()) return status_.notify("No C++ compiler found (g++, clang++) on the PATH", 1);
+    if (found.empty()) {
+        std::string names;
+        for (const CompilerPair& p : kCompilers) names += (names.empty() ? "" : ", ") + std::string(p.cxx);
+        return status_.notify("No C++ compiler found (" + names + ") on the PATH", 1);
+    }
     std::vector<std::string> items;
     for (const Compiler& c : found) items.push_back(c.shown);
     status_.choose("New CMake configuration: the compiler", std::move(items), [this, root, found](int i) {
@@ -455,17 +500,14 @@ void CmakeFeature::new_config(const std::string& root) {
         status_.choose("New CMake configuration: the build type", {kTypes[0], kTypes[1], kTypes[2], kTypes[3]}, [this, root, c](int k) {
             if (k < 0 || k >= 4) return;
             const std::string type = kTypes[k];
-            std::string name = c.cxx.substr(c.cxx.find_last_of('/') + 1);
-            name = name.starts_with("g++") ? "gcc" + name.substr(3) : "clang" + name.substr(7);
-            for (char& ch : name)
-                if (ch == '+') ch = 'p';
+            const std::string name = c.cc.substr(c.cc.find_last_of('/') + 1);
             std::string suggest = "build-" + name + (type == "Debug" ? "" : "-" + type);
             for (char& ch : suggest) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
             status_.ask("New CMake configuration: its folder", suggest, [this, root, c, type](const std::string& dir) {
                 if (dir.empty()) return;
                 cmake_active_set(root, dir);
                 std::string why;
-                cmake_query(root + "/" + dir, &why);  // (so that the configure answers what blit asks of it)
+                cmake_query(cmake_active_build(root), &why);  // (so that the configure answers what blit asks of it)
                 tasks_.run_command(root, "cmake -S . -B " + sh_word(dir) + " -DCMAKE_BUILD_TYPE=" + type + " -DCMAKE_C_COMPILER=" + sh_word(c.cc) + " -DCMAKE_CXX_COMPILER=" + sh_word(c.cxx) + " -DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "Configure (" + dir + ")");
                 status_.notify("CMake configuration: " + dir + " (" + type + ", " + c.cxx.substr(c.cxx.find_last_of('/') + 1) + "), configured now");
                 build_.build_changed();

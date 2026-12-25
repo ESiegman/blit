@@ -287,6 +287,29 @@ def test_fuzz_a_target(t):
     t.check("Debug a fuzzing crash…: it, listed", "parse_fuzz: crash crash-" in " / ".join(got), True)
 
 
+def test_a_fuzz_targets_time_and_corpus(t):
+    # How long to fuzz: what is no time is said, and asked again, where it
+    # ran until stopped; "1 s" is one. The project's own corpus
+    # (fuzz/NAME/corpus) is taken though fuzz/corpus/NAME is there as well.
+    # (The target a stand-in that says how it was run.)
+    t.init(INIT)
+    P = t.path("p")
+    t.write("p/build/parse_fuzz", '#!/bin/sh\n# LLVMFuzzerTestOneInput INFO: Seed: \necho "$@" > "%s"\n' % t.path("args"), 0o755)
+    t.write("p/build/plain", "#!/bin/sh\n", 0o755)
+    t.write("p/a.cpp", "int a;\n")
+    os.makedirs(P + "/fuzz/corpus/parse_fuzz")
+    os.makedirs(P + "/fuzz/parse_fuzz/corpus")
+    got = t.once("workdir:%s;frame;command:Fuzz a target\u2026;settle;frame;finddump;key:Return;frame;text:abc;key:Return;frame;finddump;text:2 min;key:Return;buildwait;settle" % P, P + "/a.cpp", size="1400x800")
+    picks = [l for l in got if l.startswith(("pick ", "input "))]
+    t.check("the one target", ("build/parse_fuzz  (libFuzzer)" in " ".join(picks), "plain" in " ".join(picks)), (True, False))
+    t.check("no time: said", any("Not a time: abc" in l for l in got), True)
+    t.check("and asked again, with it there", "[abc]" in picks[-1] if picks else picks, True)
+    with open(t.path("args")) as f:
+        args = f.read()
+    t.check("the minutes as seconds", re.findall(r"-max_total_time=(\d+)", args), ["120"])
+    t.check("the project's own corpus", args.split()[-1], os.path.realpath(P) + "/fuzz/parse_fuzz/corpus" if P + "/" not in args else P + "/fuzz/parse_fuzz/corpus")
+
+
 def test_cxx20_modules(t):
     # The module graph of tests/cxxmodules (a project clang 21 and CMake
     # 4.2 build): each module's interface, partition, implementation unit

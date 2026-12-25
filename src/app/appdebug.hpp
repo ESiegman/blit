@@ -103,6 +103,7 @@ public:
     void periph_open();
     bool periph_key(const SDL_KeyboardEvent& k);
     bool live_key(const SDL_KeyboardEvent& k);
+    std::string expr_here();
     void probe_here();
     std::vector<DebugProbeNote> probe_notes(u32 vi) const;
 
