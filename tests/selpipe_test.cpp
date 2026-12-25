@@ -66,6 +66,13 @@ int main() {
     check("tabs, a text column dropped", csv_of("a\tx\nfoo\t3\nbar\t4\n"), "x\n3\n4\n");
     check("one line: a column", csv_of("1, 2, 3"), "value\n1\n2\n3\n");
     check("named cells", csv_of("temp=20 hum:40\ntemp=21 hum:41\n"), "temp,hum\n20,40\n21,41\n");
+    check("quoted cells with commas", csv_of("name,\"x, y\",z\n\"a, b\",1,2\n\"c\",3,4\n"), "\"x, y\",z\n1,2\n3,4\n");
+    check("quotes in a name, one that is not closed", csv_of("\"a \"\"b\"\"\",c\n1,2\n\"3,4\n"), "\"a \"\"b\"\"\",c\n1,2\n,4\n");
+    check("quoted words apart by spaces", csv_of("\"first run\" 3\n\"second run\" 4\n"), "column 2\n3\n4\n");
+    check("commas in quotes are not between cells", csv_of("\"a,b\"\t1\t2\n\"c,d\"\t3\t4\n"), "column 2,column 3\n1,2\n3,4\n");
+    check("decimal commas, tabs", csv_of("t\tv\n1,5\t2,25\n2,5\t-0,125\n"), "t,v\n1.5,2.25\n2.5,-0.125\n");
+    check("decimal commas, semicolons", csv_of("1,5;2\n2,250;3,5\n"), "column 1,column 2\n1.5,2\n2.25,3.5\n");
+    check("commas at thousands, tabs", csv_of("1,234\t2\n12,345,678.5\t3\n"), "column 1,column 2\n1234,2\n12345678.5,3\n");
     check("a missing cell", csv_of("x,y\n1,2\n3,\n"), "x,y\n1,2\n3,\n");
     check("a column that comes later", csv_of("a=1\na=2 b=5\n"), "a,b\n1,\n2,5\n");
     check("a title line then the header", csv_of("Results\nn;ms\n1;20\n2;25\n"), "n,ms\n1,20\n2,25\n");

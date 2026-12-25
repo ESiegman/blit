@@ -336,6 +336,8 @@ def test_spelling(t):
     # before "://" or a "mailto:" among them; a colon before a space keeps
     # the word.
     t.check("the words checked: none of an address", last("frame;spellwords:see http://example.com/teh_page and mailto:someone, Note: this works"), "see and Note this works")
+    # Past ASCII: a word ends at a curly quote, a dash or an ellipsis; one with a letter there is left alone, and a curly apostrophe is an apostrophe.
+    t.check("the words checked: those beside signs past ASCII", last("frame;spellwords:\u201cquoted\u201d one\u2014two so\u2026 caf\u00e9s na\u00efve doesn\u2019t hy\u00adphen great\U0001f389"), "quoted one two doesn\u2019t great")
     got = last("frame;spelldump")
     if got == "no checker":
         print("spelling skipped: no English checker here")
@@ -372,6 +374,14 @@ def test_spelling(t):
         # checks the words, whatever this machine has.
         own = {"BLIT_INIT": t.path("vim.lua"), "BLIT_HUNSPELL_DIRS": os.path.join(os.path.dirname(t.binary), "hunspell")}
         t.check("blit's own English dictionary: the words checked by it", last("frame;spelldump", env=own), "functon numbrs")  # (a string's words not checked, as above)
+        t.write("curly.md", "It doesn\u2019t matter \u2014 \u201crecieved\u201d\u2026\n")
+        t.check("words beside curly quotes checked, a curly apostrophe right", last("frame;spelldump", t.path("curly.md"), env=own), "recieved")
+        # Two folders with a dictionary: the first one's is used (the system's, before blit's own).
+        os.makedirs(t.path("first-dict"), exist_ok=True)
+        t.write("first-dict/en_US.aff", "SET UTF-8\n")
+        t.write("first-dict/en_US.dic", "2\nfuncton\nnumbrs\n")
+        got = last("frame;spelldump", env=dict(own, BLIT_HUNSPELL_DIRS=t.path("first-dict") + ":" + own["BLIT_HUNSPELL_DIRS"]))
+        t.check("two dictionaries: the first folder's", "%s, %s" % ("functon" in got, "adds" in got), "False, True")
 
 
 LONG = "This paragraph goes on for a good while so that it has to wrap onto the rows under it when the view is narrower than it is, which it will be here, more than once."
