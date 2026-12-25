@@ -2420,8 +2420,10 @@ struct ProfileJob::Impl {
             argv.push_back("--");
 #if defined(__linux__)
             // Memory here: the program without transparent huge pages (a fault
-            // of one would count as a single page), through this blit.
-            if (tool == "perf" && req.kind == ProfileRequest::kMemory && !remote) argv.insert(argv.end(), {program_path(), "--exec-without-huge-pages"});
+            // of one would count as a single page). Through this blit, which
+            // turns them off for perf and so for the program it starts:
+            // between the two, blit's own start would be recorded as well.
+            if (tool == "perf" && req.kind == ProfileRequest::kMemory && !remote) argv.insert(argv.begin(), {program_path(), "--exec-without-huge-pages"});
 #endif
             // (A Python program, recorded natively: Python 3.12's perf
             // support on, so its functions are frames of the native stacks,

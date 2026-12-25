@@ -7402,7 +7402,7 @@ void vim_test() {
         vim.keys(ed, ":%s/\\(a*\\)*\\1b/x/<CR>");
         const bool kept = vim.status() == VimRegex::kTooSlow && ed.buf.text(0, ed.buf.size()) == std::string(40, 'a') + " b\n";
         const u64 ms = (cpu_ns() - t0) / 1000000;
-        if (!said || !kept || ms > 5000) {
+        if (!said || !kept || ms > 5000 * kSlowdown) {
             std::fprintf(stderr, "vim: a pattern past the budget: \"%s\" after %llu ms of processor time\n", vim.status().c_str(), static_cast<unsigned long long>(ms));
             fail("a pattern past the backtracker's budget stops and says so", 0, 0);
         }

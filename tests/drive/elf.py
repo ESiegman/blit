@@ -185,5 +185,11 @@ def test_this_machines_compiler(t):
         elf = "%s/host-dwarf%d.elf" % (host, v)
         built(t, ["cc", "-O2", "-gdwarf-%d" % v, "-nostdlib", "-static", "-no-pie", "-fno-stack-protector", "-e", "_start", "main.c", "motor.c", "ring.c", "-o", elf], host, "this machine's cc, DWARF %d" % v)
         same(t, b, elf, "addr2line", "this machine's cc, DWARF %d" % v)
-    same(t, b, t.binary, "addr2line", "blit itself")
+    # (A sanitizer's build of blit is gigabytes, more than the reader takes
+    # (2 GB), and the suite was still at it after an hour: its agent, built
+    # the same way.)
+    if t.sanitized:
+        same(t, b, os.path.join(os.path.dirname(t.binary), "blit-agent"), "addr2line", "blit's agent")
+    else:
+        same(t, b, t.binary, "addr2line", "blit itself")
     damaged(t, b, host + "/host-dwarf5.elf", 2000, "this machine's build")
