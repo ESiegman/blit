@@ -157,25 +157,48 @@ void App::format_program_take(Doc& d, const EngineExit& ex, std::string out, con
 // window going on meanwhile (the status bar says "formatting…"), and then
 // saved if asked (Cmd+S, :w, with format.on_save). Typed into meanwhile,
 // the program's text is of a text that is no longer there: the file is
-// saved as it is now, unformatted. False if its language has no program.
+// saved as it is now, unformatted. Asked again meanwhile for what the one
+// on its way does not do (the changed lines only, or all of them; another
+// text), that is done after it, and the file saved after the last. False
+// if its language has no program.
 bool App::format_soon(bool then_save, bool changed_only) {
     Doc& d = *pane_->doc;
-    EngineSpec spec;
+    FormatAsk ask{changed_only, -1};
     // (In a note's cell, asked for by itself: that cell. A save formats the note, not its cells.)
-    std::optional<LspCell> cell;
-    if (const LspCell* c = then_save ? nullptr : front_cell()) cell = *c;
-    if (!format_program_spec(d, &spec, cell ? &*cell : nullptr)) return false;
-    const u64 id = d.id;
-    if (const auto it = formatting_.find(id); it != formatting_.end()) {  // (one on its way already: it saves, if asked now, when it is done)
-        Formatting& f = it->second;
-        f = {f.save || then_save, f.over || (then_save && d.save_over), f.read_only || (then_save && d.save_read_only)};
+    if (const LspCell* c = then_save ? nullptr : front_cell()) ask.cell = static_cast<int>(c - doc_cells(d).data());
+    const auto it = formatting_.find(d.id);
+    if (it == formatting_.end()) {
+        if (!format_start(d, ask)) return false;
+        if (then_save) formatting_[d.id].save_asked(d);
         return true;
     }
-    formatting_[id] = {then_save, then_save && d.save_over, then_save && d.save_read_only};
+    EngineSpec spec;
+    if (!format_program_spec(d, &spec, ask.cell < 0 ? nullptr : &doc_cells(d)[static_cast<size_t>(ask.cell)])) return false;
+    Formatting& f = it->second;
+    if (then_save) f.save_asked(d);
+    const auto covers = [&](const FormatAsk& a) { return a == ask || (a.cell < 0 && !a.changed_only); };
+    if (!(covers(f.now) && f.rev == d.ed.revision()) && std::ranges::none_of(f.next, covers)) f.next.push_back(ask);
+    return true;
+}
+
+// The program for `ask` started on the document as it is now (false: none);
+// its text taken when it ends, then what was asked for since, then the save.
+bool App::format_start(Doc& d, const FormatAsk& ask) {
+    std::optional<LspCell> cell;
+    if (ask.cell >= 0) {
+        const std::vector<LspCell>& cells = doc_cells(d);
+        if (static_cast<size_t>(ask.cell) >= cells.size()) return false;
+        cell = cells[static_cast<size_t>(ask.cell)];
+    }
+    EngineSpec spec;
+    if (!format_program_spec(d, &spec, cell ? &*cell : nullptr)) return false;
+    const u64 id = d.id, rev = d.ed.revision();
+    Formatting& f = formatting_[id];
+    f.now = ask, f.rev = rev;
     ++remote_gen_;  // (the status bar says "formatting…")
     dirty_ = true;
     const std::string program = spec.argv[0], host = spec.host;
-    const u64 rev = d.ed.revision();
+    const bool changed_only = ask.changed_only;
     auto out = std::make_shared<std::string>(), err = std::make_shared<std::string>();
     auto self = std::make_shared<std::shared_ptr<Engine>>();
     *self = Engine::run(
@@ -185,33 +208,41 @@ bool App::format_soon(bool then_save, bool changed_only) {
             handle.post([this, out, err, self, id, rev, changed_only, program, host, cell, x] {
                 std::erase(host_runs_, *self);
                 self->reset();  // (it held itself, through this)
-                const Formatting asked = formatting_[id];
-                const bool save_after = asked.save;
-                formatting_.erase(id);
                 ++remote_gen_;
                 dirty_ = true;
                 Pane* where = nullptr;
                 size_t at = 0;
                 Doc* doc = find_doc(id, &where, &at);
-                if (!doc || !where) return;
+                if (!doc || !where) return void(formatting_.erase(id));
                 // (The document in front of its split for now, as a
                 // save takes the one in front: the view as it was after.)
                 Pane* const focused = pane_;
                 Doc* const front = where->doc;
                 pane_ = where, where->doc = doc;
-                if (doc->ed.revision() == rev) {
+                const bool same = doc->ed.revision() == rev;
+                if (same) {
                     format_changed_ = changed_only;
                     format_program_take(*doc, x, std::move(*out), *err, program, host, cell ? &*cell : nullptr);
                     format_changed_ = false;
-                } else if (save_after) {
-                    notify("Changed while " + program + " formatted it: saved unformatted", 1);
                 }
-                if (save_after) {
-                    format_saving_ = true;  // (formatted already: not again)
-                    doc->save_over = asked.over, doc->save_read_only = asked.read_only;
-                    save();
-                    if (Doc* const now = find_doc(id)) now->save_over = now->save_read_only = false;
-                    format_saving_ = false;
+                bool more = false;
+                for (Formatting& now = formatting_[id]; !more && !now.next.empty();) {
+                    const FormatAsk next = now.next.front();
+                    now.next.erase(now.next.begin());
+                    more = format_start(*doc, next);
+                }
+                if (!more) {
+                    const Formatting asked = formatting_[id];
+                    const bool save_after = asked.save;
+                    formatting_.erase(id);
+                    if (save_after && !same) notify("Changed while " + program + " formatted it: saved unformatted", 1);
+                    if (save_after) {
+                        format_saving_ = true;  // (formatted already: not again)
+                        doc->save_over = asked.over, doc->save_read_only = asked.read_only;
+                        save();
+                        if (Doc* const now = find_doc(id)) now->save_over = now->save_read_only = false;
+                        format_saving_ = false;
+                    }
                 }
                 if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == where; }) && where->doc == doc) where->doc = front;
                 if (std::ranges::any_of(panes_, [&](const std::unique_ptr<Pane>& p) { return p.get() == focused; })) pane_ = focused;
@@ -291,6 +322,12 @@ int compile_command_known(const std::string& file, const std::string& root, std:
 struct App::CdbUi {
     std::set<std::string> asked, projects;
     u64 gen = 0;  // (one more as a database appears: what was found before it is no longer so)
+    // (Looked at one after another: many files opened at once, a session's, want the same database read once.)
+    struct Look {
+        std::string path, root, project;
+    };
+    std::vector<Look> next;
+    bool looking = false;
 };
 
 void App::cdb_check(const std::string& path) {
@@ -314,8 +351,22 @@ void App::cdb_check(const std::string& path) {
         }
         if (root.empty()) root = repo.empty() ? parent_of(path) : repo;
     }
-    cpp_job([path, root, project, gen = cdb_->gen](const std::stop_token&) -> std::function<void(App&)> {
-        const auto nothing = [](App&) {};
+    cdb_->next.push_back({path, root, project});
+    cdb_next();
+}
+
+// The next file waiting to be looked at, if none is.
+void App::cdb_next() {
+    CdbUi& waiting = *cdb_;
+    if (waiting.looking || waiting.next.empty()) return;
+    const CdbUi::Look look = std::move(waiting.next.front());
+    waiting.next.erase(waiting.next.begin());
+    waiting.looking = true;
+    cpp_job([path = look.path, root = look.root, project = look.project, gen = waiting.gen](const std::stop_token&) -> std::function<void(App&)> {
+        const auto nothing = [](App& app) {
+            app.cdb_->looking = false;
+            app.cdb_next();
+        };
         std::string db;
         const int known = compile_command_known(path, root, &db);
         if (known == 1) return nothing;
@@ -339,7 +390,8 @@ void App::cdb_check(const std::string& path) {
                     said += " (the Build tab's compile_commands.json task writes one)";
                     break;
                 }
-        return [none = known < 0, root, gen, said = std::move(said)](App& app) {
+        return [nothing, none = known < 0, root, gen, said = std::move(said)](App& app) {
+            nothing(app);
             CdbUi& ui = *app.cdb_;
             if (none && (gen != ui.gen || !ui.projects.insert(root).second)) return;  // (once for a project)
             app.notify(said, 1);

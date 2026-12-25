@@ -7,6 +7,7 @@
 // itself is App's.
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -186,8 +187,31 @@ struct FindBox {
     bool drop_text = false;  // (the text a key looked up brings is not typed too)
     bool drop_option = false;  // (nor the character Option and a letter types, after a toggle: "®")
     bool secret = false;
-    int back_mode = -1;
-    std::string back_typed;
+    // The box a question came over, whole: what it was for, what is typed and
+    // what choosing does (App::find_hold), put back once that is answered.
+    struct Held {
+        int mode = 0, back_to = -1;
+        std::string typed, prompt, question, waiting, copy_from;
+        u32 sel = 0, top = 0;
+        bool question_warns = false, any_name = false, as_given = false, copy_here = false, secret = false, all = false;
+        bool replacing = false, in_with = false, with_all = false, in_globs = false, globs_all = false, show_first = false, in_sel = false, pv_own = false;
+        u64 into_pane = 0, file_doc = 0, file_from = 0, sel_lo = 0, sel_hi = 0;
+        int moved_at = -1;
+        std::vector<std::string> items, item_notes, item_reasons;
+        std::vector<bool> item_heads;
+        std::vector<u8> swatch;
+        std::vector<Mark> marks;
+        std::function<void(const std::string&)> chose, typed_changed, on_tab, chose_typed;
+        std::function<void(int)> chose_item, moved;
+        std::function<void(std::vector<int>)> chose_marked;
+        std::function<void()> cancelled;
+        std::function<bool(int, bool)> on_side;
+        std::function<bool(SDL_Keycode)> on_alt;
+        std::function<std::string(const std::string&)> filter_by;
+        // (A script's own: it hears that nothing was chosen if this does not come back.)
+        bool script() const { return (mode == kFindPick || mode == kFindInput) && !chose && !chose_item; }
+    };
+    std::optional<Held> held;
     bool path() const { return mode == kFindOpen || mode == kFindSave || mode == kFindFolder; }
 
     // Go to file with nothing typed: the files open (the one in front

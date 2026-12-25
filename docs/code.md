@@ -1722,7 +1722,8 @@ build's problems**.
 over the project: its matches are a results tab and the quickfix list.
 **Structural replace…** (`\ s A`) asks for the pattern and a rewrite
 (`bar($B, $A)`), shows the matches, asks "Rewrite 12 matches in 4 files?"
-and then lets ast-grep rewrite them; open files are read again. Without
+and then lets ast-grep rewrite them; open files are read again, and "Undo
+the last change to files" puts them all back. Without
 ast-grep on the PATH it says so, and how to get it.
 
 Both look under the working directory (the folder the [side
@@ -1750,7 +1751,9 @@ shows each change first, to tick or untick
 ([above](#changes-looked-over-first)). A file open in a tab is changed
 there, in one undo step, and saved; the others are read, changed and
 written where they are, on another machine through its connection, so
-that a build straight after sees the whole change. An open file that had
+that a build straight after sees the whole change. That goes on beside
+your editing: with many files, or on a slow connection, the bottom line
+counts them, and quitting waits until it is done. An open file that had
 changes of its own is changed but not saved (they are yours to save),
 and the bottom line names it. It says how it went: "Replaced 37 hits in
 5 files", or "...; main.cpp changed, not saved (it has changes of its

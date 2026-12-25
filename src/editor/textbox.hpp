@@ -25,6 +25,23 @@ inline u32 width_of(std::string_view s) {
     return w;
 }
 
+// The end of `s` that fits in `cells`, from the start of a character that
+// takes cells of its own (a field too narrow for what is typed shows it).
+inline std::string_view tail_fit(std::string_view s, u32 cells) {
+    const u32 all = width_of(s);
+    u32 w = 0;
+    Joiner j;
+    const u8* p = reinterpret_cast<const u8*>(s.data());
+    for (size_t i = 0; i < s.size() && all > cells;) {
+        const Decoded d = decode_utf8(p + i, s.size() - i);
+        const u32 n = j.width(d.cp);
+        if (n && all - w <= cells) return s.substr(i);
+        w += n;
+        i += d.len;
+    }
+    return all <= cells ? s : std::string_view();
+}
+
 // The cells of one popup.
 struct TextBox {
     std::vector<u32> cells;

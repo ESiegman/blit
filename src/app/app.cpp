@@ -44,6 +44,7 @@
 #include "jsproject.hpp"
 #include "appemb.hpp"
 #include "apprtt.hpp"
+#include "appfind.hpp"
 #include "appflash.hpp"
 #include "appfirmware.hpp"
 #include "appserial.hpp"
@@ -1987,7 +1988,7 @@ bool App::save_unnamed(std::function<void()> then) {
 // not asked about: quitting waits for them, in a box that says so.)
 void App::request_quit() {
     if (scope_) scope_->end();  // (every window's files, not only those of the one the key was pressed in)
-    if (!remote_quit_jobs()) return;
+    if (!remote_quit_jobs() || finding().hold_quit()) return;
     scratchpad().save();  // (typed in a moment ago: not asked about)
     size_t unsaved = 0, unnamed = 0;
     std::vector<std::string> names;  // of the files with changes, in the order of their tabs

@@ -204,7 +204,7 @@ struct FindPreview {
         Ask a;
         {
             std::lock_guard l(mu);
-            if (!asked) return;
+            if (!asked || t.cancelled()) return;  // (overtaken: what is wanted now is for the job posted with it)
             a = std::move(want);
             asked = false;
             busy = true;
@@ -1031,6 +1031,7 @@ void App::find_stale() { find_->stale = true; }
 
 void App::find_open(int mode, const std::string& typed) {
     Find& f = *find_;
+    if (mode != kFindAsk) find_held_drop();  // (opened over a question: the box under that does not come back)
     if (find_open_ && f.script() && !(mode == f.mode && f.script())) find_close(false);  // (a script's picker is answered "nothing")
     f.chose = nullptr;  // (see find_choose)
     f.chose_item = nullptr;
@@ -1058,7 +1059,6 @@ void App::find_open(int mode, const std::string& typed) {
     if (find_open_ && f.mode == kFindAsk && mode != kFindAsk) {  // (ssh's question waits, and comes back when this box shuts)
         wipe(f.typed);
         f.ask_id = 0;
-        f.back_mode = -1;
     }
     lsp().lsp_close(LspFeature::kPopAll);
     if (find_open_) f.keep_hits(), qf_from_search();  // (for F4 to go through, and ]q)
@@ -1196,6 +1196,7 @@ void App::find_resume() {
 }
 
 void App::find_drop_script() {
+    if (find_->held && find_->held->script()) find_held_drop();
     if (find_open_ && find_->script()) find_close(false);
 }
 
@@ -1208,13 +1209,74 @@ void App::find_pick(std::vector<std::string> items, const std::string& prompt, b
     f.all = false;  // (a script's default is typed onto, as vim.ui.input's is)
 }
 
+// The box open now put aside, whole, for ssh's or a program's question to
+// take its place; put back as it was once that is answered; or, when
+// another box opens over the question, let go of as if it had been closed.
+void App::find_hold() {
+    Find& f = *find_;
+    Find::Held h;
+    h.mode = f.mode, h.back_to = f.back_to;
+    h.typed = f.typed, h.prompt = f.prompt, h.question = f.question, h.waiting = f.waiting, h.copy_from = f.copy_from;
+    h.sel = f.sel, h.top = f.top;
+    h.question_warns = f.question_warns, h.any_name = f.any_name, h.as_given = f.as_given, h.copy_here = f.copy_here, h.secret = f.secret, h.all = f.all;
+    h.replacing = f.replacing, h.in_with = f.in_with, h.with_all = f.with_all, h.in_globs = f.in_globs, h.globs_all = f.globs_all, h.show_first = f.show_first;
+    h.in_sel = f.in_sel, h.pv_own = f.pv_own, h.into_pane = f.into_pane, h.file_doc = f.file_doc, h.file_from = f.file_from, h.sel_lo = f.sel_lo, h.sel_hi = f.sel_hi;
+    h.moved_at = f.moved_at;
+    h.items = f.items, h.item_notes = f.item_notes, h.item_reasons = f.item_reasons, h.item_heads = f.item_heads, h.swatch = f.swatch;
+    h.marks = std::move(f.marks);
+    h.chose = std::exchange(f.chose, nullptr), h.typed_changed = std::exchange(f.typed_changed, nullptr), h.on_tab = std::exchange(f.on_tab, nullptr);
+    h.chose_typed = std::exchange(f.chose_typed, nullptr), h.chose_item = std::exchange(f.chose_item, nullptr), h.moved = std::exchange(f.moved, nullptr);
+    h.chose_marked = std::exchange(f.chose_marked, nullptr), h.cancelled = std::exchange(f.cancelled, nullptr), h.on_side = std::exchange(f.on_side, nullptr);
+    h.on_alt = std::exchange(f.on_alt, nullptr), h.filter_by = std::exchange(f.filter_by, nullptr);
+    if (f.secret) wipe(f.typed);  // (kept with the box alone)
+    f.held = std::move(h);
+}
+
+void App::find_unhold() {
+    Find& f = *find_;
+    if (!f.held) return;
+    Find::Held h = std::move(*f.held);
+    f.held.reset();
+    f.items = std::move(h.items);
+    f.prompt = h.prompt;
+    find_open(h.mode, h.typed);
+    f.typed = h.typed, f.all = h.all, f.back_to = h.back_to;
+    f.question = h.question, f.question_warns = h.question_warns, f.waiting = h.waiting, f.copy_from = h.copy_from, f.copy_here = h.copy_here;
+    f.any_name = h.any_name, f.secret = h.secret, f.into_pane = h.into_pane;
+    f.replacing = h.replacing, f.in_with = h.in_with, f.with_all = h.with_all, f.in_globs = h.in_globs, f.globs_all = h.globs_all, f.show_first = h.show_first;
+    f.pv_own = h.pv_own, f.moved_at = h.moved_at;
+    if (f.file() && f.file_doc == h.file_doc) f.file_from = h.file_from, f.in_sel = h.in_sel, f.sel_lo = h.sel_lo, f.sel_hi = h.sel_hi;
+    f.item_notes = std::move(h.item_notes), f.item_reasons = std::move(h.item_reasons), f.item_heads = std::move(h.item_heads), f.swatch = std::move(h.swatch);
+    f.marks = std::move(h.marks);
+    f.chose = std::move(h.chose), f.on_tab = std::move(h.on_tab), f.chose_typed = std::move(h.chose_typed);
+    f.chose_item = std::move(h.chose_item), f.moved = std::move(h.moved), f.chose_marked = std::move(h.chose_marked);
+    f.cancelled = std::move(h.cancelled), f.on_side = std::move(h.on_side), f.on_alt = std::move(h.on_alt), f.filter_by = std::move(h.filter_by);
+    f.as_given = h.as_given, f.typed_changed = std::move(h.typed_changed);
+    if (h.secret) wipe(h.typed);
+    f.typed_asked = f.typed;
+    find_query();  // (read again, with what it is for)
+    if (f.typed_changed) f.typed_changed(f.typed);  // (rows that came meanwhile had no list to go to: asked for again)
+    // (The row it was on; a list from the worker has none yet: kept as they come.)
+    const size_t n = f.count();
+    f.sel = n ? std::min<u32>(h.sel, static_cast<u32>(n - 1)) : h.sel;
+    f.top = std::min(h.top, f.sel);
+    f.touch();
+}
+
+void App::find_held_drop() {
+    Find& f = *find_;
+    if (!f.held) return;
+    Find::Held h = std::move(*f.held);
+    f.held.reset();
+    if (h.secret) wipe(h.typed);
+    if (h.mode == kFindSave) quit_after_save_ = close_after_save_ = false;  // (as closing it: no name)
+    if (h.cancelled) h.cancelled();
+    if (h.script()) script_chose(false, -1, {});
+}
+
 void App::find_ask(const RemoteAsk& a) {
     Find& f = *find_;
-    if (find_open_ && f.script()) find_close(false);
-    if (find_open_ && f.mode != kFindAsk) {  // (that box comes back when this is answered)
-        f.back_mode = f.mode;
-        f.back_typed = f.typed;
-    }
+    if (find_open_ && f.mode != kFindAsk) find_hold();  // (that box comes back when this is answered)
     f.ask_id = a.id;
     f.ask_host = a.host;
     f.secret = a.secret;
@@ -1411,7 +1473,7 @@ void App::Find::build_all(App& a) {
             return std::ranges::all_of(terms, [&](const FuzzyTerm& t) { return fuzzy_score(t, t.filter() ? s.first + "  " + s.second : s.first) >= 0; });
         };
         from = section("Symbols");
-        const std::vector<std::pair<std::string, std::string>> symbols = a.lsp().lsp_symbol_rows();
+        const std::vector<std::pair<std::string, std::string>>& symbols = a.lsp().lsp_symbol_rows();
         // (The project's own first, in the server's order: a system
         // header's, an SDK's macros, after them.)
         std::vector<u32> order;
@@ -1686,7 +1748,13 @@ void App::find_wait(const std::string& what) {
     dirty_ = true;
 }
 
-bool App::find_waiting(const std::string& prompt) const { return find_open_ && find_->mode == kFindPick && find_->prompt == prompt && !find_->waiting.empty(); }
+// (Also one under a question: its rows, come now, open over that, which is asked again after.)
+bool App::find_waiting(const std::string& prompt) const {
+    if (!find_open_) return false;
+    const Find& f = *find_;
+    if (f.mode == kFindAsk && f.held) return f.held->mode == kFindPick && f.held->prompt == prompt && !f.held->waiting.empty();
+    return f.mode == kFindPick && f.prompt == prompt && !f.waiting.empty();
+}
 
 // A list that is a tree: Right and Left on its rows (find_set_rows gives it
 // the rows it has then).
@@ -1901,10 +1969,7 @@ void App::find_close(bool chosen) {
         find_open_ = false;
         pane_->cache_rev = ~0ull;
         dirty_ = true;
-        if (f.back_mode >= 0) {  // the box that was open before the question
-            const int mode = std::exchange(f.back_mode, -1);
-            find_open(mode, std::exchange(f.back_typed, {}));
-        }
+        find_unhold();  // the box that was open before the question
         remote().asks();  // (another question, if there is one)
         return;
     }
@@ -2792,6 +2857,10 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
     // The field with the keyboard: what is typed, "Replace with", or In files.
     std::string& field = f.in_with ? f.with : f.in_globs ? f.globs : f.typed;
     bool& lit = f.in_with ? f.with_all : f.in_globs ? f.globs_all : f.all;
+    auto fresh = [&] {  // (what is selected, and keys looked up, go whole)
+        const bool keys = std::exchange(f.chord_query, false);
+        if (std::exchange(lit, false) || keys) field.clear();
+    };
     auto edited = [&] {
         if (f.in_with) {  // (nothing to look for again: the previews are drawn afresh)
             f.touch();
@@ -2872,9 +2941,9 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
                 }
             } else if (ctrl && (k.key == SDLK_P || k.key == SDLK_K)) find_move(-1);
             else if (ctrl && (k.key == SDLK_N || k.key == SDLK_J)) find_move(1);
-            else if (ctrl && k.key == SDLK_U) field.clear(), lit = false, edited();
+            else if (ctrl && k.key == SDLK_U) fresh(), field.clear(), edited();
             else if (ctrl && k.key == SDLK_W) {
-                if (std::exchange(lit, false)) field.clear();
+                fresh();
                 while (!field.empty() && (field.back() == ' ' || field.back() == '/')) field.pop_back();
                 while (!field.empty() && field.back() != ' ' && field.back() != '/') field.pop_back();
                 edited();
@@ -2884,9 +2953,14 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
                     const std::string clip = clip_get();
                     std::string_view text = clip;
                     text = text.substr(0, text.find('\n'));
-                    if (std::exchange(lit, false)) field.clear();
-                    field += std::string(text.substr(0, 400));
+                    fresh();
+                    // (What replaces goes in whole: it is written into files. What is looked for has a limit.)
+                    constexpr size_t kPasteMost = 400;
+                    size_t cut = f.in_with ? text.size() : std::min(text.size(), kPasteMost);
+                    while (cut < text.size() && cut > 0 && is_cont(static_cast<u8>(text[cut]))) --cut;
+                    field += text.substr(0, cut);
                     edited();
+                    if (cut < text.size()) notify("Only the first " + std::to_string(cut) + " bytes of what is on the clipboard were pasted", 1);
                 }
             }
             break;
@@ -3413,13 +3487,8 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         std::string_view t = typed;
         const u32 space = stop > c + 1 ? stop - c - 1 : 0;  // (and one for the caret)
         if (width_of(t) > space && space > 1) {  // too long for the line: its end shows
-            size_t cut = t.size();
-            for (u32 width = 0; cut > 0 && width < space - 1;) {
-                --cut;
-                if (!is_cont(static_cast<u8>(t[cut]))) ++width;
-            }
             c = put(box, font, 0, c, "\xE2\x80\xA6", ink::kMuted);
-            t = t.substr(cut);
+            t = tail_fit(t, space - 1);
         }
         const u32 from = c;
         c = put(box, font, 0, c, t, ink::kText);
@@ -3449,13 +3518,8 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             const u32 wspace = wright > text_col + 1 ? wright - text_col - 1 : 0;
             u32 wc = text_col;
             if (width_of(wt) > wspace && wspace > 1) {  // too long for the line: its end shows
-                size_t cut = wt.size();
-                for (u32 width = 0; cut > 0 && width < wspace - 1;) {
-                    --cut;
-                    if (!is_cont(static_cast<u8>(wt[cut]))) ++width;
-                }
                 wc = put(box, font, 1, wc, "\xE2\x80\xA6", ink::kMuted);
-                wt = wt.substr(cut);
+                wt = tail_fit(wt, wspace - 1);
             }
             const u32 wfrom = wc;
             wc = put(box, font, 1, wc, wt, ink::kText);
@@ -3469,13 +3533,8 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             const u32 gspace = cols > text_col + 1 ? cols - text_col - 1 : 0;
             u32 gc = text_col;
             if (width_of(gt) > gspace && gspace > 1) {
-                size_t cut = gt.size();
-                for (u32 width = 0; cut > 0 && width < gspace - 1;) {
-                    --cut;
-                    if (!is_cont(static_cast<u8>(gt[cut]))) ++width;
-                }
                 gc = put(box, font, gr, gc, "\xE2\x80\xA6", ink::kMuted);
-                gt = gt.substr(cut);
+                gt = tail_fit(gt, gspace - 1);
             }
             const u32 gfrom = gc;
             if (gt.empty() && !f.in_globs) put(box, font, gr, gc, "*.cpp src/ !test/", ink::kMuted);

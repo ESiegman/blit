@@ -259,6 +259,11 @@ def test_structural(t):
     t.check("replace asks first", got, "pick [] 2 : >Rewrite them Not now")
     run(t, "command:Structural replace…;text:recount($A);key:Return;key:cmd+A;text:tally($A);key:Return;settle;key:Return;settle", env={"PATH": path})
     t.check("and rewrites", line(w + "/src/a.cpp", 3), "tally(count);")
+    env = {"PATH": path, "BLIT_STATE_DB": t.path("state/state.db")}
+    before = line(w + "/src/a.cpp", 3)
+    out = run(t, "command:Structural replace…;text:recount($A);key:Return;key:cmd+A;text:tally($A);key:Return;settle;key:Return;settle;"
+              "command:Undo the last change to files;settle;messagewait:Undone", env=env)
+    t.check("one change to files, undone as one", (before, out, line(w + "/src/a.cpp", 3)), ("tally(count);", "blit: Undone: the structural replace: 1 file changed", "recount(count);"))
     if shutil.which("ast-grep"):
         return
     got = run(t, "command:Structural search…;text:x;key:Return;settle;messagewait:needs ast-grep, and it is not installed", env={"PATH": "/usr/bin:/bin"})
@@ -317,3 +322,34 @@ def test_tests_and_bindings(t):
         go("vim:5G5|;command:Find the Python name of this C++;settle;vimdump", "src/net/conn.cpp"),
         "NORMAL |  | 6:11 |     m.def(\"open\", &open_conn, \"Opens one\");",
     )
+
+
+def test_bindings_read_as_code(t):
+    # Strings with quotes in them, raw ones and characters are stepped over
+    # whole; C sources are looked in; a use is no definition; and another
+    # folder's bindings are its own.
+    t.init(INIT)
+    a, b = t.path("one"), t.path("two")
+    for d in (a, b):
+        shutil.rmtree(d, ignore_errors=True)
+    t.write("one/bind.cpp",
+            "#include <pybind11/pybind11.h>\n"
+            "PYBIND11_MODULE(_one, m) {\n"
+            '    m.def("say", &say, "Says \\"hello\\", twice");\n'
+            '    m.attr("quote") = \'"\';\n'
+            '    m.def("add", &add_two, R"doc(\n'
+            '        Adds "two (2)" to it.\n'
+            '    )doc");\n'
+            '    m.def("last", &last_one);\n'
+            "}\n")
+    t.write("one/code.c", "int add_two(int x) {\n    return x + 2;\n}\n")
+    t.write("one/use.cpp", "int last_one(int x) {\n    return ns::say(x);\n}\nint other() {\n    return new ns::last_one(1)\n        ;\n}\nint ns::say(int x) {\n    return x;\n}\n")
+    t.write("one/calc.cpp", "// calc\n")
+    t.write("two/calc.cpp", "// calc\n")
+    t.write("two/calc_test.cpp", "// its test\n")
+    t.write("two/bind2.cpp", '#include <pybind11/pybind11.h>\n#include "calc.hpp"\nPYBIND11_MODULE(_two, m) {}\n')
+    got = last(t.once("workdir:%s;frame;bindings" % a, a + "/calc.cpp", size="1400x800"))
+    t.check("each name, and where its C or C++ is", got,
+            "bindings 3: _one.say=say _one.add=add_two _one.last=last_one | defined: add_two@code.c:1 last_one@use.cpp:1 ns::say@use.cpp:8 say@use.cpp:8")
+    got = last(t.once("workdir:%s;frame;bindings;workdir:%s;open:%s/calc.cpp;command:Go to the test, header or binding file…;settle;finddump" % (a, b, b), a + "/calc.cpp", size="1400x800"))
+    t.check("another folder opened: its own binding file", got, "pick [] 2 : >calc_test.cpp  · test bind2.cpp  · binding")

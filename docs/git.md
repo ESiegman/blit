@@ -882,8 +882,9 @@ or removed.
 ## Review in call order
 
 "Git: Review the changes in call order…"
-(`\gGv`) lists the functions changed since a branch or a commit (the
-default branch from another branch, else HEAD: what is not committed),
+(`\gGv`) lists the functions changed since a branch or a commit (from
+another branch, the default one: the one `origin/HEAD` names, else `main`,
+`master`, `develop` or `trunk`; else HEAD, what is not committed),
 in chains by the calls between them: each chain starts at a function no
 other changed function calls, and goes down what it calls, each test
 right after the first changed function it calls. Chains that share no
