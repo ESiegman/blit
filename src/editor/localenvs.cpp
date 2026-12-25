@@ -6,8 +6,10 @@
 #include <functional>
 #include <utility>
 
+#include "amount.hpp"
 #include "hops.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -15,11 +17,7 @@ namespace {
 
 using Words = LocalEnvKind::Words;
 
-std::string trimmed(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return std::string(s);
-}
+std::string trimmed(std::string_view s) { return std::string(str_trim(s, kIsSpace)); }
 
 void each_line(std::string_view out, const std::function<void(std::string_view)>& each) {
     while (!out.empty()) {
@@ -29,11 +27,6 @@ void each_line(std::string_view out, const std::function<void(std::string_view)>
         if (l.ends_with('\r')) l.remove_suffix(1);
         if (!l.empty()) each(l);
     }
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
 }
 
 // `distrobox list`: ID | NAME | STATUS | IMAGE, a line each (it has no JSON).
@@ -67,15 +60,11 @@ std::vector<ContainerRow> lima_read(std::string_view out) {
         const json::Value v = j.root();
         ContainerRow r;
         r.id = r.name = std::string(v["name"].str());
-        r.status = std::string(v["status"].str()), r.state = lower(r.status);
+        r.status = std::string(v["status"].str()), r.state = str_lower(r.status);
         r.image = std::string(v["vmType"].str());
         if (const std::string_view arch = v["arch"].str(); !arch.empty()) r.image += (r.image.empty() ? "" : " ") + std::string(arch);
         if (v["cpus"].number() > 0) r.size = std::to_string(static_cast<int>(v["cpus"].number())) + " CPUs";
-        if (const double bytes = v["memory"].number(); bytes > 0) {
-            char gib[32];
-            std::snprintf(gib, sizeof gib, "%.3g GiB", bytes / (1024.0 * 1024 * 1024));
-            r.size += (r.size.empty() ? "" : ", ") + std::string(gib);
-        }
+        if (const double bytes = v["memory"].number(); bytes > 0) r.size += (r.size.empty() ? "" : ", ") + size_text(static_cast<u64>(bytes));
         rows.push_back(std::move(r));
     });
     return rows;
@@ -91,7 +80,7 @@ std::vector<ContainerRow> orbstack_read(std::string_view out) {
         if (v["name"].str().empty() || v["builtin"].boolean()) continue;
         ContainerRow r;
         r.id = r.name = std::string(v["name"].str());
-        r.status = std::string(v["state"].str()), r.state = lower(r.status);
+        r.status = std::string(v["state"].str()), r.state = str_lower(r.status);
         const json::Value image = v["image"];
         for (const char* key : {"distro", "version", "arch"})
             if (const std::string_view s = image[key].str(); !s.empty()) r.image += (r.image.empty() ? "" : " ") + std::string(s);

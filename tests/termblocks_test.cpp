@@ -63,8 +63,8 @@ static std::shared_ptr<const TermFilter> filter(const std::string& s) {
 
 static void words() {
     check("less than a millisecond", term_took_text(400'000), "<1 ms");
-    check("milliseconds", term_took_text(340'900'000), "340 ms");
-    check("seconds", term_took_text(1'449'000'000), "1.4 s");
+    check("milliseconds", term_took_text(340'900'000), "341 ms");
+    check("seconds", term_took_text(1'449'000'000), "1.45 s");
     check("nearly a minute", term_took_text(59'949'000'000), "59.9 s");
     check("a minute, not 60.0 s", term_took_text(59'960'000'000), "1 min");
     check("minutes", term_took_text(200'000'000'000), "3 min 20 s");

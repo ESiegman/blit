@@ -5,21 +5,18 @@
 #include <map>
 #include <set>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 bool clock_port(const std::string& name) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     return n == "clk" || n == "clock" || n == "aclk" || n.starts_with("clk_") || n.ends_with("_clk") || n.ends_with("clk_i") || n.starts_with("i_clk") || n.ends_with("_clock") || n.ends_with("aclk");
 }
 bool reset_port(const std::string& name) {
-    const std::string n = lower(name);
+    const std::string n = str_lower(name);
     return n == "rst" || n == "reset" || n == "rst_n" || n == "resetn" || n.starts_with("rst_") || n.ends_with("_rst") || n.ends_with("_rst_n") || n.ends_with("aresetn") || n.ends_with("_reset") ||
            n.starts_with("i_rst") || n.ends_with("rst_ni") || n.ends_with("rst_i");
 }
@@ -89,7 +86,7 @@ struct End {
 std::string hdl_bundle_protocol(const std::vector<std::string>& ports) {
     std::set<std::string> w;
     for (const std::string& p : ports) {
-        const std::string n = lower(p);
+        const std::string n = str_lower(p);
         const size_t u = n.rfind('_');
         w.insert(u == std::string::npos ? n : n.substr(u + 1));
     }

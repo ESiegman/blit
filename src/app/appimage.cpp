@@ -14,6 +14,7 @@
 #include "picturestore.hpp"
 #include "remote.hpp"
 #include "render.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -247,11 +248,10 @@ void ImagesFeature::compare_pick() {
     status_.ask_file("Compare " + a.substr(a.find_last_of('/') + 1) + " with", "", [this, a](const std::string& chosen) {
         if (chosen.empty()) return;
         const std::string b = full_path(chosen);
-        auto leaf = [](const std::string& p) { return p.substr(p.find_last_of('/') + 1); };
         Doc* nd = layout_.new_doc_in(input_.keys_split());
-        nd->title = leaf(a) + " \xE2\x87\x84 " + leaf(b);
+        nd->title = std::string(path_base(a)) + " \xE2\x87\x84 " + std::string(path_base(b));
         nd->read_only = true;
-        nd->image = pictures().tabs.open_compare(a, b, leaf(a), leaf(b) == leaf(a) ? "B" : leaf(b));
+        nd->image = pictures().tabs.open_compare(a, b, std::string(path_base(a)), std::string(path_base(b)) == std::string(path_base(a)) ? "B" : std::string(path_base(b)));
         status_.redraw();
     });
 }

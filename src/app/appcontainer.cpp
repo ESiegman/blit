@@ -28,11 +28,13 @@
 #include <memory>
 
 #include "appcontainer.hpp"
+#include "csv.hpp"
 #include "gitpanel.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -76,10 +78,7 @@ std::string plain_json(std::string_view s) {
     return out;
 }
 
-std::string folder_of(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? std::string(".") : s == 0 ? std::string("/") : p.substr(0, s);
-}
+std::string folder_of(const std::string& p) { return path_dir(p).empty() ? "." : std::string(path_dir(p)); }
 
 // A container's name for a folder: its name and a hash of its path.
 std::string container_name(const std::string& root) {
@@ -116,16 +115,7 @@ std::vector<std::string> mount_fields(std::string_view s) {
 // The fields as a --mount (each with a comma or a quote in it in quotes).
 std::string mount_of(const std::vector<std::string>& fields) {
     std::string out;
-    for (const std::string& f : fields) {
-        if (!out.empty()) out += ',';
-        if (f.find_first_of(",\"\r\n") == std::string::npos) {
-            out += f;
-            continue;
-        }
-        out += '"';
-        for (const char c : f) out += c == '"' ? std::string("\"\"") : std::string(1, c);
-        out += '"';
-    }
+    for (const std::string& f : fields) out += (out.empty() ? "" : ",") + csv_field(f);
     return out;
 }
 

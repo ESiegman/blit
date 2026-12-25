@@ -26,6 +26,7 @@
 #include "hdlindex.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "svconfig.hpp"
 #include "tbgen.hpp"
 #include "tbreplay.hpp"
@@ -38,7 +39,7 @@ namespace {
 
 constexpr u64 kMostSteps = 2'000'000;  // (a replay's: past it, it begins at a reset)
 
-std::string leaf(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 std::string relative_to(const std::string& path, const std::string& dir) {
     const std::string r = std::filesystem::path(path).lexically_relative(dir).generic_string();

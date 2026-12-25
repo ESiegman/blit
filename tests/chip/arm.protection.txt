@@ -10,10 +10,10 @@ address                 size       privileged  user  0  1  2  4  5  6  7   decid
 0x00000000 - 0x003fffff 4 MB       r-x         r-x   ██                    region 0  write-through
 0x00400000 - 0x1fffffff 508 MB     rwx         ---                         default map: code and SRAM
 0x20000000 - 0x20000fff 4 KB       rw-         ---      ░░ ██              region 2  write-back
-0x20001000 - 0x200010ff 256 bytes  r--         ---      ░░ ░░       ██     region 6  strongly ordered
+0x20001000 - 0x200010ff 256 B      r--         ---      ░░ ░░       ██     region 6  strongly ordered
 0x20001100 - 0x20003fff 11.75 KB   rw-         ---      ░░ ██              region 2  write-back
 0x20004000 - 0x203effff 3.92 MB    rw-         rw-      ██                 region 1  write-back  (Ethernet_DMA)
-0x203f0000 - 0x203f001f 32 bytes   ---         ---      ░░             ██  region 7  strongly ordered
+0x203f0000 - 0x203f001f 32 B       ---         ---      ░░             ██  region 7  strongly ordered
 0x203f0020 - 0x203fffff 63.97 KB   rw-         rw-      ██                 region 1  write-back
 0x20400000 - 0x3fffffff 508 MB     rwx         ---                         default map: code and SRAM
 0x40000000 - 0x40003fff 16 KB      rw-         ---            ██           region 4  device, shareable  (TIMER0, TIMER1)

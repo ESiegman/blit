@@ -14,7 +14,7 @@ import sqlite3
 import subprocess
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
-HEAD = "app on gpubox · AMD Instinct MI300X VF (gfx942)  rocpd 3.0.4 · 9.00 ms"
+HEAD = "app on gpubox · AMD Instinct MI300X VF (gfx942)  rocpd 3.0.4 · 9 ms"
 T0 = 5_000_000_000  # (a trace's times are the machine's clock: what the tab shows is from its start)
 
 
@@ -79,7 +79,7 @@ def test_a_rocpd_trace(t):
     got = opened(t, t.path("proj/run_results.db"), "tracedump")
     t.check("the tab named for its file", got[0], "Trace: run_results.db")
     t.check("the heading: the program, where it ran, its GPU, and what is in it", got[1].strip()[:len(HEAD)], HEAD)
-    t.check("the window shown", got[2].strip(), "0 ns – 9.00 ms (9.18 ms shown)")
+    t.check("the window shown", got[2].strip(), "0 ns – 9 ms (9.18 ms shown)")
     labels = [label(l) for l in got[5:14]]
     t.check("the tracks: the process, its thread's calls and markers, the GPU and its queue, the copies", labels[:7],
             ["▾ app 100", "Main thread 100", "Markers 100", "▾ GPU 1 · AMD In", "Queue 0", "▾ Memory copies", "Host to device"])
@@ -88,26 +88,26 @@ def test_a_rocpd_trace(t):
 def test_moving_about(t):
     setup(t)
     got = opened(t, t.path("proj/run_results.db"), "tracedump:status")
-    t.check("the cursor at the start, on the thread's first call", got[-1], "hipMemcpy · 2.00 ms · at 0 ns · HIP_RUNTIME_API_EXT · f: 1 linked span")
+    t.check("the cursor at the start, on the thread's first call", got[-1], "hipMemcpy · 2 ms · at 0 ns · HIP_RUNTIME_API_EXT · f: 1 linked span")
     got = opened(t, t.path("proj/run_results.db"), "key:w;frame;tracedump:status")
-    t.check("w: the next call", got[-1], "hipLaunchKernel · 100 µs · at 2.10 ms · HIP_RUNTIME_API_EXT · f: 1 linked span")
+    t.check("w: the next call", got[-1], "hipLaunchKernel · 100 µs · at 2.1 ms · HIP_RUNTIME_API_EXT · f: 1 linked span")
     got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;frame;tracedump:status")
     t.check("f: the dispatch it made, its grid and workgroup", got[-1],
-            "vadd<float> · 3.00 ms · at 3.00 ms · dispatch 1 · grid 4096×1×1 · workgroup 256×1×1 · LDS 0 B · scratch 0 B · f: 1 linked span")
+            "vadd<float> · 3 ms · at 3 ms · dispatch 1 · grid 4096×1×1 · workgroup 256×1×1 · LDS 0 B · scratch 0 B · f: 1 linked span")
     got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:f;frame;tracedump:status")
-    t.check("f again: back to the call", got[-1].split(" · ")[0:3], ["hipLaunchKernel", "100 µs", "at 2.10 ms"])
+    t.check("f again: back to the call", got[-1].split(" · ")[0:3], ["hipLaunchKernel", "100 µs", "at 2.1 ms"])
     got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:shift+K;frame;tracedump")
     t.check("K: the span's fields under the tracks, and what its id joins it to", [l.strip() for l in got[-5:-1]], [
         "void vadd<float>(float const*, float*, int)",
-        "GPU 1 \u00b7 AMD Instinct MI300X VF (gfx942) \u203a Queue 0 \u00b7 3.00 ms from 3.00 ms to 6.00 ms",
+        "GPU 1 \u00b7 AMD Instinct MI300X VF (gfx942) \u203a Queue 0 \u00b7 3 ms from 3 ms to 6 ms",
         "dispatch 1 \u00b7 grid 4096\u00d71\u00d71 \u00b7 workgroup 256\u00d71\u00d71 \u00b7 LDS 0 B \u00b7 scratch 0 B",
-        "correlation id 2 \u00b7 hipLaunchKernel on Main thread 100 at 2.10 ms"])
+        "correlation id 2 \u00b7 hipLaunchKernel on Main thread 100 at 2.1 ms"])
     got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:z;frame;tracedump")
-    t.check("z: the window the span, and a tenth of it each side", got[2].strip(), "2.70 ms \u2013 6.30 ms (3.60 ms shown)")
+    t.check("z: the window the span, and a tenth of it each side", got[2].strip(), "2.7 ms \u2013 6.3 ms (3.6 ms shown)")
     got = opened(t, t.path("proj/run_results.db"), "key:w;key:f;key:Return;frame;docdump:0")
     t.check("Enter on a dispatch: its call's place in the source", got[-1], "> |line 12")
     got = opened(t, t.path("proj/run_results.db"), "key:j;key:j;key:j;key:j;key:j;key:j;key:w;frame;tracedump:status")
-    t.check("j to the copies, w to the copy", got[-1].split(" · ")[0:4], ["Host to device 4 MB", "1.40 ms", "at 500 µs", "Xeon → gfx942"])
+    t.check("j to the copies, w to the copy", got[-1].split(" · ")[0:4], ["Host to device 4 MB", "1.4 ms", "at 500 µs", "Xeon → gfx942"])
 
 
 def test_on_the_time_bus(t):
@@ -134,17 +134,17 @@ def test_cpu_samples(t):
     got = opened(t, t.path("proj/sampled.db"), "tracedump")
     t.check("a track of them under the process, after the thread's", [label(l) for l in got[5:9]], ["\u25be app 100", "Main thread 100", "Markers 100", "CPU samples 100"])
     got = opened(t, t.path("proj/sampled.db"), "key:j;key:j;key:w;key:w;key:w;frame;tracedump:status;key:Return;frame;docdump:0")
-    t.check("each sample the function it was in, until the next", got[-3].split(" \u00b7 ")[:3], ["inner", "500 \u00b5s", "at 1.10 ms"])
+    t.check("each sample the function it was in, until the next", got[-3].split(" \u00b7 ")[:3], ["inner", "500 \u00b5s", "at 1.1 ms"])
     t.check("Enter: its line", got[-1], "> |line 12")
 
 
 def test_a_range_as_a_profile(t):
     setup(t)
     got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;frame;tracedump")
-    t.check("v, then the cursor moved: the range", got[2].strip().split("   ")[1].startswith("range 0 ns – 2.40 ms (2.40 ms)"), True)
+    t.check("v, then the cursor moved: the range", got[2].strip().split("   ")[1].startswith("range 0 ns – 2.4 ms (2.4 ms)"), True)
     got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;key:Return;settle;frame;profdump")
     t.check("Enter: each span's own time in it, as a profile", got[-1],
-            "1 profiles; app (trace) by rocpd 3.0.4 · 0 ns – 2.40 ms of the trace on gpubox, 3 thread, over 10%: Host to device 4 MB hipMemcpy; tab: zoom all")
+            "1 profiles; app (trace) by rocpd 3.0.4 · 0 ns – 2.4 ms of the trace on gpubox, 3 thread, over 10%: Host to device 4 MB hipMemcpy; tab: zoom all")
     got = opened(t, t.path("proj/run_results.db"), "key:v;key:w;key:w;key:w;key:z;frame;tracedump")
     t.check("z: the window the range", got[2].strip(), "0 ns – 2.52 ms (2.64 ms shown)")
 
@@ -152,7 +152,7 @@ def test_a_range_as_a_profile(t):
 def test_find_and_fold(t):
     setup(t)
     got = opened(t, t.path("proj/run_results.db"), "key:/;text:scale;key:Return;frame;tracedump:status")
-    t.check("/: the first span named like it", got[-1].split(" · ")[0:3], ["scale", "1.90 ms", "at 6.10 ms"])
+    t.check("/: the first span named like it", got[-1].split(" · ")[0:3], ["scale", "1.9 ms", "at 6.1 ms"])
     got = opened(t, t.path("proj/run_results.db"), "key:space;frame;tracedump")
     t.check("Space: the line's group folded", [label(l) for l in got[5:8]], ["▸ app 100", "▾ GPU 1 · AMD In", "Queue 0"])
     got = opened(t, t.path("proj/run_results.db"), "key:x;frame;tracedump")
@@ -230,7 +230,7 @@ def test_calls_between_modules(t):
     got = opened(t, trace, calls + "text:json;frame;key:Tab;key:ctrl+U;text:disk;frame;key:Tab;key:Return;settle;frame;toastdump")
     t.check("none between those: said", any("No calls between those modules" in l for l in got), True)
     got = opened(t, trace, "key:j;key:w;key:v;key:w;" + calls + drawn + "diagramtab")
-    t.check("a range: the calls in it", [l.split(". ")[0] for l in got if l.startswith("about ")], ["about 100 \u00b5s \u2013 1.10 ms of the trace"])
+    t.check("a range: the calls in it", [l.split(". ")[0] for l in got if l.startswith("about ")], ["about 100 \u00b5s \u2013 1.1 ms of the trace"])
 
 
 def test_calls_saved_as_text(t):
@@ -278,12 +278,12 @@ def test_an_mi300x_trace(t):
     t.check("the database: what ran where", got[1].strip().startswith("k on dropdeck-f728 · AMD Instinct MI300X VF (gfx942)"), True)
     t.check("its tracks", [label(l) for l in got[5:9]], ["▾ k 481273", "Main thread 481", "Markers 481273", "▾ GPU 1 · AMD In"])
     t.check("/vadd: the first dispatch", got[-2].split(" · ")[:2], ["vadd", "6.58 µs"])
-    t.check("f: the launch that made it", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 105 ms"])
+    t.check("f: the launch that made it", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 104.531 ms"])
     got = opened(t, t.path("proj/run_results.pftrace"), "tracedump;key:/;text:vadd;key:Return;frame;tracedump:status;key:f;frame;tracedump:status")
     t.check("the Perfetto trace: its kind and what is in it", "Perfetto trace · 127 ms · 130 API calls · 40 dispatches · 3 copies" in got[1], True)
     t.check("its tracks: the process, the stream, the copies' counters, the thread", [label(l) for l in got[5:7]], ["▾ ./k 481273", "STREAM [\" 0 \"]"])
     t.check("/vadd: the first dispatch, its name as the Profile tab's", got[-2].split(" · ")[:2], ["vadd", "6.58 µs"])
-    t.check("f: the launch, by its flow", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 105 ms"])
+    t.check("f: the launch, by its flow", got[-1].split(" · ")[:3], ["hipLaunchKernel", "578 µs", "at 104.531 ms"])
 
 
 
@@ -367,7 +367,7 @@ def test_a_systemview_recording(t):
         f.write(sysview_bytes())
     b = os.path.join(os.path.dirname(t.binary), "blit_trace_test")
     out = subprocess.run([b, "sysview", t.path("proj/blinky.SVDat"), "100"], capture_output=True, text=True).stdout.splitlines()
-    t.check("decoded: its events, tasks and length", out[:2], ["SystemView: 183 events, 3 tasks, 11.0 ms", "SystemView Blinky: 120 spans, 11000000 ns"])
+    t.check("decoded: its events, tasks and length", out[:2], ["SystemView: 183 events, 3 tasks, 11 ms", "SystemView Blinky: 120 spans, 11000000 ns"])
     tracks = [l.split(" parent")[0].split(" ", 2)[2] for l in out if l.startswith("track ")]
     t.check("a track for the interrupts, each task, idle, the marks and the load (none for timers: it has none)", tracks,
             ["Blinky", "main", "sensor", "logger", "Interrupts", "Marks", "Idle", "CPU load %"])
@@ -382,7 +382,7 @@ def test_a_systemview_recording(t):
     t.check("what the logger printed: an instant each", rows["logger"][-1], "instants 10")
     t.check("the load: a sample each millisecond", rows["CPU load %"][0], "counter 11 samples, 58.3 to 100")
     got = t.once("workdir:%s;frame;open:%s;tracewait;frame;tracedump" % (t.path("proj"), t.path("proj/blinky.SVDat")), size="1400x900")
-    t.check("opened as a trace: the system's name, SystemView, its length", got[:2], ["Trace: blinky.SVDat", " Blinky  SystemView · 11.0 ms · 120 spans"])
+    t.check("opened as a trace: the system's name, SystemView, its length", got[:2], ["Trace: blinky.SVDat", " Blinky  SystemView · 11 ms · 120 spans"])
     names = [l[:18].strip(" │") for l in got[5:got.index("") if "" in got else len(got)] if l[:18].strip(" │")]
     t.check("its tracks, the tasks in the order they were made", names,
             ["▾ Blinky", "Interrupts", "main", "sensor", "logger", "Idle", "Marks", "CPU load %"])
@@ -573,7 +573,7 @@ def test_gpu_copies_gone_to(t):
     t.check("the page: what could be saved, and of what", "could save up to 54.05 ms of the 238.25 ms its work took (22%)." in " ".join(text.split()) or text, True)
     t.check("each reason, with its copies", ["The call waits for it" in text, "Host to GPU cudaMemcpy in step # 23 736.0 MiB 46.00 ms 46.00 ms" in " ".join(text.split())], [True, True])
     got = opened(t, path, "command:Show the trace's copies that could overlap with work;settle;frame;key:Down;key:Return;frame;tracedump:status")
-    t.check("a row: the trace, at the copy", got[-1].startswith("Host to device 32 MB \u00b7 2.00 ms \u00b7 at 11.4 ms") or got[-1], True)
+    t.check("a row: the trace, at the copy", got[-1].startswith("Host to device 32 MB \u00b7 2 ms \u00b7 at 11.38 ms") or got[-1], True)
 
 
 def test_gpu_memory_as_a_map(t):
@@ -583,18 +583,18 @@ def test_gpu_memory_as_a_map(t):
     path = training_csv(t)
     b = t.blit(size="1500x1000", cwd=t.path("proj"))
     b("workdir:%s;frame;command:Open a trace\u2026;key:ctrl+U;text:%s;key:Return;tracewait;frame" % (t.path("proj"), path))
-    b("command:Show the GPU's memory at the trace's cursor as a map;heapwait:GPU 1 at;key:m;heapwait:776.0 MB held")
+    b("command:Show the GPU's memory at the trace's cursor as a map;heapwait:GPU 1 at;key:m;heapwait:776 MB held")
     lines = b.one("heapdump").split("|")
     t.check("where the most is in use", lines[0].startswith("GPU 1 at 231.") and "from the trace" in lines[0] or lines[0], True)
-    t.check("its holes", any(re.match(r"(Fragmented|Free room): 3\.8 GB free is in 23 holes, the largest 168\.0 MB", l) for l in lines) or lines, True)
-    t.check("who keeps growing", any(l.startswith("Keeps growing: hipMalloc in step #, +288.0 MB in 24 blocks") for l in lines) or lines, True)
+    t.check("its holes", any(re.match(r"(Fragmented|Free room): 3\.8 GB free is in 23 holes, the largest 168 MB", l) for l in lines) or lines, True)
+    t.check("who keeps growing", any(l.startswith("Keeps growing: hipMalloc in step #, +288 MB in 24 blocks") for l in lines) or lines, True)
     said = b.one("heapdump:click:hipMalloc in step #")
-    t.check("a block pressed on: its address, size, age and who has it", bool(re.match(r"0x7f1\w+ \u00b7 12\.0 MB \u00b7 held for \d+ ms \u00b7 hipMalloc in step #$", said)) or said, True)
-    b("key:.;heapwait:728.0 MB held")
+    t.check("a block pressed on: its address, size, age and who has it", bool(re.match(r"0x7f1\w+ \u00b7 12 MB \u00b7 held for \d+ ms \u00b7 hipMalloc in step #$", said)) or said, True)
+    b("key:.;heapwait:728 MB held")
     lines = b.one("heapdump").split("|")
-    t.check(". to the next change: the first of the step's activations freed", "728.0 MB held" in "|".join(lines) or lines, True)
-    b("key:,;heapwait:776.0 MB held")
-    t.check(", back", "776.0 MB held" in b.one("heapdump"), True)
+    t.check(". to the next change: the first of the step's activations freed", "728 MB held" in "|".join(lines) or lines, True)
+    b("key:,;heapwait:776 MB held")
+    t.check(", back", "776 MB held" in b.one("heapdump"), True)
 
 
 # System calls on a timeline (src/editor/systrace.hpp, src/app/appsystrace.cpp).

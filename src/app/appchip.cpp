@@ -39,12 +39,6 @@ namespace {
 const char* const kNoBoard = "No board is being debugged: F5 starts a session on one, \"Attach to the running board\" joins it as it runs";
 constexpr const char* kTitles[] = {"Interrupts", "Memory protection", "DMA rings"};
 
-std::string hex32(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
-    return b;
-}
-
 std::string little(u32 v) {
     std::string s;
     for (int i = 0; i < 4; ++i) s += static_cast<char>(v >> (8 * i));
@@ -240,7 +234,7 @@ void ChipFeature::read_words(const ChipAsk& ask) {
         }
         if (was.size() == 4)
             debug_.write_memory(*select, was, [this, select, stop](bool ok) {
-                if (!ok && ui_->stop == stop) status_.notify("The register at " + hex32(*select) + ", which chooses the region its neighbours show, could not be put back", 1);
+                if (!ok && ui_->stop == stop) status_.notify("The register at " + hex_u64(*select) + ", which chooses the region its neighbours show, could not be put back", 1);
             });
     });
 }

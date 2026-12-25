@@ -4,15 +4,11 @@
 #include <cctype>
 #include <set>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 bool word_start(char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; }
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
@@ -230,7 +226,7 @@ std::vector<HdlTok> vhdl_tokens(std::string_view s) {
         }
         t.end = static_cast<u32>(i);
         t.text = std::string(s.substr(t.off, t.end - t.off));
-        t.low = lower(t.text);
+        t.low = str_lower(t.text);
         out.push_back(std::move(t));
     }
     return out;

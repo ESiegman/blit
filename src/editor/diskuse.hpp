@@ -68,7 +68,4 @@ struct DiskBox {
 };
 std::vector<DiskBox> disk_treemap(const DiskTree& t, u32 node, float x, float y, float w, float h, int depth, float pad, float top, size_t most = 400);
 
-// Bytes in words: "1.2 GB", "340 KB", "12 B".
-std::string disk_words(u64 bytes);
-
 }  // namespace blit

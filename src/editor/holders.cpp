@@ -13,16 +13,13 @@
 #include <set>
 
 #include "shell.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) s.remove_prefix(1);
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back()))) s.remove_suffix(1);
-    return s;
-}
+std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
 // Each line of `text`, without its ending.
 template <class F>
@@ -35,18 +32,6 @@ void each_line(std::string_view text, F&& f) {
         if (nl == std::string_view::npos) break;
         text.remove_prefix(nl + 1);
     }
-}
-
-std::vector<std::string_view> words(std::string_view s) {
-    std::vector<std::string_view> out;
-    size_t i = 0;
-    while (i < s.size()) {
-        while (i < s.size() && std::isspace(static_cast<unsigned char>(s[i]))) ++i;
-        const size_t a = i;
-        while (i < s.size() && !std::isspace(static_cast<unsigned char>(s[i]))) ++i;
-        if (i > a) out.push_back(s.substr(a, i - a));
-    }
-    return out;
 }
 
 bool all_digits(std::string_view s) { return !s.empty() && std::ranges::all_of(s, [](char c) { return c >= '0' && c <= '9'; }); }
@@ -101,7 +86,7 @@ bool has_glob(std::string_view p) { return p.find_first_of("*?[") != std::string
 
 // The command's own name: the last part of its first word.
 std::string command_of(std::string_view args) {
-    const std::vector<std::string_view> w = words(args);
+    const std::vector<std::string_view> w = str_words(args);
     if (w.empty()) return {};
     std::string_view first = w[0];
     if (const size_t slash = first.rfind('/'); slash != std::string_view::npos) first.remove_prefix(slash + 1);
@@ -211,7 +196,7 @@ std::vector<Holder> holders_from_lsof(std::string_view text) {
 std::vector<NetSocket> proc_net_read(std::string_view text, std::string_view proto) {
     std::vector<NetSocket> out;
     each_line(text, [&](std::string_view l) {
-        const std::vector<std::string_view> w = words(l);
+        const std::vector<std::string_view> w = str_words(l);
         if (w.size() < 10 || w[0] == "sl" || !w[0].ends_with(':')) return;
         NetSocket s;
         s.proto = std::string(proto);
@@ -246,7 +231,7 @@ std::vector<Holder> holders_from_proc(std::string_view text, const HoldQuery& q)
     };
     std::map<i32, Who> ps;
     each_line(part["blit-ps"], [&](std::string_view l) {
-        const std::vector<std::string_view> w = words(l);
+        const std::vector<std::string_view> w = str_words(l);
         if (w.size() < 3 || !all_digits(w[0])) return;
         const size_t a = static_cast<size_t>(w[2].data() - l.data());
         ps[std::atoi(std::string(w[0]).c_str())] = {std::string(w[1]), std::string(trim(l.substr(a)))};
@@ -301,7 +286,7 @@ bool relaunch_read(std::string_view out, Relaunch* r) {
         } else if (in == kPs) {
             if (r->ps.empty()) r->ps = std::string(trim(l));
         } else if (in == kArgv) {
-            for (const std::string_view w : words(l)) {
+            for (const std::string_view w : str_words(l)) {
                 unsigned v = 0;
                 const auto [end, err] = std::from_chars(w.data(), w.data() + w.size(), v, 16);
                 if (err == std::errc{} && end == w.data() + w.size() && v < 256) raw += static_cast<char>(v);
@@ -320,7 +305,7 @@ bool relaunch_read(std::string_view out, Relaunch* r) {
         r->args = sh_join(r->argv);
     } else {
         std::vector<std::string> ws;
-        for (const std::string_view w : words(r->ps)) ws.emplace_back(w);
+        for (const std::string_view w : str_words(r->ps)) ws.emplace_back(w);
         r->args = sh_join(ws);
     }
     return !r->args.empty();

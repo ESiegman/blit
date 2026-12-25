@@ -8,18 +8,14 @@
 #include <optional>
 #include <set>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
 bool space(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 bool ident(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '$'; }
-
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && space(s.front())) s.remove_prefix(1);
-    while (!s.empty() && space(s.back())) s.remove_suffix(1);
-    return s;
-}
 
 u64 add(u64 a, u64 b) { return a + b < a ? ~0ull : a + b; }
 
@@ -182,7 +178,7 @@ struct Expr {
             else if (s[n] == ')' && --depth == 0) break;
         }
         if (n == s.size()) return bad = true, Value{};
-        const std::string_view in = trim(s.substr(1, n - 1));
+        const std::string_view in = str_trim(s.substr(1, n - 1));
         s.remove_prefix(n + 1);
         if (!map || deep > 12) return {};
         if (name == "ORIGIN" || name == "LENGTH" || name == "org" || name == "len") {
@@ -226,19 +222,9 @@ size_t closing(std::string_view t, size_t open) {
     return std::string_view::npos;
 }
 
-std::vector<std::string_view> lines_of(std::string_view t) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < t.size();) {
-        const size_t nl = std::min(t.find('\n', at), t.size());
-        out.push_back(t.substr(at, nl - at));
-        at = nl + 1;
-    }
-    return out;
-}
-
 // Lines with what they are all indented by, and blank ones at either end, taken off.
 std::string dedent(std::string_view t) {
-    std::vector<std::string_view> ls = lines_of(t);
+    std::vector<std::string_view> ls = str_lines(t);
     for (std::string_view& l : ls)
         while (!l.empty() && space(l.back())) l.remove_suffix(1);
     while (!ls.empty() && ls.back().empty()) ls.pop_back();
@@ -253,7 +239,7 @@ std::string dedent(std::string_view t) {
 
 std::string indent(std::string_view t, std::string_view by) {
     std::string out;
-    for (const std::string_view l : lines_of(t)) out += (l.empty() ? std::string() : std::string(by) + std::string(l)) + "\n";
+    for (const std::string_view l : str_lines(t)) out += (l.empty() ? std::string() : std::string(by) + std::string(l)) + "\n";
     return out;
 }
 
@@ -262,7 +248,7 @@ std::string indent(std::string_view t, std::string_view by) {
 struct Line {
     std::string_view s;
     std::string word() {
-        s = trim(s);
+        s = str_trim(s);
         size_t n = 0;
         while (n < s.size() && !space(s[n])) ++n;
         std::string w(s.substr(0, n));
@@ -274,7 +260,7 @@ struct Line {
         return l.word();
     }
     bool quoted(std::string* out) {
-        s = trim(s);
+        s = str_trim(s);
         if (!s.starts_with('"')) return false;
         const size_t e = s.find('"', 1);
         if (e == std::string_view::npos) return false;
@@ -283,10 +269,10 @@ struct Line {
         return true;
     }
     bool value(MemMapValue* out) {
-        s = trim(s);
+        s = str_trim(s);
         const size_t n = ld_expression(s);
         if (!n) return false;
-        out->text = std::string(trim(s.substr(0, n)));
+        out->text = std::string(str_trim(s.substr(0, n)));
         s.remove_prefix(n);
         return true;
     }
@@ -298,7 +284,7 @@ bool is_attrs(std::string_view w) { return !w.empty() && w.find_first_not_of("!r
 std::string settings(Line& l, MemItem* it) {
     const bool section = it->kind == MemItem::kSection;
     if (it->kind == MemItem::kRegion && is_attrs(l.peek())) it->attrs = l.word();
-    while (!trim(l.s).empty()) {
+    while (!str_trim(l.s).empty()) {
         if (l.quoted(&it->note)) continue;
         const std::string w = l.word();
         auto value = [&](MemMapValue* v) { return l.value(v) ? std::string() : w + " needs a number (0x20000000, 64K, ORIGIN(RAM) + 4K)"; };
@@ -346,13 +332,13 @@ bool room_only(const MemMap& m, const MemItem& it, u64* out) {
     bool any = false;
     for (size_t at = 0; at < it.body.size();) {
         const size_t end = std::min(it.body.find(';', at), it.body.size());
-        const std::string_view st = trim(std::string_view(it.body).substr(at, end - at));
+        const std::string_view st = str_trim(std::string_view(it.body).substr(at, end - at));
         at = end + 1;
         if (!st.starts_with('.') || (st.size() > 1 && ident(st[1]))) continue;
-        std::string_view v = trim(st.substr(1));
+        std::string_view v = str_trim(st.substr(1));
         if (v.starts_with("+=")) v.remove_prefix(2);
-        else if (v.starts_with('=') && trim(v.substr(1)).starts_with('.')) {
-            v = trim(trim(v.substr(1)).substr(1));
+        else if (v.starts_with('=') && str_trim(v.substr(1)).starts_with('.')) {
+            v = str_trim(str_trim(v.substr(1)).substr(1));
             if (!v.starts_with('+')) continue;
             v.remove_prefix(1);
         } else continue;
@@ -474,8 +460,8 @@ int memmap_region(const MemMap& m, std::string_view name) {
                 const size_t open = it.body.find('(', p), comma = it.body.find(',', p), close = it.body.find(')', p);
                 if (open == std::string::npos || comma == std::string::npos || close == std::string::npos || comma < open || close < comma) break;
                 auto plain = [](std::string_view s) {
-                    s = trim(s);
-                    if (s.size() > 1 && s.front() == '"' && s.back() == '"') s = trim(s.substr(1, s.size() - 2));
+                    s = str_trim(s);
+                    if (s.size() > 1 && s.front() == '"' && s.back() == '"') s = str_trim(s.substr(1, s.size() - 2));
                     return std::string(s);
                 };
                 if (plain(std::string_view(it.body).substr(open + 1, comma - open - 1)) == at) to = plain(std::string_view(it.body).substr(comma + 1, close - comma - 1));
@@ -508,14 +494,14 @@ MemMap memmap_parse(std::string_view text) {
         std::string_view raw = text.substr(at, nl - at);
         at = nl + 1;
         const u32 first = ++no;
-        const std::string_view all = trim(raw);
+        const std::string_view all = str_trim(raw);
         if (all.empty()) continue;
         auto wrong = [&](std::string why) { m.problems.push_back({first, 1, std::move(why)}); };
         MemItem it;
         it.line = it.last = first;
         it.at_byte = static_cast<u32>(from), it.end_byte = static_cast<u32>(std::min(nl + 1, text.size()));
         if (all.front() == '#') {
-            it.kind = MemItem::kComment, it.body = std::string(trim(all.substr(1)));
+            it.kind = MemItem::kComment, it.body = std::string(str_trim(all.substr(1)));
             m.items.push_back(std::move(it));
             continue;
         }
@@ -526,7 +512,7 @@ MemMap memmap_parse(std::string_view text) {
         std::string_view rest = l.s;
         size_t open = std::string_view::npos;
         if (word == "section" || word == "script") {
-            const bool line_of_ld = word == "script" && !trim(rest).starts_with('{');
+            const bool line_of_ld = word == "script" && !str_trim(rest).starts_with('{');
             bool in = false;
             for (size_t i = 0; i < rest.size() && !line_of_ld; ++i) {
                 if (rest[i] == '"') in = !in;
@@ -546,7 +532,7 @@ MemMap memmap_parse(std::string_view text) {
             it.body = dedent(text.substr(open + 1, close - open - 1)), it.has_body = true;
             rest = text.substr(base, open - base);
             nl = std::min(text.find('\n', close), text.size());
-            if (const std::string_view more = trim(text.substr(close + 1, nl - close - 1)); !more.empty() && more.front() != '#') wrong("after the }: \"" + std::string(more) + "\"");
+            if (const std::string_view more = str_trim(text.substr(close + 1, nl - close - 1)); !more.empty() && more.front() != '#') wrong("after the }: \"" + std::string(more) + "\"");
             no += static_cast<u32>(std::count(text.begin() + static_cast<std::ptrdiff_t>(open), text.begin() + static_cast<std::ptrdiff_t>(close), '\n'));
             at = nl + 1;
             it.last = no, it.end_byte = static_cast<u32>(std::min(nl + 1, text.size()));
@@ -557,7 +543,7 @@ MemMap memmap_parse(std::string_view text) {
                 if (!in && rest[i] == '#') rest = rest.substr(0, i);
             }
         }
-        l.s = trim(rest);
+        l.s = str_trim(rest);
         if (word == "script") {
             it.kind = MemItem::kScript;
             if (!it.has_body) it.body = std::string(l.s);
@@ -593,8 +579,8 @@ MemMap memmap_parse(std::string_view text) {
             it.kind = MemItem::kConst, it.name = word;
             l.s.remove_prefix(1);
             // (As ld ends one: with a ; or without.)
-            std::string_view v = trim(l.s);
-            if (v.ends_with(';')) v = trim(v.substr(0, v.size() - 1));
+            std::string_view v = str_trim(l.s);
+            if (v.ends_with(';')) v = str_trim(v.substr(0, v.size() - 1));
             if (ld_expression(v) != v.size()) wrong(word + " needs a number");
             else it.size.text = std::string(v), m.items.push_back(std::move(it));
         } else {
@@ -813,7 +799,7 @@ namespace {
 // Where a statement of ld's goes: before SECTIONS, in it, or after it.
 enum Place : u8 { kTop, kInside, kBottom };
 Place place_of(std::string_view st, bool before_first) {
-    st = trim(st);
+    st = str_trim(st);
     size_t n = 0;
     while (n < st.size() && ident(st[n])) ++n;
     const std::string_view w = st.substr(0, n);
@@ -959,13 +945,13 @@ bool memmap_add(std::string_view text, const MemMap& m, int after, const std::st
     if (after >= 0) at = m.items[static_cast<size_t>(after)].end_byte;
     else  // (the first of its kind: after the lines that name the map)
         at = m.items.empty() ? text.size() : m.items[0].at_byte;
-    *out = {at, at, (at && text[at - 1] != '\n' ? "\n" : "") + std::string(trim(line)) + "\n"};
+    *out = {at, at, (at && text[at - 1] != '\n' ? "\n" : "") + std::string(str_trim(line)) + "\n"};
     return true;
 }
 
 std::string memmap_head(std::string_view text, const MemItem& it) {
     const std::string_view old = text.substr(it.at_byte, it.end_byte - it.at_byte);
-    return std::string(trim(old.substr(0, head_end(old, it.has_body && it.kind == MemItem::kSection, true))));
+    return std::string(str_trim(old.substr(0, head_end(old, it.has_body && it.kind == MemItem::kSection, true))));
 }
 
 bool memmap_change(std::string_view text, const MemMap& m, int item, const std::string& line, TextChange* out, std::string* why) {
@@ -978,7 +964,7 @@ bool memmap_change(std::string_view text, const MemMap& m, int item, const std::
     const std::string_view old = text.substr(was.at_byte, was.end_byte - was.at_byte);
     const size_t end = head_end(old, was.has_body && was.kind == MemItem::kSection, line.find('#') == std::string::npos);
     const bool more = end < old.size() && old[end] != '\n';
-    *out = {was.at_byte, was.at_byte + end, std::string(trim(line)) + (more ? " " : "")};
+    *out = {was.at_byte, was.at_byte + end, std::string(str_trim(line)) + (more ? " " : "")};
     return true;
 }
 

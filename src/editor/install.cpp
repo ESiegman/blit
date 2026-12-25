@@ -7,11 +7,13 @@
 
 #include <unistd.h>
 
+#include "amount.hpp"
 #include "shell.hpp"
 #include "engine.hpp"
 #include "matlab.hpp"
 #include "missing.hpp"
 #include "mltbx.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -182,17 +184,7 @@ const Recipe* recipe(std::string_view key) {
     return nullptr;
 }
 
-std::vector<std::string> words(std::string_view s) {
-    std::vector<std::string> out;
-    size_t at = 0;
-    while (at < s.size()) {
-        const size_t sp = s.find(' ', at);
-        const size_t end = sp == std::string_view::npos ? s.size() : sp;
-        if (end > at) out.emplace_back(s.substr(at, end - at));
-        at = end + 1;
-    }
-    return out;
-}
+std::vector<std::string> words(std::string_view s) { return str_owned(str_words(s, " ")); }
 
 // Where installed programs are, which a PATH from a login may not have.
 constexpr const char* kPath = "PATH=\"${PATH:-/usr/bin:/bin}:/usr/local/bin:/opt/homebrew/bin:/usr/sbin:/sbin:$HOME/.local/bin:/opt/rocm/bin\"; export PATH; ";
@@ -247,13 +239,6 @@ std::string last_lines(const std::string& out, size_t n) {
 std::string url_host(std::string_view url) {
     if (const size_t p = url.find("://"); p != std::string_view::npos) url.remove_prefix(p + 3);
     return std::string(url.substr(0, url.find('/')));
-}
-
-std::string megabytes(double bytes) {
-    char b[32];
-    if (bytes < 100e3) std::snprintf(b, sizeof b, "%.0f kB", bytes / 1e3);
-    else std::snprintf(b, sizeof b, bytes >= 10e6 ? "%.0f MB" : "%.1f MB", bytes / 1e6);
-    return b;
 }
 
 // What a way's step runs.
@@ -537,7 +522,7 @@ InstallPlan install_plan(const std::string& host, const InstallHost& h, const st
         const std::string t = words(sizes).empty() ? std::string() : words(sizes)[0];
         const double bytes = std::strtod(t.c_str(), nullptr);
         const long n = t.find('_') == std::string::npos ? 0 : std::strtol(t.c_str() + t.find('_') + 1, nullptr, 10);
-        if (bytes > 0) size = megabytes(bytes) + (n > static_cast<long>(c.pkgs.size()) ? ", " + std::to_string(n) + " packages with what they need" : "");
+        if (bytes > 0) size = size_text(static_cast<u64>(bytes)) + (n > static_cast<long>(c.pkgs.size()) ? ", " + std::to_string(n) + " packages with what they need" : "");
     } else {
         for (std::string w : words(sizes)) {
             std::ranges::replace(w, '_', ' ');

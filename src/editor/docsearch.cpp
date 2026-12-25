@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -20,11 +21,7 @@ bool alnum(char c) { return std::isalnum(static_cast<unsigned char>(c)) || (c & 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 char low(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; }
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
+std::string_view trimmed(std::string_view s) { return str_trim(s, " \t\r"); }
 
 // Where a word starts in a text as a word does (no letter or digit just
 // before it, where it starts with one), from `at` on.
@@ -64,9 +61,9 @@ int word_score(std::string_view name, std::string_view w) {
 const char* doc_source_name(DocSource s) { return kNames[static_cast<size_t>(s)]; }
 
 bool doc_source_of(std::string_view name, DocSource* s) {
-    const std::string n = doc_lower(name);
+    const std::string n = str_lower(name);
     for (size_t i = 0; i < kDocSources; ++i)
-        if (n == doc_lower(kNames[i])) return *s = static_cast<DocSource>(i), true;
+        if (n == str_lower(kNames[i])) return *s = static_cast<DocSource>(i), true;
     return false;
 }
 
@@ -74,12 +71,6 @@ const std::string& DocWords::longest() const {
     static const std::string none;
     const auto it = std::ranges::max_element(words, {}, &std::string::size);
     return it == words.end() ? none : *it;
-}
-
-std::string doc_lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = low(c);
-    return out;
 }
 
 DocWords doc_words(std::string_view typed) {
@@ -116,7 +107,7 @@ int doc_name_score(std::string_view name, std::string_view beside, const DocWord
 
 u32 DocNames::add_set(std::string where, std::string path, std::string lang) {
     Set s{std::move(where), std::move(path), std::move(lang), {}};
-    s.lower = doc_lower(s.where);
+    s.lower = str_lower(s.where);
     sets_.push_back(std::move(s));
     return static_cast<u32>(sets_.size() - 1);
 }
@@ -166,7 +157,7 @@ std::vector<DocHit> DocNames::find(DocSource from, const DocWords& w, std::strin
 
 std::string doc_set_language(std::string_view name) {
     // (A set's first word, without its version: "cpp~20", "Python 3".)
-    std::string n = doc_lower(name.substr(0, name.find_first_of(" ~_-")));
+    std::string n = str_lower(name.substr(0, name.find_first_of(" ~_-")));
     while (!n.empty() && (digit(n.back()) || n.back() == '.')) n.pop_back();
     static constexpr std::pair<std::string_view, std::string_view> kSets[] = {
         {"c", "c"}, {"c++", "cpp"}, {"cpp", "cpp"}, {"cppreference", "cpp"}, {"python", "python"}, {"javascript", "javascript"}, {"typescript", "typescript"},
@@ -220,7 +211,7 @@ std::string_view ending(std::string_view path) {
 }
 
 Markup markup_of(std::string_view path) {
-    const std::string e = doc_lower(ending(path));
+    const std::string e = str_lower(ending(path));
     if (e == ".md" || e == ".markdown" || e == ".mdx" || e == ".mkd") return Markup::kMarkdown;
     if (e == ".rst" || e == ".rest") return Markup::kRst;
     if (e == ".adoc" || e == ".asciidoc") return Markup::kAdoc;
@@ -277,7 +268,7 @@ char underline(std::string_view line) {
 bool doc_file(std::string_view path) {
     if (markup_of(path) != Markup::kPlain) return true;
     const std::string_view leaf = path.substr(path.rfind('/') + 1);
-    const std::string name = doc_lower(leaf.substr(0, leaf.size() - ending(leaf).size())), e = doc_lower(ending(leaf));
+    const std::string name = str_lower(leaf.substr(0, leaf.size() - ending(leaf).size())), e = str_lower(ending(leaf));
     if (e == ".txt") return name != "cmakelists" && name.find("requirements") == std::string::npos;
     static constexpr std::string_view kNamed[] = {"readme", "install", "changelog", "changes", "news", "contributing", "hacking", "todo", "authors", "history", "building", "usage"};
     return e.empty() && std::ranges::find(kNamed, std::string_view(name)) != std::end(kNamed);
@@ -288,7 +279,7 @@ std::shared_ptr<const DocText> doc_text(std::string path, std::string text, int 
     const Markup m = markup_of(path);
     d->path = std::move(path);
     d->text = std::move(text);
-    d->lower = doc_lower(d->text);
+    d->lower = str_lower(d->text);
     d->less = less;
     const std::string_view t = d->text;
     d->sections.push_back({0, 0, t.size(), {}, 0});
@@ -315,7 +306,7 @@ std::shared_ptr<const DocText> doc_text(std::string path, std::string text, int 
         const std::string_view line = t.substr(at, nl - at);
         const std::string_view lead = trimmed(line);
         // (A block of code has no headings: "# a comment" in it is one.)
-        const bool org_block = m == Markup::kOrg && (doc_lower(lead).starts_with("#+begin") || doc_lower(lead).starts_with("#+end"));
+        const bool org_block = m == Markup::kOrg && (str_lower(lead).starts_with("#+begin") || str_lower(lead).starts_with("#+end"));
         const bool md_fence = m == Markup::kMarkdown && (lead.starts_with("```") || lead.starts_with("~~~"));
         const bool adoc_fence = m == Markup::kAdoc && (lead == "----" || lead == "....");
         if (org_block || md_fence || adoc_fence) {
@@ -369,7 +360,7 @@ std::string doc_line_shown(std::string_view line, size_t at, size_t most) {
 }
 
 void doc_text_find(const DocText& d, const DocWords& w, std::vector<DocHit>* out) {
-    const std::string name = doc_lower(d.path);
+    const std::string name = str_lower(d.path);
     const auto hit = [&](int score) {
         DocHit h;
         h.from = DocSource::kProject;
@@ -419,7 +410,7 @@ void doc_text_find(const DocText& d, const DocWords& w, std::vector<DocHit>* out
     };
     std::vector<std::pair<int, const DocText::Section*>> found;
     for (const DocText::Section& s : d.sections) {
-        const std::string head = doc_lower(s.heading);
+        const std::string head = str_lower(s.heading);
         const std::string_view own = std::string_view(head).substr(s.own);
         int score = -1;
         if (!own.empty() && own == w.all) score = kDocHeadingIs;

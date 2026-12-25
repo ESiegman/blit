@@ -38,7 +38,7 @@ def steps(lines):
     """The page as a line for each step: its number, text, how it went; its rows after it."""
     out = []
     for l in "\n".join(lines).split("\n"):
-        l = re.sub(r", \d+ ms|, [\d.]+ s\b", "", l)
+        l = re.sub(r", [\d.]+ (?:µs|ms|s)\b", "", l)
         m = re.match(r"^(?:▸| ) (\d+)  (.*)", l)
         if m:
             out.append(("%s%s %s" % (">" if l.startswith("▸") else "", m.group(1), m.group(2))).replace("   ", " : "))

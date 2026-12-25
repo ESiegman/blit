@@ -9,6 +9,7 @@
 #include <ctime>
 #include <utility>
 
+#include "amount.hpp"
 #include "embcheck.hpp"
 #include "streamplot.hpp"
 #include "term.hpp"
@@ -33,14 +34,6 @@ namespace {
 constexpr size_t kKeepMost = 8u << 20, kKeepTrimmed = 6u << 20;  // what is kept of what came, at most; and after the oldest goes
 constexpr size_t kChunksMost = 1u << 18;                         // the times kept, at most
 constexpr u64 kViewLines = 10000;                                // (the Term's history: what drawing again starts from)
-
-std::string span_text(u64 ns) {
-    char buf[48];
-    const double s = static_cast<double>(ns) * 1e-9;
-    if (s < 60) std::snprintf(buf, sizeof buf, "%.1f s", s);
-    else std::snprintf(buf, sizeof buf, "%u min %u s", static_cast<unsigned>(s / 60), static_cast<unsigned>(s) % 60);
-    return buf;
-}
 
 }  // namespace
 
@@ -633,7 +626,7 @@ std::string StreamTab::gap_text(const Event& e, const std::string& waiting) cons
         return t + "]";
     }
     return (rel ? std::string("[released for flashing from ") : std::string("[gone from ")) + clock_text(e.ns, false) + " to " + clock_text(e.back, false) + ", " +
-           span_text(e.back > e.ns ? e.back - e.ns : 0) + (rel ? std::string("]") : " (" + e.text + ")]");
+           time_text(static_cast<double>(e.back > e.ns ? e.back - e.ns : 0)) + (rel ? std::string("]") : " (" + e.text + ")]");
 }
 
 // Drawn again from what is kept: the Term emptied, then the last of what

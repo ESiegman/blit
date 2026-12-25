@@ -7,6 +7,7 @@
 #include "archive.hpp"
 #include "json.hpp"
 #include "mlxedit.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
@@ -20,24 +21,6 @@ bool ends_nocase(std::string_view s, std::string_view end) {
         if (c != end[i]) return false;
     }
     return true;
-}
-
-void utf8(std::string& out, uint32_t cp) {
-    if (cp < 0x80) {
-        out += static_cast<char>(cp);
-    } else if (cp < 0x800) {
-        out += static_cast<char>(0xC0 | (cp >> 6));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x10000) {
-        out += static_cast<char>(0xE0 | (cp >> 12));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    } else if (cp < 0x110000) {
-        out += static_cast<char>(0xF0 | (cp >> 18));
-        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
-        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
-        out += static_cast<char>(0x80 | (cp & 0x3F));
-    }
 }
 
 // Text between tags, its entities read (the five, and &#N; &#xN;).
@@ -67,7 +50,7 @@ void unescape_into(std::string& out, std::string_view s) {
                 if (d < 0) break;
                 cp = cp * (hex ? 16 : 10) + static_cast<uint32_t>(d);
             }
-            utf8(out, cp);
+            append_utf8(&out, cp);
         } else {
             out.append(s.substr(i, semi - i + 1));
         }

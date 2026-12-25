@@ -13,6 +13,7 @@
 // fetched by curl.
 #include "picture.h"
 #include "process.hpp"
+#include "utf8.hpp"
 
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -1102,15 +1103,7 @@ std::string unescape(std::string_view s) {
             o += s[i];
             continue;
         }
-        if (c < 0x80) {
-            o += static_cast<char>(c);
-        } else if (c < 0x800) {
-            o += static_cast<char>(0xC0 | c >> 6), o += static_cast<char>(0x80 | (c & 63));
-        } else if (c < 0x10000) {
-            o += static_cast<char>(0xE0 | c >> 12), o += static_cast<char>(0x80 | (c >> 6 & 63)), o += static_cast<char>(0x80 | (c & 63));
-        } else {
-            o += static_cast<char>(0xF0 | c >> 18), o += static_cast<char>(0x80 | (c >> 12 & 63)), o += static_cast<char>(0x80 | (c >> 6 & 63)), o += static_cast<char>(0x80 | (c & 63));
-        }
+        blit::append_utf8(&o, c);
         i = semi;
     }
     return o;

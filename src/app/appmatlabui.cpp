@@ -32,6 +32,7 @@
 #include "appmatlab.hpp"
 #include "appplots.hpp"
 #include "archive.hpp"
+#include "csv.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
@@ -45,6 +46,7 @@
 #include "remote.hpp"
 #include "mlx.hpp"
 #include "mlxedit.hpp"
+#include "strutil.hpp"
 #include "table.hpp"
 #include "vim.hpp"
 
@@ -56,19 +58,7 @@ constexpr size_t kMostLines = 20000, kMostHistory = 1000;
 
 std::string history_file() { return cache_dir() + "/matlab/history"; }
 
-// A CSV field: quoted when it has to be.
-std::string csv_field(std::string_view s) {
-    if (s.find_first_of(",\"\n\r") == std::string_view::npos) return std::string(s);
-    std::string out = "\"";
-    for (const char c : s) out += c == '"' ? std::string("\"\"") : std::string(1, c);
-    return out + "\"";
-}
-
-std::string trimmed_line(std::string s) {
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
-    const size_t a = s.find_first_not_of(" \t");
-    return a == std::string::npos ? std::string() : s.substr(a);
-}
+std::string trimmed_line(std::string s) { return std::string(str_trim(s)); }
 
 // A table shared with what it came from (a MAT-file's variable, opened).
 class SharedSource final : public TableSource {

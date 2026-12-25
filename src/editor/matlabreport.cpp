@@ -7,18 +7,13 @@
 #include <map>
 #include <utility>
 
+#include "amount.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string seconds_said(double s) {
-    char b[32];
-    std::snprintf(b, sizeof b, s < 0.095 ? "%.3f s" : s < 9.95 ? "%.2f s" : "%.1f s", s);
-    return b;
-}
 
 std::string cell(std::string_view s) {
     std::string out;
@@ -33,7 +28,7 @@ std::string code(std::string_view s) {
     return t.empty() ? std::string() : "`" + t + "`";
 }
 
-std::string base(const std::string& path) { return path.substr(path.rfind('/') + 1); }
+std::string base(const std::string& path) { return std::string(path_base(path)); }
 
 std::string many(size_t n, const char* one) { return std::to_string(n) + " " + one + (n == 1 ? "" : "s"); }
 
@@ -149,7 +144,7 @@ std::string matlab_both_page(const std::string& file, const MatlabRan& matlab, c
                : r.status == -3   ? std::string("stopped: it went on too long")
                                   : "an error (status " + std::to_string(r.status) + ")";
     };
-    for (const MatlabRan* r : {&matlab, &octave}) md += "| " + cell(r->name) + " | " + cell(ended(*r)) + " | " + (r->ran ? seconds_said(r->seconds) : std::string()) + " |\n";
+    for (const MatlabRan* r : {&matlab, &octave}) md += "| " + cell(r->name) + " | " + cell(ended(*r)) + " | " + (r->ran ? time_text(r->seconds * 1e9) : std::string()) + " |\n";
     md += "\n## What Octave lacks\n\n";
     if (by_table) md += "Octave could not be asked, so this is from blit's own list (Octave 11).\n\n";
     md += octave_lacks_page(lacks) + "\n";
@@ -355,10 +350,10 @@ std::vector<std::string> matlab_start_advice(const MatlabStart& s) {
     for (const MatlabStart::File& f : s.files) {
         if (!f.error.empty()) add(1000, "`" + f.path + "` stops with an error: " + cell(f.error) + ". What comes after it in the file does not run.");
         if (f.seconds < 0.3) continue;
-        std::string text = "`" + f.path + "` takes " + seconds_said(f.seconds);
+        std::string text = "`" + f.path + "` takes " + time_text(f.seconds * 1e9);
         const std::string slowest = f.lines.empty() ? std::string() : f.lines.front().code;
         if (!f.lines.empty() && f.lines.front().seconds > 0.1)
-            text += ", " + seconds_said(f.lines.front().seconds) + " of it line " + std::to_string(f.lines.front().line) + ", " + code(slowest);
+            text += ", " + time_text(f.lines.front().seconds * 1e9) + " of it line " + std::to_string(f.lines.front().line) + ", " + code(slowest);
         text += slowest.find("genpath") != std::string::npos ? ". genpath walks the whole tree each time: save the path once (`\\ m P`, or savepath) and take it out."
                 : slowest.find("pkg load") != std::string::npos ? ". Load a package in the scripts that use it (blit does that for a script it runs), not at every start."
                                                                 : ". Move what not every session needs into a function you call.";
@@ -367,21 +362,21 @@ std::vector<std::string> matlab_start_advice(const MatlabStart& s) {
     double slow = 0;
     for (const auto& [path, sec] : s.slow) slow += sec;
     if (!s.slow.empty())
-        add(slow, many(s.slow.size(), "folder") + " on the path " + (s.slow.size() == 1 ? "takes " : "take ") + seconds_said(slow) + " to list, `" + s.slow.front().first +
+        add(slow, many(s.slow.size(), "folder") + " on the path " + (s.slow.size() == 1 ? "takes " : "take ") + time_text(slow * 1e9) + " to list, `" + s.slow.front().first +
                       "` the longest: a folder on a network drive is read at every start. Keep a copy on this disk, or add it only when it is needed.");
     if (!s.missing.empty())
         add(0.2, many(s.missing.size(), "folder") + " on the path " + (s.missing.size() == 1 ? "is" : "are") + " not there (`" + s.missing.front() + "`" + (s.missing.size() > 1 ? " and others" : "") +
                      "), and " + (s.missing.size() == 1 ? "is" : "each is") + " looked for at every start. Use rmpath, then savepath.");
-    if (s.prefs_seconds > 0.2) add(s.prefs_seconds, "The settings' folder `" + s.prefs + "` is slow to read (" + seconds_said(s.prefs_seconds) + "): set MATLAB_PREFDIR to one on this disk.");
+    if (s.prefs_seconds > 0.2) add(s.prefs_seconds, "The settings' folder `" + s.prefs + "` is slow to read (" + time_text(s.prefs_seconds * 1e9) + "): set MATLAB_PREFDIR to one on this disk.");
     bool licence = false;
     for (const MatlabStart::Step& step : s.steps) {
         std::string low = step.name;
         for (char& c : low) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
         if (step.seconds < 1) continue;
         if (low.find("cache") != std::string::npos) {
-            add(step.seconds, "Reading the toolboxes' folders took " + seconds_said(step.seconds) + " (" + step.name + "): their cache is missing or old. Run `rehash toolboxcache` once, as the user who installed MATLAB.");
+            add(step.seconds, "Reading the toolboxes' folders took " + time_text(step.seconds * 1e9) + " (" + step.name + "): their cache is missing or old. Run `rehash toolboxcache` once, as the user who installed MATLAB.");
         } else if (low.find("licen") != std::string::npos && !std::exchange(licence, true)) {
-            add(step.seconds, "The licence took " + seconds_said(step.seconds) + " (" + step.name + ")" +
+            add(step.seconds, "The licence took " + time_text(step.seconds * 1e9) + " (" + step.name + ")" +
                                   (s.license.size() > 1 ? ": " + std::to_string(s.license.size()) + " servers are asked in turn, and one that does not answer is waited for. Put the one that answers first in MLM_LICENSE_FILE."
                                                         : std::string(": a server that is far or slow. A licence file on this machine, or a borrowed licence, is read at once.")));
         }
@@ -395,13 +390,13 @@ std::vector<std::string> matlab_start_advice(const MatlabStart& s) {
 }
 
 std::string matlab_start_page(const MatlabStart& s) {
-    std::string md = "# What " + s.engine + "'s start takes\n\n" + s.engine + (s.version.empty() ? "" : " " + s.version) + " was at its first statement after **" + seconds_said(s.total) + "**.\n\n";
+    std::string md = "# What " + s.engine + "'s start takes\n\n" + s.engine + (s.version.empty() ? "" : " " + s.version) + " was at its first statement after **" + time_text(s.total * 1e9) + "**.\n\n";
     double yours = 0;
     std::vector<std::string> names;
     for (const MatlabStart::File& f : s.files) yours += f.seconds, names.push_back(f.path);
     if (s.bare > 0) yours = std::max(0.0, s.total - s.bare);  // (measured by a start without them)
-    md += "| Part | Took |\n| --- | --- |\n| " + s.engine + "'s own | " + seconds_said(std::max(0.0, s.total - yours)) + " |\n";
-    md += "| Your startup files" + (names.empty() ? std::string(" (none)") : " (" + cell(listed(names)) + ")") + " | " + seconds_said(yours) + " |\n";
+    md += "| Part | Took |\n| --- | --- |\n| " + s.engine + "'s own | " + time_text(std::max(0.0, s.total - yours) * 1e9) + " |\n";
+    md += "| Your startup files" + (names.empty() ? std::string(" (none)") : " (" + cell(listed(names)) + ")") + " | " + time_text(yours * 1e9) + " |\n";
     md += "\n## What would shorten it\n\n";
     const std::vector<std::string> advice = matlab_start_advice(s);
     for (const std::string& a : advice) md += "- " + a + "\n";
@@ -413,18 +408,18 @@ std::string matlab_start_page(const MatlabStart& s) {
         if (f.lines.empty()) continue;
         md += "## " + f.path + "\n\n| Line | Took | |\n| --- | --- | --- |\n";
         for (size_t i = 0; i < f.lines.size() && i < 15; ++i)
-            md += "| " + std::to_string(f.lines[i].line) + " | " + seconds_said(f.lines[i].seconds) + " | " + code(f.lines[i].code) + " |\n";
+            md += "| " + std::to_string(f.lines[i].line) + " | " + time_text(f.lines[i].seconds * 1e9) + " | " + code(f.lines[i].code) + " |\n";
         md += "\n";
     }
     if (!s.steps.empty()) {
         md += "## MATLAB's own steps\n\n| Step | Took |\n| --- | --- |\n";
-        for (size_t i = 0; i < s.steps.size() && i < 12; ++i) md += "| " + cell(s.steps[i].name) + " | " + seconds_said(s.steps[i].seconds) + " |\n";
+        for (size_t i = 0; i < s.steps.size() && i < 12; ++i) md += "| " + cell(s.steps[i].name) + " | " + time_text(s.steps[i].seconds * 1e9) + " |\n";
         md += "\n";
     }
     md += "## The path\n\n" + many(s.folders, "folder") + " of yours on it" + (s.missing.empty() ? "" : ", " + std::to_string(s.missing.size()) + " not there") + ".\n\n";
     if (!s.slow.empty()) {
         md += "| Folder | To list it |\n| --- | --- |\n";
-        for (size_t i = 0; i < s.slow.size() && i < 15; ++i) md += "| " + cell(s.slow[i].first) + " | " + seconds_said(s.slow[i].second) + " |\n";
+        for (size_t i = 0; i < s.slow.size() && i < 15; ++i) md += "| " + cell(s.slow[i].first) + " | " + time_text(s.slow[i].second * 1e9) + " |\n";
         md += "\n";
     }
     for (size_t i = 0; i < s.missing.size() && i < 15; ++i) md += "- not there: " + s.missing[i] + "\n";

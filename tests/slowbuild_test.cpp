@@ -214,10 +214,10 @@ static void test_timed() {
     // Apart: 1.31 + 1.31 + 1.71; together 1.71: 2.62 for two files merged into a third.
     check("what a unity build saves", num(b.unity[0].saved), "2.620");
     const std::string md = slow_build_markdown(b, 0);
-    has("the page names the header", md, "**Slowest header:** `slow.hpp` takes 1.0 s in each of 3 files, 3.0 s in all.");
+    has("the page names the header", md, "**Slowest header:** `slow.hpp` takes 1 s in each of 3 files, 3 s in all.");
     has("by GCC", md, "As GCC (`g++-16`) takes to read each alone");
     has("the critical path", md, "**Critical path:** 3.1 s in 2 steps");
-    has("the most to save", md, "**Would save the most:** a unity build of `app`, about 2.6 s of compiling, 1.1 s on the clock with 2.3 steps at once.");
+    has("the most to save", md, "**Would save the most:** a unity build of `app`, about 2.62 s of compiling, 1.13 s on the clock with 2.3 steps at once.");
     has("how CMake is told of a precompiled header", md, "target_precompile_headers(app PRIVATE\n    \"${PROJECT_SOURCE_DIR}/slow.hpp\"\n    \"${PROJECT_SOURCE_DIR}/quick.hpp\")");
     has("and of a unity build", md, "set_target_properties(app PROPERTIES UNITY_BUILD ON)");
     b.system = "meson";
@@ -259,9 +259,9 @@ static void test_traced() {
         slow_build_time(&b, m);
         check("the advice timed, the headers not again", b.pch.size() == 1 && num(b.pch[0].saved) == num(3 * 1.21 - 3 * 0.05 - 1.61));
         const std::string md = slow_build_markdown(b, 0);
-        has("the page names the header", md, "**Slowest header:** `slow.hpp` takes 1.0 s in each of 3 files, 3.0 s in all.");
+        has("the page names the header", md, "**Slowest header:** `slow.hpp` takes 1 s in each of 3 files, 3 s in all.");
         has("by Clang", md, "As Clang timed them while it built");
-        has("a file's parse and code", md, "| `c.cpp` | 3.0 s |      1.3 s |      500 ms |");
+        has("a file's parse and code", md, "| `c.cpp` |   3 s |      1.3 s |      500 ms |");
     }
     TraceCompile t;
     check("not a trace", !trace_compile_read("{\"a\":1}", "/", &t) && !trace_compile_read("x", "/", &t));
@@ -326,12 +326,12 @@ static void test_already() {
     b.growth.commits = 3;
     b.growth.files.push_back({"CMakeFiles/app.dir/a.cpp.o", 700, 2000, "0123456789abcdef", 1000});
     has("what grew, in a table lined up", slow_build_markdown(b, 1000 + 7200),
-        "| File    | Before |   Now | Since                 |\n"
-        "| ------- | -----: | ----: | --------------------- |\n"
-        "| `a.cpp` | 700 ms | 2.0 s | `0123456789`, 2 h ago |\n");
-    has("and in a line at its top", slow_build_markdown(b, 0), "- **Got slower:** `a.cpp` went from 700 ms to 2.0 s at `0123456789`.");
+        "| File    | Before | Now | Since                 |\n"
+        "| ------- | -----: | --: | --------------------- |\n"
+        "| `a.cpp` | 700 ms | 2 s | `0123456789`, 2 h ago |\n");
+    has("and in a line at its top", slow_build_markdown(b, 0), "- **Got slower:** `a.cpp` went from 700 ms to 2 s at `0123456789`.");
     b.growth.all = 1.5, b.growth.all_commit = "fedcba98765432";
-    has("with what every file shares", slow_build_markdown(b, 0), "- **Got slower:** every file takes 1.5 times as long since `fedcba9876`, and `a.cpp` went from 700 ms to 2.0 s at `0123456789`.");
+    has("with what every file shares", slow_build_markdown(b, 0), "- **Got slower:** every file takes 1.5 times as long since `fedcba9876`, and `a.cpp` went from 700 ms to 2 s at `0123456789`.");
 }
 
 int main() {

@@ -4,25 +4,11 @@
 #include <charconv>
 #include <cstdlib>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
-
-std::vector<std::string_view> split(std::string_view s, char at) {
-    std::vector<std::string_view> out;
-    for (size_t i = 0;;) {
-        const size_t e = s.find(at, i);
-        out.push_back(s.substr(i, e == std::string_view::npos ? e : e - i));
-        if (e == std::string_view::npos) return out;
-        i = e + 1;
-    }
-}
-
-std::string_view trim(std::string_view s) {
-    while (!s.empty() && static_cast<unsigned char>(s.front()) <= ' ') s.remove_prefix(1);
-    while (!s.empty() && static_cast<unsigned char>(s.back()) <= ' ') s.remove_suffix(1);
-    return s;
-}
 
 template <class T>
 bool number(std::string_view s, T* out) {
@@ -51,9 +37,9 @@ std::string_view outer(std::string_view scope) {
 
 // "15ns", "15 ns", "1.5 us" in 10^-15 seconds.
 bool time_fs(std::string_view s, u64* fs) {
-    s = trim(s);
+    s = str_trim(s);
     const size_t n = std::min(s.find_first_not_of("0123456789."), s.size());
-    const std::string_view unit = trim(s.substr(n));
+    const std::string_view unit = str_trim(s.substr(n));
     static constexpr std::pair<std::string_view, u64> kUnits[] = {
         {"fs", 1}, {"ps", 1'000}, {"ns", 1'000'000}, {"us", 1'000'000'000}, {"ms", 1'000'000'000'000}, {"s", 1'000'000'000'000'000}, {"sec", 1'000'000'000'000'000}};
     const auto u = std::ranges::find(kUnits, unit, &std::pair<std::string_view, u64>::first);
@@ -258,7 +244,7 @@ std::string sim_value_text(std::string_view v, bool is_signed, std::string_view 
 // ---- blit_simdbg.c
 
 bool simdbg_object(std::string_view line, SimObject* out) {
-    const std::vector<std::string_view> f = split(line, '\t');
+    const std::vector<std::string_view> f = str_split(line, '\t');
     if (f.size() < 7 || f[0].size() != 1) return false;
     switch (f[0][0]) {
         case 'S': out->kind = SimObject::Kind::kSignal; break;
@@ -275,7 +261,7 @@ bool simdbg_object(std::string_view line, SimObject* out) {
 }
 
 bool simdbg_stop(std::string_view line, SimStop* stop) {
-    const std::vector<std::string_view> f = split(line, '\t');
+    const std::vector<std::string_view> f = str_split(line, '\t');
     if (f.size() < 3) return false;
     if (f[0] == "local") {
         stop->locals.push_back({field(f[1]), field(f[2])});
@@ -324,7 +310,7 @@ bool ghdl_stopped(std::string_view said, std::string* output, std::string* file,
     while (at != std::string_view::npos && at && said[at - 1] != '\n') at = said.rfind(kAt, at - 1);
     if (at == std::string_view::npos) return *output = said, false;
     std::string_view w = said.substr(at + kAt.size());
-    w = trim(w.substr(0, w.find('\n')));  // "FILE:LINE:COL:"
+    w = str_trim(w.substr(0, w.find('\n')));  // "FILE:LINE:COL:"
     if (w.ends_with(':')) w.remove_suffix(1);
     const size_t c = w.rfind(':'), l = c == std::string_view::npos || !c ? std::string_view::npos : w.rfind(':', c - 1);
     if (l == std::string_view::npos || !number(w.substr(l + 1, c - l - 1), line) || !number(w.substr(c + 1), col)) return *output = said, false;
@@ -335,13 +321,13 @@ bool ghdl_stopped(std::string_view said, std::string* output, std::string* file,
 
 std::vector<GhdlSignal> ghdl_signals(std::string_view said) {  // "8: /tb/dut/en [in] = '0'"
     std::vector<GhdlSignal> out;
-    for (const std::string_view l : split(said, '\n')) {
+    for (const std::string_view l : str_split(said, '\n')) {
         GhdlSignal s;
         const size_t colon = l.find(": /"), way = l.find(" ["), is = l.find("] = ");
         if (colon == std::string_view::npos || way == std::string_view::npos || is == std::string_view::npos || !number(l.substr(0, colon), &s.index)) continue;
         const std::string path = ghdl_path(l.substr(colon + 2, way - colon - 2));
         s.scope = outer(path), s.name = path.substr(s.scope.empty() ? 0 : s.scope.size() + 1);
-        s.way = l.substr(way + 2, is - way - 2), s.value = trim(l.substr(is + 4));
+        s.way = l.substr(way + 2, is - way - 2), s.value = str_trim(l.substr(is + 4));
         out.push_back(std::move(s));
     }
     return out;
@@ -349,7 +335,7 @@ std::vector<GhdlSignal> ghdl_signals(std::string_view said) {  // "8: /tb/dut/en
 
 std::vector<GhdlProcess> ghdl_processes(std::string_view said) {  // "2: /tb/dut/P0  (cnt.vhd:12:3)"
     std::vector<GhdlProcess> out;
-    for (const std::string_view l : split(said, '\n')) {
+    for (const std::string_view l : str_split(said, '\n')) {
         GhdlProcess p;
         u32 n = 0;
         const size_t colon = l.find(": /"), open = l.find("  ("), shut = l.rfind(')');
@@ -371,21 +357,21 @@ bool ghdl_time(std::string_view said, u64* fs) {
 bool ghdl_value(std::string_view said, std::string* value, std::string* why) {
     // (An error's: "*debug*2*:1:1:error: no declaration for "x"", the expression, a mark under it.)
     if (const size_t e = said.find("error: "); e != std::string_view::npos && said.starts_with("*debug*")) {
-        *why = trim(said.substr(e + 7, said.find('\n', e) - e - 7));
+        *why = str_trim(said.substr(e + 7, said.find('\n', e) - e - 7));
         return false;
     }
     const size_t nl = said.find('\n');  // (the expression, as it read it)
-    *value = nl == std::string_view::npos ? std::string() : std::string(trim(said.substr(nl + 1)));
+    *value = nl == std::string_view::npos ? std::string() : std::string(str_trim(said.substr(nl + 1)));
     if (value->empty()) *why = "GHDL gave no value";
     return !value->empty();
 }
 
 std::vector<SimLocal> ghdl_locals(std::string_view said) {  // "variable "n": discrete = 3"
     std::vector<SimLocal> out;
-    for (const std::string_view l : split(said, '\n')) {
+    for (const std::string_view l : str_split(said, '\n')) {
         const size_t a = l.find('"'), b = a == std::string_view::npos ? a : l.find("\": ", a + 1);
-        if (b == std::string_view::npos || trim(l.substr(0, a)).empty()) continue;
-        out.push_back({std::string(l.substr(a + 1, b - a - 1)), std::string(trim(l.substr(b + 3, l.find(" = ", b) - b - 3)))});
+        if (b == std::string_view::npos || str_trim(l.substr(0, a)).empty()) continue;
+        out.push_back({std::string(l.substr(a + 1, b - a - 1)), std::string(str_trim(l.substr(b + 3, l.find(" = ", b) - b - 3)))});
     }
     return out;
 }
@@ -399,7 +385,7 @@ bool xsim_stopped(std::string_view said, std::string* file, u32* line) {  // Sto
     const size_t f = l.find("File \""), e = l.rfind("\" Line ");
     if (f == std::string_view::npos || e == std::string_view::npos || e < f + 6) return false;
     *file = l.substr(f + 6, e - f - 6);
-    return number(trim(l.substr(e + 7)), line);
+    return number(str_trim(l.substr(e + 7)), line);
 }
 
 bool xsim_time(std::string_view said, u64* ps) {
@@ -418,7 +404,7 @@ bool xsim_process(std::string_view scope) {  // Always19_1: a word, its line, it
 }
 
 std::string xsim_value(std::string_view said) {
-    std::string v(trim(said));
+    std::string v(str_trim(said));
     for (char& c : v) c = c == 'X' ? 'x' : c == 'Z' ? 'z' : c;
     return v.empty() ? v : (v.find_first_not_of("01xz") == std::string::npos ? "b" : "t") + v;
 }

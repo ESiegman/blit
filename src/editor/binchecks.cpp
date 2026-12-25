@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <charconv>
 
+#include "amount.hpp"
 #include "bininspect.hpp"
 #include "checksum.hpp"
 #include "fwimage.hpp"
@@ -60,7 +61,7 @@ public:
         if (!asked_) work();
         p.add(range_.name.empty() ? "The whole file" : range_.name, kBinAccent);
         const std::string_view b = bytes();
-        p.line_of("  " + (range_.is == Range::kView ? bin_span(range_.addr, b.size()) + "  " : "") + size_words(b.size()) + (range_.is == Range::kFlashed && filled_ ? "  " + size_words(filled_) + " of gaps filled with 0xFF" : ""), kBinMuted);
+        p.line_of("  " + (range_.is == Range::kView ? bin_span(range_.addr, b.size()) + "  " : "") + size_text(b.size()) + (range_.is == Range::kFlashed && filled_ ? "  " + size_text(filled_) + " of gaps filled with 0xFF" : ""), kBinMuted);
         if (!typed_.empty()) {
             const std::vector<const CheckKind*> is = matches();
             p.add("  " + typed_text_, kBinName);

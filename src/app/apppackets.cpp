@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "amount.hpp"
 #include "build.hpp"
 #include "config.hpp"
 #include "fsio.hpp"
@@ -509,8 +510,7 @@ void PacketsFeature::pump() {
         if (u.run->over()) {
             const std::unique_ptr<PacketRun> r = std::move(u.run);
             const std::string& name = r->sequence().name;
-            char ms[32];
-            std::snprintf(ms, sizeof ms, "%.0f ms", static_cast<double>(r->took()) / 1e6);
+            const std::string ms = time_text(static_cast<double>(r->took()));
             if (r->passed()) {
                 const std::string done = name + (u.one ? " sent" : " passed: " + std::to_string(r->sequence().steps.size()) + (r->sequence().steps.size() == 1 ? " step" : " steps") +
                                                                        (r->sequence().times > 1 ? ", " + std::to_string(r->sequence().times) + " times" : "") + ", in " + ms);

@@ -138,7 +138,7 @@ def test_an_rgp_profile(t):
     rows = b("open:" + t.path("g", "kernel-gfx9.rgp") + ";tracewait;frame;tracedump")
     t.check("a real one", (rows[1].strip().split("  ")[0], any("r_32_32_16_2" in l for l in rows)), ("kernel-gfx9.rgp \u00b7 MI350X, gfx9", True))
     rows = b("open:" + t.path("g", "gfx10.rgp") + ";tracewait;frame;tracedump")
-    t.check("one whose waves aren't read: its queue", (any("Graphics q" in l for l in rows), "2.50 ms" in rows[2]), (True, True))
+    t.check("one whose waves aren't read: its queue", (any("Graphics q" in l for l in rows), "2.501 ms" in rows[2]), (True, True))
     with open(os.path.join(FILES, "frame.rdc"), "rb") as c, open(os.path.join(FILES, "frame.rgp"), "rb") as p, open(t.path("g", "both.rdc"), "wb") as f:
         f.write(with_profile(c.read(), p.read()))
     b("open:" + t.path("g", "both.rdc") + ";graphicswait")

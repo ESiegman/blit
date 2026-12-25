@@ -25,16 +25,6 @@ constexpr u32 kMostSide = 4096;  // (no chip has so many tiles a side; a damaged
 
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
-std::vector<std::string_view> parted(std::string_view s, char by) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0;;) {
-        const size_t e = s.find(by, at);
-        out.push_back(s.substr(at, e == std::string_view::npos ? e : e - at));
-        if (e == std::string_view::npos) return out;
-        at = e + 1;
-    }
-}
-
 bool number(std::string_view s, u32* v) {
     const auto r = std::from_chars(s.data(), s.data() + s.size(), *v);
     return !s.empty() && r.ec == std::errc() && r.ptr == s.data() + s.size();
@@ -74,10 +64,10 @@ bool own_read(std::string_view text, const FloorplanBeside&, Floorplan* out, std
     u32 line_no = 0;
     std::vector<std::pair<u32, std::string>> places;  // (each cell's place in its tile, its site's number first)
     std::vector<u32> cell_tile;
-    for (const std::string_view l : parted(text, '\n')) {
+    for (const std::string_view l : str_split(text, '\n')) {
         ++line_no;
         if (l.empty() || line_no == 1) continue;
-        const std::vector<std::string_view> f = parted(l.ends_with('\r') ? l.substr(0, l.size() - 1) : l, '\t');
+        const std::vector<std::string_view> f = str_split(l.ends_with('\r') ? l.substr(0, l.size() - 1) : l, '\t');
         auto at = [&](size_t i) { return i < f.size() ? f[i] : std::string_view(); };
         auto bad = [&](const char* what) { return *why = "line " + std::to_string(line_no) + ": " + what, false; };
         if (f[0] == "tool") p.tool = std::string(at(1));
@@ -94,7 +84,7 @@ bool own_read(std::string_view text, const FloorplanBeside&, Floorplan* out, std
             Tile t;
             if (!number(at(1), &t.x) || !number(at(2), &t.y) || t.x >= kMostSide || t.y >= kMostSide) return bad("a tile's place is not two numbers");
             t.type = at(3), t.name = at(4);
-            for (const std::string_view s : parted(at(5), ' '))
+            for (const std::string_view s : str_split(at(5), ' '))
                 if (!s.empty()) by_site[s] = {static_cast<u32>(tiles.size()), static_cast<u32>(t.sites.size())}, t.sites.push_back(s);
             const auto row = std::ranges::find_if(kTileTypes, [&](const TileType& k) { return t.type.starts_with(k.starts); });
             t.is = row != std::end(kTileTypes) ? *row : TileType{{}, t.sites.empty() ? FpKind::kNone : FpKind::kOther, 1};

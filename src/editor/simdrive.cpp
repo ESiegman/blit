@@ -16,6 +16,7 @@
 #include <tuple>
 
 #include "fsio.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -47,8 +48,6 @@ void write_all(int fd, std::string_view s) {
         else return;  // (it has ended: heard as such)
     }
 }
-
-std::string_view leaf(std::string_view path) { return path.substr(path.rfind('/') + 1); }
 
 // ---- blit's calls in the sources, answered by blit_simdbg.c over two pipes
 
@@ -257,7 +256,7 @@ class GhdlDriver final : public PromptDriver {
 public:
     explicit GhdlDriver(SimRunning r) : PromptDriver(std::move(r)) {
         const ProbeDesign& d = *r_.design;
-        for (u32 i = 0; i < d.sites.size(); ++i) at_[{std::string(leaf(d.files[d.sites[i].file])), d.sites[i].line, d.sites[i].col}].push_back(i);
+        for (u32 i = 0; i < d.sites.size(); ++i) at_[{std::string(path_base(d.files[d.sites[i].file])), d.sites[i].line, d.sites[i].col}].push_back(i);
         last_.assign(d.owners.size(), ~0u);
         callers_.assign(d.owners.size(), ~0u);
         waits_.resize(d.owners.size());
@@ -374,7 +373,7 @@ public:
             const ProbeDesign& d = *r_.design;
             for (u32 o = 0; o < d.owners.size(); ++o) {
                 const ProbeOwner& w = d.owners[o];
-                if (w.sub() || w.line != p.line || leaf(d.files[w.file]) != leaf(p.file)) continue;
+                if (w.sub() || w.line != p.line || path_base(d.files[w.file]) != path_base(p.file)) continue;
                 const std::string scope = w.kind == ProbeOwner::Kind::kProcess && p.path.contains('.') ? p.path.substr(0, p.path.rfind('.')) : p.path;
                 out.push_back({scope == scope_ && last_[o] != ~0u ? last_[o] : w.first, scope});
                 break;
@@ -390,7 +389,7 @@ private:
     u32 owner(u32 site) const { return r_.design->sites[site].owner; }
 
     u32 site(const std::string& file, u32 line, u32 col) const {
-        const auto it = at_.find({std::string(leaf(file)), line, col});
+        const auto it = at_.find({std::string(path_base(file)), line, col});
         if (it == at_.end()) return ~0u;
         for (const u32 i : it->second)  // (two files of one name)
             if (r_.design->files[r_.design->sites[i].file].ends_with(file)) return i;
@@ -604,7 +603,7 @@ private:
     u32 site(const std::string& file, u32 line) const {
         std::string why;
         for (const std::string& f : r_.design->files)
-            if (f == file || leaf(f) == leaf(file))
+            if (f == file || path_base(f) == path_base(file))
                 if (const i64 n = r_.design->at(f, line, &why); n >= 0 && r_.design->sites[static_cast<size_t>(n)].line == line) return static_cast<u32>(n);
         return ~0u;
     }

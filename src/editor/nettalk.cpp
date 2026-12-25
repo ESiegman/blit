@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstdio>
 
+#include "amount.hpp"
 #include "base64.hpp"
 #include "json.hpp"
 
@@ -17,22 +18,6 @@ constexpr i64 kOpening = 10'000;           // ms for a WebSocket's request to be
 constexpr size_t kMostKept = 4u << 20;    // of a conversation
 constexpr size_t kMostShown = 8u << 20;   // of an answer's body
 constexpr size_t kMostHex = 256u << 10;   // of it in hex: 16 to a line
-
-std::string size_said(u64 n) {
-    char b[40];
-    if (n < 1024) return std::to_string(n) + (n == 1 ? " byte" : " bytes");
-    if (n < (1u << 20)) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024.0);
-    else std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / 1048576.0);
-    return b;
-}
-
-std::string time_said(i64 ms) {
-    if (ms < 1000) return std::to_string(ms) + " ms";
-    if (ms % 1000 == 0) return std::to_string(ms / 1000) + " s";
-    char b[40];
-    std::snprintf(b, sizeof b, "%.1f s", static_cast<double>(ms) / 1000.0);
-    return b;
-}
 
 std::string_view reason(int status) {
     static constexpr std::pair<int, std::string_view> kReasons[] = {
@@ -147,7 +132,7 @@ std::string json_spread(std::string_view text) {
 
 std::string net_reply_said(const HttpAnswer& a, i64 ms) {
     if (!a.status) return a.why;
-    return status_said(a.status) + ", " + size_said(a.body.size()) + ", " + time_said(ms);
+    return status_said(a.status) + ", " + size_text(a.body.size()) + ", " + time_text(static_cast<double>(ms) * 1e6);
 }
 
 ViewText net_reply_view(const NetAsk& ask, const HttpAnswer& a, i64 ms) {
@@ -160,7 +145,7 @@ ViewText net_reply_view(const NetAsk& ask, const HttpAnswer& a, i64 ms) {
         return v;
     }
     v.put(status_said(a.status), a.status >= 400 ? kFault : kAccent);
-    v.put("   " + size_said(a.body.size()) + "   " + time_said(ms), kQuiet);
+    v.put("   " + size_text(a.body.size()) + "   " + time_text(static_cast<double>(ms) * 1e6), kQuiet);
     if (const std::string from = http_shown(a.url); from != ask.shown && !from.empty() && from != ask.shown + "/") v.put("   from " + net_hidden(from, ask.hide, false), kQuiet);
     v.end();
     bool json = false;
@@ -174,12 +159,12 @@ ViewText net_reply_view(const NetAsk& ask, const HttpAnswer& a, i64 ms) {
     const std::string_view all = a.body;
     if (!net_is_text(all)) {
         put_hex(&v, net_hidden(std::string(all.substr(0, kMostHex)), ask.hide, true), {});
-        if (all.size() > kMostHex) v.put("The first " + size_said(kMostHex) + " of " + size_said(all.size()), kQuiet), v.end();
+        if (all.size() > kMostHex) v.put("The first " + size_text(kMostHex) + " of " + size_text(all.size()), kQuiet), v.end();
         return v;
     }
     if (all.size() > kMostShown) {
         put_lines(&v, net_hidden(std::string(all.substr(0, all.rfind('\n', kMostShown) == std::string_view::npos ? kMostShown : all.rfind('\n', kMostShown))), ask.hide, false), {});
-        v.put("The first " + size_said(kMostShown) + " of " + size_said(all.size()), kQuiet), v.end();
+        v.put("The first " + size_text(kMostShown) + " of " + size_text(all.size()), kQuiet), v.end();
         return v;
     }
     const std::string spread = json || all.starts_with('{') || all.starts_with('[') ? json_spread(all) : std::string();
@@ -306,7 +291,7 @@ i64 NetTalk::quiet_at() const {
 void NetTalk::quiet(i64 now) {
     const i64 at = quiet_at();
     if (!at || now < at) return;
-    const std::string waited = time_said(state_ == kOpen ? ask_.timeout_ms : kOpening);
+    const std::string waited = time_text(static_cast<double>(state_ == kOpen ? ask_.timeout_ms : kOpening) * 1e6);
     if (state_ == kOpen && came_) stop("ended: nothing more in " + waited, now);
     else end("no answer in " + waited, true, now);
 }

@@ -14,6 +14,7 @@
 #include <optional>
 #include <utility>
 
+#include "amount.hpp"
 #include "strutil.hpp"
 #include "config.hpp"
 #include "font.hpp"
@@ -29,14 +30,6 @@
 namespace blit {
 
 namespace {
-
-std::string size_text(u64 bytes) {
-    char b[32];
-    if (bytes < 1024) std::snprintf(b, sizeof b, "%llu bytes", static_cast<unsigned long long>(bytes));
-    else if (bytes < 1024 * 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(bytes) / 1024);
-    else std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(bytes) / (1024 * 1024));
-    return b;
-}
 
 std::string leaf_of(const std::string& path) { return std::string(path_base(path)); }
 

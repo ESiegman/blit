@@ -10,6 +10,7 @@
 #include <map>
 #include <vector>
 
+#include "amount.hpp"
 #include "doc.hpp"
 #include "linktab.hpp"
 #include "vim.hpp"
@@ -53,8 +54,6 @@ std::string bar(u64 used, u64 size) {
     for (size_t i = 0; i < 10; ++i) s += i < n ? "\xE2\x96\x88" : "\xE2\x96\x91";
     return s;
 }
-
-std::string bytes_words(u64 n) { return n ? loss_much({.much = n, .unit = StreamLoss::kBytes, .why = {}}) : "0 B"; }
 
 }  // namespace
 
@@ -123,11 +122,11 @@ void StreamHealthFeature::fill(i64 at) {
         if (!spec.board.empty()) add(" \xC2\xB7 " + spec.board, 4);
         add(h.open ? "" : " \xC2\xB7 not connected", 4);
         line(doc->id);
-        std::string came = "  " + (h.came ? bytes_words(h.came) : std::string("nothing")) + " came";
-        if (h.open) came += r.a_second >= 1 ? ", " + bytes_words(static_cast<u64>(std::llround(r.a_second))) + " a second" : ", nothing just now";
+        std::string came = "  " + (h.came ? size_text(h.came) : std::string("nothing")) + " came";
+        if (h.open) came += r.a_second >= 1 ? ", " + size_text(static_cast<u64>(std::llround(r.a_second))) + " a second" : ", nothing just now";
         add(came, 0), line(doc->id);
         if (h.has_ring) {
-            add("  ring " + bar(h.ring.used(), h.ring.size) + " " + std::to_string(h.ring.used()) + " of " + bytes_words(h.ring.size) + ", " + bytes_words(h.most) + " at most", h.most + h.most / 8 >= h.ring.size ? 5 : 0);
+            add("  ring " + bar(h.ring.used(), h.ring.size) + " " + std::to_string(h.ring.used()) + " of " + size_text(h.ring.size) + ", " + size_text(h.most) + " at most", h.most + h.most / 8 >= h.ring.size ? 5 : 0);
             add(h.ring.mode == RttRing::kSkip   ? " \xC2\xB7 when full, what does not fit is skipped"
                 : h.ring.mode == RttRing::kTrim ? " \xC2\xB7 when full, what does not fit is cut off"
                 : h.ring.mode == RttRing::kWait ? " \xC2\xB7 when full, the firmware waits"

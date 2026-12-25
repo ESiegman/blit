@@ -11,12 +11,6 @@ namespace blit {
 
 namespace {
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 std::string_view trim(std::string_view s) { return str_trim(s, kIsSpace); }
 
 // The brace that closes the one at `open` (nested ones skipped), else npos.
@@ -147,7 +141,7 @@ bool editorconfig_apply(std::string_view text, const std::string& file, std::str
     bool root = false, in_section = false, matched = false;
     u32 line_no = 0;
     auto set = [&](const std::string& key, std::string_view value) {
-        const std::string v = lower(value);
+        const std::string v = str_lower(value);
         int* field = nullptr;
         int got = -1;
         if (key == "indent_style") field = &ec->indent_tabs, got = v == "tab" ? 1 : v == "space" ? 0 : -1;
@@ -179,10 +173,10 @@ bool editorconfig_apply(std::string_view text, const std::string& file, std::str
         }
         const size_t eq = l.find_first_of("=:");
         if (eq == std::string_view::npos) continue;
-        const std::string key = lower(trim(l.substr(0, eq)));
+        const std::string key = str_lower(trim(l.substr(0, eq)));
         const std::string_view value = trim(l.substr(eq + 1));
         if (!in_section) {
-            if (key == "root") root = lower(value) == "true";
+            if (key == "root") root = str_lower(value) == "true";
             continue;
         }
         if (matched) set(key, value);

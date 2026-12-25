@@ -68,10 +68,7 @@ u64 agent_of(const std::string& s) {
 }
 
 std::string leaf(const std::string& p) { return std::string(path_base(p)); }
-std::string parent(const std::string& p) {
-    const size_t s = p.find_last_of('/');
-    return s == std::string::npos ? std::string() : p.substr(0, s);
-}
+std::string parent(const std::string& p) { return std::string(path_dir(p)); }
 
 }  // namespace
 

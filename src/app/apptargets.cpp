@@ -45,6 +45,7 @@
 #include <vector>
 
 #include "addrsrc.hpp"
+#include "amount.hpp"
 #include "asicflow.hpp"
 #include "appstudio.hpp"
 #include "strutil.hpp"
@@ -264,14 +265,6 @@ std::string clock_text(i64 t) {
     return b;
 }
 
-std::string bytes_text(u64 n) {
-    char b[32];
-    if (n >= 1u << 20) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / (1u << 20));
-    else if (n >= 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024);
-    else std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));
-    return b;
-}
-
 std::string read_head(const fs::path& p, size_t most = 16384) {
     std::string t;
     if (FILE* f = std::fopen(p.c_str(), "rb")) {
@@ -280,11 +273,6 @@ std::string read_head(const fs::path& p, size_t most = 16384) {
         std::fclose(f);
     }
     return t;
-}
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
 }
 
 // What a value after "KEY:TYPE=" in a CMakeCache.txt is.
@@ -391,7 +379,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
             files.push_back(p);
         }
     }
-    auto ext = [](const fs::path& p) { return lower(p.extension().string()); };
+    auto ext = [](const fs::path& p) { return str_lower(p.extension().string()); };
     for (const fs::path& f : files)
         if (const std::string e = ext(f); e == ".sv" || e == ".v" || e == ".vhd" || e == ".vhdl" || e == ".veryl") *hdl = true;  // (an HDL design: its waves, its signals)
     // Triton's kernels, in Python (its imports are at its top).
@@ -615,7 +603,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         if (ext(f) != ".xdc") continue;
         LabTarget t;
         t.kind = LabTarget::kFpga;
-        const std::string stem = lower(f.stem().string());
+        const std::string stem = str_lower(f.stem().string());
         std::string part;
         if (stem.find("basys") != std::string::npos) t.name = "Basys 3", part = "xc7a35tcpg236-1";
         else if (stem.find("arty") != std::string::npos) t.name = "Arty A7", part = "xc7a35ticsg324-1L";
@@ -790,7 +778,7 @@ UiIcon icon_of(LabTarget::Kind k) {
 // A USB device a target of this kind is reached through.
 const UsbDevice* probe_for(const std::vector<UsbDevice>& usb, LabTarget::Kind k) {
     for (const UsbDevice& d : usb) {
-        const std::string prod = lower(d.product + " " + d.manufacturer);
+        const std::string prod = str_lower(d.product + " " + d.manufacturer);
         if (k == LabTarget::kStm32 && (d.vid == 0x0483 || d.vid == 0x1366 || prod.find("cmsis-dap") != std::string::npos)) return &d;
         if (k == LabTarget::kEsp32 && (d.vid == 0x303a || d.vid == 0x10c4 || d.vid == 0x1a86)) return &d;
         if (k == LabTarget::kFpga && d.vid == 0x0403 && (prod.find("digilent") != std::string::npos || d.pid == 0x6010)) return &d;
@@ -1282,7 +1270,7 @@ int App::lab_target_of(const std::string& file) const {
         if (t.kind == LabTarget::kAdd || t.kind == LabTarget::kRemote) continue;
         const std::string dir = t.dir.empty() ? u.root : u.root + "/" + t.dir;
         if (t.kind == LabTarget::kFpga) {
-            const std::string e = lower(fs::path(file).extension().string());
+            const std::string e = str_lower(fs::path(file).extension().string());
             if (e == ".sv" || e == ".v" || e == ".vhd" || e == ".xdc") return static_cast<int>(i);
         }
         if (file.starts_with(dir + "/") && (best < 0 || dir.size() > depth)) best = static_cast<int>(i), depth = dir.size();
@@ -1428,7 +1416,7 @@ u32 App::lab_have(bool ready, bool guess) const {
     bool mcu = lab_->mcu, matlab = lab_->matlab, waves = false, code = false;
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const auto& d : p->docs) {
-            const std::string e = lower(fs::path(d->ed.path).extension().string());
+            const std::string e = str_lower(fs::path(d->ed.path).extension().string());
             if (e == ".xdc" || e == ".sv" || e == ".v" || e == ".vhd" || e == ".bit") fpga = true;
             else if (e == ".ioc" || e == ".elf" || e == ".hex") stm = true;
             else if (e == ".hip" || e == ".cu") gpu = true;
@@ -1592,7 +1580,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                 std::string built = when ? (u.built_at && u.built_failed ? "failed " : "") + clock_text(when) : std::string("not built yet");
                 if (build_counts_.errors || build_counts_.warnings)
                     built += " \xC2\xB7 " + std::to_string(build_counts_.errors) + " errors, " + std::to_string(build_counts_.warnings) + " warnings";
-                else if (when && t.image_bytes) built += " \xC2\xB7 " + bytes_text(t.image_bytes);
+                else if (when && t.image_bytes) built += " \xC2\xB7 " + size_text(t.image_bytes);
                 fact("last build", built, lamp == kBad ? kTRed : when ? kTText : kTMuted);
                 for (const auto& [k, v] : t.facts) fact(k, v);
                 break;
@@ -1609,7 +1597,7 @@ void App::lab_targets_paint(int x, int y, int w, int h, bool focused) {
                 if (probe && !probe->ports.empty()) where += " \xC2\xB7 " + probe->ports.front().path;
                 fact(fpga ? "jtag" : t.kind == LabTarget::kEsp32 ? "port" : "probe", where, probe ? kTText : kTMuted);
                 const std::string img = t.image.empty() ? std::string() : fs::path(t.image).filename().string();
-                fact(fpga ? "bitstream" : "image", img.empty() ? std::string("not built yet") : img + " \xC2\xB7 " + bytes_text(t.image_bytes) + " \xC2\xB7 " + clock_text(t.image_time),
+                fact(fpga ? "bitstream" : "image", img.empty() ? std::string("not built yet") : img + " \xC2\xB7 " + size_text(t.image_bytes) + " \xC2\xB7 " + clock_text(t.image_time),
                      img.empty() ? kTMuted : kTText);
                 for (const auto& [k, v] : t.facts) fact(k, v);
                 if (!t.tool) facts.insert(facts.begin(), {"needs", t.missing + " \xC2\xB7 not found here", kTAmber});
@@ -1922,24 +1910,7 @@ std::string percent_text(double share) {
     std::snprintf(b, sizeof b, share >= 0.1 ? "%.0f%%" : "%.1f%%", share * 100);
     return b;
 }
-std::string ago_text(i64 t) {
-    if (t <= 0) return "not committed yet";
-    const i64 s = std::max<i64>(0, static_cast<i64>(std::time(nullptr)) - t);
-    auto say = [](i64 n, const char* unit) { return std::to_string(n) + " " + unit + (n == 1 ? "" : "s") + " ago"; };
-    if (s < 3600) return s < 120 ? std::string("just now") : say(s / 60, "minute");
-    if (s < 86400) return say(s / 3600, "hour");
-    if (s < 86400 * 14) return say(s / 86400, "day");
-    if (s < 86400 * 60) return say(s / (86400 * 7), "week");
-    if (s < 86400 * 730) return say(s / (86400 * 30), "month");
-    return say(s / (86400 * 365), "year");
-}
-std::string ns_text(double ns) {
-    char b[32];
-    if (ns >= 1e9) std::snprintf(b, sizeof b, "%.2f s", ns / 1e9);
-    else if (ns >= 1e6) std::snprintf(b, sizeof b, "%.0f ms", ns / 1e6);
-    else std::snprintf(b, sizeof b, "%.0f \xC2\xB5s", ns / 1e3);
-    return b;
-}
+std::string committed_text(i64 t) { return t > 0 ? ago_text(static_cast<i64>(std::time(nullptr)) - t) : "not committed yet"; }
 // Line numbers as runs: "12, 15–18, 40".
 std::string runs_text(const std::vector<u32>& lines, size_t most = 6) {
     std::string out;
@@ -2384,7 +2355,7 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
         std::vector<ILine>& L = u.lines;
         L.clear();
         const std::string path = ed.path.empty() ? std::string() : full_path(ed.path);
-        const std::string e = lower(fs::path(path).extension().string());
+        const std::string e = str_lower(fs::path(path).extension().string());
         auto heading = [&](const std::string& title, const std::string& right = {}) { L.push_back({ILine::kHead, title, {}, right, {}}); };
         auto kv = [&](const std::string& k, const std::string& v, Tint in = kTText) { L.push_back({ILine::kKv, k, v, {}, {}, kTMuted, in}); };
         auto title_line = [&](const std::string& s) { L.push_back({ILine::kTitle, s, {}, {}, {}}); };
@@ -4009,11 +3980,11 @@ void App::inspector_symbol_more(InspectorFacts& f) {
             if (c.time == 0) {
                 f.kv("last changed", "here, not committed yet", kTAmber);
             } else {
-                f.kv("last changed", c.author + ", " + ago_text(c.time));
+                f.kv("last changed", c.author + ", " + committed_text(c.time));
                 f.cmd(c.hash.substr(0, 8) + "  " + c.summary, "", "commit:" + c.hash);
             }
             if (b.lines[def_line] < b.commits.size() && b.lines[def_line] != newest && b.commits[b.lines[def_line]].time)
-                f.kv("its line", b.commits[b.lines[def_line]].author + ", " + ago_text(b.commits[b.lines[def_line]].time), kTMuted);
+                f.kv("its line", b.commits[b.lines[def_line]].author + ", " + committed_text(b.commits[b.lines[def_line]].time), kTMuted);
             f.cmd(body ? "History of its lines" : "History of this line", "git log -L", "hist:" + std::to_string(first) + ":" + std::to_string(last));
         }
     } else if (cfg_.git && !f.d.ed.path.empty() && !git().root().empty() && f.path.starts_with(git().root() + "/")) {
@@ -4052,7 +4023,7 @@ void App::inspector_file_more(InspectorFacts& f) {
                 u32 units = 0;
                 for (const ProfileFunc& pf : bt->funcs)
                     if (pf.name == "Source: " + f.path || (pf.name.starts_with("Source: ") && pf.name.ends_with("/" + rel) && !rel.empty())) total += pf.total, ++units;
-                if (total) f.kv("parse time", ns_text(static_cast<double>(total)) + (units > 1 ? " across " + std::to_string(units) + " units" : ""), total > 500'000'000ull ? kTAmber : kTText);
+                if (total) f.kv("parse time", time_text(static_cast<double>(total)) + (units > 1 ? " across " + std::to_string(units) + " units" : ""), total > 500'000'000ull ? kTAmber : kTText);
             }
         }
         // (What includes it: the project's own files that name it.)

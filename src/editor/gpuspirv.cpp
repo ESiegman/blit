@@ -33,7 +33,6 @@ i64 number(std::string_view s, i64 none = 0) {
     return n;
 }
 
-std::string_view base_name(std::string_view p) { return p.substr(p.find_last_of('/') + 1); }
 bool word_char(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; }
 
 // ---------------------------------------------------------------- the languages
@@ -63,7 +62,7 @@ constexpr std::pair<std::string_view, std::string_view> kStages[] = {
     {"mesh", "mesh"}, {"task", "task"}, {"rgen", "rgen"}, {"rint", "rint"}, {"rahit", "rahit"}, {"rchit", "rchit"}, {"rmiss", "rmiss"}, {"rcall", "rcall"},
 };
 std::string_view glsl_stage(std::string_view file, std::string_view text) {
-    std::string_view name = base_name(file);
+    std::string_view name = path_base(file);
     if (name.ends_with(".glsl")) name.remove_suffix(5);
     for (const auto& [end, stage] : kStages)
         if (name.size() > end.size() && name.ends_with(end) && name[name.size() - end.size() - 1] == '.') return stage;
@@ -202,7 +201,7 @@ const Language* language_of(std::string_view file) {
 // The programs that make SPIR-V whatever they are given.
 bool spirv_command(const Words& argv) {
     if (argv.empty()) return false;
-    const std::string_view n = base_name(argv[0]);
+    const std::string_view n = path_base(argv[0]);
     if (n == "dxc") return std::ranges::find(argv, std::string("-spirv")) != argv.end();
     return n == "glslc" || n == "glslang" || n == "glslangValidator" || n == "naga" || n == "tint" || (n == "slangc" && std::ranges::any_of(argv, [](const std::string& w) { return w.starts_with("spirv"); }));
 }
@@ -237,7 +236,7 @@ GpuMake spirv_make(const GpuAsk& ask) {
     const Language* lang = language_of(ask.file);
     if (!lang) lang = &languages().front();
     const std::string text = without_comments(ask.text);
-    const std::string_view own = spirv_command(ask.argv) ? base_name(ask.argv[0]) : std::string_view();
+    const std::string_view own = spirv_command(ask.argv) ? path_base(ask.argv[0]) : std::string_view();
     // Each tool's words in turn, "$@" cut down to its own when it is the one.
     size_t at = 2;
     std::string first;

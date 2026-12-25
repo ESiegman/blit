@@ -15,6 +15,7 @@
 #include <shared_mutex>
 #include <unistd.h>
 
+#include "amount.hpp"
 #include "blitstate.hpp"
 #include "chart.hpp"
 #include "csv.hpp"
@@ -53,12 +54,6 @@ std::string number(double v, int digits) {
 std::string figure(double v) {
     char b[40];
     std::snprintf(b, sizeof b, "%.9g", v);
-    return b;
-}
-std::string took(double s) {
-    char b[48];
-    if (s < 60) return number(s, 1) + " s";
-    std::snprintf(b, sizeof b, s < 3600 ? "%d m %02d s" : "%d h %02d m", static_cast<int>(s) / (s < 3600 ? 60 : 3600), s < 3600 ? static_cast<int>(s) % 60 : static_cast<int>(s) / 60 % 60);
     return b;
 }
 std::string day(i64 at) {
@@ -100,7 +95,7 @@ std::vector<NoteResultRun> feed_runs(StateDb& db, const char* kind, const std::s
     std::vector<NoteResultRun> out;
     for (const FeedRun& r : feed_recent(db, 2000))
         if (r.kind == kind && !r.stopped && (task.empty() || r.name == task))
-            out.push_back({r.ended, day(r.ended) + ": " + r.summary + ", " + took(r.seconds) + (task.empty() ? ", " + r.name : std::string()) + (r.commit.empty() ? "" : ", commit " + r.commit.substr(0, 10))});
+            out.push_back({r.ended, day(r.ended) + ": " + r.summary + ", " + time_text(r.seconds * 1e9) + (task.empty() ? ", " + r.name : std::string()) + (r.commit.empty() ? "" : ", commit " + r.commit.substr(0, 10))});
     return out;
 }
 
@@ -110,15 +105,15 @@ std::optional<NoteResult> build_read(StateDb& db, const std::string& task, i64 a
     NoteResult out;
     out.title = named("Build", r->name);
     from_run(*r, &out);
-    out.said = r->summary + ", " + took(r->seconds);
+    out.said = r->summary + ", " + time_text(r->seconds * 1e9);
     // (Its sizes, against the build of the same task before it.)
     const std::optional<FeedRun> was = feed_last(db, "build", r->name, 0, r->id);
     const std::vector<FeedMetric> before = was ? feed_sizes_of(db, *was) : std::vector<FeedMetric>();
     for (const FeedMetric& m : feed_sizes_of(db, *r)) {
-        std::string value = size_words(static_cast<u64>(std::max(0.0, m.value)));
+        std::string value = size_text(static_cast<u64>(std::max(0.0, m.value)));
         if (const auto b = std::ranges::find(before, m.name, &FeedMetric::name); b != before.end() && b->value != m.value) {
             const double by = m.value - b->value;
-            value += std::string(" (") + (by > 0 ? "+" : "\xE2\x88\x92") + size_words(static_cast<u64>(std::fabs(by))) + ")";
+            value += std::string(" (") + (by > 0 ? "+" : "\xE2\x88\x92") + size_text(static_cast<u64>(std::fabs(by))) + ")";
         }
         const size_t colon = m.name.find(": ");
         out.facts.emplace_back(m.name.starts_with("program size: ") || m.name.starts_with("size: ") ? m.name.substr(colon + 2) : m.name, value);
@@ -133,7 +128,7 @@ std::optional<NoteResult> test_read(StateDb& db, const std::string& task, i64 at
     out.title = named("Tests", r->name);
     from_run(*r, &out);
     TestTally t = test_tally(r->log);
-    out.said = (t.runner ? test_tally_text(t) : r->summary) + ", " + took(r->seconds);
+    out.said = (t.runner ? test_tally_text(t) : r->summary) + ", " + time_text(r->seconds * 1e9);
     out.list = std::move(t.names);
     return out;
 }

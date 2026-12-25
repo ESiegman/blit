@@ -32,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include "amount.hpp"
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appconfigsync.hpp"
@@ -357,7 +358,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 for (const char c : t) chars += (static_cast<u8>(c) & 0xC0) != 0x80;
                 at += " (" + count_text(chars) + " selected)";
             } else {
-                at += " (" + count_text((hi - lo) >> 10) + " KB selected)";
+                at += " (" + size_text(hi - lo) + " selected)";
             }
         }
         return at;

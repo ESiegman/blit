@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 
 #include "appvariant.hpp"
+#include "csv.hpp"
 #include "doc.hpp"
 #include "benchres.hpp"
 #include "engine.hpp"
@@ -23,16 +24,14 @@
 #include "git.hpp"
 #include "remote.hpp"
 #include "runfeed.hpp"
+#include "strutil.hpp"
 #include "termtabs.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string trim_nl(std::string s) {
-    while (!s.empty() && (s.back() == '\n' || s.back() == '\r' || s.back() == ' ')) s.pop_back();
-    return s;
-}
+std::string trim_nl(std::string s) { return std::string(str_trim_right(s, " \r\n")); }
 
 // A number as a table shows it: 4 significant digits.
 std::string num(double v) {
@@ -56,13 +55,6 @@ void capture(std::vector<std::string> argv, std::string* out) {
         },
         [](const EngineExit&) {});
     while (!e->wait(50)) {}
-}
-
-std::string csv_field(const std::string& s) {
-    if (s.find_first_of(",\"\n") == std::string::npos) return s;
-    std::string o = "\"";
-    for (const char c : s) o += c == '"' ? std::string("\"\"") : std::string(1, c);
-    return o + "\"";
 }
 
 }  // namespace

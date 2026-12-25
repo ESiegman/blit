@@ -17,6 +17,7 @@
 
 #include <unistd.h>
 
+#include "amount.hpp"
 #include "gpucopies.hpp"
 #include "gpumemory.hpp"
 #include "nsysexport.hpp"
@@ -310,12 +311,12 @@ int main() {
     // ---- the map
     HeapView v = gpu_heap_at(amd.ix, *amd.about.use, amd.memory, gpu_pool(amd), ~0ull);
     check("at the end: blocks, arenas, holes", num(v.blocks.size()) + " " + num(v.arenas.size()) + " " + num(v.arenas[0].holes) + " " + num(v.arenas[0].free / kMiB), "9 1 8 44");
-    check("the map's own words", heap_lines(v)[2], "Fragmented: 44.0 MB free is in 8 holes, the largest 16.0 MB (64% of it elsewhere)");
+    check("the map's own words", heap_lines(v)[2], "Fragmented: 44 MB free is in 8 holes, the largest 16 MB (64% of it elsewhere)");
     v = gpu_heap_at(amd.ix, *amd.about.use, amd.memory, gpu_pool(amd), 50'000);
-    check("before the first step", num(v.blocks.size()) + " " + heap_bytes(v.bytes), "2 80.0 MB");
+    check("before the first step", num(v.blocks.size()) + " " + size_text(v.bytes), "2 80 MB");
     v = gpu_heap_at(amd.ix, *amd.about.use, amd.memory, gpu_pool(amd), 1'500'000);
     check("in the second step: who holds it", v.groups.at(2).place.name + " " + num(v.groups[2].count) + " made " + num(static_cast<u64>(v.groups[2].made)), "hipMalloc in step # 3 made 4");
-    check("a block's words", heap_spot_words(v, heap_at(v, v.arenas.at(0), kSteps)), "0x15000000 \xC2\xB7 4.0 MB \xC2\xB7 held for 1.40 ms \xC2\xB7 hipMalloc in step #");
+    check("a block's words", heap_spot_words(v, heap_at(v, v.arenas.at(0), kSteps)), "0x15000000 \xC2\xB7 4 MB \xC2\xB7 held for 1.40 ms \xC2\xB7 hipMalloc in step #");
 
     // ---- the copies: 16 of them, 200 and 30 us a step, all alone. The first
     // in and the last out have no kernel to run beside; seven of each have.

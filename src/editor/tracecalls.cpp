@@ -691,7 +691,7 @@ private:
         const std::string& to = modules_.names()[c.to];
         const TraceSpan& s = ix_.spans()[c.span];
         const std::string about = from + " \xE2\x86\x92 " + to + ": " + names(c, 8) + kBetween + calls_of(c.total) + ", " + mean + kBetween + (c.total > 1 ? "the first at " : "at ") +
-                                  trace_time(static_cast<double>(s.t0), ask_.unit) + " on " + modules_.track_name(s.track);
+                                  trace_moment(static_cast<double>(s.t0), ask_.unit) + " on " + modules_.track_name(s.track);
         std::string text = seq_cut(names(c, 3));
         if (c.kids.empty())
             if (const std::string n = often(c); !n.empty()) text += " " + n;

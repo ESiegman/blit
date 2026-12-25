@@ -6,6 +6,8 @@
 #include <cstdlib>
 #include <limits>
 
+#include "utf8.hpp"
+
 namespace blit {
 
 const TomlValue* TomlValue::find(std::string_view key) const {
@@ -24,16 +26,6 @@ std::vector<std::string> TomlValue::strings() const {
 }
 
 namespace {
-
-void put_utf8(std::string* out, u32 cp) {
-    if (cp < 0x80) {
-        *out += static_cast<char>(cp);
-        return;
-    }
-    const int more = cp < 0x800 ? 1 : cp < 0x10000 ? 2 : 3;
-    *out += static_cast<char>((0xF0 << (3 - more)) | (cp >> (6 * more)));
-    for (int k = more; k-- > 0;) *out += static_cast<char>(0x80 | ((cp >> (6 * k)) & 0x3F));
-}
 
 struct Reader {
     std::string_view s;
@@ -96,7 +88,7 @@ struct Reader {
                     cp = cp * 16 + static_cast<u32>(h <= '9' ? h - '0' : h - 'a' + 10);
                 }
                 if (cp > 0x10FFFF || (cp >= 0xD800 && cp < 0xE000)) return fail("No such character");
-                put_utf8(out, cp);
+                append_utf8(out, cp);
                 return true;
             }
             default: return fail("A backslash that is no escape (a path's is written \\\\, or the string in '...')");

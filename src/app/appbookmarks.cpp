@@ -186,7 +186,7 @@ void BookmarksFeature::attach(Follow& f) {
         if (b.path != f.full || std::ranges::find(f.places, b.id, &BookmarkPlace::id) != f.places.end()) continue;
         BookmarkFound at{std::min(b.line, ed.buf.line_count() - 1), !b.lost};
         if (ed.buf.size() <= kTextMost) {
-            if (lines.empty()) text = ed.buf.text(0, ed.buf.size()), lines = bookmark_split(text);
+            if (lines.empty()) text = ed.buf.text(0, ed.buf.size()), lines = str_split(text, '\n');
             at = bookmark_find(bookmark_lines(lines), b.anchor, b.line);
         }
         const u64 ls = ed.buf.line_start(at.line);
@@ -223,7 +223,7 @@ void BookmarksFeature::capture(Follow& f) {
 void BookmarksFeature::seek(Follow& f, bool lost) {
     if (f.ed->buf.size() > kTextMost) return;
     const std::string text = f.ed->buf.text(0, f.ed->buf.size());
-    const std::vector<std::string_view> lines = bookmark_split(text);
+    const std::vector<std::string_view> lines = str_split(text, '\n');
     for (BookmarkPlace& p : f.places) {
         const Bookmark* b = find(p.id);
         if (!b || (lost && !p.lost)) continue;
@@ -313,7 +313,7 @@ void BookmarksFeature::look_again() {
                 text.clear();
                 lines.clear();
                 if (fs_kind(path) == 0) gone.insert(path);
-                else if (fs_read(path, &text, kLookMost + 1) && text.size() <= kLookMost) lines = bookmark_split(text);
+                else if (fs_read(path, &text, kLookMost + 1) && text.size() <= kLookMost) lines = str_split(text, '\n');
             }
             if (lines.empty()) continue;
             const BookmarkFound at = bookmark_find(bookmark_lines(lines), b.anchor, b.line);
@@ -448,7 +448,7 @@ void BookmarksFeature::go(i64 id) {
         missing_.insert(b->path);
         return status_.notify(b->path + " is not there any more", 1);
     } else if (std::string text; fs_read(b->path, &text, kTextMost + 1) && text.size() <= kTextMost) {
-        const std::vector<std::string_view> lines = bookmark_split(text);
+        const std::vector<std::string_view> lines = str_split(text, '\n');
         Bookmark& to = *find(id);
         const BookmarkFound at = bookmark_find(bookmark_lines(lines), to.anchor, to.line);
         if (at.line != to.line || at.sure == to.lost) {

@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <memory>
 
+#include "amount.hpp"
 #include "appci.hpp"
 #include "buildread.hpp"
 #include "buildscan.hpp"
@@ -69,31 +70,19 @@ std::string mark(std::string_view status, std::string_view conclusion) {
     return "\xE2\x8A\x98";
 }
 
-// How long ago an ISO time was ("3 min", "2 h", "5 d").
+// How long ago an ISO time was.
 std::string ago(std::string_view iso) {
     std::tm t{};
     if (std::sscanf(std::string(iso).c_str(), "%d-%d-%dT%d:%d:%d", &t.tm_year, &t.tm_mon, &t.tm_mday, &t.tm_hour, &t.tm_min, &t.tm_sec) != 6) return {};
     t.tm_year -= 1900, t.tm_mon -= 1;
     const i64 s = static_cast<i64>(std::time(nullptr) - ::timegm(&t));
-    if (s < 60) return "now";
-    if (s < 3600) return std::to_string(s / 60) + " min ago";
-    if (s < 86400) return std::to_string(s / 3600) + " h ago";
-    return std::to_string(s / 86400) + " d ago";
+    return ago_text(s);
 }
 
 CiTab::Row job_row(i64 job, bool failed, const std::string& name) {
     CiTab::Row r;
     r.job = job, r.failed = failed, r.name = name;
     return r;
-}
-
-std::string bytes_said(u64 n) {
-    char b[32];
-    if (n < 1024) std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));
-    else if (n < (1u << 20)) std::snprintf(b, sizeof b, "%.0f KB", static_cast<double>(n) / 1024);
-    else if (n < (1u << 30)) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / (1 << 20));
-    else std::snprintf(b, sizeof b, "%.1f GB", static_cast<double>(n) / (1 << 30));
-    return b;
 }
 
 // Where a run's artefact is downloaded to.
@@ -173,7 +162,7 @@ void CiFeature::show_run(i64 run, const std::string& title) {
                                   row.artefact_id = a.id;
                                   row.size = a.size;
                                   row.expired = a.expired;
-                                  put2("    \xF0\x9F\x93\xA6 " + row.artefact + "  " + bytes_said(row.size) + (row.expired ? "  (expired)" : ""), row.expired ? 4 : 0, row);
+                                  put2("    \xF0\x9F\x93\xA6 " + row.artefact + "  " + size_text(row.size) + (row.expired ? "  (expired)" : ""), row.expired ? 4 : 0, row);
                               }
                           }
                           u64& id = tabs_[run];
@@ -214,7 +203,7 @@ void CiFeature::artefact(i64 run, const std::string& title, const CiArtefact& a)
     const std::string dir = artefact_dir(server().name(), run, name);
     std::error_code ec;
     if (std::filesystem::is_directory(dir, ec) && !std::filesystem::is_empty(dir, ec)) return artefact_read(run, title, name, dir);
-    if (!status_.confirm("Download the artefact " + name + " (" + bytes_said(a.size) + ") of " + title + " from " + server().name() + "?", "Download")) return;
+    if (!status_.confirm("Download the artefact " + name + " (" + size_text(a.size) + ") of " + title + " from " + server().name() + "?", "Download")) return;
     std::filesystem::remove_all(dir, ec);
     status_.notify("Downloading " + name + "\xE2\x80\xA6");
     server().ci_artefact(run, a, dir, [this, run, title, name, dir](const ForgeFault& f) {

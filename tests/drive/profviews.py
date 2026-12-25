@@ -65,13 +65,13 @@ def test_two_compared(t):
     # and after, those that moved most first, one gone among them.
     setup(t)
     got = run(t, "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;profdump" % (t.path("a.perf"), t.path("b.perf")))
-    t.check("two profiles compared", got, "zoom all, compared with 00:00 (100 ns → 100 ns (+0.0%)) by time: leaf_b 70 ns→10 ns fresh 0 ns→40 ns leaf_a 30 ns→50 ns main 0 ns→0 ns, frames: main=1")
+    t.check("two profiles compared", got, "zoom all, compared with 00:00 (100 ns → 100 ns (+0.0%)) by time: leaf_b 70 ns→10 ns fresh 0 s→40 ns leaf_a 30 ns→50 ns main 0 s→0 s, frames: main=1")
     # Faster all over (leaf_b's samples a tenth of what they were): by time,
     # everything shrank, and the whole is said first; by share (s), leaf_a's
     # share grew, as it does when the rest got faster.
     t.write("c.perf", sample(100, "1.000", 10, "leaf_a", "mid", "main") + sample(100, "1.100", 3, "leaf_b", "mid", "main") + sample(100, "1.200", 20, "leaf_a", "other", "main") + sample(101, "1.300", 4, "leaf_b", "worker"))
     script = "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;profdump" % (t.path("a.perf"), t.path("c.perf"))
-    t.check("faster: by time, all of it shrank", run(t, script), "zoom all, compared with 00:00 (100 ns → 37 ns (−63%)) by time: leaf_b 70 ns→7 ns worker 0 ns→0 ns main 0 ns→0 ns mid 0 ns→0 ns, frames: main=5 worker=5")
+    t.check("faster: by time, all of it shrank", run(t, script), "zoom all, compared with 00:00 (100 ns → 37 ns (−63%)) by time: leaf_b 70 ns→7 ns worker 0 s→0 s main 0 s→0 s mid 0 s→0 s, frames: main=5 worker=5")
     t.check("and by share: leaf_a's share grew", run(t, script.replace(";profdump", ";key:s;frame;profdump")), "zoom all, compared with 00:00 (100 ns → 37 ns (−63%)) by share: leaf_a 30%→81% leaf_b 70%→19% other 0.0%→0.0% main 0.0%→0.0%, frames: main=1 worker=5")
 
 
@@ -375,7 +375,7 @@ def test_rocpd_compared(t):
     a, b = make_rocpd(t.path("run1_results.db")), make_rocpd(t.path("run2_results.db"), slower=True)
     got = run(t, "profopen:%s;profopen:%s;frame;command:Compare with a profile…;key:Return;frame;profdump" % (a, b))
     t.check("two rocpd runs compared: which kernel got slower", got,
-            "zoom all, compared with " + utc_here(2026, 12, 1, 19, 4) + " (1.00 ms → 1.30 ms (+30%)) by time: matmul 300 µs→600 µs Kernels 0 ns→0 ns vector_add 100 µs→100 µs __amd_rocclr_copyBuffer 5.00 µs→5.00 µs, frames: Kernels=1 Memory copies=3")
+            "zoom all, compared with " + utc_here(2026, 12, 1, 19, 4) + " (1.00 ms → 1.30 ms (+30%)) by time: matmul 300 µs→600 µs Kernels 0 s→0 s vector_add 100 µs→100 µs __amd_rocclr_copyBuffer 5 µs→5 µs, frames: Kernels=1 Memory copies=3")
 
 
 def test_rocpd_on_another_machine(t):
@@ -683,7 +683,7 @@ def test_a_causal_profile(t):
     t.check("said", said, ["blit: Causal profile: 2 lines measured; optimize %s/src/a.c:10 first (impact 31%%)" % P])
     body = [re.sub(r"\]\([^)]*\)", "]", l.strip("| >").rstrip()) for l in out]
     t.check("what it measured", [l for l in body if l.startswith("Causal profile:")],
-            ["Causal profile: how much faster the program goes if a line is made faster (Coz slows everything else down instead, so it can measure that). 2 lines measured in 22 experiments, against 1 progress point (done); the program ran 5.0 s."])
+            ["Causal profile: how much faster the program goes if a line is made faster (Coz slows everything else down instead, so it can measure that). 2 lines measured in 22 experiments, against 1 progress point (done); the program ran 5 s."])
     t.check("the line to optimize first", [l for l in body if l.startswith("**Optimize first")], ["**Optimize first: [src/a.c:10]**, where making it faster speeds the program up most (impact 31%)."])
     t.check("the lines by impact", [l for l in body if l.startswith("[src/")], ["[src/a.c:10] | 31% | +50% | 80", "[src/b.c:20] | 0% | +0% | 40"])
     t.check("a.c's curve", [l for l in body if l.startswith("- done")][:1],
@@ -803,6 +803,6 @@ def test_energy(t):
     t.check("the machine's energy events, then the same for the idle", events, ["power/energy-pkg/,power/energy-ram/,duration_time", "power/energy-pkg/,power/energy-ram/"])
     t.check("the package: 6 J a run, 1 J idle, 5 J its own, 10 W", "| energy-pkg (the CPU package) | 6 J | 2% | 1 J | 5 J | 10 W |" in got, True)
     t.check("memory", "| energy-ram (memory) | 1.5 J | 3% | 500 mJ | 1 J | 2 W |" in got, True)
-    t.check("five runs of half a second", "5 runs, each 0.5 s" in got, True)
+    t.check("five runs of half a second", "5 runs, each 500 ms" in got, True)
     got = "\n".join(t.once("prof:program=/usr/bin/true;%s;settle;frame;docdump:20" % cmd, size="1600x900", env=env))
     t.check("again: the change since the last time", "| +0.0% |" in got, True)

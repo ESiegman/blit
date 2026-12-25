@@ -20,12 +20,6 @@ constexpr double kUnknown = std::numeric_limits<double>::quiet_NaN();
 constexpr u64 kMostSamples = 1u << 22;
 constexpr u64 kMostDelay = 4096;
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return out;
-}
-std::string_view leaf(std::string_view path) { return path.substr(path.rfind('/') == std::string_view::npos ? 0 : path.rfind('/') + 1); }
 std::string number(double x, int digits = 4) {
     char b[48];
     std::snprintf(b, sizeof b, "%.*g", std::abs(x) < 1e7 ? std::max(digits, 1 + static_cast<int>(std::log10(std::max(1.0, std::abs(x))))) : digits, x);  // (1201, not 1.2e+03)
@@ -60,7 +54,7 @@ WaveModelKind wave_model_kind(std::string_view file) {
         {".py", WaveModelKind::kPython},   {".m", WaveModelKind::kMatlab},    {".txt", WaveModelKind::kNumbers}, {".csv", WaveModelKind::kNumbers},
         {".dat", WaveModelKind::kNumbers}, {".hex", WaveModelKind::kNumbers}, {".mem", WaveModelKind::kNumbers},
     };
-    const std::string name = lower(leaf(file));
+    const std::string name = str_lower(path_base(file));
     for (const auto& [ext, kind] : kKinds)
         if (name.ends_with(ext)) return kind;
     return WaveModelKind::kNone;
@@ -113,7 +107,7 @@ bool wave_model_take(const Wave& w, const WaveLine& l, WaveModelTaken* out, std:
     std::vector<Taker> in(ins.size());
     for (size_t k = 0; k < ins.size(); ++k)
         if (!taker(ins[k], in_format, &in[k])) return false;
-    out->out_var = static_cast<u32>(ov), out->out_path = w.path(out->out_var), out->script = std::string(leaf(l.what));
+    out->out_var = static_cast<u32>(ov), out->out_path = w.path(out->out_var), out->script = std::string(path_base(l.what));
     out->format = of.f;
     if (of.lane->kind() == LaneKind::kBits && of.f.radix != WaveRadix::kFloat) out->step = std::ldexp(1.0, of.f.radix == WaveRadix::kFixed ? -static_cast<int>(of.f.frac) : 0);
     out->whole = std::ranges::all_of(in, [](const Taker& t) { return t.lane->kind() == LaneKind::kBits && (t.f.radix == WaveRadix::kSigned || t.f.radix == WaveRadix::kUnsigned); });
@@ -244,7 +238,7 @@ WaveLine wave_model_guess(const Wave& w, const std::string& what, i64 var, const
         for (u32 s = out.scope;; s = w.scopes[s].parent) {
             for (const std::string_view n : names)
                 for (const u32 v : w.scopes[s].vars)
-                    if (static_cast<i64>(v) != var && lower(w.vars[v].name) == n && (w.vars[v].width == 1) == bit && w.lanes[w.vars[v].lane].kind() != LaneKind::kText) return v;
+                    if (static_cast<i64>(v) != var && str_lower(w.vars[v].name) == n && (w.vars[v].width == 1) == bit && w.lanes[w.vars[v].lane].kind() != LaneKind::kText) return v;
             if (s == 0) return -1;
         }
     };
@@ -267,7 +261,7 @@ WaveLine wave_model_guess(const Wave& w, const std::string& what, i64 var, const
 
 bool wave_model_numbers(std::string_view text, std::string_view file, const WaveFormat& f, u32 width, std::vector<double>* out, std::string* why) {
     out->clear();
-    const std::string name = lower(file);
+    const std::string name = str_lower(file);
     const bool hex = name.ends_with(".hex") || name.ends_with(".mem");
     size_t line = 0;
     for (size_t at = 0; at < text.size();) {
@@ -293,13 +287,13 @@ bool wave_model_numbers(std::string_view text, std::string_view file, const Wave
             }
             if (*end || end == tok.c_str()) {
                 if (out->empty() && !hex) break;  // (a heading)
-                return *why = std::string(leaf(file)) + ":" + std::to_string(line) + ": \"" + tok.substr(0, 40) + "\" is no number", false;
+                return *why = std::string(path_base(file)) + ":" + std::to_string(line) + ": \"" + tok.substr(0, 40) + "\" is no number", false;
             }
             out->push_back(x);
-            if (out->size() > kMostSamples) return *why = std::string(leaf(file)) + " has more than " + std::to_string(kMostSamples) + " numbers", false;
+            if (out->size() > kMostSamples) return *why = std::string(path_base(file)) + " has more than " + std::to_string(kMostSamples) + " numbers", false;
         }
     }
-    if (out->empty()) return *why = "no numbers in " + std::string(leaf(file)), false;
+    if (out->empty()) return *why = "no numbers in " + std::string(path_base(file)), false;
     return true;
 }
 

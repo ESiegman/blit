@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <ctime>
 
+#include "amount.hpp"
 #include "blitstate.hpp"
 #include "buildkeep.hpp"
 #include "builds.hpp"
@@ -24,22 +25,6 @@ namespace {
 
 constexpr size_t kListed = 300;  // the runs the tab lists at most
 constexpr const char* kKinds[] = {"", "build", "flash", "sim", "bench", "test", "run"};
-
-std::string took_text(double s) {
-    char b[32];
-    if (s < 60) std::snprintf(b, sizeof b, "%.1f s", s);
-    else if (s < 3600) std::snprintf(b, sizeof b, "%d m %02d s", static_cast<int>(s) / 60, static_cast<int>(s) % 60);
-    else std::snprintf(b, sizeof b, "%d h %02d m", static_cast<int>(s) / 3600, static_cast<int>(s) / 60 % 60);
-    return b;
-}
-
-std::string ago_text(i64 when) {
-    const i64 d = std::max<i64>(0, static_cast<i64>(std::time(nullptr)) - when);
-    if (d < 60) return std::to_string(d) + " s ago";
-    if (d < 3600) return std::to_string(d / 60) + " m ago";
-    if (d < 86400) return std::to_string(d / 3600) + " h ago";
-    return std::to_string(d / 86400) + " d ago";
-}
 
 std::string when_text(i64 t) {
     char b[32];
@@ -161,7 +146,7 @@ void RunsFeature::open(size_t i) {
             --pending_;
             if (!got) return status_.notify("That run is no longer kept");
             const FeedRun& k = *got;
-            std::string head = k.kind + ": " + k.name + "\n$ " + k.cmd + "\nin " + k.dir + ", " + when_text(k.started) + ", " + took_text(k.seconds) + ", " + k.summary;
+            std::string head = k.kind + ": " + k.name + "\n$ " + k.cmd + "\nin " + k.dir + ", " + when_text(k.started) + ", " + time_text(k.seconds * 1e9) + ", " + k.summary;
             if (!k.commit.empty()) head += "\nat " + k.commit.substr(0, 10) + (k.branch.empty() ? std::string() : " (" + k.branch + ")");
             head += "\n\n";
             const u32 body = static_cast<u32>(head.size());
@@ -207,7 +192,7 @@ void RunsFeature::digest_pick() {
                 if (c == now) continue;
                 const std::vector<FeedRun> runs = feed_runs_of(*db, c);
                 std::string item = c.substr(0, 10);
-                if (!runs.empty()) item += "  " + (runs.back().branch.empty() ? std::string() : runs.back().branch + ", ") + std::to_string(runs.size()) + (runs.size() == 1 ? " run, " : " runs, ") + ago_text(runs.back().ended);
+                if (!runs.empty()) item += "  " + (runs.back().branch.empty() ? std::string() : runs.back().branch + ", ") + std::to_string(runs.size()) + (runs.size() == 1 ? " run, " : " runs, ") + ago_text(static_cast<i64>(std::time(nullptr)) - runs.back().ended);
                 commits.push_back(c);
                 items.push_back(item);
             }
@@ -248,7 +233,7 @@ void RunsFeature::panel_draw(TextBox& box, bool focused) {
         put(box, font, y, 2, f.kind, ink::kMuted);
         // (On the right, as much as leaves the name 12 columns: how long, its commit, when.)
         constexpr u32 x = 9;  // (two columns after the longest kind: the UI typeface sets words one space apart as one run)
-        const std::string took = took_text(f.seconds), ago = ago_text(f.ended), dot = " \xC2\xB7 ";
+        const std::string took = time_text(f.seconds * 1e9), ago = ago_text(static_cast<i64>(std::time(nullptr)) - f.ended), dot = " \xC2\xB7 ";
         std::string right = took + (f.commit.empty() ? std::string() : dot + f.commit.substr(0, 7)) + dot + ago;
         if (cols < x + 12 + width_of(right) + 2) right = took + dot + ago;
         if (cols < x + 12 + width_of(right) + 2) right = ago;

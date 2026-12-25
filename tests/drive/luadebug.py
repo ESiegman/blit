@@ -168,4 +168,4 @@ def test_events(t):
 def events(lines):
     """The tab's rows, without the times of day and how long each took."""
     text = [l for l in lines if l.startswith("emb: ")][-1]
-    return [re.sub(r"\s+", " ", re.sub(r"\d\d:\d\d:\d\d\.\d+|[\d.]+ (ns|µs|ms)\b", "", r)).strip() for r in text[5:].split("|")]
+    return [re.sub(r"\s+", " ", re.sub(r"\d\d:\d\d:\d\d\.\d+|[\d.]+ (ns|µs|ms|s)\b", "", r)).strip() for r in text[5:].split("|")]

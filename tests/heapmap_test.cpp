@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "amount.hpp"
 #include "heapdraw.hpp"
 #include "heapfile.hpp"
 #include "heapmap.hpp"
@@ -84,8 +85,8 @@ static void broken_up() {
         heap_arrange(&v);
         return heap_lines(v)[2];
     };
-    check("every other block free", heap(20, 0), "Fragmented: 20.0 KB free is in 20 holes, the largest 1.0 KB (95% of it elsewhere)");
-    check("a few holes, and all the rest", heap(4, 65536), "Free room: 68.0 KB free is in 5 holes, the largest 64.0 KB (6% of it elsewhere)");
+    check("every other block free", heap(20, 0), "Fragmented: 20 KB free is in 20 holes, the largest 1 KB (95% of it elsewhere)");
+    check("a few holes, and all the rest", heap(4, 65536), "Free room: 68 KB free is in 5 holes, the largest 64 KB (6% of it elsewhere)");
     HeapView full;
     full.arenas.push_back({.name = "A", .lo = 0, .hi = 1024});
     full.blocks.push_back({.at = 0, .size = 1024});
@@ -114,8 +115,8 @@ static std::string grows(const std::vector<int>& counts) {
 }
 
 static void growth() {
-    check("a leak", grows({1, 3, 5, 7, 9, 11}), "Keeps growing: other, +640 B in 10 blocks over 5.0 s");
-    check("a leak that is swept now and then, but never clean", grows({10, 20, 30, 28, 40, 50, 48, 60}), "Keeps growing: other, +3.1 KB in 50 blocks over 7.0 s");
+    check("a leak", grows({1, 3, 5, 7, 9, 11}), "Keeps growing: other, +640 B in 10 blocks over 5 s");
+    check("a leak that is swept now and then, but never clean", grows({10, 20, 30, 28, 40, 50, 48, 60}), "Keeps growing: other, +3.1 KB in 50 blocks over 7 s");
     check("a cache that filled", grows({10, 60, 90, 100, 100, 100, 100, 100, 100, 100, 100}), "no");
     check("as much freed as made", grows({10, 40, 5, 42, 8, 45, 6, 41}), "no");
     check("one more of a great many", grows({1000, 1001, 1002, 1003, 1004}), "no");
@@ -139,7 +140,7 @@ static void growth() {
         if (turn == 4) w = made("0x4711"), t.renamed(w, v);
         t.take(&v, true);
     }
-    check("under another name, on from what it was", heap_growth_words(v), "Keeps growing: leak, +320 B in 5 blocks over 5.0 s");
+    check("under another name, on from what it was", heap_growth_words(v), "Keeps growing: leak, +320 B in 5 blocks over 5 s");
     check("a board's blocks, from when each was first seen", std::to_string(v.blocks[0].born) + ", " + std::to_string(v.blocks[5].born), "1000, 6000");
 }
 
@@ -262,7 +263,7 @@ static void a_file() {
     std::string stack;
     for (const HeapPlace& p : g.stack) stack += p.name + " ";
     check("its stack, from the program's own on", stack, "std::vector<int>::push_back(int const&) leak(int) main ");
-    check("what a block says", heap_spot_words(v, heap_at(v, v.arenas[0], 0x513010)), "0x513000 \xC2\xB7 100 B (takes 104 B) \xC2\xB7 held for 8.0 s \xC2\xB7 leak(int) (leaky.cpp:12)");
+    check("what a block says", heap_spot_words(v, heap_at(v, v.arenas[0], 0x513010)), "0x513000 \xC2\xB7 100 B (takes 104 B) \xC2\xB7 held for 8 s \xC2\xB7 leak(int) (leaky.cpp:12)");
     check("what is asked of what names lines", heap_frames_text(raw, 2).substr(0, 2) == heap_frames_text(raw, 0).substr(0, 2) && heap_frames_text(raw, 3).empty() ? "the new ones" : heap_frames_text(raw, 2), "the new ones");
 }
 
@@ -598,7 +599,7 @@ static void drawn() {
     const std::vector<u8> lit = heap_draw(v, l, a, inks, 0);
     const size_t other = (static_cast<size_t>(y0) * 512 + 10) * 4, mine = (static_cast<size_t>(y1) * 512 + 10) * 4;
     check("one holder lit, the rest dimmed", std::string(lit[mine] == px[mine] && lit[other + 2] < px[other + 2] / 2 ? "yes" : "no"), "yes");
-    check("ages: just handed out, the middle, as old as the heap", std::to_string(static_cast<int>(100 * heap_age(v, 10'000))) + " " + heap_time(heap_age_ms(v, 0.5f)) + " " + std::to_string(static_cast<int>(100 * heap_age(v, 0))), "0 306 ms 100");
+    check("ages: just handed out, the middle, as old as the heap", std::to_string(static_cast<int>(100 * heap_age(v, 10'000))) + " " + time_text(static_cast<double>(heap_age_ms(v, 0.5f)) * 1e6) + " " + std::to_string(static_cast<int>(100 * heap_age(v, 0))), "0 306 ms 100");
     // A colour stays its holder's as others come and go.
     HeapView more = v;
     more.groups.insert(more.groups.begin(), group("new, and larger"));

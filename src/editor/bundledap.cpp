@@ -11,18 +11,13 @@
 #include "bundle.hpp"
 #include "fsio.hpp"
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
 
 constexpr const char* kNothingRuns = "this is a debug bundle: nothing runs, and only what was written down can be read";
-
-std::string hex(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
-    return b;
-}
 
 u64 word_at(std::string_view b, u64 at, int n, bool big) {
     u64 v = 0;
@@ -195,7 +190,7 @@ std::vector<std::string> BundleSession::request(const json::Value& req) {
                 const StopFrame& f = t.frames[static_cast<size_t>(i)];
                 const i64 id = std::ranges::find(frames_, &f) - frames_.begin() + 1;
                 w.begin_object().member("id", id).member("name", f.name).member("line", f.line).member("column", 0);
-                if (f.ip) w.member("instructionPointerReference", hex(f.ip));
+                if (f.ip) w.member("instructionPointerReference", hex_u64(f.ip));
                 if (!folder_.empty() && bundle_path_ok(f.file)) w.key("source").begin_object().member("name", f.file.substr(f.file.rfind('/') + 1)).member("path", folder_ + "/" + f.file).end_object();
                 w.end_object();
             }
@@ -252,7 +247,7 @@ std::vector<std::string> BundleSession::request(const json::Value& req) {
             if (at < s.addr || at - s.addr >= s.size) continue;
             const u64 n = std::min(want, s.size - (at - s.addr));
             json::Writer w;
-            w.begin_object().member("address", hex(at)).member("unreadableBytes", static_cast<i64>(want - n)).member("data", to_base64(program_.substr(s.at + (at - s.addr), n))).end_object();
+            w.begin_object().member("address", hex_u64(at)).member("unreadableBytes", static_cast<i64>(want - n)).member("data", to_base64(program_.substr(s.at + (at - s.addr), n))).end_object();
             return {respond(req, true, w.out)};
         }
         return {respond(req, false, {}, "not in the bundle: only the program's code and constants are, not the memory it wrote")};

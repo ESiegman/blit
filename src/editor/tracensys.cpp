@@ -27,6 +27,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "amount.hpp"
 #include "gpulinks.hpp"
 #include "ranklinks.hpp"
 #include "sql.hpp"
@@ -51,16 +52,6 @@ i64 whole(const std::string& s) {
     i64 v = 0;
     std::from_chars(s.data(), s.data() + s.size(), v);
     return v;
-}
-
-std::string bytes_text(i64 n) {
-    char b[32];
-    const double d = static_cast<double>(n);
-    if (n >= (1ll << 30)) std::snprintf(b, sizeof b, "%.4g GB", d / (1ll << 30));
-    else if (n >= (1ll << 20)) std::snprintf(b, sizeof b, "%.4g MB", d / (1ll << 20));
-    else if (n >= 1024) std::snprintf(b, sizeof b, "%.4g KB", d / 1024);
-    else std::snprintf(b, sizeof b, "%lld B", static_cast<long long>(n));
-    return b;
 }
 
 // "Host-to-Device": "Host to device"; "GPU_PAGE_FAULTS": "Gpu page faults"
@@ -385,7 +376,7 @@ private:
                 std::string words = "MPI";
                 if (known) words += std::string(kDot) + (receives ? "from rank " : "to rank ") + std::to_string(other);
                 else words += std::string(kDot) + (receives ? "from any rank" : "to no rank");
-                if (!c[7].empty()) words += kDot + bytes_text(whole(c[7]));
+                if (!c[7].empty()) words += kDot + size_text(static_cast<u64>(whole(c[7])));
                 if (!c[5].empty() && tag >= 0) words += std::string(kDot) + "tag " + c[5];
                 link = run_.links.fresh();
                 out_.span_of_names(thread(global, kCalls), t0, t1, out_.name(name), link, out_.detail(std::move(words)), 0);
@@ -409,8 +400,8 @@ private:
             Process& p = process(pid_of(global));
             std::string words = "MPI";
             if (!c[5].empty() && whole(c[5]) >= 0) words += std::string(kDot) + "root rank " + std::to_string(rank_in(comm, whole(c[5])));
-            if (!c[6].empty()) words += std::string(kDot) + "sent " + bytes_text(whole(c[6]));
-            if (!c[7].empty()) words += std::string(kDot) + "received " + bytes_text(whole(c[7]));
+            if (!c[6].empty()) words += std::string(kDot) + "sent " + size_text(static_cast<u64>(whole(c[6])));
+            if (!c[7].empty()) words += std::string(kDot) + "received " + size_text(static_cast<u64>(whole(c[7])));
             const u64 t0 = at(c[0]), t1 = c[1].empty() ? t0 : std::max(t0, at(c[1])), made = run_.links.fresh();
             out_.span_of_names(thread(global, kCalls), t0, t1, find(what, whole(c[3])), made, out_.detail(std::move(words)), 0);
             ++about_.api;
@@ -457,7 +448,7 @@ private:
             if (!c[7].empty() || !c[8].empty() || (!c[10].empty() && c[10] != "0")) {
                 std::string words = label;
                 if (const std::string fn = find(in, whole(c[7])); !c[7].empty() && !fn.empty()) words += std::string(kDot) + "in " + fn;
-                if (!c[8].empty()) words += kDot + bytes_text(whole(c[8]));
+                if (!c[8].empty()) words += kDot + size_text(static_cast<u64>(whole(c[8])));
                 if (!c[10].empty() && c[10] != "0") words += std::string(kDot) + "returned " + c[10];
                 detail = out_.detail(std::move(words));
             }
@@ -475,8 +466,8 @@ private:
             Process& p = process(pid_of(whole(c[2])));
             std::string words = "grid " + c[8] + kTimes + c[9] + kTimes + c[10] + kDot + "block " + c[11] + kTimes + c[12] + kTimes + c[13];
             if (!c[14].empty()) words += kDot + c[14] + " registers";
-            if (const i64 n = whole(c[15]) + whole(c[16])) words += std::string(kDot) + "shared " + bytes_text(n);
-            if (const i64 n = whole(c[17])) words += std::string(kDot) + "local " + bytes_text(n);
+            if (const i64 n = whole(c[15]) + whole(c[16])) words += std::string(kDot) + "shared " + size_text(static_cast<u64>(n));
+            if (const i64 n = whole(c[17])) words += std::string(kDot) + "local " + size_text(static_cast<u64>(n));
             const u32 on = stream(p, whole(c[3]), whole(c[4]), whole(c[5]));
             about_.use->queue(on, used(p, whole(c[3])), 0, whole(c[5]));
             out_.span_of_names(on, at(c[0]), std::max(at(c[0]), at(c[1])), find(called, whole(c[7])), corr(p, whole(c[6])), out_.detail(std::move(words)), 0);
@@ -509,7 +500,7 @@ private:
         each(t, "SELECT start, \"end\", globalPid, deviceId, streamId, correlationId, bytes, copyKind, " + col(t, "srcKind") + ", " + col(t, "dstKind") + ", " + col(t, "srcDeviceId") + ", " + col(t, "dstDeviceId") + " FROM CUPTI_ACTIVITY_KIND_MEMCPY ORDER BY start", [&](const auto& c) {
             Process& p = process(pid_of(whole(c[2])));
             const std::string kind = sentence(find(kinds, whole(c[7]), "Copy of kind " + c[7]));
-            const std::string size = bytes_text(whole(c[6])), from = find(memory, whole(c[8])), to = find(memory, whole(c[9]));
+            const std::string size = size_text(static_cast<u64>(whole(c[6]))), from = find(memory, whole(c[8])), to = find(memory, whole(c[9]));
             std::string words = size + kDot + "stream " + c[4];
             if (!from.empty() && !to.empty() && !c[8].empty() && !c[9].empty()) words = from + " \xE2\x86\x92 " + to + kDot + words;
             // (Its speed: a GB/s counts 10^9 bytes.)
@@ -528,13 +519,13 @@ private:
         });
         each("CUPTI_ACTIVITY_KIND_MEMSET", "SELECT start, \"end\", globalPid, deviceId, streamId, correlationId, bytes, value FROM CUPTI_ACTIVITY_KIND_MEMSET ORDER BY start", [&](const auto& c) {
             Process& p = process(pid_of(whole(c[2])));
-            const std::string size = bytes_text(whole(c[6]));
+            const std::string size = size_text(static_cast<u64>(whole(c[6])));
             out_.span(lane(p, whole(c[3]), "Memory set", TraceKind::kCopy, 0x3000100), at(c[0]), std::max(at(c[0]), at(c[1])), "Memory set " + size, corr(p, whole(c[5])), size + kDot + "to " + c[7] + kDot + "stream " + c[4]);
             ++about_.copies;
         });
         each("CUPTI_ACTIVITY_KIND_MEM_DECOMPRESS", "SELECT start, \"end\", globalPid, deviceId, streamId, correlationId, sourceBytes FROM CUPTI_ACTIVITY_KIND_MEM_DECOMPRESS ORDER BY start", [&](const auto& c) {
             Process& p = process(pid_of(whole(c[2])));
-            const std::string size = bytes_text(whole(c[6]));
+            const std::string size = size_text(static_cast<u64>(whole(c[6])));
             out_.span(lane(p, whole(c[3]), "Decompression", TraceKind::kCopy, 0x3000101), at(c[0]), std::max(at(c[0]), at(c[1])), "Decompression " + size, corr(p, whole(c[5])), size + kDot + "stream " + c[4]);
             ++about_.copies;
         });

@@ -8,6 +8,8 @@
 #include <numbers>
 #include <utility>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -48,12 +50,6 @@ bool digit(char c) { return c >= '0' && c <= '9'; }
 bool alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 bool word(char c) { return alpha(c) || digit(c); }
 int hex_of(char c) { return digit(c) ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out)
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    return out;
-}
 double unit(double v) { return std::clamp(v, 0.0, 1.0); }
 u32 byte_of(double v) { return static_cast<u32>(std::lround(unit(v) * 255)); }
 double turn(double degrees) {
@@ -320,7 +316,7 @@ bool read_numbers(std::string_view s, size_t open, bool css, Numbers* out) {
             if (s[j] == '.' || quoted) ++j;
             const size_t from = j;
             while (j < s.size() && word(s[j])) ++j;
-            const std::string name = lower(s.substr(from, j - from));
+            const std::string name = str_lower(s.substr(from, j - from));
             static constexpr std::string_view kLong[] = {"red", "green", "blue", "alpha"}, kShort[] = {"r", "g", "b", "a"};
             if (name != kLong[p.channel] && name != kShort[p.channel] && !(p.channel == 3 && name == "opacity")) return false;
             if (quoted && (j >= s.size() || s[j++] != '"')) return false;
@@ -359,7 +355,7 @@ bool read_numbers(std::string_view s, size_t open, bool css, Numbers* out) {
         } else {
             const size_t from = i;
             while (i < s.size() && word(s[i])) ++i;  // (f, F, h, u, _f32)
-            const std::string u = lower(s.substr(from, i - from));
+            const std::string u = str_lower(s.substr(from, i - from));
             if (!u.empty() && u != "f" && u != "h" && u != "u" && u != "lf" && u != "d" && u != "f32" && u != "f64" && u != "_f32" && u != "_f64" && u != "u8" && u != "_u8") return false;
         }
         out->parts.push_back(p);
@@ -481,7 +477,7 @@ std::string colour_lang(std::string_view path) {
     };
     const size_t dot = path.find_last_of("./");
     if (dot == std::string_view::npos || path[dot] != '.') return {};
-    const std::string ext = lower(path.substr(dot + 1));
+    const std::string ext = str_lower(path.substr(dot + 1));
     const auto it = std::ranges::find(kThem, std::string_view(ext), &std::pair<std::string_view, std::string_view>::first);
     return it == std::end(kThem) ? std::string() : std::string(it->second);
 }
@@ -494,7 +490,7 @@ std::optional<u32> css_colour(std::string_view name) {
 
 std::vector<ColourLit> colours_in(std::string_view line, std::string_view lang) {
     std::vector<ColourLit> out;
-    Reader r{line, lower(line), lang, colour_sheet(lang), false};
+    Reader r{line, str_lower(line), lang, colour_sheet(lang), false};
     r.said = colour_word(r.low);
     for (size_t i = 0; i < line.size();) {
         const char c = line[i];
@@ -580,7 +576,7 @@ std::string colour_rewritten(const ColourLit& lit, std::string_view line, const 
     const bool clear = byte_of(c.a) != 255;
     if (lit.form == ColourForm::kName) {
         std::string name = colour_text(ColourForm::kName, c);
-        if (const std::optional<u32> now = css_colour(lower(was)); now && !clear && *now == (byte_of(c.r) << 16 | byte_of(c.g) << 8 | byte_of(c.b))) return std::string(was);
+        if (const std::optional<u32> now = css_colour(str_lower(was)); now && !clear && *now == (byte_of(c.r) << 16 | byte_of(c.g) << 8 | byte_of(c.b))) return std::string(was);
         return name.empty() ? colour_text(ColourForm::kHex, c) : name;
     }
     if (lit.form == ColourForm::kHex || lit.form == ColourForm::kNumber) {
@@ -637,7 +633,7 @@ std::optional<Colour> colour_typed(std::string_view text) {
     while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.remove_prefix(1);
     while (!text.empty() && (text.back() == ' ' || text.back() == '\t' || text.back() == ';')) text.remove_suffix(1);
     if (text.empty()) return std::nullopt;
-    if (const std::optional<u32> n = css_colour(lower(text))) return Colour{(*n >> 16) / 255.0, ((*n >> 8) & 255) / 255.0, (*n & 255) / 255.0, 1};
+    if (const std::optional<u32> n = css_colour(str_lower(text))) return Colour{(*n >> 16) / 255.0, ((*n >> 8) & 255) / 255.0, (*n & 255) / 255.0, 1};
     if ((text.size() == 3 || text.size() == 4 || text.size() == 6 || text.size() == 8) && std::ranges::all_of(text, [](char c) { return hex_of(c) >= 0; })) return hex_colour(text, ColourOrder::kRgba);
     for (const std::string& t : {std::string(text), "(" + std::string(text) + ")"})
         if (const std::vector<ColourLit> all = colours_in(t, ""); all.size() == 1 && all[0].start == 0 && all[0].end == t.size()) return all[0].colour;
@@ -678,7 +674,7 @@ std::optional<Colour> css_partner(std::string_view text, size_t at) {
     auto property = [&](size_t start, size_t end) {
         std::string_view d = text.substr(start, end - start);
         while (!d.empty() && static_cast<unsigned char>(d.front()) <= ' ') d.remove_prefix(1);
-        return lower(d.substr(0, d.find_first_of(": \t")));
+        return str_lower(d.substr(0, d.find_first_of(": \t")));
     };
     size_t mine = text.substr(from, at - from).rfind(';');
     mine = mine == std::string_view::npos ? from : from + mine + 1;

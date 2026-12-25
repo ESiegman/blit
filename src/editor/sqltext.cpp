@@ -4,6 +4,8 @@
 #include <map>
 #include <utility>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -15,12 +17,6 @@ bool digit(char c) { return c >= '0' && c <= '9'; }
 bool word_start(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || static_cast<u8>(c) >= 0x80; }
 bool word_char(char c) { return word_start(c) || digit(c) || c == '$'; }
 char low(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = low(c);
-    return out;
-}
 
 bool same(std::string_view a, std::string_view b) { return std::ranges::equal(a, b, {}, low, low); }
 
@@ -228,20 +224,20 @@ std::string sql_first_word(std::string_view s) {
     const Read r(s);
     size_t i = 0;
     while (r.is(i, "(")) ++i;
-    return lower(r.text(i));
+    return str_lower(r.text(i));
 }
 
 bool sql_writes(std::string_view s) {
     const Read r(s);
     if (r.size() == 0) return false;
-    const std::string first = lower(r.text(0));
+    const std::string first = str_lower(r.text(0));
     if (any_of(first, kWriting)) return true;
     // (What would lift the read only a statement is run under, and a WITH or
     // an EXPLAIN ANALYZE of something that writes.)
     const bool inside = first == "with" || first == "explain";
     bool analyze = first != "explain";
     for (size_t i = 0; i < r.size(); ++i) {
-        const std::string w = lower(r.text(i));
+        const std::string w = str_lower(r.text(i));
         if (w.find("read_only") != std::string::npos) return true;
         if (w == "read" && r.is(i + 1, "write")) return true;
         if (w == "analyze" || w == "analyse") analyze = true;
@@ -491,7 +487,7 @@ struct Statement {
 
 int score(std::string_view label, std::string_view typed) {
     if (typed.empty()) return 0;
-    const std::string l = lower(label), t = lower(typed);
+    const std::string l = str_lower(label), t = str_lower(typed);
     if (l.starts_with(t)) return 0;
     if (l.find("_" + t) != std::string::npos) return 1;
     return t.size() >= 2 && l.find(t) != std::string::npos ? 2 : -1;
@@ -567,7 +563,7 @@ std::vector<SqlOffer> sql_offers(std::string_view text, size_t at, const SqlSche
     };
     auto words = [&](std::span<const std::string_view> list) {
         const bool small = !typed.empty() && typed[0] >= 'a' && typed[0] <= 'z';
-        for (const std::string_view w : list) all.push_back({SqlOffer::kKeyword, small ? lower(w) : std::string(w), small ? lower(w) : std::string(w), {}});
+        for (const std::string_view w : list) all.push_back({SqlOffer::kKeyword, small ? str_lower(w) : std::string(w), small ? str_lower(w) : std::string(w), {}});
     };
     auto tables = [&](std::string_view of_schema) {
         std::vector<std::string> schemas;
@@ -653,9 +649,9 @@ std::vector<SqlOffer> sql_offers(std::string_view text, size_t at, const SqlSche
     // table's name; of every table while none is named.
     std::map<std::string, int> times;
     for (const Source& x : seen)
-        for (const SqlColumn& y : x.columns) ++times[lower(y.name)];
+        for (const SqlColumn& y : x.columns) ++times[str_lower(y.name)];
     for (const Source& x : seen)
-        for (const SqlColumn& y : x.columns) column(y, x.name(), times[lower(y.name)] > 1 ? x.name() : std::string());
+        for (const SqlColumn& y : x.columns) column(y, x.name(), times[str_lower(y.name)] > 1 ? x.name() : std::string());
     if (seen.empty()) {
         std::map<std::string, std::string> of;
         for (const SqlTableInfo& t : schema.tables)

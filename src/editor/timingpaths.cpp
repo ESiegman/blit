@@ -22,18 +22,6 @@ bool number(std::string_view s, double* out) {
     return ec == std::errc() && p == s.data() + s.size();
 }
 
-std::vector<std::string_view> words_of(std::string_view s) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at < s.size();) {
-        while (at < s.size() && (s[at] == ' ' || s[at] == '\t')) ++at;
-        size_t e = at;
-        while (e < s.size() && s[e] != ' ' && s[e] != '\t') ++e;
-        if (e > at) out.push_back(s.substr(at, e - at));
-        at = e;
-    }
-    return out;
-}
-
 // "Key:   value" after `key` (the first word of the value, or all of it).
 bool field(std::string_view t, std::string_view key, std::string_view* value) {
     if (!t.starts_with(key)) return false;
@@ -67,7 +55,7 @@ std::vector<TimingPath> vivado(std::string_view text) {
             out.push_back({});
             p = &out.back();
             p->setup = max_section;
-            const std::vector<std::string_view> w = words_of(t.substr(colon + 1));
+            const std::vector<std::string_view> w = str_words(t.substr(colon + 1));
             p->has_slack = !w.empty() && number(w[0], &p->slack);
             dividers = -1;
             continue;
@@ -75,17 +63,17 @@ std::vector<TimingPath> vivado(std::string_view text) {
         if (!p) continue;
         std::string_view v;
         if (field(t, "Source:", &v)) {
-            p->from = std::string(words_of(v).empty() ? v : words_of(v)[0]);
+            p->from = std::string(str_words(v).empty() ? v : str_words(v)[0]);
         } else if (field(t, "Destination:", &v)) {
-            p->to = std::string(words_of(v).empty() ? v : words_of(v)[0]);
+            p->to = std::string(str_words(v).empty() ? v : str_words(v)[0]);
         } else if (field(t, "Path Group:", &v)) {
             p->group = std::string(v);
         } else if (field(t, "Path Type:", &v)) {
             p->setup = !v.starts_with("Hold");
         } else if (field(t, "Requirement:", &v)) {
-            if (!words_of(v).empty()) number(words_of(v)[0], &p->requirement);
+            if (!str_words(v).empty()) number(str_words(v)[0], &p->requirement);
         } else if (field(t, "Data Path Delay:", &v)) {
-            const std::vector<std::string_view> w = words_of(v);
+            const std::vector<std::string_view> w = str_words(v);
             if (!w.empty()) number(w[0], &p->delay);
             for (size_t i = 0; i + 1 < w.size(); ++i) {
                 if (w[i] == "(logic") number(w[i + 1], &p->logic);
@@ -93,7 +81,7 @@ std::vector<TimingPath> vivado(std::string_view text) {
             }
         } else if (field(t, "Logic Levels:", &v)) {
             double n = 0;
-            if (!words_of(v).empty() && number(words_of(v)[0], &n)) p->levels = static_cast<u32>(n);
+            if (!str_words(v).empty() && number(str_words(v)[0], &n)) p->levels = static_cast<u32>(n);
         } else if (t.starts_with("Location") && t.find("Incr(ns)") != std::string_view::npos && t.find("Netlist Resource") != std::string_view::npos) {
             res_col = l.find("Netlist Resource");
             type_col = l.find("Delay type");
@@ -108,7 +96,7 @@ std::vector<TimingPath> vivado(std::string_view text) {
             const std::string_view res = res_col < l.size() ? trim(l.substr(res_col)) : std::string_view();
             std::vector<double> nums;
             std::string type = held_type;
-            for (const std::string_view w : words_of(type_col < left.size() ? left.substr(type_col) : std::string_view())) {
+            for (const std::string_view w : str_words(type_col < left.size() ? left.substr(type_col) : std::string_view())) {
                 double n = 0;
                 if (number(w, &n)) nums.push_back(n);
                 else if (w != "r" && w != "f" && nums.empty()) type += (type.empty() ? "" : " ") + std::string(w);
@@ -150,7 +138,7 @@ std::vector<TimingPath> opensta(std::string_view text) {
         if (field(t, "Startpoint:", &v)) {
             out.emplace_back();
             p = &out.back();
-            const std::vector<std::string_view> w = words_of(v);
+            const std::vector<std::string_view> w = str_words(v);
             start = w.empty() ? std::string() : std::string(w[0]);
             p->from = start;
             at = kHead, wire = started = false, launch = begun = 0;
@@ -158,7 +146,7 @@ std::vector<TimingPath> opensta(std::string_view text) {
         }
         if (!p) continue;
         if (field(t, "Endpoint:", &v)) {
-            const std::vector<std::string_view> w = words_of(v);
+            const std::vector<std::string_view> w = str_words(v);
             if (!w.empty()) p->to = std::string(w[0]);
         } else if (field(t, "Path Group:", &v)) {
             p->group = std::string(v);
@@ -167,11 +155,11 @@ std::vector<TimingPath> opensta(std::string_view text) {
         } else if (t.starts_with("-----") && at == kHead) {
             at = kData;
         } else if (const size_t s = t.find("slack ("); s != std::string_view::npos) {
-            const std::vector<std::string_view> w = words_of(t.substr(0, s));
+            const std::vector<std::string_view> w = str_words(t.substr(0, s));
             p->has_slack = !w.empty() && number(w.back(), &p->slack);
             p = nullptr;
         } else if (at != kHead) {
-            std::vector<std::string_view> w = words_of(t);
+            std::vector<std::string_view> w = str_words(t);
             std::vector<double> nums;
             size_t i = 0;
             for (double n = 0; i < w.size() && number(w[i], &n); ++i) nums.push_back(n);
@@ -350,7 +338,7 @@ std::vector<TimingPath> nextpnr_log(std::string_view text) {
             continue;
         }
         if (!p) continue;
-        const std::vector<std::string_view> w = words_of(t);
+        const std::vector<std::string_view> w = str_words(t);
         if (w.empty() || t.find(" ns logic, ") != std::string_view::npos) {
             p = nullptr;
             continue;

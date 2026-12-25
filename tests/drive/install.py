@@ -96,7 +96,7 @@ def test_asked_then_installed(t):
 def test_where_from(t):
     setup(t)
     t.check("where it comes from and how much, its dependencies counted; each step, and which as root", run(t, "installplan:hunspell"),
-            "from hunspell hunspell-en-us from archive.example.org (0.8 MB, 3 packages with what they need) | apt-get install hunspell hunspell-en-us (as root)")
+            "from hunspell hunspell-en-us from archive.example.org (781.2 KB, 3 packages with what they need) | apt-get install hunspell hunspell-en-us (as root)")
     t.check("rocprof-compute's Python packages: a venv of blit's, by python3 where there is no uv", run(t, "installplan:rocprof-compute:python", env={"BLIT_INSTALL_MANAGERS": "apt-get"}),
             "from the packages of rocprof-compute's requirements.txt from PyPI, into a venv (~/.local/share/blit/venvs/rocprof-compute) | a venv of rocprof-compute's requirements.txt")
 

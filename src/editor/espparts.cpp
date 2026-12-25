@@ -7,6 +7,9 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "amount.hpp"
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
@@ -15,12 +18,6 @@ std::string_view trim(std::string_view s) {
     while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '"')) s.remove_prefix(1);
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '"')) s.remove_suffix(1);
     return s;
-}
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
-    return out;
 }
 
 // "0x9000", "36864", "24K", "1M": false if it is none of them.
@@ -39,12 +36,6 @@ bool number(std::string_view s, u64* out) {
 }
 
 const char* const kDataSub[] = {"ota", "phy", "nvs", "coredump", "nvs_keys", "efuse", "undefined"};
-
-std::string hex(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%llx", static_cast<unsigned long long>(v));
-    return b;
-}
 
 // A type and subtype as numbers (false: not one ESP-IDF knows).
 bool type_number(const std::string& t, u32* out) {
@@ -79,7 +70,7 @@ bool subtype_number(u32 type, const std::string& s, u32* out) {
     return true;
 }
 
-std::string type_name(u32 t) { return t == 0 ? "app" : t == 1 ? "data" : hex(t); }
+std::string type_name(u32 t) { return t == 0 ? "app" : t == 1 ? "data" : hex_u64(t); }
 
 std::string subtype_name(u32 type, u32 sub) {
     if (type == 0) {
@@ -93,13 +84,7 @@ std::string subtype_name(u32 type, u32 sub) {
         if (sub == 0x82) return "spiffs";
         if (sub == 0x83) return "littlefs";
     }
-    return hex(sub);
-}
-
-std::string size_text(u64 n) {
-    if (n >= 1024 * 1024 && n % (1024 * 1024) == 0) return std::to_string(n / (1024 * 1024)) + " MB";
-    if (n >= 1024 && n % 1024 == 0) return std::to_string(n / 1024) + " KB";
-    return std::to_string(n) + " B";
+    return hex_u64(sub);
 }
 
 // The problems of the parts together: overlaps, alignment, past the flash's end.
@@ -109,7 +94,7 @@ void check(std::vector<EspPart>& parts, u32 flash, u32 table_offset) {
         if (p.type == "app" && p.offset % 0x10000) say("an app partition must start on a 64 KB boundary");
         else if (p.offset % 0x1000) say("not on a 4 KB boundary");
         if (p.size == 0) say("no size");
-        if (p.offset < table_offset + 0x1000 && p.offset + p.size > table_offset) say("over the partition table at " + hex(table_offset));
+        if (p.offset < table_offset + 0x1000 && p.offset + p.size > table_offset) say("over the partition table at " + hex_u64(table_offset));
         if (flash && static_cast<u64>(p.offset) + p.size > flash) say("runs past the end of the " + size_text(flash) + " flash");
     }
     for (size_t i = 0; i < parts.size(); ++i)
@@ -180,11 +165,11 @@ std::vector<EspPart> esp_parts_csv(std::string_view text, u32 flash, std::vector
         p.line = line_no;
         p.name = f[0];
         u32 type = 0, sub = 0;
-        if (!type_number(lower(f[1]), &type)) {
+        if (!type_number(str_lower(f[1]), &type)) {
             err("type " + f[1] + " is not app, data or a number");
             continue;
         }
-        if (!subtype_number(type, lower(f[2]), &sub)) {
+        if (!subtype_number(type, str_lower(f[2]), &sub)) {
             err("subtype " + f[2] + " is not one of " + type_name(type) + "'s");
             continue;
         }
@@ -203,7 +188,7 @@ std::vector<EspPart> esp_parts_csv(std::string_view text, u32 flash, std::vector
         }
         p.offset = static_cast<u32>(off), p.size = static_cast<u32>(size);
         if (f.size() > 5) {
-            const std::string flags = lower(f[5]);
+            const std::string flags = str_lower(f[5]);
             p.encrypted = flags.find("encrypted") != std::string::npos;
             p.readonly = flags.find("readonly") != std::string::npos;
         }
@@ -262,7 +247,7 @@ std::string esp_parts_markdown(const std::string& title, const std::vector<EspPa
     u64 used = 0;
     size_t bad = 0;
     for (const EspPart& p : parts) used += p.size, bad += !p.problem.empty();
-    md += std::to_string(parts.size()) + " partitions, " + size_text(used) + (flash ? " of a " + size_text(flash) + " flash" : std::string()) +
+    md += std::to_string(parts.size()) + " partitions, " + size_text(used, 2) + (flash ? " of a " + size_text(flash) + " flash" : std::string()) +
           (bad ? ", " + std::to_string(bad) + (bad == 1 ? " with a problem" : " with problems") : std::string()) + ".\n\n";
     for (const std::string& e : errors) md += "- **Not read:** " + md_cell(e) + "\n";
     if (!errors.empty()) md += "\n";
@@ -270,7 +255,7 @@ std::string esp_parts_markdown(const std::string& title, const std::vector<EspPa
     for (const EspPart& p : parts) {
         std::string flags = p.encrypted ? "encrypted" : "";
         if (p.readonly) flags += flags.empty() ? "readonly" : ", readonly";
-        md += "| " + md_cell(p.name) + " | " + p.type + " | " + p.subtype + " | " + hex(p.offset) + " | " + hex(static_cast<u64>(p.offset) + p.size) + " | " + size_text(p.size) +
+        md += "| " + md_cell(p.name) + " | " + p.type + " | " + p.subtype + " | " + hex_u64(p.offset) + " | " + hex_u64(static_cast<u64>(p.offset) + p.size) + " | " + size_text(p.size) +
               " | " + flags + " | " + md_cell(p.problem) + " |\n";
     }
     return md;

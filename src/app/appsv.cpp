@@ -40,6 +40,7 @@
 #include <memory>
 #include <set>
 
+#include "amount.hpp"
 #include "appsv.hpp"
 #include "appsvtab.hpp"
 #include "appsim.hpp"
@@ -74,19 +75,6 @@
 namespace blit {
 
 namespace {
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
-std::string secs(double s) {
-    char b[48];
-    if (s < 60) std::snprintf(b, sizeof b, "%.1f s", s);
-    else std::snprintf(b, sizeof b, "%d m %02d s", static_cast<int>(s) / 60, static_cast<int>(s) % 60);
-    return b;
-}
 
 // Now, as a run's name in its folder (20261207-093012) or as it is shown (2026-12-07 09:30:12).
 std::string clock_text(bool for_files) {
@@ -512,7 +500,7 @@ void SvFeature::regress_pick() {
     }
     std::vector<std::string> files;
     for (const std::string& f : files_under(*root, {".yaml", ".yml", ".json"}, 4, 4000)) {
-        const std::string name = lower(leaf(f));
+        const std::string name = str_lower(leaf(f));
         if (name.find("regress") == std::string::npos && name.find("nightly") == std::string::npos && name.find("tests") == std::string::npos) continue;
         std::string head;
         if (fs_read(f, &head, 1u << 20) && head.find("tests") != std::string::npos) files.push_back(f);
@@ -690,7 +678,7 @@ void SvFeature::regress_next() {
         (void)fs_write(r.json, regress_run_json(r.run), &err);  // (the run's record, for the regressions' history: its results are shown either way)
         u32 passed = 0, failed = 0;
         for (const RegressJob& j : r.run.jobs) passed += j.state == JobState::kPassed, failed += j.state == JobState::kFailed;
-        status_.notify("Regression " + r.run.name + (r.stopped ? " stopped" : " done") + ": " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (" + secs(r.run.seconds) + ")",
+        status_.notify("Regression " + r.run.name + (r.stopped ? " stopped" : " done") + ": " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed (" + time_text(r.run.seconds * 1e9) + ")",
                failed ? 1 : 0);
         // (init.lua's: blit.on("User", { pattern = "RegressionDone" }, ...), what it came to as its data)
         scripts_.script_event("RegressionDone", r.run.file,
@@ -732,7 +720,7 @@ void SvFeature::regress_fill() {
     const bool live = t.live && u.reg && !u.reg->done;
     const double took = live ? static_cast<double>(SDL_GetTicksNS() - u.reg->started_ns) / 1e9 : run.seconds;
     o.put("Regression " + run.name, kStAccent);
-    o.put("  \xC2\xB7 " + leaf(run.file) + "  \xC2\xB7 " + run.started + "  \xC2\xB7 " + secs(took), kStMuted);
+    o.put("  \xC2\xB7 " + leaf(run.file) + "  \xC2\xB7 " + run.started + "  \xC2\xB7 " + time_text(took * 1e9), kStMuted);
     o.end();
     o.put(std::to_string(run.jobs.size()) + " jobs: ");
     o.put(std::to_string(passed) + " passed", passed ? kStOk : kStMuted);
@@ -778,7 +766,7 @@ void SvFeature::regress_fill() {
         const u8 st = j.state == JobState::kPassed ? kStOk : j.state == JobState::kFailed ? kStError : j.state == JobState::kRunning ? kStAccent : kStMuted;
         o.put(pad("  " + std::string(job_state_name(j.state)), 11), st);
         o.put(pad(j.id, w + 2));
-        o.put(pad(j.state == JobState::kWaiting ? std::string() : j.state == JobState::kRunning ? "" : secs(j.seconds), 10), kStMuted);
+        o.put(pad(j.state == JobState::kWaiting ? std::string() : j.state == JobState::kRunning ? "" : time_text(j.seconds * 1e9), 12), kStMuted);
         if (!j.error.empty()) o.put(j.error.size() > 160 ? j.error.substr(0, 159) + "\xE2\x80\xA6" : j.error, j.state == JobState::kFailed ? kStPlain : kStMuted);
         o.end(a);
     }

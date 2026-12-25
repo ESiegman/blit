@@ -272,19 +272,6 @@ bool matlab_debug_command(std::string_view line) {
 
 namespace {
 
-std::vector<std::string_view> lines_of(std::string_view text) {
-    std::vector<std::string_view> out;
-    for (size_t at = 0; at <= text.size();) {
-        size_t nl = text.find('\n', at);
-        if (nl == std::string_view::npos) nl = text.size();
-        std::string_view l = text.substr(at, nl - at);
-        if (!l.empty() && l.back() == '\r') l.remove_suffix(1);
-        out.push_back(l);
-        at = nl + 1;
-    }
-    return out;
-}
-
 bool rule(std::string_view l) {
     l = trim(l);
     return l.size() >= 3 && l.find_first_not_of('-') == std::string_view::npos;
@@ -319,7 +306,7 @@ std::string num(double v) {
 }  // namespace
 
 bool matlab_test_diff(std::string_view diagnostic, MatlabDiff* out) {
-    const std::vector<std::string_view> ls = lines_of(diagnostic);
+    const std::vector<std::string_view> ls = str_lines(diagnostic);
     std::vector<std::string> actual, expected, table;
     int in = 0;  // 1 actual, 2 expected, 3 the failure table
     size_t indent = 0;

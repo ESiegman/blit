@@ -12,6 +12,7 @@
 #include <cstring>
 
 #include "diagram.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -158,26 +159,26 @@ bool Sequence::parse(const std::vector<std::string>& st, std::string* err) {
     };
     for (size_t k = 1; k < st.size(); ++k) {
         const std::string_view s = st[k];
-        const std::string l = diagram_lower(s);
+        const std::string l = str_lower(s);
         auto is = [&](const char* w) {
             const size_t n = std::strlen(w);
             return l.size() >= n && l.compare(0, n, w) == 0 && (l.size() == n || l[n] == ' ' || l[n] == '\t' || l[n] == ':');
         };
         if (is("create")) {
             std::string_view rest = after_word(s, 6);
-            const std::string rl = diagram_lower(rest);
+            const std::string rl = str_lower(rest);
             if (!rl.starts_with("participant ") && !rl.starts_with("actor ")) return fail(k, "create what? (create participant X, or create actor X)");
             // (declared below, as any other participant; made by the next message)
             const size_t sp = rest.find(' ');
             std::string_view id = after_word(rest, sp);
-            if (const size_t as = diagram_lower(id).find(" as "); as != std::string::npos) id = diagram_trim(id.substr(0, as));
+            if (const size_t as = str_lower(id).find(" as "); as != std::string::npos) id = diagram_trim(id.substr(0, as));
             if (const size_t at = id.find("@{"); at != std::string::npos) id = diagram_trim(id.substr(0, at));
             create = std::string(id);
         }
         if (is("participant") || is("actor") || is("create")) {
             std::string_view rest = s;
             if (is("create")) rest = after_word(rest, 6);
-            const bool actor = diagram_lower(rest).starts_with("actor");
+            const bool actor = str_lower(rest).starts_with("actor");
             rest = after_word(rest, actor ? 5 : 11);
             std::string name;
             u8 kind = actor ? kActor : kParticipant;
@@ -194,7 +195,7 @@ bool Sequence::parse(const std::vector<std::string>& st, std::string* err) {
                     if (v.size() >= 2 && (v.front() == '"' || v.front() == '\'')) v = v.substr(1, v.find(v.front(), 1) - 1);
                     return std::string(v);
                 };
-                const std::string type = diagram_lower(value("type"));
+                const std::string type = str_lower(value("type"));
                 if (type == "actor") kind = kActor;
                 else if (type == "database") kind = kDatabase;
                 else if (type == "collections") kind = kCollections;
@@ -206,9 +207,9 @@ bool Sequence::parse(const std::vector<std::string>& st, std::string* err) {
                 name = value("alias");
                 std::string tail = close == std::string_view::npos ? std::string() : std::string(rest.substr(close + 1));
                 rest = diagram_trim(rest.substr(0, at));
-                if (const size_t as = diagram_lower(tail).find("as "); as != std::string::npos) name = std::string(diagram_trim(std::string_view(tail).substr(as + 3)));
+                if (const size_t as = str_lower(tail).find("as "); as != std::string::npos) name = std::string(diagram_trim(std::string_view(tail).substr(as + 3)));
             }
-            if (const size_t as = diagram_lower(rest).find(" as "); as != std::string::npos) {
+            if (const size_t as = str_lower(rest).find(" as "); as != std::string::npos) {
                 name = std::string(diagram_trim(rest.substr(as + 4)));
                 rest = diagram_trim(rest.substr(0, as));
             }
@@ -231,7 +232,7 @@ bool Sequence::parse(const std::vector<std::string>& st, std::string* err) {
             Group g;
             // A colour first (a name, #hex, rgb(...)), if there is one; then the label.
             size_t end = rest.find(' ');
-            if (diagram_lower(rest).starts_with("rgb") || diagram_lower(rest).starts_with("hsl")) end = rest.find(')') == std::string_view::npos ? end : rest.find(')') + 1;
+            if (str_lower(rest).starts_with("rgb") || str_lower(rest).starts_with("hsl")) end = rest.find(')') == std::string_view::npos ? end : rest.find(')') + 1;
             DiagramColour c;
             if (!rest.empty() && diagram_colour(rest.substr(0, end), &c)) {
                 g.fill = c;
@@ -292,7 +293,7 @@ bool Sequence::parse(const std::vector<std::string>& st, std::string* err) {
             if (frame_stack.empty() || open.back() != 'f') return fail(k, std::string(s.substr(0, s.find(' '))) + " outside a block");
             Event e;
             e.kind = kElse;
-            e.word = diagram_lower(s.substr(0, s.find(' ')));
+            e.word = str_lower(s.substr(0, s.find(' ')));
             e.said = diagram_label(after_word(s, e.word.size()));
             if (e.said.size() == 1 && e.said[0].empty()) e.said.clear();
             e.frame = frame_stack.back();
@@ -304,7 +305,7 @@ bool Sequence::parse(const std::vector<std::string>& st, std::string* err) {
             const size_t colon = s.find(':');
             if (colon == std::string_view::npos) return fail(k, "a note is: Note right of A: text");
             const std::string_view where = diagram_trim(s.substr(4, colon - 4));
-            const std::string wl = diagram_lower(where);
+            const std::string wl = str_lower(where);
             Event e;
             e.kind = kNote;
             std::string_view who;
@@ -324,7 +325,7 @@ bool Sequence::parse(const std::vector<std::string>& st, std::string* err) {
         }
         if (is("autonumber")) {
             const std::string_view rest = after_word(s, 10);
-            if (diagram_lower(rest) == "off") {
+            if (str_lower(rest) == "off") {
                 numbered = false;
                 continue;
             }

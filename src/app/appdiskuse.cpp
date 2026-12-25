@@ -19,6 +19,7 @@
 #include <cstring>
 #include <stop_token>
 
+#include "amount.hpp"
 #include "diskuse.hpp"
 #include "doc.hpp"
 #include "frame.hpp"
@@ -134,7 +135,7 @@ void DiskFeature::fill(i64 at) {
     };
     const DiskTree* t = ui.tree.get();
     std::string head = "Disk use of " + ui.root;
-    if (t) head += "  \xC2\xB7 " + disk_words(t->nodes[0].size) + " in " + count_words(t->nodes[0].files, "file", "files");
+    if (t) head += "  \xC2\xB7 " + size_text(t->nodes[0].size) + " in " + count_words(t->nodes[0].files, "file", "files");
     if (ui.scanning) head += "  \xC2\xB7 walking the folder\xE2\x80\xA6 (Escape stops)";
     else if (!ui.why.empty()) head += "  \xC2\xB7 " + ui.why;
     if (t && t->unread) head += "  \xC2\xB7 " + count_words(t->unread, "folder", "folders") + " not readable";
@@ -151,10 +152,10 @@ void DiskFeature::fill(i64 at) {
     std::string crumbs = std::string(path_base(ui.root));
     for (size_t i = trail.size(); i-- > 0;) crumbs += " \xE2\x80\xBA " + t->nodes[trail[i]].name;
     const DiskNode& z = t->nodes[ui.zoom];
-    put(crumbs + "  " + disk_words(z.size) + ", " + count_words(z.files, "file", "files") + (ui.zoom ? "  \xC2\xB7 Backspace goes up" : ""), 4, ui.zoom);
+    put(crumbs + "  " + size_text(z.size) + ", " + count_words(z.files, "file", "files") + (ui.zoom ? "  \xC2\xB7 Backspace goes up" : ""), 4, ui.zoom);
     if (ui.hovered == DiskBox::kRest) put("\xE2\x96\xB8 the rest of " + (ui.zoom ? t->rel(ui.zoom) : std::string(".")), 0);
     else if (ui.hovered != kNone && ui.hovered < t->nodes.size())
-        put("\xE2\x96\xB8 " + t->rel(ui.hovered) + (t->nodes[ui.hovered].dir ? "/" : "") + "  " + disk_words(t->nodes[ui.hovered].size) +
+        put("\xE2\x96\xB8 " + t->rel(ui.hovered) + (t->nodes[ui.hovered].dir ? "/" : "") + "  " + size_text(t->nodes[ui.hovered].size) +
                 (t->nodes[ui.hovered].dir ? ", " + count_words(t->nodes[ui.hovered].files, "file", "files") : std::string()),
             0, ui.hovered);
     else put("", 0);
@@ -169,10 +170,10 @@ void DiskFeature::fill(i64 at) {
             continue;
         }
         char b[64];
-        std::snprintf(b, sizeof b, "%10s  %s  ", disk_words(x.size).c_str(), share(x.size, z.size).c_str());
+        std::snprintf(b, sizeof b, "%10s  %s  ", size_text(x.size).c_str(), share(x.size, z.size).c_str());
         put(b + x.name + (x.dir ? "/  (" + count_words(x.files, "file", "files") + ")" : std::string()), 0, k);
     }
-    if (rest_n) put("            and " + count_words(rest_n, "more", "more") + ", " + disk_words(rest) + " in all", 4);
+    if (rest_n) put("            and " + count_words(rest_n, "more", "more") + ", " + size_text(rest) + " in all", 4);
     if (z.kids.empty()) put("            (empty)", 4);
     put("", 0);
     put("Enter: a folder shown, a file opened \xC2\xB7 Backspace: up \xC2\xB7 r: in the file tree \xC2\xB7 g: walk again \xC2\xB7 the mouse: the same on the treemap", 4);
@@ -386,7 +387,7 @@ void DiskFeature::marks(FrameDesc& fd, UiPaint& ui_paint, const Theme& theme, co
             // (Its name and size where they fit: a folder with boxes in it at its top, others in their middle.)
             if (bw < 5 * cw || bh < label_h) continue;
             const std::string name = b.node == DiskBox::kRest ? "\xE2\x80\xA6" : t.nodes[b.node].name + (t.nodes[b.node].dir ? "/" : "");
-            const std::string label = b.level == 1 ? name + "  " + disk_words(b.size) : name;  // (inside a folder: its name; the pointer says its size)
+            const std::string label = b.level == 1 ? name + "  " + size_text(b.size) : name;  // (inside a folder: its name; the pointer says its size)
             const bool nested = b.node != DiskBox::kRest && b.level == 1 && t.nodes[b.node].dir && bh > 3 * label_h;
             const int ly = nested || bh < 2 * label_h ? by : by + (bh - label_h) / 2;
             ui_paint.text(bx + 4 * px, ly, label_h, label, label_pt, fg, b.level == 1, bw - 8 * px);

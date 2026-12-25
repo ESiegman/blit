@@ -1368,13 +1368,7 @@ bool Font::sequence_pixels(const u32* cps, size_t n, int w, int h, std::vector<u
     }
     if (!colour_shaper_->ok()) return false;
     std::string utf8;
-    for (size_t i = 0; i < n; ++i) {
-        const u32 c = cps[i];
-        if (c < 0x80) utf8 += static_cast<char>(c);
-        else if (c < 0x800) utf8 += static_cast<char>(0xC0 | (c >> 6)), utf8 += static_cast<char>(0x80 | (c & 0x3F));
-        else if (c < 0x10000) utf8 += static_cast<char>(0xE0 | (c >> 12)), utf8 += static_cast<char>(0x80 | ((c >> 6) & 0x3F)), utf8 += static_cast<char>(0x80 | (c & 0x3F));
-        else utf8 += static_cast<char>(0xF0 | (c >> 18)), utf8 += static_cast<char>(0x80 | ((c >> 12) & 0x3F)), utf8 += static_cast<char>(0x80 | ((c >> 6) & 0x3F)), utf8 += static_cast<char>(0x80 | (c & 0x3F));
-    }
+    for (size_t i = 0; i < n; ++i) append_utf8(&utf8, cps[i]);
     const std::span<const ShapedGlyph> g = colour_shaper_->shape(utf8.data(), static_cast<u32>(utf8.size()));
     return g.size() == 1 && colour_glyph_pixels(g[0].gid, w, h, out);
 }

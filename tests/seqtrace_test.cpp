@@ -93,9 +93,8 @@ int main() {
             {5'000'000'500, "a", "b", "early", kSeqCall},
         };
         const std::string d = seq_mermaid({}, ms);
-        has("times after the first", d, "p0->>p1: +0 \xC2\xB5s  first\n    p1-->>p0: +12.3 ms  then\n    p0->>p1: +1.204 s  late\n");
+        has("times after the first", d, "p0->>p1: +0 s  first\n    p1-->>p0: +12.3 ms  then\n    p0->>p1: +1.20 s  late\n");
     }
-    check("sizes", seq_size(40) + " " + seq_size(1234) + " " + seq_size(3'400'000), "40 B 1.2 KB 3.4 MB");
 
     // ---- seq_from_bytes
     {
@@ -151,11 +150,11 @@ int main() {
               "agent on box -) blit: output\n"
               "agent on box -->> blit: read #13 part\n"
               "agent on box -->> blit: read #13 part\n"
-              "agent on box -->> blit: read #13 reply (2 B, 10.0 ms)\n"
+              "agent on box -->> blit: read #13 reply (2 B, 10 ms)\n"
               "agent on box -->> blit: #77 reply (2 B)\n"
               "blit -) agent on box: stdin\n");
         const std::string d = seq_mermaid({"blit", "agent on box"}, ms);
-        has("a stream made one", d, "p1-)p0: +2.0 ms  output \xC3\x97" "2\n");
+        has("a stream made one", d, "p1-)p0: +2 ms  output \xC3\x97" "2\n");
     }
 
     // ---- can_sequence

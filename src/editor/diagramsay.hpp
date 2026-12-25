@@ -20,7 +20,6 @@ struct SayLine {
 };
 
 std::string_view say_trim(std::string_view s);
-std::string say_lower(std::string_view s);
 std::vector<SayLine> say_lines(std::string_view source);
 bool say_starts(std::string_view s, std::string_view word);  // starts with the word, in any case, and it ends there
 // s from its first word on (the word in `word`, lower case).

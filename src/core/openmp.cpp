@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <map>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
@@ -43,17 +45,8 @@ bool outlined(std::string_view n) {
 }
 
 std::string amount(u64 w, const std::string& unit) {
-    char b[48];
     if (w == 0) return "0";
-    if (unit == "ns") {
-        const double s = static_cast<double>(w) / 1e9;
-        if (s >= 1) std::snprintf(b, sizeof b, "%.2f s", s);
-        else if (s >= 1e-3) std::snprintf(b, sizeof b, "%.1f ms", s * 1e3);
-        else std::snprintf(b, sizeof b, "%.0f us", s * 1e6);
-        return b;
-    }
-    std::snprintf(b, sizeof b, "%llu %s", static_cast<unsigned long long>(w), unit.empty() ? "samples" : unit.c_str());
-    return b;
+    return unit == "ns" ? time_text(static_cast<double>(w)) : std::to_string(w) + " " + (unit.empty() ? "samples" : unit);
 }
 
 std::string pct(u64 part, u64 whole) {

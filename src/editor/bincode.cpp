@@ -10,6 +10,7 @@
 #include <format>
 
 #include "addrsrc.hpp"
+#include "amount.hpp"
 #include "bininspect.hpp"
 #include "custominsn.hpp"
 #include "fsio.hpp"
@@ -102,10 +103,10 @@ public:
         const BinSection& in = f.sections[section_];
         if (!ran_ && !running_) run();
         p.add(title_.empty() ? bin_section_name(f, in) : title_, kBinAccent);
-        p.add("  " + bin_span(addr_, len_) + "  " + size_words(len_));
+        p.add("  " + bin_span(addr_, len_) + "  " + size_text(len_));
         if (!title_.empty()) p.add("  in " + bin_section_name(f, in), kBinMuted);
         p.add("  " + (kind_.known() ? kind_.name.empty() ? f.machine : kind_.name : std::string("the processor is not known: m chooses it")), kBinMuted);
-        if (title_.empty() && len_ < in.bytes.size()) p.add("  (n the next of " + size_words(in.bytes.size()) + ")", kBinMuted);
+        if (title_.empty() && len_ < in.bytes.size()) p.add("  (n the next of " + size_text(in.bytes.size()) + ")", kBinMuted);
         p.end();
         p.end();
         if (!out_.empty()) return lines(p);

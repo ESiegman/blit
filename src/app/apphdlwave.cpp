@@ -24,6 +24,7 @@
 #include "hdlgen.hpp"
 #include "hdlindex.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "textbox.hpp"
 #include "wavetabs.hpp"
 
@@ -59,13 +60,6 @@ struct HdlFeature::HdlWaves {
 namespace {
 
 bool hdl_source(std::string_view path) { return path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh") || vhdl_source_name(path); }
-
-// A VHDL name as the index keeps it: in lower case.
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 bool word_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '$'; }
 
@@ -299,7 +293,7 @@ bool HdlFeature::hdl_name_here(std::string* module, std::string* name, bool inst
         status_.notify("No module of the design here", 1);
         return false;
     }
-    if (m->vhdl) *name = lower(*name);
+    if (m->vhdl) *name = str_lower(*name);
     if (!m->signals.contains(*name) && !(instances && std::ranges::any_of(m->instances, [&](const HdlInstance& in) { return in.name == *name; }))) {
         if (m->types.contains(*name)) status_.notify(*name + " is a type in " + m->name + ", not a signal", 1);
         else if (const auto v = m->values.find(*name); v != m->values.end()) status_.notify(*name + " is a value of " + v->second + ", not a signal", 1);
@@ -370,7 +364,7 @@ void HdlFeature::hdl_drivers_text(const std::string& module, const std::string& 
         if (m.vhdl) {  // (VHDL: -- comments blanked, its names in any case)
             if (const size_t c = line.find("--"); c != std::string::npos) line.resize(c);
             as_written = line;
-            line = lower(line);
+            line = str_lower(line);
         }
         blank_block_comments(&line, &in_block_comment, m.vhdl);
         for (const auto& [col, word] : names_in(line)) {
@@ -417,9 +411,9 @@ void HdlFeature::hdl_drivers_text(const std::string& module, const std::string& 
                         if (i->at.line <= ln) in = i;
                     if (in && ps < q)
                         if (const auto pm = ix->modules.find(in->module); pm != ix->modules.end()) {
-                            const std::string port = lower(line.substr(ps, q - ps));
+                            const std::string port = str_lower(line.substr(ps, q - ps));
                             for (const HdlPort& p : pm->second.ports)
-                                if (lower(p.name) == port) driver = p.dir != "input";
+                                if (str_lower(p.name) == port) driver = p.dir != "input";
                         }
                 }
             } else if (e < line.size() && ((line[e] == '=' && (e + 1 >= line.size() || line[e + 1] != '=')) || line.compare(e, 2, "<=") == 0)) {
@@ -579,7 +573,7 @@ void HdlFeature::hdl_wave_marks(FrameDesc& fd, Font& font) {
                 std::string said;
                 std::vector<std::string_view> seen;
                 for (const auto& [col, word] : names_in(text)) {
-                    const auto s = sigs->find(m->vhdl ? lower(word) : std::string(word));
+                    const auto s = sigs->find(m->vhdl ? str_lower(word) : std::string(word));
                     if (s == sigs->end() || std::ranges::find(seen, word) != seen.end()) continue;
                     seen.push_back(word);
                     std::string value;

@@ -7,20 +7,13 @@
 
 #include "archive.hpp"
 #include "strutil.hpp"
+#include "utf8.hpp"
 
 namespace blit {
 
 namespace {
 
 // ---------------------------------------------------------------- the XML
-
-void utf8(std::string& out, u32 cp) {
-    if (cp < 0x80) out += static_cast<char>(cp);
-    else if (cp < 0x800) out += {static_cast<char>(0xC0 | (cp >> 6)), static_cast<char>(0x80 | (cp & 0x3F))};
-    else if (cp < 0x10000) out += {static_cast<char>(0xE0 | (cp >> 12)), static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
-    else if (cp < 0x110000)
-        out += {static_cast<char>(0xF0 | (cp >> 18)), static_cast<char>(0x80 | ((cp >> 12) & 0x3F)), static_cast<char>(0x80 | ((cp >> 6) & 0x3F)), static_cast<char>(0x80 | (cp & 0x3F))};
-}
 
 std::string unescaped(std::string_view s) {
     std::string out;
@@ -44,7 +37,7 @@ std::string unescaped(std::string_view s) {
                 if (d < 0) break;
                 cp = cp * (hex ? 16 : 10) + static_cast<u32>(d);
             }
-            utf8(out, cp);
+            append_utf8(&out, cp);
         } else {
             out += s.substr(i, semi - i + 1);
         }
@@ -559,22 +552,7 @@ std::string code_xml(std::string_view text) {
 
 constexpr size_t kNone = ~size_t{0};
 
-std::string_view rtrim(std::string_view s) {
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
-    return s;
-}
-
-std::vector<std::string_view> split_lines(std::string_view text) {
-    std::vector<std::string_view> out;
-    while (!text.empty()) {
-        const size_t nl = text.find('\n');
-        std::string_view l = text.substr(0, nl);
-        if (l.ends_with('\r')) l.remove_suffix(1);
-        out.push_back(l);
-        text.remove_prefix(nl == std::string_view::npos ? text.size() : nl + 1);
-    }
-    return out;
-}
+std::string_view rtrim(std::string_view s) { return str_trim_right(s, " \t\r"); }
 
 // For each line now, the document's line it is (kNone: a new one): the
 // longest common run of lines, white space at a line's end not a change.
@@ -631,7 +609,7 @@ std::string mlx_edit_text(std::string_view document_xml) {
 std::string mlx_edit_xml(std::string_view document_xml, std::string_view text) {
     Document d;
     if (!read_document(document_xml, &d)) (void)read_document(kEmptyDocument, &d);
-    const std::vector<std::string_view> now = split_lines(text);
+    const std::vector<std::string_view> now = str_lines(text);
     const std::vector<size_t> from = matched(d.lines, now);
     if (now.size() == d.lines.size() && std::ranges::none_of(from, [](size_t f) { return f == kNone; })) return std::string(document_xml);
     std::string out = d.head;
@@ -812,7 +790,7 @@ std::string mlx_text_of_script(std::string_view script) {
     std::string out;
     const bool live = script.find("%[text]") != std::string_view::npos || script.find("%[appendix]") != std::string_view::npos;
     if (live) {
-        for (std::string_view l : split_lines(script)) {
+        for (std::string_view l : str_lines(script)) {
             if (l.starts_with("%[appendix]")) break;
             // (Marks for an output or a control on a line of code: of the appendix, which is not kept.)
             if (!is_text(l))
@@ -824,7 +802,7 @@ std::string mlx_text_of_script(std::string_view script) {
         return out;
     }
     bool texts = true;  // (the comments at its top, or right under a %% line, are text)
-    for (const std::string_view l : split_lines(script)) {
+    for (const std::string_view l : str_lines(script)) {
         if (is_break(l)) {
             const std::string_view title = str_trim(l.substr(2), " \t");
             if (!out.empty()) out += "%%\n";
@@ -843,7 +821,7 @@ std::string mlx_text_of_script(std::string_view script) {
 
 std::string mlx_live_of_text(std::string_view text) {
     std::string out;
-    const std::vector<std::string_view> lines = split_lines(text);
+    const std::vector<std::string_view> lines = str_lines(text);
     auto item = [](std::string_view l) {
         if (!is_text(l)) return false;
         l = str_trim(l.substr(7), " ");

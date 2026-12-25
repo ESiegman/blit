@@ -109,7 +109,6 @@ struct MpiMap {
 constexpr size_t kMpiColumns = 160;
 MpiMap mpi_map(const MpiWaits& w, const MpiStepRule& rule, size_t most = kMpiColumns);
 
-std::string mpi_time_words(double ns);  // "12.3 ms"
 // "Rank 5 is slow: the others wait for it 62% of the run (12.3 s), at MPI_Allreduce, solver.c:45"
 std::string mpi_verdict_words(const MpiWaits& w, const MpiMap& m);
 std::string mpi_cell_words(const MpiWaits& w, const MpiMap& m, size_t rank, size_t step);

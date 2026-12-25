@@ -6,6 +6,7 @@
 #include <map>
 
 #include "plantuml.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -116,7 +117,7 @@ bool read_relation(std::string_view s, Relation* r) {
         const size_t e = std::min(after.find(' ', h + 1), after.size());
         std::string how;
         for (const std::string& p : say_split(std::string_view(after).substr(h + 1, e - h - 1), ';')) {
-            const std::string l = say_lower(p);
+            const std::string l = str_lower(p);
             if (const size_t dot = l.find("line."); dot != std::string::npos) how += "," + l.substr(dot + 5);
             else if (const size_t c = l.find("line:"); c != std::string::npos) how += ",#" + l.substr(c + 5);
             else if (l.find("text:") == std::string::npos) how += "," + p;
@@ -262,7 +263,7 @@ void Classes::member(Class& c, std::string_view s, u32 line) {
     for (bool more = true; more;) {
         more = false;
         for (const auto& [mark, tag] : {std::pair{"{static}", "static "}, std::pair{"{classifier}", "static "}, std::pair{"{abstract}", "abstract "}, std::pair{"{field}", ""}, std::pair{"{method}", ""}})
-            if (const size_t at = say_lower(text).find(mark); at != std::string::npos) {
+            if (const size_t at = str_lower(text).find(mark); at != std::string::npos) {
                 field = field || std::string_view(mark) == "{field}", method = method || std::string_view(mark) == "{method}";
                 text.erase(at, std::string_view(mark).size());
                 if (at > 0 && at < text.size() && text[at - 1] == ' ' && text[at] == ' ') text.erase(at, 1);
@@ -427,7 +428,7 @@ bool Classes::read(std::string* why, u32* at) {
                 std::string_view list = say_word(tail, &how);
                 if (how != "extends" && how != "implements") return fail("\"" + std::string(tail.substr(0, 20)) + "\" is not understood after a class's name");
                 size_t end = list.size();
-                for (const char* w : {" extends ", " implements "}) end = std::min(end, say_lower(list).find(w));
+                for (const char* w : {" extends ", " implements "}) end = std::min(end, str_lower(list).find(w));
                 for (const std::string& parent : say_split(list.substr(0, end))) {
                     const size_t lt = parent.find('<');
                     relations_.push_back({"n" + std::to_string(class_of(std::string_view(parent).substr(0, lt), no)) + (how == "extends" ? " <|-- n" : " <|.. n") + std::to_string(c), no});

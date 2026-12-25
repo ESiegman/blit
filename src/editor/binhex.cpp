@@ -4,6 +4,7 @@
 // fields coloured in the rows and listed with their values.
 #include <algorithm>
 
+#include "amount.hpp"
 #include "bininspect.hpp"
 #include "calc.hpp"
 #include "fwimage.hpp"
@@ -82,7 +83,7 @@ public:
         from_ = std::min<u64>(from_, all.empty() ? 0 : (all.size() - 1) / 16 * 16);
         const u64 len = std::min<u64>(kWindow, all.size() - from_);
         p.add(whole_ ? "The whole file" : in_section() ? bin_section_name(f, f.sections[section_]) : run_.name, kBinAccent);
-        p.add("  " + (all.empty() ? std::string("no bytes") : bin_span(base, all.size())) + "  " + size_words(all.size()));
+        p.add("  " + (all.empty() ? std::string("no bytes") : bin_span(base, all.size())) + "  " + size_text(all.size()));
         if (in_section() && !all.empty()) p.add(std::string("  ") + bin_use(f.sections[section_].use), kBinMuted);
         if (len < all.size()) p.add("  shown: " + bin_span(base + from_, len) + " (n the next, p the one before)", kBinMuted);
         p.end();

@@ -29,6 +29,7 @@
 #include "gpugraph.hpp"
 #include "imagetabs.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "sysblocks.hpp"
 #include "timingcheck.hpp"
 #include "uipaint.hpp"
@@ -111,7 +112,7 @@ DiagramViewFeature::Ui& DiagramViewFeature::ui() {
 
 namespace {
 
-std::string leaf(const std::string& path) { return path.substr(path.find_last_of('/') + 1); }
+std::string leaf(const std::string& path) { return std::string(path_base(path)); }
 
 // A file drawn as a diagram: its page, from its text.
 DiagramPage file_page(const std::string& path, const std::string& text) {

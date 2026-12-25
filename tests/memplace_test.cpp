@@ -57,7 +57,7 @@ int main() {
     check("moves of a site at one time are one", m.moves.size() == 2 && m.moves[0].at == 0.7 && m.moves[0].bytes == 524288 && m.moves[1].to == 0, std::to_string(m.moves.size()));
     check("where it was at the end", m.blocks[0].now.at(0) == 40 && m.blocks[0].now.at(1) == 24 && m.blocks[0].held && !m.blocks[1].held);
     const std::string said = mem_place_said(m);
-    check("in a line", has(said, "1.56 MB landed: 64% on node 0, 36% on node 1") || has(said, "1.56 MB landed: 64% node 0, 36% node 1"), said);
+    check("in a line", has(said, "1.6 MB landed: 64% on node 0, 36% on node 1") || has(said, "1.6 MB landed: 64% node 0, 36% node 1"), said);
     const std::string md = mem_place_markdown(m, "app");
     check("the page: the machine's nodes in order", has(md, "| 0 | 0-7 | 1 GB | 10 21 | 1 MB |\n| 1 | 8-15 | 1 GB | 21 10 | 576 KB |"), md);
     check("the page: by the line", has(md, "| `load(int)` [load\\.cpp:12](/p/load.cpp#L12) | 2 | 2 MB | 67% node 0, 33% node 1 | 33% | 25% |"), md);

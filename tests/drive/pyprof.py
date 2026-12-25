@@ -149,11 +149,11 @@ def test_each_lines_time_in_the_gutter(t):
     has(t, "the profile: line_profiler's", got[-3] if len(got) > 2 else "", r"small\.py by line_profiler, 1 thread")
     rows = got[-2].split()[1:9]
     # step's one line is all of its time; in main, the loop's two lines are most of it.
-    t.check("each line's time beside its number, the hot ones marked", " ".join(rows), "1(1.0ms*) 2(9.0ms!) 3(1.0ms*) 4(1.0ms) 5(10ms*) 6(9.0ms*) 7(1.0ms) 8(1.0ms*)")
+    t.check("each line's time beside its number, the hot ones marked", " ".join(rows), "1(1ms*) 2(9ms!) 3(1ms*) 4(1ms) 5(10ms*) 6(9ms*) 7(1ms) 8(1ms*)")
     has(t, "and in the text, each line's share of its function and how often it ran", got[-1], r"times on lines .*2Lx9 .*5Lx10 6Lx9")
     # The labels turned off: the times with them. A line changed: its time goes, the others move along.
     got = record(t, "lines", "open:%s;frame;frame;key:Down;text:# ;frame;frame;gutterdump;command:Show or hide inline performance labels;frame;frame;gutterdump" % app, "work/small.py", "")
-    has(t, "a line changed has no time any more, those after it keep theirs", got[-2], r"^gutter 1\(1\.0ms\*\) 2~?\+? 3\(1\.0ms\*\) 4\(1\.0ms\) ")
+    has(t, "a line changed has no time any more, those after it keep theirs", got[-2], r"^gutter 1\(1ms\*\) 2~?\+? 3\(1ms\*\) 4\(1ms\) ")
     t.check("no labels, no times", "(" in got[-1], False)
 
 

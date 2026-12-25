@@ -12,6 +12,7 @@
 
 #include <cxxabi.h>
 
+#include "amount.hpp"
 #include "fsio.hpp"
 #include "perfhud.hpp"
 #include "profile.hpp"
@@ -323,12 +324,10 @@ std::string crash_report_readable(const std::string& path, std::string* why) {
     if (const std::string_view s = field(text, "system"); !s.empty()) out += ", " + std::string(s);
     out += "\n";
     if (const std::string_view f = field(text, "frame_us"); !f.empty())
-        out += std::format("Its last frame took {:.1f} ms (frame {})", static_cast<double>(std::strtoull(std::string(f).c_str(), nullptr, 10)) / 1000.0,
-                           field(text, "frames"));
+        out += std::format("Its last frame took {} (frame {})", time_text(static_cast<double>(std::strtoull(std::string(f).c_str(), nullptr, 10)) * 1e3), field(text, "frames"));
     if (const std::string_view r = field(text, "resident"); !r.empty()) {
-        auto mb = [](std::string_view b) { return static_cast<double>(std::strtoull(std::string(b).c_str(), nullptr, 10)) / (1 << 20); };
-        out += std::format("{}memory in use {:.0f} MB (the most it had been, {:.0f} MB)", field(text, "frame_us").empty() ? "Its " : "; ", mb(r),
-                           mb(field(text, "peak")));
+        auto size = [](std::string_view b) { return size_text(std::strtoull(std::string(b).c_str(), nullptr, 10)); };
+        out += std::format("{}memory in use {} (the most it had been, {})", field(text, "frame_us").empty() ? "Its " : "; ", size(r), size(field(text, "peak")));
     }
     if (!field(text, "frame_us").empty() || !field(text, "resident").empty()) out += "\n";
     // The last commands run (and chords pressed), oldest first.

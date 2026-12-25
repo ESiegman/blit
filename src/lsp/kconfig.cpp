@@ -8,16 +8,11 @@
 #include <functional>
 
 #include "json.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
 
 KcValue value_of(json::Value v) {
     KcValue out;
@@ -168,7 +163,7 @@ bool Kconfig::parse(u32 i, std::string_view text, KcValue* out, std::string* why
         return true;
     }
     if (it.type == "bool") {
-        const std::string l = lower(text);
+        const std::string l = str_lower(text);
         if (l == "y" || l == "yes" || l == "true" || l == "1" || l == "on") return out->kind = KcValue::kBool, out->b = true, true;
         if (l == "n" || l == "no" || l == "false" || l == "0" || l == "off") return out->kind = KcValue::kBool, out->b = false, true;
         return *why = "y or n", false;
@@ -200,9 +195,9 @@ std::vector<Kconfig::Row> Kconfig::rows(const std::set<u32>& open, std::string_v
     std::vector<Row> out;
     std::vector<char> hit(items_.size(), filter.empty() ? 1 : 0);
     if (!filter.empty()) {
-        const std::string f = lower(filter);
+        const std::string f = str_lower(filter);
         for (u32 i = 0; i < items_.size(); ++i)
-            if (shown(i) && (lower(items_[i].title).find(f) != std::string::npos || lower(items_[i].name).find(f) != std::string::npos))
+            if (shown(i) && (str_lower(items_[i].title).find(f) != std::string::npos || str_lower(items_[i].name).find(f) != std::string::npos))
                 for (u32 k = i; k != ~0u && !hit[k]; k = items_[k].parent) hit[k] = 1;
     }
     std::function<void(const std::vector<u32>&, u8)> walk = [&](const std::vector<u32>& kids, u8 depth) {

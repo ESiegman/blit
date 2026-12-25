@@ -23,6 +23,7 @@
 #include "json.hpp"
 #include "build.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "valgrind.hpp"
 
 namespace blit {
@@ -54,11 +55,6 @@ struct Runs {
         text += s;
     }
 };
-
-std::string lower(std::string s) {
-    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
 
 // The folder whose Python a Python command is about: the file in front's
 // subproject, else the working folder.
@@ -130,7 +126,7 @@ void PyToolsFeature::py_packages_fill(u64 doc, const std::string& root, const st
         return;
     }
     const std::map<std::string, std::string> pins = lock_name.empty() ? std::map<std::string, std::string>{} : lock_pins(lock_text, lock_name.ends_with(".lock") && lock_name != "requirements.lock" ? true : lock_name.ends_with(".toml"));
-    std::ranges::sort(installed, [](const auto& a, const auto& b) { return lower(a.first) < lower(b.first); });
+    std::ranges::sort(installed, [](const auto& a, const auto& b) { return str_lower(a.first) < str_lower(b.first); });
     size_t width = 8, differ = 0;
     std::set<std::string> seen;
     for (const auto& [n, v] : installed) {

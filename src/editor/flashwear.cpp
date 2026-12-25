@@ -6,6 +6,7 @@
 #include <numeric>
 
 #include "fsimage.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -65,11 +66,7 @@ std::string wear_percent(u64 erases, u64 rated) {
 
 namespace {
 
-std::string hex(u64 v) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%05llx", static_cast<unsigned long long>(v));
-    return b;
-}
+std::string hex(u64 v) { return hex_u64(v, 5); }
 std::string times(u64 n) { return std::to_string(n) + (n == 1 ? " time" : " times"); }
 
 }  // namespace

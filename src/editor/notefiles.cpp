@@ -9,24 +9,18 @@ namespace blit {
 
 namespace {
 
-std::string_view trimmed(std::string_view s) {
-    while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) s.remove_prefix(1);
-    while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) s.remove_suffix(1);
-    return s;
-}
-
 std::string_view no_md(std::string_view path) { return note_file(path) ? path.substr(0, path.size() - 3) : path; }
 
 }  // namespace
 
 std::string note_new_file(std::string_view typed, std::string* why) {
     why->clear();
-    std::string_view rest = no_md(trimmed(typed));
+    std::string_view rest = no_md(str_trim(typed));
     while (rest.starts_with('/')) rest.remove_prefix(1);
     std::string out;
     while (!rest.empty()) {
         const size_t slash = rest.find('/');
-        const std::string_view part = trimmed(rest.substr(0, slash));
+        const std::string_view part = str_trim(rest.substr(0, slash));
         rest = slash == std::string_view::npos ? std::string_view{} : rest.substr(slash + 1);
         if (part.empty()) continue;
         if (part.starts_with('.')) return *why = "A note's name, and its folders', cannot start with a dot: those are left out of the notes", std::string();
@@ -64,7 +58,7 @@ std::string note_today() {
 
 std::string note_captured(std::string_view text, std::string_view path, u64 line) {
     std::string said;
-    for (const char c : trimmed(text)) said += c == '\n' || c == '\r' || c == '\t' ? ' ' : c;
+    for (const char c : str_trim(text)) said += c == '\n' || c == '\r' || c == '\t' ? ' ' : c;
     if (said.empty()) return {};
     if (path.empty()) return "- " + said + "\n";
     const std::string number = std::to_string(line + 1);
@@ -103,7 +97,7 @@ std::vector<NoteChoice> note_choices(const NoteNames& names, std::string_view in
 }
 
 std::string note_link(std::string_view link, std::string_view shown) {
-    shown = trimmed(shown);
+    shown = str_trim(shown);
     if (shown.empty() || shown.find_first_of("[]|\n\r") != std::string_view::npos || shown == link) return "[[" + std::string(link) + "]]";
     return "[[" + std::string(link.substr(0, link.find('|'))) + "|" + std::string(shown) + "]]";
 }

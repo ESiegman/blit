@@ -27,11 +27,7 @@ u64 le(std::string_view b, size_t at, u32 n) {
     return v;
 }
 
-std::string hex_of(u64 v, u32 bytes) {
-    char b[24];
-    std::snprintf(b, sizeof b, "0x%0*llx", static_cast<int>(bytes * 2), static_cast<unsigned long long>(v));
-    return b;
-}
+std::string hex_of(u64 v, u32 bytes) { return hex_u64(v, static_cast<int>(bytes * 2)); }
 
 // One element's words.
 std::string element(const LiveType& t, std::string_view b, size_t at, u32 n, bool hex) {

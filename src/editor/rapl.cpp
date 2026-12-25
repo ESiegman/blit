@@ -5,6 +5,8 @@
 #include <format>
 #include <cstdlib>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
@@ -123,7 +125,7 @@ std::string rapl_why(const RaplMeasure& m) {
 std::string rapl_markdown(const RaplMeasure& m, const std::string& name, const RaplRun& before, int repeats) {
     std::string md = "# Energy: " + name + "\n\n";
     if (const std::string why = rapl_why(m); !why.empty()) return md + "Not measured: " + why + ".\n";
-    md += std::to_string(repeats) + " runs, each " + std::format("{:.3g} s", m.run.seconds) + " (\xC2\xB1" + std::format("{:.2g}", m.run.seconds_spread) + "%)";
+    md += std::to_string(repeats) + " runs, each " + time_text(m.run.seconds * 1e9) + " (\xC2\xB1" + std::format("{:.2g}", m.run.seconds_spread) + "%)";
     if (m.status) md += ", the program ending with status " + std::to_string(m.status);
     md += ". RAPL counts the whole machine, so the machine was then left idle for as long, and what it drew then is taken off.\n\n";
     md += "| Domain | Per run | \xC2\xB1 | Idle for as long | The program's | Its mean power | Since the last time |\n|---|---:|---:|---:|---:|---:|---:|\n";
@@ -143,7 +145,7 @@ std::string rapl_markdown(const RaplMeasure& m, const std::string& name, const R
               " | " + (m.run.seconds > 0 ? std::format("{:.3g} W", own / m.run.seconds) : "\xE2\x80\x94") + " | " + was + " |\n";
     }
     if (!any) md += "\nEvery counter read 0: a virtual machine's RAPL counters are often there but empty.\n";
-    if (before.seconds > 0) md += "\nThe last time each run took " + std::format("{:.3g} s", before.seconds) + " (" + std::format("{:+.1f}%", 100 * (m.run.seconds - before.seconds) / before.seconds) + " now).\n";
+    if (before.seconds > 0) md += "\nThe last time each run took " + time_text(before.seconds * 1e9) + " (" + std::format("{:+.1f}%", 100 * (m.run.seconds - before.seconds) / before.seconds) + " now).\n";
     md += "\npkg is the whole CPU package (cores, caches, and the uncore); cores is within it; ram is the memory's, where the CPU counts it; psys is the whole SoC's. Another program running at the same time counts too.\n";
     return md;
 }

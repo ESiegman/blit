@@ -6,6 +6,8 @@
 #include <cstdio>
 #include <iterator>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
@@ -19,28 +21,19 @@ constexpr DropLine kDropLines[] = {
     {"** ", " printk messages dropped **", "the kernel's log had no room for them"},  // (printk.c, console_prepend_dropped)
 };
 
-std::string size_words(u64 n) {
-    char b[32];
-    if (n < 1024) std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));
-    else if (n < 1024 * 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024);
-    else std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / (1024 * 1024));
-    return b;
-}
-
 }  // namespace
 
 std::string loss_much(const StreamLoss& l) {
     if (!l.much) return "an unknown amount";
     const std::string sure = l.sure == StreamLoss::kAbout ? "about " : l.sure == StreamLoss::kAtLeast ? "at least " : "";
-    if (l.unit == StreamLoss::kBytes) return sure + size_words(l.much);
+    if (l.unit == StreamLoss::kBytes) return sure + size_text(l.much);
     static const char* const kOne[] = {"", "packet", "message", "frame"};
     return sure + std::to_string(l.much) + " " + kOne[l.unit] + (l.much == 1 ? "" : "s");
 }
 
 std::string loss_words(const StreamLoss& l) {
     std::string s = loss_much(l);
-    if (const u64 ms = l.for_ns / 1'000'000; ms >= 10'000) s += " over " + std::to_string(ms / 1000) + " s";
-    else if (ms) s += " over " + std::to_string(ms) + " ms";
+    if (l.for_ns >= 1'000'000) s += " over " + time_text(static_cast<double>(l.for_ns));
     return s + (l.why.empty() ? "" : ": " + l.why);
 }
 
@@ -146,7 +139,7 @@ void RttRingWatch::take(const RttRing& r, u64 ns, std::vector<StreamLoss>* out) 
             l.ns = from_, l.for_ns = to_ - from_;
             l.much = static_cast<u64>(std::llround(pace() * static_cast<double>(stood_)));
             l.sure = 2 * leap_ >= was.size ? StreamLoss::kAtLeast : StreamLoss::kAbout;
-            l.why = "the RTT buffer (" + size_words(last_.size ? last_.size : was.size) + ") was full";
+            l.why = "the RTT buffer (" + size_text(last_.size ? last_.size : was.size) + ") was full";
             out->push_back(std::move(l));
         }
         from_ = to_ = stood_ = leap_ = 0, under_ = {}, quiet_ = 0;

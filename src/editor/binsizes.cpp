@@ -14,6 +14,7 @@
 #include <set>
 #include <utility>
 
+#include "amount.hpp"
 #include "binbreak.hpp"
 #include "bininspect.hpp"
 #include "debuginfo.hpp"
@@ -196,10 +197,10 @@ public:
         std::string head;
         for (const SizeRegion& r : t.regions) {
             if (!r.used) continue;
-            head += (head.empty() ? "" : " \xC2\xB7 ") + r.name + " " + size_words(r.used);
-            if (r.length && r.length < (u64{1} << 40)) head += " of " + size_words(r.length) + " (" + share(r.used, r.length) + ")";
+            head += (head.empty() ? "" : " \xC2\xB7 ") + r.name + " " + size_text(r.used);
+            if (r.length && r.length < (u64{1} << 40)) head += " of " + size_text(r.length) + " (" + share(r.used, r.length) + ")";
         }
-        const auto all = [&](const SizeTree& of) { return size_words(of.nodes[0].size) + (cmp ? " (" + change(of, 0) + ")" : "") + " in "; };
+        const auto all = [&](const SizeTree& of) { return size_text(of.nodes[0].size) + (cmp ? " (" + change(of, 0) + ")" : "") + " in "; };
         if (w.memory) head = all(t) + "the file \xC2\xB7 " + all(*w.memory) + "memory";
         else if (head.empty()) head = all(t) + "memory";
         p.line_of(head, kBinName);
@@ -229,16 +230,16 @@ public:
                 if (w.memory) {
                     // (Its numbers first, in columns: how deep a name is does not move them.)
                     const u64 memory = w.memory->nodes[k].size;
-                    p.add(bin_right(x.size ? size_words(x.size) : "", 10));
+                    p.add(bin_right(x.size ? size_text(x.size) : "", 10));
                     p.add(bin_right(x.size ? share(x.size, t.nodes[0].size) : "", 7), kBinMuted);
-                    p.add(bin_right(memory ? size_words(memory) : "", 10), kBinMuted);
+                    p.add(bin_right(memory ? size_text(memory) : "", 10), kBinMuted);
                     const i64 by = grown ? grown : cmp ? growth(*w.memory, k) : 0;
                     if (cmp) p.add(bin_right(by ? bin_change(by) : "", 11), kBinAccent);
                     p.add("  " + name, st);
                     if (cmp && by) p.add(news(x, w.memory->nodes[k]), kBinAccent);
                 } else {
                     p.add(name, st);
-                    p.add("  " + size_words(x.size));
+                    p.add("  " + size_text(x.size));
                     if (const std::string s = share(x.size, of.size); !s.empty() && of.kind != SizeNode::kRoot) p.add("  " + s, kBinMuted);
                     if (grown) p.add("  " + bin_change(grown) + news(x, x), kBinAccent);
                 }
@@ -247,7 +248,7 @@ public:
                 if (x.kind == SizeNode::kObject && !x.why.empty() && open) p.line_of(std::string(depth * 2 + 4, ' ') + "pulled in by " + x.why, kBinMuted, k);
                 if (open) self(self, k, depth + 1);
             }
-            if (left) p.line_of(std::string(depth * 2 + 2, ' ') + std::to_string(left) + " more, " + size_words(left_size) + " in all: / finds them", kBinMuted);
+            if (left) p.line_of(std::string(depth * 2 + 2, ' ') + std::to_string(left) + " more, " + size_text(left_size) + " in all: / finds them", kBinMuted);
         };
         walk(walk, 0, 0);
     }

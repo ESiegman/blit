@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "amount.hpp"
 #include "appmpimap.hpp"
 #include "build.hpp"
 #include "doc.hpp"
@@ -241,7 +242,7 @@ void MpiFeature::work(const Asked& a, const OnMain& on_main, const std::stop_tok
     bool failed = false;
     {
         const std::lock_guard lock(mu);
-        const std::string took = " after " + mpi_time_words(static_cast<double>(now_ns() - from));
+        const std::string took = " after " + time_text(static_cast<double>(now_ns() - from));
         failed = !stopped && (!exit.started || exit.code != 0);
         how = !exit.started ? "not run: " + exit.error : stopped ? "stopped" + took : exit.code == 0 ? "ended well" + took : "ended with status " + std::to_string(exit.code) + took;
     }

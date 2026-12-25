@@ -10,12 +10,14 @@
 #include <set>
 #include <thread>
 
+#include "amount.hpp"
 #include "appstack.hpp"
 #include "build.hpp"
 #include "elf.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
 #include "stackdepth.hpp"
+#include "strutil.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
 
@@ -76,8 +78,6 @@ u64 elf_stack_size(const Elf& e, bool* fpu) {
     if (find("_estack", &v) && find("_sstack", &lo) && v > lo) return v - lo;
     return 0;
 }
-
-std::string bytes_words(u64 n) { return std::to_string(n) + " B"; }
 
 // The .ci and .su files under a folder (not .git's; ten levels at most).
 void gather(const std::string& dir, int depth, std::vector<std::string>* ci, std::vector<std::string>* su, size_t* seen) {
@@ -195,7 +195,7 @@ void StackFeature::fill(i64 at) {
     std::string head;
     if (g.has_calls() && !entries.empty()) {
         const StackFn& top = g.fns()[entries[0]];
-        head = "Worst stack depth: " + top.name + " " + bytes_words(top.depth);
+        head = "Worst stack depth: " + top.name + " " + size_text(top.depth, 2);
         // (Recursion, or a frame of no bound, below it: the depth is at
         // least that, and what makes it unbounded named.)
         if (top.flags & (StackGraph::kRecursive | StackGraph::kDynamic)) {
@@ -208,7 +208,7 @@ void StackFeature::fill(i64 at) {
             if ((top.flags & StackGraph::kRecursive) && std::ranges::none_of(why, [](const std::string& w) { return w.starts_with("recursion"); })) why.push_back("recursion");
             const bool unbounded = (top.flags & StackGraph::kRecursive) || std::ranges::any_of(why, [](const std::string& w) { return w.starts_with("a frame"); });
             if (unbounded) {
-                head = "Worst stack depth: " + top.name + " \xE2\x89\xA5 " + bytes_words(top.depth) + ", unbounded (";
+                head = "Worst stack depth: " + top.name + " \xE2\x89\xA5 " + size_text(top.depth, 2) + ", unbounded (";
                 for (size_t k = 0; k < why.size(); ++k) head += (k ? ", " : "") + why[k];
                 head += ")";
             }
@@ -225,11 +225,7 @@ void StackFeature::fill(i64 at) {
     add(head, 0), line(kNoFn, {});
     add(g.has_calls() ? "Enter goes to the function \xC2\xB7 Tab opens or shuts \xC2\xB7 / filters" : "No call graphs: frames alone (compile with -fcallgraph-info=su for depths) \xC2\xB7 Enter goes to the function \xC2\xB7 / filters", 4),
         line(kNoFn, {});
-    auto lower = [](std::string s) {
-        for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return s;
-    };
-    const std::string f = lower(ui.filter);
+    const std::string f = str_lower(ui.filter);
     auto row = [&](u32 i, int depth, const std::string& path, bool kids, bool opened, bool cycle) {
         const StackFn& fn = g.fns()[i];
         std::string r(static_cast<size_t>(depth) * 2, ' ');
@@ -247,8 +243,8 @@ void StackFeature::fill(i64 at) {
             add("  (recursion: unbounded)", 3), line(i, path);
             return;
         }
-        add("  " + bytes_words(g.has_calls() ? fn.depth : fn.frame), 3);
-        if (g.has_calls()) add("  (frame " + bytes_words(fn.frame) + (fn.dynamic ? fn.bounded ? ", dynamic, bounded" : ", dynamic" : "") + ")", 4);
+        add("  " + size_text(g.has_calls() ? fn.depth : fn.frame, 2), 3);
+        if (g.has_calls()) add("  (frame " + size_text(fn.frame, 2) + (fn.dynamic ? fn.bounded ? ", dynamic, bounded" : ", dynamic" : "") + ")", 4);
         else if (fn.dynamic) add(fn.bounded ? "  dynamic, bounded" : "  dynamic", 4);
         if (const std::string w = g.flag_words(fn.flags); g.has_calls() && !w.empty()) add("  " + w, 3);
         line(i, path);
@@ -268,7 +264,7 @@ void StackFeature::fill(i64 at) {
     };
     if (g.has_calls()) {
         for (const u32 e : entries) {
-            if (!f.empty() && lower(g.fns()[e].name).find(f) == std::string::npos) {
+            if (!f.empty() && str_lower(g.fns()[e].name).find(f) == std::string::npos) {
                 // (Under a filter: an entry whose tree has a match, opened to it.)
                 continue;
             }
@@ -279,7 +275,7 @@ void StackFeature::fill(i64 at) {
             // (Functions that match and are not entries: each with its depth, its callers named.)
             for (u32 i = 0; i < g.fns().size(); ++i) {
                 const StackFn& fn = g.fns()[i];
-                if (!fn.known || !fn.called || lower(fn.name).find(f) == std::string::npos) continue;
+                if (!fn.known || !fn.called || str_lower(fn.name).find(f) == std::string::npos) continue;
                 std::vector<u32> stack;
                 walk(i, 0, fn.title, stack);
             }
@@ -287,7 +283,7 @@ void StackFeature::fill(i64 at) {
     } else {
         std::vector<u32> all;
         for (u32 i = 0; i < g.fns().size(); ++i)
-            if (g.fns()[i].known && (f.empty() || lower(g.fns()[i].name).find(f) != std::string::npos)) all.push_back(i);
+            if (g.fns()[i].known && (f.empty() || str_lower(g.fns()[i].name).find(f) != std::string::npos)) all.push_back(i);
         std::ranges::stable_sort(all, [&](u32 a, u32 b) { return g.fns()[a].frame > g.fns()[b].frame; });
         for (const u32 i : all) row(i, 0, g.fns()[i].title, false, false, false);
     }

@@ -16,13 +16,14 @@
 #include "hdlindex.hpp"
 #include "lsp.hpp"
 #include "remote.hpp"
+#include "strutil.hpp"
 #include "svconfig.hpp"
 
 namespace blit {
 
 namespace {
 
-std::string parent(const std::string& p) { return p.substr(0, p.rfind('/') == std::string::npos ? 0 : p.rfind('/')); }
+std::string parent(const std::string& p) { return std::string(path_dir(p)); }
 
 // A path as a command run in `dir` names it: from there, where it is under it.
 std::string from_dir(const std::string& path, const std::string& dir) {

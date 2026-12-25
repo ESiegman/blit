@@ -6,18 +6,14 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "strutil.hpp"
+
 namespace blit {
 
 namespace {
 
 // A word for sh: as it is when it is plain (= + , too), else quoted (shell.hpp).
 std::string q(std::string_view w) { return sh_word(w, "=+,"); }
-
-std::string hex(u32 v) {
-    char b[16];
-    std::snprintf(b, sizeof b, "0x%x", v);
-    return b;
-}
 
 }  // namespace
 
@@ -84,8 +80,8 @@ std::string fs_unpack_command(FsKind kind, const std::string& image, u32 size, c
 std::string fs_flash_command(bool esp, const std::string& chip, const std::string& port, u32 offset, const std::string& image) {
     if (esp)
         return "if command -v esptool >/dev/null 2>&1; then E=esptool; else E=esptool.py; fi; \"$E\"" + (chip.empty() ? std::string() : " --chip " + q(chip)) +
-               (port.empty() ? std::string() : " -p " + q(port)) + " write_flash " + hex(offset) + " " + q(image);
-    return "picotool load -t bin -o " + hex(offset) + " " + q(image) + " && picotool reboot";
+               (port.empty() ? std::string() : " -p " + q(port)) + " write_flash " + hex_u64(offset) + " " + q(image);
+    return "picotool load -t bin -o " + hex_u64(offset) + " " + q(image) + " && picotool reboot";
 }
 
 u32 fs_size_of(std::string_view s) {

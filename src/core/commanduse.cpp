@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "amount.hpp"
 #include "statedb.hpp"
 
 namespace blit {
@@ -13,15 +14,6 @@ namespace blit {
 namespace {
 
 constexpr double kHalfLifeMs = 14.0 * 24 * 3600 * 1000;
-
-std::string ago(i64 ms) {
-    const i64 min = std::max<i64>(0, ms) / 60'000;
-    auto say = [](i64 n, const char* one) { return std::to_string(n) + " " + one + (n == 1 ? "" : "s") + " ago"; };
-    if (min < 1) return "just now";
-    if (min < 60) return say(min, "minute");
-    if (min < 48 * 60) return say(min / 60, "hour");
-    return say(min / (24 * 60), "day");
-}
 
 const char* table_name(UseTable t) { return t == UseTable::kItems ? "item_use" : "command_use"; }
 
@@ -106,7 +98,7 @@ std::string command_use_report(const CommandUses& uses, const std::function<std:
     section("Most used", 30, [](const CommandUse&) { return true; }, [&](const CommandUse& u) {
         char n[32];
         std::snprintf(n, sizeof n, "%6llu  ", static_cast<unsigned long long>(u.runs));
-        return n + u.title + key_word(u) + "  " + ago(now - u.last);
+        return n + u.title + key_word(u) + "  " + ago_text((now - u.last) / 1000);
     });
     section("Run from the command search although it has a key", 20, [&](const CommandUse& u) { return u.by_search >= 3 && !keys_of(u.title).empty(); },
             [&](const CommandUse& u) { return u.title + ": " + keys_of(u.title) + "  (" + times(u.by_search) + " from the search, " + times(u.by_key) + " by its key)"; });

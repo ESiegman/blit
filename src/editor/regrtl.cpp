@@ -5,17 +5,12 @@
 #include <cctype>
 #include <set>
 
+#include "strutil.hpp"
 #include "svreg.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string lower(std::string_view s) {
-    std::string o(s);
-    for (char& c : o) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return o;
-}
 
 // A register's names, as a signal's is made of them: the peripheral's
 // (timer0, and timer as timer0 and timer1 are two of), its own.
@@ -25,12 +20,12 @@ struct Named {
 };
 Named named(const RegSpace::At& a) {
     Named n;
-    n.of.push_back(lower(a.peripheral->name));
+    n.of.push_back(str_lower(a.peripheral->name));
     std::string family = n.of[0];
     while (!family.empty() && std::isdigit(static_cast<unsigned char>(family.back()))) family.pop_back();
     while (!family.empty() && family.back() == '_') family.pop_back();
     if (family.size() > 1 && family != n.of[0]) n.of.push_back(family);
-    n.reg = lower(a.reg->name.substr(a.reg->name.rfind('.') == std::string::npos ? 0 : a.reg->name.rfind('.') + 1));
+    n.reg = str_lower(a.reg->name.substr(a.reg->name.rfind('.') == std::string::npos ? 0 : a.reg->name.rfind('.') + 1));
     n.reg = n.reg.substr(0, n.reg.find('['));
     return n;
 }
@@ -65,7 +60,7 @@ Fit fit_of(const std::vector<std::string>& names, const Named& n, const SvdRegis
         if (const Fit x = one(s, nullptr, n.reg); x.fit > best.fit) best = x;
         for (const SvdField& f : r.fields) {
             // (Its own name, without the register's and the peripheral's: TWD_CTRL_EN is CTRL's EN.)
-            std::string field = lower(f.name);
+            std::string field = str_lower(f.name);
             for (const std::string& p : n.of)
                 if (field.size() > p.size() + 1 && field.starts_with(p + "_")) field.erase(0, p.size() + 1);
             if (field.size() > n.reg.size() + 1 && field.starts_with(n.reg + "_")) field.erase(0, n.reg.size() + 1);
@@ -79,7 +74,7 @@ Fit fit_of(const std::vector<std::string>& names, const Named& n, const SvdRegis
 // with an instance that is.
 std::set<std::string> modules_of(const HdlIndex& ix, const Named& n) {
     std::set<std::string> out;
-    const auto is = [&](const std::string& name) { return std::ranges::any_of(n.of, [&, l = lower(name)](const std::string& p) { return has_word(l, p); }); };
+    const auto is = [&](const std::string& name) { return std::ranges::any_of(n.of, [&, l = str_lower(name)](const std::string& p) { return has_word(l, p); }); };
     for (const auto& [name, m] : ix.modules) {
         if (is(name)) out.insert(name);
         for (const HdlInstance& i : m.instances)
@@ -133,7 +128,7 @@ std::vector<RegSignal> reg_signals(const HdlIndex& ix, const RegSpace::At& at, s
 
 std::vector<RegSpace::At> reg_of_signal(const HdlIndex& ix, const RegSpace& space, std::string_view module, std::string_view signal, std::string_view path) {
     const std::vector<std::string> names = reg_signal_names(signal);
-    const std::string there = lower(path);
+    const std::string there = str_lower(path);
     struct Found {
         RegSpace::At at;
         int fit = 0;
@@ -142,7 +137,7 @@ std::vector<RegSpace::At> reg_of_signal(const HdlIndex& ix, const RegSpace& spac
     for (const SvdPeripheral& p : space.svd()->peripherals) {
         if (p.registers.empty()) continue;
         std::optional<bool> likely;
-        const bool on_path = has_word(there, lower(p.name));
+        const bool on_path = has_word(there, str_lower(p.name));
         for (const SvdRegister& r : p.registers) {
             const RegSpace::At at{&p, &r};
             const Named n = named(at);

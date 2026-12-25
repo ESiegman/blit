@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#include "amount.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
 #include "gpulinks.hpp"
@@ -60,16 +61,6 @@ std::unique_ptr<SqlTable> ask(SqlDb& db, std::string_view sql, std::stop_token s
 }
 
 u64 whole(const std::string& s) { return s.empty() ? 0 : std::strtoull(s.c_str(), nullptr, 10); }
-
-std::string bytes_text(u64 n) {
-    char b[32];
-    if (n && n % (1ull << 20) == 0) std::snprintf(b, sizeof b, "%llu MB", static_cast<unsigned long long>(n >> 20));  // (whole: no ".0", which a name would be cut at)
-    else if (n >= (1ull << 30)) std::snprintf(b, sizeof b, "%.1f GB", static_cast<double>(n) / (1ull << 30));
-    else if (n >= (1ull << 20)) std::snprintf(b, sizeof b, "%.1f MB", static_cast<double>(n) / (1ull << 20));
-    else if (n >= 1024) std::snprintf(b, sizeof b, "%.1f KB", static_cast<double>(n) / 1024.0);
-    else std::snprintf(b, sizeof b, "%llu B", static_cast<unsigned long long>(n));
-    return b;
-}
 
 // "MEMORY_COPY_HOST_TO_DEVICE": "Host to device"
 std::string copy_name(std::string name) {
@@ -207,7 +198,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             const u32 on = queue(ks->cell(r, 1), q);
             use.queue(on, use.device("GPU " + ks->cell(r, 1)));
             const std::string detail = "dispatch " + ks->cell(r, 15) + " \xC2\xB7 grid " + ks->cell(r, 7) + "\xC3\x97" + ks->cell(r, 8) + "\xC3\x97" + ks->cell(r, 9) + " \xC2\xB7 workgroup " + ks->cell(r, 10) + "\xC3\x97" + ks->cell(r, 11) + "\xC3\x97" + ks->cell(r, 12) +
-                                       " \xC2\xB7 LDS " + bytes_text(whole(ks->cell(r, 13))) + " \xC2\xB7 scratch " + bytes_text(whole(ks->cell(r, 14)));
+                                       " \xC2\xB7 LDS " + size_text(whole(ks->cell(r, 13))) + " \xC2\xB7 scratch " + size_text(whole(ks->cell(r, 14)));
             out->span(on, t0, t1, ks->cell(r, 0), whole(ks->cell(r, 6)), detail);
             ++about->dispatches;
         }
@@ -229,7 +220,7 @@ bool read_rocpd_trace(SqlDb& db, std::stop_token stop, TraceIndex* out, TraceAbo
             if (it == copy_tracks.end()) it = copy_tracks.emplace(name, out->track(name, copies_group, TraceKind::kCopy, static_cast<u32>(copy_tracks.size()))).first;
             const u64 size = whole(cs->cell(r, 4));
             if (GpuUse::Way way; GpuUse::way_of(name, &way)) use.copies.push_back({t0, t1, size, whole(cs->cell(r, 3)), use.device("GPU " + cs->cell(r, way == GpuUse::Way::kIn ? 10 : 9)), it->second, way, false, -1});
-            out->span(it->second, t0, t1, name + " " + bytes_text(size), whole(cs->cell(r, 3)), cs->cell(r, 5) + " \xE2\x86\x92 " + cs->cell(r, 6) + " \xC2\xB7 " + bytes_text(size));
+            out->span(it->second, t0, t1, name + " " + size_text(size), whole(cs->cell(r, 3)), cs->cell(r, 5) + " \xE2\x86\x92 " + cs->cell(r, 6) + " \xC2\xB7 " + size_text(size));
             ++about->copies;
             if (cs->cell(r, 7) == "GPU" && cs->cell(r, 8) == "GPU" && cs->cell(r, 9) != cs->cell(r, 10))
                 traffic.copies.push_back({t0, t1, size, whole(cs->cell(r, 3)), traffic.gpu(about->host, static_cast<u32>(whole(cs->cell(r, 9)))), traffic.gpu(about->host, static_cast<u32>(whole(cs->cell(r, 10)))), ""});
