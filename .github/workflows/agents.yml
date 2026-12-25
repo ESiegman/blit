@@ -41,7 +41,7 @@ concurrency:
 jobs:
   # Each agent in a job of its own, all at once: x86_64 and aarch64 on a
   # runner of their own processor (GitHub's arm64 runners), armv7 and
-  # riscv64 cross-compiled on an x86_64 one (build.sh's blit-gcc:cross,
+  # riscv64 cross-compiled on an x86_64 one (build.sh's image for each,
   # with no QEMU: QEMU only starts them), each compiling its sources as
   # many at a time as the runner has processors (src/agent/build-in.sh).
   # (In one job, one after another, a source at a time, under QEMU for

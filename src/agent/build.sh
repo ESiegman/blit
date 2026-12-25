@@ -13,12 +13,15 @@
 # in Docker's official gcc:16 image for their own processor (native on a
 # machine of that processor, under QEMU on another). armv7 and riscv64 are
 # cross-compiled, so with no QEMU, in an image for this machine's own
-# processor, blit-gcc:cross, which this script makes when Docker has not
-# got it: Debian sid's GCC 16 cross compilers (arm-linux-gnueabihf-g++-16,
-# whose defaults are those of gcc:16's arm/v7 image, armv7-a, VFPv3-D16,
-# Thumb-2, hard float; riscv64-linux-gnu-g++-16, rv64gc lp64d) with each
-# one's zlib (zlib1g-dev:armhf and zlib1g-dev:riscv64, for the static
-# libz.a). Windows's is cross-compiled in blit-gcc:windows, made the same
+# processor, blit-gcc:armv7 or blit-gcc:riscv64, which this script makes when
+# Docker has not got it: Ubuntu's GCC 16 cross compiler, told the processor
+# (armv7-a, VFPv3-D16, Thumb-2, hard float; rv64gc lp64d), with the headers
+# and static libraries (C, C++, GCC's own, zlib) of Docker's official
+# buildpack-deps image of Debian 14 for that processor. They are copied out
+# of that image, which never runs: Ubuntu's own for riscv64 are made for
+# RVA23, which few boards have, and Debian sid's cross compilers can't be
+# installed on a day when its packages disagree. Windows's is
+# cross-compiled in blit-gcc:windows, made the same
 # way from Ubuntu's MinGW-w64 GCC 16 (x86_64-w64-mingw32ucrt-g++, for the C
 # library Windows 10 and later have). The binaries go in agents/bin (at the top of the sources, not
 # kept in git), which a configure takes over the fetched ones
@@ -91,23 +94,42 @@ for name in x86_64 aarch64 armv7 riscv64 windows darwin-arm64 darwin-x86_64; do
         windows) image=blit-gcc:windows platform='' cc=x86_64-w64-mingw32ucrt-gcc cxx=x86_64-w64-mingw32ucrt-g++ kind=windows-x86_64 windows=1 ;;
         x86_64) image=gcc:16 platform=--platform=linux/amd64 cc=gcc cxx=g++ ;;
         aarch64) image=gcc:16 platform=--platform=linux/arm64 cc=gcc cxx=g++ ;;
-        armv7) image=blit-gcc:cross platform='' cc=arm-linux-gnueabihf-gcc-16 cxx=arm-linux-gnueabihf-g++-16 ;;
-        *) image=blit-gcc:cross platform='' cc=riscv64-linux-gnu-gcc-16 cxx=riscv64-linux-gnu-g++-16 ;;
+        armv7) image=blit-gcc:armv7 platform='' cc=cross-gcc cxx=cross-g++ ;;
+        *) image=blit-gcc:riscv64 platform='' cc=cross-gcc cxx=cross-g++ ;;
     esac
-    # (blit-gcc:cross, made the first time it is wanted, from Debian sid
-    # for this machine's own processor: --pull, whatever debian:sid Docker
-    # has already.)
-    if [ "$image" = blit-gcc:cross ] && ! docker image inspect blit-gcc:cross >/dev/null 2>&1; then
-        echo "blit-gcc:cross, the cross compilers' image"
-        printf '%s\n' 'FROM debian:sid' \
-            'RUN dpkg --add-architecture armhf && dpkg --add-architecture riscv64 && apt-get update && apt-get install -y --no-install-recommends g++-16-arm-linux-gnueabihf g++-16-riscv64-linux-gnu zlib1g-dev:armhf zlib1g-dev:riscv64 && rm -rf /var/lib/apt/lists/*' |
-            docker build --pull -q -t blit-gcc:cross - >/dev/null
+    # (blit-gcc:armv7 and blit-gcc:riscv64, each made the first time it is
+    # wanted, for this machine's own processor: --pull, whatever of its two
+    # images Docker has already. cross-gcc and cross-g++ are the compiler
+    # with that processor's files, under /there, in place of Ubuntu's.)
+    case $name in
+        armv7) cpu=arm/v7 triple=arm-linux-gnueabihf options='-march=armv7-a+fp -mthumb -mfloat-abi=hard' ;;
+        riscv64) cpu=riscv64 triple=riscv64-linux-gnu options='-march=rv64gc -mabi=lp64d' ;;
+        *) cpu='' ;;
+    esac
+    if [ -n "$cpu" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
+        echo "$image, the cross compiler's image"
+        lib=/there/usr/lib inc=/there/usr/include
+        options="$options --sysroot=/there -B$lib/gcc/$triple/16 -B$lib/$triple -L$lib/gcc/$triple/16 -L$lib/$triple -nostdinc"
+        plus="-isystem $inc/c++/16 -isystem $inc/$triple/c++/16 -isystem $inc/c++/16/backward"
+        c="-isystem $lib/gcc/$triple/16/include -isystem $inc/$triple -isystem $inc"
+        docker build --pull -t "$image" - <<END
+FROM --platform=linux/$cpu buildpack-deps:forky AS there
+FROM ubuntu:26.10
+RUN apt-get update && apt-get install -y --no-install-recommends g++-16-$triple && rm -rf /var/lib/apt/lists/*
+COPY --from=there /usr/include $inc
+COPY --from=there /usr/lib/linux $lib/linux
+COPY --from=there /usr/lib/gcc/$triple $lib/gcc/$triple
+COPY --from=there /usr/lib/$triple $lib/$triple
+RUN printf '#!/bin/sh\nexec %s "\$@"\n' '$triple-gcc-16 $options $c' >/usr/local/bin/cross-gcc
+RUN printf '#!/bin/sh\nexec %s "\$@"\n' '$triple-g++-16 $options $plus $c' >/usr/local/bin/cross-g++
+RUN chmod +x /usr/local/bin/cross-gcc /usr/local/bin/cross-g++
+END
     fi
     if [ "$image" = blit-gcc:windows ] && ! docker image inspect blit-gcc:windows >/dev/null 2>&1; then
         echo "blit-gcc:windows, the Windows cross compiler's image"
         printf '%s\n' 'FROM ubuntu:26.10' \
             'RUN apt-get update && apt-get install -y --no-install-recommends g++-mingw-w64-ucrt64 libz-mingw-w64-dev && rm -rf /var/lib/apt/lists/*' |
-            docker build --pull -q -t blit-gcc:windows - >/dev/null
+            docker build --pull -t blit-gcc:windows -
     fi
     echo "blit-agent for $kind"
     mkdir -p "$obj/$name"
