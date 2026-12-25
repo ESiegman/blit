@@ -20,9 +20,13 @@ case "${1:-}" in --print | --write) mode=${1#--}; shift ;; esac
 dir=${1:-$top/agents/bin}
 arches="x86_64 aarch64 armv7 riscv64 windows"
 file() { if [ "$1" = windows ]; then echo "$dir/blit-agent-windows-x86_64.exe"; else echo "$dir/blit-agent-linux-$1"; fi; }
-for arch in $arches; do
-    [ -f "$(file "$arch")" ] || { echo "no $(file "$arch"): src/agent/build.sh" >&2; exit 1; }
-done
+# (All five are in $dir, none of them empty; else what $1 says.)
+whole() {
+    for arch in $arches; do
+        [ -s "$(file "$arch")" ] || { f=$(file "$arch"); echo "no ${f##*/} $1" >&2; exit 1; }
+    done
+}
+whole "in $dir: src/agent/build.sh"
 "$here/check.sh" "$dir" >&2
 hash=$("$here/check.sh" --hash)
 tag=agents-$hash
@@ -53,6 +57,7 @@ if gh release view "$tag" >/dev/null 2>&1; then
     dir=$(mktemp -d)
     trap 'rm -rf "$dir"' EXIT
     gh release download "$tag" --dir "$dir" --pattern 'blit-agent-*'
+    whole "in the release $tag, which an earlier run left unfinished: delete it (gh release delete $tag --cleanup-tag) and run this again"
     "$here/check.sh" "$dir" >&2
 else
     files=""

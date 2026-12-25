@@ -847,15 +847,13 @@ void EmbFeature::gpio_show() {
         panels_.view_fill(t->id, std::move(tt.text), std::move(tt.off), std::move(tt.style), at, 0);
     };
     if (!debug_.board_stopped()) return show("No board is stopped: the pins are read at each stop (F5 starts a session)");
-    if (!gpio_base(chip, 'A')) return show(chip.empty() ? "The board's chip is not known (its run configuration's chip): its GPIO's addresses are not" : "The GPIO's addresses of " + chip + " are not known");
+    const std::map<char, u64> at = gpio_ports(debug_.svd(), chip);
+    if (at.empty()) return show(chip.empty() ? "The board's chip is not known (its run configuration's chip): its GPIO's addresses are not" : "The GPIO's addresses of " + chip + " are not known");
     const u64 gen = ++ui.gpio_gen;
-    auto ports = std::make_shared<std::vector<std::vector<std::string>>>(11);
-    auto pending = std::make_shared<int>(0);
-    const std::string lower = str_lower(chip);
-    const char last = lower.starts_with("stm32h7") ? 'K' : 'I';
-    for (char p = 'A'; p <= last; ++p) ++*pending;
-    for (char p = 'A'; p <= last; ++p)
-        debug_.read_memory(gpio_base(chip, p), 0x28, [this, gen, p, ports, pending, show](std::string bytes, u64) {
+    auto ports = std::make_shared<std::map<char, std::vector<std::string>>>();
+    auto pending = std::make_shared<size_t>(at.size());
+    for (const auto& [p, base] : at)
+        debug_.read_memory(base, 0x28, [this, gen, p, ports, pending, show](std::string bytes, u64) {
             if (!embui_ || embui_->gpio_gen != gen) return;
             if (bytes.size() >= 0x28) {
                 auto word = [&](size_t off) {
@@ -865,15 +863,14 @@ void EmbFeature::gpio_show() {
                 };
                 GpioRegs r;
                 r.moder = word(0), r.otyper = word(4), r.ospeedr = word(8), r.pupdr = word(0xC), r.idr = word(0x10), r.odr = word(0x14), r.afrl = word(0x20), r.afrh = word(0x24);
-                (*ports)[static_cast<size_t>(p - 'A')] = gpio_lines(p, r);
+                (*ports)[p] = gpio_lines(p, r);
             }
             if (--*pending) return;
             EmbUi& u = *embui_;
             u.gpio_lines.clear();
-            for (size_t i = 0; i < ports->size(); ++i) {
-                if ((*ports)[i].empty()) continue;
-                u.gpio_lines.push_back(std::string("Port ") + static_cast<char>('A' + i));
-                for (const std::string& l : (*ports)[i]) u.gpio_lines.push_back("  " + l);
+            for (const auto& [port, lines] : *ports) {
+                u.gpio_lines.push_back(std::string("Port ") + port);
+                for (const std::string& l : lines) u.gpio_lines.push_back("  " + l);
             }
             show(u.gpio_lines.empty() ? "No port could be read" : std::string());
         });

@@ -15,6 +15,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 
 #include "carry.hpp"
@@ -155,6 +156,12 @@ int main() {
     why.clear();
     ok = fs_copy(root + "/from/a.txt", root + "/fixed", &why, {});
     check("a read-only file refused", yes(ok) + ": " + why + ": " + text_of(root + "/fixed"), "no: it is read-only: fixed");
+    ok = fs_copy(root + "/from/a.txt", root + "/dangling", &why, {});
+    check("a link to nothing is written through, as a save does", yes(ok) + " " + text_of(root + "/nowhere") + " " + yes(under(root).contains("dangling@")), "yes a yes");
+    if (::link((root + "/other").c_str(), (root + "/again").c_str()) != 0) check("a second name", "not made", "made");
+    ok = fs_copy(root + "/other", root + "/again", &why, {});
+    check("a file over another name of it: refused, and whole", yes(ok) + ": " + why + ": " + text_of(root + "/other"), "no: it is the same file: kept");
+    check("a folder is not read as an empty file", yes(fs_read(root + "/from", &why)), "no");
     check("nothing left beside them", yes(under(root).contains(".blit-") && !under(root).contains("copy.blit-tmp@")), "no");
     check("a pipe is no file to copy", yes(fs_copy(root + "/from/fifo", root + "/copy2", &why, {})), "no");
 
@@ -252,6 +259,38 @@ int main() {
         std::remove((dir + "/in/g").c_str());
         ::rmdir((dir + "/in").c_str());
         check("taken away: its files too", said(snaps.look({dir + "/in"})), "3/in/f 3/in/g ");
+    }
+
+    // ---- what is made in a folder watched, under the limits it was first read with
+    {
+        const std::string dir = root + "/project";
+        folder(dir + "/src");
+        put(dir + "/name", "a file");
+        FileSnapshots snaps;
+        snaps.seed(dir, {"node_modules"}, 12);
+        auto said = [&](const std::vector<std::string>& dirs) {
+            std::string out;
+            for (const FileChange& c : snaps.look(dirs)) out += std::to_string(c.type) + c.path.substr(dir.size()) + " ";
+            return out + std::to_string(snaps.folders());
+        };
+        folder(dir + "/lib/node_modules/one"), folder(dir + "/node_modules/two");
+        put(dir + "/lib/a", ""), put(dir + "/lib/node_modules/one/b", ""), put(dir + "/node_modules/two/c", "");
+        check("folders made: not into those it passes by", said({dir}), "1/lib/a 3");
+        std::remove((dir + "/name").c_str());
+        folder(dir + "/name/in");
+        put(dir + "/name/x", ""), put(dir + "/name/in/y", "");
+        check("a file that is a folder now: what is in it", said({dir}), "3/name 1/name/in/y 1/name/x 5");
+        put(dir + "/name/in/z", "");
+        check("which is looked at from then on", said({dir + "/name/in"}), "1/name/in/z 5");
+        folder(dir + "/made/more");
+        for (const char* f : {"1", "2", "3", "4"}) put(dir + "/made/" + f, "");
+        put(dir + "/made/more/5", "");
+        check("as many entries as it may hold: no further in", said({dir}), "1/made/1 1/made/2 1/made/3 1/made/4 6");
+        std::filesystem::remove_all(dir + "/made");
+        (void)said({dir});
+        folder(dir + "/less");
+        put(dir + "/less/6", "");
+        check("and in again once there is room", said({dir}), "1/less/6 6");
     }
 
     if (failed) std::printf("%d failed\n", failed);

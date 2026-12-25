@@ -6020,6 +6020,33 @@ void remote_test() {
 #else
     const std::string bin = home + "/.local/share/Trash/files";
 #endif
+    // A file there copied to another name there: by the agent, and by an
+    // older one's way; over no read-only file.
+    {
+        const std::string at = "ssh://box" + work;
+        const std::string text(5u << 20, 'c');
+        check(r->write(work + "/large", text, &err) && r->copies_there(), "remote: a file to copy");
+        check(fs_copy(at + "/large", at + "/copied", &err, {}) && r->read(work + "/copied", 8 << 20, &got) == 0 && got == text, "remote: a copy on one machine");
+        check(fs_copy(work + "/large", at + "/sent", &err, {}) && r->read(work + "/sent", 8 << 20, &got) == 0 && got == text, "remote: a copy from here");
+        std::stop_source stop;
+        stop.request_stop();
+        check(!fs_copy(at + "/large", at + "/stopped", &err, stop.get_token()) && r->stat(work + "/stopped", &st) && st.kind == 0, "remote: a copy stopped");
+        chmod((work + "/copied").c_str(), 0444);
+        for (const std::string& from : {at + "/sent", work + "/sent"}) {
+            err.clear();
+            check(!fs_copy(from, at + "/copied", &err, {}) && err.ends_with("it is read-only"), ("remote: a copy over a read-only file (" + err + ")").c_str());
+        }
+        for (const char* f : {"/large", "/copied", "/sent"}) unlink((work + f).c_str());
+    }
+    // A command there that takes too long: nothing is kept here for it.
+    {
+        auto open_here = [] { return fs_list("/dev/fd").size(); };
+        (void)fs_run("ssh://box" + work, "true", &got);
+        const size_t before = open_here();
+        for (int i = 0; i < 3; ++i) check(!fs_run("ssh://box" + work, "sleep 20", &got, 300), "remote: a command out of time");
+        for (int i = 0; i < 3; ++i) check(!fs_run("ssh://box" + work, "sleep 20", &got, 300, std::stop_source().get_token()), "remote: one that may be stopped, too");
+        check(open_here() <= before, "remote: no pipe kept for a command that ran out of time");
+    }
     check(r->trash(work + "/src/deep/d.txt", &err) && r->stat(work + "/src/deep/d.txt", &st) && st.kind == 0 &&
               r->stat(bin + "/d.txt", &st) && st.kind == 1,
           "remote: into the trash");

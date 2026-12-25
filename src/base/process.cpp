@@ -241,7 +241,7 @@ int process_run(ProcessSpec spec, std::string* out, int ms, std::stop_token stop
     if (spec.in == Stdio::kPipe && input.empty()) spec.in = Stdio::kNull;
     if (!out && spec.out == Stdio::kPipe) spec.out = Stdio::kNull;
     if (!err && spec.err == Stdio::kPipe) spec.err = Stdio::kNull;
-    if (stop.stop_possible() && !spec.session) spec.group = true;  // (one that can be stopped is killed whole)
+    if ((ms > 0 || stop.stop_possible()) && !spec.session) spec.group = true;  // (one that may be ended before its time is killed whole, with what it started)
     Process p;
     if (!process_start(spec, &p, nullptr)) return kProcessFailed;
     const i64 until = ms > 0 ? process_now_ms() + ms : INT64_MAX;

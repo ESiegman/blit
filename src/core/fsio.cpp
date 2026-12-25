@@ -421,6 +421,12 @@ bool fs_copy(const std::string& from, const std::string& to, std::string* why, s
         if (!r->stat(there, &st)) return *why = remote_error(from), false;
         if (st.kind != 1) return *why = st.kind == 0 ? "there is no such file" : "it is not a file", false;
         size = st.size;
+        if (std::string to_there; is_remote(to) && r->copies_there() && remote_for(to, &to_there, kRemoteWaitMs, stop) == r) {  // (one machine: copied there)
+            const u64 shown = size > kPart ? Remote::transfer_shown(from, size) : 0;
+            const bool ok = r->copy_there(there, to_there, [&] { return stop.stop_requested() || (shown && !Remote::transfer_done(shown, 0)); }, why);
+            if (shown) Remote::transfer_end(shown);
+            return ok;
+        }
         if (r->agent_level() < 5) {  // (an older agent sends a file whole, however it is asked: read so, as before)
             std::string bytes;
             return fs_read_whole(from, &bytes, why, 4ull << 30, stop) && fs_write(to, bytes, why);
@@ -431,6 +437,10 @@ bool fs_copy(const std::string& from, const std::string& to, std::string* why, s
         if (in < 0 || ::fstat(in, &st) != 0 || !S_ISREG(st.st_mode)) {
             if (in >= 0) ::close(in);
             return *why = fs_kind(from) == 0 ? "there is no such file" : fs_kind(from) == 2 ? "it is not a file" : "the file could not be read", false;
+        }
+        if (struct stat over{}; !is_remote(to) && ::stat(to.c_str(), &over) == 0 && over.st_dev == st.st_dev && over.st_ino == st.st_ino) {  // (under another name: written over as it is read)
+            ::close(in);
+            return *why = "it is the same file", false;
         }
         size = static_cast<u64>(st.st_size);
     }
@@ -460,7 +470,10 @@ bool fs_copy(const std::string& from, const std::string& to, std::string* why, s
     if (is_remote(to)) {
         std::string there;
         const std::shared_ptr<Remote> r = remote_for(to, &there);
-        ok = r ? r->write_parts(there, next, why) : (*why = remote_error(to), false);
+        RemoteStat st;
+        if (!r || !r->stat(there, &st)) ok = false, *why = remote_error(to);
+        else if (st.kind == 1 && st.mode && !(st.mode & 0222)) ok = false, *why = "it is read-only";  // (as here: only a save that says so writes over one)
+        else ok = r->write_parts(there, next, why);
     } else {
         // (As a save: beside it, then in its place; a read-only one refused.)
         SafeWrite out;
@@ -627,8 +640,8 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
         const std::stop_callback off(stop, [&] { r->kill(p.id, SIGKILL); });
         return r->end(p.id, 0, static_cast<int>(std::max<i64>(0, until - process_now_ms()))) == 0;
     }
-    // (One that can be stopped: a process group of its own, which is
-    // killed whole, the login shell and what it started.)
+    // (In a process group of its own, which is killed whole once its time
+    // is up or it is stopped: the login shell and what it started.)
     ProcessSpec spec;
     spec.argv = argv;
     spec.cwd = dir;

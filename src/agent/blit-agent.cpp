@@ -304,7 +304,7 @@ void refused(Client& c, uint32_t id, uint8_t op) {
     }
     Writer w;
     switch (op) {
-        case kMkdir: case kCreate: case kRename: case kTrash: case kUntrash: case kSample: case kWave: w.u8(0).str(why).u64(0).u64(0); break;
+        case kMkdir: case kCreate: case kRename: case kTrash: case kUntrash: case kCopy: case kSample: case kWave: w.u8(0).str(why).u64(0).u64(0); break;
         case kQuery: w.u8(1).str(why); break;
         case kRead: w.u8(4).str(std::string()).i64(0); break;
         case kReadAt: w.u8(4).u64(0).i64(0).str(std::string()); break;
@@ -783,10 +783,10 @@ struct Writing {
     blit::SafeWrite file;
     std::string path, err;  // (err: why it failed, once it has: what comes after is dropped)
 
-    bool begin(std::string p) {
+    bool begin(std::string p, unsigned flags = blit::SafeWrite::kForce) {
         path = std::move(p);
         err.clear();
-        if (file.begin(path, blit::SafeWrite::kForce) != blit::SafeWrite::kOpen) {
+        if (file.begin(path, flags) != blit::SafeWrite::kOpen) {
             err = std::format("cannot save {}: {}", path, file.why());
             return false;
         }
@@ -809,6 +809,37 @@ bool write_file(std::string path, std::string_view data, std::string* err, int64
     Writing w;
     if (w.begin(std::move(path))) w.add(data);
     return w.finish(err, modified);
+}
+
+// A file copied to another name here (kCopy), a part at a time.
+bool copy_file(const std::string& from, const std::string& to, const std::stop_token& stop, std::string* err, int64_t* modified) {
+    const int fd = ::open(from.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);  // (a named pipe is refused, not waited for)
+    if (fd < 0) return *err = errno == ENOENT ? "there is no such file" : std::format("the file could not be read: {}", std::strerror(errno)), false;
+    struct stat st{}, there{};
+    bool ok = false;
+    if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) *err = "it is not a file";
+    else if (::stat(to.c_str(), &there) == 0 && there.st_ino && there.st_dev == st.st_dev && there.st_ino == st.st_ino) *err = "it is the same file";
+    else ok = true;
+    Writing w;
+    if (ok) w.begin(to, 0);
+    std::string part(ok ? kPartMost : 0, '\0');
+    uint64_t left = static_cast<uint64_t>(st.st_size);
+    while (ok && left && w.err.empty()) {
+        if (stop.stop_requested()) {
+            *err = "stopped", ok = false;
+            break;
+        }
+        const ssize_t n = ::read(fd, part.data(), static_cast<size_t>(std::min<uint64_t>(part.size(), left)));
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) {
+            *err = n < 0 ? std::format("the file could not be read: {}", std::strerror(errno)) : std::string("the file became shorter as it was read"), ok = false;
+            break;
+        }
+        w.add(std::string_view(part).substr(0, static_cast<size_t>(n)));
+        left -= static_cast<uint64_t>(n);
+    }
+    ::close(fd);
+    return ok && w.finish(err, modified);  // (not finished, it leaves what was there)
 }
 
 // A blit's files being written a part at a time (kWritePart), by their
@@ -2130,8 +2161,8 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
         return;
     }
     if (op == kHello) {
-        r.u32();
-        const uint32_t level = r.n >= 4 ? r.u32() : 0;  // (an older blit says only the version)
+        r.u32();  // (kHelloFirst)
+        const uint32_t level = r.n >= 4 ? r.u32() : 0;  // (an older blit says no more)
         std::string name;
         if (r.n > 0) {
             name = r.str();
@@ -2381,6 +2412,18 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
             return pooled([into = std::move(into), path = std::move(path)](Writer& out) {
                 const int why = blit::trash_take_back(into, path);
                 out.u8(why == 0).str(why == 0 ? std::string() : why == EEXIST ? std::format("{} is there again", path) : std::format("cannot take {} back out of the trash: {}", into, std::strerror(why)));
+            });
+        }
+        case kCopy: {
+            std::string from = r.str(), to = r.str();
+            return on_its_own(cl, id, op, [cl, id, from = std::move(from), to = std::move(to), stop = asked(*cl, id)] {
+                std::string err;
+                int64_t m = 0;
+                const bool ok = copy_file(from, to, stop, &err, &m);
+                answered(*cl, id);
+                Writer out;
+                out.u8(ok).str(err).i64(m);
+                reply(*cl, id, out);
             });
         }
         case kRealpath: {

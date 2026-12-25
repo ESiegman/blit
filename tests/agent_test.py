@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 
-from windows_agent import GREP, KEEP, LIST, MKDIR, READ, SPAWN_PTY, STAT, WALK, WATCH, WRITE, Agent, Failed, Got, s, u32
+from windows_agent import COPY, GREP, KEEP, LIST, MKDIR, READ, SPAWN_PTY, STAT, WALK, WATCH, WRITE, Agent, Failed, Got, s, u32
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)
@@ -321,6 +321,71 @@ def test_a_watch_ended_as_it_changes(t):
         a.ask(PING)
         a.changed.clear()
     a.end()
+
+
+def test_a_copy_there(t):
+    a = Agent(t)
+    at = lambda n: os.path.join(t.dir, n)
+    text = os.urandom(3 << 20) + b"end"
+    with open(at("from"), "wb") as h:
+        h.write(text)
+    os.chmod(at("from"), 0o640)
+
+    def copy(src, dst):
+        r = a.ask(COPY, s(at(src)) + s(at(dst)))
+        return r.u8(), r.str()
+
+    def got(name):
+        with open(at(name), "rb") as h:
+            return h.read()
+
+    t.is_("a copy", copy("from", "to"), (1, ""))
+    t.is_("whole", got("to") == text, True)
+    with open(at("fixed"), "w") as h:
+        h.write("fixed")
+    os.chmod(at("fixed"), 0o444)
+    t.is_("over a read-only file", copy("from", "fixed"), (0, "cannot save %s: it is read-only" % at("fixed")))
+    t.is_("which is as it was", got("fixed"), b"fixed")
+    os.link(at("from"), at("same"))
+    t.is_("over another name of it", copy("from", "same"), (0, "it is the same file"))
+    t.is_("whole still", got("from") == text, True)
+    os.mkfifo(at("pipe"))
+    t.is_("a pipe", copy("pipe", "x"), (0, "it is not a file"))
+    t.is_("one not there", copy("none", "x"), (0, "there is no such file"))
+    t.is_("nothing made", [n for n in os.listdir(t.dir) if n == "x" or ".blit-" in n], [])
+    a.end()
+
+
+def test_a_terminal_in_a_folder_that_is_gone(t):
+    a = Agent(t)
+    there = os.path.join(t.dir, "gone")
+    r = a.ask(SPAWN_PTY, u32(next(a.ids)) + s(there) + u32(24) + u32(80) + u32(1) + s("/bin/sh") + u32(0) + b"\0")
+    t.is_("said", (r.u8(), r.str()), (0, "cannot start /bin/sh in %s: No such file or directory" % there))
+    a.end()
+
+
+def test_a_release_with_an_agent_missing(t):
+    # An earlier run made the release and left it unfinished: no
+    # agents.cmake with an empty sum is made of it.
+    here, there, bin_ = (os.path.join(t.dir, d) for d in ("here", "there", "bin"))
+    for d in (here, there, bin_):
+        os.mkdir(d)
+    sh = lambda name, *args: subprocess.run(["sh", os.path.join(SRC, "src/agent", name), *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                            env=dict(t.env, PATH=bin_ + ":" + os.environ["PATH"], THERE=there))
+    source = sh("check.sh", "--hash").stdout.strip()
+    names = ["blit-agent-linux-" + a for a in ("x86_64", "aarch64", "armv7", "riscv64")] + ["blit-agent-windows-x86_64.exe"]
+    for d in (here, there):
+        for n in names:
+            with open(os.path.join(d, n), "w") as f:
+                f.write("%s blit-agent-source %s\n" % (n, source))
+    with open(os.path.join(bin_, "gh"), "w") as f:
+        f.write('#!/bin/sh\n[ "$2" = view ] && exit 0\n[ "$2" = download ] && cp "$THERE"/* "$5"\n')
+    os.chmod(os.path.join(bin_, "gh"), 0o755)
+    r = sh("publish.sh", here)
+    t.is_("all there", (r.returncode, len(re.findall(r'SHA256_\w+ "[0-9a-f]{64}"', r.stdout))), (0, 5))
+    os.remove(os.path.join(there, names[2]))
+    r = sh("publish.sh", here)
+    t.is_("one missing", (r.returncode, r.stdout, "no blit-agent-linux-armv7 in the release agents-" + source in r.stderr), (1, "", True))
 
 
 def test_a_name_on_the_path_given(t):

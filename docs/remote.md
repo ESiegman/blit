@@ -79,7 +79,9 @@ over the one ssh connection:
   a copy on another machine…" saves one from here (or from a third
   machine) there; the tab keeps its own file. The copy is made on a
   thread, the bottom line says when it is done, and a picture, a PDF or
-  any other file goes as it is, up to 4 GB.
+  any other file goes as it is, up to 4 GB. From one name to another on
+  the same machine it is copied there, with nothing sent here. A
+  read-only file is not written over.
   Files dragged from the system's file manager onto a folder there in the
   tree are copied into it (a folder with all it holds), on a thread,
   said when done; dropped elsewhere they open, as ever. "Download from
