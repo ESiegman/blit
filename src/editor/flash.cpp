@@ -9,6 +9,7 @@
 
 #include "amdtools.hpp"
 #include "fsio.hpp"
+#include "probes.hpp"
 #include "json.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -345,12 +346,6 @@ bool is_esp(std::string_view chip) { return chip_key(chip).starts_with("esp32");
 // A value as one word for the shell; nothing for nothing (its part is left out).
 std::string word(const std::string& s) { return s.empty() ? std::string() : sh_word(s); }
 
-// The board's probe as probe-rs's --probe takes it: VID:PID:SERIAL.
-std::string probe_rs_probe(const Board& b) {
-    if (b.probe_usb.size() != 9) return {};
-    return b.probe.empty() ? b.probe_usb : b.probe_usb + ":" + b.probe;
-}
-
 // openFPGALoader's cable for the board's probe, when the board says none.
 std::string ofl_cable_for(const Board& b) {
     if (!b.flash_cable.empty()) return b.flash_cable;
@@ -403,6 +398,19 @@ std::string openocd_adapter(const Board& b) {
     if (!b.probe_location.empty()) return "adapter usb location " + b.probe_location;
     return b.probe.empty() ? std::string() : "adapter serial " + probe_serial_bytes(b);
 }
+std::vector<std::string> openocd_words(const Board& b) {
+    const std::string interface = openocd_interface(b), target = openocd_target(b), adapter = openocd_adapter(b);
+    if (interface.empty() || target.empty()) return {};
+    std::vector<std::string> out = {"-f", interface};
+    if (!adapter.empty()) out.insert(out.end(), {"-c", adapter});
+    out.insert(out.end(), {"-f", target});
+    return out;
+}
+std::string openocd_line(const Board& b) {
+    std::string out;
+    for (const std::string& w : openocd_words(b)) out += " " + sh_word(w);
+    return out;
+}
 
 std::string stlink_serial_bytes(const std::string& serial) {
     // (The hex as bytes, read as UTF-8: if every character is U+00FF or
@@ -431,7 +439,7 @@ std::string stlink_serial_bytes(const std::string& serial) {
     return wide ? out : serial;
 }
 
-std::string probe_serial_bytes(const Board& b) { return b.probe_usb == "0483:3748" ? stlink_serial_bytes(b.probe) : b.probe; }
+std::string probe_serial_bytes(const Board& b) { return probe_serial(b) == ProbeSerial::kBinary ? stlink_serial_bytes(b.probe) : b.probe; }
 
 bool esp_flasher_args(std::string_view text, const std::string& dir, FlashImage* out, std::string* why) {
     json::Doc doc;
@@ -708,7 +716,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
                 {"stub", image.no_stub ? "--no-stub" : ""}, {"options", options}, {"files", files}};
         same += "|" + chip_key(chip) + "|" + b.port;
     } else if (tool_name == "openocd") {
-        const std::string iface = !b.flash_interface.empty() ? b.flash_interface : std::string(look_up(kInterface, b.probe_kind));
+        const std::string iface = openocd_interface(b);
         if (iface.empty()) return plan.why = "OpenOCD needs the probe's interface: flash.interface, or a probe of a kind it knows", plan;
         const std::string target = !b.flash_target.empty() ? b.flash_target : std::string(look_up(kTarget, chip_key(chip), true));
         if (target.empty()) return plan.why = chip.empty() ? "OpenOCD needs the board's chip, or flash.target" : "OpenOCD has no target script blit knows for " + chip + ": flash.target", plan;
@@ -727,7 +735,7 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
             }
             commands += (commands.empty() ? "-c " : " -c ") + sh_word(c);
         }
-        vars = {{"interface", word(iface)}, {"adapter", b.probe.empty() && b.probe_location.empty() ? std::string() : word(openocd_adapter(b))}, {"target", word(target)}, {"program", commands}};
+        vars = {{"interface", word(iface)}, {"adapter", word(openocd_adapter(b))}, {"target", word(target)}, {"program", commands}};
         same += "|" + iface + "|" + target;
     } else if (tool_name == "probe-rs") {
         if (image.parts.size() > 1 && !image.sectors) return plan.why = "probe-rs downloads one file", plan;
@@ -763,10 +771,9 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         same += "|" + str_lower(part) + (into_flash ? "|" + cfgmem : std::string());
     } else if (tool_name == "picotool") {
         if (image.parts.size() > 1) return plan.why = "picotool loads one file", plan;
-        // (An RP2040's boot ROM's serial number is its version, the same on
-        // every RP2040: boot ROM b2, bootrom/usb_boot_device.c lines
-        // 428-429. Without --ser picotool takes the one board there is.)
-        const bool serial = b.probe_usb != "2e8a:0003";
+        // (An RP2040's boot ROM's serial number names no board. Without
+        // --ser picotool takes the one there is.)
+        const bool serial = probe_serial(b) != ProbeSerial::kNone;
         vars = {{"image", word(first.path)}, {"address", word(first.address)}, {"serial", serial ? word(b.probe) : std::string()}};
     } else if (tool_name == "uf2") {
         if (image.parts.size() > 1 || !first.path.ends_with(".uf2")) return plan.why = "A boot ROM's volume takes one .uf2", plan;
@@ -920,11 +927,10 @@ FlashCheck flash_check(const Board& b, const std::string& tool, const std::strin
     if (tool == "probe-rs" && !chip.empty()) {
         c.command = sh_word(program) + " read --chip " + sh_word(chip) + (probe_rs_probe(b).empty() ? std::string() : " --probe " + sh_word(probe_rs_probe(b))) + " --non-interactive b32 " + at + " 4";
     } else if (tool == "openocd" && !is_esp(chip) && !b.probe_kind.starts_with("esp-")) {
-        const std::string iface = openocd_interface(b), target = openocd_target(b);
-        if (iface.empty() || target.empty()) return c;
+        const std::string board = openocd_line(b);
+        if (board.empty()) return c;
         // (Its words go to its standard error.)
-        c.command = sh_word(program) + " -f " + sh_word(iface) + (b.probe.empty() && b.probe_location.empty() ? std::string() : " -c " + sh_word(openocd_adapter(b))) + " -f " + sh_word(target) +
-                    " -c init -c " + sh_word("mdw " + std::string(at) + " 4") + " -c exit 2>&1";
+        c.command = sh_word(program) + board + " -c init -c " + sh_word("mdw " + std::string(at) + " 4") + " -c exit 2>&1";
     } else if (tool == "stm32cubeprogrammer") {
         c.command = sh_word(program) + " -c port=SWD" + (b.probe.empty() ? std::string() : " sn=" + sh_word(probe_serial_bytes(b))) + " -r32 " + at + " 16";
     } else if (tool == "pyocd") {
@@ -1003,35 +1009,10 @@ std::string vivado_cfgmem(const Board& b) {
 }
 
 std::string newest_made(const std::string& root, const std::vector<std::string>& kinds) {
-    std::string host, there;
-    if (split_remote(root, &host, &there)) {
-        std::string names, out;
-        for (const std::string& k : kinds) names += (names.empty() ? "-name " : " -o -name ") + sh_quote("*" + k);
-        if (!fs_run(root, "find . -maxdepth 6 -path '*/.*' -prune -o -type f \\( " + names + " \\) -exec ls -t {} + 2>/dev/null", &out, 20'000)) return {};
-        for (const std::string& k : kinds)
-            for (std::string_view line : str_split(out, '\n')) {
-                if (line.starts_with("./")) line.remove_prefix(2);
-                if (line.ends_with(k)) return std::string(line);
-            }
-        return {};
-    }
-    namespace fs = std::filesystem;
-    std::error_code ec;
-    std::vector<fs::path> best(kinds.size());
-    std::vector<i64> when(kinds.size());
-    for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
-        const std::string name = it->path().filename().string();
-        if (it->is_directory(ec)) {
-            if (name.starts_with('.') || name == "node_modules" || it.depth() >= 5) it.disable_recursion_pending();
-            continue;
-        }
-        const size_t kind = static_cast<size_t>(std::ranges::find_if(kinds, [&](const std::string& k) { return name.ends_with(k); }) - kinds.begin());
-        if (kind == kinds.size() || !it->is_regular_file(ec)) continue;
-        const i64 t = file_stamp(it->path().string());
-        if (best[kind].empty() || t > when[kind]) best[kind] = it->path(), when[kind] = t;
-    }
-    for (const fs::path& p : best)
-        if (!p.empty()) return p.lexically_relative(root).string();
+    const std::vector<std::string> made = built_under(root, kinds, 5, 1000);
+    for (const std::string& k : kinds)
+        for (const std::string& p : made)
+            if (p.ends_with(k)) return p.substr(root.size() + 1);
     return {};
 }
 

@@ -252,19 +252,23 @@ void App::workspace_delete_choose() {
 }
 
 // A setting for this workspace alone: chosen from every setting, then
-// its value typed (as the settings screen takes it).
+// its value typed (as Lua writes it), or picked where it is one of a few words.
 void App::workspace_set_ask() {
     std::vector<std::string> keys;
     for (const char* k : config_keys()) keys.emplace_back(k);
     find_choose_item("Set for the workspace " + workspace_shown(), keys, [this, keys](int i) {
         if (i < 0 || static_cast<size_t>(i) >= keys.size()) return;
         const std::string key = keys[static_cast<size_t>(i)];
-        find_choose(kFindInput, key + " (as Lua writes it: true, 14, \"Menlo\")", lua_literal(config_get(cfg_, key)), [this, key](const std::string& typed) {
+        const auto set = [this, key](const ConfigValue& v) {
+            if (const std::string wrong = workspace_set(key, &v); !wrong.empty()) return notify(wrong, kError);
+            notify(key + " set for the workspace " + workspace_shown());
+        };
+        if (setting_pick(key, set)) return;
+        find_choose(kFindInput, key + " (as Lua writes it: true, 14, \"Menlo\")", lua_literal(config_get(cfg_, key)), [this, key, set](const std::string& typed) {
             ConfigValue v;
             std::string why;
             if (!lua_literal_parse(typed, &v, &why)) return notify(key + ": " + why, kError);
-            if (const std::string wrong = workspace_set(key, &v); !wrong.empty()) return notify(wrong, kError);
-            notify(key + " set for the workspace " + workspace_shown());
+            set(v);
         }, false, AskKeep::kNever);
     });
 }

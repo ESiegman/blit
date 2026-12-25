@@ -45,8 +45,6 @@ std::string last_line(const std::string& out, const std::string& err) {
     return std::string(s);
 }
 
-std::string full(const std::string& root, const std::string& path) { return path.empty() || path.starts_with('/') || is_remote(path) ? path : root + "/" + path; }
-
 }  // namespace
 
 struct HwScriptsFeature::Ui {
@@ -158,7 +156,7 @@ void HwScriptsFeature::boards(Answer done) {
                 member_text(o, "port", port);
                 member(o, "baud", std::to_string(b.baud > 0 ? static_cast<u32>(b.baud) : baud));
                 member_text(o, "probe", b.probe);
-                member_text(o, "elf", full(root, b.elf.empty() ? t.program : b.elf));
+                member_text(o, "elf", t.elf(root));
                 member_text(o, "tool", flash_tool_for(b));
                 if (t.name == chosen) member(o, "chosen", "true");
                 member(o, "bench", b.bench.empty() ? "{}" : b.bench);
@@ -299,7 +297,7 @@ void HwScriptsFeature::symbol(const std::string& board, const std::string& name,
     std::string why;
     const BuildTask* c = config(board, &why);
     if (!c) return done(why, {});
-    const std::string path = full(workspace_.build_root(), c->board.elf.empty() ? c->program : c->board.elf);
+    const std::string path = c->elf(workspace_.build_root());
     if (path.empty()) return done("the board says no ELF to find " + name + " in", {});
     ++ui_->asked;
     tasks_.job([this, path, name, done = std::move(done)](std::stop_token) -> std::function<void()> {

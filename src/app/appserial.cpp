@@ -189,7 +189,7 @@ void SerialFeature::board() {
     if (b.port.empty() && b.probe.empty()) return status_.notify(c->name + "'s board has no serial port", 1);
     // (A boot ROM's serial number names no port: an STM32's DFU ROM has none,
     // and is not there once the board runs what was flashed.)
-    if (b.port.empty() && (b.probe_kind == "dfu" || b.probe_usb == "0483:df11" || b.probe_kind == "rp-boot"))
+    if (b.port.empty() && board_boot_rom(b))
         return status_.notify(c->name + "'s board has no serial port (its probe is a boot ROM): Open a serial port… chooses one, and \"serial\": {\"port\": …} in its board keeps it", 1);
     SerialPortId id;
     id.path = b.port;

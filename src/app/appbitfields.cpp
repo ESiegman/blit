@@ -65,7 +65,7 @@ void BitFieldsFeature::show() {
             const BuildTask* c = build_.run_config();
             if (!c || c->board.svd.empty()) return status_.notify("Bit fields: the run configuration names no SVD (board.svd) for " + periph + "->" + reg);
             const std::string root = workspace_.build_root();
-            const std::string path = c->board.svd[0] == '/' ? c->board.svd : root + "/" + c->board.svd;
+            const std::string path = path_in(root, c->board.svd);
             const i64 when = file_stamp(path);
             if (g_svd.path != path || g_svd.when != when || !g_svd.svd) {
                 std::string xml;

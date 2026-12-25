@@ -51,10 +51,7 @@ FwImageFeature::~FwImageFeature() = default;
 std::string FwImageFeature::board_image() {
     const BuildTask* c = build_.board_config();
     if (!c) return {};
-    const std::string root = workspace_.build_root();
-    std::string p = !c->board.elf.empty() ? c->board.elf : c->program;
-    if (!p.empty() && p[0] != '/' && !is_remote(p)) p = root + "/" + p;
-    return p;
+    return c->elf(workspace_.build_root());
 }
 
 // "Read the flash back and compare": the board's image read, then what is
@@ -104,15 +101,15 @@ void FwImageFeature::readback() {
     const BuildTask* c = build_.board_config();
     Board b = c->board;
     probe_locate(&b, workspace_.build_root());
-    const std::string iface = openocd_interface(b), tgt = openocd_target(b);
-    if (iface.empty() || tgt.empty())
+    const std::vector<std::string> board = openocd_words(b);
+    if (board.empty())
         return status_.notify("Reading the flash back needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
     const std::string dir = cache_dir() + "/readback";
     (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
     JobSpec spec;
-    spec.argv = {"openocd", "-c", "gdb_port disabled", "-c", "tcl_port disabled", "-c", "telnet_port disabled", "-f", iface};
-    if (!openocd_adapter(b).empty()) spec.argv.insert(spec.argv.end(), {"-c", openocd_adapter(b)});
-    spec.argv.insert(spec.argv.end(), {"-f", tgt, "-c", "init"});
+    spec.argv = {"openocd", "-c", "gdb_port disabled", "-c", "tcl_port disabled", "-c", "telnet_port disabled"};
+    spec.argv.insert(spec.argv.end(), board.begin(), board.end());
+    spec.argv.insert(spec.argv.end(), {"-c", "init"});
     std::vector<std::string> files;
     for (size_t i = 0; i < want->ranges.size(); ++i) {
         const FwRange& r = want->ranges[i];

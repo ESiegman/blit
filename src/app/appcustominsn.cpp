@@ -56,10 +56,7 @@ std::string InsnFeature::project() {
 std::string InsnFeature::program() {
     if (!program_.empty()) return program_;
     const std::string root = project();
-    const auto of = [&](const BuildTask& t) {
-        const std::string& p = t.board.elf.empty() ? t.program : t.board.elf;
-        return p.empty() ? p : source_path(root, p);
-    };
+    const auto of = [&](const BuildTask& t) { return t.elf(root); };
     const BuildTask* c = build_.board_config();
     if (!c || of(*c).empty()) c = build_.run_config();
     if (c && !of(*c).empty()) return of(*c);

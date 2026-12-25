@@ -70,7 +70,12 @@ bool fs_same_but_case(const std::string& from, const std::string& to);
 // `most` of them, in order of their paths. On another machine they are
 // found by one command there: still not for the UI's thread.
 std::vector<std::string> files_under(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most);
-// The same, for a search through what is in them: on another machine only
+// What a build made: the files under a folder whose names end with one of
+// `ends`, the newest first, at most `most`. Hidden folders are looked in
+// too (PlatformIO's .pio, Swift's .build), but for a repository's own, a
+// tool's cache and blit's. The newest ELF or map is always asked for here.
+std::vector<std::string> built_under(const std::string& dir, const std::vector<std::string>& ends, int depth, size_t most = 1);
+// files_under, for a search through what is in them: on another machine only
 // those with a line that `regex` (grep -E's) matches, looked through there
 // by the same command; here all of them, for the caller to read.
 std::vector<std::string> files_under_with(const std::string& dir, std::initializer_list<std::string_view> ends, int depth, size_t most, const std::string& regex);

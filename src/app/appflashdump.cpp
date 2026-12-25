@@ -59,7 +59,7 @@ FlashAsk flash_ask(BuildAccess& build, const std::string& root) {
     a.root = root;
     const BuildTask* c = build.board_config();
     if (!c) c = build.run_config();
-    if (c) a.board = c->board, a.elf = !c->board.elf.empty() ? c->board.elf : c->program;
+    if (c) a.board = c->board, a.elf = c->elf(root);
     return a;
 }
 

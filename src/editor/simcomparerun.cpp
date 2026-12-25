@@ -37,7 +37,6 @@ namespace {
 
 constexpr int kArm = 40, kRiscv = 243;
 
-std::string under(const std::string& root, const std::string& path) { return path.empty() || path[0] == '/' || root.empty() ? path : root + "/" + path; }
 
 struct Point {
     std::string name;
@@ -113,7 +112,7 @@ bool point_find(const Program& p, const std::string& root, Point* out, std::stri
 // The chip's registers.
 bool open_chip(const CompareAsk& ask, const std::shared_ptr<Svd>& svd, std::string* why) {
     const CompareConfig& c = ask.config;
-    const std::string at = under(ask.root, !c.svd.empty() ? c.svd : !ask.board.svd.empty() ? ask.board.svd : ask.svd);
+    const std::string at = path_in(ask.root, !c.svd.empty() ? c.svd : !ask.board.svd.empty() ? ask.board.svd : ask.svd);
     if (!at.empty()) {
         std::string text;
         if (!fs_read(at, &text, 128u << 20)) return *why = at + " cannot be read", false;
@@ -141,7 +140,7 @@ bool open_chip(const CompareAsk& ask, const std::shared_ptr<Svd>& svd, std::stri
 bool open_program(const CompareAsk& ask, Program* p, std::string* why) {
     const CompareConfig& c = ask.config;
     p->ask = &ask;
-    p->path = under(ask.root, !c.program.empty() ? c.program : ask.elf);
+    p->path = path_in(ask.root, !c.program.empty() ? c.program : ask.elf);
     if (p->path.empty()) return *why = "which program? The run configuration has none, and " + std::string(kCompareConfig) + " says no \"program\"", false;
     if (!(p->elf = Elf::read_file(p->path, why))) return *why = p->path + ": " + *why, false;
     p->title = std::string(path_base(p->path)) + " " + sha256_hex(p->elf->bytes()).substr(0, 12);
@@ -227,7 +226,7 @@ bool start_simulator(const Program& p, const std::string& kind, const std::strin
     const Board* const own = configured(configs, kind);
     if (k->can.parts) {
         u.platform = !of.empty() ? of : own ? (!own->debug_script.empty() ? own->debug_script : own->debug_machine) : std::string();
-        u.platform = under(ask.root, u.platform);
+        u.platform = path_in(ask.root, u.platform);
         if (!u.platform.empty() && fs_kind(u.platform) != 1) return *why = u.platform + " is not there", false;
     } else {
         u.machine = !of.empty() ? of : own ? own->debug_machine : std::string();
@@ -237,9 +236,9 @@ bool start_simulator(const Program& p, const std::string& kind, const std::strin
         DtSource source;
         bool there = true;
         if (const std::vector<std::string>& said = ask.config.devicetree; !said.empty()) {
-            source = dt_source_of(under(ask.root, said[0]));
+            source = dt_source_of(path_in(ask.root, said[0]));
             source.files.clear();
-            for (const std::string& f : said) source.files.push_back(under(ask.root, f));
+            for (const std::string& f : said) source.files.push_back(path_in(ask.root, f));
             source.blob = said[0].ends_with(".dtb");
         } else {
             std::vector<DtSource> all = dt_sources({ask.root, {}}, {}, &problem);
@@ -295,7 +294,7 @@ bool open_side(const Program& p, Side* s, std::string* why) {
         return true;
     }
     if (spec != "probe") {
-        s->kept = under(ask.root, spec);
+        s->kept = path_in(ask.root, spec);
         return true;
     }
     if (!ask.board.set) return *why = "The board is not known: a run configuration with a \"board\" says how its probe is reached", false;
@@ -687,7 +686,7 @@ CompareRan compare_run(const CompareAsk& ask, const std::atomic<bool>* stop, con
     // (A side that was a record is left as it was.)
     const auto keep = [&](const std::string& spec, const CompareRecord& r, bool board) {
         const std::string to = compare_record_path(ask.root, board);
-        if (under(ask.root, spec) != to && !fs_write(to, compare_record_text(r), &no)) say(to + ": " + no);
+        if (path_in(ask.root, spec) != to && !fs_write(to, compare_record_text(r), &no)) say(to + ": " + no);
     };
     keep(ask.config.simulator, out.a, false), keep(ask.config.board, out.b, true);
     out.ok = true;
@@ -770,7 +769,7 @@ int board_compare_main(int argc, char** argv) {
     for (const BuildTask& t : read_run_configs(ask.root, &problem)) {
         const bool this_one = c.board_name.empty() ? t.board.set && !board_simulated(board_preset(t.board)) : t.name == c.board_name;
         if (!this_one) continue;
-        ask.board = t.board, ask.elf = !t.board.elf.empty() ? t.board.elf : t.program;
+        ask.board = t.board, ask.elf = t.elf(ask.root);
         break;
     }
     std::signal(SIGPIPE, SIG_IGN);

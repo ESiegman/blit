@@ -314,8 +314,26 @@ bool App::settings_key(const SDL_KeyboardEvent& k) {
     return true;
 }
 
-// A new value for it: a switch flipped; a theme picked from the themes;
-// anything else typed (a list's items with commas between).
+// A setting that is one of a few words: picked from them, never typed
+// blind ("(none)" for the empty one). False for any other setting.
+bool App::setting_pick(const std::string& key, std::function<void(const ConfigValue&)> take) {
+    const std::span<const char* const> words = config_choices(key);
+    if (words.empty()) return false;
+    const ConfigValue now = config_get(cfg_, key);
+    std::vector<std::string> shown;
+    for (const std::string_view w : words) shown.push_back(std::string(w.empty() ? "(none)" : w) + (now.text == w ? "  (now)" : ""));
+    find_choose_item(key, shown, [words, take = std::move(take)](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= words.size()) return;
+        ConfigValue v;
+        v.kind = ConfigValue::kText;
+        v.text = words[static_cast<size_t>(i)];
+        take(v);
+    });
+    return true;
+}
+
+// A new value for it: a switch flipped; a theme picked from the themes,
+// one of a few words from those; anything else typed (a list's items with commas between).
 void App::settings_change(const std::string& key) {
     const ConfigValue now = config_get(cfg_, key);
     if (now.kind == ConfigValue::kBool) {
@@ -346,19 +364,7 @@ void App::settings_change(const std::string& key) {
         });
         return;
     }
-    // (One of a few words: picked from them, never typed blind.)
-    if (const std::span<const char* const> words = config_choices(key); !words.empty()) {
-        std::vector<std::string> shown;
-        for (const char* w : words) shown.push_back(std::string(w) + (now.kind == ConfigValue::kText && now.text == w ? "  (now)" : ""));
-        find_choose_item(key, shown, [this, key, words](int i) {
-            if (i < 0) return;
-            ConfigValue v;
-            v.kind = ConfigValue::kText;
-            v.text = words[static_cast<size_t>(i)];
-            settings_write(key, &v);
-        });
-        return;
-    }
+    if (setting_pick(key, [this, key](const ConfigValue& v) { settings_write(key, &v); })) return;
     find_choose(kFindInput, key, typed_of(now), [this, key, kind = now.kind](const std::string& typed) {
         ConfigValue v;
         v.kind = kind;

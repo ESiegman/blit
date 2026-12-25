@@ -158,10 +158,7 @@ void FirmwareFeature::borrow(const BuildTask& task, std::function<void()> go) {
     const DeviceClaim want = board_claim(c.board, workspace_.build_root(), "running " + task.name);
     DeviceLeft left = DeviceAfter::kUnknown;
     if (task.kind == "flash") {
-        const std::string root = workspace_.build_root();
-        std::string elf = c.board.elf;
-        if (!elf.empty() && elf[0] != '/' && !is_remote(elf)) elf = root + "/" + elf;
-        left = {DeviceAfter::kNewProgram, elf};
+        left = {DeviceAfter::kNewProgram, path_in(workspace_.build_root(), c.board.elf)};
     }
     // (The same task run again: the run it replaces ends as this one starts, the board kept.)
     if (u.loan && device_clash(u.want, want)) {

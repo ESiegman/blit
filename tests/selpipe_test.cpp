@@ -101,6 +101,9 @@ int main() {
     check("past the end", std::to_string(short_t.find("ver    (past the end of the bytes)") != std::string::npos), "1");
     StructLayout big;
     struct_parse("struct { u16 a; } big", &big, &why);
+    struct_parse("struct { long a; } 32", &big, &why);
+    check("a 32-bit machine's long", pipe_struct_text(big, std::string(4, '\1')).substr(0, 33), "struct (4 bytes, 32-bit) over 4 b");
+    struct_parse("struct { u16 a; } big", &big, &why);
     check("big-endian", std::to_string(pipe_struct_text(big, std::string("\x01\x02", 2)).find("big-endian") != std::string::npos), "1");
 
     if (failed) return 1;

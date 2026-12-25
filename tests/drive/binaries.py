@@ -190,7 +190,7 @@ def test_its_bytes(t):
     # The Hex tab: an address, a symbol, a struct of the project's laid over
     # the bytes, and a byte gone to in the hex view, changed, and read again.
     p = setup(t, "prog-rv32.elf")
-    t.write("b/head.h", "struct head {\n    uint8_t tag;\n    uint8_t n;\n    uint16_t rest;\n};\n")
+    t.write("b/head.h", "struct head {\n    uint8_t tag;\n    uint8_t n;\n    uint16_t rest;\n    size_t used;\n};\n")
     b = t.blit(p + "/prog.c", size="1600x900", cwd=p)
     try:
         b("workdir:" + p + ";open:" + p + "/prog-rv32.elf;settle;key:3;frame;key:a;frame;text:kTable;key:Return;frame")
@@ -199,8 +199,8 @@ def test_its_bytes(t):
         b("key:o;frame;text:head;key:Return;settle;frame")
         lines = page(b)
         t.check("a struct over them", [l for l in lines if l.startswith("struct ") or l.startswith("  +")],
-                ["struct head at 0x80001004 (4 bytes)", "  +0x0000  uint8_t   tag   0x07 (7)", "  +0x0001  uint8_t   n     0x01 (1)", "  +0x0002  uint16_t  rest  0x0302 (770)"])
-        t.check("and beside its row", [l for l in lines if l.startswith("80001004")][0].endswith("\u00a6  tag=0x07  n=0x01  rest=0x0302"), True)
+                ["struct head at 0x80001004 (8 bytes, 32-bit)", "  +0x0000  uint8_t   tag   0x07 (7)", "  +0x0001  uint8_t   n     0x01 (1)", "  +0x0002  uint16_t  rest  0x0302 (770)", "  +0x0004  size_t    used  0x00000000 (0)"])
+        t.check("and beside its row", [l for l in lines if l.startswith("80001004")][0].endswith("\u00a6  tag=0x07  n=0x01  rest=0x0302  used=0x00000000"), True)
         b("key:u;frame")
         t.check("u: taken off", any(l.startswith("struct ") for l in page(b)), False)
         b("key:e;settle;frame")

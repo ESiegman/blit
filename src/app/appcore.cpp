@@ -852,7 +852,7 @@ struct App::Lent final : AppCore {
     }
     u64 hex_cursor(u64 tab) override { return app.hex_cursor(tab); }
     void hex_light(u64 tab, const HexLit& lit, bool go) override { app.hex_light(tab, lit, go); }
-    void struct_layout(const std::string& spec, const std::string& near, std::function<void(const StructLayout* s, const std::string& why)> then) override { app.struct_layout(spec, near, std::move(then)); }
+    void struct_layout(const std::string& spec, const std::string& near, const StructAbi& abi, std::function<void(const StructLayout* s, const std::string& why)> then) override { app.struct_layout(spec, near, abi, std::move(then)); }
     u64 hexdiff_files(const std::string& a, const std::string& b, std::string name_a, std::string name_b) override { return app.hexdiffs().files(a, b, std::move(name_a), std::move(name_b)); }
     bool gitlab_origin() override { return app.gitlab().origin(); }
     void gitlab_pipelines(i64 mr) override { app.gitlab().pipelines(mr); }

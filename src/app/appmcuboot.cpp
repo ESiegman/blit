@@ -248,11 +248,10 @@ void FwImageFeature::mcuboot_slots_read(u64 a, u64 b, u64 size) {
             cmd += (i ? " && " : "; ") + std::string("\"$E\" --chip ") + sh_word(chip) + (bd.port.empty() ? std::string() : " -p " + sh_word(bd.port)) + " read_flash " +
                    hex_u64(pieces[i].addr) + " " + std::to_string(pieces[i].len) + " " + sh_word(files[i]);
     } else {
-        const std::string iface = openocd_interface(bd), tgt = openocd_target(bd);
-        if (iface.empty() || tgt.empty())
+        const std::string board = openocd_line(bd);
+        if (board.empty())
             return status_.notify("Reading the slots needs the board stopped in a session (F5, then F6), or OpenOCD's interface and target for it (flash.interface, flash.target)", 1);
-        cmd = "openocd -c 'gdb_port disabled' -c 'tcl_port disabled' -c 'telnet_port disabled' -f " + sh_word(iface) +
-              (openocd_adapter(bd).empty() ? std::string() : " -c " + sh_word(openocd_adapter(bd))) + " -f " + sh_word(tgt) + " -c init";
+        cmd = "openocd -c 'gdb_port disabled' -c 'tcl_port disabled' -c 'telnet_port disabled'" + board + " -c init";
         for (size_t i = 0; i < pieces.size(); ++i) cmd += " -c " + sh_word("dump_image " + files[i] + " " + hex_u64(pieces[i].addr) + " " + std::to_string(pieces[i].len));
         cmd += " -c shutdown";
     }

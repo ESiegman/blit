@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <string>
 
+#include "cpptests.hpp"
 #include "fsio.hpp"
 #include "shell.hpp"
 #include "tests.hpp"
@@ -210,6 +211,17 @@ void cpp_tests() {
     check("not two programs'", joined(cases_command({&a, &c})), "");
     const TestCase d = listed(TestCase::kFramework, "", {"/t", "sizes - int"}), e = listed(TestCase::kFramework, "", {"/t", "sizes - long"});
     check("Catch2's in one go", cases_command({&d, &e}).at(1), "sizes - int,sizes - long");
+    // Every row of cpptests.hpp is whole: what lists its tests, picks some of
+    // them, reports them, and gives it to a new project.
+    for (const CppTests& f : kCppTests) {
+        const std::string name(f.name);
+        check("found by its name", std::string(blit::cpp_tests(f.name)->name), name);
+        check((name + ": all of its fields").c_str(), !f.words[0].empty() && !f.ask[0].arguments.empty() && !f.report[0].empty() && !f.seed.empty() && !f.link.empty() && !f.header.empty() ? "yes" : "no", "yes");
+        check((name + ": known by its first test's file").c_str(), std::string(cpp_test_library(f.header)), name);
+        check((name + ": asked of a program by its words").c_str(), cpp_tests_which().find("echo \"" + name + " $p\"") != std::string::npos ? "yes" : "no", "yes");
+        check((name + ": its report's path last").c_str(), framework_args(f.name, {}, "/r.xml").back().ends_with("/r.xml") ? "yes" : "no", "yes");
+    }
+    check("no other", blit::cpp_tests("Boost") ? "one" : "none", "none");
     check("the library", std::string(cpp_test_library("#include \"catch2/catch_all.hpp\"")) + " " + std::string(cpp_test_library("#include <gmock/gmock.h>")) + " " + std::string(cpp_test_library("#include <vector>")), "Catch2 GoogleTest ");
 }
 

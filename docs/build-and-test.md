@@ -1629,6 +1629,8 @@ the timing and utilization reports the Build tab reads: see FPGA build
 results), a testbench that checks the LEDs (and the UART's echo), and
 a Makefile: `make` builds the bitstream with Vivado (`VIVADO=...` for
 another), `make test` runs the testbench, `make lint` Verilator's lint.
+The testbench is a **Simulate** task too, as in a Verilog project, whose
+waves open as it ends.
 Its run configuration has the board, so the Run button builds, then
 programs the FPGA with openFPGALoader (`-b basys3`, `-b nexys_a7_100`,
 `-b arty_a7_35t`, `-b cmoda7_35t`, `-b zybo_z7_20`...).

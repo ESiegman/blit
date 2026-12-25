@@ -107,8 +107,8 @@ in is shown. 64 KB are shown at once.
 | **e** | the byte in the [hex view](files.md#the-hex-view), to type over |
 
 A struct is laid as in [the hex view](files.md#the-hex-view): by its name,
-looked for in the open files and the project's sources, or typed out. Its
-fields are listed over the bytes with their offsets, types and values, and
+looked for in the open files and the project's sources, or typed out, with
+the sizes of the machine that the file is for. Its fields are listed over the bytes with their offsets, types and values, and
 coloured in them. **Go to an offset in the hex view…**, **Find bytes in
 the hex view…**, **Lay a C struct over the bytes…** and **Take the struct off the bytes** do the same here.
 

@@ -652,15 +652,11 @@ void EmbFeature::dma_check() {
     if (!c) c = build_.run_config();
     const std::string root = workspace_.build_root();
     if (root.empty() || is_remote(root)) return status_.notify("The DMA buffers are checked in a project on this machine: open its folder", 1);
-    std::string elf = c ? (!c->board.elf.empty() ? c->board.elf : c->program) : std::string();
-    if (!elf.empty() && elf[0] != '/') elf = root + "/" + elf;
+    std::string elf = c ? c->elf(root) : std::string();
     if (elf.empty() || fs_kind(elf) != 1) {
         // (No board's: the newest ELF the build made.)
-        std::string best;
-        i64 when = -1;
-        for (const std::string& f : files_under(root, {".elf", ".axf"}, 5, 200))
-            if (const i64 m = file_stamp(f); m > when) when = m, best = f;
-        elf = best;
+        const std::vector<std::string> made = built_under(root, {".elf", ".axf"}, 5);
+        elf = made.empty() ? std::string() : made.front();
     }
     if (elf.empty()) return status_.notify("No firmware (.elf) is built yet: the DMA buffers' addresses are read from it", 1);
     const std::string chip = c ? str_lower(c->board.chip) : std::string();
@@ -1188,18 +1184,13 @@ bool EmbFeature::ldscript_definition() {
 
 // (The newest map beside the board's ELF, else under the folder: each region's use.)
 static std::vector<SizeRegion> map_regions(const std::string& root, const BuildTask* c) {
-    std::string elf = c ? (!c->board.elf.empty() ? c->board.elf : c->program) : std::string();
-    if (!elf.empty() && elf[0] != '/') elf = root + "/" + elf;
+    std::string elf = c ? c->elf(root) : std::string();
     std::vector<std::string> maps;
-    if (!elf.empty()) maps = files_under(parent_of(elf), {".map"}, 1, 50);
-    if (maps.empty() && !root.empty() && !is_remote(root)) maps = files_under(root, {".map"}, 5, 200);
-    std::string best;
-    i64 when = -1;
-    for (const std::string& m : maps)
-        if (const i64 t = file_stamp(m); t > when) when = t, best = m;
+    if (!elf.empty()) maps = built_under(parent_of(elf), {".map"}, 1);
+    if (maps.empty() && !is_remote(root)) maps = built_under(root, {".map"}, 5);
     std::string text, why;
     SizeTree tree;
-    if (best.empty() || !fs_read(best, &text, 64u << 20) || !size_from_map(text, nullptr, &tree, &why)) return {};
+    if (maps.empty() || !fs_read(maps.front(), &text, 64u << 20) || !size_from_map(text, nullptr, &tree, &why)) return {};
     return tree.regions;
 }
 

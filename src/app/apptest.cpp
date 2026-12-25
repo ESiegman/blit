@@ -73,6 +73,7 @@
 #include "simrun.hpp"
 #include "blitstate.hpp"
 #include "testresults.hpp"
+#include "cpptests.hpp"
 #include "tests.hpp"
 #include "termtabs.hpp"
 #include "trust.hpp"
@@ -733,11 +734,7 @@ void TestsFeature::find(bool built) {
             std::vector<std::pair<std::string, std::string>> kinds;  // (program, framework)
             if (!probe.empty()) {
                 std::string said;
-                fs_run(root,
-                       "for p in" + probe +
-                           "; do if grep -a -q gtest_list_tests \"$p\"; then echo \"GoogleTest $p\"; elif grep -a -q list-test-cases \"$p\"; then echo \"doctest $p\"; "
-                           "elif grep -a -q -e --list-tests \"$p\" && grep -a -q -e --reporter \"$p\"; then echo \"Catch2 $p\"; fi; done; true",
-                       &said, 30000);
+                fs_run(root, "for p in" + probe + "; do " + cpp_tests_which() + "; done; true", &said, 30000);
                 for (size_t at = 0; at < said.size();) {
                     size_t nl = said.find('\n', at);
                     if (nl == std::string::npos) nl = said.size();
@@ -749,12 +746,12 @@ void TestsFeature::find(bool built) {
             const auto its_own = [&](const std::string& framework, const std::string& program, const std::string& cwd, const std::string& name) {
                 const std::string run = exports + "cd " + sh_word(on_host(cwd)) + " && " + sh_word(program);
                 std::string text;
-                if (framework == "GoogleTest") fs_run(root, run + " --gtest_list_tests 2>/dev/null; true", &text, 30000);
-                else if (framework == "doctest") fs_run(root, run + " --list-test-cases --no-colors 2>/dev/null; true", &text, 30000);
-                else {
-                    fs_run(root, run + " --list-tests --reporter json 2>/dev/null; true", &text, 30000);
-                    if (text.find('{') == std::string::npos) fs_run(root, run + " --list-tests --verbosity quiet 2>/dev/null; true", &text, 30000);
-                }
+                if (const CppTests* const f = cpp_tests(framework))
+                    for (const CppTests::Ask& a : f->ask) {
+                        if (a.arguments.empty()) break;
+                        fs_run(root, run + " " + std::string(a.arguments) + " 2>/dev/null; true", &text, 30000);
+                        if (text.find(a.has) != std::string::npos) break;
+                    }
                 return parse_framework_list(framework, text, name, d, program, cwd);
             };
             for (const auto& [target, program] : apart)
@@ -1963,10 +1960,9 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
     std::unordered_multimap<std::string, size_t> by_name;
     for (size_t i = 0; i < u.tests.size(); ++i) {
         const TestCase& t = u.tests[i];
-        by_name.emplace(t.adapter ? t.name : t.runner == TestCase::kCTest || t.runner == TestCase::kHdl || (t.runner == TestCase::kFramework && t.framework == "GoogleTest") ? t.id
-                        : t.runner == TestCase::kFramework                                                                              ? t.id.substr(0, t.id.find('/'))
-                                                                                                                                        : t.name,
-                        i);
+        const CppTests* const f = t.runner == TestCase::kFramework ? cpp_tests(t.framework) : nullptr;
+        const bool whole = !t.adapter && (t.runner == TestCase::kCTest || t.runner == TestCase::kHdl || (f && f->suites));
+        by_name.emplace(whole ? t.id : f && !t.adapter ? t.id.substr(0, t.id.find('/')) : t.name, i);
     }
     auto candidates = [&](const TestOutcome& o, std::vector<size_t>* out) {
         out->clear();

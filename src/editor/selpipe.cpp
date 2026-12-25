@@ -233,8 +233,7 @@ bool pipe_hex_bytes(std::string_view text, std::string* bytes, std::string* why)
 std::string pipe_struct_text(const StructLayout& s, std::string_view bytes) {
     std::string text;
     char head[200];
-    std::snprintf(head, sizeof head, "%s (%llu bytes%s%s) over %zu bytes selected\n", s.name.empty() ? "struct" : ("struct " + s.name).c_str(),
-                  static_cast<unsigned long long>(s.size), s.packed ? ", packed" : "", s.big_endian ? ", big-endian" : "", bytes.size());
+    std::snprintf(head, sizeof head, "%s (%s) over %zu bytes selected\n", s.name.empty() ? "struct" : ("struct " + s.name).c_str(), s.said().c_str(), bytes.size());
     text += head;
     size_t name_w = 4, type_w = 4;
     for (const StructField& f : s.fields) name_w = std::max(name_w, f.name.size()), type_w = std::max(type_w, f.type.size());

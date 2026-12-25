@@ -3512,7 +3512,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
                 bool more = false;
                 for (const std::string& line : split_lines(said)) {
                     if (t.ui_lines.size() >= 8 && line.empty()) continue;
-                    more = more || !str_wrap(line, 8, [&](std::string_view s) { return ui.text_w(s, text_pt) <= inner; }, &t.ui_lines);
+                    more = more || !str_wrap(line, 8, [&](std::string_view part) { return ui.text_w(part, text_pt) <= inner; }, &t.ui_lines);
                 }
                 while (t.ui_lines.size() > 1 && t.ui_lines.back().empty()) t.ui_lines.pop_back();
                 if (more) {  // (cut: said so, and the whole of it a click away, as in the plain frame)

@@ -1114,9 +1114,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         }
         t.program = is_remote(program) || program.starts_with("-m ") ? program
                     : !statement.empty() && program == "matlab"                                                   ? program  // (the PATH's, here or there)
-                    : program[0] != '/'                                                ? root + "/" + program
-                    : remote                                                           ? prefix + program  // (a whole path in a project there is a path there)
-                                                                                       : program;
+                                                                                                               : path_in(root, program);
         if (!statement.empty()) t.args = "-batch " + sh_word(matlab_statement(statement, true)), t.matlab = statement;
         const std::string of = std::string(kRunConfigs) + ": " + t.name + "'s ";
         if (c["args"].is_array()) {
@@ -1127,7 +1125,7 @@ std::vector<BuildTask> read_run_configs(const std::string& root, std::string* pr
         }
         // "envFile": a .env file's variables (dotenv's lines: projenv.hpp), under its "env".
         if (const std::string file = expand(c["envFile"].str()); !file.empty()) {
-            const std::string path = file.starts_with('/') ? (remote ? prefix + file : file) : root + "/" + file;
+            const std::string path = path_in(root, file);
             std::string lines;
             if (fs_read(path, &lines, 1u << 20)) t.env = dotenv_parse(lines, penv.all.empty() ? penv.vars : penv.all);
             else *problem = std::string(kRunConfigs) + ": " + t.name + "'s envFile " + file + " is not there";

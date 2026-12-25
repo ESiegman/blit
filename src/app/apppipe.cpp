@@ -161,7 +161,7 @@ void App::pipe_plot(const std::string& text) {
 // The bytes with a struct laid over them from their start, in a tab beside.
 void App::pipe_struct(const std::string& bytes, const std::string& spec) {
     pipe_struct_last_ = spec;
-    struct_layout(spec, pane_->doc->ed.path.empty() ? std::string() : parent_of(pane_->doc->ed.path), [this, bytes](const StructLayout* s, const std::string& why) {
+    struct_layout(spec, pane_->doc->ed.path.empty() ? std::string() : parent_of(pane_->doc->ed.path), struct_abi(bytes), [this, bytes](const StructLayout* s, const std::string& why) {
         if (!s) return notify(why, 1);
         Doc* tab = pipe_view("Struct over the selection");
         std::string text = pipe_struct_text(*s, bytes);

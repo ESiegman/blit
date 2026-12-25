@@ -1,5 +1,7 @@
 #include "stressrun.hpp"
 
+#include "cpptests.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -87,9 +89,8 @@ bool stress_ask_read(std::string_view text, StressAsk* out, std::string* why) {
 // ---------------------------------------------------------------- seeds
 
 std::vector<std::string> stress_seed_args(std::string_view framework, const std::string& seed) {
-    static constexpr std::pair<std::string_view, std::string_view> kArgs[] = {
-        {"GoogleTest", "--gtest_random_seed="}, {"Catch2", "--rng-seed="}, {"doctest", "--rand-seed="}, {"Vitest", "--sequence.seed="}, {"Jest", "--seed="},
-    };
+    if (const CppTests* f = cpp_tests(framework)) return {std::string(f->seed) + seed};
+    static constexpr std::pair<std::string_view, std::string_view> kArgs[] = {{"Vitest", "--sequence.seed="}, {"Jest", "--seed="}};
     for (const auto& [name, arg] : kArgs)
         if (name == framework) return {std::string(arg) + seed};
     return {};
