@@ -14,6 +14,7 @@
 #include "bazeltests.hpp"
 #include "cargotests.hpp"
 #include "cpptests.hpp"
+#include "entities.hpp"
 #include "strutil.hpp"
 #include "dejagnutests.hpp"
 #include "littests.hpp"
@@ -29,37 +30,6 @@ std::string last_part(std::string_view id, std::string_view sep) {
     return std::string(at == std::string_view::npos ? id : id.substr(at + sep.size()));
 }
 
-std::string unescape(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] != '&') {
-            out += s[i];
-            continue;
-        }
-        static constexpr std::pair<std::string_view, char> kNamed[] = {{"&lt;", '<'}, {"&gt;", '>'}, {"&amp;", '&'}, {"&quot;", '"'}, {"&apos;", '\''}};
-        bool done = false;
-        for (const auto& [name, c] : kNamed)
-            if (s.substr(i, name.size()) == name) {
-                out += c;
-                i += name.size() - 1;
-                done = true;
-                break;
-            }
-        if (!done && s.substr(i, 2) == "&#") {
-            const size_t semi = s.find(';', i);
-            if (semi != std::string_view::npos) {
-                const std::string num(s.substr(i + 2, semi - i - 2));
-                const long cp = num.starts_with("x") ? std::strtol(num.c_str() + 1, nullptr, 16) : std::strtol(num.c_str(), nullptr, 10);
-                if (cp > 0 && cp < 0x80) out += static_cast<char>(cp);
-                i = semi;
-                done = true;
-            }
-        }
-        if (!done) out += '&';
-    }
-    return out;
-}
-
 // An attribute of an element whose text is `tag` (from its "<" to its ">").
 std::string attribute(std::string_view tag, std::string_view name) {
     for (size_t at = 0; (at = tag.find(name, at)) != std::string_view::npos; at += name.size()) {
@@ -73,7 +43,7 @@ std::string attribute(std::string_view tag, std::string_view name) {
         const char q = tag[i];
         const size_t end = tag.find(q, i + 1);
         if (end == std::string_view::npos) return {};
-        return unescape(tag.substr(i + 1, end - i - 1));
+        return entities_read(tag.substr(i + 1, end - i - 1));
     }
     return {};
 }
@@ -317,7 +287,6 @@ kind == "f" && $1 == "function" { g = nm($0); if (g != n && tolower(g) ~ /^test|
     return runners;
 }
 
-std::string xml_text(std::string_view s) { return unescape(s); }
 
 const TestAdapter* test_adapter_for(std::string_view path) {
     const std::string whole = "/" + std::string(path);
@@ -424,18 +393,18 @@ std::vector<TestOutcome> parse_junit(std::string_view xml) {
                 if (fc != std::string_view::npos && body[fc - 1] != '/') {
                     const std::string_view tagname = body.substr(f + 1, body.find_first_of(" >", f) - f - 1);
                     const size_t fe = body.find("</" + std::string(tagname), fc);
-                    o.failure_output = unescape(body.substr(fc + 1, fe == std::string_view::npos ? std::string_view::npos : fe - fc - 1));
+                    o.failure_output = entities_read(body.substr(fc + 1, fe == std::string_view::npos ? std::string_view::npos : fe - fc - 1));
                 }
                 for (const char* stream : {"system-out", "system-err"})
                     if (const size_t so = body.find("<" + std::string(stream) + ">"); so != std::string_view::npos && o.failure_output.size() < 65536) {
                         std::string_view text = body.substr(so + std::strlen(stream) + 2);
                         text = text.substr(0, std::min(text.find("</" + std::string(stream)), text.size()));
-                        o.failure_output += (o.failure_output.empty() ? "" : "\n") + unescape(text.substr(0, 65536 - o.failure_output.size()));
+                        o.failure_output += (o.failure_output.empty() ? "" : "\n") + entities_read(text.substr(0, 65536 - o.failure_output.size()));
                     }
                 o.message = attribute(body.substr(f, fc == std::string_view::npos ? std::string_view::npos : fc - f), "message");
                 if (fc != std::string_view::npos && body[fc - 1] != '/') {  // (its text: what matlab.unittest's diagnostics say, whole)
                     const std::string_view rest = body.substr(fc + 1);
-                    o.failure_text = unescape(rest.substr(0, std::min(rest.find("</"), rest.size())));
+                    o.failure_text = entities_read(rest.substr(0, std::min(rest.find("</"), rest.size())));
                 }
                 // (pytest's for a module it could not collect says only that:
                 // why is the last of the "E   " lines its text ends with.)
@@ -446,7 +415,7 @@ std::vector<TestOutcome> parse_junit(std::string_view xml) {
                         std::string_view line = body.substr(l, nl - l);
                         if (const size_t lt = line.find('<'); lt != std::string_view::npos) line = line.substr(0, lt);  // ("...</error>")
                         if (line.starts_with("E ") && line.find_first_not_of(' ', 1) != std::string_view::npos)
-                            o.message = unescape(line.substr(line.find_first_not_of(' ', 1)));
+                            o.message = entities_read(line.substr(line.find_first_not_of(' ', 1)));
                         l = nl + 1;
                     }
                 // (CTest's says only "Failed": what the test said is in its
@@ -470,7 +439,7 @@ std::vector<TestOutcome> parse_junit(std::string_view xml) {
                                 said = line;
                         }
                         if (said.empty()) said = last;
-                        if (!said.empty()) o.message = unescape(said.substr(0, 300));
+                        if (!said.empty()) o.message = entities_read(said.substr(0, 300));
                     }
             } else if (body.find("<skipped") != std::string_view::npos) {
                 o.result = TestCase::kSkipped;
@@ -814,7 +783,7 @@ std::vector<std::pair<std::string, FileCoverage>> parse_cobertura(std::string_vi
     std::string base = dir;
     if (const size_t s = text.find("<source>"); s != std::string_view::npos)
         if (const size_t e = text.find("</source>", s); e != std::string_view::npos) {
-            std::string src = unescape(text.substr(s + 8, e - s - 8));
+            std::string src = entities_read(text.substr(s + 8, e - s - 8));
             while (!src.empty() && (src.back() == ' ' || src.back() == '\n' || src.back() == '\r')) src.pop_back();
             while (!src.empty() && (src.front() == ' ' || src.front() == '\n')) src.erase(0, 1);
             while (src.size() > 1 && src.back() == '/') src.pop_back();  // (MATLAB's ends with one)

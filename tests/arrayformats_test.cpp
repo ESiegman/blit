@@ -107,7 +107,7 @@ static void files() {
     check("8 bits in a .npy", array_read("a.npy", npy("|V1", "(1, 2)", fp8), "e4m3", &a, &why) && a.v == std::vector<double>{1, -2} && a.shape == std::vector<u64>{1, 2});
     check("NumPy's f1 is ml_dtypes' e5m2", array_read("a.npy", npy("<f1", "(1,)", "\x3c"), "", &a, &why) && a.v == std::vector<double>{1});
     check("a raw file", array_read("a.bin", bf, "bf16", &a, &why) && a.v == std::vector<double>{1, -2} && a.what == "raw bf16 (2,)");
-    check("cut short", !array_read("a.npy", npy("<V2", "(3,)", bf), "bf16", &a, &why) && why.starts_with("cut short"));
+    check("cut short", !array_read("a.npy", npy("<V2", "(3,)", bf), "bf16", &a, &why) && why == "the .npy is cut short: 4 bytes for 3 values");
     check("a raw file's type by its size", format_file_type(8, 4, format("bf16")) + " " + format_file_type(16, 4, format("bf16")) + " " + format_file_type(32, 4, format("bf16")) + " " + format_file_type(7, 4, format("e4m3")), "bf16 f4 f8 e4m3");
 
     std::vector<FormatFile> f;

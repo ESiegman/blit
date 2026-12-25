@@ -22,6 +22,7 @@
 #include "doc.hpp"
 #include "finder.hpp"
 #include "findmore.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "headermove.hpp"
 #include "lsp.hpp"
@@ -280,9 +281,9 @@ std::string whole(const Doc& d) { return is_remote(d.ed.path) ? d.ed.path : full
 }  // namespace
 
 u64 SigSyncFeature::state_of() const {
-    u64 h = 1469598103934665603ull;
+    u64 h = kFnvStart;
     for (const Doc* d : docs_.open_docs())
-        if (sig_doc(d)) h = ((h ^ d->id) * 1099511628211ull ^ d->ed.revision()) * 1099511628211ull;
+        if (sig_doc(d)) h = fnv1a_step(fnv1a_step(h, d->id), d->ed.revision());
     return h;
 }
 

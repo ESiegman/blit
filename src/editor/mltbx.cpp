@@ -1,4 +1,5 @@
 #include "mltbx.hpp"
+#include "fnv.hpp"
 #include "markdown.hpp"
 #include "shell.hpp"
 
@@ -11,11 +12,7 @@
 namespace blit {
 
 std::string mltbx_uuid(std::string_view name) {
-    auto fnv = [&](u64 h) {
-        for (char c : name) h = (h ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
-        return h;
-    };
-    const u64 a = fnv(0xcbf29ce484222325ull), b = fnv(0x84222325cbf29ce4ull ^ 0x9e3779b97f4a7c15ull);
+    const u64 a = fnv1a(name), b = fnv1a(name, 0x84222325cbf29ce4ull ^ 0x9e3779b97f4a7c15ull);
     unsigned char u[16];
     for (int i = 0; i < 8; ++i) u[i] = static_cast<unsigned char>(a >> (8 * i)), u[8 + i] = static_cast<unsigned char>(b >> (8 * i));
     u[6] = static_cast<unsigned char>((u[6] & 0x0f) | 0x40);  // version 4

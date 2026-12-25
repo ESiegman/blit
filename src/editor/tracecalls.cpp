@@ -7,6 +7,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "fnv.hpp"
 #include "seqtrace.hpp"
 #include "traceview.hpp"
 
@@ -191,8 +192,8 @@ struct Lane {  // what threads did at once
 
 struct KeyHash {
     size_t operator()(const std::vector<u32>& v) const {
-        u64 h = 1469598103934665603ull;
-        for (const u32 x : v) h = (h ^ x) * 1099511628211ull;
+        u64 h = kFnvStart;
+        for (const u32 x : v) h = fnv1a_step(h, x);
         return static_cast<size_t>(h ^ (h >> 29));
     }
 };

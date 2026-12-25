@@ -19,6 +19,7 @@
 #include "blitstate.hpp"
 #include "chart.hpp"
 #include "csv.hpp"
+#include "fnv.hpp"
 #include "fpgahistory.hpp"
 #include "fsio.hpp"
 #include "noteresultdraw.hpp"
@@ -495,8 +496,7 @@ void kept_write(const std::string& path, NoteResult* r, const std::string& pictu
     if (!fs_mkdirs(folder, &why)) return;
     if (!picture.empty()) {
         // (A name of its own for each: a picture on show is known by its name.)
-        u64 h = 0xcbf29ce484222325ull;
-        for (const char c : picture) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+        const u64 h = fnv1a(picture);
         r->file = stem + "-" + hex_u64(h, 16).substr(2, 8) + std::string(ending);
         if (fs_kind(folder + "/" + r->file) != 1 && !fs_write(folder + "/" + r->file, picture, &why)) return;
     }

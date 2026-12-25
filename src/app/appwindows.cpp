@@ -27,6 +27,7 @@
 #include "app.hpp"
 #include "appcommands.hpp"
 #include "appdesktop.hpp"
+#include "fnv.hpp"
 #include "render.hpp"
 #include "windowmake.hpp"
 
@@ -488,8 +489,8 @@ void App::windows_draw() {
             continue;
         }
         window_font(w);  // (before the frame: the atlas may be made again)
-        u64 key = 1469598103934665603ull;
-        auto mix = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
+        u64 key = kFnvStart;
+        auto mix = [&](u64 v) { key = fnv1a_step(key, v); };
         mix(theme_gen_);
         mix(font_->generation());
         mix(static_cast<u64>(animating_));

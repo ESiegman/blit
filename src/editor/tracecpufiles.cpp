@@ -16,7 +16,7 @@
 
 #include "addrsrc.hpp"
 #include "fsio.hpp"
-#include "gunzip.hpp"
+#include "inflate.hpp"
 #include "remote.hpp"
 #include "tracecpu.hpp"
 #include "traceview.hpp"

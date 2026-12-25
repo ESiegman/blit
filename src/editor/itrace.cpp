@@ -11,6 +11,7 @@
 
 #include "../core/addrsrc.hpp"
 #include "../core/elf.hpp"
+#include "fnv.hpp"
 #include "itracewalk.hpp"
 #include "strutil.hpp"
 #include "traceindex.hpp"
@@ -48,8 +49,8 @@ const ItImage::Part* ItImage::find(u64 addr) const {
 }
 
 u64 ItImage::sum() const {
-    u64 h = 0xcbf29ce484222325;  // (FNV-1a)
-    auto add = [&](u8 c) { h = (h ^ c) * 0x100000001b3; };
+    u64 h = kFnvStart;
+    auto add = [&](u8 c) { h = fnv1a_step(h, c); };
     for (const Part& p : parts_) {
         for (int i = 0; i < 64; i += 8) add(static_cast<u8>(p.addr >> i));
         for (const char c : p.bytes) add(static_cast<u8>(c));

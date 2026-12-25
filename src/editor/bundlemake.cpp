@@ -8,8 +8,8 @@
 #include "../archive/archive.hpp"
 #include "../archive/elfunpack.hpp"
 #include "fsio.hpp"
+#include "json.hpp"
 #include "strutil.hpp"
-#include "vscode.hpp"
 
 namespace blit {
 
@@ -324,7 +324,7 @@ std::string bundle_make(BundleSource s, std::string* why) {
     for (const char* f : {".blit/run.json", "CMakePresets.json", "CMakeUserPresets.json", ".vscode/launch.json"}) {
         std::string text, out;
         if (s.root.empty() || !fs_read(s.root + "/" + f, &text)) continue;
-        if (clean.json(jsonc_plain(text), &out)) add(std::string("project/") + (f[0] == '.' ? f + 1 : f), "the project's", out);
+        if (clean.json(json::plain(text), &out)) add(std::string("project/") + (f[0] == '.' ? f + 1 : f), "the project's", out);
         else b.not_in.push_back(std::string(f) + ": it could not be read, so not looked through for secrets");
     }
 

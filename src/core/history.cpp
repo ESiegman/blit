@@ -6,18 +6,13 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "safewrite.hpp"
 
 namespace blit {
 
 namespace {
-
-u64 fnv(std::string_view s) {
-    u64 h = 1469598103934665603ull;
-    for (const unsigned char c : s) h = (h ^ c) * 1099511628211ull;
-    return h;
-}
 
 std::string hex(u64 v) {
     char b[17];
@@ -40,9 +35,7 @@ bool parse_name(const std::string& name, HistoryEntry* e) {
 
 }  // namespace
 
-u64 history_hash(std::string_view text) { return fnv(text); }
-
-std::string history_dir(const std::string& data_dir, const std::string& path) { return data_dir + "/history/" + hex(fnv(path)); }
+std::string history_dir(const std::string& data_dir, const std::string& path) { return data_dir + "/history/" + hex(fnv1a(path, kFnvShortStart)); }
 
 std::vector<HistoryEntry> history_list(const std::string& dir) {
     std::vector<HistoryEntry> out;
@@ -98,7 +91,7 @@ bool gzip(std::string_view text, std::string* out) {
 bool history_keep(const std::string& dir, const std::string& path, std::string_view text, bool saved, i64 when_ms, size_t most, std::string* err) {
     std::string unasked;
     if (!err) err = &unasked;  // (fs_mkdirs and fs_write say why to somewhere)
-    const u64 h = fnv(text);
+    const u64 h = history_hash(text);
     std::vector<HistoryEntry> have = history_list(dir);
     if (!have.empty() && have.front().hash == h) {  // (as the newest is: kept already; a save marks it saved)
         if (saved && !have.front().saved) {

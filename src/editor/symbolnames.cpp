@@ -1,11 +1,10 @@
 #include "symbolnames.hpp"
 
-#include <zlib.h>
-
 #include <algorithm>
 #include <charconv>
 
 #include "compat.hpp"
+#include "inflate.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -28,17 +27,7 @@ struct Table {
 // names.z read: symbolnames/generate.mjs says what its lines are.
 Table unpack() {
     Table t;
-    t.text.resize(2u << 20);
-    for (;;) {
-        uLongf size = static_cast<uLongf>(t.text.size());
-        const int r = uncompress(reinterpret_cast<Bytef*>(t.text.data()), &size, kPacked, static_cast<uLong>(sizeof kPacked));
-        if (r == Z_BUF_ERROR && t.text.size() < (64u << 20)) {
-            t.text.resize(t.text.size() * 2);
-            continue;
-        }
-        t.text.resize(r == Z_OK ? static_cast<size_t>(size) : 0);
-        break;
-    }
+    if (inflate_to({reinterpret_cast<const char*>(kPacked), sizeof kPacked}, Packed::kZlib, 64u << 20, &t.text) != Unpacked::kWhole) t.text.clear();
     t.text.shrink_to_fit();
     t.all.reserve(static_cast<size_t>(std::ranges::count(t.text, '\n')));
     u32 cp = 0;

@@ -173,7 +173,7 @@ void PacksFeature::take(const PackRef& ref, const std::string& chip, const std::
                 std::string zip;
                 std::map<std::string, std::string> got;
                 if (!fetch(r.pack(), file, stop, &why)) {
-                } else if (!fs_read(file, &zip, u64{4} << 30) || !zip_extract(zip, inside, &got, &why)) {
+                } else if (!fs_read(file, &zip, u64{4} << 30) || !pack_extract(std::move(zip), inside, &got, &why)) {
                     why = r.vendor + "." + r.name + "." + r.version + ".pack: " + (why.empty() ? "it could not be read" : why);
                 } else {
                     for (auto& [name, bytes] : got) {

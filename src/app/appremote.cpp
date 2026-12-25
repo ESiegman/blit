@@ -21,6 +21,7 @@
 
 #include "appremote.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "hops.hpp"
 #include "fwtree.hpp"
@@ -765,8 +766,7 @@ bool RemoteFeature::host_rgb(const std::string& host, float rgb[3]) const {
         rgb[2] = static_cast<float>(v & 255) / 255.0f;
         return true;
     }
-    u32 h = 2166136261u;
-    for (const char c : host) h = (h ^ static_cast<u8>(c)) * 16777619u;
+    const u32 h = fnv1a32(host);
     // (Hue in twelfths and a half: neighbouring names land far apart.)
     const float hue = static_cast<float>((h % 24) * 15) / 60.0f, sat = 0.55f, light = 0.55f;
     const float chroma = (1 - std::fabs(2 * light - 1)) * sat;

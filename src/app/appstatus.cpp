@@ -60,6 +60,7 @@
 #include "builds.hpp"
 #include "debugger.hpp"
 #include "encoding.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "grammars.hpp"
 #include "hops.hpp"
@@ -254,8 +255,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     };
 
     // Everything it shows, in a few numbers: when they are as they were, so are the cells.
-    u64 key = 1469598103934665603ull;
-    auto mix = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
+    u64 key = kFnvStart;
+    auto mix = [&](u64 v) { key = fnv1a_step(key, v); };
     const u64 path_hash = std::hash<std::string>{}(ed.path);
     mix(d.id);
     mix(ed.modified() ? 1 : 0);
@@ -330,8 +331,8 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     // text's revision for what that holds): when only these change, as with
     // every key typed, and the words for them are as wide as they were, they
     // are written over their old place and nothing else is made again.
-    u64 at_key = 1469598103934665603ull;
-    auto mix_at = [&](u64 v) { at_key = (at_key ^ v) * 1099511628211ull; };
+    u64 at_key = kFnvStart;
+    auto mix_at = [&](u64 v) { at_key = fnv1a_step(at_key, v); };
     mix_at(ed.revision());
     mix_at(pane_->cur_line);
     mix_at(pane_->cur_col);

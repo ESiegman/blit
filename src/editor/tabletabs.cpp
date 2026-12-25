@@ -27,6 +27,7 @@
 #include "arraytable.hpp"
 #include "chunkadvice.hpp"
 #include "csv.hpp"
+#include "fnv.hpp"
 #include "strutil.hpp"
 #include "buildscan.hpp"
 #include "chart.hpp"
@@ -753,8 +754,8 @@ struct TableTabs::Impl {
         const int w = static_cast<int>(c.cols > 4 ? c.cols - 4 : 1) * cw;
         const bool on_show = at + c.mem_rows > c.btop && at < static_cast<i64>(c.btop + c.blocks_n);
         if (!on_show || w < cw * 20) return;
-        u64 k = 14695981039346656037ull;
-        auto mix = [&](u64 x) { k = (k ^ x) * 1099511628211ull; };
+        u64 k = kFnvStart;
+        auto mix = [&](u64 x) { k = fnv1a_step(k, x); };
         mix(static_cast<u64>(w)), mix(lk.theme_gen), mix(static_cast<u64>(lk.density * 100)), mix(lk.font->generation());
         mix(reinterpret_cast<std::uintptr_t>(c.m.get())), mix(reinterpret_cast<std::uintptr_t>(c.vals.get())), mix(static_cast<u64>(c.mem_item + 1));
         k |= 1;
@@ -798,8 +799,8 @@ struct TableTabs::Impl {
         const int w = static_cast<int>(c.cols > 4 ? c.cols - 4 : 1) * cw, h = static_cast<int>(rows_for) * ch;
         const bool on_show = at + kComputeRoofRows > c.btop && at < static_cast<i64>(c.btop + c.blocks_n);
         if (!on_show || w < cw * 20) return;
-        u64 k = 14695981039346656037ull;
-        auto mix = [&](u64 x) { k = (k ^ x) * 1099511628211ull; };
+        u64 k = kFnvStart;
+        auto mix = [&](u64 x) { k = fnv1a_step(k, x); };
         mix(static_cast<u64>(w)), mix(static_cast<u64>(h)), mix(lk.theme_gen), mix(static_cast<u64>(lk.density * 100)), mix(lk.font->generation());
         mix(reinterpret_cast<std::uintptr_t>(c.m.get())), mix(c.roof_type), mix(static_cast<u64>(c.roof_level + 1));
         k |= 1;
@@ -2092,16 +2093,16 @@ void TableTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             v.cx = p.x + v.pad_x + cw, v.cy = p.y + v.pad_y + static_cast<int>(plot_row) * ch;
             v.cw = std::max(0, static_cast<int>(text_right) - 2) * cw;
             v.ch = rows > plot_row + 1 ? static_cast<int>(rows - 1 - plot_row) * ch : 0;
-            u64 pk = 14695981039346656037ull;
-            auto pmix = [&](u64 k) { pk = (pk ^ k) * 1099511628211ull; };
+            u64 pk = kFnvStart;
+            auto pmix = [&](u64 k) { pk = fnv1a_step(pk, k); };
             pmix(static_cast<u64>(v.cw)), pmix(static_cast<u64>(v.ch)), pmix(lk.theme_gen), pmix(static_cast<u64>(lk.density * 100)), pmix(font.generation());
             pmix(v.rows_gen), pmix(static_cast<u64>(v.plot_x + 1)), pmix(v.plot_counts), pmix(v.plot_r0), pmix(v.plot_r1);
             for (const u32 c : v.plot_ys) pmix(c);
             pk |= 1;  // (never 0: none asked)
             if (pk != v.plot_asked && v.cw >= cw * 16 && v.ch >= ch * 4) m.plot_ask(v, lk, pk);
         }
-        u64 key = 1469598103934665603ull;
-        auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
+        u64 key = kFnvStart;
+        auto mix = [&](u64 k) { key = fnv1a_step(key, k); };
         mix(cols), mix(rows), mix(font.generation()), mix(lk.theme_gen), mix(v.gen), mix(v.row), mix(v.col), mix(v.top), mix(v.left);
         mix(static_cast<u64>(progress * 1000)), mix(fetched), mix(working), mix(v.visual), mix(v.vrow), mix(v.vcol), mix(v.info);
         mix(v.compute_on), mix(v.compute ? v.compute->vals_kernel : 0), mix(v.roof_have), mix(v.mem_have), mix(v.compute ? v.compute->mem_rows : 0), mix(static_cast<u64>(v.roof_pointer + 1)), mix(v.plot), mix(v.plot_have), mix(v.plot_image), mix(std::hash<std::string>{}(v.plot_error)), mix(static_cast<u64>(v.pointer + 1));

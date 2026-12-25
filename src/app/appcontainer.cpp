@@ -31,6 +31,7 @@
 #include "appcontainer.hpp"
 #include "containers.hpp"
 #include "csv.hpp"
+#include "fnv.hpp"
 #include "gitpanel.hpp"
 #include "scripthooks.hpp"
 #include "fsio.hpp"
@@ -42,45 +43,11 @@ namespace blit {
 
 namespace {
 
-// JSON with comments and trailing commas (as devcontainer.json may have) as JSON.
-std::string plain_json(std::string_view s) {
-    std::string out;
-    out.reserve(s.size());
-    for (size_t i = 0; i < s.size(); ++i) {
-        const char c = s[i];
-        if (c == '"') {  // a string, as it is
-            const size_t start = i++;
-            while (i < s.size() && s[i] != '"') i += s[i] == '\\' ? 2 : 1;
-            out.append(s.substr(start, std::min(i, s.size() - 1) - start + 1));
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '/') {
-            while (i < s.size() && s[i] != '\n') ++i;
-            out += '\n';
-        } else if (c == '/' && i + 1 < s.size() && s[i + 1] == '*') {
-            const size_t end = s.find("*/", i + 2);
-            i = end == std::string_view::npos ? s.size() : end + 1;
-        } else if (c == ',') {
-            size_t j = i + 1;  // (a comma before a closing bracket is left out, comments between them or not)
-            for (;;) {
-                while (j < s.size() && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r')) ++j;
-                if (s.substr(j, 2) == "//") j = std::min(s.find('\n', j), s.size());
-                else if (s.substr(j, 2) == "/*") j = std::min(s.find("*/", j + 2), s.size() - 2) + 2;
-                else break;
-            }
-            if (j < s.size() && (s[j] == '}' || s[j] == ']')) continue;
-            out += c;
-        } else {
-            out += c;
-        }
-    }
-    return out;
-}
-
 std::string folder_of(const std::string& p) { return path_dir(p).empty() ? "." : std::string(path_dir(p)); }
 
 // A container's name for a folder: its name and a hash of its path.
 std::string container_name(const std::string& root) {
-    u64 h = 1469598103934665603ull;
-    for (const char c : root) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(root, kFnvShortStart);
     std::string name;
     for (const char c : base_name(root)) name += std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' ? static_cast<char>(std::tolower(static_cast<unsigned char>(c))) : '-';
     if (name.empty()) name = "folder";
@@ -165,7 +132,7 @@ bool ContainerFeature::make_plan(const std::string& root, ContainerPlan* plan, s
     if (file.empty()) return *err = "No devcontainer.json in " + root, false;
     if (!remote && !fs_read_whole(file, &text, &why, 1u << 20, {})) return *err = why, false;
     json::Doc doc;
-    if (!doc.parse(plain_json(text)) || !doc.root().is_object()) return *err = (remote ? root.substr(0, root.size() - there.size()) : std::string()) + file + " is not JSON", false;
+    if (!doc.parse(json::plain(text)) || !doc.root().is_object()) return *err = (remote ? root.substr(0, root.size() - there.size()) : std::string()) + file + " is not JSON", false;
     const json::Value c = doc.root();
     const std::string base = remote ? there : root;  // (the folder as docker, on its machine, names it)
     const std::string here = folder_of(file);

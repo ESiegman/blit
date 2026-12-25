@@ -15,6 +15,7 @@
 #include "diagramsave.hpp"
 #include "docink.hpp"
 #include "docpdf.hpp"
+#include "entities.hpp"
 #include "exportprofile.hpp"
 #include "mathdraw.hpp"
 #include "mdparse.hpp"
@@ -59,15 +60,8 @@ kbd{border:1px solid #cbd0d6;border-radius:4px;padding:0 .3em;font-size:.88em}ma
 )";
 
 std::string html(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        if (c == '&') out += "&amp;";
-        else if (c == '<') out += "&lt;";
-        else if (c == '>') out += "&gt;";
-        else if (c == '"') out += "&quot;";
-        else if (static_cast<u8>(c) < 0x20 && c != '\n' && c != '\t') continue;  // (no HTML has it)
-        else out += c;
-    }
+    std::string out = entities_written(s);
+    std::erase_if(out, [](char c) { return static_cast<u8>(c) < 0x20 && c != '\n' && c != '\t'; });  // (no HTML has them)
     return out;
 }
 

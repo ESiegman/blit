@@ -15,6 +15,7 @@
 #include "config.hpp"
 #include "doc.hpp"
 #include "finder.hpp"
+#include "fnv.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "lsp.hpp"
@@ -125,7 +126,7 @@ void KanbanFeature::open() {
 u64 KanbanFeature::stamp() const {
     u64 n = notes_.stamp();
     for (const Doc* d : docs_.open_docs())
-        if (d->title.empty() && d->ed.modified()) n = (n ^ d->id) * 0x100000001B3ull + d->ed.buf.generation() + 1;
+        if (d->title.empty() && d->ed.modified()) n = fnv1a_step(n, d->id) + d->ed.buf.generation() + 1;
     return n;
 }
 

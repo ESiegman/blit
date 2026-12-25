@@ -7,7 +7,7 @@
 #include <set>
 #include <utility>
 
-#include "gunzip.hpp"
+#include "inflate.hpp"
 #include "strutil.hpp"
 #include "timingpaths.hpp"
 
@@ -196,7 +196,7 @@ bool floorplan_file(std::string_view path, std::string_view text) {
 bool floorplan_read(std::string_view text, Floorplan* out, std::string* why, const FloorplanBeside& beside) {
     if (is_gzip(text)) {  // (a layout packed: "mac.def.gz")
         std::string plain;
-        return gunzip(std::string(text), &plain, u64{1} << 30, why) && floorplan_read(plain, out, why, beside);
+        return gunzip(text, &plain, u64{1} << 30, why) && floorplan_read(plain, out, why, beside);
     }
     for (const FloorplanFormat& f : floorplan_formats())
         if (f.is(text)) {

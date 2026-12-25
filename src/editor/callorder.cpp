@@ -7,6 +7,8 @@
 #include <numeric>
 #include <unordered_set>
 
+#include "fnv.hpp"
+
 namespace blit {
 
 namespace {
@@ -271,8 +273,7 @@ bool co_operator(std::string_view name) {
 }
 
 std::string co_hash(std::string_view s) {
-    u64 h = 1469598103934665603ull;
-    for (const char c : s) h = (h ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(s, kFnvShortStart);
     char b[20];
     std::snprintf(b, sizeof b, "%012llx", static_cast<unsigned long long>(h & 0xffffffffffffull));
     return b;

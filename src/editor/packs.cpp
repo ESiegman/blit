@@ -1,12 +1,11 @@
 // CMSIS-Pack's index, descriptions and zips (packs.hpp).
 #include "packs.hpp"
 
-#include <zlib.h>
-
 #include <algorithm>
 #include <cctype>
-#include <cstring>
+#include <set>
 
+#include "archive.hpp"
 #include "common.hpp"
 #include "strutil.hpp"
 #include "xmltree.hpp"
@@ -70,9 +69,6 @@ int fits(const std::string& name, const std::string& chip) {
     return static_cast<int>(name.size() == chip.size() ? 1000 : n);
 }
 
-u32 le16(const unsigned char* p) { return static_cast<u32>(p[0]) | static_cast<u32>(p[1]) << 8; }
-u32 le32(const unsigned char* p) { return le16(p) | le16(p + 2) << 16; }
-
 }  // namespace
 
 bool pack_path_ok(std::string_view name) {
@@ -126,55 +122,16 @@ const PackDevice* pack_device(const std::vector<PackDevice>& devices, std::strin
     return most >= 6 || most == 1000 ? best : nullptr;  // (not "STM32" alone)
 }
 
-bool zip_extract(std::string_view zip, const std::vector<std::string>& names, std::map<std::string, std::string>* out, std::string* why) {
-    const auto* z = reinterpret_cast<const unsigned char*>(zip.data());
-    const size_t n = zip.size();
-    // The end of its central directory: in its last 64 KB and 22 bytes.
-    size_t end = std::string_view::npos;
-    for (size_t i = n >= 22 ? n - 22 : 0; n >= 22; --i) {
-        if (le32(z + i) == 0x06054b50) {
-            end = i;
-            break;
-        }
-        if (i == 0 || n - i > 65'557) break;
+bool pack_extract(std::string pack, const std::vector<std::string>& names, std::map<std::string, std::string>* out, std::string* why) {
+    Archive a;
+    if (!archive_read(std::move(pack), ".zip", &a, why)) return false;
+    std::set<std::string> want;
+    for (std::string n : names) {
+        std::ranges::replace(n, '\\', '/');
+        if (pack_path_ok(n)) want.insert(std::move(n));
     }
-    if (end == std::string_view::npos) return *why = "it is not a zip", false;
-    const u32 count = le16(z + end + 10);
-    size_t at = le32(z + end + 16);
-    std::vector<std::string> want = names;
-    for (std::string& w : want) std::replace(w.begin(), w.end(), '\\', '/');
-    for (u32 k = 0; k < count; ++k) {
-        if (at + 46 > n || le32(z + at) != 0x02014b50) return *why = "its directory is broken", false;
-        const u32 method = le16(z + at + 10), csize = le32(z + at + 20), usize = le32(z + at + 24);
-        const u32 name_len = le16(z + at + 28), extra = le16(z + at + 30), comment = le16(z + at + 32);
-        const size_t local = le32(z + at + 42);
-        if (at + 46 + name_len > n) return *why = "its directory is broken", false;
-        std::string name(zip.substr(at + 46, name_len));
-        std::replace(name.begin(), name.end(), '\\', '/');
-        at += 46 + name_len + extra + comment;
-        if (std::find(want.begin(), want.end(), name) == want.end() || !pack_path_ok(name)) continue;
-        if (csize == 0xffffffffu || usize == 0xffffffffu || local == 0xffffffffu) return *why = name + " is too large (a ZIP64 file)", false;
-        if (local + 30 > n || le32(z + local) != 0x04034b50) return *why = name + ": its header is broken", false;
-        const size_t data = local + 30 + le16(z + local + 26) + le16(z + local + 28);
-        if (data + csize > n) return *why = name + " is cut short", false;
-        std::string bytes;
-        if (method == 0) {
-            bytes.assign(zip.substr(data, csize));
-        } else if (method == 8) {
-            bytes.resize(usize);
-            z_stream s{};
-            if (inflateInit2(&s, -MAX_WBITS) != Z_OK) return *why = "zlib", false;
-            s.next_in = const_cast<Bytef*>(z + data);
-            s.avail_in = csize;
-            s.next_out = reinterpret_cast<Bytef*>(bytes.data());
-            s.avail_out = usize;
-            const int r = inflate(&s, Z_FINISH);
-            inflateEnd(&s);
-            if (r != Z_STREAM_END || s.total_out != usize) return *why = name + " could not be inflated", false;
-        } else {
-            return *why = name + " is compressed as zip method " + std::to_string(method) + ", which blit does not read", false;
-        }
-        (*out)[name] = std::move(bytes);
+    for (const ArchiveEntry& e : a.entries) {
+        if (!e.dir && want.contains(e.path) && !archive_take(a, e, &(*out)[e.path], why)) return false;
     }
     return true;
 }

@@ -10,7 +10,7 @@
 #include <string>
 
 #include "fsio.hpp"
-#include "gunzip.hpp"
+#include "inflate.hpp"
 #include "ir.hpp"
 #include "shell.hpp"
 

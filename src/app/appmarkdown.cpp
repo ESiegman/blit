@@ -45,6 +45,7 @@
 #include "appcite.hpp"
 #include "appmarkdown.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "lspaccess.hpp"
 #include "appnotelinks.hpp"
 #include "appnoteresults.hpp"
@@ -302,8 +303,7 @@ void prune_pictures(const std::string& dir) {
 
 std::string markdown_keep_picture(std::string_view bytes, std::string_view kind) {
     if (bytes.empty()) return {};
-    u64 h = 1469598103934665603ull;
-    for (const char c : bytes) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(bytes, kFnvShortStart);
     char name[48];
     std::snprintf(name, sizeof name, "nb-%016llx.%.*s", static_cast<unsigned long long>(h), static_cast<int>(kind.size()), kind.data());
     const std::string dir = cache_dir();
@@ -451,9 +451,9 @@ struct MarkdownFeature::Worker {
     // it has changed; else laid out and drawn now, as wide as the room
     // across (at most), at the display's density.
     std::shared_ptr<MdDiagramPicture> diagram(const Job& j, std::string_view src, u32 room, u64* key) {
-        u64 h = 1469598103934665603ull;
+        u64 h = kFnvStart;
         auto mix = [&](const void* p, size_t n) {
-            for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const u8*>(p)[i]) * 1099511628211ull;
+            h = fnv1a(std::string_view(static_cast<const char*>(p), n), h);
         };
         const float room_px = static_cast<float>(room) * static_cast<float>(j.cw);
         mix(src.data(), src.size());
@@ -511,9 +511,9 @@ struct MarkdownFeature::Worker {
     // A formula's picture (mathdraw.hpp), in one of the preview's inks, on
     // the text's baseline. False when it cannot be drawn: it is text then.
     bool math(const Job& j, std::string_view tex, bool display, u32 room, u8 ink, MdPic* out) {
-        u64 h = 1469598103934665603ull;
+        u64 h = kFnvStart;
         auto mix = [&](const void* p, size_t n) {
-            for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const u8*>(p)[i]) * 1099511628211ull;
+            h = fnv1a(std::string_view(static_cast<const char*>(p), n), h);
         };
         const float* const rgb = j.palette.ink[ink < kMdInkCount ? ink : static_cast<u8>(kMdText)];
         const int cells[5] = {j.cw, j.ch, j.baseline, display, static_cast<int>(room)};
@@ -1017,18 +1017,18 @@ u64 MarkdownFeature::look_now(MdView& v) {
         std::copy(frame_.theme_bg(), frame_.theme_bg() + 3, v.coloured_bg);
     }
     const Font& font = frame_.font();
-    u64 look = 1469598103934665603ull;
+    u64 look = kFnvStart;
     auto mix = [&](const void* p, size_t n) {
-        for (size_t i = 0; i < n; ++i) look = (look ^ static_cast<const u8*>(p)[i]) * 1099511628211ull;
+        look = fnv1a(std::string_view(static_cast<const char*>(p), n), look);
     };
     mix(v.palette, sizeof v.palette), mix(frame_.theme_bg(), sizeof(float) * 3), mix(font.path().data(), font.path().size());
     const float px = font.px();
     const float dens = frame_.density();
     mix(&px, sizeof px), mix(&dens, sizeof dens);
     static const u64 fallbacks = [] {  // (the same while blit runs: worked out once, not each frame)
-        u64 k = 1469598103934665603ull;
+        u64 k = kFnvStart;
         for (const FontFile& f : font_fallbacks())
-            for (const char c : f.path + '\n' + std::to_string(f.index)) k = (k ^ static_cast<u8>(c)) * 1099511628211ull;
+            k = fnv1a(f.path + '\n' + std::to_string(f.index), k);
         return k;
     }();
     mix(&fallbacks, sizeof fallbacks);
@@ -1203,8 +1203,8 @@ void MarkdownFeature::layout(FrameDesc& fd) {
         const u32 last_slide = frame_.presenting() && !v.rows.empty() ? std::min(v.slide, static_cast<u32>(v.rows.size()) - 1) : 0;
         v.top = std::min(v.top, std::max(max_top, last_slide));
 
-        u64 key = 1469598103934665603ull;
-        auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
+        u64 key = kFnvStart;
+        auto mix = [&](u64 k) { key = fnv1a_step(key, k); };
         mix(cols), mix(rows), mix(font.generation()), mix(v.top), mix(v.renders), mix(src ? 1 : 0);
         for (int c = 0; c < 3; ++c) mix(static_cast<u64>(v.palette[kMdText][c] * 1000));
         if (key != v.key) {
@@ -1315,8 +1315,8 @@ void MarkdownFeature::pieces_look(u64 split, Doc& src, u32 width, u32 tall) {
     if (p.notes) p.notes += results_.gen(v.results, p.note);
     if (v.missing_ns && now_ns() - v.missing_ns > kLookAgain) v.missing_ns = 0, ++v.asked_nb;  // (a file not found: looked for again)
     p.width = width, p.tall = tall;
-    u64 seen = 1469598103934665603ull;
-    for (const u64 k : {p.look, p.notes, u64{width}, u64{tall}, views_.pictures_gen(), v.asked_nb, u64{workspace_.config().markdown_web_pictures}}) seen = (seen ^ k) * 1099511628211ull;
+    u64 seen = kFnvStart;
+    for (const u64 k : {p.look, p.notes, u64{width}, u64{tall}, views_.pictures_gen(), v.asked_nb, u64{workspace_.config().markdown_web_pictures}}) seen = fnv1a_step(seen, k);
     if (seen == p.seen && p.key) return;
     p.seen = seen;
     ++p.key;
@@ -1937,8 +1937,7 @@ std::string MarkdownFeature::diagram_dump() {
         std::vector<std::string> pics;
         for (const auto& [name, pic] : v.diagrams) {
             if (!name.starts_with("diagram:")) continue;  // (a formula's)
-            u64 h = 1469598103934665603ull;
-            for (const u8 b : pic->rgba) h = (h ^ b) * 1099511628211ull;
+            const u64 h = fnv1a(std::string_view(reinterpret_cast<const char*>(pic->rgba.data()), pic->rgba.size()), kFnvShortStart);
             char line[80];
             std::snprintf(line, sizeof line, "picture %dx%d %016llx\n", pic->w, pic->h, static_cast<unsigned long long>(h));
             pics.emplace_back(line);

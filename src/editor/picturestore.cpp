@@ -9,6 +9,7 @@
 // Pictures on the web (the Markdown preview's, when markdown.web_pictures
 // is on) are fetched by a reader of their own and kept in blit's cache.
 #include "picturestore.hpp"
+#include "fnv.hpp"
 #include "netlog.hpp"
 
 #include <SDL3/SDL.h>
@@ -121,8 +122,7 @@ bool is_web(std::string_view path) { return path.starts_with("http://") || path.
 // last day; else fetched (by the system) and kept there. One that cannot
 // be fetched now is shown from an older copy, if there is one.
 bool picture_web_read(const std::string& url, std::string* bytes, std::string* why, std::stop_token st) {
-    u64 h = 1469598103934665603ull;
-    for (const char c : url) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(url, kFnvShortStart);
     char name[40];
     std::snprintf(name, sizeof name, "%016llx", static_cast<unsigned long long>(h));
     const std::string dir = cache_dir(), kept = dir.empty() ? std::string() : dir + "/pictures/" + name;

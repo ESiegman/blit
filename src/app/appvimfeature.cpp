@@ -22,6 +22,7 @@
 #include "doc.hpp"
 #include "engine.hpp"
 #include "findbox.hpp"
+#include "fnv.hpp"
 #include "font.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
@@ -702,8 +703,8 @@ void VimFeature::marks(FrameDesc& fd) {
         grid.decos = u.all;
         return;
     }
-    u64 key = 1469598103934665603ull;
-    auto mix = [&](u64 v) { key = (key ^ v) * 1099511628211ull; };
+    u64 key = kFnvStart;
+    auto mix = [&](u64 v) { key = fnv1a_step(key, v); };
     mix(front().id);
     mix(ed.revision());
     mix(grid.top_line);

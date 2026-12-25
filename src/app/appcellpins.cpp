@@ -15,6 +15,7 @@
 #include "appnotebook.hpp"
 #include "appnoterun.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "font.hpp"
 #include "fsio.hpp"
 #include "look.hpp"
@@ -39,8 +40,7 @@ std::string picture_of(const std::string& name) { return pins_dir() + "/pictures
 
 // Where a file's pins are kept: by its path.
 std::string pins_file(const std::string& path) {
-    u64 h = 1469598103934665603ull;
-    for (const char c : path) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+    const u64 h = fnv1a(path, kFnvShortStart);
     char name[32];
     std::snprintf(name, sizeof name, "%016llx.json", static_cast<unsigned long long>(h));
     return pins_dir() + "/" + name;

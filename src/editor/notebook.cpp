@@ -9,6 +9,7 @@
 #include <unordered_map>
 
 #include "amount.hpp"
+#include "entities.hpp"
 #include "escapes.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
@@ -296,10 +297,8 @@ std::string html_text(std::string_view h) {
             if (e == std::string_view::npos) break;
             i = e;
         } else if (h[i] == '&') {
-            const size_t e = h.find(';', i);
-            const std::string_view name = e == std::string_view::npos || e - i > 8 ? std::string_view() : h.substr(i + 1, e - i - 1);
-            const char* as = name == "lt" ? "<" : name == "gt" ? ">" : name == "amp" ? "&" : name == "quot" ? "\"" : name == "#39" || name == "apos" ? "'" : name == "nbsp" ? " " : nullptr;
-            if (as) out += as, i = e;
+            const size_t n = entity_at(h.substr(i), &out, " ");
+            if (n) i += n - 1;
             else out += '&';
         } else {
             out += h[i];
@@ -689,24 +688,6 @@ std::string notebook_write_cells(std::string_view original, const std::vector<No
     return out;
 }
 
-namespace {
-
-std::string html_escaped(std::string_view s) {
-    std::string out;
-    for (const char c : s) {
-        switch (c) {
-            case '&': out += "&amp;"; break;
-            case '<': out += "&lt;"; break;
-            case '>': out += "&gt;"; break;
-            case '"': out += "&quot;"; break;
-            default: out += c;
-        }
-    }
-    return out;
-}
-
-}  // namespace
-
 std::string notebook_outputs_html(std::string_view outputs, std::string_view title) {
     json::Doc d;
     if (!d.parse(std::string(outputs))) return {};
@@ -715,12 +696,12 @@ std::string notebook_outputs_html(std::string_view outputs, std::string_view tit
         const std::string_view type = o["output_type"].str();
         if (type == "stream") {
             const bool err = o["name"].str() == "stderr";
-            body += std::string("<pre class=\"") + (err ? "stderr" : "stdout") + "\">" + html_escaped(without_escapes(source_of_text(o["text"]))) + "</pre>\n";
+            body += std::string("<pre class=\"") + (err ? "stderr" : "stdout") + "\">" + entities_written(without_escapes(source_of_text(o["text"]))) + "</pre>\n";
         } else if (type == "error") {
             std::string tb;
             for (const json::Value l : o["traceback"]) tb += std::string(l.str()) + "\n";
             if (tb.empty()) tb = std::string(o["ename"].str()) + ": " + std::string(o["evalue"].str());
-            body += "<pre class=\"error\">" + html_escaped(without_escapes(tb)) + "</pre>\n";
+            body += "<pre class=\"error\">" + entities_written(without_escapes(tb)) + "</pre>\n";
         } else if (type == "execute_result" || type == "display_data") {
             const json::Value data = o["data"];
             std::string one;
@@ -734,22 +715,22 @@ std::string notebook_outputs_html(std::string_view outputs, std::string_view tit
                 std::erase(b64, '\n');
                 one = std::string("<img src=\"data:") + mime + ";base64," + b64 + "\">";
             } else if (const json::Value md = data["text/markdown"]; md.exists()) {
-                one = "<pre class=\"markdown\">" + html_escaped(source_of_text(md)) + "</pre>";
+                one = "<pre class=\"markdown\">" + entities_written(source_of_text(md)) + "</pre>";
             } else if (const json::Value tex = data["text/latex"]; tex.exists()) {
-                one = "<pre class=\"latex\">" + html_escaped(source_of_text(tex)) + "</pre>";
+                one = "<pre class=\"latex\">" + entities_written(source_of_text(tex)) + "</pre>";
             } else if (const json::Value t = data["text/plain"]; t.exists()) {
-                one = "<pre>" + html_escaped(without_escapes(source_of_text(t))) + "</pre>";
+                one = "<pre>" + entities_written(without_escapes(source_of_text(t))) + "</pre>";
             } else {
                 std::string kinds;
                 for (const json::Value m : data) kinds += (kinds.empty() ? "" : ", ") + std::string(m.key());
-                one = "<p class=\"none\">(" + html_escaped(kinds.empty() ? "nothing" : kinds) + ")</p>";
+                one = "<p class=\"none\">(" + entities_written(kinds.empty() ? "nothing" : kinds) + ")</p>";
             }
             if (const json::Value js = data["application/javascript"]; js.exists()) one += "<script>" + source_of_text(js) + "</script>";
             body += "<div class=\"output\">" + one + "</div>\n";
         }
     }
     if (body.empty()) return {};
-    return "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>" + html_escaped(title) +
+    return "<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>" + entities_written(title) +
            "</title>\n<style>body{font:14px system-ui,sans-serif;margin:1.5em;color:#222}pre{font:13px ui-monospace,Menlo,monospace;white-space:pre-wrap}"
            ".stderr{background:#fdd;padding:.3em}.error{color:#a00}.output{margin:.6em 0}table{border-collapse:collapse}"
            "th,td{padding:.2em .6em;border-bottom:1px solid #ddd;text-align:right}.none{color:#888}"

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <limits>
 
+#include "npy.hpp"
 #include "numformat.hpp"
 
 namespace blit {
@@ -72,50 +73,25 @@ bool small_float(const std::string& name, NumFormat* f) {
 }
 
 bool read_npy(std::string_view b, const std::string& dtype, NumArray* out, std::string* why) {
-    if (b.size() < 10 || b.substr(0, 6) != "\x93NUMPY") return *why = "not a NumPy array (.npy)", false;
-    const int major = static_cast<u8>(b[6]);
-    size_t hlen = 0, at = 0;
-    if (major == 1) hlen = static_cast<u8>(b[8]) | (static_cast<size_t>(static_cast<u8>(b[9])) << 8), at = 10;
-    else if (b.size() >= 12) hlen = static_cast<u8>(b[8]) | (static_cast<size_t>(static_cast<u8>(b[9])) << 8) | (static_cast<size_t>(static_cast<u8>(b[10])) << 16) | (static_cast<size_t>(static_cast<u8>(b[11])) << 24), at = 12;
-    if (at + hlen > b.size()) return *why = "the .npy's header is cut short", false;
-    const std::string_view h = b.substr(at, hlen);
-    const size_t d = h.find("'descr'");
-    const size_t q1 = d == std::string_view::npos ? d : h.find('\'', d + 7);
-    const size_t q2 = q1 == std::string_view::npos ? q1 : h.find('\'', q1 + 1);
-    if (q2 == std::string_view::npos) return *why = "the .npy's header names no type", false;
-    const std::string descr(h.substr(q1 + 1, q2 - q1 - 1));
-    if (h.find("'fortran_order': True") != std::string_view::npos) return *why = "a Fortran-ordered .npy (save it with order='C')", false;
-    const size_t s = h.find("'shape'"), o = s == std::string_view::npos ? s : h.find('(', s), c = o == std::string_view::npos ? o : h.find(')', o);
-    if (c == std::string_view::npos) return *why = "the .npy's header gives no shape", false;
+    NpyHeader h;
+    if (!npy_header(b, &h, why, NpyCheck::kAnyType)) return false;
+    if (h.fortran) return *why = "a Fortran-ordered .npy (save it with order='C')", false;
+    b.remove_prefix(h.data_at);
     NumArray a;
-    for (size_t i = o + 1; i < c;) {
-        while (i < c && !std::isdigit(static_cast<unsigned char>(h[i]))) ++i;
-        if (i >= c) break;
-        a.shape.push_back(std::strtoull(std::string(h.substr(i, c - i)).c_str(), nullptr, 10));
-        while (i < c && std::isdigit(static_cast<unsigned char>(h[i]))) ++i;
-    }
-    if (descr.size() < 3) return *why = "the .npy's type is not one blit reads: " + descr, false;
-    a.kind = descr[1];
-    a.size = static_cast<u32>(std::atoi(descr.c_str() + 2));
-    const bool little = std::endian::native == std::endian::little;
-    const bool swap = (descr[0] == '<' && !little) || (descr[0] == '>' && little);
-    u64 count = 1;
-    for (const u64 n : a.shape) count *= n;
-    if (a.kind == 'b') a.kind = 'u';
-    std::string type = descr;
+    a.shape = h.shape, a.kind = h.kind == 'b' ? 'u' : h.kind, a.size = h.size;
+    const u64 count = h.count();
+    std::string type = h.descr;
     if (a.kind == 'V' || (a.kind == 'f' && a.size == 1)) {
         // (As ml_dtypes writes them: V2 a bfloat16, V1 an 8-bit float it does not say which, f1 an e5m2.)
         NumFormat f;
         if (!small_float(dtype.empty() && a.kind == 'f' ? "e5m2" : dtype, &f)) return *why = "the .npy does not say which float of " + std::to_string(a.size * 8) + " bits it holds: add dtype=" + (a.size == 2 ? "bf16" : "e4m3 or dtype=e5m2"), false;
         if (f.bits != a.size * 8) return *why = "the .npy holds values of " + std::to_string(a.size * 8) + " bits, not " + f.text(), false;
-        if (!format_values(b.substr(at + hlen), f, swap, count, &a.v, why)) return false;
+        if (!format_values(b, f, h.swap, count, &a.v, why)) return false;
         a.kind = 'f', type = f.text();
-    } else if (!values(b.substr(at + hlen), a.kind, a.size, swap, count, &a.v, why)) {
+    } else if (!values(b, a.kind, a.size, h.swap, count, &a.v, why)) {
         return false;
     }
-    std::string shape = "(";
-    for (size_t i = 0; i < a.shape.size(); ++i) shape += (i ? ", " : "") + std::to_string(a.shape[i]);
-    a.what = "npy " + type + " " + shape + (a.shape.size() == 1 ? ",)" : ")");
+    a.what = "npy " + type + " " + h.shape_text();
     *out = std::move(a);
     return true;
 }
@@ -331,29 +307,6 @@ std::string array_compare_markdown(const std::string& a_name, const NumArray& a,
     for (const u64 i : d.worst)
         r.worst.push_back({array_index(a.shape, i), g(a.v[i]), g(b.v[i]), std::fabs(a.v[i] - b.v[i]), std::isnan(a.v[i]) || std::isnan(b.v[i]) ? std::string("-") : std::to_string(ulps_apart(a.v[i], b.v[i], a.size))});
     return array_report_markdown(r, tol);
-}
-
-std::string npy_f32(const std::vector<u64>& shape, const std::vector<float>& v) {
-    std::string s = "(";
-    for (size_t i = 0; i < shape.size(); ++i) s += (i ? ", " : "") + std::to_string(shape[i]);
-    s += shape.size() == 1 ? ",)" : ")";
-    std::string h = "{'descr': '<f4', 'fortran_order': False, 'shape': " + s + ", }";
-    while ((10 + h.size() + 1) % 64) h += ' ';
-    h += '\n';
-    std::string out = "\x93NUMPY";
-    out += '\x01';
-    out += '\x00';
-    out += static_cast<char>(h.size() & 0xff);
-    out += static_cast<char>((h.size() >> 8) & 0xff);
-    out += h;
-    for (const float f : v) {
-        u32 bits = std::bit_cast<u32>(f);
-        if constexpr (std::endian::native == std::endian::big) bits = ((bits & 0xff) << 24) | ((bits & 0xff00) << 8) | ((bits >> 8) & 0xff00) | (bits >> 24);
-        char b[4];
-        std::memcpy(b, &bits, 4);
-        out.append(b, 4);
-    }
-    return out;
 }
 
 }  // namespace blit

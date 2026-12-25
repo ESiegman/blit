@@ -1,4 +1,5 @@
 #include "instance.hpp"
+#include "fnv.hpp"
 #include "process.hpp"
 
 #include <cerrno>
@@ -214,23 +215,13 @@ int peer_pid(int fd) {
 #endif
 }
 
-// A name's part of a socket's: FNV-1a.
-u32 hash_of(std::string_view s) {
-    u32 h = 2166136261u;
-    for (const char c : s) {
-        h ^= static_cast<u8>(c);
-        h *= 16777619u;
-    }
-    return h;
-}
-
 }  // namespace
 
 std::string instance_socket(const std::string& notes) {
     std::string which;  // (the Notes window's for one folder: that folder's hash after the program's)
     if (!notes.empty()) {
         char real[PATH_MAX], hash[16];
-        std::snprintf(hash, sizeof hash, ".n%08x", hash_of(::realpath(notes.c_str(), real) ? std::string_view(real) : std::string_view(notes)));
+        std::snprintf(hash, sizeof hash, ".n%08x", fnv1a32(::realpath(notes.c_str(), real) ? std::string_view(real) : std::string_view(notes)));
         which = hash;
     }
     if (const char* own = std::getenv("BLIT_INSTANCE_SOCKET"); own && *own) return own + which;  // (the tests': a socket of their own)
@@ -261,7 +252,7 @@ std::string instance_socket(const std::string& notes) {
     }
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     char name[64];
-    std::snprintf(name, sizeof name, "/blit-%u-%08x%s.sock", static_cast<unsigned>(::getuid()), hash_of(program_path()), which.c_str());
+    std::snprintf(name, sizeof name, "/blit-%u-%08x%s.sock", static_cast<unsigned>(::getuid()), fnv1a32(program_path()), which.c_str());
     std::string path = dir + name;
     if (path.size() >= sizeof(sockaddr_un{}.sun_path)) {
         const std::string own = "/tmp/blit-" + std::to_string(static_cast<unsigned>(::getuid()));

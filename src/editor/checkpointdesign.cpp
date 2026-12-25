@@ -5,6 +5,7 @@
 #include <set>
 #include <utility>
 
+#include "fnv.hpp"
 #include "hdlexpr.hpp"
 #include "hdlindex.hpp"
 #include "hdltokens.hpp"
@@ -31,11 +32,9 @@ std::string without_spaces(std::string_view s) {
     return out;
 }
 
-// (FNV-1a: a data file's contents, only ever compared with themselves.)
+// (A data file's contents, only ever compared with themselves.)
 u64 sum_of(std::string_view s) {
-    u64 h = 0xcbf29ce484222325ull;
-    for (const char c : s) h = (h ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
-    return h;
+    return fnv1a(s);
 }
 
 // The names in quotes after each use of a word ($readmemh, `include).

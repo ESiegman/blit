@@ -20,6 +20,7 @@
 #include <mutex>
 
 #include "buildscan.hpp"
+#include "fnv.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
@@ -651,9 +652,8 @@ std::string project_state_here(const std::string& root, std::string_view what) {
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     const std::string state = blit_state_dir();
     if (state.empty()) return {};
-    // (Named for the folder, to be found by eye, and a hash of its whole path, FNV-1a's.)
-    u64 h = 0xcbf29ce484222325ull;
-    for (const char c : dir) h = (h ^ static_cast<u8>(c)) * 0x100000001b3ull;
+    // (Named for the folder, to be found by eye, and a hash of its whole path.)
+    const u64 h = fnv1a(dir);
     char hex[20];
     std::snprintf(hex, sizeof hex, "%012llx", static_cast<unsigned long long>(h & 0xffffffffffffull));
     std::string name = dir.substr(dir.find_last_of('/') + 1);

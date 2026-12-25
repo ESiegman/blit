@@ -9,6 +9,8 @@
 #include <array>
 #include <cstring>
 
+#include "inflate.hpp"
+
 namespace blit {
 
 namespace {
@@ -22,24 +24,7 @@ u32 le32(std::string_view b, size_t at) {
 // zlib's stream or gzip's (one member after another), whichever it is.
 bool inflate_all(std::string_view in, std::string* out, u64 most, std::string* why) {
     out->clear();
-    z_stream z{};
-    if (inflateInit2(&z, 15 + 32) != Z_OK) return *why = "zlib could not start", false;
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
-    z.avail_in = static_cast<uInt>(in.size());
-    int r = Z_OK;
-    while (r == Z_OK) {
-        const size_t had = out->size(), room = std::clamp<u64>(most - std::min<u64>(most, had), 1, std::max<u64>(in.size() * 4, 64 << 10));
-        out->resize(had + room);
-        z.next_out = reinterpret_cast<Bytef*>(out->data() + had);
-        z.avail_out = static_cast<uInt>(room);
-        r = inflate(&z, Z_NO_FLUSH);
-        out->resize(had + room - z.avail_out);
-        if (out->size() > most) r = Z_MEM_ERROR;
-        if (r == Z_STREAM_END && z.avail_in > 2 && z.next_in[0] == 0x1f && z.next_in[1] == 0x8b) r = inflateReset(&z);
-        else if (r == Z_OK && z.avail_out == room && !z.avail_in) r = Z_DATA_ERROR;  // (cut short)
-    }
-    inflateEnd(&z);
-    return r == Z_STREAM_END || (*why = "damaged", false);
+    return inflate_to(in, Packed::kAny, most, out) == Unpacked::kWhole || (*why = "damaged", false);
 }
 
 bool unzstd(std::string_view in, std::string* out, u64 most, std::string* why) {
@@ -136,10 +121,7 @@ constexpr BloscPacker kPackers[] = {
     {"blosclz", unblosclz},
     {"lz4", [](std::string_view in, char* out, size_t size) { return LZ4_decompress_safe(in.data(), out, static_cast<int>(in.size()), static_cast<int>(size)) == static_cast<int>(size); }},
     {"snappy", nullptr},
-    {"zlib", [](std::string_view in, char* out, size_t size) {
-         uLongf n = size;
-         return uncompress(reinterpret_cast<Bytef*>(out), &n, reinterpret_cast<const Bytef*>(in.data()), in.size()) == Z_OK && n == size;
-     }},
+    {"zlib", [](std::string_view in, char* out, size_t size) { return inflate_exact(in, Packed::kZlib, out, size); }},
     {"zstd", [](std::string_view in, char* out, size_t size) { return ZSTD_decompress(out, size, in.data(), in.size()) == size; }},
 };
 
@@ -215,19 +197,7 @@ u32 crc32c(std::string_view bytes) {
     return ~c;
 }
 
-bool deflate_undone(std::string_view in, u64 size, std::string* out) {
-    out->resize(size);
-    z_stream z{};
-    if (inflateInit2(&z, -15) != Z_OK) return false;
-    char none = 0;
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
-    z.avail_in = static_cast<uInt>(in.size());
-    z.next_out = reinterpret_cast<Bytef*>(size ? out->data() : &none);
-    z.avail_out = static_cast<uInt>(size ? size : 1);
-    const int r = inflate(&z, Z_FINISH);
-    inflateEnd(&z);
-    return r == Z_STREAM_END && z.total_out == size;
-}
+bool deflate_undone(std::string_view in, u64 size, std::string* out) { return inflate_exact(in, Packed::kRaw, size, out); }
 
 bool blosc_unpack(std::string_view in, std::string* out, u64 most, std::string* why) {
     // Its header: versions, flags, bytes a cell, then its size unpacked, a

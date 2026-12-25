@@ -21,7 +21,6 @@
 // sequence's incremental clocks (an SDK's deltas) are made absolute from
 // its clock snapshot. Checked on rocprofv3 1.4.1's (Perfetto v44) of an
 // MI300X run, and on what the SDK writes.
-#include <zlib.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -31,6 +30,7 @@
 #include <set>
 #include <unordered_map>
 
+#include "inflate.hpp"
 #include "protowire.hpp"
 #include "tracereaders.hpp"
 
@@ -55,24 +55,7 @@ void each_number(const WireField& f, auto&& fn) {
     }
 }
 
-bool inflate_all(std::string_view in, std::string* out) {
-    z_stream z{};
-    if (inflateInit(&z) != Z_OK) return false;
-    z.next_in = reinterpret_cast<Bytef*>(const_cast<char*>(in.data()));
-    z.avail_in = static_cast<uInt>(in.size());
-    char buf[65536];
-    int rc = Z_OK;
-    while (rc == Z_OK) {
-        z.next_out = reinterpret_cast<Bytef*>(buf);
-        z.avail_out = sizeof buf;
-        rc = inflate(&z, Z_NO_FLUSH);
-        if (rc != Z_OK && rc != Z_STREAM_END) break;
-        out->append(buf, sizeof buf - z.avail_out);
-        if (out->size() > (2ull << 30)) break;
-    }
-    inflateEnd(&z);
-    return rc == Z_STREAM_END;
-}
+bool inflate_all(std::string_view in, std::string* out) { return inflate_to(in, Packed::kZlib, 2ull << 30, out) == Unpacked::kWhole; }
 
 struct Desc {
     u64 parent = 0;

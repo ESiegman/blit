@@ -10,6 +10,7 @@
 #include <set>
 #include <utility>
 
+#include "fnv.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -523,9 +524,9 @@ std::string HwFunction::text() const {
 }
 
 u32 HwLayer::number() const {
-    u32 h = 2166136261u;
+    u32 h = kFnv32Start;
     for (const HwFunction& f : calls)
-        for (const char c : f.text() + "\n") h = (h ^ static_cast<u8>(c)) * 16777619u;
+        h = fnv1a32(f.text() + "\n", h);
     return h ? h : 1;
 }
 

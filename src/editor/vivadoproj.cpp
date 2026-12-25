@@ -4,6 +4,7 @@
 #include <cstring>
 #include <utility>
 
+#include "entities.hpp"
 #include "json.hpp"
 #include "shell.hpp"
 #include "tclsession.hpp"
@@ -30,7 +31,7 @@ std::string xml_attr(std::string_view tag, std::string_view name) {
         const char quote = tag[q + 1];
         const size_t e = tag.find(quote, q + 2);
         if (e == std::string_view::npos) return {};
-        return one_line(xml_unescape(tag.substr(q + 2, e - q - 2)));
+        return one_line(entities_read(tag.substr(q + 2, e - q - 2)));
     }
     return {};
 }

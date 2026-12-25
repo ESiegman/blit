@@ -10,6 +10,7 @@
 #include "appnotequeries.hpp"
 #include "appnotes.hpp"
 #include "doc.hpp"
+#include "fnv.hpp"
 #include "fsio.hpp"
 #include "imagetabs.hpp"
 #include "lsp.hpp"
@@ -100,8 +101,8 @@ u64 NoteResultsFeature::gen(const std::vector<std::string>& blocks, const std::s
     const NoteResultHome home = home_of(note);
     u64 h = 0;
     for (const std::string& b : blocks)
-        if (NoteQueriesFeature::is(b)) h = h * 1099511628211ull + queries_.gen(b, note);
-        else if (const auto it = entries_.find(key_of(home, b)); it != entries_.end()) h = h * 1099511628211ull + it->second.gen;
+        if (NoteQueriesFeature::is(b)) h = fnv1a_step(h, queries_.gen(b, note));
+        else if (const auto it = entries_.find(key_of(home, b)); it != entries_.end()) h = fnv1a_step(h, it->second.gen);
     return h;
 }
 

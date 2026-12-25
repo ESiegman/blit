@@ -22,7 +22,7 @@ int main() {
 <error>
   <unique>0x0</unique>
   <kind>InvalidRead</kind>
-  <what>Invalid read of size 4 &amp; more</what>
+  <what>Invalid read of size 4 &amp; more &#8594;</what>
   <stack>
     <frame><ip>0x1</ip><fn>memcpy</fn><dir>/usr/lib</dir><file>string.c</file><line>10</line></frame>
     <frame><ip>0x2</ip><fn>read_all(int)</fn><dir>/p/src</dir><file>io.cpp</file><line>42</line></frame>
@@ -78,7 +78,7 @@ int main() {
     };
     if (v.size() == 5) {
         check("at the project's frame", v[0].path + ":" + std::to_string(v[0].line), "/p/src/io.cpp:42");
-        check("what, unescaped, and where", v[0].message, "Invalid read of size 4 & more (in read_all(int))");
+        check("what, its entities read, and where", v[0].message, "Invalid read of size 4 & more \xE2\x86\x92 (in read_all(int))");
         check("kind", v[0].code, "InvalidRead");
         check("notes: the frames with a file", std::to_string(v[0].notes.size()), "2");
         check("else the first with a file, line 1 at least", v[1].path + ":" + std::to_string(v[1].line), "/elsewhere/a.c:1");

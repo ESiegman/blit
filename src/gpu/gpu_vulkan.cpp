@@ -24,6 +24,7 @@
 // The shaders are the SPIR-V builds of the same sources (shaders/gen/*.spv),
 // and their set and binding numbers are SDL_GPU's: set 2 has the atlas (or
 // a picture) and the cells, set 3 the uniforms. Sets 0 and 1 are empty.
+#include "fnv.hpp"
 #include "gpu.h"
 #include "vulkan_pick.hpp"
 
@@ -71,12 +72,8 @@ void say(char* err, size_t size, const char* what, VkResult why = VK_SUCCESS) {
     else std::snprintf(err, size, "%s", what);
 }
 
-// FNV-1a, for the name of the cache: the shaders, the GPU, its driver.
-uint64_t mix(uint64_t h, const void* p, size_t n) {
-    const uint8_t* b = static_cast<const uint8_t*>(p);
-    for (size_t i = 0; i < n; ++i) h = (h ^ b[i]) * 1099511628211ull;
-    return h;
-}
+// For the name of the cache: the shaders, the GPU, its driver.
+uint64_t mix(uint64_t h, const void* p, size_t n) { return blit::fnv1a(std::string_view(static_cast<const char*>(p), n), h); }
 
 struct Buffer {
     VkBuffer buf = VK_NULL_HANDLE;
@@ -1150,7 +1147,7 @@ BlitGpu* blit_gpu_create(void* view, const BlitGpuShaders* shaders, int frames, 
     }
 
     // The pipelines, from the cache if they are in it.
-    uint64_t key = 1469598103934665603ull;
+    uint64_t key = blit::kFnvShortStart;
     key = mix(key, shaders->vertex.code, shaders->vertex.size);
     for (int i = 0; i <= BLIT_PIPE_POPUP_FX; ++i) key = mix(key, shaders->fragment[i].code, shaders->fragment[i].size);
     key = mix(key, shaders->image.code, shaders->image.size);

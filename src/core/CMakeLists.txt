@@ -40,7 +40,6 @@ add_library(blit_core STATIC
   elf.cpp
   elfdiff.cpp
   fault.cpp
-  gunzip.cpp
   filewatch.cpp
   findmore.cpp
   fwimage.cpp
@@ -49,6 +48,7 @@ add_library(blit_core STATIC
   hops.cpp
   windowshost.cpp
   hwtools.cpp
+  inflate.cpp
   ioc.cpp
   itm.cpp
   job.cpp
@@ -59,6 +59,7 @@ add_library(blit_core STATIC
   memview.cpp
   missing.cpp
   netlog.cpp
+  npy.cpp
   openwhy.cpp
   overrides.cpp
   paste.cpp

@@ -68,26 +68,6 @@ std::map<std::string, Sect> sections_of(const Elf& e) {
     return m;
 }
 
-// Symbols by name; a local one by its file too (two files' static
-// helpers of one name are two symbols).
-struct Sym {
-    u32 count = 0;
-    u64 size = 0;
-    u8 type = 0;
-};
-
-std::map<std::string, Sym> symbols_of(const Elf& e) {
-    std::map<std::string, Sym> m;
-    for (const ElfSymbol& y : e.symbols()) {
-        std::string key(y.name);
-        if (y.bind == 0 && !y.file.empty()) key += " (" + std::string(y.file) + ")";
-        Sym& t = m[key];
-        if (t.count++ == 0) t.type = y.type;
-        t.size += y.size;
-    }
-    return m;
-}
-
 [[gnu::format(printf, 2, 3)]] void line(std::string* out, const char* fmt, ...) {
     char buf[1024];
     va_list ap;
@@ -99,6 +79,22 @@ std::map<std::string, Sym> symbols_of(const Elf& e) {
 }
 
 }  // namespace
+
+std::string symbol_key(std::string_view name, std::string_view file) {
+    std::string key(name);
+    if (!file.empty()) key.append(" (").append(file).append(")");
+    return key;
+}
+
+std::map<std::string, ElfSymbolSize> elf_symbol_sizes(const Elf& e) {
+    std::map<std::string, ElfSymbolSize> m;
+    for (const ElfSymbol& y : e.symbols()) {
+        ElfSymbolSize& t = m[symbol_key(y.name, y.bind == 0 ? y.file : std::string_view())];
+        if (t.count++ == 0) t.type = y.type;
+        t.size += y.size;
+    }
+    return m;
+}
 
 int elf_diff(const Elf& a, const Elf& b, const std::string& name_a, const std::string& name_b, std::string* out) {
     out->clear();
@@ -140,7 +136,7 @@ int elf_diff(const Elf& a, const Elf& b, const std::string& name_a, const std::s
     if (!sect.empty()) *out += "\nsections:\n" + sect;
 
     // Symbols.
-    const std::map<std::string, Sym> ya = symbols_of(a), yb = symbols_of(b);
+    const std::map<std::string, ElfSymbolSize> ya = elf_symbol_sizes(a), yb = elf_symbol_sizes(b);
     u32 y_add = 0, y_del = 0, y_chg = 0;
     u64 ysize_a = 0, ysize_b = 0;
     std::string sym;

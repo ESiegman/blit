@@ -1,4 +1,5 @@
 #include "shellint.hpp"
+#include "fnv.hpp"
 #include "shell.hpp"
 #include "compat.hpp"  // (BLIT_HAS_EMBED)
 
@@ -57,9 +58,9 @@ std::string shell_integration_file(const std::string& name) {
 
 std::vector<std::string> shell_integration_argv(const std::string& prelude, const std::string& dir) {
     // (The folder's name says what is in it: a blit with other files writes a folder of its own.)
-    u64 h = 1469598103934665603ull;
+    u64 h = kFnvShortStart;
     for (const std::string_view f : {zsh(), bash(), fish()})
-        for (const char c : f) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
+        h = fnv1a(f, h);
     char hex[17];
     std::snprintf(hex, sizeof hex, "%016llx", static_cast<unsigned long long>(h));
     const std::string base = dir.empty() ? std::string("\"${XDG_CACHE_HOME:-$HOME/.cache}/blit/shell\"") : sh_quote(dir);

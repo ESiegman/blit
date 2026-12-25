@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "entities.hpp"
 #include "strutil.hpp"
 #include "utf8.hpp"
 
@@ -408,7 +409,8 @@ void diagram_split(std::string_view line, bool* in_note, std::vector<std::string
             const std::string s = str_lower(diagram_trim(line.substr(from, semi - from)));
             return !s.starts_with("style ") && !s.starts_with("classdef ") && !s.starts_with("linkstyle ");
         }
-        return (mark == '#' || mark == '&') && (name == "quot" || name == "amp" || name == "lt" || name == "gt" || name == "nbsp");
+        std::string is;
+        return (mark == '#' || mark == '&') && (entity_at("&" + std::string(name) + ";", &is) || (mark == '#' && entity_at("&#" + std::string(name) + ";", &is)));
     };
     bool quoted = false;
     size_t from = 0;
@@ -497,24 +499,21 @@ std::vector<std::string> diagram_label(std::string_view s) {
         replace("**", "\x02"), replace("__", "\x02");
         if (std::ranges::count(t, '*') % 2 == 0) replace("*", "\x03");
     }
-    for (const auto& [e, r] : std::initializer_list<std::pair<const char*, const char*>>{
-             {"&quot;", "\""}, {"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&nbsp;", " "}, {"#quot;", "\""}, {"#amp;", "&"}, {"#lt;", "<"}, {"#gt;", ">"}})
-        replace(e, r);
-    // #9829; and &#9829;: a character by its number
-    for (size_t at = 0; (at = t.find('#', at)) != std::string::npos;) {
-        size_t e = at + 1;
-        while (e < t.size() && std::isdigit(static_cast<unsigned char>(t[e])) && e - at < 8) ++e;
-        if (e > at + 1 && e < t.size() && t[e] == ';') {
-            const u32 cp = static_cast<u32>(std::strtoul(t.c_str() + at + 1, nullptr, 10));
-            std::string u;
-            if (cp) append_utf8(&u, cp);
-            const size_t from = at > 0 && t[at - 1] == '&' ? at - 1 : at;
-            t.replace(from, e + 1 - from, u);
-            at = from + u.size();
-        } else {
-            ++at;
+    // Its entities, HTML's (&quot; &#9829;) and Mermaid's own (#quot; #9829;),
+    // each read once: &amp;lt; is "&lt;".
+    std::string plain;
+    for (size_t i = 0; i < t.size();) {
+        const std::string_view rest = std::string_view(t).substr(i);
+        size_t n = entity_at(rest, &plain, " ");
+        if (!n && rest[0] == '#') {
+            const bool number = rest.size() > 1 && std::isdigit(static_cast<unsigned char>(rest[1]));
+            n = entity_at("&" + std::string(rest.substr(number ? 0 : 1, 12)), &plain, " ");
+            if (n && number) --n;
         }
+        if (!n) plain += t[i], n = 1;
+        i += n;
     }
+    t = std::move(plain);
     std::vector<std::string> out;
     size_t at = 0;
     for (;;) {

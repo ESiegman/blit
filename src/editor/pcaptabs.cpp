@@ -15,6 +15,7 @@
 #include <thread>
 
 #include "config.hpp"
+#include "fnv.hpp"
 #include "frame.hpp"
 #include "fsio.hpp"
 #include "pcapfields.hpp"
@@ -684,8 +685,8 @@ void PcapTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
             reading = v.sh->reading, filtering = v.sh->filtering, following = v.sh->following;
         }
         if (v.file) progress = v.file->progress();
-        u64 key = 1469598103934665603ull;
-        const auto mix = [&](u64 k) { key = (key ^ k) * 1099511628211ull; };
+        u64 key = kFnvStart;
+        const auto mix = [&](u64 k) { key = fnv1a_step(key, k); };
         mix(cols), mix(rows), mix(lk.font->generation()), mix(lk.theme_gen), mix(v.gen), mix(v.shown()), mix(v.row), mix(v.top), mix(static_cast<u64>(progress * 1000));
         mix(fetched), mix(looked), mix(reading * 4 + filtering * 2 + following), mix(v.part), mix(v.tree_row), mix(v.tree_top), mix(v.byte), mix(v.bytes_top);
         if (key != v.key) v.key = key, m.draw(v, lk, progress, fetched, reading, filtering, looked, following);

@@ -7,6 +7,8 @@
 #include <map>
 #include <set>
 
+#include "entities.hpp"
+#include "fnv.hpp"
 #include "history.hpp"
 #include "json.hpp"
 #include "memmap.hpp"
@@ -233,28 +235,22 @@ std::string hw_mk(const HandoffCore& c, const SoftCore& k, const HandoffMemory& 
     return out;
 }
 
-std::string xml(std::string_view s) {
-    std::string out;
-    for (const char ch : s) out += ch == '<' ? "&lt;" : ch == '>' ? "&gt;" : ch == '&' ? "&amp;" : std::string(1, ch);
-    return out;
-}
-
 // The registers the handoff describes, for the Peripherals view.
 std::string soc_svd(const Handoff& h, const HandoffCore& c) {
     std::string out;
     for (const HandoffPeripheral& p : c.peripherals) {
         if (p.registers.empty()) continue;
-        out += std::format("    <peripheral>\n      <name>{}</name>\n      <description>{}</description>\n      <baseAddress>0x{:x}</baseAddress>\n      <registers>\n", soft_macro(p.name), xml(p.type), p.base);
+        out += std::format("    <peripheral>\n      <name>{}</name>\n      <description>{}</description>\n      <baseAddress>0x{:x}</baseAddress>\n      <registers>\n", soft_macro(p.name), entities_written(p.type), p.base);
         for (const SvdRegister& r : p.registers) {
             out += std::format("        <register>\n          <name>{}</name>\n          <description>{}</description>\n          <addressOffset>0x{:x}</addressOffset>\n          <size>{}</size>\n", soft_macro(r.name),
-                               xml(r.description), r.address - p.base, r.size);
-            if (!r.access.empty()) out += "          <access>" + xml(r.access) + "</access>\n";
+                               entities_written(r.description), r.address - p.base, r.size);
+            if (!r.access.empty()) out += "          <access>" + entities_written(r.access) + "</access>\n";
             if (r.read_clears) out += "          <readAction>clear</readAction>\n";
             if (!r.fields.empty()) out += "          <fields>\n";
             for (const SvdField& f : r.fields) {
-                out += std::format("            <field><name>{}</name><description>{}</description><bitOffset>{}</bitOffset><bitWidth>{}</bitWidth>", soft_macro(f.name), xml(f.description), f.lsb, f.width);
-                if (!f.access.empty()) out += "<access>" + xml(f.access) + "</access>";
-                if (!f.modified.empty()) out += "<modifiedWriteValues>" + xml(f.modified) + "</modifiedWriteValues>";
+                out += std::format("            <field><name>{}</name><description>{}</description><bitOffset>{}</bitOffset><bitWidth>{}</bitWidth>", soft_macro(f.name), entities_written(f.description), f.lsb, f.width);
+                if (!f.access.empty()) out += "<access>" + entities_written(f.access) + "</access>";
+                if (!f.modified.empty()) out += "<modifiedWriteValues>" + entities_written(f.modified) + "</modifiedWriteValues>";
                 out += "</field>\n";
             }
             if (!r.fields.empty()) out += "          </fields>\n";
@@ -263,7 +259,7 @@ std::string soc_svd(const Handoff& h, const HandoffCore& c) {
         out += "      </registers>\n    </peripheral>\n";
     }
     if (out.empty()) return {};
-    return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<device schemaVersion=\"1.3\">\n  <name>" + xml(h.design.empty() ? c.name : h.design) + "</name>\n  <addressUnitBits>8</addressUnitBits>\n  <width>32</width>\n  <peripherals>\n" + out +
+    return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<device schemaVersion=\"1.3\">\n  <name>" + entities_written(h.design.empty() ? c.name : h.design) + "</name>\n  <addressUnitBits>8</addressUnitBits>\n  <width>32</width>\n  <peripherals>\n" + out +
            "  </peripherals>\n</device>\n";
 }
 
@@ -285,7 +281,7 @@ std::string manifest(const Handoff& h, const HandoffCore& c, const SoftAsk& ask,
         return "{ \"name\": " + quoted(p.name) + ", \"type\": " + quoted(p.type) + ", \"base\": " + quoted(mem_hex(p.base)) + ", \"irq\": " + std::to_string(p.irq) + (p.size ? ", \"line\": " + quoted(device_line(p)) : "") + " }";
     });
     out += ",\n  \"files\": [";
-    list(files, [](const SoftFile& f) { return f.owner != SoftFile::kBlits ? std::string() : std::format("{{ \"path\": {}, \"hash\": \"{:016x}\" }}", quoted(f.path), history_hash_more(history_hash_start(), f.text)); });
+    list(files, [](const SoftFile& f) { return f.owner != SoftFile::kBlits ? std::string() : std::format("{{ \"path\": {}, \"hash\": \"{:016x}\" }}", quoted(f.path), fnv1a(f.text, kFnvShortStart)); });
     return out + "\n}\n";
 }
 
@@ -542,7 +538,7 @@ SoftUpdate softproj_update(const SoftProject& now, const std::function<bool(cons
             if (f["path"].str() == path) return std::string(f["hash"].str());
         return {};
     };
-    const auto hash = [](std::string_view s) { return std::format("{:016x}", history_hash_more(history_hash_start(), s)); };
+    const auto hash = [](std::string_view s) { return std::format("{:016x}", fnv1a(s, kFnvShortStart)); };
     std::string map;
     for (const SoftFile& f : now.files) {
         std::string is;

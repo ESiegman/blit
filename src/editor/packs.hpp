@@ -46,10 +46,10 @@ bool pack_pdsc_read(std::string_view xml, std::vector<PackDevice>* out, std::str
 // Null for none.
 const PackDevice* pack_device(const std::vector<PackDevice>& devices, std::string_view chip);
 
-// Files of a zip (stored or deflated), by their names in it ("/" between
+// Files of a pack (a zip), by their names in it ("/" between
 // folders, as CMSIS-Pack writes them; "\" taken as "/"): those of `names`
 // it has, each into out (none that pack_path_ok refuses). False, and why,
-// if it is not a zip blit can read.
-bool zip_extract(std::string_view zip, const std::vector<std::string>& names, std::map<std::string, std::string>* out, std::string* why);
+// if it is not a zip blit can read, or one of them is damaged.
+bool pack_extract(std::string pack, const std::vector<std::string>& names, std::map<std::string, std::string>* out, std::string* why);
 
 }  // namespace blit

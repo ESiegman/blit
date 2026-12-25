@@ -5,6 +5,7 @@
 
 #include "dumpesp.hpp"
 #include "dumpimage.hpp"
+#include "fnv.hpp"
 
 namespace blit {
 
@@ -61,8 +62,7 @@ FlashDumpHead flash_dump_look(std::string_view head, u64 room) {
 }
 
 std::string flash_dump_id(const FlashDumpHead& h, std::string_view mark) {
-    u64 v = 0xcbf29ce484222325ull ^ h.size;  // (FNV-1a)
-    for (const char c : mark) v = (v ^ static_cast<unsigned char>(c)) * 0x100000001b3ull;
+    const u64 v = fnv1a(mark, kFnvStart ^ h.size);
     std::string s;
     for (int i = 60; i >= 0; i -= 4) s += "0123456789abcdef"[v >> i & 15];
     return s;
