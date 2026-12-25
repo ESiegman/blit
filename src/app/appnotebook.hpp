@@ -36,6 +36,7 @@ namespace blit {
 
 class Font;
 struct NotebookCell;
+struct PinnedCell;
 
 // What is done to a script's "# %%" cells (a notebook's, or any): run and
 // stay, run those above or from here down, insert, delete, move, split,
@@ -71,6 +72,22 @@ public:
     bool made_new(Doc& d);  // (a new notebook: one empty cell)
     void script_kernel();  // a Python script's # %% cells in a kernel of its own, the notebook's view beside it
     static bool script(const Doc& d);  // (its # %% cells run so: saved as its text)
+    // For what goes with a file's cells (sliders, pins; not a note's, which
+    // are NoteRunFeature's). Whether it has any, by its language and its
+    // text; the code ones, in order, each with what it gave (null: nothing;
+    // `busy`: it runs, or is to); the one a line is in run again where the
+    // cursor stays, a script's kernel started for it as "Run the cell in a
+    // kernel" does (false: it was not, and why was said); whether any cell runs.
+    struct Gave {
+        std::shared_ptr<const std::string> outputs;
+        i64 count = -1;
+        bool busy = false;
+    };
+    bool has_cells(const Doc& d);
+    void code_cells(const Doc& d, std::vector<PinnedCell>* cells, std::vector<Gave>* gave);
+    bool rerun(Doc& d, u64 line);
+    static bool busy(const Doc& d);
+    bool kernels_idle();  // (the tests: in no file)
     bool run_cell();
     bool cell(CellOp op);
     std::string cell_dump();
@@ -121,6 +138,7 @@ private:
     void value_shown(Doc& d, const std::string& json_line);
     void variables_shown(Doc& d, const std::string& csv);
     bool runs(const Doc& d);
+    bool script_begin(Doc& d);
     void queue(Doc& d, const std::vector<size_t>& cells);
     bool start(Doc& d);
     void next(Doc& d);

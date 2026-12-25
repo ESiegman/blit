@@ -542,6 +542,14 @@ if(BLIT_DEV)
   target_link_libraries(blit_cellkernels_test PRIVATE blit_core)
   add_dependencies(blit_cellkernels_test blit_embed_lists)
   add_test(NAME cellkernels COMMAND blit_cellkernels_test)
+  # A number in a line of code as a slider: which lines are one, its value at a place, the number written back (tests/cellslider_test.cpp).
+  add_executable(blit_cellslider_test tests/cellslider_test.cpp src/editor/cellslider.cpp)
+  target_link_libraries(blit_cellslider_test PRIVATE blit_core)
+  add_test(NAME cellslider COMMAND blit_cellslider_test)
+  # What a cell gave, pinned: the file pins are kept in, which cell each is of after changes, the page that holds one against the cell now (tests/cellpins_test.cpp).
+  add_executable(blit_cellpins_test tests/cellpins_test.cpp src/editor/cellpins.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/notesaid.cpp src/editor/notemd.cpp src/editor/nbview.cpp src/editor/notebook.cpp src/editor/look.cpp src/editor/markdown.cpp src/editor/mathdraw.cpp src/editor/raster.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  target_link_libraries(blit_cellpins_test PRIVATE blit_core blit_microtex)
+  add_test(NAME cellpins COMMAND blit_cellpins_test)
   # A shell that runs a note's cells: what is written to it and read back, with each shell there is here (tests/shellkernel_test.cpp).
   add_executable(blit_shellkernel_test tests/shellkernel_test.cpp src/editor/shellkernel.cpp src/editor/celltalk.cpp)
   target_link_libraries(blit_shellkernel_test PRIVATE blit_core)
@@ -2432,6 +2440,8 @@ if(BLIT_DEV)
     blit_drive_test(noterun)
     # Jupyter notebooks imported as notes and exported again with nothing lost; a note given out as one; one there already asked about.
     blit_drive_test(jupyternotes)
+    # What a cell gave pinned and held against later runs, sliders that run their cell again, LaTeX as math: in a notebook, a # %% file and a note alike.
+    blit_drive_test(cellruns)
     # Documents: citations drawn, completed and gone to, pictures pasted and dropped, "Export to PDF".
     blit_drive_test(documents)
     # blit's own crashes (crash.reports): written down, offered at the next start, opened with their frames named; off, nothing.

@@ -782,6 +782,12 @@ std::vector<Leaf> leader_tree() {
     cmd("nc", "clear outputs", "Clear the cell's outputs");
     cmd("nC", "clear all outputs", "Clear all the outputs");
     cmd("nw", "outputs in browser", "Open the cell's outputs in the browser");
+    cmd("nH", "pin output", "Pin the cell's output");
+    cmd("nD", "compare with pinned", "Compare the cell's output with the pinned one");
+    cmd("nX", "unpin output", "Unpin the cell's output");
+    cmd("nl", "make a slider", "Make the number a slider");
+    cmd("n>", "slider up", "Move the slider up");
+    cmd("n<", "slider down", "Move the slider down");
     cmd("ni", "interrupt kernel", "Interrupt the kernel");
     cmd("nR", "restart kernel", "Restart the kernel");
     cmd("nv", "value at cursor", "Show the value at the cursor");

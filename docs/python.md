@@ -480,10 +480,12 @@ notebook's view goes beside the first's.
   result has `Out[n]:` beside it. Of the kinds of data an output has, the
   richest blit draws is shown: an HTML table (a pandas DataFrame: its
   header, its index in bold, its columns aligned as it says, else to the
-  right) as a table, with any text around it; a PNG or JPEG as a picture;
-  an SVG as a picture where the system reads SVG (on Linux, with
-  librsvg), else its text; Markdown drawn; other HTML as its text; LaTeX
-  as display math (in the middle, as the preview draws it); plain text as text; JSON indented. Data
+  right) as a table, with any text around it; LaTeX as math, drawn as the
+  preview draws it (SymPy's results, IPython's `Math` and `Latex`, with
+  any text around the formulas; what cannot be drawn as text); a PNG or
+  JPEG as a picture; an SVG as a picture where the system reads SVG (on
+  Linux, with librsvg), else its text; Markdown drawn; other HTML as its
+  text; plain text as text; JSON indented. Data
   blit cannot draw (a widget, a PDF) is named, `[application/pdf]`, never
   shown as its base64.
 - A table too wide for the view is not squeezed into it: its output's
@@ -619,7 +621,9 @@ A widget's output (ipywidgets') is shown in a line, from the state the
 notebook kept of it (Jupyter's "Save widget state"): a slider as
 `IntSlider n = 7 (0 to 10)`, tqdm.notebook's bar as tqdm's own text bar;
 with none kept, as it shows itself. In blit's kernel `tqdm.notebook` and
-`tqdm.auto` draw text bars that move, not a widget that stays at 0%.
+`tqdm.auto` draw text bars that move, not a widget that stays at 0%. To
+move a number and see the cell again, use [a slider in the
+code](#sliders).
 
 "Open the cell's outputs in the browser" writes the outputs of the cell
 the cursor is in as a page, `NAME-cellN.html` in blit's cache
@@ -687,6 +691,58 @@ five seconds. It only runs on the function it is turned on for, since
 code with side effects (writing files, a GPU) runs each time. The same
 command turns it off. It works on files on this machine. MATLAB and Octave
 files have the same ([Live values](matlab.md#live-values)).
+
+#### Sliders
+
+A number in a cell's code can have a slider. Its range is in a comment:
+
+```python
+n = 5       # @slider 0..10
+gain = 0.5  # @slider 0..1 step 0.05
+```
+
+The slider is drawn after the line, or along the foot of the comment where
+the window has no room for it. Drag it, or click a place on it: the
+number in the code is written anew, and the cell runs again. While the
+kernel is busy the cell waits, and then runs with the number as it is by
+then. A drag is one step to undo. The file is plain code everywhere else.
+
+| Keys | Command | |
+|---|---|---|
+| `\nl` | **Make the number a slider** | Writes the comment on a line such as `n = 5`, with a range about its number to change |
+| `\n>`, `\n<` | **Move the slider up**, **Move the slider down** | A step, on the cursor's line; elsewhere in the cell, its first slider |
+
+It works in a notebook, in a script's `# %%` cells (or MATLAB's `%%`) and
+in [a note's cells](notes.md#running-cells), in any language, with its own
+comments. Without a `step`, whole numbers go by 1 and others by a power of
+ten, about a hundredth of the range. Google Colab's form, `# @param {type:"slider", min:0, max:10,
+step:1}`, is read too.
+
+#### Pinned outputs
+
+**Pin the cell's output** (`\nH`) keeps what the cell gave: text, errors,
+tables, formulas and pictures. From then on the cell's first line says
+whether it still gives the same: `= as pinned` or `≠ not as pinned`.
+
+**Compare the cell's output with the pinned one** (`\nD`) shows the two in
+a tab beside: the lines that changed, with `+` for now and `-` for pinned,
+pictures next to each other, and what has changed in the cell's code. It
+follows each run, so you can move a slider and watch it.
+
+| Key, in the comparison | |
+|---|---|
+| `Left`, `Right` | The file's other pins |
+| `Return` | To the cell |
+| `X` | Unpins the one on show |
+
+A cell can have several pins; its first line goes by the last. **Unpin the
+cell's output** (`\nX`) lets go of that one. Pins are the same in a notebook,
+a `# %%` file run [in a kernel](#running-cells) and a note. They are not
+written in the file: blit keeps them in its state folder
+(`~/.local/state/blit/pins`, on a Mac `~/Library/Application
+Support/blit/pins`), so they are there when you open the file again. They
+follow the cell when it moves or changes, and the file when it is renamed in
+blit.
 
 #### Code variants
 

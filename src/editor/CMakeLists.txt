@@ -517,6 +517,8 @@ target_sources(blit PRIVATE
   noteembed.cpp
   notehealth.cpp
   notelinks.cpp
+  cellpins.cpp
+  cellslider.cpp
   notebooknote.cpp
   noteoutput.cpp
   runbook.cpp

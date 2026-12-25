@@ -37,7 +37,7 @@ struct NbLook {
     MdCodeFn colour;
     NbPictureFn picture;
     NbKeepFn keep;
-    MdMathFn math;  // draws the math of its Markdown cells (its outputs' is text)
+    MdMathFn math;  // draws the math of its Markdown cells and of its outputs
     std::shared_ptr<const std::map<std::string, std::string>> widgets;  // the notebook's widgets in a line each, by model (notebook_widgets)
     u8 glyphs = kMdAllGlyphs;  // the raised and lowered characters the font can draw (markdown.hpp)
     std::string key;  // what else the rows depend on (the pictures known): kept rows are let go of when it changes
@@ -81,6 +81,10 @@ struct NbCache {
 
 // A cell's outputs (Jupyter's JSON list of them) read, their pictures kept.
 std::vector<NbOutput> nb_outputs(const std::string& outputs, const NbKeepFn& keep);
+
+// What a cell gave as LaTeX, as Markdown that has its math: a formula on
+// lines of its own, or text with formulas in it. "": there is nothing in it.
+std::string nb_latex(std::string_view tex);
 
 // The columns a notebook's outputs are drawn in, in a view `width` columns
 // wide (beside the labels, when there is room for them).

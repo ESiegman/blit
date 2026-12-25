@@ -168,8 +168,10 @@ NoteRunFeature::~NoteRunFeature() = default;
 
 Doc* NoteRunFeature::front() const {
     Doc* const d = docs_.front_doc();
-    if (!d || d->nb || !d->has_own_text() || d->loading) return nullptr;
-    return note_file(d->ed.path) || docs_.doc_language(*d) == "markdown" ? d : nullptr;
+    return d && runs(*d) ? d : nullptr;
+}
+bool NoteRunFeature::runs(const Doc& d) const {
+    return !d.nb && d.has_own_text() && !d.loading && (note_file(d.ed.path) || docs_.doc_language(d) == "markdown");
 }
 bool NoteRunFeature::here() const { return front() != nullptr; }
 
@@ -212,6 +214,44 @@ std::string NoteRunFeature::kernel_at_cursor(Doc& d, Note& n) const {
     const At at = aligned(d, n);
     const size_t k = cell_at_cursor(d, at);
     return k == kNoCell ? std::string() : at.cells[k].kernel;
+}
+
+// The cell whose code a line is in.
+static size_t cell_of_line(const std::vector<NoteRunCell>& cells, u64 line) {
+    for (size_t k = 0; k < cells.size(); ++k)
+        if (line > cells[k].cell.line && line + 1 < cells[k].cell.end) return k;
+    return kNoCell;
+}
+
+bool NoteRunFeature::in_cell(Doc& d, u64 line) { return runs(d) && cell_of_line(aligned(d, note(d)).cells, line) != kNoCell; }
+
+bool NoteRunFeature::rerun(Doc& d, u64 line) {
+    if (!runs(d)) return false;
+    if (std::string why; !workspace_.may_run(whole_path(d), &why)) return status_.notify(why, 1), false;
+    Note& n = note(d);
+    const At at = aligned(d, n);
+    const size_t k = cell_of_line(at.cells, line);
+    if (k == kNoCell) return false;
+    queue(d, n, at, {k});
+    return true;
+}
+
+bool NoteRunFeature::busy(Doc& d, u64 line) {
+    Note* const n = known(d.id);
+    if (!n) return false;
+    if (line == kAnyLine) return !n->waiting.empty() || std::ranges::any_of(n->runners, [](const auto& r) { return r.second.running != nullptr; });
+    const At at = aligned(d, *n);
+    for (size_t k = 0; k < at.cells.size(); ++k)
+        if (line >= at.cells[k].cell.line && line < at.cells[k].cell.end)
+            return std::ranges::any_of(n->waiting, [&](const auto& w) { return w->key == at.keys[k]; }) || std::ranges::any_of(n->finishing, [&](const auto& w) { return w->key == at.keys[k]; }) ||
+                   std::ranges::any_of(n->runners, [&](const auto& r) { return r.second.running && r.second.running->key == at.keys[k]; });
+    return false;
+}
+
+std::string NoteRunFeature::picture_file(const Doc& d, const std::string& name) const {
+    bool wiki = false;
+    const std::string into = d.ed.path.empty() ? std::string() : notes_.pictures_folder(whole_path(d), &wiki);
+    return into.empty() ? std::string() : into + "/" + name;
 }
 
 // ---------------------------------------------------------------- the commands

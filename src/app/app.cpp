@@ -33,6 +33,8 @@
 #include "appimage.hpp"
 #include "appmarkdown.hpp"
 #include "appnotelive.hpp"
+#include "appcellpins.hpp"
+#include "appcellslider.hpp"
 #include "appnoterun.hpp"
 #include "apprunbook.hpp"
 #include "appgit.hpp"
@@ -2653,9 +2655,11 @@ void App::layout(int w, int h, FrameDesc& fd) {
     assembly().asm_marks(fd);      // the lines of a file and of its assembly that go together
     hex_marks(fd);      // a struct's fields over a hex view's bytes
     embedded().cycles_marks(fd);   // the cycles a measurement between two lines came to, after the second
+    cell_sliders().marks(fd);            // room for the sliders of the cells' numbers
     notebooks().marks(fd, *font_);       // a notebook's saved outputs
     note_run().marks(fd, *font_);        // what a note's cells do, those out of date
     runbooks().marks(fd, *font_);        // a runbook's run: which step is next
+    cell_pins().marks(fd, *font_);       // whether pinned cells give the same
     proj_boxes().marks(fd);     // a Python function's values as its example ran
     lsp().lens_marks(fd);     // how many references each definition on show has
     requests().marks(fd);    // what a .http file's requests got, and what is wrong with them
@@ -2685,6 +2689,7 @@ void App::layout(int w, int h, FrameDesc& fd) {
     regs().marks(fd, win_on_);  // and a board's registers, after the lines that name them
     scratchpad().marks(fd);  // (the answers of a page of calculations, after its lines)
     colours().marks(fd);  // (the colours in the text, underlined in themselves)
+    cell_sliders().paint(fd);
     if (keys) {
         plugins().context_layout(w, h, fd);
         colours().layout(w, h, fd);  // the colour picker
@@ -3308,11 +3313,13 @@ void App::handle_event(const SDL_Event& e) {
             if (crumbs_mouse_down(e.button)) break;
             if (sticky_mouse_down(e.button)) break;
             if (fold_mouse_down(e.button)) break;
+            if (cell_sliders().mouse_down(e.button)) break;  // a cell's slider
             on_mouse_down(e.button);
             break;
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (e.button.button == SDL_BUTTON_LEFT) dirty_ |= std::exchange(dragging_, false), dragging_thumb_ = column_drag_ = false, minimap_drag_ = 0;
             colours().mouse_up();
+            cell_sliders().mouse_up();
             splits_mouse_up(e.button);  // lets go of whatever was being carried
             profiling().prof_mouse_up();  // a stretch of a profile's timeline
             panel_mouse_up();
@@ -3342,6 +3349,7 @@ void App::handle_event(const SDL_Event& e) {
             if (leader().mouse_motion(e.motion)) break;
             if (!find_open_ && colours().mouse_motion(e.motion.x, e.motion.y)) break;
             if (find_open_ && find_mouse_motion(e.motion)) break;
+            if (cell_sliders().mouse_motion(e.motion)) break;  // a cell's slider dragged
             if (note_plan().mouse_motion(e.motion)) break;  // a task dragged on the time grid
             if (term_mouse_motion(e.motion)) break;  // choosing text in a terminal
             if (images().mouse_motion(e.motion) || pdfs().mouse_motion(e.motion)) break;  // a picture or a PDF's pages being dragged
@@ -4354,6 +4362,7 @@ bool App::loop_once(int block_ms) {
         }
         notebooks().tick();     // (a running cell's outputs since the model was last given them)
         note_run().tick();      // (and a note's)
+        cell_sliders().tick();  // (a cell whose slider was moved while its kernel was busy)
         proj_boxes().tick();   // (typing paused in a function with projection boxes: its example run again)
         profiles_tick();       // (a profile's time begun or ended)
         if (build_wait_ms() == 0) dirty_ = true;  // (a long task's time on show: drawn with its next second)
