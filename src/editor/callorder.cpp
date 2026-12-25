@@ -73,7 +73,7 @@ bool declares(std::string_view line, size_t at) {
         size_t j = i;
         while (j < before.size() && word_char(before[j])) ++j;
         const std::string_view w = before.substr(i, j - i);
-        for (const char* k : {"return", "else", "do", "case", "goto", "co_return", "co_await", "await", "yield", "not", "and", "or", "new", "throw", "def", "assert", "in", "if", "elif", "while", "print"})
+        for (const char* k : {"return", "else", "do", "case", "goto", "co_return", "co_await", "await", "yield", "not", "and", "or", "new", "throw", "assert", "in", "if", "elif", "while", "print"})
             if (w == k) return false;
         i = j;
     }
@@ -119,7 +119,10 @@ bool co_test_path(std::string_view path) {
     if (name.starts_with("test_") || name.starts_with("tb_")) return true;
     const size_t dot = name.find('.');
     const std::string stem = name.substr(0, dot);
-    return stem.ends_with("_test") || stem.ends_with("_tests") || stem.ends_with("_spec") || stem.ends_with("_tb") || stem.ends_with("test") ||
+    // (ParserTest.java, ParserTests.cs: as written, so that latest.cpp and apptest.cpp are none.)
+    const std::string_view written = path.substr(path.size() - name.size(), stem.size());
+    return stem == "test" || stem == "tests" || stem.ends_with("_test") || stem.ends_with("_tests") || stem.ends_with("-test") || stem.ends_with("_spec") || stem.ends_with("_tb") ||
+           written.ends_with("Test") || written.ends_with("Tests") ||
            (dot != std::string::npos && (name.find(".test.") != std::string::npos || name.find(".spec.") != std::string::npos));
 }
 

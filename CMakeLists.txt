@@ -377,7 +377,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_callorder_test PRIVATE blit_core)
   add_test(NAME callorder COMMAND blit_callorder_test)
   # HDL names looked up in the sources' index (tests/hdlnames_test.cpp).
-  add_executable(blit_hdlnames_test tests/hdlnames_test.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
+  add_executable(blit_hdlnames_test tests/hdlnames_test.cpp src/editor/hdlblocks.cpp src/editor/hdlindex.cpp src/editor/vhdlindex.cpp src/editor/hdlexpr.cpp src/editor/hdltokens.cpp src/editor/rtlmodel.cpp src/editor/rtlverilog.cpp src/editor/rtlvhdl.cpp src/editor/rtlcheck.cpp)
   target_link_libraries(blit_hdlnames_test PRIVATE blit_core)
   add_test(NAME hdlnames COMMAND blit_hdlnames_test)
   add_executable(blit_itm_test tests/itm_test.cpp)

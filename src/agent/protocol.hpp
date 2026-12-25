@@ -42,10 +42,11 @@ enum Op : uint8_t {
                  //   than the error)
     kRealpath,   // str path -> u8 ok, str real path
     kWalk,       // str root, u8 gitignore, u8 hidden, u32 most, u32 rules, * str -> u32 walk, u8 truncated, u32 n, n * str path (from the root)
-    kGrep,       // u32 walk, u32 n (0: every file), n * u32 file, str typed, u64 most bytes, u32 most lines
+    kGrep,       // u32 walk, u32 n (0: every file), n * u32 file, str typed, u64 most bytes, u32 most lines, [u8 flags]
                  //   -> u8 capped, u32 n, n * (u32 file, u32 line, u32 column, str text), u32 files, * u32 file (those with a line),
                  //   u8 gone (1: the agent no longer has that walk, of which it keeps the last few, and searched
                  //   nothing: blit walks again. An older blit reads no further than the files)
+                 //   (flags, from agent 17: kNoGenerated, not in files whose first lines say they were generated)
     kSpawn,      // u32 process, str folder, u32 argc, * str, u32 envc, * str "NAME=value", [u8 flags, [str done]] -> u8 ok, str error
                  //   (flags, from agent 2: kQuiet, what it writes as errors goes to /dev/null there; an older agent
                  //   reads no further than the environment, and sends them. From agent 4: kKeep, kWork; and done,
@@ -171,6 +172,8 @@ enum Op : uint8_t {
 // kAsk (from agent 11): it is given an askpass, GIT_ASKPASS, SSH_ASKPASS
 // (with SSH_ASKPASS_REQUIRE=force) and SUDO_ASKPASS, which asks in blit's box.
 enum : uint8_t { kQuiet = 1, kKeep = 2, kWork = 4, kAskpass = 8 };
+// kGrep's flags.
+enum : uint8_t { kNoGenerated = 1 };
 // kAsk's flags, and kAnswer's how.
 enum : uint8_t { kAskSecret = 1, kAskConfirm = 2 };
 enum : uint8_t { kCancelled = 0, kAnswered = 1, kTimedOut = 2 };
@@ -212,13 +215,14 @@ constexpr size_t kQueryMost = 256u << 20;
 // folders polled, file work off its loop (a hung NFS mount holds up no
 // terminal), and each volume's own trash; 14: kTrash says where it went,
 // kUntrash; 15: `--kernel`, `--kernels`, `--kernel-end`, kernels that
-// outlive blit and the agent: kernelkeep.hpp; 16: kCopy), so that
+// outlive blit and the agent: kernelkeep.hpp; 16: kCopy; 17: kGrep's flags, UTF-16 files and letters past
+// ASCII in either case searched), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the release src/agent/agents.cmake names was built from
 // older sources, until the agents workflow publishes newer ones.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together; 6: it opens what kEdit asks, and says kEdited;
 // 7: it answers kAsk with kAnswer; 8: it takes kChangedPolled).
-constexpr uint32_t kAgentLevel = 16;
+constexpr uint32_t kAgentLevel = 17;
 constexpr uint32_t kBlitLevel = 8;
 
 // A message being put together.

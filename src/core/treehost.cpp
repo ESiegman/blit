@@ -15,6 +15,7 @@
 #include "paths.hpp"
 #include "remote.hpp"
 #include "uri.hpp"
+#include "utf16.hpp"
 #include "vfs.hpp"
 
 namespace blit {
@@ -326,7 +327,7 @@ bool TreeHost::walk(const std::string& root, const FinderOptions& o, FileIndex* 
     return true;
 }
 
-void TreeHost::grep(const std::vector<u32>& files, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, std::vector<FindHit>* hits,
+void TreeHost::grep(const std::vector<u32>& files, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, bool no_generated, std::vector<FindHit>* hits,
                     std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped) {
     hits->clear(), hit_files->clear(), *capped = false;
     const std::vector<FuzzyTerm> terms = plain_terms(typed);
@@ -351,6 +352,9 @@ void TreeHost::grep(const std::vector<u32>& files, const std::vector<u32>* only,
     take_all(with_words(std::move(ask), words, halt.get_token()), most_bytes, [&](const Entry& e, const std::string* bytes) {
         if (stopped && stopped()) return false;
         if (!bytes) return true;
+        std::string wide;
+        if (utf16_bom(*bytes) && utf16_to_utf8(&(wide = *bytes))) bytes = &wide;
+        if (no_generated && generated_marker(*bytes)) return true;
         const size_t before = hits->size();
         const u32 file = std::ranges::lower_bound(number, &e, {}, &std::pair<const Entry*, u32>::first)->second;
         Finder::grep(*bytes, terms, file, most_lines - before, hits);

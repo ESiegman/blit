@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "remote.hpp"
 #include "vim.hpp"
@@ -102,17 +103,25 @@ void walk_elsewhere(const std::string& root, const FinderOptions& o, FileIndex* 
 }
 
 void walk_more(FileIndex* ix, const FinderOptions& o, const std::atomic<u64>* epoch, u64 mine, const FinderHooks& hooks) {
-    // (The session's other folders: each walked as the first, under the path to it.)
+    // (The session's other folders: each walked as the first, under the path
+    // to it. Of one inside another, or around it, only the files not listed yet.)
     if (!o.also.empty() && !ix->truncated) {
         FinderOptions one = o;
         one.also.clear();
+        std::vector<std::string> walked{ix->root};
+        const auto within = [](const std::string& a, const std::string& b) { return a.starts_with(b) && (a.size() == b.size() || b.ends_with('/') || a[b.size()] == '/'); };
         for (const std::string& more : o.also) {
             if (more.empty() || is_remote(more) || more == ix->root || (epoch && epoch->load(std::memory_order_relaxed) != mine)) continue;
             one.max_files = o.max_files > ix->offs.size() ? static_cast<u32>(o.max_files - ix->offs.size()) : 0;
             if (!one.max_files) break;
             const std::shared_ptr<FileIndex> sub = Finder::walk(more, one, epoch, mine, &hooks);
             const std::string prefix = relative_to(ix->root, sub->root) + "/";
+            std::unordered_set<std::string> listed;
+            if (std::ranges::any_of(walked, [&](const std::string& w) { return within(w, sub->root) || within(sub->root, w); }))
+                for (size_t i = 0; i < ix->offs.size(); ++i) listed.insert(index_path(*ix, std::string_view(ix->names).substr(ix->offs[i], (i + 1 < ix->offs.size() ? ix->offs[i + 1] : ix->names.size()) - ix->offs[i])));
+            walked.push_back(sub->root);
             for (size_t i = 0; i < sub->size(); ++i) {
+                if (!listed.empty() && listed.contains(index_path(*sub, sub->path(i)))) continue;
                 ix->offs.push_back(static_cast<u32>(ix->names.size()));
                 ix->names += prefix;
                 ix->names += sub->path(i);
@@ -161,7 +170,10 @@ void walk_more(FileIndex* ix, const FinderOptions& o, const std::atomic<u64>* ep
         if (DIR* d = ::opendir(ix->root.c_str())) {
             std::vector<std::string> tops;
             while (const dirent* e = ::readdir(d))
-                if ((e->d_type == DT_DIR || e->d_type == DT_UNKNOWN) && build_folder(e->d_name)) tops.emplace_back(e->d_name);
+                if ((e->d_type == DT_DIR || e->d_type == DT_UNKNOWN) && build_folder(e->d_name)) {
+                    struct stat st;  // (not a link to one, where the file system does not say)
+                    if (e->d_type == DT_DIR || (::lstat((ix->root + "/" + e->d_name).c_str(), &st) == 0 && S_ISDIR(st.st_mode))) tops.emplace_back(e->d_name);
+                }
             ::closedir(d);
             std::ranges::sort(tops);
             for (const std::string& t : tops) down(down, t + "/", 0);
@@ -205,7 +217,7 @@ std::shared_ptr<const Relisted> relist(Remote& r, const std::string& there, cons
 std::mutex relisted_mu;
 std::vector<std::shared_ptr<const Relisted>> relisted;  // (the last few)
 
-bool grep_elsewhere(const FileIndex& ix, const std::vector<u32>* among, const std::string& asked, u64 max_bytes, size_t room, std::vector<FindHit>* hits,
+bool grep_elsewhere(const FileIndex& ix, const std::vector<u32>* among, const std::string& asked, u64 max_bytes, size_t room, bool no_generated, std::vector<FindHit>* hits,
                     std::vector<u32>* files, bool* capped, const std::function<bool()>& stopped, std::string* why) {
     std::string there;
     const std::shared_ptr<Remote> r = remote_for(ix.root, &there, kRemoteWaitMs);
@@ -220,14 +232,14 @@ bool grep_elsewhere(const FileIndex& ix, const std::vector<u32>* among, const st
         bool gone = false;
         std::shared_ptr<const Relisted> now = kept();
         if (!now) {
-            if (r->grep(ix.remote_walk, among, asked, max_bytes, static_cast<u32>(room), hits, files, capped, stopped, &gone)) return true;
+            if (r->grep(ix.remote_walk, among, asked, max_bytes, static_cast<u32>(room), no_generated, hits, files, capped, stopped, &gone)) return true;
         } else {
             std::vector<u32> only;
             if (among)
                 for (const u32 f : *among)
                     if (f < now->to_new.size() && now->to_new[f] != ~0u) only.push_back(now->to_new[f]);
             if (among && only.empty()) return hits->clear(), files->clear(), *capped = false, true;  // (none of them is there now)
-            if (r->grep(now->now, among ? &only : nullptr, asked, max_bytes, static_cast<u32>(room), hits, files, capped, stopped, &gone)) {
+            if (r->grep(now->now, among ? &only : nullptr, asked, max_bytes, static_cast<u32>(room), no_generated, hits, files, capped, stopped, &gone)) {
                 auto place = [&](u32 f) { return f < now->to_old.size() ? now->to_old[f] : ~0u; };
                 for (FindHit& h : *hits) h.file = place(h.file);
                 for (u32& f : *files) f = place(f);

@@ -80,6 +80,10 @@ int main() {
     check("a row that names none", !row("ext:cpp", "main") && row("!ext:cpp", "main") && !row("ext:cpp", "say .cpp"));
     check("a filter is a close match", fuzzy_word_starts(fuzzy_terms("!x")[0], "abc"));
 
+    // The same filters over a row that names a place: its paths, each without its line.
+    check("a glob over a row's place", !row("!*.md", "Title  docs/guide.md:12") && row("!*.md", "main  src/main.cpp:3") && !row("!src/gen*", "f  src/gen.cpp:4:1"));
+    check("a folder over a row's place", !row("!test/", "f  test/a.cpp:3") && row("!test/", "f  contest/a.cpp:3") && !row("!test/", "f  src/test/a.cpp:3"));
+
     // Search in files: code stays text.
     same("code", text("!ready a != b !*p !(a/b) x!/y !"), "[!ready a != b !*p !(a/b) x!/y] ");
     same("filters", text("needle ext:cpp !ext:md !test/ !*.md !src/gen*"), "[needle] ext:cpp notext:md not:test/ not:*.md not:src/gen*");

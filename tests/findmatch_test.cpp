@@ -2,6 +2,7 @@
 // ASCII, letters' other cases, a line break taken by \_s, a search typed
 // onto another, the lines another machine's agent sends back, and the
 // folders of a scope (regex.cpp, fuzzy.cpp, finder.cpp, vim.cpp).
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cstdio>
@@ -61,7 +62,7 @@ static std::string lines(const Finder& f) {
     return out;
 }
 
-static bool sent_capped = false;
+static bool sent_capped = false, asked_no_generated = false;
 
 int main() {
     // Whole words: a curly quote, a dash and a guillemet are none of a word's.
@@ -86,6 +87,31 @@ int main() {
     // A line break in Windows' files is taken whole.
     same("\\_s at a \\r\\n", found("\\_s\\+b", "a\r\nb"), "[\r\nb]");
     same("[\\n] at one", found("[\\n]b", "a\r\nb"), "[\r\nb]");
+
+    // A back-reference to a group the pattern has not got, in a look-behind too.
+    for (const char* p : {"\\9x\\@<=a", "\\(a\\)\\2", "\\(a\\)\\3\\@<=b"}) {
+        std::string why;
+        same(std::string("no such group: ") + p, VimRegex::compile(p, {}, &why) ? "taken" : why.substr(0, 3), "E65");
+    }
+    same("one that has it, in a look-behind before it", found("\\(\\1y\\)\\@<=a\\|b", "ba"), "[b]");
+
+    // Letters past ASCII: in either case, as typed with a capital, and fuzzily whole letters.
+    {
+        auto finds = [](const char* typed, const std::string& hay) {
+            const FuzzyTerm t = fuzzy_terms(typed)[0];
+            const size_t at = find_term(hay, t);
+            return at == std::string::npos ? std::string("none") : std::to_string(at);
+        };
+        same("either case past ASCII", finds("\u00e9cole", "l'\u00c9COLE") + " " + finds("\u00e9cole", "\u00e9cole") + " " + finds("vi\u1ec7t", "VI\u1ec6T"), "2 0 0");
+        same("a capital typed: as typed", finds("\u00c9cole", "\u00e9cole") + " " + finds("\u00c9cole", "x \u00c9cole"), "none 2");
+        same("text of others", finds("\u00e9t\u00e9", "\u00c9T\u00c8 \u00e9t\u00c9"), "6");
+        auto fuzzy = [](const char* typed, const char* name) { return fuzzy_score(fuzzy_terms(typed)[0], name) >= 0; };
+        // (\u00e9 is C3 A9: \u00c3 is C3 83, \u00a9 is C2 A9.)
+        same("no letter made of others' bytes", std::string(fuzzy("\u00e9", "\u00c3-\u00a9") ? "y" : "n") + (fuzzy("\u6f22", "\u6c22\u5b22") ? "y" : "n") + (fuzzy("r\u00e9m", "r\u00e9sum\u00e9") ? "y" : "n") + (fuzzy("r\u00e9m", "R\u00c9SUM\u00c9") ? "y" : "n"), "nnyy");
+        std::vector<u32> at;
+        fuzzy_score(fuzzy_terms("\u00e9m")[0], "r\u00e9sum\u00e9", &at);
+        same("its places are where the letters start", at.size() == 2 ? std::to_string(at[0]) + " " + std::to_string(at[1]) : "not two", "1 5");
+    }
 
     // Files: whole words typed on, and new folders in a scope.
     const char* tmp = std::getenv("TMPDIR");
@@ -119,6 +145,41 @@ int main() {
         same("a phrase, the same", first + " | " + lines(f), "one.txt:1:1 | two.txt:1:3");
     }
 
+    // Other files: UTF-16 with a BOM, capitals past ASCII, one made by a tool; and a folder of the session inside the root.
+    write("wide.txt", std::string("\xFF\xFE" "a\0 \0q\0u\0x\0\n\0b\0q\0u\0x\0", 22)), write("wideb.txt", std::string("\xFE\xFF" "\0q\0u\0x", 8));
+    write("notwide.txt", std::string("qux\0qux", 7)), write("cap.txt", "L'\u00c9COLE\n"), write("gen.txt", "// @generated\nqux\n");
+    const std::string inner = dir + "/inner";
+    mkdir(inner.c_str(), 0700);
+    write("inner/in.txt", "nested\n"), write("inner/kept.o", "nested\n"), write(".gitignore", "*.o\n**.tmp\n"), write("x.tmp", "nested\n");
+    {
+        Finder f(&finder_hooks());
+        f.index(dir);
+        f.wait_idle();
+        f.find_text("qux");
+        same("UTF-16 files, as UTF-8; no others with NULs", lines(f), "gen.txt:2:1 wide.txt:1:3 wide.txt:2:2 wideb.txt:1:1");
+        FindScope sc;
+        sc.skip_generated = true;
+        f.find_text("qux", {}, sc);
+        same("made by a tool: left out", lines(f), "wide.txt:1:3 wide.txt:2:2 wideb.txt:1:1");
+        f.find_text("\u00e9cole");
+        same("a capital past ASCII", lines(f), "cap.txt:1:3");
+        f.find_text("nested");
+        same("ignored by **.tmp and *.o", lines(f), "inner/in.txt:1:1");
+    }
+    for (const bool outer : {false, true}) {
+        Finder f(&finder_hooks());
+        FinderOptions o;
+        o.also = {outer ? dir : inner};
+        f.set_options(o);
+        f.index(outer ? inner : dir);
+        f.wait_idle();
+        f.find_text("nested");
+        f.wait_idle();
+        same(outer ? "a folder around the root: its files once" : "a folder in the root: its files once", std::to_string(f.results()->hits.size()), "1");
+    }
+    for (const char* n : {"wide.txt", "wideb.txt", "notwide.txt", "cap.txt", "gen.txt", "inner/in.txt", "inner/kept.o", ".gitignore", "x.tmp"}) std::remove((dir + "/" + n).c_str());
+    rmdir(inner.c_str());
+
     // Another machine's lines, small letters found there in either case.
     static FinderHooks far = finder_hooks();
     far.elsewhere = [](std::string_view) { return true; };
@@ -128,10 +189,11 @@ int main() {
         ix->offs.push_back(static_cast<u32>(ix->names.size()));
         ix->remote_walk = 1;
     };
-    far.grep_elsewhere = [](const FileIndex&, const std::vector<u32>*, const std::string&, u64, size_t, std::vector<FindHit>* hits, std::vector<u32>* files, bool* capped,
+    far.grep_elsewhere = [](const FileIndex&, const std::vector<u32>*, const std::string&, u64, size_t, bool no_generated, std::vector<FindHit>* hits, std::vector<u32>* files, bool* capped,
                             const std::function<bool()>&, std::string*) {
         hits->push_back({0, 0, 0, 0, "Needle"});
         hits->push_back({1, 4, 0, 0, "NEEDLE needles needle"});
+        asked_no_generated = no_generated;
         *files = {0, 1};
         *capped = sent_capped;
         return true;
@@ -144,6 +206,11 @@ int main() {
         exact.exact = whole.word = true;
         f.find_text("needle");
         same("elsewhere, either case", lines(f), "a.txt:1:1 b.txt:5:1");
+        FindScope made;
+        made.skip_generated = true;
+        f.find_text("needle", {}, made);
+        f.wait_idle();
+        same("elsewhere, files made by a tool: asked there to be left out", asked_no_generated ? "asked" : "not asked", "asked");
         f.find_text("needle", exact);
         same("elsewhere, as typed", lines(f), "b.txt:5:8");
         TextQuery both = exact;

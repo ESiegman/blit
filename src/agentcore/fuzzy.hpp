@@ -36,6 +36,11 @@ struct FuzzyTerm {
 // nothing after its sign yet ("!", "ext:") is none.
 std::vector<FuzzyTerm> fuzzy_terms(std::string_view typed);
 
+// Whether a text has a capital, past ASCII too: typed, it makes case count.
+// And a text with its capitals made small, no byte longer or shorter.
+bool has_capital(std::string_view s);
+std::string small_letters(std::string_view s);
+
 // The words alone, each as it stands: for text that filters nothing (a
 // file's name being typed, code being searched for).
 std::vector<FuzzyTerm> plain_terms(std::string_view typed);
@@ -75,7 +80,7 @@ RowFilter row_filter(std::string_view typed);
 std::string filters_said(std::span<const FuzzyTerm> terms);
 
 // How well `text` matches one term: -1 if it does not, otherwise the higher
-// the better. `at`, if given, has the byte position in `text` of each
+// the better, 0 for letters far apart. `at`, if given, has the byte position in `text` of each
 // matched letter added to it. (A filter: 0 where it lets the text in, and no
 // letters. An extension is that of a file the text names anywhere.)
 int fuzzy_score(const FuzzyTerm& term, std::string_view text, std::vector<u32>* at = nullptr);
@@ -89,7 +94,7 @@ bool fuzzy_word_starts(const FuzzyTerm& term, std::string_view text);
 // alone counts for more than one that needs the folders too, and of two
 // equally good matches the shorter path wins. A filter looks at the whole
 // path: "!test/" leaves out a folder, "!*.md" what a glob matches, any other
-// "!word" every path with the word in it.
+// "!word" every path with the word in it (and so for the paths a row names).
 int fuzzy_path_score(std::span<const FuzzyTerm> terms, std::string_view path, std::vector<u32>* at = nullptr);
 
 // Whether a word's character (utf8.hpp's word_class: a letter, a digit, an
@@ -104,7 +109,9 @@ size_t find_term(std::string_view hay, const FuzzyTerm& term, size_t from = 0);
 
 // Where `needle` is in `hay` as it stands: the first place at or after
 // `from`, and before `until`, where it starts (and all of it is in `hay`);
-// npos if there is none. With any_case a letter matches in either case.
+// npos if there is none. With any_case a letter matches in either case, one
+// past ASCII too where both cases take as many bytes: what is found is as
+// long as the needle.
 size_t find_text(std::string_view hay, std::string_view needle, bool any_case, size_t from = 0, size_t until = std::string_view::npos);
 
 }  // namespace blit

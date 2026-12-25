@@ -36,6 +36,7 @@
 #include "fuzzy.hpp"
 #include "jobqueue.hpp"
 #include "doc.hpp"
+#include "encoding.hpp"
 #include "appemb.hpp"
 #include "appremote.hpp"
 #include "appdocs.hpp"
@@ -1791,13 +1792,14 @@ bool LspFeature::lsp_apply(const LspWorkspaceEdit& e, std::string* said, const E
             failed.push_back(std::string(path_base(f.path)) + " (cannot be read)");
             continue;
         }
+        const Encoding in = encoding_searched(&text);  // (UTF-16: changed as text, written as it was)
         const std::vector<PlanEdit> c = plan_edits(text, f.edits, e.utf16);
         if (c.empty()) continue;
-        std::string out = plan_made(text, c);
+        std::string out = encoding_encode(plan_made(text, c), in);
         // (A file made or changed by a step before: that step's text becomes this one.)
         auto same = std::ranges::find_if(tx.steps, [&](const FileStep& s) { return s.path == f.path && (s.kind == FileStep::kMake || s.kind == FileStep::kText); });
         if (same != tx.steps.end()) same->after = out;
-        else tx.steps.push_back({FileStep::kText, f.path, {}, std::move(text), out});
+        else tx.steps.push_back({FileStep::kText, f.path, {}, encoding_before(std::move(text), in), out});
         texts[f.path] = std::move(out);
         edits += c.size();
         ++files;

@@ -31,6 +31,7 @@ blit_base, below everything: JSON, regular expressions, shell words, strings, CS
 - `toml.cpp, toml.hpp`: TOML read (pixi.toml, a pyproject.toml's tables), given back as JSON, to be picked apart as json.hpp does
 - `tomllines.cpp, tomllines.hpp`: A TOML file read into plain values (1.0: tables, arrays of tables, dotted keys, the four kinds of string, inline tables, arrays over several lines), each wit...
 - `uri.cpp, uri.hpp`: Addresses: %XX written and read, a file's path as a file:// address and back, and a web address found where it is written in a text.
+- `utf16.hpp`: UTF-16 text read into UTF-8
 - `utf8.hpp`: UTF-8 decoded and written, and Unicode as the layout needs it
 - `yaml.cpp, yaml.hpp`: The plain part of YAML, as files that people write by hand use it (a regression's list, a FuseSoC core, a Kaitai Struct description), made JSON text for json...
 

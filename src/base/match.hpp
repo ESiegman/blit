@@ -25,8 +25,10 @@ int lua_find(std::string_view text, std::string_view pattern, std::string_view* 
 int lua_pattern_check(std::string_view pattern, std::string* why);
 
 // A regular expression in the common subset highlight queries use:
-// alternation, groups, sets, . * + ?, anchors, and \d \w \s. A leading \c
-// (as in Vim) makes it ignore case. Compile once, search many times.
+// alternation, groups, sets, . * + ? {n} {n,m}, anchors, \b \B, \d \w \s
+// and \n \t \r \f \x41. A leading \c (as in Vim) makes it ignore case. An
+// escape it does not know (\1, \p) is no pattern, not the letter. Compile
+// once, search many times.
 class Regex {
 public:
     explicit Regex(std::string_view pattern);

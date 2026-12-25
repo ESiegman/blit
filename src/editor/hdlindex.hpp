@@ -83,6 +83,7 @@ struct HdlModule {
     // What its processes use as a clock, and as an asynchronous reset (true: when high; rtlcheck.hpp).
     std::set<std::string> clocks;
     std::map<std::string, bool> resets;
+    bool is_interface = false;  // an interface, not a module
     bool vhdl = false;  // a VHDL entity (with its architectures): its names all in lower case
 };
 

@@ -901,7 +901,7 @@ Vim::Pattern Vim::make_pattern(std::string_view typed, bool regex, bool exact_ca
     // Capitals typed: they count; none: neither do the text's.
     Pattern p;
     p.text = std::string(typed);
-    p.ignore_case = !exact_case && (!smart_case || std::none_of(p.text.begin(), p.text.end(), [](char ch) { return ch >= 'A' && ch <= 'Z'; }));
+    p.ignore_case = !exact_case && (!smart_case || !has_capital(p.text));
     p.word = whole_word;
     return p;
 }
