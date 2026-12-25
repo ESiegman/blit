@@ -25,8 +25,10 @@ struct DocSig {
 
 // From a C or C++ declaration's text, its start to its { or ; (what may
 // be before it, a template's header, attributes, is gone past). False if
-// it is no function's.
-bool docstub_c(std::string_view decl, DocSig* out);
+// it is no function's: a call (`f(x);`, `n = f(x);`, `return f(x);`) is
+// none. `record`: the struct or class it is in, whose constructor has
+// nothing before its name either.
+bool docstub_c(std::string_view decl, DocSig* out, std::string_view record = {});
 // From a Python def's text (`def f(a, b=1) -> int:`, its lines joined),
 // and its body's (for raise). False if it is no def.
 bool docstub_python(std::string_view def, std::string_view body, DocSig* out);

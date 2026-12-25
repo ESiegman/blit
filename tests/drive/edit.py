@@ -510,7 +510,7 @@ def test_editorconfig(t):
     # setting and the guess), its trimming and last newline as it is saved.
     setup(t)
     t.write("ec/.editorconfig", "root = true\n\n[*]\nindent_style = space\nindent_size = 2\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n\n[{Makefile,*.mk}]\nindent_style = tab\n\n[lib/**.c]\nindent_size = 8\n")
-    t.write("ec/sub/.editorconfig", "[*.py]\nindent_size = 4\n")
+    t.write("ec/sub/.editorconfig", "\ufeff[*.py]\nindent_size = 4\n")  # (a byte order mark before its first section)
     t.write("ec/a.txt", "one   \n\tindented with a tab\ntwo\t")
     t.write("ec/Makefile", "all:\n\techo\n")
     t.write("ec/lib/x/d.c", "int d;\n")
@@ -639,7 +639,19 @@ def test_encodings_kept(t):
     with open(t.path("l1.txt"), "rb") as f:
         t.check("and saved as Latin-1", f.read(), b"caf\xe9s\n")
     out = t.once("frame;command:Change the encoding\u2026;finddump", t.path("l1.txt"), size="1000x600")
-    t.check("the encodings to save or read it as", out[-1] if out else "", "pick [] 10 : Save as UTF-8 Save as UTF-8 BOM Save as UTF-16 LE Save as UTF-16 BE >Save as Latin-1  (now) Reopen as UTF-8")
+    t.check("the encodings to save or read it as", out[-1] if out else "", "pick [] 14 : Save as UTF-8 Save as UTF-8 BOM Save as UTF-16 LE Save as UTF-16 BE >Save as Latin-1  (now) Save as UTF-16 LE without BOM")
+    with open(t.path("plain16.txt"), "wb") as f:
+        f.write("hi\n".encode("utf-16-be"))
+    out = not_told(t.once("frame;statusdump;key:End;text:!;save;frame", t.path("plain16.txt"), size="1000x600"))
+    t.check("UTF-16 without a byte order mark: said so", out[-1] if out else "", "plain16.txt | Ln 1, Col 1 Spaces: 4 UTF-16 BE without BOM LF Plain text")
+    with open(t.path("plain16.txt"), "rb") as f:
+        t.check("and saved without one", f.read(), "hi!\n".encode("utf-16-be"))
+    with open(t.path("stray.txt"), "wb") as f:
+        f.write("caf\u00e9 \u00e9 ".encode() + b"\xff\n")
+    out = t.once("frame;command:Change the encoding\u2026;key:Down;key:Down;key:Return;frame;save;frame", t.path("stray.txt"), size="1000x600")
+    t.check("a byte UTF-16 has no place for: the save refused", any("1 character in stray.txt cannot be written in UTF-16 LE: not saved" in l for l in out) or out, True)
+    with open(t.path("stray.txt"), "rb") as f:
+        t.check("and the file as it was", f.read(), "caf\u00e9 \u00e9 ".encode() + b"\xff\n")
 
 
 def test_line_ends_as_another_program_wrote_them(t):
@@ -969,8 +981,12 @@ def test_doc_comments(t):
             'def area(w, h): /     """The area. /  /     Args: /         w: Description. /         h: Description. /  /     Returns: /         Description. /     """ /     return w * h /  @ *2:17')
     t.write("e.py", "def area(w, h):\n    return w * h\n")
     t.check("the command, in a def", carets(t, "key:Down;command:Document the function (Doxygen, docstring or help block);text:Area.", t.path("e.py")).split(" / ")[1], '    """Area.')
-    # JavaScript, TypeScript, Java and Rust.
     this = "command:Document the function (Doxygen, docstring or help block);"
+    t.write("call.cpp", "struct Box {\n    Box(int a);\n};\nvoid f() {\n    puts(\"x\");\n}\n")
+    t.check("C++: on a call, none written", carets(t, "key:Down;key:Down;key:Down;key:Down;" + this, t.path("call.cpp")).split(" @ ")[0], "struct Box { /     Box(int a); / }; / void f() { /     puts(\"x\"); / } / ")
+    t.check("on a constructor in its class, one", carets(t, "key:Down;" + this + "text:Makes one.", t.path("call.cpp")).split(" @ ")[0],
+            "struct Box { /     /** /      * @brief Makes one. /      * /      * @param a  /      */ /     Box(int a); / }; / void f() { /     puts(\"x\"); / } / ")
+    # JavaScript, TypeScript, Java and Rust.
     t.write("d.js", "\nconst add = (a, b = 1) => {\n    return a + b;\n};\n")
     t.check("JSDoc above an arrow function", carets(t, "text:/**;key:Return;text:Adds.;key:Tab;text:number", t.path("d.js")),
             "/** /  * Adds. /  * /  * @param {number} a  /  * @param {*} [b]  /  * @returns {*}  /  */ / const add = (a, b = 1) => { /     return a + b; / }; /  @ *4:18")

@@ -35,8 +35,9 @@ void Editor::branch_path(i64 b, std::vector<std::pair<u64, u64>>* out, std::vect
 std::vector<Editor::UndoState> Editor::undo_states() const {
     std::vector<UndoState> out;
     UndoState root;
+    root.id = root.parent = base_id_;
     root.current = undo_.empty();
-    root.saved = saved_id_ == 0;
+    root.saved = saved_id_ == base_id_;
     root.on_path = true;
     out.push_back(root);
     // Each path's steps (a group of edits is one), those past its fork only.
@@ -46,7 +47,7 @@ std::vector<Editor::UndoState> Editor::undo_states() const {
         std::vector<u64> bytes;
         branch_path(b, &steps, &when, &bytes);
         const size_t from = b < 0 ? 0 : branches_[static_cast<size_t>(b)].depth;
-        u64 parent = 0;
+        u64 parent = base_id_;
         u32 step = 0;
         for (size_t i = 0; i < steps.size(); ++i) {
             const bool last = i + 1 == steps.size() || steps[i].second == 0 || steps[i + 1].second != steps[i].second;
@@ -114,7 +115,7 @@ bool Editor::undo_to(u64 id) {
     // Which path has it, and how many edits in.
     i64 where = -2;
     size_t depth = 0;
-    if (id == 0) {
+    if (id == base_id_) {
         where = -1;
     } else {
         for (i64 b = -1; b < static_cast<i64>(branches_.size()) && where == -2; ++b) {
@@ -143,7 +144,7 @@ bool Editor::undo_time(i64 n, char unit) {
     const size_t last = all.size() - 1;
     size_t to = cur;
     if (unit == 's') {
-        const i64 when = all[cur].id == 0 ? (all.size() > 1 ? all[1].when_ms : 0) : all[cur].when_ms;
+        const i64 when = all[cur].id == base_id_ ? (all.size() > 1 ? all[1].when_ms : 0) : all[cur].when_ms;
         const i64 want = when + n * 1000;
         if (n < 0) {
             to = 0;  // (as opened, if every state is newer)
@@ -301,6 +302,7 @@ bool Editor::undo_load(std::string_view blob) {
     for (const Edit& e : undo)
         if (e.off > buf.size() + e.cur_len + (1ull << 40)) return false;
     if (!undo.empty() && undo.back().off + undo.back().cur_len > buf.size()) return false;
+    base_id_ = 0;
     undo_ = std::move(undo);
     redo_ = std::move(redo);
     branches_ = std::move(branches);

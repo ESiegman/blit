@@ -58,6 +58,14 @@ std::vector<std::string_view> str_words(std::string_view s, std::string_view set
     return out;
 }
 
+bool digit_separator(std::string_view s, size_t at) {
+    const auto word = [](char c) { return (c >= '0' && c <= '9') || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z') || c == '_'; };
+    if (at == 0 || at + 1 >= s.size() || !word(s[at - 1]) || !word(s[at + 1])) return false;
+    size_t b = at;  // (where the number would start: past its own separators and points, not u8'a' or L'a')
+    while (b > 0 && (word(s[b - 1]) || ((s[b - 1] == '\'' || s[b - 1] == '.') && b > 1 && word(s[b - 2])))) --b;
+    return s[b] >= '0' && s[b] <= '9';
+}
+
 std::vector<std::string> str_owned(const std::vector<std::string_view>& parts) { return {parts.begin(), parts.end()}; }
 
 std::string str_lower(std::string_view s) {

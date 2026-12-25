@@ -5,6 +5,8 @@
 #include <functional>
 #include <vector>
 
+#include "strutil.hpp"
+
 #include "lexbor/dom/interfaces/character_data.h"
 #include "lexbor/dom/interfaces/element.h"
 #include "lexbor/html/html.h"
@@ -71,6 +73,13 @@ void raw_text(Node* n, std::string* out) {
         else if (name_of(at) == "br") *out += '\n';
         return true;
     });
+}
+
+// Text as a name for what it is of: on one line, one space between words.
+std::string on_one_line(std::string_view s) {
+    std::string out;
+    for (const std::string_view w : str_words(s, kIsSpace)) out += (out.empty() ? "" : " ") + std::string(w);
+    return out;
 }
 
 // Left out: what is not the page's text.
@@ -439,16 +448,16 @@ std::string url_join(const std::string& base, std::string_view href) {
     const size_t scheme = base.find("://");
     if (scheme == std::string::npos) return h;
     if (h.starts_with("//")) return base.substr(0, scheme + 1) + h;
-    const size_t path_at = base.find('/', scheme + 3);
-    const std::string origin = path_at == std::string::npos ? base : base.substr(0, path_at);
-    std::string page = base.substr(0, base.find('#'));
+    const std::string page = base.substr(0, base.find('#'));
+    const size_t path_at = page.find_first_of("/?", scheme + 3);  // (where what comes after the host starts: its path, or a query with none)
+    const std::string origin = page.substr(0, path_at);
     if (h.starts_with('#')) return page + h;
     if (h.empty()) return page;
     std::string path;
     if (h.starts_with('/')) {
         path = h;
     } else {
-        std::string dir = path_at == std::string::npos ? std::string("/") : page.substr(path_at);
+        std::string dir = path_at == std::string::npos || page[path_at] == '?' ? std::string("/") : page.substr(path_at);
         if (const size_t q = dir.find('?'); q != std::string::npos) dir.resize(q);
         dir.resize(dir.rfind('/') + 1);
         path = dir + h;
@@ -492,11 +501,7 @@ HtmlDoc html_read(std::string_view html, const std::string& url) {
     if (Node* t = title) {
         std::string s;
         raw_text(t, &s);
-        Writer w;
-        w.text(s);
-        doc.title = w.out;
-        while (!doc.title.empty() && doc.title.back() == ' ') doc.title.pop_back();
-        while (!doc.title.empty() && doc.title.front() == ' ') doc.title.erase(0, 1);
+        doc.title = on_one_line(s);
     }
     Node* body = lxb_dom_interface_node(lxb_html_document_body_element(d));
     Node* start = main_part(root);
@@ -517,8 +522,21 @@ HtmlDoc html_read(std::string_view html, const std::string& url) {
     }
     while (tidy.ends_with("\n\n")) tidy.pop_back();
     doc.markdown = std::move(tidy);
-    if (doc.title.empty())
-        if (const size_t h = doc.markdown.find("# "); h != std::string::npos) doc.title = doc.markdown.substr(h + 2, doc.markdown.find('\n', h) - h - 2);
+    if (doc.title.empty())  // (its first heading that says anything)
+        each_node(start ? start : body ? body : root, [&](Node* n) {
+            if (!doc.title.empty() || chrome(n)) return false;
+            const std::string_view name = name_of(n);
+            if (name.size() != 2 || name[0] != 'h' || name[1] < '1' || name[1] > '6') return true;
+            std::string s;
+            each_node(n, [&](Node* at) {
+                if (chrome(at)) return false;
+                s += text_of(at);
+                if (name_of(at) == "br") s += ' ';
+                return true;
+            });
+            doc.title = on_one_line(s);
+            return false;
+        });
     lxb_html_document_destroy(d);
     return doc;
 }

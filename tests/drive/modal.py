@@ -677,6 +677,14 @@ def test_undo_kept_and_the_tree(t):
     t.check("the undo tree: a branch, and where the text is", out[-1] if out else "", "pick [] 3 : \u25cb as opened  \u00b7 saved >\u25cf step 1  \u00b7 just now  \u00b7 1 byte   \u25c7 step 1  \u00b7 just now  \u00b7 1 byte")
     out = lines(t, "frame;text:x;text:u;text:A;text:!;key:Escape;command:Show the undo tree;key:Down;frame;lsptext;key:Escape;frame;lsptext")
     t.check("moving shows each state; Esc goes back", "#".join(out[-2:]), "ello world / second line /     third / #hello world! / second line /     third / ")
+    # init.lua's undo limit and clipboard hold from the start: of three
+    # steps two are left, and the tree's start is not the text as opened.
+    env = {"BLIT_INIT": t.write("limits.lua", "%s\nblit.opt.editor.undo_levels = 2\nblit.opt.editor.clipboard = \"unnamedplus\"\n" % INIT)}
+    out = lines(t, "frame;text:x;text:x;text:x;command:Show the undo tree;finddump", env=env)
+    t.check("past the limit: as far back as undo goes", out[-1].split(" \u25cb step")[0] if out else "", "pick [] 3 : \u25cb as far back as undo goes")
+    paste = "key:cmd+V" if sys.platform == "darwin" else "key:ctrl+R;text:+"
+    out = lines(t, "frame;text:yiw;text::;text:s/;%s;frame;vimline" % paste, env=env)
+    t.check("a plain yank is on the clipboard", out[-1].split(" | ")[0].strip() if out else "", ":s/hello")
 
 
 def test_command_line_editing(t):

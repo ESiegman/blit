@@ -28,6 +28,18 @@ int main() {
     check("C void", docstub_c("void reset(void);", &s) ? sig(s) : "no", "reset()");
     check("C++ template and qualified", docstub_c("template <typename T> std::vector<T> Box::take(std::map<int, T> m, size_t n = 4) const {", &s) ? sig(s) : "no", "take(m,n,) returns");
     check("C++ trailing return", docstub_c("auto f(int x) -> void {", &s) ? sig(s) : "no", "f(x,)");
+    const auto c = [&](const char* text, const char* record = "") { return docstub_c(text, &s, record) ? sig(s) : std::string("no"); };
+    check("C, a call is no function", c("printf(\"%d\", n);") + c("n = strlen(s);") + c("return f(a);") + c("else f(a);") + c("p->reset(a);") + c("std::cout << f(a);") + c("int n = f(a);") + c("if (f(a)) {") + c("while (n) f(a);") + c("reset();"), "nononononononononono");
+    check("C, nor a variable, nor an assertion", c("Box b(1, \"x\");") + c("static_assert(sizeof(int) == 4);") + c("case f(a):") + c("co_return f(a);") + c("(void)f(a);"), "nonononono");
+    check("C++ constructors and destructors", c("Box(int a);", "Box") + c("Box(int a);") + c("Box(int a) : a_(a) {") + c("Box::Box(int a) {") + c("Box() = default;") + c("~Box();") + c("explicit Box(int a) noexcept;"), "Box(a,)noBox(a,)Box(a,)Box()~Box()Box(a,)");
+    check("C++ specifiers", c("extern \"C\" int f(int a);") + c("__attribute__((noreturn)) static void f(int a);") + c("public: [[nodiscard]] virtual std::map<int, T>& f(int a) const = 0;") + c("decltype(x) f(int a);") + c("template <class T> requires (N > 1) const T* f(T a);"),
+          "f(a,) returnsf(a,)f(a,) returnsf(a,) returnsf(a,) returns");
+    check("C, a macro that says what returns", c("CJSON_PUBLIC(char *) cJSON_Print(const cJSON *item);") + c("API(void) f(int a);"), "cJSON_Print(item,) returnsf(a,)");
+    check("C, defaults that shift, compare and part digits", c("void f(unsigned m = 1 << 3, bool on = 2 > 0, int n = 1'024, std::map<int, int> t = std::map<int, int>(), int k = a < b, bool g = c > d, vector<vector<int>> v = {}, char q = ',') {"), "f(m,on,n,t,k,g,v,q,)");
+    check("C, unnamed parameters", c("void f(std::string, unsigned int, const Foo, struct foo, enum E, const std::string&, long long, char *restrict, [[maybe_unused]] Foo, std::vector<int>);"), "f()");
+    check("C, named ones", c("void f(std::string s, unsigned int n, const Foo a, struct foo b, int (&row)[4], int (*cb)(int), [[maybe_unused]] Foo c, long d[3]);"), "f(s,n,a,b,row,cb,c,d,)");
+    check("C++ operators", c("bool operator()(const A& a, const A& b) const {") + c("bool operator==(const A& o) const;") + c("Box& Box::operator=(const Box& o) {") + c("explicit operator bool() const;") + c("void* operator new[](size_t n);") + c("void operator()();"),
+          "operator()(a,b,) returnsoperator==(o,) returnsoperator=(o,) returnsoperator bool() returnsoperator new[](n,) returnsoperator()()");
     check("no function", docstub_c("int x = 3;", &s) ? "yes" : "no", "no");
     check("Python", docstub_python("def area(self, w: float, h=2, *args, **kw) -> float:", "", &s) ? sig(s) : "no", "area(w,h,*args,**kw,) returns");
     check("Python, a body that returns and raises", docstub_python("async def go(a):", "if a:\n    raise ValueError(a)\nreturn a + 1\n", &s) ? sig(s) : "no", "go(a,) returns raises");
@@ -57,6 +69,7 @@ int main() {
     check("JS object's member", js("onClick: (e) => { stop(e) },"), "onClick(e,)");
     check("JS strings and comments", js("function f(a = ')', /* b, */ c) // {\n{ }"), "f([a],c,)");
     check("JS no function", js("foo(a, b);") + js("if (a) {") + js("const x = 3;") + js("return f(a)") + js("class A {") + js("const y = f(a);"), "nononononono");
+    check("TS, a default that compares", ts("function f(a = 1 < 2, b: Map<string, T> = new Map<string, T>(), c = x > 3): void {"), "f(a,b,c,)");
     check("TS", ts("export function pick<T extends (a: number) => void, K>(this: Foo, obj: Map<string, T>, cb?: (x: T, y: K) => void, n = 2): Promise<T[]> {"), "pick(obj,cb,n,) returns");
     check("TS void", ts("async run(a: string): Promise<void> {") + ts("f(a: number): void;"), "run(a,)f(a,)");
     check("TS declared", ts("declare function f(a: number): { a: string };") + ts("abstract area(): number;"), "f(a,) returnsarea() returns");

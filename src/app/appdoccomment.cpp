@@ -11,6 +11,7 @@
 
 #include "appdoccomment.hpp"
 #include "config.hpp"
+#include "cxxtext.hpp"
 #include "doc.hpp"
 #include "strutil.hpp"
 #include "docstub.hpp"
@@ -56,6 +57,16 @@ std::string c_decl_from(const Editor& ed, u64 l) {
         if (t.find('{') != std::string::npos || t.find(';') != std::string::npos) break;
     }
     return out;
+}
+
+// The function declared from line `l` on, a constructor known by the struct or class it is in.
+bool c_function_at(const Editor& ed, u64 l, DocSig* sig) {
+    constexpr u64 kBefore = 1 << 20;  // (as far back as that record's start is looked for)
+    const u64 at = ed.buf.line_start(l), from = at > kBefore ? at - kBefore : 0;
+    const std::string decl = c_decl_from(ed, l);
+    if (docstub_c(decl, sig)) return true;
+    const std::string text = ed.buf.text(from, at - from);
+    return docstub_c(decl, sig, enclosing_record(text, text.size()));
 }
 
 // The Python def that starts on line `l`, if one does.
@@ -123,7 +134,7 @@ bool DocCommentFeature::key(const SDL_KeyboardEvent& k) {
     if (what == "/**" && c_like(lang) && (after.empty() || after == "*/")) {
         u64 next = line + 1;
         while (next < ed.buf.line_count() && trimmed(line_text(ed, next)).empty()) ++next;
-        if (next >= ed.buf.line_count() || !docstub_c(c_decl_from(ed, next), &sig)) return false;
+        if (next >= ed.buf.line_count() || !c_function_at(ed, next, &sig)) return false;
         body = docstub_text("c", sig, "");
     } else if (const std::string_view kind = documented_above(lang); !kind.empty() && what == (kind == "rust" ? "///" : "/**") && (after.empty() || (after == "*/" && kind != "rust"))) {
         if (kind == "rust" && line > 0 && trimmed(line_text(ed, line - 1)).starts_with("///")) return false;  // (a comment there already, going on)
@@ -169,7 +180,7 @@ void DocCommentFeature::insert() {
         for (u64 l = line; l < ed.buf.line_count() && l < line + 6 && body.empty(); ++l) {
             const std::string t = trimmed(line_text(ed, l));
             if (t.empty() || t.starts_with("//") || t.starts_with("*") || t.starts_with("/*") || t.starts_with("#")) continue;
-            if (docstub_c(c_decl_from(ed, l), &sig)) at_line = l, ind = indent_of(line_text(ed, l)), body = docstub_text("c", sig, "");
+            if (c_function_at(ed, l, &sig)) at_line = l, ind = indent_of(line_text(ed, l)), body = docstub_text("c", sig, "");
         }
         if (body.empty()) return status_.notify("No function declared at the cursor", 1);
     } else if (const std::string_view kind = documented_above(lang); !kind.empty()) {

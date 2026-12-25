@@ -919,6 +919,28 @@ void markdown_test() {
         }
         return out;
     };
+    const auto link_in = [](std::string_view md) {  // (where the first link goes, or a picture's file)
+        for (const MdRow& r : md_render(md, 60))
+            for (const MdRun& run : r.runs)
+                if (!run.link.empty()) return run.link;
+        return std::string("none");
+    };
+    const auto expect = [](const std::string& got, const std::string& want, const char* what) {
+        if (got != want) fail((std::string("markdown: ") + what + ": " + got).c_str(), 0, 0);
+    };
+    expect(link_in("[a](https://h/x?a=1&amp;b=2)") + link_in("[a][r]\n\n[r]: <https://h/&#97;&amp;>") + link_in("<https://h/?a&amp;b>") + link_in("<a href=\"https://h/?a&amp;b\">x</a>"),
+           "https://h/x?a=1&b=2" "https://h/a&" "https://h/?a&b" "https://h/?a&b", "character references in addresses");
+    expect(link_in("<img src=images/logo.png>") + " " + link_in("<img src=a/b.png/>") + " " + link_in("<img src=a/b.png alt=x />"), "images/logo.png a/b.png a/b.png", "a src with no quotes");
+    expect(link_in("see https://en.wikipedia.org/wiki/Lambda_(calculus)"), "https://en.wikipedia.org/wiki/Lambda_(calculus)", "a bare address with parentheses");
+    expect(link_in("array[0]\n\n```\n[0]: http://code\n```\n"), "none", "a definition in code is none");
+    expect(link_in("array[0]\n\n<!--\n[0]: http://comment\n-->\n\n$$\n[0]: x\n$$\n"), "none", "nor one in a comment or a formula");
+    expect(link_in("[a]\n\n- ```\n  x\n  ```\n\n  [a]: http://item\n") + link_in("[a]\n\ntext\n[a]: http://under\n"), "http://item" "http://under", "one in a list, or under text, is");
+    expect(drawn("```\n\xE6\xBC\xA2\tx\nabc\ty\n```"), drawn("```\n\xE6\xBC\xA2  x\nabc y\n```"), "a tab after a wide character");
+    expect(drawn("- a\n- b\n\n* * *\n\nc"), drawn("- a\n- b\n\n---\n\nc"), "a rule of stars after a list");
+    expect(drawn("* a\n* * *\n* b"), drawn("* a\n\n---\n\n* b"), "a rule between two lists");
+    expect(drawn("text\n<details>\n<summary>S</summary>\n\nin\n\n</details>"), drawn("text\n\n<details>\n<summary>S</summary>\n\nin\n\n</details>"), "a block of HTML right under text");
+    expect(drawn("some <b>bold</b>\n<b>more</b>\n<br>\ntext"), drawn("some <b>bold</b> <b>more</b> <br> text"), "tags in text are no blocks");
+    expect(drawn("-\tfoo\n\tbar\n1.\tone\n-\t\tcode"), drawn("-   foo\n    bar\n1.  one\n-   \tcode"), "a tab after a list's marker");
     auto ink = [](u8 i) { return "<" + std::to_string(i) + "."; };
     auto rule_of = [](u32 cols) {  // (a light line that long)
         std::string out;
@@ -10029,6 +10051,94 @@ void editor_parts_test() {
         ed.redo();
         check(ed.buf.text(0, ed.buf.size()) == "one! two", "retake: redone");
     }
+    const auto text_of = [](const Editor& ed) { return ed.buf.text(0, ed.buf.size()); };
+    // Words by script, and a double click at a CRLF line's end.
+    {
+        Editor ed;
+        ed.open_bytes({}, "\xE6\xBC\xA2\xE5\xAD\x97\xE3\x81\xB2\xE3\x82\xAB ab_1\r\n   x\r\n");  // (two kanji, a hiragana, a katakana)
+        std::string stops;
+        for (int k = 0; k < 4; ++k) ed.word_right(false), stops += std::to_string(ed.cursor()) + " ";
+        for (int k = 0; k < 4; ++k) ed.word_left(false), stops += std::to_string(ed.cursor()) + " ";
+        check(stops == "6 9 12 17 13 9 6 0 ", "words: kanji, hiragana and katakana each a word of their own");
+        ed.select_word(17);
+        check(!ed.has_selection() && ed.cursor() == 17, "words: a double click at a CRLF line's end selects nothing");
+        ed.select_word(20);
+        check(ed.sel_min() == 19 && ed.sel_max() == 22, "words: a line's indent, not the break before it");
+    }
+    // Past the most undo steps kept.
+    {
+        const u32 was = Editor::undo_levels;
+        Editor::undo_levels = 3;
+        const auto step = [](Editor& ed, const char* t) {
+            ed.begin_group();
+            ed.insert(t);
+            ed.end_group();
+        };
+        Editor ed;
+        for (const char* t : {"a", "b", "c"}) step(ed, t);
+        const u64 opened = 0;
+        for (const char* t : {"d", "e"}) step(ed, t);
+        while (ed.undo()) {}
+        check(text_of(ed) == "ab" && ed.modified(), "undo levels: as far back as it goes is not the text as opened");
+        check(!ed.undo_to(opened) && ed.undo_states()[0].id != 0 && ed.undo_states()[0].current && ed.undo_states().size() == 4, "undo levels: nor named as it");
+        Editor saved;
+        for (const char* t : {"a", "b"}) step(saved, t);
+        saved.mark_saved();
+        for (const char* t : {"c", "d", "e"}) step(saved, t);
+        while (saved.undo()) {}
+        check(text_of(saved) == "ab" && !saved.modified(), "undo levels: the saved text, where that is as far as it goes");
+        // Typing at two carets is still one step.
+        Editor two;
+        two.open_bytes({}, "x\nx\n");
+        for (int k = 0; k < 3; ++k) {
+            two.move_to(4, false);
+            step(two, "\n");
+        }
+        two.move_to(0, false);
+        two.add_caret({.cursor = 2, .anchor = 2});
+        for (const char* t : {"o", "n", "e"}) two.each_caret([&] { two.insert(t); });
+        check(text_of(two).starts_with("onex\nonex\n"), "undo levels: typed at two carets");
+        two.undo();
+        check(text_of(two).starts_with("x\nx\n"), "undo levels: what was typed at two carets undone at once");
+        Editor::undo_levels = was;
+    }
+    // Someone else's edit, and the cursors of the steps kept.
+    {
+        Editor ed;
+        ed.open_bytes({}, "0123456789 the end");
+        ed.move_to(18, false);
+        ed.begin_group(18);
+        ed.replace(0, 1, "zero");  // (made far from the cursor, which it puts back when undone)
+        ed.end_group();
+        ed.apply_remote(13, 8, "");
+        ed.undo();
+        check(text_of(ed) == "0123456789" && ed.cursor() == 10, "remote: an earlier step's cursor moved with an edit after it");
+        ed.redo();
+        check(text_of(ed) == "zero123456789" && ed.cursor() <= ed.buf.size(), "remote: and redone");
+    }
+    // A change made at one caret made again at the others (the primary between them), each moved by the rest.
+    {
+        Editor ed;
+        std::string lines;
+        for (int k = 0; k < 9; ++k) lines += "word\n";
+        ed.open_bytes({}, lines);
+        ed.move_to(4 * 5, false);
+        for (const u64 l : {7, 1, 3, 8}) ed.add_caret({.cursor = l * 5, .anchor = l * 5});
+        ed.each_other_caret([&] { ed.insert("a longer "), ed.del(); });
+        ed.insert("|");
+        check(text_of(ed) == "word\na longer ord\nword\na longer ord\n|word\nword\nword\na longer ord\na longer ord\n", "carets: a change made at the others");
+        std::string at;
+        for (const Editor::Caret& c : ed.all_carets()) at += std::to_string(ed.buf.line_of(c.cursor)) + ":" + std::to_string(c.cursor - ed.buf.line_start(ed.buf.line_of(c.cursor))) + " ";
+        check(at == "1:9 3:9 4:1 7:9 8:9 ", "carets: and each where its own ended");
+        // (Many: a walk of them all for each one would be 400 million moves.)
+        Editor many;
+        many.open_bytes({}, std::string(20000, '\n'));
+        std::vector<Editor::Caret> cs;
+        for (u64 k = 1; k < 20000; ++k) cs.push_back({.cursor = k, .anchor = k});
+        many.add_carets(cs);
+        many.each_other_caret([&] { many.insert("ab"); });
+        check(many.buf.size() == 20000 + 2 * 19999 && many.buf.text(0, 7) == "\nab\nab\n" && many.cursor() == 0, "carets: made at 20,000");
+    }
     // Pasting.
     check(paste_reindent("  a\n    b\n\n  c\n", "\t", 4) == "\ta\n\t  b\n\n\tc\n", "paste: lines moved to a tab, keeping their own steps");
     check(paste_reindent("\tif x:\n\t\ty\n", "    ", 4) == "    if x:\n        y\n", "paste: tabs to spaces");
@@ -10089,10 +10199,16 @@ void editor_parts_test() {
     check(encoding_decode(le, Encoding::kUtf16Le, &text) && text == "hi\n", "encoding: UTF-16 read");
     check(encoding_encode("hi\n", Encoding::kUtf16Le) == le, "encoding: and written back, BOM and all");
     const std::string be("\0h\0i", 4);
-    check(encoding_guess(be, true) == Encoding::kUtf16Be, "encoding: UTF-16 without a BOM, by its NULs");
+    check(encoding_guess(be, true) == Encoding::kUtf16BePlain, "encoding: UTF-16 without a BOM, by its NULs");
+    check(encoding_decode(be, Encoding::kUtf16BePlain, &text) && text == "hi" && encoding_encode(text, Encoding::kUtf16BePlain) == be, "encoding: and written back without one");
+    check(encoding_as_read(be, Encoding::kUtf16Be) == Encoding::kUtf16BePlain && encoding_as_read(le, Encoding::kUtf16LePlain) == Encoding::kUtf16Le && encoding_as_read("hi", Encoding::kUtf8Bom) == Encoding::kUtf8 &&
+              encoding_as_read("hi", Encoding::kLatin1) == Encoding::kLatin1,
+          "encoding: read as another, a BOM only where there is one");
     check(encoding_guess("caf\xe9\n", true) == Encoding::kLatin1 && encoding_decode("caf\xe9\n", Encoding::kLatin1, &text) && text == "caf\xc3\xa9\n", "encoding: Latin-1");
     size_t lost = 0;
     check(encoding_encode("caf\xc3\xa9 \xe2\x82\xac", Encoding::kLatin1, &lost) == "caf\xe9 ?" && lost == 1, "encoding: what Latin-1 has no place for, counted");
+    encoding_encode("a\xff \xef\xbf\xbd\xc3", Encoding::kUtf16Le, &lost);
+    check(lost == 2, "encoding: bytes that are no UTF-8, lost in UTF-16 too, but not a U+FFFD of the text's");
     check(encoding_guess("plain\n", true) == Encoding::kUtf8 && encoding_guess("\xef\xbb\xbfhi", true) == Encoding::kUtf8Bom, "encoding: UTF-8, with a BOM or not");
     check(!encoding_decode(std::string("h\0i", 3), Encoding::kUtf16Le, &text), "encoding: an odd number of UTF-16 bytes");
 
@@ -10340,7 +10456,7 @@ void edit_input_property_test(int seeds) {
         for (u32 n = next() % 64; n-- > 0;) raw += static_cast<char>(next() % 4 ? "ab\n\xC3\xA9\xE2\x80\x94"[next() % 8] : next() & 0xFF);
         const Encoding guess = encoding_guess(raw, true);
         std::string read;
-        if (encoding_decode(raw, guess, &read) && encoding_encode(read, guess) != raw && guess != Encoding::kUtf16Le && guess != Encoding::kUtf16Be)
+        if (encoding_decode(raw, guess, &read) && encoding_encode(read, guess) != raw)
             fail(("encodings: bytes read as " + std::string(encoding_name(guess)) + " and written back are the same bytes").c_str(), static_cast<u64>(round), 0);
         if (utf8_stray_bytes(raw, true) > raw.size()) fail("encodings: stray bytes counted", static_cast<u64>(round), 0);
 

@@ -11,6 +11,8 @@ const char* encoding_name(Encoding e) {
         case Encoding::kUtf16Le: return "UTF-16 LE";
         case Encoding::kUtf16Be: return "UTF-16 BE";
         case Encoding::kLatin1: return "Latin-1";
+        case Encoding::kUtf16LePlain: return "UTF-16 LE without BOM";
+        case Encoding::kUtf16BePlain: return "UTF-16 BE without BOM";
     }
     return "UTF-8";
 }
@@ -55,8 +57,8 @@ Encoding encoding_guess(std::string_view head, bool whole) {
         size_t even = 0, odd = 0;
         const size_t n = head.size() & ~size_t{1};
         for (size_t i = 0; i < n; i += 2) even += head[i] == 0, odd += head[i + 1] == 0;
-        if (odd > n / 4 && even == 0) return Encoding::kUtf16Le;
-        if (even > n / 4 && odd == 0) return Encoding::kUtf16Be;
+        if (odd > n / 4 && even == 0) return Encoding::kUtf16LePlain;
+        if (even > n / 4 && odd == 0) return Encoding::kUtf16BePlain;
     }
     if (head.find('\0') != std::string_view::npos) return Encoding::kUtf8;  // (a binary file: as it is)
     // (Mostly UTF-8, a stray byte or two among it, an old header's © in
@@ -87,8 +89,10 @@ bool encoding_decode(std::string_view bytes, Encoding e, std::string* out) {
             for (const char c : bytes) append_utf8(out, static_cast<u8>(c));
             return true;
         case Encoding::kUtf16Le:
-        case Encoding::kUtf16Be: {
-            const bool le = e == Encoding::kUtf16Le;
+        case Encoding::kUtf16Be:
+        case Encoding::kUtf16LePlain:
+        case Encoding::kUtf16BePlain: {
+            const bool le = e == Encoding::kUtf16Le || e == Encoding::kUtf16LePlain;
             if ((le && bytes.starts_with("\xFF\xFE")) || (!le && bytes.starts_with("\xFE\xFF"))) bytes.remove_prefix(2);
             if (bytes.size() % 2) return false;
             out->reserve(bytes.size() / 2 * 3 / 2);
@@ -112,6 +116,19 @@ bool encoding_decode(std::string_view bytes, Encoding e, std::string* out) {
     return false;
 }
 
+Encoding encoding_as_read(std::string_view bytes, Encoding e) {
+    switch (e) {
+        case Encoding::kUtf8Bom: return bytes.starts_with("\xEF\xBB\xBF") ? e : Encoding::kUtf8;
+        case Encoding::kUtf16Le:
+        case Encoding::kUtf16LePlain: return bytes.starts_with("\xFF\xFE") ? Encoding::kUtf16Le : Encoding::kUtf16LePlain;
+        case Encoding::kUtf16Be:
+        case Encoding::kUtf16BePlain: return bytes.starts_with("\xFE\xFF") ? Encoding::kUtf16Be : Encoding::kUtf16BePlain;
+        case Encoding::kUtf8:
+        case Encoding::kLatin1: break;
+    }
+    return e;
+}
+
 std::string encoding_text(std::string_view bytes, Encoding like) {
     constexpr size_t kHead = 64u << 10;
     const std::string_view head = bytes.substr(0, kHead);
@@ -127,8 +144,8 @@ std::string encoding_encode(std::string_view s, Encoding e, size_t* lost) {
     if (e == Encoding::kUtf8) return std::string(s);
     if (e == Encoding::kUtf8Bom) return "\xEF\xBB\xBF" + std::string(s);
     std::string out;
-    const bool le = e == Encoding::kUtf16Le;
-    if (e != Encoding::kLatin1) out = le ? "\xFF\xFE" : "\xFE\xFF";
+    const bool le = e == Encoding::kUtf16Le || e == Encoding::kUtf16LePlain;
+    if (e == Encoding::kUtf16Le || e == Encoding::kUtf16Be) out = le ? "\xFF\xFE" : "\xFE\xFF";
     auto unit = [&](u32 u) {
         const char a = static_cast<char>(u & 0xFF), b = static_cast<char>(u >> 8);
         out += le ? a : b;
@@ -137,6 +154,7 @@ std::string encoding_encode(std::string_view s, Encoding e, size_t* lost) {
     for (size_t i = 0; i < s.size();) {
         const Decoded d = decode_utf8(reinterpret_cast<const u8*>(s.data()) + i, s.size() - i);
         const u32 cp = d.cp;
+        if (lost && encoding_utf16(e) && cp == 0xFFFD && d.len < 2) ++*lost;  // (a byte that is no UTF-8, not U+FFFD itself)
         i += d.len ? d.len : 1;
         if (e == Encoding::kLatin1) {
             if (cp < 0x100) {

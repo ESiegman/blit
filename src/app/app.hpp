@@ -3302,6 +3302,7 @@ private:
     std::string script_dump();
     bool script_busy();  // programs running, timers waiting (not ones that repeat), keys held
     bool programs_busy() const;  // host_run's programs (blit's own, not the scripts'), which end, still running
+    void editing_settings();  // the undo limit and Vim's clipboard, from cfg_
     void apply_config(Config next);
     std::shared_ptr<ScriptUi> script_;  // null until there is a script (or a message)
     // (Whether init has set blit's own environment (PYTHONPATH, MATLABPATH,

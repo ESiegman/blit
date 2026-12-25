@@ -13,7 +13,7 @@ set(blit_fuzz_common src/agentcore/timeline.cpp src/agentcore/wave.cpp src/agent
     src/core/missing.cpp src/base/amount.cpp src/base/escapes.cpp src/base/paths.cpp src/base/shell.cpp src/base/strutil.cpp src/base/uri.cpp)
 # Each is fuzz/NAME.cpp with the sources its reader needs more than those,
 # OPENEXR for those that read through OpenEXRCore and zstd, BCDEC for BC1 to BC7, MATH for those
-# that read through MicroTeX, and PICTURES for
+# that read through MicroTeX, LEXBOR for those that read through lexbor, and PICTURES for
 # those that read through picture.h (ImageIO, CoreGraphics and PDFKit on a
 # Mac; libpng, libjpeg-turbo, giflib, libwebp and poppler's programs
 # elsewhere), and AGENT for blit-agent's (src/agent, with its fuzzer's
@@ -37,6 +37,8 @@ macro(blit_fuzz_targets)
   blit_fuzzer(notelive src/editor/notelive.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notetemplate.cpp src/editor/noteprops.cpp src/editor/notelists.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp fuzz/nodiagram.cpp)
   blit_fuzzer(matlab src/editor/matlabcheck.cpp src/editor/matlabcode.cpp src/editor/matlabflow.cpp src/editor/matlabparfor.cpp src/editor/matlabshape.cpp)
   blit_fuzzer(xml src/editor/xmltree.cpp)
+  blit_fuzzer(htmldoc src/editor/htmldoc.cpp LEXBOR)
+  blit_fuzzer(sphinxinv src/editor/sphinxinv.cpp)
   blit_fuzzer(wire src/agentcore/sample.cpp)
   blit_fuzzer(term src/core/term.cpp)
   # (the firmware side's)
