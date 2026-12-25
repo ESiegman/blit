@@ -883,6 +883,9 @@ are show.
 | Show what the specification's check found | `\c!s` |  |  | Shows how each property went, and the steps that break it. |
 | Draw the specification's counterexample | `\c!d` |  |  | Draws the steps that break the specification as a diagram, the state where it breaks in red. |
 | Write a TLC configuration for this module | `\c!t` |  |  | Writes a first .cfg for a TLA+ module: its Spec, its constants and what look like its invariants. |
+| Check a log, trace or waves against the specification | `\c!r` |  |  | Reads a log, a trace or a waveform dump as the steps its steps file says, and shows the first one the specification cannot do. |
+| Choose a log, trace or waves to check against the specification… | `\c!R` |  |  | Asks which log, trace or waveform dump is checked, among those open or any other file. |
+| Write a steps file for this specification | `\c!m` |  |  | Begins a NAME.steps.toml, which says what in a recorded run is each step of the specification in front. |
 | Stop the specification's check | `\c!x` |  |  | Stops the checker that is running. |
 | Show the files that change together | `\cqc` |  |  | Lists the files that are often committed together, those with no dependency between them first. |
 | Show the dependency structure matrix | `\cqm` |  |  | Shows how many dependencies each folder has on each other one, as a table. |
@@ -1101,6 +1104,11 @@ are show.
 | Export to PDF | `\Ne` |  |  | Writes the Markdown file or note in front as a PDF beside it. |
 | Export the note as a Jupyter notebook… | `\NX` |  |  | Writes the note as a `.ipynb`: its text, its cells and what they gave. |
 | Import a Jupyter notebook as a note… | `\NJ` |  |  | Makes a note of the notebook in front, or of one you choose: its text, its cells and what they gave, in order. |
+| Export with a profile… | `\NW` |  |  | Exports the Markdown in front as one of its own profiles says (PDF or HTML, parts left out, a template), or makes a new one. |
+| Start or continue the runbook | `\NSs` |  |  | Begins a run of the checklist in front as a note of its own, or goes on with one at its next step. |
+| Do the runbook's next step | `\NSn` |  |  | Runs the step's code, or asks what came out of one done by hand, and writes who, when and what under it. |
+| Skip the runbook's step… | `\NSk` |  |  | Asks why, and goes on to the next step of the run. |
+| Mark the runbook's step as failed… | `\NSf` |  |  | Asks what went wrong and writes it down; the step stays the next one. |
 | Save the PDF passage to its note | `\Nh` |  |  | Adds the text chosen in the PDF to the PDF's note as a quote with a link back. |
 | Save the PDF passage to a note… | `\NH` |  |  | Adds the text chosen in the PDF to a note you pick, where the next ones go too. |
 | Show two PDF pages side by side | `\N2` |  |  | Shows the PDF's pages in pairs, or one under another again. |
@@ -1560,7 +1568,7 @@ are show.
 | Show the routed design | `\hvR` |  |  | Shows nextpnr's picture of the routed design. |
 | Show the floorplan | `\hvF` |  |  | Draws where on the chip each module's cells were placed. |
 | Show the routing congestion | `\hvZ` |  |  | Draws how full the chip's wiring is, area by area. |
-| Show the ASIC flow | `\hv.` |  |  | Lists each stage of the last LibreLane or OpenROAD run, with its time and result. |
+| Show the ASIC flow | `\hv.` |  |  | Lists each stage of the last LibreLane, OpenROAD or SiliconCompiler run, with its time and result. |
 | Go to why the ASIC flow failed | `\hv,` |  |  | Opens the source line, setting, timing paths or report behind the last chip flow's failure. |
 | Read the floorplan from Vivado | `\hvY` |  |  | Asks Vivado where the design's cells were placed. |
 | Show the name at the cursor in the schematic | `\hvN` |  |  | Goes to the signal or instance at the cursor in the schematic. |
