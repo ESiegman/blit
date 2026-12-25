@@ -1,0 +1,87 @@
+Archive member included to satisfy reference by file (symbol)
+
+libhelp.a(b.o)                a.o (helper)
+
+Merging object attributes
+
+
+Discarded input sections
+
+ .text          0x00000000        0x0 a.o
+ .data          0x00000000        0x0 a.o
+ .bss           0x00000000        0x0 a.o
+ .rodata.table  0x00000000      0x3e8 a.o
+ .text          0x00000000        0x0 libhelp.a(b.o)
+ .data          0x00000000        0x0 libhelp.a(b.o)
+ .bss           0x00000000        0x0 libhelp.a(b.o)
+ .text.unused   0x00000000        0x6 libhelp.a(b.o)
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+FLASH            0x08000000         0x00080000         xr
+RAM              0x20000000         0x00020000         xrw
+*default*        0x00000000         0xffffffff
+
+Linker script and memory map
+
+
+.text           0x08000000       0x28
+ *(.text*)
+ .text.startup.main
+                0x08000000       0x20 a.o
+                0x08000000                main
+ .text.Reset_Handler
+                0x08000020        0x4 a.o
+                0x08000020                Reset_Handler
+ .text.helper   0x08000024        0x4 libhelp.a(b.o)
+                0x08000024                helper
+ *(.rodata*)
+
+.glue_7         0x08000028        0x0
+ .glue_7        0x08000028        0x0 linker stubs
+
+.glue_7t        0x08000028        0x0
+ .glue_7t       0x08000028        0x0 linker stubs
+
+.vfp11_veneer   0x08000028        0x0
+ .vfp11_veneer  0x08000028        0x0 linker stubs
+
+.v4_bx          0x08000028        0x0
+ .v4_bx         0x08000028        0x0 linker stubs
+
+.iplt           0x08000028        0x0
+ .iplt          0x08000028        0x0 a.o
+
+.rel.dyn        0x08000028        0x0
+ .rel.iplt      0x08000028        0x0 a.o
+
+.data           0x20000000        0x4 load address 0x08000028
+ *(.data*)
+ .data.counter  0x20000000        0x4 a.o
+                0x20000000                counter
+
+.igot.plt       0x20000004        0x0 load address 0x0800002c
+ .igot.plt      0x20000004        0x0 a.o
+
+.bss            0x20000004      0x100 load address 0x0800002c
+ *(.bss*)
+ .bss.buf       0x20000004      0x100 a.o
+ *(COMMON)
+LOAD a.o
+LOAD libhelp.a
+OUTPUT(gnu.elf elf32-littlearm)
+LOAD linker stubs
+
+.comment        0x00000000       0x26
+ .comment       0x00000000       0x26 a.o
+                                 0x27 (size before relaxing)
+ .comment       0x00000026        0x0 libhelp.a(b.o)
+                                 0x27 (size before relaxing)
+
+.ARM.attributes
+                0x00000000       0x2e
+ .ARM.attributes
+                0x00000000       0x2e a.o
+ .ARM.attributes
+                0x0000002e       0x2e libhelp.a(b.o)

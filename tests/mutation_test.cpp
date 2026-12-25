@@ -48,6 +48,15 @@ int main(int argc, char** argv) {
                           ? "yes"
                           : md,
           "yes");
+    const auto told = [](const char* status, const char* change, const char* kind) {
+        Mutant m;
+        m.status = status, m.replacement = change, m.mutator = kind;
+        return mutant_message(m);
+    };
+    check("the problem of one that lived", told("Survived", "a <= b", "Equality") + "; " + told("Survived", "a <= b", "") + "; " + told("Survived", "", "Equality"),
+          "no test noticed this change: a <= b (Equality); no test noticed this change: a <= b; no test noticed this change: Equality");
+    check("of one no test runs", told("NoCoverage", "a <= b", ""), "no test runs this: changed to a <= b");
+    check("of one whose change is not known", told("Survived", "", "") + "; " + told("NoCoverage", "", ""), "no test noticed a change made here; no test runs this");
     check("exit codes", mutmut_status(1) + mutmut_status(0) + mutmut_status(33) + mutmut_status(36), "KilledSurvivedNoCoverageTimeout");
 
     MutationReport st;

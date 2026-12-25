@@ -31,6 +31,8 @@ bool mutation_elements(std::string_view json, MutationReport* r, std::string* wh
 // (PATH: the source it is of), "== stats" and mutmut-stats.json, "== show"
 // and `mutmut show KEY`'s output, for each survivor.
 MutationReport mutmut_collect(std::string_view text);
+// What a mutant no test caught says of its line in Problems.
+std::string mutant_message(const Mutant& m);
 std::string mutmut_status(int exit_code);
 // Killed (and timed out) of those that ran: what share of the changes the tests caught.
 double mutation_score(const MutationReport& r, size_t* survived = nullptr);

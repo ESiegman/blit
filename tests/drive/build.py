@@ -199,6 +199,50 @@ def test_the_active_cmake_configuration(t):
     t.check("kept: the next time, the same", run(t, P, "cmakedump"), "build | Debug | app:EXECUTABLE=app util:STATIC_LIBRARY")
 
 
+def test_cmake_presets_folders(t):
+    # A preset whose binaryDir is an absolute folder outside the project:
+    # that folder is asked about, and once configured with blit's question
+    # in it, not configured again. One whose folder is not known here
+    # ($env{}) is not shown as the active one while none is chosen; an
+    # absolute folder in the project is listed once.
+    setup(t)
+    t.tool("cmake")
+    P, B = t.path("ab"), t.path("elsewhere")
+    t.write("ab/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(demo CXX)\nadd_executable(app main.cpp)\n")
+    t.write("ab/main.cpp", "int main() {}\n")
+    gen = "Ninja" if shutil.which("ninja") else "Unix Makefiles"
+    t.write("ab/CMakePresets.json", '{"version": 6, "configurePresets": [{"name": "far", "generator": "%s", "binaryDir": "%s"}, {"name": "env", "generator": "%s", "binaryDir": "$env{TMPDIR}/never"},'
+            ' {"name": "in", "generator": "%s", "binaryDir": "%s/build"}]}\n' % (gen, B, gen, gen, P))
+    os.makedirs(P + "/build")
+    t.write("ab/build/CMakeCache.txt", "")
+    ask = "workdir:%s;frame;buildsettle;command:Choose the CMake configuration\u2026;luawait;frame;finddump;" % P
+    out = t.once(ask + "key:Return;buildwait;buildsettle;settle;frame;cmakedump", P + "/main.cpp")
+    picks = [l.replace(t.dir, "@") for l in out if l.startswith("pick ")]
+    t.check("none is marked while none is chosen; the folder in the project once", ("\u25cf" in "".join(picks), "Preset far  \u00b7 @/elsewhere" in "".join(picks), "Preset in  \u00b7 build" in "".join(picks), "Folder build" in "".join(picks)), (False, True, True, False))
+    t.check("CMake asked in the preset's own folder", os.path.isdir(B + "/.cmake/api/v1/query/client-blit"), True)
+    t.check("and nowhere in the project", [d for d, _, _ in os.walk(P) if d.endswith("/client-blit")], [])
+    t.check("what it says of it", [l.replace(t.dir, "@").split(" | ")[0] + " | " + l.split(" | ")[-1] for l in out if "app:EXECUTABLE" in l], ["@/elsewhere | app:EXECUTABLE=app"])
+    out = t.once(ask + "key:Return;settle;frame", P + "/main.cpp")
+    t.check("chosen again: marked, and not configured again", ("\u25cf Preset far" in " ".join(out), any("configured now" in l for l in out)), (True, False))
+
+
+def test_a_new_cmake_configurations_compilers(t):
+    # The compilers a new configuration is offered with: Intel's and
+    # NVIDIA's C++ beside the usual ones, each only with its C one.
+    setup(t)
+    P = t.path("nc")
+    t.write("nc/CMakeLists.txt", "cmake_minimum_required(VERSION 3.20)\nproject(demo CXX)\n")
+    for name in ("icpx", "icx", "nvc++", "clang++-77", "clang-77", "g++-66"):
+        t.write("bin/" + name, "#!/bin/sh\n", 0o755)
+    ask = "workdir:%s;frame;command:Choose the CMake configuration\u2026;luawait;text:new conf;frame;key:Return;frame;" % P
+    env = {"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])}
+    out = " ".join(t.once(ask + "text:%s;frame;finddump" % t.path("bin"), env=env))
+    t.check("Intel's, and one with a version", [n + "  \u00b7 " in out for n in ("icpx", "clang++-77")], [True, True])
+    t.check("none without its C compiler", [n + "  \u00b7 " in out for n in ("nvc++", "g++-66")], [False, False])
+    out = " ".join(t.once(ask + "text:icpx;frame;key:Return;frame;key:Return;frame;finddump", env=env))
+    t.check("its folder's name", "build-icx" in out, True)
+
+
 def test_a_fresh_cmake_project_runs(t):
     # A CMake project never configured, no configuration chosen: the Run
     # button builds it (blit's file-API query left in build/ first), then

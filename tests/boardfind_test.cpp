@@ -93,6 +93,11 @@ int main() {
     check("wants one", board_wants_probe(west) ? "yes" : "no", "yes");
     board_on(&west, rows[1]);
     check("given it", west.probe + " " + west.probe_kind + (board_wants_probe(west) ? " and wants another" : ""), "J1 jlink");
+    // (An ELF's processor and class, asked in the shell: one table for F5 and for a recording.)
+    const std::string sh = qemu_programs_sh("fw.elf");
+    check("QEMU for a 32-bit RISC-V ELF", sh.find("243) Q='qemu-system-riscv32'") != std::string::npos ? "yes" : sh, "yes");
+    check("for a 64-bit one", sh.find("= 2 ] && Q='qemu-system-riscv64'") != std::string::npos ? "yes" : sh, "yes");
+    check("for AArch64", sh.find("183) Q='qemu-system-aarch64'") != std::string::npos ? "yes" : sh, "yes");
     Board qemu = west;
     qemu.probe.clear(), qemu.probe_kind.clear();
     qemu.debug = "qemu", qemu.chip = "Cortex-M3";

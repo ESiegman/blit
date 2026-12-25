@@ -36,6 +36,11 @@ constexpr const char* kIndex = "https://www.keil.com/pack/index.pidx";
 
 std::string packs_dir() { return cache_dir() + "/docs/packs"; }
 
+// What a web address's file is kept under: its own, whatever its last part.
+std::string url_key(const std::string& url) { return std::to_string(std::hash<std::string>{}(url)); }
+
+std::string index_file(const std::string& url) { return packs_dir() + "/index-" + url_key(url) + ".pidx"; }
+
 i64 mtime_of(const std::string& path) {
     struct stat st{};
     return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
@@ -128,12 +133,11 @@ void PacksFeature::find() {
 
 void PacksFeature::index(const std::string& chip) {
     if (job_) return status_.notify("A pack is being fetched already", 1);
-    const std::string index = packs_dir() + "/index.pidx";
+    const std::string url = index_url(), index = index_file(url);
     if (const i64 when = mtime_of(index); when > 0 && static_cast<i64>(std::time(nullptr)) - when < 24 * 3600) return list(chip);
     auto j = std::make_shared<PackJob>();
     j->what = "index";
     j->chip = chip;
-    const std::string url = workspace_.config().docs_packs.empty() ? std::string(kIndex) : workspace_.config().docs_packs;
     job_ = j;
     status_.notify("Fetching the index of packs\xE2\x80\xA6");
     j->th = std::jthread([j, url, index] {
@@ -146,11 +150,17 @@ void PacksFeature::index(const std::string& chip) {
     });
 }
 
+std::string PacksFeature::index_url() const { return workspace_.config().docs_packs.empty() ? std::string(kIndex) : workspace_.config().docs_packs; }
+
 // The index's packs to choose from, those like the chip's name first.
 void PacksFeature::list(const std::string& chip) {
     std::string xml, why;
     std::vector<PackRef> refs;
-    if (!fs_read(packs_dir() + "/index.pidx", &xml, 64u << 20) || !pack_index_read(xml, &refs, &why)) return status_.notify("The index of packs could not be read" + (why.empty() ? "" : ": " + why), 1);
+    const std::string index = index_file(index_url());
+    if (!fs_read(index, &xml, 64u << 20) || !pack_index_read(xml, &refs, &why)) {
+        ::remove(index.c_str());  // (not an index, as a proxy's page is not: fetched again the next time)
+        return status_.notify("The index of packs could not be read" + (why.empty() ? "" : ": " + why), 1);
+    }
     std::vector<std::string> rows;
     for (const PackRef& r : refs) rows.push_back(r.vendor + "." + r.name + "   " + r.version);
     const std::string root = workspace_.build_root(), config = meant_board(build_.run_config(), root).first;
@@ -218,8 +228,11 @@ void PacksFeature::take(const PackRef& ref, const std::string& chip, const std::
                 leaf = leaf.substr(0, leaf.find_first_of("?#"));
                 if (leaf.empty()) continue;
                 if (!leaf.ends_with(".pdf") && !leaf.ends_with(".PDF")) leaf += ".pdf";
-                const std::string to = dir + "/books/" + leaf;
-                if (fs_kind(to) == 1 || fetch(b.name, to, &why)) j->books.push_back(to);
+                // (In a folder of its address's: two chips' books may be named alike.)
+                const std::string to = dir + "/books/" + url_key(b.name) + "/" + leaf;
+                if (fs_kind(to) != 1 && !fetch(b.name, to, &why)) continue;
+                ::remove((dir + "/books/" + leaf).c_str());  // (where blit kept it before: one of them)
+                j->books.push_back(to);
             }
         }
         std::lock_guard l(j->mu);

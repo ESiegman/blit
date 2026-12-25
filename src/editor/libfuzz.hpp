@@ -17,6 +17,10 @@ enum class FuzzKind { kNone, kLibFuzzer, kAfl };
 // name) makes it AFL's, else libFuzzer's entry point and runtime.
 FuzzKind fuzz_kind(std::string_view bytes);
 
+// How long to fuzz, as typed: seconds ("90", "1.5"), or with a unit ("90 s",
+// "10 min", "2 h"). False for anything else.
+bool fuzz_seconds(std::string_view typed, double* seconds);
+
 struct FuzzRun {
     FuzzKind kind = FuzzKind::kLibFuzzer;
     std::string binary;     // absolute

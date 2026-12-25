@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\nblit.opt.editor.restore = false\n"
@@ -818,11 +819,36 @@ def test_mutation_testing_with_mutmut(t):
     t.write("mt/tests/test_ops.py", MUT_TEST)
     t.write("mt/pyproject.toml", '[project]\nname = "calc"\nversion = "0.1"\n\n[tool.mutmut]\nsource_paths = ["src/"]\npythonpath = ["src"]\n\n[tool.pytest.ini_options]\npythonpath = ["src"]\n')
     P = t.path("mt")
-    got = out(t, "workdir:%s;frame;command:Run mutation testing (mutmut, mull);buildwait;settle:120000;frame;docdump:30;problemsdump" % P, P + "/src/calc/ops.py")
+    got = out(t, "workdir:%s;frame;command:Run mutation testing (mutmut, mull);pywait;buildwait;settle:120000;frame;docdump:30;problemsdump" % P, P + "/src/calc/ops.py")
     text = "\n".join(got)
     t.check("the page", "# Mutation testing: mt (mutmut)" in text and "4 changes made; the tests caught 50.0%" in text, True)
     t.check("a survivor, its change and the test that ran it", "| [src/calc/ops.py:2](src/calc/ops.py#L2) | `if x <= lo:` |" in text and "tests/test_ops.py::test_clamp" in text, True)
     t.check("as problems on their lines", "W 2:8 no test noticed this change: if x <= lo:" in text and "W 4:8 no test noticed this change: if x >= hi:" in text, True)
+
+
+def test_mutmut_of_the_projects_python(t):
+    # mutmut found through the project's Python, whose environment is
+    # neither on the PATH nor a .venv in the folder (Poetry's, conda's): a
+    # stand-in there, whose changes no test runs are shown too. A change
+    # mutmut does not describe has no empty clause.
+    P = t.path("po")
+    env = t.path("envs/po")
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", env], check=True, capture_output=True)
+    t.write("envs/po/bin/mutmut", """#!/bin/sh
+case "$1" in
+run) mkdir -p mutants; echo '{"exit_code_by_key": {"ops.x_f__mutmut_1": 0, "ops.x_f__mutmut_2": 33, "ops.x_f__mutmut_3": 33},
+ "source_span_by_key": {"ops.x_f__mutmut_1": [2, 5, 2, 9], "ops.x_f__mutmut_2": [3, 5, 3, 9], "ops.x_f__mutmut_3": [4, 5, 4, 9]}}' > mutants/ops.py.meta;;
+results) printf '    ops.x_f__mutmut_1: survived\\n    ops.x_f__mutmut_2: no tests\\n    ops.x_f__mutmut_3: no tests\\n';;
+show) case "$2" in *_1) printf '# %s: survived\\n--- a\\n+++ b\\n-    a = 1\\n+    a = 2\\n' "$2";; *_2) printf '# %s: no tests\\n--- a\\n+++ b\\n-    b = 1\\n+    b = 2\\n' "$2";; esac;;
+esac
+""", 0o755)
+    t.write("po/ops.py", "def f():\n    a = 1\n    b = 1\n    return a\n")
+    t.write("po/pyproject.toml", '[project]\nname = "po"\nversion = "0.1"\n')
+    t.init(INIT + 'blit.opt.python.interpreter = "%s/bin/python"\n' % env)
+    text = "\n".join(out(t, "workdir:%s;frame;command:Run mutation testing (mutmut, mull);pywait;buildwait;settle:60000;frame;docdump:30;problemsdump" % P, P + "/ops.py"))
+    t.check("run, and its results read", "# Mutation testing: po (mutmut)" in text, True)
+    t.check("a survivor's change", re.findall(r"W 2:5 ([^|\n]*[^|\n ])", text), ["no test noticed this change: a = 2"])
+    t.check("a change no test runs, and one not described", re.findall(r"W [34]:5 ([^|\n]*[^|\n ])", text), ["no test runs this: changed to b = 2", "no test runs this"])
 
 
 def test_a_mutation_report(t):

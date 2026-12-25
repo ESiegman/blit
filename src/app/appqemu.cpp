@@ -16,6 +16,7 @@
 #include "debugger.hpp"
 #include "fsio.hpp"
 #include "remote.hpp"
+#include "shell.hpp"
 
 namespace blit {
 
@@ -44,17 +45,20 @@ void QemuFeature::record() {
         if (ch == '/' || ch == ' ' || ch == ',') ch = '-';
     const std::string dir = recordings() + "/" + name + "-" + stamp;
     const std::string d = sh_word(dir);
-    // (QEMU by the ELF's machine, as the debug preset picks it; its options
-    // with commas in them as -icount and -drive take them.)
-    const std::string cmd = "mkdir -p " + d + " && cp " + sh_word(elf) + " " + d + "/firmware.elf && qemu-img create -f qcow2 " + d + "/snap.qcow2 1M >/dev/null && " +
-                            "case $(od -An -tu2 -j18 -N2 " + d + "/firmware.elf 2>/dev/null | tr -d ' \\n') in 243) Q=qemu-system-riscv32 ;; 94) Q=qemu-system-xtensa ;; *) Q=qemu-system-arm ;; esac; " +
-                            "echo \"blit: recording under QEMU into " + dir + ": stop it when the bug has happened\"; exec $Q -M " + sh_word(machine) +
-                            " -nographic -monitor none -serial stdio -kernel " + d + "/firmware.elf -icount " + sh_word("shift=auto,rr=record,rrfile=" + dir + "/rec.bin,rrsnapshot=init") +
-                            " -drive " + sh_word("file=" + dir + "/snap.qcow2,if=none,id=rr") + " -net none";
-    // (An ELF linked for another chip's memory: said, as QEMU would only hang on it.)
-    if (const std::string w = qemu_map_check(machine, elf); !w.empty()) return status_.notify(w, 1);
+    // (QEMU by the ELF's processor, as the debug preset picks it; its options
+    // with commas in them as -icount and -drive take them. In a shell of its
+    // own: the terminal's may be zsh, which does not split $Q into words.)
+    const std::string script = "mkdir -p " + d + " && cp " + sh_word(elf) + " " + d + "/firmware.elf && qemu-img create -f qcow2 " + d + "/snap.qcow2 1M >/dev/null || exit 1; " + qemu_programs_sh(d + "/firmware.elf") +
+                               "R=${Q%% *}; for q in $Q; do if command -v \"$q\" >/dev/null 2>&1; then R=$q; break; fi; done; "
+                               "printf '%s\\n' " + sh_word("blit: recording under QEMU into " + dir + ": stop it when the bug has happened") + "; exec \"$R\" -M " + sh_word(machine) +
+                               " -nographic -monitor none -serial stdio -kernel " + d + "/firmware.elf -icount " + sh_word("shift=auto,rr=record,rrfile=" + dir + "/rec.bin,rrsnapshot=init") +
+                               " -drive " + sh_word("file=" + dir + "/snap.qcow2,if=none,id=rr") + " -net none";
+    const std::string cmd = "exec sh -c " + sh_quote(script);
     if (!build_.run_config_trusted()) return;
-    build_.build_first("the firmware", [this, root, cmd, dir] {
+    build_.build_first("the firmware", [this, root, cmd, dir, machine, elf] {
+        // (An ELF linked for another chip's memory: said, as QEMU would only
+        // hang on it. The one just built: an old one's memory says nothing.)
+        if (const std::string w = qemu_map_check(machine, elf); !w.empty()) return status_.notify(w, 1);
         tasks_.run_command(root, cmd, "Record under QEMU", [this, dir](int status) {
             if (status == TaskRunner::kClosed) return status_.notify("The recording was stopped: its terminal was closed", 1);
             std::error_code ec;

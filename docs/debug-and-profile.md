@@ -43,7 +43,7 @@ debugs only if it went well (one that fails says so, and nothing starts).
 | A breakpoint disabled, or enabled again | Space on it in the Debug tab, Alt+click on its dot |
 | The file's next / previous breakpoint, round its ends | `\ d ]` / `\ d [` |
 | Run to the cursor | Ctrl+F10 |
-| Evaluate an expression where it stopped (Tab completes what is typed) | Cmd+Shift+Y |
+| Evaluate an expression where it stopped (starts with the selection, else the name at the cursor; Tab completes what is typed) | Cmd+Shift+Y |
 | The Debug tab | Cmd+Shift+D |
 | The debug console (and from there, back to the file) | Cmd+Option+Y |
 | In the Debug tab, on a variable: set its value / watch its writes / its memory / as a table | F2 / W / M / T |
