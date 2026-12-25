@@ -901,7 +901,6 @@ struct Debugger::State : DebugSession {
     std::function<void(std::function<void(std::string)>)> served;
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
     std::optional<Board> matched;  // (debug_board's: its board, with the probe found for it)
-    bool under_reset_next = false; // ("Debug the board, connecting under reset": the next session's board so)
     DeviceId waiting_device;       // (the probe that one is to have)
     std::vector<std::shared_ptr<const std::atomic<bool>>> board_gone;  // the last board sessions' debuggers (and their gdb servers) let go of
     DeviceId gone_device;          // (the probe the last of them had)
@@ -4579,11 +4578,12 @@ const BuildTask* Debugger::debug_board_config() {
 // The board F5 (or attaching) debugs, and what its preset starts (`why`
 // says when it cannot): false when no run configuration has a board. The
 // ELF is the board's (from the folder), else what the configuration runs.
-bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan) {
+bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool under_reset) {
     const BuildTask* found = attach ? host_.board_config() : debug_board_config();
     if (!found) return false;
     *c = *found;
     if (s_->matched) c->board = *s_->matched;
+    if (under_reset) c->board.debug_under_reset = true;
     debug_board_plan_of(attach, c, elf, plan);
     return true;
 }
@@ -4591,7 +4591,6 @@ bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, Boa
 void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan) {
     const std::string root = host_.build_root();
     probe_locate(&c->board, root);  // (an ST-LINK V2: where it is, and its serial number now)
-    if (std::exchange(s_->under_reset_next, false)) c->board.debug_under_reset = true;
     // (The gdb server blit starts here, on a port of its own unless the
     // board names one: probe-rs's 1337, J-Link's 2331 or pyOCD's 3333 may
     // be held by a server a crashed session left, or another window's
@@ -4684,30 +4683,33 @@ std::string Debugger::debug_board_dump(bool attach) {
 // board": only if its image changed), then the session: attached, reset
 // and halted, run to main. Attaching (`attach`): the running board as it
 // is, nothing built, flashed or reset.
-void Debugger::debug_board(bool attach) {
+// under_reset: its probe connects, to flash it and to debug it, with the
+// chip held in reset ("Debug the board, connecting under reset"), however
+// long it waits for its probe first.
+void Debugger::debug_board(bool attach, bool under_reset) {
     State& u = *s_;
     if (host_.build_root().empty()) return host_.notify("Open a folder first");
     if (!host_.hardware_armed(attach ? "attach to the board through its probe" : "flash and debug the board")) return;
     // (The last board session's gdb server still letting go of the probe:
     // Restart, or F5 just after Shift+F5. Its flash and session wait for
     // that, on a wake.)
-    if (debug_board_ending()) return debug_board_free([this, attach] { debug_board(attach); });
+    if (debug_board_ending()) return debug_board_free([this, attach, under_reset] { debug_board(attach, under_reset); });
     // (Its gdb server would look for the probe on the project's machine; one that is simulated runs there.)
     if (const BuildTask* found = attach ? host_.board_config() : debug_board_config();
         found && is_remote(host_.build_root()) && !is_remote(host_.boards_root()) && !board_simulated(board_preset(found->board)))
         return host_.notify("Not debugged: the board is plugged into this machine (flash = \"here\" in .blit/sync.toml), and the debugger runs on the project's. \"Flash the board\" flashes it from here", 1);
     // (A board that names no probe: the one plugged in that goes with it, looked for first.)
     if (const BuildTask* found = attach ? host_.board_config() : debug_board_config(); found && !u.matched && board_wants_probe(found->board))
-        return host_.probe_match(found->board, [this, attach](const Board* b) {
+        return host_.probe_match(found->board, [this, attach, under_reset](const Board* b) {
             if (!b) return;
             s_->matched = *b;
-            debug_board(attach);
+            debug_board(attach, under_reset);
             s_->matched.reset();
         });
     BuildTask c;
     std::string elf;
     BoardDebug plan;
-    if (!debug_board_plan(attach, &c, &elf, &plan)) return host_.notify("No run configuration has a board");
+    if (!debug_board_plan(attach, &c, &elf, &plan, under_reset)) return host_.notify("No run configuration has a board");
     if (!plan.why.empty()) {
         if (u.state == State::kIdle) u.error = plan.why;
         if (!u.chain_back.empty()) u.chain.clear(), host_.run_config_choose(std::exchange(u.chain_back, {}));  // (a chain stops here)
@@ -4738,16 +4740,14 @@ void Debugger::debug_board(bool attach) {
         debug_board_plan_of(false, &task, &made, &again);
         debug_board_begin(task, again, made, {});
     };
-    if (plan.flash && !load) host_.flash_board(go);
+    if (plan.flash && !load) host_.flash_board(go, under_reset);
     else host_.build_first("Debug", [go] { go(true); }, nullptr, [go](const std::string&) { go(false); });
     ++gen_;
     host_.redraw();
 }
 
 void Debugger::debug_board_under_reset() {
-    s_->under_reset_next = true;
-    debug_board(false);
-    s_->under_reset_next = false;  // (taken by the plan, or nothing started)
+    debug_board(false, true);
 }
 
 // The board's session: its preset's debugger started and attached, with

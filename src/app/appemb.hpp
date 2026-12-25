@@ -28,6 +28,8 @@
 
 namespace blit {
 
+struct SerialMacro;  // (.blit/serial.json's: its name, what it sends, its key, how often)
+
 class EmbFeature {
 public:
     EmbFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build, DebugAccess& debug,
@@ -61,7 +63,8 @@ public:
 private:
     struct EmbUi;
     EmbUi& emb();
-    void macro_send(Doc& d, const std::string& name);
+    void macro_send(Doc& d, const SerialMacro& m);
+    Doc* serial_doc(u64 id);  // a serial tab, in a split or hidden with the dock (null: closed)
     void cycles_stopped();  // (a board's stop: the count read)
     void cycles_zero(std::function<void(bool, std::string)> done);  // (the counter started from zero)
     void cycles_measure_begin();
