@@ -998,8 +998,10 @@ std::string HeapMapFeature::dump(const std::string& arg) {
                 hole += is(d.ask.hole);
                 red += d.rgba[i] > 180 && d.rgba[i + 1] < 110 && d.rgba[i + 2] < 110;
             }
-            const auto part = [&](size_t n) { return std::to_string(all ? (n * 100 + all / 2) / all : 0) + "%"; };
-            return std::to_string(d.layout.strips.size()) + " arenas, " + std::to_string(d.layout.row_bytes) + " bytes a row, holes " + part(hole) + ", growing " + part(red);
+            u64 used = 0, free = 0;  // (of the heap itself, for the map to be held against)
+            for (const HeapArena& x : d.view->arenas) used += x.used, free += x.free;
+            const auto part = [](u64 n, u64 of) { return std::to_string(of ? (n * 100 + of / 2) / of : 0) + "%"; };
+            return std::to_string(d.layout.strips.size()) + " arenas, " + std::to_string(d.layout.row_bytes) + " bytes a row, holes " + part(hole, all) + " of the map, " + part(free, used + free) + " of the heap, growing " + part(red, all);
         }
         const std::string text = arg.substr(6);
         // (A pixel can stand for several small blocks: one that says TEXT where it is pressed on.)

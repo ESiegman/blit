@@ -135,6 +135,7 @@ def test_a_file_changed_since(t):
     t.check("the file's tab has the file as it is", b.last("open:%s/shapes.txt;frame;lsptext" % W), ("oval\n" + SHAPES).replace("\n", " / "))
     # The review closed, and blit quit with "Don't Save": it is still there.
     b("command:Review the recovered text;frame;command:Close the tab;frame;quit")
+    b.close()  # (ended: a blit started before then leaves it what it keeps)
     b = t.blit(W, size="1200x800")
     t.check("closed and quit: nothing is lost", review(b, "frame;").split(" |   ")[0], HELD)
     crash(b)
@@ -145,6 +146,7 @@ def test_a_file_changed_since(t):
     b("command:Review the recovered text;key:y;frame;command:Save all;frame")
     t.check("the last too, and saved", read(W + "/shapes.txt"), "oval\ncircle\nsquare!\nstrip\nring\ncube\ncone and a line\nlast\n")
     b("snapwait;quit")
+    b.close()
     b = t.blit(W)
     t.check("looked over: not brought up again", b.last("frame;recoverdump"), "no recovered text shown")
 

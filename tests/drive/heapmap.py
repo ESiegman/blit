@@ -79,9 +79,9 @@ def holders(lines):
 
 
 def holes(b):
-    """How much of the map is holes, in percent."""
-    m = re.search(r"holes (\d+)%, growing (\d+)%", b.one("heapwait:held by;heapdump:picture"))
-    return (int(m.group(1)), int(m.group(2))) if m else (-1, -1)
+    """How much of the map is holes and how much is red, and how much of the heap is free, in percent."""
+    m = re.search(r"holes (\d+)% of the map, (\d+)% of the heap, growing (\d+)%", b.one("heapwait:held by;heapdump:picture"))
+    return (int(m.group(1)), int(m.group(3)), int(m.group(2))) if m else (-1, -1, -1)
 
 
 def test_a_leak(t):
@@ -120,8 +120,10 @@ def test_a_fragmented_heap(t):
     # (glibc has them all in one arena; a Mac has a region for each megabyte.)
     t.check("said, first of all", bool(m) and int(m.group(2).replace(",", "")) >= 300 and int(m.group(4)) >= 80 or lines[2], True)
     t.check("and nothing grows", [l for l in lines if l.startswith("Keeps growing")], [])
-    h, red = holes(b)
-    t.check("on the map: as much hole as block", (h >= 35 or h, red), (True, 0))
+    # (Less than is free: where a hole meets a block is neither's colour, and a
+    # Mac has regions with other blocks, one row high each at the least.)
+    h, red, free = holes(b)
+    t.check("on the map: the holes the heap has", (0.6 * free <= h <= free + 5 or (h, free), free >= 25 or free, red), (True, True, 0))
     row = [l.split() for l in lines if "load_message" in l][0]
     t.check("its holder: 1000 blocks of the 2000 made", row[2:5], ["1000", "2000", "1000"])
     # Closer in, the rows are of fewer bytes; 0 shows all of it again.
@@ -208,7 +210,7 @@ def at_stops(t, kind, allocator, sizes):
         lines = page(b)
         t.check("the leak, by its size", [bool(re.match(r"Keeps growing: blocks of %d B, \+\d+ B in 6 blocks" % sizes[1], l)) or l for l in lines if l.startswith("Keeps")], [True])
         t.check("who holds it all: the leak first", [r[-2] for r in holders(lines) if r[-1] == "B"][:2], [str(sizes[1]), str(sizes[0])])
-        h, red = holes(b)
+        h, red, _ = holes(b)
         t.check("on the map: holes, and the leak in red", (h > 25 or h, red >= 5 or red), (True, True))
         t.check("a block: its address and size", bool(re.match(r"0x[0-9a-f]{8} \u00b7 %d B \u00b7 held for .* \u00b7 blocks of %d B$" % (sizes[1], sizes[1]), b.one("heapdump:click:blocks of %d B" % sizes[1]))), True)
         # The session ended: as it was at the last stop.
