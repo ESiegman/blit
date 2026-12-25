@@ -467,7 +467,8 @@ bool HostLogicFeature::busy() const {
     // (A board that has not answered yet may never: not waited for.)
     return u.building || (u.want && u.bad.empty() && (!u.broker || u.look.state == CallBroker::kReady || (u.look.state == CallBroker::kReaching && u.look.why.empty())));
 }
-bool HostLogicFeature::running() const { return ui_ && (ui_->alive || (ui_->want && ui_->bad.empty()) || ui_->building); }
+// (Its terminal can know of its end before the link of its calls does.)
+bool HostLogicFeature::running() const { return ui_ && (ui_->alive || ui_->look.running || (ui_->want && ui_->bad.empty()) || ui_->building); }
 
 // ---------------------------------------------------------------- the calls' tab
 
