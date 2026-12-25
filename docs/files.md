@@ -1166,8 +1166,8 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | Move | `h` `j` `k` `l` and the arrows (`w` / `b` a column too), a count before them; `0` / `$` the first and last column; `gg` / `G` the first and last row, `NG` row N; Ctrl+D / Ctrl+U half a screen, Ctrl+F / Ctrl+B and Page Down / Up a screen; the wheel (Shift, or sideways, the columns) |
 | Find | `/` in every column, `g/` in the cursor's (smart case: a capital makes it exact), then `n` / `N` |
 | Sort | `s` on a column: up, then down, then the file's order again; or click its name |
-| Filter | `f` on a column, then what to keep: `> 3`, `<= 1e-3`, `== Rome` (or `== "two words"`), `!= x`, `~ regex`, `null`, `!null`; filters add up, and `F` clears them |
-| A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram; `i` again or Esc hides them |
+| Filter | `f` on a column, then what to keep: `> 3`, `<= 1e-3`, `== Rome` (or `== "two words"`), `!= x`, `~ regex`, `null`, `!null`; filters add up; `f` with nothing typed removes the column's own, and `F` clears them all. Whole numbers are compared to their last digit (64-bit IDs), and NaN counts as empty |
+| A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram (infinite ones counted apart, and in none of these), counted again as the rows are filtered; `i` again or Esc hides them |
 | Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all. A column that is cut is given what room there is to spare, and the bottom row shows the cursor's cell whole |
 | Copy | `y` the cell, `Y` the row (tab separated), Ctrl+V then a move and `y` a block; `gy` the block (or the row) as a Markdown table |
 | Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own; `gd` in a report's table goes to what the cell names in the design (see FPGA reports) |
@@ -1356,7 +1356,8 @@ excel extension where it is already installed; blit installs nothing), a
 workbook's sheets listed first. Each runs where the file is, here or on
 its machine through blit's agent, and hands over the first 1,000,000 rows
 (the bottom row says how many there were). The Python is the project's
-(see The project's Python), else `python3`. A module that is not there is
+(see The project's Python), else `python3`, with what `pip install --user`
+put in place too. A module that is not there is
 said, with what to install, and not installed.
 
 ### Files of arrays: NetCDF, HDF5, Zarr

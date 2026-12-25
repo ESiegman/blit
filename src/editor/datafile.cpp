@@ -794,8 +794,25 @@ bool table_from_csv(Said s, std::string_view name, u64 most, std::stop_token sto
 
 }  // namespace
 
+// -I keeps the folder blit runs in, and PYTHONPATH, out of what a script
+// imports, and the user's own site-packages (pip install --user) with them:
+// these are put back, last, where Python itself would have had them (not in
+// a virtual environment without the system's packages).
+constexpr const char* kUserPackages = R"PY(def _user_packages():
+    import os, site, sys
+    if sys.prefix != sys.base_prefix:
+        try:
+            with open(os.path.join(sys.prefix, "pyvenv.cfg")) as f: said = dict((p.strip().lower() for p in l.split("=", 1)) for l in f if "=" in l)
+        except (OSError, ValueError): return
+        if said.get("include-system-site-packages") != "true": return
+    try: folder = site.getusersitepackages()
+    except Exception: return
+    if os.path.isdir(folder) and folder not in sys.path: site.addsitedir(folder)
+_user_packages()
+)PY";
+
 bool engine_python(const std::string& host, const std::string& python, const char* script, std::vector<std::string> args, std::stop_token stop, std::string* out, std::string* why, const std::string& what) {
-    std::vector<std::string> argv = {python, "-I", "-c", script};
+    std::vector<std::string> argv = {python, "-I", "-c", std::string(kUserPackages) + script};
     for (std::string& a : args) argv.push_back(std::move(a));
     std::string err;
     int code = 0;

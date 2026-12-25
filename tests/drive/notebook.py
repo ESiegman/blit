@@ -1017,6 +1017,10 @@ def test_dataframe_grid(t):
     t.check("a number filter", "filter score > 140" in last("key:l;key:f;text:> 140;key:Return;tablewait;frame;tabledump"), True)
     t.check("found in the kernel", "cursor 3000,1" in last("key:/;text:r2999;key:Return;tablewait;tabledump"), True)
     t.check("a column's figures, the empty counted", last("key:l;key:i;tablewait;tabledump:info", "score:").startswith("score: rows 3000 empty 1 distinct 97 least 0 most 144"), True)
+    write_json(path, {"cells": [code("import pandas as pd\ndf = pd.DataFrame({'id': [2**53, 2**53 + 1, 2**53 + 2], 'v': [0.0000001, 0.0000002, 3]})"), code("df")],
+                      "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
+    t.check("64-bit numbers one apart told apart", last("key:f;text:== %d;key:Return;tablewait;frame;tabledump" % (2**53 + 1)).split(" | rows ")[-1].split(":")[0], "2")
+    t.check("a small number as it was typed", last("key:l;key:f;text:> 1.5e-7;key:Return;tablewait;frame;tabledump").split("(")[2].split(")")[0], "2 shown")
 
 
 def test_array_as_picture(t):
