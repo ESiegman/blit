@@ -316,10 +316,34 @@ static void assertions() {
     check("at one after another", at("always @(posedge clk) a <= b;\nalways @(negedge ck2) c <= d;\n", 2), "always @(negedge ck2) c <= d by posedge clk");
 }
 
+// An assertion with literals of every form, explained on a dump: each read
+// whole, not its digits as a signal's name.
+static void explained() {
+    Wave w;
+    VcdReader r(&w);
+    r.feed("$timescale 1ns $end\n$scope module tb $end\n$var wire 1 ! clk $end\n$var wire 8 \" d [7:0] $end\n$upscope $end\n$enddefinitions $end\n"
+           "#0\n0!\nb10100101 \"\n#5\n1!\n#10\n0!\nb00000001 \"\n#15\n1!\n#20\n0!\n");
+    r.finish();
+    const auto why = [&](const std::string& text) {
+        WaveProperty p;
+        std::string no;
+        if (!wave_property(text, &p, &no)) return "no: " + no;
+        const WaveExplained e = wave_explain(w, p, "tb", 20);
+        if (!e.failed) return "held: " + e.why;
+        std::string s = "failed at " + std::to_string(e.to_time) + ":";
+        for (const WaveCause& c : e.causes) s += " " + c.path + "=" + c.value;
+        return s;
+    };
+    const std::string want = why("assert property (@(posedge clk) d == 165);");
+    check("failed", want.substr(0, 13), "failed at 15:");
+    for (const char* literal : {"8'hA5", "8'ha5", "'hA5", "8'b1010_0101", "0xA5", "8'd165"}) check(literal, why(std::string("assert property (@(posedge clk) d == ") + literal + ");"), want);
+}
+
 int main(int argc, char** argv) {
     here = argc > 1 ? argv[1] : "tests/custominsn";
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     assertions();
+    explained();
     picorv32();
     others();
     known();

@@ -193,20 +193,23 @@ const HdlWaveMap* HdlFeature::hdl_wave_map(WaveView& v, u64 doc, std::shared_ptr
     m = {};
     m.ix = ix, m.vars = paths.size();
     m.var_at.resize(paths.size());
+    // (A signal's own name first; else the one a tool made from it, where there is one alone: of
+    // state_q_0 and state_q_1, neither is state_q.)
+    std::map<std::tuple<std::string, std::string, std::string>, std::pair<u32, u32>> made;  // (module, instance, name: the first, how many)
     for (u32 i = 0; i < paths.size(); ++i) {
         const std::string& p = paths[i];
         HdlPlace at;
-        std::string what;
-        if (!hdl_path_place(*ix, p, &at, &what) || !what.starts_with("signal ")) continue;
-        const size_t in = what.rfind(" in ");
-        if (in == std::string::npos) continue;
-        const std::string name = what.substr(7, in - 7), module = what.substr(in + 4);
+        HdlPathSignal sig;
+        if (!hdl_path_place(*ix, p, &at, nullptr, &sig) || sig.name.empty()) continue;
         const size_t dot = p.rfind('.');
         std::string inst = dot == std::string::npos ? std::string() : p.substr(0, dot);
-        if (inst == "TOP" && module != "TOP") inst += "." + module;  // (Verilator's scope around the top, its ports in it: the top's own)
-        m.of[module][inst].try_emplace(name, i);
-        m.var_at[i] = {module, inst};
+        if (inst == "TOP" && sig.module != "TOP") inst += "." + sig.module;  // (Verilator's scope around the top, its ports in it: the top's own)
+        if (sig.made) ++made.try_emplace({sig.module, inst, sig.name}, i, 0).first->second.second;
+        else m.of[sig.module][inst].try_emplace(sig.name, i);
+        m.var_at[i] = {sig.module, inst};
     }
+    for (const auto& [of, var] : made)
+        if (var.second == 1) m.of[std::get<0>(of)][std::get<1>(of)].try_emplace(std::get<2>(of), var.first);
     return &m;
 }
 
@@ -506,10 +509,9 @@ void HdlFeature::hdl_drivers_path(const std::string& path) {
     if (hdl_wait_far([this, path] { hdl_drivers_path(path); })) return;
     const std::shared_ptr<const HdlIndex> ix = hdl_view().ix;
     HdlPlace at;
-    std::string what;
-    if (!ix || !hdl_path_place(*ix, path, &at, &what) || !what.starts_with("signal ")) return status_.notify("No source declares " + path, 1);
-    const size_t in = what.rfind(" in ");
-    hdl_drivers(what.substr(in + 4), what.substr(7, in - 7));
+    HdlPathSignal sig;
+    if (!ix || !hdl_path_place(*ix, path, &at, nullptr, &sig) || sig.name.empty()) return status_.notify("No source declares " + path, 1);
+    hdl_drivers(sig.module, sig.name);
 }
 
 // After each line on show of a module's source that names its signals, their

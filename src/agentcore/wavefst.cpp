@@ -300,7 +300,8 @@ struct Fst {
         if (*progress && !lazy) (*progress)(bytes_at(last_t));
     }
 
-    void change(u64 t, fstHandle h, const u8* v, u32 len) {
+    // len: the value's, where it says one (a string's, which may be empty); -1 where it is the variable's own.
+    void change(u64 t, fstHandle h, const u8* v, i64 len) {
         if (halted) return;
         if (h == 0 || h > lane_of.size() || lane_of[h - 1] == ~0u) return;
         Change c{t, lane_of[h - 1], 0, 0, 0};
@@ -311,7 +312,7 @@ struct Fst {
                     // (The common case, read straight into the planes: a
                     // value's characters, as many as its declared bits, or
                     // fewer if a damaged file has them so.)
-                    const u32 n = len ? len : static_cast<u32>(::strnlen(reinterpret_cast<const char*>(v), length_of[h - 1]));
+                    const u32 n = len >= 0 ? static_cast<u32>(len) : static_cast<u32>(::strnlen(reinterpret_cast<const char*>(v), length_of[h - 1]));
                     u32 i = n > l.width() ? n - l.width() : 0;
                     // (Eight characters at a time while they are all 0 and
                     // 1: their low bits gathered into a byte, the first the
@@ -342,7 +343,7 @@ struct Fst {
                 [[fallthrough]];
             case LaneKind::kText: {
                 const char* s = reinterpret_cast<const char*>(v);
-                const u32 n = len ? len : static_cast<u32>(l.kind() == LaneKind::kText ? std::strlen(s) : ::strnlen(s, length_of[h - 1]));
+                const u32 n = len >= 0 ? static_cast<u32>(len) : static_cast<u32>(l.kind() == LaneKind::kText ? std::strlen(s) : ::strnlen(s, length_of[h - 1]));
                 c.a = arena.size();
                 c.n = n;
                 arena.append(s, n);
@@ -355,7 +356,7 @@ struct Fst {
         if (arena.size() + piece.size() * sizeof(Change) >= kPiece) flush();
     }
 
-    static void on_change(void* self, uint64_t t, fstHandle h, const unsigned char* v) { static_cast<Fst*>(self)->change(t, h, v, 0); }
+    static void on_change(void* self, uint64_t t, fstHandle h, const unsigned char* v) { static_cast<Fst*>(self)->change(t, h, v, -1); }
     static void on_change_len(void* self, uint64_t t, fstHandle h, const unsigned char* v, uint32_t len) {
         static_cast<Fst*>(self)->change(t, h, v, len);
     }

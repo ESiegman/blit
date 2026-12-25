@@ -121,11 +121,10 @@ void IlaFeature::let_go(std::function<void(std::string why)> gone) {
     u.busy = IlaUi::kLent;
     fill(-1);
     // (No answer but that it has: a session that has ended has let go too.)
-    const u64 id = hdl_tools_.tcl_send(ila_release_tcl(), [this, gone](const TclEvent&) {
+    hdl_tools_.tcl_send(ila_release_tcl(), [this, gone](const TclEvent&) {
         if (ui_) ui_->busy = IlaUi::kLent, fill(-1);  // (a capture's end, meanwhile, said it was idle)
         gone({});
     });
-    if (!id) gone({});
 }
 
 bool IlaFeature::taken() {
@@ -223,8 +222,7 @@ void IlaFeature::hw_tcl(const std::string& tcl, std::function<void(bool ok, cons
     const bool there = hdl_tools_.tcl_vivado_there();
     if (!there && !hdl_tools_.tcl_vivado()) return then(false, "No Vivado to reach the FPGA with");
     const auto send = [this, tcl, then] {
-        const u64 id = hdl_tools_.tcl_send(tcl, [then](const TclEvent& e) { then(e.ok, e.ok ? e.result : "Vivado: " + e.result); });
-        if (!id) then(false, "Vivado's session has ended");
+        hdl_tools_.tcl_send(tcl, [then](const TclEvent& e) { then(e.ok, e.ok ? e.result : "Vivado: " + e.result); });
     };
     if (there && ui_->connected && ui_->reached) return send();
     read(true, [this, send, then](bool ok) { ok ? send() : then(false, ui_ ? ui_->said : std::string()); });
@@ -232,7 +230,7 @@ void IlaFeature::hw_tcl(const std::string& tcl, std::function<void(bool ok, cons
 
 // The ILA's state asked of Vivado (connected first: the server, the
 // target, the FPGA, the probes file).
-void IlaFeature::read(bool connect, std::function<void(bool ok)> then) {
+void IlaFeature::read(bool connect, std::function<void(bool ok)> then, bool failed) {
     IlaUi& u = *ui_;
     if (u.busy == IlaUi::kLent) return;
     if (connect) {
@@ -245,18 +243,20 @@ void IlaFeature::read(bool connect, std::function<void(bool ok)> then) {
     }
     u.busy = IlaUi::kReading;
     fill(-1);
-    hdl_tools_.tcl_send(ila_state_tcl(there_of(u.ltx), connect), [this, connect, then = std::move(then)](const TclEvent& e) {
+    hdl_tools_.tcl_send(ila_state_tcl(there_of(u.ltx), connect), [this, connect, failed, then = std::move(then)](const TclEvent& e) {
         if (!ui_) return;
         IlaUi& v = *ui_;
         if (connect) v.reached = e.ok;
         if (v.busy != IlaUi::kLent) v.busy = IlaUi::kIdle;
         std::string why;
-        if (!e.ok) {
+        const bool have = e.ok && ila_read_state(e.result, &v.st, &why);
+        if (have) v.have = true;
+        if (failed) {  // (what is said is why the change before it failed)
+        } else if (!e.ok) {
             v.said = "Vivado: " + e.result, v.said_error = true;
-        } else if (!ila_read_state(e.result, &v.st, &why)) {
+        } else if (!have) {
             v.said = why, v.said_error = true;
         } else {
-            v.have = true;
             if (v.st.ila.empty() && v.st.vio.empty()) v.said = "No ILA or VIO in the design the FPGA has" + std::string(v.bit.empty() ? "" : " (p programs it with " + leaf(v.bit) + ")"), v.said_error = true;
             else if (v.said_error) v.said.clear(), v.said_error = false;
         }
@@ -275,7 +275,7 @@ void IlaFeature::send_set(const std::string& tcl) {
         if (!ui_) return;
         if (ui_->busy != IlaUi::kLent) ui_->busy = IlaUi::kIdle;
         if (!e.ok) ui_->said = "Vivado: " + e.result, ui_->said_error = true;
-        read(false);
+        read(false, {}, !e.ok);
     });
 }
 
@@ -341,7 +341,7 @@ void IlaFeature::program() {
                  if (v.busy != IlaUi::kLent) v.busy = IlaUi::kIdle;
                  if (!e.ok) v.said = "Vivado: " + e.result, v.said_error = true;
                  else v.said = "Programmed with " + leaf(v.bit), v.said_error = false;
-                 read(false);
+                 read(false, {}, !e.ok);
              });
 }
 

@@ -188,7 +188,7 @@ def test_python(t):
     t.check("under the signal", [re.sub(r" = .*", "", l) for l in lines if re.match(r"^[ >]\w+\.", l)], [" tb.clk", " tb.x[15:0]", " tb.y[15:0]", ">translated.half:y"])
     t.check("what came of it", notes(lines), ["half translated 20 different values"])
     t.check("nothing left beside the script (no __pycache__)", sorted(os.listdir(P + "/.blit/translators")), ["half.py"])
-    with open(t.state(P, "waves", "fir.json")) as f:
+    with open(t.wave_view(P, "fir.vcd")) as f:
         t.check("kept with the view, its signal written whole", "kept" if '"translate half sig=tb.y"' in f.read() else "not kept", "kept")
     lines = run(t, P, "fir.vcd", "key:n;key:n;wavedump")
     t.check("there again when the dump is opened again", row(lines, r"translated\."), " translated.half:y = half 29459 of tb.y, 16 bits in accent")
