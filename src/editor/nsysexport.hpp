@@ -24,7 +24,7 @@ std::vector<std::string> nsys_rank_names(const std::vector<std::string>& names, 
 // the PATH or where NVIDIA's packages put it; it prints the export's path.
 // It says on its error output what it could not do, and ends with 127 where
 // there is no nsys.
-const char* nsys_export_script();
+std::string nsys_export_script();
 
 // A report, or an export of one, read into a trace with the other ranks of
 // its run. A worker's call.

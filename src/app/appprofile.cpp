@@ -43,6 +43,7 @@
 #include "proflanes.hpp"
 #include "profnames.hpp"
 #include "profread.hpp"
+#include "profwrite.hpp"
 #include "pyrun.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
@@ -1271,6 +1272,33 @@ void ProfileFeature::prof_compare_pick() {
     if (others.empty()) return status_.notify("No other profile to compare with (make one, or open one kept)");
     status_.choose("Compare with", std::move(items), [this, others, after](int i) {
         if (i >= 0 && static_cast<size_t>(i) < others.size()) prof_compare(others[static_cast<size_t>(i)], after);
+    });
+}
+
+// "Export the profile…": the profile in front (of a comparison, the later
+// one) written for other viewers, as the name given says: speedscope's JSON
+// for .json, else collapsed stacks (profwrite.hpp). All of it, whatever thread
+// or stretch of time its tab shows.
+void ProfileFeature::prof_export() {
+    const Doc* d = docs_.front_doc();
+    if (!d || !d->prof) return status_.notify("A profile's tab is what is exported", 1);
+    const std::shared_ptr<Profile> p = d->prof->orig;
+    const std::string* root = workspace_.open_folder();
+    const std::string name(path_base(p->program));
+    const std::string start = (root ? *root : home_dir()) + "/" + (name.empty() ? std::string("profile") : name) + ".speedscope.json";
+    status_.ask("Export to (.json or .folded)", start, [this, p](const std::string& typed) {
+        if (typed.empty()) return;
+        const std::string path = full_path(typed);
+        if (fs_kind(path) == 2) return status_.notify(std::string(path_base(path)) + " is a folder", 1);
+        if (fs_kind(path) == 1 && !status_.confirm(std::string(path_base(path)) + " is there: write over it?", "Write over it")) return;
+        tasks_.job([this, p, path](std::stop_token) -> std::function<void()> {
+            std::string why;
+            const bool ok = fs_write(path, profile_exported(*p, path), &why);
+            return [this, path, ok, why] {
+                if (ok) status_.notify("Exported the profile to " + std::string(path_base(path)) + (path.ends_with(".json") ? " (speedscope's JSON)" : " (collapsed stacks)"));
+                else status_.notify("Cannot export the profile: " + why, 1);
+            };
+        });
     });
 }
 

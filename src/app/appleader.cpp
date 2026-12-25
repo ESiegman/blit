@@ -1567,6 +1567,7 @@ std::vector<Leaf> leader_tree() {
     cmd("px", "stop recording", "Stop recording");
     cmd("po", "open profile\xE2\x80\xA6", "Open a profile\xE2\x80\xA6");
     cmd("pc", "compare\xE2\x80\xA6", "Compare with a profile\xE2\x80\xA6");
+    cmd("pE", "export profile\xE2\x80\xA6", "Export the profile\xE2\x80\xA6");
     cmd("pv", "profile panel", "Show Profile");
     cmd("pi", "hot instructions", "Show the profiled function's instructions by cost");
     cmd("pl", "inline labels", "Show or hide inline performance labels");

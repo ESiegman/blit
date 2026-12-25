@@ -2046,6 +2046,9 @@ lines).
 - `v` and `V` select (by characters, by lines; `o` goes to the other
   end), `y` copies the selection, `yy` or `Y` copies lines (`3yy`); the
   clipboard has it, and copy mode stays.
+- `gf` (or `gF`) and `gx` open what is under the cursor, as Cmd+click there
+  does: a `path:line` a compiler printed at that line, a link a program
+  wrote, a web address.
 - `/` and `?` search down and up (with smartcase), `n` and `N` again.
 - `q`, Esc, Ctrl+C, `i` or `a` go back to the program, the view to the
   screen. Ctrl+\ typed twice sends one Ctrl+\; Ctrl+\ then another key
@@ -2139,6 +2142,14 @@ is guessed.
 - A program's notification (OSC 9, OSC 777 `notify`) is the system's while
   blit is behind another window, else said on the bottom line.
   `blit.opt.terminal.notify = false` keeps them all on the bottom line.
+- A terminal you are not looking at (behind another tab, in the hidden
+  split, or blit behind another window) says when a command that ran 10
+  seconds or more ends ("Terminal: make failed (exit 2) after 1 min 5 s"),
+  and when its bell rings, once until you look at it again. "Show it" there,
+  or a click on the system's notification, goes to that terminal.
+  `blit.opt.terminal.notify_after` is the seconds (0: never), and
+  `blit.opt.terminal.bell = false` leaves the bell silent. The end of a
+  command is known where the shell marks its prompts, as above.
   [Presentation mode](#distraction-free-and-presentation-modes) holds them.
 - A theme's `ansi` (16 colours, black to white and then the bright ones)
   is what programs' colours are drawn with; without it, blit's own.

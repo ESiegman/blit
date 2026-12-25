@@ -256,6 +256,7 @@ Explain the failed assertion in the waves -- Marks the signal values that made t
 Explain the file's loops (on or off) -- Says after each loop whether the compiler vectorized it and, if not, why.
 Export the figure… -- Saves the MATLAB figure on show as PNG, SVG or PDF.
 Export the note as a Jupyter notebook… -- Writes the note as a `.ipynb`: its text, its cells and what they gave.
+Export the profile… -- Writes the profile in front as speedscope's JSON or as collapsed stacks, for other viewers.
 Export to PDF -- Writes the Markdown file or note in front as a PDF beside it.
 Export with a profile… -- Exports the Markdown in front as one of its own profiles says (PDF or HTML, parts left out, a template), or makes a new one.
 Extract the archive chosen in Files to… -- Unpacks the archive chosen in the Files tab, or a part of it.

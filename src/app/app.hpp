@@ -2080,6 +2080,7 @@ private:
     void each_tab_any(const std::function<void(Doc&)>& each);  // every tab, the hidden terminals' split's too
     Doc* find_doc_any(u64 id);                                 // a tab by its id, the hidden terminals' split's too
     bool term_may_close(size_t i);  // the tab's program still running: asked first (false: the user said no)
+    void tab_go(u64 id);  // a tab to the front with the keyboard, the terminals' split shown for one of its own (gone since: nothing)
     void term_sync();
     void term_layout(FrameDesc& fd, bool drawer = false);  // (drawer: that one's alone, else the splits')
 

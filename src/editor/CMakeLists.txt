@@ -615,6 +615,7 @@ target_sources(blit PRIVATE
   proflanes.cpp
   profnames.cpp
   profread.cpp
+  profwrite.cpp
   proton.cpp
   project.cpp
   projenv.cpp

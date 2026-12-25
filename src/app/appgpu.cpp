@@ -5,8 +5,8 @@
 //
 // The status bar's GPU word (blit.opt.gpu.status, off by default): "GPU 80%
 // 1/20 GB" for the GPUs of the folder's machine, looked at every two
-// seconds through the driver's own files (sysfs: no amd-smi started), and
-// only while a run of a task or a debugging session is live; at no other
+// seconds through AMD's driver's own files (sysfs: no amd-smi started) and
+// nvidia-smi where there is one, and only while a run of a task or a debugging session is live; at no other
 // time is anything asked, and the word goes. It is redrawn only when its
 // rounded figures change (gpusample.cpp).
 #include <SDL3/SDL.h>
@@ -78,12 +78,10 @@ void GpuDumpFeature::tick() {
         g.asking = true;
         std::string host, there;
         if (const std::string* root = workspace_.open_folder()) split_remote(*root, &host, &there);
-        std::string script = gpu_sysfs_script();
-        if (const char* drm = SDL_getenv("BLIT_GPU_SYSFS"); drm && *drm)  // (the tests': a folder in /sys/class/drm's place)
-            for (size_t at; (at = script.find("/sys/class/drm")) != std::string::npos;) script.replace(at, 14, drm);
+        const std::string script = gpu_look_script(true, SDL_getenv("BLIT_GPU_SYSFS"));  // (the tests': a folder in /sys/class/drm's place)
         tasks_.host_run(host, {"sh", "-c", script}, "/", [this](int, const std::string& out, const std::string&) {
             stat_->asking = false;
-            std::string word = gpu_status_word(read_gpu_sysfs(out));
+            std::string word = gpu_status_word(read_gpu_look(out).gpus);
             if (!workspace_.config().gpu_status || !live()) word.clear();
             if (word != stat_->word) stat_->word = std::move(word), status_.redraw();
         });

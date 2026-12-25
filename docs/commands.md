@@ -1898,6 +1898,7 @@ are show.
 | Stop recording | `\px` |  |  | Ends the recording and shows the profile. |
 | Open a profile… | `\po` |  |  | Opens a profile recorded by `perf`, Instruments or another profiler. |
 | Compare with a profile… | `\pc` |  |  | Shows what got slower or faster against another profile. |
+| Export the profile… | `\pE` |  |  | Writes the profile in front as speedscope's JSON or as collapsed stacks, for other viewers. |
 | Show Profile | `\pv` | `Cmd+Shift+R` | `Ctrl+Shift+R` | Opens the Profile tab: record a program and see where its time goes. |
 | Show the profiled function's instructions by cost | `\pi` |  |  | Shows how much time each machine instruction of the function took. |
 | Show or hide inline performance labels | `\pl` |  |  | Shows beside each line how much time it took in the profile, or hides it. |
