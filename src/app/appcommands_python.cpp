@@ -10,6 +10,8 @@
 #include "appcython.hpp"
 #include "appfilter.hpp"
 #include "appnotebook.hpp"
+#include "appcellpins.hpp"
+#include "appcellslider.hpp"
 #include "appnoterun.hpp"
 #include "appplots.hpp"
 #include "apppyasync.hpp"
@@ -62,6 +64,13 @@ BLIT_COMMANDS(Python, 2200) {
     cmds.own("Interrupt the kernel", {}, [this] { note_run().here() ? note_run().interrupt() : notebooks().interrupt(); });
     cmds.own("Restart the kernel", {}, [this] { note_run().here() ? note_run().restart() : notebooks().restart(); });
     cmds.own("Choose the notebook's kernel\xE2\x80\xA6", {}, [this] { note_run().here() ? note_run().choose_kernel() : notebooks().choose_kernel(); });
+    // What a cell gave, held against later runs; numbers in its code with sliders. In all three.
+    cmds.own("Pin the cell's output", {}, [this] { cell_pins().pin(); });
+    cmds.own("Compare the cell's output with the pinned one", {}, [this] { cell_pins().compare(); });
+    cmds.own("Unpin the cell's output", {}, [this] { cell_pins().unpin(); });
+    cmds.in_run_cells("Make the number a slider", {}, [this] { cell_sliders().make(); });
+    cmds.in_run_cells("Move the slider up", {}, [this] { cell_sliders().step(1); });
+    cmds.in_run_cells("Move the slider down", {}, [this] { cell_sliders().step(-1); });
     cmds.own("Annotate the Cython file (cython -a)", {}, [this] { cython().annotate(); });
     cmds.own("Show a Python program's asyncio tasks\xE2\x80\xA6", {}, [this] { pyasync().show(); });
     cmds.own("Check the Python environment", {}, [this] { py_env().check(); });

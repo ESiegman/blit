@@ -295,7 +295,9 @@ void prune_pictures(const std::string& dir) {
 // what is in it: its file ("" if it cannot be written). Written once, and
 // put in place whole (a reader never sees half of it, nor another blit's
 // half). (On the worker; the first time in a run, those long unused go.)
-std::string keep_picture(std::string_view bytes, std::string_view kind) {
+}  // namespace
+
+std::string markdown_keep_picture(std::string_view bytes, std::string_view kind) {
     if (bytes.empty()) return {};
     u64 h = 1469598103934665603ull;
     for (const char c : bytes) h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
@@ -320,6 +322,8 @@ std::string keep_picture(std::string_view bytes, std::string_view kind) {
     }
     return path;
 }
+
+namespace {
 
 void wake() {
     post_wake(Wake::kMarkdown);
@@ -622,7 +626,7 @@ struct MarkdownFeature::Worker {
             look.lang = j.lang;
             look.colour = j.colour && coloured ? colour : MdCodeFn{};
             look.picture = sized;
-            look.keep = keep_picture;
+            look.keep = markdown_keep_picture;
             look.math = math;
             look.widgets = j.widgets;
             look.glyphs = j.glyphs;
@@ -865,15 +869,30 @@ MarkdownFeature::~MarkdownFeature() = default;
 
 u64 MarkdownFeature::page(u64 tab, const std::string& title, MdPage page) {
     Doc* d = tab ? docs_.find_doc(tab) : nullptr;
-    if (!d || !d->md) {
-        d = layout_.view_tab_add([&](Doc& fresh) {
-            fresh.title = title;
-            fresh.md = std::make_shared<MdView>();
-            fresh.md->source = fresh.id;
+    const auto fill = [&](Doc& fresh) {
+        fresh.title = title;
+        fresh.md = std::make_shared<MdView>();
+        fresh.md->source = fresh.id;
+    };
+    if ((!d || !d->md) && page.beside) {
+        Pane* const editing = input_.keys_split();
+        Pane* into = nullptr;
+        layout_.each_tab_split([&](Pane* p, Doc& x, bool) {  // (where a preview is, if there is one)
+            if (p != editing && x.md && !layout_.split_floating(p)) into = p;
         });
+        if (!into) into = layout_.split_beside(editing);
+        d = layout_.new_doc_in(into ? into : editing);
+        d->read_only = true;
+        fill(*d);
+        input_.keys_back(editing);
+    } else if (!d || !d->md) {
+        d = layout_.view_tab_add(fill);
     }
     MdView& v = *d->md;
-    if (!v.page || v.page->text != page.text || v.page->path != page.path) ++v.pages, v.top = 0;
+    if (!v.page || v.page->text != page.text || v.page->path != page.path) {
+        ++v.pages;
+        if (!page.stay) v.top = 0;
+    }
     v.page = std::make_shared<const MdPage>(std::move(page));
     status_.redraw();
     return d->id;

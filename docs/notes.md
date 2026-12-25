@@ -1309,6 +1309,8 @@ before it.
 | `\nV` | **Show the notebook's variables** | What that kernel holds, in a table that follows its runs |
 | `\nE` | **Choose the notebook's kernel…** | Another for that language |
 | `\nc`, `\nC` | **Clear the cell's outputs**, **Clear all the outputs** | |
+| `\nH`, `\nD`, `\nX` | **Pin the cell's output**, **Compare the cell's output with the pinned one**, **Unpin the cell's output** | What it gave [held against later runs](python.md#pinned-outputs) |
+| `\nl` | **Make the number a slider** | A number in the code with [a slider that runs the cell again](python.md#sliders) |
 
 The two keys are for the notes of [the folders open](#several-folders-of-notes);
 the commands work in any Markdown file.

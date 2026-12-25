@@ -146,6 +146,7 @@ Compare fixed point with floating point… -- Finds a Simulink model's or two CS
 Compare the IR with another pass's… -- Shows the difference between the IR after any two compiler passes.
 Compare the ISA with its build before -- Shows how a GPU kernel's machine code changed since it was last built.
 Compare the bytes with another file… -- Compares the file with another one byte by byte.
+Compare the cell's output with the pinned one -- Shows, in a tab beside, what the cell at the cursor gives now against its last pin: changed lines, pictures side by side, the code changed since. It follows each run. Left and Right go to the file's other pins, Return to the cell, X unpins.
 Compare the command's output with the pinned one -- Shows how the command's output differs from the output pinned before.
 Compare the file with the clipboard -- Compares the whole file with what is on the clipboard.
 Compare the firmware image with another build… -- Shows what grew, shrank or moved between this firmware and another build of it.
@@ -557,6 +558,7 @@ Make the interface bigger -- Makes the tabs, panels and menus larger.
 Make the interface smaller -- Makes the tabs, panels and menus smaller.
 Make the line ends CRLF -- Makes every line of the file end in CRLF.
 Make the line ends LF -- Makes every line of the file end in LF.
+Make the number a slider -- Gives the number that the cursor's line gives a name (n = 5) a range in a comment (# @slider 0..10), which draws a slider after the line. Moving it writes the number and runs the cell again. In a notebook, a # %% file and a note.
 Make the split narrower -- Makes the split narrower.
 Make the split shorter -- Makes the split shorter.
 Make the split taller -- Makes the split taller.
@@ -587,6 +589,8 @@ Move the lines up -- Moves the selected lines, or the cursor's line, up one line
 Move the list item down -- Swaps the list item and what is under it with the item below.
 Move the list item up -- Swaps the list item and what is under it with the item above.
 Move the side panel tab to a new window -- Gives the side panel's tab a window of its own.
+Move the slider down -- Moves the slider on the cursor's line, else the first of its cell, down a step and runs the cell again.
+Move the slider up -- Moves the slider on the cursor's line, else the first of its cell, up a step and runs the cell again.
 Move the tab left -- Moves the tab one place to the left.
 Move the tab right -- Moves the tab one place to the right.
 Move the tab to a new window -- Gives the tab a window of its own.
@@ -688,6 +692,7 @@ Peek the definition -- Shows the definition of the name at the cursor in a box, 
 Performance HUD (on or off) -- Shows blit's frame rate, input delay and memory use in a corner.
 Pick a colour… -- Opens the colour picker on the colour at the cursor, or puts in a new colour.
 Pin the PDF page beside the others -- Keeps the page on show in the tab's right half while the others go on beside it, or lets it go.
+Pin the cell's output -- Keeps what the cell at the cursor gave (text, errors, tables, formulas, pictures), in a notebook, a # %% file or a note, to compare with later runs. Its first line then says whether it still gives the same. Pins are kept by blit, not in the file, and are there after a restart.
 Pin the command's output -- Keeps a copy of the command's output in a tab beside the terminal.
 Pin this file (or unpin it) -- Pins the file to the short list that has keys of its own, or takes it off.
 Pin to the reference slot -- Keeps the tab on show in a split of its own that opened files leave alone.
@@ -1333,6 +1338,7 @@ Unfold every block -- Unfolds every block of the file.
 Unfold the block at the cursor -- Unfolds the block at the cursor.
 Unlock the file (Git LFS) -- Gives up the lock on the file.
 Unmute messages… -- Lets messages that were muted appear again.
+Unpin the cell's output -- Lets go of the last pin of the cell at the cursor, or of the one on show in the comparison.
 Unpin the reference -- Takes the tab on show out of the reference slot.
 Update the device… -- Sends the project's new image to the device and has it try it.
 Update the software from its hardware handoff -- Reads the hardware handoff again and updates the files made from it.
