@@ -1217,6 +1217,7 @@ std::vector<Leaf> leader_tree() {
     cmd("hil", "log to file\xE2\x80\xA6", "Log the serial port to a file\xE2\x80\xA6");
     cmd("hiL", "stop logging", "Stop logging the serial port");
     cmd("hif", "send a file\xE2\x80\xA6", "Send a file to the serial port\xE2\x80\xA6");
+    cmd("hiF", "stop sending", "Stop sending the file to the serial port");
     cmd("hid", "DTR on / off", "Turn the port's DTR on or off");
     cmd("hiR", "RTS on / off", "Turn the port's RTS on or off");
     cmd("hie", "reset (ESP32)", "Reset the board through DTR/RTS (ESP32)");

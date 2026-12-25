@@ -1553,6 +1553,7 @@ are show.
 | Log the serial port to a file… | `\hil` |  |  | Writes what the serial port sends to a file, each line with its time. |
 | Stop logging the serial port | `\hiL` |  |  | Stops writing what the serial port sends to a file. |
 | Send a file to the serial port… | `\hif` |  |  | Sends a file's bytes to the serial port. |
+| Stop sending the file to the serial port | `\hiF` |  |  | Gives up the file being sent to the serial port; what has not gone is not sent. |
 | Turn the port's DTR on or off | `\hid` |  |  | Switches the serial port's DTR line. |
 | Turn the port's RTS on or off | `\hiR` |  |  | Switches the serial port's RTS line. |
 | Reset the board through DTR/RTS (ESP32) | `\hie` |  |  | Resets an ESP32 board by the serial port's DTR and RTS lines. |
@@ -1998,7 +1999,6 @@ are show.
 
 | Command | Menu | macOS | Linux | What it does |
 |---|---|---|---|---|
-| Stop sending the file to the serial port |  |  |  | Gives up the file being sent to the serial port; what has not gone is not sent. |
 | Open the command menu |  | `Cmd+;` | `Ctrl+;` | Opens the menu of keys that leads to every command, and shuts it again. |
 
 <!-- The end of what docs/generate.py writes. -->
