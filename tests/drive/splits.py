@@ -156,3 +156,49 @@ def test_tabs(t):
     # (In a terminal Ctrl+W is the program's where Ctrl is the editor's key: Ctrl+F4 closes the tab there.)
     close = "cmd+W" if sys.platform == "darwin" else "ctrl+F4"
     dump(t, "Cmd+W on that empty file, and on a last terminal tab: blit stays, an empty file left", "key:cmd+W;key:cmd+W;key:cmd+W;term;key:%s;key:%s" % (close, close), ">[untitled*]")
+
+
+def test_closed_tabs_opened_again(t):
+    # "Reopen the closed tab" (Cmd+Shift+T): the file closed last, in its
+    # split and at its place, its cursor where it was; then the one before.
+    T, two, _ = setup(t)
+    abc = "open:%s/b.txt;open:%s/c.txt" % (T, T)
+    again = "command:Reopen the closed tab"
+    dump(t, "a tab closed, open again at its place", abc + ";key:cmd+shift+[;key:cmd+W;%s" % again, ">[a.txt b.txt* c.txt]")
+    dump(t, "by its keys, twice: the one before it", abc + ";key:cmd+W;key:cmd+W;key:cmd+shift+T;key:cmd+shift+T", ">[a.txt b.txt c.txt*]")
+    views(t, "its cursor where it was", "key:Down;key:Down;key:Right;key:cmd+T;key:ctrl+Tab;key:cmd+W;" + again, "views: [a.txt#3 2:1 line 2 of a]<")
+    dump(t, "one opened by hand meanwhile is passed over", abc + ";key:cmd+W;key:cmd+W;open:%s/b.txt;%s;%s" % (T, again, again), ">[a.txt b.txt c.txt*]")
+    dump(t, "in the split it was in", two + ";open:%s/d.txt;key:cmd+W;key:cmd+alt+Left;%s" % (T, again), "H([a.txt b.txt*] | >[c.txt d.txt*])0.50")
+    out = t.once("%s;open:%s/b.txt;key:cmd+W;lua:os.remove('%s/b.txt');%s;dump" % (again, T, T, again), t.path("work/a.txt"), size=SIZE)
+    t.check("none closed, and one that is no longer there: said", [l.replace(t.dir, "~") for l in out], ["blit: No closed file to open again", "blit: ~/work/b.txt is no longer there: not opened again", ">[a.txt*]"])
+    t.write("work/b.txt", "b\n")
+    t.write("other/z.txt", "z\n")
+    out = t.once("folder:%s;open:%s/a.txt;open:%s/b.txt;key:cmd+W;folder:%s;frame;%s;dump" % (T, T, T, t.path("other"), again), size=SIZE, env={"BLIT_STATE_DIR": t.path("state")})
+    t.check("the last folder's are not opened in another's", out[-2:], ["blit: No closed file to open again", ">[untitled*]"])
+
+
+def test_closing_several_tabs(t):
+    # "Close the other tabs", "Close all tabs": each asked about as closing
+    # it alone would; Cancel keeps it and the rest.
+    T, two, _ = setup(t)
+    abc = "open:%s/b.txt;open:%s/c.txt" % (T, T)
+    others, every = "command:Close the other tabs", "command:Close all tabs"
+    dump(t, "the others", abc + ";key:cmd+shift+[;" + others, ">[b.txt*]")
+    dump(t, "the others, of this split alone", two + ";open:%s/d.txt;%s" % (T, others), "H([a.txt b.txt*] | >[d.txt*])0.50")
+    dump(t, "all, of every split", two + ";" + every, ">[untitled*]")
+    dump(t, "with one changed, Cancel: it and those after it stay", abc + ";key:cmd+shift+[;text:X;key:cmd+shift+];answer:cancel;" + every, ">[b.txt* c.txt]")
+    out = t.once(abc + ";key:cmd+shift+[;text:X;key:cmd+shift+];answer:save;%s;dump" % others, t.path("work/a.txt"), size=SIZE)
+    with open(t.path("work/b.txt")) as f:
+        t.check("answered Save: saved and closed, the one kept in front", (out[-1:], f.readline()), ([">[c.txt*]"], "Xline 0 of b\n"))
+    # A file changed on disk waits for the answer to its save; the rest go
+    # on once it is given, and stay where it is called off.
+    f = t.path("work/b.txt")
+    asks = abc + ";key:cmd+shift+[;text:MINE;lua:local f = io.open('%s', 'w') f:write('there\\n') f:close();answer:save;%s;frame;" % (f, every)
+    dump(t, "one that asks whether to save over what is on disk: the rest wait", asks, re.compile(r">\[b\.txt\* c\.txt\]"))
+    dump(t, "Save over it: they go on", asks + "key:Return;frame", ">[untitled*]")
+    dump(t, "called off: they stay", asks + "key:Escape;frame;frame;key:cmd+T;key:cmd+W", re.compile(r">\[b\.txt\*? c\.txt\*?\]"))
+    dump(t, "the terminals along the bottom stay (the only split then, as after closing the last tab above them)", abc + ";key:ctrl+`;frame;termwait:$;key:cmd+alt+Up;" + every, ">[Terminal*]")
+    lay, _ = layout(t, abc)
+    x, y = lay.splits[0].tab("b.txt")
+    out = t.once("workdir:%s;%s;frame;frame;rclick:%d,%d;frame;contextdump" % (T, abc, x, y), t.path("work/a.txt"), size=SIZE)
+    t.check("and on a tab's menu", [w in out[-1] for w in ("Close the tab", "Close the other tabs", "Close all tabs", "Reopen the closed tab")], [True] * 4)

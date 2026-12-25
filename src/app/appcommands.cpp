@@ -976,7 +976,7 @@ void App::menu_create() {
     } kTops[] = {
         {"File", "f q >R >N",
          {"New file", "Open a file\xE2\x80\xA6", "Open a folder\xE2\x80\xA6", "New project\xE2\x80\xA6", "Connect to a server\xE2\x80\xA6", "-", "Save", "Save as\xE2\x80\xA6", "Save with sudo",
-          "Save all", "-", "Close the tab"}},
+          "Save all", "Revert to disk", "-", "Close the tab", "Close the other tabs", "Close all tabs", "Reopen the closed tab"}},
         {"Edit", "E", {"Undo", "Redo", "-", "Cut", "Copy", "Paste", "Select all", "-", "Find in this file", "Replace in this file"}},
         {"View", "u >x >w >W",
          {"Open the command menu", "Command search", "-", "Show or hide the side panel", "Show Files", "Show Problems", "Show Git", "Show Build", "Show Tests", "Show Targets",
@@ -1020,6 +1020,7 @@ void App::menu_create() {
         {"Reveal in the file manager", "Folders"},
         {"Extract the archive chosen in Files to\xE2\x80\xA6", "Folders"},
         {"Trust this folder", "Folders"},
+        {"Stop trusting this folder", "Folders"},
         {"Open the project's private settings (.blit/local.lua)", "Folders"},
         {"Compare with disk", "Compare"},
         {"Compare with another file\xE2\x80\xA6", "Compare"},

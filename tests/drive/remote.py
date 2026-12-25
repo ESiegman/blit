@@ -230,40 +230,46 @@ def test_a_file_changed_there_under_changes_here(t):
     try:
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;reload;remotewait;frame;save;remotewait;finddump;key:Escape;frame;statusdump" % (DOCEND, changed), mr)
-        check(t, 'changed there under changes here: said, and saving asks', "%s | %s" % (got, flat(m)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; box ~/.moved/m.txt ● | Ln 3, Col 5 Spaces: 4 LF Plain text | alpha THERE ')
+        check(t, 'changed there under changes here: said, and saving asks', "%s | %s" % (got, flat(m)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; box ~/.moved/m.txt ● | Ln 3, Col 5 Spaces: 4 LF Plain text | alpha THERE ')
         fresh_m()
         check(t, 'and compared with what is there', run(there, "remotewait;frame;%s;text:MINE;%s;reload;remotewait;frame;save;key:Down;key:Return;remotewait;frame;dump;lsptext" % (DOCEND, changed), mr), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; >[m.txt m.txt (against disk, box)*] ;; @@ -1 +1 @@ /  alpha / -THERE / +beta / +MINE')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;save;remotewait;finddump;key:Return;remotewait;frame;statusdump" % (DOCEND, changed), mr)
-        check(t, 'changed there unseen: the save asks, and saves over it', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; box ~/.moved/m.txt | Ln 3, Col 5 Spaces: 4 LF Plain text | alpha beta MINE ')
+        check(t, 'changed there unseen: the save asks, and saves over it', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; box ~/.moved/m.txt | Ln 3, Col 5 Spaces: 4 LF Plain text | alpha beta MINE ')
+        fresh_m()
+        got = run(there, "remotewait;frame;%s;text:MINE;%s;command:Revert to disk;remotewait;frame;lsptext;key:cmd+Z;lsptext" % (DOCEND, changed), mr)
+        check(t, 'Revert to disk: what is there now, one step to undo', "%s | %s" % (got, flat(m)), 'blit: m.txt is as it is on disk (undo brings back what it had here) ;; alpha / THERE /  ;; alpha / beta / MINE | alpha THERE ')
+        fresh_m()
+        got = run(there, "remotewait;frame;%s;text:MINE;%s;save;remotewait;key:Down;key:Down;key:Return;remotewait;frame;lsptext" % (DOCEND, changed), mr)
+        check(t, 'and the same as an answer to the save', "%s | %s" % (got, flat(m)), 'blit: m.txt is as it is on disk (undo brings back what it had here) ;; alpha / THERE /  | alpha THERE ')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;save;remotewait;text:X;save;remotewait;frame;statusdump" % DOCEND, mr)
         check(t, 'saved twice, nothing changed there: no question', "%s | %s" % (got, flat(m)), 'box ~/.moved/m.txt | Ln 3, Col 6 Spaces: 4 LF Plain text | alpha beta MINEX ')
         fresh_m()
-        check(t, "the save's question with another box open: it waits for that one to close", run(there, "remotewait;frame;%s;text:MINE;%s;save;find:names;text:m.;remotewait;frame;finddump;key:Escape;finddump" % (DOCEND, changed), mr), 'names [m.] 1 of 1 : >m.txt ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk')
+        check(t, "the save's question with another box open: it waits for that one to close", run(there, "remotewait;frame;%s;text:MINE;%s;save;find:names;text:m.;remotewait;frame;finddump;key:Escape;finddump" % (DOCEND, changed), mr), 'names [m.] 1 of 1 : >m.txt ;; pick [] (m.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk')
         fresh_m()
         here = d + "/m.txt"
         changed_here = lua_write(here, "alpha\nTHERE\n")
         t.write("m.txt", "alpha\nbeta\n")
         got = run(there, "frame;%s;text:MINE;%s;reload;frame;save;finddump;key:Return;frame;statusdump" % (DOCEND, changed_here), here)
-        check(t, 'and the same on this machine', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; m.txt | Ln 3, Col 5 Spaces: 4 LF Plain text | alpha beta MINE ')
+        check(t, 'and the same on this machine', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; m.txt | Ln 3, Col 5 Spaces: 4 LF Plain text | alpha beta MINE ')
         # Save all with two of them: each is asked about in turn.
         t.write("a.txt", "a\n")
         t.write("b.txt", "b\n")
         two = "frame;text:X;open:%s/b.txt;frame;text:Y;%s;%s;reload;frame" % (d, lua_write(d + "/a.txt", "A2\n"), lua_write(d + "/b.txt", "B2\n"))
         got = run(there, two + ";command:Save all;frame;finddump;key:Return;frame;finddump;key:Return;frame;statusdump", d + "/a.txt")
-        check(t, 'Save all with two changed on disk: asked about each', "%s | %s" % (got, flat(d + "/a.txt") + flat(d + "/b.txt")), 'blit: a.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; blit: b.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (a.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; pick [] (b.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; b.txt | Ln 1, Col 2 Spaces: 4 LF Plain text | Xa Yb ')
+        check(t, 'Save all with two changed on disk: asked about each', "%s | %s" % (got, flat(d + "/a.txt") + flat(d + "/b.txt")), 'blit: a.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; blit: b.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (a.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; pick [] (b.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; b.txt | Ln 1, Col 2 Spaces: 4 LF Plain text | Xa Yb ')
         # Closing its tab with Save, or quitting with Save: the save's question is
         # part of that, which goes on once it is answered "Save over it" (and is
-        # called off by "Compare with disk", or Esc, the tab kept with its changes).
+        # called off by "Compare with disk", "Revert to disk" or Esc, the tab kept with its changes).
         t.write("m.txt", "alpha\nbeta\n")
         got = run(there, "frame;%s;text:MINE;%s;reload;frame;answer:save;key:cmd+W;finddump;key:Return;frame;finddump;dump" % (DOCEND, changed_here), here)
-        check(t, 'closed with Save, then Save over it: saved, and closed', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
+        check(t, 'closed with Save, then Save over it: saved, and closed', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; closed ;; >[untitled*] | alpha beta MINE ')
         # Vim's :wq is the same: it closes once saved over what is on disk.
         wq = t.write("wq.lua", VIM)
         t.write("m.txt", "alpha\nbeta\n")
         got = run(there, "frame;vim:GoMINE<Esc>;%s;reload;frame;vim::wq<CR>;finddump;key:Return;frame;finddump;dump" % changed_here, here, init=wq)
-        check(t, ':wq, then Save over it: saved, and closed', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
+        check(t, ':wq, then Save over it: saved, and closed', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; closed ;; >[untitled*] | alpha beta MINE ')
         t.write("m.txt", "alpha\nbeta\n")
         got = run(there, "frame;%s;text:MINE;%s;reload;frame;answer:save;key:cmd+W;key:Down;key:Return;frame;finddump;dump" % (DOCEND, changed_here), here)
         check(t, 'and with Compare with disk: it stays, beside what is on disk', "%s | %s" % (got, flat(here)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; closed ;; >[m.txt m.txt (against disk)*] | alpha THERE ')
@@ -273,19 +279,19 @@ def test_a_file_changed_there_under_changes_here(t):
         t.write("a.txt", "a\n")
         t.write("b.txt", "b\n")
         got = run(there, two + ";answer:save;quit;finddump;key:Return;frame;finddump;alive;key:Return;frame;finddump;alive", d + "/a.txt")
-        check(t, 'quitting with two of them: asked about each, then out', "%s | %s" % (got, flat(d + "/a.txt") + flat(d + "/b.txt")), 'blit: a.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; blit: b.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (a.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; pick [] (b.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; running ;; closed ;; quitting | Xa Yb ')
+        check(t, 'quitting with two of them: asked about each, then out', "%s | %s" % (got, flat(d + "/a.txt") + flat(d + "/b.txt")), 'blit: a.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; blit: b.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (a.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; pick [] (b.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; running ;; closed ;; quitting | Xa Yb ')
         t.write("a.txt", "a\n")
         t.write("b.txt", "b\n")
         got = run(there, two + ";answer:save;quit;key:Escape;frame;finddump;key:Return;frame;finddump;alive", d + "/a.txt")
-        check(t, 'and Esc to the first: still asked about the second, but not out', "%s | %s" % (got, flat(d + "/a.txt") + flat(d + "/b.txt")), 'blit: a.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; blit: b.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (b.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; running | A2 Yb ')
+        check(t, 'and Esc to the first: still asked about the second, but not out', "%s | %s" % (got, flat(d + "/a.txt") + flat(d + "/b.txt")), 'blit: a.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; blit: b.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (b.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; closed ;; running | A2 Yb ')
         # And there: the file changed there seen (the window come back to), or
         # found by the save itself while the close or the quit waits for it.
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;reload;remotewait;frame;answer:save;key:cmd+W;finddump;key:Return;remotewait;frame;finddump;dump" % (DOCEND, changed), mr)
-        check(t, 'there: closed with Save, then Save over it', "%s | %s" % (got, flat(m)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
+        check(t, 'there: closed with Save, then Save over it', "%s | %s" % (got, flat(m)), 'blit: m.txt changed on disk: its changes here are kept, and saving asks first (Compare with disk shows the two) ;; pick [] (m.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; closed ;; >[untitled*] | alpha beta MINE ')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;answer:save;key:cmd+W;remotewait;finddump;key:Return;remotewait;frame;finddump;dump" % (DOCEND, changed), mr)
-        check(t, 'there, found by the save the close waits for: asked, then closed', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; closed ;; >[untitled*] | alpha beta MINE ')
+        check(t, 'there, found by the save the close waits for: asked, then closed', "%s | %s" % (got, flat(m)), 'pick [] (m.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; closed ;; >[untitled*] | alpha beta MINE ')
         fresh_m()
         got = run(there, "remotewait;frame;%s;text:MINE;%s;answer:save;key:cmd+W;remotewait;key:Escape;remotewait;frame;finddump;dump;statusdump" % (DOCEND, changed), mr)
         check(t, 'and Esc: it stays', "%s | %s" % (got, flat(m)), 'closed ;; >[m.txt*] ;; box ~/.moved/m.txt ● | Ln 3, Col 5 Spaces: 4 LF Plain text | alpha THERE ')
@@ -298,7 +304,7 @@ def test_a_file_changed_there_under_changes_here(t):
             % (b, lua_write(a, "A2\n"), lua_write(b, "B2\n")),
             "ssh://box" + a,
         )
-        check(t, 'there, quitting with two the saves find changed: asked about each, then out', "%s | %s" % (got, flat(a) + flat(b)), 'pick [] (a.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; pick [] (b.txt changed on disk since it was read here) 2 : >Save over it Compare with disk ;; running ;; quitting | Xa Yb ')
+        check(t, 'there, quitting with two the saves find changed: asked about each, then out', "%s | %s" % (got, flat(a) + flat(b)), 'pick [] (a.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; pick [] (b.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk ;; running ;; quitting | Xa Yb ')
     finally:
         there.end()
 
@@ -1617,7 +1623,7 @@ def test_a_save_while_the_machine_is_away(t):
         t.write(w + "/notes.txt", "hello\nworld\n")
         changed = lua_write(w + "/notes.txt", "changed\nthere\n")
         got = run(there, ["remotewait", there.drop(), "text:Y;save;remotewait;%s;%s;command:Reconnect to the servers that dropped;remotewait;remotewait;finddump" % (changed, there.back())], r + "/notes.txt")
-        check(t, "changed there meanwhile: asked first", "%s | %s" % (got.split(" ;; ")[-1], flat(w + "/notes.txt")), "pick [] (notes.txt changed on disk since it was read here) 2 : >Save over it Compare with disk | changed there ")
+        check(t, "changed there meanwhile: asked first", "%s | %s" % (got.split(" ;; ")[-1], flat(w + "/notes.txt")), "pick [] (notes.txt changed on disk since it was read here) 3 : >Save over it Compare with disk Revert to disk | changed there ")
     finally:
         there.end()
 

@@ -308,7 +308,7 @@ def test_a_name_that_is_another_file_s(t):
     t.write("a.txt", "another program's\n")
     os.utime(t.path("a.txt"), (1, 1))
     got = b.last("text::;text:w ./a.txt;key:Return;settle;frame;finddump")
-    t.check("which asks, as :w does, where the file changed on disk", (got.split(" 2 :")[0], head(t, "a.txt")[0]), ("pick [] (a.txt changed on disk since it was read here)", "another program's"))
+    t.check("which asks, as :w does, where the file changed on disk", (got.split(" 3 :")[0], head(t, "a.txt")[0]), ("pick [] (a.txt changed on disk since it was read here)", "another program's"))
 
 
 def test_one_file_one_tab(t):

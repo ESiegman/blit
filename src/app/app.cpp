@@ -3196,6 +3196,7 @@ void App::handle(const SDL_Event& e) {
     windows_tick();
     layout_tick();
     if (!save_waiting_.empty()) save_ask_next();  // (a save's question waiting for the box: asked once it is free)
+    if (!closing_.empty()) tabs_close_on();  // (several tabs closing, one of which waited)
 }
 
 void App::handle_event(const SDL_Event& e) {
@@ -3397,6 +3398,7 @@ void App::handle_event(const SDL_Event& e) {
             open_event(-1);
             if (e.drop.data && remote().drop(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto another machine's folder in the tree: copied there)
             if (e.drop.data && picture_dropped(e.drop.data, e.drop.x, e.drop.y)) break;       // (a picture onto a Markdown file's text, any file onto a note's: linked there)
+            if (e.drop.data && (e.drop.windowID || !win_) && term_dropped(e.drop.data, e.drop.x, e.drop.y)) break;  // (onto a terminal: its path typed there; one opened from the Finder has no window)
             if (e.drop.data) open_place({e.drop.data, 0, 0});
             break;
         case SDL_EVENT_USER: {

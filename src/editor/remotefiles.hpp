@@ -41,6 +41,7 @@ public:
         bool reload = false;
         i64 known = 0;  // (a reload: the time of the file it was asked against)
         bool compare = false;
+        bool revert = false;  // (a compare's: read to be the tab's text)
     };
     // A save asked for: the text as it was (its pieces, which stay as they
     // are while the document is open; or a copy), the document's place in
@@ -97,7 +98,7 @@ public:
     void errand(RemoteErrand work);
     // (One asked for already is not asked again. as_text: a CSV or TSV's text is wanted, however large.)
     void load(u64 doc, const std::string& path, bool reload, i64 known, bool as_text);
-    void compare(u64 doc, const std::string& path);
+    void compare(u64 doc, const std::string& path, bool revert = false);  // (revert: for "Revert to disk")
     void save(Save s);  // (a save of the same document still waiting its turn gives way)
     // A document's text is about to go: a save copying it now finishes the
     // copy first, and one waiting its turn takes a copy of its own now.

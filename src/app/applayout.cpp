@@ -59,6 +59,9 @@ struct App::Layouts {
         std::string path;
         u64 line = 0, col = 0;
         double top = 0, left = 0;
+        u64 split = 0;       // where its tab was: the split, and its place in it
+        size_t at = 0;
+        bool aside = false;  // (closed with another folder: not for "Reopen the closed tab")
     };
     std::vector<Closed> closed;  // the last closed last
 };
@@ -76,15 +79,18 @@ std::pair<size_t, size_t> App::layout_steps() {
 void App::layout_run(u64 key) { layouts_->run = key; }
 
 void App::layout_doc_gone(const Doc& d) {
-    if (!layouts_ || d.ed.path.empty() || !d.title.empty() || d.loading || !d.has_own_text()) return;
+    if (!layouts_ || d.loading || (d.given.empty() && (d.ed.path.empty() || !d.title.empty()))) return;
     Layouts::Closed c;
-    c.path = full_path(d.ed.path);
-    const u64 cur = std::min(d.ed.cursor(), d.ed.buf.size());
-    c.line = d.ed.buf.line_of(cur);
-    c.col = cur - d.ed.buf.line_start(c.line);
+    c.path = d.given.empty() ? full_path(d.ed.path) : d.given;  // (a script's document: its address)
+    if (d.has_own_text()) {
+        const u64 cur = std::min(d.ed.cursor(), d.ed.buf.size());
+        c.line = d.ed.buf.line_of(cur);
+        c.col = cur - d.ed.buf.line_start(c.line);
+    }
     for (const std::unique_ptr<Pane>& p : panes_)
-        for (const std::shared_ptr<Doc>& x : p->docs)
-            if (x.get() == &d) {
+        for (size_t i = 0; i < p->docs.size(); ++i)
+            if (p->docs[i].get() == &d) {
+                c.split = p->id, c.at = i;
                 const Font& f = pane_font(*p);
                 c.top = (p->doc == &d ? p->target_y : d.scroll_y) / f.cell_h();
                 c.left = (p->doc == &d ? p->target_x : d.scroll_x) / f.cell_w();
@@ -93,6 +99,53 @@ void App::layout_doc_gone(const Doc& d) {
     std::erase_if(all, [&](const Layouts::Closed& o) { return o.path == c.path; });
     if (all.size() >= kClosedKept) all.erase(all.begin());
     all.push_back(std::move(c));
+}
+
+void App::layout_closed_aside() {
+    if (layouts_)
+        for (Layouts::Closed& c : layouts_->closed) c.aside = true;
+}
+
+// A file opened again after it was closed: the cursor and the view where they were.
+void App::layout_closed_place(Pane& p, Doc& d, u64 line_was, u64 col, double top, double left) {
+    if (!d.has_own_text()) return;
+    if (d.loading) {  // (another machine's: there when it comes)
+        d.goto_line = line_was, d.goto_col = static_cast<u32>(std::min<u64>(col, ~0u)), d.goto_utf16 = false;
+        return;
+    }
+    const u64 line = std::min<u64>(line_was, d.ed.buf.line_count() - 1);
+    u64 off = std::min(d.ed.buf.line_start(line) + col, d.ed.line_end(line));
+    for (char c; off > d.ed.buf.line_start(line) && d.ed.buf.read(off, &c, 1) == 1 && (static_cast<unsigned char>(c) & 0xC0) == 0x80;) --off;  // (not inside a character)
+    d.ed.move_to(off, false);
+    p.scroll_y = p.target_y = top * pane_font(p).cell_h();
+    p.scroll_x = p.target_x = left * pane_font(p).cell_w();
+}
+
+// The last file closed that is not open now, in the split it was in and at
+// its place among the tabs, if that split is still there; again: the one
+// closed before it.
+void App::tab_reopen() {
+    std::vector<Layouts::Closed>& all = layouts_->closed;
+    for (size_t k = all.size(); k-- > 0;) {
+        Pane* where = nullptr;
+        size_t at = 0;
+        if (all[k].aside || find_open(all[k].path, &where, &at)) continue;
+        const Layouts::Closed c = all[k];
+        all.erase(all.begin() + static_cast<std::ptrdiff_t>(k));
+        if (c.path.starts_with("/") && fs_kind(c.path) == 0) return notify(c.path + " is no longer there: not opened again", 1);
+        const auto was = std::ranges::find_if(panes_, [&](const std::unique_ptr<Pane>& p) { return p->id == c.split; });
+        if (was != panes_.end()) focus_pane(was->get());
+        if (!open_path(c.path.c_str())) return;
+        if (find_open(c.path, &where, &at) && where) {
+            focus_pane(where);
+            tab_show(at);
+            if (where->id == c.split) tab_move(where->tab, std::min(c.at, where->docs.size() - 1));
+            layout_closed_place(*where, *where->doc, c.line, c.col, c.top, c.left);
+        }
+        dirty_ = true;
+        return;
+    }
+    notify("No closed file to open again");
 }
 
 // ---------------------------------------------------------------- the steps
@@ -383,17 +436,7 @@ bool App::layout_carry_out(const LayoutPlan& plan, u32 win) {
             m.ids[i] = d.id;
             if (at == 0) tab_move(p->tab, 0);
             const auto was = std::ranges::find(layouts_->closed, it.open, &Layouts::Closed::path);
-            if (was == layouts_->closed.end() || !d.has_own_text()) continue;
-            if (d.loading) {  // (another machine's: there when it comes)
-                d.goto_line = was->line, d.goto_col = static_cast<u32>(std::min<u64>(was->col, ~0u)), d.goto_utf16 = false;
-                continue;
-            }
-            const u64 line = std::min<u64>(was->line, d.ed.buf.line_count() - 1);
-            u64 off = std::min(d.ed.buf.line_start(line) + was->col, d.ed.line_end(line));
-            for (char c; off > d.ed.buf.line_start(line) && d.ed.buf.read(off, &c, 1) == 1 && (static_cast<unsigned char>(c) & 0xC0) == 0x80;) --off;  // (not inside a character)
-            d.ed.move_to(off, false);
-            p->scroll_y = p->target_y = was->top * pane_font(*p).cell_h();
-            p->scroll_x = p->target_x = was->left * pane_font(*p).cell_w();
+            if (was != layouts_->closed.end()) layout_closed_place(*p, d, was->line, was->col, was->top, was->left);
         }
         if (stand_in && p->docs.size() > 1)
             for (size_t i = 0; i < p->docs.size(); ++i)
