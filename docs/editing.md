@@ -843,7 +843,7 @@ under `\E>` in the command menu:
   the first line of numbers names the columns, a cell that is not a number
   is left empty, and a column with no numbers at all is dropped. One line
   of several numbers is plotted as one column. The CSV is kept in blit's
-  cache folder (`numbers/`).
+  cache folder (`numbers/`), and dropped after a day.
 - **Decode the selected bytes as a C struct…** (`\E>s`): the hex bytes
   selected (`de ad be ef`, `0xde, 0xad`, a C array's `{ 0x7f, 0x45 }`,
   `\x7f\x45`, a run like `DEADBEEF`, or a hex view's rows) with a struct

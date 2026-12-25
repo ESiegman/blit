@@ -309,6 +309,11 @@ def test_a_python_program(t):
     t.check("its memory: memray's, transformed and read", got, "1 profiles; work.py (memory) by memray, 1 thread, over 10%: <module>@work.py crunch@work.py; tab: zoom all")
     t.check("memray asked: run, then transform", [l.split(" -o ")[0] for l in open(t.path("work/asked")).read().splitlines()[-2:]], ["run -q", "transform speedscope -f"])
     t.check("and the program ran", open(t.path("work/out2")).read(), "45")
+    # A project's own Python in a folder whose name has a space.
+    spaced = t.write("my work/work.py", open(work).read())
+    t.write("my work/.venv/bin/python", '#!/bin/sh\nexec "%s" "$@"\n' % sys.executable, 0o755)
+    got = run(t, "workdir:%s;prof:program=%s;prof:args=out4;prof:kind=memory;profrecord;profwait;frame;profdump" % (t.path("my work"), spaced))
+    t.check("memray from a Python whose path has a space", got, "1 profiles; work.py (memory) by memray, 1 thread, over 10%: <module>@work.py crunch@work.py; tab: zoom all")
     # Neither sampler (on a Mac both need root; neither installed): the
     # standard library's cProfile, which every Python has, said as such.
     t.env["BLIT_PY_PROFILER"] = "cprofile"

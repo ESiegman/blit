@@ -67,7 +67,9 @@ static const char* kStrace = R"(2899  1797877327.382497 execve("/usr/bin/sh", ["
 this line is no system call
 )";
 
-int main() {
+int main(int argc, char** argv) {
+    // (systrace_test fs_usage FILE COMMAND: the command line that watches it, for tests/drive/trace.py.)
+    if (argc == 4 && std::string_view(argv[1]) == "fs_usage") return std::printf("%s\n", fs_usage_command(argv[2], argv[3]).c_str()), 0;
     {
         check("strace's output known", looks_like_strace(kStrace), 1);
         check("fs_usage's is not strace's", looks_like_fs_usage(kStrace), 0);
@@ -181,12 +183,23 @@ int main() {
         check("strace's command line", strace_command("/c/strace-x.txt", "./app --n 'a b'"), "strace -f -ttt -T -yy -s 96 -o /c/strace-x.txt -- sh -c './app --n '\\''a b'\\'''");
         check("attached, as root", strace_attach_command("/c/s.txt", 42, true), "sudo strace -f -ttt -T -yy -s 96 -o /c/s.txt -p 42");
         check("fs_usage's: sudo asked first, fs_usage behind the command by its name, stopped after it", fs_usage_command("/c/f s.txt", "./build/app -v"),
-              "sudo -v && (sudo -n fs_usage -w -f filesys -f network -f exec app > '/c/f s.txt' 2>&1 & p=$!; sleep 1; sh -c './build/app -v'; s=$?; sleep 0.5; sudo -n pkill -INT -P $p; wait $p; exit $s)");
+              "sudo -v && (sudo -n fs_usage -w -f filesys -f network -f exec app > '/c/f s.txt' 2>&1 & p=$!; "
+              "trap 'trap \"\" INT TERM HUP; sudo -n pkill -INT -P $p; wait $p' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP; "
+              "sleep 1; sh -c './build/app -v'; s=$?; sleep 0.5; exit $s)");
         check("fs_usage attached", fs_usage_attach_command("/c/f.txt", 7), "sudo fs_usage -w -f filesys -f network -f exec 7 > /c/f.txt");
         check("the name watched", fs_usage_name("./build/app --x"), "app");
         check("past env's settings and runners", fs_usage_name("env A=1 nice -n 5 python3 x.py"), "python3");
         check("quoted", fs_usage_name("'/opt/my tool/run' a"), "run");
         check("nothing", fs_usage_name("  "), "");
+        check("past a cd", fs_usage_name("cd build && ./app -v"), "app");
+        check("as root", fs_usage_name("sudo ./app"), "app");
+        check("as another user, for a time", fs_usage_name("sudo -u postgres timeout -k 5 10s ./server --port 1"), "server");
+        check("a setting that is a path", fs_usage_name("CARGO_TARGET_DIR=/tmp/t cargo build"), "cargo");
+        check("a setting that is a command's output", fs_usage_name("N=$(nproc; echo x) OUT=\"a b\" ./run.sh | tee log"), "run.sh");
+        check("what sh does itself, and its words", fs_usage_name("export A=1; if ! ./check; then exit 1; fi"), "check");
+        check("its output to a file first", fs_usage_name("> log.txt 2>&1 ./app"), "app");
+        check("a program whose name has an =", fs_usage_name("./a=b/app"), "app");
+        check("a ; in quotes", fs_usage_name("'my;tool' x"), "my;tool");
         check("bpftrace's: a file", bpftrace_command("/c/b.json", "/p/x.bt", true), "sudo bpftrace -f json -o /c/b.json /p/x.bt");
         check("bpftrace's: a program", bpftrace_command("/c/b.json", "kprobe:vfs_read { @r = count(); }", false), "sudo bpftrace -f json -o /c/b.json -e 'kprobe:vfs_read { @r = count(); }'");
     }

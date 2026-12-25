@@ -365,3 +365,11 @@ def test_magic_trace_in_blit(t):
     t.check("its two threads under their one process", [l.strip().split("  ")[0].strip()[:8] for l in got if "\u25be" in l or "hread 90" in l], ["\u25be shop 9", "Main thr", "Thread 9"])
     got = opened(t, p + ".gz", "key:/;text:night;key:Return;key:Return;frame;docdump:0")
     t.check("Enter: its source", got[-1], "> |void *night_shift(void *arg) {")
+
+
+def test_tasks_that_overlap(t):
+    # A queue's tasks that overlap, not nested: each keeps all of its own time
+    # but what another covers of it, not less the whole of that other.
+    b = os.path.join(os.path.dirname(t.binary), "blit_tracecpu_test")
+    out = subprocess.run([b, "overlap", "0"], stdout=subprocess.PIPE, text=True, check=True).stdout
+    t.check("each task's own time", sorted(l.strip() for l in out.splitlines()[1:]), ["queue;a 5", "queue;a;b;c 2", "queue;b 13"])

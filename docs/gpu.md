@@ -601,7 +601,7 @@ checker you choose, `V` those found, `E` a report opened), `S` a sweep, `l` a va
 
 "Open a trace…" also reads rocprofv3's CSV output (`--output-format
 csv`): any of its files (`PID_kernel_trace.csv`, `…_hip_api_trace.csv`,
-`…_rccl_api_trace.csv`, `…_memory_copy_trace.csv`,
+`…_hsa_api_trace.csv`, `…_rccl_api_trace.csv`, `…_memory_copy_trace.csv`,
 `…_marker_api_trace.csv`, `…_memory_allocation_trace.csv`) opens all of
 them in its folder, and those of the other processes of the run in the
 folders beside it (rocprofv3's `%hostname%/%pid%`), on one timeline. A

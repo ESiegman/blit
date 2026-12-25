@@ -401,16 +401,6 @@ void SerialFeature::plot() {
     dir += "/numbers";  // (not plots/: the Plots tab's, appplots.cpp)
     std::string why;
     if (!fs_mkdirs(dir, &why)) return status_.notify("Cannot make " + dir + ": " + why, 1);
-    static bool swept = false;
-    if (!swept) {  // (plots of runs of blit a day gone: dropped)
-        swept = true;
-        const time_t now = std::time(nullptr);
-        for (const FsEntry& e : fs_list(dir)) {
-            struct stat st{};
-            const std::string f = dir + "/" + e.name;
-            if (!e.dir && (e.name.ends_with(".vcd") || e.name.ends_with(".new")) && ::stat(f.c_str(), &st) == 0 && now - st.st_mtime > 86400) ::unlink(f.c_str());
-        }
-    }
     std::string name = s->name();
     for (char& c : name)
         if (!std::isalnum(static_cast<unsigned char>(c)) && c != '_' && c != '-') c = '-';

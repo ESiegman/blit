@@ -531,6 +531,7 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
         std::string_view name, module, file;
         u32 line = 0;
         u64 addr = ~0ull;
+        bool inlined = false;
     };
     std::vector<F> frames;
     std::deque<std::string> files;  // (prefixed paths, which the sample's frames point into: a deque does not move them)
@@ -639,6 +640,7 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
                         break;
                     }
                 }
+                if (open != std::string_view::npos) f.inlined = s.substr(open) == "(inlined)";
                 if (open != std::string_view::npos && open + 1 < s.size() && (s[open + 1] == '/' || s[open + 1] == '[')) {
                     f.module = s.substr(open + 1, s.size() - open - 2);
                     s = trim(s.substr(0, open));
@@ -650,7 +652,9 @@ bool parse_perf_script(std::string_view text, const std::string& prefix, Profile
                 const auto [end, ec] = std::from_chars(s.data() + plus + 3, s.data() + s.size(), off, 16);
                 if (ec == std::errc() && end == s.data() + s.size()) {
                     s = s.substr(0, plus);
-                    if (!f.module.empty() && std::ranges::none_of(frames, [](const F& g) { return g.addr != ~0ull; })) f.addr = off, out->insn_base = "symbol";
+                    // (The sample's own place only: the innermost frame, past those inlined in it. One further
+                    // out says where its call returns to.)
+                    if (!f.module.empty() && std::ranges::all_of(frames, &F::inlined)) f.addr = off, out->insn_base = "symbol";
                 }
             }
             f.name = s;
@@ -1874,12 +1878,12 @@ struct ProfileJob::Impl {
                   "export BLIT_PYRUN_ROOT=" + q(req.python_root) + "\n"
                   "exec " + py + " \"$out.py\" " + helped + " \"$out.json\" \"$@\"\n";
         } else if (memory)
-            sh += "if " + py + " -c 'import memray' 2>/dev/null; then m=\"" + py + " -m memray\"\n"
-                  "elif command -v memray >/dev/null 2>&1; then m=memray\n"
+            sh += "if " + py + " -c 'import memray' 2>/dev/null; then memory() { " + py + " -m memray \"$@\"; }\n"
+                  "elif command -v memray >/dev/null 2>&1; then memory() { memray \"$@\"; }\n"
                   "else exit 127; fi\n"
                   "echo memray > \"$out.tool\"\n"
-                  "$m run -q -o \"$out.bin\" \"$@\"; code=$?\n"
-                  "[ -f \"$out.bin\" ] && $m transform speedscope -f -o \"$out.json\" \"$out.bin\" >\"$out.said\" 2>&1\n"
+                  "memory run -q -o \"$out.bin\" \"$@\"; code=$?\n"
+                  "[ -f \"$out.bin\" ] && memory transform speedscope -f -o \"$out.json\" \"$out.bin\" >\"$out.said\" 2>&1\n"
                   "exit $code\n";
         else
             // (Tachyon and py-spy read the program's memory, which on a Mac only

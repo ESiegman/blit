@@ -10,8 +10,10 @@ import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n"
 HEAD = "app on gpubox · AMD Instinct MI300X VF (gfx942)  rocpd 3.0.4 · 9 ms"
@@ -709,6 +711,46 @@ def test_tracing_a_commands_system_calls(t):
         t.check("strace's command line", line[0].startswith("line strace -f -ttt -T -yy -s 96 -o ") and line[0].endswith(" -- sh -c './app' ;; pending 0"), True)
         t.check("its trace opened", any(l.startswith("Trace: strace-app-") for l in got), True)
     t.check("the command ran, in the folder", open(t.path("ran.txt")).read().strip() if os.path.exists(t.path("ran.txt")) else None, os.path.realpath(t.path("proj")))
+
+
+def test_fs_usage_stopped_by_ctrl_c(t):
+    # The command line's own: Ctrl+C in its terminal ends the command, and
+    # fs_usage with it, which sudo runs in a session of its own (so only the
+    # command line's pkill reaches it).
+    if not shutil.which("pkill"):
+        t.skip("pkill is not here")
+    systrace_setup(t)
+    t.write("bin/sudo", """#!/usr/bin/env python3
+import subprocess, sys
+a = sys.argv[1:]
+if a == ["-v"]:
+    sys.exit(0)
+a = a[1:]
+sys.exit(subprocess.call(a) if a[0] == "pkill" else subprocess.Popen(a, start_new_session=True).wait())
+""", 0o755)
+    pids = t.path("pids")
+    t.write("bin/fs_usage", "#!/bin/sh\necho $$ >%s\nexec python3 %s\n" % (pids, t.write("fs_usage.py", FAKE_FS_USAGE % FS_USAGE_LINES)), 0o755)
+    program = os.path.join(os.path.dirname(t.binary), "blit_systrace_test")
+    going = t.path("going")
+    t.write("proj/long", "#!/bin/sh\necho >%s\nexec sleep 30\n" % going, 0o755)
+    line = subprocess.run([program, "fs_usage", t.path("proj/out.txt"), "cd %s && ./long" % t.path("proj")], stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
+    t.check("the program watched: the one after the cd", " -f exec long > " in line, True)
+    p = subprocess.Popen(["sh", "-c", line], env=dict(os.environ, **t.env), start_new_session=True,
+                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))  # (as a terminal has it, whatever these tests were run by)
+    until = time.time() + 20
+    while time.time() < until and not (os.path.exists(going) and os.path.getsize(t.path("proj/out.txt"))):
+        time.sleep(0.05)
+    os.killpg(p.pid, signal.SIGINT)
+    t.check("Ctrl+C: ended, as interrupted", p.wait(20) in (130, -signal.SIGINT), True)  # (its shell by a status or by the signal, as each does)
+    with open(pids) as f:
+        pid = int(f.read())
+    try:
+        os.kill(pid, 0)
+        left = True
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        left = False
+    t.check("and fs_usage is not left running", left, False)
 
 
 def test_real_strace(t):

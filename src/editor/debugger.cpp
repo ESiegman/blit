@@ -76,6 +76,7 @@
 #include "memview.hpp"
 #include "missing.hpp"
 #include "probes.hpp"
+#include "shell.hpp"
 #include "svd.hpp"
 #include "corereg.hpp"
 #include "config.hpp"
@@ -3694,7 +3695,7 @@ void Debugger::debug_rr_record() {
     if (!fs_mkdirs(parent_of(trace), &err)) return host_.notify("Cannot make " + parent_of(trace) + ": " + err, 1);
     // (rr's own message where it cannot: perf_event_paranoid, a VM without
     // the counters; then where the recording is, and how to replay it.)
-    const std::string args = u.args;
+    const std::string args = sh_join(command_words(u.args));  // (the words F5 gives it)
     host_.build_first("Record", [this, program, dir, trace, args] {
         const u64 doc = host_.terminal(dir,
                                        "rr record -o " + sh_word(trace) + " " + sh_word(program) + (args.empty() ? "" : " " + args) +
@@ -4132,7 +4133,7 @@ void Debugger::debug_until_fails(u32 times) {
     const std::string trace = cache_dir() + "/rr/" + base_name(program) + "-" + when;
     std::string err;
     if (!fs_mkdirs(parent_of(trace), &err)) return host_.notify("Cannot make " + parent_of(trace) + ": " + err, 1);
-    const std::string n = std::to_string(std::max<u32>(times, 2)), args = u.args, t = sh_word(trace);
+    const std::string n = std::to_string(std::max<u32>(times, 2)), args = sh_join(command_words(u.args)), t = sh_word(trace);
     const std::string cmd = "n=" + n + "; i=0; f=; while [ $i -lt $n ]; do i=$((i+1)); rm -rf " + t + "; printf 'blit: run %s of %s\\n' $i $n; if rr record --chaos -o " + t + " " +
                             sh_word(program) + (args.empty() ? "" : " " + args) +
                             "; then :; else s=$?; f=1; printf '\\nblit: failed on run %s of %s (exit %s): recorded in %s. \"Replay an rr recording\" replays it.\\n' $i $n $s " + t +
@@ -4534,26 +4535,7 @@ void Debugger::debug_launch() {
     }
     // The program's arguments, as a shell would split them.
     std::string args = "[";
-    {
-        std::string word;
-        bool any = false;
-        char quote = 0;
-        bool escaped = false;
-        auto end_word = [&] {
-            if (any || !word.empty()) args += (args.size() > 1 ? "," : "") + json::quoted(word);
-            word.clear();
-            any = false;
-        };
-        for (const char c : u.args) {
-            if (escaped) word += c, escaped = false;
-            else if (quote) c == quote ? void(quote = 0) : void(word += c);
-            else if (c == '\\') escaped = any = true;
-            else if (c == '"' || c == '\'') quote = c, any = true;
-            else if (c == ' ' || c == '\t') end_word();
-            else word += c;
-        }
-        end_word();
-    }
+    for (const std::string& word : command_words(u.args)) args += (args.size() > 1 ? "," : "") + json::quoted(word);
     args += "]";
     if (script) {
         ScriptLaunch l{u.there(u.program), u.there(dir), args, terminal, {}};

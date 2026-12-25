@@ -52,23 +52,12 @@ std::string run_dir(Workspace& w) {
 
 u64 wall_ns() { return static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
 
-// A folder of blit's cache for these files (those of runs a day gone dropped
-// the first time), "" (why) if there is none.
+// A folder of blit's cache for these files, "" (why) if there is none.
 std::string cache_folder(const char* name, std::string* why) {
     std::string dir = cache_dir();
     if (dir.empty()) return *why = "No folder to keep it in (no HOME)", std::string();
     dir += name;
     if (!fs_mkdirs(dir, why)) return *why = "Cannot make " + dir + ": " + *why, std::string();
-    static bool swept = false;
-    if (!swept && std::string_view(name) == "/systrace") {
-        swept = true;
-        const time_t now = std::time(nullptr);
-        for (const FsEntry& e : fs_list(dir)) {
-            struct stat st{};
-            const std::string f = dir + "/" + e.name;
-            if (!e.dir && ::stat(f.c_str(), &st) == 0 && now - st.st_mtime > 86400) ::unlink(f.c_str());
-        }
-    }
     return dir;
 }
 
