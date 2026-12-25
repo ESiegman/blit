@@ -16,6 +16,7 @@
 #include "citations.hpp"
 #include "diagram.hpp"
 #include "diagramlang.hpp"
+#include "docink.hpp"
 #include "mathdraw.hpp"
 #include "mdparse.hpp"
 #include "pdfwrite.hpp"
@@ -26,51 +27,16 @@ namespace blit {
 
 namespace {
 
-constexpr float kMargin = 72, kSize = 10.5f, kLeading = 1.42f, kCodeSize = 8.8f;
+constexpr float kSize = 10.5f, kLeading = 1.42f, kCodeSize = 8.8f;
 constexpr u32 kNever = ~0u;
 
-constexpr PdfInk hex(u32 rgb) { return {static_cast<float>((rgb >> 16) & 255) / 255, static_cast<float>((rgb >> 8) & 255) / 255, static_cast<float>(rgb & 255) / 255, 1}; }
-
-// The preview's inks on paper.
-PdfInk ink_of(u8 ink) {
-    switch (ink) {
-        case kMdText: case kMdCodePlain: case kMdQuote: return hex(0x1F2328);
-        case kMdHeading1: case kMdHeading2: case kMdHeading3: case kMdHeading: return hex(0x0F1720);
-        case kMdCode: return hex(0x24292F);
-        case kMdLink: return hex(0x0B57A4);
-        case kMdMuted: case kMdEdge: case kMdCodeComment: return hex(0x636C76);
-        case kMdAccent: return hex(0x0B57A4);
-        case kMdBorder: return hex(0x3A6EA5);
-        case kMdLabel: return hex(0x47525D);
-        case kMdError: return hex(0xB3261E);
-        case kMdSlice0: return hex(0x4C78A8);
-        case kMdSlice1: return hex(0xD98032);
-        case kMdSlice2: return hex(0x4E9A58);
-        case kMdSlice3: return hex(0xA45AA8);
-        case kMdCodeKeyword: return hex(0xA6266E);
-        case kMdCodeString: return hex(0x0A5C36);
-        case kMdCodeFunction: return hex(0x5B3BA8);
-        case kMdCodeType: return hex(0x0F5E8C);
-        case kMdCodeConstant: return hex(0x8A4B08);
-        case kMdCodeOperator: return hex(0x47525D);
-        case kMdAnsiGreen: case kMdAdded: return hex(0x1A7F37);
-        case kMdAnsiYellow: return hex(0x8F5F00);
-        case kMdAnsiBlue: return hex(0x0B57A4);
-        case kMdAnsiMagenta: return hex(0x7D3BA8);
-        case kMdAnsiCyan: return hex(0x0E7490);
-        default: return hex(0x1F2328);
-    }
+PdfInk hex(u32 rgb) {
+    float c[3];
+    paper_rgb(rgb, c);
+    return {c[0], c[1], c[2], 1};
 }
-constexpr PdfInk kTone = hex(0xF3F4F6), kLine = hex(0xCBD0D6), kMark = hex(0xFFF1A8), kHead = hex(0xEBEEF2);
-
-std::string slug(std::string_view heading) {  // (as the preview finds a heading by its link)
-    std::string out;
-    for (const char c : heading) {
-        if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<u8>(c) >= 0x80) out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        else if (c == ' ' || c == '-') out += '-';
-    }
-    return out;
-}
+PdfInk ink_of(u8 ink) { return hex(paper_ink(ink)); }
+const PdfInk kTone = hex(kPaperTone), kLine = hex(kPaperLine), kMark = hex(kPaperMark), kHead = hex(kPaperHead);
 
 // Something in a line: a stretch of text of one look, a formula or a picture.
 struct Piece {
@@ -111,7 +77,7 @@ struct Box {
 
 class Setter {
 public:
-    Setter(const DocPdfLook& look, DocPdfMade* out) : look_(look), out_(*out), pdf_(look.page_w, look.page_h), right_(look.page_w - kMargin) {}
+    Setter(const DocPdfLook& look, DocPdfMade* out) : look_(look), out_(*out), pdf_(look.page_w, look.page_h), left_(look.margin), right_(look.page_w - look.margin) {}
 
     bool open() {
         const FontFile* const files[] = {&look_.faces.regular, &look_.faces.bold, &look_.faces.italic, &look_.faces.bold_italic, &look_.code};
@@ -433,7 +399,7 @@ private:
         };
         title_ = said("title"), author_ = said("author");
         const std::string date = said("date");
-        if (title_.empty()) return;
+        if (title_.empty() || !look_.title) return;
         Look big;
         big.size = 22, big.leading = 1.25f, big.ink = ink_of(kMdHeading1);
         MdSpan s;
@@ -480,9 +446,7 @@ private:
         for (const MdSpan& s : inline_of(md_joined(text))) title += s.brk ? " " : s.text;
         Box& b = boxes_[first];
         b.level = std::max(level, 1), b.title = title;
-        std::string name = slug(title);
-        if (const int n = slugs_[name]++; n > 0) name += "-" + std::to_string(n);  // (GitHub's: a second one is name-1)
-        b.places.push_back(name);
+        b.places.push_back(slugs_.of(title));
         if (level <= 2) {  // a line under the top two
             Box rule;
             rule.gap = 3, rule.h = 1, rule.keep = true;
@@ -609,19 +573,7 @@ private:
         MdAlert alert = md_alert(b.level);
         std::string title = alert.title ? alert.title : "";
         std::vector<MdBlock> kids = b.kids;
-        // (A note's callout: [!definition] Group, any kind.)
-        if (!alert.title && !kids.empty() && kids[0].kind == MdBlock::kPara && !kids[0].text.empty())
-            if (const std::string_view first = str_trim(kids[0].text[0]); first.starts_with("[!"))
-                if (const size_t close = first.find(']'); close != std::string_view::npos && close > 2) {
-                    title = first.substr(2, close - 2);
-                    title[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(title[0])));
-                    std::string_view rest = first.substr(close + 1);
-                    if (rest.starts_with('-') || rest.starts_with('+')) rest.remove_prefix(1);
-                    if (rest = str_trim(rest); !rest.empty()) title += ": " + std::string(rest);
-                    alert.ink = kMdAnsiBlue;
-                    kids[0].text.erase(kids[0].text.begin());
-                    if (kids[0].text.empty()) kids.erase(kids.begin());
-                }
+        if (!alert.title && md_callout(&kids, &title)) alert.ink = kMdAnsiBlue;
         const bool titled = !title.empty();
         const PdfInk was = ink_;
         if (gap_ > 0 && !boxes_.empty()) {  // (the bar starts at the text, not in the gap over it)
@@ -715,11 +667,7 @@ private:
         st.font = &fonts_[kRegular];
         st.size = 9.5f;
         st.room = right_ - left_;
-        for (u32 k = 0; k < kMdInkCount; ++k) {
-            const PdfInk c = ink_of(static_cast<u8>(k));
-            st.palette.ink[k][0] = c.r, st.palette.ink[k][1] = c.g, st.palette.ink[k][2] = c.b;
-        }
-        std::fill_n(st.palette.bg, 3, 1.0f);
+        paper_palette(&st.palette);
         st.stop = look_.stop;
         st.today = look_.today;
         bool drawn = false;
@@ -733,7 +681,7 @@ private:
             }
             if (drawn) space(10);
             drawn = true;
-            const float room = right_ - left_, scale = std::min({1.0f, room / made->w, (look_.page_h - 2 * kMargin) * 0.94f / made->h});
+            const float room = right_ - left_, scale = std::min({1.0f, room / made->w, (look_.page_h - 2 * look_.margin) * 0.94f / made->h});
             if (all.size() > 1 && !d.name.empty()) {
                 Look quiet;
                 quiet.ink = ink_of(kMdMuted), quiet.size = 9.5f;
@@ -763,7 +711,7 @@ private:
             lines(lines_of(pieces({s}, body(), right_ - left_), right_ - left_), body(), 0);
             return;
         }
-        const float room = right_ - left_, size = std::min({kSize * 1.05f, room / std::max(shape.width, 0.01f), (look_.page_h - 2 * kMargin) * 0.94f / std::max(shape.ascent + shape.descent, 0.01f)});
+        const float room = right_ - left_, size = std::min({kSize * 1.05f, room / std::max(shape.width, 0.01f), (look_.page_h - 2 * look_.margin) * 0.94f / std::max(shape.ascent + shape.descent, 0.01f)});
         Box m;
         m.gap = 3, m.h = (shape.ascent + shape.descent) * size + 2;
         const float x = left_ + (room - shape.width * size) / 2, up = shape.ascent * size + 1;
@@ -856,13 +804,7 @@ private:
     // HTML in blocks: as the preview has it, its text without the tags, its
     // pictures, headings, rules, and what is in the middle there.
     void html(const MdBlock& b) {
-        std::string all;
-        for (const std::string& l : b.text) all += l + "\n";
-        for (const auto& [open, close] : {std::pair<std::string_view, std::string_view>{"<!--", "-->"}, {"<script", "</script>"}, {"<style", "</style>"}})
-            for (size_t c; (c = str_lower(all).find(open)) != std::string::npos;) {
-                const size_t e = str_lower(all).find(close, c);
-                all.erase(c, e == std::string::npos ? std::string::npos : e + close.size() - c);
-            }
+        const std::string all = md_html_text(b);
         int level = 0;
         bool centre = false, bold = false;
         std::string text;
@@ -954,7 +896,7 @@ private:
         if (s.image_w && s.image_h) w = static_cast<float>(s.image_w) * 0.75f, h = static_cast<float>(s.image_h) * 0.75f;
         else if (s.image_w) h *= static_cast<float>(s.image_w) * 0.75f / w, w = static_cast<float>(s.image_w) * 0.75f;
         else if (s.image_h) w *= static_cast<float>(s.image_h) * 0.75f / h, h = static_cast<float>(s.image_h) * 0.75f;
-        const float k = std::min({1.0f, room / w, (look_.page_h - 2 * kMargin) * 0.9f / h});
+        const float k = std::min({1.0f, room / w, (look_.page_h - 2 * look_.margin) * 0.9f / h});
         p->picture = pic.id, p->width = w * k, p->ascent = h * k;
         p->faint = s.text.ends_with(kStalePicture);
         if (p->link == s.image) p->link.clear();  // (the preview's: a click opens it)
@@ -964,7 +906,7 @@ private:
     // ------------------------------------------------ pages
 
     void paginate() {
-        const float top = kMargin, foot = look_.page_h - kMargin;
+        const float top = look_.margin, foot = look_.page_h - look_.margin;
         float y = top;
         pdf_.page();
         bool fresh = true;  // (nothing on this page yet)
@@ -1002,12 +944,25 @@ private:
             put(b, false);
             on = b.table;
         }
-        // The pages' numbers.
+        // What is over and under each page's text: a part in the middle, or
+        // one on each side ("left | middle | right").
+        const std::string pages = std::to_string(pdf_.pages());
+        const auto filled = [](std::string t, std::string_view name, const std::string& value) {
+            for (size_t at = 0; (at = t.find(name, at)) != std::string::npos; at += value.size()) t.replace(at, name.size(), value);
+            return t;
+        };
         for (size_t p = 0; p < pdf_.pages(); ++p) {
             pdf_.to_page(p);
-            const std::string n = std::to_string(p + 1);
-            const float w = pdf_.width(faces_[kRegular], n, 9);
-            pdf_.text(faces_[kRegular], n, (look_.page_w - w) / 2, look_.page_h - kMargin * 0.55f, 9, ink_of(kMdMuted));
+            for (const bool head : {true, false}) {
+                std::vector<std::string> parts = doc_edge(head ? look_.header : look_.footer);
+                for (size_t k = 0; k < parts.size(); ++k) {
+                    const std::string t = filled(filled(parts[k], "{{page}}", std::to_string(p + 1)), "{{pages}}", pages);
+                    const float w = pdf_.width(faces_[kRegular], t, 9), room = look_.page_w - 2 * look_.margin;
+                    if (t.empty()) continue;
+                    const float x = look_.margin + (k == 0 ? 0 : k == 1 ? (room - w) / 2 : room - w);
+                    pdf_.text(faces_[kRegular], t, x, head ? look_.margin * 0.55f + 4 : look_.page_h - look_.margin * 0.55f, 9, ink_of(kMdMuted));
+                }
+            }
         }
     }
 
@@ -1026,10 +981,10 @@ private:
     std::vector<std::string> places_;  // (what links call the next box)
     std::vector<std::function<void(PdfWriter&, float baseline)>> marks_;
     std::set<std::string> back_;
-    std::map<std::string, int> slugs_;
+    MdSlugs slugs_;
     std::map<std::string, Shown> pictures_;
     PdfInk ink_ = ink_of(kMdText);
-    float left_ = kMargin, right_, gap_ = 0;
+    float left_, right_, gap_ = 0;
     int lists_ = 0;
     u32 tables_ = 0;
     bool after_heading_ = false;
@@ -1042,6 +997,15 @@ bool doc_pdf(std::string_view text, const DocPdfLook& look, DocPdfMade* out) {
     *out = {};
     const auto setter = std::make_unique<Setter>(look, out);  // (large: not on a worker's stack)
     return setter->open() && setter->set(text);
+}
+
+std::vector<std::string> doc_edge(std::string_view text) {
+    std::vector<std::string> out(3), parts;
+    for (const std::string_view p : str_split(text, '|')) parts.emplace_back(str_trim(p));
+    if (parts.size() == 1) out[1] = parts[0];
+    else if (parts.size() == 2) out[0] = parts[0], out[2] = parts[1];
+    else for (size_t k = 0; k < 3 && k < parts.size(); ++k) out[k] = parts[k];
+    return out;
 }
 
 bool paper_size(std::string_view name, float* w, float* h) {

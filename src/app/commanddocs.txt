@@ -213,6 +213,7 @@ Discard every recovered change -- Leaves out every recovered change left, and go
 Discard this recovered change -- Leaves out the change at the cursor, and goes back to the file's own text.
 Dismiss the messages -- Takes all messages off the screen.
 Distraction-free mode (on or off) -- Fills the screen with the text alone.
+Do the runbook's next step -- Runs the step's code, or asks what came out of one done by hand, and writes who, when and what under it.
 Dock the tool tab in the side panel -- Puts a tool's tab back in the side panel.
 Document the function (Doxygen, docstring or help block) -- Writes a documentation comment for the function at the cursor, with its parameters to fill in.
 Download a DevDocs set… -- Downloads one of DevDocs' documentation sets, to read without a network.
@@ -247,6 +248,7 @@ Explain the file's loops (on or off) -- Says after each loop whether the compile
 Export the figure… -- Saves the MATLAB figure on show as PNG, SVG or PDF.
 Export the note as a Jupyter notebook… -- Writes the note as a `.ipynb`: its text, its cells and what they gave.
 Export to PDF -- Writes the Markdown file or note in front as a PDF beside it.
+Export with a profile… -- Exports the Markdown in front as one of its own profiles says (PDF or HTML, parts left out, a template), or makes a new one.
 Extract the archive chosen in Files to… -- Unpacks the archive chosen in the Files tab, or a part of it.
 Fetch the Git LFS file -- Downloads the contents of the file in front from Git LFS.
 Fetch the Git LFS files -- Downloads the contents of every file kept in Git LFS.
@@ -565,6 +567,7 @@ Make the text smaller -- Makes the text one step smaller.
 Make this split's text bigger -- Makes the text of this split larger, the others left alone.
 Make this split's text smaller -- Makes the text of this split smaller, the others left alone.
 Mark the fields threads share a cache line on (on or off) -- Marks struct fields that different threads write on one cache line, which slows both down.
+Mark the runbook's step as failed… -- Asks what went wrong and writes it down; the step stays the next one.
 Mark the selection to compare -- Remembers the selection, to compare another one with it.
 Mark the signal for debug -- Keeps the signal at the cursor through synthesis, so that an ILA can record it.
 Match the other side's signature to this one… -- Changes the function's other side (header or source) to match the signature here.
@@ -1227,6 +1230,7 @@ Show why the chip last reset -- Says what last reset the chip, from its reset fl
 Shrink the selection -- Goes back one step of "Expand the selection".
 Sign the image (MCUboot)… -- Signs the board's image with MCUboot's `imgtool`.
 Simulate the board in Wokwi -- Runs the firmware in the Wokwi simulator, with its serial port in a terminal.
+Skip the runbook's step… -- Asks why, and goes on to the next step of the run.
 Skip this match for the next -- Leaves out the match added last and adds the next one instead.
 Skip this update -- Passes over the newest release, so that it is neither installed nor mentioned.
 Slurm: An interactive allocation… -- Asks Slurm for an interactive allocation and opens a terminal in it.
@@ -1240,6 +1244,7 @@ Split this output by MPI rank -- Splits the labelled output in this tab by the r
 Split to the right -- Splits the view and shows the file in front on the right as well.
 Start another debugging session -- Starts a second debugging session beside the one under way.
 Start or continue debugging -- Starts the program in the debugger, or lets a stopped one run on.
+Start or continue the runbook -- Begins a run of the checklist in front as a note of its own, or goes on with one at its next step.
 Start or stop MATLAB's parallel pool… -- Starts a pool on a profile with as many workers as you say, or stops the one there is.
 Step back (rr) -- Steps back one line.
 Step back into (rr) -- Steps backwards into the last function called.

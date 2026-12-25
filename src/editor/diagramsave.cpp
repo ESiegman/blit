@@ -18,19 +18,6 @@ std::string num(float v) {
     return s == "-0" ? "0" : s;
 }
 
-std::string path_data(const RasterPath& p) {
-    std::string out;
-    size_t at = 0;
-    for (const u8 v : p.verbs) {
-        static constexpr const char* kNames[] = {"M", "L", "Q", "C", "Z"};
-        static constexpr size_t kPoints[] = {1, 1, 2, 3, 0};
-        if (v > RasterPath::kClose) continue;
-        out += kNames[v];
-        for (size_t k = 0; k < kPoints[v] * 2 && at < p.pts.size(); ++k) out += (k ? " " : "") + num(p.pts[at++]);
-    }
-    return out;
-}
-
 std::string paint(const char* what, DiagramColour c) {
     if (c.none()) return std::string(" ") + what + "=\"none\"";
     auto byte = [](float v) { return static_cast<int>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
@@ -43,6 +30,19 @@ std::string paint(const char* what, DiagramColour c) {
 
 }  // namespace
 
+std::string svg_path(const RasterPath& p, float scale) {
+    std::string out;
+    size_t at = 0;
+    for (const u8 v : p.verbs) {
+        static constexpr const char* kNames[] = {"M", "L", "Q", "C", "Z"};
+        static constexpr size_t kPoints[] = {1, 1, 2, 3, 0};
+        if (v > RasterPath::kClose) continue;
+        out += kNames[v];
+        for (size_t k = 0; k < kPoints[v] * 2 && at < p.pts.size(); ++k) out += (k ? " " : "") + num(p.pts[at++] * scale);
+    }
+    return out;
+}
+
 std::string svg_text(const Drawing& d, const DiagramFont& font, const DiagramPalette& pal) {
     std::string out = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + num(d.w) + "\" height=\"" + num(d.h) + "\" viewBox=\"0 0 " + num(d.w) + " " + num(d.h) + "\">\n";
     out += "<rect width=\"100%\" height=\"100%\"" + paint("fill", {pal.bg[0], pal.bg[1], pal.bg[2], 1}) + "/>\n";
@@ -53,11 +53,11 @@ std::string svg_text(const Drawing& d, const DiagramFont& font, const DiagramPal
             if (words.empty()) continue;
             if (it.italic)  // (leaning, as diagram_paint has it)
                 for (size_t k = 0; k + 1 < words.pts.size(); k += 2) words.pts[k] += (it.y - words.pts[k + 1]) * 0.2f;
-            out += "<path d=\"" + path_data(words) + "\"" + paint("fill", it.fill) + "/>\n";
+            out += "<path d=\"" + svg_path(words) + "\"" + paint("fill", it.fill) + "/>\n";
             continue;
         }
         if (it.path.empty()) continue;
-        out += "<path d=\"" + path_data(it.path) + "\"" + paint("fill", it.fill);
+        out += "<path d=\"" + svg_path(it.path) + "\"" + paint("fill", it.fill);
         if (!it.stroke.none() && it.width > 0) {
             out += paint("stroke", it.stroke) + " stroke-width=\"" + num(it.width) + "\"";
             if (!it.dash.empty()) {

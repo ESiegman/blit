@@ -312,6 +312,21 @@ static void pieces() {
     const DocPdfMade p = made("![a](a.jpg) ![b](b.png) ![c](clear.png) ![b](b.png)\n", l);
     check("pictures", p.wrong.empty() && Pdf(p.bytes).wrong.empty() && p.bytes.contains("(the file)") && p.bytes.contains("/DCTDecode") && p.bytes.contains("/SMask"));
 
+    // What an export's template says of the page: its margin, over and under the text, no title block.
+    DocPdfLook framed_look = look();
+    framed_look.margin = 144, framed_look.header = "Draft | Lab 3", framed_look.footer = "{{page}} of {{pages}}", framed_look.title = false;
+    const std::string of_two = "---\ntitle: Nowhere\n---\n" + std::string(3000, 'w') + "\n";
+    const Pdf two(made(of_two, framed_look).bytes);
+    check("a header and a footer", two.pages.size() > 1 && two.text[1].contains("Draft") && two.text[1].contains("Lab 3") && two.text[1].ends_with(" 2 of " + std::to_string(two.pages.size())));
+    check("no title block", !two.all().contains("Nowhere") && two.objects[3].contains(" /Title <"));
+    check("a wider margin takes more pages", two.pages.size() > Pdf(made(of_two).bytes).pages.size());
+    const auto edge = [](const char* t) {
+        std::string s;
+        for (const std::string& part : doc_edge(t)) s += "[" + part + "]";
+        return s;
+    };
+    check("a header's parts", edge("a") + edge("a|b") + edge("a | | c") + edge(""), "[][a][][a][][b][a][][c][][][]");
+
     float w = 0, h = 0;
     check("papers", paper_size("a4", &w, &h) && w < 600 && paper_size("letter", &w, &h) && w == 612 && !paper_size("napkin", &w, &h));
     // (noteembed.hpp's frame round a note in another.)

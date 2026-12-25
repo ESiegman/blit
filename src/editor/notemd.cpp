@@ -747,6 +747,7 @@ private:
     // A key's value: one, or (list) several with commas between, each
     // perhaps in quotes.
     void value(const std::string& key, std::string_view v, bool list) {
+        if (key == "runbook") note_.front.runbook = v != "no" && v != "false";
         const bool tags = key == "tags", aliases = key == "aliases", date = key == "date", code = key == "code";
         if (!tags && !aliases && !date && !code) return;
         for (size_t i = 0; i < v.size();) {

@@ -427,6 +427,8 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `dired.cpp, dired.hpp`: A folder as text (appdired.cpp)
 - `diskuse.cpp, diskuse.hpp`: The disk use of a folder ("Show the disk use")
 - `doc.hpp`: A document: what a tab holds (its text and editor, syntax, folds, git's view of it, and the view of its own a tab may draw over the text area).
+- `dochtml.cpp, dochtml.hpp`: A Markdown document as one HTML file (dochtml.cpp)
+- `docink.hpp`: The preview's inks as a document made of a text has them (docpdf.cpp, dochtml.cpp)
 - `doclib.cpp, doclib.hpp`: The document library (milestone 12)
 - `docpdf.cpp, docpdf.hpp`: A Markdown document set on pages, as a PDF (docpdf.cpp)
 - `docsearch.cpp, docsearch.hpp`: "Search the documentation" as text in and rows out
@@ -446,6 +448,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `eqycheck.cpp, eqycheck.hpp`: Equivalence checks: two versions of a design proved to do the same by EQY (YosysHQ's eqy, an .eqy file: its [gold] design, the one known to be good, its [gat...
 - `espparts.cpp, espparts.hpp`: An ESP32's partition table and NVS (appesp.cpp)
 - `excost.cpp, excost.hpp`: What C++ exceptions add to each function of an object file
+- `exportprofile.cpp, exportprofile.hpp`: A document's export profiles
 - `farm.cpp, farm.hpp`: A board farm: boards on other machines that several people share, each reserved for a while, its power switched and its console reached through the farm's ow...
 - `farmjumpstarter.cpp`: Jumpstarter's boards ("exporters"), through jmp
 - `farmlabgrid.cpp`: Labgrid's boards ("places"), through labgrid-client
@@ -484,6 +487,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `fpgatrenddraw.cpp, fpgatrenddraw.hpp`: An FPGA design's trend by commit (fpgahistory.hpp) as a picture
 - `frame.hpp`: What a frame shows, as the painters fill it in
 - `framepace.cpp, framepace.hpp`: When the window's frames begin, and how far what moves goes in each
+- `frontput.cpp, frontput.hpp`: A key of a document's front matter (--- to --- at its top) written
 - `fsimage.cpp, fsimage.hpp`: Filesystem images for a board's flash (appfsimage.cpp)
 - `fsm.cpp, fsm.hpp`: A state machine yosys found in a module (its fsm_detect and fsm_extract passes: an $fsm cell in the netlist, netlist.hpp), read back
 - `fwlibs.cpp, fwlibs.hpp`: Firmware libraries and components (appfwlibs.cpp's "Add a library to the project…")
@@ -884,6 +888,7 @@ the editor (blit), but App: the engines, models and views its features use, the 
 - `rtt.cpp, rtt.hpp`: A board's RTT channels, semihosting output and defmt logs (the embedded design's E6)
 - `rulecheck.cpp, rulecheck.hpp`: Code checked against sets of rules
 - `rulewaive.cpp, rulewaive.hpp`: Findings of the rule checks (rulecheck.hpp) that a project accepts, each with its reason
+- `runbook.cpp, runbook.hpp`: A runbook: a Markdown checklist worked through a step at a time.
 - `saif.cpp, saif.hpp`: SAIF (Switching Activity Interchange Format, IEEE 1801's annex)
 - `schematic.cpp, schematic.hpp`: A module of a yosys netlist (netlist.hpp) as a schematic
 - `scopetrace.cpp, scopetrace.hpp`: An oscilloscope's traces read over SCPI, by its make's description (instrument.hpp), and written as a wave's dump
@@ -1208,7 +1213,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `appesp.cpp, appesp.hpp`: ESP-IDF's partition table and NVS (appesp.cpp), filesystem images built, flashed, unpacked and listed (appfsimage.cpp), and secure boot and flash encryption...
 - `appexits.cpp, appexits.hpp`: The exits of the function at the cursor lit (appexits.cpp)
 - `appexpand.cpp, appexpand.hpp`: "Show the C++ written out plainly beside the file" (appexpand.cpp)
-- `appexport.cpp, appexport.hpp`: "Export to PDF…" (appexport.cpp, over docpdf.hpp)
+- `appexport.cpp, appexport.hpp`: "Export to PDF" (appexport.cpp, over docpdf.hpp)
 - `appfarm.cpp, appfarm.hpp`: The Board farm tab ("Show the board farm", appfarm.cpp)
 - `appfiletx.cpp`: Changes to many files at once, as transactions (FilesUndo, filetx.hpp)
 - `appfilter.cpp, appfilter.hpp`: "Quantize a filter from MATLAB…" and "Quantize a filter from SciPy…" (appfilter.cpp)
@@ -1399,6 +1404,7 @@ the editor (blit): App and its features (app*.cpp, one file per feature), and ma
 - `apprtos.cpp, apprtos.hpp`: "Show the RTOS's tasks and queues" (apprtos.cpp)
 - `apprtt.cpp, apprtt.hpp`: A board's RTT channels, semihosting output and SWO trace as tabs (apprtt.cpp, rtt.hpp)
 - `apprulecheck.cpp, apprulecheck.hpp`: The code checked against sets of rules (apprulecheck.cpp)
+- `apprunbook.cpp, apprunbook.hpp`: Runbooks (apprunbook.cpp, over runbook.hpp)
 - `appruns.cpp, appruns.hpp`: The Recent Runs feed (appruns.cpp)
 - `appschematic.cpp`: A Verilog, SystemVerilog or VHDL design's schematic in a tab of its own (schematic.hpp draws it, netlist.hpp reads yosys's netlist).
 - `appscpi.cpp, appscpi.hpp`: "Connect to an instrument (SCPI)…" and "Send the lines to the instrument" (appscpi.cpp)
