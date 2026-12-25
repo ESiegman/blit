@@ -204,6 +204,10 @@ src/core/profile.*          profiles: recording with perf or xctrace (here or on
 src/app/appprofile.cpp      the Profile tab, a profile's tab (flame graph, functions), inline performance labels
 src/core/term.*             a terminal's screen: an xterm-compatible parser, colours, the history
 src/core/termkeep.*         terminals that outlive blit: the process each one's program runs under (`blit --keep-terminal`), started, joined, ended
+src/agentcore/kernelkeep.*  kernels that outlive blit: the process each runs under (`blit --keep-kernel`, or the agent there), what its cells gave held for the blit that joins, the cells still to run
+src/agentcore/keepwire.*    what blit and those that keep something for it say to each other: named fields, sockets in a folder only the user can enter
+src/agentcore/treemem.*     the memory a program and all it started use, now and at most
+src/app/appkeptkernels.cpp  a file opened joined to the kernel it had, and the list of those kept
 src/core/keptoutput.*       what a kept terminal wrote last, in the sizes it had, for the blit that joins it
 src/agentcore/pty.*             programs under a pseudo-terminal (built into the agent too)
 src/app/appterm.cpp         terminal tabs: the shell (here or remote), drawing, keys, selection, scrollback; the split along the bottom
@@ -710,6 +714,7 @@ python3 tests/drive/run.py profile build-debug/blit  # profiling tests/profile/s
 python3 tests/drive/run.py term build-debug/blit  # terminals: a shell's output, size, keys, copy and paste, here and through tests/fake-ssh.sh;
                                                   # the split Ctrl+` shows and hides, and the questions about programs still running
 python3 tests/drive/run.py kept build-debug/blit  # terminals that outlive blit: a build and a shell through a quit, a kill -9 and an update, joined again; the list of them; one left idle ending
+python3 tests/drive/run.py keptkernels build-debug/blit  # kernels that outlive blit: a notebook, a script and a note joined to theirs after a quit, a kill -9 and over the ssh stand-in, their output meanwhile, the list; each cell's time and memory
 python3 tests/drive/run.py keys build-debug/blit  # the command search, the new keys, Back and Forward through the jumps, and every command run from the search
 python3 tests/drive/run.py debug build-debug/blit  # debugging tests/debug/count.c here and through tests/fake-ssh.sh (skipped with no debugger); a .py program and a pytest test under debugpy (blit's copy fetched from a wheel of the tests' own; live with uv's, where it has them)
 python3 tests/drive/run.py python build-debug/blit  # the project's Python: each project and subproject's, found again when a venv comes or goes, pinned, chosen and kept, in the status bar, the console's and the language server's (stand-in Pythons)

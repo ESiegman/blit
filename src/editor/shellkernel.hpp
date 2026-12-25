@@ -12,6 +12,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "celltalk.hpp"
@@ -36,6 +37,12 @@ public:
     std::vector<Said> heard(std::string_view bytes) override;
     std::string ask() const override { return "{ __blit_n="; }
     std::string done() const override;
+    const std::string& token() const override { return token_; }
+    void recalled() override { last_ += 2 * kLater; }
+    void later(std::vector<Later>* cells) const override;
+
+protected:
+    void again(const Noted& a, std::string_view code) override;
 
 private:
     struct Asked {
@@ -44,6 +51,9 @@ private:
         bool started = false;
     };
     std::string set_line(Asked a);  // (its number, set in the shell at the start of the line that runs it)
+
+    std::string number_line(u64 n) const;
+    std::string eval_line(std::string_view code) const;
 
     std::string token_, text_;  // (heard, and not yet said: a mark may be starting in it)
     std::map<u64, Asked> asked_;  // by its number

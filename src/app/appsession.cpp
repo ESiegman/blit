@@ -49,6 +49,7 @@
 #include "apparchive.hpp"
 #include "appdesktop.hpp"
 #include "appdired.hpp"
+#include "appkeptkernels.hpp"
 #include "appprojects.hpp"
 #include "appvim.hpp"
 #include "appterm.hpp"
@@ -756,6 +757,7 @@ void App::session_save(SaveWhy why) {
         scratch_kept = scratch().keep();  // (the scratch tabs, kept whatever the session does)
         for (Doc* d : open_docs()) undo_keep(*d);  // (and each saved file's undo history)
         terms_stay();
+        kept_kernels().stay();
     }
     terms_belong();
     if (u.dir.empty()) return;

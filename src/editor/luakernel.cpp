@@ -91,7 +91,12 @@ std::string lua_cell_code(std::string_view code) {
     return out;
 }
 
-std::string LuaTalk::run(u64 cell, std::string_view code) { return asked({Asked::kCell, cell}, lua_cell_code(code)); }
+std::string LuaTalk::body(u64 /*cell*/, std::string_view code) { return lua_cell_code(code); }
+std::vector<std::pair<std::string, u64>> LuaTalk::bodies(const std::vector<Later>& cells) const {
+    std::vector<std::pair<std::string, u64>> out;
+    for (const Later& c : cells) out.emplace_back(lua_cell_code(c.code), 0);
+    return out;
+}
 
 std::string LuaTalk::command(const std::string& blit) const {
     // (What it is asked comes as its input, which a cell must not read, nor

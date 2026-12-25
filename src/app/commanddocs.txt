@@ -994,6 +994,7 @@ Show another stage of the Triton kernel's compile… -- Lists the stages of the 
 Show as a tree -- Shows a JSON file as a tree that folds.
 Show blit's own state -- Shows what blit is using: memory, processes, open files and servers.
 Show completions -- Lists what can complete the word at the cursor.
+Show each cell's time and memory -- Lists the notebook's or the note's cells with the time and memory each took, and the run before.
 Show every packet -- Takes the filter off the packet list.
 Show live values beside the MATLAB code -- Runs the script or function as typing pauses, and shows what each line set.
 Show memory as a picture… -- Shows the memory an expression points at as a picture of the size you give.
@@ -1125,6 +1126,7 @@ Show the instruction trace's timeline -- Shows the calls of the last instruction
 Show the interrupt latency -- Shows how many cycles pass from an interrupt to its handler, in the waves.
 Show the interrupt priorities -- Lists the enabled interrupts by urgency, and which can interrupt which.
 Show the kept terminals -- Lists the terminals whose programs run on without blit, to open again or end.
+Show the kernels kept running -- Lists the kernels that go on without blit, here and on connected machines, to join or end one.
 Show the key conflicts -- Lists the keys that the system or two commands both want.
 Show the keys -- Shows a page of the keys, for the settings in use.
 Show the language server's log -- Opens the log of the file's language server.

@@ -82,7 +82,7 @@ DOMAINS = {
     # (and git's hunks in them), the frame and its painters, the look, text
     # as cells, the rasterizer, the file tree, the folders watched and
     # trusted, the programs driven, what scripts add to the window.
-    "ui": """doc celloutput fencewords githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
+    "ui": """doc celloutput keptlist fencewords githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
         notify wake livelook trust hwgate loginpath engine watch pathwatch pathmap shell raster scriptitems editorconfig perfhud framepace
         viridis seqtrace timebus refslot diagrampage graphfold flowpage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
@@ -160,7 +160,7 @@ DOMAINS = {
         appprofile apptrace appsystrace appomniprobe appgpurace appbenchres appslowbuild""",
     "python": """pydeps pyasync pyenvcheck typecheck pyimportgraph pyimports pyvalue cython variants apppyasync
         apppyconsole apppyenv apppyimports apppython apppytools appcython appvariant""",
-    "notebook": "notebook nbview kernel kerneldata kerneldatapy kerneldatar kernelsql shellkernel celltalk cellsplit nativekernel luakernel luacells kerneltable celldebug pyarrays appnotebook appcelldebug",
+    "notebook": "notebook nbview kernel kerneldata kerneldatapy kerneldatar kernelsql shellkernel celltalk cellsplit nativekernel luakernel luacells kerneltable cellcost celldebug pyarrays appnotebook appcelldebug",
     "matlab": """plotfiles matlabcode matlabshape matlabflow matlabparfor matlabcheck appmatlabcheck webplots matlabdap matlabsession matlabneeds matlabreport octavesession matedit mlapp matlive matlivehelper matliverun mlargs mlcheck matlabparallel mlx mlxedit mltbx slx slxflow slxpage gencode fixcompare appmatlab appmatlabcode appmatlabui matlabui
         appmatlabcheckup appmatlabjobs appmex appmlapp appmltbx appslx appplots appfilter""",
     "tests": "tests testresults testtally cargotests bazeltests jstests checkfail littests dejagnutests testpick mutation hwtests goldenfiles stressrun propcase fixturegraph apptest apptestchecks apptestgolden apptesthw apptestprops appteststress appmutation",
@@ -169,7 +169,7 @@ DOMAINS = {
         appvulns apparch apparchrules appcallorder appconfigsync apprefactorsteps""",
     "forge": "forgeread giteaapi ghactions appghactions appci appgitea appgithub appgitlab apppr appissues",
     "docs": """sphinxinv doclib tex appmarkdown appcite appdocs appdevdocs appdocsets applibrary apptex
-        apppdf appnotelive appnoterun appcellpins appcellslider""",
+        apppdf appnotelive appnoterun appcellpins appcellslider appkeptkernels""",
     # The notes folder: a note's Markdown read, the index over every note.
     "notes": "cellpins cellslider kanban cardschedule notecards codenotes literate noteblocks notecells notefiles notefolders noteembed notehealth noteresult noteresultread notelinks notelists notelive notemd noteoutline noteoutput noteplan noteprops notequery notequeryrun noterefile notesall notesdb noteshere notesindex noterepeat notetasks notetemplate noteview reqtrace frontput runbook appnotes appnotefolders appnotehealth appcodenotes appliterate appnotelinks appnotemove appnoteplan appnoteprops appnotequeries appnoteshere appnoteresults appnotetable appnotetableview appnotetasks appkanban appreqtrace",
     # A document (Markdown, a note) written: its citations, pictures put into

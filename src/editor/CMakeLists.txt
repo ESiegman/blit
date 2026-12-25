@@ -539,6 +539,7 @@ target_sources(blit PRIVATE
   luakernel.cpp
   luacells.cpp
   shellkernel.cpp
+  cellcost.cpp
   codenotes.cpp
   literate.cpp
   noteblocks.cpp

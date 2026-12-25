@@ -382,7 +382,7 @@ def test_c_and_cpp(t):
             t.check(cc + ": from the cell above, and its last expression", cell(text_now, lang, 1), "```output run:X\nnow 42\n84\n```\n")
             t.check(cc + ": a crash", "Segmentation fault" in cell(text_now, lang, 2) or "Bus error" in cell(text_now, lang, 2), True)
             t.check(cc + ": and what it had changed is as it was", cell(text_now, lang, 3), "```output run:X\n42\n```\n")
-            t.check(cc + ": an error, by its cell and line", re.search(r"Cell In\[\d+\], line 2", cell(text_now, lang, 4)) is not None, True)
+            t.check(cc + ": an error, by its cell and line", re.search(r"Cell In\[5\], line 2", cell(text_now, lang, 4)) is not None, True)
             t.check(cc + ": its kernel", [k.split()[0] for k in kernels(out) if " PID idle" in k], [lang])
             last = max(k + 1 for k, l in enumerate(text_now.split("\n")) if l.startswith("puts("))
             out = run(t, "%s;command:Run the cell and stay;noterunwait:started;command:Interrupt the kernel;" % at(last) + DUMP.replace(";save", "") + ";noterundump:marks", p, env=env, timeout=60)
@@ -406,7 +406,7 @@ def test_lua(t):
         p = setup(t, text)
         run(t, "command:Run all the cells;" + DUMP, p, env={"LUA": lua})
         t.check("%s: from the cell above" % (lua or "blit's"), cell(read(p), "lua", 1), "```output run:X\nnil\n4\n```\n")
-        t.check("%s: an error, by its cell and line" % (lua or "blit's"), re.search(r"Cell In\[\d+\], line 2: no", cell(read(p), "lua", 2)) is not None, True)
+        t.check("%s: an error, by its cell and line" % (lua or "blit's"), re.search(r"Cell In\[3\], line 2: no", cell(read(p), "lua", 2)) is not None, True)
     out = run(t, at(7) + ";text:print('on') while true do end --;command:Run the cell and stay;noterunwait:started;command:Interrupt the kernel;" + DUMP.replace(";save", "") + ";noterundump:marks", p)
     t.check("a loop, stopped", "7: interrupted" in out or "6: interrupted" in out, True)
 

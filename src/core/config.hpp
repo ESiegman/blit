@@ -432,6 +432,9 @@ struct Config {
     bool matlab_checks = true;        // blit's own checks of MATLAB files (arrays that grow in a loop, copies, a row and a column expanded, parfor and GPU code that will not run in parallel)
     bool matlab_checkcode = true;     // a MATLAB file checked by MATLAB's checker as it is typed, where no language server does it
     bool matlab_session = true;       // a MATLAB kept running while a MATLAB file or project is open, which runs of `matlab -batch` are run in (no start of their own to wait for)
+    bool notebook_keep_kernels = true;  // a notebook's, a # %% file's or a note's kernel goes on when blit quits, crashes or is updated, and is joined again
+    double notebook_keep_idle = 24;    // the hours one with no blit may be idle before it ends (0: it does not)
+    bool notebook_show_costs = true;   // what a cell took when it last ran, beside it: its time and memory
     bool notebook_reactive = false;   // a notebook cell that ran: the stale cells below it run too (as Pluto and marimo do)
     bool python_autoreload = true;    // a notebook's kernel imports again, before each cell, its folder's modules changed since (IPython's %autoreload 2)
     std::string python_interpreter;   // the Python every project takes, a path or a command ("": each its own, apppython.cpp)

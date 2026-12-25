@@ -204,13 +204,14 @@ constexpr size_t kQueryMost = 256u << 20;
 // asked for; 13: kPing, kCancel, kSnapshot, kChangedPolled, a network file system's
 // folders polled, file work off its loop (a hung NFS mount holds up no
 // terminal), and each volume's own trash; 14: kTrash says where it went,
-// kUntrash), so that
+// kUntrash; 15: `--kernel`, `--kernels`, `--kernel-end`, kernels that
+// outlive blit and the agent: kernelkeep.hpp), so that
 // blit asks an older one only for what it knows. (A blit always brings its own agent; an older one is
 // met only when the release src/agent/agents.cmake names was built from
 // older sources, until the agents workflow publishes newer ones.) blit says its own level the same way, in kHello (5: it puts
 // kPart frames together; 6: it opens what kEdit asks, and says kEdited;
 // 7: it answers kAsk with kAnswer; 8: it takes kChangedPolled).
-constexpr uint32_t kAgentLevel = 14;
+constexpr uint32_t kAgentLevel = 15;
 constexpr uint32_t kBlitLevel = 8;
 
 // A message being put together.

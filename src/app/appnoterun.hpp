@@ -83,6 +83,12 @@ public:
     std::string picture_file(const Doc& d, const std::string& name) const;
     void value_at_cursor(bool picture);  // the name at the cursor, in its cell's kernel; in a SQL cell, all the rows it gave
 
+    void costs();          // what each cell took, in a table
+    // Kernels that go on without blit (as NotebookFeature's).
+    void rejoin(Doc& d, const KernelKept& k);
+    void looked_for(Doc& d);
+    void leave(u64 doc);
+
     // Shift+Enter and Ctrl+Enter (Cmd+Enter) with the cursor in a cell of a note of the notes folders.
     bool key(const SDL_KeyboardEvent& k);
     // A link in what a cell gave clicked ("cell:2:3", "trace:PATH:N"): to
@@ -132,6 +138,10 @@ private:
     void debug_begin(Doc& d, const std::shared_ptr<Run>& run);
     void debug_again(u64 doc, u64 key);
     void queue_debug(Doc& d, Note& n, const At& at, size_t cell);
+    Kernel::Owner owner(const Doc& d, const Note& n, const Runner& r) const;
+    u64 cell_before(Doc& d, Note& n, const std::string& kernel, const std::string& code, size_t place) const;
+    void keep_up(Doc& d, Note& n);
+    void costs_shown(Doc& d, Note& n, bool asked);
     void finish(Doc& d, Note& n);
     bool ready(Doc& d, Note& n, Runner& r);
     bool start(Doc& d, Note& n, Runner& r);

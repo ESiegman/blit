@@ -88,6 +88,9 @@
 #include <sqlite3.h>
 
 #include "finder.hpp"
+#if !defined(_WIN32)
+#include "kernelkeep.hpp"
+#endif
 #include "protocol.hpp"
 #include "pty.hpp"
 #include "pump.hpp"
@@ -3124,6 +3127,19 @@ int main(int argc, char** argv) {
     if (mode == "--serial") return blit::pump_serial(argc - 2, argv + 2);  // (a serial port here, for blit there: pump.hpp)
     if (mode == "--connect" && argc > 2) return blit::pump_connect(argv[2]);  // (a TCP port reached from here)
     if (mode == "--accept" && argc > 2) return blit::pump_accept(argv[2]);    // (a port here listened on, for one on blit's machine: ssh -R)
+#if !defined(_WIN32)
+    // Kernels that go on without blit and without this agent: kernelkeep.hpp.
+    if (mode == "--keep-kernel") return blit::keep_kernel_main();
+    if (mode == "--kernels") return blit::kernel_list_main();
+    if (mode == "--kernel-end" && argc > 2) return blit::kernel_kept_end(argv[2]) ? 0 : 1;
+    if (mode == "--kernel")
+        return blit::kernel_pump_main(self_path.empty() ? argv[0] : self_path, [](const std::vector<std::string>& what, int* in, int* out, std::string* why) {
+            blit::Piped p;
+            if (!blit::pipe_spawn(what, {}, {}, true, &p, why, nullptr, true)) return false;
+            *in = p.in, *out = p.out;
+            return true;
+        });
+#endif
     if (mode == "--serve" && argc > 2) return serve(argv[2]);
     return serve_here();
 }

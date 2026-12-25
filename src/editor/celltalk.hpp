@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "common.hpp"
@@ -38,6 +39,38 @@ public:
     // writes when that is done.
     virtual std::string ask() const = 0;
     virtual std::string done() const = 0;
+    virtual const std::string& token() const = 0;
+    virtual bool greets() const { return false; }  // (it says so once by itself, when it is ready)
+
+    // What was last asked of it, as a note ("N KIND ID MORE;" each), kept
+    // with it (kernelkeep.hpp): another CellTalk of the same token that is
+    // given the notes (recall, a cell's with its code), and then what the
+    // program said, in the order they were, reads it as this one would
+    // have. recalled(): that is all of it, and what is asked from here on
+    // has other numbers.
+    std::string note() { return std::exchange(note_, {}); }
+    void recall(std::string_view note, std::string_view code = {});
+    virtual void recalled() = 0;
+    // Cells for later, each to be run once the one before has ended well:
+    // what the program is given if nobody is there to run them.
+    struct Later {
+        u64 cell = 0;
+        std::string code;
+        std::string bytes, note;  // (made)
+    };
+    virtual void later(std::vector<Later>* cells) const = 0;
+
+protected:
+    struct Noted {
+        u64 n = 0, kind = 0, id = 0, more = 0;
+    };
+    static std::string note_of(const Noted& a);
+    void noted(const Noted& a) { note_ += note_of(a); }
+    virtual void again(const Noted& a, std::string_view code) = 0;
+    static constexpr u64 kLater = 1'000'000;  // (more than one blit asks: numbers of its own for what is asked once it has gone)
+
+private:
+    std::string note_;  // (of what was asked since it was last taken)
 };
 
 inline constexpr char kCellMark = '\x1e';  // (a record separator: a mark's first and last byte)
@@ -54,10 +87,15 @@ std::string cell_line(std::string_view s);
 class FramedTalk : public CellTalk {
 public:
     explicit FramedTalk(std::string token);
-    std::string hello() override { return {}; }  // (it says what it is by itself)
+    std::string hello() override;  // (nothing: it says what it is by itself)
+    std::string run(u64 cell, std::string_view code) override;
     std::string ask() const override;
     std::string done() const override;
+    const std::string& token() const override { return token_; }
+    bool greets() const override { return true; }
     std::vector<Said> heard(std::string_view bytes) override;
+    void recalled() override { last_ += 2 * kLater; }
+    void later(std::vector<Later>* cells) const override;
 
 protected:
     struct Asked {
@@ -66,6 +104,13 @@ protected:
         bool started = false;
     };
     std::string asked(Asked a, std::string_view body);
+    // What a cell is sent as; those for later, one after another; and
+    // what of it a note has to have (MORE) for another to know the same.
+    virtual std::string body(u64 cell, std::string_view code) = 0;
+    virtual std::vector<std::pair<std::string, u64>> bodies(const std::vector<Later>& cells) const = 0;
+    virtual u64 more() const { return 0; }
+    virtual void sent_before(u64 /*cell*/, std::string_view /*code*/, u64 /*more*/) {}
+    void again(const Noted& a, std::string_view code) override;
     // It is ready, a cell has ended or the variables have come: what there is to change
     // in how that is said. And in what a cell was warned of.
     virtual void ended(Said*) {}
@@ -74,6 +119,7 @@ protected:
     std::string token_;
 
 private:
+    std::string line(u64 n, const Asked& a, std::string_view body) const;
     std::string text_;            // (heard, and not yet said)
     std::string error_;           // an error's text, so far
     bool in_error_ = false;

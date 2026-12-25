@@ -121,6 +121,7 @@ add_executable(blit
   appfocus.cpp
   appforward.cpp
   appkept.cpp
+  appkeptkernels.cpp
   appfloorplan.cpp
   appasicflow.cpp
   appnetlist.cpp

@@ -91,6 +91,7 @@
 #include "apphexdiff.hpp"
 #include "appforward.hpp"
 #include "appkept.hpp"
+#include "appkeptkernels.hpp"
 #include "appflashdump.hpp"
 #include "appflashwear.hpp"
 #include "appasicflow.hpp"
@@ -519,6 +520,7 @@ bool App::init(std::string* err) {
     std::string file_err;
     bool file_ok = true;
     std::jthread loader;
+    Kernel::set_keeper(program_path());  // (what keeps a kernel running without this blit: blit again)
     remote().start();  // (a file on another machine is opened once the window is up)
     profiling().prof_start();
     debug().create();
@@ -718,6 +720,7 @@ bool App::init(std::string* err) {
     if (file_ok) hdl().hdl_list_check(pane_->doc->ed.path);  // (a Verilog file list given: its problems; a source: its checks)
     if (file_ok) matlab_checks().look(pane_->doc->ed.path);  // (a MATLAB file: its checks)
     if (file_ok) bus_regs().agree_file(pane_->doc->ed.path, false);  // (a design's source or register map: the registers held against each other)
+    notebooks().keeping.on = !opt_.clean && (win_ || std::getenv("BLIT_KERNEL_KEEP"));  // (a scripted run leaves none, and joins none)
     script_started(!file_ok && !folder);
     if (later_file) open_place({opt_.file, opt_.goto_line, 0});
     if (folder && !project_open(opt_.file) && !panel_px()) panel_toggle();  // (the folder, shown)
@@ -738,6 +741,7 @@ bool App::init(std::string* err) {
     updates().check(UpdateFeature::Ask::kItself);  // (a newer release, once a day: appupdate.cpp)
     own_crashes().offer();  // (and a crash of the last run's, said)
     if (terms_keep()) kept_terms().started(cfg_.restore);  // (and programs left running)
+    kept_kernels().started();  // (and kernels)
     return true;
 }
 
@@ -3850,6 +3854,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (forwards().ports_key(k)) return;       // the Ports tab's: Enter, Delete, a (appforward.cpp)
         if (kept_terms().key(k)) return;  // the kept terminals': Enter, Delete, r (appkept.cpp)
         if (refactor_steps().key(k)) return;  // the refactors': Enter, l, e, x, w, n (apprefactorsteps.cpp)
+        if (kept_kernels().key(k)) return;  // and the kept kernels' (appkeptkernels.cpp)
         if (machine().key(k)) return;     // the Machine tab's: K, 9K, H, R (appmachine.cpp)
         if (disk_use().key(k)) return;    // the disk use's: Enter, Backspace, r, g, Escape (appdiskuse.cpp)
         if (concept_failures().key(k)) return;  // why a constraint failed: Enter (appconcept.cpp)
@@ -4398,6 +4403,7 @@ bool App::loop_once(int block_ms) {
             watch_tick();  // (what changed on disk has settled: the open files and git looked at)
             snap_tick();   // (typed into a while ago: the unsaved text kept)
         }
+        kept_kernels().tick();  // (the files opened since: a kernel of theirs that went on without blit)
         notebooks().tick();     // (a running cell's outputs since the model was last given them)
         note_run().tick();      // (and a note's)
         cell_sliders().tick();  // (a cell whose slider was moved while its kernel was busy)

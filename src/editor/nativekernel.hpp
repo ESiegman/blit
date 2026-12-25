@@ -32,14 +32,17 @@ public:
     NativeTalk(std::string token, bool cpp) : FramedTalk(std::move(token)), cpp_(cpp) {}
     // The words that start it, for sh, in the folder the cells work in.
     std::string command() const;
-    // (A cell is made for what the cells before it have left: asked for
-    // only once the one before is done.)
-    std::string run(u64 cell, std::string_view code) override;
     std::string variables(u64 id) override;
 
     std::string source(u64 cell, std::string_view code);  // (the file it is made: run's; for the tests)
 
 protected:
+    // (A cell is made for what the cells before it have left: asked for
+    // only once the one before is done.)
+    std::string body(u64 cell, std::string_view code) override { return source(cell, code); }
+    std::vector<std::pair<std::string, u64>> bodies(const std::vector<Later>& cells) const override;
+    u64 more() const override { return layer_; }
+    void sent_before(u64 cell, std::string_view code, u64 more) override;
     void ended(Said* s) override;
     std::string warned(u64 cell, std::string text) override;
 
@@ -60,6 +63,7 @@ private:
     bool cpp_ = false;
     std::vector<Piece> kept_, next_;  // what the cells so far have left; and with the one that runs
     std::map<std::string, std::string> stale_, next_stale_;  // C's names left out, and the type each was made with
+    bool running_ = false;  // (next_ is what one that has not ended leaves, if it ends well)
     u64 layer_ = 0;  // (the last cell's own number here, which no other run of it has)
 };
 

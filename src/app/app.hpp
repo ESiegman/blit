@@ -128,6 +128,7 @@ class ReqTraceFeature;
 class HexDiffFeature;
 class ForwardFeature;
 class KeptTermsFeature;
+class KeptKernelsFeature;
 struct KeptInfo;
 class FpgaResultsFeature;
 class AsicFlowFeature;
@@ -2272,6 +2273,7 @@ private:
     HexDiffFeature& hexdiffs();
     ForwardFeature& forwards();
     KeptTermsFeature& kept_terms();
+    KeptKernelsFeature& kept_kernels();
     FpgaResultsFeature& fpga_runs();
     IocFeature& cubemx();
     FloorplanFeature& floorplan();

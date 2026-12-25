@@ -81,7 +81,7 @@ std::string by_place(const std::string& text, const std::function<u32(i64)>& nth
         if (best == kNone) break;
         size_t end = from;
         i64 n = 0;
-        while (end < text.size() && end < from + 9 && text[end] >= '0' && text[end] <= '9') n = n * 10 + (text[end++] - '0');
+        while (end < text.size() && end < from + 18 && text[end] >= '0' && text[end] <= '9') n = n * 10 + (text[end++] - '0');
         const u32 now = end > from ? nth(n) : 0;
         out.append(text, at, from - at);
         if (now) out += std::to_string(now);
