@@ -352,25 +352,9 @@ u32 port_width(const HdlModule& m, const HdlPort& p, bool* known, i64* lowest) {
     *known = true;
     if (p.ranged) return *lowest = std::min(p.msb, p.lsb), static_cast<u32>(std::abs(p.msb - p.lsb)) + 1;
     if (p.range.empty()) return 1;
-    // (written with parameters: each worth its default)
-    std::function<bool(const std::string&, u64*)> value;
-    int deep = 0;
-    value = [&](const std::string& name, u64* v) {
-        if (deep > 16) return false;
-        for (const HdlParam& q : m.params) {
-            if (q.name != name) continue;
-            HdlExpr e;
-            std::string why;
-            ++deep;
-            const bool ok = e.parse(q.value, &why) && e.eval(value, v);
-            --deep;
-            return ok;
-        }
-        return false;
-    };
     std::string_view r = str_trim(p.range);
     if (r.starts_with('[') && r.ends_with(']')) r = r.substr(1, r.size() - 2);
-    if (const std::optional<RtlRange> got = rtl_range(r, {}, value)) return *lowest = std::min(got->left, got->right), static_cast<u32>(std::min<u64>(got->count(), 4096));
+    if (const std::optional<RtlRange> got = rtl_range(r, {}, hdl_param_defaults(m))) return *lowest = std::min(got->left, got->right), static_cast<u32>(std::min<u64>(got->count(), 4096));
     *known = false;
     return 1;
 }

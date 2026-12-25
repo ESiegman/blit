@@ -69,12 +69,14 @@
 #include "archmodel.hpp"
 #include "asmtab.hpp"
 #include "builds.hpp"
+#include "binfile.hpp"
 #include "buildscan.hpp"
 #include "cmakeproj.hpp"
 #include "cxxtext.hpp"
 #include "debugger.hpp"
 #include "elf.hpp"
 #include "engine.hpp"
+#include "flash.hpp"
 #include "fsio.hpp"
 #include "git.hpp"
 #include "gitpanel.hpp"
@@ -82,9 +84,11 @@
 #include "isa.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "pins.hpp"
 #include "profile.hpp"
 #include "pyimports.hpp"
 #include "remarks.hpp"
+#include "svd.hpp"
 #include "appspeed.hpp"
 #include "remote.hpp"
 #include "stackdepth.hpp"
@@ -186,7 +190,7 @@ constexpr Periph kH7Periphs[] = {
     {"USART1", 0x40011000, "APB2", "USART 1"}, {"USART2", 0x40004400, "APB1", "USART 2"}, {"USART3", 0x40004800, "APB1", "USART 3 (ST-LINK VCP on Nucleo)"},
     {"TIM1", 0x40010000, "APB2", "advanced timer 1"}, {"TIM2", 0x40000000, "APB1", "general timer 2"}, {"TIM3", 0x40000400, "APB1", "general timer 3"},
     {"SPI1", 0x40013000, "APB2", "SPI 1"}, {"I2C1", 0x40005400, "APB1", "I2C 1"}, {"ADC1", 0x40022000, "AHB1", "ADC 1"},
-    {"DMA1", 0x40020000, "AHB1", "DMA 1"}, {"SysTick", 0xE000E010, "PPB", "Cortex-M7 system timer"}, {"NVIC", 0xE000E100, "PPB", "interrupt controller"},
+    {"DMA1", 0x40020000, "AHB1", "DMA 1"}, {"SysTick", 0xE000E010, "PPB", "the core's system timer"}, {"NVIC", 0xE000E100, "PPB", "interrupt controller"},
     {"SCB", 0xE000ED00, "PPB", "system control block"},
 };
 struct Reg {
@@ -205,6 +209,42 @@ constexpr Reg kH7Regs[] = {
     {"RCC", "APB1LENR", 0x0E8, "APB1 clock enable (low)"}, {"RCC", "APB2ENR", 0x0F0, "APB2 clock enable"},
     {"SysTick", "CTRL", 0x0, "control and status"}, {"SysTick", "LOAD", 0x4, "reload value"}, {"SysTick", "VAL", 0x8, "current value"},
 };
+
+// Where a chip's peripheral is, and a register of it.
+struct ChipPlace {
+    bool found = false, reg = false;  // (reg: the register asked for is known)
+    u32 base = 0, offset = 0;
+    std::string bus, what, reg_what;
+    std::vector<std::pair<std::string, u32>> registers;  // (a peripheral's own, by address: the first of them)
+};
+
+// (`svd`: the project's, null for none. The tables above are an STM32H7's:
+// for another chip they give only what every Cortex-M has at one place.)
+ChipPlace chip_place(const Svd* svd, const std::string& chip, const std::string& periph, const std::string& reg) {
+    ChipPlace out;
+    if (const SvdPeripheral* p = svd ? svd->peripheral(periph) : nullptr) {
+        out.found = true;
+        out.base = static_cast<u32>(p->base), out.what = p->description;
+        for (const SvdRegister& r : p->registers) {
+            if (out.registers.size() < 16) out.registers.emplace_back(r.name, static_cast<u32>(r.address));
+            if (r.name == reg) out.reg = true, out.offset = static_cast<u32>(r.address - p->base), out.reg_what = r.description;
+        }
+        return out;
+    }
+    for (const Periph& p : kH7Periphs) {
+        if (periph != p.name || !(chip.starts_with("STM32H7") || std::string_view(p.bus) == "PPB")) continue;
+        out.found = true;
+        out.base = p.base, out.bus = p.bus, out.what = p.what;
+        const std::string family = periph.starts_with("GPIO") ? "GPIO" : periph;
+        for (const Reg& x : kH7Regs) {
+            if (family != x.periph) continue;
+            if (family == "GPIO") out.registers.emplace_back(x.name, p.base + x.offset);
+            if (reg == x.name) out.reg = true, out.offset = x.offset, out.reg_what = x.what;
+        }
+        break;
+    }
+    return out;
+}
 
 std::string hex32(u32 v) {
     char b[16];
@@ -582,14 +622,13 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         else t.name = f.stem().string();
         t.sub = "Artix-7" + (part.empty() ? std::string() : " \xC2\xB7 " + part) + " \xC2\xB7 Vivado";
         const std::string xdc = read_head(f, 1 << 18);
-        const std::regex pin(R"(PACKAGE_PIN\s+(\w+)[^\[]*\[get_ports\s+\{?\s*(\w+(?:\[\d+\])?))");
-        for (auto it = std::sregex_iterator(xdc.begin(), xdc.end(), pin); it != std::sregex_iterator(); ++it) t.pins[(*it)[2]] = (*it)[1];
+        for (const PinSetting& s : pins_read(f.string(), xdc))
+            if (s.prop == "pin") t.pins[s.name] = s.value;
         std::string clocks;
-        const std::regex clk(R"(create_clock\s+-period\s+([0-9.]+)\s+-name\s+(\w+))");
-        for (auto it = std::sregex_iterator(xdc.begin(), xdc.end(), clk); it != std::sregex_iterator(); ++it) {
-            char b[64];
-            std::snprintf(b, sizeof b, "%s %.1f MHz", std::string((*it)[2]).c_str(), 1000.0 / std::atof(std::string((*it)[1]).c_str()));
-            clocks += (clocks.empty() ? "" : ", ") + std::string(b);
+        for (const PinClock& k : pins_clocks(xdc)) {
+            char mhz[48] = "";
+            if (k.period > 0) std::snprintf(mhz, sizeof mhz, " %.1f MHz", 1000.0 / k.period);
+            clocks += (clocks.empty() ? "" : ", ") + k.name + mhz;
         }
         // The design's top: the module (not a test bench's) whose ports the constraints name.
         std::string top, top_file;
@@ -611,7 +650,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         t.facts.push_back({"sources", std::to_string(sources) + " HDL files"});
         made(root, {".bit"}, t);
         // (Vivado builds and programs; openFPGALoader programs a bitstream made elsewhere.)
-        const bool vivado = program_here("vivado", {"/tools/Xilinx/Vivado/*/bin", "/opt/Xilinx/Vivado/*/bin", "~/Xilinx/Vivado/*/bin"});
+        const bool vivado = program_here("vivado", {"/tools/Xilinx/Vivado/*/bin", "/opt/Xilinx/Vivado/*/bin", "~/Xilinx/Vivado/*/bin"}) || !vivado_installed("").empty();
         const bool loader = program_here("openFPGALoader");
         t.tool = vivado || loader;
         t.facts.push_back({"tools", vivado ? std::string("Vivado") + (loader ? " \xC2\xB7 openFPGALoader" : "") : loader ? "openFPGALoader \xC2\xB7 no Vivado here" : "none here"});
@@ -910,6 +949,11 @@ struct App::LabUi {
     std::map<std::string, Seen> live_seen;
     std::string periph_key;
     std::vector<std::string> periph_lines;
+    // (The SVD the run configuration names, read while no board is debugged: App::inspector_svd.)
+    std::string svd_path;
+    i64 svd_time = 0;
+    bool svd_busy = false;
+    std::shared_ptr<const Svd> svd;
     App::CompileFacts ctx;
     std::string bin_path;
     i64 bin_time = 0;
@@ -1320,6 +1364,16 @@ std::string App::lab_dump() {
         for (const auto& [k, v] : t.facts) out += " | " + k + ": " + v;
         out += "\n";
     }
+    return out;
+}
+
+std::string App::inspector_dump() {
+    if (!lab_ || !lab_->inspector) return "no Inspector\n";
+    frame();
+    settle_until([&] { return !lab_->bin_busy && !lab_->svd_busy && !lab_->layout_busy; }, 20'000);
+    frame();
+    std::string out;
+    for (const ILine& l : lab_->lines) out += l.a + (l.a.empty() || l.b.empty() ? "" : " | ") + l.b + "\n";
     return out;
 }
 
@@ -2464,18 +2518,16 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                 if (col >= a && col <= z) periph = (*it)[1], reg = (*it)[2];
             }
             if (periph.empty()) periph = u.word;
-            for (const Periph& p : kH7Periphs) {
-                if (periph != p.name) continue;
+            // What the project's SVD says of it, else blit's own table where the
+            // chip is one it is of (another family's are at other addresses).
+            const ChipPlace p = chip_place(inspector_svd(), target->name, periph, reg);
+            if (p.found) {
                 heading(reg.empty() ? "Peripheral" : "Register", target->name);
-                const std::string family = std::string(p.name).starts_with("GPIO") ? "GPIO" : p.name;
-                const Reg* rr = nullptr;
-                for (const Reg& x : kH7Regs)
-                    if (!reg.empty() && family == x.periph && reg == x.name) rr = &x;
-                title_line(reg.empty() ? std::string(p.name) : std::string(p.name) + "->" + reg);
-                if (rr) {
-                    kv("address", hex32(p.base + rr->offset), kTAccent);
-                    kv("offset", "+" + hex32(rr->offset).substr(6));
-                    prose(rr->what, kTMuted, 3);
+                title_line(reg.empty() ? periph : periph + "->" + reg);
+                if (p.reg) {
+                    kv("address", hex32(p.base + p.offset), kTAccent);
+                    kv("offset", "+" + hex32(p.offset).substr(6));
+                    if (!p.reg_what.empty()) prose(p.reg_what, kTMuted, 3);
                 }
                 // (Its value now, while the board is stopped, and each of its fields', by the SVD.)
                 if (!reg.empty() && debug().stopped()) {
@@ -2508,16 +2560,14 @@ void App::lab_inspector_layout(int w, int h, FrameDesc& fd) {
                     }
                     if (u.periph_lines.empty()) prose("Reading it\xE2\x80\xA6", kTMuted, 1);
                 }
-                kv("base", hex32(p.base), rr ? kTText : kTAccent);
-                kv("bus", p.bus);
-                kv("what", p.what, kTMuted);
-                if (!rr && family == "GPIO") {
+                kv("base", hex32(p.base), p.reg ? kTText : kTAccent);
+                if (!p.bus.empty()) kv("bus", p.bus);
+                if (!p.what.empty()) kv("what", p.what, kTMuted);
+                if (!p.reg && !p.registers.empty()) {
                     heading("Registers");
-                    for (const Reg& x : kH7Regs)
-                        if (std::string(x.periph) == "GPIO") kv(x.name, hex32(p.base + x.offset), kTMuted);
+                    for (const auto& [name, at] : p.registers) kv(name, hex32(at), kTMuted);
                 }
                 said = true;
-                break;
             }
         }
         // A symbol: what the language servers say of it. Hover's words
@@ -3358,7 +3408,7 @@ void App::inspector_bin_ask(const std::string& image) {
     if (u.bin_busy || (u.bin_path == image && u.bin_time == t)) return;
     u.bin_busy = true;
     u.bin_path = image, u.bin_time = t;
-    cpp_job([image](std::stop_token) -> std::function<void(App&)> {
+    cpp_job([image](std::stop_token stop) -> std::function<void(App&)> {
         auto tab = std::make_shared<BinTable>();
         tab->path = image;
         std::string why;
@@ -3376,8 +3426,38 @@ void App::inspector_bin_ask(const std::string& image) {
                 tab->syms.push_back(std::move(b));
             }
         } else {
-            tab->why = why;
+            // (A Mac's program, or another format blit reads the symbols of.)
+            BinInput in;
+            in.path = image;
+            std::string bytes;
+            std::shared_ptr<const BinFile> file;
+            if (why.clear(); fs_read_whole(image, &bytes, &why, u64{4} << 30, stop)) in.bytes = std::make_shared<const std::string>(std::move(bytes)), file = bin_read(std::move(in), &why);
+            // (A universal one: the first processor's that has symbols.)
+            if (file && file->symbols.empty() && !file->parts.empty()) {
+                const BinFile& all = *file;
+                for (size_t i = 0; i < all.parts.size(); ++i)
+                    if (const auto part = all.parts[i].opens ? bin_part(all, i, &why) : nullptr; part && !part->symbols.empty()) {
+                        file = part;
+                        break;
+                    }
+            }
+            for (size_t i = 0; file && i < file->symbols.size(); ++i) {
+                const BinSymbol& s = file->symbols[i];
+                if (s.needed || s.kind == BinSymbol::kLabel) continue;
+                BinSym b;
+                b.raw = std::string(s.name);
+                b.nice = std::string(file->name_of(i));
+                b.value = s.addr, b.size = s.size;
+                b.type = s.kind == BinSymbol::kFunction ? 2 : 1, b.bind = s.bind == BinSymbol::kLocal ? 0 : s.bind == BinSymbol::kWeak ? 2 : 1;
+                if (s.section < file->sections.size()) b.section = file->sections[s.section].name;
+                b.file = file->places[s.source ? s.source : s.from];
+                tab->by_last[last_name(b.nice)].push_back(static_cast<u32>(tab->syms.size()));
+                tab->syms.push_back(std::move(b));
+            }
+            if (file) tab->machine = file->machine;
+            else tab->why = why.empty() ? "it could not be read" : why;
         }
+        if (tab->why.empty() && tab->syms.empty()) tab->why = "it has no symbols (stripped, or of a kind that keeps none)";
         return [tab](App& a) {
             if (!a.lab_) return;
             a.lab_->bin_busy = false;
@@ -3386,6 +3466,36 @@ void App::inspector_bin_ask(const std::string& image) {
             a.dirty_ = true;
         };
     });
+}
+
+// The project's SVD: the board's being debugged, else the one its run
+// configuration names (read on a worker: null until it has been).
+const Svd* App::inspector_svd() {
+    if (const Svd* s = dbg().debug_svd()) return s;
+    LabUi& u = *lab_;
+    const BuildTask* rc = run_config();
+    if (!rc || rc->board.svd.empty()) return nullptr;
+    const std::string path = rc->board.svd[0] == '/' ? rc->board.svd : build_root() + "/" + rc->board.svd;
+    if (is_remote(path)) return nullptr;
+    const i64 t = mtime_of(path);
+    if (!u.svd_busy && (u.svd_path != path || u.svd_time != t)) {
+        u.svd_busy = true;
+        u.svd_path = path, u.svd_time = t;
+        u.svd = nullptr;
+        cpp_job([path](std::stop_token stop) -> std::function<void(App&)> {
+            auto svd = std::make_shared<Svd>();
+            std::string xml, why;
+            if (!fs_read_whole(path, &xml, &why, 128u << 20, stop) || !svd_read(xml, svd.get(), &why)) svd = nullptr;
+            return [svd](App& a) {
+                if (!a.lab_) return;
+                a.lab_->svd_busy = false;
+                a.lab_->svd = svd;
+                ++a.lab_->more_gen;
+                a.dirty_ = true;
+            };
+        });
+    }
+    return u.svd_path == path ? u.svd.get() : nullptr;
 }
 
 void App::inspector_deps_ask(const std::string& root) {
@@ -3698,6 +3808,8 @@ void App::inspector_symbol_more(InspectorFacts& f) {
                 if (hit->raw != hit->nice) f.kv_code("symbol", hit->raw, kTText);
                 f.kv("links as", std::string(hit->bind == 0 ? "local, this file's own" : hit->bind == 2 ? "weak, can be replaced" : "global") + (hit->type == 2 ? " function" : " object"),
                      hit->bind == 2 ? kTAmber : kTText);
+            } else if (!u.bin->why.empty()) {
+                f.note("Whether it is in it is not known: " + u.bin->why, kTAmber, 3);
             } else {
                 f.note("Not in it: inlined everywhere, dropped as unused, or not built since it was written.", kTMuted, 3);
             }

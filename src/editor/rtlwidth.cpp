@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <functional>
+#include <memory>
 
 namespace blit {
 
@@ -225,6 +228,41 @@ std::string rtl_bits_text(const RtlBits& b) {
     std::string out;
     for (const u64 n : b.array) out += std::to_string(n) + " \xC3\x97 ";
     return out + std::to_string(b.bits) + (b.bits == 1 ? " bit" : " bits");
+}
+
+HdlExpr::Lookup hdl_param_defaults(const HdlModule& m) {
+    // (one's default may be written with another: `deep` stops two that name each other)
+    auto look = std::make_shared<std::function<bool(const std::string&, u64*, int)>>();
+    *look = [&m, self = std::weak_ptr(look)](const std::string& name, u64* v, int deep) {
+        if (deep > 16) return false;
+        for (const HdlParam& q : m.params) {
+            if (q.name != name) continue;
+            HdlExpr e;
+            std::string why;
+            const auto next = self.lock();
+            return next && e.parse(q.value, &why) && e.eval([&](const std::string& n, u64* x) { return (*next)(n, x, deep + 1); }, v);
+        }
+        return false;
+    };
+    return [look](const std::string& name, u64* v) { return (*look)(name, v, 0); };
+}
+
+std::optional<u32> hdl_port_bits(const HdlModule& m, const HdlPort& p) {
+    if (!p.array.empty()) return std::nullopt;
+    if (!p.type.empty() && p.type != "logic" && p.type != "wire" && p.type != "reg" && p.type != "bit") return std::nullopt;
+    if (p.range.empty()) return p.ranged ? static_cast<u32>(std::abs(p.msb - p.lsb)) + 1 : 1;
+    const HdlExpr::Lookup value = hdl_param_defaults(m);
+    const std::string_view all = p.written.empty() ? std::string_view(p.range) : std::string_view(p.written);
+    u64 bits = 1;
+    int depth = 0;
+    size_t from = 0;
+    for (size_t i = 0; i < all.size(); ++i) {
+        if (all[i] == '[' && depth++ == 0) from = i + 1;
+        if (all[i] != ']' || depth == 0 || --depth != 0) continue;
+        const std::optional<RtlRange> r = rtl_range(all.substr(from, i - from), {}, value);
+        if (!r || r->count() > 1u << 16 || (bits *= r->count()) > 1u << 16) return std::nullopt;
+    }
+    return static_cast<u32>(bits);
 }
 
 }  // namespace blit

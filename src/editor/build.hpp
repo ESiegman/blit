@@ -168,7 +168,7 @@ struct BuildTask {
     std::string program;           // its full path (from the folder's, when written relative)
     std::string args;              // as one line, as a shell splits it
     std::string matlab;            // a MATLAB run configuration's statement (`program` its matlab): F5 and Record use MATLAB's own
-    std::string python;            // a Python program's or module's: the project's Python (its .venv's), as its machine names it; "" python3
+    std::string python;            // a Python program's or module's: the words that run the project's Python (Builds::python_put), for a shell on its machine; "" python3
     std::vector<std::string> env;  // "NAME=value" (a run configuration's: its own, then the environment chosen's)
     std::vector<std::string> own_env;  // (a run configuration's own, before the environment chosen)
     std::string before;           // a task of the Build tab's to run first (its name)
@@ -277,6 +277,10 @@ struct TaskVars {
 // in needs (bare, in '...' or in "..."); \${file} and names not among
 // them (${HOME}) are left for sh.
 std::string with_vars(std::string_view cmd, const TaskVars& vars);
+// The same in a text that no shell reads (a program's path, a folder, a
+// variable's value): put in as they are. With no file in front, the file's
+// are left as written.
+std::string with_vars_plain(std::string_view text, const TaskVars& vars);
 
 // The names a BuildTask::choices_from printed (a line each, sorted, each
 // once; a line with a space or a colon in it is something else it said, but
@@ -330,6 +334,12 @@ std::string gpu_dump_of(std::string_view cmd);
 // then the environment's, and what the Run button runs, as
 // read_run_configs makes it (`root`: the folder, for the captures' place).
 void run_in_environment(BuildTask& t, const RunEnvironment* e, const std::string& root);
+// A run configuration that runs Python (a .py file, a module, or one that
+// debugpy debugs): with the project's, not as a program of its own.
+bool runs_python(const BuildTask& t);
+// The folder `cwd` names, from the project's: "" the project's, a whole path
+// (or ${fileDirname}, the file in front's) itself, on the project's machine.
+std::string folder_in(const std::string& root, const std::string& cwd);
 // (sh_word: shell.hpp.)
 // A project's configure presets (CMakePresets.json's and
 // CMakeUserPresets.json's, hidden ones left out), and one's binaryDir

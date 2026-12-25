@@ -61,6 +61,7 @@
 // --no-navigation  no hover, definitions, references, other places, uses,
 //               outline, project symbols or hierarchies (as Ruff); with
 //               --signed, its hover ends "(NAME)"
+// --functions   its hover says that a name is a function (as clangd: "### function `NAME`")
 // --no-types    no type hierarchy (as pyright)
 // --use-kinds   the uses of a name with what each does, read or written (as
 //               pyright)
@@ -197,7 +198,7 @@ bool quiet = false, pull = false, workspace = false, prepare = true, by_changes 
 bool comment_tokens = false;
 bool postfix_items = false;
 bool own_words = false;  // (--words: the names in its own document completed too)
-bool signed_answers = false, no_format = false, no_range = false, no_navigation = false;
+bool signed_answers = false, no_format = false, no_range = false, no_navigation = false, functions = false;
 bool no_types = false, use_kinds = false;
 std::string commands_log;
 long hints_answered = 0;
@@ -609,6 +610,7 @@ void hover(Value id, Value params) {
     const std::string w = word_at(off);
     if (w.empty()) return reply(id, "null");
     std::string md = "```cpp\nint " + w + "\n```\n---\nAbout **" + w + "**: see [the docs](http://example.com).";
+    if (functions) md = "### function `" + w + "`\n\n---\n" + md;
     if (signed_answers) md += " (" + source + ")";
     if (w == "config") md += "\n\nconfig=" + config_value;
     if (w == "tall") {  // (taller than a short window)
@@ -1705,6 +1707,7 @@ int main(int argc, char** argv) {
         else if (a == "--words") own_words = true;
         else if (a == "--name" && i + 1 < argc) source = argv[++i];
         else if (a == "--signed") signed_answers = true;
+        else if (a == "--functions") functions = true;
         else if (a == "--no-format") no_format = true;
         else if (a == "--no-range") no_range = true;
         else if (a == "--commands" && i + 1 < argc) commands_log = argv[++i];

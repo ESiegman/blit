@@ -1535,6 +1535,7 @@ std::vector<std::string> held_files(const std::string& dir) {
     // (What Bazel runs to answer anything of a workspace; what a Spack environment's packages are made by.)
     for (const char* f : {"MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE", "spack.yaml"})
         if (is_file(f)) out.emplace_back(f);
+    if (here && is_file(".env")) out.emplace_back(".env");  // (a terminal's variables: TermsFeature::env)
     // (Its git's: hooks it would run, and programs its own settings name.)
     if (const std::string top = folder_work_tree(dir); here && !top.empty()) {
         bool hooks = false;

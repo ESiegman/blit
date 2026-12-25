@@ -91,6 +91,11 @@ public:
     // init.lua's patterns the output is read with (blit.build.matcher), given
     // before the first bytes; none: none of them.
     void use_matchers(std::shared_ptr<const BuildMatchers> m);
+    // Given instead of `exists` where asking is slow (another machine: a round
+    // trip each): whether a file is there, asked only for the names in
+    // MATLAB's errors, which say no folder and may be MATLAB's own functions,
+    // and once for each. (With neither, such a name is no place.)
+    void look_with(std::function<bool(const std::string&)> there);
 
     // What was found since this was last emptied (the caller takes them).
     std::vector<BuildProblem>& found() { return found_; }
@@ -160,6 +165,8 @@ private:
     std::string base_;    // the folder the build runs in (a path, after the prefix)
     bool windows_ = false;  // that folder is a Windows machine's: "C:\\a\\b.cpp" is a path (windowshost.hpp)
     std::function<bool(const std::string&)> exists_;
+    std::function<bool(const std::string&)> look_;  // (look_with's, what it said kept in looked_)
+    std::unordered_map<std::string, bool> looked_;
     std::function<std::string(const std::string&)> by_name_;
     std::vector<std::string> dirs_;  // entered and not yet left
     std::vector<std::string> seen_;  // every folder entered, with the prefix

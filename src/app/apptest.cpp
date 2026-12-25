@@ -1943,6 +1943,10 @@ void TestsFeature::take(std::vector<std::string> texts) {
     if (!replay) props_->took(u.root, u.tests, u.run_lines);
     else if (const auto t = std::ranges::find(u.tests, replay->id, &TestCase::id); t != u.tests.end() && was) props_->replayed(*replay, *t, *was, told);
     if (fixed || told) props_->fixtures_took(u.root, fixtures, u.tests);
+    if (u.each && u.stopping) {  // (the one stopped is not done, nor the rest: nothing is worked out from those before it)
+        status_.notify("Stopped after " + std::to_string(u.each->ran.size()) + " of " + std::to_string(u.each->total) + " tests run alone");
+        u.each.reset();
+    }
     each_next();
 }
 
@@ -3177,6 +3181,7 @@ void TestsFeature::debug_suite(size_t i, const TestSeed* seed) {
 void TestsFeature::debug_cocotb(size_t i) {
     TestUi& u = *testui_;
     if (is_remote(u.root)) return status_.notify("A cocotb test is debugged on this machine (the simulator's Python and debugpy here)");
+    if (u.running || u.reading || u.preparing || stress_->busy()) return run({i});  // (which says why not now)
     static constexpr std::string_view kSite =
         "# blit: debugpy in a cocotb simulation (written by blit, for Debug on a cocotb test)\n"
         "import os, sys\n"
@@ -3213,6 +3218,10 @@ void TestsFeature::debug_cocotb(size_t i) {
     ::unlink(once.c_str());
     u.debug_env = "PYDEVD_DISABLE_FILE_VALIDATION=1 BLIT_DEBUGPY_PORT=" + std::to_string(port) + " BLIT_DEBUGPY_ONCE=" + sh_word(once) + " PYTHONPATH=" + sh_word(dir) + "\"${PYTHONPATH:+:$PYTHONPATH}\" ";
     run({i});
+    // (What was not started takes nothing with it: neither a debugger that
+    // waits for it, nor the environment, which would be the next run's.)
+    u.debug_env.clear();
+    if (!u.running) return;
     debug_.debug_python_listen(port, 120);
     status_.notify("Debugging " + u.tests[i].name + ": blit attaches once the simulation's Python starts");
 }
@@ -3559,6 +3568,18 @@ std::vector<size_t> TestsFeature::row_tests(u32 row) {
     return out;
 }
 
+// Enter on a row, or a double click: a file's coverage opens the file, a
+// test or a heading runs what is under it, if anything (run with nothing
+// named would run every test there is).
+void TestsFeature::row_open(u32 row) {
+    TestUi& u = *testui_;
+    if (u.rows[row].file >= 0) {
+        docs_.open_file(u.cov_files[static_cast<size_t>(u.rows[row].file)].c_str());
+        return;
+    }
+    if (const std::vector<size_t> under = row_tests(row); !under.empty()) run(under);
+}
+
 void TestsFeature::panel_click(int row, int col, const SDL_MouseButtonEvent& b) {
     (void)col;
     TestUi& u = *testui_;
@@ -3567,7 +3588,7 @@ void TestsFeature::panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
     if (i >= u.rows.size()) return;
     u.sel = i;
     u.moved = true;
-    if (b.clicks >= 2) run(row_tests(i));  // (twice: it runs)
+    if (b.clicks >= 2) row_open(i);
     ++gen_;
     status_.redraw();
 }
@@ -3633,8 +3654,7 @@ bool TestsFeature::panel_key(const SDL_KeyboardEvent& k) {
             break;
         case SDLK_RETURN:
         case SDLK_KP_ENTER:
-            if (u.sel < n && u.rows[u.sel].file >= 0) docs_.open_file(u.cov_files[static_cast<size_t>(u.rows[u.sel].file)].c_str());  // (a file's coverage: the file)
-            else if (u.sel < n && !row_tests(u.sel).empty()) run(row_tests(u.sel));
+            if (u.sel < n) row_open(u.sel);
             break;
         case SDLK_C: run({}, true); break;
         case SDLK_A: run({}); break;
@@ -3734,6 +3754,11 @@ void TestsFeature::waves_chosen() {
 // For the tests: the tests found, by group, and how each went.
 std::string TestsFeature::dump(const std::string& how) {
     TestUi& u = *testui_;
+    if (how.starts_with("twice:")) {
+        SDL_MouseButtonEvent b{};
+        b.button = SDL_BUTTON_LEFT, b.clicks = 2;
+        panel_click(static_cast<int>(u.list_y) + std::atoi(how.c_str() + 6) - static_cast<int>(u.top), 0, b);
+    }
     if (how.starts_with("live:")) {  // (as the run goes on: N tests marked, its end not waited for)
         const size_t want = static_cast<size_t>(std::atoi(how.c_str() + 5));
         auto marked = [&] { return static_cast<size_t>(std::ranges::count_if(u.tests, [](const TestCase& t) { return t.result != TestCase::kNotRun; })); };

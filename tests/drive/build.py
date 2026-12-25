@@ -1474,3 +1474,86 @@ def test_run_with_arguments(t):
     t.check("Run again: its own", ran(), "args: own from: file over: env")
     t.write("ra/.blit/run.json", '{ "configurations": [ { "name": "show", "program": "show", "envFile": "gone.env" } ] }\n')
     t.check("an envFile not there: a problem in run.json", run(t, r, "buildsettle;builddump", n=2, sep=" ;; "), "blit: .blit/run.json: show's envFile gone.env is not there ;; Run: >show")
+
+
+def test_a_preset_with_no_build_preset(t):
+    # A folder only a configure preset names has the folder's own tasks; one
+    # that a build preset builds is that preset's.
+    setup(t)
+    t.write("po/CMakeLists.txt", "project(po C)\n")
+    t.write("po/CMakePresets.json", '{"version": 6, "configurePresets": [{"name": "dev", "binaryDir": "${sourceDir}/build/dev"}, {"name": "rel", "binaryDir": "${sourceDir}/build/rel"}],'
+            ' "buildPresets": [{"name": "rel", "configurePreset": "rel"}]}\n')
+    for d in ("dev", "rel"):
+        t.write("po/build/%s/CMakeCache.txt" % d, "")
+        t.write("po/build/%s/build.ninja" % d, "")
+    got = run(t, t.path("po"), "builddump")
+    t.check("the folder of the preset with no build preset is built", [k in got for k in ("Configure (dev)", "Build (rel)", "Build (build/dev)", "Build (build/rel)")], [True, True, True, False])
+
+
+def test_make_beside_a_simulation(t):
+    # A target whose name another's begins with ("build", beside "build_sim:"
+    # which runs a simulator) is no simulation: what needs the build (the
+    # debugger) makes it first.
+    setup(t)
+    t.write("ms2/Makefile", "build:\n\t@echo built > built.txt\nbuild_sim:\n\tiverilog -o sim tb.v\n")
+    t.write("ms2/.blit/run.json", '{ "configurations": [ { "name": "app", "program": "app" } ] }\n')
+    P = t.path("ms2")
+    f = t.write("ms2/a.c", "int main(void) { return 0; }\n")
+    run(t, P, "open:%s;frame;buildsettle;key:F5;buildwait;debugwait:idle" % f)
+    t.check("Debug: the folder's build first", os.path.exists(P + "/built.txt"), True)
+
+
+def test_numbers_and_booleans_in_run_json(t):
+    # "args" and "env" as they were written; what has no text is said.
+    setup(t)
+    t.write("nb/show", '#!/bin/sh\necho "$* | $PORT $RATE $FAST $BIG" > ran.txt\n')
+    os.chmod(t.path("nb/show"), 0o755)
+    t.write("nb/.blit/run.json", '{ "configurations": [ { "name": "show", "program": "show", "args": ["-p", 8080, 0.5, true, "x y"], "env": { "PORT": 8080, "RATE": 1.50, "FAST": false, "BIG": 12345678901234567890 } } ] }\n')
+    P = t.path("nb")
+    run(t, P, "buildrun;buildwait")
+    with open(P + "/ran.txt") as f:
+        t.check("as they were written", f.read().strip(), "-p 8080 0.5 true x y | 8080 1.50 false 12345678901234567890")
+    t.write("nb/.blit/run.json", '{ "configurations": [ { "name": "show", "program": "show", "args": ["a", ["b"]], "env": { "PORT": null } } ] }\n')
+    got = run(t, P, "buildsettle;builddump", n=2, sep=" ;; ")
+    t.check("one that has no text: said", "show's env PORT is no text, number, true or false: left out" in got or 'show\'s argument ["b"] is no text, number, true or false: left out' in got, True)
+    t.write("nb/.blit/tasks.json", '{ "tasks": [ { "label": "say", "command": "./show", "args": [1, true], "env": { "PORT": 7 } } ] }\n')
+    t.write("nb/.blit/run.json", "{}\n")
+    run(t, P, "buildsettle;buildrun:say;buildwait")
+    with open(P + "/ran.txt") as f:
+        t.check("a task's too", f.read().strip().split("  ")[0].rstrip(), "1 true | 7")
+
+
+def test_the_file_in_front_run_and_debugged(t):
+    # VS Code's usual "Python: Current File": "program": "${file}", its folder
+    # "${fileDirname}": the file in front as it is run or debugged, not a file
+    # of that name.
+    setup(t)
+    P = t.path("cur")
+    t.write("cur/.vscode/launch.json", '{ "version": "0.2.0", "configurations": [ { "name": "Current File", "type": "debugpy", "request": "launch", "program": "${file}",'
+            ' "args": ["${fileBasenameNoExtension}", 3], "cwd": "${fileDirname}", "env": { "N": 5, "NONE": null } } ] }\n')
+    for name in ("one", "two"):
+        t.write("cur/sub/%s.py" % name, "import os, sys\nopen('ran-%s.txt', 'w').write(' '.join(sys.argv[1:]) + ' ' + os.environ.get('N', '-') + ' ' + str('NONE' in os.environ))\n" % name)
+    run(t, P, "open:%s/sub/two.py;frame;buildsettle;buildrun;buildwait" % P)
+    t.check("run: the file in front, in its folder", sorted(os.listdir(P + "/sub")), ["one.py", "ran-two.txt", "two.py"])
+    with open(P + "/sub/ran-two.txt") as f:
+        t.check("its arguments and variables", f.read(), "two 3 5 False")
+    env = {"XDG_DATA_HOME": t.path("data-none"), "BLIT_DEBUGPY_URL": t.path("no-such.whl")}
+    got = run(t, P, "open:%s/sub/one.py;frame;buildsettle;key:F5;debugwait:idle;runconfdump" % P, env=env)
+    t.check("what F5 debugs", got, "Current File | debug: one.py 'one' 3 in sub N=5 | profile: one.py 'one' 3 in sub N=5")
+    got = "\n".join(t.once("workdir:%s;frame;buildsettle;term;frame;termwait:$;command:Start or continue debugging;debugwait:idle;frame" % P, env=env))
+    t.check("with no file in front: said", "Current File debugs the file in front: open one first" in got, True)
+
+
+def test_run_has_the_projects_python(t):
+    # Run, F5 and the tests with one Python: the one chosen for the project
+    # or found for it (uv's, Poetry's), not the PATH's.
+    setup(t)
+    t.write("top/env/bin/python", '#!/bin/sh\ncase "$1" in *.py) echo "the project\'s" > ran.txt;; *) exec python3 "$@";; esac\n')
+    os.chmod(t.path("top/env/bin/python"), 0o755)
+    t.write("top/main.py", "open('ran.txt', 'w').write('another')\n")
+    t.write("top/.blit/run.json", '{ "configurations": [ { "name": "main", "program": "main.py" } ] }\n')
+    P = t.path("top")
+    t.init(INIT + 'blit.opt.python.interpreter = "env/bin/python"\n')
+    run(t, P, "buildsettle;buildrun;buildwait")
+    with open(P + "/ran.txt") as f:
+        t.check("Run has it", f.read().strip(), "the project's")

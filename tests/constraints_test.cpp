@@ -10,6 +10,7 @@
 
 #include "constraints.hpp"
 #include "hdlindex.hpp"
+#include "pins.hpp"
 #include "rtlmodel.hpp"
 
 using namespace blit;
@@ -131,6 +132,20 @@ static void page() {
     has("the name at the cursor is chosen", q.chosen < 0 ? "none" : q.nodes[static_cast<size_t>(q.chosen)].about, "clk_usb: ");
 }
 
+// The clocks a script makes, in the options' any order (pins_clocks).
+static void made() {
+    std::string got;
+    for (const PinClock& k : pins_clocks("# create_clock -period 1 -name off [get_ports x]\n"
+                                         "create_clock -add -name sys_clk_pin -period 10.00 -waveform {0 5} [get_ports clk]\n"
+                                         "create_clock -period 8 [get_ports { eth_clk }]; create_clock -name virt -period 5\n"
+                                         "create_clock -name v -period $p [get_ports a]\n")) {
+        char b[32];
+        std::snprintf(b, sizeof b, " %g, ", k.period);
+        got += k.name + b;
+    }
+    check("the clocks made", got, "sys_clk_pin 10, eth_clk 8, virt 5, v 0, ");
+}
+
 static void broken() {
     const Files texts = {{"/p/t.xdc", "set p 10\nforeach c {clk clk_usb} { create_clock -period $p [get_ports $c] }\nset_clock_groups -asynchronous -group [get_clocks {a b}] -group {c}\nset_property -dict {PACKAGE_PIN A1} [get_ports {led[0]}]\nset_false_path -from [get_clocks -of_objects [get_pins u/x]] -to [all_outputs]"},
                          {"/p/t.lpf", "FREQUENCY NET \"clk\" 25.0 MHZ PAR_ADJ 5;\nLOCATE COMP \"led[0]\" SITE \"A1\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nBLOCK PATH FROM CLKNET \"a\" TO CLKNET \"b\";\nINPUT_SETUP PORT \"d\" 1 ns CLKNET \"clk\"; # c"}};
@@ -151,6 +166,7 @@ int main() {
     covered();
     lost();
     page();
+    made();
     broken();
     if (failed == 0) std::puts("constraints_test: ok");
     return failed ? 1 : 0;

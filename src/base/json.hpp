@@ -8,6 +8,7 @@
 // through without checking every step.
 //
 // Writing: Writer appends to a string and puts the commas in.
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -113,6 +114,10 @@ inline std::string quoted(std::string_view s) {
     quote(out, s);
     return out;
 }
+// A value where a word is wanted (an argument, a variable's value): a string
+// as it is, a number as it was written, true or false; none for any other
+// (null, a list, an object, or nothing there).
+std::optional<std::string> word_of(Value v);
 // The JSON string at s[*at] (its opening quote), its escapes undone as
 // Doc's are; *at goes past its closing quote. One cut short runs to the
 // end of s (a message read a line at a time, as it comes).

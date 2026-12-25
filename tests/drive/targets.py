@@ -6,6 +6,9 @@ by whether it is there, and whether it can be used here (its tools, or its
 board plugged in): one that cannot says "not set up" and is not flashed.
 """
 
+import os
+import shutil
+
 CMAKE = "cmake_minimum_required(VERSION 3.20)\nproject(app LANGUAGES CXX)\nadd_executable(app main.cpp)\n"
 STM = '#include "stm32h7xx.h"\n// Nucleo-H743ZI\nint main(void) { for (;;) {} }\n'
 XDC = "set_property -dict { PACKAGE_PIN W5 IOSTANDARD LVCMOS33 } [get_ports clk]\ncreate_clock -period 10.00 -name sys_clk [get_ports clk]\n"
@@ -216,3 +219,78 @@ def test_command_families(t):
     off = 'lua:blit.opt.commands.share = "off";lua:blit.opt.commands.eda = false;lua:blit.opt.commands.verification = "on";'
     t.check("off hides a family, on offers it anyway", scan(t, d, off + ask)[-3:], ["no", "no", "yes"])
     t.check("on offers the Simulink model's with no MATLAB code", scan(t, d, 'lua:blit.opt.commands.eda = "on";' + ask)[-3:], ["yes", "yes", "no"])
+
+
+def test_the_fpgas_card(t):
+    # What a constraint file sets, read as Tcl: a commented-out pin is none, a
+    # port's name in any of its spellings, create_clock's options in any order
+    # (Digilent's masters have -add first). Vivado where AMD's newer installer
+    # puts it (VERSION/Vivado) is there.
+    d = t.path("fp")
+    t.write("fp/top.sv", SV)
+    t.write("fp/basys3.xdc", "#set_property PACKAGE_PIN V17 [get_ports {sw[0]}]\nset_property -dict { PACKAGE_PIN W5 IOSTANDARD LVCMOS33 } [get_ports clk]\n"
+            "set_property PACKAGE_PIN U16 [get_ports {led[0]}]\nset_property -dict {PACKAGE_PIN E19 IOSTANDARD LVCMOS33} [get_ports {led[1]}]; # led\n"
+            "create_clock -add -name sys_clk_pin -period 10.00 -waveform {0 5} [get_ports clk]\n# create_clock -period 1 -name off [get_ports x]\n")
+    t.write("amd/2025.2/Vivado/bin/vivado", "#!/bin/sh\n")
+    os.chmod(t.path("amd/2025.2/Vivado/bin/vivado"), 0o755)
+    env = {"BLIT_VIVADO_HOMES": t.path("amd")}
+    card = lambda env: [l for l in t.once("workdir:%s;frame;buildsettle;frame;targets" % d, size="1400x900", env=env) if "Basys 3 | " in l][0].split(" | ")
+    got = card(env)
+    t.check("its pins and clock", [f for f in got if f.startswith(("top:", "clock:"))], ["top: top \u00b7 3 pins placed", "clock: sys_clk_pin 100.0 MHz"])
+    t.check("Vivado found", [f.split(" \u00b7 ")[0] for f in got if f.startswith("tools:")], ["tools: Vivado"])
+    out = t.once("workdir:%s;frame;command:Open the Tcl console\u2026;findnotes" % d, env=env)
+    t.check("and in the Tcl console's list", out[-1].split(" | ")[0], "")
+
+
+GPIO_SVD = """<device><name>STM32F407</name><width>32</width><size>32</size><peripherals>
+<peripheral><name>GPIOA</name><description>General-purpose I/Os</description><baseAddress>0x40020000</baseAddress><registers>
+<register><name>MODER</name><description>port mode register</description><addressOffset>0x0</addressOffset></register>
+<register><name>ODR</name><description>port output data register</description><addressOffset>0x14</addressOffset></register>
+</registers></peripheral></peripherals></device>
+"""
+
+
+def test_the_inspectors_registers(t):
+    # A register's address by the project's SVD; with none, blit's own table
+    # only for the chips it is of (an STM32H7's), and nothing for another's.
+    code = "// Nucleo-%s\n#include \"stm32%sxx.h\"\nvoid f(void) { GPIOA->ODR = 1; }\nvoid g(void) { SysTick->VAL = 0; }\n"
+    for d, board, family in (("h7", "H743ZI", "h7"), ("f4", "F407VG", "f4"), ("svd", "F407VG", "f4")):
+        t.write(d + "/fw/main.c", code % (board, family))
+    t.write("svd/chip.svd", GPIO_SVD)
+    for d in ("h7", "f4", "svd"):
+        t.write(d + "/CMakeLists.txt", CMAKE)
+    t.write("svd/.blit/run.json", '{ "configurations": [ { "name": "fw", "program": "fw.elf", "board": { "chip": "STM32F407VG", "svd": "chip.svd" } } ] }\n')
+
+    def said(d, at):
+        P = t.path(d)
+        out = t.once("workdir:%s;frame;buildsettle;targets;command:Show or hide the Inspector;click:%s;frame;settle;targets:inspector" % (P, at), P + "/fw/main.c", size="1500x900")
+        return [l for l in out if l.startswith(("GPIOA", "SysTick->", "address |", "base |"))]
+
+    t.check("an STM32H7's, by blit's own table", said("h7", "@2,25"), ["GPIOA->ODR", "address | 0x58020014", "base | 0x58020000"])
+    t.check("an STM32F4's, with no SVD: no address of another chip's", said("f4", "@2,25"), [])
+    t.check("the core's own are where every Cortex-M has them", said("f4", "@3,27"), ["SysTick->VAL", "address | 0xE000E018", "base | 0xE000E010"])
+    t.check("by the project's SVD", said("svd", "@2,25"), ["GPIOA->ODR", "address | 0x40020014", "base | 0x40020000"])
+
+
+def test_the_inspectors_program(t):
+    # A function's place in the program: a Mac's (Mach-O) read too; one whose
+    # symbols cannot be read says so, not that the function is not in it.
+    t.grammar("c")  # (what language the file is in)
+    t.init('blit.opt.lsp.servers.fake = { command = { "%s", "--functions" }, languages = { "c" }, roots = { "prog.c" } }\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n'
+           % os.path.join(os.path.dirname(t.binary), "blit_fakelsp"))
+    P = t.path("mac")
+    t.write("mac/prog.c", open(os.path.join(t.here, "binaries/prog.c")).read() + "\nint not_built(int a) { return a; }\n")
+    lines = open(P + "/prog.c").read().split("\n")
+    at = lambda name: next((i, l.index(name) + 1) for i, l in enumerate(lines) if name + "(" in l and l.rstrip().endswith(("{", "}")))
+    shutil.copy(os.path.join(t.here, "binaries/prog-arm64.macho"), P + "/prog")
+    t.write("mac/bad", "no program at all\n" * 9)
+
+    def said(program, name):
+        t.write("mac/.blit/run.json", '{ "configurations": [ { "name": "p", "program": "%s" } ] }\n' % program)
+        out = t.once("workdir:%s;frame;buildsettle;lspsettle;command:Show or hide the Inspector;click:@%d,%d;frame;lspsettle;wait:700;targets:inspector" % ((P,) + at(name)), P + "/prog.c", size="1500x1400")
+        return [l for l in out if l.startswith(("In the program", "section |", "Not in it", "Whether it is"))]
+
+    got = said("prog", "start")
+    t.check("a Mach-O program's function", got[:1] + [l.split(" at ")[0] for l in got[1:]], ["In the program", "section | __TEXT,__text"])
+    t.check("one that is not in it", [l[:9] for l in said("prog", "not_built")], ["In the pr", "Not in it"])
+    t.check("a program that cannot be read: said", [l[:34] for l in said("bad", "start")], ["In the program", "Whether it is in it is not known: "])

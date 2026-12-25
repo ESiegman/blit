@@ -353,3 +353,29 @@ def test_fuzzing_a_design(t):
             ["blit: lock: 8 of 9 branches reached in N runs; an assertion failed (the shortest input that fails it, in the waves)"])
     t.check("its waves opened", [re.sub(r"crash-[0-9]+", "crash-N", l.split(":")[0]) for l in out if re.match(r"^crash-[0-9]+.vcd: ", l)], ["crash-N.vcd"])
     t.check("the corpus's coverage in the sources' gutters", [l for l in said if l.startswith("blit: Coverage of")][:1], ["blit: Coverage of 1 file from coverage.dat"])
+
+
+def test_what_the_fuzzer_is_given(t):
+    # The build has the file list's +define+s; an input as wide as a parameter
+    # says is driven whole; a module with a clock and a reset alone has nothing
+    # to drive, which is said, not run.
+    setup(t)
+    t.write("bin/verilator", '#!/bin/sh\nfor a; do echo "$a"; done >> "%s"\nexit 1\n' % t.path("args"), 0o755)
+    t.env["PATH"] = t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\nblit.opt.editor.modal = false\n")
+    t.write("fz/files.f", "+define+WIDE=1+DEPTH=16\n+define+FAST\nwide.sv\ntick.sv\n")
+    t.write("fz/wide.sv", "module wide #(parameter W = 24) (input logic clk, rst, input logic [W-1:0] data, output logic q);\n  always_ff @(posedge clk) q <= rst ? 0 : ^data;\nendmodule\n")
+    t.write("fz/tick.sv", "module tick(input logic clk, rst, output logic q);\n  always_ff @(posedge clk) q <= rst ? 0 : ~q;\nendmodule\n")
+    P = t.path("fz")
+    go = "workdir:%s;panel;frame;command:Fuzz the design with coverage (Verilator)\u2026;text:%s;key:Return;key:ctrl+U;text:1;key:Return;buildwait;frame"
+    out = t.once(go % (P, "wide"), P + "/wide.sv", size="1600x900")
+    t.check("one input driven", any(l.startswith("blit: Fuzzing wide for 1 s: 1 input driven, clocked by clk, reset by rst") for l in out), True)
+    with open(os.path.join(t.state(P, "hdl"), "fuzz-wide", "fuzz.cpp")) as f:
+        t.check("as wide as its parameter", re.findall(r"t\.data = v & (0x[0-9a-f]+)", f.read()), ["0xffffff"])
+    with open(t.path("args")) as f:
+        given = f.read()
+    t.check("the list's defines given to Verilator", [l for l in given.split("\n") if l.startswith("-D")], ["-DWIDE=1", "-DDEPTH=16", "-DFAST"])
+    out = t.once(go % (P, "tick"), P + "/tick.sv", size="1600x900")
+    t.check("nothing to drive: said", "blit: Nothing to fuzz in tick: its only inputs are clocks and a reset" in out, True)
+    with open(t.path("args")) as f:
+        t.check("and not built", f.read().count("--coverage-line"), given.count("--coverage-line"))

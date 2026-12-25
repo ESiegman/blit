@@ -114,6 +114,9 @@ public:
         virtual void script_build_event(bool done, const std::string& name, const std::string& kind, const std::string& command, int status, u32 errors, u32 warnings, bool stopped, double seconds) = 0;
         // The others a run concerns.
         virtual void config_taken(const BuildTask& t, const std::string& cwd) = 0;  // the run configuration Debug and Profile take
+        // The words that run the Python of a folder's project; false: not known
+        // yet, `then` (if any) is run once it is.
+        virtual bool python_for(const std::string&, std::string*, std::function<void()>) { return true; }
         virtual void folder_left(const std::string& was, const std::string& now) = 0;  // another folder's tasks read: what Debug and Profile ran in the last folder (and not in this one) forgotten
         // A task from another tool's files (BuildTask::foreign) run in `root`:
         // true where the folder is trusted, or is now (asked, its command shown).
@@ -202,6 +205,8 @@ public:
     u64 build_run_on(const std::string& row, const std::string& dir, const BuildTask& task);
     void build_note(const std::string& row, const std::string& words);
     void build_run(int index, const std::string& chosen = {});
+    void build_run_task(BuildTask t, const std::string& chosen);
+    bool python_put(BuildTask* t, std::function<void()> then);
     void build_run_now(const BuildTask& t, const std::string& key, const std::string& cmd, bool on_board, bool at_root = false);  // (at_root: from the folder itself, the command goes to the task's own)
     void build_default();  // the folder's build (its default Build task), whatever the Run button runs
     bool build_run_named(const std::string& name, bool choose = false);  // (choose: made the Run button's too, as Space then Enter)

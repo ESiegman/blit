@@ -267,3 +267,18 @@ def test_reduce_with_sv_bugpoint(t):
     t.check("what it said", re.sub(r"\d+ lines to \d+", "N lines to M", said(out)), "blit: Reduced from N lines to M: bad.sv.reduced (the file itself is as it was)")
     out = t.once("workdir:%s;frame;command:Reduce this failure…;frame;text:iverilog -g2012 -o /dev/null bad.sv;key:Return;frame;text:no such words;key:Return;buildwait;frame" % P, f, timeout=60)
     t.check("not failing that way: nothing reduced", said(out), "blit: Nothing was reduced: its terminal says why")
+
+
+def test_stopped_while_each_runs_alone(t):
+    # Stop ends all of it, not only the test that runs: the next is not
+    # started, and nothing is worked out from the runs there were.
+    setup(t)
+    C = t.path("slow")
+    t.write("slow/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(slow NONE)\nenable_testing()\nforeach(n one two three)\n"
+            "  add_test(NAME ${n} COMMAND sh -c \"echo ${n} >> ${CMAKE_SOURCE_DIR}/ran.txt; sleep 4; exit 1\")\nendforeach()\n")
+    subprocess.run(["cmake", "-S", C, "-B", C + "/build"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    f = t.write("slow/a.txt", "a\n")
+    out = t.once("workdir:%s;frame;testdump;command:Locate the fault (each test alone, with coverage);frame%s;locatedump;settle;testdump" % (C, ";wait:500;command:Show Tests;frame;key:s" * 12), f)  # (until it runs, its build first)
+    ran = open(C + "/ran.txt").read().split() if os.path.exists(C + "/ran.txt") else []
+    t.check("no test after the one stopped", len(ran) <= 1, True)
+    t.check("said", [l for l in out if l.startswith("blit: Stopped after")], ["blit: Stopped after 0 of 3 tests run alone"])

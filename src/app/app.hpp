@@ -73,6 +73,7 @@ struct HdlIndex;
 struct StructLayout;  // hexrows.hpp
 struct HexLit;
 class FilterFeature;
+struct Svd;           // svd.hpp
 class UlpFeature;
 class SpiceFeature;
 class BoardSimFeature;
@@ -2903,6 +2904,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     std::vector<std::pair<std::string, std::string>> lab_menu(size_t i) const;
     std::string lab_failed_note() const;  // "3 errors" after a build that failed, else ""
     std::string lab_dump();
+    std::string inspector_dump();
     void lab_targets_paint(int x, int y, int w, int h, bool focused);
     bool lab_targets_click(int px, int py, int clicks);
     bool lab_targets_key(const SDL_KeyboardEvent& k);
@@ -2933,6 +2935,7 @@ public:  // (the leader's menu and the card painters ask these from outside the 
     void inspector_symbol_more(InspectorFacts& f);
     void inspector_file_more(InspectorFacts& f);
     void inspector_bin_ask(const std::string& image);
+    const Svd* inspector_svd();
     void inspector_deps_ask(const std::string& root);
     void events_tick();
 

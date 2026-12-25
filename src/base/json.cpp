@@ -339,6 +339,15 @@ std::string_view Value::str() const {
     return type() == Type::String ? doc_->str_of(doc_->nodes_[node_]) : std::string_view();
 }
 
+std::optional<std::string> word_of(Value v) {
+    switch (v.type()) {
+        case Type::String: return std::string(v.str());
+        case Type::Number: return std::string(v.number_text());
+        case Type::Bool: return std::string(v.boolean() ? "true" : "false");
+        default: return std::nullopt;
+    }
+}
+
 std::string_view Value::key() const { return doc_ ? doc_->key_of(doc_->nodes_[node_]) : std::string_view(); }
 
 Value Value::operator[](std::string_view k) const {
