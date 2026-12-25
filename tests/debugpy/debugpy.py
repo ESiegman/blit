@@ -11,10 +11,13 @@ import os
 import socket
 import sys
 import threading
+import time
 
 breaks, filters, held = {}, set(), {}
-go, server, main = threading.Event(), None, threading.main_thread().ident
-state = {"mode": "run", "frame": None, "on": False}
+server, main = None, threading.main_thread().ident
+# (`go` is a plain value, looked at now and then: Ctrl+C in the middle of a
+# threading.Event's wait can leave its lock taken, and the next set() waits forever.)
+state = {"mode": "run", "frame": None, "on": False, "go": False}
 out, seq, objects = None, 0, []
 
 
@@ -52,10 +55,10 @@ def stack():
 def stop(frame, reason, text=""):
     state["frame"] = frame
     objects.clear()
-    go.clear()
+    state["go"] = False
     event("stopped", reason=reason, threadId=1, allThreadsStopped=True, text=text, description=text)
-    while not go.wait(0.05):
-        pass
+    while not state["go"]:
+        time.sleep(0.01)
     state["frame"] = None
 
 
@@ -179,7 +182,7 @@ def session(sock):
                 if op == "disconnect":
                     state["on"] = False
                     breaks.clear()
-                go.set()
+                state["go"] = True
                 if op == "disconnect":
                     event("terminated")
                     sock.close()

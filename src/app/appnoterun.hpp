@@ -6,7 +6,10 @@
 // side by side. What a cell gives is saved in the note under it as it comes
 // (noteoutput.hpp: text, errors, tables, formulas; pictures in files), and
 // is said to be out of date once the cell, or one above it, has changed.
-// Nothing runs but what is asked for: opening a note starts nothing.
+// Nothing runs but what is asked for: opening a note starts nothing. A cell
+// made of other blocks runs with them in it; one whose code, and what it
+// uses, is as it was when it last ran is passed over by "Run the stale
+// cells" (note_cells_due).
 //
 // A SQL cell has no kernel of its own. DuckDB runs it in the kernel that has
 // the data frames it names, where they are; those that other kernels have
@@ -70,7 +73,7 @@ public:
 
     // For what goes with a note's cells (sliders, pins). Whether this runs a
     // file's; whether a line is in one; that one run again where the cursor
-    // stays (false: it was not); whether a cell runs or is to, the one a line
+    // stays, or for a block that is a part of others, those (false: it was not); whether a cell runs or is to, the one a line
     // is in or any (kAnyLine); where a picture it gave is.
     static constexpr u64 kAnyLine = ~0ull;
     bool runs(const Doc& d) const;
@@ -113,6 +116,8 @@ private:
     size_t cell_at_cursor(const Doc& d, const At& at) const;
     std::string kernel_at_cursor(Doc& d, Note& n) const;
     bool queue(Doc& d, Note& n, const At& at, const std::vector<size_t>& cells, bool debug = false);
+    void run_due(Doc& d, Note& n);
+    bool read_files(Doc& d, Note& n, const std::vector<std::string>& names, std::function<void(Doc&, Note&)> then = {});
     void next(Doc& d, Note& n);
     std::vector<std::string> begin(Doc& d, Note& n, const std::shared_ptr<Run>& run);
     void send(Doc& d, Note& n, const std::shared_ptr<Run>& run);

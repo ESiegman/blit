@@ -56,6 +56,7 @@ static void read() {
           "1x A 0-4-4 F[2026-12-24 18:30,,Eren,no: really] D[2026-12-24 18:32,3 s,Eren,] | 2 B 4-6-7 B[2026-12-24 18:33,,,]");
     check("in a quote", steps("> - [ ] A\n>   more\n"), "1 A 0-2-3");
     check("a step with code and steps under it", steps("- [ ] A\n  ```sh\n  a\n  ```\n  - [ ] B\n"), "1 A 0-4-4 c1-4 | 2 B 4-5-6");
+    check("a file the step writes is not its code", steps("- [ ] A\n  ```sh file=a.sh\n  a\n  ```\n- [ ] B\n  ```sh name=b\n  b\n  ```\n  ```sh\n  <<b>>\n  ```\n"), "1 A 0-4-4 | 2 B 4-11-12 c8-11");
 }
 
 static void begun() {

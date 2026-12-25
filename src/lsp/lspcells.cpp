@@ -22,7 +22,7 @@ std::string cells_code(std::string_view text, std::span<const LspCell> cells, st
     for (u32 line = 0;; ++line) {
         const size_t nl = text.find('\n', at);
         while (cell != cells.end() && line >= cell->end()) ++cell;
-        if (cell != cells.end() && line >= cell->line && cell->language == language) {
+        if (cell != cells.end() && line >= cell->line && cell->language == language && !std::ranges::binary_search(cell->held, line - cell->line)) {
             const std::string_view l = text.substr(at, nl == std::string_view::npos ? nl : nl - at);
             out += l.substr(std::min<size_t>(cell->cut[line - cell->line], l.size()));
         }
@@ -103,6 +103,11 @@ CellEdit cells_edit(std::span<const LspCell> cells, std::string_view language, u
         if (c.line == e->l1 && e->c1 == 0 && e->l1 > e->l0) continue;  // (up to its start)
         in = &c;
         if (++touched > 1) return CellEdit::kOutside;
+        for (const u32 h : c.held) {
+            const u32 at = c.line + h;
+            const bool joins = e->l0 < at && e->l1 == at && !text.ends_with('\n') && (e->c0 || !text.empty());
+            if ((e->l0 <= at && e->l1 > at) || joins) return CellEdit::kOutside;
+        }
     }
     auto drop_front = [&] { text.erase(0, std::min(text.find_first_not_of("\r\n"), text.size())); };
     auto drop_back = [&] { text.resize(text.find_last_not_of(" \t\r\n") + 1); };

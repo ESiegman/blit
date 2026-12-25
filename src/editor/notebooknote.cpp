@@ -275,7 +275,7 @@ std::vector<NoteNotebookCell> note_notebook_cells(std::string_view note, std::st
     std::map<u32, const NoteRunCell*> code;
     const std::string kernel = note_kernel(lang);
     for (const NoteRunCell& c : runs) {
-        if (c.cell.quote || c.cell.indent) continue;
+        if (c.cell.quote || c.cell.indent || c.apart) continue;  // (a named block's code is in the cells that include it)
         if (c.kernel == kernel || (kernel == "python" && !magic_of(c.kernel).empty()) || !c.said.empty() || second_word_cell(c.cell.info)) code[c.cell.line] = &c;
     }
     std::vector<std::string_view> text;  // (a Markdown cell's lines, so far)

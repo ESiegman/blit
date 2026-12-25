@@ -16,6 +16,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,6 +36,10 @@ struct DebugCell {
     std::string code;
     u64 line = 0;
     bool debugged = false;  // (the one being run in the debugger)
+    std::vector<u32> lines = {};  // of code put together from several places (a note's blocks): the document's line of each of its own, from 0 (none: they follow `line`)
+
+    // The document's line of one of the code's, both from 1.
+    u64 line_of(i64 there) const;
 };
 
 // The line of a cell's code (from 0) that a run of it stops at first: the
@@ -67,11 +72,13 @@ private:
     struct Setting {
         i64 seq = 0;
         std::vector<std::string> answers;  // one each, in turn, as the tab is to have them
+        std::set<size_t> taken;            // those the kernel has set in some file
         size_t to_come = 0;                // the files not answered for yet
     };
     struct Asked {
         size_t at = 0;  // its place in the answers
         i64 line = 0, there = 0;  // the document's, and the file's (from 1)
+        DebugCell cell = {};      // the one it is in
     };
     struct Part {  // one file's
         std::shared_ptr<Setting> of;  // (null: blit's own, answered to no one)
@@ -90,7 +97,14 @@ private:
     void answer(const Setting& of, Out* out) const;
     void take_set(const Part& part, const json::Value& message, Out* out);
     std::string file_of(const std::string& code) const;
-    std::string at_line(const std::vector<DebugCell>& cells, i64 line, i64* in_file) const;  // the file of the cell a line of the document (from 1) is in, and its line there
+    // Where a line of the document (from 1) is in the cells' files: the cell
+    // being debugged first. Several places for a block that several include.
+    struct There {
+        std::string file;
+        i64 line = 0;
+        const DebugCell* cell = nullptr;
+    };
+    std::vector<There> at_line(const std::vector<DebugCell>& cells, i64 line) const;
     Place place(std::string_view file, i64 line) const;
     void rewrite(std::string& out, const json::Value& v) const;
     std::string retold(std::string_view text) const;
@@ -98,7 +112,7 @@ private:
     std::string path_, debugpy_;
     std::function<std::vector<DebugCell>()> cells_;
     std::map<std::string, std::string> files_;  // by a cell's code ("": asked for)
-    std::map<std::string, u64, std::less<>> lines_;  // where each file's code begins in the document (from 0), as last seen
+    std::map<std::string, DebugCell, std::less<>> lines_;  // the cell each file is of (where its lines are in the document), as last seen
     std::map<i64, std::string> naming_;         // dumpCell's, on their way: the code
     std::map<i64, Part> parts_;                 // setBreakpoints', on their way
     std::map<i64, std::string> targets_;        // gotoTargets', the file each is of

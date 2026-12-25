@@ -59,6 +59,11 @@ u64 cell_first_line(std::string_view code) {
     return 0;
 }
 
+u64 DebugCell::line_of(i64 there) const {
+    if (lines.empty()) return line + static_cast<u64>(std::max<i64>(there, 0));
+    return u64{lines[static_cast<size_t>(std::clamp<i64>(there - 1, 0, static_cast<i64>(lines.size()) - 1))]} + 1;
+}
+
 std::string CellDap::file_of(const std::string& code) const {
     const auto it = files_.find(code);
     return it == files_.end() ? std::string() : it->second;
@@ -70,7 +75,7 @@ std::vector<DebugCell> CellDap::look() {
     std::set<std::string> taken;
     for (const bool ours : {true, false})
         for (const DebugCell& c : now)
-            if (const std::string file = file_of(c.code); c.debugged == ours && !file.empty() && taken.insert(file).second) lines_[file] = c.line;
+            if (const std::string file = file_of(c.code); c.debugged == ours && !file.empty() && taken.insert(file).second) lines_[file] = c;
     return now;
 }
 
@@ -106,9 +111,10 @@ void CellDap::asked(const json::Value& r, Out* out) {
         return set_held(out);
     }
     if (command == "gotoTargets" && args["source"]["path"].str() == path_) {
-        i64 line = 0;
-        const std::string file = at_line(look(), args["line"].integer(), &line);
-        if (file.empty()) return out->tab.push_back(response(r["seq"].integer(), command, false, "{}", "that line is in no cell of this kernel"));
+        const std::vector<DebugCell> cells = look();
+        const std::vector<There> there = at_line(cells, args["line"].integer());
+        if (there.empty()) return out->tab.push_back(response(r["seq"].integer(), command, false, "{}", "that line is in no cell of this kernel"));
+        const auto& [file, line, cell] = there[0];
         targets_[r["seq"].integer()] = file;
         out->kernel.push_back(with(r, {{"arguments", with(args, {{"source", "{\"path\":" + json::quoted(file) + "}"}, {"line", std::to_string(line)}})}}));
         return;
@@ -117,14 +123,22 @@ void CellDap::asked(const json::Value& r, Out* out) {
     out->kernel.push_back(std::move(text));
 }
 
-std::string CellDap::at_line(const std::vector<DebugCell>& cells, i64 line, i64* in_file) const {
-    for (const DebugCell& c : cells) {
-        const i64 there = line - static_cast<i64>(c.line);
-        if (there < 1 || there > static_cast<i64>(lines_in(c.code))) continue;
-        *in_file = there;
-        return file_of(c.code);
-    }
-    return {};
+std::vector<CellDap::There> CellDap::at_line(const std::vector<DebugCell>& cells, i64 line) const {
+    std::vector<There> out;
+    for (const bool ours : {true, false})
+        for (const DebugCell& c : cells) {
+            if (c.debugged != ours) continue;
+            const std::string file = file_of(c.code);
+            if (file.empty()) continue;
+            const auto add = [&](i64 there) {
+                if (std::ranges::none_of(out, [&](const There& t) { return t.file == file && t.line == there; })) out.push_back({file, there, &c});
+            };
+            const i64 there = line - static_cast<i64>(c.line);
+            if (c.lines.empty() && there >= 1 && there <= static_cast<i64>(lines_in(c.code))) add(there);
+            for (size_t k = 0; k < c.lines.size(); ++k)
+                if (static_cast<i64>(c.lines[k]) + 1 == line) add(static_cast<i64>(k) + 1);
+        }
+    return out;
 }
 
 // What waited for the cells' files, sent once each is known.
@@ -173,14 +187,15 @@ void CellDap::set(const json::Value& r, Out* out) {
     if (!first_file_.empty()) to[first_file_].breakpoints = "{\"line\":" + std::to_string(first_line_) + "}";
     set_in_.clear();
     for (const json::Value b : r["arguments"]["breakpoints"]) {
-        Asked one{of->answers.size(), b["line"].integer(), 0};
-        const std::string file = at_line(cells, one.line, &one.there);
-        of->answers.push_back(unverified(one.line, "not in a cell that this kernel runs"));
-        if (file.empty()) continue;
-        const std::string text = with(b, {{"line", std::to_string(one.there)}});
-        File& f = to[file];
-        f.asked.push_back(one);
-        for (std::string* list : {&f.breakpoints, &set_in_[file]}) *list += (list->empty() ? "" : ",") + text;
+        const i64 line = b["line"].integer();
+        const size_t at = of->answers.size();
+        of->answers.push_back(unverified(line, "not in a cell that this kernel runs"));
+        for (const There& t : at_line(cells, line)) {
+            const std::string text = with(b, {{"line", std::to_string(t.line)}});
+            File& f = to[t.file];
+            f.asked.push_back({at, line, t.line, *t.cell});
+            for (std::string* list : {&f.breakpoints, &set_in_[t.file]}) *list += (list->empty() ? "" : ",") + text;
+        }
     }
     of->to_come = to.size();
     for (auto& [file, f] : to) send_set(of, file, f.breakpoints, std::move(f.asked), out);
@@ -192,13 +207,13 @@ void CellDap::set(const json::Value& r, Out* out) {
 CellDap::Place CellDap::place(std::string_view file, i64 line) const {
     const auto it = lines_.find(file);
     if (it == lines_.end()) return {};
-    return {it->second + static_cast<u64>(std::max<i64>(line, 0)), true};
+    return {it->second.line_of(line), true};
 }
 
 // `File "/tmp/.../ab12.py", line 3`, in a traceback the debugger gives, said of the document.
 std::string CellDap::retold(std::string_view text) const {
     std::string out(text);
-    for (const auto& [file, from] : lines_) {
+    for (const auto& [file, cell] : lines_) {
         for (size_t at = 0; (at = out.find(file, at)) != std::string::npos; at += path_.size()) {
             const std::string_view after = std::string_view(out).substr(at + file.size());
             constexpr std::string_view kLine = "\", line ";
@@ -206,7 +221,7 @@ std::string CellDap::retold(std::string_view text) const {
             size_t gone = 0;
             if (after.starts_with(kLine)) {
                 const size_t digits = std::min(after.find_first_not_of("0123456789", kLine.size()), after.size());
-                line = std::string(kLine) + std::to_string(from + static_cast<u64>(std::atoll(std::string(after.substr(kLine.size(), digits - kLine.size())).c_str())));
+                line = std::string(kLine) + std::to_string(cell.line_of(std::atoll(std::string(after.substr(kLine.size(), digits - kLine.size())).c_str())));
                 gone = digits;
             }
             out.replace(at, file.size() + gone, path_ + line);
@@ -258,12 +273,14 @@ void CellDap::take_set(const Part& part, const json::Value& m, Out* out) {
     for (size_t k = 0; k < part.asked.size(); ++k) {
         const Asked& one = part.asked[k];
         const json::Value b = got.at(k + own);
+        if (of.taken.contains(one.at)) continue;  // (a block's, that another cell has too)
         if (!m["success"].boolean() || !b.is_object()) {
             of.answers[one.at] = unverified(one.line, m["message"].str().empty() ? std::string_view("the kernel's debugger did not take it") : m["message"].str());
             continue;
         }
-        const i64 line = b["line"].is_number() ? b["line"].integer() - one.there + one.line : one.line;
+        const i64 line = b["line"].is_number() ? static_cast<i64>(one.cell.line_of(b["line"].integer())) : one.line;
         of.answers[one.at] = with(b, {{"line", std::to_string(line)}, {"source", "{\"path\":" + json::quoted(path_) + "}"}});
+        if (b["verified"].boolean()) of.taken.insert(one.at);
     }
     if (!--of.to_come) answer(of, out);
 }

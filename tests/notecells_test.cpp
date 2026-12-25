@@ -54,6 +54,17 @@ int main() {
     check("a repeated line added", replaced("```py\na\na\n```\n", "a\na\na\n"), "```py\na\na\n[a\n]```\n");
     check("in a cell the text ends in", replaced("```py\nx=1", "x = 1\n"), "```py\nx[ = ]1");
 
+    const std::string held = "> ```cpp\n> f() {\n>   <<body>>\n> @<<no>>\n> }\n> ```\n";
+    const LspCell holds = cells(held).at(0);
+    check("lines that stand for other blocks", std::to_string(holds.held.size()) + std::to_string(holds.held.at(0)) + std::to_string(holds.held.at(1)), "212");
+    std::string out = cell_code_held(held, holds);
+    check("comments there, for a formatter", out, "f() {\n  // blit-block-0-\n// blit-block-1-\n}\n");
+    out = "f() {\n    // blit-block-0-\n    // blit-block-1-\n}\n";
+    check("back as they were, further in", (cell_code_unheld(held, holds, &out) ? "" : "lost ") + out, "f() {\n    <<body>>\n    @<<no>>\n}\n");
+    out = "f() {}\n";
+    check("one gone", std::to_string(cell_code_unheld(held, holds, &out)) + out, "0f() {}\n");
+    check("in a language with other comments", cell_code_held("```py\n<<a>>\n```\n", cells("```py\n<<a>>\n```\n").at(0)), "# blit-block-0-\n");
+
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("notecells: ok\n");
 }

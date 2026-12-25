@@ -207,6 +207,13 @@ def test_out_of_date(t):
     out = run(t, at(3, 7) + ";text:1;frame;noterundump:cells", p, env=env)
     stale = [l.split()[1] for l in cells(out) if " stale" in l]
     t.check("out of date", stale, ["python1", "sql1", "python2"])
+    # The query changed, in kernels started since: the frames it reads are
+    # made again first, the rows it gives go on to Python, the shell waits.
+    out = run(t, on(p, "SELECT sales.city, sum(n) AS total, size FROM sales JOIN people USING (city) GROUP BY sales.city ORDER BY sales.city")
+              + ";key:End;text: DESC;command:Run the stale cells;" + DUMP + ";toastdump", p, env=env)
+    t.check("run again: those it needs, not the shell", any("Running 4 cells; 1 is as it was" in l for l in out), True)
+    t.check("none is out of date", [l.split()[1] for l in cells(out) if " stale" in l], [])
+    t.check("Python has the new rows", cell(read(p), "python", 1), "```output run:X\n[2000, 5000]\n```\n")
 
 
 def test_changes_and_errors(t):

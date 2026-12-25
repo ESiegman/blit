@@ -22,6 +22,7 @@
 #include "appdired.hpp"
 #include "appnotelinks.hpp"
 #include "appdatagen.hpp"
+#include "appliterate.hpp"
 #include "appscriptdocs.hpp"
 #include "appscratchpad.hpp"
 #include "builds.hpp"
@@ -272,7 +273,7 @@ void App::vim_after(u32 result) {
                 break;
             case VimRequest::kOpen: {
                 if (q.n == 1) {  // gf
-                    if (note_links().follow(pane_->doc->ed.cursor()) || code_notes().follow(pane_->doc->ed.cursor(), false)) break;  // (a link in a note, or in code to one)
+                    if (note_links().follow(pane_->doc->ed.cursor()) || code_notes().follow(pane_->doc->ed.cursor(), false) || literate().follow(pane_->doc->ed.cursor(), false)) break;  // (a link in a note, or in code to one; the block a line of a note's code includes)
                     open_named(q.arg);
                     break;
                 }

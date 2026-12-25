@@ -33,4 +33,10 @@ struct CellChange {
 };
 bool cell_replaced(std::string_view text, const LspCell& cell, std::string_view code, CellChange* out);
 
+// For a formatter, which knows no <<name>>: a cell's code with a comment in
+// place of each line that is held, and its code back with those lines (each
+// as far in as its comment is now). False: one is not there any more.
+std::string cell_code_held(std::string_view text, const LspCell& cell);
+bool cell_code_unheld(std::string_view text, const LspCell& cell, std::string* code);
+
 }  // namespace blit

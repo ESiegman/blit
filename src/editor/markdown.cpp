@@ -12,6 +12,7 @@
 
 #include "celloutput.hpp"
 #include "diagramlang.hpp"
+#include "fencewords.hpp"
 #include "strutil.hpp"
 #include "utf8.hpp"
 
@@ -2128,7 +2129,14 @@ struct Layout {
         // The language, at the top on the right.
         const std::string lang = b.info.substr(0, b.info.find(' '));
         std::vector<MdRun> top;
-        if (named && !lang.empty() && room_cols > cols_of(lang) + 2) top.push_back({std::string(room_cols - cols_of(lang) - 1, ' ') + lang, kMdMuted, 0, kMdCodeTone});
+        if (named) {
+            // (With the file it is written to, or the name it is included by: noteblocks.hpp.)
+            const FenceWords says = fence_words(b.info);
+            std::string said = says.literate() ? std::string(str_trim(says.file + (says.name.empty() ? "" : "  <<" + says.name + ">>"))) : std::string();
+            if (!said.empty() && !says.lang.empty()) said += " \xC2\xB7 " + (says.lang.starts_with('.') ? says.lang.substr(1) : says.lang);
+            if (said.empty() || room_cols <= cols_of(said) + 2) said = lang;
+            if (!said.empty() && room_cols > cols_of(said) + 2) top.push_back({std::string(room_cols - cols_of(said) - 1, ' ') + said, kMdMuted, 0, kMdCodeTone});
+        }
         fill(row(std::move(top), b.line));
         // Its colours, when it is in a language there is a grammar for: an
         // ink for each byte of its lines (each ended by a newline).

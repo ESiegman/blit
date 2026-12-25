@@ -33,16 +33,17 @@ static std::string link(const std::string& name, u32 width) { return "![[" + nam
 // Its n-th cell given these outputs, as if it had just run.
 static std::string put(std::string text, size_t n, const std::vector<NoteSaid>& said, bool* same = nullptr) {
     const std::vector<NoteRunCell> all = note_run_cells(text);
-    std::vector<std::string> codes;
-    for (size_t k = 0; k <= n; ++k)
-        if (all[k].kernel == all[n].kernel) codes.push_back(all[k].code);
     NoteEdit e;
-    const bool changed = note_said_put(text, all[n], said, note_run_hash(codes), link, &e);
+    const bool changed = note_said_put(text, all[n], said, all[n].now, link, &e);
     if (same) *same = !changed;
     return changed ? text.replace(e.from, e.to - e.from, e.text) : text;
 }
 
-static std::string hash(const std::vector<std::string>& codes) { return note_run_hash(codes); }
+// Of the last of cells of one kernel.
+static std::string hash(const std::vector<std::string>& codes) {
+    std::vector<NoteRunCell> all(codes.size());
+    return note_run_hash(all, all.size() - 1, [&](size_t k) -> const std::string& { return codes[k]; });
+}
 
 static void kernels() {
     std::string all;
@@ -96,6 +97,87 @@ static void saved() {
     check("an output of someone's own is left", put("```sh\nls\n```\n```output\nmine\n```\n", 0, {{NoteSaid::kText, "a"}}), "```sh\nls\n```\n```output run:" + hash({"ls"}) + "\na\n```\n```output\nmine\n```\n");
     check("and is no cell of its own, nor is one not closed", cells("```output\nmine\n```\n\n```sh\nls\n"), "");
     check("one blank line between is no end", cells("```sh\nls\n```\n\n```output run:00000000\na\n```\n\n\n```output run:00000000\nb\n```\n"), "bash1 0-3 T4-7[a] stale");
+}
+
+// Each cell's code, or why there is none; in brackets what is on its own.
+static std::string codes(const std::string& text) {
+    std::string out;
+    for (const NoteRunCell& c : note_run_cells(text)) out += (out.empty() ? "" : " | ") + std::string(c.apart ? "(" : "") + (c.wrong.empty() ? c.code : "! " + c.wrong) + (c.apart ? ")" : "");
+    return out;
+}
+
+static void parts() {
+    const std::string note = "```python name=add\ndef add(a, b):\n    return a + b\n```\n\n```python\nif True:\n    <<add>>\nprint(add(1, 2))\n```\n\n```python file=a.py\nx\n```\n\n```python\n@<<no>>\n```\n";
+    check("a cell with another in it", codes(note), "(def add(a, b):\n    return a + b) | if True:\n    def add(a, b):\n        return a + b\nprint(add(1, 2)) | (x) | <<no>>");
+    const std::vector<NoteRunCell> all = note_run_cells(note);
+    std::string lines;
+    for (size_t k = 0; k < 5; ++k) lines += std::to_string(all[1].note_line(k)) + " ";
+    check("where in the note its lines are", lines + std::to_string(all[0].note_line(1)) + " " + std::to_string(all[0].note_line(9)), "6 1 2 8 8 2 3");
+    const std::string ran = put(note, 1, {{NoteSaid::kText, "3"}});
+    const auto stale = [](const std::string& t) {
+        std::string out;
+        for (const NoteRunCell& c : note_run_cells(t))
+            if (!c.said.empty()) out += c.stale ? "stale " : "fresh ";
+        return out;
+    };
+    const auto with = [](std::string t, const std::string& was, const std::string& now) { return t.replace(t.find(was), was.size(), now); };
+    check("the block in it changed: out of date", stale(ran) + stale(with(ran, "a + b", "a - b")), "fresh stale ");
+    check("a file's block above it did: it is not", stale(put(with(note, "\nx\n", "\ny\n"), 3, {{NoteSaid::kText, "3"}})), "fresh ");
+    check("no such block", codes("```sh\n<<x>>\n```\n"), "! line 2: there is no block named x");
+}
+
+// What a cell says it uses.
+static void uses() {
+    const std::string note =
+        "```python name=load\na = 1\n```\n\n```python\nb = 2\n```\n\n```json name=conf\n{}\n```\n\n```python uses=load,conf\nprint(a)\n```\n\n```python uses=data.csv\nread()\n```\n\n```python uses=\nprint(7)\n```\n";
+    std::string text = note;
+    for (size_t k = 5; k-- > 2;) text = put(text, k, {{NoteSaid::kText, "x"}});
+    std::string data = "1";
+    const NoteUsedFiles files = [&](const std::string& f) { return f == "data.csv" ? data : "-"; };
+    {
+        const std::vector<NoteRunCell> all = note_run_cells(text, files);
+        text.replace(text.find(all[3].run), 8, all[3].now);
+        check("a file's part of the hash", all[3].run.substr(4) + (all[3].run.substr(0, 4) == all[3].now.substr(0, 4) ? " same" : " another"), "???? same");
+    }
+    const auto stale = [&](const std::string& was, const std::string& now, bool read = true) {
+        std::string t = text, out;
+        if (!was.empty()) t.replace(t.find(was), was.size(), now);
+        for (const NoteRunCell& c : note_run_cells(t, read ? files : NoteUsedFiles())) out += c.said.empty() ? "" : c.stale ? "s" : "f";
+        return out;
+    };
+    check("nothing changed", stale("", ""), "fff");
+    check("a cell above that none of them uses did", stale("b = 2", "b = 3"), "fff");
+    check("the one it uses did", stale("a = 1", "a = 3"), "sff");
+    check("the data it uses did", stale("{}", "{1}"), "sff");
+    check("its own code did", stale("print(7)", "print(8)"), "ffs");
+    data = "2";
+    check("the file did", stale("", ""), "fsf");
+    check("which is not known here", stale("", "", false), "fff");
+    check("but its code is", stale("read()", "read(1)", false), "fsf");
+    // One that uses another that uses it: no end to it.
+    check("round in a circle", std::to_string(note_run_cells("```sh name=a uses=b\n1\n```\n\n```sh name=b uses=a\n2\n```\n").size()), "2");
+    // The files are those of a cell above it too, and of a block that is in it.
+    std::string of;
+    for (const NoteRunCell& c : note_run_cells("```sh name=in uses=z\n1\n```\n\n```sh uses=x\n2\n```\n\n```sh\n<<in>>\n```\n")) {
+        for (const std::string& f : c.files) of += f + " ";
+        of += "| ";
+    }
+    check("the files it depends on", of, "z | x | x z | ");
+}
+
+static void due() {
+    const std::string note = "```sh name=a\n1\n```\n\n```sh\n2\n```\n\n```sh uses=a\n3\n```\n\n```python\n4\n```\n\n```sh file=x.sh\n5\n```\n";
+    const std::vector<NoteRunCell> all = note_run_cells(note);
+    const auto cells = [&](const std::vector<bool>& done, const std::vector<bool>& live) {
+        std::string out;
+        for (const size_t k : note_cells_due(all, done, live)) out += std::to_string(k);
+        return out;
+    };
+    check("nothing ran: all but a file's", cells({0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}), "0123");
+    check("all did: none", cells({1, 1, 1, 1, 0}, {0, 0, 0, 0, 0}), "");
+    check("one changed, in a kernel that has the rest", cells({1, 0, 1, 1, 0}, {1, 1, 1, 1, 0}), "1");
+    check("in a new kernel: with what is above it", cells({1, 0, 1, 1, 0}, {0, 0, 0, 0, 0}), "01");
+    check("or with what it uses", cells({1, 1, 0, 1, 0}, {0, 0, 0, 0, 0}), "02");
 }
 
 static void marked() {
@@ -187,11 +269,12 @@ static void sql() {
     std::string ran = text;
     for (size_t k = 0; k < all.size(); ++k) {
         const std::vector<NoteRunCell> now = note_run_cells(ran);
-        std::vector<std::string> codes;
-        for (const size_t c : note_run_above(now, k)) codes.push_back(now[c].code);
-        codes.push_back(now[k].code);
+        std::vector<NoteRunCell> own;  // (only those it names)
+        for (const size_t c : note_run_above(now, k)) own.push_back(now[c]), own.back().kernel = now[k].kernel;
+        own.push_back(now[k]);
+        const std::string hash = note_run_hash(own, own.size() - 1, [&](size_t c) -> const std::string& { return own[c].code; });
         NoteEdit e;
-        if (note_said_put(ran, now[k], {{NoteSaid::kText, "out"}}, note_run_hash(codes), link, &e)) ran.replace(e.from, e.to - e.from, e.text);
+        if (note_said_put(ran, now[k], {{NoteSaid::kText, "out"}}, hash, link, &e)) ran.replace(e.from, e.to - e.from, e.text);
     }
     const auto stale = [](const std::string& t) {
         std::string out;
@@ -213,12 +296,36 @@ static void sql() {
     check("a query changed: Python and R have nothing of it", changed("* FROM df\n", "a FROM df\n"), "2 4 9 11 ");
     check("a named query changed: every kernel's cells below", changed("FROM df, x", "FROM x, df"), "4 5 6 8 9 11 ");
     check("a shell's changed: only the shell's", changed("ls\n", "ls -l\n"), "1 7 ");
+
+    // What is to be run for one to be right, in kernels started anew.
+    const auto due = [&](const std::string& t, size_t changed_one, bool live) {
+        const std::vector<NoteRunCell> cells = note_run_cells(t);
+        std::vector<bool> done(cells.size(), true), there(cells.size(), live);
+        done[changed_one] = false;
+        std::string out;
+        for (const size_t c : note_cells_due(cells, done, there)) out += std::to_string(c) + " ";
+        return out;
+    };
+    check("SQL to be run: it alone", due(text, 4, true), "4 ");
+    check("in new kernels: the frames of each first", due(text, 4, false), "0 2 3 4 ");
+    check("a cell of Python's: the rows given to it, and what those need", due(text, 5, false), "0 2 3 4 5 ");
+    check("a shell's: none of it", due(text, 7, false), "1 7 ");
+    // SQL that says what it uses, and a block of it in another.
+    const std::string says =
+        "```python name=load\ndf = 1\n```\n\n```r\nx <- 2\n```\n\n```sql uses=load\n-- blit: as t\n<<rows>>\n```\n\n```sql name=rows\nSELECT * FROM df\n```\n\n```python uses=\n1\n```\n\n```python\nt\n```\n";
+    const std::vector<NoteRunCell> cells = note_run_cells(says);
+    check("SQL with a block in it", cells[2].code + (cells[3].apart ? " apart" : ""), "-- blit: as t\nSELECT * FROM df apart");
+    check("a block of SQL reaches nobody by itself", above(cells, 5), "0 2 4 ");
+    check("SQL that uses one cell: that alone", due(says, 2, false), "0 2 ");
 }
 
 int main() {
     kernels();
     sql();
     saved();
+    parts();
+    uses();
+    due();
     marked();
     outputs();
     std::printf(failed ? "%d FAILED\n" : "all passed\n", failed);

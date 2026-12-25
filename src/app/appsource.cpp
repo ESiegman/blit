@@ -136,7 +136,7 @@ bool App::format_program_spec(const Doc& d, EngineSpec* spec, const LspCell* cel
     spec->argv = std::move(argv);
     spec->cwd = file.empty() ? std::string() : parent_of(file);
     spec->input = d.ed.buf.text(0, d.ed.buf.size());
-    if (cell) spec->input = cell_code(spec->input, *cell);
+    if (cell) spec->input = cell_code_held(spec->input, *cell);
     spec->timeout_ms = 10'000;
     return true;
 }
@@ -155,6 +155,7 @@ void App::format_program_take(Doc& d, const EngineExit& ex, std::string out, con
     const std::string was = d.ed.buf.text(0, d.ed.buf.size());
     if (cell) {
         CellChange change;
+        if (!cell_code_unheld(was, *cell, &out)) return notify(program + " lost a line that includes another block: left as it was", 1);
         if (!cell_replaced(was, *cell, out, &change)) return;
         out = was;
         out.replace(change.from, change.to - change.from, change.text);

@@ -145,6 +145,16 @@ def test_a_note_and_a_script(t):
     t.check("a note's", dumps(out)[0], "stopped (breakpoint); stack: grow@5 <module>@12; vars: n=5")
     with open(n) as f:
         t.check("its output in the note", re.findall(r"```output run:\w+\n(.*?)\n```", f.read(), re.S), ["b is 12"])
+    # A cell put together from another block: stopped in that one, where it is
+    # written, and begun again.
+    n = t.write("p/b.md", "# Growth\n\n```python name=grow\n%s\n```\n\n```python\n<<grow>>\na = 5\nb = grow(a)\nprint('b is', b)\n```\n" % HELPER)
+    out = go(t, "break:5;break:12;vim:12G;command:Debug the cell;debugwait:stopped;debugdump;key:F5;debugwait:stopped;debugdump;command:Restart debugging;debugwait:stopped;debugdump;"
+             "break:12;key:F5;debugwait:stopped;key:F5;debugwait:idle;noterunwait;save", n)
+    d = dumps(out)
+    t.check("a block's", d[:2], ["stopped (breakpoint); stack: <module>@12; vars: a=5", "stopped (breakpoint); stack: grow@5 <module>@12; vars: n=5"])
+    t.check("a block's, begun again", d[2].split("; vars")[0], "stopped (breakpoint); stack: <module>@12")
+    with open(n) as f:
+        t.check("its output under the cell", re.findall(r"print.*\n```\n+```output run:\w+\n(.*?)\n```", f.read(), re.S), ["b is 12"])
     s = t.write("p/s.py", "# %%%%\n%s\n\n# %%%%\n%s\n" % (HELPER, MAIN))
     out = go(t, "vim:2G;command:Run the cell in a kernel (# %%%%);nbwait;break:3;break:9;vim:7G;command:Debug the cell;debugwait:stopped;debugdump;key:F5;debugwait:stopped;debugdump;key:F5;debugwait:idle;nbwait" % (), s)
     t.check("a script's", dumps(out), ["stopped (breakpoint); stack: <module>@9; vars: a=5", "stopped (breakpoint); stack: grow@3 <module>@9; vars: n=5"])

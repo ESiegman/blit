@@ -211,6 +211,30 @@ int main() {
         check("the next stop", s.told() + s.sent(), "stopped step");
     }
 
+    // A note's cells that include a block (lines 31 and 32 of it): the cell
+    // debugged is its line 11, the block, its line 13; the other the block
+    // twice; and the block is a cell of its own.
+    {
+        Session s;
+        s.cells = {{"b = [\nh = a\nh += 1\nh = a\nh += 1\n]", 20, false, {20, 30, 31, 30, 31, 22}}, {"a = 1\nh = a\nh += 1\nprint(h)", 10, true, {10, 30, 31, 12}}, {"h = a\nh += 1", 30, false}};
+        s.tab("initialize");
+        s.sent();
+        s.answer(1, "initialize");
+        s.told();
+        s.tab("setBreakpoints", kDoc + "{\"line\":32},{\"line\":13},{\"line\":12}]}");
+        check("the files of all three", s.sent(), "dumpCell <b = [> | dumpCell <a = 1> | dumpCell <h = a>");
+        check("a block's breakpoint, in each that has it", s.sent(), "setBreakpoints /k/a.py 3 4 | setBreakpoints /k/b.py 3 5 | setBreakpoints /k/h.py 2");
+        check("answered once each, the line that includes it is none", s.told(), "setBreakpoints 32+ 13+ 12-");
+        s.answer(7, "stackTrace", R"({"stackFrames":[{"id":1,"name":"f","line":3,"source":{"path":"/k/a.py"}},{"id":2,"name":"<module>","line":4,"source":{"path":"/k/a.py"}}],"totalFrames":2})");
+        check("its frames", s.told(), "stackTrace f@/w/a.ipynb:32 <module>@/w/a.ipynb:13 of 2");
+        s.answer(9, "exceptionInfo", R"({"description":"File \"/k/a.py\", line 2, in f"})");
+        check("its traceback", s.told(), "exceptionInfo File \"/w/a.ipynb\", line 31, in f");
+        s.tab("gotoTargets", "{\"source\":{\"path\":\"/w/a.ipynb\"},\"line\":31}");
+        check("a jump into a block: the one of the cell debugged", s.sent(), "gotoTargets /k/a.py:2");
+        s.answer(s.seq, "gotoTargets", R"({"targets":[{"id":5,"label":"h","line":2}]})");
+        check("and answered", s.told(), "gotoTargets 5=31");
+    }
+
     // A kernel whose debugger takes nothing.
     {
         Session s;
