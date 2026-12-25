@@ -47,6 +47,7 @@ private:
     void pick(const std::string& prompt, std::vector<Row> rows);
     void start(const std::string& path, MsgAsk ask);
     void read(const Shared& v, bool again);
+    void show_first(const Shared& v, bool there);
     void read_more(const Shared& v, u32 all_of);
     void fill(View& v, u32 to = MsgNode::kNone);
     void link(View& v);

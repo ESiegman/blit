@@ -417,16 +417,28 @@ bool DocsFeature::key(const SDL_KeyboardEvent& k) {
         const size_t col = static_cast<size_t>(at - start);
         // ([text](address) the cursor is on, or an address written out)
         std::string url;
+        // (An address may have parentheses of its own, in pairs:
+        // "…/Lisp_(programming_language)". Where it ends: at the first ")" that
+        // none of them opened, or at the text's end.)
+        const auto address_end = [&text](size_t o) {
+            int depth = 0;
+            for (; o < text.size() && !std::isspace(static_cast<unsigned char>(text[o])); ++o) {
+                if (text[o] == '(') ++depth;
+                else if (text[o] == ')' && depth-- == 0) break;
+            }
+            return o;
+        };
         for (size_t o = text.find("]("); o != std::string::npos; o = text.find("](", o + 2)) {
-            const size_t open = text.rfind('[', o), close = text.find(')', o + 2);
+            size_t close = address_end(o + 2);
+            if (close >= text.size() || text[close] != ')') close = text.find(')', o + 2);  // (a "(" that nothing closes)
+            const size_t open = text.rfind('[', o);
             if (open == std::string::npos || close == std::string::npos) continue;
             if (col >= open && col <= close) url = text.substr(o + 2, close - o - 2);
         }
         if (url.empty())
             for (const std::string_view scheme : {"https://", "http://", "file://"})
                 for (size_t o = text.find(scheme); o != std::string::npos; o = text.find(scheme, o + 1)) {
-                    size_t e = o;
-                    while (e < text.size() && !std::isspace(static_cast<unsigned char>(text[e])) && text[e] != ')' && text[e] != '>') ++e;
+                    const size_t e = std::min(address_end(o), text.find('>', o));
                     if (col >= o && col <= e) url = text.substr(o, e - o);
                 }
         if (url.empty()) return false;
@@ -525,6 +537,7 @@ struct DocsFeature::ManJob {
 
 // "Open a man page…" and K on name(3): the page, on the machine the file in
 // front (else the working folder) is on, in the Docs tab once it has come.
+// (With the Docs tab only open beside: not where its last page came from.)
 void DocsFeature::man_open(const std::string& spec, const std::string& sections) {
     std::string name = spec, section = sections;
     if (const size_t open = spec.find('('); open != std::string::npos && spec.ends_with(')')) {
@@ -541,7 +554,7 @@ void DocsFeature::man_open(const std::string& spec, const std::string& sections)
     std::string where = front && !front->docs ? front->ed.path : std::string();
     if (where.empty() && workspace_.open_folder()) where = *workspace_.open_folder();
     if (std::string h, t; split_remote(where, &h, &t)) host = h;
-    else if (Doc* d = tab(false); d && !d->docs->pages.empty()) host = man_host_;  // (from the Docs tab: where its last page came from)
+    else if (front && front->docs && !front->docs->pages.empty()) host = man_host_;  // (from the Docs tab: where its last page came from)
     man_host_ = host;
     auto job = std::make_shared<ManJob>();
     job->title = name + (section.empty() || section.find(' ') != std::string::npos ? "" : "(" + section + ")");
@@ -648,7 +661,10 @@ void DocsFeature::url(const std::string& url_in, bool known_host) {
     path = path.substr(0, path.find('#'));
     if (!path.empty()) {
         std::string text;
-        if (!fs_read(path, &text, 64u << 20)) return status_.notify("Cannot read " + path, 1);
+        // (A link's address may have its odd characters as %20 or %29: the file's name has them as they are.)
+        bool read = fs_read(path, &text, 64u << 20);
+        if (const std::string plain = Lsp::uri_path("file://" + path); !read && plain != path && fs_read(plain, &text, 64u << 20)) read = true, path = plain;
+        if (!read) return status_.notify("Cannot read " + path, 1);
         if (path.ends_with(".md") || path.ends_with(".markdown")) return open(path.substr(path.rfind('/') + 1), text, url);
         const HtmlDoc h = html_read(text, url);
         return open(h.title.empty() ? path.substr(path.rfind('/') + 1) : h.title, h.markdown, url);

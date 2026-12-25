@@ -18,6 +18,7 @@
 #include "appkconfig.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
+#include "fuzzy.hpp"
 #include "kconfig.hpp"
 #include "remote.hpp"
 #include "rtt.hpp"
@@ -235,10 +236,11 @@ void KconfigFeature::fill(i64 at) {
     }
     if (ui.menus) {
         const Kconfig& kc = ui.kc;
+        const bool folds = row_filter(ui.filter).words.empty();
         for (const Kconfig::Row& r : kc.rows(ui.open, ui.filter)) {
             const KcItem& it = kc.items()[r.item];
             std::string row(static_cast<size_t>(r.depth) * 2, ' ');
-            const bool shut = ui.filter.empty() && !ui.open.contains(r.item);
+            const bool shut = folds && !ui.open.contains(r.item);
             row += it.kids.empty() ? "  " : shut ? "\xE2\x96\xB8 " : "\xE2\x96\xBE ";
             const bool menu = it.type == "menu";
             add(row + kc.row_text(r.item), menu ? 3 : 0);
@@ -279,7 +281,7 @@ bool KconfigFeature::key(const SDL_KeyboardEvent& k) {
         if (n == kNone) return true;
         const KcItem& it = kc.items()[n];
         if (it.type == "menu" || it.type == "choice") {
-            if (ui.filter.empty()) toggle_open();
+            if (row_filter(ui.filter).words.empty()) toggle_open();
             return true;
         }
         if (it.type == "bool") {
@@ -308,7 +310,7 @@ bool KconfigFeature::key(const SDL_KeyboardEvent& k) {
     }
     if (k.key == SDLK_TAB && !shift) {
         panels_.key_taken();
-        if (n != kNone && !kc.items()[n].kids.empty() && ui.filter.empty()) toggle_open();
+        if (n != kNone && !kc.items()[n].kids.empty() && row_filter(ui.filter).words.empty()) toggle_open();
         return true;
     }
     if (k.key == SDLK_SLASH && !shift) {

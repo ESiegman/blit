@@ -663,6 +663,11 @@ def test_pyocd(t):
             got,
             "pyocd gdbserver -t stm32f411ceux -u 004D00283133510F37363734 -M attach --persist --config @/CACHE/fw.yaml ~ config rtt: - control-block: address: %s size: %d channel: - number: 0 mode: server port: %d - number: 1 mode: server port: %d" % (s.rttaddr, s.rttsize, p, p + 1),
         )
+        # Semihosting with no debug session: the server is told which port its
+        # console is on, the one the tab reads.
+        board(s, STLINK + ', "debug": "pyocd", "rtt": { "port": %d }, "semihosting": true' % p)
+        s.run("command:Open the board's RTT;rttwait:RTT 0: open", path=s.path)
+        t.check("semihosting on, its console's port said", re.findall(r" -S.*?(?= ~|$)", s.logged("^pyocd")), [" -S -T 3334"])
     finally:
         s.end()
 

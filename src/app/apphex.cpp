@@ -67,6 +67,7 @@ struct HexEdit {
 namespace {
 
 constexpr u64 kHexOpenMost = 64u << 20;
+constexpr u64 kHexAtOnce = 1u << 20;  // (a file of this machine's no larger is read as it is opened: a few milliseconds)
 
 // The byte the cursor is on: its row's first, and in the row by its column.
 u64 hex_cursor_byte(HexEdit& h, const Editor& ed) {
@@ -344,39 +345,117 @@ void App::hex_unlay() {
     dirty_ = true;
 }
 
-void App::hex_open(const std::string& want, i64 offset) {
+App::HexRead App::hex_read(const std::string& path, std::stop_token stop) {
+    HexRead r;
+    std::string bytes;
+    r.stamp = hex_stamp(path);  // (before its bytes: written since, it is seen to have changed)
+    if (!fs_read_whole(path, &bytes, &r.why, kHexOpenMost, stop)) return r;
+    r.rows = hex_rows(bytes);
+    if (!r.rows.empty() && r.rows.back() == '\n') r.rows.pop_back();
+    r.read = true;
+    return r;
+}
+
+void App::hex_fill(Doc& d, const std::string& path, const HexRead& r) {
+    d.hex = std::make_shared<HexEdit>();
+    d.hex->path = path;
+    d.ed.open_bytes({}, r.rows);
+    d.ed.mark_saved();
+    d.hex->made_rev = d.ed.revision();
+    d.ed.move_to(hex_column(0), false);
+    d.no_numbers = true;
+    d.lang = "-";
+    d.disk_stamp = r.stamp;
+    d.read_only = false;
+    dirty_ = true;
+}
+
+void App::hex_open(const std::string& want, i64 offset, std::function<void(bool)> then) {
     std::string path = want.empty() ? pane_->doc->ed.path : want;
     if (path.empty() && pane_->doc->hex) path = pane_->doc->hex->path;
     if (path.empty()) return notify("Open as hex: the tab in front has no file");
     path = full_path(path);
-    if (const Doc* open = hex_doc(path)) {  // (open already: to its tab)
+    const auto show = [this](u64 id) {
         Pane* where = nullptr;
         size_t at = 0;
-        find_doc(open->id, &where, &at);
+        if (!find_doc(id, &where, &at)) return false;
         focus_pane(where);
         tab_show(at);
+        return true;
+    };
+    if (const Doc* open = hex_doc(path)) {  // (open already: to its tab)
+        show(open->id);
         if (offset >= 0) hex_to(static_cast<u64>(offset));
+        if (then) then(true);
         return;
     }
-    std::string bytes, why;
-    if (!fs_read_whole(path, &bytes, &why, kHexOpenMost, {})) return notify("Cannot read " + path + (why.empty() ? "" : ": " + why), 1);
-    Doc* d = add_doc(pane_->tab + 1);
-    d->title = "Hex: " + std::string(base_name(path));
-    d->hex = std::make_shared<HexEdit>();
-    d->hex->path = path;
-    std::string rows = hex_rows(bytes);
-    if (!rows.empty() && rows.back() == '\n') rows.pop_back();
-    d->ed.open_bytes({}, rows);
+    const auto coming = std::ranges::find(hex_coming_, path, &HexComing::path);
+    if (coming != hex_coming_.end() && show(coming->doc)) {  // (on its way: its tab)
+        if (offset >= 0) coming->offset = offset;
+        if (then) coming->then.push_back(std::move(then));
+        return;
+    }
+    const auto cannot = [path](const std::string& why) { return "Cannot read " + path + (why.empty() ? "" : ": " + why); };
+    const auto add = [this, path] {
+        Doc* d = add_doc(pane_->tab + 1);
+        d->title = "Hex: " + std::string(base_name(path));
+        return d;
+    };
+    SDL_PathInfo info;
+    if (!is_remote(path) && (!SDL_GetPathInfo(path.c_str(), &info) || info.size <= kHexAtOnce)) {
+        const HexRead r = hex_read(path, {});
+        if (!r.read) {
+            notify(cannot(r.why), 1);
+            if (then) then(false);
+            return;
+        }
+        hex_fill(*add(), path, r);
+        tab_show(pane_->tab + 1);
+        if (cfg_.modal) vim_attach();
+        if (offset >= 0) hex_to(static_cast<u64>(offset));
+        if (then) then(true);
+        return;
+    }
+    // (No hex view until its bytes are here: what is saved then is them.)
+    Doc* d = add();
+    d->ed.open_bytes({}, "Reading " + std::string(base_name(path)) + "\u2026");
     d->ed.mark_saved();
-    d->hex->made_rev = d->ed.revision();
-    d->ed.move_to(hex_column(0), false);
-    d->no_numbers = true;
+    d->read_only = d->no_numbers = true;
     d->lang = "-";
-    d->disk_stamp = hex_stamp(path);
+    HexComing& now = hex_coming_.emplace_back();
+    now.path = path, now.doc = d->id, now.offset = offset;
+    if (then) now.then.push_back(std::move(then));
     tab_show(pane_->tab + 1);
-    if (cfg_.modal) vim_attach();
-    if (offset >= 0) hex_to(static_cast<u64>(offset));
     dirty_ = true;
+    cpp_job([path, cannot, id = d->id](std::stop_token stop) -> std::function<void(App&)> {
+        return [path, cannot, id, r = std::make_shared<const HexRead>(hex_read(path, stop))](App& a) {
+            const auto it = std::ranges::find(a.hex_coming_, id, &HexComing::doc);
+            if (it == a.hex_coming_.end()) return;
+            const HexComing asked = std::move(*it);
+            a.hex_coming_.erase(it);
+            Pane* where = nullptr;
+            size_t at = 0;
+            Doc* tab = a.find_doc(id, &where, &at);
+            if (tab && r->read) {
+                a.hex_fill(*tab, path, *r);
+                const bool front = a.pane_ == where && a.pane_->doc == tab;
+                if (front && a.cfg_.modal) a.vim_attach();
+                if (front) {
+                    if (asked.offset >= 0) a.hex_to(static_cast<u64>(asked.offset));
+                } else if (asked.offset >= 0) {  // (another tab in front meanwhile, which stays there)
+                    const u64 line = std::min(tab->hex->row_of(tab->ed, static_cast<u64>(asked.offset)), tab->ed.buf.line_count() - 1);
+                    tab->ed.move_to(tab->ed.buf.line_start(line) + hex_column(static_cast<size_t>(static_cast<u64>(asked.offset) % 16)), false);
+                }
+            } else if (tab) {
+                a.notify(cannot(r->why), 1);
+                Pane* const keys = a.pane_;
+                a.pane_ = where;
+                a.tab_close(at, true);
+                if (std::ranges::any_of(a.panes_, [&](const std::unique_ptr<Pane>& q) { return q.get() == keys; })) a.pane_ = keys;
+            }
+            for (const auto& told : asked.then) told(tab && r->read);
+        };
+    });
 }
 
 // (A hex view writes the file it was opened from.)

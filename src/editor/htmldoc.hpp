@@ -23,5 +23,8 @@ HtmlDoc html_read(std::string_view html, const std::string& url);
 // A link on a page at `base` made whole: http(s), file, a path from the
 // page's folder, from the host's root, or a #fragment of the page itself.
 std::string url_join(const std::string& base, std::string_view href);
+// An address as [text](address) can hold it: its parentheses written %28 and
+// %29 where they are not in pairs (its end is the first ")" that has no "(").
+std::string link_address(std::string url);
 
 }  // namespace blit

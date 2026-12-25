@@ -37,6 +37,7 @@
 #include "doc.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
+#include "fuzzy.hpp"
 #include "grid.hpp"
 #include "instance.hpp"
 #include "json.hpp"
@@ -59,12 +60,6 @@ const char* level_name(u8 l) { return log_level_name(l); }
 constexpr u8 kShown[] = {kDebug, kInfo, kWarning, kError};
 const char* shown_name(u8 l) { return l == kDebug ? "all" : l == kInfo ? "info and above" : l == kWarning ? "warnings and errors" : "errors"; }
 
-std::string lower(std::string_view s) {
-    std::string out(s);
-    for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return out;
-}
-
 }  // namespace
 
 struct LogTab {
@@ -78,7 +73,8 @@ struct LogTab {
     bool ended = false;
     std::string why;  // (why it ended)
     std::vector<size_t> shown;  // (each line's entry, as last drawn: its index in kept, from the first line after the heading)
-    u64 drawn_seen = ~0ull;  // (what was drawn)
+    u64 drawn_seen = ~0ull;  // (what was drawn: the entries, and whether it had ended)
+    bool drawn_ended = false;
     std::shared_ptr<Engine> engine;
     // A log file with lines that are JSON objects:
     size_t json = 0;         // how many are kept
@@ -304,6 +300,14 @@ void LogFeature::done() {
             if (Doc* d = docs_.find_doc(id); d && d->log) fill(*d);
 }
 
+// What came while a tab was not on show is drawn once it is, not only with
+// the next entry.
+void LogFeature::shown() {
+    if (!ui_) return;
+    for (Doc* d : docs_.open_docs())
+        if (d->log && (d->log->drawn_seen != d->log->seen || d->log->drawn_ended != d->log->ended) && panels_.on_show(d->id)) fill(*d);
+}
+
 // The tab's lines made again from what is kept and shown.
 void LogFeature::fill(Doc& d) {
     LogTab& t = *d.log;
@@ -319,7 +323,7 @@ void LogFeature::fill(Doc& d) {
     style.push_back(t.ended && !t.why.empty() ? 3 : 4);
     text += head + "\n";
     t.shown.clear();
-    const std::string f = lower(t.filter);
+    const RowFilter f = row_filter(t.filter);
     size_t pw = 8;
     for (const LogEntry& e : t.kept) pw = std::max(pw, std::min<size_t>(28, e.process.size() + (e.pid ? std::to_string(e.pid).size() + 2 : 0)));
     // (A log file's: its line numbers, the times its lines start with, the
@@ -332,7 +336,7 @@ void LogFeature::fill(Doc& d) {
     for (size_t i = 0; i < t.kept.size(); ++i) {
         const LogEntry& e = t.kept[i];
         if (e.level > t.least) continue;
-        if (!f.empty() && lower(e.process).find(f) == std::string::npos && lower(e.message).find(f) == std::string::npos) continue;
+        if (!f.takes({e.process, e.message})) continue;
         if (file) {
             std::string n = std::to_string(e.line);
             n.insert(0, nw - n.size(), ' ');
@@ -381,7 +385,7 @@ void LogFeature::fill(Doc& d) {
     }
     // (following: the cursor on the last line; paused, where it was)
     const i64 to = t.paused ? -1 : static_cast<i64>(t.shown.size());
-    t.drawn_seen = t.seen;
+    t.drawn_seen = t.seen, t.drawn_ended = t.ended;
     panels_.view_fill(d.id, std::move(text), std::move(off), std::move(style), to, 0);
 }
 
@@ -413,7 +417,7 @@ void LogFeature::fill_table(Doc& d, std::string head) {
     table.off.insert(table.off.begin(), 0);
     table.style.insert(table.style.begin(), t.ended && !t.why.empty() ? 3 : 4);
     t.first = 2;
-    t.drawn_seen = t.seen;
+    t.drawn_seen = t.seen, t.drawn_ended = t.ended;
     const i64 to = t.paused ? -1 : static_cast<i64>(t.shown.size() + t.first - 1);
     panels_.view_fill(d.id, head + table.text, std::move(table.off), std::move(table.style), to, 0);
     d.style_bits[5] = kInkDiagnostic << kCellInkShift;
@@ -497,7 +501,7 @@ bool LogFeature::key(const SDL_KeyboardEvent& k) {
             return took();
         }
         const u64 id = d->id;
-        status_.ask(t.json ? "Only entries with (text, or fields: status>=500 path~^/api level>=warning !text)" : "Only entries with (a process's name, or text in the message)", t.filter, [this, id](const std::string& s) {
+        status_.ask(t.json ? "Only entries with (text, or fields: status>=500 path~^/api level>=warning !text)" : "Only entries with (a process's name, or text in the message; !word leaves out)", t.filter, [this, id](const std::string& s) {
             Doc* dd = docs_.find_doc(id);
             if (!dd || !dd->log) return;
             LogFilter fields;

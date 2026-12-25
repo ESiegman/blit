@@ -3702,6 +3702,19 @@ void plans_test() {
             check(b2.size() == 2 && near(b2.at("a").x, iso.at("a").x) && near(b2.at("b").x, iso.at("b").x) && near(b2.at("b").w, iso.at("b").w), std::string("plans: dates read by dateFormat: ") + other);
         }
     }
+    // The axis is cut into what its axisFormat tells apart, however short the
+    // chart: seconds, AM and PM, and one date where all of it is in a day.
+    const auto axis = [&](const std::string& format, const std::string& first, const std::string& length) {
+        Drawing d;
+        DiagramGeometry geo;
+        std::string err, said;
+        if (diagram_make("gantt\n dateFormat YYYY-MM-DD HH:mm:ss\n axisFormat " + format + "\n A :a, " + first + ", " + length + "\n", st, &d, &err, &geo) != kDiagramDrawn) return err;
+        for (const DiagramItem& x : d.items)
+            if (x.kind == DiagramItem::kText && x.text != "A") said += (said.empty() ? "" : " ") + x.text;
+        return said;
+    };
+    check(axis("%H:%M:%S", "2024-01-01 09:00:00", "10s").find("09:00:05") != std::string::npos, "plans: an axis of seconds: " + axis("%H:%M:%S", "2024-01-01 09:00:00", "10s"));
+    check(axis("%Y-%m-%d", "2024-01-01 09:00:00", "2h") == "2024-01-01", "plans: a chart within a day by its date: " + axis("%Y-%m-%d", "2024-01-01 09:00:00", "2h"));
     // A mindmap 2,000 deep (each node the one before's child) laid out on a
     // thread with a small stack: not by recursion.
     {
@@ -6025,6 +6038,12 @@ void find_test() {
     check(fuzzy_score(term("abc"), "xyz") < 0 && fuzzy_score(term("abc"), "acb") < 0, "letters that are not there, or not in that order, do not match");
     check(fuzzy_score(term("abc"), "abc") > fuzzy_score(term("abc"), "a_b_c") && fuzzy_score(term("abc"), "a_b_c") > fuzzy_score(term("abc"), "xaxbxc"),
           "letters together beat letters at the starts of words, which beat letters scattered");
+    {
+        // A list's filter: the words as they are typed, somewhere in the row; "!word" leaves out.
+        const RowFilter f = row_filter("Clock enable !USB");
+        check(f.takes({"clock enable", "RCC"}) && !f.takes({"clock enable", "usb"}) && !f.takes({"clock"}), "a list's filter: its words, and one left out");
+        check(row_filter("!usb").takes({"RCC"}) && !row_filter("!usb").takes({"USB"}) && row_filter("").empty() && row_filter("").takes({"x"}), "a list's filter: only what is left out; nothing typed");
+    }
     check(fuzzy_score(term("abc"), "ABC") >= 0 && fuzzy_score(term("Abc"), "abc") < 0 && fuzzy_score(term("Abc"), "xAbc") >= 0,
           "small letters match either case, a capital only itself");
     check(fuzzy_score(term("gw"), "getWidth") > fuzzy_score(term("gw"), "glowing"), "a capital after a small letter starts a word");
@@ -9478,6 +9497,27 @@ void editor_parts_test() {
           "struct: C's offsets");
     check(struct_parse("struct packed { u8 a; u32 b; }", &sl, &why) && sl.fields[1].offset == 1 && sl.size == 5, "struct: packed");
     check(!struct_parse("struct { widget w; }", &sl, &why), "struct: a type not known");
+    {
+        // C's integer types in any order of their words; a long double is not one known.
+        const auto sizes = [&](const char* decl) {
+            std::string out;
+            if (!struct_parse(decl, &sl, &why)) return why;
+            for (const StructField& f : sl.fields) out += f.type + "=" + std::to_string(f.size) + f.kind + " ";
+            return out;
+        };
+        const std::string got = sizes("struct { long int a; long long int b; long unsigned int c; unsigned long long int d; int unsigned e; short unsigned f; char signed g; char h; unsigned i, j; double k; }");
+        check(got == "long int=8i long long int=8i long unsigned int=8u unsigned long long int=8u int unsigned=4u short unsigned=2u char signed=1i char=1c unsigned=4u unsigned=4u double=8f ", ("struct: C's integer types however written: " + got).c_str());
+        check(!struct_parse("struct { long double x; }", &sl, &why), "struct: a long double is not laid out");
+        // Only what is said of the struct packs it or turns it: not a field's
+        // name or its own attribute, nor a typedef's name.
+        check(struct_parse("struct s { u8 packed; u32 big_count; u8 big; }", &sl, &why) && !sl.packed && !sl.big_endian && sl.fields[1].offset == 4 && sl.size == 12, "struct: fields named packed and big");
+        check(struct_parse("typedef struct { u8 a; u32 b; } big;", &sl, &why) && !sl.big_endian && sl.name == "big", "struct: a typedef named big");
+        check(struct_parse("typedef struct { u8 a; u32 b; } hdr; big", &sl, &why) && sl.big_endian && sl.name == "hdr", "struct: big after it");
+        check(struct_parse("struct bigger { u8 a; u32 b; } __attribute__((packed)) bigger_one;", &sl, &why) && sl.packed && !sl.big_endian && sl.size == 5, "struct: packed by its attribute");
+        check(struct_parse("struct __packed s { u8 a; u32 b; }", &sl, &why) && sl.packed && sl.name == "s", "struct: packed by the kernel's word");
+        check(struct_parse("struct s { u8 a; u32 b __attribute__((packed)); u8 c; u32 d; }", &sl, &why) && !sl.packed && sl.fields[1].offset == 1 && sl.fields[3].offset == 8, "struct: one field packed");
+        check(struct_parse("struct s { u8 a; u32 aligned; } __attribute__((aligned(16)))", &sl, &why) && !sl.packed && sl.fields[1].name == "aligned", "struct: aligned is not packed");
+    }
     check(struct_find("int x;\ntypedef struct { int a; } thing_t;\nstruct other { int b; };\n", "other") == "struct other { int b; };", "struct: found by name");
     check(struct_parse("struct { u16 a; } big", &sl, &why) && sl.big_endian && struct_value(sl.fields[0], reinterpret_cast<const u8*>("\x01\x02"), true).find("258") != std::string::npos,
           "struct: big-endian values");

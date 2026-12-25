@@ -3,7 +3,7 @@
 // SPICE_ASCIIRAWFILE=1), the raw file's plots read (each analysis: its
 // variables and points, complex for an AC one), a transient one written as
 // a VCD of real values for the wave tab, and a page: the operating point's
-// values, an AC sweep's gain and -3 dB points, each signal's range.
+// values, an AC sweep's gain, peak and -3 dB points, each signal's range.
 #include <string>
 #include <string_view>
 #include <vector>

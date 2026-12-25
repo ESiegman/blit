@@ -162,6 +162,17 @@ void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
         u->posted = true;
     }
     post_wake(Wake::kScpi);
+    // The link over (said why already): nothing more is sent, and a log on it
+    // stops, not to fail at every reading for ever.
+    auto over = [&w, &say] {
+        say("The link has ended: connect to the instrument again", 4);
+        if (const auto u = w.lock()) {
+            std::lock_guard l(u->mu);
+            u->ended = true, u->sending = false;
+            u->queue.clear();
+            u->log_query.clear();
+        }
+    };
     using clock = std::chrono::steady_clock;
     clock::time_point next{}, began{};
     std::string logged;
@@ -187,6 +198,7 @@ void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
             std::string answer;
             if (!link->send(cmd, q ? &answer : nullptr, &why)) say(cmd + ": " + why, 4);
             else if (q) say(answer, 0);
+            if (link->closed()) return over();
             if (const auto u = w.lock()) {
                 std::lock_guard l(u->mu);
                 u->sending = false;
@@ -201,6 +213,7 @@ void ScpiFeature::run(std::weak_ptr<ScpiUi> w, ScpiAddress addr) {
         const double t = std::chrono::duration<double>(clock::now() - began).count();
         if (!link->send(query, &answer, &why)) {
             say(query + ": " + why, 4);
+            if (link->closed()) return over();
             continue;
         }
         if (!scpi_number(answer, &v)) {
@@ -298,9 +311,11 @@ void ScpiFeature::done() {
             it = tabs_.erase(it);
             continue;
         }
+        const bool any = !said.empty();
         for (auto& s : said) u.lines.push_back(std::move(s));
         log_values(u, values);
-        if (!said.empty() || !values.empty() || ended) fill(u);
+        if (u.ended && !u.logging.empty()) stop_log(u);  // (its link is over)
+        if (any || !values.empty() || ended) fill(u);
         ++it;
     }
 }
@@ -353,6 +368,7 @@ void ScpiFeature::log(ScpiUi& from) {
         for (auto& [id, x] : tabs_) {
             if (x->tab != tab) continue;
             ScpiUi& u = *x;
+            if (std::lock_guard l(u.mu); u.ended || u.over) return status_.notify("The instrument's link has ended: connect to it again", 1);
             const std::string dir = cache_dir() + "/numbers";
             std::string why;
             if (cache_dir().empty() || !fs_mkdirs(dir, &why)) return status_.notify("Nowhere to keep the readings", 1);

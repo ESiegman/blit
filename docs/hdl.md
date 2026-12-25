@@ -1620,8 +1620,9 @@ written as a text raw file (`SPICE_ASCIIRAWFILE=1`). A transient analysis
 opens in a wave tab: its voltages and currents as real signals (shown as
 plots), in scopes named `voltages` and `currents`. A page lists each
 analysis: the operating point's node voltages and branch currents, an AC
-sweep's gain at its first frequency, where each voltage falls 3 dB below
-that, and its phase at the end, and a transient or DC sweep's least,
+sweep's gain at its first frequency, each voltage's peak and where it is
+3 dB below that (on both sides, for a band-pass), and its phase at the
+end, and a transient or DC sweep's least,
 greatest and last value of each signal. Analyses inside a `.control`
 block are not written to the raw file in batch mode: put them on dot
 lines (`.tran`, `.ac`, `.dc`, `.op`). (Tested with ngspice 45.2.)

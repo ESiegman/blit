@@ -127,6 +127,7 @@ std::string dot_to_mermaid(std::string_view dot, std::string* why, std::vector<D
     std::vector<std::map<std::string, std::string>> node_defaults{{}};
     std::vector<std::map<std::string, std::string>> edge_defaults{{}};
     int subgraphs = 0;
+    std::vector<bool> open;  // the blocks open, the innermost last: a subgraph (drawn), or a plain { } (its defaults its own, no box)
     auto node = [&](const std::string& id) -> size_t {
         auto [it, fresh] = by_id.try_emplace(id, nodes.size());
         if (fresh) {
@@ -168,11 +169,17 @@ std::string dot_to_mermaid(std::string_view dot, std::string* why, std::vector<D
         k = lx.next(&tok);
         if (k == 0) break;
         if (k == '}') {
-            if (subgraphs == 0) break;
-            --subgraphs;
+            if (open.empty()) break;
             node_defaults.pop_back();
             edge_defaults.pop_back();
-            body.push_back("end");
+            if (open.back()) --subgraphs, body.push_back("end");
+            open.pop_back();
+            continue;
+        }
+        if (k == '{') {
+            open.push_back(false);
+            node_defaults.push_back(node_defaults.back());
+            edge_defaults.push_back(edge_defaults.back());
             continue;
         }
         if (k == ';' || k == ',') continue;
@@ -184,6 +191,7 @@ std::string dot_to_mermaid(std::string_view dot, std::string* why, std::vector<D
             else t = lx.next(&tok);
             if (t != '{') continue;
             ++subgraphs;
+            open.push_back(true);
             node_defaults.push_back(node_defaults.back());
             edge_defaults.push_back(edge_defaults.back());
             // (Its label, said before its nodes: looked for at its top level.)

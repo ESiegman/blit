@@ -49,7 +49,7 @@ TexMagic tex_magic(std::string_view text) {
             break;  // (the magic comments come first)
         }
         while (!l.empty() && (l.front() == '%' || l.front() == ' ')) l.remove_prefix(1);
-        if (!l.starts_with("!TEX ") && !l.starts_with("!tex ")) continue;
+        if (str_lower(l.substr(0, 5)) != "!tex ") continue;  // ("!TEX", "!TeX")
         l = trim(l.substr(5));
         const size_t eq = l.find('=');
         if (eq == std::string_view::npos) continue;

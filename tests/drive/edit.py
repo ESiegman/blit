@@ -596,6 +596,33 @@ def test_hex_view(t):
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0x0f  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / no struct laid over it")
 
 
+def test_hex_view_of_a_large_file(t):
+    """A large file, or another machine's: its tab at once, read only, and
+    its rows when they come, the cursor at the byte asked for."""
+    setup(t)
+    big = t.path("big.bin")
+    with open(big, "wb") as f:
+        f.write(bytes(range(256)) * 8192)  # (2 MB)
+    b = t.blit(big, size="1000x600", env={"BLIT_INIT": t.path("vim.lua")})
+    try:
+        t.check("being read: said, and nothing to save", b("command:Open the file as hex;dump;lsptext;save")[-2:], [">[big.bin Hex: big.bin*]", "Reading big.bin\u2026"])
+        b("cppwait;frame")
+        t.check("its rows", b.last("lsptext").startswith("00000000  00 01 02 03 04 05 06 07  08 "), True)
+        t.check("the file is as it was", os.path.getsize(big), 2 << 20)
+        b("command:Close the tab;frame;command:Open the file as hex;open:%s;command:Open the file as hex;cppwait;frame" % big)
+        t.check("asked for twice: one tab", b.last("dump"), ">[big.bin Hex: big.bin*]")
+        b("vim:11|rf;save;frame")
+        with open(big, "rb") as f:
+            t.check("a digit typed over, saved", f.read()[:2], b"\xf0\x01")
+    finally:
+        b.close()
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("home")})
+    with open(t.path("there.bin"), "wb") as f:
+        f.write(b"\x01\x02\x03")
+    out = not_told(t.once("remotewait;frame;settle;command:Open the file as hex;cppwait;frame;lsptext", "ssh://box" + t.path("there.bin"), size="1000x600"))
+    t.check("on another machine", out[-1][:18], "00000000  01 02 03")
+
+
 def test_hex_view_changed_on_disk(t):
     """Its file written by another program: saving the hex view asks before
     it writes over it, as saving text does; and quitting saves it by its

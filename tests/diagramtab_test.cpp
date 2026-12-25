@@ -106,6 +106,13 @@ int main() {
     std::string listed;
     for (const DotNode& n : dn) listed += n.id + "=" + n.label + "@" + std::to_string(n.line) + " ";
     check("a DOT graph's nodes, their labels and lines", listed, "a=App@2 b=@3 c=@4 ");
+    // Braces that only group (a rank, a scope of defaults) end where they end:
+    // what comes after them is still in the subgraph they are in.
+    dn.clear();
+    const std::string grouped = dot_to_mermaid("digraph g {\n  subgraph cluster_x {\n    label=\"X\";\n    { rank=same; a; b; }\n    c;\n  }\n  d;\n}\n", &dwhy, &dn);
+    const size_t box = grouped.find("subgraph"), end = std::min(grouped.find("end", box), grouped.size());
+    const std::string within = grouped.substr(std::min(box, end), end - std::min(box, end));
+    check("a brace that groups: what follows it is in its subgraph still, and what follows that is not", std::string(within.find("n2") != std::string::npos ? "c in, " : "c out, ") + (within.find("n3") == std::string::npos ? "d out" : "d in"), "c in, d out");
 
     if (failed) std::printf("%d failed\n", failed);
     else std::printf("diagramtab: all passed\n");

@@ -386,6 +386,9 @@ void blit_pdf_close(BlitPdf* pdf) {
     free(pdf);
 }
 
+/* (PDFKit reads a page at a time: nothing here takes long.) */
+void blit_pdf_stop_when(BlitPdf* pdf, int (*stopped)(void* with), void* with) { (void)pdf, (void)stopped, (void)with; }
+
 int blit_pdf_locked(const BlitPdf* pdf) { return pdf && pdf->locked; }
 
 // The document as PDFKit has it (made the first time).

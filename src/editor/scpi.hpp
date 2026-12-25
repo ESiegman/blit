@@ -50,6 +50,10 @@ public:
     // Sends a query whose answer is a block of bytes (a scope's samples), and
     // reads them, however long that takes while they keep coming.
     virtual bool read_block(const std::string& cmd, std::string* bytes, std::string* why) = 0;
+    // The link is over (the instrument closed it, or was unplugged, or a
+    // write failed): nothing more can be sent. An answer that only did not
+    // come in time leaves it open.
+    virtual bool closed() const { return false; }
 };
 // The link opened (a connect, an open, PyVISA's helper started), or null and
 // why. `quit`, if given: once it is set, what the link waits for is given up

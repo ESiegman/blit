@@ -10,6 +10,7 @@
 // stands, "ext:cpp" (or "ext:cpp,hpp") keeps the files with that extension
 // and "!ext:md" leaves them out. They are the same in every list blit has.
 // A backslash before one makes it a word like any other ("\!word").
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <string_view>
@@ -56,6 +57,19 @@ TextAsked text_asked(std::string_view typed);
 // `was` may be narrowed further, rather than searched again whole. (Not
 // "!te" typed onto "!t", which leaves out less.)
 bool fuzzy_narrows(std::span<const FuzzyTerm> was, std::span<const FuzzyTerm> now);
+
+// The filter over the rows of a tab (a log's, a size view's, "/ filters"):
+// the words typed, kept as one phrase, stand in one of a row's texts, in
+// either case, and its "!word", "ext:" and "!ext:" let the row in.
+struct RowFilter {
+    std::string words;  // in lower case ("": every row, but for the filters)
+    std::vector<FuzzyTerm> filters;
+    bool empty() const { return words.empty() && filters.empty(); }
+    bool has_words(std::initializer_list<std::string_view> texts) const;
+    bool lets(std::initializer_list<std::string_view> texts) const;  // (its filters alone)
+    bool takes(std::initializer_list<std::string_view> texts) const { return has_words(texts) && lets(texts); }
+};
+RowFilter row_filter(std::string_view typed);
 
 // The filters in words, for a list's footer: "only .cpp, .hpp, without test".
 std::string filters_said(std::span<const FuzzyTerm> terms);

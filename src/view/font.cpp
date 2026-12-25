@@ -850,6 +850,12 @@ void Font::setup_ascii(u32 s) {
         st.sh->contextual_ascii(joins);
         joins[static_cast<unsigned char>(' ')] = false;
     }
+    draw_ascii(s);
+}
+
+// The style's block of slots drawn (setup_ascii has said which glyphs).
+void Font::draw_ascii(u32 s) {
+    const Style& st = styles_[s];
     for (u32 c = 33; c < 127; ++c) {
         const u32 slot = c | (s << kStyleShift), gid = st.base_gid[c];
         if (gid && render(st, gid)) {
@@ -880,7 +886,7 @@ u32 Font::lookup_lined(u32 cp, u32 s) {
     if ((map_used_ + 1) * 2 >= map_.size()) reset_atlas();
     const u32 base_style = s & (kFaces - 1);
     const u32 base = base_style ? lookup_styled(cp, base_style) : glyph(cp);
-    if (full_) return base;
+    if (full_ || colour_mark(base & (kPict - 1))) return base;  // (a colour glyph has no pixels here to copy: without the line)
     const u32 width = base & kWide ? 2 : 1;
     const u32 gen = generation_;
     const u32 slot = alloc_slots(width);
@@ -892,6 +898,7 @@ u32 Font::lookup_lined(u32 cp, u32 s) {
     for (u32 k = 0; k < width; ++k) copy_slot((base & (kPict - 1)) + k, slot + k);
     draw_lines(slot, width, s & ~(kFaces - 1));
     const u32 packed = slot | (base & ~(kPict - 1));
+    note_slot(packed, cp, s);  // (for translate: a zoomed split's font draws it again)
     u32 h = hash_u32(key) & mask;
     while (map_[h].key != kEmpty) h = (h + 1) & mask;
     map_[h] = {key, packed};
@@ -1466,6 +1473,7 @@ u32 Font::compose_mark(u32 base, u32 cp, u32 half) {
         return slot;
     }
     if (!cp_extends(cp) || cp == 0x200C || cp == 0x200D || cp - 0xFE00 < 16 || cp - 0x1F3FB < 5 || cp - 0xE0000 < 0x1000) return base;  // (nothing to see)
+    if (colour_mark(base & (kPict - 1))) return base;  // (over a colour glyph, which has no pixels here to copy: without the mark)
     u32 gi = 0;
     FT_Face f = face_for(cp, &gi);
     if (!f || FT_Load_Glyph(f, gi, load_flags_ | FT_LOAD_RENDER) || f->glyph->bitmap.pixel_mode != FT_PIXEL_MODE_GRAY) return base;
@@ -1575,7 +1583,9 @@ u32 Font::translate(const Font& from, u32 cell) {
         if (id == kIconCount) return rest;
         return rest | (icon(id) + (right ? 1 : 0));
     }
-    const u32 cp = c & 0x1FFFFF, style = (c >> 21) & (kStyles - 1);
+    const u32 cp = c & 0x1FFFFF;
+    u32 style = (c >> 21) & (kStyles - 1);
+    if (style >= kFaces && !ensure_style(style)) style = 0;
     const u32 g = glyph(cp, style) & 0x1FFF;
     return rest | ((c & kRightHalf) ? g + 1 : g);
 }
@@ -2109,7 +2119,11 @@ void Font::set_gamma(float g) {
     gamma_ = g;
     gamma_set_ = true;
     for (int i = 0; i < 256; ++i) gamma_lut_[i] = static_cast<u8>(std::lround(std::pow(i / 255.0, static_cast<double>(g)) * 255.0));
-    if (reset && pixels_) reset_atlas();  // (the glyphs drawn so far drawn again, in the new weight)
+    if (!reset || !pixels_) return;
+    reset_atlas();  // (the glyphs drawn so far drawn again, in the new weight, as they are asked for)
+    // (The ASCII blocks are never asked for: now. The regular one first, which the others copy from.)
+    for (u32 s = 0; s < kFaces; ++s)
+        if (styles_[s].ready) draw_ascii(s);
 }
 
 // Copies the glyph a face has just rendered into a slot, clipped to it.

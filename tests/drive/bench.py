@@ -116,6 +116,18 @@ def test_can_bus(t):
         t.check("candump and cansend told", f.read().strip().split("\n"), ["candump -L can0", "cansend can0 123#7F"])
 
 
+def test_can_on_another_machine(t):
+    # A project on another machine: its DBC looked for, and read, on a worker.
+    setup(t)
+    t.write("proj/net/car.dbc", DBC)
+    log = t.write("proj/drive.log", "(100.000000) can0 123#7017F60000000300\n")
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("home")})
+    r = "ssh://box" + t.path("proj")
+    out = t.once("workdir:%s;frame;remotewait;frame;command:Open a CAN log…;text:drive.log;findwait;key:Return;frame;cppwait;settle;frame;docdump:20" % r, t.write("x.txt", "x\n"))
+    got = " / ".join(out)
+    t.check("its frames through the database found there", "car.dbc  · 1 frame, 1 id" in got and "    Speed = " in got, True)
+
+
 KCD = """<NetworkDefinition xmlns="http://kayak.2codeornot2code.org/1.0">
 <Node id="1" name="ECU"/>
 <Bus name="Motor"><Message id="0x123" name="Engine"><Producer><NodeRef id="1"/></Producer>
@@ -288,8 +300,14 @@ def fake_instrument():
                     state["volt"] = float(l.split()[1])
                 elif l == "VOLT?":
                     a = "%.3f" % state["volt"]
+                elif l == "BYE":  # (it is switched off)
+                    c.close()
+                    return
                 elif l == "MEAS:VOLT?":
                     state["n"] += 1
+                    if state["n"] >= state.get("dies_at", 1 << 30):
+                        c.close()
+                        return
                     a = "%+.4E" % (state["volt"] + state["n"] * 0.001)
                 if a is not None:
                     c.sendall((a + "\r\n").encode())
@@ -325,6 +343,15 @@ def test_scpi_instrument(t):
     t.check("a wave of them", re.search(r"scpi-\d+-\d+\.vcd", got) is not None, True)
     out = t.once(connect + "desk;command:Close the tab;desk;wait:300;settle;desk", p + "/setup.scpi")
     t.check("its tab closed, nobody has the instrument", [out[0], out[-1]], ["whole: the instrument's tab", "nothing held"])
+    # Switched off while it is logged: said once, the log stopped, and the tab
+    # says to connect again rather than taking commands.
+    state["n"], state["dies_at"] = 0, 4
+    out = t.once(connect + "key:l;key:cmd+a;text:MEAS:VOLT? every 0.05;key:Return;scpiwait:3;wait:600;settle;frame;docdump:30;key:i;text:VOLT?;key:Return;settle;frame;docdump:30", p + "/setup.scpi")
+    got = " / ".join(out)
+    t.check("gone while it is logged: said once a run", got.split("VOLT?;")[0].count("MEAS:VOLT?: the instrument closed the connection"), 2)  # (in both dumps)
+    t.check("the log stopped, the link over", re.search(r"The link has ended: connect to the instrument again / [> |]*Stopped logging MEAS:VOLT\? \(3 readings\)", got) is not None, True)
+    t.check("nothing more is sent on it", any("The instrument's link has ended: connect to it again" in l for l in out), True)
+    del state["dies_at"]
     state["heard"].clear()
     out = t.once(connect + "open:%s/setup.scpi;frame;command:Send the lines to the instrument;command:Send the lines to the instrument;command:Send the lines to the instrument;settle" % p, p + "/setup.scpi")
     t.check("a script's lines sent, its comments left out", state["heard"], ["*IDN?", "VOLT 5.0", "VOLT?"])

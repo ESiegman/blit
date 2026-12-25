@@ -58,6 +58,7 @@ public:
             }
             if (n <= 0) {
                 *why = std::string("could not send: ") + errno_text(errno);
+                closed_ = true;
                 return false;
             }
             at += static_cast<size_t>(n);
@@ -107,6 +108,7 @@ public:
             if (!more(until, why)) return false;
         }
     }
+    bool closed() const override { return closed_; }
 
 private:
     using clock = std::chrono::steady_clock;
@@ -131,6 +133,7 @@ private:
             if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
             if (n <= 0) {
                 *why = n == 0 ? "the instrument closed the connection" : std::string("could not read: ") + errno_text(errno);
+                closed_ = true;
                 return false;
             }
             got_.append(buf, static_cast<size_t>(n));
@@ -142,6 +145,7 @@ private:
     pid_t child_;
     std::string got_;
     bool after_block_ = false;
+    bool closed_ = false;
 };
 
 // PyVISA's helper: a line in, a line out ("!" and why when it failed; a
@@ -192,6 +196,7 @@ public:
         *bytes = from_base64(got);
         return true;
     }
+    bool closed() const override { return link_->closed(); }  // (its helper gone)
     // Its first line: "ready", or why it could not open the instrument.
     bool ready(std::string* why) {
         std::string got;

@@ -1652,6 +1652,14 @@ if(BLIT_DEV)
   add_executable(blit_tex_test tests/tex_test.cpp src/editor/tex.cpp)
   target_link_libraries(blit_tex_test PRIVATE blit_syntax blit_core)
   add_test(NAME tex COMMAND blit_tex_test)
+  # A PPK2 recording's energy, read in pieces (tests/energy_test.cpp).
+  add_executable(blit_energy_test tests/energy_test.cpp src/editor/energy.cpp)
+  target_link_libraries(blit_energy_test PRIVATE blit_core)
+  add_test(NAME energy COMMAND blit_energy_test)
+  # SystemVerilog's packed structs (tests/bitfields_test.cpp).
+  add_executable(blit_bitfields_test tests/bitfields_test.cpp src/editor/bitfields.cpp src/editor/svd.cpp src/editor/xmltree.cpp)
+  target_link_libraries(blit_bitfields_test PRIVATE blit_core)
+  add_test(NAME bitfields COMMAND blit_bitfields_test)
   # Vitis HLS's reports, projects and steps (tests/hls_test.cpp).
   add_executable(blit_hls_test tests/hls_test.cpp src/editor/hls.cpp)
   target_link_libraries(blit_hls_test PRIVATE blit_core)

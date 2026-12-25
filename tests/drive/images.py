@@ -196,6 +196,34 @@ def test_a_pdf(t):
     t.check("a file that is not a PDF", run(t, "800x600", "frame;pdfwait;frame;pdfdump", bad), "bad.pdf: failed (not a PDF this system can read)")
 
 
+def test_a_pdf_page_not_drawn(t):
+    # A page that cannot be drawn is tried once, not again at every frame,
+    # and that is said; a new zoom is tried again. (Linux: poppler's
+    # pdftoppm, a stand-in that fails.)
+    if sys.platform == "darwin":
+        t.skip("PDFKit draws there")
+    pics = setup(t)
+    log = t.path("drawn")
+    t.write("bin/pdftoppm", "#!/bin/sh\necho x >>%s\nexit 1\n" % log, 0o755)
+    b = t.blit(pics + "/pages.pdf", size="1000x700", env={"PATH": t.path("bin") + os.pathsep + t.env["PATH"]})
+
+    def tries():
+        with open(log) as f:
+            return len(f.read().splitlines())
+
+    try:
+        out = b("frame;pdfwait;frame;pdfwait;frame;pdfwait;frame")
+        n = tries()
+        t.check("each page on show or next to it tried once", 1 <= n <= 3, True)
+        out += b("".join("frame;pdfwait;wait:30;" for _ in range(10)) + "frame")
+        t.check("and no more", tries(), n)
+        t.check("said, once a page", sorted(set(l for l in out if "could not be drawn" in l)) != [] and sum("Page 1 of pages.pdf could not be drawn" in l for l in out), 1)
+        b("key:=;frame;pdfwait;frame;pdfwait;frame")
+        t.check("at another zoom: tried again", tries() > n, True)
+    finally:
+        b.close()
+
+
 def test_animation(t):
     # An animation (tests/images/anim.gif: a red, a green and a blue frame,
     # shown 100, 200 and 100 ms, for ever; anim.png the same as an animated
@@ -890,6 +918,17 @@ def test_latex_build_and_synctex(t):
         lines = f.read().splitlines()
     t.check("synctex asked both ways", [re.sub(r"edit -o 3:[0-9.]+:[0-9.]+:", "edit -o 3:X:Y:", l.replace(doc + "/", "")) for l in lines[1:]],
             ["synctex view -i 1:1:chap.tex -o main.pdf", "synctex edit -o 3:X:Y:main.pdf"])
+    # The document's .bib, .sty and .cls are parts of it: saved, or built from,
+    # it is main.tex that is built; one of no document is not given to LaTeX.
+    t.write("doc/refs.bib", "@book{a, title={A}}\n")
+    b("open:%s;frame;text:x;save;buildwait;settle;frame;pdfwait;frame" % t.path("doc/refs.bib"))
+    t.write("doc/house.sty", "\\ProvidesPackage{house}\n")
+    b("open:%s;frame;command:Build the document (LaTeX or Typst);buildwait;settle;frame;pdfwait;frame" % t.path("doc/house.sty"))
+    with open(log) as f:
+        t.check("its .bib saved and its .sty built: main.tex, both times", [l.split()[-1] for l in f.read().splitlines() if l.startswith("latexmk")], ["main.tex"] * 3)
+    t.write("alone/refs.bib", "@book{a, title={A}}\n")
+    out = b("open:%s;frame;command:Build the document (LaTeX or Typst);frame" % t.path("alone/refs.bib"))
+    t.check("one of no document: said", any("No document of refs.bib's in its folder" in l for l in out), True)
     # Typst: typst compile (a stand-in), its PDF beside it as well.
     t.write("doc/paper.typ", "= A paper\n")
     t.write("bin/typst", "#!/bin/sh\necho \"typst $*\" >> %s\ncp %s/pages.pdf paper.pdf\n" % (log, pics))
