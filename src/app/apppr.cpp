@@ -120,23 +120,10 @@ void PrFeature::checkout(i64 n) {
 void PrFeature::changes(i64 n) {
     server().pr_diff(n, [this, n](const ForgeFault& f, const std::string& out) {
         if (failed(f)) return;
-        std::string text;
+        std::string text = out;
         std::vector<u32> off;
         std::vector<u8> style;
-        for (size_t at = 0; at < out.size();) {
-            size_t nl = out.find('\n', at);
-            if (nl == std::string::npos) nl = out.size();
-            const std::string_view line(out.data() + at, nl - at);
-            at = nl + 1;
-            const u8 st = line.starts_with("+++") || line.starts_with("---") || line.starts_with("diff ") || line.starts_with("index ") ? 4
-                          : line.starts_with("@@")                                                                             ? 3
-                          : line.starts_with("+")                                                                              ? 1
-                          : line.starts_with("-")                                                                              ? 2
-                                                                                                                               : 0;
-            if (style.empty() || style.back() != st) off.push_back(static_cast<u32>(text.size())), style.push_back(st);
-            text += line;
-            text += '\n';
-        }
+        diff_colours(text, &off, &style);
         if (text.empty()) text = "(no changes)", off = {0}, style = {4};
         Doc* d = docs_.new_doc();
         d->title = "#" + std::to_string(n) + " (changes)";
@@ -171,25 +158,24 @@ void PrFeature::comments(i64 n, bool show) {
                 if (u.comments[j].reply_to == u.comments[i].id) order.push_back(j);
         }
         std::vector<std::string> rows;
+        std::vector<PrComment> listed;
         for (const size_t i : order) {
             const PrComment& c = u.comments[i];
+            listed.push_back(c);
             rows.push_back((c.reply_to ? "    " : "") + c.path + (c.taken_out ? " (taken out)" : c.line ? ":" + std::to_string(c.line) : " (changed since)") + "  " + c.author + ": " + first_line(c.body));
         }
-        status_.choose("Comments on #" + std::to_string(n), std::move(rows), [this, order](int k) {
-            if (k < 0 || static_cast<size_t>(k) >= order.size()) return;
-            comment_menu(order[static_cast<size_t>(k)]);
+        status_.choose("Comments on #" + std::to_string(n), std::move(rows), [this, n, listed = std::move(listed)](int k) {
+            if (k >= 0 && static_cast<size_t>(k) < listed.size()) comment_menu(n, listed[static_cast<size_t>(k)]);
         });
     });
 }
 
 // A comment chosen: gone to (its file, at its line; one on a line taken
-// out, the file), or answered.
-void PrFeature::comment_menu(size_t i) {
-    PrUi& u = *pr_;
-    if (i >= u.comments.size()) return;
-    const PrComment c = u.comments[i];
+// out, the file), or answered: on the pull request `n` it is of, whichever
+// one's comments have been asked for since.
+void PrFeature::comment_menu(i64 n, const PrComment& c) {
     const i64 line = c.taken_out ? 0 : c.line;
-    status_.choose(c.author + ": " + first_line(c.body), {"Go to " + c.path + (line ? ":" + std::to_string(line) : ""), "Answer\xE2\x80\xA6"}, [this, c, line](int k) {
+    status_.choose(c.author + ": " + first_line(c.body), {"Go to " + c.path + (line ? ":" + std::to_string(line) : ""), "Answer\xE2\x80\xA6"}, [this, n, c, line](int k) {
         if (k == 0) {
             input_.remember_place();
             if (!docs_.open_file((workspace_.git_root() + "/" + c.path).c_str())) return;
@@ -199,9 +185,8 @@ void PrFeature::comment_menu(size_t i) {
                 docs_.cursor_shown();
             }
         } else if (k == 1) {
-            status_.ask("Answer " + c.author, {}, [this, c](const std::string& text) {
+            status_.ask("Answer " + c.author, {}, [this, n, c](const std::string& text) {
                 if (text.empty() || !status_.confirm("Post this answer on " + server().name() + "?\n\n" + text, "Post")) return;
-                const i64 n = pr_->number;
                 server().pr_answer(n, c, text, [this, n](const ForgeFault& f) {
                     if (failed(f)) return;
                     status_.notify("Answered");
@@ -309,7 +294,7 @@ struct PrTab {
         enum : u8 { kNone, kFile, kCheck, kComment } kind = kNone;
         std::string path;  // a file's
         i64 run = 0;       // a check's CI run
-        size_t comment = 0;
+        PrComment comment;  // (itself, and not its place: the list is asked for again under the tab)
     };
     std::vector<Row> rows;  // by line
 };
@@ -410,27 +395,26 @@ void PrFeature::tab_fill(i64 n, const PrView& v) {
     put("## Review threads");
     const PrUi& u = *pr_;
     bool any = false;
-    for (size_t i = 0; i < u.comments.size(); ++i) {
-        const PrComment& c = u.comments[i];
+    for (const PrComment& c : u.comments) {
         if (c.reply_to) continue;
         any = true;
         put("");
         PrTab::Row row;
         row.kind = PrTab::Row::kComment;
-        row.comment = i;
+        row.comment = c;
         put("### " + c.path + (c.taken_out ? " (taken out)" : c.line ? ":" + std::to_string(c.line) : " (changed since)"), row);
-        auto one = [&](const PrComment& x, size_t at) {
+        auto one = [&](const PrComment& x) {
             PrTab::Row r;
             r.kind = PrTab::Row::kComment;
-            r.comment = at;
+            r.comment = x;
             const std::string lead = x.reply_to ? "  " : "";
             std::string b = x.body;
             std::replace(b.begin(), b.end(), '\n', ' ');
             put(lead + x.author + ": " + b, r);
         };
-        one(c, i);
+        one(c);
         for (size_t j = 0; j < u.comments.size(); ++j)
-            if (u.comments[j].reply_to == c.id) one(u.comments[j], j);
+            if (u.comments[j].reply_to == c.id) one(u.comments[j]);
     }
     if (!any) put(""), put("(none)");
     if (const auto mine = u.pending.find({tab->root, n}); mine != u.pending.end()) {
@@ -479,7 +463,9 @@ bool PrFeature::tab_key(const SDL_KeyboardEvent& k) {
             break;
         }
         case PrTab::Row::kComment:
-            if (pr_ && pr_->number == t.number) comment_menu(r.comment);
+            if (pr_ && pr_->number == t.number && pr_->root == t.root && !std::ranges::contains(pr_->comments, r.comment.id, &PrComment::id))
+                status_.notify("That comment is no longer on #" + std::to_string(t.number), 1);
+            else comment_menu(t.number, r.comment);
             break;
         default: break;
     }

@@ -305,10 +305,13 @@ void GiteaServer::ci_run(i64 run, Got<CiRunView> got) {
 void GiteaServer::ci_artefacts(i64 run, Got<std::vector<CiArtefact>> got) {
     ask<std::vector<CiArtefact>>(
         [run](Talk& t, std::vector<CiArtefact>* out) {
-            std::string said;
-            ForgeFault f = t.get(run_path(run) + "/artifacts?limit=50", &said);
-            *out = gitea_artefacts_read(said);
-            return f;
+            // (One already there is not another: a server that gives them all, whatever page is asked for.)
+            return t.pages(run_path(run) + "/artifacts", [out](const std::string& said) {
+                const size_t had = out->size();
+                for (CiArtefact& a : gitea_artefacts_read(said))
+                    if (!std::ranges::contains(*out, a.id, &CiArtefact::id)) out->push_back(std::move(a));
+                return out->size() - had;
+            });
         },
         std::move(got));
 }

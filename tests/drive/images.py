@@ -894,6 +894,12 @@ def test_compare(t):
     g("add", "pic.png")
     out = run(t, "800x600", "workdir:%s;git:staged:pic.png;gitwait;imagewait;frame;imagedump;key:f;frame;imagedump" % repo, pic)
     t.check("staged: HEAD's against the index's", [re.sub(r" zoom .*", "", l).split(" view ")[-1].split("   ")[0] for l in out.split(" ;; ") if "inspect" in l], ["HEAD", "staged"])
+    # One added, and one taken away: the version there is, alone, and why.
+    shutil.copy(b, os.path.join(repo, "new.png"))
+    g("add", "new.png"), g("rm", "-q", "--cached", "pic.png")
+    for name, side, none in (("new.png", "staged", "HEAD"), ("pic.png", "HEAD", "staged")):
+        out = run(t, "800x600", "workdir:%s;git:staged:%s;gitwait;imagewait;frame;imagedump;tabsdump" % (repo, name), pic)
+        t.check(name + ": shown alone", ("Shown alone: %s. There is no picture for %s: " % (side, none) in out, " 16 × 8 × 3" in out or "16x8" in out, "failed" in out), (True, True, False))
 
 
 def test_latex_build_and_synctex(t):
