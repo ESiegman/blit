@@ -25,8 +25,6 @@ std::string trimmed(std::string s) { return std::string(str_trim(s)); }
 // A path's folder ("" for one with no slash).
 std::string folder_of(const std::string& p) { return std::string(path_dir(p)); }
 
-std::string joined(const std::string& base, const std::string& rel) { return !rel.empty() && rel[0] == '/' ? rel : base + "/" + rel; }
-
 // A ref's commit: the loose file in the worktree's git folder or the
 // common one, else packed-refs' line for it.
 std::string ref_commit(const std::string& gitdir, const std::string& common, const std::string& ref) {
@@ -65,26 +63,17 @@ std::string outcome_text(int status) { return status == 0 ? std::string("ok") : 
 GitHead git_head_read(const std::string& dir) {
     GitHead h;
     std::string at = dir;
-    std::string dotgit;
+    bool found = false;
     for (int up = 0; !at.empty() && up < 64; ++up) {
-        const int k = fs_kind(at + "/.git");
-        if (k == 1 || k == 2) {
-            dotgit = at + "/.git";
+        if (const int k = fs_kind(path_join(at, ".git")); k == 1 || k == 2) {
+            found = true;
             break;
         }
         if (at == "/") break;
         at = folder_of(at);
     }
-    if (dotgit.empty()) return h;
-    std::string gitdir = dotgit, text;
-    if (fs_kind(dotgit) == 1) {  // (a worktree's, or a submodule's: "gitdir: PATH")
-        if (!fs_read(dotgit, &text, 4096)) return h;
-        text = trimmed(text);
-        if (!text.starts_with("gitdir:")) return h;
-        gitdir = joined(at, trimmed(text.substr(7)));
-    }
-    std::string common = gitdir;
-    if (fs_read(gitdir + "/commondir", &text, 4096)) common = joined(gitdir, trimmed(text));
+    std::string gitdir, common, text;
+    if (!found || !git_dirs(at, &gitdir, &common)) return h;
     if (!fs_read(gitdir + "/HEAD", &text, 4096)) return h;
     struct stat st{};
     if (::stat((gitdir + "/logs/HEAD").c_str(), &st) == 0 || ::stat((gitdir + "/HEAD").c_str(), &st) == 0) h.moved = static_cast<i64>(st.st_mtime);

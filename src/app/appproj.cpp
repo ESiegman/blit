@@ -30,9 +30,10 @@ namespace blit {
 
 namespace {
 
-constexpr const char* kTracer = R"PY(import contextlib, dataclasses, io, itertools, json, os, reprlib, signal, sys
+constexpr const char* kTracer = R"PY(import ast, contextlib, dataclasses, io, itertools, json, os, reprlib, signal, sys
 
-path, source, func, example = sys.argv[1:5]
+path, source, func, at, example = sys.argv[1:6]
+at = first = int(at)  # the function's def line, and the line its code begins at
 out = {"lines": {}, "more": {}, "error": None}
 real = sys.stdout
 MOST = 8
@@ -132,10 +133,21 @@ def local(frame, event, arg):
     return local
 
 
+def begins(text):
+    """The line the function's code begins at, as Python counts it: its first decorator's."""
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == func:
+            lines = [node.lineno] + [d.lineno for d in node.decorator_list]
+            if min(lines) <= at <= max(lines):
+                return min(lines)
+    return at
+
+
 def tracer(frame, event, arg):
-    if frame.f_code.co_name != func or frame.f_code.co_filename != path:
+    code = frame.f_code
+    if code.co_name != func or code.co_filename != path or code.co_firstlineno != first:  # (another class's of that name is another)
         return None
-    record(frame.f_code.co_firstlineno, ", ".join("%s=%s" % kv for kv in snap(frame).items()))
+    record(at, ", ".join("%s=%s" % kv for kv in snap(frame).items()))
     return local
 
 
@@ -156,6 +168,7 @@ with open(source, encoding="utf-8") as f:
     text = f.read()
 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
     try:
+        first = begins(text)
         exec(compile(text, path, "exec"), ns)
         sys.settrace(tracer)
         try:
@@ -184,21 +197,24 @@ public:
         const std::vector<std::string_view> lines = str_split(text, '\n');
         constexpr size_t kBlank = ~size_t{0};
         auto indent_of = [](std::string_view s) { return s.find_first_not_of(" \t\r"); };
+        // (A comment may be indented as it likes: it ends no function.)
+        auto comment = [&](std::string_view s) { return indent_of(s) != kBlank && s[indent_of(s)] == '#'; };
         size_t cur = kBlank;
         for (u64 l = std::min<u64>(line, lines.size() - 1) + 1; l-- > 0;) {
             const std::string said(lines[l]);
             const size_t in = indent_of(said);
-            if (in == kBlank) continue;
+            if (in == kBlank || comment(said)) continue;
             std::smatch m;
             if (std::regex_search(said, m, kDef) && (cur == kBlank || in < cur || l == line)) {
                 *t = {m[2], l, l, {}};
                 for (u64 k = l + 1; k < lines.size(); ++k) {  // (its body: lines indented more, blank ones with them)
                     const size_t bi = indent_of(lines[k]);
-                    if (bi == kBlank) continue;
+                    if (bi == kBlank || (bi <= in && comment(lines[k]))) continue;
                     if (bi <= in) break;
                     t->last = k;
                 }
-                return true;
+                const size_t here = line < lines.size() ? indent_of(lines[line]) : kBlank;
+                if (line <= t->last || here == kBlank || here > in) return true;  // (else a comment after its end)
             }
             if (cur == kBlank || in < cur) cur = in;
         }
@@ -215,7 +231,7 @@ public:
             if (tmp.empty() || !fs_mkdirs(tmp, &err) || !fs_write(tmp + "/tracer.py", kTracer, &err) || !fs_write(tmp + "/source.py", ask.text, &err))
                 out = "{\"error\": {\"message\": " + json::quoted("cannot write the example's files: " + err) + "}}";
             else
-                fs_run(dir, python + " " + sh_word(tmp + "/tracer.py") + " " + sh_word(ask.path) + " " + sh_word(tmp + "/source.py") + " " + sh_word(ask.name) + " " + sh_word(ask.example), &out, 8000);
+                fs_run(dir, python + " " + sh_word(tmp + "/tracer.py") + " " + sh_word(ask.path) + " " + sh_word(tmp + "/source.py") + " " + sh_word(ask.name) + " " + std::to_string(ask.line + 1) + " " + sh_word(ask.example), &out, 8000);
             return [done, v = values(out, static_cast<u32>(ask.line))] { done(v); };
         });
     }

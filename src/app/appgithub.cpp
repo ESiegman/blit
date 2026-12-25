@@ -130,8 +130,8 @@ void GitHubServer::pr_create(const std::string& title, const std::string& body, 
 
 void GitHubServer::pr_of_branch(const std::string& root, const std::string& branch, std::function<void(i64, const std::vector<PrCheck>&)> got) {
     if (github_repo(repo_.git_origin()).empty()) {
-        std::string config;
-        if (is_remote(root) || !fs_read(root + "/.git/config", &config) || config.find("github.com") == std::string::npos) return got(0, {});  // (not GitHub's: not asked)
+        std::string own, common, config;
+        if (is_remote(root) || !git_dirs(root, &own, &common) || !fs_read(common + "/config", &config) || config.find("github.com") == std::string::npos) return got(0, {});  // (not GitHub's: not asked)
     }
     std::vector<std::string> args = {"pr", "view", "--json", "number,statusCheckRollup"};
     std::string cwd = root;

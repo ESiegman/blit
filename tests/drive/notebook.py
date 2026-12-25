@@ -1218,6 +1218,23 @@ def test_projection_boxes(t):
     t.check("no example: asked for, and kept", (out[-1] if out else "", open(t.path("pj/.blit/examples.json")).read().strip()), ("1: n=21 | 2: ↦ 42", '{"noex.py:double":"double(21)"}'))
 
 
+def test_projection_boxes_of_the_function_meant(t):
+    # Two classes with a method of the same name: the values are the one's
+    # the cursor is in; a decorated function's too, on its def line; and a
+    # comment at the margin does not end a function.
+    setup(t)
+    show = "command:Show the values beside the function (projection boxes);projdump"
+    f = t.write("pj/two.py", "class A:\n    def go(self, n):\n        return n + 1\n\n\nclass B:\n    def go(self, n):\n        # example: B().go(3)\n        k = A().go(n)\n        return k * 2\n")
+    out = once(t, "open:%s;vim:9G;%s" % (f, show))
+    t.check("the method the cursor is in, alone", re.sub(r"self=[^,]*, ", "", out[-1]) if out else "", "7: n=3 | 9: k=4 | 10: \u21a6 8")
+    f = t.write("pj/deco.py", "import functools\n\n\n@functools.lru_cache(\n    maxsize=None)\ndef twice(n):\n    # example: twice(4)\n    k = n * 2\n    return k\n")
+    out = once(t, "open:%s;vim:8G;%s" % (f, show))
+    t.check("a decorated one", out[-1] if out else "", "6: n=4 | 8: k=8 | 9: \u21a6 8")
+    f = t.write("pj/margin.py", "def total(n):\n    # example: total(4)\n    k = n\n# a note at the margin\n    k += 1\n    return k\n")
+    out = once(t, "open:%s;vim:5G;%s" % (f, show))
+    t.check("a comment at the margin inside it", out[-1] if out else "", "1: n=4 | 3: k=4 | 5: k=5 | 6: \u21a6 5")
+
+
 def jupyter_python():
     """A Python with jupyter_client and ipykernel (BLIT_TEST_JUPYTER_PYTHON's, else python3's), or None."""
     py = os.environ.get("BLIT_TEST_JUPYTER_PYTHON") or shutil.which("python3")

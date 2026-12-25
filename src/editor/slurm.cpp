@@ -37,10 +37,7 @@ std::string there_of(const std::string& path) {
 // A command run in a login shell in `dir` (on its machine), what it
 // printed (and its errors, unless they are left out) in `out`; false when it failed.
 bool slurm_run(const std::string& dir, const std::string& command, std::string* out, bool errors = true, const std::stop_token& stop = {}) {
-    // (A line of ours first: what the login shell's files print comes before it.)
-    static constexpr std::string_view kStart = "-- blit asks slurm --\n";
-    const bool ok = fs_run(dir, "echo '" + std::string(kStart.substr(0, kStart.size() - 1)) + "'; " + command + (errors ? " 2>&1" : ""), out, 30'000, stop);
-    if (const size_t at = out->find(kStart); at != std::string::npos) out->erase(0, at + kStart.size());
+    const bool ok = fs_run(dir, command + (errors ? " 2>&1" : ""), out, 30'000, stop);
     while (!out->empty() && (out->back() == '\n' || out->back() == ' ')) out->pop_back();
     return ok;
 }

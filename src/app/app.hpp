@@ -1308,7 +1308,7 @@ private:
     void workspace_unset_choose();
     // The disk watched (apppanel.cpp): the tree reads again what changed.
     void watch_follow();
-    void watch_files();  // every open file here watched by itself, wherever it is
+    void watch_files();  // every open file here watched by itself, wherever it is, and no other
     void watch_there(const Doc* going);  // those open from the other machine, and no others
     void watch_take();
     void watch_tick();
@@ -1336,6 +1336,7 @@ private:
     void copy_path(const std::string& path, bool project, u64 line = 0);  // (line: from 1; 0 none)
     void panel_reveal_path(const std::string& path);  // a file or folder shown in the Files tab (PanelHost::tree_reveal)
     bool panel_open_down(const std::string& path);  // the folders down to a file opened, as they are read: true once they are
+    bool panel_open_top(const std::string& top);    // (and the row of the top folder they are in)
     void panel_narrow(const std::vector<std::string>& files, bool on);  // the tree narrowed to these files (off: all again)
     bool panel_narrowed() const;
     void panel_front(const std::string& full);  // another file has come to the front: shown in the tree
@@ -1344,6 +1345,7 @@ private:
     std::unique_ptr<RemoteWatch> rwatch_;  // (the working folder when it is on another machine: remotewatch.hpp)
     std::string watch_real_;
     u64 watch_due_ns_ = 0, watch_events_ = 0;
+    bool watch_closed_ = false;  // a tab has closed: its file is watched no longer, from the next tick on
     bool watch_files_ = false;  // (what is due is the files' look: open files read again, git's status; not only a project file's, see watch_take)
     // What the watcher heard asks of git when it is due: 0 nothing (only
     // what .gitignore leaves out changed: a build's output), 1 a status (git's
@@ -2669,6 +2671,7 @@ private:
     void script_build(const std::string& root, const std::vector<FsEntry>& files, std::vector<BuildTask>* tasks);
     std::shared_ptr<const BuildMatchers> script_matchers(const std::vector<std::string>& names);  // its patterns a run's output is read with (BuildTask::problems)
     std::vector<ProjectKind> script_project_kinds();
+    void project_wrong(std::string why);  // (on the New project form)
     std::string script_gpu_insn(const std::string& mnemonic);  // init.lua's blit.gpu.insns: words of your own for an instruction ("" none)
     std::map<std::string, std::vector<std::string>> script_gpu_engines(const std::string& host);  // init.lua's blit.gpu.engines[host] ("here": this machine)  // the built-in kinds it kept, and its own
     bool script_project_create(const std::string& kind, const std::string& dir, const ProjectValues& values, std::string* open, std::string* then, std::string* err);

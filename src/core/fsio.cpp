@@ -24,6 +24,7 @@
 #include "process.hpp"
 #include "remote.hpp"
 #include "shell.hpp"
+#include "strutil.hpp"
 #include "treehost.hpp"
 #include "safewrite.hpp"
 #include "vfs.hpp"
@@ -664,10 +665,47 @@ std::string project_state_here(const std::string& root, std::string_view what) {
 
 bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms) { return fs_run(dir, command, out, ms, std::stop_token()); }
 
+namespace {
+
+// Said before what a command run by a login shell says: all before it is
+// what the shell's own files print (a banner, the time).
+constexpr std::string_view kRunStart = "-- blit runs --";
+
+void run_said(std::string* out) {
+    const size_t at = out->find(std::string(kRunStart) + "\n");
+    out->erase(0, at == std::string::npos ? at : at + kRunStart.size() + 1);  // (not there: it was not reached)
+}
+
+}  // namespace
+
+bool git_dirs(const std::string& top, std::string* own, std::string* common) {
+    const std::string dotgit = path_join(top, ".git");
+    const int kind = fs_kind(dotgit);
+    if (kind != 1 && kind != 2) return false;
+    std::string host, there;
+    const bool remote = split_remote(top, &host, &there);
+    // (A path one of git's files says, from the folder it is said of.)
+    auto said = [&](const std::string& from, std::string_view path) {
+        if (!path.starts_with('/')) return path_join(from, path);
+        return remote ? remote_path(host, std::string(path)) : std::string(path);
+    };
+    std::string text;
+    *own = dotgit;
+    if (kind == 1) {  // ("gitdir: PATH")
+        if (!fs_read(dotgit, &text, 4096)) return false;
+        const std::string_view line = str_trim(text);
+        if (!line.starts_with("gitdir:")) return false;
+        *own = said(top, str_trim(line.substr(7)));
+    }
+    *common = *own;
+    if (kind == 1 && fs_read(*own + "/commondir", &text, 4096)) *common = said(*own, str_trim(text));
+    return true;
+}
+
 bool fs_run(const std::string& dir, const std::string& command, std::string* out, int ms, std::stop_token stop) {
     out->clear();
     // (A login shell's: the PATH a terminal would have, where a program started from the Dock has little; and sh's words whatever that shell is.)
-    const std::vector<std::string> argv = {"/bin/sh", "-c", "exec </dev/null 2>/dev/null; " + std::string(kLoginSh), "sh", command};
+    const std::vector<std::string> argv = {"/bin/sh", "-c", "exec </dev/null 2>/dev/null; " + std::string(kLoginSh), "sh", "echo '" + std::string(kRunStart) + "'; " + command};
     const i64 until = process_now_ms() + ms;
     std::string host, there;
     if (split_remote(dir, &host, &there)) {
@@ -679,6 +717,7 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
         ::close(p.in);
         process_read_all(p.out, out, until, stop);
         ::close(p.out);
+        run_said(out);
         const std::stop_callback off(stop, [&] { r->kill(p.id, SIGKILL); });
         return r->end(p.id, 0, static_cast<int>(std::max<i64>(0, until - process_now_ms()))) == 0;
     }
@@ -687,7 +726,9 @@ bool fs_run(const std::string& dir, const std::string& command, std::string* out
     ProcessSpec spec;
     spec.argv = argv;
     spec.cwd = dir;
-    return process_run(spec, out, ms, stop) == 0;
+    const bool ok = process_run(spec, out, ms, stop) == 0;
+    run_said(out);
+    return ok;
 }
 
 bool user_processes(const std::string& dir, std::vector<std::pair<std::string, i64>>* procs) {

@@ -22,6 +22,7 @@
 #include "appsim.hpp"
 #include "appwavesave.hpp"
 #include "appwavescript.hpp"
+#include "strutil.hpp"
 #include "waveline.hpp"
 #include "watch.hpp"
 #include "hdlindex.hpp"
@@ -166,7 +167,7 @@ bool App::wave_open(const std::string& full, Pane* in, size_t in_at) {
     fresh->id = next_doc_id_++;
     // Kept beside the project (the folder worked in, if the dump is in it), else beside the dump.
     const std::string* root = panel_root();
-    const bool inside = root && full.size() > root->size() && full.starts_with(*root) && full[root->size()] == '/';
+    const bool inside = root && path_within(full, *root);
     fresh->wave = waves_->tabs.open(full, fresh->id, inside ? *root : parent_of(full));
     if (!is_remote(full)) {
         recent_add(full, false);

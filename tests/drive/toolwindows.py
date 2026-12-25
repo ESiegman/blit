@@ -40,6 +40,17 @@ def test_history_follows_saves(t):
     t.check("none, then the text before the first save and the save, then the next save", out, ["right: history 0", "right: history 2", "right: history 3"])
 
 
+def test_history_of_the_tab_in_front(t):
+    # A tab with no text of its own (a table) has no versions: the list of
+    # the file that was in front goes, and nothing of it is put back there.
+    t.init("blit.opt.lsp.enabled = false\nblit.opt.editor.modal = false\n")
+    t.write("h.txt", "one\n")
+    t.write("t.csv", "a,b\n1,2\n")
+    script = "frame;right:history;text:X;frame;save;historydump;settle;frame;right:?;open:%s;frame;wait:100;frame;right:?;key:cmd+W;frame;wait:100;frame;right:?" % t.path("t.csv")
+    out = [l for l in t.once(script, t.path("h.txt"), size="1400x900", env={"BLIT_HISTORY_DIR": t.path("data")}) if l.startswith("right:")]
+    t.check("the file's, none, the file's again", out, ["right: history 2", "right: history 0", "right: history 2"])
+
+
 def test_messages(t):
     out = run(t, 'lua:blit.notify("one thing", "warn");lua:blit.notify("another");right:messages;frame;right:?')
     t.check("the messages kept, live", out[-1], "right: messages 2")
