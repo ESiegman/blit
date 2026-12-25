@@ -86,9 +86,11 @@ public:
         for (const u32 a : {kActCommit, kActAmend, kActPull, kActPush, kActFetch, kActStageAll, kActStash, kActNewBranch, kActNewTag, kActBlame})
             if ((remote || (a != kActPull && a != kActPush && a != kActFetch)) && (born || (a != kActAmend && a != kActStash && a != kActNewTag))) out.push_back(a);
         if (st.merging) out.push_back(kActAbortMerge);
-        if (st.rebasing || st.picking) out.push_back(kActContinue);
+        if (st.rebasing || st.picking || st.reverting) out.push_back(kActContinue);
+        if (st.skips) out.push_back(kActSkipCommit);
         if (st.rebasing) out.push_back(kActAbortRebase);
         if (st.picking) out.push_back(kActAbortPick);
+        if (st.reverting) out.push_back(kActAbortRevert);
         if (st.bisect.on) out.insert(out.end(), {kActBisectGood, kActBisectBad, kActBisectSkip, kActBisectRun, kActBisectReset});
         return out;
     }
@@ -179,10 +181,22 @@ public:
             }
             case kActContinue:
                 if (st.rebasing) return runs({"rebase", "--continue"}, "Continue rebase");
+                if (st.reverting) return runs({"revert", "--continue"}, "Continue revert");
                 return st.picking ? runs({"cherry-pick", "--continue"}, "Continue cherry-pick") : nothing();
+            // (Asked first: git puts the files back as the last commit has them.)
+            case kActSkipCommit: {
+                if (!st.skips) return said("Nothing has stopped at a commit to skip");
+                const char* what = st.rebasing ? "rebase" : st.reverting ? "revert" : "cherry-pick";
+                const std::string subject = st.merge_msg.substr(0, st.merge_msg.find('\n'));
+                return asks("Skip " + (subject.empty() ? std::string("this commit") : "\"" + subject + "\"") + "? The " + what + " goes on without it, and what was done to settle its conflicts is lost.", "Skip",
+                            runs({what, "--skip"}, "Skip commit"));
+            }
             case kActAbortRebase: return runs({"rebase", "--abort"}, "Abort rebase");
             case kActPick: return of(VcsAsk::kCommit).empty() ? nothing() : runs({"cherry-pick", name}, "Cherry-pick");
             case kActAbortPick: return runs({"cherry-pick", "--abort"}, "Abort cherry-pick");
+            // (A commit that takes it back: not asked, Undo takes that back.)
+            case kActRevert: return of(VcsAsk::kCommit).empty() || name[0] == '-' ? nothing() : runs({"revert", "--no-edit", name}, "Revert");
+            case kActAbortRevert: return runs({"revert", "--abort"}, "Abort revert");
             case kActPushTag: return of(VcsAsk::kTag).empty() ? nothing() : runs({"push", ask.server, "refs/tags/" + name}, "Push tag");
             case kActDeleteTag:
                 return of(VcsAsk::kTag).empty() ? nothing() : asks("Delete the tag " + name + " here? (One pushed stays on the server.)", "Delete", runs({"tag", "-d", name}, "Delete tag"));
@@ -297,6 +311,7 @@ public:
                 out.push_back({'b', "move here", "Move " + p.name + (tip(st) == "@" ? " to this change" : " to this change's parent"), kActMoveBookmark});
                 out.push_back({'\b', "delete", "Delete " + p.name + "\xE2\x80\xA6", kActDeleteBranch});
             }
+            out.push_back({'y', "copy name", "Copy its name", kActCopyName});
         } else if (p.of == VcsAsk::kCommit && p.commit) {
             const bool working = p.commit->marks & GitCommit::kWorking, fixed = p.commit->marks & GitCommit::kImmutable;
             out.push_back({'\r', "show", "Show the change", kActShowCommit});
@@ -309,6 +324,8 @@ public:
             if (!working) out.push_back({'r', "rebase onto", "Rebase this change onto it", kActRebase});
             if (!st.branch.empty()) out.push_back({'b', "bookmark here", "Move " + st.branch + " here", kActMoveBookmark});
             if (!working) out.push_back({'c', "copy here", "Copy it under this change", kActPick});
+            if (!working) out.push_back({'v', "revert", "Revert it, in a change under this one", kActRevert});
+            out.push_back({'y', "copy id", "Copy its id", kActCopyName});
             if (!fixed) out.push_back({'\b', "abandon", "Abandon it\xE2\x80\xA6", kActAbandon});
         } else if (p.of == VcsAsk::kTag) {
             out.push_back({'\r', "show", "Show the tag", kActShowTag});
@@ -385,6 +402,7 @@ public:
                 if (rev.empty()) return nothing();
                 return runs({"jj", "new", c.empty && c.description.empty() && c.parents.size() == 1 ? "@-" : "@", rev}, "Merge");
             case kActPick: return rev.empty() ? nothing() : runs({"jj", "duplicate", rev, "--insert-before", "@"}, "Copy");
+            case kActRevert: return rev.empty() ? nothing() : runs({"jj", "revert", "-r", rev, "--insert-before", "@"}, "Revert");
             case kActMoveBookmark: {
                 const bool other = ask.of == VcsAsk::kBranch || named;
                 const std::string which = other ? name : st.branch;
@@ -447,6 +465,8 @@ public:
             case kActAbortMerge:
             case kActAbortRebase:
             case kActAbortPick:
+            case kActAbortRevert:
+            case kActSkipCommit:
             case kActContinue: return said("Nothing is ever halfway in a Jujutsu repository: a merge or a rebase finishes, its conflicts kept in the change, and Undo takes it back");
             case kActBisectStart:
             case kActBisectGood:

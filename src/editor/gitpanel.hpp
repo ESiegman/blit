@@ -56,10 +56,14 @@ enum : u32 {
     kActDrop,
     kActShowStash,
     kActRebase,     // the branch checked out, onto the one picked
-    kActContinue,   // a rebase or a cherry-pick that stopped for conflicts, once they are settled
+    kActContinue,   // a rebase, a cherry-pick or a revert that stopped for conflicts, once they are settled
     kActAbortRebase,
     kActPick,       // a commit cherry-picked onto the branch checked out
     kActAbortPick,
+    kActRevert,     // a commit's changes taken back by a new commit
+    kActAbortRevert,
+    kActSkipCommit, // what stopped goes on without the commit it stopped at
+    kActCopyName,   // the picked commit's hash, or the branch's name, on the clipboard
     kActNewTag,
     kActShowTag,
     kActPushTag,
@@ -176,6 +180,7 @@ struct GitModel {
     // (appworkset.cpp). 0: none.
     u64 switching_ns = 0;
     std::string merging;   // the branch the last merge was of (offered again with --autostash when changes were in its way)
+    std::string reverted;  // the commit the last revert was of (a merge: offered again with the side to keep)
     std::string rebasing, deleting;  // the same of the last rebase's (what it was onto), and of the last branch deleted (offered again with -D when it was not merged)
     bool note_bad = false;
     bool scanning = false;     // a commit's changes being looked at for secrets (the commit made when they have been)
@@ -203,6 +208,7 @@ public:
             return false;
         }
         virtual bool open_path(const std::string& path) = 0;
+        virtual void copy(const std::string& text) = 0;  // (to the clipboard)
         // The document in front (its id, and whether it is only to read: a
         // diff tab's, nobody's project), the folder worked in ("": none),
         // the default one.

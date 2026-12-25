@@ -99,7 +99,7 @@ void GitMoreFeature::reflog_entry(const std::string& full, const std::string& sa
 void GitMoreFeature::reset_to(const std::string& target, const std::string& mode, const std::string& what, const std::string& label) {
     const GitStatus* st = repo_.git_status_known();
     if (!st) return status_.notify("Not in a git repository");
-    if (st->rebasing || st->merging || st->picking) return status_.notify("A rebase, merge or cherry-pick is under way: finish or abort it first");
+    if (st->halfway()) return status_.notify("A rebase, merge, cherry-pick or revert is under way: finish or abort it first");
     repo_.git_ask({"log", "--format=%h %s", "HEAD", "^" + target, "--"}, "Reset", [this, target, mode, what, label](bool ok, std::string leaving) {
         if (!ok) return status_.notify("git log: " + leaving, 1);
         repo_.git_ask({"log", "--format=%h %s", target, "^HEAD", "--"}, "Reset", [this, target, mode, what, label, leaving](bool ok2, std::string coming) {
@@ -233,7 +233,7 @@ void GitMoreFeature::autosquash() {
     const GitStatus* st = repo_.git_status_known();
     const std::vector<GitCommit>* log = repo_.git_log_known();
     if (!st || !log) return status_.notify("Not in a git repository");
-    if (st->rebasing || st->merging || st->picking) return status_.notify("A rebase, merge or cherry-pick is under way");
+    if (st->halfway()) return status_.notify("A rebase, merge, cherry-pick or revert is under way");
     size_t n = 0;
     for (const GitCommit& c : *log) n += c.subject.starts_with("fixup! ") || c.subject.starts_with("squash! ") || c.subject.starts_with("amend! ");
     if (!n) return status_.notify("No fixup! or squash! commits to fold in");
@@ -249,15 +249,38 @@ void GitMoreFeature::autosquash() {
 
 // ---------------------------------------------------------------- the Git tab's actions, as commands
 
-// "Git: Abort the merge, rebase or cherry-pick": whichever is under way.
+// "Git: Abort the merge, rebase or cherry-pick": whichever is under way (a revert too).
 void GitMoreFeature::abort() {
     const GitStatus* st = repo_.git_status_known();
     if (!st) return status_.notify("Not in a git repository");
     if (st->kind == VcsKind::kJj) return status_.notify(repo_.git_vcs().step(gitui::kActAbortMerge, {}, *st).note);
-    const char* what = st->rebasing ? "abortrebase" : st->picking ? "abortpick" : st->merging ? "abort" : nullptr;
-    if (!what) return status_.notify("No merge, rebase or cherry-pick is under way");
+    const char* what = st->rebasing ? "abortrebase" : st->picking ? "abortpick" : st->reverting ? "abortrevert" : st->merging ? "abort" : nullptr;
+    if (!what) return status_.notify("No merge, rebase, cherry-pick or revert is under way");
     repo_.panel_show_git();
     repo_.git_command(what, {});
+}
+
+// "Git: Revert a commit…": one of History's, or any typed; the Git tab
+// makes the commit that takes it back.
+void GitMoreFeature::revert_pick() {
+    const std::vector<GitCommit>* log = repo_.git_log_known();
+    if (!repo_.git_status_known() || !log) return status_.notify("Not in a git repository");
+    std::vector<std::string> rows, revs;
+    for (const GitCommit& c : *log) {
+        revs.push_back(c.full.empty() ? c.hash : c.full);
+        rows.push_back(c.hash + "  " + c.subject + "  \xC2\xB7 " + c.author + ", " + c.when);
+    }
+    auto go = [this](const std::string& rev) {
+        repo_.panel_show_git();
+        repo_.git_command("revert", rev);
+    };
+    status_.choose("Revert which commit", std::move(rows), [revs, go](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < revs.size()) go(revs[static_cast<size_t>(i)]);
+    });
+    status_.choose_typed([go](const std::string& typed) {
+        const size_t a = typed.find_first_not_of(" \t"), b = typed.find_last_not_of(" \t");
+        if (a != std::string::npos) go(typed.substr(a, b + 1 - a));
+    });
 }
 
 // "Git: Delete a branch…": the local branches but the one checked out;

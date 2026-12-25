@@ -2723,11 +2723,16 @@ struct Git::Worker {
         res.status.ignored = ignored;
         res.status.merging = exists(L.gitdir + "/MERGE_HEAD");
         res.status.picking = exists(L.gitdir + "/CHERRY_PICK_HEAD");
+        res.status.reverting = exists(L.gitdir + "/REVERT_HEAD");
         // (A rebase that has stopped has no branch checked out.)
         res.status.rebasing = res.status.branch.empty() && (exists(L.gitdir + "/rebase-merge") || exists(L.gitdir + "/rebase-apply"));
+        // (Stopped at a commit that did not go on: not after one it was told
+        // to stop at, which is made already, nor between two.)
+        res.status.skips = res.status.rebasing ? exists(L.gitdir + "/rebase-apply") || (exists(L.gitdir + "/REBASE_HEAD") && !exists(L.gitdir + "/rebase-merge/amend"))
+                                               : res.status.picking || res.status.reverting;
         // (The message the commit they will make has: for the message field.)
         std::string msg;
-        if ((res.status.merging || res.status.picking) && read_small(L.gitdir + "/MERGE_MSG", &msg)) res.status.merge_msg = message_without_comments(msg);
+        if ((res.status.merging || res.status.picking || res.status.reverting) && read_small(L.gitdir + "/MERGE_MSG", &msg)) res.status.merge_msg = message_without_comments(msg);
         else if (res.status.rebasing && (read_small(L.gitdir + "/rebase-merge/message", &msg) || read_small(L.gitdir + "/MERGE_MSG", &msg))) res.status.merge_msg = message_without_comments(msg);
         if (res.status.head != head) {  // another commit is checked out: what files are compared with has changed
             head = res.status.head;

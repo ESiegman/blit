@@ -305,6 +305,7 @@ class PrFeature;
 class GitFeature;
 class GitMoreFeature;
 class GitAbsorbFeature;
+class GitCloneFeature;
 class RangeDiffFeature;
 class WorksetFeature;
 class UpdateFeature;
@@ -2423,6 +2424,7 @@ private:
     GitFeature& git();
     GitMoreFeature& git_more();
     GitAbsorbFeature& git_absorb();
+    GitCloneFeature& git_clone();
     RangeDiffFeature& range_diff();
     WorksetFeature& workset();
     UpdateFeature& updates();
