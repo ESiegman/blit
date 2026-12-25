@@ -49,8 +49,11 @@ struct GitStatus {
     bool compared = false; // that branch is known here: ahead and behind are counted
     bool merging = false;  // a merge is under way (it stopped for conflicts)
     bool rebasing = false, picking = false;  // and a rebase, or a cherry-pick
+    bool reverting = false;  // and a revert
+    bool skips = false;      // what stopped is at a commit it can go on without (a rebase stopped by `edit` or `break` is not)
+    bool halfway() const { return merging || rebasing || picking || reverting; }
     std::vector<GitEntry> entries;
-    // The message git wrote for the commit a merge, a cherry-pick or a
+    // The message git wrote for the commit a merge, a cherry-pick, a revert or a
     // stopped rebase will make (MERGE_MSG; a rebase's message), its
     // comments left out; and the last commit's whole message.
     std::string merge_msg, head_message;

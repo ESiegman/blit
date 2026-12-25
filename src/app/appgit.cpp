@@ -216,6 +216,7 @@ struct GitFeature::Ui final : GitPanel::Host {
         return true;
     }
     bool open_path(const std::string& path) override { return git.docs_.open_file(path); }
+    void copy(const std::string& text) override { git.input_.clip_set(text); }
     u64 front_doc(bool* read_only) override {
         const Doc& d = *git.docs_.front_doc();
         *read_only = d.read_only || d.for_git();  // (a rebase's to-do or a hunk, typed in, is nobody's project either)
@@ -313,14 +314,14 @@ void GitFeature::sync() {
                     g.panel.take_status(r);
                     break;
                 }
-                const bool was_merging = g.m().status.merging || g.m().status.picking || g.m().status.rebasing;
+                const bool was_halfway = g.m().status.halfway();
                 const bool moved = g.panel.take_status(r);
                 repo_.workset_status();  // (another branch checked out: its working set back)
                 repo_.script_git_status(g.m().status.root, g.m().status.branch);  // (the scripts' GitStatus handlers: blit.git.on)
                 shows |= layout_.panel_px() > 0;
                 // (A merge committed or aborted: its merge tabs, unless they
                 // have edits not saved, say so rather than show what was.)
-                if (was_merging && !g.m().status.merging && !g.m().status.picking && !g.m().status.rebasing)
+                if (was_halfway && !g.m().status.halfway())
                     layout_.each_tab_split([&](Pane* p, Doc& d, bool) {
                         if (!d.merge || d.merge->alone || d.ed.modified()) return;
                         d.merge.reset();
@@ -1782,7 +1783,7 @@ void GitFeature::rebase_open(const std::string& base) {
     if (cfg().git && g.m().status.repo && !vcs().staging())
         return status_.notify("In a Jujutsu repository commits are changed one at a time: on a row in History, s squashes, n starts one, Backspace abandons");
     if (!cfg().git || !g.m().status.repo) return status_.notify(g.m().status.missing.empty() ? "Not in a git repository" : g.m().status.missing, g.m().status.missing.empty() ? 0 : 1);
-    if (g.m().status.rebasing || g.m().status.merging || g.m().status.picking) return status_.notify("A rebase, merge or cherry-pick is under way");
+    if (g.m().status.halfway()) return status_.notify("A rebase, merge, cherry-pick or revert is under way");
     if (Doc* open = show_tab(layout_, panels_, docs_, [](const Doc& d) { return d.rebase != nullptr; })) {  // (one at a time: that one, onto this base)
         Doc& d = *open;
         d.rebase->base = base;
@@ -2146,8 +2147,8 @@ bool GitFeature::merge_key(const SDL_KeyboardEvent& k) {
     const bool shift = k.mod & SDL_KMOD_SHIFT;
     using C = GitMerge::Chunk;
     switch (k.key) {
-        case SDLK_T: merge_take(C::kTakeTheirs, false); break;
-        case SDLK_Y: merge_take(C::kTakeYours, false); break;
+        case SDLK_T: shift ? merge_take_all(C::kTakeTheirs) : merge_take(C::kTakeTheirs, false); break;
+        case SDLK_Y: shift ? merge_take_all(C::kTakeYours) : merge_take(C::kTakeYours, false); break;
         case SDLK_B: merge_take(shift ? C::kTakeTheirsYours : C::kTakeYoursTheirs, false); break;
         case SDLK_E: merge_take(C::kTakeEach, false); break;
         case SDLK_X: merge_take(C::kOpen, false); break;
@@ -2209,6 +2210,20 @@ void GitFeature::merge_take(u8 take, bool all_simple) {
     if (take == C::kTakeEach && !c.simple) return status_.notify("Both sides changed the same lines here");
     c.take = static_cast<C::Take>(take);
     merge_lay(d, at);
+}
+
+// Every conflict of the merge in front taken as one side has it, those
+// settled already too (a generated file, a lock file).
+void GitFeature::merge_take_all(u8 take) {
+    Doc& d = *docs_.front_doc();
+    if (!d.merge || !d.merge->m) return status_.notify("Not in a merge tab (\"Git: Merge the file's conflicts\" opens one)");
+    using C = GitMerge::Chunk;
+    size_t n = 0;
+    for (C& c : d.merge->m->chunks)
+        if (c.kind == C::kConflict) c.take = static_cast<C::Take>(take), ++n;
+    if (!n) return status_.notify("No conflicts in this merge");
+    merge_lay(d, -1);
+    status_.notify(std::string(take == C::kTakeTheirs ? "Theirs" : "Yours") + (n == 1 ? " taken for the one conflict" : " taken for " + std::to_string(n) + " conflicts") + ": " + key_words("Cmd+S") + " saves");
 }
 
 void GitFeature::merge_base_toggle() {
@@ -2860,6 +2875,7 @@ std::string GitFeature::dump() {
     if (g.m().status.merging) out += " merging";
     if (g.m().status.rebasing) out += " rebasing";
     if (g.m().status.picking) out += " cherry-picking";
+    if (g.m().status.reverting) out += " reverting";
     auto list = [&](const char* label, auto&& wanted, auto&& letter) {
         std::string s;
         for (const GitEntry& e : g.m().status.entries)

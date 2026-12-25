@@ -538,6 +538,11 @@ if(BLIT_DEV)
   target_link_libraries(blit_termblocks_test PRIVATE blit_core)
   add_test(NAME termblocks COMMAND blit_termblocks_test)
 
+  # Where a repository is cloned from and to, from what was typed (tests/gitclone_test.cpp).
+  add_executable(blit_gitclone_test tests/gitclone_test.cpp src/editor/gitclone.cpp)
+  target_link_libraries(blit_gitclone_test PRIVATE blit_core)
+  add_test(NAME gitclone COMMAND blit_gitclone_test)
+
   # Staged changes put into the commits they belong to, and two versions of a
   # branch compared (tests/gitabsorb_test.cpp, tests/rangediff_test.cpp).
   add_executable(blit_gitabsorb_test tests/gitabsorb_test.cpp src/editor/gitabsorb.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp)

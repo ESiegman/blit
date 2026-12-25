@@ -153,6 +153,7 @@ std::vector<Leaf> leader_tree() {
     cmd("fR", "save as root", "Save with sudo");
     cmd("fw", "save all", "Save all");
     cmd("fp", "new project\xE2\x80\xA6", "New project\xE2\x80\xA6");
+    cmd("f+", "clone repository\xE2\x80\xA6", "Git: Clone a repository\xE2\x80\xA6");
     cmd("fP", "pin / unpin", "Pin this file (or unpin it)");
     cmd("fb", "edit pinned files", "Edit the pinned files");
     cmd("fh", "local history", "Show the file's local history");
@@ -371,6 +372,8 @@ std::vector<Leaf> leader_tree() {
     cmd("g-u", "unstage all", "Git: Unstage all");
     cmd("g-x", "discard the file's changes", "Git: Discard the file's changes");
     cmd("g-a", "abort merge / rebase / pick", "Git: Abort the merge, rebase or cherry-pick");
+    cmd("g-r", "revert a commit\xE2\x80\xA6", "Git: Revert a commit\xE2\x80\xA6");
+    cmd("g-s", "skip the stopped commit", "Git: Skip the commit the rebase stopped at");
     cmd("g-b", "delete a branch\xE2\x80\xA6", "Git: Delete a branch\xE2\x80\xA6");
     cmd("gR", "rebase -i onto\xE2\x80\xA6", "Git: Rebase interactively onto\xE2\x80\xA6");
     cmd("g/", "search history\xE2\x80\xA6", "Git: Search the history\xE2\x80\xA6");
@@ -396,6 +399,8 @@ std::vector<Leaf> leader_tree() {
     cmd("g~", "edit hunk, then stage", "Git: Edit the hunk, then stage it");
     cmd("g|", "merge's common ancestor", "Git: Show or hide the merge's common ancestor");
     cmd("gQ", "resolve simple conflicts", "Git: Resolve the simple conflicts");
+    cmd("g<", "merge: all theirs", "Git: Take all theirs in the merge");
+    cmd("g>", "merge: all yours", "Git: Take all yours in the merge");
     cmd("gY", "stop applying mailbox", "Git: Stop applying the mailbox (am --abort)");
     group("gK", "git lfs");
     cmd("gKs", "files and locks", "Show the Git LFS files and locks");

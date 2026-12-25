@@ -565,7 +565,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 else if (formatting(d.id)) u.left.push_back({"formatting\xE2\x80\xA6", ink::kMuted, kNone, 2});  // (and when this does: format_soon)
                 else if (remote().save_queued(d.id)) u.left.push_back({"saved once " + (split_remote(ed.path, &host, &there) ? hop_label(host) : std::string("its machine")) + " is back", ink::kWarning, kNone, 2});
                 else if (d.hunk_tab) u.left.push_back({"+ added  - taken away  " + key_symbols("Cmd+S", font) + " stage", ink::kMuted, kNone, 2});
-                else if (d.merge) u.left.push_back({"t theirs  y yours  b both  e each  x undo  a all simple  c ancestor  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
+                else if (d.merge) u.left.push_back({"t theirs  y yours  T Y all of them  b both  e each  x undo  a all simple  c ancestor  ] [ conflicts  " + key_symbols("Cmd+S", font) + " save", ink::kMuted, kNone, 2});  // (a merge's keys: read only, but for these)
                 else if (d.read_only && (d.has_own_text() || d.md) && !d.settings) u.left.push_back({"read only", ink::kMuted, kNone, 2});  // (the settings' page: changed with Enter, not typed into)
                 else if (d.vendor_locked()) u.left.push_back({d.vendored == "generated" ? "generated, read only" : d.vendored == "binary" ? "binary, read only" : "vendored, read only", ink::kMuted, kNone, 2});
                 else if (ed.modified()) u.left.push_back({font.has(0x25CF) ? "\xE2\x97\x8F" : "*", ink::kAccent, kNone, 1});

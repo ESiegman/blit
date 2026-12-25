@@ -292,18 +292,18 @@ bool GitPanel::take_status(Git::Result& r) {
         g.noticed = g.status.notice;
         if (!g.noticed.empty()) g.note = first_line(g.noticed), g.note_bad = false, g.said = g.noticed != g.note ? g.noticed : std::string();
     }
-    // A merge, a cherry-pick or a rebase that stopped: the message git
+    // A merge, a cherry-pick, a revert or a rebase that stopped: the message git
     // wrote for its commit in the field, if the field is empty; when it is
     // over without a commit (abandoned), out again if it was not changed.
     // Jujutsu's change has its message all along: the field has it, until
     // something else is typed there.
-    const bool stopped = g.status.merging || g.status.picking || g.status.rebasing;
+    const bool stopped = g.status.halfway();
     if (g.status.kind == VcsKind::kJj) {
         const std::string& has = g.status.change.description;
         const bool untouched = g.message == g.given || g.message == has;
         if (has != g.given && (untouched || g.message.empty())) set_message(has);
         if (untouched || g.message == has) g.given = has;
-    } else if (stopped && g.given.empty() && g.message.empty() && !g.status.merge_msg.empty()) {
+    } else if (stopped && g.message == g.given && g.status.merge_msg != g.given && !g.status.merge_msg.empty()) {  // (or it went on, and stopped at another commit)
         g.message = g.given = g.status.merge_msg;
         g.caret = g.message.size();
         g.field_top = 0;
@@ -347,7 +347,7 @@ bool GitPanel::take_status(Git::Result& r) {
 std::string GitPanel::take_action(Git::Result& r) {
     State& g = *s_;
     g.note = r.ok ? r.label + ": done" : r.label + ": " + why_failed(r.text);
-    if (r.ok && !r.text.empty() && r.text.size() < 120 && r.text.find('\n') == std::string::npos) g.note = r.label == "Undo" || r.label == "Redo" ? r.text : r.label + ": " + r.text;
+    if (r.ok && !r.text.empty() && r.text.size() < 120 && r.text.find('\n') == std::string::npos) g.note = r.label == "Undo" || r.label == "Redo" ? r.text : r.label + ": " + first_line(r.text);
     // (jj finishes a rebase or a squash whatever conflicts it made: said.)
     if (const size_t at = r.text.find("New conflicts appeared in "); r.ok && at != std::string::npos) {
         std::string line = first_line(r.text.substr(at));
@@ -412,6 +412,13 @@ std::string GitPanel::take_action(Git::Result& r) {
         g.note = "Rebase: changes not committed are in the way";
         g.note_bad = true;
         offer("Uncommitted changes in the way", "Stash them, rebase, then put them back", {"rebase", "--autostash", onto}, "Rebase");
+    }
+    // A merge's commit, which has two sides: offered again, keeping the branch it was made on.
+    const std::string merge = r.label == "Revert" ? std::exchange(g.reverted, {}) : std::string();
+    if (!r.ok && !merge.empty() && r.text.find("is a merge but no -m option was given") != std::string::npos) {
+        g.note = "Revert: " + vcs_short(merge) + " is a merge";
+        g.note_bad = true;
+        offer("A merge: " + vcs_short(merge), "Take back what it merged into the branch it was made on", {"revert", "--no-edit", "-m", "1", merge}, "Revert");
     }
     // A branch git would not delete, as its commits are not merged: offered again with -D.
     const std::string gone = r.label == "Delete branch" ? std::exchange(g.deleting, {}) : std::string();
@@ -629,6 +636,7 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
     const VcsAsk ask = asked(action, arg);
     if (action == kActMerge) g.merging = ask.name;
     if (action == kActRebase) g.rebasing = ask.name;
+    if (action == kActRevert) g.reverted = ask.name;
     if (action == kActDeleteBranch) g.deleting = ask.name;
     if (take_step(action, vcs().step(action, ask, g.status))) {
         ++gen_;
@@ -655,6 +663,19 @@ void GitPanel::git_do(u32 action, const std::string& arg) {
             // (The keyboard stays where it was: in the field, for the next message.)
             const bool any_staged = std::ranges::any_of(g.status.entries, [](const GitEntry& e) { return e.staged(); });
             secrets_then(any_staged, "Not committed", [this, commit]() mutable { take_step(kActCommit, std::move(commit)); });
+            break;
+        }
+        case kActCopyName: {
+            const std::string what = of_kind(kind == kRowBranch ? kRowBranch : kRowCommit);
+            if (what.empty()) break;
+            // (A commit of Git's by its whole hash; a change by the id its row has.)
+            const auto c = std::ranges::find_if(g.log, [&](const GitCommit& x) { return x.hash == what; });
+            const bool whole = (!arg.empty() || kind == kRowCommit) && g.status.kind == VcsKind::kGit && c != g.log.end() && !c->full.empty();
+            const std::string text = whole ? c->full : what;
+            host_.copy(text);
+            g.note = "Copied " + text;
+            g.note_bad = false;
+            g.said.clear();
             break;
         }
         case kActDescribe: ask_message("Type what the change does, then Describe the change"); break;
@@ -1161,7 +1182,9 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
             case kActNewTag: label = "New tag\xE2\x80\xA6"; break;
             case kActBlame: label = "Blame"; key = host_.blame_keys(); break;
             case kActAbortMerge: label = "Abort merge"; break;
-            case kActContinue: label = g.status.rebasing ? "Continue rebase" : "Continue cherry-pick"; break;
+            case kActContinue: label = g.status.rebasing ? "Continue rebase" : g.status.reverting ? "Continue revert" : "Continue cherry-pick"; break;
+            case kActSkipCommit: label = "Skip this commit"; break;
+            case kActAbortRevert: label = "Abort revert"; break;
             case kActAbortRebase: label = "Abort rebase"; break;
             case kActAbortPick: label = "Abort cherry-pick"; break;
             case kActCancel: label = "Cancel"; break;
@@ -1405,6 +1428,7 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         add("h", b.name == g.log_of || (b.current && !g.log_of.empty()) ? "back" : "history", kActHistory);
         add("f", "files", kActBrowse);
         if (!b.current && !b.remote) add("Backspace", "delete", kActDeleteBranch);
+        add("y", "copy name", kActCopyName);
     } else if (picked && picked->kind == kRowCommit) {
         add("Enter", "show", kActShowCommit);
         add("f", "files", kActBrowse);
@@ -1413,6 +1437,8 @@ void GitPanel::git_panel_draw(TextBox& box, bool focused) {
         add("g", g.status.bisect.on ? "good" : "bisect: good", kActBisectGood);
         add("b", g.status.bisect.on ? "bad" : "bisect: bad", kActBisectBad);
         if (g.status.bisect.on) add("s", "skip", kActBisectSkip);
+        add("v", "revert", kActRevert);
+        add("y", "copy hash", kActCopyName);
         add("Tab", "message");
     } else if (picked && picked->kind == kRowStash) {
         add("Enter", "show", kActShowStash);
@@ -1656,8 +1682,8 @@ bool GitPanel::git_panel_key(const SDL_KeyboardEvent& k) {
     }
     if (!plain) return false;
     // Letters for what is picked: a file opened; a branch merged, rebased
-    // onto, or its history; a commit cherry-picked; a stash popped or
-    // applied; a tag pushed.
+    // onto, or its history; a commit cherry-picked or reverted; either's
+    // name copied; a stash popped or applied; a tag pushed.
     switch (k.key) {
         case SDLK_O:
             if (kind == kRowEntry) git_do(kActOpenFile);
@@ -1679,6 +1705,12 @@ bool GitPanel::git_panel_key(const SDL_KeyboardEvent& k) {
             return changed();
         case SDLK_C:
             if (kind == kRowCommit && !g.log_of.empty() && g.log_of != g.status.branch) git_do(kActPick);
+            return changed();
+        case SDLK_V:
+            if (kind == kRowCommit) git_do(kActRevert);
+            return changed();
+        case SDLK_Y:
+            if (kind == kRowCommit || kind == kRowBranch) git_do(kActCopyName);
             return changed();
         case SDLK_I:  // an interactive rebase of the commits from this one on; a file git does not know, ignored
             if (kind == kRowEntry && !(row->index & kStagedBit) && g.status.entries[row->index & ~kStagedBit].index == '?') {
@@ -1737,6 +1769,7 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
             acts.push_back({"Show its history", kActHistory});
             acts.push_back({"Browse its files", kActBrowse});
             if (!br.current && !br.remote) acts.push_back({"Delete " + br.name + "\xE2\x80\xA6", kActDeleteBranch});
+            acts.push_back({"Copy its name", kActCopyName});
         } else if (r.kind == kRowEntry) {
             const GitEntry& e = g.status.entries[r.index & ~kStagedBit];
             const bool staged = r.index & kStagedBit;
@@ -1759,6 +1792,8 @@ void GitPanel::git_panel_click(int row, int col, const SDL_MouseButtonEvent& b) 
             acts.push_back({"Show the commit", kActShowCommit});
             acts.push_back({"Browse its files", kActBrowse});
             if (!g.log_of.empty() && g.log_of != g.status.branch) acts.push_back({"Cherry-pick onto " + g.status.branch, kActPick});
+            acts.push_back({"Revert it (a new commit takes it back)", kActRevert});
+            acts.push_back({"Copy its hash", kActCopyName});
         } else {
             return;
         }
@@ -1923,7 +1958,8 @@ void GitPanel::git_command(std::string_view name, const std::string& arg) {
                  {"forcepush", kActForcePush}, {"stashall", kActStashAll},   {"stashkeep", kActStashKeep}, {"unstageall", kActUnstageAll},
                  {"morehistory", kActMoreHistory}, {"describe", kActDescribe}, {"new", kActNewChange},       {"edit", kActEdit},
                  {"squash", kActSquash},       {"abandon", kActAbandon},     {"undo", kActUndo},           {"redo", kActRedo},
-                 {"movebookmark", kActMoveBookmark}, {"pushchange", kActPushChange},  {"pushdeleted", kActPushDeleted}, {"browse", kActBrowse}};
+                 {"movebookmark", kActMoveBookmark}, {"pushchange", kActPushChange},  {"pushdeleted", kActPushDeleted}, {"browse", kActBrowse},
+                 {"revert", kActRevert},       {"abortrevert", kActAbortRevert}, {"skipcommit", kActSkipCommit}, {"copyname", kActCopyName}};
     if (name == "columns") return host_.view_toggle();
     if (name == "find") {  // History searched (nothing: all of it again)
         s_->log_find = arg;
