@@ -124,7 +124,6 @@ struct TclFeature::TclUi {
         return since;
     }
     std::map<u64, Asked> asked;
-    std::string pending;  // (lines sent with no session yet: sent once one has started)
     std::vector<std::string> commands;  // (info commands, once asked)
     bool asked_commands = false;
     u32 reports = 0;
@@ -142,8 +141,10 @@ struct TclFeature::TclUi {
 };
 
 // The tools, each marked where its session is running, or where it is not
-// installed (here: on another machine it is said when it is started).
-void TclFeature::open() {
+// installed (here: on another machine it is said when it is started). `lines`:
+// sent to the one chosen, once it has started; with none chosen, or one that
+// does not start, to none.
+void TclFeature::open(const std::string& lines) {
     if (!tclui_) tclui_ = std::make_shared<TclUi>();
     const TclUi& u = *tclui_;
     const bool running = u.session && !u.session->ended();
@@ -155,15 +156,14 @@ void TclFeature::open() {
         if (!here && t.program == "vivado") here = !vivado_installed("").empty();
         notes.push_back(running && u.tool == t.name ? (u.running_since() ? "running a command" : "running") : here ? "" : "not installed");
     }
-    status_.choose("Open a Tcl console", std::move(names), [this](int i) {
+    status_.choose("Open a Tcl console", std::move(names), [this, lines](int i) {
         if (i < 0 || static_cast<size_t>(i) >= std::size(kTclTools)) return;
-        if (may_start(static_cast<size_t>(i))) start(static_cast<size_t>(i));
+        if (may_start(static_cast<size_t>(i)) && start(static_cast<size_t>(i)) && !lines.empty()) command(lines);
     });
     status_.find_notes(std::move(notes));
 }
 
 std::string routed_checkpoint(const std::string& root) {
-    if (is_remote(root)) return {};
     std::string dcp = root + "/build/post_route.dcp";
     if (fs_kind(dcp) == 1) return dcp;
     dcp.clear();
@@ -175,12 +175,15 @@ std::string routed_checkpoint(const std::string& root) {
 // design opened in Vivado's session, for timing
 // closure at the console.
 void TclFeature::open_checkpoint() {
-    const std::string root = workspace_.build_root(), dcp = routed_checkpoint(root);
-    if (dcp.empty()) return status_.notify("No routed checkpoint (build/post_route.dcp, or a run's *_routed.dcp) in the project: build it first", 1);
-    if (!may_start(0)) return;
-    start(0);  // (Vivado's: kept where it runs)
-    const std::string rel = dcp.starts_with(root + "/") ? dcp.substr(root.size() + 1) : dcp;
-    command("open_checkpoint " + tcl_quote(rel));
+    const std::string root = workspace_.build_root();
+    const auto go = [this, root](const std::string& dcp) {
+        if (dcp.empty()) return status_.notify("No routed checkpoint (build/post_route.dcp, or a run's *_routed.dcp) in the project: build it first", 1);
+        if (root != workspace_.build_root() || !may_start(0) || !start(0)) return;  // (Vivado's: kept where it runs)
+        const std::string rel = dcp.starts_with(root + "/") ? dcp.substr(root.size() + 1) : dcp;
+        command("open_checkpoint " + tcl_quote(rel));
+    };
+    if (!is_remote(root)) return go(routed_checkpoint(root));
+    tasks_.job([go, root](std::stop_token) -> std::function<void()> { return [go, dcp = routed_checkpoint(root)] { go(dcp); }; });  // (asked of the other machine)
 }
 
 // There is one session: another tool's, or one in another folder, ends the
@@ -194,12 +197,13 @@ bool TclFeature::may_start(size_t which) {
     if ((u.tool == tool && !elsewhere) || (u.tool != "Vivado" && !u.running_since())) return true;
     return status_.confirm("End the " + u.tool + " session" + (elsewhere ? " in " + u.dir : std::string()) + (u.running_since() ? ", which is running a command," : "") + " to start " +
                                (u.tool == tool ? std::string("one here") : tool + "'s") + "? What it has open (a design, a checkpoint) is lost.",
-                           "End it");
+                           "End it", "Cancel", false);
 }
 
 // A session of the tool started in the project's folder (one already
 // running, of the same tool, is kept), and its tab shown with the keyboard.
-void TclFeature::start(size_t which) {
+// False, and said why, where it does not start.
+bool TclFeature::start(size_t which) {
     const TclTool& t = kTclTools[which];
     if (!tclui_) tclui_ = std::make_shared<TclUi>();
     TclUi& u = *tclui_;
@@ -214,7 +218,7 @@ void TclFeature::start(size_t which) {
         std::string err;
         if (!u.session->start({"/bin/sh", "-c", tool_line(t)}, root, [] { post_wake(Wake::kTcl); }, &err)) {
             u.session.reset();
-            return status_.notify(err, 1);
+            return status_.notify(err, 1), false;
         }
         u.tool = std::string(t.name), u.program = std::string(t.program), u.dir = root;
         u.commands.clear();
@@ -227,7 +231,7 @@ void TclFeature::start(size_t which) {
         u.lines.push_back({t.name + std::string(" on ") + machine_name(host) + ", in " + where, 4, {}, {}});
     }
     tab();
-    if (!u.pending.empty()) command(std::exchange(u.pending, {}));
+    return true;
 }
 
 // Its tab: in the terminals' split (made, or brought back), unless moved elsewhere.
@@ -652,11 +656,7 @@ void TclFeature::send_lines() {
     std::string code = docs_.front_selection(true);
     while (!code.empty() && (code.back() == '\n' || code.back() == ' ')) code.pop_back();
     if (code.empty()) return;
-    if (!tclui_ || !tclui_->session || tclui_->session->ended()) {  // (none yet: which tool asked, and sent once it has started)
-        if (!tclui_) tclui_ = std::make_shared<TclUi>();
-        tclui_->pending = std::move(code);
-        return open();
-    }
+    if (!tclui_ || !tclui_->session || tclui_->session->ended()) return open(code);  // (none yet: which tool asked, and sent once it has started)
     command(code);
 }
 

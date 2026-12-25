@@ -128,10 +128,10 @@ SvFeature::SvUi& SvFeature::ui() {
 
 // ---------------------------------------------------------------- tabs
 
-Doc* SvFeature::show_tab(const std::string& title, u8 kind) {
-    SvUi& u = ui();
-    u64& id = u.tab_ids[kind];
-    Doc* d = panels_.view_open(&id, title.c_str());
+Doc* SvFeature::show_tab(const std::string& title, u8 kind) { return show_tab(title, kind, &ui().tab_ids[kind]); }
+
+Doc* SvFeature::show_tab(const std::string& title, u8 kind, u64* id) {
+    Doc* d = panels_.view_open(id, title.c_str());
     d->title = title;
     d->no_numbers = true;
     if (!d->sv || d->sv->kind != kind) {
@@ -360,13 +360,14 @@ void SvFeature::job_again(const RegressJob& j, i64 cell) {
     run.job = dir + "/last", run.count = c->triggers;
     std::weak_ptr<SvUi::Checks> grid;
     if (cell >= 0) grid = u.checks;
-    auto go = [this, r = *root, conf = *c, dir, flat, run, id = j.id, grid, cell](const std::vector<std::string>& ways) {
+    auto go = [this, r = *root, conf = *c, dir, flat, run, j2 = j, id = j.id, grid, cell](const std::vector<std::string>& ways) {
         SvUi& u2 = ui();
         u2.again_waits = false;
         u2.again = nullptr;
         u2.run_log = dir + "/last.log";
         u2.waves_for(conf, dir);
         u2.run_name = id;
+        u2.run_again = [this, j2] { job_again(j2); };
         u2.run_job = run.job;
         u2.run_grid = grid, u2.run_cell = cell;
         std::string compile;
@@ -402,6 +403,7 @@ void SvFeature::run_once(const std::string& test, const std::string& seed) {
     u.run_log = dir + "/last.log";
     u.waves_for(*c, dir);
     u.run_job.clear(), u.run_grid.reset();
+    u.run_again = [this, test, seed] { run_once(test, seed); };
     u.run_name = c->name + (test.empty() ? std::string() : " " + test) + (seed.empty() ? std::string() : " seed " + seed);
     // (its output kept as the log, and its status kept through the pipe)
     const std::string status = dir + "/last.status";
@@ -464,26 +466,40 @@ void SvFeature::profile() {
     });
 }
 
+namespace {
+constexpr u64 kMostLog = 64u << 20;  // of a run's log read as it ends
+}
+
 void SvFeature::run_ended(u64 doc, int status) {
     if (!svui_ || doc != svui_->run_term || !doc) return;
     SvUi& u = *svui_;
     u.run_term = 0;
     std::string text;
-    if (!fs_read(u.run_log, &text, 64u << 20)) return;
+    if (!fs_read(u.run_log, &text, kMostLog)) return;
     u.asserts = checks_read(text).rows;
     u.asserts_from = u.run_name;
     if (const std::shared_ptr<SvUi::Checks> grid = u.run_grid.lock(); grid && grid == u.checks) matrix_again(static_cast<size_t>(u.run_cell), u.run_log, u.run_job, status);
     u.run_grid.reset();
     // (Questa's and xsim's waves, which blit's run line had them write: the
     // wave tab opens them, as a Verilator or Icarus task's are, if this run
-    // wrote them.)
-    if (!u.run_waves.empty()) hdl_tools_.sim_ended(doc, u.run_dir, u.run_waves, u.run_started);
+    // wrote them.) And it is the simulation run last, done again as it was run.
+    if (!u.run_waves.empty()) hdl_tools_.sim_ended(doc, u.run_dir, u.run_waves, u.run_started, u.run_again);
+    else hdl_tools_.sim_again_by(u.run_again, {});
     waves_flag();
     u32 failed = 0;
     for (const AssertRow& r : u.asserts) failed += r.fails > 0;
-    const LogVerdict v = regress_judge(text, status);
-    if (failed) status_.notify(std::to_string(failed) + (failed == 1 ? " assertion" : " assertions") + " failed in " + u.run_name + ": \"Show the assertions\" lists them", 1);
-    else if (!v.passed) status_.notify(u.run_name + " failed: " + v.error, 1);
+    if (failed) {
+        status_.notify(std::to_string(failed) + (failed == 1 ? " assertion" : " assertions") + " failed in " + u.run_name + ": \"Show the assertions\" lists them", 1);
+    } else {
+        const auto say = [this, name = u.run_name](const LogVerdict& v) {
+            if (!v.passed) status_.notify(name + " failed: " + v.error, 1);
+        };
+        if (text.size() < kMostLog) say(regress_judge(text, status));
+        else  // (the rest of it read on a worker)
+            tasks_.job([say, log = u.run_log, status](std::stop_token stop) -> std::function<void()> {
+                return [say, v = judge_log(log, status, [&] { return stop.stop_requested(); })] { say(v); };
+            });
+    }
     if (Doc* d = u.tab_ids[kSvAsserts] ? docs_.find_doc(u.tab_ids[kSvAsserts]) : nullptr; d && d->sv) asserts_show(text, u.run_name);
 }
 
@@ -549,6 +565,7 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
     std::string err;
     if (!fs_mkdirs(r->dir, &err)) return status_.notify("Could not make " + r->dir + ": " + err, 1);
     r->run.name = name, r->run.file = file, r->run.started = clock_text(false);
+    regress_own_ids(&jobs);  // (those of a run kept by an older blit may share one)
     r->run.jobs = std::move(jobs);
     for (RegressJob& j : r->run.jobs) j.state = JobState::kWaiting, j.log = r->dir + "/" + j.id + ".log", j.error.clear(), j.cause.clear(), j.seconds = 0, j.status = 0;
     r->workers = std::max<u32>(1, workers ? workers : std::max(1u, std::min(8u, SDL_GetNumLogicalCPUCores() > 1 ? static_cast<u32>(SDL_GetNumLogicalCPUCores()) / 2 : 1u)));
@@ -581,15 +598,16 @@ void SvFeature::regress_launch(std::vector<RegressJob> jobs, const std::string& 
             es.cwd = made->root;
             es.argv = {"/bin/sh", "-c", "mkdir -p " + shq(dir) + " && { " + compile + "; }"};
             made->compilers.push_back(Engine::run(std::move(es), {}, [this, weak, cname, log](const EngineExit& x) {
-                tasks_.main_queue().post([this, weak, cname, log, code = x.started ? x.code : -1, err = x.error] {
+                // (its log read here, on the engine's own thread, all of it)
+                const int code = x.started ? x.code : -1;
+                LogVerdict v;
+                if (code != 0) v = judge_log(log, code < 0 ? 127 : code, [&] { return weak.expired(); });
+                tasks_.main_queue().post([this, weak, cname, v = std::move(v), code, err = x.error] {
                     const std::shared_ptr<SvUi::Regress> rr = weak.lock();
                     if (!rr || rr->stopped) return;
                     if (code == 0) {
                         rr->compile[cname] = 0;
                     } else {
-                        std::string text;
-                        fs_read(log, &text, 16u << 20);
-                        const LogVerdict v = regress_judge(text, code < 0 ? 127 : code);
                         rr->compile[cname] = 1;
                         rr->compile_error[cname] = !err.empty() ? err : v.error.empty() ? "the compile failed" : v.error;
                     }
@@ -640,19 +658,19 @@ void SvFeature::regress_next() {
         j.state = JobState::kRunning;
         r.began[i] = SDL_GetTicksNS();
         std::weak_ptr<SvUi::Regress> weak = u.reg;
-        r.engines[i] = Engine::run(std::move(es), {}, [this, weak, i](const EngineExit& x) {
-            tasks_.main_queue().post([this, weak, i, x] {
+        r.engines[i] = Engine::run(std::move(es), {}, [this, weak, i, log = j.log](const EngineExit& x) {
+            // (its log read here, on the engine's own thread, all of it: a chatty test's error is at its end)
+            LogVerdict judged;
+            if (!x.cancelled) judged = judge_log(log, x.started ? x.code : 127, [&] { return weak.expired(); });
+            tasks_.main_queue().post([this, weak, i, x, v = std::move(judged)] {
                 const std::shared_ptr<SvUi::Regress> rr = weak.lock();
                 if (!rr || i >= rr->run.jobs.size()) return;
                 RegressJob& job = rr->run.jobs[i];
                 job.seconds = static_cast<double>(SDL_GetTicksNS() - rr->began[i]) / 1e9;
                 job.status = x.started ? x.code : -1;
-                std::string text;
-                fs_read(job.log, &text, 64u << 20);
                 if (x.cancelled) {
                     job.state = JobState::kStopped;
                 } else {
-                    const LogVerdict v = regress_judge(text, x.started ? x.code : 127);
                     job.state = v.passed && !x.timed_out ? JobState::kPassed : JobState::kFailed;
                     job.error = x.timed_out ? "took longer than " + std::to_string(rr->timeout) + " s: stopped" : !x.started ? x.error : v.error;
                     job.error_line = v.line;
@@ -702,13 +720,16 @@ void SvFeature::regress_stop() {
     regress_next();
 }
 
-// The dashboard: the run's counts, its failures grouped by their first error, then each job.
 void SvFeature::regress_fill() {
     if (!svui_) return;
-    SvUi& u = *svui_;
-    Doc* d = u.regress_doc ? docs_.find_doc(u.regress_doc) : nullptr;
-    if (!d || !d->sv) return;
-    SvTab& t = *d->sv;
+    for (const u64 id : {svui_->regress_doc, svui_->kept_doc})
+        if (Doc* d = id ? docs_.find_doc(id) : nullptr; d && d->sv) regress_fill(*d);
+}
+
+// The dashboard: the run's counts, its failures grouped by their first error, then each job.
+void SvFeature::regress_fill(Doc& doc) {
+    SvUi& u = ui();
+    SvTab& t = *doc.sv;
     if (t.live && u.reg) t.run = u.reg->run;
     const RegressRun& run = t.run;
     SvOut o;
@@ -770,7 +791,7 @@ void SvFeature::regress_fill() {
         if (!j.error.empty()) o.put(j.error.size() > 160 ? j.error.substr(0, 159) + "\xE2\x80\xA6" : j.error, j.state == JobState::kFailed ? kStPlain : kStMuted);
         o.end(a);
     }
-    fill(*d, o);
+    fill(doc, o);
 }
 
 void SvFeature::regress_runs() {
@@ -781,31 +802,33 @@ void SvFeature::regress_runs() {
         if (!e.dir && e.name.ends_with(".json")) runs.push_back(*root + "/.blit/regress/" + e.name);
     if (runs.empty()) return status_.notify("No regression has been run in this project yet", 1);
     std::ranges::reverse(runs);
-    std::vector<std::string> items;
+    std::vector<std::string> items, read;
     for (const std::string& p : runs) {
         std::string text;
         RegressRun r;
         if (!fs_read(p, &text, 16u << 20) || !regress_run_read(text, &r)) continue;
+        read.push_back(p);
         u32 passed = 0, failed = 0;
         for (const RegressJob& j : r.jobs) passed += j.state == JobState::kPassed, failed += j.state == JobState::kFailed;
         items.push_back(r.started + "  " + r.name + "  \xC2\xB7 " + std::to_string(passed) + " passed, " + std::to_string(failed) + " failed");
     }
-    status_.choose("A kept regression run", items, [this, runs](int i) {
+    if (read.empty()) return status_.notify("None of the kept runs in " + *root + "/.blit/regress could be read", 1);
+    status_.choose("A kept regression run", items, [this, runs = std::move(read)](int i) {
         if (i < 0 || static_cast<size_t>(i) >= runs.size()) return;
         std::string text;
         RegressRun r;
         if (!fs_read(runs[static_cast<size_t>(i)], &text, 16u << 20) || !regress_run_read(text, &r)) return status_.notify("Could not read " + runs[static_cast<size_t>(i)], 1);
-        Doc* d = show_tab("Regression: " + r.name + " (" + r.started + ")", kSvRegress);
-        svui_->regress_doc = d->id;
+        // (In a tab of its own: the one of a regression going on goes on.)
+        Doc* d = show_tab("Regression: " + r.name + " (" + r.started + ")", kSvRegress, &ui().kept_doc);
         d->sv->live = false;
         d->sv->kept = runs[static_cast<size_t>(i)];
         d->sv->run = std::move(r);
-        regress_fill();
+        regress_fill(*d);
     });
 }
 
-void SvFeature::regress_compare_with(const std::string& kept) {
-    Doc* now_doc = svui_ && svui_->regress_doc ? docs_.find_doc(svui_->regress_doc) : nullptr;
+void SvFeature::regress_compare_with(u64 doc, const std::string& kept) {
+    const Doc* now_doc = docs_.find_doc(doc);
     if (!now_doc || !now_doc->sv) return;
     const RegressRun now = now_doc->sv->run;
     std::string text;
@@ -1593,6 +1616,13 @@ void SvFeature::xtrace() {
 
 namespace {
 
+// A path without the range its signal was declared with at its end: count[7:0]
+// as count, mem[5][7:0] as mem[5], which is an element of its own.
+std::string no_range(const std::string& path) {
+    const size_t b = path.ends_with(']') ? path.rfind('[') : std::string::npos;
+    return b != std::string::npos && path.find(':', b) != std::string::npos ? path.substr(0, b) : path;
+}
+
 // Bits as a number and the bits: "5 (101)", "200 ('hc8)", "xx01".
 std::string why_shown(const std::string& bits) {
     if (bits.empty() || x_unknown(bits) || bits.size() > 64) return bits;
@@ -1621,7 +1651,7 @@ void SvFeature::why_failed(const std::string& path_in, i64 at) {
     std::map<std::string, u32> by_path;
     for (size_t i = 0; i < paths.size(); ++i) {
         by_path.emplace(paths[i], static_cast<u32>(i));
-        if (const size_t b = paths[i].find('['); b != std::string::npos) by_path.emplace(paths[i].substr(0, b), static_cast<u32>(i));  // (count[7:0] as count)
+        if (const std::string whole = no_range(paths[i]); whole != paths[i]) by_path.emplace(whole, static_cast<u32>(i));  // (count[7:0] as count)
     }
     auto value = [&](const std::string& p, u64 t, std::string* bits, u64* since) {
         auto it = by_path.find(p);
@@ -1631,7 +1661,8 @@ void SvFeature::why_failed(const std::string& path_in, i64 at) {
     };
     auto read = [this](const std::string& f, std::string* t) { return hdl_tools_.hdl_text(f, t); };
     if (path.starts_with("TOP.")) path.erase(0, 4);
-    if (const size_t b = path.find('['); b != std::string::npos && path.back() == ']') path.resize(b);
+    path = no_range(path);
+    if (!by_path.contains(path) && !by_path.contains("TOP." + path) && path.ends_with(']')) path.resize(path.rfind('['));  // (a bit of a signal the dump has whole)
     const u64 t = at >= 0 ? static_cast<u64>(at) : WaveTabs::cursor_time(*v);
     const WhyValue y = why_value(*ix, read, value, path, t);
     Doc* d = show_tab("Why " + path.substr(path.rfind('.') + 1), kSvWhy);
@@ -2027,7 +2058,7 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
             if (k.key == SDLK_V && !shift) return cov_of_jobs(run), took();
             if (k.key == SDLK_F && !shift) {
                 t.failed_only = !t.failed_only;
-                regress_fill();
+                regress_fill(*d);
                 return took();
             }
             if (k.key == SDLK_C && !shift) {
@@ -2045,8 +2076,8 @@ bool SvFeature::key(const SDL_KeyboardEvent& k) {
                     if (fs_read(p, &text, 16u << 20) && regress_run_read(text, &r)) items.push_back(r.started + "  " + r.name);
                     else items.push_back(leaf(p));
                 }
-                status_.choose("Compare with the run", items, [this, runs](int i) {
-                    if (i >= 0 && static_cast<size_t>(i) < runs.size()) regress_compare_with(runs[static_cast<size_t>(i)]);
+                status_.choose("Compare with the run", items, [this, runs, doc = d->id](int i) {
+                    if (i >= 0 && static_cast<size_t>(i) < runs.size()) regress_compare_with(doc, runs[static_cast<size_t>(i)]);
                 });
                 return took();
             }

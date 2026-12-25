@@ -14,7 +14,8 @@
 // The expression is the wave tab's f's (hdlexpr.hpp), with prev(sig): the
 // signal's value at the sample before. A value read as X or Z makes the
 // result X. The result is one bit wide if every value it takes is 0 or 1,
-// else as wide as the widest signal it reads (64 bits at most). Its lane
+// else as wide as Verilog makes the expression (as the widest signal it reads,
+// where only numbers give it none; a select, as many bits). Its lane
 // goes into the dump as a variable of a scope "virtual" (wavetabs.cpp, as
 // a protocol decoder's do). Knows no window.
 #include <stop_token>
@@ -25,6 +26,8 @@
 #include "wavedecode.hpp"
 
 namespace blit {
+
+struct HdlBits;  // hdlexpr.hpp
 
 struct WaveVirtual {
     std::string name, expr, clock;
@@ -41,6 +44,11 @@ std::string wave_virtual_text(const WaveVirtual& v);
 // row's), as f looks. `out` null: only whether it can be made. Asked to
 // stop, it gives up ("stopped").
 bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& scope, WaveDecoded* out, std::string* why, const std::stop_token& stop = {});
+
+// A variable's value at its lane's change i, all its bits, with its width and
+// range as declared, for an expression: false (the width given all the same) where
+// it has none then, or an x or a z in it.
+bool wave_bits(const Wave& w, u32 var, u64 i, HdlBits* out);
 
 // A name as f resolves it: a full path, else from `scope` up, else any
 // variable whose path ends in it; -1 if none.

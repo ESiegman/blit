@@ -215,6 +215,67 @@ def test_regression(t):
     t.check("compared", "Passing now, failed then (2) |  stress.1.v |  stress.2.v" in got[-1], True)
 
 
+def test_a_kept_run_in_a_tab_of_its_own(t):
+    # A kept run opens beside the last one's dashboard, which stays; a file
+    # that cannot be read is left out of the list, the others in their places;
+    # c compares the run in the tab in front.
+    setup(t)
+    design(t)
+    configs(t, "v")
+    builds(t)
+    regress_samples(t)
+    t.write("p/regress.yaml", REGRESS)
+    run(t, "command:Run a regression…;frame;key:return;svwait;frame")
+    t.write("p/.blit/regress/99999999-000000.json", "{ cut short")
+    t.write("fake/Vtb.case", "* %s\n" % t.path("samples", "pass.txt"))
+    got = run(t, "command:Run a regression…;frame;key:return;svwait;frame;command:Show a kept regression run…;frame;key:down;key:return;frame;svdump;tabsdump;"
+                 "key:c;frame;key:down;key:return;frame;svdump")
+    dumps = [l for l in got if l.startswith("Regression: nightly (")]
+    t.check("the older of the two, as chosen", bool(dumps) and "4 jobs: 2 passed, 2 failed" in dumps[0], True)
+    t.check("both tabs there", len(re.findall(r"Regression: nightly", [l for l in got if not l.startswith("Regression") and "Regression: nightly (" in l][0])), 2)
+    t.check("compared: the kept one in front with the newer", "Failing now, passed then (2) |  stress.1.v " in got[-1], True)
+
+
+def test_the_error_at_a_long_logs_end(t):
+    # A job that prints more than 64 MB before its error: failed, by that error.
+    setup(t)
+    design(t)
+    configs(t, "v")
+    t.write("bin/Vlong", "#!/bin/sh\nhead -c 70000000 /dev/zero | tr '\\0' 'x' | fold -w 1000\necho\necho '%Error: tb.sv:12: Assertion failed in TOP.tb.a_ok'\n", 0o755)
+    t.write("fake/verilator.files", "%s .blit/sim/v/obj_dir/Vtb\n" % t.path("bin", "Vlong"))
+    t.write("p/regress.yaml", "tests: [smoke]\nseeds: [5]\n")
+    got = run(t, "command:Run a regression…;frame;key:return;svwait;frame;svdump")
+    t.check("failed, by its last line", "failed smoke.5.v" in got[-1] and "%Error: tb.sv:12: Assertion failed in TOP.tb.a_ok" in got[-1], True)
+
+
+FAKE_VSIM = r"""#!/bin/sh
+# Questa's tools, as a stand-in: vsim's arguments kept, and the VCD its script names written.
+[ "$(basename "$0")" = vsim ] || exit 0
+echo "$*" >> "$VSIM_LOG"
+to=$(echo "$*" | sed -n 's/.*vcd file {\([^}]*\)}.*/\1/p')
+n=$(wc -l < "$VSIM_LOG")
+printf '$timescale 1ns $end\n$scope module tb $end\n$var wire 8 ! q $end\n$upscope $end\n$enddefinitions $end\n#0\nb%d !\n#10\nb0 !\n' "$(echo "$n" | sed s,2,101,)" > "$to"
+"""
+
+
+def test_rerun_on_save_runs_the_configuration_again(t):
+    # "Rerun the simulation on each save" after "Run the simulation…" in a
+    # configuration whose waves blit has written (Questa's): that run again, with
+    # its test and its seed, its waves compared with the run before.
+    setup(t)
+    design(t)
+    for tool in ("vlib", "vmap", "vlog", "vopt", "vsim"):
+        t.write("bin/" + tool, FAKE_VSIM, 0o755)
+    t.env["VSIM_LOG"] = t.path("vsim.log")
+    t.write("p/.blit/sim.json", '{ "active": "q", "configs": [ { "name": "q", "simulator": "questa", "filelists": ["rtl.f", "tb/tb.f"], "top": "tb", "bin": "%s" } ] }\n' % t.path("bin"))
+    ended = "buildwait;simwait;wavewait;frame"
+    got = run(t, "command:Run the simulation…;frame;text:smoke 7;key:return;%s;command:Rerun the simulation on each save (on or off);open:%s;frame;text:// a;key:return;key:cmd+s;frame;%s;"
+                 "open:%s;frame;wavedump" % (ended, t.path("p/rtl/dut.sv"), ended, t.path("p/.blit/sim/q/waves.vcd")))
+    ran = open(t.path("vsim.log")).read().splitlines()
+    t.check("run twice, the same", (len(ran), len(set(ran)), "-sv_seed 7" in ran[0] and "+UVM_TESTNAME=smoke" in ran[0]), (2, 1, True))
+    t.check("its waves compared with the run before", got[-1].strip(), ">tb.q = 05 hex (kept 01) differs")
+
+
 def test_regression_compile_fails(t):
     # A configuration that does not compile: its jobs fail with the compile's first error, and run not.
     setup(t)
@@ -883,6 +944,21 @@ def test_why_through_a_case_and_back(t):
     t.check("an input: where the instance above connects it, and that signal to ask of next",
             re.sub(r"\s+", " ", got[-1]).split(" | | ", 1)[1],
             "▶ tb.sv:4 ctr u(.clk(clk), .rst(rst), .en(en), .q(q)); | an input: the instance above gives it en | | Ask why of | ↳ tb.en 1")
+
+
+def test_why_of_an_element(t):
+    # An array's element, chosen in the wave tab: its own value, not the
+    # first element's; and a bit of a signal the dump has whole.
+    setup(t)
+    t.write("p/files.f", "tb.sv\n")
+    t.write("p/tb.sv", "module tb;\n  logic clk;\n  logic [2:0] at;\n  logic [7:0] d;\n  logic [7:0] mem [0:7];\n  always_ff @(posedge clk) mem[at] <= d;\nendmodule\n")
+    names = [("clk", 1, "!", ""), ("at", 3, '"', " [2:0]"), ("d", 8, "#", " [7:0]"), ("mem[4]", 8, "$", " [7:0]"), ("mem[5]", 8, "%", " [7:0]")]
+    t.write("p/mem.vcd", "$timescale 1ns $end\n$scope module tb $end\n" + "".join("$var wire %d %s %s%s $end\n" % (w, c, n, r) for n, w, c, r in names) +
+            '$upscope $end\n$enddefinitions $end\n#0\n0!\nb101 "\nb11111 #\nb1 $\nb10 %\n#5\n1!\nb11111 %\n#10\n0!\n')
+    for path, want in (("tb.mem[5]", "Why tb.mem[5] is 31 (00011111) · at 8 | it took this value at 5"), ("tb.mem[4]", "Why tb.mem[4] is 1 (00000001) · at 8 | it took this value at 0"),
+                       ("tb.d[3]", "Why tb.d is 31 (00011111) · at 8")):
+        got = run(t, "wavewait;why:%s@8;frame;svdump" % path, t.path("p/mem.vcd"))
+        t.check("why " + path, want in re.sub(r"\s+", " ", got[-1]), True)
 
 
 def test_why_from_the_wave_tab(t):

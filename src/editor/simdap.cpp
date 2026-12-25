@@ -137,7 +137,7 @@ private:
     i64 ref(Ref r);
     std::string local(const SimLocal& l, std::string* type) const;
     bool find(const std::string& scope, const std::string& name, SimObject* out, std::string* in);
-    bool number(const std::string& scope, const std::string& name, u64* out);
+    bool number(const std::string& scope, const std::string& name, HdlBits* out);
     bool evaluate(const std::string& text, const std::string& scope, std::string* value, std::string* type, i64* ref, int* indexed, std::string* why);
     bool holds(const std::string& condition, bool* yes, std::string* why);
 
@@ -361,8 +361,8 @@ void Adapter::stopped(SimStop stop) {
     if (!ids.empty()) return hold("breakpoint", ids);
     if (pausing_) return hold("pause", {});
     const auto level = [&](const std::string& scope, const std::string& signal) {
-        u64 v = 0;
-        return number(scope, signal, &v) ? static_cast<int>(v & 1) : -1;
+        HdlBits v;
+        return number(scope, signal, &v) ? static_cast<int>(v.low & 1) : -1;
     };
     if (sim_arrived(built_.design, step_, stop_, level)) return hold("step", {});
     go_on();
@@ -660,19 +660,26 @@ bool Adapter::find(const std::string& scope, const std::string& name, SimObject*
     }
 }
 
-bool Adapter::number(const std::string& scope, const std::string& name, u64* out) {
+// A name's value, with its width (a parameter's: a number, with none) and range.
+bool Adapter::number(const std::string& scope, const std::string& name, HdlBits* out) {
+    const auto read = [&](std::string_view is) { return is.starts_with('b') && out->read(is.substr(1)); };
     for (const SimLocal& l : stop_.locals)
         if (l.name == name) {
             std::string type;
-            return sim_value_number(local(l, &type), out);
+            return read(local(l, &type));
         }
     SimObject o;
     std::string in;
-    if (find(scope, name, &o, &in)) return sim_value_number(o.value, out);
+    if (find(scope, name, &o, &in)) {
+        const bool known = read(o.value);
+        if (o.kind == SimObject::Kind::kParameter) out->width = 0;
+        else if (o.kind == SimObject::Kind::kSignal && o.left != o.right && static_cast<u32>(std::abs(o.left - o.right)) + 1 == out->width) out->ranged = true, out->left = o.left, out->right = o.right;
+        return known;
+    }
     for (const ProbeModule& m : built_.design.modules)  // (an enumeration's value by its name)
         for (const auto& [type, values] : m.enums)
             for (const auto& [v, n] : values)
-                if (n == name) return *out = v, true;
+                if (n == name) return out->low = v, true;
     return false;
 }
 
@@ -733,7 +740,7 @@ bool Adapter::evaluate(const std::string& given, const std::string& scope, std::
     HdlExpr x;
     if (!x.parse(read, why)) return false;
     std::string unknown;
-    const auto lookup = [&](const std::string& n, u64* v) {
+    const auto lookup = [&](const std::string& n, HdlBits* v) {
         const std::string name = n.starts_with("blit_element_") ? elements[static_cast<size_t>(std::atoi(n.c_str() + 13))] : n;
         if (number(scope, name, v)) return true;
         SimObject o;
@@ -741,12 +748,13 @@ bool Adapter::evaluate(const std::string& given, const std::string& scope, std::
         unknown = find(scope, name, &o, &in) ? name + " is " + shown(in, o) : "there is no " + name + " here";
         return false;
     };
-    u64 v = 0;
-    if (!x.eval(lookup, &v)) return *why = unknown.empty() ? "it has no value" : unknown, false;
-    *value = std::to_string(v);
-    if (v > 9) {
+    if (!x.selects_there(lookup, why)) return false;
+    HdlBits v;
+    if (!x.eval_bits(lookup, &v)) return *why = unknown.empty() ? "it has no value" : unknown, false;
+    *value = v.text();
+    if (v.more.empty() && v.low > 9) {
         char b[24];
-        std::snprintf(b, sizeof b, " (0x%llx)", static_cast<unsigned long long>(v));
+        std::snprintf(b, sizeof b, " (0x%llx)", static_cast<unsigned long long>(v.low));
         *value += b;
     }
     return true;
@@ -756,8 +764,8 @@ bool Adapter::evaluate(const std::string& given, const std::string& scope, std::
 bool Adapter::holds(const std::string& condition, bool* yes, std::string* why) {
     std::string value, type, in;
     *yes = false;
-    if (u64 v = 0; is_name(condition) && built_.way != SimWay::kGhdl) {
-        if (number(stop_.at.scope, condition, &v)) return *yes = v != 0, true;
+    if (HdlBits v; is_name(condition) && built_.way != SimWay::kGhdl) {
+        if (number(stop_.at.scope, condition, &v)) return *yes = v.any(), true;
         if (SimObject o; find(stop_.at.scope, condition, &o, &in)) return true;
         return *why = "there is no " + condition + " here", false;
     }

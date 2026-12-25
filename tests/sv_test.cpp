@@ -4,10 +4,13 @@
 // logs and assertions (svlog.hpp), functional coverage reports (svcov.hpp),
 // UVM's classes, factory, config_db and TLM, and constraints (svuvm.hpp),
 // register maps (svreg.hpp), and an X traced back (svxtrace.hpp).
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 #include <string>
 
+#include "hdlexpr.hpp"
 #include "svconfig.hpp"
 #include "svcov.hpp"
 #include "svlog.hpp"
@@ -168,6 +171,15 @@ static void regress() {
     std::vector<std::string> ids;
     for (const RegressJob& j : jobs) ids.push_back(j.id);
     check("jobs", join(ids), "smoke.1.q,smoke.2.q,smoke.1.v,smoke.2.v,stress.7.q");
+    // A test listed twice with other plusargs, and a seed twice: a log each.
+    RegressSpec twice;
+    regress_read("seeds: [1, 1]\ntests:\n  - name: a\n    plusargs: [+X=1]\n  - name: a\n    plusargs: [+X=2]\n", true, &twice, &why);
+    ids.clear();
+    for (const RegressJob& j : regress_jobs(twice, "q", 1)) ids.push_back(j.id);
+    std::vector<std::string> once = ids;
+    std::ranges::sort(once);
+    once.erase(std::unique(once.begin(), once.end()), once.end());
+    check("jobs alike: an id each", join(ids) + " " + std::to_string(once.size()), "a.1.q,a.1.q.2,a.1.q.3,a.1.q.4 4");
     RegressSpec c;
     regress_read(R"({"count": 3, "tests": ["a"]})", false, &c, &why);
     const auto j1 = regress_jobs(c, "", 5), j2 = regress_jobs(c, "", 5);
@@ -190,6 +202,27 @@ static void regress() {
     v = regress_judge("UVM_ERROR tb.sv(40) @ 1250: scb [MISMATCH] once\n** Error: bad\nUVM_ERROR :    1\nUVM_FATAL :    0\n", 0);
     check("one of each", v.error + " " + std::to_string(v.errors), "UVM_ERROR tb.sv(40) @ 1250: scb [MISMATCH] once 2");
     check("a status", regress_judge("ok\n", 3).error, "exited with status 3");
+    {  // An error past the first 64 MB of a chatty log, read from its file; and the same however the text is cut.
+        const char* tmp = std::getenv("TMPDIR");
+        const std::string path = std::string(tmp && *tmp ? tmp : "/tmp") + "/blit_sv_test_big.log";
+        std::FILE* f = std::fopen(path.c_str(), "wb");
+        const std::string chat(1u << 20, 'x');
+        for (int k = 0; f && k < 66; ++k) std::fwrite(chat.data(), 1, chat.size(), f), std::fputc('\n', f);
+        if (f) std::fputs("%Error: tb.sv:12: Assertion failed in TOP.tb.a_ok\n", f), std::fclose(f);
+        const LogVerdict big = regress_judge_file(path, 0);
+        std::remove(path.c_str());
+        check("an error at the end of a long log", std::to_string(big.passed) + " " + std::to_string(big.line) + " " + big.error, "0 67 %Error: tb.sv:12: Assertion failed in TOP.tb.a_ok");
+        const std::string text = "UVVM: ***  ERROR #1  ***\nUVVM:            10 ns   RX\nUVVM:                    check_value(bool, true) => Failed. 'x'\n# ** Error: bad\nend";
+        const LogVerdict whole = regress_judge(text, 0);
+        std::string cuts;
+        for (size_t step = 1; step < 40; ++step) {
+            LogJudge j;
+            for (size_t at = 0; at < text.size(); at += step) j.add(std::string_view(text).substr(at, step));
+            const LogVerdict v2 = j.end(0);
+            if (v2.error != whole.error || v2.line != whole.line || v2.errors != whole.errors) cuts += std::to_string(step) + " ";
+        }
+        check("cut anywhere, the same", cuts, "");
+    }
     check("verilator's", regress_judge("%Error: tb.sv:12: Assertion failed in TOP.tb.a_ok\n", 0).passed, false);
     // VHDL's: GHDL ends with 0 all the same; alerts a test expected, as its report says at the end, are no failure.
     v = regress_judge("tb.vhd:3:1:@5ns:(report note): on\ntb.vhd:21:5:@20ns:(assertion error): ack not up\n", 0);
@@ -362,6 +395,17 @@ static void uvm() {
     check("constraints", static_cast<long long>(rc.constraints.size()), 3);
     check("its vars", join(rc.constraints[2].vars), "len");
     check("bounds", join(sv_rand_bounds(rc), "|"), "addr: c_addr says <= 15, c_hi says >= 32");
+    // Prototypes with qualifiers have no body to end, so what follows them is the class's own; a
+    // variable whose name starts as another's (len, len_max) has its own bounds.
+    const std::vector<SvFile> protos = {{"/p/x.sv",
+                                         "class it;\n  extern virtual function int f();\n  pure virtual task t();\n  extern protected static function void g();\n  rand int len;\n  rand int len_max;\n"
+                                         "  constraint c1 { len_max inside {[100:200]}; }\n  constraint c2 { len < 50; }\nendclass\n"}};
+    SvRandClass px;
+    check("prototypes", sv_rand_class(protos, "/p/x.sv", 5, {}, &px), true);
+    vars.clear();
+    for (const SvRandVar& v : px.vars) vars += v.name + "|";
+    check("rand after prototypes", vars + std::to_string(px.constraints.size()), "len|len_max|2");
+    check("len is not len_max", join(sv_rand_bounds(px), "|"), "");
     // (A number cut short, as while it is typed: no bound.)
     for (const char* cut : {"4'", "4'h", "'"}) {
         SvRandClass half = rc;
@@ -416,6 +460,29 @@ static void regs() {
     check("package", p.find("mode.configure(this, 3, 1, \"RW\", 0, 3'h2, 1, 1, 0);") != std::string::npos, 1);
     check("map", p.find("default_map.add_reg(status, 32'h4, \"RW\");") != std::string::npos, 1);
 
+    // Directives of the preprocessor alone passed over; a default held in what is
+    // inside; an array of address maps, a block each; names SystemVerilog has taken.
+    RegMap n;
+    check("rdl with directives", reg_read("n.rdl", R"(`include "common.rdl"
+`define W 4 \
+  + 4
+addrmap inner { default sw = r; reg { field {} reg[4]; field { sw = rw; } build[4]; } output; };
+addrmap top { default sw = r; reg { field {} v[8]; } id @ 0x0;
+  regfile { default sw = w; reg { field {} go[1]; } cmd; } rf @ 0x8;
+  inner ch[2] @ 0x100 += 0x40; };
+)", &n, &why), true);
+    got = why;
+    for (const RegBlock& b : n.blocks) {
+        got += b.name + "@" + reg_hex(b.base, 16) + ":";
+        for (const Reg& r : b.regs)
+            for (const RegField& f : r.fields) got += r.name + "." + f.name + " " + f.access + " ";
+        got += "|";
+    }
+    check("its blocks", got, "top@0x0000:id.v RO rf.cmd.go WO |ch[0]@0x0100:output.reg RO output.build RW |ch[1]@0x0140:output.reg RO output.build RW |");
+    const std::string taken = reg_sv_package(n);
+    check("names SystemVerilog has taken", taken.find("uvm_reg_field reg_;") != std::string::npos && taken.find("uvm_reg_field build_;") != std::string::npos && taken.find("_output_reg output_;") != std::string::npos &&
+              taken.find("default_map.add_reg(output_,") != std::string::npos && taken.find(" reg;") == std::string::npos, 1);
+
     const char* xml = R"(<?xml version="1.0"?>
 <ipxact:component xmlns:ipxact="http://www.accellera.org/XMLSchema/IPXACT/1685-2014">
   <ipxact:name>timer</ipxact:name>
@@ -441,6 +508,47 @@ static void regs() {
     }
     check("its regs", got, "id@0x00=0x00000000 RO line 12:|load@0x08=0x00000010 RW line 6:value[0+16]RW done[31+1]W1C |");
     check("its base", reg_hex(x.blocks[0].base, 16), "0x4000");
+}
+
+// An expression of signals (hdlexpr.hpp): values of any width, ~ as wide as what it
+// is of, and a select by the range the signal was declared with.
+static void expressions() {
+    struct Sig {
+        std::string bits;
+        bool ranged = false;
+        i32 left = 0, right = 0;
+    };
+    const std::string wide = "1" + std::string(95, '0') + std::string(32, '1');  // (128 bits)
+    const std::map<std::string, Sig> sigs = {{"rst_n", {"1"}}, {"state", {"01"}}, {"addr", {"00000101", true, 9, 2}}, {"up", {"0011", true, 0, 3}}, {"data", {wide, true, 127, 0}}, {"n", {"1111"}}, {"u", {"xx"}}};
+    const auto look = [&](const std::string& name, HdlBits* b) {
+        const auto it = sigs.find(name);
+        if (it == sigs.end()) return false;
+        const bool known = b->read(it->second.bits);
+        b->ranged = it->second.ranged, b->left = it->second.left, b->right = it->second.right;
+        return known;
+    };
+    const auto of = [&](const char* text) {
+        HdlExpr e;
+        std::string why;
+        HdlBits v;
+        if (!e.parse(text, &why)) return why;
+        if (!e.selects_there(look, &why)) return why;
+        return e.eval_bits(look, &v) ? v.text() : std::string("unknown");
+    };
+    check("~ of one bit", of("~rst_n"), "0");
+    check("~rst_n || 0", of("~rst_n || 0"), "0");
+    check("~ of two bits, compared", of("~state == 2'b10"), "1");
+    check("~ of two bits", of("~state"), "2");
+    check("a bit by its declared range", of("addr[2]") + of("addr[3]") + of("addr[4]"), "101");
+    check("a slice by its declared range", of("addr[4:2]"), "5");
+    check("a range that goes up", of("up[0]") + of("up[3]") + of("up[2:3]"), "013");
+    check("a bit that is not there", of("addr[0]"), "addr has no [0]: it is [9:2]");
+    check("the top of 128 bits", of("data[127]") + of("data[126]"), "10");
+    check("across 64 bits", of("data[127:64] == 64'h8000000000000000"), "1");
+    check("128 bits compared", of("data == 128'h800000000000000000000000ffffffff"), "1");
+    check("128 bits, not the low 64 alone", of("data == 'hffffffff"), "0");
+    check("a number with no width widens nothing", of("n + 1 > 15"), "1");
+    check("unknown", of("u == 1"), "unknown");
 }
 
 static void xtrace() {
@@ -561,6 +669,7 @@ int main() {
     coverage();
     uvm();
     regs();
+    expressions();
     xtrace();
     vhdl();
     if (failed) std::printf("%d failed\n", failed);

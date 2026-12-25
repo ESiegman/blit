@@ -16,20 +16,22 @@
 #include "layoutaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 #include "workspace.hpp"
 
 namespace blit {
 
 // A project's routed design as a checkpoint ("": none): build/post_route.dcp,
-// as blit's build.tcl keeps it, else a project run's *_routed.dcp.
+// as blit's build.tcl keeps it, else a project run's *_routed.dcp. On another
+// machine it is asked there: a worker's call.
 std::string routed_checkpoint(const std::string& root);
 
 class TclFeature {
 public:
     TclFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, HdlAccess& hdl_tools, LayoutAccess& layout,
-               InputAccess& input)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), layout_(layout), input_(input) {}
-    void open();
+               InputAccess& input, TaskRunner& tasks)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), hdl_tools_(hdl_tools), layout_(layout), input_(input), tasks_(tasks) {}
+    void open(const std::string& lines = {});  // (lines: sent to the tool chosen)
     void open_checkpoint();
     void fill(bool to_input);
     // (0: there is no session to send it to; `quiet` is told so, before this returns.)
@@ -52,7 +54,7 @@ public:
 
 private:
     struct TclUi;
-    void start(size_t which);
+    bool start(size_t which);
     bool may_start(size_t which);  // (the session that would end, where it holds something, asked about)
     void tab();
     void show_line();
@@ -70,6 +72,7 @@ private:
     HdlAccess& hdl_tools_;
     LayoutAccess& layout_;
     InputAccess& input_;
+    TaskRunner& tasks_;
     std::shared_ptr<TclUi> tclui_;
 };
 

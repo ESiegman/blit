@@ -217,6 +217,14 @@ struct Tok {
     bool word = false, str = false;
 };
 
+// Whether what follows a ` is one of the preprocessor's directives (else it is a macro's name).
+bool directive(std::string_view s) {
+    size_t e = 0;
+    while (e < s.size() && std::isalpha(static_cast<unsigned char>(s[e]))) ++e;
+    static constexpr std::string_view kWords[] = {"include", "define", "undef", "ifdef", "ifndef", "elsif", "else", "endif", "line"};
+    return std::ranges::contains(kWords, s.substr(0, e)) && (e == s.size() || (s[e] != '_' && !std::isdigit(static_cast<unsigned char>(s[e]))));
+}
+
 std::vector<Tok> rdl_tokens(std::string_view s) {
     std::vector<Tok> out;
     u32 line = 1;
@@ -250,6 +258,11 @@ std::vector<Tok> rdl_tokens(std::string_view s) {
             }
             ++i;
             out.push_back({v, at, false, true});
+            continue;
+        }
+        if (c == '`' && directive(s.substr(i + 1))) {  // (`include "common.rdl": to its line's end, and on past a \ there)
+            for (; i < s.size() && s[i] != '\n'; ++i)
+                if (s[i] == '\\' && i + 1 < s.size() && s[i + 1] == '\n') ++i, ++line;
             continue;
         }
         if (std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '\'') {
@@ -289,6 +302,14 @@ struct RdlInst {
     bool has_reset = false;
     u64 reset = 0;
     u32 line = 0;
+
+    u64 count() const {
+        u64 n = 1;
+        for (const u64 d : dims) n = std::min<u64>(n * std::clamp<u64>(d, 1, 4096), 4096);
+        return n;
+    }
+    // What the k-th of an array adds to its name.
+    std::string index(u64 k) const { return dims.empty() ? std::string() : "[" + std::to_string(k) + "]"; }
 };
 
 struct Rdl {
@@ -331,17 +352,21 @@ struct Rdl {
         return true;
     }
 
-    // A body's statements until its '}'.
-    bool body(RdlDef& d) {
-        std::map<std::string, std::string> defaults;
+    // A body's statements until its '}'. `defaults`: those of what it is in, which
+    // hold in it too, except where it has its own.
+    bool body(RdlDef& d, std::map<std::string, std::string> defaults) {
+        std::map<std::string, std::string> own;
         while (i < t.size() && !at("}")) {
             if (eat(";")) continue;
             if (at("default")) {
                 ++i;
                 if (i + 2 < t.size() && t[i + 1].t == "=") {
-                    defaults[t[i].t] = t[i + 2].t;
+                    defaults[t[i].t] = own[t[i].t] = t[i + 2].t;
                     i += 3;
                     eat(";");
+                } else if (i + 1 < t.size() && t[i].word && t[i + 1].t == ";") {  // (default woclr;)
+                    defaults[t[i].t] = own[t[i].t] = "true";
+                    i += 2;
                 } else {
                     skip_statement();
                 }
@@ -384,7 +409,7 @@ struct Rdl {
             }
             skip_statement();
         }
-        for (const auto& [k, v] : defaults)
+        for (const auto& [k, v] : own)
             for (RdlInst& in : d.kids)
                 if (in.def && !in.def->props.contains(k)) in.def->props[k] = v;
         return true;
@@ -398,7 +423,7 @@ struct Rdl {
         ++i;
         if (i < t.size() && t[i].word && !at("{")) d->name = t[i++].t;
         if (!eat("{")) return fail("a { was expected after " + d->kind + (d->name.empty() ? "" : " " + d->name));
-        if (!body(*d)) return false;
+        if (!body(*d, defaults)) return false;
         if (!eat("}")) return fail("the } of " + d->kind + " " + d->name + " is missing");
         for (const auto& [k, v] : defaults)
             if (!d->props.contains(k)) d->props[k] = v;
@@ -469,7 +494,7 @@ struct Rdl {
     bool parse() {
         while (i < t.size()) {
             if (eat(";")) continue;
-            if (at("enum") || at("property") || at("signal") || at("struct") || at("`include")) {
+            if (at("enum") || at("property") || at("signal") || at("struct")) {
                 skip_statement();
                 continue;
             }
@@ -570,9 +595,7 @@ bool reg_read_rdl(std::string_view text, RegMap* out, std::string* why) {
         u64 next = 0;
         for (const RdlInst& in : d.kids) {
             if (!in.def || in.def->kind == "field" || in.def->kind == "mem") continue;
-            u64 count = 1;
-            for (const u64 n : in.dims) count *= std::max<u64>(1, n);
-            count = std::min<u64>(count, 4096);
+            const u64 count = in.count();
             // (its size: a register's bytes; a regfile's, from its own registers)
             u64 size = 4;
             std::vector<Reg> inner;
@@ -594,7 +617,7 @@ bool reg_read_rdl(std::string_view text, RegMap* out, std::string* why) {
             }
             const u64 stride = in.stride_set ? in.stride : size;
             for (u64 k = 0; k < count; ++k) {
-                const std::string name = prefix + in.name + (in.dims.empty() ? std::string() : "[" + std::to_string(k) + "]");
+                const std::string name = prefix + in.name + in.index(k);
                 const u64 off = base + at + k * stride;
                 if (in.def->kind == "reg") {
                     regs.push_back(reg_of(in, name, off));
@@ -622,13 +645,16 @@ bool reg_read_rdl(std::string_view text, RegMap* out, std::string* why) {
             u64 end = 0;
             for (const Reg& r : regs) end = std::max(end, r.offset + r.width / 8);
             const u64 at = in.at_set ? in.at : next;
-            RegBlock b;
-            b.name = in.name;
-            b.base = top_base + at;
-            b.regs = std::move(regs);
-            std::ranges::stable_sort(b.regs, {}, &Reg::offset);
-            out->blocks.push_back(std::move(b));
-            next = at + std::max<u64>(end, 4);
+            std::ranges::stable_sort(regs, {}, &Reg::offset);
+            const u64 size = std::max<u64>(end, 4), stride = in.stride_set ? in.stride : size, count = in.count();
+            for (u64 k = 0; k < count; ++k) {  // (an array's: a block each)
+                RegBlock b;
+                b.name = in.name + in.index(k);
+                b.base = top_base + at + k * stride;
+                b.regs = regs;
+                out->blocks.push_back(std::move(b));
+            }
+            next = at + (count - 1) * stride + size;
         }
     }
     RdlDef just_regs = *top;
@@ -659,6 +685,32 @@ std::string ident(std::string_view s) {
     return out;
 }
 
+// A name as a member of a class of the UVM package: SystemVerilog's own words,
+// and what UVM's class has under that name already, with an _ after them.
+std::string member(std::string_view s) {
+    static constexpr std::string_view kTaken[] = {
+        "accept_on", "alias", "always", "always_comb", "always_ff", "always_latch", "and", "assert", "assign", "assume", "automatic", "before", "begin", "bind", "bins", "binsof", "bit", "break",
+        "buf", "bufif0", "bufif1", "byte", "case", "casex", "casez", "cell", "chandle", "checker", "class", "clocking", "cmos", "config", "const", "constraint", "context", "continue", "cover",
+        "covergroup", "coverpoint", "cross", "deassign", "default", "defparam", "design", "disable", "dist", "do", "edge", "else", "end", "endcase", "endchecker", "endclass", "endclocking",
+        "endconfig", "endfunction", "endgenerate", "endgroup", "endinterface", "endmodule", "endpackage", "endprimitive", "endprogram", "endproperty", "endsequence", "endspecify", "endtable",
+        "endtask", "enum", "event", "eventually", "expect", "export", "extends", "extern", "final", "first_match", "for", "force", "foreach", "forever", "fork", "forkjoin", "function", "generate",
+        "genvar", "global", "highz0", "highz1", "if", "iff", "ifnone", "ignore_bins", "illegal_bins", "implements", "implies", "import", "incdir", "include", "initial", "inout", "input", "inside",
+        "instance", "int", "integer", "interconnect", "interface", "intersect", "join", "join_any", "join_none", "large", "let", "liblist", "library", "local", "localparam", "logic", "longint",
+        "macromodule", "matches", "medium", "modport", "module", "nand", "negedge", "nettype", "new", "nexttime", "nmos", "nor", "noshowcancelled", "not", "notif0", "notif1", "null", "or", "output",
+        "package", "packed", "parameter", "pmos", "posedge", "primitive", "priority", "program", "property", "protected", "pull0", "pull1", "pulldown", "pullup", "pulsestyle_ondetect",
+        "pulsestyle_onevent", "pure", "rand", "randc", "randcase", "randsequence", "rcmos", "real", "realtime", "ref", "reg", "reject_on", "release", "repeat", "restrict", "return", "rnmos", "rpmos",
+        "rtran", "rtranif0", "rtranif1", "s_always", "s_eventually", "s_nexttime", "s_until", "s_until_with", "scalared", "sequence", "shortint", "shortreal", "showcancelled", "signed", "small",
+        "soft", "solve", "specify", "specparam", "static", "string", "strong", "strong0", "strong1", "struct", "super", "supply0", "supply1", "sync_accept_on", "sync_reject_on", "table", "tagged",
+        "task", "this", "throughout", "time", "timeprecision", "timeunit", "tran", "tranif0", "tranif1", "tri", "tri0", "tri1", "triand", "trior", "trireg", "type", "typedef", "union", "unique",
+        "unique0", "unsigned", "until", "until_with", "untyped", "use", "uwire", "var", "vectored", "virtual", "void", "wait", "wait_order", "wand", "weak", "weak0", "weak1", "while", "wildcard",
+        "wire", "with", "within", "wor", "xnor", "xor",
+        // (what the package writes in the class, and `uvm_object_utils)
+        "build", "create", "default_map", "get_object_type", "get_type", "get_type_name", "type_id"};
+    std::string out = ident(s);
+    if (std::ranges::contains(kTaken, out)) out += '_';
+    return out;
+}
+
 std::string sv_hex(u64 v, u32 bits) {
     char b[40];
     std::snprintf(b, sizeof b, "%u'h%llx", std::max<u32>(1, bits), static_cast<unsigned long long>(v));
@@ -683,11 +735,11 @@ std::string reg_sv_package(const RegMap& m) {
         for (const Reg& r : b.regs) {
             const std::string cn = bn + "_" + ident(r.name) + "_reg";
             o += "  class " + cn + " extends uvm_reg;\n    `uvm_object_utils(" + cn + ")\n";
-            for (const RegField& f : r.fields) o += "    " + std::string(f.access == "RO" ? "" : "rand ") + "uvm_reg_field " + ident(f.name) + ";\n";
+            for (const RegField& f : r.fields) o += "    " + std::string(f.access == "RO" ? "" : "rand ") + "uvm_reg_field " + member(f.name) + ";\n";
             o += "\n    function new(string name = \"" + cn + "\");\n      super.new(name, " + std::to_string(r.width) + ", UVM_NO_COVERAGE);\n    endfunction\n\n";
             o += "    virtual function void build();\n";
             for (const RegField& f : r.fields) {
-                const std::string fn = ident(f.name);
+                const std::string fn = member(f.name);
                 o += "      " + fn + " = uvm_reg_field::type_id::create(\"" + fn + "\");\n";
                 o += "      " + fn + ".configure(this, " + std::to_string(f.width) + ", " + std::to_string(f.lsb) + ", \"" + uvm_access(f.access) + "\", 0, " +
                      sv_hex(f.reset, f.width) + ", " + (f.has_reset ? "1" : "0") + ", " + (f.access == "RO" ? "0" : "1") + ", 0);\n";
@@ -697,14 +749,14 @@ std::string reg_sv_package(const RegMap& m) {
         }
         const std::string blk = bn + "_block";
         o += "  class " + blk + " extends uvm_reg_block;\n    `uvm_object_utils(" + blk + ")\n";
-        for (const Reg& r : b.regs) o += "    rand " + bn + "_" + ident(r.name) + "_reg " + ident(r.name) + ";\n";
+        for (const Reg& r : b.regs) o += "    rand " + bn + "_" + ident(r.name) + "_reg " + member(r.name) + ";\n";
         o += "\n    function new(string name = \"" + blk + "\");\n      super.new(name, UVM_NO_COVERAGE);\n    endfunction\n\n";
         u32 bytes = 4;
         for (const Reg& r : b.regs) bytes = std::max(bytes, r.width / 8);
         o += "    virtual function void build();\n      default_map = create_map(\"default_map\", " + sv_hex(b.base, 64) + ", " + std::to_string(bytes) + ", UVM_LITTLE_ENDIAN);\n";
         for (const Reg& r : b.regs) {
-            const std::string rn = ident(r.name);
-            o += "      " + rn + " = " + bn + "_" + rn + "_reg::type_id::create(\"" + r.name + "\");\n";
+            const std::string rn = member(r.name);
+            o += "      " + rn + " = " + bn + "_" + ident(r.name) + "_reg::type_id::create(\"" + r.name + "\");\n";
             o += "      " + rn + ".configure(this);\n      " + rn + ".build();\n";
             o += "      default_map.add_reg(" + rn + ", " + sv_hex(r.offset, 32) + ", \"" + uvm_access(r.access) + "\");\n";
         }

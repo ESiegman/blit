@@ -92,7 +92,8 @@ private:
     std::string matrix_said(const Doc& d);  // what the grid's cell at the cursor is
     void go_source(const struct SvAct& act, const std::string& near);
     void go_time(const struct SvAct& act);
-    void regress_compare_with(const std::string& kept);
+    void regress_fill(Doc& d);
+    void regress_compare_with(u64 doc, const std::string& kept);  // (the run in the tab, and a kept one)
     void log_open(const std::string& path, const std::string& title = {}, u32 at = 0);  // (at: the log's line, from 1, the cursor goes to)
     void log_fill(Doc& d, u32 at = 0);
     void log_diff(const std::string& a, const std::string& b);
@@ -116,6 +117,7 @@ private:
     void tab_fill(Doc& d, std::string text, std::vector<u32> off, std::vector<u8> style, i64 line);
     void fill(Doc& d, struct SvOut& o, i64 line = -1);
     Doc* show_tab(const std::string& title, u8 kind);
+    Doc* show_tab(const std::string& title, u8 kind, u64* id);  // (*id: the tab it is, when it is there)
     BufferAccess& docs_;
     PanelHost& panels_;
     TaskRunner& tasks_;

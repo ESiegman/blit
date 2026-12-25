@@ -25,6 +25,7 @@
 #include "shell.hpp"
 #include "fsio.hpp"
 #include "hdlgen.hpp"
+#include "hdlindex.hpp"
 #include "remote.hpp"
 #include "simrun.hpp"
 #include "termtabs.hpp"
@@ -196,13 +197,13 @@ struct SimFeature::SimUi {
 // A run of a task has ended (build_ended): a simulation's dump looked for,
 // once what its terminal says can be read (sim_sync: its terminal is
 // being looked at now).
-void SimFeature::ended(u64 term, const std::string& dir, const std::string& cmd, i64 started) {
+void SimFeature::ended(u64 term, const std::string& dir, const std::string& cmd, i64 started, std::function<void()> again) {
     if (!simui_) simui_ = std::make_shared<SimUi>();
     Seek l;
     l.dir = dir;
     sim_named(cmd, &l.named, &l.sources);
     l.started = started;
-    simui_->last_dir = dir, simui_->last_cmd = cmd, simui_->again = nullptr;
+    simui_->last_dir = dir, simui_->last_cmd = again ? std::string() : cmd, simui_->again = std::move(again);
     simui_->ended.emplace_back(term, std::move(l));
     wake();
 }
@@ -272,19 +273,19 @@ void SimFeature::on_save_toggle() {
     }
     if (u.last_cmd.empty() && !u.again) return status_.notify("Run a simulation first (\"Run this testbench\", or a task that simulates): that run is the one done again on each save", 1);
     u.on_save = true;
-    status_.notify("Rerunning the simulation on each save of a Verilog source, its waves compared with the run before");
+    status_.notify("Rerunning the simulation on each save of an HDL source, its waves compared with the run before");
 }
 
-// A file saved: a Verilog source, with rerunning on: the last run's waves
+// A file saved: an HDL source, with rerunning on: the last run's waves
 // kept to compare with (their tab's "keep this run"), and the run again.
 void SimFeature::saved(const std::string& path) {
     if (!simui_ || !simui_->on_save || (simui_->last_cmd.empty() && !simui_->again)) return;
-    if (!(path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh") || hdl_frontend_of(path))) return;  // (or one that Verilog is made from)
+    if (!(path.ends_with(".sv") || path.ends_with(".v") || path.ends_with(".svh") || path.ends_with(".vh") || vhdl_source_name(path) || hdl_frontend_of(path))) return;  // (or one that Verilog is made from)
     SimUi& u = *simui_;
-    if (u.again) return ++u.reruns, u.again();
     for (WaveView* v : hdl_tools_.wave_views(false))
         if (WaveTabs::path(*v) == u.last) WaveTabs::compare(*v, *v);  // (what is on show now: the run before)
     ++u.reruns;
+    if (u.again) return u.again();
     BuildTask t;
     t.name = "Simulation (rerun on save)";
     t.cmd = u.last_cmd;

@@ -72,6 +72,20 @@ std::string wave_virtual_text(const WaveVirtual& v) {
     return s;
 }
 
+bool wave_bits(const Wave& w, u32 var, u64 i, HdlBits* out) {
+    const WaveVar& v = w.vars[var];
+    const Lane& l = w.lanes[v.lane];
+    *out = {};
+    out->width = l.width(), out->ranged = v.ranged, out->left = v.msb, out->right = v.lsb;
+    if (!out->width || i >= l.size()) return false;
+    for (u32 at = 0; at < out->width; at += 64) {
+        const u32 n = std::min<u32>(64, out->width - at);
+        if (l.xz(i, at, n)) return false;
+        if (const u64 word = l.bits(i, at, n)) out->set_word(at / 64, word);
+    }
+    return true;
+}
+
 i64 wave_resolve(const Wave& w, const std::string& n, const std::string& scope) {
     if (escaped_name(n))  // (an escaped name: without its \, unless the dump has it so)
         if (const i64 var = wave_resolve(w, n.substr(1), scope); var >= 0) return var;
@@ -146,7 +160,7 @@ bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& sc
     std::string err;
     if (!e.parse(text, &err)) return *why = "Not an expression (" + err + "): " + v.expr, false;
     struct Input {
-        const Lane* lane = nullptr;
+        u32 var = 0;
         bool prev = false;
     };
     std::map<std::string, Input> named;
@@ -159,11 +173,15 @@ bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& sc
         if (var < 0) return *why = "No signal " + sig + " in the dump", false;
         const Lane& lane = w.lanes[w.vars[static_cast<size_t>(var)].lane];
         if (lane.kind() != LaneKind::kBits) return *why = sig + " is not a signal of bits (a real, a string or an event)", false;
-        named[n] = {&lane, prev};
+        named[n] = {static_cast<u32>(var), prev};
         if (std::ranges::find(lanes, &lane) == lanes.end()) lanes.push_back(&lane);
-        width = std::max(width, std::min<u32>(64, lane.width()));
+        width = std::max(width, lane.width());
     }
     if (lanes.empty()) return *why = "It names no signal: " + v.expr, false;
+    if (!e.selects_there([&](const std::string& n, HdlBits* x) { return wave_bits(w, named.at(n).var, ~0ull, x); }, why)) {
+        if (const size_t at = why->find(kPrev); at != std::string::npos) why->erase(at, kPrev.size());
+        return false;
+    }
     // When it is evaluated: at the clock's edges, else wherever an input changes.
     std::vector<u64> when;
     const Lane* clock = nullptr;
@@ -195,41 +213,51 @@ bool wave_virtual_run(const Wave& w, const WaveVirtual& v, const std::string& sc
         when.erase(std::ranges::unique(when).begin(), when.end());
     }
     // (A register samples what was there before the edge; logic, what is there at the change.)
-    auto read = [&](const Lane& l, u64 t, u64* x) {
-        const u64 i = clock ? (t == 0 ? ~0ull : l.at(t - 1)) : l.at(t);
-        if (i == ~0ull) return false;
-        const u32 bits = std::min<u32>(64, l.width());
-        if (l.xz(i, 0, bits)) return false;
-        *x = l.bits(i, 0, bits);
-        return true;
+    auto read = [&](u32 var, u64 t, HdlBits* x) {
+        const Lane& l = w.lanes[w.vars[var].lane];
+        return wave_bits(w, var, !clock ? l.at(t) : t == 0 ? ~0ull : l.at(t - 1), x);
     };
-    std::vector<std::pair<u64, std::pair<u64, bool>>> values;  // (time, (value, known))
-    values.reserve(when.size());
     u64 last_sample = ~0ull;
+    auto value = [&](u64 t, HdlBits* r) {
+        return e.eval_bits(
+            [&](const std::string& n, HdlBits* x) {
+                const Input& in = named.at(n);
+                return read(in.var, in.prev && last_sample == ~0ull ? 0 : in.prev ? last_sample : t, x) && (!in.prev || last_sample != ~0ull);
+            },
+            r);
+    };
+    if (HdlBits first; !when.empty()) {  // (how wide it is: the same at each time)
+        value(when.front(), &first);
+        if (first.width) width = first.width;
+    }
+    // Each sample's time and whether it is known, and all their words.
+    const size_t each = (width + 63) / 64;
+    std::vector<std::pair<u64, bool>> samples;
+    std::vector<u64> words;
+    samples.reserve(when.size()), words.reserve(when.size() * each);
     bool all_bits = true;
     for (const u64 t : when) {
         if (stop.stop_requested()) return *why = "stopped", false;
-        u64 r = 0;
-        const bool known = e.eval(
-            [&](const std::string& n, u64* x) {
-                const Input& in = named.at(n);
-                if (!in.prev) return read(*in.lane, t, x);
-                return last_sample != ~0ull && read(*in.lane, last_sample, x);
-            },
-            &r);
+        HdlBits r;
+        const bool known = value(t, &r);
         last_sample = t;
-        if (known && r > 1) all_bits = false;
-        values.push_back({t, {r, known}});
+        if (known && (r.low > 1 || !r.more.empty())) all_bits = false;
+        samples.push_back({t, known});
+        for (size_t k = 0; k < each; ++k) words.push_back(known ? r.word(k) : 0);
     }
     const u32 out_width = all_bits ? 1 : width;
     out->name = v.name;
     out->lane = Lane(LaneKind::kBits, out_width);
     out->count = 0;
-    const u64 mask = out_width >= 64 ? ~0ull : (1ull << out_width) - 1;
-    for (const auto& [t, vk] : values) {
-        const u64 val = vk.second ? vk.first & mask : 0, xz = vk.second ? 0 : mask;
+    const size_t used = (out_width + 63) / 64;
+    const std::vector<u64> none(used, 0);
+    std::vector<u64> all(used, ~0ull);
+    if (out_width % 64) all.back() = (u64{1} << (out_width % 64)) - 1;
+    for (size_t i = 0; i < samples.size(); ++i) {
+        u64* val = words.data() + i * each;
+        for (size_t k = 0; k < used; ++k) val[k] &= all[k];
         const u64 before = out->lane.size();
-        out->lane.add_bits(t, &val, &xz);
+        out->lane.add_bits(samples[i].first, val, samples[i].second ? none.data() : all.data());
         out->count += out->lane.size() != before;
     }
     out->lane.shrink();

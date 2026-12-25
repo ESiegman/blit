@@ -1317,6 +1317,24 @@ def test_virtual_signals(t):
     t.check("a name the dump has not: said, and no row", ("said" if any("Not made" in l and "nosuch" in l for l in lines) else J(lines)), "said")
 
 
+def test_look_for_a_wide_value(t):
+    # f: signals wider than 64 bits compared whole, ~ of one bit one bit, and a
+    # select by the range the signal is declared with; a bit that is not there is said.
+    W = setup(t)
+    top = "1" + "0" * 99
+    t.write("work/wide.vcd", "$timescale 1ns $end\n$scope module tb $end\n$var wire 100 ! d [99:0] $end\n$var wire 8 \" addr [9:2] $end\n$var wire 1 # rst_n $end\n$upscope $end\n$enddefinitions $end\n"
+            '#0\nb0 !\nb0 "\n1#\n#10\nb%s !\n#20\nb1 "\n#30\n0#\n#40\n1#\n' % top)
+    def look(text):
+        lines = run(t, "1600x900", "frame;wavewait;key:j;key:f;text:%s;key:Return;settle;wavedump" % text, W + "/wide.vcd")
+        return re.search(r"cursor (\d+)", J(l for l in lines if l.startswith("wide.vcd: read"))).group(1), J(lines)
+    t.check("bit 99 of 100", look("d[99]")[0], "10")
+    t.check("all 100 bits", look("d != 0")[0], "10")
+    t.check("~rst_n: while it is low alone", look("~rst_n")[0], "30")
+    t.check("addr[2] of [9:2]", look("addr[2]")[0], "20")
+    at, said = look("addr[0]")
+    t.check("a bit that is not there: said, the cursor stays", (at, "has no [0]: it is [9:2]" in said), ("0", True))
+
+
 ORIGIN = 1_766_000_000_000_000_000  # (a time origin in Unix ns: December 2025)
 
 
