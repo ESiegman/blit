@@ -8,6 +8,9 @@
 //   name = expression @ posedge clk   sampled at each rising edge of clk (negedge,
 //                                     or @ clk for both), as a register would
 //
+// A path no Verilog name can be (tb.g[0].q) is written as an escaped one: a
+// backslash before it, a space after it.
+//
 // The expression is the wave tab's f's (hdlexpr.hpp), with prev(sig): the
 // signal's value at the sample before. A value read as X or Z makes the
 // result X. The result is one bit wide if every value it takes is 0 or 1,

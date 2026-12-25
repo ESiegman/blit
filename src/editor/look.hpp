@@ -14,6 +14,7 @@
 //   the current item, the active segment, the one button that does it.
 //   Headings are muted bold; secondary text muted; keys in hints plain.
 // - Nothing is cut off without an ellipsis (fit_text).
+#include <cmath>
 #include <span>
 #include <string>
 #include <string_view>
@@ -62,6 +63,20 @@ struct TabLooks {
     float scale = 1, density = 1;
     Look look;
     bool redact = false;  // secrets (token shapes, a URL's password) drawn masked in a terminal's output (redact.hpp)
+};
+
+// The rows a wheel's event turns a tab by. A touchpad's are a fraction of a
+// row each, slowly moved: kept until they make a whole one, but not when it
+// turns back.
+struct WheelRows {
+    double rest = 0;
+    i64 turn(double rows) {
+        if (rows == std::floor(rows) || rows * rest < 0) rest = 0;
+        rest += rows;
+        const i64 whole = static_cast<i64>(rest);
+        rest -= static_cast<double>(whole);
+        return whole;
+    }
 };
 
 // An ink and a face, by what the text is for.

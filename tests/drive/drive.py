@@ -333,6 +333,14 @@ class Test:
                 base = made[0]
         return os.path.join(base, what, *parts)
 
+    def wave_view(self, project, dump):
+        """Where the view of `dump` (its path in the project) is kept (src/editor/waveview.cpp's wave_view_path)."""
+        stem = os.path.splitext(dump)[0]
+        h = 0xCBF29CE484222325
+        for b in stem.encode():
+            h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+        return self.state(project, "waves", "%s-%012x.json" % (os.path.basename(stem), h & 0xFFFFFFFFFFFF))
+
     def write(self, rel, text, mode=None):
         p = self.path(rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)

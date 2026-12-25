@@ -101,7 +101,15 @@ bool encode(const Wave& w, const std::function<bool(std::string_view)>& put, boo
         o.u32(v.width);
         o.u8(v.ranged);
         o.u32(static_cast<u32>(v.msb)), o.u32(static_cast<u32>(v.lsb));
+        o.u32(v.names), o.u32(v.src), o.u32(v.line);
     }
+    o.u32(static_cast<u32>(w.names.size()));
+    for (const auto& table : w.names) {
+        o.u32(static_cast<u32>(table.size()));
+        for (const auto& [value, name] : table) o.u64(value), o.str(name);
+    }
+    o.u32(static_cast<u32>(w.sources.size()));
+    for (const std::string& s : w.sources) o.str(s);
     o.u32(w.unit_mult), o.u32(static_cast<u32>(w.unit_exp)), o.u8(w.unit_given);
     o.u64(w.start), o.u64(w.end);
     o.u8(w.samples);
@@ -168,7 +176,7 @@ bool wave_encode_header(const Wave& w, std::string* out) {
 
 namespace {
 
-bool decode_wave(In& in, Wave* into, std::string* why) {
+bool decode_wave(In& in, bool first, Wave* into, std::string* why) {  // (first: BLITWAV1)
     Wave w;
     w.scopes.resize(static_cast<size_t>(in.count(in.u32(), 13)));
     for (WaveScope& s : w.scopes) {
@@ -178,7 +186,7 @@ bool decode_wave(In& in, Wave* into, std::string* why) {
         s.scopes = in.ids();
         s.vars = in.ids();
     }
-    w.vars.resize(static_cast<size_t>(in.count(in.u32(), 31)));
+    w.vars.resize(static_cast<size_t>(in.count(in.u32(), first ? 31 : 43)));
     for (WaveVar& v : w.vars) {
         v.name = in.str();
         v.code = in.str();
@@ -188,6 +196,16 @@ bool decode_wave(In& in, Wave* into, std::string* why) {
         v.width = in.u32();
         v.ranged = in.u8() != 0;
         v.msb = static_cast<i32>(in.u32()), v.lsb = static_cast<i32>(in.u32());
+        if (!first) v.names = in.u32(), v.src = in.u32(), v.line = in.u32();
+    }
+    if (!first) {
+        w.names.resize(static_cast<size_t>(in.count(in.u32(), 4)));
+        for (auto& table : w.names) {
+            table.resize(static_cast<size_t>(in.count(in.u32(), 12)));
+            for (auto& [value, name] : table) value = in.u64(), name = in.str();
+        }
+        w.sources.resize(static_cast<size_t>(in.count(in.u32(), 4)));
+        for (std::string& s : w.sources) s = in.str();
     }
     w.unit_mult = in.u32(), w.unit_exp = static_cast<i32>(in.u32()), w.unit_given = in.u8() != 0;
     w.start = in.u64(), w.end = in.u64();
@@ -214,11 +232,12 @@ bool decode_wave(In& in, Wave* into, std::string* why) {
             if (k >= nv) return *why = "the waves blit's agent sent are damaged", false;
     }
     for (const WaveVar& v : w.vars)
-        if (v.scope >= ns || v.lane >= nl || (w.lanes[v.lane].kind() == LaneKind::kBits && w.lanes[v.lane].width() != std::max<u32>(v.width, 1)))
+        if (v.scope >= ns || v.lane >= nl || v.names > w.names.size() || v.src > w.sources.size() || (w.lanes[v.lane].kind() == LaneKind::kBits && w.lanes[v.lane].width() != std::max<u32>(v.width, 1)))
             return *why = "the waves blit's agent sent are damaged", false;
     into->scopes = std::move(w.scopes);
     into->vars = std::move(w.vars);
     into->lanes = std::move(w.lanes);
+    into->names = std::move(w.names), into->sources = std::move(w.sources);
     into->unit_mult = w.unit_mult, into->unit_exp = w.unit_exp, into->unit_given = w.unit_given;
     into->start = w.start, into->end = w.end;
     into->samples = w.samples;
@@ -238,13 +257,13 @@ bool decode_wave(In& in, Wave* into, std::string* why) {
 bool wave_decode(std::string_view bytes, Wave* into, std::string* why) {
     if (!is_wave_wire(bytes)) return *why = "not the waves blit's agent sends", false;
     In in{bytes.substr(kWaveWireMagic.size())};
-    return decode_wave(in, into, why);
+    return decode_wave(in, bytes.starts_with(kWaveWireMagic1), into, why);
 }
 
 bool wave_decode_header(std::string_view bytes, Wave* into, std::string* why) {
     if (!is_wave_wire(bytes)) return *why = "not the waves blit's agent sends", false;
     In in{bytes.substr(kWaveWireMagic.size())};
-    if (!decode_wave(in, into, why)) return false;
+    if (!decode_wave(in, bytes.starts_with(kWaveWireMagic1), into, why)) return false;
     if (!decode_state(in, into)) return *why = "the waves blit's agent sent are cut short or damaged", false;
     into->absent.assign(into->lanes.size(), 1);
     return true;

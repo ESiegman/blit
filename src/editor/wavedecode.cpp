@@ -217,7 +217,7 @@ bool uart(const Wave& w, const WaveDecode& d, std::vector<WaveDecoded>* out, std
     }
     const double bt = 1 / (baud * unit_s);
     if (bt < 2) return *why = "a bit at " + std::to_string(static_cast<u64>(baud)) + " baud is shorter than two of the dump's time units", false;
-    const int idle = invert != 0 ? 0 : 1;
+    constexpr int idle = 1;  // (of the levels as read: the other way up where inverted)
     auto lvl = [&](double t) {
         const int l = rx.at(static_cast<u64>(std::llround(t)));
         return l < 0 ? -1 : (invert != 0 ? 1 - l : l);
