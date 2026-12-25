@@ -1005,8 +1005,8 @@ def test_a_file_dropped(t):
     got = lines(t, "term;frame;termwait:$;text:ls ;dropfile:%s;dropfile:%s;termwait:HOME.txt;key:Return;termlast:$;termtext" % (plain, odd), size="2800x700")[-1]
     t.check("typed, and read back by the shell as the two files", (got.count("@/work/a.txt"), "No such file" in got), (2, False))
     t.check("quoted", "'@/work/it'\\''s $HOME.txt'" in got, True)
-    out = py(t, "workdir:%s;command:Open the Python console;termwait:>>>;text:len(;dropfile:%s;termwait:HOME.txt;text:);key:Return;termwait:%d;termtext" % (t.path("work"), odd, len(odd)), size="2000x700")
-    t.check("a string in the Python console", any('len("%s" )' % odd in l for l in out) and any(str(len(odd)) in l for l in out), True)
+    out = py(t, "workdir:%s;command:Open the Python console;termwait:>>>;text:len(;dropfile:%s;termwait:HOME.txt;text:) * 1000000;key:Return;termwait:%d000000;termtext" % (t.path("work"), odd, len(odd)), size="2000x700")
+    t.check("a string in the Python console", any('len("%s" )' % odd in l and "%d000000" % len(odd) in l for l in out), True)
     out = lines(t, "term;frame;termwait:$;text:exit 3;key:Return;termend;frame;dropfile:%s;frame;dump" % plain)
     t.check("one that has ended: opened", "a.txt*" in out[-1] if out else out, True)
 
