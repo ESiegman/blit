@@ -346,6 +346,111 @@ void Inspect::want_part(double scale, double left, double top, const int clip[4]
     });
 }
 
+namespace {
+
+// A part of a picture as it is drawn: through the view, its colours
+// multiplied by alpha where it has some; and with a difference given, the
+// pixels past the threshold marked red, the rest dimmed.
+void pixels_of(const TextureData& t, const TextureView& tv, bool alpha, const TextureData* diff, float threshold, int x0, int y0, int w, int h, int step, std::vector<u8>* out) {
+    texture_transform(t, tv, x0, y0, w, h, step, out);
+    const int tw = (w + step - 1) / step, th = (h + step - 1) / step;
+    if (diff) {
+        const TextureData& d = *diff;
+        const size_t n = static_cast<size_t>(d.channels);
+        for (int oy = 0; oy < th; ++oy)
+            for (int ox = 0; ox < tw; ++ox) {
+                const float* v = &d.px[(static_cast<size_t>(y0 + oy * step) * static_cast<size_t>(d.w) + static_cast<size_t>(x0 + ox * step)) * n];
+                bool past = false;
+                for (size_t c = 0; c < n && !past; ++c) past = !(std::fabs(v[c]) <= threshold);
+                u8* o = &(*out)[(static_cast<size_t>(oy) * static_cast<size_t>(tw) + static_cast<size_t>(ox)) * 4];
+                if (past) o[0] = 255, o[1] = 40, o[2] = 40, o[3] = 255;
+                else
+                    for (int c = 0; c < 3; ++c) o[c] = static_cast<u8>(o[c] * 35 / 100);
+            }
+    }
+    if (alpha)  // (the renderer's pictures have their colours multiplied by alpha)
+        for (size_t i = 0; i < out->size(); i += 4)
+            for (size_t c = 0; c < 3; ++c) (*out)[i + c] = static_cast<u8>(((*out)[i + c] * (*out)[i + 3] + 127) / 255);
+}
+
+}  // namespace
+
+int Inspect::first_shown() const {
+    return show_ == kB && b_.data ? 1 : (show_ == kAbsolute || show_ == kSigned) && shown_data(2) ? 2 : show_ == kThreshold && can_threshold() ? 3 : 0;
+}
+
+// One channel over its range; the colour ones as they are (scaled by the
+// exposure), or over the range on show; a difference over its own (0 to the
+// largest, or that each way).
+TextureView Inspect::view_of(int which) const {
+    TextureView tv = view_;
+    const int first = first_shown();
+    const bool one = view_.channel >= 0 || shown_data(first == 3 ? 0 : first)->channels == 1;
+    const int ch0 = one ? std::max(0, view_.channel) : 0;
+    const float* lo = which == 1 ? b_.lo : a_.lo;
+    const float* hi = which == 1 ? b_.hi : a_.hi;
+    if (which == 2) {
+        const float most = std::max(diff_->most, 1e-30f);
+        tv.absolute = show_ == kAbsolute;
+        tv.auto_range = false;
+        tv.lo = range_ == kShownRange ? shown_lo_ : show_ == kAbsolute ? 0 : -most;
+        tv.hi = range_ == kShownRange ? shown_hi_ : most;
+    } else if (one) {
+        tv.auto_range = false;
+        tv.lo = range_ == kShownRange ? shown_lo_ : lo[ch0];
+        tv.hi = range_ == kShownRange ? shown_hi_ : hi[ch0];
+    } else {
+        tv.auto_range = range_ == kDataRange;
+        tv.lo = shown_lo_, tv.hi = shown_hi_;
+    }
+    return tv;
+}
+
+std::function<void(std::vector<u8>*, int*, int*)> Inspect::whole() const {
+    if (!a_.data) return {};
+    struct Part {
+        std::shared_ptr<const TextureData> t;
+        TextureView view;
+        bool marked = false;
+        int from = 0, to = 0, at = 0;  // its columns, and where the first goes
+    };
+    std::vector<Part> parts;
+    const int first = first_shown();
+    const auto part = [&](int which) {
+        Part p;
+        p.t = which == 1 ? b_.data : which == 2 ? std::shared_ptr<const TextureData>(diff_, &diff_->d) : a_.data;
+        p.view = view_of(which == 3 ? 0 : which), p.marked = which == 3, p.to = p.t->w;
+        return p;
+    };
+    parts.push_back(part(first));
+    int w = parts[0].t->w, h = parts[0].t->h;
+    if (show_ == kSwipe && b_.data) {
+        const int at = std::clamp(hover_x >= 0 ? hover_x : w / 2, 0, w);
+        Part b = part(1);
+        parts[0].to = at, b.from = std::min(at, b.t->w), b.at = at;
+        w = std::max(w, b.t->w), h = std::max(h, b.t->h);
+        parts.push_back(std::move(b));
+    } else if (show_ == kSide && b_.data) {
+        Part b = part(1);
+        b.at = w + side_gap(w);
+        w = b.at + b.t->w, h = std::max(h, b.t->h);
+        parts.push_back(std::move(b));
+    }
+    const bool one = view_.channel >= 0 || parts[0].t->channels == 1;
+    return [parts = std::move(parts), diff = diff_, threshold = threshold_, one, w, h](std::vector<u8>* rgba, int* rw, int* rh) {
+        *rw = w, *rh = h;
+        rgba->assign(static_cast<size_t>(w) * static_cast<size_t>(h) * 4, 0);
+        std::vector<u8> px;
+        for (const Part& p : parts) {
+            const int wide = p.to - p.from;
+            if (wide <= 0) continue;
+            pixels_of(*p.t, p.view, !one && p.t->channels == 4, p.marked ? &diff->d : nullptr, threshold, p.from, 0, wide, p.t->h, 1, &px);
+            for (int y = 0; y < p.t->h; ++y)
+                std::copy_n(px.data() + static_cast<size_t>(y) * static_cast<size_t>(wide) * 4, static_cast<size_t>(wide) * 4, rgba->data() + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(p.at)) * 4);
+        }
+    };
+}
+
 void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, double top, const int clip[4], u32 after, u64 frame) {
     if (!a_.data || scale <= 0) return;
     want_part(scale, left, top, clip);
@@ -361,8 +466,7 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
     };
     Layer layers[3];
     int nlayers = 1;
-    const int which = show_ == kB && b_.data ? 1 : (show_ == kAbsolute || show_ == kSigned) && shown_data(2) ? 2 : show_ == kThreshold && can_threshold() ? 3 : 0;
-    layers[0] = {which, {clip[0], clip[1], clip[2], clip[3]}, left, top, remote_ ? scale * remote_->step : scale};
+    layers[0] = {first_shown(), {clip[0], clip[1], clip[2], clip[3]}, left, top, remote_ ? scale * remote_->step : scale};
     if (show_ == kSwipe && b_.data) {
         const double at = hover_x >= 0 ? hover_x : a_.data->w / 2.0;
         const int div = std::clamp(static_cast<int>(std::lround(left + at * scale)), clip[0], clip[2]);
@@ -385,7 +489,6 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
         return step;
     };
     step_ = step_of(layers[nlayers - 1].scale);
-    const bool diffs = layers[0].which == 2;
     const bool one = view_.channel >= 0 || first.channels == 1;
     const int ch0 = one ? std::max(0, view_.channel) : 0, ch1 = one ? ch0 + 1 : std::min(3, first.channels);
 
@@ -406,31 +509,6 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
         if (lo > hi) lo = hi = 0;
         if (lo != shown_lo_ || hi != shown_hi_) shown_lo_ = lo, shown_hi_ = hi, changed();
     }
-    // The view as the transform has it: one channel over its range; the
-    // colour ones as they are (scaled by the exposure), or over the range on
-    // show; a difference over its own (0 to the largest, or that each way).
-    auto view_of = [&](int w) {
-        TextureView tv = view_;
-        const float* lo = w == 1 ? b_.lo : a_.lo;
-        const float* hi = w == 1 ? b_.hi : a_.hi;
-        if (w == 2) {
-            const float most = std::max(diff_->most, 1e-30f);
-            tv.absolute = show_ == kAbsolute;
-            tv.auto_range = false;
-            tv.lo = range_ == kShownRange ? shown_lo_ : show_ == kAbsolute ? 0 : -most;
-            tv.hi = range_ == kShownRange ? shown_hi_ : most;
-        } else if (one) {
-            tv.auto_range = false;
-            tv.lo = range_ == kShownRange ? shown_lo_ : lo[ch0];
-            tv.hi = range_ == kShownRange ? shown_hi_ : hi[ch0];
-        } else {
-            tv.auto_range = range_ == kDataRange;
-            tv.lo = shown_lo_, tv.hi = shown_hi_;
-        }
-        return tv;
-    };
-    (void)diffs;
-
     InspectTiles& ts = *tiles_;
     if (ts.device_gen != gpu.device_generation()) {  // (the GPU's device made again: the tiles made again on it)
         ts.device_gen = gpu.device_generation();
@@ -483,24 +561,7 @@ void Inspect::draw(Renderer& gpu, FrameDesc& fd, double scale, double left, doub
             for (size_t j = first_job; j < jobs.size(); j += every) {
                 const InspectTiles::Tile& tl = ts.tiles[jobs[j]];
                 const int x0 = tl.tx * span, y0 = tl.ty * span;
-                texture_transform(t, tv, x0, y0, std::min(span, t.w - x0), std::min(span, t.h - y0), step, &made[j]);
-                if (L.which == 3) {  // (past the threshold: marked red; the rest A, dimmed)
-                    const TextureData& d = diff_->d;
-                    const size_t n = static_cast<size_t>(d.channels);
-                    for (int oy = 0; oy < tl.h; ++oy)
-                        for (int ox = 0; ox < tl.w; ++ox) {
-                            const float* v = &d.px[(static_cast<size_t>(y0 + oy * step) * static_cast<size_t>(d.w) + static_cast<size_t>(x0 + ox * step)) * n];
-                            bool past = false;
-                            for (size_t c = 0; c < n && !past; ++c) past = !(std::fabs(v[c]) <= threshold_);
-                            u8* o = &made[j][(static_cast<size_t>(oy) * static_cast<size_t>(tl.w) + static_cast<size_t>(ox)) * 4];
-                            if (past) o[0] = 255, o[1] = 40, o[2] = 40, o[3] = 255;
-                            else
-                                for (int c = 0; c < 3; ++c) o[c] = static_cast<u8>(o[c] * 35 / 100);
-                        }
-                }
-                if (alpha)  // (the renderer's pictures have their colours multiplied by alpha)
-                    for (size_t i = 0; i < made[j].size(); i += 4)
-                        for (size_t c = 0; c < 3; ++c) made[j][i + c] = static_cast<u8>((made[j][i + c] * made[j][i + 3] + 127) / 255);
+                pixels_of(t, tv, alpha, L.which == 3 ? &diff_->d : nullptr, threshold_, x0, y0, std::min(span, t.w - x0), std::min(span, t.h - y0), step, &made[j]);
             }
         };
         const size_t threads = std::min<size_t>(jobs.size(), std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 16));

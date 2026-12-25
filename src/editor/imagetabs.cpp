@@ -22,7 +22,9 @@
 #include "inspect.hpp"
 #include "keymods.hpp"
 #include "look.hpp"
+#include "picture.h"
 #include "picturestore.hpp"
+#include "pngwrite.hpp"
 #include "render.hpp"
 #include "remote.hpp"
 #include "textbox.hpp"
@@ -354,8 +356,8 @@ void ImageTabs::layout(std::span<const Placed> on_show, FrameDesc& fd, u64 frame
                 info = room ? info.substr(0, cut) + "\xE2\x80\xA6" : std::string();
             }
             c = v.box.put(font, r, c + 3, info, info_ink);
-            static constexpr Hint kHints[] = {{"+ -", "zoom"}, {"0", "fit"}, {"1", "actual size"}};
-            static constexpr Hint kDataHints[] = {{"c", "channel"}, {"e E", "exposure"}, {"r", "range"}, {"m", "map"}};
+            static constexpr Hint kHints[] = {{"+ -", "zoom"}, {"0", "fit"}, {"1", "actual size"}, {"y", "copy"}};
+            static constexpr Hint kDataHints[] = {{"c", "channel"}, {"e E", "exposure"}, {"r", "range"}, {"m", "map"}, {"y", "copy"}};
             static constexpr Hint kCompareHints[] = {{"f", "flip"}, {"d", "difference"}, {"w", "swipe"}, {"b", "beside"}, {"t", "threshold"}};
             if (v.data && v.data->comparing()) {
                 const u32 kw = hints_width(kCompareHints, font);
@@ -455,6 +457,7 @@ bool ImageTabs::key(ImageView& v, const SDL_KeyboardEvent& k) {
         v.key = 0;  // (its bottom row made again)
         return true;
     }
+    if (!(k.mod & (SDL_KMOD_SHIFT | SDL_KMOD_ALT)) && (cmd ? k.key == SDLK_C : k.key == SDLK_Y)) return copy(v);
     const double mx = v.ax + v.aw / 2.0, my = v.ay + v.ah / 2.0;
     const double step_x = std::max(1.0, v.aw * 0.1) / (p->full_w * v.scale), step_y = std::max(1.0, v.ah * 0.1) / (p->full_h * v.scale);
     switch (k.key) {
@@ -486,6 +489,64 @@ bool ImageTabs::key(ImageView& v, const SDL_KeyboardEvent& k) {
             keep_in(v, *p, v.scale);
     }
     return true;  // (a key's text is not typed after it)
+}
+
+namespace {
+
+constexpr int kCopySide = 8192;  // (a larger picture is copied smaller)
+
+// A file's bytes that can be on the clipboard as they are: a PNG of one picture (an animated one has an acTL chunk before its pixels).
+bool one_png(const std::string& bytes) {
+    return bytes.starts_with("\x89PNG\r\n\x1a\n") && std::string_view(bytes).substr(0, bytes.find("IDAT")).find("acTL") == std::string_view::npos;
+}
+
+bool packed(const u8* rgba, int w, int h, PictureCopy* out) {
+    out->w = w, out->h = h, out->png = png_write(rgba, w, h);
+    if (out->png.empty()) out->why = "it could not be packed as a PNG";
+    return !out->png.empty();
+}
+
+}  // namespace
+
+bool ImageTabs::copy(ImageView& v) {
+    const PictureInfo* p = info_of(store_, v);
+    if (p->state != PictureInfo::kReady) return false;
+    if (v.data) {
+        host_.copy([whole = v.data->whole()](std::stop_token, PictureCopy* out) {
+            std::vector<u8> rgba;
+            int w = 0, h = 0;
+            whole(&rgba, &w, &h);
+            return packed(rgba.data(), w, h, out);
+        });
+        return true;
+    }
+    if (p->made && p->pixels) {
+        host_.copy([px = p->pixels, w = p->w, h = p->h](std::stop_token, PictureCopy* out) { return packed(px->data(), w, h, out); });
+        return true;
+    }
+    // (An SVG: as large as it is on show, and no smaller than its own size.)
+    const double k = p->vector ? std::min(std::max(1.0, v.scale), static_cast<double>(kCopySide) / std::max({1, p->full_w, p->full_h})) : 0;
+    const int w = std::max(1, static_cast<int>(std::lround(p->full_w * k))), h = std::max(1, static_cast<int>(std::lround(p->full_h * k)));
+    host_.copy([path = v.path, source = p->vector ? p->source : nullptr, w, h](std::stop_token stop, PictureCopy* out) {
+        BlitPicture pic{};
+        char err[200] = "";
+        if (source) {
+            if (!blit_picture_draw(source->data(), source->size(), w, h, &pic, err, sizeof err)) return out->why = err, false;
+        } else {
+            std::string bytes;
+            if (!PictureStore::read_file(path, &bytes, &out->why, stop)) return false;
+            if (!blit_picture_read(bytes.data(), bytes.size(), kCopySide, &pic, err, sizeof err)) return out->why = err, false;
+            if (one_png(bytes) && pic.w == pic.full_w && pic.h == pic.full_h) {
+                out->w = pic.w, out->h = pic.h, out->png = std::move(bytes);
+                blit_picture_free(&pic);
+                return true;
+            }
+        }
+        const bool ok = packed(pic.rgba, pic.w, pic.h, out);
+        blit_picture_free(&pic);
+        return ok;
+    });
+    return true;
 }
 
 // The wheel moves a zoomed picture; with Cmd (or Ctrl), it zooms, about the mouse.

@@ -19,15 +19,18 @@
 #include "app.hpp"
 #include "appbinary.hpp"
 #include "appcommands.hpp"
+#include "appterm.hpp"
 #include "apphexdiff.hpp"
 #include "scripthooks.hpp"
 #include "calc.hpp"
 #include "fsio.hpp"
 #include "grid.hpp"
+#include "hexfind.hpp"
 #include "hexrows.hpp"
 #include "remote.hpp"
 #include "render.hpp"
 #include "textbox.hpp"
+#include "vim.hpp"
 
 namespace blit {
 
@@ -35,6 +38,14 @@ struct HexEdit {
     std::string path;
     u64 struct_tab = 0;  // the tab the struct's fields are listed in
     std::string last_struct;
+    // "Find bytes": what was typed last, its pattern (n and N go on with it
+    // until another search is begun), the bytes the rows had at a revision.
+    std::string last_find;
+    HexPattern find;
+    bool finding = false;
+    std::string searched;  // (the text's own last search then: another since, and n is that one's)
+    std::shared_ptr<const std::string> parsed;
+    u64 parsed_rev = ~0ull;
     // The struct laid over the bytes (no fields: none), at which byte; and
     // what is drawn of it, worked out for a revision of the text and a font.
     StructLayout laid;
@@ -551,6 +562,87 @@ void App::hex_to(u64 want) {
     dirty_ = true;
 }
 
+// "Find bytes in the hex view…": what hexfind.hpp reads, looked for in the
+// bytes themselves (so across the rows, as the text's own search is not).
+void App::hex_find() {
+    Doc& d = *pane_->doc;
+    if (!d.hex) return notify("Find bytes: the tab in front is not a hex view (Open the file as hex)");
+    find_choose(kFindInput, "Find bytes (7f 45 ?? 46, or \"text\")", d.hex->last_find, [this, id = d.id](const std::string& typed) {
+        Pane* where = nullptr;
+        size_t at = 0;
+        const Doc* const now = find_doc(id, &where, &at);
+        if (!now || !now->hex || typed.empty()) return;
+        HexPattern p;
+        std::string why;
+        if (!hex_pattern_parse(typed, &p, &why)) return notify("Find bytes: " + why, 1);
+        focus_pane(where);
+        tab_show(at);
+        now->hex->last_find = typed, now->hex->find = std::move(p);
+        hex_find_go(id, false, true);
+    });
+}
+
+void App::hex_find_again(bool back) {
+    const Doc& d = *pane_->doc;
+    if (!d.hex) return notify("Find bytes: the tab in front is not a hex view (Open the file as hex)");
+    if (d.hex->last_find.empty()) return hex_find();
+    hex_find_go(d.id, back, false);
+}
+
+// The next place (from the cursor's byte itself for a new search), its bytes
+// read from the rows on a worker where they have changed since the last time.
+void App::hex_find_go(u64 id, bool back, bool fresh) {
+    Doc* const d = find_doc(id);
+    if (!d || !d->hex) return;
+    HexEdit& h = *d->hex;
+    h.finding = true, h.searched = vim_->searched().text;
+    if (h.parsed && h.parsed_rev == d->ed.revision()) return hex_found(id, back, fresh);
+    cpp_job([id, back, fresh, rev = d->ed.revision(), rows = d->ed.buf.text(0, d->ed.buf.size())](std::stop_token) -> std::function<void(App&)> {
+        auto bytes = std::make_shared<std::string>();
+        std::string why;
+        const bool ok = hex_parse(rows, bytes.get(), &why);
+        return [id, back, fresh, rev, bytes, ok, why](App& app) {
+            Doc* const now = app.find_doc(id);
+            if (!now || !now->hex) return;
+            if (!ok) return app.notify("Find bytes: " + why, 1);
+            if (now->ed.revision() != rev) return app.hex_find_go(id, back, fresh);  // (edited since)
+            now->hex->parsed = bytes, now->hex->parsed_rev = rev;
+            app.hex_found(id, back, fresh);
+        };
+    });
+}
+
+void App::hex_found(u64 id, bool back, bool fresh) {
+    Doc* const d = find_doc(id);
+    HexEdit& h = *d->hex;
+    const std::string& in = *h.parsed;
+    const u64 at = hex_cursor_byte(h, d->ed);
+    bool around = false;
+    // (Asked again for what the cursor is on already: the next one.)
+    const bool on_it = h.lit.len == h.find.bytes.size() && h.lit.from == at;
+    u64 found = fresh && !on_it ? hex_pattern_find(in, h.find, at) : ~0ull;
+    if (found == ~0ull) found = hex_pattern_next(in, h.find, at, back, &around);
+    if (found == ~0ull) return notify("Not found: " + h.last_find, 1);
+    hex_light(id, {found, h.find.bytes.size(), 0, {}}, true);
+    char where[32];
+    std::snprintf(where, sizeof where, "0x%llx", static_cast<unsigned long long>(found));
+    notify("Found at " + std::string(where) + (!around ? "" : back ? " (searched on from the end)" : " (searched on from the start)"));
+}
+
+// n and N after "Find bytes": the next and the one before, until a search of
+// the text itself is begun (/ ? * #), whose they then are again.
+bool App::hex_key(const SDL_KeyboardEvent& k) {
+    const Doc& d = *pane_->doc;
+    if (!d.hex || !d.hex->finding || !cfg_.modal || vim_->mode() != Vim::kNormal || vim_->pending() || !vim_->showcmd().empty() || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI))) return false;
+    const bool shift = (k.mod & SDL_KMOD_SHIFT) != 0;
+    if (k.key == SDLK_SLASH || (shift && (k.key == SDLK_8 || k.key == SDLK_3))) return d.hex->finding = false;
+    if (k.key != SDLK_N) return false;
+    if (vim_->searched().text != d.hex->searched) return d.hex->finding = false;
+    hex_find_again(shift);
+    terms().drop_text();
+    return true;
+}
+
 Doc* App::hex_doc(const std::string& path) {
     const std::string full = full_path(path);
     for (const std::unique_ptr<Pane>& p : panes_)
@@ -717,6 +809,15 @@ BLIT_COMMANDS(Hex, 560) {
     });
     cmds.own("Go to an offset in the hex view\xE2\x80\xA6", {}, [this] {
         if (!binary().hex_go()) hex_goto();
+    }).needs |= kNeedHex;
+    cmds.own("Find bytes in the hex view\xE2\x80\xA6", {}, [this] {
+        if (!binary().hex_find('f')) hex_find();
+    }).needs |= kNeedHex;
+    cmds.own("Find the next bytes in the hex view", {}, [this] {
+        if (!binary().hex_find('.')) hex_find_again(false);
+    }).needs |= kNeedHex;
+    cmds.own("Find the previous bytes in the hex view", {}, [this] {
+        if (!binary().hex_find(',')) hex_find_again(true);
     }).needs |= kNeedHex;
     cmds.own("Lay a C struct over the bytes\xE2\x80\xA6", {}, [this] {
         if (!binary().hex_lay()) hex_struct({});

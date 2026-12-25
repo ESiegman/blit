@@ -33,6 +33,17 @@ struct ImagesFeature::Pictures final : ImageTabs::Host {
             f.status_.redraw();
         });
     }
+    void copy(std::function<bool(std::stop_token, PictureCopy*)> make) override {
+        f.tasks_.job([f = &f, make = std::move(make)](std::stop_token stop) -> std::function<void()> {
+            auto got = std::make_shared<PictureCopy>();
+            const bool ok = make(stop, got.get());
+            return [f, got, ok] {
+                if (!ok) return f->status_.notify("Not copied: " + (got->why.empty() ? std::string("the picture could not be read") : got->why), 1);
+                f->input_.clip_put_picture(std::move(got->png));
+                f->status_.notify("Copied the picture (" + std::to_string(got->w) + " x " + std::to_string(got->h) + ")");
+            };
+        });
+    }
 };
 
 ImagesFeature::ImagesFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, HdlAccess& hdl_tools,
@@ -236,6 +247,18 @@ void ImagesFeature::mouse_up() {
     layout_.each_split([&](Pane*, Doc& d, int, int, int, int) {
         if (d.image) ImageTabs::mouse_up(*d.image);
     });
+}
+
+void ImagesFeature::copy() {
+    Doc* d = docs_.front_doc();
+    if (d && !d->image)  // (an SVG's text: its picture beside it)
+        for (Doc* const o : docs_.open_docs())
+            if (o->image && ImageTabs::source(*o->image) == d->id) {
+                d = o;
+                break;
+            }
+    if (!d || !d->image) return status_.notify("No picture in front (Preview beside the file shows an SVG's)");
+    if (!pictures().tabs.copy(*d->image)) status_.notify("The picture is not read yet", 1);
 }
 
 // "Compare the picture with another…": the picture in front (or the file)

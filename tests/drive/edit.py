@@ -708,6 +708,26 @@ def test_hex_view(t):
             "1: 1@10-12* 2@13-18 1@19-55* 2@56-58 1@61-62* 2@62-64 1@64-76* 2@76-77 :: tag=0x0f  n=0x4c45  pad={0x46, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, \u2026}  tail=0x41000000 | 2: 2@10-18 2@61-64 / no struct laid over it")
 
 
+def test_hex_find_bytes(t):
+    """Bytes looked for in a hex view: across its rows, any byte, a text; n and N go on; the text's own / is still there."""
+    setup(t)
+    with open(t.path("f.bin"), "wb") as f:
+        f.write(bytes(14) + b"\xde\xad\xbe\xef" + bytes(10) + b"RIFF" + bytes(6) + b"\xde\xad\x00\xef" + bytes(2))
+    find = "command:Find bytes in the hex view\u2026;key:ctrl+U;text:%s;key:Return;cppwait;frame;"
+    env = {"BLIT_INIT": t.path("vim.lua")}
+    out = not_told(t.once("frame;command:Open the file as hex;frame;" + find % "de ad be ef" + "hexoverlay;toastdump", t.path("f.bin"), size="1000x600", env=env))
+    t.check("across two rows: found, both parts lit", ([l for l in out if l.startswith("lit ")], "Found at 0xe" in out[-1]), (["lit 1:53-58/75-77 2:10-15/61-63 :: "], True))
+    out = not_told(t.once("frame;command:Open the file as hex;frame;" + find % "dead??ef" + "statusdump;key:n;frame;statusdump;key:n;frame;statusdump;toastdump;key:shift+n;frame;statusdump;" + find % "'RIFF'" + "statusdump", t.path("f.bin"), size="1000x600", env=env))
+    at = [re.search(r"Ln (\d+), Col (\d+)", l).group(1, 2) for l in out if "Ln " in l]
+    t.check("any byte; n, on from the start, N; a text", at, [("1", "54"), ("3", "29"), ("1", "54"), ("3", "29"), ("2", "48")])
+    t.check("said where it went on from", any("searched on from the start" in l for l in out), True)
+    out = t.once("frame;command:Open the file as hex;frame;" + find % "7f 4" + "toastdump;" + find % "01 02 03" + "toastdump", t.path("f.bin"), size="1000x600", env=env)
+    t.check("half a byte, and bytes not there: said", (any('a byte is two hex digits' in l for l in out), any("Not found: 01 02 03" in l for l in out)), (True, True))
+    out = not_told(t.once("frame;command:Open the file as hex;frame;" + find % "'RIFF'" + "vim:/ad<CR>;frame;statusdump;key:n;text:n;frame;statusdump", t.path("f.bin"), size="1000x600", env=env))
+    at = [re.search(r"Ln (\d+)", l).group(1) for l in out if "Ln " in l]
+    t.check("then / : n is the text's again", at, ["3", "1"])
+
+
 def test_hex_struct_on_another_machine(t):
     """A struct laid over a file there: its declaration looked for there, the
     keys at once however long that takes."""

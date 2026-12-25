@@ -10465,6 +10465,7 @@ void Debugger::debug_periph_fill(i64 at) {
     Runs out;
     u.periph_lines.clear();
     const int radix = u.periph_radix;
+    const auto number = [radix](u64 v, u32 bits) { return bits == 1 ? std::to_string(v) : periph_number(v, bits, radix); };
     if (!svd) {
         out.add(u.svd_why + "\n", 4);
         u.periph_lines.push_back({});
@@ -10498,6 +10499,7 @@ void Debugger::debug_periph_fill(i64 at) {
                                   : r.access == "write-only" ? "(write only)" : "\xE2\x80\xA6";
                 out.add("    " + r.name + "  " + periph_number(r.address, 32, 16) + "  = ", 0);
                 out.add(val, have && was_read && was->second != it->second ? 3 : 0);  // (changed since the stop before: the accent)
+                if (const std::string reset = svd_reset_words(r, number); !reset.empty()) out.add("  " + reset, 4);
                 out.add((r.description.empty() ? "" : "  " + r.description) + "\n", 0);
                 u.periph_lines.push_back({p.name, static_cast<i32>(ri), -1});
                 if (!have) continue;
@@ -10509,7 +10511,8 @@ void Debugger::debug_periph_fill(i64 at) {
                     const std::string named = svd_value_name(f, v);
                     out.add("        " + f.name + " " + bits + " = ", 4);
                     out.add((f.width == 1 ? std::to_string(v) : periph_number(v, f.width, radix)) + (named.empty() ? "" : "  " + named), changed ? 3 : 4);
-                    out.add("\n", 4);
+                    const std::string reset = svd_reset_words(r, f, v, number);
+                    out.add((reset.empty() ? "" : "  " + reset) + "\n", 4);
                     u.periph_lines.push_back({p.name, static_cast<i32>(ri), static_cast<i32>(fi)});
                 }
             }
@@ -10785,23 +10788,24 @@ bool Debugger::debug_periph_hover(const std::string& periph, const std::string& 
         std::snprintf(addr, sizeof addr, "0x%08llx", static_cast<unsigned long long>(one.address));
         lines.push_back(periph + "->" + one.name + "  " + addr + "  " + std::to_string(one.size) + " bits" + (one.access.empty() ? "" : ", " + one.access));
         if (!one.description.empty()) lines.push_back(one.description);
+        const auto hex = [](u64 x, u32 bits) { return periph_number(x, bits, 16); };
+        std::string reset = svd_reset_words(one, hex);
+        if (!reset.empty()) reset.insert(0, "  ");
         if (one.read_clears) {
-            lines.push_back("Not read: reading it changes it");
+            lines.push_back("Not read: reading it changes it" + reset);
             return lines;
         }
         if (val < 0) {
-            lines.push_back("Its value could not be read");
+            lines.push_back("Its value could not be read" + reset);
             return lines;
         }
-        char v[32];
-        std::snprintf(v, sizeof v, "= 0x%0*llx", static_cast<int>(std::min<u32>((one.size + 3) / 4, 16)), static_cast<unsigned long long>(val));
-        lines.push_back(v);
+        lines.push_back("= " + hex(static_cast<u64>(val), one.size) + reset);
         for (const SvdField& f : one.fields) {
             const u64 fv = svd_field_value(f, static_cast<u64>(val));
             const std::string named = svd_value_name(f, fv);
-            char fb[32];  // (as the Peripherals tab writes it: in hex, as wide as the field)
-            std::snprintf(fb, sizeof fb, "0x%0*llx", static_cast<int>(std::min<u32>((f.width + 3) / 4, 16)), static_cast<unsigned long long>(fv));
-            lines.push_back("  " + f.name + " = " + fb + (named.empty() ? "" : " (" + named + ")") + (f.description.empty() ? "" : "  " + f.description));
+            const std::string was = svd_reset_words(one, f, fv, hex);
+            // (As the Peripherals tab writes it: in hex, as wide as the field.)
+            lines.push_back("  " + f.name + " = " + hex(fv, f.width) + (named.empty() ? "" : " (" + named + ")") + (was.empty() ? "" : "  " + was) + (f.description.empty() ? "" : "  " + f.description));
         }
         return lines;
     };

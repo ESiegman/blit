@@ -141,6 +141,7 @@ BLIT_COMMANDS(Preview, 1545) {
     cmds.own("Open the queue model", {}, [this] { queue_models().open(); });
     cmds.own("Set a measured run beside the queue model\xE2\x80\xA6", {}, [this] { queue_models().measure(); });
     cmds.own("Save the diagram as a picture or text\xE2\x80\xA6", {}, [this] { diagram_tabs().save(); });
+    cmds.own("Save the schematic as a picture\xE2\x80\xA6", {}, [this] { diagram_tabs().save_schematic(); }).needs |= kNeedHdl;
     cmds.own("Preview in place of the file (on or off)", {key(SDLK_V, !mac_keys() ? kP | kA | kS : kP | kA)}, [this] { preview_in_place(); }).state = [this] { return pane_->doc && pane_->doc->over ? 1 : 0; };
 }
 

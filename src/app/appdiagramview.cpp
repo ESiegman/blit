@@ -758,6 +758,7 @@ int DiagramViewFeature::line_at(const Doc& d, float px, float py) const {
 // end of a Markdown file (.md); by the name it is given.
 void DiagramViewFeature::save() {
     const Doc* const d = docs_.front_doc();
+    if (d && d->drawn) return save_schematic();
     if (!d || !d->diagram) return status_.notify("No diagram tab in front (Preview beside the file opens a diagram file's)", 1);
     const DiagramView& v = *d->diagram;
     if (v.part >= v.page.diagrams.size() || (v.page.diagrams[v.part].source.empty() && !v.page.diagrams[v.part].plots) || !v.why.empty()) return status_.notify("The diagram is not drawn: nothing to save", 1);
@@ -789,33 +790,56 @@ void DiagramViewFeature::save() {
             page.nodes.clear(), page.badges.clear();
         }
         const size_t part = view.follows ? 0 : view.part;
-        tasks_.job([this, look = look_now(), page = std::move(page), part, path, svg](std::stop_token stop) -> std::function<void()> {
-            DiagramFont font;
-            font.open(look.font_path, look.font_index, look.fallbacks);
-            DiagramStyle st;
-            st.font = &font, st.size = look.size, st.room = 1e6f, st.palette = look.palette, st.stop = stop, st.today = diagram_today();
-            Drawing dr;
-            std::string why, bytes, size;
-            if (diagram_tab_draw(page, part, -1, st, &dr, nullptr, &why)) {
-                if (svg) {
-                    bytes = svg_text(dr, font, look.palette);
-                } else {
-                    constexpr float kMost = 8192;  // (pixels on a side)
-                    const float scale = std::min({2.0f, kMost / std::max(1.0f, dr.w), kMost / std::max(1.0f, dr.h)});
-                    RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
-                    diagram_paint(dr, scale, font, &img);
-                    diagram_opaque(img, look.palette);
-                    bytes = png_write(img.pixels().data(), img.w(), img.h());
-                    size = " (" + std::to_string(img.w()) + " x " + std::to_string(img.h()) + ")";
-                }
-                if (bytes.empty()) why = "it could not be packed";
-                else if (!fs_write(path, bytes, &why) && why.empty()) why = "it could not be written";
+        save_drawing(path, [page = std::move(page), part](const DiagramStyle& st, Drawing* dr, std::string* why) { return diagram_tab_draw(page, part, -1, st, dr, nullptr, why); });
+    });
+}
+
+// "Save the schematic as a picture…": what a schematic's or a netlist's tab shows, as it was last drawn.
+void DiagramViewFeature::save_schematic() {
+    const Doc* const d = docs_.front_doc();
+    if (!d || !d->drawn) return status_.notify("No schematic in front, or it is not drawn yet", 1);
+    std::string name = d->title;
+    for (char& c : name)
+        if (c == '/' || c == ':' || c == ' ') c = '-';
+    status_.ask("Save the schematic as (.png, .svg)", workspace_.work_root() + "/" + name + ".svg", [this, drawn = d->drawn](const std::string& typed) {
+        std::string path = typed.empty() ? typed : full_path(typed);
+        if (path.empty()) return;
+        if (!path.ends_with(".svg") && !path.ends_with(".png")) path += ".svg";
+        if (fs_kind(path) == 2) return status_.notify(path + " is a folder", 1);
+        if (fs_kind(path) == 1 && !status_.confirm(leaf(path) + " is there: write over it?", "Write over it")) return;
+        save_drawing(path, [drawn](const DiagramStyle&, Drawing* dr, std::string*) { return *dr = *drawn, true; });
+    });
+}
+
+void DiagramViewFeature::save_drawing(std::string path, std::function<bool(const DiagramStyle&, Drawing*, std::string*)> draw) {
+    tasks_.job([this, look = look_now(), path = std::move(path), draw = std::move(draw)](std::stop_token stop) -> std::function<void()> {
+        DiagramFont font;
+        font.open(look.font_path, look.font_index, look.fallbacks);
+        DiagramStyle st;
+        st.font = &font, st.size = look.size, st.room = 1e6f, st.palette = look.palette, st.stop = stop, st.today = diagram_today();
+        Drawing dr;
+        std::string why, bytes, size;
+        if (draw(st, &dr, &why)) {
+            if (path.ends_with(".svg")) {
+                bytes = svg_text(dr, font, look.palette);
+            } else {
+                constexpr float kMost = 8192;  // (pixels on a side)
+                const float scale = std::min({2.0f, kMost / std::max(1.0f, dr.w), kMost / std::max(1.0f, dr.h)});
+                RasterImage img(std::max(1, static_cast<int>(std::ceil(dr.w * scale))), std::max(1, static_cast<int>(std::ceil(dr.h * scale))));
+                diagram_paint(dr, scale, font, &img);
+                diagram_opaque(img, look.palette);
+                bytes = png_write(img.pixels().data(), img.w(), img.h());
+                size = " (" + std::to_string(img.w()) + " x " + std::to_string(img.h()) + ")";
             }
-            return [this, path, why, size] {
-                if (why.empty()) status_.notify("Saved " + leaf(path) + size, 0, path);
-                else status_.notify("Not saved: " + why, 1);
-            };
-        });
+            if (bytes.empty()) why = "it could not be packed";
+            else if (!fs_write(path, bytes, &why) && why.empty()) why = "it could not be written";
+        } else if (why.empty()) {
+            why = "it could not be drawn";
+        }
+        return [this, path, why, size] {
+            if (why.empty()) status_.notify("Saved " + leaf(path) + size, 0, path);
+            else status_.notify("Not saved: " + why, 1);
+        };
     });
 }
 

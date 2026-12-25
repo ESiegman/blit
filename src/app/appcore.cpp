@@ -219,6 +219,7 @@
 #include "appbusregs.hpp"
 #include "apptrig.hpp"
 #include "appcustominsn.hpp"
+#include "appwavesave.hpp"
 #include "appwavescript.hpp"
 #include "appdesigngraph.hpp"
 #include "appcheckpoint.hpp"
@@ -1558,6 +1559,7 @@ struct App::Lent final : AppCore {
     std::string clip_get() override { return app.clip_get(); }
     void clip_put(const std::string& text) override { app.clip_put(text); }
     std::string clip_picture() override { return app.clip_picture(); }
+    void clip_put_picture(std::string png) override { app.clip_put_picture(std::move(png)); }
     std::string clip_file() override { return app.clip_file(); }
     bool text_ready() override { return app.font_ != nullptr; }
     u64 front_top_line() override { return app.line_of_row(static_cast<u64>(std::max(0.0, app.pane_->target_y) / std::max(1, app.text_ch()))); }
@@ -2697,6 +2699,7 @@ struct App::Features {
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
+    WaveSaveFeature wave_saves{diagram_tabs, core, core, core, core};
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     AxiComposeFeature axi_compose{core, core, core, core, core};
     QueuesFeature queue_models{diagram_tabs, core, core, core, core, core, core, core, core};
@@ -2820,6 +2823,7 @@ BusRegsFeature& App::bus_regs() { return features().bus_regs; }
 TrigFeature& App::triggers() { return features().triggers; }
 InsnFeature& App::custom_insns() { return features().custom_insns; }
 PipelineFeature& App::pipelines() { return features().pipelines; }
+WaveSaveFeature& App::wave_saves() { return features().wave_saves; }
 WaveScriptFeature& App::wave_scripts() { return features().wave_scripts; }
 DesignGraphFeature& App::design_graphs() { return features().design_graphs; }
 CheckpointFeature& App::checkpoints() { return features().checkpoints; }

@@ -507,6 +507,13 @@ bool BinaryFeature::hex_in_front() {
 
 bool BinaryFeature::hex_go() { return hex_in_front() && front()->view->key({'a', false, 0, 0}); }
 
+bool BinaryFeature::hex_find(int key) {
+    if (!hex_in_front()) return false;
+    const Doc& d = *docs_.front_doc();
+    const u64 at = d.ed.cursor(), line = d.ed.buf.line_of(at);
+    return front()->view->key({key, false, static_cast<u32>(line), static_cast<u32>(at - d.ed.buf.line_start(line))});
+}
+
 bool BinaryFeature::hex_lay() {
     if (!hex_in_front()) return false;
     const Doc& d = *docs_.front_doc();

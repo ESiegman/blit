@@ -15,6 +15,7 @@
 // A feature of its own, through the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -58,7 +59,12 @@ public:
     u64 beside();
     // "Save the diagram as a picture or text…": the one on show, as a PNG or
     // an SVG, or its Mermaid text to edit (.mmd, or added to a .md).
+    // A schematic's or a netlist's tab (Doc::drawn): as a PNG or an SVG.
     void save();
+    void save_schematic();
+    // For what is not a diagram tab's (the waves on show): what `draw` puts
+    // in the drawing, on a worker, written to a .svg or a .png, and said.
+    void save_drawing(std::string path, std::function<bool(const DiagramStyle&, Drawing*, std::string*)> draw);
     u64 follows(std::string* node);  // the file's tab the front one follows (0: none), the node chosen in it
 
     // Each frame: the files followed that changed, and a new theme or font,

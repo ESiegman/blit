@@ -66,6 +66,7 @@ public:
     bool arrays_open(const std::string& folder);   // (it, chosen)
     void array_details();                          // the array on show, or the tree's row: its chunks, compression and what to do about them
     bool arrays_front() const;                     // a file of arrays in front
+    void save_shown();  // "Save the rows shown as CSV…"
     void toggle();  // the table in front as its text, or the CSV or TSV file in front as a table
     void sync();
     void gone();  // (the tabs let go: before the renderer goes)

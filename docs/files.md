@@ -454,7 +454,9 @@ diagram on show, all of it, by the name you give it:
   design document for one (a new file if there is none by that name).
 
 A canvas, a memory map, a schedule and a timing diagram have no Mermaid text:
-they are saved as pictures.
+they are saved as pictures. A schematic or a netlist's tab in front is saved
+the same way, as a `.png` or an `.svg` (also **Save the schematic as a
+picture…**, command menu `h` `$` `p`): the module or the part on show, whole.
 
 ### A canvas for systems of blocks
 
@@ -797,6 +799,15 @@ far it is zoomed.
 | Zoom in / out | `+` / `-` (or Cmd+= / Cmd+-), a pinch, Cmd+wheel (about the mouse) |
 | Fit it to the tab / its actual size | `0` (or Cmd+0) / `1`; a double click switches between them |
 | Move it (zoomed in) | drag it, the wheel, the arrows or `h` `j` `k` `l` |
+| Copy it | `y` or Cmd+C (Ctrl+C on Linux), or "Copy the picture" (command menu `f` `;`) |
+
+The whole picture is copied, as a PNG, to paste into another program (or
+into a note here): a PNG as its own file's bytes, another kind at its own
+size (8192 pixels a side at most), an SVG as large as it is shown and no
+smaller than its own size. In the inspector and between two pictures
+compared, what is copied is what the view shows, a pixel to each of the
+picture's: the channel, the exposure and the colour map; the difference,
+the marked pixels, the swipe, or the two side by side.
 
 Zoomed in far, its pixels show as squares. Pictures are read on a thread
 of their own (the system's ImageIO; on Linux libpng, libjpeg-turbo, giflib
@@ -1234,6 +1245,7 @@ many rows, how they are sorted and filtered, and what is being worked on.
 | A column's figures | `i`: its rows, empty ones, distinct values, and of numbers the least, most, mean and spread with a histogram (infinite ones counted apart, and in none of these), counted again as the rows are filtered; `i` again or Esc hides them |
 | Widths, hiding | `<` / `>` narrower and wider; `-` hides the column, `=` shows them all. A column that is cut is given what room there is to spare, and the bottom row shows the cursor's cell whole |
 | Copy | `y` the cell, `Y` the row (tab separated), Ctrl+V then a move and `y` a block; `gy` the block (or the row) as a Markdown table |
+| Save | `W`, or "Save the rows shown as CSV…" (command menu `n` `f`): the rows that pass the filters, in the order they are sorted in, without the columns hidden, under their names, to a `.csv` or a `.tsv` you name (offered beside the file). It works in every table: a database's, a query's answer, an array's, another machine's, whose rows are waited for |
 | Open | Enter (or two clicks) on a cell naming `path:line` goes there; on one longer than its column, its text opens in a tab of its own; `gd` in a report's table goes to what the cell names in the design (see FPGA reports) |
 | Plot | `p` on a column, or on a Ctrl+V block, plots it under the rows; `p` again or Esc closes it |
 
@@ -1984,7 +1996,14 @@ digits can be typed over, with every key of the editor and Vim (`r`, `R`,
 them again. When another program has changed the file since, saving asks first,
 as it does for a text tab. The text column is only to be read: a row's bytes are its hex.
 "Go to an offset in the hex view…" takes an offset as an expression
-(`0x1f40`, `512+16`). "Lay a C struct over the bytes…" takes a struct's
+(`0x1f40`, `512+16`). "Find bytes in the hex view…" (command menu
+`f` `/` `/`) looks for bytes in the file itself, so also across the ends
+of the rows, which `/` does not: `7f 45 4c 46` (or `7f454c46`, `0x7f,
+0x45`), `??` for any byte (`7f ?? 4c`), and text in quotes (`"RIFF" ?? ??
+?? ?? "WAVE"`). What it finds is lit, and `n` and `N` go to the next and
+the one before (until `/` begins a search of the rows' text again; without
+Vim's keys, "Find the next bytes in the hex view" and "Find the previous
+bytes in the hex view"). "Lay a C struct over the bytes…" takes a struct's
 name, looked for in the open files and then in the project's sources
 (the file's own folder, when no folder is open; `hdr big` reads it
 big-endian), or

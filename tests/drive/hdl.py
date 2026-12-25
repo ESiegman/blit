@@ -128,6 +128,11 @@ def test_schematic(t):
     # A click on a node chooses it, as h j k l do.
     got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;frame;schematicclick:u_cnt;schematicwait;frame;schematicdump" % p, p + "/top.sv", cwd=p)
     t.check("a click on the submodule's box chooses it", "lit u_cnt | stack" in got, True)
+    # Saved as a picture, from its own command and from the diagrams'.
+    save = "command:%s\u2026;key:ctrl+U;text:%s;key:Return;settle;frame;toastdump"
+    got = run(t, "workdir:%s;command:Show the schematic;schematicwait;frame;schematicwait;%s;%s" % (p, save % ("Save the schematic as a picture", p + "/top.svg"), save % ("Save the diagram as a picture or text", p + "/top.png")), p + "/top.sv", cwd=p)
+    with open(p + "/top.svg") as f, open(p + "/top.png", "rb") as g:
+        t.check("saved as an SVG and a PNG", (f.read(4), g.read(8), "Saved top.svg" in got and "Saved top.png" in got), ("<svg", b"\x89PNG\r\n\x1a\n", True))
 
 
 def test_source_to_schematic(t):

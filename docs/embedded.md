@@ -1168,7 +1168,10 @@ tab of the chip's peripherals (from the SVD: `derivedFrom`, `dim` arrays
 and clusters as it says), a line each with its base address. Enter on one
 opens it: each register read with the debugger (`readMemory`, the word it
 is in), its value, and under it each field, its bits, its value and the
-name the SVD gives that value (`IMPLEMENTER [31:24] = 0x41  ARM`). A
+name the SVD gives that value (`IMPLEMENTER [31:24] = 0x41  ARM`). After
+the value comes the one it has after a reset, where the SVD says it
+(`(reset 0xa8000000)`), and a field that differs from its own says that
+too: `MODER1 [3:2] = 0x1  Output  (reset 0x2 Alternate)`. A
 register that reading changes is never read unasked, and says so: the
 SVD's `readAction` (a status register that clears as it is read), and the
 ones vendors' SVDs leave unmarked, which blit knows by name (a UART's,
@@ -1179,7 +1182,7 @@ OTG's GRXSTSP and others). The board's `"svd": { "path": "...",
 not either. Those open are read again at each stop. While the board is
 stopped, **Cmd+I** (Vim's `K`) on `PERIPH->REG` in the source (as CMSIS's
 headers name them: `USART2->CR1`) shows that register: its address, size,
-access and description, its value now and its fields (in hex, as the tab
+access and description, its value now and after a reset, and its fields (in hex, as the tab
 writes them).
 
 Without `board.svd`, the SVD of the chip's pack is used when *Find the

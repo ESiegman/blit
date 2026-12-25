@@ -152,9 +152,11 @@ BLIT_COMMANDS(Data, 1550) {
     cmds.own("Try a regular expression in each engine\xE2\x80\xA6", {}, [this] { regex_engines().ask(); });
     cmds.own("Show the CSV or TSV file as a table, or as text", {}, [this] { tables().toggle(); }).needs |= kNeedCsv;
     cmds.own("Open a file as audio\xE2\x80\xA6", {}, [this] { audio().choose(); });
+    cmds.own("Save the rows shown as CSV\xE2\x80\xA6", {}, [this] { tables().save_shown(); });
     cmds.own("Open TensorBoard's logs\xE2\x80\xA6", {}, [this] { tables().tensorboard_pick(); });
     cmds.own("Open a folder of arrays (Zarr)\xE2\x80\xA6", {}, [this] { tables().arrays_pick(); });
     cmds.own("Show the array's chunks and compression", {}, [this] { tables().array_details(); }).needs |= kNeedArrays;
+    cmds.own("Copy the picture", {}, [this] { images().copy(); }).needs |= kNeedPicture;
     cmds.own("Compare the picture with another\xE2\x80\xA6", {}, [this] { images().compare_pick(); }).needs |= kNeedPicture;
     cmds.own("Compare two arrays\xE2\x80\xA6", {}, [this] { array_cmp().compare_ask(); });
     cmds.own("Compare two live arrays\xE2\x80\xA6", {}, [this] { array_cmp().live_ask(); });
