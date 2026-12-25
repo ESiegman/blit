@@ -42,7 +42,7 @@ public:
 private:
     struct IlaUi;
     void project(const std::string& root);
-    void read(bool connect, std::function<void(bool ok)> then = {});
+    void read(bool connect, std::function<void(bool ok)> then = {}, bool failed = false);  // (failed: after a change that did, whose error stays on show)
     void send_set(const std::string& tcl);  // (a change sent to Vivado, then the state read again)
     void capture(bool now, const std::string& program = {});  // (program: a trigger state machine's file)
     bool taken();  // (it waits for its trigger, or the cable is lent: said)

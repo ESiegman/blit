@@ -121,8 +121,13 @@ std::vector<HdlRow> hdl_tree(const HdlIndex& ix, u32 deepest = 32);
 
 // Where a hierarchical name is declared: the instance it names, or the
 // signal (*what says which, and the module it is in: "signal state in
-// uart_rx"). False if no part of it is in the index.
-bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std::string* what);
+// uart_rx"). False if no part of it is in the index. `sig`, for a signal:
+// the module and the signal by themselves (empty: it is none).
+struct HdlPathSignal {
+    std::string module, name;
+    bool made = false;  // (the path's own name is one a tool made from this one: state_q_0)
+};
+bool hdl_path_place(const HdlIndex& ix, std::string_view path, HdlPlace* at, std::string* what, HdlPathSignal* sig = nullptr);
 
 // The module a hierarchical name's last part is declared in, and that
 // part as the source names it (top.u_rx.state_reg[1]: uart_rx, "state").

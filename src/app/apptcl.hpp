@@ -32,6 +32,7 @@ public:
     void open();
     void open_checkpoint();
     void fill(bool to_input);
+    // (0: there is no session to send it to; `quiet` is told so, before this returns.)
     u64 send(const std::string& cmd, std::function<void(const TclEvent&)> quiet = {});
     void command(const std::string& cmd);
     void sync();
@@ -43,7 +44,7 @@ public:
     int wait_ms() const;  // (till the running command's time on show is a second on)
     std::string dump() const;
     bool warm(const std::string& dir, const std::string& command, std::vector<std::string>* path_before, std::vector<std::string>* env);
-    bool vivado();  // Vivado's Tcl session, started if it is not running: false if it could not be
+    bool vivado();  // Vivado's Tcl session, started if it is not running (another it would end asked about first): false if it could not be
     bool vivado_running() const;  // a Vivado session runs here
     bool vivado_there() const;    // here or on another machine
 
@@ -52,6 +53,7 @@ public:
 private:
     struct TclUi;
     void start(size_t which);
+    bool may_start(size_t which);  // (the session that would end, where it holds something, asked about)
     void tab();
     void show_line();
     void run_input();
