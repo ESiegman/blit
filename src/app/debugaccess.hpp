@@ -117,6 +117,11 @@ public:
     virtual bool debugging_scripts() = 0;
     virtual bool debug_scripts_here() = 0;
 
+    // A notebook's cell debugged (appcelldebug.hpp; Debugger::debug_cell),
+    // and F5 with its cursor in one (false: it is in none).
+    virtual void debug_cell(const std::string& name, std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun, std::function<void()> again) = 0;
+    virtual bool debug_cell_here() = 0;
+
     // A core dump debugged with its program.
     virtual void debug_core(const std::string& program, const std::string& core) = 0;
     // The same for one systemd keeps, of that process on `dir`'s machine.
@@ -165,7 +170,7 @@ public:
     // path mapped, the maps learnt this session and one chosen; a file opened
     // at a line for it (beside: not in the terminals' split or over the
     // console, the split `back` sooner); Python's adapter, debugpy ready and
-    // why not; a board's stop told to the RTOS, embedded and PlatformIO tabs.
+    // why not, and where blit's copy of it is for a folder's Python that has none ("": it has); a board's stop told to the RTOS, embedded and PlatformIO tabs.
     virtual u64& debug_gen() = 0;
     virtual void panel_show_debug() = 0;
     virtual std::string path_mapped(const std::string& path) = 0;
@@ -175,6 +180,7 @@ public:
     virtual std::string py_adapter(const std::string& dir, std::string* python) = 0;
     virtual bool py_debug_ready(const std::string& dir, std::function<void()> then) = 0;
     virtual std::string py_debugpy_why(const std::string& remote) = 0;
+    virtual std::string py_debugpy_at(const std::string& dir) = 0;
     virtual void board_stopped_tell(bool stopped) = 0;
 };
 

@@ -223,6 +223,7 @@
 #include "appcheckpoint.hpp"
 #include "appcosim.hpp"
 #include "appscriptdebug.hpp"
+#include "appcelldebug.hpp"
 #include "appsimdebug.hpp"
 #include "appjson.hpp"
 #include "appmessages.hpp"
@@ -998,6 +999,10 @@ struct App::Lent final : AppCore {
     void debug_scripts(std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun) override { app.dbg().debug_scripts(std::move(serve), begun); }
     bool debugging_scripts() override { return app.debug().made() && app.dbg().debugging_scripts(); }
     bool debug_scripts_here() override { return app.script_debug().start_here(); }
+    void debug_cell(const std::string& name, std::function<void(const json::Value&)> serve, const std::function<void(std::function<void(std::string)>)>& begun, std::function<void()> again) override {
+        app.dbg().debug_cell(name, std::move(serve), begun, std::move(again));
+    }
+    bool debug_cell_here() override { return app.cell_debug().start_here(); }
     void debug_python_listen(i64 port, int wait_s) override { app.dbg().debug_py_listen("127.0.0.1", port, wait_s); }
     void term_stop(u64 doc, bool hard) override { app.terms().stop(doc, hard); }
     void matlab_test_diff_show(const std::string& name, const std::string& message) override { app.matlab().test_diff_show(name, message); }
@@ -1906,6 +1911,14 @@ struct App::Lent final : AppCore {
     }
     bool nb_run_cell() override { return app.notebooks().run_cell(); }
     bool nb_cell(CellOp op) override { return app.notebooks().cell(op); }
+    bool nb_debug_cell(bool quiet) override { return app.note_run().here() ? app.note_run().debug_cell(quiet) : app.notebooks().debug_cell(quiet); }
+    bool nb_python(u64 line, std::string_view code, const std::string& ask, std::function<void(bool ok, const std::string& text)> then) override {
+        if (Kernel* const k = python_kernel(line)) return k->python(code, ask, std::move(then)), true;
+        return app.debug().made() && app.dbg().debug_python(code, ask, std::move(then));
+    }
+    bool nb_python_up(u64 line) override { return python_kernel(line) || (app.debug().made() && app.dbg().debug_python_paused()); }
+    Kernel* python_kernel(u64 line) { return app.note_run().here() ? app.note_run().idle_kernel(line) : app.notebooks().idle_kernel(); }
+    void nb_debug(CellToDebug cell) override { app.cell_debug().begin(std::move(cell)); }
     void nb_trace_go(u64 source, const std::string& link, u32 line) override {
         const Doc* const d = find_doc(source);
         if (d && !d->nb) app.note_run().go(source, link, line);
@@ -2325,6 +2338,7 @@ struct App::Lent final : AppCore {
     std::string py_adapter(const std::string& dir, std::string* python) override { return app.python().adapter(dir, python); }
     bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return app.python().debug_ready(dir, std::move(then)); }
     std::string py_debugpy_why(const std::string& remote) override { return app.python().debugpy_why(remote); }
+    std::string py_debugpy_at(const std::string& dir) override { return app.python().debugpy_at(dir); }
     void board_stopped_tell(bool stopped) override {
         app.rtos().stopped(stopped);
         app.heap_map().stopped(stopped);
@@ -2496,6 +2510,7 @@ struct App::Features {
     CosimFeature cosim{core, core, core, core, core, core, core, core, core, core};
     SimDebugFeature sim_debug{core, core, core, core, core, core, core};
     ScriptDebugFeature script_debug{core, core, core, core, core, core};
+    CellDebugFeature cell_debug{core, core, core};
     GitHubServer github{core, core, core, core};
     GiteaServer gitea{core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
@@ -2605,7 +2620,7 @@ struct App::Features {
     SlxFeature slx{core, core, core, core, core, core};
     CythonFeature cython{core, core, core, core, core};
     VulnsFeature vulns{core, core, core, core};
-    ArrayCmpFeature array_cmp{core, core, core, core, core};
+    ArrayCmpFeature array_cmp{core, core, core, core, core, core};
     PgoFeature pgo{core, core, core, core, core};
     HlsFeature hls{core, core, core, core, core, core};
     GhActionsFeature gh_actions{core, core, core, core};
@@ -2793,6 +2808,7 @@ CheckpointFeature& App::checkpoints() { return features().checkpoints; }
 CosimFeature& App::cosim() { return features().cosim; }
 SimDebugFeature& App::sim_debug() { return features().sim_debug; }
 ScriptDebugFeature& App::script_debug() { return features().script_debug; }
+CellDebugFeature& App::cell_debug() { return features().cell_debug; }
 CiFeature& App::ci() { return features().ci; }
 FolderCompareFeature& App::folder_cmp() { return features().folder_cmp; }
 BoardActionsFeature& App::board_tools() { return features().board_tools; }

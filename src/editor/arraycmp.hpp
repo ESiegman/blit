@@ -49,6 +49,25 @@ struct ArrayDiff {
 bool array_compare(const NumArray& a, const NumArray& b, const ArrayTolerance& tol, ArrayDiff* out, std::string* why);
 // An index into the shape: "[3, 17]".
 std::string array_index(const std::vector<u64>& shape, u64 flat);
+// A comparison as a page, whoever made it (pyarrays.hpp's is made where the
+// arrays are): values and places as they are said.
+struct ArrayReport {
+    std::string a_name, b_name, a_what, b_what;
+    u64 n = 0, seen = 0, differ = 0, nan_only_one = 0;  // (seen: how many of the n were compared)
+    struct Most {
+        double value = 0;
+        std::string at, a, b;
+    } abs, rel;  // the largest differences
+    double mean_abs = 0;
+    std::string max_ulp;  // ("": not floats of one size)
+    struct Worst {
+        std::string at, a, b;
+        double abs = 0;
+        std::string ulp;
+    };
+    std::vector<Worst> worst;
+};
+std::string array_report_markdown(const ArrayReport& r, const ArrayTolerance& tol);
 std::string array_compare_markdown(const std::string& a_name, const NumArray& a, const std::string& b_name, const NumArray& b, const ArrayTolerance& tol, const ArrayDiff& d);
 // float32 values as a .npy of that shape.
 std::string npy_f32(const std::vector<u64>& shape, const std::vector<float>& v);
