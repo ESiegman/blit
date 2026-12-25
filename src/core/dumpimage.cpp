@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "dumpesp.hpp"
+#include "escapes.hpp"
 #include "sha256.hpp"
 #include "strutil.hpp"
 
@@ -16,19 +17,6 @@ constexpr u64 kNone = ~0ull;
 enum MachineRow : u8 { kCortexM, kRiscV32, kRiscV64, kArm64, kX86, kX86_64, kXtensa };
 
 std::string_view trimmed(std::string_view s) { return str_trim(s, " \t\r"); }
-
-// A line without its colours (Zephyr's log has them on a serial port).
-std::string strip_ansi(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '\x1b' && i + 1 < s.size() && s[i + 1] == '[') {
-            for (i += 2; i < s.size() && !(s[i] >= '@' && s[i] <= '~');) ++i;
-        } else if (s[i] != '\r') {
-            out += s[i];
-        }
-    }
-    return out;
-}
 
 // Little-endian numbers taken from bytes in turn; past the end, `ok` is false.
 struct Reader {
@@ -490,7 +478,7 @@ std::shared_ptr<DumpImage> zephyr_log(std::string_view text, const Elf* elf, std
         const size_t at = line.find(kPrefix);
         if (at == std::string_view::npos) {
             if (open) continue;  // (another thread's line in the middle of it)
-            const std::string clean = strip_ansi(line);
+            const std::string clean = without_escapes(line, true);
             const std::string_view l = trimmed(clean).empty() ? std::string_view{} : std::string_view(clean);
             if (tells(l)) {
                 if (told.size() < 64) told.emplace_back(dump_log_text(l));

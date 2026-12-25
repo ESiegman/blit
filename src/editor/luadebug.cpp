@@ -17,6 +17,7 @@ extern "C" {
 #include <unordered_set>
 
 #include "logpoints.hpp"
+#include "rpc.hpp"
 
 namespace blit {
 
@@ -267,11 +268,10 @@ struct LuaDebugger::State {
 
     // ---- messages
     void event(std::string_view name, const std::string& body = "{}") {
-        host.tell("{\"seq\":" + num(seq++) + ",\"type\":\"event\",\"event\":\"" + std::string(name) + "\",\"body\":" + body + "}");
+        host.tell(dap_event(seq++, name, body));
     }
     void respond(const json::Value& req, bool ok, const std::string& body = "{}", const std::string& why = {}) {
-        host.tell("{\"seq\":" + num(seq++) + ",\"type\":\"response\",\"request_seq\":" + num(req["seq"].integer()) + ",\"success\":" + (ok ? "true" : "false") + ",\"command\":" +
-                  json::quoted(req["command"].str()) + (why.empty() ? std::string() : ",\"message\":" + json::quoted(why)) + ",\"body\":" + (body.empty() ? "{}" : body) + "}");
+        host.tell(dap_response(seq++, req["seq"].integer(), req["command"].str(), ok, body.empty() ? "{}" : body, why));
     }
     void output(const std::string& text, const char* category = "console") {
         event("output", "{\"category\":\"" + std::string(category) + "\",\"output\":" + json::quoted(text) + "}");

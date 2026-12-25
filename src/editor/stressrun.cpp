@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <map>
 
+#include "escapes.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -455,19 +456,6 @@ std::vector<StressFailure> stress_report_read(std::string_view text) {
 
 namespace {
 
-// A line without the terminal's colours.
-std::string plain(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '\x1b' && i + 1 < s.size() && s[i + 1] == '[') {
-            for (i += 2; i < s.size() && !(s[i] >= '@' && s[i] <= '~');) ++i;
-        } else if (s[i] != '\r') {
-            out += s[i];
-        }
-    }
-    return out;
-}
-
 // The first "file.ext:12" in a line, from `at` on (empty: none).
 std::string place_in(std::string_view l) {
     for (size_t colon = l.find(':'); colon != std::string_view::npos; colon = l.find(':', colon + 1)) {
@@ -586,7 +574,7 @@ Said thrown(const std::vector<std::string>& l) {
 void stress_message(std::string_view output, int code, std::string* message, std::string* where) {
     message->clear(), where->clear();
     std::vector<std::string> l;
-    for (const std::string_view s : str_lines(output)) l.push_back(plain(s));
+    for (const std::string_view s : str_lines(output)) l.push_back(without_escapes(s, true));
     // CTest's own words around a test's output: what it says went wrong is
     // told apart, and the rest left out.
     std::string judged;

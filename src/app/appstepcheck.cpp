@@ -5,13 +5,12 @@
 
 #include <algorithm>
 #include <stop_token>
-#include <thread>
+#include <stop_token>
 #include <utility>
 
 #include "arraycmp.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
-#include "mainqueue.hpp"
 #include "remote.hpp"
 #include "stepcheck.hpp"
 #include "strutil.hpp"
@@ -20,8 +19,7 @@
 namespace blit {
 
 struct StepCheckFeature::Data {
-    std::shared_ptr<bool> here = std::make_shared<bool>(true);  // (gone with the feature: what a thread posts late is dropped)
-    std::jthread thread;
+    std::stop_source run;
     bool busy = false;
     std::string started;             // (its first message: gone from the status bar at the end)
     std::string doing;               // (what the run under way says of itself)
@@ -75,17 +73,12 @@ void StepCheckFeature::begin(const std::string& host, const StepsAsk& ask) {
     status_.notify(d.started);
     std::string there = d.root;
     if (std::string h, t; split_remote(d.root, &h, &t)) there = t;
-    d.thread = std::jthread([this, ask, host, there, here = std::weak_ptr<bool>(d.here), main = tasks_.main_queue().handle()](std::stop_token stop) {
-        const auto on_main = [&](std::move_only_function<void()> work) {
-            main.post([here, work = std::move(work)]() mutable {
-                if (here.lock()) work();
-            });
-        };
+    d.run = tasks_.telling_job([this, ask, host, there](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         StepsReader reader;
         std::string why;
         const bool ran = engine_script(host, there, steps_script(ask), std::string(steps_library()), stop, [&](std::string_view l) {
             if (reader.line(l))
-                on_main([this, doing = reader.doing()] {
+                tell([this, doing = reader.doing()] {
                     d_->doing = doing;
                     if (d_->tab && panels_.tab_open(d_->tab)) fill();
                 });
@@ -93,7 +86,7 @@ void StepCheckFeature::begin(const std::string& host, const StepsAsk& ask) {
         StepsReport r = reader.report(ask);
         if (!host.empty())
             for (StepPlace& p : r.places) p.file = remote_path(host, p.file);
-        on_main([this, ran, why, host, r = std::move(r)]() mutable {
+        return [this, ran, why, host, r = std::move(r)]() mutable {
             d_->busy = false;
             status_.unnotify(d_->started);
             if (!ran) {
@@ -107,13 +100,13 @@ void StepCheckFeature::begin(const std::string& host, const StepsAsk& ask) {
                     b.first_file = remote_path(host, b.first_file), b.other_file = remote_path(host, b.other_file);
                 }
             take(std::move(r));
-        });
+        };
     });
 }
 
 void StepCheckFeature::stop() {
     if (!d_->busy) return status_.notify("No command is being run again and again");
-    d_->thread.request_stop();
+    d_->run.request_stop();
 }
 
 void StepCheckFeature::take(StepsReport report) {

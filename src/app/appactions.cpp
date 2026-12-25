@@ -10,8 +10,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
-#include <mutex>
-#include <thread>
 
 #include "appactions.hpp"
 #include "boardactions.hpp"
@@ -22,7 +20,6 @@
 #include "probes.hpp"
 #include "remote.hpp"
 #include "vim.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -36,16 +33,9 @@ struct BoardActionsFeature::ActionUi {
     std::string why;         // (the last read's failure)
     u64 doc = 0;
     // A read or a write on a worker.
-    std::mutex mu;
-    bool done = false, busy = false;
-    std::string out;
-    bool ok = false;
+    bool busy = false;
     u64 loan = 0;       // the board, borrowed for it (devicedesk.hpp)
     std::string after;  // (a write's: what it was, said once it is read again)
-    std::jthread th;
-    ~ActionUi() {  // (its own thread may hold it last, for a moment: then it is let go)
-        if (th.joinable() && th.get_id() == std::this_thread::get_id()) th.detach();
-    }
 };
 
 namespace {
@@ -355,52 +345,34 @@ void BoardActionsFeature::table_read(const std::string& write) {
     if (!write.empty() && !status_.hardware_armed(ui_ && ui_->kind == "efuses" ? "burn an eFuse" : "write the option bytes")) return;
     ActionUi& ui = *ui_;
     ui.busy = true;
-    ui.done = false;
     ui.after = write.empty() ? std::string() : write;
     if (!write.empty()) board_.flash_forget();  // (an option byte or an eFuse written: read-out protection's change erases the flash)
     table_fill(-1);
-    std::shared_ptr<ActionUi> keep = ui_;
     const std::string root = workspace_.build_root();
     // (A write, then a read of all of them again if it went; the write's failure said as its own.)
     const std::string cmd = write.empty() ? ui.read_cmd : "{ " + write + "; } && { " + ui.read_cmd + "; }";
-    if (ui.th.joinable()) ui.th.join();
     // (The board borrowed for it, until table_done.)
     devices_.devices().borrow(board_claim(ui.config.board, root, std::string(write.empty() ? "reading " : "writing ") + (ui.kind == "efuses" ? "its eFuses" : "its option bytes")),
-                              [keep, root, cmd](u64 loan, const std::string& why) {
-        keep->loan = loan;
-        if (!loan) {
-            std::lock_guard l(keep->mu);
-            keep->out = why;
-            keep->ok = false;
-            keep->done = true;
-            return post_wake(Wake::kBoardAction);
-        }
-        keep->th = std::jthread([keep, root, cmd] {
+                              [this, root, cmd](u64 loan, const std::string& why) {
+        ui_->loan = loan;
+        if (!loan) return table_done(false, why);
+        tasks_.job([this, root, cmd](std::stop_token) -> std::function<void()> {  // (not cut short as blit closes: it may be writing to the chip)
             std::string out;
             const bool ok = fs_run(root, "{ " + cmd + "; } 2>&1", &out, 180'000);
-            std::lock_guard l(keep->mu);
-            keep->out = std::move(out);
-            keep->ok = ok;
-            keep->done = true;
-            post_wake(Wake::kBoardAction);
+            return [this, ok, out = std::move(out)] { table_done(ok, out); };
         });
     });
 }
 
-void BoardActionsFeature::table_done() {
-    if (!ui_) return;
+// The option bytes or eFuses have been read, or one written.
+void BoardActionsFeature::table_done(bool ok, const std::string& out) {
     ActionUi& ui = *ui_;
-    {
-        std::lock_guard l(ui.mu);
-        if (!ui.done) return;
-        ui.done = false;
-    }
     ui.busy = false;
     if (ui.loan) devices_.devices().give_back(std::exchange(ui.loan, 0), ui.after.empty() ? DeviceAfter::kAsWas : DeviceAfter::kUnknown);
-    std::vector<BoardValue> rows = ui.kind == "efuses" ? parse_efuses(ui.out) : parse_option_bytes(ui.out);
-    if (rows.empty() && ui.kind != "efuses") rows = decode_option_registers(ui.config.board.chip, ui.out);  // (read through probe-rs or OpenOCD)
-    if (rows.empty() || !ui.ok) {
-        const std::string last = tool_error_line(ui.out);
+    std::vector<BoardValue> rows = ui.kind == "efuses" ? parse_efuses(out) : parse_option_bytes(out);
+    if (rows.empty() && ui.kind != "efuses") rows = decode_option_registers(ui.config.board.chip, out);  // (read through probe-rs or OpenOCD)
+    if (rows.empty() || !ok) {
+        const std::string last = tool_error_line(out);
         ui.why = (ui.after.empty() ? "Reading " : "Writing ") + std::string(ui.kind == "efuses" ? "the eFuses" : "the option bytes") + " failed" + (last.empty() ? std::string() : ": " + last);
         status_.notify(ui.why, 1);
     } else {

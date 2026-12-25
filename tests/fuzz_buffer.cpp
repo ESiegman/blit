@@ -626,7 +626,7 @@ void notebook_test() {
     // Outputs given by a kernel: shown in the line, written in the file, the count too.
     std::vector<NotebookCell> model = cells;
     check(!notebook_set_outputs(&model[1], "{\"not\": 1}", 9) && model[1].count == 3, "notebook: outputs that are not a list, refused");
-    check(notebook_set_outputs(&model[1], R"([{"output_type": "execute_result", "execution_count": 9, "data": {"text/plain": "\u001b[31mred\u001b[0m"}}])", 9) &&
+    check(notebook_set_outputs(&model[1], R"([{"output_type": "execute_result", "execution_count": 9, "data": {"text/plain": "\u001b[31mred\u001b(B\u001b[0m"}}])", 9) &&
               model[1].output == "red" && model[1].count == 9,
           "notebook: a kernel's outputs put in a cell, its line without the terminal's colours");
     model[1].source = "x = 1";
@@ -701,7 +701,7 @@ void notebook_view_test() {
         if (!ok) fail(what, 0, 0);
     };
     // Colours: 16 of them, 256, 24-bit; bold; the rest of an escape dropped.
-    const std::vector<MdRun> runs = nb_ansi("\x1b[0;31mZeroDivisionError\x1b[0m: x \x1b[38;5;28;01mdef\x1b[39;00m \x1b[38;5;241mgrey\x1b[38;2;20;40;220mblue\x1b]8;;u\x1b\\\x1b[K\x1b[mend", kMdText);
+    const std::vector<MdRun> runs = nb_ansi("\x1b[0;31mZeroDivisionError\x1b[0m: x \x1b[38;5;28;01mdef\x1b[39;00m \x1b[38;5;241mgrey\x1b[38;2;20;40;220mblue\x1b]8;;u\x1b\\\x1b[K\x1b(B\x1b[mend", kMdText);
     check(runs.size() == 7 && runs[0].text == "ZeroDivisionError" && runs[0].ink == kMdError && runs[1].ink == kMdText && runs[2].text == "def" &&
               runs[2].ink == kMdAnsiGreen && runs[2].style == kMdBold && runs[4].ink == kMdMuted && runs[5].ink == kMdAnsiBlue && runs[6].text == "end",
           "notebook view: a terminal's colours as the theme's inks");

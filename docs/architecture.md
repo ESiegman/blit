@@ -44,7 +44,11 @@ goes red or gets rejected.
    - Start programs only with `process_start`, `process_run` or
      `process_start_apart` (src/base/process.hpp). No `fork`, `popen`,
      `posix_spawn` or `system` elsewhere.
+   - Run a program and collect what it says, here or on another machine,
+     with `engine_say` (src/editor/engine.hpp).
    - Make pipes only with `pipe_cloexec` (process.hpp).
+   - In src/app, put a feature's work on a worker with `TaskRunner::job`,
+     not a thread of its own ([threads](#threads-and-background-work)).
    - Put a file of blit's own for a moment in `private_tmp()`
      (src/core/fsio.hpp), never in `/tmp` itself; on another machine, in
      `private_tmp_on(root)`.
@@ -394,6 +398,10 @@ Quick lookup for the most common targets:
 | The home folder (`~`), a program on PATH | src/base/paths.* (`tilde_path`, `from_tilde`, `short_path`, `program_on_path`, `path_with_installs`) |
 | Addresses: %XX, `file://`, a web address in a text | src/base/uri.hpp |
 | A command line's words | src/base/shell.hpp (`command_words`: a list of arguments, or a compiler's command; `sh_words`, `sh_line`: a line sh runs); a compile database's entry: `db_entry_words` (src/core/cxxtext.hpp) |
+| What a program says, collected, here or on another machine | src/editor/engine.hpp (`engine_say`, `engine_script`); a local one with no features: `process_run` (src/base/process.hpp); ended whatever it takes: `process_end` |
+| A program talked with while it runs (a kernel, a debug adapter, a Tcl shell) | src/editor/childlink.* (`ChildLink`: its pipes, here or on another machine, and its end); its lines: `LineCut` (src/base/strutil.hpp) |
+| JSON messages behind a `Content-Length` (language servers, debug adapters) | src/base/rpc.* (`FrameReader`, `rpc_frame`; JSON-RPC's and DAP's envelopes) |
+| A terminal's escape sequences told from its text | src/base/escapes.* (`without_escapes`, `EscapeScan` for text that comes in pieces) |
 | A pattern with `*` | a path's: `Finder::glob` (src/agentcore/finder.hpp), as .gitignore has it; a name's: `wild_match` (src/base/strutil.hpp) |
 | A program kept from changing the user's files | src/base/confine.* (`confined_argv`: Landlock through `blit --confined` on Linux, sandbox-exec on a Mac) |
 | blit's own state and diagnostics | src/app/appdiag.cpp |
@@ -542,23 +550,36 @@ new flasher or probe program goes in src/core/hwtools.cpp's lists, so that
 `blit.system` and build tasks run by scripts are checked for it too.
 
 **Running a program from a feature.** Use `TaskRunner` (a terminal tab, a
-program on a machine, or work on a worker thread) or src/editor/engine.*
-for a run with no terminal. Underneath, it's always process.hpp.
+program on a machine, or work on a worker thread), and in that work
+`engine_say` (src/editor/engine.hpp), which gives its exit status and what it
+wrote, or why it could not run; a program that keeps running is a `ChildLink`. Underneath, it's always process.hpp.
 
 ## Threads and background work
 
 - The **main thread** owns App and everything drawn. Other threads never
   touch App's state.
-- **Background work** goes on the shared pool, src/agentcore/jobqueue.hpp:
-  post to your feature's lane (`JobLane`). A lane runs its jobs one at a
+- **Work that begins and ends** (a program run, a file read, a page laid
+  out) goes on a worker with `TaskRunner::job` (src/app/taskrunner.hpp;
+  `App::cpp_job` in App's own files): the work returns a function that the
+  main thread runs. It needs no thread, lock, list or wake-up of its own.
+  `telling_job` is the same for work that says how far it is. The stop
+  source it gives back stops that job alone; blit asks all of them to stop
+  as it closes and waits for them, so work that can take long hands its stop
+  token on (`engine_say`, `fs_run`, `fs_read_whole`).
+- **Work where only the newest counts** (what is asked again at each key)
+  goes on the shared pool, src/agentcore/jobqueue.hpp: post to your
+  feature's lane (`JobLane`). A lane runs its jobs one at a
   time in order, and a new post supersedes queued jobs and cancels the
   running one through its `CancelToken`. Check
   `CancelToken::current`/`if_current` before applying a result, and never
   wait on another job from inside a job.
-- **Back to the main thread**: `App::main_` (src/base/mainqueue.hpp),
-  `TaskRunner::job` (the work returns a function the main thread runs),
-  or a feature's own inbox. Wake-ups are `Wake::k...` codes
-  (src/editor/wake.hpp).
+- **A thread of its own** is only for what goes on for as long as something
+  is open: a server's reader, a ticker. `.github/ci/greps.py` lists the files
+  that have one. Talk with a program that keeps running through `ChildLink`
+  (src/editor/childlink.hpp).
+- **Back to the main thread** from such a thread: `App::main_`
+  (src/base/mainqueue.hpp), or a feature's own inbox. Wake-ups are
+  `Wake::k...` codes (src/editor/wake.hpp).
 - Thread priority hints: src/agentcore/qos.hpp. Thread helpers for code
   that shouldn't include `<thread>`: src/core/threads.*.
 

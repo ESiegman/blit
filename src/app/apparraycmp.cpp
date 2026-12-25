@@ -8,7 +8,7 @@
 
 #include <algorithm>
 #include <stop_token>
-#include <thread>
+#include <stop_token>
 #include <utility>
 
 #include "arraycmp.hpp"
@@ -16,7 +16,6 @@
 #include "doc.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
-#include "mainqueue.hpp"
 #include "pyarrays.hpp"
 #include "remote.hpp"
 #include "strutil.hpp"
@@ -80,8 +79,7 @@ Compared compare(const std::string& pa, const std::string& pb, const ArrayTolera
 }  // namespace
 
 struct ArrayCmpFeature::Runs {
-    std::shared_ptr<bool> here = std::make_shared<bool>(true);  // (gone with the feature: what a thread posts late is dropped)
-    std::jthread thread;
+    std::stop_source run;
     bool busy = false;
     std::string said;  // (its message, gone at the end)
     std::string files, command, result = "out-{format}.npy", formats = "f32 f16 bf16 e4m3";  // (what was typed last)
@@ -243,7 +241,7 @@ void ArrayCmpFeature::formats_run(const std::string& command, const std::string&
     r.busy = true;
     r.said = "Running the command in " + std::to_string(ask.formats.size()) + " number formats\xE2\x80\xA6";
     status_.notify(r.said);
-    r.thread = std::jthread([this, ask, host, there, here = std::weak_ptr<bool>(r.here), main = tasks_.main_queue().handle()](std::stop_token stop) {
+    r.run = tasks_.job([this, ask, host, there](std::stop_token stop) -> std::function<void()> {
         FormatRunSaid said;
         std::string why_not, md, full;
         const bool ran = engine_script(host, there, format_run_script(ask), {}, stop, [&](std::string_view l) { said.line(l, ask); }, &why_not);
@@ -257,15 +255,14 @@ void ArrayCmpFeature::formats_run(const std::string& command, const std::string&
             said.files.erase(said.files.begin());
             page_of(full, first.format.bits == 64 ? "f8" : "f4", said.files, &md, &why_not);
         }
-        main.post([this, here, ran, why_not, md = std::move(md), command = ask.command] {
-            if (!here.lock()) return;
+        return [this, ran, why_not, md = std::move(md), command = ask.command] {
             runs_->busy = false;
             status_.unnotify(runs_->said);
             if (!why_not.empty()) return status_.notify(why_not, 1);
             if (!ran) return status_.notify("The runs were stopped");
             panels_.open_page("Precisions: " + command, md);
             status_.redraw();
-        });
+        };
     });
 }
 
@@ -273,7 +270,7 @@ bool ArrayCmpFeature::busy() const { return runs_->busy; }
 
 void ArrayCmpFeature::formats_stop() {
     if (!runs_->busy) return status_.notify("No command is being run in each number format");
-    runs_->thread.request_stop();
+    runs_->run.request_stop();
 }
 
 }  // namespace blit

@@ -30,6 +30,28 @@ std::vector<std::string_view> str_split(std::string_view s, char sep);
 std::vector<std::string_view> str_lines(std::string_view s, bool keep_cr = false);
 // Its lines, each whole: with its end as it is, so that they make s again.
 std::vector<std::string_view> str_whole_lines(std::string_view s);
+// Whole lines cut out of what comes in pieces of any size (a pipe's).
+class LineCut {
+public:
+    // `line` is given each line that has ended by now, without its end (\n or \r\n).
+    template <class F>
+    void feed(std::string_view bytes, F line) {
+        size_t from = held_.size();  // (what was held has no \n)
+        held_.append(bytes);
+        size_t at = 0;
+        for (size_t nl; (nl = held_.find('\n', from)) != std::string::npos; at = from = nl + 1) {
+            std::string_view l = std::string_view(held_).substr(at, nl - at);
+            if (l.ends_with('\r')) l.remove_suffix(1);
+            line(l);
+        }
+        held_.erase(0, at);
+    }
+    // What has come since the last line's end.
+    const std::string& rest() const { return held_; }
+
+private:
+    std::string held_;
+};
 // Its words: the parts between runs of the characters of `set` (none empty).
 std::vector<std::string_view> str_words(std::string_view s, std::string_view set = kSpace);
 // Any of the above as strings of their own, for what outlives s.

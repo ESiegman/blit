@@ -9,18 +9,20 @@
 
 namespace blit {
 
+struct VuidStatement;
+
 class ValidUsageFeature {
 public:
     ValidUsageFeature(PanelHost& panels, TaskRunner& tasks, Status& status, BuildAccess& build)
         : panels_(panels), tasks_(tasks), status_(status), build_(build) {}
     bool row(size_t i);  // Enter on the build's problem i: its statement, if a VUID names it and it has no place (else false)
     void picked();       // the statement of the problem the Problems tab picked
-    void sync();         // what the thread read, shown
-    void wait();         // (tests) the thread done, and that
+    void wait();         // (tests) the worker done, and what it read shown
 
 private:
     struct ValidUsage;
     void show(const std::string& vuid);
+    void read(const VuidStatement& st);  // what the worker read, shown
     PanelHost& panels_;
     TaskRunner& tasks_;
     Status& status_;

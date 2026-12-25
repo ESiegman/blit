@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "escapes.hpp"
 #include "strutil.hpp"
 
 namespace blit {
@@ -46,17 +47,7 @@ bool plot_parse(std::string_view line, std::vector<std::pair<std::string, double
     out->clear();
     std::string plain;
     if (line.find('\x1b') != std::string_view::npos) {
-        // (ESC [ ... a letter: a colour, the cursor moved; dropped.)
-        for (size_t i = 0; i < line.size(); ++i) {
-            if (line[i] != '\x1b') {
-                plain.push_back(line[i]);
-                continue;
-            }
-            if (i + 1 < line.size() && line[i + 1] == '[') {
-                i += 2;
-                while (i < line.size() && !(line[i] >= 0x40 && line[i] <= 0x7E)) ++i;
-            }
-        }
+        plain = without_escapes(line);
         line = plain;
     }
     line = str_trim(line);

@@ -125,8 +125,7 @@ void DesignGraphFeature::work(Shown* to, bool again, std::function<Made()> make)
         };
     };
     const std::string* root = workspace_.open_folder();
-    if (!root || !is_remote(*root)) return tasks_.job(std::move(run));
-    if (!tasks_.remote_errand(std::move(run))) --busy_, status_.notify("This blit is built without other machines", 1);
+    if (!tasks_.job_at(root && is_remote(*root), std::move(run))) --busy_, status_.notify("This blit is built without other machines", 1);
 }
 
 // "Show what the build reads": the file list or build script in front, else

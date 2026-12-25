@@ -24,11 +24,8 @@
 #include <cstring>
 #include <functional>
 #include <map>
-#include <mutex>
 #include <set>
-#include <optional>
 #include <stop_token>
-#include <thread>
 #include <string>
 #include <vector>
 
@@ -255,6 +252,19 @@ void wake() {
 
 }  // namespace
 
+// A project made on a worker (on another machine each file is a round
+// trip): what it is to make, then what it did.
+struct App::ProjectMade {
+    std::string kind, name, dir;
+    bool git = true;
+    bool scripted = false;  // init.lua's: its create function makes it, once the folder is made (on the main thread)
+    ProjectValues values;
+    std::function<ProjectPlan(const ProjectValues&)> plan;
+    std::vector<std::pair<std::string, std::string>> usages;  // (source, library): its usage notes, read there
+    std::string vcpkg_access, rocm_access;
+    std::string open, then, error;  // (what it did)
+};
+
 struct App::StartUi {
     bool on = false;
     u64 doc = 0;  // the empty document it stands in front of
@@ -357,42 +367,19 @@ struct App::StartUi {
     std::vector<std::pair<std::string, std::string>> lacking;
     std::string lacking_host;
     std::set<std::string> offered;
-    std::mutex facts_mu;
-    Facts facts;  // (facts_mu: its worker fills it in)
+    Facts facts;
     // The worker looking now. One looking for a Location changed since is told
-    // to stop, and goes its own way (what it finds is not taken): nothing
-    // waits for it.
+    // to stop, and what it finds is not taken: nothing waits for it.
     std::stop_source facts_stop;
     // Enter on a row of libraries before the facts have come: its search
     // opens when they do (if that row is still the chosen one).
     bool libraries_wanted = false;
     std::string libraries_key, libraries_typed;
-    // Making the project, on a thread of its own (on another machine each
-    // file is a round trip): what it is to make, then what it did. Create
-    // waits for the facts first, if they have not come.
-    struct Creation {
-        std::string kind, name, dir;
-        bool git = true;
-        bool scripted = false;  // init.lua's: its create function makes it, once the folder is made (on the main thread)
-        ProjectValues values;
-        std::function<ProjectPlan(const ProjectValues&)> plan;
-        std::vector<std::pair<std::string, std::string>> usages;  // (source, library): its usage notes, read there
-        std::string vcpkg_access, rocm_access;
-        std::string open, then, error;  // (what it did)
-    };
     bool creating = false;       // Create was pressed: "Creating…" until it is made, or is not
-    bool create_wanted = false;  // (and the facts are waited for first)
-    std::mutex created_mu;
-    std::optional<Creation> created;  // (created_mu) the worker's, for start_sync
+    bool create_wanted = false;  // (and the facts are waited for first, if they have not come)
 
-    // (Its workers hold it weakly: one still looking when blit goes stops.)
-    ~StartUi() { facts_stop.request_stop(); }
     std::vector<VcpkgPort> pypi;  // PyPI's most downloaded packages, once looked up
     // Its list comes from a thread of its own (a download); one that failed is not tried again this session.
-    std::mutex pypi_mu;
-    std::vector<VcpkgPort> pypi_got;  // (pypi_mu) what the thread found
-    std::string pypi_got_why;         // (pypi_mu) none: why
-    bool pypi_ready = false;          // (pypi_mu) it has finished
     bool pypi_loading = false, pypi_failed = false, pypi_wanted = false;  // wanted: the list is to open when it comes
     std::string pypi_why;  // (failed: why, said where the list would be)
     std::vector<std::string> touched;  // "kind\tkey": set by hand, so what is found leaves it alone
@@ -923,7 +910,6 @@ void App::start_layout(FrameDesc& fd) {
     mix(cfg_.modal);  // (the line saying it starts in Normal mode)
     mix(session_gen_);  // (the tabs each folder brings back)
     if (s.page == 1) {  // (what the machine has, once it is found)
-        std::lock_guard lock(s.facts_mu);
         mix(s.facts.done);
     }
     bool rebuilt = false;
@@ -1520,15 +1506,11 @@ void App::project_edit(const std::string& typed) {
 // goes on when it has come (start_sync).
 void App::project_facts() {
     StartUi& s = *start_;
-    {
-        std::lock_guard lock(s.facts_mu);
-        if (s.facts.for_where == s.where) return;  // (looked for already, or being looked for)
-        s.facts = {};
-        s.facts.for_where = s.where;
-    }
+    if (s.facts.for_where == s.where) return;  // (looked for already, or being looked for)
+    s.facts = {};
+    s.facts.for_where = s.where;
     s.facts_stop.request_stop();  // (the one looking for the last Location: what it finds is not wanted)
-    s.facts_stop = std::stop_source();
-    std::thread([wp = std::weak_ptr(start_), where = s.where, stop = s.facts_stop.get_token()] {
+    s.facts_stop = cpp_job([where = s.where](const std::stop_token& stop) -> std::function<void(App&)> {
         StartUi::Facts f;
         f.for_where = where;
         std::string host, there;
@@ -1547,7 +1529,7 @@ void App::project_facts() {
             const std::string dir = remote ? where : std::string();
             if (go() && !f.rocm_root.empty()) f.gpus = gpu_targets(dir, f.rocm_root);
             std::string out;
-            if (go() && fs_run(dir, "command -v uv >/dev/null 2>&1 || { echo blit-no-uv; exit 1; }; uv --version", &out, 5000) && out.starts_with("uv ")) {
+            if (go() && fs_run(dir, "command -v uv >/dev/null 2>&1 || { echo blit-no-uv; exit 1; }; uv --version", &out, 5000, stop) && out.starts_with("uv ")) {
                 f.uv = true;
                 f.uv_version = out.substr(3, out.find_first_of(" \n", 3) - 3);
             } else if (out.starts_with("blit-no-uv")) {
@@ -1570,7 +1552,7 @@ void App::project_facts() {
                        "{ command -v arm-none-eabi-gcc >/dev/null 2>&1 || there \"$ARM_TOOLCHAIN/bin/arm-none-eabi-gcc\" ~/.local/opt/arm-gnu-toolchain*/bin/arm-none-eabi-gcc /Applications/ArmGNUToolchain/*/arm-none-eabi/bin/arm-none-eabi-gcc /opt/arm-gnu-toolchain*/bin/arm-none-eabi-gcc; } && echo \"have arm-none-eabi-gcc\"; "
                        "{ command -v vivado >/dev/null 2>&1 || there " + amd_patterns({"Vivado"}, "bin/vivado") + "; } && echo \"have vivado\"; "
                        "{ command -v matlab >/dev/null 2>&1 || there /Applications/MATLAB_R*.app/bin/matlab /usr/local/MATLAB/*/bin/matlab /opt/MATLAB/*/bin/matlab; } && echo \"have matlab\"; true'",
-                       &out, 10'000);
+                       &out, 10'000, stop);
                 for (size_t at = 0; at < out.size();) {
                     const size_t nl = std::min(out.find('\n', at), out.size());
                     std::string_view line(out.data() + at, nl - at);
@@ -1583,15 +1565,13 @@ void App::project_facts() {
             }
             if (go()) f.idf_missing = esp_idf_missing(where);
         }
-        const std::shared_ptr<StartUi> sp = wp.lock();
-        if (!go() || !sp) return;
-        f.done = true;
-        {
-            std::lock_guard lock(sp->facts_mu);
-            if (sp->facts.for_where == where) sp->facts = std::move(f);
-        }
-        wake();  // (the form takes what was found)
-    }).detach();
+        f.done = go();
+        return [f = std::move(f)](App& app) mutable {  // (the form takes what was found)
+            if (!f.done || app.start_->facts.for_where != f.for_where) return;
+            app.start_->facts = std::move(f);
+            app.start_sync();
+        };
+    });
     ++s.gen;
 }
 
@@ -1599,28 +1579,18 @@ void App::project_facts() {
 void App::project_facts_wait() {
     StartUi& s = *start_;
     project_facts();
-    settle_until(
-        [&] {
-            std::lock_guard lock(s.facts_mu);
-            return s.facts.done;
-        },
-        60'000);
+    settle_until([&] { return s.facts.done; }, 60'000);
     start_sync();
 }
 
 // Something a thread of the start screen has found: the facts become
 // defaults (and what waited for them goes on: the libraries' search, or
-// making the project), PyPI's list opens if it was asked for, and a
-// project that has been made opens.
+// making the project).
 void App::start_sync() {
     if (!start_) return;
     StartUi& s = *start_;
     project_facts_apply();
-    bool facts = false;
-    {
-        std::lock_guard lock(s.facts_mu);
-        facts = s.facts.done;
-    }
+    const bool facts = s.facts.done;
     if (facts && s.create_wanted) {
         s.create_wanted = false;
         s.creating = false;
@@ -1632,27 +1602,20 @@ void App::start_sync() {
                            s.chosen()->fields[s.form[s.form_sel].field].key == s.libraries_key;
         if (still) project_libraries(s.libraries_typed);
     }
-    project_created();
-    std::vector<VcpkgPort> got;
-    bool arrived = false;
-    {
-        std::lock_guard lock(s.pypi_mu);
-        if (s.pypi_ready) {
-            got = std::move(s.pypi_got);
-            s.pypi_why = std::move(s.pypi_got_why);
-            s.pypi_ready = false;
-            arrived = true;
-        }
-    }
-    if (arrived) {
-        s.pypi_loading = false;
-        if (got.empty()) s.pypi_failed = true;
-        else s.pypi = std::move(got), s.pypi_why.clear();
-        if (s.pypi_wanted) {
-            s.pypi_wanted = false;
-            s.error.clear();
-            if (start_shown()) project_libraries();
-        }
+    ++s.gen;
+    dirty_ = true;
+}
+
+// PyPI's most downloaded packages, fetched (none: why not): their list
+// opens if it was asked for.
+void App::pypi_listed(std::vector<VcpkgPort> got, std::string why) {
+    StartUi& s = *start_;
+    s.pypi_loading = false;
+    s.pypi_failed = got.empty();
+    s.pypi = std::move(got), s.pypi_why = std::move(why);
+    if (std::exchange(s.pypi_wanted, false)) {
+        s.error.clear();
+        if (start_shown()) project_libraries();
     }
     ++s.gen;
     dirty_ = true;
@@ -1662,7 +1625,6 @@ void App::start_sync() {
 // fields not set by hand).
 void App::project_facts_apply() {
     StartUi& s = *start_;
-    std::lock_guard lock(s.facts_mu);
     if (!s.facts.done || s.facts.applied) return;
     s.facts.applied = true;
     auto set = [&](const std::string& kind, const std::string& key, const std::string& value) {
@@ -1683,12 +1645,7 @@ void App::project_libraries(const std::string& typed) {
     const ProjectField& field = s.chosen()->fields[s.form[s.form_sel].field];
     const std::string key = field.key, source = field.source;
     if (source != "pypi") {  // (what the machine has: until it has been looked at, the form says so, and the search opens when it has)
-        bool facts = false;
-        {
-            std::lock_guard lock(s.facts_mu);
-            facts = s.facts.done;
-        }
-        if (!facts) {
+        if (!s.facts.done) {
             project_facts();
             s.libraries_wanted = true;
             s.libraries_key = key;
@@ -1718,17 +1675,11 @@ void App::project_libraries(const std::string& typed) {
         if (s.pypi.empty() && !s.pypi_failed) {  // (fetched on a thread: the list opens when it comes)
             if (!s.pypi_loading) {
                 s.pypi_loading = true;
-                std::thread([sp = start_, cache = grammar_dir() + "/cache"] {
+                cpp_job([cache = grammar_dir() + "/cache"](const std::stop_token& stop) -> std::function<void(App&)> {
                     std::string why;
-                    std::vector<VcpkgPort> got = pypi_top(cache, &why);
-                    {
-                        std::lock_guard lock(sp->pypi_mu);
-                        sp->pypi_got = std::move(got);
-                        sp->pypi_got_why = std::move(why);
-                        sp->pypi_ready = true;
-                    }
-                    post_wake(Wake::kStart);
-                }).detach();
+                    std::vector<VcpkgPort> got = pypi_top(cache, &why, stop);
+                    return [got = std::move(got), why = std::move(why)](App& app) mutable { app.pypi_listed(std::move(got), std::move(why)); };
+                });
             }
             s.pypi_wanted = true;
             s.error = "Fetching PyPI's most downloaded packages\xE2\x80\xA6";
@@ -1857,17 +1808,13 @@ bool App::project_create() {
     }
     ++s.gen;
     s.creating = true;
-    {
-        std::unique_lock lock(s.facts_mu);
-        if (!s.facts.done) {
-            lock.unlock();
-            s.create_wanted = true;  // (made when they come: start_sync)
-            project_facts();
-            return true;
-        }
+    if (!s.facts.done) {
+        s.create_wanted = true;  // (made when they come: start_sync)
+        project_facts();
+        return true;
     }
     project_facts_apply();
-    StartUi::Creation c;
+    ProjectMade c;
     c.kind = k->name;
     c.name = s.name;
     c.dir = s.where + "/" + s.name;
@@ -1891,47 +1838,42 @@ bool App::project_create() {
                 else if (!word.empty()) c.usages.emplace_back(f.source, std::move(word)), word.clear();
             }
         }
-    std::thread([wp = std::weak_ptr(start_), c = std::move(c)]() mutable {
-        const std::string& dir = c.dir;
+    cpp_job([asked = std::move(c)](const std::stop_token& stop) -> std::function<void(App&)> {
+        ProjectMade made = asked;
+        const std::string& dir = made.dir;
         std::string err;
-        if (!reached(dir)) c.error = "Cannot make " + tilde_path(dir) + ": " + remote_error(dir);
-        if (c.error.empty()) {
+        if (!reached(dir, stop)) made.error = "Cannot make " + tilde_path(dir) + ": " + remote_error(dir);
+        if (made.error.empty()) {
             const int there = fs_kind(dir);
-            if (there == 1 || (there == 2 && !fs_list(dir).empty())) c.error = tilde_path(dir) + " is there already.";
+            if (there == 1 || (there == 2 && !fs_list(dir).empty())) made.error = tilde_path(dir) + " is there already.";
         }
-        if (c.error.empty())
-            for (const auto& [source, lib] : c.usages)
-                if (!c.values.contains("usage:" + lib)) c.values["usage:" + lib] = source == "rocm" ? rocm_usage(c.rocm_access, lib) : vcpkg_usage(c.vcpkg_access, lib);
-        if (c.error.empty() && !fs_mkdirs(dir, &err)) c.error = "Cannot make " + tilde_path(dir) + ": " + err;
-        if (c.error.empty() && !c.scripted) {
-            const ProjectPlan plan = c.plan(c.values);
-            std::vector<std::string> made = {dir};  // (the folders made: each once)
+        if (made.error.empty())
+            for (const auto& [source, lib] : made.usages)
+                if (!made.values.contains("usage:" + lib)) made.values["usage:" + lib] = source == "rocm" ? rocm_usage(made.rocm_access, lib) : vcpkg_usage(made.vcpkg_access, lib);
+        if (made.error.empty() && !fs_mkdirs(dir, &err)) made.error = "Cannot make " + tilde_path(dir) + ": " + err;
+        if (made.error.empty() && !made.scripted) {
+            const ProjectPlan plan = made.plan(made.values);
+            std::vector<std::string> folders = {dir};  // (the folders made: each once)
             for (const ProjectFile& f : plan.files) {
                 const std::string path = dir + "/" + f.path, folder = path.substr(0, path.find_last_of('/'));
-                if (std::find(made.begin(), made.end(), folder) == made.end()) {
+                if (!std::ranges::contains(folders, folder)) {
                     if (!fs_mkdirs(folder, &err)) {
-                        c.error = "Cannot write " + tilde_path(path) + ": " + err;
+                        made.error = "Cannot write " + tilde_path(path) + ": " + err;
                         break;
                     }
-                    made.push_back(folder);
+                    folders.push_back(folder);
                 }
                 if (!fs_write(path, f.text, &err)) {
-                    c.error = "Cannot write " + tilde_path(path) + ": " + err;
+                    made.error = "Cannot write " + tilde_path(path) + ": " + err;
                     break;
                 }
             }
-            if (!plan.open.empty()) c.open = dir + "/" + plan.open;
-            c.then = plan.then;
+            if (!plan.open.empty()) made.open = dir + "/" + plan.open;
+            made.then = plan.then;
         }
-        c.plan = nullptr;
-        const std::shared_ptr<StartUi> sp = wp.lock();
-        if (!sp) return;  // (blit has gone)
-        {
-            std::lock_guard lock(sp->created_mu);
-            sp->created = std::move(c);
-        }
-        wake();
-    }).detach();
+        made.plan = nullptr;
+        return [made = std::move(made)](App& app) { app.project_created(made); };
+    });
     return true;
 }
 
@@ -1939,15 +1881,9 @@ bool App::project_create() {
 // worked in, its main file opened, and what it runs once made run in the
 // build's output terminal (init.lua's kind: its create function makes it
 // first, in the folder made for it). Or the form says why not.
-void App::project_created() {
+void App::project_created(const ProjectMade& made) {
     StartUi& s = *start_;
-    std::optional<StartUi::Creation> got;
-    {
-        std::lock_guard lock(s.created_mu);
-        got.swap(s.created);
-    }
-    if (!got) return;
-    StartUi::Creation& c = *got;
+    ProjectMade c = made;
     s.creating = false;
     ++s.gen;
     s.key = 0;
@@ -2094,7 +2030,6 @@ void App::project_cells(u32 cols, u32 rows) {
             case kFormGit: note = "Runs git init once the files are written, with a .gitignore"; break;
             case kFormField: {
                 note = field_note(k->fields[r.field], font);
-                std::lock_guard lock(s.facts_mu);
                 if (k->fields[r.field].key == "manager" && !s.facts.uv_missing.empty())  // (what is beside it, in full)
                     note = s.facts.uv_missing + (v.contains("manager") && v.at("manager") == "uv" ? "" : ", so pip is used"), note_ink = ink::kWarning;
                 break;
@@ -2189,11 +2124,7 @@ void App::project_cells(u32 cols, u32 rows) {
                     put_switch(y, val == "true", chosen);
                 } else if (f.kind == ProjectField::kChoice) {
                     const u32 after = put_choice(y, val, chosen);
-                    std::string uv_missing;
-                    if (f.key == "manager") {
-                        std::lock_guard lock(s.facts_mu);
-                        uv_missing = s.facts.uv_missing;
-                    }
+                    const std::string uv_missing = f.key == "manager" ? s.facts.uv_missing : std::string();
                     if (!uv_missing.empty() && right > after + 4) {  // (pip in its place, said where there is room; uv chosen anyway, the same in red)
                         const std::string full = uv_missing + ", so pip is used";
                         const std::string& said = val != "uv" && width_of(full) <= right - after - 4 ? full : uv_missing;
@@ -2202,7 +2133,6 @@ void App::project_cells(u32 cols, u32 rows) {
                 } else if (f.kind == ProjectField::kLibraries) {
                     std::string names;
                     for (const char c : val) names += c == ' ' ? std::string(", ") : std::string(1, c);
-                    std::lock_guard lock(s.facts_mu);
                     const StartUi::Facts& fa = s.facts;
                     const std::string none = f.source == "vcpkg" && fa.vcpkg_root.empty()       ? "vcpkg not found (VCPKG_ROOT)"
                                              : f.source == "rocm" && fa.rocm_root.empty()       ? "ROCm not found (ROCM_PATH)"
@@ -2288,7 +2218,6 @@ std::string App::project_lacks() {
     };
     std::string host, there;
     split_remote(s.where, &host, &there);
-    std::lock_guard lock(s.facts_mu);
     const StartUi::Facts& f = s.facts;
     s.lacking.clear();
     s.lacking_host = host;

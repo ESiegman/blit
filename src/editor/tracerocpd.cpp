@@ -394,7 +394,7 @@ bool read_trace_file(const std::string& path, std::stop_token stop, TraceIndex* 
         if (host.empty() || (there && !split_remote(path, &own, &bad))) return std::string();
         EngineSpec ask;
         ask.host = own, ask.argv = {"sh", "-c", gpu_links_script(host)}, ask.timeout_ms = 20'000;
-        text = engine_say(std::move(ask), stop, size_t{4} << 20).out;
+        text = engine_say(std::move(ask), stop, {.most = size_t{4} << 20}).out;
         *from = "the machine's nvidia-smi or amd-smi";
         return text;
     };

@@ -1,8 +1,6 @@
 #include "rtt.hpp"
 
 #include <fcntl.h>
-#include <signal.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -419,22 +417,7 @@ Spawned spawn_piped(const std::vector<std::string>& argv, const std::string& dir
 void spawn_end(Spawned& s, int grace_ms) {
     for (int* fd : {&s.in, &s.out, &s.err})
         if (*fd >= 0) ::close(*fd), *fd = -1;
-    if (s.pid <= 0) return;
-    int st = 0;
-    if (::waitpid(s.pid, &st, WNOHANG) == 0) {
-        ::kill(-s.pid, SIGTERM);
-        ::kill(s.pid, SIGTERM);
-        for (int waited = 0; waited < grace_ms; waited += 10) {
-            if (::waitpid(s.pid, &st, WNOHANG) != 0) {
-                s.pid = -1;
-                return;
-            }
-            ::usleep(10'000);
-        }
-        ::kill(-s.pid, SIGKILL);
-        ::kill(s.pid, SIGKILL);
-        ::waitpid(s.pid, &st, 0);
-    }
+    if (s.pid > 0) (void)process_end({.pid = s.pid, .group = true}, grace_ms);
     s.pid = -1;
 }
 

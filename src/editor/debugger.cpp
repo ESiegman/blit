@@ -16,6 +16,7 @@
 #include "debugger.hpp"
 #include "debugformat.hpp"
 #include "debugtext.hpp"
+#include "escapes.hpp"
 #include "strutil.hpp"
 #include "pyvalue.hpp"
 #include "pathmap.hpp"
@@ -836,35 +837,16 @@ struct DebugSession {
     // events). A line that never ends is cut into lines of kLongest.
     bool cr = false;
     static constexpr size_t kLongest = 4096;
-    enum Esc : u8 { kText, kEsc, kEscMore, kCsi, kString, kStringEsc } esc = kText;
+    EscapeScan esc;
     void print(std::string_view text) {
         size_t line = 0;  // (where the line not ended yet starts in partial: the lines before are split off below)
         for (const char ch : text) {
-            const u8 c = static_cast<u8>(ch);
-            switch (esc) {
-                case kText:
-                    if (cr && c != '\n' && c != '\r') partial.resize(line);
-                    cr = c == '\r';
-                    if (c == 0x1B) esc = kEsc;
-                    else if (c != '\r') partial += ch;
-                    if (c != '\n' && partial.size() - line >= kLongest) partial += '\n';
-                    if (partial.ends_with('\n')) line = partial.size();
-                    break;
-                case kEsc:
-                    esc = c == '[' ? kCsi : (c == ']' || c == 'P' || c == '_' || c == '^' || c == 'X') ? kString : (c >= 0x20 && c <= 0x2F) ? kEscMore : kText;
-                    break;
-                case kEscMore:  // ESC ( B and the like
-                    if (c >= 0x30) esc = kText;
-                    break;
-                case kCsi:
-                    if (c >= 0x40 && c <= 0x7E) esc = kText;
-                    break;
-                case kString:  // OSC (a title, a link) and the like: to BEL or ESC backslash
-                    if (c == 0x07) esc = kText;
-                    else if (c == 0x1B) esc = kStringEsc;
-                    break;
-                case kStringEsc: esc = c == '\\' ? kText : kString; break;
-            }
+            if (esc.take(ch) != EscapeScan::kText) continue;
+            if (cr && ch != '\n' && ch != '\r') partial.resize(line);
+            cr = ch == '\r';
+            if (!cr) partial += ch;
+            if (ch != '\n' && partial.size() - line >= kLongest) partial += '\n';
+            if (partial.ends_with('\n')) line = partial.size();
         }
         size_t nl;
         while ((nl = partial.find('\n')) != std::string::npos) {
@@ -2361,7 +2343,7 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
     u.vars.clear();
     u.output.clear();
     u.partial.clear(), u.cr = false;
-    u.esc = DebugSession::kText;
+    u.esc = {};
     u.error.clear();
     u.reason.clear();
     u.exception.clear();

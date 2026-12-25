@@ -5,6 +5,12 @@
 // the parts of AppCore it takes.
 #include <SDL3/SDL_events.h>
 
+#include <functional>
+#include <memory>
+#include <stop_token>
+#include <string>
+#include <vector>
+
 #include "bufferaccess.hpp"
 #include "layoutaccess.hpp"
 #include "panelhost.hpp"
@@ -39,7 +45,10 @@ public:
     void hold_wait();  // (the tests: until who holds it has been asked, 30 s at most)
 
 private:
+    struct MachineCame;  // (what a look at a machine, or something asked of it, came back with)
     struct MachineUi;
+    void ask(std::function<MachineCame(std::stop_token)> work);
+    void take(std::vector<MachineCame> came);
     void open(const std::string& host);
     void hold_ask(Doc& d);
     void look_holders(Doc& d);

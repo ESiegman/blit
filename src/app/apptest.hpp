@@ -54,7 +54,7 @@ public:
     ~TestsFeature();
     void create();
     void find(bool built = false);  // (built: after a build, which leaves the compilers' test suites as listed)
-    void sync();
+    void arrived();  // (a file from another machine is in its tab)
     // (trial: run to have the expected files written again, to be looked over: apptestgolden.hpp)
     void run(const std::vector<size_t>& which, bool coverage = false, const std::shared_ptr<const GoldenTrial>& trial = {},
              const std::shared_ptr<const PropReplaying>& replay = {});  // (replay: one test, on one case that failed: apptestprops.hpp)
@@ -119,6 +119,8 @@ public:
 
 private:
     struct TestUi;
+    struct Found;
+    void taken(Found* f);
     struct Touched;
     static Touched touched_by(const std::string& root, const std::string& out, const std::set<std::string>& suites);
     void run_touching(const std::string& root, const Touched& t);

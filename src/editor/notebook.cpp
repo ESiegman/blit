@@ -9,6 +9,7 @@
 #include <unordered_map>
 
 #include "amount.hpp"
+#include "escapes.hpp"
 #include "json.hpp"
 #include "strutil.hpp"
 
@@ -74,15 +75,7 @@ std::string output_of(json::Value outputs) {
             }
         }
     }
-    for (size_t esc; (esc = out.find('\x1b')) != std::string::npos;) {
-        size_t end = esc + 1;  // (its last byte)
-        if (end < out.size() && out[end] == '[') {  // a colour (CSI): to its final byte
-            for (++end; end < out.size() && !(out[end] >= '@' && out[end] <= '~');) ++end;
-        } else if (end < out.size() && out[end] == ']') {  // a title or a link (OSC): to BEL, or ESC backslash
-            for (++end; end < out.size() && out[end] != '\a' && !(out[end] == '\\' && out[end - 1] == '\x1b');) ++end;
-        }
-        out.erase(esc, std::min(end + 1, out.size()) - esc);
-    }
+    out = without_escapes(out);
     for (char& c : out)
         if (c == '\t') c = ' ';
     return out;
@@ -710,20 +703,6 @@ std::string html_escaped(std::string_view s) {
         }
     }
     return out;
-}
-
-// A terminal's text without the escapes that colour it.
-std::string without_escapes(std::string s) {
-    for (size_t esc; (esc = s.find('\x1b')) != std::string::npos;) {
-        size_t end = esc + 1;
-        if (end < s.size() && s[end] == '[') {
-            for (++end; end < s.size() && !(s[end] >= '@' && s[end] <= '~');) ++end;
-        } else if (end < s.size() && s[end] == ']') {
-            for (++end; end < s.size() && s[end] != '\a' && !(s[end] == '\\' && s[end - 1] == '\x1b');) ++end;
-        }
-        s.erase(esc, std::min(end + 1, s.size()) - esc);
-    }
-    return s;
 }
 
 }  // namespace

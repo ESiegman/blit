@@ -18,7 +18,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <map>
-#include <thread>
 #include <utility>
 
 #include "appdevices.hpp"
@@ -27,7 +26,6 @@
 #include "config.hpp"
 #include "devicelist.hpp"
 #include "fsio.hpp"
-#include "mainqueue.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "serial.hpp"
@@ -75,7 +73,6 @@ struct DevicesFeature::DevicesUi {
         std::vector<DeviceClaim> asking;  // the cables openFPGALoader is on now
         std::vector<std::function<void(std::string)>> gone;  // those waiting for them
         u64 due_ns = 0;
-        std::jthread worker, fpga_worker;
     };
     u64 tab = 0;
     std::vector<std::string> more;  // machines added with `a`
@@ -160,12 +157,9 @@ void DevicesFeature::look(bool all) {
         m.looking = true;
         m.by_hand |= all || !m.heard;
         m.want_fpga |= all || !m.heard;
-        if (m.worker.joinable()) m.worker.join();  // (it has answered: at its end)
-        m.worker = std::jthread([this, host, main = tasks_.main_queue().handle(), weak = std::weak_ptr<DevicesUi>(ui_)] {
-            main.post([this, host, weak, h = look_at(host)]() mutable {
-                const std::shared_ptr<DevicesUi> ui = weak.lock();
-                if (!ui) return;
-                DevicesUi::Machine& at = ui->machines[host];
+        tasks_.job([this, host](std::stop_token) -> std::function<void()> {
+            return [this, host, h = look_at(host)]() mutable {
+                DevicesUi::Machine& at = ui_->machines[host];
                 at.looking = at.by_hand = false;
                 at.due_ns = now_ns() + (host.empty() ? kHereNs : kThereNs);
                 // (A cable plugged in since: which FPGA is on it.)
@@ -181,7 +175,7 @@ void DevicesFeature::look(bool all) {
                 at.seen = std::move(h);
                 if (std::exchange(at.want_fpga, false)) ask_fpga(host);
                 fill(true);
-            });
+            };
         });
     }
 }
@@ -215,16 +209,12 @@ void DevicesFeature::ask_fpga(const std::string& host) {
         if (r.kind == DeviceKind::kFpga && std::ranges::any_of(r.outside, [](const DeviceOutside& o) { return o.port.empty(); })) return;
     m.fpga_looking = true;
     m.asking = std::move(cables);
-    if (m.fpga_worker.joinable()) m.fpga_worker.join();
-    m.fpga_worker = std::jthread([this, host, native, main = tasks_.main_queue().handle(), weak = std::weak_ptr<DevicesUi>(ui_)] {
-        std::vector<ProbeRow> found = fpga_boards(host, native, 15'000);
-        main.post([this, host, weak, found = std::move(found)]() mutable {
-            const std::shared_ptr<DevicesUi> ui = weak.lock();
-            if (!ui) return;
-            ui->machines[host].seen.fpga = std::move(found);
+    tasks_.job([this, host, native](std::stop_token) -> std::function<void()> {
+        return [this, host, found = fpga_boards(host, native, 15'000)] {
+            ui_->machines[host].seen.fpga = found;
             fpga_asked(host);
             fill(true);
-        });
+        };
     });
 }
 

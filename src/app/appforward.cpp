@@ -40,12 +40,10 @@ struct ForwardFeature::ForwardUi {
     };
     std::vector<Row> rows;
     std::string host;  // the project's machine ("" for this one)
-    std::mutex mu;
-    std::vector<ListeningPort> listening;  // (mu)
-    bool listed = false;                   // (mu)
+    std::vector<ListeningPort> listening;
     bool live = false;                     // the picker is open, its rows to be made again when they come
     std::string typed;
-    std::jthread lister;
+    std::stop_source lister;
     // The Ports tab (0: not open) and what each of its lines is.
     u64 tab = 0;
     struct Line {
@@ -59,14 +57,14 @@ struct ForwardFeature::ForwardUi {
     // are offered as they come.
     std::string watch_root, watch_host;
     std::jthread watcher;
+    std::mutex mu;
     std::vector<ListeningPort> there;  // (mu) the latest look
     bool there_new = false;            // (mu) and it has not been taken in yet
     bool looked = false;               // (main thread) the first look taken in: what was listening then is not offered
     std::vector<u16> known;            // (main thread) the ports seen there so far
     std::vector<std::pair<std::string, u16>> printed;  // (main thread) the ports a terminal there printed that were offered: machine, port
-    ~ForwardUi() {  // (one of its own threads may hold it last, for a moment: then that one is let go)
-        for (std::jthread* t : {&lister, &watcher})
-            if (t->joinable() && t->get_id() == std::this_thread::get_id()) t->detach();
+    ~ForwardUi() {  // (its own thread may hold it last, for a moment: then that one is let go)
+        if (watcher.joinable() && watcher.get_id() == std::this_thread::get_id()) watcher.detach();
     }
 };
 
@@ -98,25 +96,17 @@ void ForwardFeature::forward_pick() {
     if (!forwardui_) forwardui_ = std::make_shared<ForwardUi>();
     ForwardUi& u = *forwardui_;
     u.host = remote ? host : std::string();
-    let_go(u.lister);
-    {
-        std::lock_guard lock(u.mu);
-        u.listening.clear();
-        u.listed = false;
-    }
+    u.lister.request_stop();
+    u.listening.clear();
     if (remote) {  // (the ports listening there, looked for meanwhile)
-        auto ui = forwardui_;
-        u.lister = std::jthread([ui, root](std::stop_token stop) {
+        u.lister = tasks_.job([this, root](const std::stop_token& stop) -> std::function<void()> {
             std::string out;
             fs_run(root, std::string(kListeningCommand), &out, 15000, stop);
-            std::vector<ListeningPort> found = listening_ports(out);
-            {
-                std::lock_guard lock(ui->mu);
+            return [this, stop, found = listening_ports(out)] {
                 if (stop.stop_requested()) return;  // (another has been asked since)
-                ui->listening = std::move(found);
-                ui->listed = true;
-            }
-            wake();
+                forwardui_->listening = found;
+                if (forwardui_->live && status_.find_open()) forward_rows();
+            };
         });
     }
     u.live = true;
@@ -154,7 +144,6 @@ void ForwardFeature::forward_rows() {
         items.push_back(row);
         u.rows.push_back({host, p.forward});
     }
-    std::lock_guard lock(u.mu);
     for (const ListeningPort& p : u.listening) {
         const std::string row = std::to_string(p.port) + (p.program.empty() ? "" : "   " + p.program) + (p.where == "all" ? "   (every address)" : "");
         if (!low.empty() && str_lower(row).find(low) == std::string::npos) continue;
@@ -270,13 +259,6 @@ void ForwardFeature::forward_sync() {
         ports_seen(u.watch_host, std::move(ports), std::move(programs));
     }
     if (u.tab && panels_.tab_open(u.tab)) ports_fill();
-    bool listed;
-    {
-        std::lock_guard lock(u.mu);
-        listed = u.listed;
-        u.listed = false;
-    }
-    if (listed && u.live && status_.find_open()) forward_rows();
 }
 
 // ---------------------------------------------------------------- ports found, the Ports tab

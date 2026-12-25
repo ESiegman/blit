@@ -30,7 +30,6 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -53,43 +52,13 @@
 #include "matlabsession.hpp"
 #include "octavesession.hpp"
 #include "process.hpp"
+#include "rpc.hpp"
 
 extern char** environ;
 
 namespace blit {
 
 namespace {
-
-std::string jq(std::string_view s) {
-    std::string out = "\"";
-    for (const char c : s) {
-        switch (c) {
-            case '"': out += "\\\""; break;
-            case '\\': out += "\\\\"; break;
-            case '\n': out += "\\n"; break;
-            case '\r': out += "\\r"; break;
-            case '\t': out += "\\t"; break;
-            default:
-                if (static_cast<unsigned char>(c) < 0x20) {
-                    char b[8];
-                    std::snprintf(b, sizeof b, "\\u%04x", c);
-                    out += b;
-                } else {
-                    out += c;
-                }
-        }
-    }
-    return out + "\"";
-}
-
-void write_all(int fd, std::string_view s) {
-    while (!s.empty()) {
-        const ssize_t k = ::write(fd, s.data(), s.size());
-        if (k > 0) s.remove_prefix(static_cast<size_t>(k));
-        else if (k < 0 && errno == EINTR) continue;
-        else return;
-    }
-}
 
 // What MATLAB printed for an expression, as one value: its "x =" line and
 // blank lines left out, its lines joined.
@@ -169,7 +138,7 @@ private:
     void quit();
 
     int seq_ = 1;
-    std::string in_;  // (DAP's bytes not read yet)
+    FrameReader in_;  // (DAP's bytes not read yet)
     pid_t pid_ = 0;
     int to_ = -1, from_ = -1;
     std::string dir_;
@@ -189,22 +158,18 @@ private:
     std::string statement_, reason_ = "breakpoint", since_;  // (what MATLAB said since it was last told to go on)
 };
 
-void Adapter::send(const std::string& json) { write_all(1, "Content-Length: " + std::to_string(json.size()) + "\r\n\r\n" + json); }
+void Adapter::send(const std::string& json) { (void)write_whole(1, rpc_frame(json)); }
 
 void Adapter::respond(const json::Value& req, bool ok, const std::string& body, const std::string& message) {
-    std::string j = "{\"seq\":" + std::to_string(seq_++) + ",\"type\":\"response\",\"request_seq\":" + std::to_string(req["seq"].integer()) + ",\"success\":" + (ok ? "true" : "false") +
-                    ",\"command\":" + jq(req["command"].str());
-    if (!message.empty()) j += ",\"message\":" + jq(message);
-    if (!body.empty()) j += ",\"body\":" + body;
-    send(j + "}");
+    send(dap_response(seq_++, req["seq"].integer(), req["command"].str(), ok, body, message));
 }
 
 void Adapter::event(const std::string& name, const std::string& body) {
-    send("{\"seq\":" + std::to_string(seq_++) + ",\"type\":\"event\",\"event\":" + jq(name) + ",\"body\":" + body + "}");
+    send(dap_event(seq_++, name, body));
 }
 
 void Adapter::output(const std::string& text, const char* category) {
-    if (!text.empty()) event("output", "{\"category\":\"" + std::string(category) + "\",\"output\":" + jq(text) + "}");
+    if (!text.empty()) event("output", "{\"category\":\"" + std::string(category) + "\",\"output\":" + json::quoted(text) + "}");
 }
 
 void Adapter::push(Job j) {
@@ -217,7 +182,7 @@ void Adapter::pump() {
     current_ = std::move(waiting_.front());
     waiting_.pop_front();
     at_prompt_ = false;
-    write_all(to_, current_->line);
+    (void)write_whole(to_, current_->line);
 }
 
 void Adapter::eval(const std::string& code, bool ours, std::function<void(bool, const std::string&, const std::string&)> done) {
@@ -280,11 +245,11 @@ void Adapter::stopped_or_ended(bool stopped) {
         if (said_line(since_, "NaN/Inf breakpoint")) reason = "exception", text = "NaN or Inf";
         else if (said_line(since_, octave_ ? "error: " : "Error")) reason = "exception", text = "an error";
         else if (said_line(since_, octave_ ? "warning: " : "Warning:")) reason = "exception", text = "a warning";
-        std::string body = "{\"reason\":" + jq(reason) + ",\"threadId\":1,\"allThreadsStopped\":true";
+        std::string body = "{\"reason\":" + json::quoted(reason) + ",\"threadId\":1,\"allThreadsStopped\":true";
         if (!text.empty()) {
             std::string said = since_;
             while (!said.empty() && (said.back() == '\n' || said.back() == ' ')) said.pop_back();
-            body += ",\"description\":" + jq(std::string(name()) + " stopped at " + text) + ",\"text\":" + jq(said.substr(said.size() > 400 ? said.size() - 400 : 0));
+            body += ",\"description\":" + json::quoted(std::string(name()) + " stopped at " + text) + ",\"text\":" + json::quoted(said.substr(said.size() > 400 ? said.size() - 400 : 0));
         }
         event("stopped", body + "}");
         return;
@@ -397,25 +362,15 @@ bool Adapter::start(const json::Value& args, std::string* why) {
 void Adapter::quit() {
     quitting_ = true;
     if (to_ >= 0) {
-        if (debugging_) write_all(to_, "dbquit\n");
+        if (debugging_) (void)write_whole(to_, "dbquit\n");
         else if (current_ && pid_ > 0) ::kill(pid_, SIGINT);
-        write_all(to_, "exit\n");
+        (void)write_whole(to_, "exit\n");
         ::close(to_);
         to_ = -1;
     }
     if (pid_ > 0) {
-        for (int i = 0; i < 40; ++i) {
-            if (::waitpid(pid_, nullptr, WNOHANG) == pid_) {
-                pid_ = 0;
-                break;
-            }
-            ::usleep(50'000);
-        }
-        if (pid_ > 0) {
-            ::kill(pid_, SIGKILL);
-            ::waitpid(pid_, nullptr, 0);
-            pid_ = 0;
-        }
+        (void)process_end({.pid = pid_}, 0, 2000);
+        pid_ = 0;
     }
     for (const FsEntry& e : fs_list(dir_)) std::remove((dir_ + "/" + e.name).c_str());
     ::rmdir(dir_.c_str());
@@ -492,7 +447,7 @@ void Adapter::request(const json::Value& req) {
             for (size_t i = 0; i < set->lines.size(); ++i) {
                 answer += i ? "," : "";
                 if (!set->why[i].empty()) {
-                    answer += "{\"verified\":false,\"message\":" + jq(set->why[i]) + "}";
+                    answer += "{\"verified\":false,\"message\":" + json::quoted(set->why[i]) + "}";
                     continue;
                 }
                 const auto at = std::ranges::lower_bound(have, set->lines[i]);
@@ -539,8 +494,8 @@ void Adapter::request(const json::Value& req) {
             for (size_t i = 0; i < frames.size(); ++i) {
                 const json::Value f = frames.at(i);
                 const std::string file(f["file"].str());
-                body += std::string(i ? "," : "") + "{\"id\":" + std::to_string(i + 1) + ",\"name\":" + jq(f["name"].str()) + ",\"line\":" + std::to_string(f["line"].integer()) +
-                        ",\"column\":1" + (file.empty() ? std::string() : ",\"source\":{\"name\":" + jq(file.substr(file.find_last_of('/') + 1)) + ",\"path\":" + jq(file) + "}") + "}";
+                body += std::string(i ? "," : "") + "{\"id\":" + std::to_string(i + 1) + ",\"name\":" + json::quoted(f["name"].str()) + ",\"line\":" + std::to_string(f["line"].integer()) +
+                        ",\"column\":1" + (file.empty() ? std::string() : ",\"source\":{\"name\":" + json::quoted(file.substr(file.find_last_of('/') + 1)) + ",\"path\":" + json::quoted(file) + "}") + "}";
             }
             respond(fake.root(), true, body + "],\"totalFrames\":" + std::to_string(frames.size()) + "}");
         });
@@ -568,7 +523,7 @@ void Adapter::request(const json::Value& req) {
                 bool first = true;
                 auto one = [&](json::Value v) {
                     const std::string name(v["name"].str()), cls(v["class"].str()), size(v["size"].str()), glance(v["value"].str());
-                    body += std::string(first ? "" : ",") + "{\"name\":" + jq(name) + ",\"value\":" + jq(glance.empty() ? "[" + size + " " + cls + "]" : glance) + ",\"type\":" + jq(cls) +
+                    body += std::string(first ? "" : ",") + "{\"name\":" + json::quoted(name) + ",\"value\":" + json::quoted(glance.empty() ? "[" + size + " " + cls + "]" : glance) + ",\"type\":" + json::quoted(cls) +
                             ",\"variablesReference\":" + std::to_string(kid(name, cls)) + "}";
                     first = false;
                 };
@@ -584,7 +539,7 @@ void Adapter::request(const json::Value& req) {
                 bool first = true;
                 auto one = [&](json::Value v) {
                     const std::string name(v["name"].str()), cls(v["class"].str()), size(v["size"].str()), glance(v["value"].str()), expr(v["expr"].str());
-                    body += std::string(first ? "" : ",") + "{\"name\":" + jq(name) + ",\"value\":" + jq(glance.empty() ? "[" + size + " " + cls + "]" : glance) + ",\"type\":" + jq(cls) +
+                    body += std::string(first ? "" : ",") + "{\"name\":" + json::quoted(name) + ",\"value\":" + json::quoted(glance.empty() ? "[" + size + " " + cls + "]" : glance) + ",\"type\":" + json::quoted(cls) +
                             ",\"variablesReference\":" + std::to_string(kid(expr, cls)) + "}";
                     first = false;
                 };
@@ -604,7 +559,7 @@ void Adapter::request(const json::Value& req) {
             json::Doc r;
             r.parse("{\"seq\":" + std::to_string(seq) + ",\"command\":\"evaluate\"}");
             if (!error.empty()) return respond(r.root(), false, {}, value_of(error));
-            respond(r.root(), true, "{\"result\":" + jq(value_of(text)) + ",\"variablesReference\":0}");
+            respond(r.root(), true, "{\"result\":" + json::quoted(value_of(text)) + ",\"variablesReference\":0}");
         });
     } else if (cmd == "continue" || cmd == "next" || cmd == "stepIn" || cmd == "stepOut") {
         if (!debugging_) return respond(req, false, {}, std::string(name()) + " is not stopped");
@@ -638,22 +593,9 @@ int Adapter::run() {
                 quit();
                 return 0;
             }
-            in_.append(b, static_cast<size_t>(k));
-            for (;;) {
-                const size_t head = in_.find("\r\n\r\n");
-                if (head == std::string::npos) break;
-                const size_t cl = in_.find("Content-Length:");
-                if (cl == std::string::npos || cl > head) {
-                    in_.erase(0, head + 4);
-                    continue;
-                }
-                const size_t len = std::strtoull(in_.c_str() + cl + 15, nullptr, 10);
-                if (in_.size() < head + 4 + len) break;
-                json::Doc doc;
-                const bool ok = doc.parse(in_.substr(head + 4, len));
-                in_.erase(0, head + 4 + len);
-                if (ok) request(doc.root());
-            }
+            in_.feed({b, static_cast<size_t>(k)});
+            for (FrameReader::Got m; (m = in_.next()).kind != FrameReader::Got::kNone;)
+                if (json::Doc doc; m.kind == FrameReader::Got::kMessage && doc.parse(std::string(m.text))) request(doc.root());
         }
         if (from_ >= 0 && (p[1].revents & (POLLIN | POLLHUP))) {
             char b[65536];

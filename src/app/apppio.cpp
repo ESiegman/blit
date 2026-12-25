@@ -12,9 +12,7 @@
 #include <algorithm>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <set>
-#include <thread>
 
 #include "apppio.hpp"
 #include "paths.hpp"
@@ -28,7 +26,6 @@
 #include "remote.hpp"
 #include "svd.hpp"
 #include "vim.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -49,11 +46,8 @@ struct PioFeature::PioUi {
     u64 finding_gen = 0;
     // pioasm's check of a .pio, on a worker
     u64 heading = 0;
-    std::mutex mu;
-    bool busy = false, ended = false;
-    std::string again, check_why;
-    std::vector<BuildProblem> found;
-    std::jthread worker;
+    bool busy = false;
+    std::string again;  // (one saved meanwhile: checked after it)
 };
 
 namespace {
@@ -379,17 +373,13 @@ void PioFeature::source_check(const std::string& path) {
     const std::string full = full_path(path);
     u.programs_known = false;  // (its program, as the PIO tab knows it, found again next time)
     if (is_remote(full)) return;  // (another machine's: its build checks it)
-    {
-        std::lock_guard l(u.mu);
-        if (u.busy) {
-            u.again = full;
-            return;
-        }
-        u.busy = true, u.ended = false;
+    if (u.busy) {
+        u.again = full;
+        return;
     }
-    if (u.worker.joinable()) u.worker.join();
+    u.busy = true;
     const std::string root = workspace_.build_root().empty() ? parent_of(full) : workspace_.build_root();
-    u.worker = std::jthread([&u, full, root](std::stop_token stop) {
+    tasks_.job([this, full, root](std::stop_token stop) -> std::function<void()> {
         const std::string pioasm = pioasm_find(root);
         std::vector<BuildProblem> found;
         std::string why;
@@ -401,27 +391,15 @@ void PioFeature::source_check(const std::string& path) {
                 if (code != 0 && found.empty()) why = err.empty() ? "it ended with " + std::to_string(code) : err.substr(0, err.find('\n'));
             }
         }
-        std::lock_guard l(u.mu);
-        u.found = std::move(found), u.check_why = why;
-        u.ended = true;
-        post_wake(Wake::kHdlLint);
+        return [this, found, why] { check_done(found, why); };
     });
 }
 
-void PioFeature::check_done() {
-    if (!ui_) return;
+// pioasm has ended (why: it could not check the file).
+void PioFeature::check_done(std::vector<BuildProblem> found, const std::string& why) {
     PioUi& u = *ui_;
-    std::vector<BuildProblem> found;
-    std::string again, why;
-    {
-        std::lock_guard l(u.mu);
-        if (!u.ended) return;
-        u.ended = false, u.busy = false;
-        found = std::move(u.found);
-        again = std::exchange(u.again, {});
-        why = std::exchange(u.check_why, {});
-    }
-    if (u.worker.joinable()) u.worker.join();
+    u.busy = false;
+    const std::string again = std::exchange(u.again, {});
     // (A check that did not run to its end says nothing of the file: the
     // problems found before stay.)
     if (!why.empty()) status_.notify("pioasm did not check the file: " + why, 1);

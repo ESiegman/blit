@@ -257,22 +257,9 @@ void HdlFeature::schematic_make(u64 id, const SchView& v, int mode) {
             spec.argv = argv;
             spec.cwd = root;
             spec.timeout_ms = 300'000;
-            std::mutex m;
-            EngineExit ex;
-            auto e = Engine::run(
-                std::move(spec),
-                [&](std::string_view line, Engine::Stream st) {
-                    std::lock_guard l(m);
-                    std::string& to = st == Engine::kErr ? *err : *out;
-                    to.append(line).push_back('\n');
-                },
-                [&](const EngineExit& x) {
-                    std::lock_guard l(m);
-                    ex = x;
-                });
-            while (!e->wait(100))
-                if (stop.stop_requested()) e->cancel();
-            return ex;
+            EngineSaid said = engine_say(std::move(spec), stop);
+            *out += said.out, *err += said.err;
+            return said.exit;
         };
         int slang = -1;
         {

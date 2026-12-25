@@ -56,8 +56,7 @@ void RunbookFeature::on_worker(const std::string& path, std::function<std::funct
             if (then) then();
         };
     };
-    if (!is_remote(path)) return tasks_.job(std::move(counted));
-    if (tasks_.remote_errand(std::move(counted))) return;
+    if (tasks_.job_at(is_remote(path), std::move(counted))) return;
     --asking_;
     status_.notify("The run needs its machine, which cannot be reached", 2);
 }

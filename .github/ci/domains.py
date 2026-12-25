@@ -83,7 +83,7 @@ DOMAINS = {
     # as cells, the rasterizer, the file tree, the folders watched and
     # trusted, the programs driven, what scripts add to the window.
     "ui": """doc celloutput keptlist fencewords githunk frame look render uipaint textbox tabbar keymods a11y atspi folds wrap textscan tree
-        notify wake livelook trust hwgate loginpath engine watch pathwatch pathmap shell raster scriptitems editorconfig perfhud framepace
+        notify wake livelook trust hwgate loginpath engine childlink watch pathwatch pathmap shell raster scriptitems editorconfig perfhud framepace
         viridis seqtrace timebus refslot diagrampage graphfold flowpage keyshow splittree layouthistory""",
     "iface": " ".join(IFACE),
     # Data read and drawn: SQLite, XML, .mat, .npy and pictures read as data,

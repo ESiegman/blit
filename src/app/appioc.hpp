@@ -26,7 +26,6 @@ public:
         : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void show();
     bool open(const std::string& path);
-    void done();
     bool busy() const;
     bool key(const SDL_KeyboardEvent& k);
     std::string dump(const std::string& what);
@@ -36,6 +35,7 @@ private:
     void find_mcu();
     void fill(i64 at);
     void paint();
+    void painted(u64 gen, const std::vector<u8>& rgba, int w, int h);
     void save();
     void fetch();
     void generate();

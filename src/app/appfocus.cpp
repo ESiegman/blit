@@ -191,20 +191,12 @@ bool App::event_asked(const SDL_Event& e) {
         case Wake::kDebug:
         case Wake::kNotebook:
         case Wake::kProfile:
-        case Wake::kAsm:
         case Wake::kTable:
         case Wake::kPcap:
         case Wake::kCompare:
         case Wake::kSchematic:
         case Wake::kDesktop:
-        case Wake::kInstall:
-        case Wake::kBoardAction:
         case Wake::kKconfig:
-        case Wake::kProbes:
-        case Wake::kFlash:
-        case Wake::kCapture:
-        case Wake::kSerialPorts:
-        case Wake::kFirmware:
             return true;
         default: return false;
     }

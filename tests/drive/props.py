@@ -109,6 +109,23 @@ def test_a_case_replayed_and_kept(t):
     t.check("mended: it passes, and only that is said", re.sub(r"s=.*?\)", "s=...)", got), "blit: Passes now: test_small on test_small(n=100, s=...). Run the whole test to try its other cases")
 
 
+def test_a_case_kept_on_another_machine(t):
+    # The test's file is not open yet, and there it takes a while to come: the
+    # example is written as soon as it is there, with nothing else done.
+    if not (has("pytest") and has("hypothesis")):
+        t.skip("no pytest and Hypothesis on %s" % t.machine)
+    t.init(INIT)
+    f = t.write("there/hy/test_props.py", PROPS)
+    other = t.write("there/hy/notes.txt", "nothing\n")
+    P = "ssh://box" + t.path("there/hy")
+    b = t.blit("ssh://box" + other, size="1200x900", env={"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")})
+    b("remotewait;workdir:%s;frame;testdump;command:Run the tests;testdump" % P)
+    b("command:Save the failing case as an example;frame;remotewait;settle:300;command:Save;frame;remotewait;settle:300")
+    with open(f) as r:
+        text = r.read()
+    t.check("written once its file has come", re.sub(r"s=.*?\)\n", "s=...)\n", text[:text.index("def")]), "from hypothesis import example, given, strategies as st\n\n\n@example(n=100, s=...)\n@given(st.integers(), st.text())\n")
+
+
 def by_name(lines):
     """The graph's lines, each box called by its fixture (what pytest lists first differs by version)."""
     of = dict(re.findall(r'(f\d+)\["(\w+)<br/>', "\n".join(lines)))

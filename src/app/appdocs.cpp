@@ -13,8 +13,6 @@
 #include <cstring>
 #include <map>
 #include <memory>
-#include <mutex>
-#include <thread>
 
 #include <zlib.h>
 
@@ -40,7 +38,6 @@
 #include "remote.hpp"
 #include "scripthooks.hpp"
 #include "uri.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -520,20 +517,12 @@ std::string man_script(const std::string& name, const std::string& section, int 
 
 }  // namespace
 
+// A page asked for, and what came of it.
 struct DocsFeature::ManJob {
-    std::mutex mu;
-    bool done = false;
     std::string name, file;  // (the page's name, and the file found: its section for the title)
     std::string what = "man page";  // (what it is, for "No ... for X")
     std::string title, host, kind, text, why;
     std::string said;  // (what its script said of a "none": its first line of errors)
-    std::jthread th;
-    // The thread holds the job too: when its hold is the last (the job let
-    // go of while it was finishing, a quit right after it started), the job
-    // ends on that thread, which cannot wait for itself: it is let run out.
-    ~ManJob() {
-        if (th.joinable() && th.get_id() == std::this_thread::get_id()) th.detach();
-    }
 };
 
 // "Open a man page…" and K on name(3): the page, on the machine the file in
@@ -578,39 +567,28 @@ void DocsFeature::man_open(const std::string& spec, const std::string& sections)
 }
 
 void DocsFeature::run(const std::shared_ptr<ManJob>& job, const std::string& script) {
-    job->th = std::jthread([job, script, host = job->host](std::stop_token) {
+    tasks_.job([this, job, script, host = job->host](std::stop_token stop) -> std::function<void()> {
         EngineSpec es;
         es.host = host;
         es.argv = {"/bin/sh", "-c", script};
         es.timeout_ms = 30'000;
-        std::string out, err;
-        std::mutex m;
-        EngineExit ex;
-        auto e = Engine::run(
-            std::move(es),
-            [&](std::string_view line, Engine::Stream st) {
-                std::lock_guard l(m);
-                (st == Engine::kErr ? err : out).append(line).push_back('\n');
-            },
-            [&](const EngineExit& x) {
-                std::lock_guard l(m);
-                ex = x;
-            });
-        while (!e->wait(100)) {}
-        std::lock_guard l(job->mu);
-        if (out.starts_with("blit-man-file:")) {  // (the page's file: its section, for its title)
-            const size_t nl = out.find('\n');
-            job->file = out.substr(14, nl - 14);
-            out.erase(0, nl == std::string::npos ? out.size() : nl + 1);
-        }
-        const size_t nl = out.find('\n');
-        job->kind = out.substr(0, nl);
-        job->text = nl == std::string::npos ? std::string() : out.substr(nl + 1);
-        const std::string_view told = str_trim(std::string_view(err).substr(0, err.find('\n')));
-        if (job->kind == "none") job->said = told;
-        if (!ex.started) job->why = ex.error.empty() ? "it could not be asked" : ex.error;
-        job->done = true;
-        post_wake(Wake::kDocs);
+        const EngineSaid said = engine_say(std::move(es), stop);
+        return [this, job, said] {
+            std::erase(man_jobs_, job);
+            std::string_view out = said.out;
+            if (out.starts_with("blit-man-file:")) {  // (the page's file: its section, for its title)
+                const size_t nl = std::min(out.find('\n'), out.size());
+                job->file = out.substr(14, nl - 14);
+                out.remove_prefix(std::min(nl + 1, out.size()));
+            }
+            const size_t nl = std::min(out.find('\n'), out.size());
+            job->kind = out.substr(0, nl);
+            job->text = out.substr(std::min(nl + 1, out.size()));
+            if (job->kind == "none") job->said = str_trim(std::string_view(said.err).substr(0, said.err.find('\n')));
+            if (!said.exit.started) job->why = said.exit.error.empty() ? "it could not be asked" : said.exit.error;
+            man_done(*job);
+            status_.redraw();
+        };
     });
 }
 
@@ -906,54 +884,42 @@ bool DocsFeature::lookup(u64 off) {
     return true;
 }
 
-// (Wake::kDocs) a man page has come: into the Docs tab, or said not there.
-void DocsFeature::man_done() {
-    for (auto it = man_jobs_.begin(); it != man_jobs_.end();) {
-        std::shared_ptr<ManJob> j = *it;
-        {
-            std::lock_guard l(j->mu);
-            if (!j->done) {
-                ++it;
-                continue;
-            }
-        }
-        it = man_jobs_.erase(it);
-        const std::string where = j->host.empty() ? std::string() : " on " + hop_label(j->host);
-        // (Its section from its file, where it was looked for in several: printf.3.gz is printf(3).)
-        if (j->title == j->name && !j->file.empty()) {
-            std::string base = j->file.substr(j->file.rfind('/') + 1);
-            for (const char* ext : {".gz", ".bz2", ".xz", ".zst"})
-                if (base.ends_with(ext)) base.resize(base.size() - std::strlen(ext));
-            if (base.starts_with(j->name + ".") && base.size() > j->name.size() + 1) j->title = j->name + "(" + base.substr(j->name.size() + 1) + ")";
-        }
-        const std::string because = !j->why.empty() ? ": " + j->why : !j->said.empty() ? ": " + j->said : std::string();  // (what curl said)
-        if (j->what == "inventory") {  // (an inventory fetched: the name looked up in it, else pydoc's)
-            status_.unnotify("Fetching " + j->file + "objects.inv\xE2\x80\xA6");
-            if (j->kind != "inv") status_.notify("Cannot fetch " + j->file + "objects.inv" + because, 1);
-            if (j->kind != "inv" || !sphinx_lookup(j->name)) pydoc_open(j->name);
-            continue;
-        }
-        if (j->what == "page") {  // (a web page fetched: kept in the cache, read)
-            status_.unnotify("Fetching " + j->file + "\xE2\x80\xA6");
-            if (j->kind != "html") {
-                status_.notify("Cannot fetch " + j->file + because, 1);
-                continue;
-            }
-            std::string err;
-            (void)fs_mkdirs(cache_dir() + "/docs/web", &err);  // (a cache: the page is shown either way)
-            (void)fs_write(web_cache(j->file), j->text, &err);
-            const HtmlDoc h = html_read(j->text, j->file);
-            open(h.title.empty() ? j->title : h.title, h.markdown, j->file);
-            continue;
-        }
-        const std::string no = "No " + j->what + " for " + j->title + where;
-        if (!j->why.empty()) status_.notify(no + ": " + j->why, 1);
-        else if (j->kind == "md" && j->text.find_first_not_of(" \n") != std::string::npos) open(j->title, j->text);
-        else if (j->kind == "text" && j->text.find_first_not_of(" \n") != std::string::npos) open(j->title, docs_man_text(j->text));
-        else if (j->kind == "none" || j->kind.empty()) status_.notify(no, 1);
-        else status_.notify(no + " (it said nothing)", 1);
+// A page has come: into the Docs tab, or said not there.
+void DocsFeature::man_done(ManJob& j) {
+    const std::string where = j.host.empty() ? std::string() : " on " + hop_label(j.host);
+    // (Its section from its file, where it was looked for in several: printf.3.gz is printf(3).)
+    if (j.title == j.name && !j.file.empty()) {
+        std::string base = j.file.substr(j.file.rfind('/') + 1);
+        for (const char* ext : {".gz", ".bz2", ".xz", ".zst"})
+            if (base.ends_with(ext)) base.resize(base.size() - std::strlen(ext));
+        if (base.starts_with(j.name + ".") && base.size() > j.name.size() + 1) j.title = j.name + "(" + base.substr(j.name.size() + 1) + ")";
     }
-    status_.redraw();
+    const std::string because = !j.why.empty() ? ": " + j.why : !j.said.empty() ? ": " + j.said : std::string();  // (what curl said)
+    if (j.what == "inventory") {  // (an inventory fetched: the name looked up in it, else pydoc's)
+        status_.unnotify("Fetching " + j.file + "objects.inv\xE2\x80\xA6");
+        if (j.kind != "inv") status_.notify("Cannot fetch " + j.file + "objects.inv" + because, 1);
+        if (j.kind != "inv" || !sphinx_lookup(j.name)) pydoc_open(j.name);
+        return;
+    }
+    if (j.what == "page") {  // (a web page fetched: kept in the cache, read)
+        status_.unnotify("Fetching " + j.file + "\xE2\x80\xA6");
+        if (j.kind != "html") {
+            status_.notify("Cannot fetch " + j.file + because, 1);
+            return;
+        }
+        std::string err;
+        (void)fs_mkdirs(cache_dir() + "/docs/web", &err);  // (a cache: the page is shown either way)
+        (void)fs_write(web_cache(j.file), j.text, &err);
+        const HtmlDoc h = html_read(j.text, j.file);
+        open(h.title.empty() ? j.title : h.title, h.markdown, j.file);
+        return;
+    }
+    const std::string no = "No " + j.what + " for " + j.title + where;
+    if (!j.why.empty()) status_.notify(no + ": " + j.why, 1);
+    else if (j.kind == "md" && j.text.find_first_not_of(" \n") != std::string::npos) open(j.title, j.text);
+    else if (j.kind == "text" && j.text.find_first_not_of(" \n") != std::string::npos) open(j.title, docs_man_text(j.text));
+    else if (j.kind == "none" || j.kind.empty()) status_.notify(no, 1);
+    else status_.notify(no + " (it said nothing)", 1);
 }
 
 // gO in Markdown with no outline of a server's: its headings, as the preview

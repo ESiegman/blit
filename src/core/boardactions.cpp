@@ -1,5 +1,6 @@
 // Device actions: see boardactions.hpp.
 #include "boardactions.hpp"
+#include "escapes.hpp"
 #include "strutil.hpp"
 
 #include <algorithm>
@@ -457,16 +458,13 @@ std::string tool_error_line(std::string_view out) {
     for (size_t at = 0; at <= out.size();) {
         size_t nl = out.find('\n', at);
         if (nl == std::string_view::npos) nl = out.size();
-        const std::string_view raw = out.substr(at, nl - at);
+        const std::string raw = without_escapes(out.substr(at, nl - at), true);
         std::string t;
         for (size_t i = 0; i < raw.size(); ++i) {
             const unsigned char c = static_cast<unsigned char>(raw[i]);
-            if (c == 0x1B && i + 1 < raw.size() && raw[i + 1] == '[') {
-                i += 2;
-                while (i < raw.size() && !std::isalpha(static_cast<unsigned char>(raw[i]))) ++i;
-            } else if (c == 0xE2 && i + 2 < raw.size() && (static_cast<unsigned char>(raw[i + 1]) == 0x94 || static_cast<unsigned char>(raw[i + 1]) == 0x95)) {
+            if (c == 0xE2 && i + 2 < raw.size() && (static_cast<unsigned char>(raw[i + 1]) == 0x94 || static_cast<unsigned char>(raw[i + 1]) == 0x95)) {
                 i += 2, t += ' ';
-            } else if (c != '\r') {
+            } else {
                 t += static_cast<char>(c);
             }
         }

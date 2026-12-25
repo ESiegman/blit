@@ -1,23 +1,15 @@
 #include "tclsession.hpp"
 
-#include <fcntl.h>
-#include <poll.h>
 #include <signal.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 #include <atomic>
-#include <cerrno>
-#include <cstring>
 #include <deque>
 #include <mutex>
 #include <thread>
 
-#include "remote.hpp"
-#include "process.hpp"
-#include "pty.hpp"
-
-extern char** environ;
+#include "childlink.hpp"
+#include "strutil.hpp"
 
 namespace blit {
 
@@ -179,24 +171,15 @@ std::vector<std::string> tcl_list(std::string_view s) {
 
 struct TclSession::Link {
     std::function<void()> notify;
-    pid_t pid = -1;
-    std::shared_ptr<Remote> conn;
-    RemoteProc proc;
+    ChildLink child;
     std::vector<std::string> argv;
     std::string remote_dir;
-    int out = -1, err = -1;
-    std::mutex write_mu;
-    int in = -1;
-    bool up = false;
-    std::string pending;
     mutable std::mutex mu;
     std::deque<TclEvent> queue;
-    std::string errors;  // (the last it wrote as errors)
     std::atomic<bool> ended{false}, stopping{false};
     std::atomic<u64> said_pid{0};
     std::jthread reader;
 
-    bool start_remote(std::stop_token stop);
     void read_loop(std::stop_token stop);
     void send(const std::string& text);
     void end();
@@ -216,15 +199,9 @@ bool TclSession::start(const std::vector<std::string>& argv, const std::string& 
         ProcessSpec spec;
         spec.argv = argv;
         spec.cwd = dir;
-        spec.in = spec.out = spec.err = Stdio::kPipe;
         spec.group = true;
-        Process p;
-        if (std::string why; !process_start(spec, &p, &why)) return *err = "cannot run " + argv[0] + ": " + why, false;
-        l->pid = p.pid;
-        l->in = p.in, l->out = p.out, l->err = p.err;
-        l->up = true;
+        if (std::string why; !l->child.start(spec, &why)) return *err = "cannot run " + argv[0] + ": " + why, false;
     }
-    ::signal(SIGPIPE, SIG_IGN);
     Link* raw = l.get();
     l->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
     link_ = std::move(l);
@@ -232,170 +209,62 @@ bool TclSession::start(const std::vector<std::string>& argv, const std::string& 
     return true;
 }
 
-bool TclSession::Link::start_remote(std::stop_token stop) {
-    std::string host, there;
-    split_remote(remote_dir, &host, &there);
-    std::shared_ptr<Remote> c = Remote::get(host);
-    bool ready = false;
-    for (int waited = 0; !ready && waited < kRemoteWaitMs && !stop.stop_requested() && c->state() != Remote::kFailed; waited += 200) ready = c->wait_ready(200);
-    auto failed = [&](const std::string& why) {
-        std::lock_guard lock(mu);
-        errors += why + "\n";
-        return false;
-    };
-    if (stop.stop_requested()) return false;
-    if (!ready) return failed(remote_error(remote_dir));
-    RemoteProc p;
-    p.keep = true;  // (what it has open outlives a dropped connection)
-    std::string why;
-    if (!c->spawn(argv, there, {}, &p, &why)) return failed("cannot start " + argv[0] + " there: " + why);
-    {
-        std::lock_guard lock(mu);
-        conn = std::move(c);
-        proc = p;
-    }
-    out = p.out, err = p.err;
-    std::lock_guard lock(write_mu);
-    in = p.in;
-    up = true;
-    for (size_t at = 0; at < pending.size();) {
-        const ssize_t k = ::write(in, pending.data() + at, pending.size() - at);
-        if (k > 0) at += static_cast<size_t>(k);
-        else if (k < 0 && errno == EINTR) continue;
-        else break;
-    }
-    pending.clear();
-    return true;
-}
-
 void TclSession::Link::read_loop(std::stop_token stop) {
-    auto finish = [&](bool lost) {
-        ended = true;
-        {
-            std::lock_guard lock(mu);
-            TclEvent e;
-            e.kind = TclEvent::kEnded;
-            e.text = lost ? "the connection went" : errors;
-            if (!stopping) queue.push_back(std::move(e));
-        }
-        if (notify) notify();
-    };
-    if (!remote_dir.empty() && !start_remote(stop)) return finish(false);
-    TclFrames frames;
-    std::string text, etext;
-    char buf[65536];
-    pollfd fds[2] = {{out, POLLIN, 0}, {err, POLLIN, 0}};
-    nfds_t watched = err >= 0 ? 2 : 1;
-    while (!stop.stop_requested()) {
-        const int r = ::poll(fds, watched, 1000);
-        if (r < 0 && errno != EINTR) break;
-        if (r <= 0) continue;
+    bool lost = false;
+    RemoteProc how;
+    how.keep = true;  // (what it has open outlives a dropped connection)
+    if (remote_dir.empty() || child.start_there(remote_dir, argv, how, argv[0], stop)) {
+        TclFrames frames;
+        LineCut out, err;
         std::vector<TclEvent> got;
-        if (watched == 2 && fds[1].revents) {
-            const ssize_t k = ::read(err, buf, sizeof buf);
-            if (k <= 0) {
-                watched = 1;
-            } else {
-                etext.append(buf, static_cast<size_t>(k));
-                size_t at = 0;
-                for (size_t nl; (nl = etext.find('\n', at)) != std::string::npos; at = nl + 1) {
-                    std::string_view l = std::string_view(etext).substr(at, nl - at);
-                    if (l.ends_with('\r')) l.remove_suffix(1);
-                    got.push_back({TclEvent::kText, 0, false, {}, {}, std::string(l)});
-                    std::lock_guard lock(mu);
-                    errors = std::string(l);
-                }
-                etext.erase(0, at);
-            }
-        }
-        if (fds[0].revents) {
-            const ssize_t k = ::read(out, buf, sizeof buf);
-            if (k == 0 || (k < 0 && errno != EINTR && errno != EAGAIN)) break;
-            if (k > 0) {
-                text.append(buf, static_cast<size_t>(k));
-                size_t at = 0;
-                for (size_t nl; (nl = text.find('\n', at)) != std::string::npos; at = nl + 1) {
-                    std::string_view l = std::string_view(text).substr(at, nl - at);
-                    if (l.ends_with('\r')) l.remove_suffix(1);
-                    frames.line(l, &got);
-                }
-                text.erase(0, at);
-                said_pid = frames.pid();
-            }
-        }
-        if (!got.empty()) {
+        const auto give = [&] {
+            if (got.empty()) return;
             {
                 std::lock_guard lock(mu);
                 for (TclEvent& e : got) queue.push_back(std::move(e));
             }
+            got.clear();
             if (notify) notify();
-        }
+        };
+        child.read(stop, {.out = [&](std::string_view bytes) {
+            out.feed(bytes, [&](std::string_view l) { frames.line(l, &got); });
+            said_pid = frames.pid();
+            give();
+            return true;
+        }, .err = [&](std::string_view bytes) {
+            err.feed(bytes, [&](std::string_view l) {
+                got.push_back({TclEvent::kText, 0, false, {}, {}, std::string(l)});
+                child.set_errors(std::string(l));  // (the last of them: why it ended)
+            });
+            give();
+        }, .due = {}});
+        lost = !stopping && child.lost();
     }
-    bool lost = false;
-    if (!remote_dir.empty() && !stopping) {
-        std::shared_ptr<Remote> c;
-        u32 id;
-        {
-            std::lock_guard lock(mu);
-            c = conn, id = proc.id;
-        }
-        lost = c && id && c->wait(id, 2000) == -1;
+    ended = true;
+    if (!stopping) {
+        TclEvent e;
+        e.kind = TclEvent::kEnded;
+        e.text = lost ? "the connection went" : child.errors();
+        std::lock_guard lock(mu);
+        queue.push_back(std::move(e));
     }
-    finish(lost);
+    if (notify) notify();
 }
 
 void TclSession::Link::send(const std::string& text) {
-    std::lock_guard lock(write_mu);
-    if (!up) {
-        if (!ended) pending += text;
-        return;
-    }
-    size_t at = 0;
-    while (at < text.size() && in >= 0) {
-        const ssize_t k = ::write(in, text.data() + at, text.size() - at);
-        if (k > 0) at += static_cast<size_t>(k);
-        else if (k < 0 && errno == EINTR) continue;
-        else break;
-    }
+    if (!ended) child.write(text);
 }
 
 // Its input closed (a Tcl shell ends at the end of its input), then, if it lingers, killed; reaped.
 void TclSession::Link::end() {
-    {
-        std::lock_guard lock(write_mu);
-        if (in >= 0) ::close(in);
-        in = -1;
-        up = false;
-    }
-    if (pid > 0) {
-        bool gone = false;
-        for (int i = 0; i < 30 && !gone; ++i) {  // (3 s: Vivado writes its journal as it goes)
-            gone = ::waitpid(pid, nullptr, WNOHANG) == pid;
-            if (!gone) ::usleep(100'000);
-        }
-        if (!gone) {
-            ::kill(-pid, SIGTERM);
-            for (int i = 0; i < 10 && !gone; ++i) {
-                gone = ::waitpid(pid, nullptr, WNOHANG) == pid;
-                if (!gone) ::usleep(100'000);
-            }
-            if (!gone) ::kill(-pid, SIGKILL), ::waitpid(pid, nullptr, 0);
-        }
-    }
+    child.close_in();
+    if (!child.open()) reader.request_stop();  // (still connecting: it stops)
+    int left = 3000;  // (Vivado writes its journal as it goes; what it says meanwhile is still read, or it would wait for that)
+    for (; left > 0 && !ended; left -= 10) ::usleep(10'000);
     reader.request_stop();
     if (reader.joinable()) reader.join();
-    std::shared_ptr<Remote> c;
-    u32 id;
-    {
-        std::lock_guard lock(mu);
-        c = conn, id = proc.id;
-    }
-    if (c && id) {
-        c->kill(id, SIGTERM);
-        if (c->wait(id, 3000) == -2) c->kill(id, SIGKILL), c->wait(id, 3000);
-    }
-    if (out >= 0) ::close(out);
-    if (err >= 0) ::close(err);
+    child.shut();
+    child.end(1000, left);
 }
 
 u64 TclSession::send(std::string_view command) {
@@ -407,15 +276,8 @@ u64 TclSession::send(std::string_view command) {
 
 bool TclSession::interrupt(u64 id) {
     if (!link_ || link_->ended) return false;
-    std::shared_ptr<Remote> c;
-    u32 proc = 0;
-    {
-        std::lock_guard lock(link_->mu);
-        c = link_->conn, proc = link_->proc.id;
-    }
-    if (c && proc) c->kill(proc, SIGINT);
-    else if (link_->pid > 0) signal_group(link_->pid, SIGINT, true);  // (once: true leaves out the second, to the program alone)
-    else return false;
+    if (!link_->child.open()) return false;
+    link_->child.kill(SIGINT);  // (its whole group, once)
     link_->send(tcl_resync(id));
     return true;
 }

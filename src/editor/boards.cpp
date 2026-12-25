@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <mutex>
 
 #include "strutil.hpp"
 #include "engine.hpp"
@@ -208,29 +207,15 @@ std::vector<ProbeRow> ofl_merge(std::vector<ProbeRow> rows, const std::vector<Pr
 
 namespace {
 
-// What a program printed, run headless on a machine (a worker's call).
+// What a program printed, its errors too, run headless on a machine (a worker's call).
 bool capture(const std::string& host, std::vector<std::string> argv, u32 ms, std::string* out) {
-    std::mutex mu;
-    std::string text;
-    EngineExit ended;
     EngineSpec spec;
     spec.host = host;
     spec.argv = std::move(argv);
     spec.timeout_ms = ms;
-    std::shared_ptr<Engine> e = Engine::run(
-        std::move(spec),
-        [&](std::string_view line, Engine::Stream) {
-            std::lock_guard lock(mu);
-            text.append(line).push_back('\n');
-        },
-        [&](const EngineExit& x) {
-            std::lock_guard lock(mu);
-            ended = x;
-        });
-    e->wait(static_cast<int>(ms) + 5000);
-    e.reset();  // (its thread joined: nothing it calls is left)
-    *out = std::move(text);
-    return ended.started && ended.code == 0;
+    EngineSaid said = engine_say(std::move(spec), {}, {.together = true, .heard = {}});
+    *out = std::move(said.out);
+    return said.well();
 }
 
 }  // namespace

@@ -14,7 +14,6 @@ class DocNames;
 class DocsetsFeature {
 public:
     DocsetsFeature(BufferAccess& docs, PanelHost& panels, Status& status, TaskRunner& tasks);
-    ~DocsetsFeature();
     // A page of the docset in the folder `dir` (its path there, with its #anchor).
     bool open_in(const std::string& dir, const std::string& path, const std::string& title = {});
     bool lookup(const std::string& name);
@@ -27,12 +26,10 @@ public:
     bool searching() const { return searching_; }
     static bool is_markup_path(const std::string& path);
     void markup_open();
-    bool markup_busy() const;
-    void markup_done();
+    bool markup_busy() const { return reading_; }
     const std::string& markup_engine() const { return markup_engine_; }  // (the tests: the program the last one was read through)
 
 private:
-    struct MarkupUi;
     void choose(const struct Docsets& ds);  // (its docsets' entries, to pick from)
     BufferAccess& docs_;
     PanelHost& panels_;
@@ -40,7 +37,7 @@ private:
     TaskRunner& tasks_;
     std::shared_ptr<struct Docsets> docsets_;  // Dash's and Zeal's docsets, found the first time a name is looked up
     bool searching_ = false;
-    std::unique_ptr<MarkupUi> markup_ui_;
+    u32 reading_ = 0;  // (markup files being read through their programs)
     std::string markup_engine_;
 };
 

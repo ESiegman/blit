@@ -9,6 +9,7 @@
 #include <map>
 #include <tuple>
 
+#include "escapes.hpp"
 #include "strutil.hpp"
 #include "base64.hpp"
 #include "json.hpp"
@@ -1072,19 +1073,11 @@ std::vector<MdRun> nb_ansi(std::string_view text, u8 ink) {
             continue;
         }
         flush();
-        if (i + 1 < text.size() && text[i + 1] == ']') {  // (a title or a link: to its end)
-            size_t e = i + 2;
-            while (e < text.size() && text[e] != '\a' && !(text[e] == '\x1b' && e + 1 < text.size() && text[e + 1] == '\\')) ++e;
-            i = e < text.size() ? e + (text[e] == '\a' ? 1 : 2) : e;
+        const size_t end = escape_end(text, i), e = end - 1;
+        if (i + 2 > e || text[i + 1] != '[') {  // (no colour: a title, a link, a character set)
+            i = end;
             continue;
         }
-        if (i + 1 >= text.size() || text[i + 1] != '[') {
-            i += 2;
-            continue;
-        }
-        size_t e = i + 2;
-        while (e < text.size() && !(text[e] >= '@' && text[e] <= '~')) ++e;
-        if (e >= text.size()) break;
         if (text[e] == 'm') {
             std::vector<int> ps;
             for (size_t k = i + 2; k <= e;) {

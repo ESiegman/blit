@@ -14,9 +14,7 @@ class DocNames;
 class DevDocsFeature {
 public:
     DevDocsFeature(PanelHost& panels, Status& status, Workspace& workspace, TaskRunner& tasks) : panels_(panels), status_(status), workspace_(workspace), tasks_(tasks) {}
-    ~DevDocsFeature();
     void choose();
-    void done();
     // A set's page (false: no such set): at once, or once the set's pages
     // have been looked through on a worker, the first time.
     bool open(const std::string& slug, const std::string& path, const std::string& title = {});
@@ -28,7 +26,9 @@ public:
     bool busy() const;  // (a fetch of DevDocs' under way, or ended and not yet taken; a set's pages being looked through)
 
 private:
-    void fetch(const std::string& what, const std::string& slug, const std::string& script);
+    void fetch(const std::string& script, std::function<void(const std::string& out, const std::string& why)> then);
+    void choose_of(const std::string& out, const std::string& why);  // (DevDocs' list of its sets)
+    void downloaded(const std::string& slug, const std::string& why);
     DevDocs& sets();  // (the sets downloaded, read the first time)
     void show(const std::string& slug, const std::string& path, const std::string& title);
     PanelHost& panels_;

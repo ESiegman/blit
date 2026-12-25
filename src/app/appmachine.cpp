@@ -158,29 +158,30 @@ struct MachineTab {
     TimedLook live;  // (looked at once a second, while it is on show)
 };
 
+struct MachineFeature::MachineCame {
+    u64 doc = 0;
+    MachineSample s;
+    std::string why;
+    bool killed = false;  // (a K's answer)
+    bool gpu = false;     // (the GPUs were looked at too)
+    std::vector<GpuStat> gpus;
+    std::vector<GpuProc> gpu_procs;
+    std::string gpu_from;
+    bool hold = false;  // (who holds what was asked)
+    std::string hold_of;  // (what that was)
+    std::vector<Holder> holders;
+    std::string hold_from;
+    bool relaunch = false;  // (an R's: ended, and what to start again)
+    Relaunch again;
+    std::string host, name;
+};
+
 struct MachineFeature::MachineUi {
-    struct Came {
-        u64 doc = 0;
-        MachineSample s;
-        std::string why;
-        bool killed = false;  // (a K's answer)
-        bool gpu = false;     // (the GPUs were looked at too)
-        std::vector<GpuStat> gpus;
-        std::vector<GpuProc> gpu_procs;
-        std::string gpu_from;
-        bool hold = false;  // (who holds what was asked)
-        std::string hold_of;  // (what that was)
-        std::vector<Holder> holders;
-        std::string hold_from;
-        bool relaunch = false;  // (an R's: ended, and what to start again)
-        Relaunch again;
-        std::string host, name;
-    };
     std::mutex mu;
-    std::vector<Came> came;
+    std::vector<MachineCame> came;
     std::unordered_map<std::string, u64> tabs;
     std::set<u64> first;  // (tabs whose first look has not come)
-    void post(Came c) {
+    void post(MachineCame c) {
         std::lock_guard lock(mu);
         came.push_back(std::move(c));
         post_wake(Wake::kWorkbench);
@@ -225,7 +226,7 @@ void MachineFeature::open(const std::string& host) {
     fill(*d);
     const u64 doc = d->id;
     t->live.start(std::chrono::seconds(1), true, [ui, doc, host, gpu_turn = u64{0}](std::stop_token stop) mutable {
-        MachineUi::Came c;
+        MachineCame c;
         c.doc = doc;
         if (host.empty()) {
             if (!machine_sample(kMost, &c.s, &c.why) && c.why.empty()) c.why = "it could not be looked at";
@@ -256,13 +257,29 @@ bool MachineFeature::busy() const {
 
 void MachineFeature::done() {
     if (!state_) return;
-    MachineUi& ui = *state_;
-    std::vector<MachineUi::Came> came;
+    std::vector<MachineCame> came;
     {
-        std::lock_guard lock(ui.mu);
-        came.swap(ui.came);
+        std::lock_guard lock(state_->mu);
+        came.swap(state_->came);
     }
-    for (MachineUi::Came& c : came) {
+    take(std::move(came));
+}
+
+// `work` on a worker: what it gives back is taken as a look's is.
+void MachineFeature::ask(std::function<MachineCame(std::stop_token)> work) {
+    tasks_.job([this, work = std::move(work)](std::stop_token stop) -> std::function<void()> {
+        auto c = std::make_shared<MachineCame>(work(std::move(stop)));
+        return [this, c] {
+            std::vector<MachineCame> came;
+            came.push_back(std::move(*c));
+            take(std::move(came));
+        };
+    });
+}
+
+void MachineFeature::take(std::vector<MachineCame> came) {
+    MachineUi& ui = *state_;
+    for (MachineCame& c : came) {
         if (c.relaunch) {
             if (!c.why.empty()) status_.notify(c.why, 1);
             else {
@@ -524,18 +541,16 @@ bool MachineFeature::key(const SDL_KeyboardEvent& k) {
     }
     // (On a host, and a holder anywhere: through `kill` on its machine, and who holds it asked again.)
     if (row.held) t.hold_looking = true, fill(*d);  // (asked again once it is done)
-    std::shared_ptr<MachineUi> ui = state_;
     const std::string host = t.host;
-    std::thread([ui, host, pid = row.pid, sig, doc = row.held ? d->id : 0] {
+    ask([host, pid = row.pid, sig, doc = row.held ? d->id : 0](std::stop_token stop) {
         std::string out, err, why;
         int code = 0;
-        std::stop_source never;
-        MachineUi::Came c;
+        MachineCame c;
         c.killed = true, c.doc = doc;
-        if (!engine_capture(host, {"kill", sig == SIGKILL ? "-KILL" : "-TERM", std::to_string(pid)}, {}, 15'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
+        if (!engine_capture(host, {"kill", sig == SIGKILL ? "-KILL" : "-TERM", std::to_string(pid)}, {}, 15'000, stop, &out, &err, &code, &why)) c.why = why;
         else if (code != 0) c.why = "kill: " + err.substr(0, err.find('\n'));
-        ui->post(std::move(c));
-    }).detach();
+        return c;
+    });
     return true;
 }
 
@@ -575,17 +590,16 @@ void MachineFeature::look_holders(Doc& d) {
     t.hold_looking = true;
     fill(d);
     if (!state_) state_ = std::make_shared<MachineUi>();
-    std::thread([ui = state_, doc = d.id, host = t.host, q = t.hold] {
+    ask([doc = d.id, host = t.host, q = t.hold](std::stop_token stop) {
         std::string out, err, why;
         int code = 0;
-        std::stop_source never;
-        MachineUi::Came c;
+        MachineCame c;
         c.doc = doc, c.hold = true, c.hold_of = q.said();
         if (windows_system(remote_system(remote_path(host, "/")))) c.why = "blit does not see who holds a file or a port of a Windows machine";
-        else if (!engine_capture(host, {"sh", "-c", holders_script(q)}, {}, 30'000, never.get_token(), &out, &err, &code, &why)) c.why = why;
+        else if (!engine_capture(host, {"sh", "-c", holders_script(q)}, {}, 30'000, stop, &out, &err, &code, &why)) c.why = why;
         else c.holders = holders_read(out, q, &c.hold_from);
-        ui->post(std::move(c));
-    }).detach();
+        return c;
+    });
 }
 
 // R on a holder's line: what it was started as read (its command line and
@@ -599,15 +613,14 @@ void MachineFeature::restart(Doc& d, i32 pid, const std::string& command) {
     killed_ = std::to_string(pid) + " TERM";
     t.hold_looking = true;  // (asked again once it is done)
     fill(d);
-    std::thread([ui = state_, doc = d.id, host = t.host, pid, name = command] {
+    ask([doc = d.id, host = t.host, pid, name = command](std::stop_token stop) {
         std::string out, err, why;
         int code = 0;
-        std::stop_source never;
-        MachineUi::Came c;
+        MachineCame c;
         c.doc = doc, c.relaunch = true, c.host = host, c.name = name;
         auto run = [&](std::vector<std::string> argv) {
             out.clear(), err.clear(), why.clear();
-            return engine_capture(host, std::move(argv), {}, 15'000, never.get_token(), &out, &err, &code, &why);
+            return engine_capture(host, std::move(argv), {}, 15'000, stop, &out, &err, &code, &why);
         };
         auto started_as = [&] {
             if (!relaunch_read(out, &c.again)) return false;
@@ -623,14 +636,14 @@ void MachineFeature::restart(Doc& d, i32 pid, const std::string& command) {
         else {
             // (Gone once `kill -0` finds it no more: five seconds at most.)
             bool gone = false;
-            for (int i = 0; i < 50 && !gone; ++i) {
+            for (int i = 0; i < 50 && !gone && !stop.stop_requested(); ++i) {
                 gone = run({"kill", "-0", p}) && code != 0;
                 if (!gone) std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
             if (!gone) c.why = "Process " + p + " is still running five seconds after SIGTERM: 9K kills it";
         }
-        ui->post(std::move(c));
-    }).detach();
+        return c;
+    });
 }
 
 // (each frame: whether each Machine tab is on show, the window too)

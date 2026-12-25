@@ -8,30 +8,31 @@
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <unordered_map>
 
 #include "bufferaccess.hpp"
 #include "json.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 #include "workspace.hpp"
 
 namespace blit {
 
 class JsonTreeFeature {
 public:
-    JsonTreeFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
-    bool busy() const;
+    JsonTreeFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace, TaskRunner& tasks)
+        : docs_(docs), panels_(panels), status_(status), workspace_(workspace), tasks_(tasks) {}
+    bool busy() const { return working_; }
     void tree_open();
-    void done();
     std::string at(const Doc& d) const;  // (the path of the line the cursor is on: the status bar's)
     const std::string& clip() const { return clip_; }
     bool key(const SDL_KeyboardEvent& k);
     void open_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read);
 
 private:
-    struct JsonUi;
-    std::shared_ptr<JsonUi>& ui_made();
+    struct Read;
+    void taken(Read& x);
     void fill(Doc& d, const std::string& keep);
     static std::string host_of(const std::string& path);
     void filter(u64 doc, const std::string& expr);
@@ -40,7 +41,9 @@ private:
     PanelHost& panels_;
     Status& status_;
     Workspace& workspace_;
-    std::shared_ptr<JsonUi> ui_state_;
+    TaskRunner& tasks_;
+    u32 working_ = 0;
+    std::unordered_map<std::string, u64> tabs_;  // (each file's tab)
     std::string clip_;  // (what yp, yy copied last: the tests')
 };
 

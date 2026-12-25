@@ -7,21 +7,21 @@
 // saved to sdkconfig when asked (s), as menuconfig's Save. Run with the
 // Build tab's ESP-IDF environment (its Menuconfig task's setup).
 #include <memory>
-#include <poll.h>
-#include <unistd.h>
 
-#include <cerrno>
+#include <atomic>
 #include <deque>
 #include <mutex>
 #include <thread>
 
 #include "appkconfig.hpp"
 #include "build.hpp"
+#include "childlink.hpp"
 #include "fsio.hpp"
 #include "fuzzy.hpp"
 #include "kconfig.hpp"
 #include "remote.hpp"
 #include "rtt.hpp"
+#include "strutil.hpp"
 #include "vim.hpp"
 #include "wake.hpp"
 
@@ -29,12 +29,11 @@ namespace blit {
 
 struct KconfigFeature::KcUi {
     // The server, and what its reader has taken from it.
-    Spawned proc;
-    std::jthread reader;
+    ChildLink proc;
     std::mutex mu;
     std::deque<std::string> replies;  // (its JSON lines, not yet taken in)
     std::string said;                 // (the rest of what it wrote: CMake's, its errors; the last 16 KB)
-    bool ended = false;
+    std::atomic<bool> ended{false};
     std::string root;
     // The view.
     Kconfig kc;
@@ -46,33 +45,12 @@ struct KconfigFeature::KcUi {
     std::string filter;
     std::vector<u32> lines;  // (each line's item; ~0u none)
     u32 asked = ~0u;         // (the item whose change is on its way: its line kept)
-
-    ~KcUi() {
-        reader.request_stop();
-        if (reader.joinable()) reader.join();
-        spawn_end(proc, 1000);
-    }
+    std::jthread reader;     // (last: it ends, and the server with it, before what it uses goes)
 };
 
 namespace {
 
 constexpr u32 kNone = ~0u;
-
-void send_line(int fd, std::string line) {
-    line += '\n';
-    size_t at = 0;
-    while (fd >= 0 && at < line.size()) {
-        const ssize_t k = ::write(fd, line.data() + at, line.size() - at);
-        if (k > 0) {
-            at += static_cast<size_t>(k);
-        } else if (k < 0 && errno == EAGAIN) {
-            pollfd p{fd, POLLOUT, 0};
-            ::poll(&p, 1, 200);
-        } else {
-            return;
-        }
-    }
-}
 
 }  // namespace
 
@@ -96,45 +74,41 @@ void KconfigFeature::open() {
     ui_ = std::make_shared<KcUi>();
     KcUi& ui = *ui_;
     ui.root = root;
+    ProcessSpec spec;
+    spec.argv = {"/bin/sh", "-c", cmd};
+    spec.cwd = root;
+    spec.group = true;
     std::string why;
-    ui.proc = spawn_piped({"/bin/sh", "-c", cmd}, root, true, true, true, &why);
-    if (ui.proc.pid < 0) {
+    if (!ui.proc.start(std::move(spec), &why)) {
         ui_.reset();
         return status_.notify("Cannot start idf.py confserver: " + why, 1);
     }
     KcUi* raw = &ui;
     ui.reader = std::jthread([raw](std::stop_token stop) {
-        char buf[8192];
-        std::string line;
-        bool out = true, err = true;
-        while (!stop.stop_requested() && (out || err)) {
-            pollfd p[2] = {{out ? raw->proc.out : -1, POLLIN, 0}, {err ? raw->proc.err : -1, POLLIN, 0}};
-            if (::poll(p, 2, 200) <= 0) continue;
+        LineCut lines;
+        const auto say = [raw](std::string_view text) {  // (mu)
+            raw->said.append(text);
+            if (raw->said.size() > 16384) raw->said.erase(0, raw->said.size() - 16384);
+        };
+        ChildLink::Ears ears;
+        // (Its replies are lines of JSON; CMake's words before them kept with the rest.)
+        ears.out = [&](std::string_view bytes) {
             bool woke = false;
-            for (int i = 0; i < 2; ++i) {
-                if (!(p[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
-                const ssize_t k = ::read(p[i].fd, buf, sizeof buf);
-                if (k <= 0) {
-                    if (!(k < 0 && errno == EAGAIN)) (i == 0 ? out : err) = false;
-                    continue;
-                }
-                std::lock_guard lock(raw->mu);
-                if (i == 1) {
-                    raw->said.append(buf, static_cast<size_t>(k));
-                } else {
-                    // (Its replies are lines of JSON; CMake's words before them kept with the rest.)
-                    line.append(buf, static_cast<size_t>(k));
-                    for (size_t nl; (nl = line.find('\n')) != std::string::npos; line.erase(0, nl + 1)) {
-                        std::string_view l(line.data(), nl);
-                        while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.remove_suffix(1);
-                        if (l.starts_with('{')) raw->replies.emplace_back(l), woke = true;
-                        else raw->said.append(l).append("\n");
-                    }
-                }
-                if (raw->said.size() > 16384) raw->said.erase(0, raw->said.size() - 16384);
-            }
+            std::lock_guard lock(raw->mu);
+            lines.feed(bytes, [&](std::string_view l) {
+                l = str_trim(l);
+                if (l.starts_with('{')) raw->replies.emplace_back(l), woke = true;
+                else say(l), say("\n");
+            });
             if (woke) post_wake(Wake::kKconfig);
-        }
+            return true;
+        };
+        ears.err = [&](std::string_view bytes) {
+            std::lock_guard lock(raw->mu);
+            say(bytes);
+        };
+        raw->proc.read(stop, ears);
+        raw->proc.end(1000);
         if (stop.stop_requested()) return;
         {
             std::lock_guard lock(raw->mu);
@@ -199,10 +173,6 @@ void KconfigFeature::done() {
         ui.asked = kNone;
     }
     fill(at);
-    if (ended) {
-        spawn_end(ui.proc);
-        ui.proc = {};
-    }
 }
 
 // The tab's lines: a heading (the project, what is unsaved, the filter),
@@ -256,10 +226,10 @@ void KconfigFeature::fill(i64 at) {
 // A symbol's new value sent; the tab drawn again once the server says what it changed.
 void KconfigFeature::set(u32 item, const KcValue& v) {
     KcUi& ui = *ui_;
-    if (ui.ended || ui.proc.in < 0) return status_.notify("idf.py confserver has ended: open the Kconfig view again", 1);
+    if (ui.ended) return status_.notify("idf.py confserver has ended: open the Kconfig view again", 1);
     ui.asked = item;
     ui.unsaved = true;
-    send_line(ui.proc.in, ui.kc.set_request(item, v));
+    ui.proc.write(ui.kc.set_request(item, v) + "\n");
 }
 
 bool KconfigFeature::key(const SDL_KeyboardEvent& k) {
@@ -337,16 +307,16 @@ bool KconfigFeature::key(const SDL_KeyboardEvent& k) {
         panels_.key_taken();
         if (n == kNone || kc.key(n).empty()) return true;
         if (kc.version() < 3) return status_.notify("This ESP-IDF's confserver cannot reset a value to its default (protocol 3 can)", 1), true;
-        if (ui.ended || ui.proc.in < 0) return status_.notify("idf.py confserver has ended: open the Kconfig view again", 1), true;
+        if (ui.ended) return status_.notify("idf.py confserver has ended: open the Kconfig view again", 1), true;
         ui.asked = n;
         ui.unsaved = true;
-        send_line(ui.proc.in, "{\"version\":3,\"reset\":[\"" + kc.key(n) + "\"]}");
+        ui.proc.write("{\"version\":3,\"reset\":[\"" + kc.key(n) + "\"]}\n");
         return true;
     }
     if (k.key == SDLK_S && !shift) {
         panels_.key_taken();
-        if (ui.ended || ui.proc.in < 0) return status_.notify("idf.py confserver has ended: open the Kconfig view again", 1), true;
-        send_line(ui.proc.in, kc.save_request());
+        if (ui.ended) return status_.notify("idf.py confserver has ended: open the Kconfig view again", 1), true;
+        ui.proc.write(kc.save_request() + "\n");
         ui.unsaved = false;
         fill(static_cast<i64>(line));
         status_.notify("Kconfig saved to sdkconfig");

@@ -5,10 +5,9 @@
 // tab, its steps gone to and its run drawn from there.
 #include <algorithm>
 #include <map>
-#include <mutex>
 #include <set>
 #include <stop_token>
-#include <thread>
+#include <stop_token>
 #include <utility>
 
 #include "appspec.hpp"
@@ -21,7 +20,6 @@
 #include "frame.hpp"
 #include "install.hpp"
 #include "look.hpp"
-#include "mainqueue.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "spec.hpp"
@@ -42,25 +40,12 @@ bool run_script(const std::string& host, const std::string& cwd, const std::stri
     EngineSpec spec;
     spec.host = host, spec.cwd = cwd;
     spec.argv = {"/bin/sh", "-c", script};
-    std::mutex mu;
-    EngineExit ended;
-    const std::shared_ptr<Engine> e = Engine::run(
-        std::move(spec),
-        [&](std::string_view line, Engine::Stream s) {
-            if (s != Engine::kOut) return;
-            if (heard) heard(line);
-            const std::lock_guard lock(mu);
-            if (out->size() < kMostRead) out->append(line).push_back('\n');
-        },
-        [&](const EngineExit& x) {
-            const std::lock_guard lock(mu);
-            ended = x;
-        });
-    while (!e->wait(50))
-        if (stop.stop_requested()) e->cancel();
-    const std::lock_guard lock(mu);
-    if (!ended.started) *why = ended.error.empty() ? "sh did not start" : ended.error;
-    return ended.started && !ended.cancelled;
+    EngineSaid said = engine_say(std::move(spec), stop, {.most = kMostRead, .heard = [&](std::string_view line, Engine::Stream s) {
+        if (s == Engine::kOut && heard) heard(line);
+    }});
+    *out = std::move(said.out);
+    if (!said.exit.started) *why = said.exit.error.empty() ? "sh did not start" : said.exit.error;
+    return said.ran();
 }
 
 bool is_config(std::string_view path) { return path.ends_with(".cfg"); }
@@ -77,8 +62,7 @@ struct SpecFeature::Asked {
 };
 
 struct SpecFeature::Data {
-    std::shared_ptr<bool> here = std::make_shared<bool>(true);  // (gone with the feature: what a thread posts late is dropped)
-    std::jthread thread;
+    std::stop_source check;
     bool busy = false;
     std::string started;  // (its first message: gone from the status bar at the end)
     std::string doing;    // (what the checker says of how far it is)
@@ -141,28 +125,23 @@ void SpecFeature::work(const std::string& started, std::function<std::function<v
     d.busy = true, d.doing.clear(), d.started = started;
     status_.notify(d.started);
     if (d.tab && panels_.tab_open(d.tab)) fill();
-    d.thread = std::jthread([this, job = std::move(job), here = std::weak_ptr<bool>(d.here), main = tasks_.main_queue().handle()](std::stop_token stop) {
-        const auto on_main = [&](std::move_only_function<void()> then) {
-            main.post([here, then = std::move(then)]() mutable {
-                if (here.lock()) then();
-            });
-        };
+    d.check = tasks_.telling_job([this, job = std::move(job)](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         i64 told = 0;
         std::function<void()> then = job(stop, [&](const std::string& doing) {
             if (doing.empty() || process_now_ms() < told + 200) return;
             told = process_now_ms();
-            on_main([this, doing] {
+            tell([this, doing] {
                 d_->doing = doing;
                 if (d_->tab && panels_.tab_open(d_->tab)) fill();
             });
         });
-        on_main([this, then = std::move(then), stopped = stop.stop_requested()] {
+        return [this, then = std::move(then), stopped = stop.stop_requested()] {
             d_->busy = false;
             status_.unnotify(d_->started);
             if (stopped) status_.notify("The check was stopped");
             else if (then) then();
             if (d_->tab && panels_.tab_open(d_->tab)) fill();
-        });
+        };
     });
 }
 
@@ -188,7 +167,7 @@ bool SpecFeature::asked(Asked* a) {
 // Its text and its configuration's read, not on this thread: the folder may
 // be another machine's.
 void SpecFeature::read(const Asked& a, std::function<void(Asked)> then) {
-    tasks_.job([this, a = Asked(a), then = std::move(then), here = std::weak_ptr<bool>(d_->here)](std::stop_token) mutable -> std::function<void()> {
+    tasks_.job([this, a = Asked(a), then = std::move(then)](std::stop_token) mutable -> std::function<void()> {
         a.file = a.front;
         std::string why;
         const std::string dir(path_dir(a.front));
@@ -210,8 +189,7 @@ void SpecFeature::read(const Asked& a, std::function<void(Asked)> then) {
         std::string there;
         a.ask.file = split_remote(a.file, &a.host, &there) ? there : a.file;
         a.ask.config = a.config.empty() ? std::string() : split_remote(a.config, &a.host, &there) ? there : a.config;
-        return [this, a = std::move(a), then = std::move(then), here, why]() mutable {
-            if (!here.lock()) return;
+        return [this, a = std::move(a), then = std::move(then), why]() mutable {
             if (!why.empty()) return status_.notify(why, 1);
             then(std::move(a));
         };
@@ -404,7 +382,7 @@ void SpecFeature::begin(const Asked& asked) {
 
 void SpecFeature::stop() {
     if (!d_->busy) return status_.notify("No specification is being checked");
-    d_->thread.request_stop();
+    d_->check.request_stop();
 }
 
 void SpecFeature::take(const Shown& a, SpecReport report, const std::string& why) {

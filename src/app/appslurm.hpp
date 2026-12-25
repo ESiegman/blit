@@ -34,6 +34,7 @@ public:
 private:
     struct JobsUi;
     void jobs_start();
+    void jobs_look();
     BufferAccess& docs_;
     TaskRunner& tasks_;
     Status& status_;

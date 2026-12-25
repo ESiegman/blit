@@ -387,6 +387,10 @@ public:
     i64 latency_ms() const;
     int wait(u32 proc, int ms = -1);  // its exit status, once it has ended (-1 if the connection went; -2 still running after ms)
     void kill(u32 proc, int sig);
+    // It ended, whatever it takes, as process_end does it here: `alone_ms` for
+    // it to end by itself, SIGTERM and `asked_ms` more (0: not asked), then
+    // SIGKILL; and waited for, so that the connection keeps nothing of it.
+    int end(u32 proc, int asked_ms, int alone_ms = 0);
     void busy(u32 proc);  // a piece of work given to one started with `done`: it counts as working until it writes that
     // The programs kept running there that are working (what quitting asks about).
     int working() const;

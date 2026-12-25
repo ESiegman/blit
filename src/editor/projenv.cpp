@@ -150,12 +150,8 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::str
         es.timeout_ms = std::min((slow ? 60'000 : 20'000) << std::min(failed, 4u), 300'000);  // (longer each time: a cold Nix store may take minutes)
         std::string base, login, proj, said;
         std::vector<std::string> told;
-        std::mutex m;
-        EngineExit ex;
-        auto e = Engine::run(
-            std::move(es),
-            [&](std::string_view line, Engine::Stream st) {
-                std::lock_guard l(m);
+        // (Asked of no one to stop: its time is bounded, and what it finds is for every program after it.)
+        const EngineExit ex = engine_say(std::move(es), {}, {.most = 0, .heard = [&](std::string_view line, Engine::Stream st) {
                 if (st == Engine::kErr) {
                     if (said.size() < 2000) said.append(line).push_back('\n');
                 } else if (line.starts_with("blit-env-base:")) {
@@ -167,16 +163,10 @@ void ask(const std::string& root, unsigned gen, unsigned wait_ms, const std::str
                 } else if (line.starts_with("blit-env:")) {
                     proj = line.substr(9);
                 }
-            },
-            [&](const EngineExit& x) {
-                std::lock_guard l(m);
-                ex = x;
-            });
-        while (!e->wait(200)) {}
+        }}).exit;
         ProjectEnv got;
         got.ready = true;
         {
-            std::lock_guard l(m);
             got.said = std::move(told);
             if (proj.empty()) {
                 while (!said.empty() && said.back() == '\n') said.pop_back();

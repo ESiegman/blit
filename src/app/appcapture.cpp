@@ -8,33 +8,19 @@
 
 #include <ctime>
 #include <memory>
-#include <mutex>
-#include <optional>
-#include <thread>
 
 #include "appcapture.hpp"
 #include "build.hpp"
 #include "fsio.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
 namespace {
 
-void wake() {
-    post_wake(Wake::kCapture);
-}
 
 }  // namespace
-
-struct CaptureFeature::CaptureUi {
-    std::mutex mu;
-    std::optional<std::string> said;  // (mu) what came of it, to say
-    bool busy = false;
-    std::jthread worker;  // (last: joined first)
-};
 
 void CaptureFeature::frame() {
     const RunEnvironment* e = build_.run_environment();
@@ -43,10 +29,7 @@ void CaptureFeature::frame() {
     if (is_remote(root)) return status_.notify("Metal's captures are of programs on this Mac");
     const i64 shell = build_.run_config_pid();
     if (shell <= 0) return status_.notify("The program is not running: Run it first, in this environment");
-    if (!captureui_) captureui_ = std::make_shared<CaptureUi>();
-    CaptureUi& u = *captureui_;
-    if (u.busy) return;
-    if (u.worker.joinable()) u.worker.join();
+    if (busy_) return;
     // Named for the configuration and the time.
     std::string name;
     if (const BuildTask* c = build_.run_config())
@@ -61,11 +44,11 @@ void CaptureFeature::frame() {
                            "while [ \"${q:-0}\" -gt 1 ]; do if [ \"$q\" = " + std::to_string(shell) + " ]; then "
                            "mkdir -p " + sh_word(dir) + " && exec gpucapture start -p \"$p\" -o " + sh_word(file) + " 2>&1; fi; "
                            "q=$(ps -o ppid= -p \"$q\" | tr -d ' '); done; done; echo blit-no-capturable; exit 1";
-    u.busy = true;
+    busy_ = true;
     status_.notify("Capturing a frame\xE2\x80\xA6");
-    u.worker = std::jthread([&u, root, sh, file] {
+    tasks_.job([this, root, sh, file](std::stop_token stop) -> std::function<void()> {
         std::string out;
-        const bool ok = fs_run(root, sh, &out, 60'000);
+        const bool ok = fs_run(root, sh, &out, 60'000, stop);
         std::string said;
         if (out.find("blit-no-gpucapture") != std::string::npos) said = not_installed("gpucapture", "");
         else if (out.find("blit-no-capturable") != std::string::npos) said = "gpucapture does not list the program: it has no Metal device yet";
@@ -74,31 +57,15 @@ void CaptureFeature::frame() {
             while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
             said = "gpucapture could not capture it" + (out.empty() ? std::string() : ": " + out.substr(out.rfind('\n') == std::string::npos ? 0 : out.rfind('\n') + 1));
         }
-        {
-            std::lock_guard lock(u.mu);
-            u.said = std::move(said);
-        }
-        wake();
+        return [this, said] {
+            busy_ = false;
+            status_.notify(said, said.starts_with("Captured ") ? 0 : 1);
+        };
     });
 }
 
-void CaptureFeature::sync() {
-    if (!captureui_) return;
-    CaptureUi& u = *captureui_;
-    std::optional<std::string> said;
-    {
-        std::lock_guard lock(u.mu);
-        said.swap(u.said);
-    }
-    if (!said) return;
-    u.busy = false;
-    status_.notify(*said, said->starts_with("Captured ") ? 0 : 1);
-}
-
 void CaptureFeature::settle() {
-    tasks_.settle_until([&] { return !captureui_ || !captureui_->busy; }, 60'000);
+    tasks_.settle_until([&] { return !busy_; }, 60'000);
 }
-
-bool CaptureFeature::busy() const { return captureui_ && captureui_->busy; }
 
 }  // namespace blit

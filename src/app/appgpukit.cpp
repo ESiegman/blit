@@ -28,14 +28,12 @@
 #include <memory>
 #include <mutex>
 #include <stop_token>
-#include <thread>
 
 #include "appasm.hpp"
 #include "appcmake.hpp"
 #include "builds.hpp"
 #include "appmachine.hpp"
 #include "doc.hpp"
-#include "mainqueue.hpp"
 #include "strutil.hpp"
 #include "tabletabs.hpp"
 #include "fpgapareto.hpp"
@@ -89,9 +87,6 @@ struct GpuKitUi {
     std::shared_ptr<SweepRun> sweep;
     // ISA tabs' text as it was made before, by tab: for "Compare the ISA with its build before".
     std::map<u64, std::pair<std::string, std::string>> made;  // (now, before)
-    // The sweep's thread (its stop is the run's): stopped and joined as blit
-    // goes (sweep_end), before what it hands its rows to is gone. (Last.)
-    std::jthread sweep_thread;
 };
 
 namespace {
@@ -773,11 +768,9 @@ void AsmFeature::sweep_start(const Sweep& sw, const std::string& pattern) {
     const bool far = split_remote(root, &host, &there);
     const std::string dir = far ? there : root;
     const std::string exports = project_env_exports(project_env(root, 3000).vars);
-    if (u.sweep_thread.joinable()) u.sweep_thread.join();  // (the last one's: done, so at its end)
-    u.sweep_thread = std::jthread([this, s, host, dir, exports](std::stop_token quit) {
-        const std::stop_callback quitting(quit, [s] { s->stop.request_stop(); });  // (blit going: the run going now ended)
+    s->stop = tasks_.telling_job([this, s, host, dir, exports](std::stop_token stop, const TaskRunner::Tell& tell) -> std::function<void()> {
         for (const std::vector<std::string>& pt : s->points) {
-            if (s->stop.stop_requested()) break;
+            if (stop.stop_requested()) break;
             std::string script = "cd " + sh_word(dir) + " || exit 1; " + exports;
             for (size_t i = 0; i < pt.size() && i < s->sw.params.size(); ++i) script += "export " + s->sw.params[i].first + "=" + sh_word(pt[i]) + "; ";
             script += s->kernels ? sweep_kernels_command(sweep_command(s->sw, pt)) : sweep_command(s->sw, pt);
@@ -785,7 +778,7 @@ void AsmFeature::sweep_start(const Sweep& sw, const std::string& pattern) {
             int code = 0;
             const auto t0 = std::chrono::steady_clock::now();
             const auto file_t0 = std::filesystem::file_time_type::clock::now();
-            const bool ran = engine_capture(host, {"sh", "-c", script}, {}, 3'600'000, s->stop.get_token(), &out, &err, &code, &refused);
+            const bool ran = engine_capture(host, {"sh", "-c", script}, {}, 3'600'000, stop, &out, &err, &code, &refused);
             SweepRow r;
             r.point = pt;
             r.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
@@ -798,15 +791,15 @@ void AsmFeature::sweep_start(const Sweep& sw, const std::string& pattern) {
             bool said = fpga_results_take("", out + err, &fp.fpga);
             if (host.empty()) said |= sweep_fpga_files(dir, file_t0, &fp.fpga);
             fp.built = said && ran && code == 0 && !fp.fpga.empty();
-            tasks_.main_queue().post([this, s, r = std::move(r), fp = std::move(fp)] {
+            tell([this, s, r = std::move(r), fp = std::move(fp)] {
                 s->fpga.push_back(fp);
                 s->rows.push_back(r);
                 if (gpukit_ && gpukit_->sweep == s) sweep_fill();
             });
         }
-        tasks_.main_queue().post([this, s] {
+        return [this, s] {
             if (gpukit_ && gpukit_->sweep == s) sweep_done();
-        });
+        };
     });
 }
 
@@ -817,14 +810,6 @@ void AsmFeature::sweep_stop() {
 }
 
 bool AsmFeature::sweep_running() const { return gpukit_ && gpukit_->sweep && !gpukit_->sweep->done; }
-
-// As blit goes: the sweep stopped (the run going now ended) and its thread
-// joined, before App's queue it hands its rows to is gone.
-void AsmFeature::sweep_end() {
-    if (!gpukit_ || !gpukit_->sweep_thread.joinable()) return;
-    gpukit_->sweep_thread.request_stop();
-    gpukit_->sweep_thread.join();
-}
 
 void AsmFeature::sweep_fill() {
     GpuKitUi& u = kit(gpukit_);

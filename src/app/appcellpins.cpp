@@ -225,8 +225,7 @@ void CellPinsFeature::work(const std::string& path, std::function<std::function<
             status_.redraw();
         };
     };
-    if (!is_remote(path)) return tasks_.job(std::move(all));
-    if (!tasks_.remote_errand(std::move(all))) --working_, status_.notify("The other machine cannot be reached", 1);
+    if (!tasks_.job_at(is_remote(path), std::move(all))) --working_, status_.notify("The other machine cannot be reached", 1);
 }
 
 // A notebook's cell's outputs read as a note has them, on a worker: its

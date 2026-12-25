@@ -4,6 +4,7 @@
 #include <cctype>
 
 #include "buildscan.hpp"
+#include "escapes.hpp"
 #include "json.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
@@ -426,16 +427,9 @@ std::vector<TestOutcome> parse_cargo_test_output(std::string_view text) {
         if (!r.message.empty()) o->message = r.message;
         o->seconds = r.seconds;
     }
-    std::string program, plain;
+    std::string program;
     TestOutcome* at = nullptr;
-    for (size_t i = 0; i < text.size(); ++i) {  // (without its colours)
-        if (text[i] == '\x1b' && i + 1 < text.size() && text[i + 1] == '[') {
-            for (i += 2; i < text.size() && (text[i] < '@' || text[i] > '~');) ++i;
-            continue;
-        }
-        if (text[i] != '\r') plain += text[i];
-    }
-    each_line(plain, [&](std::string_view l) {
+    each_line(without_escapes(text, true), [&](std::string_view l) {
         const std::string_view t = trim(l);
         if (l.starts_with(' ') && t.starts_with("Running ") && t.ends_with(')')) program = cargo_program_name(t), at = nullptr;
         else if (l.starts_with(' ') && t.starts_with("Doc-tests ")) program = "doc:" + std::string(t.substr(10)), at = nullptr;

@@ -1256,27 +1256,13 @@ struct Remote::Impl {
             if (writer.joinable()) writer.join();
             else if (to >= 0) ::close(to);
             to = -1;
-            if (by->wait(carried_proc, 1000) == -2) {
-                by->kill(carried_proc, SIGKILL);
-                by->wait(carried_proc, 1000);
-            }
+            by->end(carried_proc, 0, 1000);
         }
         if (pid > 0) {
             // ssh ends once its input has (the writer closes it); else it is
             // told to, and then made to: an ssh (or what stands in for one)
             // that is past hearing SIGTERM never holds up quitting.
-            auto gone_within = [pid](int ms) {
-                for (int i = 0; i < ms / 10; ++i, ::usleep(10'000))
-                    if (::waitpid(pid, nullptr, WNOHANG) != 0) return true;
-                return ::waitpid(pid, nullptr, WNOHANG) != 0;
-            };
-            if (!gone_within(200)) {
-                ::kill(pid, SIGTERM);
-                if (!gone_within(1000)) {
-                    ::kill(pid, SIGKILL);
-                    ::waitpid(pid, nullptr, 0);
-                }
-            }
+            (void)process_end({.pid = pid}, 1000, 200);
         }
         if (writer.joinable()) writer.join();
         else if (to >= 0) ::close(to);
@@ -3136,6 +3122,10 @@ int Remote::wait(u32 id, int ms) {
     if (p->pump_in.joinable()) p->pump_in.join();
     ::close(p->in_r);
     return p->status;
+}
+
+int Remote::end(u32 proc, int asked_ms, int alone_ms) {
+    return process_end_by([&](int ms) { return wait(proc, ms); }, [&](int sig) { kill(proc, sig); }, asked_ms, alone_ms);
 }
 
 void Remote::resize(u32 proc, unsigned rows, unsigned cols, unsigned width_px, unsigned height_px) {

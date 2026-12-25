@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 
+#include "escapes.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
 
@@ -37,14 +38,7 @@ std::vector<std::string> spack_env_names(std::string_view printed) {
     // "==> 2 environments", then the names, in columns on a terminal, the
     // active one's in colour.
     std::vector<std::string> out;
-    std::string plain;
-    for (size_t i = 0; i < printed.size(); ++i) {
-        if (printed[i] == '\x1b') {
-            while (i < printed.size() && !std::isalpha(static_cast<unsigned char>(printed[i]))) ++i;
-            continue;
-        }
-        plain += printed[i];
-    }
+    const std::string plain = without_escapes(printed);
     for (std::string_view line : str_split(plain, '\n')) {
         if (line.starts_with("==>")) continue;
         for (const std::string_view w : str_split(line, ' ')) {

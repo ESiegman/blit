@@ -19,8 +19,6 @@
 #include <algorithm>
 #include <map>
 #include <memory>
-#include <mutex>
-#include <thread>
 #include <utility>
 
 #include "appdocsets.hpp"
@@ -35,7 +33,6 @@
 #include "remote.hpp"
 #include "sql.hpp"
 #include "uri.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -293,82 +290,46 @@ const Markup* markup_of(const std::string& path) {
 
 }  // namespace
 
-struct DocsetsFeature::MarkupUi {
-    struct Done {
-        std::string title, url, html, why, engine;
-        std::thread::id by;  // (its worker, done but for ending)
-    };
-    std::mutex mu;
-    std::vector<Done> done;
-    std::vector<std::jthread> workers;
-    u32 working = 0;
-};
-
 bool DocsetsFeature::is_markup_path(const std::string& path) { return markup_of(path) != nullptr; }
 
 DocsetsFeature::DocsetsFeature(BufferAccess& docs, PanelHost& panels, Status& status, TaskRunner& tasks) : docs_(docs), panels_(panels), status_(status), tasks_(tasks) {}
-// (Its workers, which use it, are stopped and joined as it goes.)
-DocsetsFeature::~DocsetsFeature() = default;
 
 // A markup file (the one in front) read through its program into the Docs tab.
 void DocsetsFeature::markup_open() {
     const Doc& d = *docs_.front_doc();
     const Markup* m = markup_of(d.ed.path);
     if (!m) return status_.notify("Not a markup blit reads through another program", 1);
-    if (!markup_ui_) markup_ui_ = std::make_unique<MarkupUi>();
-    const std::unique_ptr<MarkupUi>& ui = markup_ui_;
     std::string host, there;
     if (is_remote(d.ed.path)) split_remote(d.ed.path, &host, &there);
     const std::string leaf = d.ed.path.substr(d.ed.path.find_last_of('/') + 1);
     const std::string url = is_remote(d.ed.path) ? std::string() : file_uri(full_path(d.ed.path));
     std::string text = d.ed.buf.text(0, d.ed.buf.size());
-    ++ui->working;
+    ++reading_;
     status_.notify("Reading " + leaf + "\xE2\x80\xA6");
-    ui->workers.emplace_back([ui = ui.get(), host, leaf, url, text = std::move(text), m](std::stop_token stop) {
-        MarkupUi::Done done;
-        done.title = leaf, done.url = url, done.by = std::this_thread::get_id();
-        std::string err, why;
+    tasks_.job([this, host, leaf, url, text = std::move(text), m](std::stop_token stop) -> std::function<void()> {
+        std::string html, err, why, failed, engine;
         int code = 0;
-        if (!engine_capture(host, {"/bin/sh", "-c", m->script}, text, 60'000, stop, &done.html, &err, &code, &why)) done.why = why;
+        if (!engine_capture(host, {"/bin/sh", "-c", m->script}, text, 60'000, stop, &html, &err, &code, &why)) failed = why;
         else if (code == 127) {
-            done.why = m->none + machine_name(host);
+            failed = m->none + machine_name(host);
             missing_note(std::string_view(m->none).starts_with("asciidoctor") ? "asciidoctor" : "pandoc", host);  // (its Install on this toast)
         }
         else if (code != 0) {
             std::string e = err;
             if (e.starts_with("blit-engine ")) e = e.substr(e.find('\n') == std::string::npos ? e.size() : e.find('\n') + 1);
-            done.why = e.substr(0, e.find('\n'));
-            if (done.why.empty()) done.why = "it ended (" + std::to_string(code) + ")";
+            failed = e.substr(0, e.find('\n'));
+            if (failed.empty()) failed = "it ended (" + std::to_string(code) + ")";
         }
-        if (err.starts_with("blit-engine ")) done.engine = err.substr(12, err.find('\n') - 12);
-        std::lock_guard lock(ui->mu);
-        ui->done.push_back(std::move(done));
-        post_wake(Wake::kWorkbench);
+        if (err.starts_with("blit-engine ")) engine = err.substr(12, err.find('\n') - 12);
+        return [this, leaf, url, html = std::move(html), failed, engine] {
+            --reading_;
+            status_.unnotify("Reading " + leaf + "\xE2\x80\xA6");
+            if (!failed.empty()) return status_.notify(leaf + ": " + failed, 1);
+            markup_engine_ = engine;
+            const HtmlDoc h = html_read(html, url);
+            panels_.open_page(h.title.empty() ? leaf : h.title, h.markdown, url);
+        };
     });
-}
-
-bool DocsetsFeature::markup_busy() const { return markup_ui_ && markup_ui_->working; }
-
-void DocsetsFeature::markup_done() {
-    if (!markup_ui_) return;
-    MarkupUi& ui = *markup_ui_;
-    std::vector<MarkupUi::Done> done;
-    {
-        std::lock_guard lock(ui.mu);
-        done.swap(ui.done);
-    }
-    for (MarkupUi::Done& x : done) {
-        ui.working = ui.working ? ui.working - 1 : 0;
-        std::erase_if(ui.workers, [&](const std::jthread& th) { return th.get_id() == x.by; });  // (joined: it is at its end)
-        status_.unnotify("Reading " + x.title + "\xE2\x80\xA6");
-        if (!x.why.empty()) {
-            status_.notify(x.title + ": " + x.why, 1);
-            continue;
-        }
-        markup_engine_ = x.engine;
-        const HtmlDoc h = html_read(x.html, x.url);
-        panels_.open_page(h.title.empty() ? x.title : h.title, h.markdown, x.url);
-    }
 }
 
 }  // namespace blit

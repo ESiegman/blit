@@ -16,6 +16,7 @@
 // (.github/ci/greps.py says so in CI).
 #include <sys/types.h>
 
+#include <functional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -67,6 +68,19 @@ int process_wait(pid_t pid, int ms = -1);
 
 // The signal sent to it, or to its whole group if it has one of its own.
 void process_kill(const Process& p, int sig);
+
+// It ended, whatever it takes: `alone_ms` for it to end by itself (its
+// input closed, or told to quit in words of its own), then SIGTERM and
+// `asked_ms` more (0: it is not asked), then SIGKILL; and waited for, so
+// that it is nobody's zombie. Its exit status, as process_wait gives it.
+int process_end(const Process& p, int asked_ms, int alone_ms = 0);
+// The same of a program held otherwise (one the agent runs on another
+// machine): `wait` as process_wait, `kill` as process_kill.
+int process_end_by(const std::function<int(int ms)>& wait, const std::function<void(int sig)>& kill, int asked_ms, int alone_ms);
+
+// All of `bytes` written to `fd`, one that blocks; false if its reader has
+// gone (or the disk is full: errno says).
+bool write_whole(int fd, std::string_view bytes);
 
 // What `fd` gives until it closes, at most `most` bytes, or until `until`
 // (steady_ms's clock) or a stop.

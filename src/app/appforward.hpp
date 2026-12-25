@@ -12,6 +12,7 @@
 #include "bufferaccess.hpp"
 #include "panelhost.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 #include "workspace.hpp"
 
 namespace blit {
@@ -20,8 +21,8 @@ struct PrintedPort;  // (forward.hpp)
 
 class ForwardFeature {
 public:
-    ForwardFeature(BufferAccess& docs, PanelHost& panels, Status& status, Workspace& workspace)
-        : docs_(docs), panels_(panels), status_(status), workspace_(workspace) {}
+    ForwardFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)
+        : docs_(docs), panels_(panels), tasks_(tasks), status_(status), workspace_(workspace) {}
     void ports_open();
     bool ports_key(const SDL_KeyboardEvent& k);
     void ports_watch();  // (the project's machine's listening ports looked at every few seconds while it is there)
@@ -42,6 +43,7 @@ private:
     void forward_rows();          // the picker's rows for what is typed
     BufferAccess& docs_;
     PanelHost& panels_;
+    TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
     std::shared_ptr<ForwardUi> forwardui_;  // (made the first time)
