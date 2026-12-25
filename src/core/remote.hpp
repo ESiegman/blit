@@ -72,6 +72,20 @@ inline constexpr int kRemoteWaitMs = 30'000;
 // host still connecting fails, and it is told when the host is ready);
 // stop ends the wait sooner.
 std::shared_ptr<Remote> remote_for(std::string_view path, std::string* there, int wait_ms = 0, std::stop_token stop = {});
+// While one is there, nothing this thread asks of another machine is waited
+// for past its time (now_ns; 0: as long as usual): the answer is then none,
+// as from a machine that is gone. What a script asks on the main thread
+// (blit.fs) is held to the script's own limit so.
+class RemoteUntil {
+public:
+    explicit RemoteUntil(u64 until_ns);
+    ~RemoteUntil();
+    RemoteUntil(const RemoteUntil&) = delete;
+    RemoteUntil& operator=(const RemoteUntil&) = delete;
+
+private:
+    u64 was_;
+};
 // What the machine `path` is on runs, as `uname -s -m` has it ("Linux
 // x86_64", "Darwin arm64", "Windows x86_64"): "" for one not connected to
 // (but a Windows machine known from before), and for a path here.

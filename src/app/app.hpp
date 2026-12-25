@@ -2234,7 +2234,7 @@ private:
     // A finished job's notification of the system's (behind another window, past notify.job_seconds): a click on it brings the tab back.
     void job_notify(const std::string& title, const std::string& body, u64 doc, u64 started_ns);
     void text_new(const std::string& text);  // a new tab, never saved, with this text in it (stdin's)
-    bool command_run_named(std::string_view title);  // a command of the command search's, by its name (appcommands.cpp)
+    bool command_run_named(std::string_view title, RunBy by = RunBy::kButton);  // a command of the command search's, by its name (appcommands.cpp)
     void palette_open();
     void palette_keys();  // appfind.cpp: the command search, looking up the next keys pressed
     void palette_do(u32 id, RunBy by);  // (palette_run's own part)

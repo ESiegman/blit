@@ -45,7 +45,12 @@ void* limited_alloc(void* ud, void* ptr, size_t osize, size_t nsize) {
 }
 
 void count_hook(lua_State* L, lua_Debug*) {
-    if (++reader(L).ticks > kMaxTicks) luaL_error(L, "the script ran too long");
+    if (++reader(L).ticks <= kMaxTicks) return;
+    // From now on at every instruction, as luaapi.cpp's hook: a pcall that
+    // catches this is left at its very next instruction, however many the
+    // script has round its loop.
+    lua_sethook(L, count_hook, LUA_MASKCOUNT, 1);
+    luaL_error(L, "the script ran too long");
 }
 
 // Where the assignment is: the file and the first line on the stack that is Lua's.
