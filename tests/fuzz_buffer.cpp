@@ -4052,6 +4052,33 @@ void syntax_test() {
         e.unlisten(&syn);
         syn.detach();
     }
+    // The text replaced as a whole, a hundred lines at a time, while the
+    // worker may still be at the one before (whose bytes are gone then): it
+    // starts again by itself, in the same language.
+    Editor e;
+    std::string m = "int main() { return 0; }\n";
+    e.open_bytes({}, m);
+    SyntaxOptions o = opt;
+    o.margin_lines = 100000;
+    Syntax syn;
+    if (!syn.attach(e.buf, "cpp", o)) fail("attach", 0, 0);
+    e.listen(&syn);
+    for (int step = 0; step < 24; ++step) {
+        syn.want(e.buf, 0, 10);
+        if (step % 3) std::this_thread::sleep_for(std::chrono::microseconds(rnd(3000)));
+        m.clear();
+        for (int k = 0; k < 100; ++k) m += "// line " + std::to_string(rnd(1000)) + "\nstruct S" + std::to_string(k) + " { int a = " + std::to_string(step) + "; };\n";
+        e.open_bytes({}, m);
+        if (!syn.active() || syn.language() != "cpp") fail("a text replaced: not coloured again", 0, step);
+        if (step % 4 != 3) continue;
+        syn.want(e.buf, 0, 10);
+        syn.wait_idle();
+        syn.poll();
+        Highlights live = syn.highlights(), whole;
+        fresh(m, SyntaxOptions::kWholeOnly, &whole);
+        if (!live.same_as(whole)) fail("a text replaced: other colours than a fresh one's", 0, step);
+    }
+    e.unlisten(&syn);
 }
 
 // The JSON reader and writer.

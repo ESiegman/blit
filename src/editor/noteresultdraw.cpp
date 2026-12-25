@@ -81,7 +81,7 @@ bool note_waves_read(std::string_view text, NoteWaves* out) {
             if (rest.size() < 2 || (rest[0] != 'b' && rest[0] != 'v' && rest[0] != 'n')) return false;
             out->rows.push_back({std::string(rest.substr(2)), static_cast<NoteWaveRow::Kind>(rest[0]), {}});
         } else {
-            if (out->rows.empty() || word[0] < '0' || word[0] > '9' || ++changes > kMostChanges) return false;
+            if (out->rows.empty() || word.empty() || word[0] < '0' || word[0] > '9' || ++changes > kMostChanges) return false;
             out->rows.back().changes.emplace_back(whole(word), std::string(rest));
         }
         return true;
