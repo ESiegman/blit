@@ -51,7 +51,7 @@ public:
     bool plugin_load_dir(const std::string& name, const std::string& dir, bool by_path);
     std::string plugin_of_path(const std::string& path) const;
     void plugin_teardown(const std::string& owner);
-    bool plugin_reload(const std::string& name, bool announce = true);  // now, or once no script runs
+    bool plugin_reload(std::string name, bool announce = true);  // now, or once no script runs
     bool plugin_unload(const std::string& name);
     void plugin_stop(const std::string& name);
     void plugin_pending();     // the reloads asked for while a script ran
@@ -145,7 +145,7 @@ private:
     LayoutAccess& layout_;
     InputAccess& input_;
     ScriptUi* script_ui() const { return scripts_.script_ui(); }
-    bool script_source_call(int nargs, int nres, const char* what, const std::string& id);  // a completion or hover source's
+    bool script_source_call(bool hover, int nargs, int nres, const char* what, const std::string& id);  // a completion or hover source's
 
     void script_plots_sweep();
     std::unique_ptr<PanelPlots> plots_;

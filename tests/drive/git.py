@@ -1472,6 +1472,10 @@ def test_gitlab(t):
     t.write("glab.log", "")
     check(t, "its failed jobs run again, asked first", run(t, poem, runs + ";key:Return;settle;frame;key:r;settle;asked"), "Run the failed jobs of pipeline #901 again?")
     t.check("(glab told to)", read(log).splitlines()[-1], "api -X POST projects/:id/pipelines/901/retry")
+    os.makedirs(t.path("glabbin"), exist_ok=True)
+    os.symlink(os.path.join(t.here, "fake-glab.sh"), t.path("glabbin/glab"))
+    t.env["BLIT_GLAB"] = t.path("glabbin/glab")
+    t.check("in the network log, with the server asked", bool(re.search(r"GitLab \(glab mr\).*gitlab\.example", " ".join(lines(t, mrs + ";key:Escape;command:Show the network log;frame;lsptext", poem)))), True)
 
 
 def test_issues(t):

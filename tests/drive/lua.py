@@ -584,6 +584,25 @@ def test_modules_and_plugins(t):
     git("-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "--quiet", "--allow-empty", "-m", "mine")
     mine = head(repo)
     t.check("commits of its own: stays, and says why", (update(), head(repo)), ("repo: not updated: its folder has commits its remote does not", mine))
+    # A rev that is not there: nothing left behind at another commit, for the next start to run.
+    shutil.rmtree(repo)
+    init(t, 'blit.plug({ "%s", rev = "v9" })\n' % R)
+    got = run(t, "text::PlugInstall;key:Return;luawait")
+    t.check("a rev that cannot be checked out: not installed, and said", ("repo: not installed, v9 cannot be checked out" in got, os.path.exists(repo), "the second" in run(t, "")), (True, False, False))
+    # A plugins.lock with a merge's marks in it: said, and left as it is.
+    with open(lock) as f:
+        text = f.read()
+    marked = "<<<<<<< ours\n" + text + "=======\n" + text + ">>>>>>> theirs\n"
+    with open(lock, "w") as f:
+        f.write(marked)
+    init(t, 'blit.plug("%s")\n' % R)
+    got = [run(t, "text::%s;key:Return;luawait" % c) for c in ("PlugInstall", "PlugUpdate", "PlugRestore")]
+    with open(lock) as f:
+        t.check("a plugins.lock that is not JSON: said by each, nothing fetched, the file as it was",
+                ([("plugins.lock is not JSON" in g, "left as it is" in g) for g in got], os.path.exists(repo), f.read() == marked), ([(True, True)] * 3, False, True))
+    with open(lock, "w") as f:
+        f.write(text)
+    run(t, "text::PlugInstall;key:Return;luawait")
     # Named once, however often init.lua is read again; twice in it: the last.
     init(t, 'blit.plug("%s")\nblit.plug({ "%s", rev = "dev" })\n' % (R, R))
     listed = lambda script: re.search(r"floats 1 \[(.*?)\]", run(t, script + "text::PlugList;key:Return;luadump")).group(1)
@@ -666,6 +685,28 @@ def test_panels(t):
     fresh(t)
     init(t, 'blit.panel.add("x", { title = "X" })\nblit.panel.add("x", { side = "middle" })\n')
     t.check("a panel's side is left or right", run(t, ""), 'init.lua:2: blit.panel.add: side is "left" (a tab of the side panel) or "right" (a tool window)')
+
+
+def test_a_panel_named_past_ascii(t):
+    # With no icon its button has the title's first letter, whole: the same
+    # frame as with that letter given as its icon.
+    for i, icon in enumerate(("", ', icon = "\u00dc"')):
+        fresh(t)
+        init(t, 'blit.panel.add("p", { title = "\u00dcbersicht", rows = { "one" }%s })\n' % icon)
+        run(t, "", shot=t.path("strip%d.bmp" % i))
+    t.check("its button", filecmp.cmp(t.path("strip0.bmp"), t.path("strip1.bmp"), shallow=False), True)
+
+
+def test_a_menu_key_under_a_command(t):
+    # "gm" is a command of blit's: a plugin's "gmq" can never be typed.
+    # Said as the menu opens, once, and among the key conflicts.
+    fresh(t)
+    init(t, 'blit.menu.add("gmq", "mine", function() end)\nblit.menu.add("x\u00f6", "also mine", function() print("ran") end)\n')
+    got = run(t, "leader:;key:Escape;leader:;key:Escape;command:Show the key conflicts;lua:print(blit.text(blit.buf()))")
+    t.check("said once as the menu opens", got.count("The command menu's gmq, a plugin's \"mine\", can never run: gm is already \"merge conflicts\""), 1)
+    t.check("in the key conflicts", "\\ gmq  a plugin's \"mine\" can never run: \\ gm is already \"merge conflicts\"" in got, True)
+    t.check("a key past ASCII is one key: listed, and run", (" \u00f6=also mine" in run(t, "leader:x;leader:?"), run(t, "leader:x\u00f6").split(" ; ")[-1]), (True, "ran"))
+    t.check("one that is not there, whole in what is said", run(t, "leader:x\u00e4").split(" ; ")[-1], "Nothing under \\ x \u00e4")
 
 
 def test_toolbar_status_and_menu(t):
@@ -754,6 +795,14 @@ def test_plugin_reload(t):
         run(t, "text::PlugLoad %s/dev/mine;key:Return;uidump;lua:print(blit.plugin.list()[1].name, blit.plugin.list()[1].by_path)" % t.dir),
         "Loaded mine ; panels: | toolbar: | status: m=from mine | menu: | plugins: mine ; mine\ttrue",
     )
+    fresh(t)
+    # (One that loads many others as it goes: the list its name was in has moved by the time it is said.)
+    t.write("data/blit/plugins/a-plugin-with-a-long-name/plugin/a.lua",
+            'local st = blit.plugin.state({})\nif st.again then for i = 1, 40 do blit.plugin.load("%s/dev/more" .. i) end end\nst.again = true\n' % t.dir)
+    for i in range(1, 41):
+        t.write("dev/more%d/plugin/m.lua" % i, "\n")
+    got = run(t, "text::PlugLoad a-plugin-with-a-long-name;key:Return")
+    t.check("loaded again while it loads others", got.split(" ; ")[-1], "Reloaded a-plugin-with-a-long-name")
     fresh(t)
     demo(t, 'blit.panel.add("bad", { title = "Bad", render = function() error("oops") end })\n')
     t.check("a render function that fails: said, and the panel stays", run(t, "lua:blit.panel.show('bad');paneldump:bad"), "bad: render: plugins/demo/plugin/demo.lua:1: oops ; bad left shown [Bad]")
@@ -934,6 +983,10 @@ def test_complete_and_hover(t):
     lua = "lua:blit.hover.add('words', function(c) return { c.word .. ' at ' .. c.line .. ':' .. c.col, { text = 'from a plugin', ink = 'muted' } } end);"
     t.check("a plugin's words in the hover box (Cmd+I, with no language server)", run(t, lua + "text:w;command:Show what this is;frame;hoverdump:text"), "two at 2:1 / from a plugin")
     fresh(t)
+    lua = "lua:blit.hover.add('x', function(c) return { 'still here' } end);lua:blit.complete.add('x', function() error('broken') end);"
+    got = run(t, lua + "text:o;text:t;" + "key:ctrl+space;frame;key:Escape;text:a;" * 4 + "key:Escape;text:gg;command:Show what this is;frame;hoverdump:text")
+    t.check("a completion source that keeps failing is turned off, the hover source of its name is not", ("its completion source x failed 3 times in a row" in got, "still here" in got.split(" ; ")[-1]), (True, True))
+    fresh(t)
     demo(t, "blit.hover.add('h', function() return 'x' end) blit.complete.add('c', function() return { 'x' } end)\n")
     t.check("and they go with the plugin", run(t, "lua:blit.plugin.unload('demo');lua:print(blit.hover.remove('h'), blit.complete.remove('c'))"), "Unloaded demo ; false\tfalse")
 
@@ -970,6 +1023,10 @@ def test_key_contexts(t):
         run(t, "key:ctrl+Y;key:ctrl+`;settle;key:ctrl+Y;key:ctrl+`;command:Show Files;panel;key:ctrl+Y;lua:local n = {} for _, m in ipairs(blit.maps()) do n[#n + 1] = m.context end table.sort(n) print(table.concat(n, ','))"),
         "ctrl y in the text ; ctrl y in the terminal ; ctrl y in the files ; files,terminal",
     )
+    fresh(t)
+    t.check("a buffer's own, in a context: there, and not in another tab of it",
+            run(t, "key:ctrl+`;settle;lua:blit.map('n', '<C-y>', function() print('this terminal') end, { context = 'terminal', buffer = blit.buf() });key:ctrl+Y;command:New terminal;settle;key:ctrl+Y;lua:print('end')"),
+            "this terminal ; end")
     fresh(t)
     t.check("a context that is no name", run(t, "lua:print(pcall(blit.map, 'n', 'x', 'y', { context = 'no way' }))"), 'false\tscript:1: blit.map: a context is a name ("terminal", "files", "git", a panel\'s id)')
     fresh(t)

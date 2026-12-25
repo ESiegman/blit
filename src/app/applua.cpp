@@ -43,6 +43,7 @@
 #include "embcheck.hpp"
 #include "streamtab.hpp"
 #include "apptest.hpp"
+#include "appgit.hpp"
 #include "git.hpp"
 #include "lsp.hpp"
 #include "netlog.hpp"
@@ -55,6 +56,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 
 #include "finder.hpp"
 #include "folderopts.hpp"
@@ -240,6 +242,10 @@ void App::script_run(std::vector<std::string> argv, std::string cwd, std::functi
         net_log(argv.size() > 3 && words.find("releases") != std::string::npos ? "update check" : "download", net_url_of(words));
     } else if (argv.size() > 1 && (argv[0] == "gh" || argv[0].ends_with("/gh"))) {
         net_log("GitHub (gh " + argv[1] + ")", "github.com");
+    } else if (argv.size() > 1 && path_base(argv[0]) == "glab") {
+        const GitStatus* st = git().status_known();
+        const std::string host = st ? forge_host(st->origin) : std::string();
+        net_log("GitLab (glab " + argv[1] + ")", host.empty() ? "gitlab.com" : host);
     } else if (argv.size() > 1 && argv[0] == "git" && (argv[1] == "clone" || argv[1] == "pull" || argv[1] == "fetch")) {
         std::string url;
         for (const std::string& a : argv)
@@ -315,14 +321,20 @@ struct Locked {
     std::string url, commit;
 };
 
-std::map<std::string, Locked> lock_read(const std::string& path) {
-    std::map<std::string, Locked> out;
+// (Nothing locked where there is no file, or an empty one. False, with
+// why, for one that cannot be read as it should be, a merge's marks left in
+// it say: its commits are there still, so it is never written over.)
+bool lock_read(const std::string& path, std::map<std::string, Locked>* out, std::string* why) {
+    out->clear();
+    if (!kind_of(path)) return true;
     std::string text;
     json::Doc doc;
-    if (!fs_read(path, &text) || !doc.parse(text) || !doc.root().is_object()) return out;
+    if (!fs_read(path, &text)) return *why = "Cannot read " + path, false;
+    if (str_trim(text).empty()) return true;
+    if (!doc.parse(text) || !doc.root().is_object()) return *why = path + " is not JSON (marks of a merge left in it?): put it right first, it is left as it is", false;
     for (json::Value m : doc.root())
-        if (m.is_object() && m["commit"].is_string()) out[std::string(m.key())] = {std::string(m["url"].str()), std::string(m["commit"].str())};
-    return out;
+        if (m.is_object() && m["commit"].is_string()) (*out)[std::string(m.key())] = {std::string(m["url"].str()), std::string(m["commit"].str())};
+    return true;
 }
 
 bool lock_write(const std::string& path, const std::map<std::string, Locked>& all, std::string* why) {
@@ -349,20 +361,27 @@ std::string App::plug_lock_path() const {
     return (slash == std::string::npos ? std::string(".") : init_path_.substr(0, slash)) + "/plugins.lock";
 }
 
-// A plugin's commit now, into plugins.lock (then `then`, with it: "" if git could not say).
-void App::plug_lock(const std::string& name, const std::string& url, const std::string& dir, std::function<void(const std::string&)> then) {
+// A plugin's commit now, into plugins.lock (then `then`, with it, "" if git could not say, and whether it is in the file).
+void App::plug_lock(const std::string& name, const std::string& url, const std::string& dir, std::function<void(const std::string&, bool)> then) {
     script_run({"git", "rev-parse", "HEAD"}, dir, [this, name, url, then](int code, const std::string& out, const std::string&) {
         std::string commit = code == 0 ? out : std::string();
         while (!commit.empty() && (commit.back() == '\n' || commit.back() == '\r' || commit.back() == ' ')) commit.pop_back();
+        bool locked = false;
         if (!commit.empty()) {
             const std::string path = plug_lock_path();
-            std::map<std::string, Locked> all = lock_read(path);
-            Locked& l = all[name];
-            if (!url.empty()) l.url = url;
-            l.commit = commit;
-            if (std::string why; !lock_write(path, all, &why)) notify("Cannot write " + path + ": " + why, kError);
+            std::map<std::string, Locked> all;
+            std::string why;
+            if (!lock_read(path, &all, &why)) {
+                notify(why, kError);
+            } else {
+                Locked& l = all[name];
+                if (!url.empty()) l.url = url;
+                l.commit = commit;
+                locked = lock_write(path, all, &why);
+                if (!locked) notify("Cannot write " + path + ": " + why, kError);
+            }
         }
-        if (then) then(commit);
+        if (then) then(commit, locked);
     });
 }
 
@@ -373,7 +392,8 @@ void App::plug_lock(const std::string& name, const std::string& url, const std::
 void App::plug_install() {
     if (!script_) return;
     const std::string plugdir = plugins_dir(script_->data_dir);
-    const std::map<std::string, Locked> locked = lock_read(plug_lock_path());
+    std::map<std::string, Locked> locked;
+    if (std::string why; !lock_read(plug_lock_path(), &locked, &why)) return notify("No plugin installed: " + why, kError);
     int wanted = 0;
     for (const ScriptUi::Plugin& p : script_->declared) {
         const std::string dir = plugdir + "/" + p.name;
@@ -384,14 +404,18 @@ void App::plug_install() {
         script_run({"git", "clone", "--quiet", "--", p.url, dir}, {}, [this, p, dir, at](int code, const std::string& out, const std::string& err) {
             if (code != 0) return notify(p.name + ": " + said_of(out, err, code), kError);
             auto done = [this, p, dir](const std::string& how) {
-                plug_lock(p.name, p.url, dir, [this, p, how](const std::string& commit) {
+                plug_lock(p.name, p.url, dir, [this, p, how](const std::string& commit, bool kept) {
                     plugin_load(p.name);
-                    notify("Installed " + p.name + how + (commit.empty() ? "" : " (" + short_commit(commit) + ", locked)"));
+                    notify("Installed " + p.name + how + (commit.empty() ? "" : " (" + short_commit(commit) + (kept ? ", locked)" : ")")));
                 });
             };
             if (at.empty()) return done("");
-            script_run({"git", "checkout", "--quiet", at, "--"}, dir, [this, p, at, done](int code2, const std::string& out2, const std::string& err2) {
-                if (code2 != 0) return notify(p.name + ": " + said_of(out2, err2, code2), kError);
+            script_run({"git", "checkout", "--quiet", at, "--"}, dir, [this, p, dir, at, done](int code2, const std::string& out2, const std::string& err2) {
+                if (code2 != 0) {  // (not kept at another commit than the one asked for: the next start would run that)
+                    std::error_code ec;
+                    std::filesystem::remove_all(dir, ec);
+                    return notify(p.name + ": not installed, " + at + " cannot be checked out: " + said_of(out2, err2, code2), kError);
+                }
                 done(" at " + (at == p.rev ? at : short_commit(at) + ", as plugins.lock has it"));
             });
         });
@@ -404,6 +428,8 @@ void App::plug_install() {
 // locked; what changed said (the commits from, to).
 void App::plug_update() {
     if (!script_) return;
+    std::map<std::string, Locked> locked;
+    if (std::string why; !lock_read(plug_lock_path(), &locked, &why)) return notify("No plugin updated: " + why, kError);
     const std::string plugdir = plugins_dir(script_->data_dir);
     bool any = false;
     for (const DirEntry& e : list_dir(plugdir)) {
@@ -416,9 +442,9 @@ void App::plug_update() {
         script_run({"git", "rev-parse", "HEAD"}, dir, [this, name, dir, rev](int, const std::string& before, const std::string&) {
             const std::string was = short_commit(before);
             const auto moved = [this, name, dir, was](const std::string& why) {
-                plug_lock(name, {}, dir, [this, name, was, why](const std::string& now) {
+                plug_lock(name, {}, dir, [this, name, was, why](const std::string& now, bool kept) {
                     const std::string is = short_commit(now);
-                    notify(name + (is.empty() || is == was ? (why.empty() ? ": up to date" : why) : ": " + was + " to " + is + " (locked)"));
+                    notify(name + (is.empty() || is == was ? (why.empty() ? ": up to date" : why) : ": " + was + " to " + is + (kept ? " (locked)" : "")));
                 });
             };
             script_run({"git", "symbolic-ref", "--quiet", "HEAD"}, dir, [this, name, dir, rev, moved](int on_branch, const std::string&, const std::string&) {
@@ -474,7 +500,8 @@ void App::plug_update_detached(const std::string& name, const std::string& dir, 
 void App::plug_restore() {
     if (!script_) return;
     const std::string path = plug_lock_path();
-    const std::map<std::string, Locked> locked = lock_read(path);
+    std::map<std::string, Locked> locked;
+    if (std::string why; !lock_read(path, &locked, &why)) return notify("No plugin restored: " + why, kError);
     if (locked.empty()) return notify("No plugins.lock (" + path + "): :PlugInstall and :PlugUpdate write it");
     const std::string plugdir = plugins_dir(script_->data_dir);
     int missing = 0;
@@ -510,7 +537,8 @@ void App::plug_list() {
     ScriptUi::Float f;
     f.id = s.next_float++;
     std::vector<std::string> seen;
-    const std::map<std::string, Locked> locked = lock_read(plug_lock_path());
+    std::map<std::string, Locked> locked;
+    if (std::string why; !lock_read(plug_lock_path(), &locked, &why)) f.lines.push_back(why);
     for (const ScriptUi::Plugin& p : s.declared) {
         seen.push_back(p.name);
         const auto l = locked.find(p.name);
@@ -1082,6 +1110,8 @@ void App::script_start() {
     if (!kind_of(init_path) && !kind_of(dir + "/plugin") && list_dir(plugins).empty() && system.empty()) {
         profiles_check(false);
         if (!all_settings().empty()) cfg_ = make_config(all_settings());
+        remote().settings();  // (overrides.conf's, as below)
+        doc_library().sync();
         return;
     }
     if (!script_ensure()) return;
@@ -1503,6 +1533,7 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
                 ++t.times;
                 t.until = 0;
                 t.font = ~0u;
+                t.ui_lines.clear();
                 s.toasts.erase(s.toasts.begin() + static_cast<std::ptrdiff_t>(i));
                 break;
             }
@@ -1516,7 +1547,7 @@ void App::notify(const std::string& text, int level, const std::string& detail) 
 // length, as an offer to install is.
 void App::notify_act(const std::string& text, int level, const std::string& action, std::function<void()> act) {
     std::fprintf(stderr, "blit: %s\n", text.c_str());
-    keep_message(text);
+    keep_message(text, level);
     if (message_hold(level)) return offer_keep(text, action, std::move(act));
     a11y_say(text + " (" + action + ": Press the message's button)", level >= kError);
     ScriptUi& s = *script_;
@@ -1557,6 +1588,7 @@ void App::keep_message(const std::string& text, int level) {
     if (!script_) script_ = std::make_shared<ScriptUi>();
     ScriptUi& s = *script_;
     s.messages.push_back(text);
+    ++s.messages_said;
     s.message_levels.resize(s.messages.size() - 1, kInfo), s.message_levels.push_back(level);
     s.message_times.resize(s.messages.size() - 1, 0), s.message_times.push_back(static_cast<i64>(std::time(nullptr)) * 1000);
     dirty_ = true;
@@ -1758,7 +1790,7 @@ bool App::script_context_key(const SDL_KeyboardEvent& k) {
     }
     if (s.pending.empty()) {
         std::vector<MapKey> one{key};
-        if (s.maps.match(0, one, nullptr, 0, ctx) == Keymaps::kNone) return false;
+        if (s.maps.match(0, one, nullptr, pane_->doc->id, ctx) == Keymaps::kNone) return false;
     }
     s.pending_context = ctx;
     ScriptUi::Pending p;
@@ -1837,7 +1869,7 @@ bool App::script_match(bool late) {
     for (const ScriptUi::Pending& p : s.pending) keys.push_back(p.key);
     const u8 mode = map_mode_of(script_mode_char());
     const Keymaps::Map* m = nullptr;
-    const Keymaps::Match r = s.maps.match(mode, keys, &m, s.pending_context.empty() ? pane_->doc->id : 0, s.pending_context);
+    const Keymaps::Match r = s.maps.match(mode, keys, &m, pane_->doc->id, s.pending_context);
     if (r == Keymaps::kExact || (r == Keymaps::kBoth && late)) {
         Keymaps::Map run = *m;
         s.pending.clear();
@@ -3421,9 +3453,11 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
                     size_t cut = 0;
                     u32 width = 0;
                     const u8* p = reinterpret_cast<const u8*>(rest.data());
-                    while (cut < rest.size() && width < 60) {
-                        cut += decode_utf8(p + cut, rest.size() - cut).len;
-                        ++width;
+                    while (cut < rest.size()) {
+                        const Decoded d = decode_utf8(p + cut, rest.size() - cut);
+                        width += cp_width(d.cp);
+                        if (width > 60) break;
+                        cut += d.len;
                     }
                     // (Broken after a space, else after a path's slash: never inside a word.)
                     size_t space = rest.substr(0, cut).rfind(' ');
@@ -3507,7 +3541,7 @@ void App::script_layout(int w, int h, FrameDesc& fd) {
             t.x = p.x, t.y = p.y, t.w = p.w, t.h = p.h;
             p.ui = true;
         fx_float(p, kFxToast);
-            p.radius = static_cast<float>(pt(3));
+            p.radius = look().pill;
             const Chrome c = chrome();
             ui.over_popups();
             ui.clip(p.x, p.y, p.x + p.w, p.y + p.h);
@@ -4082,7 +4116,7 @@ bool App::debug_view_run(int fn, const std::string& type, const DebugValue& v, S
                     if (m > 0) {
                         for (lua_Integer c = 1; c <= m; ++c) lua_rawgeti(L, -1, c), row.push_back(at_str(-1)), lua_pop(L, 1);
                     } else {
-                        for (const std::string& c : columns) lua_getfield(L, -1, c.c_str()), row.push_back(at_str(-1)), lua_pop(L, 1);
+                        for (const std::string& c : columns) script::field(L, -1, c.c_str()), row.push_back(at_str(-1)), lua_pop(L, 1);
                     }
                 } else {
                     row.push_back(at_str(-1));
@@ -4153,9 +4187,9 @@ std::string App::remote_eval(const std::string& eval) {
             return failed(why);
         }
     }
-    const size_t errors = script_->messages.size();
+    const u64 said = script_->messages_said;
     if (!script_call(0, 1, "remote")) {
-        const std::string why = script_ && script_->messages.size() > errors ? script_->messages.back() : std::string("error");
+        const std::string why = script_ && script_->messages_said > said ? script_->messages.back() : std::string("error");
         if (script_ && script_->L) lua_settop(script_->L, top);
         return failed(why.substr(0, why.find("\nstack traceback:")));
     }

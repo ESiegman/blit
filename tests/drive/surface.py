@@ -58,6 +58,17 @@ def test_right_click(t):
     t.check("in C: commenting the lines", "Comment or uncomment the lines" in last(t, "frame;rclick:300,150;contextdump", file="c.c"), True)
 
 
+def test_a_long_name_in_a_narrow_window(t):
+    # The project's name and its branch are cut before the toolbar's buttons.
+    setup(t)
+    d = t.path("a-project-with-a-rather-long-name-of-its-own")
+    t.write("a-project-with-a-rather-long-name-of-its-own/a.txt", "one\n")
+    for w in range(750, 1251, 100):  # (the frame's own strips are beside this)
+        out = [l for l in t.once("workdir:%s;frame;frame;studiodump" % d, d + "/a.txt", size="%dx700" % w) if " | room " in l]
+        room = int(out[-1].split(" | room ")[1].split(" ")[0]) if out else -1000
+        t.check("%d points wide: %d between the name and Build" % (w, room), room >= 0, True)
+
+
 def test_interface_size(t):
     setup(t)
     small = last(t, "lua:blit.notify('hello there');frame;toastboxes")

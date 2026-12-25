@@ -537,6 +537,10 @@ def test_programs_there_ask_in_the_box(t):
         # (printf, not printenv: the Mac's printenv takes one name.)
         got = run(there, 'remotewait;lua:local x = blit.system({"sh", "-c", [[printf "%s\\n" "$GIT_ASKPASS" "$SSH_ASKPASS" "$SUDO_ASKPASS" "$SSH_ASKPASS_REQUIRE" | sed "s,.*-askpass$,askpass," | tr "\\n" " "]]}, {host = "box"}) print(x.stdout)', there.r)
         check(t, "what a program there is given", next((p for p in got.split(" ;; ") if " left on " not in p), ""), "blit: askpass askpass askpass force ")
+        # (With no init.lua at all, what the settings screen wrote is in effect from the start too.)
+        t.write("nolua/overrides.conf", "remote.askpass = false\nlsp.enabled = false\n")
+        got = run(there, 'remotewait;lua:local x = blit.system({"sh", "-c", [[echo "given:$GIT_ASKPASS"]]}, {host = "box"}) print(x.stdout)', there.r, init=t.path("nolua/init.lua"))
+        t.check("the askpass off in overrides.conf, and no init.lua", [p.strip() for p in got.split(" ;; ") if "given:" in p], ["blit: given:"])
     finally:
         there.end()
 

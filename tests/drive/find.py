@@ -358,6 +358,11 @@ def test_cmd_f_without_modes(t):
 
     t.check("Cmd+F: the word at the cursor, its match chosen, and how many there are", runf("key:cmd+F;finddump"), "file [one] 1 of 3 at 0-3")
     t.check("Enter: the next", runf("key:cmd+F;key:Return;finddump"), "file [one] 2 of 3 at 8-11")
+    signs = t.path("signs.txt")
+    t.write("signs.txt", "cache\u2014the \u201cna\u00efve\u201d one\n")
+    word = lambda keys: last(t.once("frame;%skey:cmd+F;finddump" % keys, signs, size="1400x800")).split("]")[0]
+    t.check("a word ends at a dash or a curly quote, not at an accent", (word("key:Right;"), word("key:End;" + "key:Left;" * 8), word("key:Right;" * 5), word("key:Right;" * 6)),
+            ("file [cache", "file [na\u00efve", "file [cache", "file [the"))
     t.check("Shift+Enter: the one before, round the top", runf("key:cmd+F;key:shift+Return;finddump"), "file [one] 3 of 3 at 16-19")
     t.check("typing takes the place of what was there", runf("key:cmd+F;text:tw;finddump"), "file [tw] 1 of 2 at 4-6")
     t.check("a capital typed is a capital found", runf("key:cmd+F;text:ONE;finddump"), "file [ONE] - of 0")

@@ -181,8 +181,8 @@ void App::perf_layout(int w, int h, FrameDesc& fd) {
     q.cols = cols, q.rows = rows;
     q.cells = perf_cells_.data();
     q.border_px = static_cast<float>(std::max(1, pt(1)));
-    q.radius = static_cast<float>(pt(6));
-    q.shadow = static_cast<float>(pt(8));
+    q.radius = std::min(look().box, static_cast<float>(pt(6)));
+    q.shadow = look().shadow > 0 ? static_cast<float>(pt(8)) : 0;
     q.shadow_dy = static_cast<float>(pt(2));
     q.opacity = 0.94f;
     perf_box_[0] = bx, perf_box_[1] = by, perf_box_[2] = bw, perf_box_[3] = bh;
