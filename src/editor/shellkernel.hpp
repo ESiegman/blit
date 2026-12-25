@@ -14,42 +14,28 @@
 #include <string_view>
 #include <vector>
 
+#include "celltalk.hpp"
 #include "common.hpp"
 
 namespace blit {
 
-class ShellTalk {
+class ShellTalk : public CellTalk {
 public:
     // `token`: letters and digits, another for each shell started.
     explicit ShellTalk(std::string token) : token_(std::move(token)) {}
-
-    struct Said {
-        enum Kind : u8 { kReady, kStart, kText, kDone, kVariables } kind = kText;
-        u64 cell = 0;      // (as run() and variables() were given it)
-        int status = 0;    // kDone: the cell's exit status
-        i64 pid = -1;      // kReady: the shell's process
-        std::string text;  // kReady: "bash 5.2.21(1)-release"; kText: what the cell printed; kVariables: them, as CSV (name, type, shape, value)
-        size_t count = 0;  // kVariables: how many
-    };
 
     // The words that start `shell` ("bash", "zsh", "sh"; "" the first there
     // is of bash and sh), for sh.
     static std::string command(std::string_view shell);
 
-    // What each thing asked of it starts with, and what it writes when that is done.
-    static constexpr std::string_view kAsk = "{ __blit_n=";
-    std::string done() const;
-
-    // What is written to it first, a cell (its text), and what asks for its
-    // variables: a line each. They may be written one after another without
-    // waiting: it reads each once it has run the one before.
-    std::string hello();
-    std::string run(u64 cell, std::string_view code);
-    std::string variables(u64 id);
-
-    // What it has printed, as it comes (cut anywhere). A character cut in
-    // two waits for the rest of it.
-    std::vector<Said> heard(std::string_view bytes);
+    // Each thing asked of it is a line. They may be written one after
+    // another without waiting: it reads each once it has run the one before.
+    std::string hello() override;
+    std::string run(u64 cell, std::string_view code) override;
+    std::string variables(u64 id) override;
+    std::vector<Said> heard(std::string_view bytes) override;
+    std::string ask() const override { return "{ __blit_n="; }
+    std::string done() const override;
 
 private:
     struct Asked {

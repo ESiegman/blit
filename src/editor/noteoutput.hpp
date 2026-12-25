@@ -53,6 +53,7 @@ struct NoteRunCell {
     u32 end = 0;       // the line after all of that (the cell's own end: nothing is)
     std::string run;   // the hash that is of ("" there is none)
     bool stale = false;  // which is not the code's now
+    std::string now;   // the code's now
 };
 // A note's cells that can be run (those with a closing fence), in order.
 std::vector<NoteRunCell> note_run_cells(std::string_view text);

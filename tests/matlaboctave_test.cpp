@@ -73,6 +73,15 @@ static void section() {
     check("a script with none", matlab_section("x = 1", "x = 1\nfunctional = 2\n"), "x = 1");
 }
 
+static void cells() {
+    const std::string first = "k = 2;\nfunction r = f(v)\n  if v(end) > 1, r = 'end'; end\nend\nx = f(3);";
+    check("a cell with a function: after its code, whose lines stay", matlab_cell(first, {}),
+          "k = 2;\n\n\n\nx = f(3);\n%blit-function %% f\n%blit-function function r = f(v)\n%blit-function   if v(end) > 1, r = 'end'; end\n%blit-function end\n");
+    check("the next one has it too", matlab_cell("f(1)\n", {first}), "f(1)\n%blit-function %% f\n%blit-function function r = f(v)\n%blit-function   if v(end) > 1, r = 'end'; end\n%blit-function end\n");
+    check("the last of a name", matlab_cell("f", {"function f\n1\nend", "function f\n2\nend"}), "f\n%blit-function %% f\n%blit-function function f\n%blit-function 2\n%blit-function end\n");
+    check("none", matlab_cell("% function g\nx = 1", {"y = 2"}), "% function g\nx = 1");
+}
+
 static void started() {
     const std::vector<std::string> argv = octave_session_argv("/usr/bin/octave", "/c/octave", "/s/it's", 42);
     check("its session's start", argv.front() + "|" + argv[argv.size() - 2], "/usr/bin/octave|blit_session('start', '/s/it''s', 42);");
@@ -109,6 +118,7 @@ int main() {
     commands();
     stream();
     section();
+    cells();
     started();
     read_problems();
     if (!failed) std::printf("matlaboctave: all passed\n");

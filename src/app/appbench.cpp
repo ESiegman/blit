@@ -119,6 +119,7 @@
 #include "applibrary.hpp"
 #include "appcite.hpp"
 #include "appexport.hpp"
+#include "appnotenotebook.hpp"
 #include "appnotehealth.hpp"
 #include "appnotelinks.hpp"
 #include "appnotelive.hpp"
@@ -2528,7 +2529,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "viewwait") {  // viewwait:TEXT, the tab in front has TEXT in it (10 s at most)
             if (!settle_until([&] { return pane_->doc->ed.buf.text(0, pane_->doc->ed.buf.size()).find(arg) != std::string::npos; }, 10'000)) std::fprintf(stderr, "viewwait: no \"%s\"\n", arg.c_str());
         } else if (verb == "docwait") {  // a document's citations read, its pictures saved, its PDF written (60 s at most)
-            if (!settle_until([&] { return !cites().busy() && !picture_links().busy() && !exports().busy(); }, 60'000)) std::fprintf(stderr, "docwait: still at it\n");
+            if (!settle_until([&] { return !cites().busy() && !picture_links().busy() && !exports().busy() && !note_notebooks().busy(); }, 60'000)) std::fprintf(stderr, "docwait: still at it\n");
         } else if (verb == "diagramdump") {  // the preview's diagrams as laid out: boxes of nodes, subgraphs and labels, points along edges
             std::fputs(markdown().diagram_dump().c_str(), stderr);
         } else if (verb == "diagramwait") {  // every diagram tab painted as it is now, and an IR's or a design's graph asked for drawn (they are painted on a thread; 20 s at most)
