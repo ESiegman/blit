@@ -9048,7 +9048,8 @@ void git_test(int seeds) {
         git.open(two + "/");
         git.run({"tag", "meant-for-one"}, "Tag");
         const std::vector<Git::Result> got = git_wait(git, Git::kAction);
-        check(!got.empty() && !got.back().ok && got.back().elsewhere, "git: an action asked of a repository no longer open is not run, and says so");
+        const auto tag = std::ranges::find(got, Git::kAction, &Git::Result::kind);  // (a status may have come with it)
+        check(tag != got.end() && !tag->ok && tag->elsewhere, "git: an action asked of a repository no longer open is not run, and says so");
         auto tags = [&](const std::string& r) { return git_ran(r, {"tag"}, {}).out; };
         check(tags(two).empty(), "git: nor in the one opened since");
         git_wait(git, Git::kStatus);
