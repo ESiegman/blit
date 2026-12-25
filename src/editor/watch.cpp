@@ -430,7 +430,7 @@ struct DirWatch::Impl {
     void stop() {
         if (thread.joinable()) {
             thread.request_stop();
-            if (wake[1] >= 0) (void)::write(wake[1], "x", 1);
+            if (wake[1] >= 0) (void)!::write(wake[1], "x", 1);
             thread.join();
         }
         if (poller.joinable()) {
