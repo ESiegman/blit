@@ -17,9 +17,20 @@ std::string trim(std::string_view s) { return std::string(str_trim(s, kIsSpace))
 // brackets and strings; `close` where it ends (npos if it does not).
 std::vector<std::string> args_of(std::string_view s, size_t open, size_t* close) {
     std::vector<std::string> out;
-    int depth = 0;
+    std::vector<char> in;  // the brackets it is in
     char quote = 0;
     size_t from = open + 1;
+    bool value = false;  // (in a parameter's default value, where < and > may compare or shift)
+    // Whether the < at `i` in a value opens a template's arguments: its > comes before anything closes, and a (, { or :: right after it.
+    const auto opens = [&](size_t i) {
+        int deep = 0;
+        for (size_t k = i; k < s.size(); ++k) {
+            if (s[k] == '<') ++deep;
+            else if (std::string_view("()[]{};\"'").contains(s[k])) return false;
+            else if (s[k] == '>' && --deep == 0) return k + 1 < s.size() && std::string_view("({:").contains(s[k + 1]);
+        }
+        return false;
+    };
     for (size_t i = open; i < s.size(); ++i) {
         const char c = s[i];
         if (quote) {
@@ -27,22 +38,38 @@ std::vector<std::string> args_of(std::string_view s, size_t open, size_t* close)
             else if (c == quote) quote = 0;
             continue;
         }
-        if (c == '"' || c == '\'') quote = c;
-        else if (c == '(' || c == '[' || c == '{' || c == '<') ++depth;
-        else if (c == ')' || c == ']' || c == '}' || c == '>') {
+        if (c == '"' || (c == '\'' && !digit_separator(s, i))) {
+            quote = c;
+        } else if (c == '(' || c == '[' || c == '{') {
+            in.push_back(c);
+        } else if (c == '<') {
+            if (!value || opens(i)) in.push_back(c);
+        } else if (c == ')' || c == ']' || c == '}' || c == '>') {
             if (c == '>' && i > 0 && (s[i - 1] == '-' || s[i - 1] == '=')) continue;  // (-> and =>)
-            if (--depth == 0) {
+            if (c == '>' && (in.empty() || in.back() != '<')) continue;              // (greater than)
+            while (c != '>' && in.size() > 1 && in.back() == '<') in.pop_back();        // (a < that was no bracket)
+            in.pop_back();
+            if (in.empty()) {
                 if (const std::string a = trim(s.substr(from, i - from)); !a.empty()) out.push_back(a);
                 if (close) *close = i;
                 return out;
             }
-        } else if (c == ',' && depth == 1) {
+        } else if (c == '=' && in.size() == 1) {
+            value = value || (i + 1 < s.size() && s[i + 1] != '>');
+        } else if (c == ',' && in.size() == 1) {
             out.push_back(trim(s.substr(from, i - from)));
             from = i + 1;
+            value = false;
         }
     }
     if (close) *close = std::string_view::npos;
     return out;
+}
+
+bool one_of(std::string_view w, std::initializer_list<std::string_view> words) {
+    for (const std::string_view x : words)
+        if (w == x) return true;
+    return false;
 }
 
 // The last word of a C parameter's declaration, before its array brackets and default value.
@@ -52,8 +79,8 @@ std::string c_param_name(std::string p) {
         if (p.back() == ']') p.resize(p.rfind('[') == std::string::npos ? 0 : p.rfind('['));
         else p.pop_back();
     }
-    // (a function pointer: int (*cb)(int))
-    if (const size_t star = p.find("(*"); star != std::string::npos) {
+    // (a function pointer: int (*cb)(int); a reference to an array: int (&row)[4], its [4] gone by now)
+    if (const size_t star = std::min(p.find("(*"), p.find("(&")); star != std::string::npos) {
         size_t b = star + 2, e = b;
         while (e < p.size() && word_char(p[e])) ++e;
         return p.substr(b, e - b);
@@ -63,9 +90,14 @@ std::string c_param_name(std::string p) {
     if (b == e) return {};
     // (a type alone, `int` with no name: nothing to document by name)
     const std::string w = p.substr(b, e - b);
-    if (b == 0 || trim(p.substr(0, b)).empty()) return {};
-    if (w == "const" || w == "volatile") return {};
-    return w;
+    std::string_view type = str_trim(std::string_view(p).substr(0, b), kIsSpace);
+    while (type.starts_with("[[") && type.contains("]]")) type = str_trim(type.substr(type.find("]]") + 2), kIsSpace);
+    if (type.ends_with("::")) return {};
+    if (one_of(w, {"const", "volatile", "restrict", "__restrict", "__restrict__", "int", "char", "short", "long", "unsigned", "signed", "float", "double", "bool", "_Bool", "void", "auto", "wchar_t", "char8_t", "char16_t", "char32_t", "__int128"})) return {};
+    // (Words that say no type by themselves: what is after them is it.)
+    for (const std::string_view q : str_words(type))
+        if (!one_of(q, {"const", "volatile", "struct", "class", "union", "enum", "typename", "register"})) return w;
+    return {};
 }
 
 // The code by itself: comments made blanks, and what strings and characters
@@ -122,12 +154,6 @@ size_t past_bracket(std::string_view s, size_t i) {
             if (--depth == 0) return i + 1;
     }
     return std::string_view::npos;
-}
-
-bool one_of(std::string_view w, std::initializer_list<std::string_view> words) {
-    for (const std::string_view x : words)
-        if (w == x) return true;
-    return false;
 }
 
 // Past annotations ("@Name.More(...)", Rust's "#[...]") and the words of `words` in front of something.
@@ -470,50 +496,139 @@ bool docstub_rust(std::string_view text, DocSig* out) {
     return true;
 }
 
-bool docstub_c(std::string_view decl, DocSig* out) {
+namespace {
+
+// What is before a C or C++ function's name, without what does not say what
+// it returns: a template's header, attributes and specifiers.
+std::string c_returned(std::string before) {
+    before = trim(before);
+    for (const std::string_view access : {"public:", "private:", "protected:"})
+        if (before.starts_with(access)) before = trim(std::string_view(before).substr(access.size()));
+    while (before.starts_with("template")) {  // (its header gone past: to the > that closes its <)
+        const size_t open = before.find('<'), end = open == std::string::npos ? open : past_bracket(before, open);
+        if (end == std::string::npos) break;
+        before = trim(std::string_view(before).substr(end));
+    }
+    for (size_t at; (at = before.find("[[")) != std::string::npos;) {
+        const size_t end = before.find("]]", at);
+        before.erase(at, end == std::string::npos ? end : end + 2 - at);
+    }
+    std::string out;
+    for (size_t i = 0; i < before.size();) {
+        const std::string_view w = word_at(before, i);
+        if (one_of(w, {"static", "inline", "extern", "constexpr", "consteval", "virtual", "explicit", "friend", "__attribute__", "__declspec", "alignas", "decltype", "noexcept", "requires"})) {
+            i += w.size();
+            if (w == "decltype") out += w;  // (a type like any other)
+            const size_t open = skip_blanks(before, i);
+            if (open < before.size() && before[open] == '(' && w != "static") i = std::min(past_bracket(before, open), before.size());
+            else if (open < before.size() && before[open] == '"') i = std::min(before.find('"', open + 1), before.size() - 1) + 1;  // (extern "C")
+            continue;
+        }
+        if (w.empty()) {
+            out += before[i++];
+        } else {
+            out += w;
+            i += w.size();
+        }
+    }
+    return trim(out);
+}
+
+// Whether what is before a function's name can be a type: names, :: and
+// what a template is given, *, & and blanks; not a statement's start.
+bool c_type(std::string_view s) {
+    for (size_t i = 0; i < s.size();) {
+        if (const std::string_view w = word_at(s, i); !w.empty()) {
+            if (one_of(w, {"return", "else", "do", "throw", "delete", "new", "case", "goto", "co_return", "co_await", "co_yield", "not", "and", "or", "typedef", "using", "sizeof", "if", "while"})) return false;
+            if (i == 0 && w[0] >= '0' && w[0] <= '9') return false;
+            i += w.size();
+        } else if (s[i] == '<') {
+            const size_t end = past_bracket(s, i);
+            if (end == std::string_view::npos) return false;
+            i = end;
+        } else if (s.substr(i, 2) == "::") {
+            i += 2;
+        } else if (s[i] == '*' || (s[i] == '&' && s.substr(i, 3) != "&& ") || std::isspace(static_cast<unsigned char>(s[i]))) {
+            ++i;
+        } else if (s.substr(i, 3) == "&& ") {
+            i += 2;
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+bool docstub_c(std::string_view decl, DocSig* out, std::string_view record) {
     *out = {};
     // (to the parameters' parenthesis: the one after the name)
     size_t open = std::string_view::npos;
-    for (size_t i = 0; i < decl.size(); ++i) {
+    std::string before;
+    bool converts = false;  // (operator bool())
+    size_t from = 0;        // (past a macro that says what returns, or how it is exported: CJSON_PUBLIC(char *) f(int a);)
+    std::string macro;      // (what that is given)
+    for (size_t i = 0; i < decl.size() && open == std::string_view::npos; ++i) {
         if (decl[i] == '{' || decl[i] == ';') break;
-        if (decl[i] == '(' && i > 0) {
+        size_t b = i;
+        if (word_at(decl, i) == "operator" && (i == 0 || !word_char(decl[i - 1]))) {  // (its name goes on to its parameters: operator(), operator new[])
+            size_t k = skip_blanks(decl, i + 8);
+            if (k < decl.size() && decl[k] == '(') k = std::min(decl.find(')', k), decl.size());
+            open = decl.find('(', k);
+            if (open == std::string_view::npos) return false;
+            out->name = trim(decl.substr(i, open - i));
+            converts = k > i + 8 && !word_at(decl, k).empty() && !one_of(word_at(decl, k), {"new", "delete", "co_await"});
+        } else if (decl[i] == '(' && i > 0) {
             size_t e = i;
             while (e > 0 && decl[e - 1] == ' ') --e;
-            size_t b = e;
+            b = e;
             while (b > 0 && (word_char(decl[b - 1]) || decl[b - 1] == ':' || decl[b - 1] == '~')) --b;
             if (b == e) continue;  // (an attribute's or a cast's)
-            std::string name(decl.substr(b, e - b));
-            if (name == "if" || name == "for" || name == "while" || name == "switch" || name == "return" || name == "sizeof" || name == "__attribute__" || name == "alignas" ||
-                name == "decltype" || name == "noexcept")
+            const std::string name(decl.substr(b, e - b));
+            if (one_of(name, {"if", "for", "while", "switch", "return", "sizeof", "__attribute__", "__declspec", "alignas", "decltype", "noexcept", "explicit", "requires", "catch"})) {
+                i = std::min(past_bracket(decl, i), decl.size()) - 1;
                 continue;
-            open = i;
-            out->name = name.substr(name.rfind(':') == std::string::npos ? 0 : name.rfind(':') + 1);
-            // (what returns: the words before the name)
-            std::string before = trim(decl.substr(0, b));
-            for (const char* drop : {"static ", "inline ", "extern ", "constexpr ", "consteval ", "virtual ", "explicit ", "friend ", "[[nodiscard]] "})
-                for (size_t at; (at = before.find(drop)) != std::string::npos;) before.erase(at, std::string_view(drop).size());
-            if (before.starts_with("template")) {  // (its header gone past: to the > that closes its <)
-                int depth = 0;
-                for (size_t k = 0; k < before.size(); ++k) {
-                    if (before[k] == '<') ++depth;
-                    else if (before[k] == '>' && --depth == 0) {
-                        before = trim(std::string_view(before).substr(k + 1));
-                        break;
-                    }
+            }
+            if (from == 0 && c_returned(std::string(decl.substr(0, b))).empty() && std::ranges::none_of(name, [](char c) { return c >= 'a' && c <= 'z'; })) {
+                const size_t past = std::min(past_bracket(decl, i), decl.size());
+                if (const std::string_view w = word_at(decl, skip_blanks(decl, past)); !w.empty() && !one_of(w, {"noexcept", "try", "requires"})) {
+                    macro = trim(decl.substr(i + 1, past - i - 2));
+                    from = past;
+                    i = past - 1;
+                    continue;
                 }
             }
-            before = trim(before);
-            out->returns = !before.empty() && before != "void" && !before.ends_with("~") && out->name[0] != '~';
-            break;
+            open = i;
+            out->name = name.substr(name.rfind(':') == std::string::npos ? 0 : name.rfind(':') + 1);
+            if (out->name.empty()) return false;
+        } else {
+            continue;
         }
+        while (b > 0 && (word_char(decl[b - 1]) || decl[b - 1] == ':') && decl[i] != '(') --b;  // (an operator's class: Box::operator==)
+        before = c_returned(std::string(decl.substr(from, b - from)));
+        if (from && before.empty()) before = macro.empty() ? "void" : macro;
+        out->returns = converts || (!before.empty() && before != "void" && out->name[0] != '~');
     }
-    if (open == std::string_view::npos) return false;
+    if (open == std::string_view::npos || !c_type(before)) return false;
     size_t close = 0;
     for (const std::string& p : args_of(decl, open, &close)) {
         if (p == "void" || p == "..." ) continue;
         if (const std::string n = c_param_name(p); !n.empty()) out->params.push_back(n);
     }
     if (close == std::string_view::npos) return false;
+    // With no type before it, a constructor or a destructor, or a call: what
+    // a call has after it is no body, and what it is given is no parameter.
+    const size_t next = skip_blanks(decl, close + 1);
+    const bool ends = next >= decl.size() || decl[next] == ';';
+    if (before.empty() && !converts && out->name[0] != '~') {
+        const std::string_view w = word_at(decl, next);
+        const bool body = !ends && (decl[next] == '{' || (decl[next] == ':' && !decl.substr(next).starts_with("::")) || (decl[next] == '=' && !decl.substr(next).starts_with("==")) || w == "noexcept" || w == "try" || w == "requires");
+        if (!body && !(ends && !record.empty() && out->name == record)) return false;
+    }
+    if (ends && !before.empty())  // (a variable's: Box b(1, "x");)
+        for (const std::string& p : args_of(decl, open, nullptr))
+            if (std::string_view("0123456789\"'-!&*").contains(p[0])) return false;
     // (a trailing return type: auto f(int) -> int)
     if (const std::string_view rest = decl.substr(close + 1); rest.find("->") != std::string_view::npos) {
         const std::string t = trim(rest.substr(rest.find("->") + 2, rest.find_first_of("{;") - rest.find("->") - 2));

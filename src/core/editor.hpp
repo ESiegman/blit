@@ -229,36 +229,12 @@ public:
     void each_caret(F&& f) {
         if (carets_.empty()) return f();
         const size_t step_from = group_depth_ == 0 ? undo_.size() : ~size_t{0};
+        const u64 trimmed = trimmed_;
         begin_group();
-        carets_.push_back(caret());
-        const size_t primary = carets_.size() - 1;
-        primary_at_ = static_cast<i64>(primary);
-        std::vector<size_t> order(carets_.size());
-        for (size_t i = 0; i < order.size(); ++i) order[i] = i;
-        std::ranges::sort(order, [&](size_t x, size_t y) { return carets_[x].cursor < carets_[y].cursor; });
-        // (The carets after the one at work move by what its edits add,
-        // all at once: see shift_carets. Typing at 20,000 carets is then
-        // not 20,000 moves for each of them.)
-        caret_order_ = std::move(order);
-        lazy_begin();
-        for (size_t k = 0; k < caret_order_.size(); ++k) {
-            const size_t i = caret_order_[k];
-            caret_next_ = k + 1;
-            carets_[i].cursor += caret_lazy_, carets_[i].anchor += caret_lazy_;
-            active_ = static_cast<i64>(i);
-            set_caret(carets_[i]);
-            f();
-            carets_[i] = caret();
-            caret_done_max_ = std::max({caret_done_max_, carets_[i].cursor, carets_[i].anchor});
-        }
-        caret_lazy_on_ = false;
-        active_ = -1;
-        const Caret p = carets_[primary];
-        carets_.erase(carets_.begin() + static_cast<std::ptrdiff_t>(primary));
-        set_caret(p);
-        merge_carets();
+        work_carets(true, f);
         end_group();
-        if (step_from != ~size_t{0}) caret_typing_join(step_from);
+        // (The oldest steps may just have been let go of: the new one starts that much earlier.)
+        if (const u64 gone = trimmed_ - trimmed; step_from != ~size_t{0} && step_from >= gone) caret_typing_join(step_from - static_cast<size_t>(gone));
     }
     // The same at every caret but the primary (and any where it is), the
     // primary left as it is: a change made at the primary, made again at
@@ -267,25 +243,8 @@ public:
     void each_other_caret(F&& f) {
         if (carets_.empty()) return;
         begin_group();
-        const Caret p = caret();
-        std::erase_if(carets_, [&](const Caret& c) { return c.cursor == p.cursor; });
-        carets_.push_back(p);
-        const size_t primary = carets_.size() - 1;
-        primary_at_ = static_cast<i64>(primary);
-        std::vector<size_t> order;
-        for (size_t i = 0; i < primary; ++i) order.push_back(i);
-        std::ranges::sort(order, [&](size_t x, size_t y) { return carets_[x].cursor < carets_[y].cursor; });
-        for (const size_t i : order) {
-            active_ = static_cast<i64>(i);
-            set_caret(carets_[i]);
-            f();
-            carets_[i] = caret();
-        }
-        active_ = -1;
-        const Caret back = carets_[primary];
-        carets_.erase(carets_.begin() + static_cast<std::ptrdiff_t>(primary));
-        set_caret(back);
-        merge_carets();
+        std::erase_if(carets_, [&](const Caret& c) { return c.cursor == cursor_; });
+        work_carets(false, f);
         end_group();
     }
 
@@ -411,7 +370,8 @@ public:
     // undone: those steps are kept as a branch, from the place they forked
     // off. Each state the text has been in is one step on from the state
     // it came from; it is named by the number of its last edit (0: the text
-    // as it was opened).
+    // as it was opened). The first is the text as it was opened, or as far
+    // back as the steps kept go.
     struct UndoState {
         u64 id = 0, parent = 0;
         u32 step = 0;         // steps from the start
@@ -485,11 +445,43 @@ private:
     void end_edit(TextEdit& e, u64 insert_len);
     u64 word_edge(u64 off, int dir) const;
     u64 cluster_edge(u64 off, u64 limit) const;
-    u64 state_id() const { return undo_.empty() ? 0 : undo_.back().id; }
+    u64 state_id() const { return undo_.empty() ? base_id_ : undo_.back().id; }
     u32 tab_stop(u32 col) const { return (col / tab_width + 1) * tab_width; }
 
     bool listening() const { return !listeners_.empty(); }
     void merge_carets();
+    // f at every caret in the order of the text (at_primary: the primary
+    // too), then those that met merged. The carets after the one at work
+    // move by what its edits add, all at once: see shift_carets. Typing at
+    // 20,000 carets is then not 20,000 moves for each of them.
+    template <class F>
+    void work_carets(bool at_primary, F& f) {
+        carets_.push_back(caret());
+        const size_t primary = carets_.size() - 1;
+        primary_at_ = static_cast<i64>(primary);
+        caret_order_.resize(carets_.size());
+        for (size_t i = 0; i < caret_order_.size(); ++i) caret_order_[i] = i;
+        std::ranges::sort(caret_order_, [&](size_t x, size_t y) { return carets_[x].cursor < carets_[y].cursor; });
+        lazy_begin();
+        for (size_t k = 0; k < caret_order_.size(); ++k) {
+            const size_t i = caret_order_[k];
+            caret_next_ = k + 1;
+            carets_[i].cursor += caret_lazy_, carets_[i].anchor += caret_lazy_;
+            if (at_primary || i != primary) {
+                active_ = static_cast<i64>(i);
+                set_caret(carets_[i]);
+                f();
+                carets_[i] = caret();
+            }
+            caret_done_max_ = std::max({caret_done_max_, carets_[i].cursor, carets_[i].anchor});
+        }
+        caret_lazy_on_ = false;
+        active_ = -1;
+        const Caret p = carets_[primary];
+        carets_.pop_back();
+        set_caret(p);
+        merge_carets();
+    }
     void caret_typing_join(size_t from);  // (typing at several carets: a key's step joined to the one before, as one caret's run is)
     void undo_trim();                     // (the oldest steps let go of, past undo_levels)
     void shift_carets(u64 off, u64 remove_len, u64 insert_len);
@@ -526,6 +518,8 @@ private:
     };
     mutable ColMemo col_near_, col_far_;
     u64 next_id_ = 1;
+    u64 base_id_ = 0;  // the state with nothing left to undo: 0 the text as opened, else the last step let go of (undo_trim)
+    u64 trimmed_ = 0;  // how many edits undo_trim() has let go of
     u64 saved_id_ = 0;
     std::vector<u64> saves_;  // (each state the text was saved in, oldest first: :earlier Nf)
     void note_save() {

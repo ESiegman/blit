@@ -1236,8 +1236,8 @@ least needed parts go.
 A file with a UTF-16 byte order mark, or one whose bytes are
 mostly UTF-16 without one, is read as UTF-16 (little or big endian); one
 that is not valid UTF-8 is read as Latin-1, and says so as it opens. It
-is edited as text and saved in the encoding it came in, byte order mark
-and all. "Change the encoding…" (`\fE`, or a click on it in the status
+is edited as text and saved in the encoding it came in, with a byte order
+mark if it had one ("UTF-16 LE without BOM" where it had none). "Change the encoding…" (`\fE`, or a click on it in the status
 bar) saves it as another from then on ("Save as UTF-16 LE": the tab is
 unsaved until it is), or reads it again as another ("Reopen as Latin-1",
 when it has no unsaved changes); a save that would lose characters the
@@ -1442,7 +1442,8 @@ made, whichever branch each is on, as Vim's do; `:earlier` and `:later`
 take a count of states (`:earlier 3`), a time (`:earlier 10m`, `s` `m` `h`
 `d`) or saves (`:earlier 1f`: the text as it was last saved), and
 `:undolist` shows the tree. A file keeps its newest 1000 undo steps
-(`blit.opt.editor.undo_levels`, Vim's `undolevels`); the oldest go first.
+(`blit.opt.editor.undo_levels`, Vim's `undolevels`); the oldest go first,
+and the tree then starts at "as far back as undo goes", not "as opened".
 A file read again because another program changed it (a formatter, `git
 checkout`, an agent) keeps its history: the lines that changed are put in
 as one step that `u` takes back.

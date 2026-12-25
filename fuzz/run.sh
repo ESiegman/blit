@@ -42,6 +42,8 @@ seed math
 seed notequery
 seed notelive "$top"/README.md "$top"/docs/*.md "$top"/tests/markdown/*.md
 seed xml "$top"/tests/*/*.svd "$top"/tests/*/*.xml "$top"/tests/*/*.slx
+seed htmldoc
+seed sphinxinv
 seed wire
 seed fwimage "$top"/tests/elf/*.elf
 seed mcuboot

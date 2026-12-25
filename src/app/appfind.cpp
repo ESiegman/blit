@@ -4046,7 +4046,7 @@ void App::vendor_note(Doc& d) {
 // trimmed). (Open as text: the text_open_ of a command that asked for its
 // text is let be.)
 void App::binary_note(Doc& d) {
-    if (d.ed.path.empty() || d.encoding == static_cast<u8>(Encoding::kUtf16Le) || d.encoding == static_cast<u8>(Encoding::kUtf16Be)) return;
+    if (d.ed.path.empty() || encoding_utf16(static_cast<Encoding>(d.encoding))) return;
     char head[8192];
     const u64 n = d.ed.buf.read(0, head, sizeof head);
     if (std::memchr(head, '\0', static_cast<size_t>(n)) == nullptr) return;

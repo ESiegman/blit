@@ -138,6 +138,7 @@ bool editorconfig_glob(std::string_view glob, std::string_view name) {
 }
 
 bool editorconfig_apply(std::string_view text, const std::string& file, std::string_view rel, EditorConfig* ec) {
+    if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
     bool root = false, in_section = false, matched = false;
     u32 line_no = 0;
     auto set = [&](const std::string& key, std::string_view value) {

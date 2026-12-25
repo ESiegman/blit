@@ -39,7 +39,6 @@ constexpr u64 kKeptBytes = 64u << 20;
 std::string whole(const std::string& path) { return is_remote(path) ? path : full_path(path); }
 
 bool has_state(const Doc& d, u64 id) {
-    if (id == 0) return true;
     for (const Editor::UndoState& s : d.ed.undo_states())
         if (s.id == id) return true;
     return false;

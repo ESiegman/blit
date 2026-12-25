@@ -41,6 +41,11 @@ int main() {
         };
         check("html: a < of the text is no tag", body("<p>A std::vector&lt;int&gt; of &lt;stdio.h&gt;</p>") == "A std::vector\\<int> of \\<stdio.h>");
         check("html: a list's paragraphs, escaped once", body("<ul><li><p><b>Bold</b> and <code>a_b</code> and a_b</p></li><li>x<p>y</p></li></ul>") == "- **Bold** and `a_b` and a\\_b\n- x y");
+        const auto title = [](const std::string& html) { return html_read(html, "https://e.invalid/").title; };
+        check("html: a title as it is, no Markdown", title("<title> std::unique_ptr\n  * a\\b </title>") == "std::unique_ptr * a\\b" &&
+              title("<body><h2><code>std::vector</code>&lt;T&gt;<br>push_back<a class='headerlink'>#</a></h2><p>x</p></body>") == "std::vector<T> push_back");
+        check("html: addresses joined to a page's", url_join("https://host#x/y", "z") == "https://host/z" && url_join("https://host?a=b/c", "z") == "https://host/z" && url_join("https://host#x/y", "/z") == "https://host/z" &&
+              url_join("https://host/a/b?q#x/y", "../z#w") == "https://host/z#w" && url_join("https://host/a", "#w") == "https://host/a#w");
         check("html: a table of one row, escaped once", body("<table><tr><td><code>a_b|c</code></td><td></td><td><b>d</b></td></tr></table>") == "`a_b|c` **d**");
         check("html: a link that goes nowhere, and a heading in a list", body("<ul><li><h3><code>a_b</code></h3>t <a><b>c</b></a></li></ul>") == "- `a_b` t **c**");
         check("html: a | in a table's cell still escaped", body("<table><tr><th>a|b</th><th>c</th></tr><tr><td>1</td><td>2</td></tr></table>").starts_with("| a\\|b | c |"));

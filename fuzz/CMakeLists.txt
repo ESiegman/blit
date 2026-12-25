@@ -95,6 +95,12 @@ target_include_directories(fuzz_microtex SYSTEM PUBLIC ${top}/third_party/microt
 target_compile_options(fuzz_microtex PRIVATE -fexceptions -frtti -ffp-contract=off)
 set_source_files_properties(${top}/src/editor/mathdraw.cpp PROPERTIES COMPILE_OPTIONS "-fexceptions;-frtti")
 
+# lexbor, for LEXBOR (as cmake/deps.cmake builds it).
+file(GLOB_RECURSE lexbor_sources ${top}/third_party/lexbor/source/lexbor/*.c)
+add_library(fuzz_lexbor STATIC ${lexbor_sources})
+target_compile_definitions(fuzz_lexbor PUBLIC LEXBOR_STATIC PRIVATE $<$<PLATFORM_ID:Linux>:_POSIX_C_SOURCE=199309L>)
+target_include_directories(fuzz_lexbor SYSTEM PUBLIC ${top}/third_party/lexbor/source)
+
 # picture.h's readers (for PICTURES): on a Mac, ImageIO's, CoreGraphics' and
 # PDFKit's (picture_mac.m, Objective-C); elsewhere libpng's, libjpeg-turbo's,
 # giflib's and libwebp's, linked in, and poppler's programs for PDFs, as
@@ -132,7 +138,7 @@ set_source_files_properties(${top}/src/core/remote.cpp PROPERTIES COMPILE_DEFINI
 
 # Each reader's fuzzer (fuzz/targets.cmake).
 function(blit_fuzzer name)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "OPENEXR;BCDEC;MATH;PICTURES;AGENT" "" "")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "OPENEXR;BCDEC;MATH;LEXBOR;PICTURES;AGENT" "" "")
   list(TRANSFORM arg_UNPARSED_ARGUMENTS PREPEND ${top}/)
   add_executable(fuzz_${name} ${CMAKE_CURRENT_SOURCE_DIR}/${name}.cpp ${arg_UNPARSED_ARGUMENTS})
   target_link_libraries(fuzz_${name} PRIVATE fuzz_common ZLIB::ZLIB)
@@ -146,6 +152,9 @@ function(blit_fuzzer name)
   endif()
   if(arg_MATH)
     target_link_libraries(fuzz_${name} PRIVATE fuzz_microtex)
+  endif()
+  if(arg_LEXBOR)
+    target_link_libraries(fuzz_${name} PRIVATE fuzz_lexbor)
   endif()
   if(arg_PICTURES)
     target_link_libraries(fuzz_${name} PRIVATE fuzz_pictures)
