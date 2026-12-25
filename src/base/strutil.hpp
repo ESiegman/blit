@@ -37,6 +37,10 @@ std::vector<std::string> str_owned(const std::vector<std::string_view>& parts);
 // s with A-Z made a-z (ASCII only: other bytes are left as they are).
 std::string str_lower(std::string_view s);
 std::string str_upper(std::string_view s);
+// Whether the whole of s is what `pattern` says, * for any characters and ?
+// for one (any_case: a letter is the same in either case). For names; a
+// path's patterns, where a * stops at a slash: Finder::glob.
+bool wild_match(std::string_view pattern, std::string_view s, bool any_case = false);
 // A path's last part ("c" of "a/b/c"; all of it with no slash in it).
 std::string_view path_base(std::string_view path);
 // Its folder ("a/b" of "a/b/c"; "" with no slash in it, "/" for "/c").

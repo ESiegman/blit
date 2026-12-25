@@ -10,6 +10,7 @@
 #include <map>
 #include <string>
 
+#include "paths.hpp"
 #include "scratch.hpp"
 #include "toolchains.hpp"
 

@@ -6,6 +6,7 @@
 #include "fsio.hpp"
 #include "json.hpp"
 #include "match.hpp"
+#include "paths.hpp"
 #include "projenv.hpp"
 #include "remote.hpp"
 #include "windowshost.hpp"
@@ -188,7 +189,7 @@ std::vector<BuildTask> read_vscode(const std::string& root, std::string* problem
     Vars v;
     v.root = remote ? there : root;
     v.base = v.root.substr(v.root.rfind('/') + 1);
-    if (const char* h = std::getenv("HOME"); h && !remote) v.home = h;
+    if (!remote) v.home = home_dir();
 
     // tasks.json: each a task under "VS Code".
     if (const std::string text = read_text(root + "/.vscode/tasks.json"); !text.empty()) {

@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "fsio.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 
 namespace blit {
@@ -153,7 +154,7 @@ std::string ble_helper(BleHelperAt* at, bool* missing) {
     at->python = helper_python(home);
     std::string why;
     if (!fs_mkdirs(at->dir, &why) || !fs_write(at->script, kHelper, &why) || !fs_write(at->dir + "/requirements.txt", kRequirements, &why)) return "Cannot write the BLE helper: " + why;
-    if (::access(at->python.c_str(), X_OK) != 0) {
+    if (!is_program(at->python)) {
         *missing = true;
         return "The BLE helper's Python package is not installed (bleak: blit offers to install it)";
     }

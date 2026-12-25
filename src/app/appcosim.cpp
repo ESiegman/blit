@@ -174,7 +174,7 @@ void CosimFeature::prepare(std::function<void(const Ready&)> then) {
         return status_.notify_act(c.name + " is simulated by " + std::string(sim_tool_name(c.design.tool)) + ", and " + program + " is not " + (c.design.bin.empty() ? "on the PATH" : "in " + c.design.bin), 1, "Install",
                                   [this, program] { status_.install_offer(program, ""); });
     if (c.build.empty()) {
-        const std::vector<std::string> cc = sh_words(c.compiler);
+        const std::vector<std::string> cc = command_words(c.compiler);
         if (cc.empty() || (cc[0].find('/') == std::string::npos && Lsp::find_program(cc[0]).empty()))
             return status_.notify_act(c.name + "'s firmware is built by " + c.compiler + ", which is not on the PATH", 1, "Install", [this, cc] { status_.install_offer(cc.empty() ? "cc" : cc[0], ""); });
     }

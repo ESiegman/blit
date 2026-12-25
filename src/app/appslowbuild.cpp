@@ -20,6 +20,7 @@
 #include "buildkeep.hpp"
 #include "fsio.hpp"
 #include "mainqueue.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 #include "remote.hpp"
 #include "runfeed.hpp"
@@ -37,22 +38,7 @@ constexpr double kTraceSeconds = 30;  // reading Clang's traces
 
 double seconds_since(u64 ns) { return static_cast<double>(now_ns() - ns) * 1e-9; }
 
-i64 modified(const std::string& path) {
-    struct stat st{};
-    return ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
-}
-
-std::string program_in_path(const char* name) {
-    const char* path = std::getenv("PATH");
-    const std::string_view p = path ? path : "";
-    for (size_t at = 0; at < p.size();) {
-        const size_t end = std::min(p.find(':', at), p.size());
-        std::string full = std::string(p.substr(at, end - at)) + "/" + name;
-        if (end > at && fs_kind(full) == 1) return full;
-        at = end + 1;
-    }
-    return {};
-}
+i64 modified(const std::string& path) { return file_stamp(path) / 1'000'000'000; }  // (in seconds, as Git's times are)
 
 // The Ninja a build folder is built with: CMake's own choice, else one on the PATH.
 std::string ninja_of(const std::string& dir) {
@@ -66,7 +52,7 @@ std::string ninja_of(const std::string& dir) {
         }
     }
     for (const char* n : {"ninja", "ninja-build", "samu"})
-        if (std::string p = program_in_path(n); !p.empty()) return p;
+        if (std::string p = program_on_path(n); !p.empty()) return p;
     return {};
 }
 

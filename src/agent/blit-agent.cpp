@@ -98,6 +98,7 @@
 #include "safewrite.hpp"
 #include "sample.hpp"
 #include "table.hpp"
+#include "uri.hpp"
 #include "usb.hpp"
 #include "vfs.hpp"
 #include "wave.hpp"
@@ -123,6 +124,7 @@ namespace {
 using namespace blit_wire;
 using Clock = std::chrono::steady_clock;
 using blit::mtime_ns;
+using blit::percent_decoded;
 
 const std::string kAgentVersion = std::format("blit-agent {}", kAgentLevel);
 
@@ -1804,15 +1806,7 @@ int pinentry() {
         std::fflush(stdout);
     };
     auto unescape = [](std::string_view s) {  // (%XX, as Assuan sends what may not be in a line)
-        std::string out;
-        for (size_t i = 0; i < s.size(); ++i) {
-            if (s[i] == '%' && i + 2 < s.size() && std::isxdigit(static_cast<unsigned char>(s[i + 1])) && std::isxdigit(static_cast<unsigned char>(s[i + 2]))) {
-                out += static_cast<char>(std::strtoul(std::string(s.substr(i + 1, 2)).c_str(), nullptr, 16));
-                i += 2;
-            } else {
-                out += s[i];
-            }
-        }
+        std::string out = percent_decoded(s);
         for (char& ch : out)
             if (ch == '\n' || ch == '\r') ch = ' ';
         return out;

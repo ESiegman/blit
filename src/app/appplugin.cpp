@@ -24,6 +24,7 @@
 #include "actionrank.hpp"
 #include "appplugins.hpp"
 #include "docsaccess.hpp"
+#include "fsio.hpp"
 #include "luabuffer.hpp"
 #include "luavalues.hpp"
 #include "panelplots.hpp"
@@ -33,6 +34,7 @@
 #include "git.hpp"
 #include "look.hpp"
 #include "lsp.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "uipaint.hpp"
 #include "vim.hpp"
@@ -70,10 +72,9 @@ namespace {
 // from the settings' folder, the data folder, or ~.
 std::string chunk_dir(const std::string& dir, const std::string& config_dir, const std::string& data_dir) {
     std::string name = dir;
-    const char* home = SDL_getenv("HOME");
     if (name.starts_with(config_dir + "/")) name.erase(0, config_dir.size() + 1);
     else if (name.starts_with(data_dir + "/")) name.erase(0, data_dir.size() + 1);
-    else if (home && *home && name.starts_with(std::string(home) + "/")) name = "~" + name.substr(std::strlen(home));
+    else name = tilde_path(name);
     return name;
 }
 
@@ -91,7 +92,7 @@ i64 newest_lua(const std::string& dir, int depth = 0) {
         if (e.name.starts_with(".")) continue;
         const std::string p = dir + "/" + e.name;
         if (e.dir) best = std::max(best, newest_lua(p, depth + 1));
-        else if (e.name.ends_with(".lua")) best = std::max(best, stamp_of(p));
+        else if (e.name.ends_with(".lua")) best = std::max(best, file_stamp(p));
     }
     return best;
 }
@@ -530,10 +531,7 @@ bool PluginsFeature::plugin_load_named(const std::string& what, const std::strin
     const bool is_path = what.find('/') != std::string::npos || what.starts_with("~") || what.starts_with(".");
     std::string dir, name = as;
     if (is_path) {
-        dir = what;
-        if (dir.starts_with("~"))
-            if (const char* home = SDL_getenv("HOME")) dir = home + dir.substr(1);
-        dir = full_path(dir);
+        dir = full_path(from_tilde(what));
         while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
         if (name.empty()) name = base_name(dir);
     } else {

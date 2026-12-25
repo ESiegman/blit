@@ -77,7 +77,7 @@ void QemuFeature::replay_pick() {
     for (const auto& e : std::filesystem::directory_iterator(recordings(), ec)) {
         std::error_code e2;
         if (!std::filesystem::exists(e.path() / "rec.bin", e2) || std::filesystem::file_size(e.path() / "rec.bin", e2) == 0) continue;
-        found.emplace_back(e.path().string(), static_cast<i64>(std::filesystem::last_write_time(e.path() / "rec.bin", e2).time_since_epoch().count()));
+        found.emplace_back(e.path().string(), file_stamp((e.path() / "rec.bin").string()));
     }
     if (found.empty()) return status_.notify("No QEMU recording yet: \"Record the firmware under QEMU\" makes one");
     std::ranges::sort(found, [](const auto& a, const auto& b) { return a.second > b.second; });

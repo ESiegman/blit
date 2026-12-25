@@ -25,6 +25,7 @@
 #include "git.hpp"
 #include "remote.hpp"
 #include "runfeed.hpp"
+#include "shell.hpp"
 #include "strutil.hpp"
 #include "termtabs.hpp"
 
@@ -204,25 +205,7 @@ void VariantFeature::bench_keep_all(std::vector<BenchFrom> from, const std::stri
 // or blit's bench tool's lines. Another machine's runs are left alone.
 void VariantFeature::bench_task_ended(u64 term, const std::string& dir, const std::string& cmd, const std::string& name, i64 started) {
     if (is_remote(dir)) return;
-    // (the command's words, quotes taken off, as the shell would split it)
-    std::vector<std::string> words;
-    std::string w;
-    bool in_word = false;
-    for (size_t i = 0; i < cmd.size(); ++i) {
-        const char c = cmd[i];
-        if (c == '\'' || c == '"') {
-            const size_t end = cmd.find(c, i + 1);
-            w += cmd.substr(i + 1, (end == std::string::npos ? cmd.size() : end) - i - 1);
-            i = end == std::string::npos ? cmd.size() : end;
-            in_word = true;
-        } else if (c == ' ' || c == '\t' || c == ';' || c == '&' || c == '|') {
-            if (in_word) words.push_back(std::exchange(w, {}));
-            in_word = false;
-        } else {
-            w += c, in_word = true;
-        }
-    }
-    if (in_word) words.push_back(w);
+    const std::vector<std::string> words = sh_words(cmd, true);
     // (The variants its scripts have active, noted with what it keeps.)
     std::string variants;
     for (const std::string& word : words)

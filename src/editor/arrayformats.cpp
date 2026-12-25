@@ -53,23 +53,6 @@ struct Ratio {
     }
 };
 
-// Words as sh would part them, of quotes alone.
-std::vector<std::string> words_of(std::string_view s) {
-    std::vector<std::string> out;
-    std::string w;
-    bool in = false;
-    char quote = 0;
-    for (const char c : s) {
-        if (quote ? c == quote : c == '"' || c == '\'') quote = quote ? '\0' : c, in = true;
-        else if (!quote && (c == ' ' || c == '\t')) {
-            if (in) out.push_back(std::move(w)), w.clear();
-            in = false;
-        } else w += c, in = true;
-    }
-    if (in) out.push_back(std::move(w));
-    return out;
-}
-
 bool float_format(std::string_view s, NumFormat* f, std::string* why) {
     if (num_format_parse(s, f, why) && f->kind == NumFormat::kFloat) return true;
     *why = "\"" + std::string(s) + "\" is no floating-point format: f16, bf16, e4m3, e5m2, e4m3fnuz, e5m2fnuz, f32, f64";
@@ -80,7 +63,7 @@ bool float_format(std::string_view s, NumFormat* f, std::string* why) {
 
 bool format_files_parse(std::string_view text, std::vector<FormatFile>* out, std::string* full_type, std::string* why) {
     out->clear(), full_type->clear();
-    for (const std::string& w : words_of(text)) {
+    for (const std::string& w : command_words(text)) {
         const size_t eq = w.find('=');
         if (eq == std::string::npos || eq + 1 == w.size()) return *why = "\"" + w + "\": a format and its file, bf16=result.npy", false;
         if (w.starts_with("dtype=")) {
@@ -268,7 +251,7 @@ bool format_run_parse(const std::string& command, const std::string& result, std
     FormatRunAsk a{std::string(str_trim(command)), std::string(str_trim(result)), {}};
     if (a.command.find("{format}") == std::string::npos) return *why = "Write {format} in the command, where it is told the number format", false;
     if (a.result.empty()) return *why = "Name the file the command writes its result to", false;
-    for (const std::string& w : words_of(formats)) {
+    for (const std::string& w : command_words(formats)) {
         FormatRunAsk::One one;
         const size_t eq = w.find('=');
         one.as = eq == std::string::npos ? w : w.substr(eq + 1);

@@ -6,6 +6,7 @@
 #include "applua.hpp"
 #include "app.hpp"
 #include "findbox.hpp"
+#include "paths.hpp"
 
 namespace blit {
 
@@ -102,7 +103,7 @@ void App::script_preview_done(u64 asking, lua_State* L, int i) {
     if (lua_isnone(L, i)) return find_preview_given({});
     ListPreview p = preview_at(L, i);
     if (!p.given && !p.path.empty()) {  // (as blit.open takes a path)
-        if (p.path.starts_with("~/") && SDL_getenv("HOME")) p.path = std::string(SDL_getenv("HOME")) + p.path.substr(1);
+        p.path = from_tilde(p.path);
         if (p.path[0] != '/' && !is_remote(p.path)) {
             const std::string* root = panel_root();
             p.path = (root ? *root : default_workdir()) + "/" + p.path;

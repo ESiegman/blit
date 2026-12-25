@@ -29,6 +29,7 @@
 #include <unordered_map>
 
 #include "amount.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "json.hpp"
 #include "shell.hpp"
@@ -691,7 +692,7 @@ void boards_found(const std::string& root, const std::vector<FsEntry>& files, st
         for (const FsEntry& e : files)
             if (e.dir && (e.name.starts_with("build") || e.name.starts_with("cmake-build") || e.name == "out" || e.name == "Debug" || e.name == "Release" || e.name == "target" || e.name == "Objects"))
                 for (const std::string& p : files_under(root + "/" + e.name, {".elf", ".axf"}, 4, 200))
-                    if (struct stat st {}; ::stat(p.c_str(), &st) == 0 && static_cast<i64>(st.st_mtime) >= newest && !foreign_elf(p).empty()) newest = st.st_mtime, elf = p;
+                    if (const i64 when = file_stamp(p); when > newest && !foreign_elf(p).empty()) newest = when, elf = p;
     if (elf.empty()) return;
     BuildTask t;
     t.system = "Board";
@@ -2877,7 +2878,7 @@ void Builds::build_panel_draw(TextBox& box, bool focused) {
     // The folder: the one looked at, or being looked at, or (before the
     // first look, made after the first frame) the one that will be.
     std::string where = u.looked ? u.root : u.looking ? u.looking_at : host_.root();
-    if (const char* home = SDL_getenv("HOME"); home && *home && where.starts_with(home)) where = "~" + where.substr(std::strlen(home));
+    where = tilde_path(where);
     const bool looking = !u.looked || u.looking;
 #if BLIT_DEV
     u.drawn_rows.clear();

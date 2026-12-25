@@ -21,6 +21,7 @@
 #include "jobnodes.hpp"
 #include "mainqueue.hpp"
 #include "missing.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "scripthooks.hpp"
 #include "strutil.hpp"
@@ -295,13 +296,13 @@ void RemoteFeature::download() {
     from = layout_.panel_chosen();
     if (from.empty() || !is_remote(from)) from = docs_.front_doc()->ed.path;
     if (from.empty() || !is_remote(from)) return status_.notify("Choose a file or folder on another machine in the tree, or open one");
-    const char* home = SDL_getenv("HOME");
-    const std::string h = home && *home ? home : "/tmp";
+    const std::string home = home_dir();
+    const std::string h = !home.empty() ? home : "/tmp";
     const std::string dest = fs_kind(h + "/Downloads") == 2 ? h + "/Downloads" : h;
     status_.ask("Download " + name_of(from) + " into", dest, [this, from](const std::string& typed) {
         if (typed.empty()) return;
         std::string to = typed;
-        if (to.starts_with("~/") && SDL_getenv("HOME")) to = std::string(SDL_getenv("HOME")) + to.substr(1);
+        to = from_tilde(to);
         while (to.size() > 1 && to.ends_with('/')) to.pop_back();
         carry_into(from, to);
     });

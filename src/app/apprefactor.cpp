@@ -35,6 +35,7 @@
 #include "mainqueue.hpp"
 #include "notefolders.hpp"
 #include "notelinks.hpp"
+#include "paths.hpp"
 #include "pyimports.hpp"
 #include "refactorplan.hpp"
 #include "regex.hpp"
@@ -52,7 +53,6 @@ struct RefactorTab {
     bool settled = false;  // (its `then` told)
 };
 
-std::string shown_name(const std::string& path, const std::string* root);                       // (applsp.cpp)
 std::string compile_database_path(const std::string& file, const std::string& root);  // (appasm.cpp)
 
 namespace {
@@ -399,7 +399,7 @@ void RefactorFeature::lay(Doc& d, i64 line) {
     // (Making them first, and all of it short: a narrow split shows the start of the line.)
     const std::string keys = make_keys + ": make   x: tick   a: all   ] [: next, previous   Enter: go there";
     const std::string* root = workspace_.open_folder();
-    RefactorText laid = refactor_lay(t.plan, keys, [root](const std::string& p) { return shown_name(p, root); });
+    RefactorText laid = refactor_lay(t.plan, keys, [root](const std::string& p) { return short_path(p, root); });
     t.rows = std::move(laid.rows);
     panels_.view_fill(d.id, std::move(laid.text), std::move(laid.off), std::move(laid.style), line, 0);
 }
@@ -550,7 +550,7 @@ void RefactorFeature::offer(const std::string& prompt, const std::string& head, 
     // that text, and is not made to one typed in since.)
     std::vector<std::pair<u64, u64>> revs;
     for (const LspFileEdit& f : e.files) {
-        items.push_back(shown_name(f.path, root) + "  " + std::to_string(f.edits.size()) + (f.edits.size() == 1 ? " edit" : " edits"));
+        items.push_back(short_path(f.path, root) + "  " + std::to_string(f.edits.size()) + (f.edits.size() == 1 ? " edit" : " edits"));
         if (const Doc* d = session_.edit_doc(f.path)) revs.emplace_back(d->id, d->ed.revision());
     }
     status_.choose(prompt, std::move(items), [this, ask = std::move(ask), revs](int i) {

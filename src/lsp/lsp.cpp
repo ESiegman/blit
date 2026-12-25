@@ -23,10 +23,12 @@
 #include "filewatch.hpp"
 #include "finder.hpp"
 #include "fsio.hpp"
+#include "paths.hpp"
 #include "process.hpp"
 #include "json.hpp"
 #include "matlab.hpp"
 #include "strutil.hpp"
+#include "uri.hpp"
 #include "windowshost.hpp"
 
 #if !defined(_WIN32)
@@ -336,79 +338,7 @@ std::string language_id(const std::string& language, const std::map<std::string,
     return language;
 }
 
-std::string path_to_uri(const std::string& path) {
-    std::string u = "file://";
-    for (const char ch : path) {
-        const u8 c = static_cast<u8>(ch);
-        const bool plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '/' ||
-                           c == '-' || c == '.' || c == '_' || c == '~';
-        if (plain) {
-            u += ch;
-        } else {
-            char buf[4];
-            std::snprintf(buf, sizeof buf, "%%%02X", c);
-            u += buf;
-        }
-    }
-    return u;
-}
-
-std::string uri_to_path(std::string_view uri) {
-    if (!uri.starts_with("file://")) return {};
-    uri.remove_prefix(7);
-    if (const size_t slash = uri.find('/'); slash != std::string_view::npos) uri.remove_prefix(slash);  // skip a host
-    auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
-    std::string p;
-    for (size_t i = 0; i < uri.size(); ++i) {
-        if (uri[i] == '%' && i + 2 < uri.size() && hex(uri[i + 1]) >= 0 && hex(uri[i + 2]) >= 0) {
-            p += static_cast<char>(hex(uri[i + 1]) * 16 + hex(uri[i + 2]));
-            i += 2;
-        } else {
-            p += uri[i];
-        }
-    }
-    return p;
-}
-
-std::string home_dir() {
-    const char* h = std::getenv("HOME");
-    return h ? h : "";
-}
-
-// PATH (or `base`: a project's), plus the folders package managers install
-// into. A program started from the Dock gets a PATH without them.
-std::string search_path(const std::string& base = {}) {
-    std::string path = !base.empty() ? base : std::getenv("PATH") ? std::getenv("PATH") : "";
-    const std::string home = home_dir();
-    std::vector<std::string> more;
-    // (BLIT_PROGRAM_DIRS, the tests': the folders looked in after the PATH
-    // instead of these, ":" between them; empty, none, so that a program
-    // left off the PATH is not installed, wherever the system keeps it.)
-    if (const char* dirs = std::getenv("BLIT_PROGRAM_DIRS")) {
-        for (std::string_view rest = dirs; !rest.empty();) {
-            const size_t colon = rest.find(':');
-            if (colon != 0) more.emplace_back(rest.substr(0, colon));
-            rest = colon == std::string_view::npos ? std::string_view() : rest.substr(colon + 1);
-        }
-    } else {
-        more = {"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"};
-        if (!home.empty())
-            for (const char* sub : {"/.local/bin", "/.cargo/bin", "/go/bin", "/.bun/bin", "/.deno/bin"}) more.push_back(home + sub);
-    }
-    for (const std::string& dir : more) {
-        const std::string wrapped = ":" + path + ":";
-        if (wrapped.find(":" + dir + ":") != std::string::npos) continue;
-        if (!path.empty()) path += ':';
-        path += dir;
-    }
-    return path;
-}
-
 #if !defined(_WIN32)
-bool runnable(const std::string& file) {
-    struct stat st;
-    return stat(file.c_str(), &st) == 0 && S_ISREG(st.st_mode) && access(file.c_str(), X_OK) == 0;
-}
 
 bool exists(const std::string& file) {
     struct stat st;
@@ -1572,10 +1502,10 @@ struct Lsp::Conn::Worker {
     }
 
     // Paths as the server knows them (another machine's, without "ssh://host").
-    std::string to_uri(const std::string& p) const { return path_to_uri(c.remote.empty() || !p.starts_with(c.remote) ? p : p.substr(c.remote.size())); }
+    std::string to_uri(const std::string& p) const { return file_uri(c.remote.empty() || !p.starts_with(c.remote) ? p : p.substr(c.remote.size())); }
     std::string there(const std::string& p) const { return c.remote.empty() || !p.starts_with(c.remote) ? p : p.substr(c.remote.size()); }
     std::string from_uri(std::string_view u) const {
-        std::string p = uri_to_path(u);
+        std::string p = file_uri_path(u);
         return p.empty() || c.remote.empty() ? p : c.remote + windows_path(p);  // (a Windows machine's server may say /c:/x)
     }
 
@@ -1708,7 +1638,7 @@ struct Lsp::Conn::Worker {
             // "No such file" about a file that is there means the program
             // it is a script for is not.
             *why = "cannot start " + c.program + ": " +
-                   (rc == ENOENT && runnable(c.program) ? "the interpreter named on its first line is missing" : std::strerror(rc));
+                   (rc == ENOENT && is_program(c.program) ? "the interpreter named on its first line is missing" : std::strerror(rc));
             return false;
         }
         c.pid = p.pid;
@@ -2358,7 +2288,7 @@ struct Lsp::Conn::Worker {
                     LspFileOp op;
                     op.kind = kind == "create" ? LspFileOp::kCreate : kind == "rename" ? LspFileOp::kRename : LspFileOp::kDelete;
                     if (kind != "create" && kind != "rename" && kind != "delete") {
-                        edit.unsupported = std::string(kind) + " " + uri_to_path(ch["uri"].str());
+                        edit.unsupported = std::string(kind) + " " + file_uri_path(ch["uri"].str());
                         continue;
                     }
                     op.path = from_uri(kind == "rename" ? ch["oldUri"].str() : ch["uri"].str());
@@ -3557,7 +3487,7 @@ Lsp::Document* Lsp::add_document(Server* s, u64 key, Editor* ed, const Buffer* b
     d->as_given = as_given;
     d->path = full;
     std::string host, there;
-    d->uri = path_to_uri(split_remote(full, &host, &there) ? there : full);  // (another machine's: the path there)
+    d->uri = file_uri(split_remote(full, &host, &there) ? there : full);  // (another machine's: the path there)
     d->language = language;
     d->change_head = R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":)";
     json::quote(d->change_head, d->uri);
@@ -3986,7 +3916,7 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
     if (!remote.empty() && !project_path.empty()) conn->env.push_back("PATH=" + project_path);  // (there, as it is)
     if (remote.empty())
         for (const std::string& e : server.env) conn->env.push_back(e);
-    conn->path_env = search_path(project_path);
+    conn->path_env = path_with_installs(project_path);
     conn->inbox = impl_->inbox_;
     // Writing to a server that has died must be an error, not the end of
     // this program.
@@ -4564,19 +4494,10 @@ std::string Lsp::find_program(const std::string& name, const std::string& path_i
 #else
     if (name.empty()) return {};
     if (name.find('/') != std::string::npos) {
-        const std::string full = name.starts_with("~/") ? home_dir() + name.substr(1) : name;
-        return runnable(full) ? full : std::string();
+        const std::string full = from_tilde(name);
+        return is_program(full) ? full : std::string();
     }
-    const std::string path = search_path(path_in);
-    size_t at = 0;
-    while (at <= path.size()) {
-        const size_t colon = path.find(':', at);
-        const std::string dir = path.substr(at, colon == std::string::npos ? std::string::npos : colon - at);
-        if (!dir.empty() && runnable(dir + "/" + name)) return dir + "/" + name;
-        if (colon == std::string::npos) break;
-        at = colon + 1;
-    }
-    return {};
+    return program_on_path(name, path_with_installs(path_in));
 #endif
 }
 
@@ -4785,7 +4706,7 @@ bool Lsp::can_link() const { return asked_doc(caps_links); }
 
 std::string Lsp::uri_path(std::string_view uri) {
     if (const size_t cut = uri.find_first_of("#?"); cut != std::string_view::npos) uri = uri.substr(0, cut);
-    return uri_to_path(uri);
+    return file_uri_path(uri);
 }
 bool Lsp::can_references() const { return asked_doc(caps_references); }
 bool Lsp::can_place(PlaceKind kind) const { return asked_doc(kPlaceCaps[static_cast<u8>(kind)]); }
@@ -5168,7 +5089,7 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key, u32 indent, bool spaces) {
         lo = std::clamp(lo, b.line_start(cell.line), end), hi = std::clamp(hi, lo, end);
         const std::string path = d->cells->file(".cell", d->language);
         impl_->cell_files_.insert_or_assign(path, Impl::CellFile{d->key, d->cells->path, d->language});
-        impl_->scratch_ = path_to_uri(path);
+        impl_->scratch_ = file_uri(path);
         impl_->scratch_cell_ = cell;
         size_t from = 0;
         for (u32 l = 0; l < cell.line; ++l) from = d->code.find('\n', from) + 1;
@@ -5379,7 +5300,7 @@ void Lsp::files_changed(const std::vector<FileChange>& changes) {
             if (!s->remote.empty() && !f.path.starts_with(s->remote + "/")) continue;  // (another machine's, or this one's: not its)
             m += m.empty() ? R"({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[)" : ",";
             m += R"({"uri":)";
-            json::quote(m, path_to_uri(s->remote.empty() ? f.path : f.path.substr(s->remote.size())));
+            json::quote(m, file_uri(s->remote.empty() ? f.path : f.path.substr(s->remote.size())));
             m += R"(,"type":)" + std::to_string(static_cast<int>(f.type)) + "}";
         }
         if (m.empty()) continue;
@@ -5418,9 +5339,9 @@ std::string Lsp::moves_for(const Server& s, const Moves& moves, bool will) {
         const bool folder = s.remote.empty() && fs_kind(will ? from : to) == 2;
         if (!wanted(a, folder) && (s.remote.empty() || !wanted(a, true))) continue;
         out += out.empty() ? R"({"files":[{"oldUri":)" : R"(,{"oldUri":)";
-        json::quote(out, path_to_uri(a));
+        json::quote(out, file_uri(a));
         out += R"(,"newUri":)";
-        json::quote(out, path_to_uri(b));
+        json::quote(out, file_uri(b));
         out += '}';
     }
     return out.empty() ? out : out + "]}";

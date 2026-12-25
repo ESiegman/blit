@@ -40,14 +40,8 @@ DefIndex index_of(const DefAsk& a, std::string* from, std::stop_token stop) {
 // Whether a definition file, as it is now, was written before what was
 // generated from it: only then do the lines written there still fit.
 bool built_from(const DefFile& f, const std::string& generated) {
-    struct stat a, b;
-    if (::stat(f.path.c_str(), &a) != 0 || ::stat(generated.c_str(), &b) != 0) return false;
-#ifdef __APPLE__
-    const timespec at = a.st_mtimespec, bt = b.st_mtimespec;
-#else
-    const timespec at = a.st_mtim, bt = b.st_mtim;
-#endif
-    if (at.tv_sec > bt.tv_sec || (at.tv_sec == bt.tv_sec && at.tv_nsec > bt.tv_nsec)) return false;
+    const i64 written = file_stamp(f.path), made = file_stamp(generated);
+    if (!written || !made || written > made) return false;
     std::string saved;
     return fs_read(f.path, &saved, kMostText) && saved == f.text;
 }

@@ -50,13 +50,11 @@ void find_here(const std::string& dir, int depth, std::vector<Found>* out) {
         const std::string p = dir + "/" + e.name;
         std::string db;
         if (cov_db_of(p, e.dir, &db)) {
-            SDL_PathInfo info;
-            if (dbs.insert(db).second) out->push_back({SDL_GetPathInfo(db.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0, db});
+            if (dbs.insert(db).second) out->push_back({file_stamp(db), db});
         } else if (e.dir) {
             if (depth > 0) find_here(p, depth - 1, out);
         } else if (cov_report_name(e.name)) {
-            SDL_PathInfo info;
-            out->push_back({SDL_GetPathInfo(p.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0, p});
+            out->push_back({file_stamp(p), p});
         }
     }
 }

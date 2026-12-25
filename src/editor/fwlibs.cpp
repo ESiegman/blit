@@ -6,24 +6,13 @@
 #include "strutil.hpp"
 #include "shell.hpp"
 #include "json.hpp"
+#include "uri.hpp"
 
 namespace blit {
 
 namespace {
 
 std::string_view trim(std::string_view s) { return str_trim(s, " \t\r"); }
-
-// A query's words in a URL.
-std::string url_words(std::string_view s) {
-    static constexpr char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    for (const char c : s) {
-        const unsigned char u = static_cast<unsigned char>(c);
-        if (std::isalnum(u) || c == '-' || c == '_' || c == '.' || c == '~') out += c;
-        else out += '%', out += kHex[u >> 4], out += kHex[u & 15];
-    }
-    return out;
-}
 
 std::string text_of(const json::Value& v) {
     if (v.is_string()) return std::string(v.str());
@@ -142,7 +131,7 @@ std::string fw_lib_install(std::string_view system, const FwLib& lib) {
 std::string fw_lib_search(std::string_view system, std::string_view query) {
     if (system == "PlatformIO") return "pio pkg search " + sh_quote("type:library " + std::string(query));
     if (system == "Arduino") return "arduino-cli lib search " + sh_quote(query) + " --format json";
-    if (system == "ESP-IDF") return "curl -fsSL --max-time 30 " + sh_quote("https://components.espressif.com/api/components?q=" + url_words(query) + "&per_page=50");
+    if (system == "ESP-IDF") return "curl -fsSL --max-time 30 " + sh_quote("https://components.espressif.com/api/components?q=" + percent_encoded(query) + "&per_page=50");
     return {};
 }
 

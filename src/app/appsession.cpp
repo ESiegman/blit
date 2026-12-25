@@ -44,6 +44,7 @@
 
 #include "app.hpp"
 #include "datafile.hpp"
+#include "paths.hpp"
 #include "refslot.hpp"
 #include "appcommands.hpp"
 #include "apparchive.hpp"
@@ -128,12 +129,6 @@ std::string session_file(const std::string& dir, const std::string& folder) {
 
 // Its unsaved snapshots' folder (unsaved.hpp).
 std::string snap_dir(const std::string& dir, const std::string& folder) { return session_file(dir, folder) + ".unsaved"; }
-
-// A file here: its change time (0: not there).
-i64 path_stamp(const std::string& path) {
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
 
 // Its Vim state's (registers, marks, history, jumps: Vim::state_text), beside it.
 std::string vim_state_file(const std::string& dir, const std::string& folder) { return session_file(dir, folder) + ".vim"; }
@@ -869,7 +864,7 @@ void App::snap_save(SaveWhy why, bool scratch_kept) {
         // (Its file's time of change as it was: another machine's as its
         // agent last said it, asked again when it is opened; a script's
         // document: its saved text's hash.)
-        t.stamp = t.path.empty() ? 0 : is_remote(t.path) || !d->given.empty() ? d->disk_stamp : path_stamp(t.path);
+        t.stamp = t.path.empty() ? 0 : is_remote(t.path) || !d->given.empty() ? d->disk_stamp : file_stamp(t.path);
         listed(k, std::move(t));
         snaps[d->id] = std::move(k);
     }
@@ -1047,7 +1042,10 @@ void App::snap_restore(const std::string& folder, const std::vector<UnsavedText>
             else if (Doc* there = where->docs[index].get(); !there->loading) snap_remote_opened(*there);
             continue;
         }
-        const bool same = !s.path.empty() && path_stamp(s.path) == s.stamp;
+        // (One written by an older blit on a Mac has whole seconds.)
+        constexpr i64 kSecond = 1'000'000'000;
+        const i64 now = file_stamp(s.path);
+        const bool same = !s.path.empty() && (now == s.stamp || (s.stamp && s.stamp % kSecond == 0 && now / kSecond == s.stamp / kSecond));
         if (!s.path.empty()) d = recovery().tab_of(s.path, true);
         if (d) {
             Pane* where = nullptr;
@@ -1817,8 +1815,8 @@ BLIT_COMMANDS(Files, 200) {
     cmds.own("Open a folder in a new window\xE2\x80\xA6", {}, [this] { session_folders().window(); });
     // (From a remote project's window too: its folders are this machine's, not the server's.)
     cmds.own("Open a folder on this machine\xE2\x80\xA6", {}, [this] {
-        const char* home = std::getenv("HOME");
-        find_open(kFindFolder, std::string(home && *home ? home : "/") + "/");
+        const std::string home = home_dir();
+        find_open(kFindFolder, home.size() > 1 ? home + "/" : "/");
     });
     cmds.own("Extract the archive chosen in Files to\xE2\x80\xA6", {}, [this] { archives().extract_to(panel_selected()); });
     cmds.own("New project\xE2\x80\xA6", {key(SDLK_N, kP | kA)}, [this] { project_anywhere(); });

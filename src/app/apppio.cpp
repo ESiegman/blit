@@ -17,6 +17,7 @@
 #include <thread>
 
 #include "apppio.hpp"
+#include "paths.hpp"
 #include "strutil.hpp"
 #include "build.hpp"
 #include "buildscan.hpp"
@@ -74,8 +75,8 @@ std::string pioasm_find(const std::string& root) {
     std::string home;
     if (far) {
         if (const std::shared_ptr<Remote> c = Remote::get(host); c && c->wait_ready(kRemoteWaitMs)) home = c->home();
-    } else if (const char* h = std::getenv("HOME")) {
-        home = h;
+    } else {
+        home = home_dir();
     }
     if (home.empty()) return {};
     std::vector<std::string> versions;

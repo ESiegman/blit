@@ -65,11 +65,6 @@ std::string ns(double v, bool sign) {
     return b;
 }
 
-i64 changed_at(const std::string& path) {
-    struct stat st{};
-    return !is_remote(path) && ::stat(path.c_str(), &st) == 0 ? static_cast<i64>(st.st_mtime) : 0;
-}
-
 }  // namespace
 
 struct NetlistFeature::View {
@@ -147,7 +142,7 @@ std::string NetlistFeature::newest(const std::string& root, bool checkpoints) co
     }
     std::vector<std::pair<i64, std::string>> by_age;
     for (std::string& f : files)
-        if (vendor_netlist_name(f) && f.ends_with(".dcp") >= checkpoints) by_age.emplace_back(changed_at(f), std::move(f));
+        if (vendor_netlist_name(f) && f.ends_with(".dcp") >= checkpoints) by_age.emplace_back(file_stamp(f), std::move(f));
     std::ranges::stable_sort(by_age, [](const auto& a, const auto& b) { return a.first > b.first; });
     for (const auto& [when, path] : by_age) {
         std::string head, why;
@@ -218,7 +213,7 @@ void NetlistFeature::read(const std::string& file, const std::string& dir) {
     Ui& u = ui();
     if (u.file != file) u.from.clear();
     u.file = file, u.dir = dir;
-    u.changed = changed_at(file);
+    u.changed = file_stamp(file);
     std::string at;
     (void)runs_.design(&at, &u.builds);
     const u64 gen = ++u.read_gen;
@@ -351,7 +346,7 @@ void NetlistFeature::sync() {
     (void)runs_.design(&dir, &builds);
     if (builds != u.builds && !u.reading) {
         u.builds = builds;
-        if (u.from.empty() && changed_at(u.file) != u.changed && fs_kind(u.file) == 1) {
+        if (u.from.empty() && file_stamp(u.file) != u.changed && fs_kind(u.file) == 1) {
             u.behind = !panels_.tab_in_front(u.doc);
             read(u.file, u.dir);
         }

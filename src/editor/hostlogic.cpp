@@ -23,19 +23,6 @@ namespace blit {
 
 namespace {
 
-// A file's change time in nanoseconds (0: it is not there). Not
-// std::filesystem's: on a Mac libstdc++ has whole seconds, and a source
-// saved in the second it was built in would never be built again.
-i64 changed_at(const std::string& path) {
-    struct stat st;
-    if (::stat(path.c_str(), &st) != 0) return 0;
-#if defined(__APPLE__)
-    return static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#else
-    return static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
-}
-
 void set_changed_at(const std::string& path, i64 ns) {
     timespec t[2] = {};
     t[0].tv_nsec = UTIME_OMIT;  // (read: as it was)
@@ -362,7 +349,7 @@ struct Build {
         for (const std::string& d : dirs) flags.push_back("-I" + d);
         for (const std::string& d : c.defines) flags.push_back("-D" + d);
         flags.insert(flags.end(), c.cflags.begin(), c.cflags.end());
-        cc = sh_words(c.compiler), cpp = sh_words(c.cxx);
+        cc = command_words(c.compiler), cpp = command_words(c.cxx);
         if (cc.empty() || cpp.empty()) return fail("no compiler is said");
         std::string text = "#include <stddef.h>\n#include <stdint.h>\n", out, err;
         for (const std::string& h : include) text += "#include \"" + h + "\"\n";
@@ -443,12 +430,12 @@ HostLogicBuild hostlogic_build(const std::string& root, const HostLogic& c, std:
     };
     std::error_code ec;
     if (!c.build.empty()) {
-        const i64 was = changed_at(b.program);
+        const i64 was = file_stamp(b.program);
         std::string cmd = c.build;
         if (const size_t at = cmd.find("{files}"); at != std::string::npos) cmd.replace(at, 7, sh_word(host) + " " + sh_word(calls));
         const int st = run({"sh", "-c", cmd}, &b.output);
         if (st) return explained(why.empty() ? "the logic did not build" : why);
-        const i64 now = changed_at(b.program);
+        const i64 now = file_stamp(b.program);
         if (!now) return fail("the build made no " + c.program);
         b.program_new = now != was;
         b.ok = true;
@@ -479,11 +466,11 @@ HostLogicBuild hostlogic_build(const std::string& root, const HostLogic& c, std:
         s.argv.insert(s.argv.end(), {"-MMD", "-MF", s.object + ".d", "-c", i < c.sources.size() ? sources[i] : s.source, "-o", s.object});
         std::string how, deps;
         s.stale = !fs_read(s.object + ".how", &how) || how != joined(s.argv) || !fs_read(s.object + ".d", &deps);
-        const i64 made = changed_at(s.object);
+        const i64 made = file_stamp(s.object);
         if (!made) s.stale = true;
         if (!s.stale)
             for (const std::string& d : deps_read(deps)) {
-                const i64 at = changed_at(whole_path(root, d));
+                const i64 at = file_stamp(whole_path(root, d));
                 if (!at || at > made) s.stale = true;
             }
         steps.push_back(std::move(s));
@@ -491,7 +478,7 @@ HostLogicBuild hostlogic_build(const std::string& root, const HostLogic& c, std:
     // (An object's time is that of the start, by the file system's own clock: a source saved as it was compiled is newer.)
     const std::string stamp = dir + "/obj/began";
     if (!fs_write(stamp, "", &why)) return fail("cannot write " + stamp + ": " + why);
-    const i64 began = changed_at(stamp);
+    const i64 began = file_stamp(stamp);
     std::mutex mu;
     std::atomic<size_t> next{0};
     bool failed = false;

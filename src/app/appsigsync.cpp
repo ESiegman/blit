@@ -26,6 +26,7 @@
 #include "headermove.hpp"
 #include "lsp.hpp"
 #include "mainqueue.hpp"
+#include "paths.hpp"
 #include "qos.hpp"
 #include "refactorplan.hpp"
 #include "remote.hpp"
@@ -33,10 +34,10 @@
 #include "signatures.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
+#include "vfs.hpp"
 
 namespace blit {
 
-std::string shown_name(const std::string& path, const std::string* root);           // (applsp.cpp)
 std::string other_half_of(const std::string& path, const std::string& root);        // (applsp.cpp)
 
 // The files read together: the one in front first.
@@ -63,17 +64,13 @@ std::string stem_of(const std::string& path) {
 size_t shared(const std::string& a, const std::string& b) { return static_cast<size_t>(std::ranges::mismatch(a, b).in1 - a.begin()); }
 
 struct Stamp {
-    i64 size = -1, sec = 0, nsec = 0;
+    i64 size = -1, at = 0;
     bool operator==(const Stamp&) const = default;
 };
 Stamp stamp_of(const std::string& path) {
     struct stat st;
     if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return {};
-#ifdef __APPLE__
-    return {static_cast<i64>(st.st_size), static_cast<i64>(st.st_mtimespec.tv_sec), static_cast<i64>(st.st_mtimespec.tv_nsec)};
-#else
-    return {static_cast<i64>(st.st_size), static_cast<i64>(st.st_mtim.tv_sec), static_cast<i64>(st.st_mtim.tv_nsec)};
-#endif
+    return {static_cast<i64>(st.st_size), mtime_ns(st)};
 }
 
 using Texts = std::map<std::string, std::string>;  // (the open files' texts, as they are typed)
@@ -171,7 +168,7 @@ struct SigStore {
     const Brief& brief(const std::string& path, const Texts& open) {
         Brief& b = briefs[path];
         const auto it = open.find(path);
-        const Stamp now = it != open.end() ? Stamp{-2, 0, 0} : stamp_of(path);
+        const Stamp now = it != open.end() ? Stamp{-2, 0} : stamp_of(path);
         if (b.stamp == now && it == open.end()) return b;
         b = {now, {}, {}, {}, {}};
         std::string text;

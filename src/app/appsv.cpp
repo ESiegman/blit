@@ -87,11 +87,6 @@ std::string clock_text(bool for_files) {
     return b;
 }
 
-i64 mtime(const std::string& path) {
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
-
 FileListIo here_io() {
     FileListIo io;
     io.read = [](const std::string& p, std::string* t) { return fs_read(p, t); };
@@ -171,7 +166,7 @@ void SvFeature::fill(Doc& d, SvOut& o, i64 line) {
 const SimConfigs* SvFeature::configs(const std::string& root, std::string* why) {
     SvUi& u = ui();
     const std::string path = root + "/.blit/sim.json";
-    const i64 st = mtime(path);
+    const i64 st = file_stamp(path);
     if (is_remote(root)) {  // (they run here alone: what is there is not looked for)
         if (why) *why = kSimHere;
         return nullptr;
@@ -213,11 +208,11 @@ std::shared_ptr<const FileList> SvFeature::project_list(const std::string& root,
     if (!c || (c->filelists.empty() && c->files.empty())) return nullptr;
     const std::string key = root + "\n" + c->name + "\n" + std::to_string(u.cfg_stamp);
     bool fresh = u.fl && u.fl_key == key;
-    for (const auto& [p, st] : u.fl_stamps) fresh = fresh && mtime(p) == st;
+    for (const auto& [p, st] : u.fl_stamps) fresh = fresh && file_stamp(p) == st;
     if (!fresh) {
         auto fl = std::make_shared<FileList>(sim_config_list(*c, root, here_io()));
         u.fl_stamps.clear();
-        for (const std::string& l : fl->lists) u.fl_stamps.push_back({l, mtime(l)});
+        for (const std::string& l : fl->lists) u.fl_stamps.push_back({l, file_stamp(l)});
         u.flat = write_flat(root, *c, *fl);
         u.fl = std::move(fl);
         u.fl_key = key;
@@ -884,8 +879,8 @@ void SvFeature::log_pick() {
     const std::string* root = workspace_.open_folder();
     if (!root) return status_.notify("No project folder open", 1);
     std::vector<std::pair<i64, std::string>> logs;
-    for (const std::string& f : files_under(*root, {".log"}, 6, 4000)) logs.push_back({mtime(f), f});
-    for (const std::string& f : files_under(*root + "/.blit", {".log"}, 4, 4000)) logs.push_back({mtime(f), f});
+    for (const std::string& f : files_under(*root, {".log"}, 6, 4000)) logs.push_back({file_stamp(f), f});
+    for (const std::string& f : files_under(*root + "/.blit", {".log"}, 4, 4000)) logs.push_back({file_stamp(f), f});
     std::ranges::sort(logs, std::greater<>());
     logs.erase(std::unique(logs.begin(), logs.end()), logs.end());
     if (logs.empty()) return status_.notify("No .log files in the project", 1);

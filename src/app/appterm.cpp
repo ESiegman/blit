@@ -17,6 +17,7 @@
 #include "app.hpp"
 #include "appcrash.hpp"
 #include "hops.hpp"
+#include "paths.hpp"
 #include "perfhud.hpp"
 #include "appcommands.hpp"
 #include "appterm.hpp"
@@ -306,10 +307,6 @@ void App::term_sync() {
 
 // ---------------------------------------------------------------- the terminals' split
 
-namespace {
-
-}  // namespace
-
 App::TermDock& App::term_dock() {
     if (!dock_) dock_ = std::make_shared<TermDock>();
     return *dock_;
@@ -504,8 +501,8 @@ void App::term_new() { TermDock::enter(*this, true); }
 void App::term_new_here() {
     std::string dir = recent_local_folder();
     if (dir.empty()) {
-        const char* home = SDL_getenv("HOME");
-        dir = home && *home ? home : "/";
+        const std::string home = home_dir();
+        dir = !home.empty() ? home : "/";
     }
     TermDock::enter(*this, true, dir);
 }

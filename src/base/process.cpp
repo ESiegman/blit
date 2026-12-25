@@ -21,6 +21,7 @@
 #endif
 #include <unistd.h>
 
+#include "paths.hpp"
 #include "spawn.hpp"
 
 extern char** environ;
@@ -53,8 +54,7 @@ std::string found_in(std::string_view path, const std::string& name, const std::
         at = end + 1;
         if (!dir.starts_with('/')) dir = (cwd.empty() ? "." : cwd) + (dir.empty() ? "" : "/" + dir);
         const std::string full = dir + "/" + name;
-        struct stat st;
-        if (::stat(full.c_str(), &st) == 0 && S_ISREG(st.st_mode) && ::access(full.c_str(), X_OK) == 0) return full;
+        if (is_program(full)) return full;
     }
     return {};
 }

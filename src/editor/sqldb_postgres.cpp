@@ -20,6 +20,7 @@
 #include <csignal>
 
 #include "lsp.hpp"  // (Lsp::find_program)
+#include "paths.hpp"
 #include "process.hpp"
 #include "sqldb.hpp"
 #include "utf8.hpp"
@@ -93,7 +94,7 @@ std::string find_psql() {
     if (std::string p = Lsp::find_program("psql"); !p.empty()) return p;
     // (Homebrew's libpq, which it leaves off the PATH, and Postgres.app's.)
     for (const char* p : {"/opt/homebrew/opt/libpq/bin/psql", "/usr/local/opt/libpq/bin/psql", "/Applications/Postgres.app/Contents/Versions/latest/bin/psql"})
-        if (::access(p, X_OK) == 0) return p;
+        if (is_program(p)) return p;
     return {};
 }
 

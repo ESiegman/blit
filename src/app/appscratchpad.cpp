@@ -40,11 +40,6 @@ std::string pad_path() {
     return dir.empty() ? std::string() : dir + "/scratchpad.calc";
 }
 
-i64 stamp_of(const std::string& path) {
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(path.c_str(), &info) ? static_cast<i64>(info.modify_time) : 0;
-}
-
 bool is_page(const Doc* d) { return d && calc_file(d->ed.path) && d->has_own_text() && !d->hex && !d->loading; }
 
 }  // namespace
@@ -244,9 +239,9 @@ void ScratchpadFeature::save() {
     const std::string path = pages_.empty() ? std::string() : pad_path();  // (none open: nothing to look for)
     const u64 pad = path.empty() ? 0 : layout_.open_id(path);
     Doc* const d = pad ? docs_.find_doc(pad) : nullptr;
-    if (!is_page(d) || !d->ed.modified() || d->read_only || d->disk_moved || d->gone || stamp_of(d->ed.path) != d->disk_stamp) return;
+    if (!is_page(d) || !d->ed.modified() || d->read_only || d->disk_moved || d->gone || file_stamp(d->ed.path) != d->disk_stamp) return;
     std::string err;
-    if (d->ed.save(&err)) d->disk_stamp = stamp_of(d->ed.path);
+    if (d->ed.save(&err)) d->disk_stamp = file_stamp(d->ed.path);
     status_.redraw();
 }
 

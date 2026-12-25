@@ -30,10 +30,6 @@ namespace blit {
 // `xvlog`, `xelab`, `xsim`); "" for none of them.
 std::string_view sim_tool(std::string_view cmd);
 
-// A command line's words as sh splits them (quotes taken off; ; && || |
-// ( ) and & between commands are words of their own).
-std::vector<std::string> sh_words(std::string_view cmd);
-
 // The dumps a run's output names, best first (as written: from the folder
 // it ran in, or whole paths).
 std::vector<std::string> sim_dumps_said(std::string_view output);

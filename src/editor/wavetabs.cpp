@@ -67,6 +67,7 @@
 #include "regspace.hpp"
 #include "render.hpp"
 #include "textbox.hpp"
+#include "vfs.hpp"
 #include "wake.hpp"
 #include "wavecapture.hpp"
 #include "wavecompare.hpp"
@@ -902,11 +903,7 @@ std::unique_ptr<WaveLoad> load_of(const std::string& full, const std::shared_ptr
 bool file_id(const std::string& path, i64* stamp, u64* dev, u64* ino) {
     struct stat st{};
     if (::stat(path.c_str(), &st) != 0) return false;
-#if defined(__APPLE__)
-    *stamp = static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#else
-    *stamp = static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
+    *stamp = mtime_ns(st);
     *dev = static_cast<u64>(st.st_dev), *ino = static_cast<u64>(st.st_ino);
     return true;
 }

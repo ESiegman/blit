@@ -125,11 +125,7 @@ bool archive_file(const std::string& path, i64* modified) {
     }
     struct stat st;
     if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) return false;
-#if defined(__APPLE__)
-    *modified = static_cast<i64>(st.st_mtimespec.tv_sec) * 1'000'000'000 + st.st_mtimespec.tv_nsec;
-#else
-    *modified = static_cast<i64>(st.st_mtim.tv_sec) * 1'000'000'000 + st.st_mtim.tv_nsec;
-#endif
+    *modified = mtime_ns(st);
     *modified ^= static_cast<i64>(st.st_size) << 1;  // (and its size: a file rewritten within the clock's grain)
     return true;
 }

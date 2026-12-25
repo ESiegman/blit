@@ -36,6 +36,7 @@
 #include "arrowtable.hpp"
 #include "builds.hpp"
 #include "lsp.hpp"
+#include "paths.hpp"
 #include "projenv.hpp"
 #include "fsio.hpp"
 #include "inspect.hpp"
@@ -51,6 +52,7 @@
 #include "missing.hpp"
 #include "notebook.hpp"
 #include "shell.hpp"
+#include "uri.hpp"
 #include "variants.hpp"
 #include "json.hpp"
 #include "remote.hpp"
@@ -843,7 +845,7 @@ void NotebookFeature::outputs_page(const Doc& d, size_t cell, std::shared_ptr<co
         if (page.empty()) return status_.notify("The cell has no outputs");
         std::string why;
         if (!fs_mkdirs(dir, &why) || !fs_write(file, page, &why)) return status_.notify("Could not write " + file + ": " + why, 1);
-        panels_.open_url("file://" + file);
+        panels_.open_url(file_uri(file));
         return status_.notify("The cell's outputs, in the browser: " + file);
     }
     const std::string folder = nb_folder(d, workspace_.default_workdir());
@@ -885,7 +887,7 @@ void NotebookFeature::outputs_page(const Doc& d, size_t cell, std::shared_ptr<co
         return [this, why, notes, file] {
             status_.unnotify(kMaking);
             if (!why.empty()) return status_.notify("Could not make the plot's page: " + why, 1);
-            panels_.open_url("file://" + file);
+            panels_.open_url(file_uri(file));
             if (!notes.empty()) status_.notify(notes.front(), 1);
             else status_.notify("The cell's outputs, in the browser: " + file);
         };
@@ -903,7 +905,7 @@ void NotebookFeature::trace_go(u64 source, const std::string& link) {
     if (link.starts_with("trace:")) {
         std::string path = link.substr(6, colon - 6);
         if (path.starts_with("~/")) {
-            if (const char* home = std::getenv("HOME")) path = home + path.substr(1);
+            path = from_tilde(path);
         } else if (!path.starts_with('/')) {
             path = nb_folder(*d, workspace_.default_workdir()) + "/" + path;
         } else if (std::string host, there; split_remote(d->ed.path, &host, &there)) {

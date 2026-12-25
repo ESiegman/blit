@@ -20,6 +20,7 @@
 #include "notesall.hpp"
 #include "notesindex.hpp"
 #include "notetemplate.hpp"
+#include "paths.hpp"
 #include "remote.hpp"
 #include "reqtrace.hpp"
 #include "strutil.hpp"
@@ -32,11 +33,6 @@ namespace {
 constexpr int kDeepest = 24;
 constexpr size_t kMostFiles = 100'000;
 constexpr u64 kLargest = 2u << 20;
-
-std::string home() {
-    const char* h = std::getenv("HOME");
-    return h ? h : "";
-}
 
 // The project's files, from its folder; what others wrote left out.
 void files_of(const std::string& root, const std::string& rel, int depth, const std::stop_token& stop, std::vector<std::string>* out) {
@@ -63,7 +59,7 @@ std::string ReqTraceFeature::project(std::string* why) const {
     const Doc* d = docs_.front_doc();
     if (d && note_file(docs_.front_path()))
         for (std::string code : note_read(d->ed.buf.text(0, d->ed.buf.size())).front.code) {
-            if (code.starts_with("~/")) code = home() + code.substr(1);
+            if (code.starts_with("~/")) code = home_dir() + code.substr(1);
             while (code.size() > 1 && code.ends_with('/')) code.pop_back();
             if (code.starts_with('/') && fs_kind(code) == 2) return code;
         }
@@ -83,7 +79,7 @@ void ReqTraceFeature::gather(const std::string& root, std::function<void(const R
             now->look_up([this, root, then, main, folders = now->folders()](NotesAll* db) {
                 std::vector<Requirement> written;
                 for (const NoteCoded& n : db ? db->coded() : std::vector<NoteCoded>()) {
-                    if (note_is_template(folders.inner(n.path)) || std::ranges::none_of(n.code, [&](const std::string& c) { return req_code_is(c, root, home()); })) continue;
+                    if (note_is_template(folders.inner(n.path)) || std::ranges::none_of(n.code, [&](const std::string& c) { return req_code_is(c, root, home_dir()); })) continue;
                     std::ranges::move(req_read(folders.whole(n.path), n.requirements), std::back_inserter(written));
                 }
                 main.post([this, root, then, written = std::move(written)]() mutable {

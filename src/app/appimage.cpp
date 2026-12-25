@@ -146,7 +146,7 @@ bool ImagesFeature::open_remote(const std::string& overview, InspectRemote remot
 
 void ImagesFeature::tab_open(const std::string& full, std::shared_ptr<ImageView> view) {
     layout_.view_tab_open(full, [&](Doc& d) {
-        if (!is_remote(full)) d.disk_stamp = PictureStore::file_stamp(full);
+        if (!is_remote(full)) d.disk_stamp = file_stamp(full);
         d.image = std::move(view);
     });
 }
