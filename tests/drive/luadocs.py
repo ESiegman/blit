@@ -165,9 +165,9 @@ def test_a_provider_that_never_ends(t):
     b = t.blit(t.path("work", "a.txt"), size="1000x600", cwd=t.path("work"))
     b("frame")
     t.check("a frame does not wait for it", quickest(b, "frame") < 0.1, True)
-    b("wait:120;frame")
+    early = b("wait:120;frame")  # (on a busy machine its first stop is said here already)
     t.check("the other's marks are there meanwhile", marks(b.last("marksdump")), "marks 2:[sign][note to do]")
-    said = keep(t, b("wait:900;frame;vim:ihello<Esc>;frame;wait:900;frame;vim:ihello<Esc>;frame;wait:900;frame;marksdump"))
+    said = keep(t, early + b("wait:900;frame;vim:ihello<Esc>;frame;wait:900;frame;vim:ihello<Esc>;frame;wait:900;frame;marksdump"))
     t.check("it is stopped for running too long, and turned off after three", (said.count("ran for longer than script.timeout_ms"), "turned off" in said), (3, True))
     b.close()
 

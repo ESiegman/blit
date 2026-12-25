@@ -139,14 +139,18 @@ static void packets() {
 }
 
 static void serial() {
-    port_master = ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
-    ::grantpt(port_master), ::unlockpt(port_master);
-    const std::string name = ::ptsname(port_master);
+    const int master = ::posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+    ::grantpt(master), ::unlockpt(master);
+    const std::string name = ::ptsname(master);
     const int slave = ::open(name.c_str(), O_RDWR | O_NOCTTY | O_CLOEXEC);  // (held open, so that the far end lasts)
     termios raw{};
     ::tcgetattr(slave, &raw), ::cfmakeraw(&raw), ::tcsetattr(slave, TCSANOW, &raw);
-    ::fcntl(port_master, F_SETFL, O_NONBLOCK);
-    blit_board_serial(get_byte, put_byte);
+    ::fcntl(master, F_SETFL, O_NONBLOCK);
+    {
+        const std::lock_guard l(memory);  // (the board runs already)
+        port_master = master;
+        blit_board_serial(get_byte, put_byte);
+    }
     {
         HwLinkSpec s;
         s.name = "board", s.port.path = name, s.gate = gate();
@@ -163,7 +167,7 @@ static void serial() {
         check("more than it has room for", asked(*l, "\x01" + std::string(700, 'x'), 1500), "no: the board does not answer");
         check("a call after that", asked(*l, kCall + "x"), "0079");
         made = 0;
-        (void)!::write(port_master, "\rboot: a log line\r\n", 19);
+        (void)!::write(master, "\rboot: a log line\r\n", 19);
         lose = 1;
         check("an answer with a byte lost, asked for again", asked(*l, kCall + "lost"), "006d707475");
         spoil = 2;
@@ -189,6 +193,7 @@ static void serial() {
         check("closed", asked(*l, kCall + "u"), "no: enough");
     }
     ::close(slave);
+    const std::lock_guard l(memory);
     blit_board_serial(nullptr, nullptr);
 }
 
