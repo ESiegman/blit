@@ -302,6 +302,13 @@ BinaryFeature::Tab* BinaryFeature::front() {
     return it == tabs_.end() ? nullptr : it->second.get();
 }
 
+void BinaryFeature::forget(u64 doc) {
+    const auto it = tabs_.find(doc);
+    if (it == tabs_.end()) return;
+    it->second->stop.request_stop();
+    tabs_.erase(it);
+}
+
 BinView* BinaryFeature::front_view(std::string* path) {
     Tab* const t = front();
     if (t && path) *path = t->path;
@@ -739,6 +746,7 @@ void BinaryFeature::marks(FrameDesc& fd, UiPaint& ui, const Theme& theme, const 
 // (The tests: the front inspector's page; "strip", "boxes": what is painted,
 // by name; "click:NAME": a press on a block or a box so named.)
 std::string BinaryFeature::dump(const std::string& arg) {
+    if (arg == "kept") return std::to_string(tabs_.size()) + (tabs_.size() == 1 ? " file kept" : " files kept");
     Tab* const t = front();
     if (!t) return "no inspector";
     std::string out;

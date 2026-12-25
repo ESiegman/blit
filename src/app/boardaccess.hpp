@@ -121,7 +121,7 @@ public:
 
     // The board flashed, a flash under way; RTT's streams and session; the
     // CMSIS packs looked for.
-    virtual void flash_board(std::function<void(bool)> then) = 0;
+    virtual void flash_board(std::function<void(bool)> then, bool under_reset = false) = 0;
     virtual bool flash_busy() = 0;
     // The bitstream a run configuration's board names, made already, loaded
     // into its FPGA (into_flash: written into its flash, asked first).

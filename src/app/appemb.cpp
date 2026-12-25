@@ -31,6 +31,7 @@
 
 #include "amount.hpp"
 #include "appemb.hpp"
+#include "appioc.hpp"
 #include "build.hpp"
 #include "config.hpp"
 #include "csv.hpp"
@@ -54,19 +55,23 @@
 
 namespace blit {
 
+// A serial macro (.blit/serial.json).
+struct SerialMacro {
+    std::string name, send, key;
+    u32 every = 0;  // ms (0: once)
+    bool operator==(const SerialMacro&) const = default;
+};
+
 struct EmbFeature::EmbUi {
     // .blit/serial.json, as last read (read again when it changes)
-    struct Macro {
-        std::string name, send, key;
-        u32 every = 0;  // ms (0: once)
-    };
     std::string conf_path;
     i64 conf_mtime = -2;
-    std::vector<Macro> macros;
+    std::vector<SerialMacro> macros;
     std::string conf_text, conf_why;
     struct Periodic {
         u64 doc = 0;
-        std::string name, bytes;
+        SerialMacro macro;  // (told apart by all of it: two may have one name)
+        std::string bytes;
         u64 every_ns = 0, next_ns = 0;
     };
     std::vector<Periodic> periodic;
@@ -179,7 +184,7 @@ void EmbFeature::EmbUi::read_conf(const std::string& root) {
         return;
     }
     for (const json::Value v : doc.root()["macros"]) {
-        Macro mc;
+        SerialMacro mc;
         mc.name = std::string(v["name"].str());
         mc.send = std::string(v["send"].str());
         mc.key = std::string(v["key"].str());
@@ -211,7 +216,7 @@ void EmbFeature::frames_pick() {
     const u64 id = d->id;
     status_.choose("Decode the port's frames", items, [this, id, names, kinds](int i) {
         if (i < 0 || static_cast<size_t>(i) >= names.size()) return;
-        Doc* at = docs_.find_doc(id);
+        Doc* at = serial_doc(id);
         const std::shared_ptr<SerialTab> port = at ? serial_of(*at) : nullptr;
         if (!port) return;
         const size_t k = static_cast<size_t>(i);
@@ -233,6 +238,13 @@ void EmbFeature::frames_pick() {
     });
 }
 
+Doc* EmbFeature::serial_doc(u64 id) {
+    if (Doc* d = docs_.find_doc(id)) return d;
+    for (const auto& [d, port] : board_.serial_tabs())
+        if (d->id == id) return d;
+    return nullptr;
+}
+
 // Each Lua decoder's bytes come; given to it here, on the main thread.
 void EmbFeature::tick() {
     EmbUi& ui = emb();
@@ -240,11 +252,7 @@ void EmbFeature::tick() {
     // (Macros sent every so often: their tab gone, they stop.)
     for (size_t i = 0; i < ui.periodic.size();) {
         EmbUi::Periodic& p = ui.periodic[i];
-        Doc* d = docs_.find_doc(p.doc);
-        if (!d) {
-            for (const auto& [h, tab] : board_.serial_tabs())
-                if (h->id == p.doc) d = h;
-        }
+        Doc* d = serial_doc(p.doc);
         const std::shared_ptr<SerialTab> port = d ? serial_of(*d) : nullptr;
         if (!port) {
             ui.periodic.erase(ui.periodic.begin() + static_cast<std::ptrdiff_t>(i));
@@ -269,7 +277,11 @@ void EmbFeature::tick() {
             std::vector<FrameRow> rows;
             i64 used = 0;
             const int decoded = board_.serial_decode(f->name, bytes, &rows, &used);
-            if (decoded < 0) continue;  // (its plugin gone: what comes is kept, for one that comes back)
+            if (decoded < 0) {  // (its plugin gone: what comes is kept, for one that comes back)
+                std::lock_guard l(f->mu);
+                f->pending.insert(0, bytes);
+                continue;
+            }
             if (decoded == 0) {
                 port->set_frames(nullptr);  // (it failed: not called again for each byte that comes)
                 continue;
@@ -395,11 +407,11 @@ void EmbFeature::macro_pick() {
     if (!ui.conf_why.empty()) return status_.notify(ui.conf_why, 1);
     if (ui.macros.empty()) return status_.notify("No macros: .blit/serial.json's \"macros\" names them ({\"name\": \"status\", \"send\": \"AT+STATUS?\\r\\n\", \"key\": \"F2\"})", 1);
     std::vector<std::string> items;
-    std::vector<EmbUi::Macro> list = ui.macros;
+    std::vector<SerialMacro> list = ui.macros;
     const u64 id = d->id;
-    for (const EmbUi::Macro& m : list) {
+    for (const SerialMacro& m : list) {
         bool running = false;
-        for (const EmbUi::Periodic& p : ui.periodic) running |= p.doc == id && p.name == m.name;
+        for (const EmbUi::Periodic& p : ui.periodic) running |= p.doc == id && p.macro == m;
         std::string item = running ? "Stop sending " + m.name : m.name;
         if (!running && m.every) item += "  (every " + std::to_string(m.every) + " ms)";
         if (!m.key.empty()) item += "  " + m.key;
@@ -407,40 +419,32 @@ void EmbFeature::macro_pick() {
     }
     status_.choose("Send a macro", items, [this, id, list](int i) {
         if (i < 0 || static_cast<size_t>(i) >= list.size()) return;
-        Doc* at = docs_.find_doc(id);
-        if (!at)
-            for (const auto& [h, tab] : board_.serial_tabs())
-                if (h->id == id) at = h;
-        if (at) macro_send(*at, list[static_cast<size_t>(i)].name);
+        if (Doc* at = serial_doc(id)) macro_send(*at, list[static_cast<size_t>(i)]);
     });
 }
 
 // A macro sent to the port (one that repeats: started, or stopped).
-void EmbFeature::macro_send(Doc& d, const std::string& name) {
-    if (!status_.hardware_armed("send the macro " + name + " to the serial port")) return;
+void EmbFeature::macro_send(Doc& d, const SerialMacro& m) {
+    if (!status_.hardware_armed("send the macro " + m.name + " to the serial port")) return;
     const std::shared_ptr<SerialTab> port = serial_of(d);
     EmbUi& ui = emb();
     if (!port) return;
-    const EmbUi::Macro* m = nullptr;
-    for (const EmbUi::Macro& x : ui.macros)
-        if (x.name == name) m = &x;
-    if (!m) return;
     std::string bytes, why;
-    if (!macro_bytes(m->send, &bytes, &why)) return status_.notify("Macro " + m->name + ": " + why, 1);
-    if (m->every) {
+    if (!macro_bytes(m.send, &bytes, &why)) return status_.notify("Macro " + m.name + ": " + why, 1);
+    if (m.every) {
         for (size_t i = 0; i < ui.periodic.size(); ++i)
-            if (ui.periodic[i].doc == d.id && ui.periodic[i].name == m->name) {
+            if (ui.periodic[i].doc == d.id && ui.periodic[i].macro == m) {
                 ui.periodic.erase(ui.periodic.begin() + static_cast<std::ptrdiff_t>(i));
-                port->add_note("stopped sending " + m->name);
+                port->add_note("stopped sending " + m.name);
                 return;
             }
-        ui.periodic.push_back({d.id, m->name, bytes, static_cast<u64>(m->every) * 1'000'000, now_ns()});
-        port->add_note("sending " + m->name + " every " + std::to_string(m->every) + " ms");
+        ui.periodic.push_back({d.id, m, bytes, static_cast<u64>(m.every) * 1'000'000, now_ns()});
+        port->add_note("sending " + m.name + " every " + std::to_string(m.every) + " ms");
         return;
     }
     if (!port->is_open()) return status_.notify(port->name() + " is not open", 1);
     terms_.term_send(d, bytes);
-    port->add_note("sent " + m->name);
+    port->add_note("sent " + m.name);
 }
 
 bool EmbFeature::macro_key(const SDL_KeyboardEvent& k) {
@@ -451,10 +455,10 @@ bool EmbFeature::macro_key(const SDL_KeyboardEvent& k) {
     ui.read_conf(workspace_.build_root());
     if (ui.macros.empty()) return false;
     const std::string chord = str_lower(input_.chord_text(k.key, k.mod));
-    for (const EmbUi::Macro& m : ui.macros)
+    for (const SerialMacro& m : ui.macros)
         if (!m.key.empty() && str_lower(m.key) == chord) {
             panels_.key_taken();
-            macro_send(*docs_.front_doc(), m.name);
+            macro_send(*docs_.front_doc(), m);
             return true;
         }
     return false;
@@ -1128,19 +1132,8 @@ void EmbFeature::cubemx_preview() {
     const std::string root = workspace_.build_root();
     const std::string ioc = ioc_in(root, docs_.front_doc());
     if (ioc.empty()) return status_.notify("No CubeMX project (.ioc) in front, nor in the folder", 1);
-    const std::string exe = [] {
-        if (const char* e = std::getenv("BLIT_CUBEMX"); e && *e) return std::string(e);
-        return std::string();
-    }();
-    std::string program = exe;
-    if (program.empty()) {
-        const char* h = std::getenv("HOME");
-        const std::string home = h && *h ? h : "";
-        for (const std::string& p : {home + "/STM32CubeMX/STM32CubeMX", std::string("/Applications/STMicroelectronics/STM32CubeMX.app/Contents/MacOs/STM32CubeMX"),
-                                     std::string("/opt/st/stm32cubemx/STM32CubeMX"), std::string("/usr/local/STMicroelectronics/STM32Cube/STM32CubeMX/STM32CubeMX")})
-            if (::access(p.c_str(), X_OK) == 0) program = p;
-        if (program.empty()) program = "STM32CubeMX";
-    }
+    const std::string program = cubemx_program();  // (the one "Generate" runs)
+    if (program.empty()) return status_.notify(kCubemxMissing, 1);
     // (A copy of the project's .ioc, generated in a folder of its own; then
     // compared with the project's, its drivers and middleware left out.)
     const std::string dir = (cache_dir().empty() ? private_tmp() : cache_dir()) + "/cubemx/preview-" + std::to_string(::getpid());

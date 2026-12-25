@@ -186,6 +186,9 @@ def test_a_recording_checks_what_was_built(t):
     for q in ("qemu-system-arm", "qemu-system-riscv32", "qemu-system-riscv64"):
         t.write("bin/" + q, '#!/bin/sh\necho "%s $2" >> "%s"\n' % (q, t.path("ran")), 0o755)
     env = {"PATH": t.path("bin") + os.pathsep + t.env.get("PATH", os.environ["PATH"])}
+    # (A Mac's login shell puts the system's folders first, a QEMU of its own with them.)
+    t.env["HOME"] = t.path("home")
+    t.write("home/.profile", 'PATH="%s:$PATH"\n' % t.path("bin"))
 
     def record(was, made, machine="mps2-an385"):
         shutil.copy(P + "/" + was, P + "/fw.elf")
@@ -551,6 +554,18 @@ esac
         b("workdir:%s;key:F5;debugwait:stopped;key:shift+F5;debugwait:idle" % P)
         t.check("a gdb server slow to end: the session over once it has gone", left(t), "nothing left")
         b.close()
+        # "Flash the board" while F5's build runs: F5's flash and session go on.
+        t.write("log", "")
+        t.write("fw/.blit/tasks.json", '{ "tasks": [ { "label": "Build", "command": "echo built >>\\"$LOG\\"; while [ ! -e %s ]; do sleep 0.05; done" } ] }\n' % t.path("built"))
+        b = t.blit(P + "/cm.c", size="2200x900", env={"PATH": path}, cwd=P)
+        b("workdir:%s;key:F5;filewait:%s|built" % (P, t.path("log")))
+        said = b("command:Flash the board;frame")
+        t.write("built", "")
+        got = b("debugwait:stopped;debugdump")
+        b("key:shift+F5;debugwait:idle")
+        b.close()
+        t.check("Flash during F5's build: said, and F5's session begins", ("about to be flashed already" in " ".join(said), got[-1].split(";")[0]), (True, "stopped (breakpoint)"))
+        t.write("fw/.blit/tasks.json", '{ "tasks": [ { "label": "Build", "command": "echo built >>\\"$LOG\\"" } ] }\n')
         # A flash that fails: no session.
         t.write("log", "")
         got = run(t, "command:Flash anyway;flashwait;buildwait;key:F5;debugwait:idle;debugdump", env={"PATH": path, "SAMPLE": "%s/progress/probe-rs-fail.txt" % t.here})

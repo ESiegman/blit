@@ -179,7 +179,7 @@ struct DebugFeature::Host final : Debugger::Host {
     void build_first_settle() override { f.build_.build_first_settle(); }
     bool build_ready_for(const std::string& root) override { return f.build_.build_ready_for(root); }
     void build_when_ready(std::function<void()> go) override { f.build_.build_when_ready(std::move(go)); }
-    void flash_board(std::function<void(bool)> then) override { f.board_.flash_board(std::move(then)); }
+    void flash_board(std::function<void(bool)> then, bool under_reset) override { f.board_.flash_board(std::move(then), under_reset); }
     bool flash_busy() override { return f.board_.flash_busy(); }
     void flash_forget() override { f.board_.flash_forget(); }
     void probe_choose() override { f.board_.probe_choose({}); }

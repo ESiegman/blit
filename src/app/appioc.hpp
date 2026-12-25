@@ -15,6 +15,11 @@
 
 namespace blit {
 
+// STM32CubeMX: BLIT_CUBEMX, the PATH's, or where its installers put it ("": none).
+std::string cubemx_program();
+inline constexpr const char* kCubemxMissing =
+    "STM32CubeMX is not installed (not on the PATH, in ~/STM32CubeMX, /Applications/STMicroelectronics or /opt/st; BLIT_CUBEMX names it): ST's installer is at st.com/stm32cubemx";
+
 class IocFeature {
 public:
     IocFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace)

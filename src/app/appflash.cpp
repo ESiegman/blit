@@ -25,6 +25,7 @@
 // flashed, so what the folder had of an earlier build never is.
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <mutex>
@@ -68,6 +69,7 @@ using FlashRecords = std::unordered_map<std::string, FlashRecord>;  // by chip: 
 
 // What the worker found: the task to run, or why there is none.
 struct Prepared {
+    std::string root, at_root;  // the project's folder, and the one its tool runs in (prepare's)
     std::string device, row, key, target, why;  // (device: the machine and the probe, what the flash is remembered by; row: the configuration's task_key)
     bool stale = false;                // the chip, read back, no longer held what blit flashed last: forgotten, flashed whole
     // (An ESP-IDF build whose first boot burns eFuses: what, asked first;
@@ -90,6 +92,8 @@ struct Prepared {
     std::string fetched;  // what was fetched for it, in words ("": nothing)
     bool wants = false;   // the chip is to be read first, and the device was not borrowed: prepared again once it is
 };
+
+constexpr const char* kLeft = "Not flashed: another folder was opened meanwhile";
 
 void wake() {
     post_wake(Wake::kFlash);
@@ -542,7 +546,12 @@ struct FlashFeature::FlashUi {
     std::function<void(bool)> then;
     std::function<bool()> may;  // (a script's flash: whether hardware is still armed for it)
     std::string why;            // (why the last one did not go well, where it is known)
-    bool under_reset_next = false;  // ("Flash the board, connecting under reset": the next flash's board so)
+    // What the flash made ready is of, taken as it was asked for: with more
+    // folders than one open, the one in front may change while it is built.
+    std::string at_root;                // the folder its tool runs in
+    SyncRules sync;
+    std::vector<std::string> commands;  // the folder's other build commands
+    u64 turn = 0;               // (counts the flashes made ready: a build's failure is told to the one that waits for it)
     // Last, so that it is joined first, while all it uses is still there.
     std::jthread worker;
 };
@@ -562,16 +571,28 @@ bool FlashFeature::place(std::string* at, std::string* why) const {
 
 void FlashFeature::synthesis_over(const std::string& name, bool well) { synthesis_failed_ = well ? std::string() : workspace_.build_root() + "\n" + name; }
 
-void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> then, const BuildTask* config) {
+void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> then, const BuildTask* config, bool under_reset) {
     if (!status_.hardware_armed(mode == FlashMode::kSram ? "load the board's RAM" : mode == FlashMode::kFpgaFlash ? "write the FPGA's flash" : "flash the board")) {
         if (then) then(false);
         return;
     }
     const std::string root = workspace_.build_root();
-    if (root.empty()) return status_.notify("Open a folder first");
+    if (root.empty()) {
+        status_.notify("Open a folder first");
+        if (then) then(false);
+        return;
+    }
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
     if (running()) {  // (another would take its terminal, and end the tool in the middle of a write)
         status_.notify("A flash is under way");
+        if (then) then(false);
+        return;
+    }
+    // (F5's session, or a script, waits for a flash whose build or probe
+    // comes first: that one goes on, and tells it. One that waits for
+    // nothing any more, its question put aside, is told that it is over.)
+    if (promised()) {
+        status_.notify("The board is about to be flashed already: what waits for that goes on");
         if (then) then(false);
         return;
     }
@@ -580,12 +601,19 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
         if (then) then(false);
         return;
     }
+    if (flashui_->then) over(false, "another flash was asked for");
+    // (What is put off below: only if its folder is still the one open.)
+    const auto later = [this, root, mode, force, then, under_reset](const BuildTask* c) {
+        if (workspace_.build_root() == root) return board(mode, force, then, c, under_reset);
+        status_.notify(kLeft, 1);
+        if (then) then(false);
+    };
     // (A folder whose run configurations are still being read, on another
     // machine: the board is looked for once they have been.)
     if (!build_.built_for(root)) {
         std::optional<BuildTask> given;
         if (config) given = *config;
-        return build_.when_built([this, mode, force, then, given] { board(mode, force, then, given ? &*given : nullptr); });
+        return build_.when_built([later, given] { later(given ? &*given : nullptr); });
     }
     // (A task of the Build tab's own, a finder's Flash: its firmware, on
     // the run configuration's board if one has one: FirmwareFeature::board. None
@@ -598,15 +626,16 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
     }
     if (!found) {
         status_.notify("No run configuration has a board: choose its probe, then it is flashed");
-        return board_.probe_choose([this, mode, force] { board(mode, force); });
+        return board_.probe_choose([later] { later(nullptr); });
     }
     flashui_->then = std::move(then);
     // (A run configuration given is taken as it is, its image made already:
     // a bitstream whose block RAM was written again, appbram.cpp.)
     const bool made = config && config->config;
     BuildTask c = config && !made ? board_.firmware_board(*config) : *found;
-    if (std::exchange(flashui_->under_reset_next, false)) c.board.under_reset = true;
-    board_.probe_match(c.board, [this, c, mode, force, made](const Board* b) mutable {
+    if (under_reset) c.board.under_reset = true;
+    board_.probe_match(c.board, [this, root, c, mode, force, made](const Board* b) mutable {
+        if (left(root)) return;
         if (!b) return over(false, "no probe chosen");
         c.board = *b;
         prepare_for(std::move(c), mode, force, made);
@@ -615,7 +644,8 @@ void FlashFeature::board(FlashMode mode, bool force, std::function<void(bool)> t
 
 void FlashFeature::script(const BuildTask& config, bool force, std::function<bool()> may, std::function<void(std::string)> done) {
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
-    if (busy()) return done("a flash is under way");
+    if (busy() || promised()) return done("a flash is under way");
+    if (flashui_->then) over(false, "another flash was asked for");
     flashui_->may = std::move(may);
     flashui_->then = [this, done = std::move(done)](bool well) { done(well ? std::string() : flashui_->why.empty() ? "it was not flashed" : flashui_->why); };
     prepare_for(config, FlashMode::kFlash, force);
@@ -641,27 +671,34 @@ void FlashFeature::prepare_for(BuildTask c, FlashMode mode, bool force, bool mad
     // (A bitstream still there after its synthesis failed is an earlier design's.)
     if (at_root != root && fpga && !force && !made && synthesis_failed_.starts_with(root + "\n"))
         return no("Not programmed: " + synthesis_failed_.substr(root.size() + 1) + " failed, so the bitstream there is from before it (\"Flash anyway\" loads it)");
+    flashui_->at_root = at_root;
+    flashui_->sync = build_.sync_rules();
+    flashui_->commands.clear();
+    for (const BuildTask& t : build_.build_tasks())
+        if (!t.config && !t.cmd.empty()) flashui_->commands.push_back(t.cmd);
+    const u64 turn = ++flashui_->turn;
     const auto go = [this, root, c, tool, guessed, mode, force] {
         flashui_->builds = false;
         if (running()) {  // (one begun while this was being built)
             if (flashui_->may) over(false, "another flash is under way");
             return;
         }
+        if (left(root)) return;
         if (!flashui_->loan && devices_.devices().in_the_way(claim(c)).empty()) borrow(c, [](const std::string&) {});  // (at once: nobody has it)
         look(root, c, tool, guessed, mode, force);
     };
     if (made) return go();
     flashui_->builds = true;
-    build_.build_first(std::string(fpga ? "programming " : "flashing ") + who, go, &c, [this](const std::string& why) {
+    build_.build_first(std::string(fpga ? "programming " : "flashing ") + who, go, &c, [this, turn](const std::string& why) {
         flashui_->builds = false;
-        over(false, why);
+        if (flashui_->turn == turn) over(false, why);
     });
 }
 
 // Its device, all of it: the tool may take the probe or its port, and
 // resets the board under both.
 DeviceClaim FlashFeature::claim(const BuildTask& c) const {
-    DeviceClaim want = board_claim(c.board, build_.boards_root(), "flashing " + (c.firmware.empty() ? c.name : c.firmware));  // (where its tool runs)
+    DeviceClaim want = board_claim(c.board, flashui_->at_root, "flashing " + (c.firmware.empty() ? c.name : c.firmware));  // (where its tool runs)
     want.holder = "flash";
     return want;
 }
@@ -692,21 +729,31 @@ void FlashFeature::over(bool well, const std::string& why) {
     if (std::function<void(bool)> then = std::exchange(u.then, nullptr)) then(well);
 }
 
+bool FlashFeature::left(const std::string& root) {
+    // (Open still, but with a file of another open folder in front: it goes on.)
+    if (workspace_.build_root() == root || std::ranges::contains(workspace_.extra_folders(), root)) return false;
+    if (const std::string* open = workspace_.open_folder(); open && *open == root) return false;
+    status_.notify(kLeft, 1);
+    over(false, "another folder was opened");
+    return true;
+}
+
+bool FlashFeature::promised() const { return flashui_ && flashui_->then && !running() && (build_.build_first_busy() || board_.probe_busy()); }
+
 // Its image found and hashed, and the chip read where that is needed, on
 // the worker. (What each chip was last flashed with, well: which one this
 // is, the worker knows once it has the probe. The sectors that changed
 // since are written.)
 void FlashFeature::look(const std::string& root, const BuildTask& c, const std::string& tool, bool guessed, FlashMode mode, bool force) {
+    if (left(root)) return;
     FlashUi& u = *flashui_;
     if (u.worker.joinable()) u.worker.join();
     u.busy = true;
     u.look_again = [this, root, c, tool, guessed, mode, force] { look(root, c, tool, guessed, mode, force); };
     u.looked_for = c;
-    std::vector<std::string> commands;
-    for (const BuildTask& t : build_.build_tasks())
-        if (!t.config && !t.cmd.empty()) commands.push_back(t.cmd);
-    u.worker = std::jthread([&u, root, at_root = build_.boards_root(), sync = build_.sync_rules(), c, tool, guessed, mode, force, records = u.flashed, asked = u.asked, lent = u.loan != 0, commands = std::move(commands)](std::stop_token stop) {
+    u.worker = std::jthread([&u, root, at_root = u.at_root, sync = u.sync, c, tool, guessed, mode, force, records = u.flashed, asked = u.asked, lent = u.loan != 0, commands = u.commands](std::stop_token stop) {
         Prepared p = prepare(root, at_root, sync, c, tool, guessed, mode, force, stop, records, asked, lent, commands);
+        p.root = root, p.at_root = at_root;
         {
             std::lock_guard lock(u.mu);
             u.ready = std::move(p);
@@ -725,6 +772,7 @@ void FlashFeature::sync() {
     }
     if (!p) return;
     u.busy = false;
+    if (left(p->root)) return;  // (its paths and its run configuration are that folder's)
     if (!p->why.empty()) {
         over(false, p->why);
         return status_.notify(p->why, 1);
@@ -748,17 +796,19 @@ void FlashFeature::sync() {
     // prepared, which the Run button may no longer name.)
     auto go = [this](const Prepared& q) {
         if (flashui_->run.doc) return status_.notify("A flash is under way");  // (begun while this one's question was open)
+        if (left(q.root)) return;
         borrow(q.task, [this, q](const std::string& why) {
             FlashUi& fu = *flashui_;
             if (!why.empty()) {
                 over(false, why);
                 return status_.notify("Not flashed: " + why, 1);
             }
+            if (left(q.root)) return;
             if (fu.may && !fu.may()) {
                 over(false, "hardware is not armed for scripts");
                 return status_.notify("Not flashed: hardware is not armed for scripts any more", 1);
             }
-            const u64 doc = build_.build_run_on(q.row, build_.boards_root(), q.task);
+            const u64 doc = build_.build_run_on(q.row, q.at_root, q.task);
             if (!doc) {
                 over(false, "cannot run " + q.task.name);
                 return status_.notify("Cannot run " + q.task.name, 1);
@@ -865,9 +915,7 @@ void FlashFeature::under_reset() {
     if (!status_.hardware_armed("flash the board, connecting under reset")) return;
     if (!flashui_) flashui_ = std::make_shared<FlashUi>();
     if (busy()) return status_.notify("A flash is under way");
-    flashui_->under_reset_next = true;
-    board(FlashMode::kFlash, true);
-    if (flashui_ && !flashui_->busy && !flashui_->asking) flashui_->under_reset_next = false;  // (nothing started: not kept for a later flash)
+    board(FlashMode::kFlash, true, {}, nullptr, true);
 }
 
 void FlashFeature::forget() {
@@ -876,11 +924,8 @@ void FlashFeature::forget() {
 
 void FlashFeature::debug_under_reset() {
     if (!status_.hardware_armed("debug the board, connecting under reset")) return;
-    if (!flashui_) flashui_ = std::make_shared<FlashUi>();
     if (busy()) return status_.notify("A flash is under way");
-    flashui_->under_reset_next = true;  // (its flash first, if F5 flashes it, so too)
-    debug_.debug_under_reset();
-    if (flashui_ && !flashui_->busy && !flashui_->asking) flashui_->under_reset_next = false;
+    debug_.debug_under_reset();  // (its flash first, if F5 flashes it, so too)
 }
 
 bool FlashFeature::running() const { return flashui_ && (flashui_->busy || flashui_->asking || flashui_->run.doc); }

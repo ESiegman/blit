@@ -24,8 +24,9 @@ public:
         : tasks_(tasks), status_(status), workspace_(workspace), build_(build), debug_(debug), board_(board), devices_(devices) {}
     // (then: what waits for it, told whether it went well or was not needed;
     // config: a finder's Flash task, whose firmware it flashes: FirmwareFeature::board;
-    // or a run configuration, its board's image made already: nothing is built first)
-    void board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr);
+    // or a run configuration, its board's image made already: nothing is built
+    // first; under_reset: this flash's probe connects with the chip in reset)
+    void board(FlashMode mode, bool force, std::function<void(bool)> then = {}, const BuildTask* config = nullptr, bool under_reset = false);
     // The board of one run configuration flashed for a script (apphwscripts.cpp),
     // which build_first builds first: `may` asked again right before the
     // tool starts (hardware may have been disarmed since), `done` told once
@@ -49,6 +50,8 @@ private:
     void borrow(const BuildTask& c, std::function<void(const std::string& why)> go);
     void look(const std::string& root, const BuildTask& c, const std::string& tool, bool guessed, FlashMode mode, bool force);
     void over(bool well, const std::string& why = {});
+    bool left(const std::string& root);  // another folder is open than the one the flash was for: called off, and said
+    bool promised() const;               // something waits for a flash that has not begun: its build or its probe comes first
     void prepare_for(BuildTask c, FlashMode mode, bool force, bool made = false);  // (made: its image is, nothing built first)
     TaskRunner& tasks_;
     Status& status_;
