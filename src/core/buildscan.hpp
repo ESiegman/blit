@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "escapes.hpp"
 
 namespace blit {
 
@@ -174,12 +175,11 @@ private:
     u64 dirs_gen_ = 0;
     std::unordered_map<std::string, std::string> resolved_;  // (for the folders as they are now)
 
-    // The bytes: a line being put together, and where in an escape sequence they are.
-    enum : u8 { kText, kEsc, kEscMore, kCsi, kString, kStringEsc } esc_ = kText;
-    // An OSC sequence's text (ESC ] ... BEL): blit's own, from its pytest
-    // plugin, a test's result as it comes (osc()); the others, nothing.
-    bool osc_on_ = false;
-    std::string osc_;
+    // The bytes: a line being put together, and where in an escape sequence
+    // they are. Of an OSC sequence (ESC ] ... BEL) the text is kept: blit's
+    // own, from its pytest plugin, a test's result as it comes (osc()); the
+    // others, nothing.
+    EscapeScan esc_{8192};
     std::unordered_set<std::string> tested_;  // (the places it said tests failed at: pytest's own line for one after, "file:9: AssertionError", is the same failure)
     bool telling_ = false;
     void osc(std::string_view text);

@@ -15,9 +15,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <deque>
-#include <mutex>
-#include <thread>
 
 #include "appfpgaresults.hpp"
 #include "diagram.hpp"
@@ -34,7 +31,6 @@
 #include "tclsession.hpp"
 #include "timingpaths.hpp"
 #include "vendornet.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -76,23 +72,22 @@ struct NetlistFeature::View {
     bool some = false;           // (a large module's: not all of it)
 };
 
+struct NetlistFeature::Made {
+    std::shared_ptr<NetView> net;  // (read)
+    u64 cells = 0;
+    std::string why;
+    bool closed = false;
+    u64 gen = 0;
+    bool painted = false;
+    std::shared_ptr<const Schematic> sch;
+    std::shared_ptr<const std::vector<NetCell>> at;  // (each cell of the part drawn: where it is in the design)
+    std::shared_ptr<const Drawing> drawn;  // (what it was painted from)
+    std::vector<u8> rgba;
+    int w = 0, h = 0;
+    SchPlace place;
+};
+
 struct NetlistFeature::Ui {
-    struct Done {
-        std::shared_ptr<NetView> net;  // (read)
-        u64 cells = 0;
-        std::string why;
-        bool closed = false;
-        u64 gen = 0;
-        bool painted = false;
-        std::shared_ptr<const Schematic> sch;
-        std::shared_ptr<const std::vector<NetCell>> at;  // (each cell of the part drawn: where it is in the design)
-        std::shared_ptr<const Drawing> drawn;  // (what it was painted from)
-        std::vector<u8> rgba;
-        int w = 0, h = 0;
-        SchPlace place;
-    };
-    mutable std::mutex mu;
-    std::vector<Done> done;  // (mu)
     int busy = 0;
     bool asking = false, reading = false;
     u64 doc = 0, read_gen = 0, paint_gen = 0, builds = 0;
@@ -118,12 +113,8 @@ struct NetlistFeature::Ui {
     u64 theme = 0;
     float px = 0;
     std::string picture;
-    std::deque<std::pair<std::shared_ptr<bool>, std::jthread>> readers, painters;  // (whether each is over: mu)
+    std::stop_source reader, painter;  // the last reading, the last painting
 };
-
-NetlistFeature::~NetlistFeature() {
-    if (ui_) ui_->readers.clear(), ui_->painters.clear();  // (stopped and joined, here)
-}
 
 NetlistFeature::Ui& NetlistFeature::ui() {
     if (!ui_) ui_ = std::make_shared<Ui>();
@@ -217,14 +208,11 @@ void NetlistFeature::read(const std::string& file, const std::string& dir) {
     std::string at;
     (void)runs_.design(&at, &u.builds);
     const u64 gen = ++u.read_gen;
-    ++u.busy;
     u.reading = true;
     status_.notify(kReading);
-    for (auto& [over, thread] : u.readers) thread.request_stop();  // (an earlier reading, not wanted now)
-    std::weak_ptr<Ui> weak = ui_;
-    auto over = std::make_shared<bool>(false);
-    std::jthread reader([weak, file, gen, over](std::stop_token stop) {
-        Ui::Done r;
+    u.reader.request_stop();  // (an earlier reading, not wanted now)
+    u.reader = make([file, gen](const std::stop_token& stop) {
+        Made r;
         r.gen = gen;
         std::string bytes, places, none;
         if (fs_read_whole(file, &bytes, &r.why, kMostNetlist, stop)) {
@@ -237,104 +225,100 @@ void NetlistFeature::read(const std::string& file, const std::string& dir) {
             }
         }
         if (!r.net && r.why.empty()) r.why = "it could not be read";
-        if (const std::shared_ptr<Ui> owner = weak.lock()) {
-            std::lock_guard l(owner->mu);
-            owner->done.push_back(std::move(r));
-            *over = true;
-        }
-        post_wake(Wake::kNetlist);
+        return r;
     });
-    u.readers.emplace_back(std::move(over), std::move(reader));
 }
 
-void NetlistFeature::done() {
-    if (!ui_) return;
+// `work` on a worker, and what it made taken in here.
+std::stop_source NetlistFeature::make(std::function<Made(const std::stop_token&)> work) {
+    ++ui_->busy;
+    return tasks_.job([this, work = std::move(work)](const std::stop_token& stop) -> std::function<void()> {
+        const auto r = std::make_shared<Made>(work(stop));
+        return [this, r] {
+            --ui_->busy;
+            took(*r);
+            status_.redraw();
+        };
+    });
+}
+
+void NetlistFeature::took(Made& r) {
     Ui& u = *ui_;
-    std::vector<Ui::Done> got;
-    {
-        std::lock_guard l(u.mu);
-        got.swap(u.done);
-        for (auto* all : {&u.readers, &u.painters}) std::erase_if(*all, [](const auto& p) { return *p.first; });
+    if (r.painted) {
+        Doc* const d = docs_.find_doc(u.doc);
+        if (r.gen != u.paint_gen || !d || !d->image) return;
+        if (!r.why.empty()) {
+            status_.notify("It could not be drawn: " + r.why, 1);
+            return;
+        }
+        u.sch = std::move(r.sch), u.at = std::move(r.at), d->drawn = std::move(r.drawn);
+        u.place = r.place, u.w = r.w, u.h = r.h;
+        u.picture = "netlist:" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
+        panels_.picture_made(u.picture, r.rgba.data(), r.w, r.h, true);
+        ImageTabs::repoint(*d->image, u.picture);
+        views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("netlist:") || n == u.picture; });
+        const bool fresh = std::exchange(u.fresh, false);
+        if (fresh) ImageTabs::drawn(*d->image, static_cast<double>(u.place.scale), 0.6);
+        if (const std::optional<NetCell> want = std::exchange(u.wanted, std::nullopt)) {
+            int node = -1;
+            for (size_t i = 0; i < u.sch->nodes.size() && node < 0; ++i) {
+                const SchNode& n = u.sch->nodes[i];
+                if (n.sym != SchNode::kPort && (*u.at)[static_cast<size_t>(n.index)] == *want) node = static_cast<int>(i);
+            }
+            if (node >= 0) {
+                choose(node);
+                return;
+            }
+        }
+        footer();
+        if (fresh && u.view.kind == View::kPath)  // (one longer than the tab: from its start)
+            for (size_t i = 0; i < u.sch->nodes.size(); ++i)
+                if (u.sch->nodes[i].on_path == 0) reveal(static_cast<int>(i));
+        return;
     }
-    for (Ui::Done& r : got) {
-        --u.busy;
-        if (r.painted) {
-            Doc* const d = docs_.find_doc(u.doc);
-            if (r.gen != u.paint_gen || !d || !d->image) continue;
-            if (!r.why.empty()) {
-                status_.notify("It could not be drawn: " + r.why, 1);
-                continue;
-            }
-            u.sch = std::move(r.sch), u.at = std::move(r.at), d->drawn = std::move(r.drawn);
-            u.place = r.place, u.w = r.w, u.h = r.h;
-            u.picture = "netlist:" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
-            panels_.picture_made(u.picture, r.rgba.data(), r.w, r.h, true);
-            ImageTabs::repoint(*d->image, u.picture);
-            views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("netlist:") || n == u.picture; });
-            const bool fresh = std::exchange(u.fresh, false);
-            if (fresh) ImageTabs::drawn(*d->image, static_cast<double>(u.place.scale), 0.6);
-            if (const std::optional<NetCell> want = std::exchange(u.wanted, std::nullopt)) {
-                int node = -1;
-                for (size_t i = 0; i < u.sch->nodes.size() && node < 0; ++i) {
-                    const SchNode& n = u.sch->nodes[i];
-                    if (n.sym != SchNode::kPort && (*u.at)[static_cast<size_t>(n.index)] == *want) node = static_cast<int>(i);
-                }
-                if (node >= 0) {
-                    choose(node);
-                    continue;
-                }
-            }
-            footer();
-            if (fresh && u.view.kind == View::kPath)  // (one longer than the tab: from its start)
-                for (size_t i = 0; i < u.sch->nodes.size(); ++i)
-                    if (u.sch->nodes[i].on_path == 0) reveal(static_cast<int>(i));
-            continue;
+    if (r.gen != u.read_gen) return;
+    u.reading = false;
+    status_.unnotify(kReading);
+    if (!r.net) {
+        const bool vivado = r.closed && (hdl_tools_.tcl_vivado_there() || hdl_tools_.tcl_vivado());
+        if (vivado) {  // (a checkpoint only Vivado can read: it is asked)
+            ask_vivado(u.file, true);
+            return;
         }
-        if (r.gen != u.read_gen) continue;
-        u.reading = false;
-        status_.unnotify(kReading);
-        if (!r.net) {
-            const bool vivado = r.closed && (hdl_tools_.tcl_vivado_there() || hdl_tools_.tcl_vivado());
-            if (vivado) {  // (a checkpoint only Vivado can read: it is asked)
-                ask_vivado(u.file, true);
-                continue;
-            }
-            u.wanted_path = -1;
-            status_.notify(leaf(u.file) + ": " + r.why, 1);
-            continue;
-        }
-        // (The same tab as it was, where that is still in the design.)
-        View was = std::move(u.view);
-        std::string was_in, was_about;
-        const bool again = u.net && panels_.tab_open(u.doc);
-        if (again) was_in = u.net->path(was.what.inst), was_about = was.kind == View::kAround ? u.net->name(was.about) : std::string();
-        u.net = std::move(r.net), u.cells = r.cells;
-        u.before.clear(), u.sch.reset(), u.at.reset(), u.wanted.reset();
-        u.lit = -1, u.view = {};
-        if (!u.doc || !panels_.tab_open(u.doc)) {
-            Doc* const d = docs_.new_doc();
-            d->read_only = true;
-            u.doc = d->id;
-            u.picture = "netlist:0";
-            static const u8 kClear[4] = {0, 0, 0, 0};
-            panels_.picture_made(u.picture, kClear, 1, 1);
-            d->image = panels_.picture_view(u.picture);
-        }
-        docs_.find_doc(u.doc)->title = "Netlist: " + leaf(u.from.empty() ? u.file : u.from);
-        if (!std::exchange(u.behind, false)) docs_.show_doc(u.doc);
-        if (const int which = std::exchange(u.wanted_path, -1); which >= 0) {
-            open_path(which);
-        } else if (again && was.kind == View::kPath) {
-            open_path(was.path);
-        } else if (const std::optional<NetCell> c = was_about.empty() ? std::nullopt : u.net->find(was_about)) {
-            open_around(*c);
-        } else {
-            const std::optional<NetCell> in = was_in.empty() ? std::nullopt : u.net->find(was_in);
-            const std::optional<u32> inst = in ? u.net->into(*in) : std::nullopt;
-            open_module(inst.value_or(0), nullptr);
-        }
+        u.wanted_path = -1;
+        status_.notify(leaf(u.file) + ": " + r.why, 1);
+        return;
     }
-    status_.redraw();
+    // (The same tab as it was, where that is still in the design.)
+    View was = std::move(u.view);
+    std::string was_in, was_about;
+    const bool again = u.net && panels_.tab_open(u.doc);
+    if (again) was_in = u.net->path(was.what.inst), was_about = was.kind == View::kAround ? u.net->name(was.about) : std::string();
+    u.net = std::move(r.net), u.cells = r.cells;
+    u.before.clear(), u.sch.reset(), u.at.reset(), u.wanted.reset();
+    u.lit = -1, u.view = {};
+    if (!u.doc || !panels_.tab_open(u.doc)) {
+        Doc* const d = docs_.new_doc();
+        d->read_only = true;
+        u.doc = d->id;
+        u.picture = "netlist:0";
+        static const u8 kClear[4] = {0, 0, 0, 0};
+        panels_.picture_made(u.picture, kClear, 1, 1);
+        d->image = panels_.picture_view(u.picture);
+    }
+    docs_.find_doc(u.doc)->title = "Netlist: " + leaf(u.from.empty() ? u.file : u.from);
+    if (!std::exchange(u.behind, false)) docs_.show_doc(u.doc);
+    if (const int which = std::exchange(u.wanted_path, -1); which >= 0) {
+        open_path(which);
+    } else if (again && was.kind == View::kPath) {
+        open_path(was.path);
+    } else if (const std::optional<NetCell> c = was_about.empty() ? std::nullopt : u.net->find(was_about)) {
+        open_around(*c);
+    } else {
+        const std::optional<NetCell> in = was_in.empty() ? std::nullopt : u.net->find(was_in);
+        const std::optional<u32> inst = in ? u.net->into(*in) : std::nullopt;
+        open_module(inst.value_or(0), nullptr);
+    }
 }
 
 void NetlistFeature::sync() {
@@ -491,14 +475,12 @@ void NetlistFeature::paint(bool relayout) {
     std::copy(lk.theme->bg, lk.theme->bg + 3, pal.bg);
     const float density = std::max(1.0f, lk.density), size = lk.font->px() / density;
     const u64 gen = ++u.paint_gen;
-    ++u.busy;
-    if (relayout) u.sch.reset();
-    if (relayout)
-        for (auto& [over, thread] : u.painters) thread.request_stop();  // (an earlier part, not wanted now)
-    auto over = std::make_shared<bool>(false);
-    std::weak_ptr<Ui> weak = ui_;
-    std::jthread painter([weak, over, gen, pal, density, size, net = u.net, what = u.view.what, order = u.view.order, had = u.sch, at = u.at, lit = u.lit, path = lk.font->path(), index = lk.font->index(),
-                          fallbacks = font_fallbacks()](std::stop_token stop) {
+    if (relayout) {
+        u.sch.reset();
+        u.painter.request_stop();  // (an earlier part, not wanted now)
+    }
+    u.painter = make([gen, pal, density, size, net = u.net, what = u.view.what, order = u.view.order, had = u.sch, at = u.at, lit = u.lit, path = lk.font->path(), index = lk.font->index(),
+                      fallbacks = font_fallbacks()](const std::stop_token& stop) {
         DiagramFont font;
         font.open(path, index, fallbacks);
         DiagramStyle st;
@@ -507,7 +489,7 @@ void NetlistFeature::paint(bool relayout) {
         st.room = 1e6f;
         st.palette = pal;
         st.stop = stop;
-        Ui::Done r;
+        Made r;
         r.painted = true, r.gen = gen;
         r.sch = had, r.at = at;
         if (!r.sch) {
@@ -534,14 +516,8 @@ void NetlistFeature::paint(bool relayout) {
             r.rgba = std::move(img.pixels());
             r.drawn = std::make_shared<const Drawing>(std::move(dr));
         }
-        if (const std::shared_ptr<Ui> owner = weak.lock()) {
-            std::lock_guard l(owner->mu);
-            owner->done.push_back(std::move(r));
-            *over = true;
-        }
-        post_wake(Wake::kNetlist);
+        return r;
     });
-    u.painters.emplace_back(std::move(over), std::move(painter));
 }
 
 // The bottom row: what is chosen, else what is shown; and its keys.

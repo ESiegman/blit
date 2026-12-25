@@ -25,6 +25,7 @@
 #include "fsio.hpp"
 #include "paths.hpp"
 #include "process.hpp"
+#include "rpc.hpp"
 #include "json.hpp"
 #include "matlab.hpp"
 #include "strutil.hpp"
@@ -40,7 +41,6 @@
 #include <ctime>
 #include <poll.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 extern char** environ;
 #endif
@@ -1423,8 +1423,9 @@ struct Lsp::Conn::Worker {
 
     Conn& c;
     int to_fd = -1, from_fd = -1;  // the server's stdin and stdout
-    std::string inbuf, outbuf;
-    size_t in_at = 0, out_at = 0;
+    FrameReader frames;
+    std::string outbuf;
+    size_t out_at = 0;
     struct Waiting {
         u8 kind;
         std::string about;
@@ -1582,12 +1583,7 @@ struct Lsp::Conn::Worker {
         return true;
     }
 
-    void frame(std::string_view body) {
-        char head[48];
-        const int n = std::snprintf(head, sizeof head, "Content-Length: %zu\r\n\r\n", body.size());
-        outbuf.append(head, static_cast<size_t>(n));
-        outbuf.append(body);
-    }
+    void frame(std::string_view body) { rpc_frame(&outbuf, body); }
 
     bool spawn(std::string* why) {
         if (!c.remote.empty()) {  // on another machine, by blit's agent there
@@ -1652,7 +1648,7 @@ struct Lsp::Conn::Worker {
     void send_initialize() {
         const std::string root_uri = to_uri(c.root);
         json::Writer w;
-        w.begin_object().member("jsonrpc", "2.0").member("id", 1).member("method", "initialize").key("params").begin_object();
+        w.begin_object();
         if (c.remote.empty()) w.member("processId", static_cast<i64>(getpid()));
         else w.key("processId").null();  // (this process is not on that machine: a server that watches for it to end would end at once)
         w.key("clientInfo").begin_object().member("name", "blit").end_object();
@@ -1707,8 +1703,8 @@ struct Lsp::Conn::Worker {
             if (const size_t at = caps.find(on); at != std::string::npos) caps.replace(at, on.size(), R"("didChangeWatchedFiles":{"dynamicRegistration":false,)");
         }
         w.key("capabilities").raw(caps);
-        w.end_object().end_object();
-        frame(w.out);
+        w.end_object();
+        frame(rpc_request(1, "initialize", w.out));
     }
 
     static bool truthy(Value v) { return v.is_object() || v.boolean(false); }
@@ -1790,9 +1786,9 @@ struct Lsp::Conn::Worker {
         moves("willRename", &caps.will_move);
         moves("didRename", &caps.did_move);
 
-        frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})");
+        frame(rpc_notice("initialized", "{}"));
         if (!c.server.settings.empty() && settings.parse(c.server.settings)) {
-            frame(R"({"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":)" + c.server.settings + "}}");
+            frame(rpc_notice("workspace/didChangeConfiguration", R"({"settings":)" + c.server.settings + "}"));
         }
         In m;
         m.kind = kInReady;
@@ -1805,13 +1801,13 @@ struct Lsp::Conn::Worker {
     // server may wait for it; workspace/applyEdit is answered by the main
     // thread, once the edit has been made.
     void answer_request(Value id, std::string_view method, Value params) {
-        std::string reply = R"({"jsonrpc":"2.0","id":)";
-        json::dump(reply, id);
+        std::string to, result = "null";
+        json::dump(to, id);
         if (method == "workspace/configuration") {
-            reply += R"(,"result":[)";
+            result = "[";
             bool first = true;
             for (Value item : params["items"]) {
-                if (!first) reply += ',';
+                if (!first) result += ',';
                 first = false;
                 // "a.b.c" walks into the settings.
                 Value at = settings.root();
@@ -1821,15 +1817,15 @@ struct Lsp::Conn::Worker {
                     at = at[section.substr(0, dot)];
                     section = dot == std::string_view::npos ? std::string_view{} : section.substr(dot + 1);
                 }
-                json::dump(reply, at);
+                json::dump(result, at);
             }
-            reply += "]}";
+            result += "]";
         } else if (method == "workspace/workspaceFolders") {
-            reply += R"(,"result":[{"uri":)";
-            json::quote(reply, to_uri(c.root));
-            reply += R"(,"name":)";
-            json::quote(reply, c.root.substr(c.root.rfind('/') + 1));
-            reply += "}]}";
+            result = R"([{"uri":)";
+            json::quote(result, to_uri(c.root));
+            result += R"(,"name":)";
+            json::quote(result, c.root.substr(c.root.rfind('/') + 1));
+            result += "}]";
         } else if (method == "workspace/applyEdit") {
             In m;
             m.kind = kInApplyEdit;
@@ -1845,7 +1841,6 @@ struct Lsp::Conn::Worker {
             m.id = method == "workspace/semanticTokens/refresh" ? kRefreshTokens : method == "workspace/inlayHint/refresh" ? kRefreshHints
                  : method == "workspace/codeLens/refresh" ? kRefreshLenses : kRefreshDiagnostics;
             c.push(std::move(m));
-            reply += R"(,"result":null})";
         } else if (method == "client/registerCapability" || method == "client/unregisterCapability") {
             // (Only the files it watches are of use here; the rest is said yes to and left.)
             In m;
@@ -1873,7 +1868,6 @@ struct Lsp::Conn::Worker {
                 }
             }
             if (!m.watches.empty()) c.push(std::move(m));
-            reply += R"(,"result":null})";
         } else if (method == "window/showDocument") {  // (a file to show, at a place: slang-server's "Go to Instantiation")
             In m;
             m.kind = kInShowDocument;
@@ -1883,7 +1877,7 @@ struct Lsp::Conn::Worker {
             m.flag = params["selection"].is_object();
             if (m.flag) m.range = range_of(params["selection"]);
             c.push(std::move(m));
-            reply += R"(,"result":{"success":true}})";
+            result = R"({"success":true})";
         } else if (method == "window/showMessageRequest") {  // (a question for the user: answered by the main thread, once chosen)
             log_message(params);
             In m;
@@ -1900,12 +1894,10 @@ struct Lsp::Conn::Worker {
                 }
             c.push(std::move(m));
             return;
-        } else if (method == "window/workDoneProgress/create") {
-            reply += R"(,"result":null})";
-        } else {
-            reply += R"(,"error":{"code":-32601,"message":"not supported"}})";
+        } else if (method != "window/workDoneProgress/create") {
+            return frame(rpc_refusal(to, -32601, "not supported"));
         }
-        frame(reply);
+        frame(rpc_answer(to, result));
     }
 
     void diagnostic(Value d, RawDiag* r) {
@@ -2798,42 +2790,10 @@ struct Lsp::Conn::Worker {
         }
     }
 
-    // Splits what has been read into messages.
+    // The messages in what has been read. (A line a server prints of its own among them is no message.)
     void drain_input() {
-        for (;;) {
-            const std::string_view rest = std::string_view(inbuf).substr(in_at);
-            const size_t head_end = rest.find("\r\n\r\n");
-            if (head_end == std::string_view::npos) break;
-            // The length's header is looked for anywhere in the head, not
-            // only at a line's start: a server that prints a line of its own
-            // ("\n" alone, which ends no header) puts it in front, and so
-            // does a message skipped below (its body is then in front of
-            // the next header).
-            size_t length = 0;
-            bool found = false;
-            const std::string_view head = rest.substr(0, head_end);
-            static const char name[] = "content-length:";
-            for (size_t at = 0; at + sizeof name - 1 <= head.size(); ++at) {
-                bool same = true;
-                for (size_t i = 0; same && i < sizeof name - 1; ++i) same = std::tolower(static_cast<unsigned char>(head[at + i])) == name[i];
-                if (!same) continue;
-                std::string_view value = head.substr(at + sizeof name - 1);
-                value = value.substr(0, value.find("\r\n"));
-                length = std::strtoull(std::string(value).c_str(), nullptr, 10);
-                found = true;  // (the last one counts: anything before it is not a header)
-            }
-            if (!found || length > (1u << 30)) {  // not a message we can make sense of: resynchronize past it
-                in_at += head_end + 4;
-                continue;
-            }
-            if (rest.size() < head_end + 4 + length) break;
-            handle(std::string(rest.substr(head_end + 4, length)));
-            in_at += head_end + 4 + length;
-        }
-        if (in_at > 0 && in_at >= inbuf.size() / 2) {
-            inbuf.erase(0, in_at);
-            in_at = 0;
-        }
+        for (FrameReader::Got m; (m = frames.next()).kind != FrameReader::Got::kNone;)
+            if (m.kind == FrameReader::Got::kMessage) handle(std::string(m.text));
     }
 
     void take_outgoing() {
@@ -2866,7 +2826,7 @@ struct Lsp::Conn::Worker {
                 continue;
             }
             if (o.configure) {  // (what workspace/configuration answers, and pylsp's way: the settings sent whole)
-                frame(R"({"jsonrpc":"2.0","method":"workspace/didChangeConfiguration","params":{"settings":)" + o.head + "}}");
+                frame(rpc_notice("workspace/didChangeConfiguration", R"({"settings":)" + o.head + "}"));
                 settings.parse(std::move(o.head));
                 continue;
             }
@@ -2913,8 +2873,8 @@ struct Lsp::Conn::Worker {
                 std::lock_guard lock(c.mu);
                 stopping = c.stop;
                 if (stopping) {
-                    frame(R"({"jsonrpc":"2.0","id":2,"method":"shutdown","params":null})");
-                    frame(R"({"jsonrpc":"2.0","method":"exit","params":null})");
+                    frame(rpc_request(2, "shutdown", "null"));
+                    frame(rpc_notice("exit", "null"));
                     deadline = steady_ms() + 300;
                 }
             }
@@ -2951,7 +2911,7 @@ struct Lsp::Conn::Worker {
                 for (;;) {
                     const ssize_t n = read(from_fd, buf, sizeof buf);
                     if (n > 0) {
-                        inbuf.append(buf, static_cast<size_t>(n));
+                        frames.feed({buf, static_cast<size_t>(n)});
                     } else if (n < 0 && try_later(errno)) {
                         break;
                     } else {
@@ -2966,13 +2926,7 @@ struct Lsp::Conn::Worker {
         close(from_fd);
 
         if (c.rconn) {  // (on another machine: the same, there)
-            if (c.rconn->wait(c.rproc, 250) == -2) {
-                c.rconn->kill(c.rproc, SIGTERM);
-                if (c.rconn->wait(c.rproc, 400) == -2) {
-                    c.rconn->kill(c.rproc, SIGKILL);
-                    c.rconn->wait(c.rproc, 2000);
-                }
-            }
+            c.rconn->end(c.rproc, 400, 250);
             if (!stopping) {
                 In m;
                 m.kind = kInStopped;
@@ -2984,34 +2938,15 @@ struct Lsp::Conn::Worker {
             return;
         }
         // The server gets a moment to leave by itself, then is made to.
-        const pid_t server_pid = c.pid.load();
-        int ended = -1;  // (how it ended, as waitpid says: -1 not known)
-        auto gone = [&](int ms) {
-            const u64 until = steady_ms() + static_cast<u64>(ms);
-            for (;;) {
-                int status;
-                const pid_t r = waitpid(server_pid, &status, WNOHANG);
-                if (r == server_pid) ended = status;
-                if (r == server_pid || (r < 0 && errno != EINTR)) return true;
-                if (steady_ms() >= until) return false;
-                usleep(5000);
-            }
-        };
-        if (!gone(250)) {
-            kill(server_pid, SIGTERM);
-            if (!gone(400)) {
-                kill(server_pid, SIGKILL);
-                gone(2000);
-            }
-        }
+        const int code = process_end({.pid = c.pid.load()}, 400, 250);
         c.pid = 0;
         if (!stopping) {
             In m;
             m.kind = kInStopped;
             m.text = c.server.name + " stopped";
             // (How, where it went by itself: a crash's signal, an exit's code.)
-            if (ended >= 0 && WIFSIGNALED(ended)) m.text += " (" + signal_words(WTERMSIG(ended)) + ")";
-            else if (ended >= 0 && WIFEXITED(ended) && WEXITSTATUS(ended) != 0) m.text += " (exit code " + std::to_string(WEXITSTATUS(ended)) + ")";
+            if (code > 128 && code < 128 + NSIG) m.text += " (" + signal_words(code - 128) + ")";
+            else if (code > 0) m.text += " (exit code " + std::to_string(code) + ")";
             // (Installed, but not whole: what is missing, in place of that.)
             if (c.server.cannot_start.size() == 2 && read_text(log_file, 1000).find(c.server.cannot_start[0]) != std::string::npos) m.text = c.server.name + " is not all installed: " + c.server.cannot_start[1];
             c.push(std::move(m));
@@ -3041,7 +2976,7 @@ void Lsp::fuzz_messages(std::string_view text, std::string_view bytes, size_t pi
     for (size_t at = 0; at < bytes.size(); at += piece) {
         for (u32 id = 2; id < 2 + kKinds; ++id)  // (each answered one asked again: an answer to each kind can come)
             if (!w.waiting.contains(id)) w.waiting[id] = {static_cast<u8>(1 + (id - 2) % kKinds), "file:///a.c", against};
-        w.inbuf.append(bytes.substr(at, piece));
+        w.frames.feed(std::string_view(bytes).substr(at, piece));
         w.drain_input();
         w.outbuf.clear();
     }
@@ -3465,7 +3400,7 @@ static std::string language_there(const Lsp::Document& d) {
 }
 
 static void open_on_server(Lsp::Document& d, bool pinned, u64* sent) {
-    std::string head = R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":)";
+    std::string head = rpc_notice_head("textDocument/didOpen") + R"({"textDocument":{"uri":)";
     json::quote(head, d.uri);
     head += R"(,"languageId":)";
     json::quote(head, language_there(d));
@@ -3489,7 +3424,7 @@ Lsp::Document* Lsp::add_document(Server* s, u64 key, Editor* ed, const Buffer* b
     std::string host, there;
     d->uri = file_uri(split_remote(full, &host, &there) ? there : full);  // (another machine's: the path there)
     d->language = language;
-    d->change_head = R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":)";
+    d->change_head = rpc_notice_head("textDocument/didChange") + R"({"textDocument":{"uri":)";
     json::quote(d->change_head, d->uri);
     d->change_head += R"(,"version":)";
     if (cells) {
@@ -3558,7 +3493,7 @@ void Lsp::drop_document(Document* d, bool tell) {
     if (impl_->format_key_ == d->key) close_scratch();
     Server* s = d->server;
     if (s && s->conn && tell && d->opened) {
-        std::string m = R"({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":)";
+        std::string m = rpc_notice_head("textDocument/didClose") + R"({"textDocument":{"uri":)";
         json::quote(m, d->uri);
         m += "}}}";
         send(*s->conn, std::move(m));
@@ -4759,7 +4694,7 @@ void Lsp::did_save() {
     for (const std::unique_ptr<Document>& x : impl_->docs_) {  // (the file on its own server, on those beside it, and its cells on theirs)
         if (!key || x->key != key) continue;
         if (x->opened && x->server->caps.save) {
-            std::string m = R"({"jsonrpc":"2.0","method":"textDocument/didSave","params":{"textDocument":{"uri":)";
+            std::string m = rpc_notice_head("textDocument/didSave") + R"({"textDocument":{"uri":)";
             json::quote(m, x->uri);
             m += "}}}";
             send(*x->server->conn, std::move(m));
@@ -4771,7 +4706,7 @@ void Lsp::did_save() {
 
 void Lsp::cancel(Server* s, u32* latest) {
     if (*latest && s && s->conn) {  // the answer still under way is no longer wanted
-        send(*s->conn, R"({"jsonrpc":"2.0","method":"$/cancelRequest","params":{"id":)" + std::to_string(*latest) + "}}");
+        send(*s->conn, rpc_notice_head("$/cancelRequest") + R"({"id":)" + std::to_string(*latest) + "}}");
         ++impl_->sent_;
     }
     *latest = 0;
@@ -4789,7 +4724,7 @@ u32 Lsp::ask(Document* d, const char* method, u64 offset, u8 kind, std::string_v
     cancel_held(latest);
     impl_->asked_ = d->server;
     const u32 id = impl_->next_id_++;
-    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":")" + method + R"(","params":{"textDocument":{"uri":)";
+    std::string m = rpc_request_head(id, method) + R"({"textDocument":{"uri":)";
     json::quote(m, d->uri);
     m += R"(},"position":)";
     d->position_json(m, offset);
@@ -4951,7 +4886,7 @@ u32 Lsp::ask_with(Server* s, const char* method, const std::string& params, u8 k
     cancel_held(latest);
     impl_->asked_ = s;
     const u32 id = impl_->next_id_++;
-    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":")" + method + R"(","params":)" + params + "}";
+    std::string m = rpc_request(id, method, params);
     send(*s->conn, std::move(m), id, kind);
     ++impl_->sent_;
     *latest = id;
@@ -5000,7 +4935,7 @@ void Lsp::find_symbols(const std::string& query, const std::string& root) {
         const bool fits = root.empty() || top == root || top.starts_with(root + "/") || root.starts_with(top + "/");
         if (!fits && !(own && own->server == s.get())) continue;
         const u32 id = impl_->next_id_++;
-        std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"workspace/symbol","params":{"query":)";
+        std::string m = rpc_request_head(id, "workspace/symbol") + R"({"query":)";
         json::quote(m, query);
         m += "}}";
         send(*s->conn, std::move(m), id, kInSymbols);
@@ -5098,7 +5033,7 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key, u32 indent, bool spaces) {
             if (to = d->code.find('\n', to); to != std::string::npos) ++to;
         std::string text = d->code.substr(from, to == std::string::npos ? to : to - from);
         if (!text.ends_with('\n')) text += '\n';
-        std::string open = R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":)";
+        std::string open = rpc_notice_head("textDocument/didOpen") + R"({"textDocument":{"uri":)";
         json::quote(open, impl_->scratch_);
         open += R"(,"languageId":)";
         json::quote(open, language_there(*d));
@@ -5110,8 +5045,7 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key, u32 indent, bool spaces) {
     }
     const u32 id = impl_->next_id_++;
     json::Writer w;
-    w.begin_object().member("jsonrpc", "2.0").member("id", id).member("method", whole ? "textDocument/formatting" : "textDocument/rangeFormatting");
-    w.key("params").begin_object().key("textDocument").begin_object().member("uri", d->cells ? impl_->scratch_ : d->uri).end_object();
+    w.begin_object().key("textDocument").begin_object().member("uri", d->cells ? impl_->scratch_ : d->uri).end_object();
     if (!whole) {
         auto place = [&](u64 off) {
             std::string at;
@@ -5141,8 +5075,8 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key, u32 indent, bool spaces) {
         }
     }
     w.key("options").begin_object().member("tabSize", tab).member("insertSpaces", !tabs).member("trimTrailingWhitespace", true).end_object();
-    w.end_object().end_object();
-    send(*d->server->conn, std::move(w.out), id, kInFormat);
+    w.end_object();
+    send(*d->server->conn, rpc_request(id, whole ? "textDocument/formatting" : "textDocument/rangeFormatting", w.out), id, kInFormat);
     ++impl_->sent_;
     impl_->format_id_ = id;
     impl_->format_key_ = d->key;
@@ -5157,7 +5091,7 @@ void Lsp::format(u64 lo, u64 hi, bool whole, u64 key, u32 indent, bool spaces) {
 void Lsp::close_scratch() {
     if (impl_->scratch_.empty()) return;
     if (Server* s = impl_->format_server_; s && s->conn) {
-        std::string m = R"({"jsonrpc":"2.0","method":"textDocument/didClose","params":{"textDocument":{"uri":)";
+        std::string m = rpc_notice_head("textDocument/didClose") + R"({"textDocument":{"uri":)";
         json::quote(m, impl_->scratch_);
         m += "}}}";
         send(*s->conn, std::move(m));
@@ -5179,7 +5113,7 @@ void Lsp::code_actions(u64 lo, u64 hi, u64 also_lo, u64 also_hi, const std::vect
     // the problems there that it said.)
     auto ask_on = [&](Document* on) {
         const u32 id = impl_->next_id_++;
-        std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/codeAction","params":{"textDocument":{"uri":)";
+        std::string m = rpc_request_head(id, "textDocument/codeAction") + R"({"textDocument":{"uri":)";
         json::quote(m, on->uri);
         m += R"(},"range":{"start":)";
         on->position_json(m, lo);
@@ -5227,7 +5161,7 @@ void Lsp::resolve_action(const LspAction& a) {
     cancel(impl_->resolve_server_ ? impl_->resolve_server_ : s, &impl_->resolve_id_);
     impl_->resolve_server_ = s;
     const u32 id = impl_->next_id_++;
-    send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"codeAction/resolve","params":)" + a.resolve + "}", id, kInResolve);
+    send(*s->conn, rpc_request(id, "codeAction/resolve", a.resolve), id, kInResolve);
     ++impl_->sent_;
     impl_->resolve_id_ = id;
     impl_->resolve_version_ = impl_->front_->version;
@@ -5298,7 +5232,7 @@ void Lsp::files_changed(const std::vector<FileChange>& changes) {
             const u8 bit = f.type == FileChange::kCreated ? 1 : f.type == FileChange::kChanged ? 2 : 4;
             if (std::ranges::none_of(s->watches, [&](const RawWatch& w) { return (w.kind & bit) && watch_matches(w, f.path); })) continue;
             if (!s->remote.empty() && !f.path.starts_with(s->remote + "/")) continue;  // (another machine's, or this one's: not its)
-            m += m.empty() ? R"({"jsonrpc":"2.0","method":"workspace/didChangeWatchedFiles","params":{"changes":[)" : ",";
+            m += m.empty() ? rpc_notice_head("workspace/didChangeWatchedFiles") + R"({"changes":[)" : ",";
             m += R"({"uri":)";
             json::quote(m, file_uri(s->remote.empty() ? f.path : f.path.substr(s->remote.size())));
             m += R"(,"type":)" + std::to_string(static_cast<int>(f.type)) + "}";
@@ -5353,7 +5287,7 @@ size_t Lsp::files_moving(const Moves& moves, u64 tag) {
         const std::string params = moves_for(*s, moves, true);
         if (params.empty()) continue;
         const u32 id = impl_->next_id_++;
-        send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"workspace/willRenameFiles","params":)" + params + "}", id, kInMoving);
+        send(*s->conn, rpc_request(id, "workspace/willRenameFiles", params), id, kInMoving);
         ++impl_->sent_;
         impl_->moving_asked_[id] = {tag, s.get()};
         ++asked;
@@ -5367,7 +5301,7 @@ void Lsp::files_moved(const Moves& moves) {
     for (const std::unique_ptr<Server>& s : impl_->servers_) {
         const std::string params = moves_for(*s, moves, false);
         if (params.empty()) continue;
-        send(*s->conn, R"({"jsonrpc":"2.0","method":"workspace/didRenameFiles","params":)" + params + "}");
+        send(*s->conn, rpc_notice("workspace/didRenameFiles", params));
         ++impl_->sent_;
     }
 }
@@ -5377,7 +5311,7 @@ void Lsp::resolve_completion(size_t i) {
     Server* s = impl_->front_->server;
     cancel(s, &impl_->item_resolve_id_);
     const u32 id = impl_->next_id_++;
-    send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"completionItem/resolve","params":)" + impl_->items_[i].resolve + "}", id, kInItemResolve);
+    send(*s->conn, rpc_request(id, "completionItem/resolve", impl_->items_[i].resolve), id, kInItemResolve);
     ++impl_->sent_;
     impl_->items_[i].resolve.clear();
     impl_->item_resolve_id_ = id;
@@ -5390,7 +5324,7 @@ void Lsp::execute(const LspAction& a) {
     Server* s = a.server ? server_by_id(a.server) : impl_->front_->server;  // (the server that offered it)
     if (!s || !s->ready) return;
     const u32 id = impl_->next_id_++;
-    send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"workspace/executeCommand","params":)" + a.command + "}", id, kInIgnore);
+    send(*s->conn, rpc_request(id, "workspace/executeCommand", a.command), id, kInIgnore);
     ++impl_->sent_;
     impl_->executing_.push_back(id);
 }
@@ -5400,7 +5334,7 @@ int Lsp::notify_named(std::string_view name, const std::string& method, const st
     for (const std::unique_ptr<Server>& s : impl_->servers_) {
         if (s->name != name || !s->ready || !s->conn) continue;
         Conn::Out o;
-        o.head = R"({"jsonrpc":"2.0","method":")" + method + R"(","params":)" + params + "}";
+        o.head = rpc_notice(method, params);
         queue(*s->conn, std::move(o));
         ++n;
     }
@@ -5425,7 +5359,7 @@ void Lsp::start_commands(const std::vector<LspServer>& servers, const std::strin
 void Lsp::send_start(Server* s) {
     for (const std::string& c : s->start_commands) {
         const u32 id = impl_->next_id_++;
-        send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"workspace/executeCommand","params":)" + c + "}", id, kInIgnore);
+        send(*s->conn, rpc_request(id, "workspace/executeCommand", c), id, kInIgnore);
         ++impl_->sent_;
         impl_->executing_.push_back(id);
     }
@@ -5445,10 +5379,7 @@ bool Lsp::request_raw(u64 key, const std::string& method, const std::string& par
     Document* d = key ? doc_of(key) : impl_->front_;
     if (!d || !d->server || !d->server->ready || !d->server->conn) return false;
     const u32 id = impl_->next_id_++;
-    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":)";
-    json::quote(m, method);
-    m += R"(,"params":)" + (params.empty() ? std::string("null") : params) + "}";
-    send(*d->server->conn, std::move(m), id, kInRaw);
+    send(*d->server->conn, rpc_request(id, method, params.empty() ? "null" : params), id, kInRaw);
     ++impl_->sent_;
     impl_->raw_asked_[id] = {tag, d->server};
     return true;
@@ -5508,15 +5439,8 @@ bool Lsp::take_apply(LspWorkspaceEdit* edit, std::string* label) {
 void Lsp::answer_message(u64 serial, int choice, const std::vector<std::string>& actions) {
     const auto it = std::ranges::find(impl_->asking_, serial, &Impl::Asking::serial);
     if (it == impl_->asking_.end()) return;
-    std::string m = R"({"jsonrpc":"2.0","id":)" + it->id + R"(,"result":)";
-    if (choice >= 0 && static_cast<size_t>(choice) < actions.size()) {
-        m += R"({"title":)";
-        json::quote(m, actions[static_cast<size_t>(choice)]);
-        m += "}}";
-    } else {
-        m += "null}";
-    }
-    if (it->server->conn) send(*it->server->conn, std::move(m));
+    const std::string chosen = choice >= 0 && static_cast<size_t>(choice) < actions.size() ? R"({"title":)" + json::quoted(actions[static_cast<size_t>(choice)]) + "}" : "null";
+    if (it->server->conn) send(*it->server->conn, rpc_answer(it->id, chosen));
     ++impl_->sent_;
     impl_->asking_.erase(it);
 }
@@ -5524,7 +5448,7 @@ void Lsp::answer_message(u64 serial, int choice, const std::vector<std::string>&
 void Lsp::answer_apply(bool applied) {
     Server* s = impl_->applying_.server;
     if (!s || impl_->applying_.id.empty()) return;
-    send(*s->conn, R"({"jsonrpc":"2.0","id":)" + impl_->applying_.id + R"(,"result":{"applied":)" + (applied ? "true" : "false") + "}}");
+    send(*s->conn, rpc_answer(impl_->applying_.id, applied ? R"({"applied":true})" : R"({"applied":false})"));
     ++impl_->sent_;
     impl_->applying_ = Impl::Apply{};
 }
@@ -5550,7 +5474,7 @@ void Lsp::pull_document(Document* d) {
         return;
     }
     const u32 id = impl_->next_id_++;
-    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/diagnostic","params":{"textDocument":{"uri":)";
+    std::string m = rpc_request_head(id, "textDocument/diagnostic") + R"({"textDocument":{"uri":)";
     json::quote(m, d->uri);
     m += "}}}";
     send(*d->server->conn, std::move(m), id, kInPull, d->uri);
@@ -5563,8 +5487,7 @@ void Lsp::pull_document(Document* d) {
 void Lsp::pull_workspace(Server* s) {
     if (!s->ready || !s->caps.workspace_pull || s->workspace_id) return;
     const u32 id = impl_->next_id_++;
-    send(*s->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"workspace/diagnostic","params":{"previousResultIds":[]}})", id,
-         kInWorkspacePull);
+    send(*s->conn, rpc_request(id, "workspace/diagnostic", R"({"previousResultIds":[]})"), id, kInWorkspacePull);
     ++impl_->sent_;
     s->workspace_id = id;
 }
@@ -5601,7 +5524,7 @@ void Lsp::ask_hints(Document* d, u64 first_line, u64 last_line) {
     const u32 id = impl_->next_id_++;
     const u64 lines = d->buf->line_count();
     last_line = std::min(last_line, lines - 1);
-    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/inlayHint","params":{"textDocument":{"uri":)";
+    std::string m = rpc_request_head(id, "textDocument/inlayHint") + R"({"textDocument":{"uri":)";
     json::quote(m, d->uri);
     m += R"(},"range":{"start":{"line":)" + std::to_string(first_line) + R"(,"character":0},"end":)";
     const u64 end = last_line + 1 < lines ? d->buf->line_start(last_line + 1) : d->buf->size();
@@ -5679,7 +5602,7 @@ void Lsp::ask_lenses(u64 key) {
     each_of(key, [&](Document& d) {
         if (!lensed(d) || d.lenses_id || (c && !d.lenses_stale)) return;
         const u32 id = impl_->next_id_++;
-        std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/codeLens","params":{"textDocument":{"uri":)";
+        std::string m = rpc_request_head(id, "textDocument/codeLens") + R"({"textDocument":{"uri":)";
         json::quote(m, d.uri);
         m += "}}}";
         send(*d.server->conn, std::move(m), id, kInLenses);
@@ -5726,7 +5649,7 @@ void Lsp::resolve_lens(u64 key, size_t i) {
     }
     if (!d || !up(*d) || i >= d->lenses.size() || d->lenses[i].resolve.empty()) return;
     const u32 id = impl_->next_id_++;
-    send(*d->server->conn, R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"codeLens/resolve","params":)" + d->lenses[i].resolve + "}", id, kInLensResolve);
+    send(*d->server->conn, rpc_request(id, "codeLens/resolve", d->lenses[i].resolve), id, kInLensResolve);
     ++impl_->sent_;
     d->lenses[i].resolve.clear();
     d->lens_resolving[id] = {i, d->lenses_given};
@@ -5754,8 +5677,7 @@ void Lsp::ask_tokens(Document* d) {
     if (d->tokens_id) return;  // (the answer under way says what it says; the version check asks again after)
     const u32 id = impl_->next_id_++;
     const bool delta = d->server->caps.tokens_delta && !d->tokens_result.empty();
-    std::string m = R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"textDocument/semanticTokens/full)" + (delta ? "/delta" : "") +
-                    R"(","params":{"textDocument":{"uri":)";
+    std::string m = rpc_request_head(id, delta ? "textDocument/semanticTokens/full/delta" : "textDocument/semanticTokens/full") + R"({"textDocument":{"uri":)";
     json::quote(m, d->uri);
     m += "}";
     if (delta) {

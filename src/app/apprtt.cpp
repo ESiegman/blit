@@ -287,10 +287,7 @@ struct RttServer {
                 if (fd >= 0) ::close(fd);
             if (!ended) {  // (reaped on a thread of its own: it may be slow to end)
                 std::thread([c = conn, id = rproc.id] {
-                    if (c->wait(id, 1000) == -2) {
-                        c->kill(id, SIGKILL);
-                        c->wait(id, 3000);
-                    }
+                    c->end(id, 0, 1000);
                 }).detach();
             }
         }
@@ -309,13 +306,9 @@ struct RttFar {
 }  // namespace
 
 struct RttFeature::RttUi {
-    // Boards on another machine: ready on a worker, for the main thread
-    // (mu); and their ELFs' copies here, by their paths there.
-    std::mutex mu;
-    std::vector<RttFar> far_ready;
+    // Boards on another machine, and their ELFs' copies here, by their paths there.
     std::map<std::string, RttFar> far;  // by board: made ready, until its session or server takes it
     std::map<std::string, std::string> elves;
-    std::vector<std::jthread> workers;
     std::vector<std::shared_ptr<RttDriver>> drivers;
     std::vector<std::shared_ptr<RttServer>> servers;
     // probe-rs's DAP server, for RTT on a running board: its events.
@@ -548,18 +541,15 @@ std::string RttFeature::readable(const std::string& elf) {
 }
 
 // A board on another machine made ready on a worker, then `then` on the
-// main thread (sync): its ELF fetched to a file here (for the block's
+// main thread: its ELF fetched to a file here (for the block's
 // address, defmt-print and crash dumps), its streams planned with their
 // files there (pyOCD's config written there, a folder of the agent's
 // cache), and what cannot be reached there said: a tool that writes its
 // output to a file there (QEMU's), or connects out to blit.
 void RttFeature::make_ready(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone, std::function<void()> then) {
     if (!rttui_) rttui_ = std::make_shared<RttUi>();
-    RttUi& u = *rttui_;
-    std::erase_if(u.workers, [](const std::jthread& w) { return !w.joinable(); });
     const std::string name = c.name, local_dir = cache_dir() + "/rtt";
-    RttUi* raw = &u;
-    u.workers.emplace_back([raw, c, elf, preset, standalone, name, local_dir, then = std::move(then)](std::stop_token stop) {
+    tasks_.job([this, c, elf, preset, standalone, name, local_dir, then = std::move(then)](const std::stop_token& stop) -> std::function<void()> {
         RttFar f;
         f.board = name;
         f.elf = elf;
@@ -577,7 +567,7 @@ void RttFeature::make_ready(const BuildTask& c, const std::string& elf, const st
         if (fs_read_whole(elf, &bytes, &why, Elf::kMaxFile, stop) && fs_write(copy, bytes, &why)) f.local = copy;
         else f.why = "Cannot read " + there + " on " + hop_label(host) + " for the board's RTT: " + why;
         // Its streams: its files in the agent's cache there.
-        const std::shared_ptr<Remote> r = remote_for(elf, &there, kRemoteWaitMs);
+        const std::shared_ptr<Remote> r = remote_for(elf, &there, kRemoteWaitMs, stop);
         const std::string home = r ? r->cache() : std::string();  // (blit's folder there)
         RttElf re;
         if (!f.local.empty())
@@ -604,11 +594,13 @@ void RttFeature::make_ready(const BuildTask& c, const std::string& elf, const st
         if (!f.streams.pyocd_config.empty() && !fs_write(remote_path(host, f.streams.pyocd_path), f.streams.pyocd_config, &why))
             f.streams.notes.push_back("Cannot write " + f.streams.pyocd_path + " on " + hop_label(host) + " for pyOCD's RTT: " + why);
         if (!f.why.empty()) f.streams.notes.insert(f.streams.notes.begin(), f.why);
-        {
-            std::lock_guard lock(raw->mu);
-            raw->far_ready.push_back(std::move(f));
-        }
-        wake();
+        return [this, f = std::move(f)]() mutable {
+            RttUi& u = *rttui_;
+            if (!f.local.empty()) u.elves[f.elf] = f.local;
+            const std::function<void()> go = std::move(f.then);
+            u.far[f.board] = std::move(f);
+            if (go) go();
+        };
     });
 }
 
@@ -880,17 +872,6 @@ void RttFeature::probe_rs(const BuildTask& c, const std::string& elf) {
 void RttFeature::sync() {
     if (!rttui_) return;
     RttUi& u = *rttui_;
-    std::vector<RttFar> ready;
-    {
-        std::lock_guard lock(u.mu);
-        ready.swap(u.far_ready);
-    }
-    for (RttFar& f : ready) {  // (boards on another machine made ready: what was waiting for them, done)
-        if (!f.local.empty()) u.elves[f.elf] = f.local;
-        const std::function<void()> then = std::move(f.then);
-        u.far[f.board] = std::move(f);
-        if (then) then();
-    }
     for (const std::shared_ptr<RttDriver>& d : u.drivers) {
         std::vector<RttChannel> found;
         std::vector<u16> ports;

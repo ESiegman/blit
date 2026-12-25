@@ -100,7 +100,7 @@ void Forward::serve(int sock, std::stop_token stop) {
     const std::string root = remote_prefix(host_) + "/";
     std::shared_ptr<Remote> c;
     std::string there;
-    for (int waited = 0; !c && waited < kRemoteWaitMs && !stop.stop_requested(); waited += 250) c = remote_for(root, &there, 250);
+    c = remote_for(root, &there, kRemoteWaitMs, stop);
     if (!c) {
         if (!stop.stop_requested()) error(host_ + ": " + remote_error(root));
         ::close(sock);
@@ -139,10 +139,7 @@ void Forward::serve(int sock, std::stop_token stop) {
     if (j.b_out >= 0) ::close(j.b_out);
     ::close(p.out);
     if (p.err >= 0) ::close(p.err);
-    if (c->wait(p.id, 3000) == -2) {
-        c->kill(p.id, SIGKILL);
-        c->wait(p.id, 3000);
-    }
+    c->end(p.id, 0, 3000);
     --live_;
 }
 
@@ -151,7 +148,7 @@ LoopbackDial forward_dial(const std::string& host) {
         const std::string root = remote_prefix(host) + "/";
         std::string there;
         std::shared_ptr<Remote> c;
-        for (int waited = 0; !c && waited < 1000 && !stop.stop_requested(); waited += 200) c = remote_for(root, &there, 200);
+        c = remote_for(root, &there, 1000, stop);
         if (!c) {
             *why = remote_error(root);
             return {};
@@ -188,10 +185,7 @@ LoopbackDial forward_dial(const std::string& host) {
                 char sink[512];
                 while (::read(p.err, sink, sizeof sink) > 0) {}
                 ::close(p.err);
-                if (c->wait(p.id, now ? 3000 : -1) == -2) {
-                    c->kill(p.id, SIGKILL);
-                    c->wait(p.id, 3000);
-                }
+                now ? c->end(p.id, 0, 3000) : c->wait(p.id);
             }).detach();
         };
         if (first != "connected") {
@@ -297,10 +291,7 @@ void Reverse::run(std::stop_token stop) {
             ::close(p.in);
             ::close(p.out);
             if (p.err >= 0) ::close(p.err);
-            if (c->wait(p.id, 3000) == -2) {
-                c->kill(p.id, SIGKILL);
-                c->wait(p.id, 3000);
-            }
+            c->end(p.id, 0, 3000);
         };
         if (!first.starts_with("listening ")) {
             c->kill(p.id, SIGTERM);
@@ -325,10 +316,7 @@ void Reverse::run(std::stop_token stop) {
         ::close(p.in);
         ::close(p.out);
         p.in = p.out = -1;
-        if (c->wait(p.id, 3000) == -2) {
-            c->kill(p.id, SIGKILL);
-            c->wait(p.id, 3000);
-        }
+        c->end(p.id, 0, 3000);
         drain.join();
         ::close(p.err);
         bound_ = 0;

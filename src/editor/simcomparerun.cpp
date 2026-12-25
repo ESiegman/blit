@@ -190,9 +190,7 @@ struct Side {
     Side& operator=(const Side&) = delete;
     ~Side() {
         driver.reset();  // (before its folder)
-        if (server.pid <= 0) return;
-        process_kill(server, SIGTERM);
-        if (process_wait(server.pid, 1500) == kProcessRunning) process_kill(server, SIGKILL), process_wait(server.pid, 2000);
+        if (server.pid > 0) (void)process_end(server, 1500);
     }
     bool alive() const { return driver ? driver->alive() : server.pid <= 0 || process_wait(server.pid, 0) == kProcessRunning; }
     std::string last_words() const {

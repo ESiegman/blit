@@ -229,6 +229,7 @@ target_sources(blit PRIVATE
   powerlife.cpp
   powertrace.cpp
   engine.cpp
+  childlink.cpp
   espparts.cpp
   filelist.cpp
   fixcompare.cpp

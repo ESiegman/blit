@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 
@@ -50,10 +49,7 @@ public:
     ~RenodeDriver() override {
         if (process_.pid <= 0) return;
         if (link_.open()) link_.send("quit\n");
-        if (process_wait(process_.pid, 1500) == kProcessRunning) {
-            process_kill(process_, SIGKILL);
-            process_wait(process_.pid, 2000);
-        }
+        (void)process_end(process_, 0, 1500);
     }
 
     bool start(const SimSetup& s, std::vector<std::string>* notes, std::string* why) override {

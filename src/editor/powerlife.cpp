@@ -10,6 +10,7 @@
 #include <optional>
 
 #include "amount.hpp"
+#include "escapes.hpp"
 #include "json.hpp"
 #include "regex.hpp"
 #include "strutil.hpp"
@@ -241,15 +242,9 @@ struct Said {
 };
 
 std::string plain(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size() && out.size() < 400; ++i) {
-        if (s[i] == '\x1b') {  // (a colour, as ESC [ ... m)
-            if (i + 1 < s.size() && s[i + 1] == '[')
-                for (i += 2; i < s.size() && !(s[i] >= '@' && s[i] <= '~');) ++i;
-            continue;
-        }
-        out += static_cast<unsigned char>(s[i]) < ' ' ? ' ' : s[i];
-    }
+    std::string out = without_escapes(s).substr(0, 400);
+    for (char& c : out)
+        if (static_cast<unsigned char>(c) < ' ') c = ' ';
     return out;
 }
 

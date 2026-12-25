@@ -29,7 +29,6 @@ public:
     void actions();  // "Board actions…"
     // One of a board's actions by its id ("reset"); no command: it has none.
     static BoardAction named(const Board& b, std::string_view id);
-    void table_done();  // (the option bytes or eFuses read, or one written)
     bool table_key(const SDL_KeyboardEvent& k);  // r and Enter in the table's tab
     bool table_busy() const;
     std::string table_dump();
@@ -39,6 +38,7 @@ private:
     void action(const BuildTask& config, const BoardAction& a);
     void table(const BuildTask& config, const std::string& kind);
     void table_read(const std::string& write);
+    void table_done(bool ok, const std::string& out);
     void table_fill(i64 at);
     BufferAccess& docs_;
     PanelHost& panels_;

@@ -14,9 +14,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <deque>
-#include <mutex>
-#include <thread>
 
 #include "appfpgaresults.hpp"
 #include "apptcl.hpp"
@@ -33,7 +30,6 @@
 #include "strutil.hpp"
 #include "tclsession.hpp"
 #include "timingpaths.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -56,18 +52,17 @@ std::string slack_words(const TimingPath& p) {
 
 }  // namespace
 
+struct FloorplanFeature::Made {
+    std::shared_ptr<const Floorplan> plan;  // (read)
+    std::string why;
+    u64 gen = 0;  // (each reading's, or each painting's, number)
+    bool painted = false;
+    std::vector<u8> rgba;
+    int w = 0, h = 0;
+    FloorplanAt at;
+};
+
 struct FloorplanFeature::Ui {
-    struct Done {
-        std::shared_ptr<const Floorplan> plan;  // (read)
-        std::string why;
-        u64 gen = 0;  // (each reading's, or each painting's, number)
-        bool painted = false;
-        std::vector<u8> rgba;
-        int w = 0, h = 0;
-        FloorplanAt at;
-    };
-    mutable std::mutex mu;
-    std::vector<Done> done;  // (mu)
     int busy = 0;            // readings and paintings not taken in yet
     bool asking = false;     // Vivado has been asked for its design
     u64 doc = 0;
@@ -93,13 +88,8 @@ struct FloorplanFeature::Ui {
     u64 theme = 0;
     float px = 0;
     bool reading = false;  // (the last reading asked for is not in yet)
-    std::deque<std::pair<std::shared_ptr<bool>, std::jthread>> workers;  // readings and paintings (whether each is over: mu)
+    std::stop_source reader;  // the last reading
 };
-
-FloorplanFeature::~FloorplanFeature() {
-    if (!ui_) return;
-    ui_->workers.clear();  // (stopped and joined, here)
-}
 
 FloorplanFeature::Ui& FloorplanFeature::ui() {
     if (!ui_) ui_ = std::make_shared<Ui>();
@@ -249,14 +239,11 @@ void FloorplanFeature::read(const std::string& file, const std::string& dir, boo
     std::string at;
     (void)runs_.design(&at, &u.builds);
     const u64 gen = ++u.read_gen;
-    ++u.busy;
     status_.notify(kReading);
-    std::weak_ptr<Ui> weak = ui_;
-    for (auto& [over, thread] : u.workers) thread.request_stop();  // (an earlier reading, not wanted now)
+    u.reader.request_stop();  // (an earlier reading, not wanted now)
     u.reading = true;
-    auto over = std::make_shared<bool>(false);
-    std::jthread reader([weak, file, gen, over](std::stop_token stop) {
-        Ui::Done r;
+    u.reader = make([file, gen](const std::stop_token& stop) {
+        Made r;
         r.gen = gen;
         std::string text;
         FloorplanBeside beside;
@@ -265,77 +252,73 @@ void FloorplanFeature::read(const std::string& file, const std::string& dir, boo
             if (floorplan_read(text, plan.get(), &r.why, beside)) r.plan = std::move(plan);
         }
         if (!r.plan && r.why.empty()) r.why = "it could not be read";
-        if (const std::shared_ptr<Ui> owner = weak.lock()) {
-            std::lock_guard l(owner->mu);
-            owner->done.push_back(std::move(r));
-            *over = true;
-        }
-        post_wake(Wake::kFloorplan);
+        return r;
     });
-    u.workers.emplace_back(std::move(over), std::move(reader));
 }
 
-void FloorplanFeature::done() {
-    if (!ui_) return;
+// `work` on a worker, and what it made taken in here.
+std::stop_source FloorplanFeature::make(std::function<Made(const std::stop_token&)> work) {
+    ++ui_->busy;
+    return tasks_.job([this, work = std::move(work)](const std::stop_token& stop) -> std::function<void()> {
+        const auto r = std::make_shared<Made>(work(stop));
+        return [this, r] {
+            --ui_->busy;
+            took(*r);
+            status_.redraw();
+        };
+    });
+}
+
+void FloorplanFeature::took(Made& r) {
     Ui& u = *ui_;
-    std::vector<Ui::Done> got;
-    {
-        std::lock_guard l(u.mu);
-        got.swap(u.done);
-        std::erase_if(u.workers, [](const auto& p) { return *p.first; });
+    if (r.painted) {
+        Doc* const d = docs_.find_doc(u.doc);
+        if (r.gen != u.paint_gen || !d || !d->image) return;
+        u.picture = "floorplan:" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
+        panels_.picture_made(u.picture, r.rgba.data(), r.w, r.h, true);
+        ImageTabs::repoint(*d->image, u.picture);
+        u.at = r.at, u.w = r.w, u.h = r.h;
+        ImageTabs::drawn(*d->image, static_cast<double>(r.at.scale), 0);
+        if (std::exchange(u.to_view, false)) reveal();
+        views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("floorplan:") || n == u.picture; });
+        return;
     }
-    for (Ui::Done& r : got) {
-        --u.busy;
-        if (r.painted) {
-            Doc* const d = docs_.find_doc(u.doc);
-            if (r.gen != u.paint_gen || !d || !d->image) continue;
-            u.picture = "floorplan:" + std::to_string(r.gen) + "/" + d->title;  // (the picture tab's bottom row shows what is after the slash)
-            panels_.picture_made(u.picture, r.rgba.data(), r.w, r.h, true);
-            ImageTabs::repoint(*d->image, u.picture);
-            u.at = r.at, u.w = r.w, u.h = r.h;
-            ImageTabs::drawn(*d->image, static_cast<double>(r.at.scale), 0);
-            if (std::exchange(u.to_view, false)) reveal();
-            views_.pictures_unmade([&](const std::string& n) { return !n.starts_with("floorplan:") || n == u.picture; });
-            continue;
-        }
-        if (r.gen != u.read_gen) continue;
-        u.reading = false;
-        status_.unnotify(kReading);
-        if (!r.plan) {
-            u.wanted_path = -1;
-            status_.notify(leaf(u.file) + ": " + r.why, 1);
-            continue;
-        }
-        u.plan = std::move(r.plan);
-        const FloorplanShown was = std::exchange(u.shown, {});
-        u.shown.show = u.wanted_congestion ? FpShow::kCongestion : FpShow::kModules;
-        u.shown.depth = floorplan_first_depth(*u.plan);
-        if (u.again) u.shown.depth = std::clamp(was.depth, 1u, std::max(1u, floorplan_depth(*u.plan)));
-        if (u.again && u.wanted_congestion) u.shown.show = was.show == FpShow::kModules ? FpShow::kCongestion : was.show;
-        u.path = -1, u.fullest = 0;
-        const std::string title = "Floorplan: " + leaf(u.file);
-        if (!u.doc || !panels_.tab_open(u.doc)) {
-            Doc* const d = docs_.new_doc();
-            d->read_only = true;
-            u.doc = d->id;
-            u.picture = "floorplan:0";
-            static const u8 kClear[4] = {0, 0, 0, 0};
-            panels_.picture_made(u.picture, kClear, 1, 1);
-            d->image = panels_.picture_view(u.picture);
-        }
-        docs_.find_doc(u.doc)->title = title;
-        if (!std::exchange(u.behind, false)) docs_.show_doc(u.doc);
-        if (const int which = std::exchange(u.wanted_path, -1); which >= 0) {
-            u.paths = runs_.timing_now();
-            u.path = -1;
-            u.wanted_path = which;
-            path_step(0);
-        } else {
-            footer();
-            paint();
-        }
+    if (r.gen != u.read_gen) return;
+    u.reading = false;
+    status_.unnotify(kReading);
+    if (!r.plan) {
+        u.wanted_path = -1;
+        status_.notify(leaf(u.file) + ": " + r.why, 1);
+        return;
     }
-    status_.redraw();
+    u.plan = std::move(r.plan);
+    const FloorplanShown was = std::exchange(u.shown, {});
+    u.shown.show = u.wanted_congestion ? FpShow::kCongestion : FpShow::kModules;
+    u.shown.depth = floorplan_first_depth(*u.plan);
+    if (u.again) u.shown.depth = std::clamp(was.depth, 1u, std::max(1u, floorplan_depth(*u.plan)));
+    if (u.again && u.wanted_congestion) u.shown.show = was.show == FpShow::kModules ? FpShow::kCongestion : was.show;
+    u.path = -1, u.fullest = 0;
+    const std::string title = "Floorplan: " + leaf(u.file);
+    if (!u.doc || !panels_.tab_open(u.doc)) {
+        Doc* const d = docs_.new_doc();
+        d->read_only = true;
+        u.doc = d->id;
+        u.picture = "floorplan:0";
+        static const u8 kClear[4] = {0, 0, 0, 0};
+        panels_.picture_made(u.picture, kClear, 1, 1);
+        d->image = panels_.picture_view(u.picture);
+    }
+    docs_.find_doc(u.doc)->title = title;
+    if (!std::exchange(u.behind, false)) docs_.show_doc(u.doc);
+    if (const int which = std::exchange(u.wanted_path, -1); which >= 0) {
+        u.paths = runs_.timing_now();
+        u.path = -1;
+        u.wanted_path = which;
+        path_step(0);
+    } else {
+        footer();
+        paint();
+    }
 }
 
 void FloorplanFeature::sync() {
@@ -369,26 +352,18 @@ void FloorplanFeature::paint() {
     st.density = std::max(1.0f, lk.density);
     st.size = lk.font->px() / st.density;
     const u64 gen = ++u.paint_gen;
-    ++u.busy;
-    auto over = std::make_shared<bool>(false);
-    std::weak_ptr<Ui> weak = ui_;
-    std::jthread painter([weak, over, gen, st, plan = u.plan, shown = u.shown, path = lk.font->path(), index = lk.font->index(), fallbacks = font_fallbacks()]() mutable {
+    make([gen, st, plan = u.plan, shown = u.shown, path = lk.font->path(), index = lk.font->index(), fallbacks = font_fallbacks()](const std::stop_token&) {
         DiagramFont font;
         font.open(path, index, fallbacks);
-        st.font = &font;
-        Ui::Done r;
+        FloorplanStyle style = st;
+        style.font = &font;
+        Made r;
         r.painted = true, r.gen = gen;
-        RasterImage img = floorplan_draw(*plan, shown, st, &r.at);
+        RasterImage img = floorplan_draw(*plan, shown, style, &r.at);
         r.w = img.w(), r.h = img.h();
         r.rgba = std::move(img.pixels());
-        if (const std::shared_ptr<Ui> owner = weak.lock()) {
-            std::lock_guard l(owner->mu);
-            owner->done.push_back(std::move(r));
-            *over = true;
-        }
-        post_wake(Wake::kFloorplan);
+        return r;
     });
-    u.workers.emplace_back(std::move(over), std::move(painter));
 }
 
 // The bottom row: what is chosen, else the path drawn, else what it is; and its keys.

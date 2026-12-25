@@ -14,8 +14,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <mutex>
-#include <thread>
 
 #include "appioc.hpp"
 #include "doc.hpp"
@@ -32,7 +30,6 @@
 #include "look.hpp"
 #include "remote.hpp"
 #include "vim.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -48,18 +45,7 @@ struct IocFeature::IocUi {
     std::string picture;
     std::vector<std::string> lines;  // (each line's pin; "" none)
     bool fetching = false;
-    // Workers' results.
-    std::mutex mu;
-    struct Done {
-        bool painted = false;
-        std::vector<u8> rgba;
-        int w = 0, h = 0;
-        u64 gen = 0;
-        std::string why;  // (a fetch: why it failed)
-    };
-    std::vector<Done> done;
-    std::vector<std::jthread> threads;
-    int busy = 0;
+    int busy = 0;  // paintings and fetches under way
 };
 
 namespace {
@@ -313,11 +299,8 @@ void IocFeature::paint() {
     const PackageLayout L = package_layout(ui.mcu);
     const std::string title = ui.ioc.part() + "  " + ui.ioc.package();
     const u64 gen = ++ui.gen;
-    std::shared_ptr<IocUi> keep = iocui_;
     ++ui.busy;
-    ui.threads.emplace_back([keep, pins, L, title, gen, pal, font_path, font_index, size, density, fallbacks](std::stop_token) {
-        IocUi::Done r;
-        r.painted = true, r.gen = gen;
+    tasks_.job([this, pins, L, title, gen, pal, font_path, font_index, size, density, fallbacks](std::stop_token) -> std::function<void()> {
         DiagramFont font;
         font.open(font_path, font_index, fallbacks);
         const float P = L.kind == PackageLayout::kGrid ? size * 2.4f : size * 1.3f;  // (one pin's pitch)
@@ -418,52 +401,26 @@ void IocFeature::paint() {
             for (int c = 0; c < 3; ++c) px[i + static_cast<size_t>(c)] = static_cast<u8>(std::min(255.f, px[i + static_cast<size_t>(c)] + bg[c] * (1 - a)));
             px[i + 3] = 255;
         }
-        r.w = img.w(), r.h = img.h();
-        r.rgba = std::move(px);
-        std::lock_guard l(keep->mu);
-        keep->done.push_back(std::move(r));
-        post_wake(Wake::kIoc);
+        return [this, gen, px = std::move(px), w = img.w(), h = img.h()] { painted(gen, px, w, h); };
     });
 }
 
-void IocFeature::done() {
-    if (!iocui_) return;
+// The package's picture is painted: shown, unless another has been asked for since.
+void IocFeature::painted(u64 gen, const std::vector<u8>& rgba, int w, int h) {
     IocUi& ui = *iocui_;
-    std::vector<IocUi::Done> done;
-    {
-        std::lock_guard l(ui.mu);
-        done.swap(ui.done);
+    --ui.busy;
+    if (gen != ui.gen || !ui.pic_doc || !panels_.tab_open(ui.pic_doc)) return;
+    Doc* d = docs_.find_doc(ui.pic_doc);
+    ui.picture = "pins:" + std::to_string(ui.pic_doc) + ":" + std::to_string(gen) + "/" + d->title;
+    panels_.picture_made(ui.picture, rgba.data(), w, h, true);
+    if (d->image) {
+        ImageTabs::repoint(*d->image, ui.picture);
+        size_t used = 0;
+        for (const IocPin& p : ui.ioc.pins()) used += !p.signal.empty();
+        ImageTabs::footer(*d->image, ui.mcu.ref + (ui.mcu.package.empty() ? std::string() : " " + ui.mcu.package) + " \xC2\xB7 " + std::to_string(used) + " of " + std::to_string(ui.mcu.pins.size()) + " pins assigned",
+                          {{"+ - 0", "zoom"}, {"1", "actual size"}});
     }
-    for (IocUi::Done& r : done) {
-        --ui.busy;
-        if (r.painted) {
-            if (r.gen != ui.gen || !ui.pic_doc || !panels_.tab_open(ui.pic_doc)) continue;
-            Doc* d = docs_.find_doc(ui.pic_doc);
-            ui.picture = "pins:" + std::to_string(ui.pic_doc) + ":" + std::to_string(r.gen) + "/" + d->title;
-            panels_.picture_made(ui.picture, r.rgba.data(), r.w, r.h, true);
-            if (d->image) {
-                ImageTabs::repoint(*d->image, ui.picture);
-                size_t used = 0;
-                for (const IocPin& p : ui.ioc.pins()) used += !p.signal.empty();
-                ImageTabs::footer(*d->image, ui.mcu.ref + (ui.mcu.package.empty() ? std::string() : " " + ui.mcu.package) + " \xC2\xB7 " + std::to_string(used) + " of " + std::to_string(ui.mcu.pins.size()) + " pins assigned",
-                                  {{"+ - 0", "zoom"}, {"1", "actual size"}});
-            }
-            status_.redraw();
-            continue;
-        }
-        // (A fetch of the pin data.)
-        ui.fetching = false;
-        if (!r.why.empty()) {
-            status_.notify("Cannot fetch ST's pin data: " + r.why, 1);
-            fill(-1);
-            continue;
-        }
-        if (Doc* d = ui.doc ? docs_.find_doc(ui.doc) : nullptr; d && !ui.path.empty()) {
-            (void)d;
-            open(ui.path);
-        }
-    }
-    std::erase_if(ui.threads, [&](std::jthread& t) { return ui.busy == 0 && (t.join(), true); });
+    status_.redraw();
 }
 
 bool IocFeature::busy() const { return iocui_ && iocui_->busy > 0; }
@@ -486,22 +443,27 @@ void IocFeature::fetch() {
     const std::string url = (base && *base ? std::string(base) : std::string(kPinsUrl)) + name + ".xml";
     ui.fetching = true;
     fill(-1);
-    std::shared_ptr<IocUi> keep = iocui_;
     ++ui.busy;
-    ui.threads.emplace_back([keep, url, dir, name](std::stop_token) {
-        IocUi::Done r;
-        std::string why, out;
+    tasks_.job([this, url, dir, name](std::stop_token stop) -> std::function<void()> {
+        std::string why, out, failed;
         (void)fs_mkdirs(dir, &why);  // (what is made in it says if this failed)
         const std::string to = dir + "/" + name + ".xml";
         net_log("CubeMX pin data", url);
-        if (!fs_run(dir, "curl -fsSL --proto '=https,file' --max-time 120 -A blit -o " + sh_word(to + ".part") + " " + sh_word(url) + " 2>&1 && mv -f " + sh_word(to + ".part") + " " + sh_word(to), &out, 150'000)) {
+        if (!fs_run(dir, "curl -fsSL --proto '=https,file' --max-time 120 -A blit -o " + sh_word(to + ".part") + " " + sh_word(url) + " 2>&1 && mv -f " + sh_word(to + ".part") + " " + sh_word(to), &out, 150'000, stop)) {
             while (!out.empty() && out.back() == '\n') out.pop_back();
-            r.why = url + ": " + (out.empty() ? std::string("curl failed") : out.substr(out.rfind('\n') == std::string::npos ? 0 : out.rfind('\n') + 1));
+            failed = url + ": " + (out.empty() ? std::string("curl failed") : out.substr(out.rfind('\n') == std::string::npos ? 0 : out.rfind('\n') + 1));
             ::remove((to + ".part").c_str());
         }
-        std::lock_guard l(keep->mu);
-        keep->done.push_back(std::move(r));
-        post_wake(Wake::kIoc);
+        return [this, failed] {
+            IocUi& u = *iocui_;
+            --u.busy;
+            u.fetching = false;
+            if (!failed.empty()) {
+                status_.notify("Cannot fetch ST's pin data: " + failed, 1);
+                return fill(-1);
+            }
+            if (u.doc && docs_.find_doc(u.doc) && !u.path.empty()) open(u.path);
+        };
     });
 }
 

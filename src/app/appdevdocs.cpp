@@ -9,8 +9,6 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
-#include <mutex>
-#include <thread>
 
 #include "amount.hpp"
 #include "appdevdocs.hpp"
@@ -23,7 +21,6 @@
 #include "fsio.hpp"
 #include "htmldoc.hpp"
 #include "json.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -42,17 +39,7 @@ struct DevDocs {
     };
     std::map<std::string, Set> sets;  // (by slug: those downloaded)
     bool listed = false;
-    // (a fetch under way, on its thread: what it said, taken on the main thread)
-    struct Fetch {
-        std::mutex mu;
-        bool done = false;
-        std::string what, slug, out, why;  // what: "list" or "set"
-        std::jthread th;
-        ~Fetch() {  // (its own thread may hold it last, for a moment: then it is let go)
-            if (th.joinable() && th.get_id() == std::this_thread::get_id()) th.detach();
-        }
-    };
-    std::vector<std::shared_ptr<Fetch>> fetches;
+    int fetching = 0;  // (fetches of DevDocs' under way)
 };
 
 namespace {
@@ -115,130 +102,79 @@ DevDocs& DevDocsFeature::sets() {
     return dd;
 }
 
-// (On a thread: curl's output, or why not, then the main thread woken.)
-void DevDocsFeature::fetch(const std::string& what, const std::string& slug, const std::string& script) {
-    auto f = std::make_shared<DevDocs::Fetch>();
-    f->what = what;
-    f->slug = slug;
-    sets().fetches.push_back(f);
-    // (The thread has the Fetch by its address, not a share of it: the
-    // main thread keeps it until it has joined the thread, in done() or
-    // ~DevDocsFeature, so its jthread is never let go of, and joined, from
-    // the thread itself, which ends in std::terminate.)
-    DevDocs::Fetch* fp = f.get();
-    f->th = std::jthread([fp, script](std::stop_token stop) {
+// curl's output, or why not, given to `then`.
+void DevDocsFeature::fetch(const std::string& script, std::function<void(const std::string& out, const std::string& why)> then) {
+    ++sets().fetching;
+    tasks_.job([this, script, then = std::move(then)](std::stop_token stop) -> std::function<void()> {
         EngineSpec es;
         es.argv = {"/bin/sh", "-c", script};
         es.timeout_ms = 600'000;
-        std::string out, err;
-        std::mutex m;
-        EngineExit ex;
-        auto e = Engine::run(
-            std::move(es),
-            [&](std::string_view line, Engine::Stream st) {
-                std::lock_guard l(m);
-                (st == Engine::kErr ? err : out).append(line).push_back('\n');
-            },
-            [&](const EngineExit& x) {
-                std::lock_guard l(m);
-                ex = x;
-            });
-        while (!e->wait(100))
-            if (stop.stop_requested()) e->cancel();  // (blit going: curl stopped)
-        std::lock_guard l(fp->mu);
-        fp->out = std::move(out);
-        if (!ex.started || ex.code != 0) fp->why = !ex.started ? ex.error : err.empty() ? "curl failed" : err.substr(0, err.find('\n'));
-        fp->done = true;
-        post_wake(Wake::kDocs);
+        EngineSaid said = engine_say(std::move(es), stop);  // (blit going: curl stopped)
+        std::string why;
+        if (!said.well()) why = !said.exit.started ? said.exit.error : said.err.empty() ? "curl failed" : said.err.substr(0, said.err.find('\n'));
+        return [this, then, out = std::move(said.out), why] {
+            --sets_->fetching;
+            then(out, why);
+        };
     });
 }
 
-// Fetches still going are stopped and waited for (their threads have them
-// by address).
-DevDocsFeature::~DevDocsFeature() {
-    if (!sets_) return;
-    for (const std::shared_ptr<DevDocs::Fetch>& f : sets_->fetches) f->th.request_stop();
-    for (const std::shared_ptr<DevDocs::Fetch>& f : sets_->fetches)
-        if (f->th.joinable()) f->th.join();
-}
-
 bool DevDocsFeature::busy() const {
-    return sets_ && (!sets_->fetches.empty() || std::ranges::any_of(sets_->sets, [](const auto& s) { return s.second.looking; }));
+    return sets_ && (sets_->fetching || std::ranges::any_of(sets_->sets, [](const auto& s) { return s.second.looking; }));
 }
 
 // "Download a DevDocs set…": DevDocs' list of sets, one chosen fetched.
 void DevDocsFeature::choose() {
     status_.notify("Asking DevDocs for its sets\xE2\x80\xA6");
     net_log("DevDocs list", list_url(workspace_.config().docs_devdocs));
-    fetch("list", {}, "curl -fsSL --max-time 30 -A blit " + sh_word(list_url(workspace_.config().docs_devdocs)));
+    fetch("curl -fsSL --max-time 30 -A blit " + sh_word(list_url(workspace_.config().docs_devdocs)), [this](const std::string& out, const std::string& why) { choose_of(out, why); });
 }
 
-// (Wake::kDocs) a fetch of DevDocs' has ended.
-void DevDocsFeature::done() {
-    if (!sets_) return;
-    DevDocs& dd = *sets_;
-    for (auto it = dd.fetches.begin(); it != dd.fetches.end();) {
-        std::shared_ptr<DevDocs::Fetch> f = *it;
-        {
-            std::lock_guard l(f->mu);
-            if (!f->done) {
-                ++it;
-                continue;
-            }
-        }
-        it = dd.fetches.erase(it);
-        f->th.join();  // (it has said it is done: it ends at once)
-        if (f->what == "list") {
-            status_.unnotify("Asking DevDocs for its sets\xE2\x80\xA6");
-            json::Doc doc;
-            if (!f->why.empty() || !doc.parse(f->out)) {
-                status_.notify("DevDocs' list of sets could not be read" + (f->why.empty() ? std::string() : ": " + f->why), 1);
-                continue;
-            }
-            struct Choice {
-                std::string slug, name;
-            };
-            std::vector<Choice> choices;
-            std::vector<std::string> items;
-            for (const json::Value s : doc.root()) {
-                const std::string slug(s["slug"].str()), name(s["name"].str()), version(s["version"].str());
-                if (slug.empty() || slug == "." || slug == ".." || slug.find('/') != std::string::npos) continue;  // (it names a folder of the cache)
-                const i64 bytes = s["db_size"].integer();
-                choices.push_back({slug, name + (version.empty() ? "" : " " + version)});
-                items.push_back(choices.back().name + (bytes > 0 ? "  \xC2\xB7 " + size_text(static_cast<u64>(bytes)) : std::string()) +
-                                (sets().sets.contains(slug) ? "  \xC2\xB7 downloaded" : ""));
-            }
-            status_.choose("DevDocs set to download", std::move(items), [this, choices](int i) {
-                if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
-                const auto& c = choices[static_cast<size_t>(i)];
-                const std::string dir = devdocs_dir() + "/" + c.slug;
-                std::string err;
-                if (!fs_mkdirs(dir, &err)) return status_.notify(err, 1);
-                if (!fs_write(dir + "/name", c.name, &err)) return status_.notify(err, 1);
-                status_.notify("Downloading DevDocs' " + c.name + "\xE2\x80\xA6");
-                const std::string base = workspace_.config().docs_devdocs;
-                net_log("DevDocs set", set_url(base, c.slug, "db.json"));
-                fetch("set", c.slug,
-                              "cd " + sh_word(dir) + " && curl -fsSL --max-time 600 -A blit -o index.json.part " + sh_word(set_url(base, c.slug, "index.json")) +
-                                  " && curl -fsSL --max-time 600 -A blit -o db.json.part " + sh_word(set_url(base, c.slug, "db.json")) +
-                                  " && mv index.json.part index.json && mv db.json.part db.json");
-            });
-            continue;
-        }
-        // A set downloaded: read again (its index), said.
-        std::string name;
-        fs_read(devdocs_dir() + "/" + f->slug + "/name", &name);
-        status_.unnotify("Downloading DevDocs' " + name + "\xE2\x80\xA6");
-        if (!f->why.empty()) {
-            status_.notify("DevDocs' " + name + " could not be downloaded: " + f->why, 1);
-            continue;
-        }
-        dd.sets.erase(f->slug);
-        dd.listed = false;
-        DevDocs& again = sets();
-        const auto s = again.sets.find(f->slug);
-        status_.notify("DevDocs' " + name + " downloaded: " + std::to_string(s == again.sets.end() ? 0 : entries_of(s->second).size()) + " entries");
+void DevDocsFeature::choose_of(const std::string& out, const std::string& why) {
+    status_.unnotify("Asking DevDocs for its sets\xE2\x80\xA6");
+    json::Doc doc;
+    if (!why.empty() || !doc.parse(out)) return status_.notify("DevDocs' list of sets could not be read" + (why.empty() ? std::string() : ": " + why), 1);
+    struct Choice {
+        std::string slug, name;
+    };
+    std::vector<Choice> choices;
+    std::vector<std::string> items;
+    for (const json::Value s : doc.root()) {
+        const std::string slug(s["slug"].str()), name(s["name"].str()), version(s["version"].str());
+        if (slug.empty() || slug == "." || slug == ".." || slug.find('/') != std::string::npos) continue;  // (it names a folder of the cache)
+        const i64 bytes = s["db_size"].integer();
+        choices.push_back({slug, name + (version.empty() ? "" : " " + version)});
+        items.push_back(choices.back().name + (bytes > 0 ? "  \xC2\xB7 " + size_text(static_cast<u64>(bytes)) : std::string()) +
+                        (sets().sets.contains(slug) ? "  \xC2\xB7 downloaded" : ""));
     }
+    status_.choose("DevDocs set to download", std::move(items), [this, choices](int i) {
+        if (i < 0 || static_cast<size_t>(i) >= choices.size()) return;
+        const auto& c = choices[static_cast<size_t>(i)];
+        const std::string dir = devdocs_dir() + "/" + c.slug;
+        std::string err;
+        if (!fs_mkdirs(dir, &err)) return status_.notify(err, 1);
+        if (!fs_write(dir + "/name", c.name, &err)) return status_.notify(err, 1);
+        status_.notify("Downloading DevDocs' " + c.name + "\xE2\x80\xA6");
+        const std::string base = workspace_.config().docs_devdocs;
+        net_log("DevDocs set", set_url(base, c.slug, "db.json"));
+        fetch("cd " + sh_word(dir) + " && curl -fsSL --max-time 600 -A blit -o index.json.part " + sh_word(set_url(base, c.slug, "index.json")) +
+                  " && curl -fsSL --max-time 600 -A blit -o db.json.part " + sh_word(set_url(base, c.slug, "db.json")) +
+                  " && mv index.json.part index.json && mv db.json.part db.json",
+              [this, slug = c.slug](const std::string&, const std::string& failed) { downloaded(slug, failed); });
+    });
+}
+
+// A set downloaded: read again (its index), said.
+void DevDocsFeature::downloaded(const std::string& slug, const std::string& why) {
+    std::string name;
+    fs_read(devdocs_dir() + "/" + slug + "/name", &name);
+    status_.unnotify("Downloading DevDocs' " + name + "\xE2\x80\xA6");
+    if (!why.empty()) return status_.notify("DevDocs' " + name + " could not be downloaded: " + why, 1);
+    sets_->sets.erase(slug);
+    sets_->listed = false;
+    DevDocs& again = sets();
+    const auto s = again.sets.find(slug);
+    status_.notify("DevDocs' " + name + " downloaded: " + std::to_string(s == again.sets.end() ? 0 : entries_of(s->second).size()) + " entries");
 }
 
 // A set's page by its path ("container/vector#x"): its HTML from the set's

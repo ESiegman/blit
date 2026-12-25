@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdlib>
 
+#include "escapes.hpp"
 #include "json.hpp"
 #include "jsproject.hpp"
 #include "uri.hpp"
@@ -197,19 +198,6 @@ bool fits(std::string_view pattern, std::string_view s) {
     return p == pattern.size();
 }
 
-// Without the terminal's colours, which Jest leaves in its messages.
-std::string plain(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '\x1b' && i + 1 < s.size() && s[i + 1] == '[') {
-            for (i += 2; i < s.size() && !std::isalpha(static_cast<unsigned char>(s[i])); ++i) {}
-            continue;
-        }
-        out += s[i];
-    }
-    return out;
-}
-
 // A stack's line: "    at fn (/a/b.ts:3:5)", "    at file:///a/b.ts:3:5".
 bool frame_of(std::string_view line, std::string* path, u32* row, u32* col) {
     const size_t s = line.find_first_not_of(" \t");
@@ -235,7 +223,7 @@ bool frame_of(std::string_view line, std::string* path, u32* row, u32* col) {
 
 // A failure's text as the report has it: its message, and where it was.
 void read_failure(std::string text, JsOutcome* o) {
-    text = plain(text);
+    text = without_escapes(text);
     std::string path, message;
     u32 row = 0, col = 0;
     bool own = false;

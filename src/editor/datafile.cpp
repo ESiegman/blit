@@ -4,7 +4,6 @@
 #include <bit>
 #include <cstdio>
 #include <cstring>
-#include <mutex>
 
 #include "archive.hpp"
 #include "arrowtable.hpp"
@@ -272,36 +271,6 @@ bool is_data_table_path(std::string_view path) {
 }
 
 // ---------------------------------------------------------------- engines
-
-bool engine_capture(const std::string& host, std::vector<std::string> argv, const std::string& input, u32 timeout_ms, std::stop_token stop, std::string* out, std::string* err,
-                    int* code, std::string* why) {
-    EngineSpec es;
-    es.host = host;
-    es.argv = std::move(argv);
-    es.input = input;
-    es.timeout_ms = timeout_ms;
-    std::mutex mu;
-    EngineExit ex;
-    auto e = Engine::run(
-        std::move(es),
-        [&](std::string_view line, Engine::Stream st) {
-            std::lock_guard l(mu);
-            std::string* to = st == Engine::kErr ? err : out;
-            if (to) to->append(line).push_back('\n');
-        },
-        [&](const EngineExit& x) {
-            std::lock_guard l(mu);
-            ex = x;
-        });
-    while (!e->wait(50))
-        if (stop.stop_requested()) e->cancel();
-    std::lock_guard l(mu);
-    if (code) *code = ex.code;
-    if (ex.cancelled) return *why = {}, false;
-    if (!ex.started) return *why = ex.error.empty() ? "it could not be started" : ex.error, false;
-    if (ex.timed_out) return *why = "it took too long", false;
-    return true;
-}
 
 const char* data_helper_py() {
     return R"PY(import sys, csv, json

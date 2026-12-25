@@ -17,7 +17,6 @@
 #include "appgpu.hpp"
 #include "builds.hpp"
 #include "doc.hpp"
-#include "mainqueue.hpp"
 #include "scripthooks.hpp"
 #include "remote.hpp"
 #include "slurm.hpp"
@@ -26,7 +25,7 @@
 namespace blit {
 
 struct SlurmFeature::JobsUi {
-    std::unique_ptr<Scheduler> sched = slurm_scheduler();
+    std::shared_ptr<Scheduler> sched = slurm_scheduler();
     struct Job {
         std::string id;      // the job's ("48211"); an array's tasks are its rows in `tasks`
         std::string dir;     // the folder it was submitted from (ssh://... on another machine)
@@ -44,11 +43,10 @@ struct SlurmFeature::JobsUi {
     bool looking = false;  // (mu) the queue being asked now
     int poll_ms = 5000;    // the quickest it is asked (slurm.poll)
     u64 quiet_since = 0;   // (mu) when a job was last submitted or changed: the longer since, the less often it is asked
-    int asking = 0;        // (mu) submits and cancels on their way
+    int asking = 0;        // (main thread) submits and cancels on their way
     u64 gen = 0;        // (mu) the jobs' rows changed
     u64 drawn = 0;      // (main thread) the gen last given the Build tab
     std::jthread watcher;
-    std::vector<std::jthread> asks;  // a submit or a cancel, on a thread of its own
 };
 
 namespace {
@@ -209,36 +207,36 @@ void SlurmFeature::job_submit() {
     if (const std::vector<u32> late = slurm_late_directives(script); !late.empty())
         status_.notify("#SBATCH on line " + std::to_string(late.front()) + " comes after the first command: sbatch takes no notice of it", kWarn);
     jobs_start();
-    JobsUi* u = ui_.get();
-    const std::string dir = parent_of(path);
-    {
-        std::lock_guard lock(u->mu);
-        ++u->asking;
-    }
-    u->asks.emplace_back([u, dir, path](std::stop_token) {
-        std::string id, why;
-        const bool ok = u->sched->submit(dir, path, &id, &why);
+    ++ui_->asking;
+    tasks_.job([this, sched = ui_->sched, dir = parent_of(path), path](const std::stop_token&) -> std::function<void()> {
+        JobsUi::Job j;
+        j.dir = dir;
+        std::string why;
+        const bool ok = sched->submit(dir, path, &j.id, &why);
         SchedJob s;
-        if (ok) u->sched->show(dir, id, &s);  // (where its output goes, said now: StdOut=)
-        std::lock_guard lock(u->mu);
-        --u->asking;
-        if (!ok) {
-            u->said.emplace_back("Not submitted: " + why, kError);
-        } else {
-            JobsUi::Job j;
-            j.id = id;
-            j.dir = dir;
-            j.name = s.name.empty() ? base_name(path) : s.name;
-            if (s.state != kJobEndUnknown) j.state = s.state;  // (not known yet, just submitted)
-            j.out = s.out;
-            u->jobs.push_back(std::move(j));
-            u->said.emplace_back("Submitted batch job " + id, kInfo);
-            ++u->gen;
-            u->poke = true;
-            u->cv.notify_all();
-        }
-        post_wake(Wake::kJobs);
+        if (ok) sched->show(dir, j.id, &s);  // (where its output goes, said now: StdOut=)
+        j.name = s.name.empty() ? base_name(path) : s.name;
+        if (s.state != kJobEndUnknown) j.state = s.state;  // (not known yet, just submitted)
+        j.out = s.out;
+        return [this, ok, why, j] {
+            --ui_->asking;
+            if (!ok) return status_.notify("Not submitted: " + why, kError);
+            status_.notify("Submitted batch job " + j.id, kInfo);
+            {
+                std::lock_guard lock(ui_->mu);
+                ui_->jobs.push_back(j);
+                ++ui_->gen;
+            }
+            jobs_look();
+        };
     });
+}
+
+// The queue looked at again at once.
+void SlurmFeature::jobs_look() {
+    std::lock_guard lock(ui_->mu);
+    ui_->poke = true;
+    ui_->cv.notify_all();
 }
 
 void SlurmFeature::jobs_sync() {
@@ -324,20 +322,15 @@ void SlurmFeature::job_cancel(size_t i) {
         id = j.id, dir = j.dir;
     }
     if (!status_.confirm("Cancel job " + id + "?", "Cancel it")) return;
-    JobsUi* u = ui_.get();
-    {
-        std::lock_guard lock(u->mu);
-        ++u->asking;
-    }
-    u->asks.emplace_back([u, id, dir](std::stop_token) {
+    ++ui_->asking;
+    tasks_.job([this, sched = ui_->sched, id, dir](const std::stop_token&) -> std::function<void()> {
         std::string why;
-        const bool ok = u->sched->cancel(dir, id, &why);
-        std::lock_guard lock(u->mu);
-        --u->asking;
-        if (!ok) u->said.emplace_back("Job " + id + " was not cancelled: " + why, kError);
-        u->poke = true;
-        u->cv.notify_all();
-        post_wake(Wake::kJobs);
+        const bool ok = sched->cancel(dir, id, &why);
+        return [this, ok, id, why] {
+            --ui_->asking;
+            if (!ok) status_.notify("Job " + id + " was not cancelled: " + why, kError);
+            jobs_look();
+        };
     });
 }
 
@@ -362,29 +355,18 @@ void SlurmFeature::job_dump_waves() {
         if (k < 0 || static_cast<size_t>(k) >= live.size()) return;
         const Live j = live[static_cast<size_t>(k)];
         if (!status_.confirm("Send job " + j.id + "'s steps SIGQUIT?\nWith ROCm's rocr-debug-agent loaded (HSA_TOOLS_LIB) it writes its GPU's waves to the job's log; without it, the program ends.", "Send it", "Cancel", false)) return;
-        JobsUi* u = ui_.get();
-        {
-            std::lock_guard lock(u->mu);
-            ++u->asking;
-        }
-        u->asks.emplace_back([this, u, j](std::stop_token stop) {
+        ++ui_->asking;
+        tasks_.job([this, sched = ui_->sched, j](const std::stop_token& stop) -> std::function<void()> {
             std::string why;
-            const bool ok = u->sched->signal(j.dir, j.id, "QUIT", &why);
-            {
-                std::lock_guard lock(u->mu);
-                --u->asking;
-                if (!ok) u->said.emplace_back("Job " + j.id + " was not sent SIGQUIT: " + why, kError);
-            }
-            if (ok && !j.out.empty()) {
-                // (The agent's writing, and the file system's catching up on a cluster: a moment.)
-                for (int i = 0; i < 20 && !stop.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                tasks_.main_queue().post([this, path = j.out] { perf_.gpu_dump_open(path); });
-            } else if (ok) {
-                std::lock_guard lock(u->mu);
-                u->said.emplace_back("Job " + j.id + " was sent SIGQUIT; Slurm has not said where its log is", kWarn);
-            }
-            post_wake(Wake::kJobs);
-            post_wake(Wake::kRemote);
+            const bool ok = sched->signal(j.dir, j.id, "QUIT", &why);
+            // (The agent's writing, and the file system's catching up on a cluster: a moment.)
+            for (int i = 0; ok && !j.out.empty() && i < 20 && !stop.stop_requested(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            return [this, ok, why, j] {
+                --ui_->asking;
+                if (!ok) status_.notify("Job " + j.id + " was not sent SIGQUIT: " + why, kError);
+                else if (j.out.empty()) status_.notify("Job " + j.id + " was sent SIGQUIT; Slurm has not said where its log is", kWarn);
+                else perf_.gpu_dump_open(j.out);
+            };
         });
     };
     if (live.size() == 1) return go(0);

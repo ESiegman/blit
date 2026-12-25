@@ -71,7 +71,7 @@ public:
 
     void cancel();         // ends it (SIGTERM, then SIGKILL if it lingers); on_exit says cancelled
     bool running() const { return !ended_.load(); }
-    bool wait(int ms);     // until it has ended and on_exit has been called (false: not within ms)
+    bool wait(int ms);     // until it has ended and on_exit has been called (false: not within ms; -1: however long that takes)
 
     // The program's full path on a machine ("" this one), as its PATH has it
     // (there, the agent's): "" if it is not there. Asked once per machine and
@@ -104,20 +104,31 @@ private:
     std::jthread thread_;
 };
 
-// A script for sh run to its end, waited for (never on the main thread):
-// each line of its output given to `on_line`, on the run's thread, and the
-// run ended once `stop` is asked for. False, and why, if it could not start;
-// false alone if it was stopped.
-bool engine_script(const std::string& host, const std::string& cwd, const std::string& script, const std::string& input, std::stop_token stop, const std::function<void(std::string_view line)>& on_line, std::string* why);
-// A program run to its end, and all it said (the first `most` bytes of
-// each), for a thread that has several to run in turn; called off as `stop`
-// says. Never on the main thread.
+// A program run to its end, waited for (never on the main thread), and all it
+// said: the one way to run a program and collect its output. `stop` ends the
+// run at once, as cancel() does; a caller with none to give passes {}, and
+// EngineSpec::timeout_ms is then what bounds it.
+struct EngineHear {
+    size_t most = size_t{64} << 20;  // of each of its streams, the first so many bytes kept (0: none, for what is only heard)
+    bool together = false;           // what it writes as errors kept in `out` too, in the order it came
+    std::function<void(std::string_view line, Engine::Stream stream)> heard = {};  // each line as it comes, on the run's thread
+};
 struct EngineSaid {
     EngineExit exit;
     std::string out, err;
     bool ran() const { return exit.started && !exit.cancelled; }
+    bool well() const { return ran() && exit.code == 0; }  // (to its end, and it says that it went well)
     std::string why() const;  // why it did not start, else its last words of error, else its exit status
 };
-EngineSaid engine_say(EngineSpec spec, const std::stop_token& stop, size_t most = size_t{64} << 20);
+EngineSaid engine_say(EngineSpec spec, const std::stop_token& stop, const EngineHear& how = {});
+
+// The same of a script for sh, whose output is only heard. False, and why,
+// if it could not start; false alone if it was stopped.
+bool engine_script(const std::string& host, const std::string& cwd, const std::string& script, const std::string& input, const std::stop_token& stop, const std::function<void(std::string_view line)>& on_line, std::string* why);
+// The same with what it said in the caller's own strings (null: not wanted):
+// false if it could not start or took too long (and why), or was stopped
+// (why empty). *code: its exit status.
+[[nodiscard]] bool engine_capture(const std::string& host, std::vector<std::string> argv, const std::string& input, u32 timeout_ms, const std::stop_token& stop, std::string* out,
+                                  std::string* err, int* code, std::string* why);
 
 }  // namespace blit

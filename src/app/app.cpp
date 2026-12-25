@@ -1361,6 +1361,7 @@ void App::remote_opened(Pane& p, Doc& d, bool fresh) {
     }
     if (script_) script_opened(d.id, fresh);
     matlab_checks().look(d.ed.path);  // (a MATLAB file: its checks)
+    testing().arrived();
     if (rwatch_ && !rwatch_->root().empty() && d.given.empty()) rwatch_->file(d.ed.path);  // (heard as it is written there)
     snap_remote_opened(d);  // (unsaved changes kept when blit last ran: put back)
 }
@@ -3432,10 +3433,6 @@ void App::handle_event(const SDL_Event& e) {
                 cpp_take();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kCdb)) {  // a C or C++ file's compile command looked for
-                cdb_done();
-                break;
-            }
             if (e.user.code == static_cast<Sint32>(Wake::kLspFiles)) {  // files the servers watch changed
                 lsp().lsp_files_done();
                 break;
@@ -3459,32 +3456,12 @@ void App::handle_event(const SDL_Event& e) {
                 modal().shell_done();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // a man page read
-                dev_docs().done();
-                packs().done();
+            if (e.user.code == static_cast<Sint32>(Wake::kDocs)) {  // the document library has been read
                 highlights().library_read();
-                docs().man_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kHdl)) {  // another machine's design read, or this one's index made again
                 hdl().hdl_far_done();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kHdlLint)) {  // a Verilog source's lint run, or pioasm's check of a .pio, has ended
-                hdl().hdl_lint_done();
-                pio().check_done();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kBoardAction)) {  // a board's option bytes or eFuses read, or one written
-                board_tools().table_done();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kStack)) {  // the stack usage files read
-                stack_depth().done();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kIoc)) {  // a CubeMX project's package painted, or its pin data fetched
-                cubemx().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kKconfig)) {  // idf.py confserver replied, or ended
@@ -3519,30 +3496,20 @@ void App::handle_event(const SDL_Event& e) {
                 ppk2().done();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kDiagram)) {  // a diagram tab's picture painted
-                diagram_tabs().done();
-                break;
-            }
             if (e.user.code == static_cast<Sint32>(Wake::kPanelPlots)) {  // a plot in a plugin's panel made
                 plugins().script_plots_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSchematic)) {  // a netlist made, or a schematic painted
                 hdl().schematic_done();
-                hdl().hdl_net_done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kCompare)) {  // workloads listed to compare with, or two compared
                 tables().compute_compare_done();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kDesktop)) {  // a file saved as root (or not), a system dialog answered
-                desktop().sudo_done();
+            if (e.user.code == static_cast<Sint32>(Wake::kDesktop)) {  // a system dialog answered
                 desktop().dialogs_done();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kInstall)) {  // an install's plan is made, or its steps have run
-                installs().done();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kGrammar)) {  // a grammar has finished installing, or failed to
@@ -3595,10 +3562,6 @@ void App::handle_event(const SDL_Event& e) {
                 builds().build_sync();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kValidUsage)) {  // a VUID's statement has been read from validusage.json
-                valid_usage().sync();
-                break;
-            }
             if (e.user.code == static_cast<Sint32>(Wake::kMenu)) {  // an item of the menu bar has been clicked
                 menu_take();
                 break;
@@ -3609,14 +3572,6 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kSpell)) {  // the spelling of the words on show has been checked
                 spelling().take();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kAsm)) {  // a file's assembly has been read
-                assembly().asm_take();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kTests)) {  // the project's tests have been found
-                testing().sync();
                 break;
             }
             if (e.user.code == static_cast<Sint32>(Wake::kPicture)) {  // a picture has been read
@@ -3649,23 +3604,11 @@ void App::handle_event(const SDL_Event& e) {
                 asic_flow().done();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kFloorplan)) {  // a floorplan read, or painted
-                floorplan().done();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kNetlist)) {  // a vendor's netlist read, or drawn
-                netlist().done();
-                break;
-            }
             if (e.user.code == static_cast<Sint32>(Wake::kTcl)) {  // a Tcl session has said something
                 tcl().sync();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kLab)) {  // the project's targets found, or the USB devices listed
-                lab_sync();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kStart)) {  // the start screen's facts, or PyPI's list, have been found
+            if (e.user.code == static_cast<Sint32>(Wake::kStart)) {  // the tabs each recent folder brings back have been counted
                 start_sync();
                 break;
             }
@@ -3694,22 +3637,6 @@ void App::handle_event(const SDL_Event& e) {
                 python().sync();
                 break;
             }
-            if (e.user.code == static_cast<Sint32>(Wake::kProbes)) {  // the USB devices have been listed ("Choose the probe")
-                probe_picker().sync();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kFlash)) {  // a flash's image has been found ("Flash the board")
-                flashing().sync();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kCapture)) {  // a frame has been captured ("Capture a frame")
-                frame_capture().sync();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kSerialPorts)) {  // the serial ports have been listed ("Open a serial port")
-                serial_mon().sync();
-                break;
-            }
             if (e.user.code == static_cast<Sint32>(Wake::kShare)) {  // a shared session has news (appshare.cpp)
                 sharing().sync();
                 break;
@@ -3720,10 +3647,6 @@ void App::handle_event(const SDL_Event& e) {
             }
             if (e.user.code == static_cast<Sint32>(Wake::kRtt)) {  // a board's RTT: channels found, a server ended, probe-rs's events (apprtt.cpp)
                 rtt().sync();
-                break;
-            }
-            if (e.user.code == static_cast<Sint32>(Wake::kFirmware)) {  // a firmware's board's ports have been listed (an ESP-IDF or PlatformIO Monitor)
-                firmware().sync();
                 break;
             }
             break;
@@ -4993,7 +4916,6 @@ App::~App() {
     waves_keep();
     // (The threads that hand their news to the main thread through main_,
     // capturing this: stopped and joined while all they touch is here.)
-    assembly().sweep_end();
     copy_threads_end();
     for (const std::unique_ptr<Pane>& p : panes_)
         for (const std::shared_ptr<Doc>& d : p->docs) d->git = nullptr;

@@ -173,6 +173,7 @@ NoteListResult note_list_key(std::string_view text, u64 cursor, NoteListKey key,
         return s;
     };
     const size_t here = static_cast<size_t>(std::upper_bound(starts.begin(), starts.end(), cursor) - starts.begin()) - 1;
+    cursor = std::min<u64>(cursor, starts[here] + text_of(here).size());  // (one between a line's \r and its \n is at the line's end)
     const std::string nl = starts.size() > 1 && starts[1] > 1 && text[starts[1] - 2] == '\r' ? "\r\n" : "\n";
     if (key == NoteListKey::kEnter && is[here].quote && !is[here].item) return quote_enter(text_of(here), starts[here], cursor, is[here], nl);
     if (is[here].kind == NoteLine::kBlank || !is[here].depth) return out;
@@ -206,6 +207,7 @@ NoteListResult note_list_key(std::string_view text, u64 cursor, NoteListKey key,
             size_t n = body;
             while (n < s.size() && (digit(s[n]) || std::string_view("-*+.)").contains(s[n])) && s[n] != ' ') ++n;
             l.mark = s.substr(body, n - body);
+            if (l.mark.empty()) return out;  // (after a blank of another kind, a stray \r: left as it is)
             l.rest = s.substr(n);
         } else {
             l.rest = s.substr(body);

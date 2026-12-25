@@ -23,8 +23,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <memory>
-#include <mutex>
-#include <thread>
 #include <utility>
 
 #include "addrsrc.hpp"
@@ -41,7 +39,6 @@
 #include "shell.hpp"
 #include "ir.hpp"
 #include "isa.hpp"
-#include "mainqueue.hpp"
 #include "missing.hpp"
 #include "fsio.hpp"
 #include "paths.hpp"
@@ -49,7 +46,6 @@
 #include "shell.hpp"
 #include "strutil.hpp"
 #include "triton.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -63,12 +59,6 @@ struct AsmMade {
     std::vector<KernelResources> res;
     std::string arch;          // (a GPU's code: the architecture it says it is for)
     GpuChecked checked;        // (and what there is to say of its kernels)
-};
-struct AsmWork {
-    std::mutex mu;
-    std::vector<AsmMade> done;
-    std::vector<std::jthread> threads;  // (last: they end before what they write to goes)
-    size_t reading = 0;  // (on the main thread)
 };
 
 namespace {
@@ -574,29 +564,24 @@ void AsmFeature::asm_ask(Doc& d) {
         // Its compile_commands.json read (another machine's there) on a
         // worker: a big project's is tens of MB of JSON, and the main thread
         // waits on no machine and no such read.
-        if (!asm_work_) asm_work_ = std::make_shared<AsmWork>();
-        ++asm_work_->reading;
-        asm_work_->threads.emplace_back([this, id, path = t.path, root = workspace_.build_root(), kind = t.kind, extra = t.extra, column = Column{t.of, t.path, t.cc, t.extra}] {
+        tasks_.job([this, id, path = t.path, root = workspace_.build_root(), kind = t.kind, extra = t.extra, column = Column{t.of, t.path, t.cc, t.extra}](const std::stop_token&) -> std::function<void()> {
             std::vector<std::string> argv;
             std::string dir, from, text;
             if (!column.cc.empty()) {
                 column_command(column, root, &argv, &dir);
-                tasks_.main_queue().post([this, id, argv = std::move(argv), dir = std::move(dir)]() mutable {
-                    if (asm_work_ && asm_work_->reading) --asm_work_->reading;
+                return [this, id, argv = std::move(argv), dir = std::move(dir)]() mutable {
                     if (Doc* const tab = docs_.find_doc(id); tab && tab->asmv) asm_run(*tab, true, std::move(argv), std::move(dir));
-                });
-                return;
+                };
             }
             // (An assembly's: the command as it is, for asm_run to make of it what the file's compiler, or its GPU's, takes.)
             const bool ok = command_for(path, root, &argv, &dir, nullptr, kind == AsmKind::kAssembly ? AsmKind::kIr : kind, extra, &from);
             if (kind == AsmKind::kAssembly && gpu_vendor_of(argv, path)) fs_read(path, &text, 16u << 20);
-            tasks_.main_queue().post([this, id, ok, argv = std::move(argv), dir = std::move(dir), from = std::move(from), text = std::move(text)]() mutable {
-                if (asm_work_ && asm_work_->reading) --asm_work_->reading;
+            return [this, id, ok, argv = std::move(argv), dir = std::move(dir), from = std::move(from), text = std::move(text)]() mutable {
                 Doc* const tab = docs_.find_doc(id);
                 if (tab && tab->asmv) tab->asmv->from = std::move(from);
                 if (tab && tab->asmv) asm_run(*tab, ok, std::move(argv), std::move(dir), std::move(text));
                 else ir_known(id, false);  // (closed meanwhile)
-            });
+            };
         });
     }
 }
@@ -719,7 +704,7 @@ void AsmFeature::ir_look(Doc& d, std::vector<std::string> argv, std::string dir)
 }
 
 // The tab's command run on its file's machine, and what it wrote read, on a
-// thread of its own (asm_take has it then).
+// thread of its own (asm_taken has it then).
 void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string dir) {
     std::string host, there;
     split_remote(d.asmv->path, &host, &there);
@@ -749,12 +734,11 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
                 again.insert(again.begin() + 1, more.begin(), more.end());
                 return asm_compile(*tab, std::move(again), dir);
             }
-        if (!asm_work_) asm_work_ = std::make_shared<AsmWork>();
-        ++asm_work_->reading;
         std::string host2, there2;
         const bool far2 = split_remote(a.path, &host2, &there2);
-        asm_work_->threads.emplace_back([w = asm_work_.get(), id, out, err, vendor = a.vendor, form = a.form, kind = a.kind, demangle = !a.mangled, path = far2 ? there2 : a.path, file = a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir, ir = a.ir, debug = a.debug_info, kernel = a.kernel, stage = a.stage] {
-            AsmMade m;
+        tasks_.job([this, id, out, err, vendor = a.vendor, form = a.form, kind = a.kind, demangle = !a.mangled, path = far2 ? there2 : a.path, file = a.path, prefix = far2 ? remote_prefix(host2) : std::string(), dir, ir = a.ir, debug = a.debug_info, kernel = a.kernel, stage = a.stage](const std::stop_token&) -> std::function<void()> {
+            const auto made = std::make_shared<AsmMade>();
+            AsmMade& m = *made;
             m.id = id;
             if (ir) {
                 // (A tree's places are in the text the compiler read: the file as it is saved.)
@@ -783,77 +767,61 @@ void AsmFeature::asm_compile(Doc& d, std::vector<std::string> argv, std::string 
             } else m.v = kind == AsmKind::kPreprocessed ? read_preprocessed(out, path) : read_asm(out, path, demangle);
             if (!ir) m.places = std::move(m.v.places);
             m.places.settle(path, dir, prefix);
-            {
-                std::lock_guard lock(w->mu);
-                w->done.push_back(std::move(m));
-            }
-            post_wake(Wake::kAsm);
+            return [this, made] { asm_taken(*made); };
         });
     }, d.asmv->ir && d.asmv->ir->tree);  // (a tree is of every header too: more than 100 MB of it, with a few of the standard library's)
 }
 
-// The assemblies read since last time: in their tabs.
-void AsmFeature::asm_take() {
-    if (!asm_work_) return;
-    AsmWork& w = *asm_work_;
-    std::vector<AsmMade> done;
-    {
-        std::lock_guard lock(w.mu);
-        done.swap(w.done);
+// An assembly read: in its tab.
+void AsmFeature::asm_taken(AsmMade& m) {
+    AsmView& v = m.v;
+    Doc* const tab = docs_.find_doc(m.id);
+    if (!tab || !tab->asmv) return;
+    AsmTab& a = *tab->asmv;
+    a.asking = false;
+    status_.unnotify(compiling(a));
+    if (a.kernel && std::exchange(a.again, false)) {  // (another stage asked for since: that one, then)
+        return asm_ask(*tab);
     }
-    w.reading -= std::min(w.reading, done.size());
-    if (!w.reading) w.threads.clear();  // (each has ended, or is about to)
-    for (AsmMade& m : done) {
-        AsmView& v = m.v;
-        Doc* const tab = docs_.find_doc(m.id);
-        if (!tab || !tab->asmv) continue;
-        AsmTab& a = *tab->asmv;
-        a.asking = false;
-        status_.unnotify(compiling(a));
-        if (a.kernel && std::exchange(a.again, false)) {  // (another stage asked for since: that one, then)
-            asm_ask(*tab);
-            continue;
+    a.places = std::move(m.places);
+    const bool plain = a.kind != AsmKind::kAssembly && !v.text.empty();
+    if (v.text.empty()) v.text = "(no code)", v.line = {0}, v.off = {0}, v.style = {4};
+    i64 row = -1;
+    if (std::exchange(a.at.now, false) && a.at.line) {
+        each_line_of(a, {a.at.file, a.at.line}, [&](size_t k) { row = row < 0 ? static_cast<i64>(k) : row; });
+        if (row < 0) status_.notify("Nothing here is of " + std::string(path_base(a.at.file.empty() ? a.path : a.at.file)) + ":" + std::to_string(a.at.line));
+    }
+    if (a.vendor) {
+        a.res = std::move(m.res);
+        if ((a.arch.empty() || a.kernel) && !m.arch.empty()) {  // (none was named: the compiler's own choice)
+            a.arch = std::move(m.arch);
+            if (!a.kernel) tab->title = gpu_title(a);
+            status_.redraw();
         }
-        a.places = std::move(m.places);
-        const bool plain = a.kind != AsmKind::kAssembly && !v.text.empty();
-        if (v.text.empty()) v.text = "(no code)", v.line = {0}, v.off = {0}, v.style = {4};
-        i64 row = -1;
-        if (std::exchange(a.at.now, false) && a.at.line) {
-            each_line_of(a, {a.at.file, a.at.line}, [&](size_t k) { row = row < 0 ? static_cast<i64>(k) : row; });
-            if (row < 0) status_.notify("Nothing here is of " + std::string(path_base(a.at.file.empty() ? a.path : a.at.file)) + ":" + std::to_string(a.at.line));
+        isa_resources_seen(a.res);
+        a.made = std::move(v);
+        a.checked = std::move(m.checked), ++a.checked_gen;
+        a.samples = nullptr;
+        isa_fill(*tab, row);
+        if (a.check) kernels_said(*tab);
+    } else {
+        a.line = std::move(v.line);
+        a.span = std::move(m.span);
+        if (std::exchange(a.check, AsmTab::kNoCheck)) status_.notify(std::string(path_base(a.path)) + " is not compiled for a GPU: it has no kernels to check", 1);
+        panels_.view_fill(tab->id, std::move(v.text), std::move(v.off), std::move(v.style), row, 0);
+        if (plain) {  // (coloured as its language, not by marks of its own)
+            tab->marks.reset();
+            code_.set_language(*tab, a.ir ? a.ir->lang : tab->lang);
         }
-        if (a.vendor) {
-            a.res = std::move(m.res);
-            if ((a.arch.empty() || a.kernel) && !m.arch.empty()) {  // (none was named: the compiler's own choice)
-                a.arch = std::move(m.arch);
-                if (!a.kernel) tab->title = gpu_title(a);
-                status_.redraw();
-            }
-            isa_resources_seen(a.res);
-            a.made = std::move(v);
-            a.checked = std::move(m.checked), ++a.checked_gen;
-            a.samples = nullptr;
-            isa_fill(*tab, row);
-            if (a.check) kernels_said(*tab);
-        } else {
-            a.line = std::move(v.line);
-            a.span = std::move(m.span);
-            if (std::exchange(a.check, AsmTab::kNoCheck)) status_.notify(std::string(path_base(a.path)) + " is not compiled for a GPU: it has no kernels to check", 1);
-            panels_.view_fill(tab->id, std::move(v.text), std::move(v.off), std::move(v.style), row, 0);
-            if (plain) {  // (coloured as its language, not by marks of its own)
-                tab->marks.reset();
-                code_.set_language(*tab, a.ir ? a.ir->lang : tab->lang);
-            }
-        }
-        asm_seen_ = {};  // (the marks, and what is brought into view, worked out again)
-        if (a.kernel) {
-            const Doc* const src = docs_.find_doc(a.source);
-            a.at.row = tab->ed.buf.line_of(tab->ed.cursor()), a.at.source_row = src ? src->ed.buf.line_of(src->ed.cursor()) : 0;
-        }
-        if (a.again) {
-            a.again = false;
-            asm_ask(*tab);
-        }
+    }
+    asm_seen_ = {};  // (the marks, and what is brought into view, worked out again)
+    if (a.kernel) {
+        const Doc* const src = docs_.find_doc(a.source);
+        a.at.row = tab->ed.buf.line_of(tab->ed.cursor()), a.at.source_row = src ? src->ed.buf.line_of(src->ed.cursor()) : 0;
+    }
+    if (a.again) {
+        a.again = false;
+        asm_ask(*tab);
     }
 }
 

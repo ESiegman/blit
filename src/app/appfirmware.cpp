@@ -11,9 +11,6 @@
 // blit runs), and none is said.
 #include <SDL3/SDL.h>
 
-#include <mutex>
-#include <optional>
-#include <thread>
 #include <unordered_map>
 
 #include "appfirmware.hpp"
@@ -28,15 +25,10 @@
 #include "serialtab.hpp"
 #include "termtabs.hpp"
 #include "usb.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
 namespace {
-
-void wake() {
-    post_wake(Wake::kFirmware);
-}
 
 // The family a chip is of, as the ports are chosen by.
 bool rp_chip(std::string_view chip) { return chip.starts_with("rp2") || chip.starts_with("RP2"); }
@@ -63,14 +55,7 @@ std::string esp_port_here(std::string_view chip, const std::string& port) {
 }
 
 struct FirmwareFeature::FirmwareUi {
-    std::mutex mu;
-    // The ports listed for a Monitor (mu): the task, and the rows.
-    struct Listed {
-        BuildTask task;
-        std::vector<ProbeRow> ports;
-    };
-    std::optional<Listed> listed;
-    bool busy = false;
+    bool busy = false;  // (the ports being listed for a Monitor)
     std::unordered_map<std::string, std::string> chosen;  // by folder: the port chosen from several
     // A task run on the board by a tool of its own: the board borrowed for
     // it (devicedesk.hpp), how it leaves it, and its run.
@@ -79,8 +64,6 @@ struct FirmwareFeature::FirmwareUi {
     DeviceLeft left;
     u64 holding = 0;
     bool asking = false;  // (those who have the board are letting go of it)
-    // Last, so that it is joined first, while all it uses is still there.
-    std::jthread worker;
 };
 
 BuildTask FirmwareFeature::board(const BuildTask& task) {
@@ -125,18 +108,12 @@ void FirmwareFeature::monitor(const BuildTask& task) {
     if (id.path.empty()) id.serial = c.board.probe;
     if (id.path.empty() && id.serial.empty()) {  // (looked for among those plugged in: a worker's)
         if (u.busy) return;
-        if (u.worker.joinable()) u.worker.join();
         u.busy = true;
-        u.worker = std::jthread([&u, c, root] {
+        tasks_.job([this, c, root](std::stop_token) -> std::function<void()> {
             std::vector<UsbDevice> devices;
             std::string why;
             usb_list_at(root, &devices, &why);  // (none, when another machine's cannot be listed: said as none plugged in there)
-            FirmwareUi::Listed l{c, board_ports(c.board, devices)};
-            {
-                std::lock_guard lock(u.mu);
-                u.listed = std::move(l);
-            }
-            wake();
+            return [this, c, ports = board_ports(c.board, devices)] { listed(c, ports); };
         });
         return;
     }
@@ -150,34 +127,26 @@ void FirmwareFeature::monitor(const BuildTask& task) {
     board_.serial_open(id, cfg, ret, &c);  // (its crash dumps decoded with its ELF)
 }
 
-void FirmwareFeature::sync() {
-    if (!firmwareui_) return;
-    FirmwareUi& u = *firmwareui_;
-    std::optional<FirmwareUi::Listed> l;
-    {
-        std::lock_guard lock(u.mu);
-        l.swap(u.listed);
-    }
-    if (!l) return;
-    u.busy = false;
+// The ports there are for a task's Monitor: the one opened, or one of several chosen.
+void FirmwareFeature::listed(const BuildTask& of, const std::vector<ProbeRow>& ports) {
+    firmwareui_->busy = false;
     const std::string root = workspace_.build_root();
     std::string host, there;
     split_remote(root, &host, &there);
-    auto open = [this, root, task = l->task](const std::string& port) {
-        if (!firmwareui_) return;
+    auto open = [this, root, task = of](const std::string& port) {
         firmwareui_->chosen[root] = port;
         monitor(task);
     };
-    if (l->ports.empty()) {
-        const std::string family = esp_chip(l->task.board.chip) ? "an ESP32's" : rp_chip(l->task.board.chip) ? "an RP2040's" : std::string();
-        return status_.notify(family.empty() ? l->task.firmware + "'s board has no serial port (a run configuration's board.serial says it)"
+    if (ports.empty()) {
+        const std::string family = esp_chip(of.board.chip) ? "an ESP32's" : rp_chip(of.board.chip) ? "an RP2040's" : std::string();
+        return status_.notify(family.empty() ? of.firmware + "'s board has no serial port (a run configuration's board.serial says it)"
                                      : "No serial port of " + family + " is plugged in to " + machine_name(host),
                       1);
     }
-    if (l->ports.size() == 1) return open(l->ports.front().port);
+    if (ports.size() == 1) return open(ports.front().port);
     std::vector<std::string> items;
-    for (const ProbeRow& r : l->ports) items.push_back(r.port.substr(r.port.rfind('/') + 1) + "  " + r.name + (r.serial.empty() ? "" : "  " + r.serial));
-    status_.choose("Serial port", std::move(items), [ports = l->ports, open](int i) {
+    for (const ProbeRow& r : ports) items.push_back(r.port.substr(r.port.rfind('/') + 1) + "  " + r.name + (r.serial.empty() ? "" : "  " + r.serial));
+    status_.choose("Serial port", std::move(items), [ports, open](int i) {
         if (i >= 0 && static_cast<size_t>(i) < ports.size()) open(ports[static_cast<size_t>(i)].port);
     });
 }

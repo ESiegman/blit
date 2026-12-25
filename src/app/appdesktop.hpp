@@ -7,10 +7,8 @@
 // of its own, through the parts of AppCore it takes. (blit --doctor, a file
 // changed on disk under it and the questions a save asks stay App's:
 // appdesktop.cpp.)
-#include <atomic>
 #include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <SDL3/SDL_events.h>
@@ -22,6 +20,7 @@
 #include "layoutaccess.hpp"
 #include "sessionaccess.hpp"
 #include "status.hpp"
+#include "taskrunner.hpp"
 #include "workspace.hpp"
 
 namespace blit {
@@ -36,18 +35,16 @@ int system_reduces_motion();
 
 class DesktopFeature {
 public:
-    DesktopFeature(BufferAccess& docs, Status& status, Workspace& workspace, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
+    DesktopFeature(BufferAccess& docs, TaskRunner& tasks, Status& status, Workspace& workspace, FrameAccess& frame, LayoutAccess& layout, InputAccess& input,
                    SessionAccess& session);
-    ~DesktopFeature();
     DesktopFeature(const DesktopFeature&) = delete;
     DesktopFeature& operator=(const DesktopFeature&) = delete;
 
-    // "Save with sudo": the file in front written as root, on a thread;
-    // what has been (Wake::kDesktop); whether one is under way; a save
+    // "Save with sudo": the file in front written as root, on a worker;
+    // whether one is under way; a save
     // refused for want of permission (saving as root offered: false if
     // that was not why).
     void save_sudo();
-    void sudo_done();
     bool sudo_busy() const;
     bool save_denied(const Doc& d, bool over = false);  // (over: it was to be written whatever is on disk)
 
@@ -64,7 +61,7 @@ public:
     // The desktop asked again whether it wants less motion (on a thread);
     // what it said (1: reduced; 0: not; -1: not known yet).
     void probe();
-    int system_motion() const { return system_motion_.load(std::memory_order_relaxed); }
+    int system_motion() const { return system_motion_; }
 
     // The desktop's and the input method's keys that are blit's commands'
     // too, a line each (Linux: GNOME's, IBus's).
@@ -82,7 +79,11 @@ public:
     struct Ui;  // (named outside: the system's dialogs' answers come on SDL's thread)
 
 private:
+    struct SavedAsRoot;
+    void sudo_done(const SavedAsRoot& x);
+
     BufferAccess& docs_;
+    TaskRunner& tasks_;
     Status& status_;
     Workspace& workspace_;
     FrameAccess& frame_;
@@ -92,9 +93,9 @@ private:
     std::shared_ptr<Ui> ui_;
     Ui& ui();
 
-    std::atomic<int> system_motion_{-1};
-    std::atomic<bool> motion_probing_{false};
-    std::jthread motion_probe_;
+    int sudo_pending_ = 0;    // (saves as root under way)
+    int system_motion_ = -1;  // (what the desktop said last)
+    bool motion_probing_ = false;
 
     std::string ime_text_;             // (empty: nothing being composed)
     i32 ime_start_ = 0, ime_len_ = 0;  // (the part the method has chosen, in characters)

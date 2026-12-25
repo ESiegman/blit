@@ -102,7 +102,7 @@ void BuildScan::feed(std::string_view bytes) {
     const char* p = bytes.data();
     const char* const e = p + bytes.size();
     while (p < e) {
-        if (esc_ == kText) {
+        if (!esc_.inside()) {
             // A run of plain text (UTF-8 included) goes on the line at once.
             const char* q = p;
             while (q < e && static_cast<u8>(*q) >= 0x20 && *q != 0x7F) ++q;
@@ -113,51 +113,26 @@ void BuildScan::feed(std::string_view bytes) {
                 p = q;
                 continue;
             }
-            const char c = *p++;
-            if (c == '\n') {
-                cr_ = false;
-                line_new_ = false;
-                line(line_);
-                line_.clear();
-            } else if (c == '\r') {
-                cr_ = true;
-            } else if (c == '\x1b') {
-                esc_ = kEsc;
-            } else if (c == '\t') {
-                if (cr_) cr_redraw();
-                if (line_.size() < kMaxLine) line_ += ' ';
-                line_new_ = true;
-            } else if (c == '\b') {
-                if (!line_.empty()) line_.pop_back();
-                line_new_ = true;
-            }
-            continue;  // (the other controls are nothing on the line)
         }
-        const u8 c = static_cast<u8>(*p++);
-        switch (esc_) {
-            case kEsc:
-                esc_ = c == '[' ? kCsi : (c == ']' || c == 'P' || c == '_' || c == '^' || c == 'X') ? kString : (c >= 0x20 && c <= 0x2F) ? kEscMore : kText;
-                osc_on_ = c == ']';
-                osc_.clear();
-                break;
-            case kEscMore:  // ESC ( B and the like
-                if (c >= 0x30) esc_ = kText;
-                break;
-            case kCsi:
-                if (c >= 0x40 && c <= 0x7E) esc_ = kText;
-                break;
-            case kString:  // OSC (a title, a link) and the like: to BEL or ESC backslash
-                if (c == 0x07) esc_ = kText;
-                else if (c == 0x1B) esc_ = kStringEsc;
-                else if (osc_on_ && osc_.size() < 8192) osc_ += static_cast<char>(c);
-                if (esc_ == kText && osc_on_) osc(osc_), osc_on_ = false;
-                break;
-            case kStringEsc:
-                esc_ = c == '\\' ? kText : kString;
-                if (esc_ == kText && osc_on_) osc(osc_), osc_on_ = false;
-                break;
-            default: esc_ = kText; break;
-        }
+        const char c = *p++;
+        const EscapeScan::Got got = esc_.take(c);
+        if (got == EscapeScan::kOsc) osc(esc_.osc());
+        if (got != EscapeScan::kText) continue;
+        if (c == '\n') {
+            cr_ = false;
+            line_new_ = false;
+            line(line_);
+            line_.clear();
+        } else if (c == '\r') {
+            cr_ = true;
+        } else if (c == '\t') {
+            if (cr_) cr_redraw();
+            if (line_.size() < kMaxLine) line_ += ' ';
+            line_new_ = true;
+        } else if (c == '\b') {
+            if (!line_.empty()) line_.pop_back();
+            line_new_ = true;
+        }  // (the other controls are nothing on the line)
     }
     // The line still being written (a bar redrawn with \r and no newline):
     // read for an engine's progress as it is now.
@@ -221,7 +196,7 @@ void BuildScan::finish() {
     line_.clear();
     line_new_ = false;
     cr_ = false;
-    esc_ = kText;
+    esc_ = EscapeScan(8192);
     wrapped_end();
     chain_.clear();
     sanitizer_end();

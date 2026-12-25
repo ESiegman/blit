@@ -81,7 +81,6 @@ public:
     void hdl_go_path(const std::string& path, const std::string& file = {}, u32 line = 0);  // (file, line: where a dump says it is declared, for a design with no index)
     void hdl_server_args(LspServer* s, const std::string& folder);
     void bd_show();  // "Show the block design…"
-    void hdl_lint_done();  // (Wake::kHdlLint)
     void hdl_insert_instance();
     void hdl_connect_ports(bool all);
     void hdl_wave_add(const std::string& module, const std::string& name);
@@ -89,7 +88,6 @@ public:
     // The sources a design's Verilog was made from (Veryl's, Amaranth's, SpinalHDL's; apphdlgen.cpp, hdlgen.hpp).
     void hdl_made_here();                                              // "Show the Verilog made from this line"
     void hdl_problems_original(std::vector<struct BuildProblem>* found);  // problems in generated Verilog, put where it came from
-    void hdl_net_done();  // (yosys's netlist for hdl_drivers come)
     bool hdl_net_busy() const;
     void hdl_cdc_show();   // "Show the clock domains and their crossings" (apphdlcdc.cpp)
     void hdl_cdc_waive();  // "Waive the clock-domain problem…"
@@ -129,6 +127,8 @@ private:
     void hdl_go_name(const std::string& module, const std::string& name, const std::string& file, u32 line, u32 col);
     bool hdl_original_names(std::vector<std::pair<std::string, std::string>>* out, bool instances = false);
     void hdl_wave_add_any(const std::vector<std::pair<std::string, std::string>>& which);
+    void hdl_net_done(struct HdlNetAnswer& r);
+    void hdl_lint_done(const std::string& file, const std::string& tool, const std::string& why, std::vector<BuildProblem> found);
     struct HdlCheckUi;
     struct HdlCdcUi;
     struct HdlBitsUi;

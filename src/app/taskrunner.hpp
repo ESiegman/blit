@@ -44,9 +44,18 @@ public:
     // and it was not taken).
     virtual bool remote_errand(std::function<std::function<void()>(std::stop_token)> work) = 0;
 
-    // `work` run on a worker thread (stop: blit is closing), what it gives
-    // back then run on the main thread.
-    virtual void job(std::function<std::function<void()>(std::stop_token)> work) = 0;
+    // `work` run on a worker thread, what it gives back then run on the main
+    // thread. Where a feature's work goes that begins and ends (a program
+    // run, a file read): no thread, lock or list of its own. The work stops
+    // when blit closes, or when the source given back is asked to (what it
+    // gives is run then too: it says itself whether it is still wanted).
+    std::stop_source job(std::function<std::function<void()>(std::stop_token)> work) {
+        return telling_job([work = std::move(work)](std::stop_token stop, const Tell&) { return work(std::move(stop)); });
+    }
+    // The same, for work that says how far it is: what it tells is run on
+    // the main thread meanwhile, in order, all of it before what it gives back.
+    using Tell = std::function<void(std::function<void()>)>;
+    virtual std::stop_source telling_job(std::function<std::function<void()>(std::stop_token, const Tell& tell)> work) = 0;
 
     // The two above by where the work is: `far`, it waits on another machine;
     // else on a worker of its own, so that it waits for nothing asked of one.

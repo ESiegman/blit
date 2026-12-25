@@ -17,6 +17,7 @@
 namespace blit {
 
 enum class FlashMode : u8;
+struct FlashPrepared;
 
 class FlashFeature {
 public:
@@ -34,7 +35,6 @@ public:
     void script(const BuildTask& config, bool force, std::function<bool()> may, std::function<void(std::string why)> done);
     bool running() const;  // an image being found, its device asked for, or a flash running
     bool busy() const;  // an image being found, or a flash running
-    void sync();
     void ended(u64 doc, bool well, const std::string& kind);  // a run has ended (well: it exited 0, was not stopped, and said no failure; kind: its task's)
     void synthesis_over(const std::string& name, bool well);  // an FPGA's build has ended: a bitstream left by one that failed is not fetched and loaded
     void forget();  // the chip was written by something else (an erase, a debugger's load): what blit flashed last is not known to be there
@@ -49,6 +49,7 @@ private:
     DeviceClaim claim(const BuildTask& c) const;
     void borrow(const BuildTask& c, std::function<void(const std::string& why)> go);
     void look(const std::string& root, const BuildTask& c, const std::string& tool, bool guessed, FlashMode mode, bool force);
+    void ready(const std::shared_ptr<FlashPrepared>& p);
     void over(bool well, const std::string& why = {});
     bool left(const std::string& root);  // another folder is open than the one the flash was for: called off, and said
     bool promised() const;               // something waits for a flash that has not begun: its build or its probe comes first

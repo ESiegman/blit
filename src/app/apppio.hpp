@@ -23,10 +23,10 @@ public:
     bool key(const SDL_KeyboardEvent& k);
     std::string dump();
     void source_check(const std::string& path);  // a .pio opened or saved: pioasm's errors as problems
-    void check_done();          // (Wake::kHdlLint: pioasm has ended)
 
 private:
     struct PioUi;
+    void check_done(std::vector<BuildProblem> found, const std::string& why);
     void read();
     void programs_find(const std::string& root);  // (on a worker; kept until pio_programs_forget)
     void fill(i64 at);

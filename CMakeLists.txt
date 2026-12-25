@@ -185,7 +185,7 @@ if(BLIT_DEV)
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
   set(BLIT_DIAGRAM_LANGUAGES src/editor/colourvalue.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp src/editor/noteresultdraw.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/queuemodel.cpp src/editor/queuesim.cpp src/editor/queuepage.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/childlink.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_fuzz PRIVATE blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
@@ -1663,7 +1663,7 @@ if(BLIT_DEV)
   target_link_libraries(blit_eqycheck_test PRIVATE blit_core)
   add_test(NAME eqycheck COMMAND blit_eqycheck_test ${CMAKE_SOURCE_DIR}/tests)
   # Power from a simulation's activity: SAIF written, the tools' scripts, their reports read (tests/poweractivity_test.cpp).
-  add_executable(blit_poweractivity_test tests/poweractivity_test.cpp src/editor/poweractivity.cpp src/editor/saif.cpp src/editor/fpgaresults.cpp src/editor/tclread.cpp src/editor/tclsession.cpp)
+  add_executable(blit_poweractivity_test tests/poweractivity_test.cpp src/editor/poweractivity.cpp src/editor/saif.cpp src/editor/fpgaresults.cpp src/editor/tclread.cpp src/editor/tclsession.cpp src/editor/childlink.cpp)
   target_link_libraries(blit_poweractivity_test PRIVATE blit_core)
   add_test(NAME poweractivity COMMAND blit_poweractivity_test ${CMAKE_SOURCE_DIR}/tests/power)
   # Chip flows' runs, LibreLane's, OpenROAD-flow-scripts' and SiliconCompiler's, read: their stages, a failure's cause, their paths and layouts (tests/asicflows_test.cpp).
@@ -1712,11 +1712,21 @@ if(BLIT_DEV)
   target_link_libraries(blit_hwlink_test PRIVATE blit_core)
   add_test(NAME hwlink COMMAND blit_hwlink_test)
   # A Vivado project's .xpr read (tests/vivadoproj_test.cpp).
-  add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/tclsession.cpp src/editor/xmltree.cpp)
+  add_executable(blit_vivadoproj_test tests/vivadoproj_test.cpp src/editor/vivadoproj.cpp src/editor/tclsession.cpp src/editor/childlink.cpp src/editor/xmltree.cpp)
   target_link_libraries(blit_vivadoproj_test PRIVATE blit_core)
   add_test(NAME vivadoproj COMMAND blit_vivadoproj_test)
+  # Programs run, ended and talked with the one way; escape sequences left out; language servers' and debuggers' messages.
+  add_executable(blit_programs_test tests/programs_test.cpp src/editor/childlink.cpp src/editor/engine.cpp)
+  target_link_libraries(blit_programs_test PRIVATE blit_lsp blit_core)
+  add_test(NAME programs COMMAND blit_programs_test)
+  add_executable(blit_escapes_test tests/escapes_test.cpp)
+  target_link_libraries(blit_escapes_test PRIVATE blit_core)
+  add_test(NAME escapes COMMAND blit_escapes_test)
+  add_executable(blit_rpc_test tests/rpc_test.cpp)
+  target_link_libraries(blit_rpc_test PRIVATE blit_core)
+  add_test(NAME rpc COMMAND blit_rpc_test)
   # A Tcl session's framing, and a running command interrupted (tests/tclsession_test.cpp).
-  add_executable(blit_tclsession_test tests/tclsession_test.cpp src/editor/tclsession.cpp)
+  add_executable(blit_tclsession_test tests/tclsession_test.cpp src/editor/tclsession.cpp src/editor/childlink.cpp)
   target_link_libraries(blit_tclsession_test PRIVATE blit_core)
   add_test(NAME tclsession COMMAND blit_tclsession_test)
   # Clock domain crossings in yosys's netlist, and names in yosys's scripts (tests/cdc_test.cpp).

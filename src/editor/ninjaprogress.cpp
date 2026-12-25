@@ -9,19 +9,15 @@
 // at a line's start ("[INFO]", "[3/x]") is not progress.
 #include "ninjaprogress.hpp"
 
+#include "escapes.hpp"
+
 namespace blit {
 
 namespace {
 
-// The escape sequences at a line's start (CSI ones: "\x1b[K", colours),
-// skipped.
+// The escape sequences at a line's start skipped ("\x1b[K", colours).
 std::string_view skip_escapes(std::string_view s) {
-    while (s.size() >= 2 && s[0] == '\x1b' && s[1] == '[') {
-        size_t i = 2;
-        while (i < s.size() && static_cast<unsigned char>(s[i]) >= 0x20 && static_cast<unsigned char>(s[i]) <= 0x3F) ++i;
-        if (i >= s.size()) return {};  // (cut off: nothing to read yet)
-        s.remove_prefix(i + 1);
-    }
+    while (s.starts_with('\x1b')) s.remove_prefix(escape_end(s, 0));
     return s;
 }
 

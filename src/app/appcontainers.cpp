@@ -30,7 +30,6 @@
 #include <map>
 #include <memory>
 #include <mutex>
-#include <thread>
 
 #include "appcontainers.hpp"
 #include "appjson.hpp"
@@ -101,40 +100,22 @@ struct ContainersTab {
     }
 };
 
+struct ContainersFeature::ContainersCame {
+    u64 doc = 0;
+    enum Kind : u8 { kList, kStats, kEvent, kEnded, kDone, kEnvs, kPlace } kind = kList;
+    std::string scheme, place, over;  // (kEnvs: which; kPlace: the folder to open, and what was said meanwhile)
+    LocalEnvs envs;
+    std::vector<ContainersTab::Row> containers, images, compose;
+    std::vector<std::pair<std::string, std::pair<std::string, std::string>>> stats;  // (name, cpu, mem)
+    std::string why, said, engine;
+};
+
 struct ContainersFeature::ContainersUi {
-    struct Came {
-        u64 doc = 0;
-        enum Kind : u8 { kList, kStats, kEvent, kEnded, kDone, kEnvs, kPlace } kind = kList;
-        std::string scheme, place, over;  // (kEnvs: which; kPlace: the folder to open, and what was said meanwhile)
-        LocalEnvs envs;
-        std::vector<ContainersTab::Row> containers, images, compose;
-        std::vector<std::pair<std::string, std::pair<std::string, std::string>>> stats;  // (name, cpu, mem)
-        std::string why, said, engine;
-    };
     std::mutex mu;
-    std::vector<Came> came;
-    struct Worker {
-        std::shared_ptr<std::atomic<bool>> ended;
-        std::jthread thread;
-    };
-    std::vector<Worker> workers;
-    u32 working = 0;
+    std::vector<ContainersCame> came;
+    u32 working = 0;  // (asked on workers, not yet answered)
     std::unordered_map<std::string, u64> tabs;
-    ~ContainersUi() {  // (one of its own threads may hold it last, for a moment: then that one is let go)
-        for (Worker& w : workers)
-            if (w.thread.get_id() == std::this_thread::get_id()) w.thread.detach();
-    }
-    // `f` on a thread of its own (those that have ended let go of first).
-    void work(std::function<void(std::stop_token)> f) {
-        std::erase_if(workers, [](const Worker& w) { return w.ended->load(); });
-        auto ended = std::make_shared<std::atomic<bool>>(false);
-        workers.push_back({ended, std::jthread([ended, f = std::move(f)](std::stop_token stop) {
-                               f(stop);
-                               ended->store(true);
-                           })});
-        ++working;
-    }
-    void post(Came c) {
+    void post(ContainersCame c) {
         std::lock_guard lock(mu);
         came.push_back(std::move(c));
         post_wake(Wake::kWorkbench);
@@ -178,15 +159,15 @@ void ContainersFeature::watch(Doc& d) {
     t->events = Engine::run(
         std::move(es), [](std::string_view, Engine::Stream) {},
         [ui, doc](const EngineExit&) {
-            ContainersUi::Came c;
-            c.doc = doc, c.kind = ContainersUi::Came::kEnded;
+            ContainersCame c;
+            c.doc = doc, c.kind = ContainersCame::kEnded;
             ui->post(std::move(c));
         },
         [ui, doc](const json::Value& v, Engine::Stream) {
             const std::string_view type = v["Type"].str();
             if (type == "container" || type == "image" || type.empty()) {
-                ContainersUi::Came c;
-                c.doc = doc, c.kind = ContainersUi::Came::kEvent;
+                ContainersCame c;
+                c.doc = doc, c.kind = ContainersCame::kEvent;
                 ui->post(std::move(c));
             }
         });
@@ -198,19 +179,19 @@ void ContainersFeature::watch(Doc& d) {
     t->look = std::make_shared<ContainersTab::Look>();
     t->look->engine = engine;
     t->stats.start(std::chrono::seconds(2), false, [ui, doc, host, look = t->look](std::stop_token stop) {
-        ContainersUi::Came c;
+        ContainersCame c;
         c.doc = doc;
         std::string of;
         {
             std::lock_guard lock(look->mu);
             of = look->engine;
-            if (look->list_again != std::chrono::steady_clock::time_point{} && look->list_again <= std::chrono::steady_clock::now()) look->list_again = {}, c.kind = ContainersUi::Came::kEvent;
+            if (look->list_again != std::chrono::steady_clock::time_point{} && look->list_again <= std::chrono::steady_clock::now()) look->list_again = {}, c.kind = ContainersCame::kEvent;
         }
-        if (c.kind == ContainersUi::Came::kEvent) return ui->post(std::move(c));
+        if (c.kind == ContainersCame::kEvent) return ui->post(std::move(c));
         std::string out, err, why;
         int code = 0;
         if (!engine_capture(host, engine_argv(of, {"stats", "--no-stream", "--format", of == "podman" ? "json" : "{{json .}}"}), {}, 15'000, stop, &out, &err, &code, &why) || code != 0) return;
-        c.kind = ContainersUi::Came::kStats;
+        c.kind = ContainersCame::kStats;
         for (ContainerStats& s : container_stats_read(out, of == "podman")) c.stats.push_back({std::move(s.name), {std::move(s.cpu), std::move(s.mem)}});
         ui->post(std::move(c));
     });
@@ -232,12 +213,11 @@ void ContainersFeature::list(Doc& d) {
     if (t.listing) return void(t.again = true);
     t.listing = true;
     list_envs(d);
-    std::shared_ptr<ContainersUi> ui = ui_;
     const u64 doc = d.id;
     const std::string host = t.host, known = t.listed && t.why.empty() ? t.engine : std::string();
-    ui->work([ui, doc, host, known](std::stop_token stop) {
-        ContainersUi::Came c;
-        c.doc = doc, c.kind = ContainersUi::Came::kList;
+    ask([doc, host, known](std::stop_token stop) {
+        ContainersCame c;
+        c.doc = doc, c.kind = ContainersCame::kList;
         c.engine = known.empty() ? "docker" : known;
         std::string out, err, why;
         int code = 0;
@@ -266,7 +246,7 @@ void ContainersFeature::list(Doc& d) {
             if (engine_capture(host, engine_argv("docker", {"compose", "ls", "-a", "--format", "json"}), {}, 30'000, stop, &out, &err, &code, &why) && code == 0)
                 c.compose = compose_read(out);
         }
-        ui->post(std::move(c));
+        return c;
     });
 }
 
@@ -281,14 +261,14 @@ void ContainersFeature::list_envs(Doc& d) {
     if (!root || on != t.host) folder.clear();
     for (const LocalEnvKind& kind : local_env_kinds()) {
         ++t.envs_asked;
-        ui_->work([ui = ui_, doc = d.id, host = t.host, folder, &kind](std::stop_token stop) {
-            ContainersUi::Came c;
-            c.doc = doc, c.kind = ContainersUi::Came::kEnvs, c.scheme = std::string(kind.scheme);
+        ask([doc = d.id, host = t.host, folder, &kind](std::stop_token stop) {
+            ContainersCame c;
+            c.doc = doc, c.kind = ContainersCame::kEnvs, c.scheme = std::string(kind.scheme);
             std::string out, err, why;
             int code = 0;
             if (engine_capture(host, local_env_list(kind, folder), {}, 120'000, stop, &out, &err, &code, &why)) c.envs = local_envs_read(kind, code, out, err);
             else c.envs.why = why;
-            ui->post(std::move(c));
+            return c;
         });
     }
 }
@@ -304,9 +284,9 @@ void ContainersFeature::open_env(Doc& d, const ContainerRow& row) {
     if (from != on) folder.clear();
     const std::string opening = "Opening " + row.name + "\xE2\x80\xA6";
     status_.notify(opening);
-    ui_->work([ui = ui_, doc = d.id, on, host, folder, opening, name = row.name](std::stop_token stop) {
-        ContainersUi::Came c;
-        c.doc = doc, c.kind = ContainersUi::Came::kPlace, c.over = opening;
+    ask([doc = d.id, on, host, folder, opening, name = row.name](std::stop_token stop) {
+        ContainersCame c;
+        c.doc = doc, c.kind = ContainersCame::kPlace, c.over = opening;
         std::string out, err, why;
         int code = 0;
         if (!engine_capture(on, hop_exec(host, {}, local_env_place(folder), !on.empty()), {}, 30 * 60'000, stop, &out, &err, &code, &why)) {
@@ -318,24 +298,40 @@ void ContainersFeature::open_env(Doc& d, const ContainerRow& row) {
             c.place = remote_path(host, at);
             if (!folder.empty() && at != folder) c.said = folder + " is not in " + name + ": its home folder is open";
         }
-        ui->post(std::move(c));
+        return c;
     });
 }
 
 void ContainersFeature::done() {
     if (!ui_) return;
-    ContainersUi& ui = *ui_;
-    std::vector<ContainersUi::Came> came;
+    std::vector<ContainersCame> came;
     {
-        std::lock_guard lock(ui.mu);
-        came.swap(ui.came);
+        std::lock_guard lock(ui_->mu);
+        came.swap(ui_->came);
     }
+    take(std::move(came));
+}
+
+// `work` on a worker: what it gives back is taken as an event is.
+void ContainersFeature::ask(std::function<ContainersCame(std::stop_token)> work) {
+    ++ui_->working;
+    tasks_.job([this, work = std::move(work)](std::stop_token stop) -> std::function<void()> {
+        auto c = std::make_shared<ContainersCame>(work(std::move(stop)));
+        return [this, c] {
+            --ui_->working;
+            std::vector<ContainersCame> came;
+            came.push_back(std::move(*c));
+            take(std::move(came));
+        };
+    });
+}
+
+void ContainersFeature::take(std::vector<ContainersCame> came) {
     std::vector<u64> relist;
-    for (ContainersUi::Came& c : came) {
-        if (c.kind == ContainersUi::Came::kList || c.kind == ContainersUi::Came::kDone || c.kind == ContainersUi::Came::kEnvs || c.kind == ContainersUi::Came::kPlace) ui.working = ui.working ? ui.working - 1 : 0;
-        if (c.kind == ContainersUi::Came::kPlace) status_.unnotify(c.over);
-        if (c.kind == ContainersUi::Came::kPlace && !c.place.empty()) session_.open_project(c.place);
-        if (c.kind == ContainersUi::Came::kDone || c.kind == ContainersUi::Came::kPlace) {
+    for (ContainersCame& c : came) {
+        if (c.kind == ContainersCame::kPlace) status_.unnotify(c.over);
+        if (c.kind == ContainersCame::kPlace && !c.place.empty()) session_.open_project(c.place);
+        if (c.kind == ContainersCame::kDone || c.kind == ContainersCame::kPlace) {
             if (!c.why.empty()) status_.notify(c.why, 1);
             else if (!c.said.empty()) status_.notify(c.said);
         }
@@ -343,7 +339,7 @@ void ContainersFeature::done() {
         if (!d || !d->containers) continue;
         ContainersTab& t = *d->containers;
         switch (c.kind) {
-            case ContainersUi::Came::kList: {
+            case ContainersCame::kList: {
                 t.listing = false;
                 t.listed = true;
                 if (std::exchange(t.again, false) && !std::ranges::contains(relist, c.doc)) relist.push_back(c.doc);
@@ -359,7 +355,7 @@ void ContainersFeature::done() {
                 else if (!t.watching) look_later(t);
                 break;
             }
-            case ContainersUi::Came::kStats: {
+            case ContainersCame::kStats: {
                 bool changed = false;
                 for (const auto& [name, s] : c.stats)
                     for (ContainersTab::Row& r : t.containers)
@@ -367,26 +363,25 @@ void ContainersFeature::done() {
                 if (changed) fill(*d);
                 break;
             }
-            case ContainersUi::Came::kEnvs:
+            case ContainersCame::kEnvs:
                 if (t.envs_asked) --t.envs_asked;
                 t.envs.insert_or_assign(c.scheme, std::move(c.envs));
                 fill(*d);
                 break;
-            case ContainersUi::Came::kPlace: break;
-            case ContainersUi::Came::kEnded:
+            case ContainersCame::kPlace: break;
+            case ContainersCame::kEnded:
                 t.watching = false;
                 if (std::chrono::steady_clock::now() - t.since > std::chrono::seconds(10)) t.wait_s = 0;
                 look_later(t);
                 break;
-            case ContainersUi::Came::kEvent:
-            case ContainersUi::Came::kDone:
+            case ContainersCame::kEvent:
+            case ContainersCame::kDone:
                 if (!std::ranges::contains(relist, c.doc)) relist.push_back(c.doc);
                 break;
         }
     }
     for (const u64 id : relist)
         if (Doc* d = docs_.find_doc(id); d && d->containers) list(*d);
-    std::erase_if(ui.workers, [](const ContainersUi::Worker& w) { return w.ended->load(); });
 }
 
 // Its lines made again.
@@ -518,19 +513,18 @@ void ContainersFeature::env_key(Doc& d, const ContainerRow& row, const SDL_Keybo
 // What a container's (or project's, or image's) line asks docker, on a worker: then the list again.
 void ContainersFeature::act(Doc& d, std::vector<std::string> args, const std::string& said) {
     ContainersTab& t = *d.containers;
-    std::shared_ptr<ContainersUi> ui = ui_;
     const u64 doc = d.id;
     const std::string host = t.host, engine = t.engine;
     status_.notify(said + "\xE2\x80\xA6");
-    ui->work([ui, doc, host, engine, args = std::move(args), said](std::stop_token stop) {
-        ContainersUi::Came c;
-        c.doc = doc, c.kind = ContainersUi::Came::kDone;
+    ask([doc, host, engine, args = std::move(args), said](std::stop_token stop) {
+        ContainersCame c;
+        c.doc = doc, c.kind = ContainersCame::kDone;
         std::string out, err, why;
         int code = 0;
         if (!engine_capture(host, engine_argv(engine, args), {}, 120'000, stop, &out, &err, &code, &why)) c.why = why;
         else if (code != 0) c.why = engine_failed(code, err, host, engine);
         else c.said = said + ": done";
-        ui->post(std::move(c));
+        return c;
     });
 }
 
@@ -538,9 +532,9 @@ void ContainersFeature::act(Doc& d, std::vector<std::string> args, const std::st
 // may take minutes to start).
 void ContainersFeature::act_sh(Doc& d, const std::string& line, const std::string& said, const std::string& tool) {
     status_.notify(said + "\xE2\x80\xA6");
-    ui_->work([ui = ui_, doc = d.id, host = d.containers->host, line, said, tool](std::stop_token stop) {
-        ContainersUi::Came c;
-        c.doc = doc, c.kind = ContainersUi::Came::kDone;
+    ask([doc = d.id, host = d.containers->host, line, said, tool](std::stop_token stop) {
+        ContainersCame c;
+        c.doc = doc, c.kind = ContainersCame::kDone;
         std::string out, err, why;
         int code = 0;
         if (!engine_capture(host, {"/bin/sh", "-c", line}, {}, 30 * 60'000, stop, &out, &err, &code, &why)) {
@@ -551,7 +545,7 @@ void ContainersFeature::act_sh(Doc& d, const std::string& line, const std::strin
         } else {
             c.said = said + ": done";
         }
-        ui->post(std::move(c));
+        return c;
     });
 }
 

@@ -6,7 +6,6 @@
 #include <cerrno>
 #include <chrono>
 #include <condition_variable>
-#include <csignal>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -200,10 +199,7 @@ public:
     }
     ~PythonCan() override {
         if (p_.in >= 0) ::close(p_.in);  // (it closes the bus and ends)
-        if (p_.pid > 0 && process_wait(p_.pid, kEndMs) == kProcessRunning) {
-            process_kill(p_, SIGKILL);
-            process_wait(p_.pid);
-        }
+        if (p_.pid > 0) (void)process_end(p_, 0, kEndMs);
         if (p_.out >= 0) ::close(p_.out);
     }
     bool send(const CanFrame& f, std::string* why) override {

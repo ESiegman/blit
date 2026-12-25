@@ -33,7 +33,6 @@ public:
                   BoardAccess& board, TermAccess& terms, FrameAccess& frame, LayoutAccess& layout, DeviceAccess& devices);
     bool busy() const;  // the ports being listed
     void pick();        // "Open a serial port…"
-    void sync();        // (the ports listed)
     void board();       // "Open the board's serial monitor"
     SerialPortId port_at(const std::string& path);  // a path typed: ssh://host/dev/... there, a bare one on the project's machine
     // A serial tab opened, its crash dumps decoded with the ELF and patterns
@@ -74,6 +73,7 @@ public:
 
 private:
     struct SerialUi;
+    void listed(const std::vector<struct PortRow>& ports, const std::string& why);
     void dock_rescan();
     void dock_open();
     bool dock_in(int px, int py);

@@ -27,7 +27,6 @@
 #include <fnmatch.h>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <thread>
@@ -78,7 +77,6 @@
 #include "termtabs.hpp"
 #include "trust.hpp"
 #include "textbox.hpp"
-#include "wake.hpp"
 #include "wavetabs.hpp"
 #include "waveview.hpp"
 
@@ -88,10 +86,6 @@ namespace blit {
 void diff_text(std::string_view was, std::string_view now, std::string* text, std::vector<u32>* off, std::vector<u8>* style, i64* first);
 
 namespace {
-
-void wake() {
-    post_wake(Wake::kTests);
-}
 
 // A name as a regular expression matches it alone (CTest's -R).
 std::string exactly(std::string_view name) {
@@ -395,6 +389,16 @@ bool cpp_path(std::string_view p) {
 
 }  // namespace
 
+// The folder's tests, as a worker found them.
+struct TestsFeature::Found {
+    std::string root, python;
+    std::vector<TestCase> tests;
+    std::string note, missing;
+    ProgramSources sources;
+    std::vector<TestHardware::File> hardware;
+    KeptResults kept;  // (how the folder's tests went when blit last ran them)
+};
+
 struct TestsFeature::TestUi {
     std::vector<TestCase> tests;
     std::string debug_env;  // (a cocotb test debugged: what its run is given, once: debugpy listening in the simulator's Python)
@@ -404,16 +408,6 @@ struct TestsFeature::TestUi {
     bool looked = false, looking = false;
     std::string note;  // what finding them said, when there are none
     std::string missing;  // and when there are some: a runner not installed ("ctest is not installed on lab"), whose tests are not among them
-    struct Found {
-        std::string root, python;
-        std::vector<TestCase> tests;
-        std::string note, missing;
-        ProgramSources sources;
-        std::vector<TestHardware::File> hardware;
-        KeptResults kept;  // (how the folder's tests went when blit last ran them)
-    };
-    std::mutex mu;
-    std::optional<Found> found;  // (mu)
     // The run going on: its output terminal, and the reports it writes.
     u64 term = 0;
     std::vector<std::pair<std::string, std::string>> reports;  // (each with the build folder it is CTest's for; pytest's: none; a runner's: hdl_of)
@@ -552,7 +546,6 @@ struct TestsFeature::TestUi {
     std::vector<HypoStats> hypo;
     ResultsKept results;  // (what state.db has of how these tests went)
     u64 reduce_doc = 0;  // (the "Reduced" tab: the file against what is left of it)
-    std::jthread worker;  // (last: joined first)
 };
 
 TestsFeature::TestsFeature(BufferAccess& docs, PanelHost& panels, TaskRunner& tasks, Status& status, Workspace& workspace, BuildAccess& build,
@@ -634,7 +627,6 @@ void TestsFeature::find(bool built) {
     TestUi& u = *testui_;
     const std::string root = workspace_.build_root();
     if (root.empty() || u.looking) return;
-    if (u.worker.joinable()) u.worker.join();
     u.looking = true;
     ++gen_;
     // The Build tab's tasks that run the tests (`make test`, `make check`,
@@ -650,8 +642,9 @@ void TestsFeature::find(bool built) {
     if (built && u.root == root)
         for (const TestCase& t : u.tests)
             if (t.adapter && t.adapter->suite) kept.push_back(t);
-    u.worker = std::jthread([&u, root, kept = std::move(kept), py = python_.python_waiter(), runners = tests_.test_runners(), more_builds = suite_folders(workspace_.config().compiler_builds), task_tests](std::stop_token stop) {
-        TestUi::Found f;
+    tasks_.job([this, root, kept = std::move(kept), py = python_.python_waiter(), runners = tests_.test_runners(), more_builds = suite_folders(workspace_.config().compiler_builds), task_tests](std::stop_token stop) -> std::function<void()> {
+        auto found = std::make_shared<Found>();
+        Found& f = *found;
         f.root = root;
         if (StateDb* const db = blit_state()) f.kept = test_results_load(*db, root);
         auto configured = [](const std::string& d) { return fs_kind(d + "/CTestTestfile.cmake") == 1; };
@@ -842,7 +835,7 @@ void TestsFeature::find(bool built) {
                     for (const std::string& p : r.adapter->programs) check += "command -v " + p + " >/dev/null 2>&1 || { echo blit-no-" + p + "; exit 1; }; ";
                     // (Every test program is built to be asked: a first build takes minutes.)
                     fs_run(d, exports + check + "cd " + sh_word(on_host(d)) + " && { " + r.list + "; } 2>&1", &out, 1'800'000, stop);
-                    if (stop.stop_requested()) return;
+                    if (stop.stop_requested()) return {};
                     if (out.starts_with("blit-no-")) {
                         const std::string missing = not_installed(out.substr(8, out.find('\n') - 8), host);
                         f.missing += (f.missing.empty() ? "" : "; ") + missing + ", so " + r.name + "'s tests are not listed";
@@ -940,7 +933,7 @@ void TestsFeature::find(bool built) {
             for (const auto& [d, build] : in) {
                 out.clear();
                 fs_run(d, exports + "cd " + sh_word(on_host(d)) + " && { " + r.list + "\n} 2>&1", &out, 1'800'000, stop);
-                if (stop.stop_requested()) return;
+                if (stop.stop_requested()) return {};
                 if (out.starts_with("blit-no-")) {
                     const std::string missing = not_installed(out.substr(8, out.find('\n') - 8), host);
                     f.missing += (f.missing.empty() ? "" : "; ") + missing + ", so " + r.name + "'s tests are not listed";
@@ -1004,30 +997,18 @@ void TestsFeature::find(bool built) {
                      : dirs.empty() && !python && said.empty() ? "No tests found: CTest's are found in a build folder that has been configured, pytest's beside a test_*.py, Vitest's and Jest's beside a package.json that names them, and a build's test task (make test) in the Build tab"
                      : said.empty()          ? "No tests found"
                                              : "No tests found: " + said;
-        {
-            std::lock_guard lock(u.mu);
-            u.found = std::move(f);
-        }
-        wake();
+        return [this, found] { taken(found.get()); };
     });
 }
 
-void TestsFeature::sync() {
+void TestsFeature::arrived() { props_->sync(); }
+
+// The folder's tests have been found.
+void TestsFeature::taken(Found* f) {
     TestUi& u = *testui_;
-    props_->sync();
-    std::optional<TestUi::Found> f;
-    {
-        std::lock_guard lock(u.mu);
-        f.swap(u.found);
-    }
-    if (!f) return;
     // (Hardware tests are listed once for each board: those known first.)
     if (const std::string root = workspace_.build_root(); !f->hardware.empty() && f->root == root && !build_.built_for(root)) {
-        {
-            std::lock_guard lock(u.mu);
-            u.found = std::move(f);
-        }
-        return build_.when_built([this] { sync(); });
+        return build_.when_built([this, found = std::make_shared<Found>(std::move(*f))] { taken(found.get()); });
     }
     u.looking = false;
     // (Found in a folder that is no longer the one worked in: a file opened

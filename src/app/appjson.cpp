@@ -18,9 +18,7 @@
 
 #include <algorithm>
 #include <memory>
-#include <mutex>
 #include <set>
-#include <thread>
 
 #include "appjson.hpp"
 #include "datafile.hpp"
@@ -30,7 +28,6 @@
 #include "json.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -153,18 +150,12 @@ struct JsonTab {
     bool z = false, y = false;
 };
 
-struct JsonTreeFeature::JsonUi {
-    struct Done {
-        u64 doc = 0;  // (the tab's: 0 for a file's first read)
-        std::string path, name, filter, engine, why;
-        std::shared_ptr<json::Doc> doc_read;
-        u64 results = 0;
-    };
-    std::mutex mu;
-    std::vector<Done> done;
-    std::vector<std::jthread> workers;
-    u32 working = 0;
-    std::unordered_map<std::string, u64> tabs;  // (each file's tab)
+// What a worker read: a file, or a filter's answer.
+struct JsonTreeFeature::Read {
+    u64 doc = 0;  // (the tab's: 0 for a file's first read)
+    std::string path, name, filter, engine, why;
+    std::shared_ptr<json::Doc> doc_read;
+    u64 results = 0;
 };
 
 namespace {
@@ -217,13 +208,6 @@ void render(JsonTab& t, std::string* text, std::vector<u32>* off, std::vector<u8
 
 }  // namespace
 
-std::shared_ptr<JsonTreeFeature::JsonUi>& JsonTreeFeature::ui_made() {
-    if (!ui_state_) ui_state_ = std::make_shared<JsonUi>();
-    return ui_state_;
-}
-
-bool JsonTreeFeature::busy() const { return ui_state_ && ui_state_->working; }
-
 // "Show as a tree": the JSON file in front (its text as it is now).
 void JsonTreeFeature::tree_open() {
     Doc* d = docs_.front_doc();
@@ -232,27 +216,23 @@ void JsonTreeFeature::tree_open() {
     if (!path.ends_with(".json") && !path.ends_with(".geojson") && !path.ends_with(".ipynb") && docs_.front_language() != "json") return status_.notify("Not a JSON file", 1);
     std::string text = d->ed.buf.text(0, d->ed.buf.size());
     const std::string name = path.empty() ? std::string("untitled") : path.substr(path.find_last_of('/') + 1);
-    std::shared_ptr<JsonUi> ui = ui_made();
-    ++ui->working;
+    ++working_;
     status_.notify("Reading " + name + "\xE2\x80\xA6");
-    ui->workers.emplace_back([ui, path, name, text = std::move(text)](std::stop_token) mutable {
-        JsonUi::Done done;
+    tasks_.job([this, path, name, text = std::move(text)](std::stop_token) mutable -> std::function<void()> {
+        Read done;
         done.path = path, done.name = name;
         auto doc = std::make_shared<json::Doc>();
         if (doc->parse(std::move(text))) done.doc_read = std::move(doc);
         else done.why = name + " is not JSON (or not all of it)";
-        std::lock_guard lock(ui->mu);
-        ui->done.push_back(std::move(done));
-        post_wake(Wake::kWorkbench);
+        return [this, done = std::move(done)]() mutable { taken(done); };
     });
 }
 
 // A JSON tree of what `read` gives (on a worker): docker inspect's answer, say.
 void JsonTreeFeature::open_from(const std::string& key, const std::string& name, std::function<bool(std::stop_token, std::string*, std::string*)> read) {
-    std::shared_ptr<JsonUi> ui = ui_made();
-    ++ui->working;
-    ui->workers.emplace_back([ui, key, name, read = std::move(read)](std::stop_token stop) {
-        JsonUi::Done done;
+    ++working_;
+    tasks_.job([this, key, name, read = std::move(read)](std::stop_token stop) -> std::function<void()> {
+        Read done;
         done.path = key, done.name = name;
         std::string text;
         if (read(stop, &text, &done.why)) {
@@ -262,46 +242,35 @@ void JsonTreeFeature::open_from(const std::string& key, const std::string& name,
         } else if (done.why.empty()) {
             done.why = name + ": stopped";
         }
-        std::lock_guard lock(ui->mu);
-        ui->done.push_back(std::move(done));
-        post_wake(Wake::kWorkbench);
+        return [this, done = std::move(done)]() mutable { taken(done); };
     });
 }
 
-void JsonTreeFeature::done() {
-    if (!ui_state_) return;
-    JsonUi& ui = *ui_state_;
-    std::vector<JsonUi::Done> done;
-    {
-        std::lock_guard lock(ui.mu);
-        done.swap(ui.done);
+// It has been read: its tab opened, or the one it is for filled again.
+void JsonTreeFeature::taken(Read& x) {
+    --working_;
+    if (x.doc == 0) status_.unnotify("Reading " + x.name + "\xE2\x80\xA6");
+    if (!x.why.empty()) {
+        status_.notify(x.why, 1);
+        return;
     }
-    for (JsonUi::Done& x : done) {
-        ui.working = ui.working ? ui.working - 1 : 0;
-        if (x.doc == 0) status_.unnotify("Reading " + x.name + "\xE2\x80\xA6");
-        if (!x.why.empty()) {
-            status_.notify(x.why, 1);
-            continue;
-        }
-        if (x.doc) {  // (a filter's answer for a tab that is open)
-            Doc* d = docs_.find_doc(x.doc);
-            if (!d || !d->jtree) continue;
-            JsonTab& t = *d->jtree;
-            t.doc = std::move(x.doc_read), t.filter = x.filter, t.engine = x.engine, t.results = x.results;
-            t.open = {"$"};
-            fill(*d, "$");
-            continue;
-        }
-        auto t = std::make_shared<JsonTab>();
-        t->path = x.path, t->name = x.name;
-        t->whole = t->doc = std::move(x.doc_read);
-        t->open = {"$"};
-        u64& id = ui.tabs[x.path.empty() ? x.name : x.path];
-        Doc* d = panels_.view_open(&id, ("JSON: " + x.name).c_str());
-        d->jtree = t;
+    if (x.doc) {  // (a filter's answer for a tab that is open)
+        Doc* d = docs_.find_doc(x.doc);
+        if (!d || !d->jtree) return;
+        JsonTab& t = *d->jtree;
+        t.doc = std::move(x.doc_read), t.filter = x.filter, t.engine = x.engine, t.results = x.results;
+        t.open = {"$"};
         fill(*d, "$");
+        return;
     }
-    std::erase_if(ui.workers, [](std::jthread& th) { return !th.joinable(); });
+    auto t = std::make_shared<JsonTab>();
+    t->path = x.path, t->name = x.name;
+    t->whole = t->doc = std::move(x.doc_read);
+    t->open = {"$"};
+    u64& id = tabs_[x.path.empty() ? x.name : x.path];
+    Doc* d = panels_.view_open(&id, ("JSON: " + x.name).c_str());
+    d->jtree = t;
+    fill(*d, "$");
 }
 
 // The tab's lines made again from what is open, the cursor on `keep`'s line
@@ -442,13 +411,12 @@ void JsonTreeFeature::filter(u64 doc, const std::string& expr) {
     if (!d || !d->jtree) return;
     JsonTab& t = *d->jtree;
     if (expr.find_first_not_of(' ') == std::string::npos) return;
-    std::shared_ptr<JsonUi> ui = ui_made();
     const std::string host = host_of(t.path);
     std::shared_ptr<json::Doc> whole = t.whole;
     // (the whole file's text, as jq's input: written back from what was read)
-    ++ui->working;
-    ui->workers.emplace_back([ui, doc, host, whole, expr](std::stop_token stop) {
-        JsonUi::Done done;
+    ++working_;
+    tasks_.job([this, doc, host, whole, expr](std::stop_token stop) -> std::function<void()> {
+        Read done;
         done.doc = doc, done.filter = expr;
         std::vector<std::string> results;
         if (!Engine::which(host, "jq").empty()) {
@@ -488,9 +456,7 @@ void JsonTreeFeature::filter(u64 doc, const std::string& expr) {
             if (r->parse(std::move(text))) done.doc_read = std::move(r);
             else done.why = "The filter's answer is not JSON";
         }
-        std::lock_guard lock(ui->mu);
-        ui->done.push_back(std::move(done));
-        post_wake(Wake::kWorkbench);
+        return [this, done = std::move(done)]() mutable { taken(done); };
     });
 }
 

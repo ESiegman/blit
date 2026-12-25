@@ -25,8 +25,6 @@
 #include <filesystem>
 #include <map>
 #include <memory>
-#include <mutex>
-#include <thread>
 
 #include "apphdl.hpp"
 #include "doc.hpp"
@@ -41,7 +39,6 @@
 #include "missing.hpp"
 #include "remote.hpp"
 #include "rtlcheck.hpp"
-#include "wake.hpp"
 
 namespace blit {
 
@@ -50,16 +47,9 @@ struct HdlFeature::HdlCheckUi {
     u64 ports = 0;                      // the instances' ports' heading
     u64 lint = 0;                       // the last lint run's heading (of a lint of the whole design)
     std::map<std::string, u64> lint_files;  // a lint of one file at a time (verible's): each file's heading, by file
-    // The lint run on a worker: what it found (or why it could not run),
-    // taken once it has ended; a file saved meanwhile is linted after it.
-    std::mutex mu;
-    bool busy = false, ended = false;
-    std::string tool, why;
-    std::vector<BuildProblem> found;
-    std::string file;       // (the file it ran for, and whether what it found is of that file alone)
-    bool one_file = false;
+    // A lint runs on a worker: a file saved meanwhile is linted after it.
+    bool busy = false;
     std::vector<std::string> again;  // (the files saved while one ran, the last one last)
-    std::jthread worker;
 };
 
 namespace {
@@ -158,15 +148,12 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     // The lint, on a worker (another machine's run there).
     std::string tool = workspace_.config().hdl_lint;
     if (tool == "none") return;
-    {
-        std::lock_guard l(u.mu);
-        if (u.busy) {
-            std::erase(u.again, full);
-            u.again.push_back(full);
-            return;
-        }
-        u.busy = true, u.ended = false;
+    if (u.busy) {
+        std::erase(u.again, full);
+        u.again.push_back(full);
+        return;
     }
+    u.busy = true;
     std::string list;
     if (!vhdl) hdl_project_list(&list);
     if (!list.empty() && is_remote(list) != remote) list.clear();
@@ -180,7 +167,7 @@ void HdlFeature::hdl_source_check(const std::string& path) {
     }
     const std::string prefix = remote ? remote_prefix(host) : std::string();
     const bool explicit_tool = tool != "auto";
-    u.worker = std::jthread([&u, full, there, list_there, host, prefix, tool, explicit_tool, vhdl, bench = !with.empty()](std::stop_token stop) {
+    tasks_.job([this, full, there, list_there, host, prefix, tool, explicit_tool, vhdl, bench = !with.empty()](std::stop_token stop) -> std::function<void()> {
         const std::string dir = list_there.empty() ? there.substr(0, there.rfind('/')) : list_there.substr(0, list_there.rfind('/'));
         auto run = [&](const std::string& prog, std::string* out, std::string* why) {
             std::string line = "cd " + sh_word(dir) + " && ";
@@ -247,31 +234,16 @@ void HdlFeature::hdl_source_check(const std::string& path) {
         } else if (!explicit_tool) {
             why.clear();  // (none installed, and none asked for by name: blit's own checks alone, said by nobody)
         }
-        std::lock_guard l(u.mu);
-        u.tool = used, u.why = why, u.found = std::move(found);
-        u.file = full;
-        u.one_file = used == "verible" || used == "ghdl" || used == "nvc";
-        u.ended = true;
-        post_wake(Wake::kHdlLint);
+        return [this, full, used, why, found] { hdl_lint_done(full, used, why, found); };
     });
 }
 
-void HdlFeature::hdl_lint_done() {
-    if (!hdlcheck_) return;
+// The lint `tool` ran for a file has ended (why: it could not run).
+void HdlFeature::hdl_lint_done(const std::string& file, const std::string& tool, const std::string& why, std::vector<BuildProblem> found) {
     HdlCheckUi& u = *hdlcheck_;
-    std::string tool, why, file;
-    std::vector<std::string> again;
-    bool one_file = false;
-    std::vector<BuildProblem> found;
-    {
-        std::lock_guard l(u.mu);
-        if (!u.ended) return;
-        u.ended = false, u.busy = false;
-        tool = u.tool, why = u.why, found = std::move(u.found);
-        file = u.file, one_file = u.one_file;
-        again = std::exchange(u.again, {});
-    }
-    if (u.worker.joinable()) u.worker.join();
+    u.busy = false;
+    std::vector<std::string> again = std::exchange(u.again, {});
+    const bool one_file = tool == "verible" || tool == "ghdl" || tool == "nvc";
     // (A lint of one file at a time: that file's heading, the others' kept;
     // of the whole design: one heading, put in the last one's place.)
     u64& id = one_file ? u.lint_files[file] : u.lint;
@@ -289,7 +261,6 @@ void HdlFeature::hdl_lint_done() {
     }
     for (size_t i = 0; i < again.size(); ++i) {
         hdl_source_check(again[i]);
-        std::lock_guard l(u.mu);
         if (!u.busy) continue;  // (nothing to lint it with)
         u.again.insert(u.again.begin(), again.begin() + static_cast<std::ptrdiff_t>(i) + 1, again.end());
         break;

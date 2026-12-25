@@ -10,7 +10,7 @@ blit_agentcore_sources(blit_fuzz_agentcore)
 list(FILTER blit_fuzz_agentcore EXCLUDE REGEX "/(timeline|wave|waveila|wavewire|wavefst)\\.cpp$")
 # What more than one reader needs (from the top of the tree; with libfst and zlib).
 set(blit_fuzz_common src/agentcore/timeline.cpp src/agentcore/wave.cpp src/agentcore/waveila.cpp src/core/waveanalog.cpp src/agentcore/wavewire.cpp src/agentcore/wavefst.cpp
-    src/core/missing.cpp src/base/amount.cpp src/base/paths.cpp src/base/shell.cpp src/base/strutil.cpp src/base/uri.cpp)
+    src/core/missing.cpp src/base/amount.cpp src/base/escapes.cpp src/base/paths.cpp src/base/shell.cpp src/base/strutil.cpp src/base/uri.cpp)
 # Each is fuzz/NAME.cpp with the sources its reader needs more than those,
 # OPENEXR for those that read through OpenEXRCore and zstd, BCDEC for BC1 to BC7, MATH for those
 # that read through MicroTeX, and PICTURES for
@@ -33,8 +33,8 @@ macro(blit_fuzz_targets)
   blit_fuzzer(math src/editor/mathdraw.cpp src/editor/raster.cpp MATH)
   blit_fuzzer(notemd src/editor/notemd.cpp src/editor/notefolders.cpp src/editor/notecards.cpp src/editor/cardschedule.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notetemplate.cpp)
   blit_fuzzer(notequery src/editor/notequery.cpp src/editor/noteoutline.cpp src/editor/noteview.cpp src/editor/noteplan.cpp src/editor/noteprops.cpp src/editor/notetemplate.cpp src/editor/notefolders.cpp src/editor/notelinks.cpp src/editor/notefiles.cpp src/editor/notetasks.cpp src/editor/noterepeat.cpp src/editor/notemd.cpp
-    src/editor/markdown.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp src/editor/noteembed.cpp src/editor/noteoutput.cpp fuzz/nodiagram.cpp)
-  blit_fuzzer(notelive src/editor/notelive.cpp src/editor/noteoutput.cpp src/editor/notetemplate.cpp src/editor/noteprops.cpp src/editor/notelists.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp fuzz/nodiagram.cpp)
+    src/editor/markdown.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp src/editor/noteembed.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp fuzz/nodiagram.cpp)
+  blit_fuzzer(notelive src/editor/notelive.cpp src/editor/noteoutput.cpp src/editor/noteblocks.cpp src/editor/sqltext.cpp src/editor/notetemplate.cpp src/editor/noteprops.cpp src/editor/notelists.cpp src/editor/notemd.cpp src/editor/markdown.cpp src/editor/mdtable.cpp src/editor/aligntext.cpp fuzz/nodiagram.cpp)
   blit_fuzzer(matlab src/editor/matlabcheck.cpp src/editor/matlabcode.cpp src/editor/matlabflow.cpp src/editor/matlabparfor.cpp src/editor/matlabshape.cpp)
   blit_fuzzer(xml src/editor/xmltree.cpp)
   blit_fuzzer(wire src/agentcore/sample.cpp)
@@ -62,7 +62,7 @@ macro(blit_fuzz_targets)
   blit_fuzzer(pdf PICTURES)
   blit_fuzzer(fst)
   blit_fuzzer(agent AGENT src/agent/blit-agent.cpp)
-  blit_fuzzer(lsp src/lsp/lsp.cpp src/lsp/cxxmodules.cpp src/base/json.cpp src/base/process.cpp src/agentcore/buffer.cpp src/core/editor.cpp src/agentcore/finder.cpp src/core/remote.cpp src/core/matlab.cpp
+  blit_fuzzer(lsp src/lsp/lsp.cpp src/lsp/cxxmodules.cpp src/base/json.cpp src/base/process.cpp src/base/rpc.cpp src/agentcore/buffer.cpp src/core/editor.cpp src/agentcore/finder.cpp src/core/remote.cpp src/core/matlab.cpp
     src/agentcore/safewrite.cpp src/core/vim.cpp src/agentcore/regex.cpp src/agentcore/fuzzy.cpp src/agentcore/jobqueue.cpp src/agentcore/mapguard.cpp src/core/netlog.cpp src/agentcore/sample.cpp src/core/undo.cpp src/core/calc.cpp src/core/paste.cpp src/core/threads.cpp
     src/lsp/lspcells.cpp src/core/structedit.cpp src/core/codetext.cpp src/core/keymap.cpp src/core/hops.cpp src/core/treehost.cpp src/core/windowshost.cpp src/core/fsio.cpp src/agentcore/vfs.cpp src/base/sha256.cpp)
 endmacro()

@@ -50,15 +50,7 @@ void capture(std::vector<std::string> argv, std::string* out) {
     EngineSpec spec;
     spec.argv = std::move(argv);
     spec.timeout_ms = 5000;
-    std::mutex m;
-    auto e = Engine::run(
-        std::move(spec),
-        [&](std::string_view line, Engine::Stream st) {
-            std::lock_guard l(m);
-            if (st != Engine::kErr) out->append(line).push_back('\n');
-        },
-        [](const EngineExit&) {});
-    while (!e->wait(50)) {}
+    *out = engine_say(std::move(spec), {}).out;
 }
 
 }  // namespace

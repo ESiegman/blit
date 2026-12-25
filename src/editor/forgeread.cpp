@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <utility>
 
+#include "escapes.hpp"
 #include "json.hpp"
 
 namespace blit {
@@ -188,18 +189,6 @@ std::vector<CiArtefact> ci_artefacts_read(std::string_view text) {
     return out;
 }
 
-namespace {
-
-// Past the escape sequence that starts at text[i] (a colour, "\e[0K"): its last byte.
-size_t escape_end(std::string_view text, size_t i) {
-    if (i + 1 >= text.size() || text[i + 1] != '[') return i;
-    i += 2;
-    while (i < text.size() && !(text[i] >= '@' && text[i] <= '~')) ++i;
-    return i;
-}
-
-}  // namespace
-
 CiLogTab ci_log_tab(const std::vector<CiLogLine>& log) {
     CiLogTab t;
     std::string step;
@@ -215,11 +204,7 @@ CiLogTab ci_log_tab(const std::vector<CiLogLine>& log) {
             colour(0);
         }
         t.line_of.push_back(lines++);
-        for (size_t i = 0; i < l.text.size(); ++i) {
-            if (l.text[i] == '\x1b') i = escape_end(l.text, i);
-            else t.text += l.text[i];
-        }
-        t.text += '\n';
+        t.text += without_escapes(l.text) + "\n";
     }
     return t;
 }
@@ -431,7 +416,7 @@ std::string gitlab_log_tidy(std::string_view raw) {
             }
         }
         if (c == '\x1b') {
-            i = escape_end(raw, i);
+            i = escape_end(raw, i) - 1;
             continue;
         }
         if (c == '\r') continue;

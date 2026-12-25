@@ -112,8 +112,7 @@ struct ExportFeature::Made {
 };
 
 void ExportFeature::on_worker(const std::string& path, std::function<std::function<void()>(std::stop_token)> work) {
-    if (!is_remote(path)) return tasks_.job(std::move(work));
-    if (!tasks_.remote_errand(std::move(work))) queue_.clear(), under_way_ = false;
+    if (!tasks_.job_at(is_remote(path), std::move(work))) queue_.clear(), under_way_ = false;
 }
 
 // The Markdown in front, or the file a preview shows. Null, and why said.

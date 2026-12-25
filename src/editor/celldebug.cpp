@@ -7,20 +7,12 @@
 #include <utility>
 
 #include "json.hpp"
+#include "rpc.hpp"
 #include "strutil.hpp"
 
 namespace blit {
 
 namespace {
-
-std::string response(i64 seq, std::string_view command, bool ok, std::string_view body, std::string_view why = {}) {
-    return "{\"type\":\"response\",\"seq\":0,\"request_seq\":" + std::to_string(seq) + ",\"command\":" + json::quoted(command) + ",\"success\":" + (ok ? "true" : "false") +
-           ",\"message\":" + json::quoted(why) + ",\"body\":" + std::string(body) + "}";
-}
-
-std::string request(i64 seq, std::string_view command, std::string_view arguments) {
-    return "{\"type\":\"request\",\"seq\":" + std::to_string(seq) + ",\"command\":" + json::quoted(command) + ",\"arguments\":" + std::string(arguments) + "}";
-}
 
 std::string unverified(i64 line, std::string_view why) {
     return "{\"verified\":false,\"line\":" + std::to_string(line) + ",\"message\":" + json::quoted(why) + "}";
@@ -83,7 +75,7 @@ void CellDap::name(const std::vector<DebugCell>& cells, Out* out) {
     for (const DebugCell& c : cells) {
         if (!files_.try_emplace(c.code).second) continue;
         naming_[++seq_] = c.code;
-        out->kernel.push_back(request(seq_, "dumpCell", "{\"code\":" + json::quoted(c.code) + "}"));
+        out->kernel.push_back(dap_request(seq_, "dumpCell", "{\"code\":" + json::quoted(c.code) + "}"));
     }
 }
 
@@ -113,7 +105,7 @@ void CellDap::asked(const json::Value& r, Out* out) {
     if (command == "gotoTargets" && args["source"]["path"].str() == path_) {
         const std::vector<DebugCell> cells = look();
         const std::vector<There> there = at_line(cells, args["line"].integer());
-        if (there.empty()) return out->tab.push_back(response(r["seq"].integer(), command, false, "{}", "that line is in no cell of this kernel"));
+        if (there.empty()) return out->tab.push_back(dap_response(0, r["seq"].integer(), command, false, "{}", "that line is in no cell of this kernel"));
         const auto& [file, line, cell] = there[0];
         targets_[r["seq"].integer()] = file;
         out->kernel.push_back(with(r, {{"arguments", with(args, {{"source", "{\"path\":" + json::quoted(file) + "}"}, {"line", std::to_string(line)}})}}));
@@ -168,7 +160,7 @@ void CellDap::stop_at_first(Out* out) {
 // A file's breakpoints (their JSON, in a row), for what the tab asked or for none.
 void CellDap::send_set(std::shared_ptr<Setting> of, const std::string& file, std::string_view breakpoints, std::vector<Asked> asked, Out* out) {
     const i64 seq = ++seq_;
-    out->kernel.push_back(request(seq, "setBreakpoints", "{\"source\":{\"path\":" + json::quoted(file) + "},\"breakpoints\":[" + std::string(breakpoints) + "]}"));
+    out->kernel.push_back(dap_request(seq, "setBreakpoints", "{\"source\":{\"path\":" + json::quoted(file) + "},\"breakpoints\":[" + std::string(breakpoints) + "]}"));
     parts_[seq] = {std::move(of), std::move(asked)};
 }
 
@@ -288,7 +280,7 @@ void CellDap::take_set(const Part& part, const json::Value& m, Out* out) {
 void CellDap::answer(const Setting& of, Out* out) const {
     std::string all;
     for (const std::string& a : of.answers) all += (all.empty() ? "" : ",") + a;
-    out->tab.push_back(response(of.seq, "setBreakpoints", true, "{\"breakpoints\":[" + all + "]}"));
+    out->tab.push_back(dap_response(0, of.seq, "setBreakpoints", true, "{\"breakpoints\":[" + all + "]}"));
 }
 
 // The names IPython keeps among a cell's (its history, `exit`), which are not the person's.

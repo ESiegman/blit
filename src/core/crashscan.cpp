@@ -113,7 +113,7 @@ bool CrashScan::decodes_itself(std::string_view command) {
 
 const char* CrashScan::gather(const char* p, const char* const e) {
     while (p < e) {
-        if (esc_ == kText) {
+        if (!esc_.inside()) {
             const char* q = p;
             while (q < e && static_cast<u8>(*q) >= 0x20 && *q != 0x7F) ++q;
             if (q > p) {
@@ -122,31 +122,18 @@ const char* CrashScan::gather(const char* p, const char* const e) {
                 p = q;
                 continue;
             }
-            const char c = *p;
+        }
+        const char c = *p;
+        if (esc_.take(c) == EscapeScan::kText) {
             if (c == '\n') return p;
-            ++p;
             if (c == '\r') {
                 cr_ = true;
-            } else if (c == '\x1b') {
-                esc_ = kEsc;
             } else if (c == '\t') {
                 if (cr_) line_.clear(), cr_ = false;
                 if (line_.size() < kMaxLine) line_ += ' ';
             }
-            continue;
         }
-        const u8 c = static_cast<u8>(*p++);
-        switch (esc_) {
-            case kEsc: esc_ = c == '[' ? kCsi : (c == ']' || c == 'P' || c == '_' || c == '^' || c == 'X') ? kString : (c >= 0x20 && c <= 0x2F) ? kEscMore : kText; break;
-            case kEscMore: if (c >= 0x30) esc_ = kText; break;
-            case kCsi: if (c >= 0x40 && c <= 0x7E) esc_ = kText; break;
-            case kString:
-                if (c == 0x07) esc_ = kText;
-                else if (c == 0x1B) esc_ = kStringEsc;
-                break;
-            case kStringEsc: esc_ = c == '\\' ? kText : kString; break;
-            default: esc_ = kText; break;
-        }
+        ++p;
     }
     return e;
 }

@@ -45,6 +45,7 @@
 #include "buildscan.hpp"
 #include "common.hpp"
 #include "dumpflash.hpp"
+#include "escapes.hpp"
 
 namespace blit {
 
@@ -134,7 +135,7 @@ private:
     std::string why_;
 
     // The bytes: a line being put together, and where in an escape sequence they are.
-    enum : u8 { kText, kEsc, kEscMore, kCsi, kString, kStringEsc } esc_ = kText;
+    EscapeScan esc_;
     bool cr_ = false;
     std::string line_;
     std::vector<std::string> adding_;  // (feed's: a line's, before they are made a terminal's text)
