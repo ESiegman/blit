@@ -523,6 +523,22 @@ bool ProfileFeature::trace_span_go(u64 tab, u32 span) {
     return true;
 }
 
+bool ProfileFeature::trace_time_go(u64 tab, u64 ns) {
+    Doc* const d = docs_.find_doc(tab);
+    if (!d || !d->trace || !d->trace->v.ix) return false;
+    input_.jump_record();
+    layout_.tab_focus(tab);
+    d->trace->v.go_time(static_cast<double>(ns));
+    ++d->trace->gen;
+    status_.redraw();
+    return true;
+}
+
+std::string ProfileFeature::trace_file(u64 tab) {
+    const Doc* const d = docs_.find_doc(tab);
+    return d && d->trace ? d->trace->v.path : std::string();
+}
+
 bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
     if (!docs_.front_doc() || !docs_.front_doc()->trace || (k.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI | SDL_KMOD_ALT))) return false;
     TraceTab& t = *docs_.front_doc()->trace;

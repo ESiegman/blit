@@ -1,0 +1,7 @@
+{"traceEvents":[
+{"ph": "M", "name": "process_name", "pid": 1, "args": {"name": "bank"}},
+{"ph": "X", "pid": 1, "tid": 1, "ts": 1000, "dur": 400, "name": "look", "args": {"who": "ann", "left": 100}},
+{"ph": "X", "pid": 1, "tid": 1, "ts": 2000, "dur": 300, "name": "take", "args": {"who": "ann", "left": 20}},
+{"ph": "X", "pid": 1, "tid": 2, "ts": 3000, "dur": 350, "name": "look", "args": {"who": "bob", "left": 100}},
+{"ph": "X", "pid": 1, "tid": 2, "ts": 4000, "dur": 500, "name": "take", "args": {"who": "bob", "left": -60}}
+],"displayTimeUnit":"ms"}

@@ -21,6 +21,8 @@ namespace blit {
 
 struct ViewText;
 
+struct SpecPathWay;  // (specrun.hpp)
+
 struct SpecPlace {
     std::string file;  // on the checker's machine ("": the file checked)
     u32 line = 0, col = 0;  // from 1; 0: not known
@@ -59,6 +61,8 @@ struct SpecState {
     };
     std::vector<Atom> atoms;
     std::vector<Link> links;
+    int part = -1;  // (of a recorded run held against it: the last part of that done here; specrun.hpp)
+    int event = -1;  // and the event this state came of (SpecReport::events; -1: a step not recorded)
 };
 
 struct SpecTrace {
@@ -68,7 +72,7 @@ struct SpecTrace {
 };
 
 struct SpecProperty {
-    enum Kind : u8 { kInvariant, kTemporal, kDeadlock, kAssertion, kExample, kTest, kFault };
+    enum Kind : u8 { kInvariant, kTemporal, kDeadlock, kAssertion, kExample, kTest, kFault, kRun };
     enum Verdict : u8 {
         kOpen,    // not settled: the run ended before it was
         kHolds,   // in every case looked at (`said`: which those are, where not all)
@@ -83,6 +87,18 @@ struct SpecProperty {
     std::string said;    // in words, besides
     SpecPlace at;
     int trace = -1;      // SpecReport::traces
+    int missed = -1;     // (a recorded run: the event that does not fit, of SpecReport::events)
+    std::string missing = {};  // and of it, what does not: "balance == 20 does not hold after it"
+};
+// Something recorded that is a step of a run, and where to go to see it.
+struct SpecRecord {
+    enum Kind : u8 { kLine, kSpan, kTime };
+    u8 kind = kLine;
+    std::string file;  // the log, the trace, the dump
+    u64 at = 0;        // its line from 1, the span's number, the dump's time
+    i64 unix_ns = 0;   // when, by the wall clock (0: not known)
+    std::string does;  // the step it is
+    std::string when, said;  // its time, and what was recorded, in words
 };
 bool spec_failed(const SpecProperty& p);
 
@@ -91,9 +107,11 @@ struct SpecReport {
     std::string file;          // the specification
     std::vector<SpecProperty> properties;
     std::vector<SpecTrace> traces;
+    std::vector<SpecRecord> events;  // (recorded runs held against it: of all of them)
     std::vector<BuildProblem> faults;  // what is wrong with the text: it was not checked
     std::string counted;               // "13 states, 12 of them distinct"
     std::string output;                // what the checker printed
+    std::string note;                  // what what failed leaves open, in words ("": nothing)
 };
 
 // What went from one state to the next, each variable by the parts of it
@@ -129,7 +147,7 @@ struct SpecChecker {
     std::vector<const char*> commands;   // the names it goes by on PATH
     std::vector<const char*> readers;    // a command of its own that only reads a file ({}: the same one)
     const char* jar;                     // else a Java program: its file's name, as a pattern ("" it is none)
-    const char* jar_run;                 // and how it is run from that ("-cp JAR tlc2.TLC")
+    const char* jar_run;                 // and how it is run from that ("-cp JAR tlc2.TLC"; $d: the folder its script makes, and removes)
     const char* jar_read;
     std::vector<SpecWay> ways;           // the first is what is done unless another is chosen
     // The scripts, for sh, that read the file for errors ("" the checker
@@ -142,6 +160,8 @@ struct SpecChecker {
     bool (*report)(const SpecAsk& ask, std::string_view out, SpecReport* r, std::string* why);
     // How far it has got, from a line of what it prints ("": it does not say).
     std::string (*doing)(std::string_view line);
+    // How a recorded run is held against a specification with it (specrun.hpp; null: it cannot be).
+    const SpecPathWay* path = nullptr;
 };
 const std::vector<SpecChecker>& spec_checkers();
 extern const SpecChecker kSpecQuint, kSpecTlc, kSpecApalache, kSpecAlloy;
@@ -176,11 +196,14 @@ std::string tlc_config_first(std::string_view module);
 
 // ---- what is shown (specview.cpp)
 
+// Where a thing was recorded: "clerks.log:5", "fifo.vcd at 75 ns".
+std::string spec_record_place(const SpecRecord& r);
 // The report as a tab's text (viewtext.hpp's styles, and 1: as it should
 // be), and what each of its lines is of.
 struct SpecRow {
     int property = -1;
     int state = -1;  // of its trace
+    int event = -1;  // (a recorded run's) of SpecReport::events
 };
 // `chosen`: the property whose run is shown (-1: none); `all`: every
 // variable of each state, not only what changed.

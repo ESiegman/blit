@@ -1,0 +1,105 @@
+
+=== blit spec said
+@!@!@STARTMSG 2262:0 @!@!@
+TLC2 Version 2.19 of 08 August 2024 (rev: 5a47802)
+@!@!@ENDMSG 2262 @!@!@
+@!@!@STARTMSG 2187:0 @!@!@
+Running breadth-first search Model-Checking with fp 109 and seed 4724210381430114309 with 1 worker on 4 cores with 3040MB heap and 64MB offheap memory [pid: 2277] (Linux 6.18.44-fc-v5705 amd64, Ubuntu 21.0.13.1 x86_64, MSBDiskFPSet, DiskStateQueue).
+@!@!@ENDMSG 2187 @!@!@
+@!@!@STARTMSG 2220:0 @!@!@
+Starting SANY...
+@!@!@ENDMSG 2220 @!@!@
+Parsing file /tmp/blit-spec-7FFwod/blit_run.tla
+Parsing file /p/Bank.tla
+Parsing file /tmp/blit-spec-7FFwod/Integers.tla
+Parsing file /tmp/blit-spec-7FFwod/Naturals.tla
+Parsing file /tmp/blit-spec-7FFwod/TLC.tla
+Parsing file /tmp/blit-spec-7FFwod/Sequences.tla
+Parsing file /tmp/blit-spec-7FFwod/FiniteSets.tla
+Semantic processing of module Naturals
+Semantic processing of module Integers
+Semantic processing of module Bank
+Semantic processing of module Sequences
+Semantic processing of module FiniteSets
+Semantic processing of module TLC
+Semantic processing of module blit_run
+@!@!@STARTMSG 2219:0 @!@!@
+SANY finished.
+@!@!@ENDMSG 2219 @!@!@
+@!@!@STARTMSG 2185:0 @!@!@
+Starting... (2026-12-25 03:07:45)
+@!@!@ENDMSG 2185 @!@!@
+@!@!@STARTMSG 2189:0 @!@!@
+Computing initial states...
+@!@!@ENDMSG 2189 @!@!@
+@!@!@STARTMSG 2190:0 @!@!@
+Finished computing initial states: 1 distinct state generated at 2026-12-25 03:07:45.
+@!@!@ENDMSG 2190 @!@!@
+<<"blit", 1>>
+<<"blit", 2>>
+<<"blit", 3>>
+<<"blit", 4>>
+@!@!@STARTMSG 1000:1 @!@!@
+TLC threw an unexpected exception.
+This was probably caused by an error in the spec or model.
+See the User Output or TLC Console for clues to what happened.
+The exception was a java.lang.RuntimeException
+: Attempted to apply function:
+[ann |-> "take", bob |-> "look"]
+to argument "anns", which is not in the domain of the function.
+@!@!@ENDMSG 1000 @!@!@
+@!@!@STARTMSG 2121:1 @!@!@
+The behavior up to this point is:
+@!@!@ENDMSG 2121 @!@!@
+@!@!@STARTMSG 2217:4 @!@!@
+1: <Initial predicate>
+/\ seen = [ann |-> 0, bob |-> 0]
+/\ balance = 100
+/\ blit_did = 0
+/\ step = [ann |-> "look", bob |-> "look"]
+/\ blit_at = 0
+
+@!@!@ENDMSG 2217 @!@!@
+@!@!@STARTMSG 2217:4 @!@!@
+2: <blit_next_1_0 line 61, col 18 to line 61, col 176 of module blit_run>
+/\ seen = [ann |-> 100, bob |-> 0]
+/\ balance = 100
+/\ blit_did = 0
+/\ step = [ann |-> "take", bob |-> "look"]
+/\ blit_at = 1
+
+@!@!@ENDMSG 2217 @!@!@
+@!@!@STARTMSG 2103:1 @!@!@
+The error occurred when TLC was evaluating the nested
+expressions at the following positions:
+0. Line 61, column 18 to line 61, column 176 in blit_run
+1. Line 61, column 55 to line 61, column 176 in blit_run
+2. Line 61, column 75 to line 61, column 85 in blit_run
+3. Line 23, column 3 to line 29, column 34 in blit_run
+4. Line 23, column 6 to line 23, column 16 in blit_run
+5. Line 6, column 21 to line 6, column 131 in blit_run
+6. Line 6, column 128 to line 6, column 131 in blit_run
+7. Line 24, column 6 to line 24, column 33 in blit_run
+8. Line 24, column 22 to line 24, column 33 in blit_run
+9. Line 20, column 3 to line 21, column 25 in blit_run
+10. Line 21, column 9 to line 21, column 25 in blit_run
+11. Line 25, column 6 to line 25, column 9 in blit_run
+12. Line 26, column 6 to line 26, column 16 in blit_run
+13. Line 6, column 21 to line 6, column 131 in blit_run
+14. Line 6, column 128 to line 6, column 131 in blit_run
+15. Line 28, column 9 to line 28, column 20 in blit_run
+16. Line 32, column 3 to line 35, column 19 in Bank
+17. Line 32, column 6 to line 32, column 21 in Bank
+18. Line 32, column 6 to line 32, column 12 in Bank
+
+
+@!@!@ENDMSG 2103 @!@!@
+@!@!@STARTMSG 2200:0 @!@!@
+Progress(2) at 2026-12-25 03:07:46: 2 states generated (57 s/min), 2 distinct states found (57 ds/min), 0 states left on queue.
+@!@!@ENDMSG 2200 @!@!@
+@!@!@STARTMSG 2199:0 @!@!@
+2 states generated, 2 distinct states found, 0 states left on queue.
+@!@!@ENDMSG 2199 @!@!@
+@!@!@STARTMSG 2186:0 @!@!@
+Finished in 2113ms at (2026-12-25 03:07:46)
+@!@!@ENDMSG 2186 @!@!@

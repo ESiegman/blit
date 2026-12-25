@@ -66,6 +66,7 @@
 #include "appsimcompare.hpp"
 #include "appmutation.hpp"
 #include "appspec.hpp"
+#include "appspecrun.hpp"
 #include "appspice.hpp"
 #include "appulp.hpp"
 #include "appwokwi.hpp"
@@ -1319,6 +1320,8 @@ struct App::Lent final : AppCore {
     bool trace_span_go(u64 tab, u32 span) override { return app.profiling().trace_span_go(tab, span) || app.graphics().event_go(tab, span); }
     TraceSeen trace_seen(u64 tab) override { return app.profiling().trace_seen(tab); }
     void trace_cursor_to(u64 tab, double ns) override { app.profiling().trace_cursor_to(tab, ns); }
+    bool trace_time_go(u64 tab, u64 ns) override { return app.profiling().trace_time_go(tab, ns); }
+    std::string trace_file(u64 tab) override { return app.profiling().trace_file(tab); }
     void line_shown_beside(u64 id, u64 line) override {
         for (const std::unique_ptr<Pane>& p : app.panes_) {
             if (!p->doc || p->doc->id != id || p.get() == app.pane_) continue;
@@ -2689,6 +2692,7 @@ struct App::Features {
     MpiFeature mpi_runs{mpi_waits, core, core, core, core, core, core, core};
     MpiValuesFeature mpi_compare{debugging, core, core, core, core, core, core};
     SpecFeature spec_checks{core, core, core, core, core};
+    SpecRunFeature spec_runs{spec_checks, core, core, core, core, core, core, core, core};
     TermsFeature terminals{core, core, core, core, core, core, core, core, core, core, core, core, core};
     FindFeature finder{core, core, core, core, core, core, core, core, core, core, core};
     SnippetsFeature snippet_runs{core, core, core, core, core, core, core, core};
@@ -2865,6 +2869,7 @@ MpiFeature& App::mpi() { return features().mpi_runs; }
 MpiMapFeature& App::mpi_map() { return features().mpi_waits; }
 MpiValuesFeature& App::mpi_values() { return features().mpi_compare; }
 SpecFeature& App::specs() { return features().spec_checks; }
+SpecRunFeature& App::spec_runs() { return features().spec_runs; }
 DebugDataFeature& App::debug_data() { return features().debug_data; }
 BundleFeature& App::bundles() { return features().debug_bundles; }
 Ppk2Feature& App::ppk2() { return features().ppk2; }

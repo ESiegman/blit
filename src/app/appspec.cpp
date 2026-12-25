@@ -92,7 +92,7 @@ struct SpecFeature::Data {
     std::map<std::string, std::map<std::string, SpecTool>> tools;  // by machine, as last asked
 
     std::shared_ptr<const SpecReport> report;
-    std::string of, language;  // the file it was asked for in: the specification, or a configuration
+    Shown of;             // what it is of: the specification, or a configuration, it was asked for in
     std::string why;      // (nothing was checked: the reason)
     int property = -1;    // whose run is shown
     bool all = false;
@@ -114,13 +114,65 @@ SpecFeature::~SpecFeature() = default;
 
 bool SpecFeature::busy() const { return d_->busy; }
 
+bool SpecFeature::free() {
+    if (d_->busy) status_.notify_act("The specification is still being checked" + (d_->doing.empty() ? std::string() : ": " + d_->doing), 0, "Stop it", [this] { stop(); });
+    return !d_->busy;
+}
+
+bool SpecFeature::in_front() const {
+    const Doc* doc = docs_.front_doc();
+    return doc && doc->id && d_->report && (doc->id == d_->tab || doc->id == d_->drawn || doc->id == d_->output);
+}
+const std::function<void()>& SpecFeature::again() const { return d_->of.again; }
+std::string SpecFeature::front() const { return d_->of.front; }
+
+void SpecFeature::tools(const std::string& host, std::function<void(const std::map<std::string, SpecTool>&)> then) {
+    std::vector<std::string> folders;
+    for (const std::string_view f : str_split(workspace_.config().spec_path, ':'))
+        if (const std::string_view t = str_trim(f); !t.empty()) folders.emplace_back(t);
+    tasks_.host_run(host, {"/bin/sh", "-c", spec_probe(folders)}, {}, [this, host, then = std::move(then)](int, const std::string& out, const std::string&) {
+        d_->tools[host] = spec_found(out);
+        then(d_->tools[host]);
+    });
+}
+
+void SpecFeature::work(const std::string& started, std::function<std::function<void()>(std::stop_token, const Doing&)> job) {
+    Data& d = *d_;
+    d.busy = true, d.doing.clear(), d.started = started;
+    status_.notify(d.started);
+    if (d.tab && panels_.tab_open(d.tab)) fill();
+    d.thread = std::jthread([this, job = std::move(job), here = std::weak_ptr<bool>(d.here), main = tasks_.main_queue().handle()](std::stop_token stop) {
+        const auto on_main = [&](std::move_only_function<void()> then) {
+            main.post([here, then = std::move(then)]() mutable {
+                if (here.lock()) then();
+            });
+        };
+        i64 told = 0;
+        std::function<void()> then = job(stop, [&](const std::string& doing) {
+            if (doing.empty() || process_now_ms() < told + 200) return;
+            told = process_now_ms();
+            on_main([this, doing] {
+                d_->doing = doing;
+                if (d_->tab && panels_.tab_open(d_->tab)) fill();
+            });
+        });
+        on_main([this, then = std::move(then), stopped = stop.stop_requested()] {
+            d_->busy = false;
+            status_.unnotify(d_->started);
+            if (stopped) status_.notify("The check was stopped");
+            else if (then) then();
+            if (d_->tab && panels_.tab_open(d_->tab)) fill();
+        });
+    });
+}
+
 // ---- what is asked for
 
 // The specification in front, or the one whose report is.
 bool SpecFeature::asked(Asked* a) {
     const Doc* doc = docs_.front_doc();
-    if (doc && d_->report && (doc->id == d_->tab || doc->id == d_->drawn || doc->id == d_->output) && doc->id) {
-        a->front = d_->of, a->language = d_->language;
+    if (in_front()) {
+        a->front = d_->of.front, a->language = d_->of.language;
         return true;
     }
     if (!doc) return false;
@@ -167,8 +219,7 @@ void SpecFeature::read(const Asked& a, std::function<void(Asked)> then) {
 }
 
 void SpecFeature::check(bool choose) {
-    Data& d = *d_;
-    if (d.busy) return status_.notify_act("The specification is still being checked" + (d.doing.empty() ? std::string() : ": " + d.doing), 0, "Stop it", [this] { stop(); });
+    if (!free()) return;
     Asked a;
     if (!asked(&a)) return status_.notify("No specification in front: a Quint (.qnt), TLA+ (.tla, .cfg) or Alloy (.als) file is one");
     if (const Doc* doc = docs_.front_doc(); doc && doc->ed.modified() && !docs_.front_save()) return;
@@ -177,11 +228,8 @@ void SpecFeature::check(bool choose) {
         for (const Doc* o : docs_.open_docs())
             if (o->ed.modified() && !o->ed.path.empty() && (full_path(o->ed.path) == r.file || full_path(o->ed.path) == r.config))
                 status_.notify(std::string(path_base(o->ed.path)) + " has changes that are not saved: it is checked as it was saved");
-        std::vector<std::string> folders;
-        for (const std::string_view f : str_split(workspace_.config().spec_path, ':'))
-            if (const std::string_view t = str_trim(f); !t.empty()) folders.emplace_back(t);
-        tasks_.host_run(r.host, {"/bin/sh", "-c", spec_probe(folders)}, {}, [this, r = std::move(r), choose](int, const std::string& out, const std::string&) mutable {
-            std::map<std::string, SpecTool>& found = d_->tools[r.host] = spec_found(out);
+        const std::string host = r.host;
+        tools(host, [this, r = std::move(r), choose](const std::map<std::string, SpecTool>& found) mutable {
             const Data::Choice last = d_->chosen[r.file];
             for (const SpecChecker& c : spec_checkers())
                 if (r.language == c.language && found.contains(c.id) && (!r.checker || last.checker == c.id)) r.checker = &c;
@@ -280,7 +328,7 @@ void SpecFeature::look(const Asked& a) {
                     if (d_->looks[r.file] != mine) return;  // (saved again since)
                     SpecReport found;
                     found.faults = c.faults(ask, spec_plain(spec_parts(out)["said"]));
-                    faults(r.file, c, &found);
+                    faults(r.file, c.name, &found);
                 },
                 true);
         }
@@ -289,13 +337,9 @@ void SpecFeature::look(const Asked& a) {
     read(a, [this, with](const Asked& r) {
         --d_->looking;
         if (d_->tools.contains(r.host)) return with(r);
-        std::vector<std::string> folders;
-        for (const std::string_view f : str_split(workspace_.config().spec_path, ':'))
-            if (const std::string_view t = str_trim(f); !t.empty()) folders.emplace_back(t);
         ++d_->looking;
-        tasks_.host_run(r.host, {"/bin/sh", "-c", spec_probe(folders)}, {}, [this, r, with](int, const std::string& out, const std::string&) {
+        tools(r.host, [this, r, with](const std::map<std::string, SpecTool>&) {
             --d_->looking;
-            d_->tools[r.host] = spec_found(out);
             with(r);  // (none there: nothing is said, as nothing was asked)
         });
     });
@@ -303,14 +347,14 @@ void SpecFeature::look(const Asked& a) {
 
 // A file's errors in the Problems list, in place of its last ones; each
 // named by its path as blit has it.
-void SpecFeature::faults(const std::string& file, const SpecChecker& c, SpecReport* r) {
+void SpecFeature::faults(const std::string& file, const std::string& checker, SpecReport* r) {
     std::string host, there;
     if (split_remote(file, &host, &there))
         for (BuildProblem& p : r->faults)
             if (!is_remote(p.path)) p.path = remote_path(host, p.path);
     u64& set = d_->faults[file];
     if (r->faults.empty() && !set) return;
-    panels_.problems(&set, std::string(c.name) + ", " + std::string(path_base(file)), r->faults);
+    panels_.problems(&set, checker + ", " + std::string(path_base(file)), r->faults);
     status_.redraw();
 }
 
@@ -336,51 +380,25 @@ void SpecFeature::begin(const Asked& asked) {
     const SpecTool& tool = d.tools[a.host][a.checker->id];
     a.ask.run = tool.run, a.ask.read = tool.read;
     d.chosen[a.file] = {a.checker->id, a.ask.way, a.ask.names};
-    d.busy = true, d.doing.clear();
     const auto way = std::ranges::find(a.checker->ways, a.ask.way, &SpecWay::id);
     const std::string way_name = way == a.checker->ways.end() ? "" : way->name;
-    d.started = "Checking " + std::string(path_base(a.file)) + " with " + a.checker->name + ", " + way_name + "\xE2\x80\xA6";
-    status_.notify(d.started);
-    if (d.tab && panels_.tab_open(d.tab)) fill();
-    d.thread = std::jthread([this, a, way_name, here = std::weak_ptr<bool>(d.here), main = tasks_.main_queue().handle()](std::stop_token stop) {
-        const auto on_main = [&](std::move_only_function<void()> work) {
-            main.post([here, work = std::move(work)]() mutable {
-                if (here.lock()) work();
-            });
-        };
+    work("Checking " + std::string(path_base(a.file)) + " with " + a.checker->name + ", " + way_name + "\xE2\x80\xA6", [this, a, way_name](std::stop_token stop, const Doing& doing) -> std::function<void()> {
         std::string out, why;
-        i64 told = 0;
-        const auto heard = [&](std::string_view line) {
-            const std::string doing = a.checker->doing(line);
-            if (doing.empty() || process_now_ms() < told + 200) return;
-            told = process_now_ms();
-            on_main([this, doing] {
-                d_->doing = doing;
-                if (d_->tab && panels_.tab_open(d_->tab)) fill();
-            });
-        };
-        const bool ran = run_script(a.host, {}, a.checker->check(a.ask), stop, heard, &out, &why);
-        if (!ran)
-            return on_main([this, why, name = std::string(a.checker->name), stopped = stop.stop_requested()] {
-                d_->busy = false;
-                status_.unnotify(d_->started);
-                if (stopped) status_.notify("The check was stopped");
-                else status_.notify(name + " could not be run: " + why, 1);
-                if (d_->tab && panels_.tab_open(d_->tab)) fill();
-            });
-        SpecReport r;
+        if (!run_script(a.host, {}, a.checker->check(a.ask), stop, [&](std::string_view line) { doing(a.checker->doing(line)); }, &out, &why))
+            return [this, why, name = std::string(a.checker->name)] { status_.notify(name + " could not be run: " + why, 1); };
+        auto r = std::make_shared<SpecReport>();
         why.clear();
-        a.checker->report(a.ask, out, &r, &why);
-        r.checker = a.checker->name, r.way = way_name, r.file = a.file;
+        a.checker->report(a.ask, out, r.get(), &why);
+        r->checker = a.checker->name, r->way = way_name, r->file = a.file;
         if (!a.host.empty()) {
             const auto named = [&](SpecPlace& p) {
                 if (!p.file.empty()) p.file = remote_path(a.host, p.file);
             };
-            for (SpecProperty& p : r.properties) named(p.at);
-            for (SpecTrace& t : r.traces)
+            for (SpecProperty& p : r->properties) named(p.at);
+            for (SpecTrace& t : r->traces)
                 for (SpecState& s : t.states) named(s.at);
         }
-        on_main([this, a, r = std::move(r), why]() mutable { take(a, std::move(r), why); });
+        return [this, a, r, why] { take({.front = a.front, .language = a.language, .tab = 0, .faults = a.file, .again = {}, .go = {}}, std::move(*r), why); };
     });
 }
 
@@ -389,18 +407,16 @@ void SpecFeature::stop() {
     d_->thread.request_stop();
 }
 
-void SpecFeature::take(const Asked& a, SpecReport report, const std::string& why) {
+void SpecFeature::take(const Shown& a, SpecReport report, const std::string& why) {
     Data& d = *d_;
-    d.busy = false;
-    status_.unnotify(d.started);
-    faults(a.file, *a.checker, &report);
+    faults(a.faults, report.checker, &report);
     SpecReport failed = report;
     failed.faults.clear();
     panels_.problems(&d.problems, report.checker + ", what does not hold", spec_problems(failed));
     // The property that was shown, where the same file is checked again.
     const std::string shown = d.report && d.report->file == report.file && d.property >= 0 ? d.report->properties[static_cast<size_t>(d.property)].name : std::string();
     d.report = std::make_shared<const SpecReport>(std::move(report));
-    d.why = why, d.of = a.front, d.language = a.language;
+    d.why = why, d.of = a;
     d.property = spec_first(*d.report);
     for (size_t i = 0; i < d.report->properties.size(); ++i)
         if (const SpecProperty& p = d.report->properties[i]; p.name == shown && p.trace >= 0) d.property = static_cast<int>(i);
@@ -410,7 +426,7 @@ void SpecFeature::take(const Asked& a, SpecReport report, const std::string& why
     // and offered to who has gone on to something else. A text with errors
     // is shown at the first of them.
     const Doc* front = docs_.front_doc();
-    const bool here = front && ((d.tab && front->id == d.tab) || (!front->ed.path.empty() && (is_remote(front->ed.path) ? front->ed.path : full_path(front->ed.path)) == a.front));
+    const bool here = front && ((d.tab && front->id == d.tab) || (a.tab && front->id == a.tab) || (!front->ed.path.empty() && (is_remote(front->ed.path) ? front->ed.path : full_path(front->ed.path)) == a.front));
     const std::string said = r.properties.empty() && r.faults.empty() ? r.checker + " did not check " + std::string(path_base(r.file)) + ": " + why : spec_headline(r);
     if (d.tab && panels_.tab_open(d.tab)) fill();
     if (r.properties.empty() && !r.faults.empty()) {
@@ -446,14 +462,18 @@ void SpecFeature::fill(bool front_line) {
         if (d.report->properties.empty() && d.report->faults.empty()) t.put(d.report->checker + ": " + d.why, 5), line(), line();
         spec_view(&t, &d.rows, *d.report, d.property, d.all);
         line();
-        t.put("Enter: a property's run, a step's source \xC2\xB7 d: the run as a diagram", 4), line();
+        t.put(d.of.go ? "Enter: where a step was recorded \xC2\xB7 s: the step in the specification \xC2\xB7 d: the run as a diagram" : "Enter: a property's run, a step's source \xC2\xB7 d: the run as a diagram", 4), line();
         t.put("a: every variable \xC2\xB7 r: check again \xC2\xB7 o: what the checker printed", 4), line();
     }
-    // (The cursor on the property shown, as the tab opens.)
+    // (The cursor on the property shown, as the tab opens; of a recorded run
+    // on why it does not fit, however many steps come before that.)
     i64 at = -1;
     if (front_line)
-        for (size_t i = 0; i < d.rows.size() && at < 0; ++i)
-            if (d.rows[i].property >= 0 && d.rows[i].property == d.property) at = static_cast<i64>(i);
+        for (size_t i = 0; i < d.rows.size(); ++i) {
+            if (d.rows[i].property < 0 || d.rows[i].property != d.property) continue;
+            const int missed = d.report->properties[static_cast<size_t>(d.property)].missed;
+            if (at < 0 || (missed >= 0 && d.rows[i].event == missed)) at = static_cast<i64>(i);
+        }
     panels_.view_fill(d.tab, std::move(t.text), std::move(t.off), std::move(t.style), at, 0);
 }
 
@@ -467,13 +487,22 @@ bool SpecFeature::key(const SDL_KeyboardEvent& k) {
     if (!d.tab || !d.report || k.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI | SDL_KMOD_SHIFT)) return false;
     if (!panels_.tab_in_front(d.tab) || !panels_.view_keys()) return false;
     switch (k.key) {
+        case SDLK_S:
+            if (!d.of.go) return false;
+            [[fallthrough]];
         case SDLK_RETURN:
         case SDLK_KP_ENTER: {
             const i64 line = panels_.tab_cursor_line(d.tab);
             if (line < 0 || static_cast<size_t>(line) >= d.rows.size() || d.rows[static_cast<size_t>(line)].property < 0) return false;
             const SpecRow row = d.rows[static_cast<size_t>(line)];
             const SpecProperty& p = d.report->properties[static_cast<size_t>(row.property)];
-            if (row.state >= 0) {
+            // Of a recorded run: where a step was recorded; the run's own line, where what does not fit was.
+            const int event = row.event >= 0 ? row.event : row.state < 0 && row.property == d.property ? p.missed : -1;
+            if (k.key != SDLK_S && d.of.go && event >= 0) {
+                d.of.go(*d.report, static_cast<size_t>(event));
+            } else if (k.key == SDLK_S && row.state < 0 && p.trace >= 0 && !d.report->traces[static_cast<size_t>(p.trace)].states.empty() && d.report->traces[static_cast<size_t>(p.trace)].states.back().at.line) {
+                go(d.report->traces[static_cast<size_t>(p.trace)].states.back().at);  // (the last step: the one that does not fit, where one does not)
+            } else if (row.state >= 0) {
                 const SpecPlace& at = d.report->traces[static_cast<size_t>(p.trace)].states[static_cast<size_t>(row.state)].at;
                 go(at.line ? at : p.at);
             } else if (p.trace >= 0 && row.property != d.property) {
@@ -486,7 +515,10 @@ bool SpecFeature::key(const SDL_KeyboardEvent& k) {
         }
         case SDLK_A: d.all = !d.all, fill(); break;
         case SDLK_D: diagram(); break;
-        case SDLK_R: check(false); break;
+        case SDLK_R:
+            if (const std::function<void()> same = d.of.again) same();  // (a copy: the report it is of is replaced)
+            else check(false);
+            break;
         case SDLK_O:
             panels_.view_open(&d.output, "Checker's output");
             panels_.view_fill(d.output, d.report->output, {}, {}, 0, 0);

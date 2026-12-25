@@ -1,0 +1,15 @@
+
+=== blit spec said
+[error] Runtime error (82ms at 0 traces/second).
+
+ Error [QNT507]: Called 'get' with a non-existing key. Key is "anns". Map has keys: "bob", "ann"
+
+  at /tmp/blit-spec-pBoXRB/blit_run.qnt:27:5
+  27:     phase.get(c) == Take,
+          ^^^^^^^^^^^^
+    at take("anns") (/tmp/blit-spec-pBoXRB/blit_run.qnt:64:5)
+
+error: Runtime error
+
+=== blit spec trace
+{"#meta":{"format":"ITF","format-description":"https://apalache-mc.org/docs/adr/015adr-trace.html","source":"/tmp/blit-spec-pBoXRB/blit_run.qnt","status":"violation","description":"Created by Quint on Fri Dec 25 2026 03:06:32 GMT+0000 (Coordinated Universal Time)","timestamp":1798167992209},"vars":["balance","blit_at","blit_did","phase","seen"],"states":[{"#meta":{"index":0},"balance":{"#bigint":"100"},"blit_at":{"#bigint":"0"},"blit_did":{"#bigint":"0"},"phase":{"#map":[["ann",{"tag":"Look","value":{"#tup":[]}}],["bob",{"tag":"Look","value":{"#tup":[]}}]]},"seen":{"#map":[["ann",{"#bigint":"0"}],["bob",{"#bigint":"0"}]]}},{"#meta":{"index":1},"balance":{"#bigint":"100"},"blit_at":{"#bigint":"1"},"blit_did":{"#bigint":"0"},"phase":{"#map":[["ann",{"tag":"Take","value":{"#tup":[]}}],["bob",{"tag":"Look","value":{"#tup":[]}}]]},"seen":{"#map":[["ann",{"#bigint":"100"}],["bob",{"#bigint":"0"}]]}}]}
