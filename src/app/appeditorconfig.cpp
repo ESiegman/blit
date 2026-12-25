@@ -16,18 +16,34 @@
 namespace blit {
 
 void EditorConfigFeature::load(Doc& d) {
+    if (d.ed.path.empty()) return;  // (not yet: once it has a name)
     d.ec_read = true;
-    if (d.ed.path.empty() || is_remote(d.ed.path) || d.drawn_over()) return;
+    if (is_remote(d.ed.path) || d.drawn_over()) return;
     auto ec = std::make_shared<EditorConfig>(editorconfig_for(d.ed.path));
     if (!ec->any()) return;
     if (ec->tab_width > 0) d.ed.tab_width = static_cast<u32>(ec->tab_width);
-    if (ec->indent_tabs >= 0 || ec->indent_size > 0) {
-        d.indent_tabs = ec->indent_tabs >= 0 ? ec->indent_tabs == 1 : false;
+    if (d.indent_chosen) {
+        // (chosen from the status bar while it had no name, or another: over what the files say)
+    } else if (ec->indent_tabs < 0) {
+        // (Only how wide: a Makefile, or a text indented with tabs, keeps them.)
+        d.indent_width = ec->indent_size > 0 ? static_cast<u32>(ec->indent_size) : 0;
+        d.indent_rev = ~0ull;
+    } else {
+        d.indent_tabs = ec->indent_tabs == 1;
         d.indent_step = d.indent_tabs ? 0 : static_cast<u32>(ec->indent_size > 0 ? ec->indent_size : static_cast<int>(d.ed.tab_width));
-        d.indent_chosen = true;  // (as if chosen from the status bar: not guessed over)
+        d.indent_chosen = d.ec_indent = true;  // (as if chosen from the status bar: not guessed over)
     }
     if (ec->crlf >= 0 && d.ed.buf.size() == 0) d.ed.set_crlf(ec->crlf == 1);  // (a new file's; one with lines keeps its own)
     d.ec = std::move(ec);
+}
+
+void EditorConfigFeature::renamed(Doc& d) {
+    if (d.ec && d.ec->tab_width > 0) d.ed.tab_width = workspace_.config().tab_width;
+    if (d.ec_indent) d.indent_chosen = false;
+    d.ec_read = d.ec_indent = false;
+    d.indent_width = 0;
+    d.indent_rev = ~0ull;
+    d.ec.reset();
 }
 
 void EditorConfigFeature::on_save(Doc& d) {

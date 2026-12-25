@@ -57,6 +57,9 @@ def test_normal_insert_visual(t):
     t.check("Cmd+Z undoes", run(t, "frame;text:d;text:d;key:cmd+Z;vimdump"), "NORMAL |  | 1:1 | hello world")
     t.check("Visual mode", run(t, "frame;text:v;text:e;vimdump"), "VISUAL | -- VISUAL -- | 1:5 | hello world")
     t.check("and an operator on it", run(t, "frame;text:v;text:e;text:d;vimdump"), "NORMAL |  | 1:1 |  world")
+    if not t.mac:  # (there Ctrl+Shift is nobody's: Cmd is the editor's)
+        t.check("Ctrl+Shift+V in Insert mode pastes, as Ctrl+Shift+C copied", run(t, "frame;key:ctrl+shift+C;text:j;text:i;key:ctrl+shift+V;vimdump;text:!;key:Up;vimdump"), "INSERT | -- INSERT -- | 2:2 | hello world")
+        t.check("Ctrl+Shift+A in Insert mode selects all", run(t, "frame;text:i;key:ctrl+shift+A;text:Z;vimdump"), "INSERT | -- INSERT -- | 1:2 | Z")
     t.check("a click puts the cursor on a character", run(t, "frame;clickat:3,9;release;text:x;vimdump"), "NORMAL |  | 3:8 |     thir")
     t.check("a double click selects a word: Visual mode", run(t, "frame;clickat:1,3,2;release;vimdump"), "VISUAL | -- VISUAL -- | 1:5 | hello world")
     t.check("a search being typed shows on the bottom line and moves the cursor", run(t, "frame;text:/;text:lin;vimdump"), "COMMAND | /lin | 2:8 | second line")
@@ -363,6 +366,17 @@ def test_ex_commands_of_the_application(t):
     t.check(":r !CMD: under the line", run(t, "frame;text::;text:r !echo new;key:Return;settle;vimdump;text:k;vimdump"), "NORMAL |  | 1:1 | hello world")
     out = lines(t, "frame;text::;text:r !echo new;key:Return;settle;vimdump")
     t.check(":r ! leaves the cursor on what came", out[-1], "NORMAL | 1 line read | 2:1 | new")
+    # What a filter gives back is the text's, every byte but the line ends.
+    def filtered(data, cmd):
+        with open(t.path("bytes.txt"), "wb") as f:
+            f.write(data)
+        t.once("frame;text::;text:%s;key:Return;settle;save;frame" % cmd, t.path("bytes.txt"), size="1200x700")
+        with open(t.path("bytes.txt"), "rb") as f:
+            return f.read()
+    odd = b"a\rb\x0cc\x1b[1md\x08e\nend\n"
+    t.check(":%!CMD: control characters and a \\r in a line stay", filtered(odd, "%!cat"), odd)
+    t.check(":%!CMD in a file of CRLF lines: they stay so", filtered(b"b\r\na\r\n", "%!LC_ALL=C sort"), b"a\r\nb\r\n")
+    t.check(":%!CMD that gives CRLF lines to another file: its own line ends", filtered(b"a\nb\n", "%!awk '{printf \"%s\\r\\n\", $0}'"), b"a\nb\n")
     t.check(":w !CMD: the file's lines given to it, nothing written", run(t, "frame;text:x;text::;text:w !grep -c ^;key:Return;settle;vimdump"), "NORMAL | 3 | 1:1 | ello world")
     t.check(":ls", run(t, "workdir:%s;frame;text::;text:e b.txt;key:Return;text:x;text::;text:ls;key:Return;floatdump" % d),
             "Buffers / " + ('  1 #   "a.txt"'.ljust(40) + "line 1") + " / " + ('  2 %a+ "b.txt"'.ljust(40) + "line 1"))

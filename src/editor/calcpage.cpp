@@ -343,6 +343,7 @@ struct Reader {
             NumberLit n;
             if (!number_at(s.substr(i), 0, &n, false) || n.start != 0) return wrong("not a number", i, i + std::max<size_t>(1, unit_name_at(s, i + 1).size() + 1));
             i += n.end;
+            if (n.too_large) return wrong("larger than 64 bits", start, i);
             v.n.i = static_cast<i64>(n.value);
         } else {
             // Decimal: 1000, 1'000, 1_000, 1.5, .5, 1e-3 (1e3 V, but 1 eV, and 3em is no number).

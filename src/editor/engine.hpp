@@ -40,6 +40,7 @@ struct EngineSpec {
     bool pty = false;               // on a pseudo-terminal of rows by cols (else pipes)
     u32 rows = 24, cols = 160;
     u32 timeout_ms = 0;             // the most it may take (0: no limit); past it, it is ended as cancel() ends it
+    bool raw = false;               // its output (on pipes) as it is, cut at its newlines and nowhere else: for text that goes into a file
     bool json = false;              // a line that is a JSON object goes to on_json, the rest to on_line
 };
 

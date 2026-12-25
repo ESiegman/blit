@@ -2009,7 +2009,7 @@ character where it is one, with what the language server says; and
 [more of what it may stand for](#values-decoded).
 "Change the number's base" (`\cb`) writes the literal at the cursor in the
 next base: `0x10` to `16` to `0b10000` to `0o20` and back (`020` in C and
-C++, Verilog's `8'h10` to `8'd16` and on).
+C++, Verilog's `8'h10` to `8'd16` and on). One of more than 64 bits is left as it is.
 
 An expression can have `+ - * / %`, `**` for powers, `<< >> & | ^ ~` for
 bits and brackets, and numbers in any base: integers as 64 bits, or floating
