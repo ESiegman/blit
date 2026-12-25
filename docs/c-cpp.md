@@ -702,7 +702,8 @@ run configuration's program, if a CMake build makes it, and in
 baseline); builds it instrumented (`-fprofile-generate`) and runs it once
 with the configuration's arguments as the training workload; builds it
 again with the profile (`-fprofile-use`: clang's `.profraw` merged by
-`llvm-profdata`, GCC's `.gcda` read in the same build folder, built
+`llvm-profdata`, the compiler's own, else the `PATH`'s, else Xcode's;
+GCC's `.gcda` read in the same build folder, built
 again); and on Linux, where `llvm-bolt` is installed, has BOLT instrument
 that binary, runs it, and lays it out by what it saw. Each is timed on the
 same workload (three runs, the median), and a page compares them against

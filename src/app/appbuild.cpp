@@ -78,7 +78,7 @@ struct App::BuildUi final : Builds::Host {
     void open_path(const std::string& path) override { app.open_path(path.c_str()); }
     bool go_to_place(const std::string& path, u32 line, u32 col) override { return app.go_to_place(path, line, col); }
     Editor* editor_of(u64 doc) override {
-        Doc* d = app.find_doc(doc);
+        Doc* d = app.find_doc_any(doc);  // (the last run's terminal, hidden or not: the next takes its place)
         return d ? &d->ed : nullptr;
     }
     int panel_px() override { return app.panel_px(); }

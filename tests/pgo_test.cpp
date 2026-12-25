@@ -45,7 +45,7 @@ int main() {
     const std::string s = pgo_script(p);
     size_t at = 0;
     std::string order;
-    for (const char* step : {"== baseline", "-fprofile-generate=$O/prof", "== training run", "llvm-profdata merge", "-fprofile-use=$O/prof -fprofile-partial-training", "== optimized",
+    for (const char* step : {"== baseline", "\"\\\"-fprofile-generate=$O/prof\\\"\"", "== training run", "xcrun -f llvm-profdata", "\"$PROFDATA\" merge", "\\\"-fprofile-use=$O/prof\\\" -fprofile-partial-training", "== optimized",
                              "-instrument", "-reorder-blocks=ext-tsp", "timed base", "timed pgo", "bolt $((c-a))"}) {
         const size_t f = s.find(step, at);
         order += f == std::string::npos ? std::string("[missing ") + step + "] " : "";

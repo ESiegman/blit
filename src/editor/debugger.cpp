@@ -4635,7 +4635,7 @@ void Debugger::debug_board(bool attach) {
         debug_board_begin(task, again, made, {});
     };
     if (plan.flash && !load) host_.flash_board(go);
-    else host_.build_first("Debug", [go] { go(true); });
+    else host_.build_first("Debug", [go] { go(true); }, nullptr, [go](const std::string&) { go(false); });
     ++gen_;
     host_.redraw();
 }
@@ -4684,7 +4684,7 @@ void Debugger::debug_board_open(const BuildTask& c, const BoardDebug& planned, c
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
     u.board_gone.clear();
     const std::string root = host_.build_root();
-    if (!debug_open(elf, c.cwd.empty() ? root : root + "/" + c.cwd, false, plan.adapter)) return;
+    if (!debug_open(elf, folder_in(root, c.cwd), false, plan.adapter)) return;
     u.name = c.name;
     u.board = true;
     u.hold = std::make_shared<BoardHold>(BoardHold{.key = u.next_hold++, .task = c, .elf = elf, .attach = attach, .go_on = start.go_on, .again = start.again, .device = {}});

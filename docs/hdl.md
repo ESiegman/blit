@@ -432,7 +432,9 @@ first) and how many seconds, then writes a harness for it in the
 project's state folder (`hdl/fuzz-MODULE`), builds it with Verilator
 (`--coverage-line --assert --trace`) and runs it as a simulation task,
 as RFUZZ fuzzes RTL. Each input is 32 clock cycles of bytes driving the
-module's inputs (clocks toggled, a reset held for two cycles then let go,
+module's inputs (clocks, known by their names, toggled: `clk`, `clk0`,
+`sys_clk`, but not `clk_en` or `clk_sel`, which are inputs like the rest;
+a reset held for two cycles then let go,
 as a written testbench does); an input that reaches a branch no other
 did (an `if`'s, a `case` item's) is kept and mutated in turn: bits
 flipped, bytes changed, and the design's own constants (`8'h42`, `255`)

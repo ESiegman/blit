@@ -1119,6 +1119,7 @@ blit.build.add("Stand-in", {detect = function() return true end, tasks = {
     board(t, "{%s}" % STLINK)
     t.write("status", "0\n")
     t.check("the build first, then the flash", flash(t, "probe-rs", F + ";go:a;buildwait;progressdump", init=build), FLASHED + "\nbuilt\n" + PROBE_RS)
+    t.check("asked again while it waits for its build: said, and flashed once", flash(t, "probe-rs", "command:Flash the board;" + F + ";go:a;buildwait;progressdump", init=build), "blit: A flash waits for its build already\n" + FLASHED + "\nbuilt\n" + PROBE_RS)
     t.write("status", "3\n")
     t.check("a build that fails: no flash", flash(t, "probe-rs", F + ";buildwait", init=build), "blit: Build failed: flashing fw did not start\nbuilt")
 

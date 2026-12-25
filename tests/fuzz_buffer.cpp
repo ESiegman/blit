@@ -6000,6 +6000,9 @@ void tests_test() {
     }
     const std::vector<TestCase> py = parse_pytest_collect("tests/test_a.py::test_x\ntests/test_a.py::TestK::test_y\n\n2 tests collected in 0.01s\n");
     check(py.size() == 2 && py[1].id == "tests/test_a.py::TestK::test_y" && py[1].name == "test_y" && py[1].group == "tests/test_a.py", "pytest's node ids");
+    const std::vector<TestCase> spaced = parse_pytest_collect("t.py::test_add[1 + 2-3]\nt.py::test_in[a::b  c]\nERROR t.py::test_z - boom\n");
+    check(spaced.size() == 2 && spaced[0].id == "t.py::test_add[1 + 2-3]" && spaced[0].name == "test_add[1 + 2-3]" && spaced[1].name == "test_in[a::b  c]" && spaced[1].group == "t.py",
+          "pytest's ids with spaces and :: in their parameters");
     const std::vector<TestOutcome> ju = parse_junit(R"(<testsuite><testcase name="Math.Adds" classname="Math.Adds" time="0.25"/><testcase name="plain" time="1"><failure message="x &lt; 2">trace</failure></testcase><testcase name="s"><skipped/></testcase></testsuite>)");
     check(ju.size() == 3 && ju[0].result == TestCase::kPassed && ju[0].seconds == 0.25 && ju[1].result == TestCase::kFailed && ju[1].message == "x < 2" && ju[2].result == TestCase::kSkipped,
           "a JUnit report: passed, failed with its message, skipped");
@@ -6019,6 +6022,12 @@ E   ModuleNotFoundError: No module named 'nosuch'</error></testcase></testsuite>
           "C++ tests where they are defined");
     const auto pyd = find_test_defs("def test_a():\n    pass\nclass TestK:\n    def test_b(self):\n        pass\ndef helper():\n    pass\nasync def test_c():\n    pass\n", true);
     check(pyd.size() == 3 && pyd[0].second == "test_a" && pyd[1] == std::pair<u32, std::string>{3, "TestK::test_b"} && pyd[2].second == "test_c", "Python tests, in a class or not");
+    const auto unit = find_test_defs("class FooTest(unittest.TestCase):\n    def test_a(self):\n        pass\n\n    class TestIn:\n        def test_b(self):\n            pass\n\n    def test_c(self):\n        pass\n"
+                                     "class Wide(\n    Base,\n):\n    def test_d(self):\n        pass\ndef test_e():\n    pass\n",
+                                     true);
+    check(unit.size() == 5 && unit[0].second == "FooTest::test_a" && unit[1].second == "FooTest::TestIn::test_b" && unit[2].second == "FooTest::test_c" && unit[3].second == "Wide::test_d" &&
+              unit[4].second == "test_e",
+          "a unittest class of any name, one in another, one whose bases take several lines");
     const auto gc = parse_gcov_json(R"({"format_version":"2","current_working_directory":"/b","files":[{"file":"../p/a.cpp","lines":[{"line_number":3,"count":2},{"line_number":4,"count":0},{"line_number":7,"count":0}]},{"file":"/usr/include/c++/v.h","lines":[{"line_number":1,"count":1}]}]}
 {"current_working_directory":"/b","files":[{"file":"../p/a.cpp","lines":[{"line_number":7,"count":1}]}]}
 )", "/x");

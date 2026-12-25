@@ -1052,6 +1052,14 @@ if(BLIT_DEV)
   add_executable(blit_matlabscan_test tests/matlabscan_test.cpp)
   target_link_libraries(blit_matlabscan_test PRIVATE blit_core)
   add_test(NAME matlabscan COMMAND blit_matlabscan_test)
+  # Where a Python traceback and a sanitizer's report are put (tests/buildscan_test.cpp).
+  add_executable(blit_buildscan_test tests/buildscan_test.cpp)
+  target_link_libraries(blit_buildscan_test PRIVATE blit_core)
+  add_test(NAME buildscan COMMAND blit_buildscan_test)
+  # Which of a module's inputs the RTL fuzzer takes for clocks and a reset (tests/rtlfuzz_test.cpp).
+  add_executable(blit_rtlfuzz_test tests/rtlfuzz_test.cpp src/editor/rtlfuzz.cpp)
+  target_link_libraries(blit_rtlfuzz_test PRIVATE blit_core)
+  add_test(NAME rtlfuzz COMMAND blit_rtlfuzz_test)
   # How far a build has got, from Ninja's [n/m] and CMake's [ 42%] (tests/ninjaprogress_test.cpp).
   add_executable(blit_ninjaprogress_test tests/ninjaprogress_test.cpp src/editor/ninjaprogress.cpp)
   target_link_libraries(blit_ninjaprogress_test PRIVATE blit_core)

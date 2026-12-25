@@ -232,11 +232,12 @@ std::vector<TestCase> parse_pytest_collect(std::string_view text) {
         at = end + 1;
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
         const size_t sep = line.find("::");
-        if (sep == std::string_view::npos || line.find(' ') != std::string_view::npos) continue;  // (the summary, a warning)
+        if (sep == std::string_view::npos || line.substr(0, sep).find(' ') != std::string_view::npos) continue;  // (the summary, a warning; a test's parameters may have spaces)
         TestCase c;
         c.runner = TestCase::kPytest;
         c.id = std::string(line);
-        c.name = last_part(line, "::");
+        const std::string_view plain = line.substr(0, line.find('[', sep));  // (and may have "::")
+        c.name = last_part(plain, "::") + std::string(line.substr(plain.size()));
         c.group = std::string(line.substr(0, sep));
         out.push_back(std::move(c));
     }
@@ -1256,8 +1257,10 @@ std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, b
         for (CppTestDef& d : find_cpp_tests(text)) out.emplace_back(d.line, std::move(d.name));
         return out;
     }
-    std::string cls;      // (Python: the Test class the lines are in)
-    size_t cls_indent = 0;
+    // (Python: the classes the lines are in, from the outside in, as pytest
+    // names their tests. Which of them it collects is its to say: Test*, and
+    // unittest's of any name, whose TestCase may be a base's in another file.)
+    std::vector<std::pair<size_t, std::string>> classes;  // (how far in each is, its name)
     u32 line = 0;
     for (size_t at = 0; at < text.size(); ++line) {
         size_t end = text.find('\n', at);
@@ -1273,11 +1276,11 @@ std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, b
             while (*pos < from.size() && word_char(from[*pos])) ++*pos;
             return std::string(from.substr(b, *pos - b));
         };
-        if (!s.empty() && i <= cls_indent && !cls.empty() && !s.starts_with("#")) cls.clear();
+        if (!s.empty() && s != "\r" && !s.starts_with('#') && !s.starts_with(')'))  // (a ")": the end of a class's bases over several lines)
+            while (!classes.empty() && i <= classes.back().first) classes.pop_back();
         if (s.starts_with("class ")) {
             size_t p = 6;
-            const std::string name = ident(s, &p);
-            if (name.starts_with("Test")) cls = name, cls_indent = i;
+            classes.emplace_back(i, ident(s, &p));
             continue;
         }
         std::string_view d = s;
@@ -1285,7 +1288,10 @@ std::vector<std::pair<u32, std::string>> find_test_defs(std::string_view text, b
         if (!d.starts_with("def ")) continue;
         size_t p = 4;
         const std::string name = ident(d, &p);
-        if (name.starts_with("test")) out.emplace_back(line, (!cls.empty() && i > cls_indent ? cls + "::" : "") + name);
+        if (!name.starts_with("test")) continue;
+        std::string id;
+        for (const auto& [in, cls] : classes) id += cls + "::";
+        out.emplace_back(line, id + name);
     }
     return out;
 }
