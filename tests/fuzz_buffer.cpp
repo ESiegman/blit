@@ -9604,7 +9604,7 @@ void vim_keys_property_test(int seeds) {
     auto next = [&] { return seed = seed * 6364136223846793005ull + 1442695040888963407ull, static_cast<u32>(seed >> 33); };
     for (int round = 0; round < seeds; ++round) {
         std::string text;
-        for (u32 n = next() % 60 + 1; n-- > 0;) text += "ab (\"1\n x"[next() % 11];
+        for (u32 n = next() % 60 + 1; n-- > 0;) text += "ab (\"1\n x"[next() % 10];  // (its closing NUL too)
         Editor ed;
         ed.open_bytes({}, text);
         Vim vim;
