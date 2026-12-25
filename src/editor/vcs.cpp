@@ -74,7 +74,7 @@ public:
     VcsWords uncommitted(const std::string& root, const std::string& dir, bool staged) const override {
         VcsWords argv = {"git"};
         for (std::string& w : git_guard("git", root)) argv.push_back(std::move(w));
-        argv.insert(argv.end(), {"-C", dir, "diff", staged ? "--cached" : "HEAD", "-U0", "--no-color", "--no-ext-diff", "--no-textconv"});
+        argv.insert(argv.end(), {"-C", dir, "diff", staged ? "--cached" : "HEAD", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/"});  // (whatever diff.noprefix says)
         return argv;
     }
 
@@ -561,6 +561,6 @@ bool vcs_old_side(const VcsWords& args, bool staged, std::string* rev) {
     return true;
 }
 
-std::string vcs_short(const std::string& rev) { return rev.size() == 40 ? rev.substr(0, 10) : rev; }
+std::string vcs_short(const std::string& rev) { return is_object_id(rev) ? rev.substr(0, 10) : rev; }
 
 }  // namespace blit

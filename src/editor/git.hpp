@@ -86,6 +86,10 @@ struct GitStatus {
     std::vector<std::string> ignored;  // what .gitignore leaves out (a folder with its slash, all of it), from the top; the file tree dims it
 };
 
+// Whether that is a commit's (or a file's) whole id, and no more: 40 digits,
+// or 64 in a repository of SHA-256 ones (git init --object-format=sha256).
+bool is_object_id(std::string_view s);
+
 // The GitHub repository a remote's URL is, as gh's -R takes it ("owner/name";
 // "" if it is not GitHub's): https://github.com/o/r(.git),
 // git@github.com:o/r(.git), ssh://git@github.com/o/r(.git).
@@ -280,6 +284,7 @@ struct GitMerge {
     // What each side is, for its column's title ("": only Theirs and Yours):
     // the commits a rebase stopped between, where the two are the other way around.
     std::string yours_is, theirs_is;
+    u8 encoding = 0;  // the file's, which the result is written in (merge_as_text)
     u32 open() const;  // conflicts not resolved
     std::vector<std::string> lines_of(const Chunk& c) const;  // the result's lines for it
     std::string result() const;
@@ -413,6 +418,11 @@ std::string git_pathspec(const std::string& path);
 // A file read to be merged, and written over by the merge: the whole of it
 // (not there: no text), or false and why.
 [[nodiscard]] bool merge_file_read(const std::string& path, std::string* text, std::string* why);
+// That file and the versions merged into it, each as the editor has a
+// file's text: in UTF-8, from the encoding its bytes are in. The encoding of
+// the file (encoding.hpp), which the merge is written back in: where it is
+// all ASCII, that of the first version that is not.
+u8 merge_as_text(std::string* file, std::initializer_list<std::string*> versions);
 
 struct GitResult {
     u32 kind = 0;

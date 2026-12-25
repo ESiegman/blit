@@ -1,9 +1,12 @@
 #include "tokens.hpp"
 
+#include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 
 #include "secret.hpp"
 
@@ -19,6 +22,19 @@ constexpr TokenKind kTokens[] = {
 
 std::mutex mu;
 std::map<std::string, std::optional<std::string>, std::less<>> cache;  // (by id: the keychain's answer, nullopt for none)
+// Those the keychain could not be asked for (locked, turned down), when and
+// why: asked again after a while, not at each command (blit runs gh by
+// itself too, and each time the person may be asked).
+struct Unread {
+    std::chrono::steady_clock::time_point at;
+    std::string why;
+};
+std::map<std::string, Unread, std::less<>> unread;
+int ask_again_ms = 5 * 60'000;
+// Those a worker is asking for now: another that wants the same waits for
+// its answer, so that the person is asked once.
+std::set<std::string, std::less<>> asking;
+std::condition_variable_any asked;
 
 bool word_char(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'; }
 
@@ -34,21 +50,46 @@ bool has_word(std::string_view s, std::string_view word) {
     return false;
 }
 
-// (id: the keychain's key without its "token:")
-std::optional<std::string> kept(const std::string& id) {
-    std::lock_guard lock(mu);
-    if (const auto it = cache.find(id); it != cache.end()) return it->second;
+// (id: the keychain's key without its "token:"; stop: a worker's, which
+// waits as long as the keychain takes: with none, no longer than the main
+// thread may; whynot: why it could not be read, "" for none kept.)
+std::optional<std::string> kept(const std::string& id, const std::stop_token* stop, std::string* whynot = nullptr) {
+    {
+        std::unique_lock lock(mu);
+        const auto nobody = [&] { return !asking.contains(id); };
+        if (stop ? !asked.wait(lock, *stop, nobody) : !asked.wait_for(lock, std::chrono::milliseconds(kSecretSoonMs), nobody)) {
+            if (whynot) *whynot = "the keychain has not answered yet";
+            return std::nullopt;
+        }
+        if (const auto it = cache.find(id); it != cache.end()) return it->second;
+        if (const auto it = unread.find(id); it != unread.end()) {
+            if (std::chrono::steady_clock::now() - it->second.at < std::chrono::milliseconds(ask_again_ms)) {
+                if (whynot) *whynot = it->second.why;
+                return std::nullopt;
+            }
+            unread.erase(it);
+        }
+        if (stop) asking.insert(id);
+    }
+    // (Not under the lock: the main thread may want another meanwhile.)
+    const std::string key = "token:" + id;
     std::string value, why;
-    std::optional<std::string> got;
-    if (secret_get("token:" + id, &value, &why) && !value.empty()) got = std::move(value);
-    cache[id] = got;
-    return got;
+    const bool found = stop ? secret_get(key, &value, &why, *stop) : secret_get_soon(key, &value, &why);
+    std::lock_guard lock(mu);
+    if (stop) asking.erase(id), asked.notify_all();
+    if (const auto it = cache.find(id); it != cache.end()) return it->second;  // (kept or forgotten meanwhile)
+    if (found || why.empty()) return cache[id] = found && !value.empty() ? std::optional(std::move(value)) : std::nullopt;
+    if (whynot) *whynot = why;
+    // (One stopped, or not answered yet, is no answer.)
+    if (stop ? !stop->stop_requested() : !secret_looking(key)) unread[id] = {std::chrono::steady_clock::now(), why};
+    return std::nullopt;
 }
 
 bool keep(const std::string& id, const std::string& value, std::string* why) {
     if (!secret_set("token:" + id, value, why)) return false;
     std::lock_guard lock(mu);
     cache[id] = value;
+    unread.erase(id);
     return true;
 }
 
@@ -56,6 +97,7 @@ bool forget(const std::string& id, std::string* why) {
     if (!secret_delete("token:" + id, why)) return false;
     std::lock_guard lock(mu);
     cache[id] = std::nullopt;
+    unread.erase(id);
     return true;
 }
 
@@ -85,27 +127,35 @@ std::vector<const TokenKind*> tokens_named_in(std::string_view command) {
     return out;
 }
 
-std::vector<std::string> token_env(std::string_view command) {
+std::vector<std::string> token_env(std::string_view command, std::string* why, const std::stop_token* stop) {
     std::vector<std::string> out;
     for (const TokenKind* t : tokens_named_in(command)) {
         if (in_environment(*t)) continue;  // (blit's own is the program's already)
-        if (const std::optional<std::string> v = kept(t->id)) out.push_back(std::string(t->env) + "=" + *v);
+        std::string whynot;
+        if (const std::optional<std::string> v = kept(t->id, stop, &whynot)) out.push_back(std::string(t->env) + "=" + *v);
+        else if (why && !whynot.empty()) *why = std::string(t->env) + " could not be read, and " + t->program + " runs without it: " + whynot;
     }
     return out;
 }
 
-bool token_available(const TokenKind& t) { return in_environment(t) || kept(t.id).has_value(); }
+bool token_available(const TokenKind& t, std::string* why) { return in_environment(t) || kept(t.id, nullptr, why).has_value(); }
 
 bool token_keep(const TokenKind& t, const std::string& value, std::string* why) { return keep(t.id, value, why); }
 bool token_forget(const TokenKind& t, std::string* why) { return forget(t.id, why); }
 
-std::string server_token(const std::string& address) { return kept("gitea:" + address).value_or(std::string()); }
+std::string server_token(const std::string& address, const std::stop_token& stop) { return kept("gitea:" + address, &stop).value_or(std::string()); }
 bool server_token_keep(const std::string& address, const std::string& value, std::string* why) { return keep("gitea:" + address, value, why); }
 bool server_token_forget(const std::string& address, std::string* why) { return forget("gitea:" + address, why); }
 
 void token_cache_clear() {
     std::lock_guard lock(mu);
     cache.clear();
+    unread.clear();
+}
+
+void token_ask_again_after(int ms) {
+    std::lock_guard lock(mu);
+    ask_again_ms = ms;
 }
 
 }  // namespace blit

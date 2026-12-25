@@ -55,7 +55,12 @@ struct DebugFeature::Host final : Debugger::Host {
     bool inline_values() override { return f.workspace_.config().debug_inline_values; }
     bool registers() override { return f.workspace_.config().debug_registers; }
     bool debuginfod() override { return f.workspace_.config().debug_debuginfod; }
-    std::vector<std::string> tokens(const std::string& command) override { return token_env(command); }
+    std::vector<std::string> tokens(const std::string& command) override {
+        std::string unread;
+        std::vector<std::string> env = token_env(command, &unread);
+        if (!unread.empty()) f.status_.notify(unread, 1);
+        return env;
+    }
     void notify(const std::string& text, int level) override { f.status_.notify(text, level); }
     bool hardware_armed(const std::string& what) override { return f.status_.hardware_armed(what); }
     DeviceDesk& devices() override { return f.devices_.devices(); }

@@ -7,10 +7,13 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
+#include <stop_token>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "scratch.hpp"
@@ -123,6 +126,66 @@ int main() {
     check("forgotten: none given", joined(token_env("gh pr list")), "none");
     token_cache_clear();
     check("(nor after the session)", joined(token_env("gh pr list")), "none");
+
+    // A keychain that cannot be read (none running, one left locked) is not
+    // one with none: said, and asked again after a while.
+    auto flag = [&](const char* which, bool on) {
+        const std::string f = store + which;
+        if (on) std::ofstream(f) << "";
+        else unlink(f.c_str());
+    };
+    check("kept again", token_keep(gh, token, &why) ? "yes" : why, "yes");
+    for (const auto& [which, says] : {std::pair{".broken", "secret-tool: Cannot autolaunch D-Bus without X11 $DISPLAY"}, std::pair{".locked", "the keyring is locked"}}) {
+        token_cache_clear();
+        flag(which, true);
+        why.clear();
+        check((std::string("not given") + which).c_str(), joined(token_env("gh pr list", &why)), "none");
+        check((std::string("and why") + which).c_str(), why, std::string("GH_TOKEN could not be read, and gh runs without it: ") + says);
+        const size_t asked = lookups(log);
+        why.clear();
+        check((std::string("nor available") + which).c_str(), token_available(gh, &why) ? "yes" : why, says);
+        check((std::string("not asked at each command") + which).c_str(), std::to_string(lookups(log) - asked), "0");
+        flag(which, false);
+        token_ask_again_after(0);
+        check((std::string("asked again, and given") + which).c_str(), joined(token_env("gh pr list")), "GH_TOKEN=" + token);
+        token_ask_again_after(300'000);
+    }
+    // One that waits for the person: the main thread goes on after a few
+    // seconds, and has the answer the next time; a worker waits, until stopped.
+    {
+        token_cache_clear();
+        flag(".slow", true);
+        why.clear();
+        const auto t0 = std::chrono::steady_clock::now();
+        check("waiting: not given", joined(token_env("gh pr list", &why)), "none");
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        check("waiting: a few seconds", ms >= kSecretSoonMs - 100 ? "yes" : std::to_string(ms), "yes");
+        check("waiting: said", why.find("has not answered yet") != std::string::npos ? "yes" : why, "yes");
+        std::stop_source stop;
+        std::vector<std::string> worker;
+        std::jthread waits([&] {
+            const std::stop_token token_of = stop.get_token();
+            worker = token_env("gh pr list", nullptr, &token_of);
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        stop.request_stop();
+        waits.join();
+        check("a worker stopped: none", joined(worker), "none");
+        // (Two workers that want the same one: the keychain is asked once.)
+        const size_t asked = lookups(log);
+        std::vector<std::string> both[2];
+        std::jthread pair[2];
+        const std::stop_token never;
+        for (int i = 0; i < 2; ++i) pair[i] = std::jthread([&, i] { both[i] = token_env("gh pr list", nullptr, &never); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        flag(".slow", false);
+        for (std::jthread& j : pair) j.join();
+        check("two workers: both given, asked once", joined(both[0]) + " " + joined(both[1]) + " " + std::to_string(lookups(log) - asked), "GH_TOKEN=" + token + " GH_TOKEN=" + token + " 1");
+        token_cache_clear();
+        for (int i = 0; i < 200 && joined(token_env("gh pr list")) == "none"; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        check("answered: given", joined(token_env("gh pr list")), "GH_TOKEN=" + token);
+    }
+    check("forgotten again", token_forget(gh, &why) ? "yes" : why, "yes");
 
     // secret.hpp through the stand-in: set, get, delete.
     std::string got;
