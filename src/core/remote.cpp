@@ -2961,8 +2961,9 @@ bool Remote::snapshot(const std::string& path, bool deep, u32 most, const std::v
 }
 
 bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, bool no_generated, std::vector<FindHit>* hits,
-                  std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped, bool* gone) {
+                  std::vector<u32>* hit_files, bool* capped, u64* too_big, const std::function<bool()>& stopped, bool* gone) {
     if (gone) *gone = false;
+    *too_big = 0;
     if (only && only->empty()) {  // (no file to look in: asked there, none named means every one)
         hits->clear(), hit_files->clear(), *capped = false;
         return true;
@@ -2979,7 +2980,7 @@ bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& 
             w = *it;
         }
         impl_->used_ns = now_ns();
-        w.tree->grep(w.files, only, typed, most_bytes, most_lines, no_generated, hits, hit_files, capped, stopped);
+        w.tree->grep(w.files, only, typed, most_bytes, most_lines, no_generated, hits, hit_files, capped, too_big, stopped);
         return !(stopped && stopped());
     }
     Writer w;
@@ -3005,7 +3006,8 @@ bool Remote::grep(u32 walk_id, const std::vector<u32>* only, const std::string& 
         if (gone) *gone = true;
         return false;
     }
-    return true;
+    if (r.n > 0) *too_big = r.u32();  // (nor how many it passed over for their size)
+    return r.ok;
 }
 
 // ---------------------------------------------------------------- programs

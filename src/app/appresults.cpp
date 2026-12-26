@@ -194,14 +194,14 @@ void App::results_open(int kind) {
         if (hits.empty()) return notify("No problems to show");
         what = "Problems";
     }
-    results_show(what, std::move(hits), rep.pattern.empty() ? nullptr : &rep);
+    results_show(what, std::move(hits), kind == 0 ? &rep : nullptr);
 }
 
 void App::results_show(const std::string& title, std::vector<ResultHit> hits, const ResultReplace* replace) {
     auto t = std::make_shared<ResultsTab>();
     t->title = title;
     t->hits = std::move(hits);
-    if (replace) t->can_replace = true, t->replace = *replace;
+    if (replace && !replace->pattern.empty()) t->can_replace = true, t->replace = *replace;
     u64& id = results_tabs_[title];
     Doc* d = view_tab(id, title.c_str());
     d->results = t;
@@ -210,7 +210,8 @@ void App::results_show(const std::string& title, std::vector<ResultHit> hits, co
     results_fill(*d, 0);
     const size_t n = t->hits.size(), files = t->files.size();
     notify(std::to_string(n) + (n == 1 ? " hit in " : " hits in ") + std::to_string(files) + (files == 1 ? " file" : " files") +
-           (t->can_replace ? ": dd drops one, \"Replace in the hits left\" replaces the rest" : ": dd drops one"));
+           (t->can_replace ? ": dd drops one, \"Replace in the hits left\" replaces the rest" : ": dd drops one") +
+           (replace && !replace->passed_over.empty() ? " (" + replace->passed_over + ")" : std::string()));
 }
 
 // The tab's text, made from the hits left: a heading for each file (its

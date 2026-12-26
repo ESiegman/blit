@@ -632,7 +632,10 @@ bool FindFeature::results(std::vector<ResultHit>* out, std::string* what, Result
     if (open && !input_.find_current(2000)) return *what = "Still searching: show the hits when it has finished", false;  // (not those of what was typed before)
     const std::shared_ptr<const FindResults> some = open ? f.marked_hits() : nullptr;  // (those marked alone)
     const std::shared_ptr<const FindResults> r = some ? some : open ? f.shown : f.last;
-    if (!r || !r->index || r->hits.empty()) return false;
+    if (!r || !r->index || r->hits.empty()) {
+        if (const std::string said = r ? f.too_big_said(*r) : std::string(); !said.empty()) *what = "Nothing found to show: " + said;
+        return false;
+    }
     const Vim::Pattern& p = open ? f.pattern : f.last_pattern;
     const bool replacing = open ? f.replacing : f.last_replacing;
     *what = "Search: " + (open ? f.typed : f.last_text);
@@ -650,6 +653,7 @@ bool FindFeature::results(std::vector<ResultHit>* out, std::string* what, Result
         out->push_back(std::move(x));
     }
     if (open) input_.find_close(false);
+    replace->passed_over = f.too_big_said(*r);
     return true;
 }
 

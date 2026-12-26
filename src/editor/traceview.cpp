@@ -260,16 +260,17 @@ bool TraceView::step_span(bool forward) {
 
 bool TraceView::step_same(bool forward) {
     const i64 f = focus();
-    std::vector<u32> names = found;
+    TraceFound same;  // (every span of its name)
     if (find.empty()) {
         if (f < 0) return false;
-        names = {ix->spans()[static_cast<size_t>(f)].name};
+        same.names = {ix->spans()[static_cast<size_t>(f)].name};
     }
+    const TraceFound& of = find.empty() ? same : found;
     // The next after the cursor (or, at a span of the list, after it); round at the ends.
     const i64 last = std::numeric_limits<i64>::max();
-    i64 pick = forward ? ix->next_named(names, static_cast<i64>(std::floor(cursor)), cursor > std::floor(cursor) ? last : f)
-                       : ix->prev_named(names, static_cast<i64>(std::ceil(cursor)), cursor < std::ceil(cursor) ? 0 : f >= 0 ? f : last);
-    if (pick < 0) pick = forward ? ix->next_named(names, -1, -1) : ix->prev_named(names, last, last);
+    i64 pick = forward ? ix->next_found(of, static_cast<i64>(std::floor(cursor)), cursor > std::floor(cursor) ? last : f)
+                       : ix->prev_found(of, static_cast<i64>(std::ceil(cursor)), cursor < std::ceil(cursor) ? 0 : f >= 0 ? f : last);
+    if (pick < 0) pick = forward ? ix->next_found(of, -1, -1) : ix->prev_found(of, last, last);
     if (pick < 0) return false;
     select(static_cast<u32>(pick));
     return true;
@@ -344,12 +345,11 @@ void TraceView::show_all() {
 
 void TraceView::set_find(const std::string& text) {
     find = text;
-    found = text.empty() ? std::vector<u32>{} : ix->find(text);
-    hits = 0;
-    for (const u32 n : found) hits += ix->named(n).size();
+    found = text.empty() ? TraceFound{} : ix->find(text);
+    hits = ix->count(found);
     if (!hits) return;
-    i64 pick = ix->next_named(found, static_cast<i64>(std::ceil(cursor)), -1);  // (at the cursor or after it, else the first)
-    if (pick < 0) pick = ix->next_named(found, -1, -1);
+    i64 pick = ix->next_found(found, static_cast<i64>(std::ceil(cursor)), -1);  // (at the cursor or after it, else the first)
+    if (pick < 0) pick = ix->next_found(found, -1, -1);
     select(static_cast<u32>(pick));
 }
 

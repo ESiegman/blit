@@ -2538,6 +2538,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                 std::vector<blit::FindHit> hits;
                 std::vector<uint32_t> hit_files;
                 std::atomic<bool> full{false};
+                std::atomic<uint32_t> too_big{0};
                 if (began && ix && !terms.empty()) {
                     // Several threads, each taking the next file (as the finder does).
                     const size_t count = only.empty() ? ix->size() : only.size();
@@ -2551,7 +2552,11 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                             const uint32_t file = only.empty() ? static_cast<uint32_t>(k) : only[k];
                             if (file >= ix->size()) continue;
                             int64_t mt = 0;
-                            if (blit::read_whole(std::format("{}/{}", ix->root, ix->path(file)), most_bytes, &text, &mt, true) != 0 || text.empty()) continue;
+                            const std::string path = std::format("{}/{}", ix->root, ix->path(file));
+                            if (blit::read_whole(path, most_bytes, &text, &mt, true) != 0 || text.empty()) {
+                                if (blit::Finder::too_big(path, most_bytes, (flags & kNoGenerated) != 0)) ++too_big;
+                                continue;
+                            }
                             (void)blit::utf16_to_utf8(&text);
                             if ((flags & kNoGenerated) && blit::generated_marker(text)) continue;
                             found.clear();
@@ -2579,7 +2584,7 @@ void handle(const std::shared_ptr<Client>& cl, uint8_t op, uint32_t id, std::str
                 for (const blit::FindHit& h : hits) out.u32(h.file).u32(h.line).u32(h.col).str(h.text);
                 out.u32(static_cast<uint32_t>(hit_files.size()));
                 for (const uint32_t f : hit_files) out.u32(f);
-                out.u8(!ix);
+                out.u8(!ix).u32(too_big.load());
                 reply(*cl, id, out, true);
             });
         }

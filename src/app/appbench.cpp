@@ -2461,8 +2461,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", gitlab().dump().c_str());
         } else if (verb == "foldercmpwait") {  // until the folder compare in front has its rows (20 s at most)
             if (!settle_until([&] { return folder_cmp().dump() != "running"; }, 20'000)) std::fprintf(stderr, "foldercmpwait: still comparing\n");
-        } else if (verb == "foldercmpdump") {  // the folder compare in front: each row's kind and path
-            std::fprintf(stderr, "%s\n", folder_cmp().dump().c_str());
+        } else if (verb == "foldercmpdump") {  // the folder compare in front: each row's kind and path; foldercmpdump:go:PATH puts the cursor on that row
+            std::fprintf(stderr, "%s\n", folder_cmp().dump(arg).c_str());
         } else if (verb == "hexdiffdump") {  // the hex diff in front: what it found, then the cursor's line
             std::fprintf(stderr, "%s\n", hexdiffs().dump().c_str());
         } else if (verb == "markupdump") {  // the program the last markup was read through (appdocsets.cpp)

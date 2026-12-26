@@ -330,7 +330,45 @@ bool generated_marker(std::string_view head) {
     return false;
 }
 
+bool Finder::too_big(const std::string& path, u64 max_bytes, bool no_generated) {
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return false;
+    struct stat st;
+    char head[8192];
+    const bool larger = ::fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && static_cast<u64>(st.st_size) > max_bytes;
+    const ssize_t n = larger ? ::read(fd, head, sizeof head) : 0;
+    ::close(fd);
+    if (n <= 0) return false;
+    const std::string_view first(head, static_cast<size_t>(n));
+    return (first.find('\0') == std::string_view::npos || utf16_bom(first)) && !(no_generated && generated_marker(first));
+}
+
 // ---------------------------------------------------------------- the list of files
+
+namespace {
+
+// Where the repository whose top folder this is (it has a .git) keeps the
+// patterns it leaves out on this machine alone: info/exclude in its .git; for
+// a linked working tree or a submodule, whose .git is a file that says where
+// its own folder is ("gitdir: PATH"), in the one that folder shares with the
+// others (its commondir).
+std::string exclude_file(const std::string& top) {
+    const auto said = [](const std::string& from, std::string_view path) {
+        while (!path.empty() && std::isspace(static_cast<unsigned char>(path.back()))) path.remove_suffix(1);
+        while (path.starts_with(' ')) path.remove_prefix(1);
+        return path.starts_with('/') ? std::string(path) : from + "/" + std::string(path);
+    };
+    std::string dir = top + ".git", text;
+    if (read_file(dir, 4096, &text)) {
+        constexpr std::string_view kSays = "gitdir:";
+        if (!text.starts_with(kSays)) return {};
+        dir = said(top, std::string_view(text).substr(kSays.size()));
+        if (read_file(dir + "/commondir", 4096, &text)) dir = said(dir, text);
+    }
+    return dir + "/info/exclude";
+}
+
+}  // namespace
 
 // The folders are read on several threads at once, each taking the next
 // folder waiting to be read; what each holds is kept in its own place in a
@@ -345,8 +383,9 @@ std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOpt
     auto ix = std::make_shared<FileIndex>();
     ix->root = root;
     while (ix->root.size() > 1 && ix->root.back() == '/') ix->root.pop_back();
-    // The rules in force in a folder: those of its own .gitignore, and up
-    // from there those of the folders it is in.
+    // The rules in force in a folder: those of its own .gitignore (after its
+    // repository's info/exclude, where it is one's top), and up from there
+    // those of the folders it is in.
     struct Rules {
         RuleSet set;
         std::shared_ptr<const Rules> up;
@@ -386,11 +425,12 @@ std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOpt
         DIR* d = ::opendir(here.c_str());
         if (!d) return;
         entries.clear();
-        bool has_rules = false;
+        bool has_rules = false, has_git = false;
         while (const dirent* e = ::readdir(d)) {
             const char* name = e->d_name;
             if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0))) continue;
             if (o.gitignore && std::strcmp(name, ".gitignore") == 0) has_rules = true;
+            if (o.gitignore && std::strcmp(name, ".git") == 0) has_git = true;
             if (!o.hidden && name[0] == '.') continue;
             bool dir = e->d_type == DT_DIR, link = e->d_type == DT_LNK;
             if (e->d_type == DT_UNKNOWN || link) {
@@ -414,12 +454,15 @@ std::shared_ptr<FileIndex> Finder::walk(const std::string& root, const FinderOpt
         }
         ::closedir(d);
         std::shared_ptr<const Rules> rules = f.rules;
-        if (has_rules && read_file(here + ".gitignore", 1 << 20, &scratch)) {
+        if (has_rules || has_git) {
             auto mine_too = std::make_shared<Rules>();
             mine_too->set.base = f.rel.size();
-            parse_rules(scratch, &mine_too->set.rules);
-            mine_too->up = rules;
-            rules = std::move(mine_too);
+            if (has_git && read_file(exclude_file(here), 1 << 20, &scratch)) parse_rules(scratch, &mine_too->set.rules);
+            if (has_rules && read_file(here + ".gitignore", 1 << 20, &scratch)) parse_rules(scratch, &mine_too->set.rules);  // (last: it decides, as in git)
+            if (!mine_too->set.rules.empty()) {
+                mine_too->up = rules;
+                rules = std::move(mine_too);
+            }
         }
         chain.clear();
         for (const Rules* r = rules.get(); r; r = r->up.get()) chain.push_back(&r->set);
@@ -711,7 +754,7 @@ void Finder::search_names(u64 serial, const std::string& typed, std::shared_ptr<
     if (ix) rank_names(*ix, terms, r.get(), job.epoch(), job.generation(), b ? &b->files : nullptr, &matched, pref ? std::span<const u32>(pref_files_) : std::span<const u32>(),
                        pref ? std::span<const int>(pref_file_boosts_) : std::span<const int>());
     if (job.cancelled()) return;  // overtaken: its answer is no longer wanted
-    if (ix && !terms.empty()) names_bases_.add({typed, ix, std::move(matched), 0});
+    if (ix && !terms.empty()) names_bases_.add({typed, ix, std::move(matched), 0, 0});
     publish(std::move(r));
 }
 
@@ -800,6 +843,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
     unsigned active = 0;
     std::atomic<size_t> next{0};
     std::atomic<bool> full{false};
+    std::atomic<u64> too_big{narrow ? base->too_big : 0};  // (narrowed: those passed over then, which are not among its files)
     auto read = [&] {
         thread_soon(Soon::kWaitedFor);
         std::string text, path;
@@ -813,7 +857,10 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
                 text = *it->second;
             } else {
                 path.assign(ix->root).append("/").append(ix->path(i));
-                if (!read_file(path, max_bytes, &text, true)) continue;
+                if (!read_file(path, max_bytes, &text, true)) {
+                    if (Finder::too_big(path, max_bytes, scope.skip_generated)) ++too_big;
+                    continue;
+                }
                 (void)utf16_to_utf8(&text);
             }
             if (scope.skip_generated && generated_marker(text)) continue;
@@ -838,6 +885,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         r->matched = some.size();
         r->files_hit = files;
         r->searching = searching;
+        if (!searching) r->too_big = too_big.load();
         r->hits = std::move(some);
         // (Back-references and look-around are tried one way at a time,
         // with a budget for each file: one that ran out found what it had.)
@@ -861,7 +909,8 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         }
         std::string why;
         // (A search typed past meanwhile is not waited for, and is stopped there.)
-        if (!hooks_->grep_elsewhere(*ix, among, asked, max_bytes, kMaxLines, scope.skip_generated, &hits, &hit_files, &capped, [&] { return job.cancelled(); }, &why)) {
+        u64 passed = 0;
+        if (!hooks_->grep_elsewhere(*ix, among, asked, max_bytes, kMaxLines, scope.skip_generated, &hits, &hit_files, &capped, &passed, [&] { return job.cancelled(); }, &why)) {
             if (job.cancelled()) return;
             auto none = fresh();  // (no answer: why, not that no line has it)
             none->note = std::move(why);
@@ -870,6 +919,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
             return;
         }
         if (job.cancelled()) return;
+        too_big += passed;
         if (!words) {
             std::erase_if(hits, [&](FindHit& h) {
                 size_t first = std::string_view::npos;
@@ -899,7 +949,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
         if (!capped && narrows) {
             std::sort(hit_files.begin(), hit_files.end());
             hit_files.erase(std::unique(hit_files.begin(), hit_files.end()), hit_files.end());
-            text_bases_.add({key, ix, hit_files, looked_ns});
+            text_bases_.add({key, ix, hit_files, looked_ns, too_big.load()});
         }
         const u64 files = hit_files.size();
         report(std::move(hits), files, false);
@@ -932,7 +982,7 @@ void Finder::search_text(u64 serial, const std::string& typed, TextQuery how, co
     if (job.cancelled()) return;
     if (!full.load() && narrows) {
         std::sort(hit_files.begin(), hit_files.end());
-        text_bases_.add({key, ix, std::move(hit_files), looked_ns});
+        text_bases_.add({key, ix, std::move(hit_files), looked_ns, too_big.load()});
     }
     report(std::move(hits), files_hit, false);
 }

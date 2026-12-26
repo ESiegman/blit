@@ -6189,20 +6189,24 @@ void remote_test() {
     std::vector<FindHit> hits;
     std::vector<u32> files;
     bool capped = true;
-    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, false, &hits, &files, &capped) && hits.size() == 2 && files.size() == 2 && !capped && hits[0].line == 0 &&
+    u64 too_big = 9;
+    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, false, &hits, &files, &capped, &too_big) && hits.size() == 2 && files.size() == 2 && !capped && hits[0].line == 0 &&
               hits[1].text == "a needle here",
           "remote: the finder's search");
     const std::vector<u32> only = {2};
-    check(r->grep(walk, &only, "needle", 8 << 20, 100, false, &hits, &files, &capped) && hits.size() == 1 && hits[0].file == 2, "remote: a search in some files");
+    check(r->grep(walk, &only, "needle", 8 << 20, 100, false, &hits, &files, &capped, &too_big) && hits.size() == 1 && hits[0].file == 2, "remote: a search in some files");
     // Files that say they were generated left out, and UTF-16 (with a BOM) read.
     r->make_dir(work + "/more", true, &err);
     r->write(work + "/more/gen.cpp", "// @generated\nint needle;\n", &err);
     r->write(work + "/more/wide.txt", std::string("\xFF\xFE" "a\0 \0n\0e\0e\0d\0l\0e\0\n\0", 20), &err);
     FileIndex more;
-    check(r->walk(work + "/more", o, &more, &walk) && r->grep(walk, nullptr, "needle", 8 << 20, 100, false, &hits, &files, &capped) && hits.size() == 2, "remote: generated and UTF-16 files searched");
+    check(r->walk(work + "/more", o, &more, &walk) && r->grep(walk, nullptr, "needle", 8 << 20, 100, false, &hits, &files, &capped, &too_big) && hits.size() == 2, "remote: generated and UTF-16 files searched");
     check(std::ranges::any_of(hits, [&](const FindHit& h) { return more.path(h.file) == "wide.txt" && h.col == 2 && h.text == "a needle"; }), "remote: a UTF-16 file's line, as UTF-8");
-    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, true, &hits, &files, &capped) && hits.size() == 1 && more.path(hits[0].file) == "wide.txt",
+    check(r->grep(walk, nullptr, "needle", 8 << 20, 100, true, &hits, &files, &capped, &too_big) && hits.size() == 1 && more.path(hits[0].file) == "wide.txt",
           "remote: generated files left out");
+    // How many were passed over for their size: text ones, but not those left out as generated.
+    check(too_big == 0 && r->grep(walk, nullptr, "needle", 10, 100, false, &hits, &files, &capped, &too_big) && hits.empty() && too_big == 2, "remote: files passed over for their size counted");
+    check(r->grep(walk, nullptr, "needle", 10, 100, true, &hits, &files, &capped, &too_big) && too_big == 1, "remote: but no generated one");
 #if defined(__APPLE__)
     const std::string bin = home + "/.Trash";  // (the Finder's)
 #else

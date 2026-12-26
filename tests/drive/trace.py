@@ -155,6 +155,13 @@ def test_find_and_fold(t):
     setup(t)
     got = opened(t, t.path("proj/run_results.db"), "key:/;text:scale;key:Return;frame;tracedump:status")
     t.check("/: the first span named like it", got[-1].split(" · ")[0:3], ["scale", "1.9 ms", "at 6.1 ms"])
+    got = opened(t, t.path("proj/run_results.db"), "key:/;text:4 mb;key:Return;frame;tracedump;tracedump:status")
+    t.check("a value of its fields", (got[-1].split(" · ")[0], got[2].strip().split("   ")[-1]), ("Host to device 4 MB", "/4 mb: 1 span"))
+    t.write("proj/placed.json", json.dumps({"traceEvents": [
+        {"ph": "X", "pid": 1, "tid": 1, "ts": 10 * i, "dur": 5, "name": n, "args": {"file": "src/%s.c" % n, "line": i + 1, "bytes": 512 * i}} for i, n in enumerate(["load", "scale", "store"])]}))
+    got = opened(t, t.path("proj/placed.json"), "key:/;text:SCALE.C:2;key:Return;frame;tracedump;tracedump:status;key:Escape;key:/;text:1024;key:Return;frame;tracedump:status;key:Escape;key:/;text:nowhere;key:Return;frame;toastdump")
+    t.check("its source, a number in its fields", (got[2].strip().split("   ")[-1], got[-4].split(" · ")[0], got[-3].split(" · ")[0]), ("/SCALE.C:2: 1 span", "scale", "store"))
+    t.check("nothing: said", 'No span has "nowhere" in its name, fields or source' in got[-1], True)
     got = opened(t, t.path("proj/run_results.db"), "key:space;frame;tracedump")
     t.check("Space: the line's group folded", [label(l) for l in got[5:8]], ["▸ app 100", "▾ GPU 1 · AMD In", "Queue 0"])
     got = opened(t, t.path("proj/run_results.db"), "key:x;frame;tracedump")

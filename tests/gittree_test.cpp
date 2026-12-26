@@ -76,15 +76,17 @@ std::string text_of(TreeHost& t, const std::string& path) {
     return r == kReadOk ? out : "read says " + std::to_string(r);
 }
 
-std::string hits_of(TreeHost& t, const std::string& typed, bool no_generated = false) {
+std::string hits_of(TreeHost& t, const std::string& typed, bool no_generated = false, u64 most = 1u << 20) {
     FileIndex ix;
     std::vector<u32> files, hit_files;
     std::vector<FindHit> hits;
     bool capped = false;
+    u64 too_big = 0;
     t.walk("/", {}, &ix, &files);
-    t.grep(files, nullptr, typed, 1u << 20, 1000, no_generated, &hits, &hit_files, &capped, [] { return false; });
+    t.grep(files, nullptr, typed, most, 1000, no_generated, &hits, &hit_files, &capped, &too_big, [] { return false; });
     std::string out;
     for (const FindHit& h : hits) out += t.entries()[files[h.file]].path + ":" + std::to_string(h.line + 1) + "|";
+    if (too_big) out += std::to_string(too_big) + " too big";
     return out;
 }
 

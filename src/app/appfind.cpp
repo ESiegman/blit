@@ -538,6 +538,11 @@ struct App::Find : FindBox {
     static void open_marked(App& a);
 };
 
+std::string FindBox::too_big_said(const FindResults& r) const {
+    if (!r.text || !r.too_big) return {};
+    return std::to_string(r.too_big) + (r.too_big == 1 ? " file" : " files") + " over " + std::to_string(walked_opt.max_file_bytes >> 20) + " MB not searched";
+}
+
 std::shared_ptr<const FindResults> FindBox::marked_hits() const {
     if (marks.empty() || !shown || !shown->index) return nullptr;
     auto ix = std::make_shared<FileIndex>();
@@ -3320,6 +3325,8 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
         // Before it, how many rows are marked and what the filters typed let in.
         std::string narrowed = f.marks.empty() || f.asking ? std::string() : std::to_string(f.marks.size()) + " marked";
         if (const std::string said = f.asking ? std::string() : filters_said(f.filters); !said.empty()) narrowed += (narrowed.empty() ? "" : "  \xC2\xB7 ") + said;
+        // (And what the search did not look in, for its size: a match in there is not among these.)
+        if (const std::string said = text && f.shown && !f.asking && !f.pattern.bad() ? f.too_big_said(*f.shown) : std::string(); !said.empty()) narrowed += (narrowed.empty() ? "" : "  \xC2\xB7 ") + said;
         if (!narrowed.empty()) where = narrowed + (where.empty() ? "" : "  \xC2\xB7 " + where);
         f.foot = where;
 
@@ -3950,6 +3957,7 @@ std::string App::find_dump() {
         else out += f.entries[i].kind == Find::Entry::kNew ? "+" + f.entries[i].name : f.entries[i].name + (f.entries[i].dir ? "/" : "");
     }
     if ((f.mode == kFindNames || f.mode == kFindText) && f.shown && f.count() == 0 && !f.shown->note.empty()) out += " (" + f.shown->note + ")";  // (why there is nothing)
+    if (f.mode == kFindText && f.shown && f.shown->too_big) out += " (" + f.too_big_said(*f.shown) + ")";
     if (f.mode == kFindCommand && f.chord_query && !f.chord_note.empty()) out += " (" + f.chord_note + ")";  // (keys looked up that are Vim's here)
     return out;
 }
