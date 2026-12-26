@@ -30,6 +30,9 @@ struct UsbDescriptors {
 bool usb_descriptors_sysfs(const std::string& root, const std::string& location, UsbDescriptors* out, std::string* why);
 // This machine's (sysfs on Linux, IOKit on macOS).
 bool usb_descriptors(const std::string& location, UsbDescriptors* out, std::string* why);
+// Those of a device plugged in where the folder is: another machine's from
+// its sysfs, where it runs Linux (why says so where it has none).
+bool usb_descriptors_at(const std::string& root, const std::string& location, UsbDescriptors* out, std::string* why);
 
 struct UsbDescReport {
     std::string tree;                  // (Markdown: the tree, a line each)

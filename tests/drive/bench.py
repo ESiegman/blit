@@ -433,11 +433,23 @@ def test_usb_descriptors(t):
     t.env["BLIT_USB_ROOT"] = root
     p = t.path("proj")
     t.write("proj/main.c", "int main(void) { return 0; }\n")
-    out = t.once("workdir:%s;command:Show a USB device's descriptors…;frame;key:Return;settle;frame;docdump:30" % p, p + "/main.c")
+    out = t.once("workdir:%s;command:Show a USB device's descriptors…;settle;frame;key:Return;settle;frame;docdump:30" % p, p + "/main.c")
     got = " / ".join(out)
     t.check("the summary and its error", "USB 2.0 full speed, 1 configuration (CDC ACM (serial) control, mass storage (SCSI, bulk-only)). 1 error, 0 warnings." in got, True)
     t.check("the error", "CDC interfaces 0 and 1 are not in an interface association" in got, True)
     t.check("the tree", "Interface 2: mass storage (SCSI, bulk-only), 2 endpoints" in got and "Endpoint 0x83 IN 3: bulk, 64 bytes" in got, True)
+    # On another machine: its devices, listed by its agent, and their
+    # descriptors from its sysfs; one with none there said.
+    os.makedirs(t.path("there/fw"))
+    t.env.update({"BLIT_SSH": os.path.join(t.here, "fake-ssh.sh"), "BLIT_FAKE_HOME": t.path("there")})
+    far = "ssh://box" + t.path("there/fw")
+    ask = "workdir:%s;frame;remotewait;frame;command:Show a USB device's descriptors…;settle;frame;finddump;key:Return;settle;frame;docdump:30" % far
+    got = " / ".join(t.once(ask, p + "/main.c"))
+    t.check("another machine's: said where", "TinyUSB Device  \u00b7 TinyUSB  \u00b7 on box" in got, True)
+    t.check("and read there", "CDC interfaces 0 and 1 are not in an interface association" in got, True)
+    os.remove(t.path("usb/1-2/descriptors"))
+    got = " / ".join(t.once(ask, p + "/main.c"))
+    t.check("not to be read there: said", "Cannot read the descriptors of TinyUSB Device: it is plugged in on box, and another machine's are read from Linux's /sys/bus/usb alone" in got, True)
 
 
 FAKE_BLE = r'''import json, sys, time

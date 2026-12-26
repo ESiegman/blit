@@ -161,7 +161,19 @@ static void broken() {
         }
 }
 
+// A port's pin changed on its line: the keyword's value, whatever the port is called.
+void pin_changed() {
+    auto line = [](const char* file, const std::string& text, const char* port) { return pins_assign(file, text, port, "B7").text; };
+    check("LPF: a port named after the keyword", line("t.lpf", "LOCATE COMP \"site_led\" SITE \"A1\";", "site_led"), "LOCATE COMP \"site_led\" SITE \"B7\";");
+    check("LPF: named as the keyword", line("t.lpf", "LOCATE COMP \"SITE\" SITE \"A1\";", "SITE"), "LOCATE COMP \"SITE\" SITE \"B7\";");
+    check("XDC", line("t.xdc", "set_property PACKAGE_PIN A1 [get_ports loc_led]", "loc_led"), "set_property PACKAGE_PIN B7 [get_ports loc_led]");
+    check("XDC, in a dict", line("t.xdc", "set_property -dict { PACKAGE_PIN A1 IOSTANDARD LVCMOS33 } [get_ports clk]", "clk"), "set_property -dict { PACKAGE_PIN B7 IOSTANDARD LVCMOS33 } [get_ports clk]");
+    check("PDC", line("t.pdc", "ldc_set_location -site {A1} [get_ports my-site]", "my-site"), "ldc_set_location -site {B7} [get_ports my-site]");
+    check("QSF", line("t.qsf", "set_location_assignment PIN_A1 -to \"PIN_led\"", "PIN_led"), "set_location_assignment PIN_B7 -to \"PIN_led\"");
+}
+
 int main() {
+    pin_changed();
     each_format();
     covered();
     lost();

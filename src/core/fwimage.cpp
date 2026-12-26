@@ -180,10 +180,42 @@ bool read_uf2(std::string_view b, FwImage* img, std::string* why) {
     return true;
 }
 
-bool read_esp(std::string_view b, FwImage* img, std::string* why) {
-    if (b.size() < 24 || static_cast<u8>(b[0]) != 0xE9) return *why = "not an ESP image (its magic byte is not 0xE9)", false;
+constexpr const char* kEspModes[] = {"QIO", "QOUT", "DIO", "DOUT"};
+
+// The segments from `at`, each its address, its length and its bytes, named
+// by where they run; false where one is past the file's end.
+bool esp_segments(std::string_view b, size_t at, const char* (*where)(u32), FwImage* img, std::string* why) {
     const size_t segs = static_cast<u8>(b[1]);
-    static constexpr const char* kModes[] = {"QIO", "QOUT", "DIO", "DOUT"};
+    for (size_t i = 0; i < segs; ++i) {
+        const u32 addr = at + 8 <= b.size() ? le32(b, at) : 0, len = at + 8 <= b.size() ? le32(b, at + 4) : 0;
+        if (at + 8 > b.size() || len > b.size() - at - 8) return *why = "segment " + std::to_string(i) + " is past the file's end", false;
+        img->ranges.push_back({addr, std::string(b.substr(at + 8, len)), where(addr)});
+        at += 8 + len;
+    }
+    std::ranges::sort(img->ranges, {}, &FwRange::addr);
+    return true;
+}
+
+// An ESP8266's: the same magic byte, its segments straight after the first
+// eight bytes (esptool's ESP8266ROMFirmwareImage), its flash sizes its own.
+bool read_esp8266(std::string_view b, FwImage* img, std::string* why) {
+    static constexpr const char* kSizes[] = {"512 KB", "256 KB", "1 MB", "2 MB", "4 MB", "2 MB", "4 MB", "4 MB", "8 MB", "16 MB"};
+    const u8 mode = static_cast<u8>(b[2]), size = static_cast<u8>(b[3]) >> 4;
+    img->format = "ESP image";
+    img->entry = le32(b, 4), img->has_entry = true;
+    img->facts.push_back("ESP8266");
+    img->facts.push_back(std::string("flash ") + (mode < std::size(kEspModes) ? kEspModes[mode] : "mode " + std::to_string(mode)) + ", " + (size < std::size(kSizes) ? kSizes[size] : "size ?"));
+    img->facts.push_back(std::to_string(static_cast<u8>(b[1])) + " segments");
+    const bool read = esp_segments(b, 8, [](u32 a) {
+        return a >= 0x40100000 && a < 0x40110000 ? "IRAM" : a >= 0x40200000 && a < 0x40300000 ? "IROM" : a >= 0x3FFE8000 && a < 0x40000000 ? "DRAM" : "";
+    }, img, why);
+    // (An ESP32's cut short can be read so too, but not to where an ESP8266 has memory.)
+    return read && std::ranges::none_of(img->ranges, [](const FwRange& r) { return r.from.empty(); });
+}
+
+bool read_esp32(std::string_view b, FwImage* img, std::string* why) {
+    if (b.size() < 24) return *why = "an ESP image cut short", false;
+    const size_t segs = static_cast<u8>(b[1]);
     static constexpr const char* kSizes[] = {"1 MB", "2 MB", "4 MB", "8 MB", "16 MB", "32 MB", "64 MB", "128 MB"};
     const u8 mode = static_cast<u8>(b[2]), sf = static_cast<u8>(b[3]);
     const u32 chip = static_cast<u32>(static_cast<u8>(b[12])) | static_cast<u32>(static_cast<u8>(b[13])) << 8;
@@ -198,23 +230,27 @@ bool read_esp(std::string_view b, FwImage* img, std::string* why) {
     img->format = "ESP image";
     img->entry = le32(b, 4), img->has_entry = true;
     img->facts.push_back(chip_name);
-    img->facts.push_back(std::string("flash ") + (mode < 4 ? kModes[mode] : "mode " + std::to_string(mode)) + ", " + ((sf >> 4) < 8 ? kSizes[sf >> 4] : "size ?"));
+    img->facts.push_back(std::string("flash ") + (mode < std::size(kEspModes) ? kEspModes[mode] : "mode " + std::to_string(mode)) + ", " + ((sf >> 4) < 8 ? kSizes[sf >> 4] : "size ?"));
     img->facts.push_back(std::to_string(segs) + " segments");
-    size_t at = 24;
-    for (size_t i = 0; i < segs; ++i) {
-        if (at + 8 > b.size()) return *why = "segment " + std::to_string(i) + " is past the file's end", false;
-        const u32 addr = le32(b, at), len = le32(b, at + 4);
-        if (at + 8 + len > b.size()) return *why = "segment " + std::to_string(i) + " is past the file's end", false;
-        // (Where it runs, by its load address: ESP32-S3's map, roughly the same for the others.)
-        const char* where = addr >= 0x3C000000 && addr < 0x3E000000 ? "DROM" : addr >= 0x42000000 && addr < 0x44000000 ? "IROM"
-                            : addr >= 0x40370000 && addr < 0x403E0000 ? "IRAM" : addr >= 0x3FC88000 && addr < 0x3FD00000 ? "DRAM"
-                            : addr >= 0x50000000 && addr < 0x50002000 ? "RTC" : addr >= 0x3F400000 && addr < 0x3F800000 ? "DROM"
-                            : addr >= 0x400D0000 && addr < 0x40400000 ? "IROM" : addr >= 0x40080000 && addr < 0x400A0000 ? "IRAM"
-                            : addr >= 0x3FFB0000 && addr < 0x40000000 ? "DRAM" : "";
-        img->ranges.push_back({addr, std::string(b.substr(at + 8, len)), where});
-        at += 8 + len;
-    }
-    std::ranges::sort(img->ranges, {}, &FwRange::addr);
+    // (Where each runs, by its load address: ESP32-S3's map, roughly the same for the others.)
+    return esp_segments(b, 24, [](u32 addr) {
+        return addr >= 0x3C000000 && addr < 0x3E000000 ? "DROM" : addr >= 0x42000000 && addr < 0x44000000 ? "IROM"
+               : addr >= 0x40370000 && addr < 0x403E0000 ? "IRAM" : addr >= 0x3FC88000 && addr < 0x3FD00000 ? "DRAM"
+               : addr >= 0x50000000 && addr < 0x50002000 ? "RTC" : addr >= 0x3F400000 && addr < 0x3F800000 ? "DROM"
+               : addr >= 0x400D0000 && addr < 0x40400000 ? "IROM" : addr >= 0x40080000 && addr < 0x400A0000 ? "IRAM"
+               : addr >= 0x3FFB0000 && addr < 0x40000000 ? "DRAM" : "";
+    }, img, why);
+}
+
+// An ESP32's of any kind, whose header has 16 bytes more; else an ESP8266's.
+bool read_esp(std::string_view b, FwImage* img, std::string* why) {
+    if (b.size() < 8 || static_cast<u8>(b[0]) != 0xE9) return *why = "not an ESP image (its magic byte is not 0xE9)", false;
+    if (read_esp32(b, img, why)) return true;
+    FwImage old;
+    std::string not_that;
+    if (!read_esp8266(b, &old, &not_that)) return false;
+    *img = std::move(old);
+    why->clear();
     return true;
 }
 

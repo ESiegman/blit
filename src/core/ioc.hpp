@@ -106,6 +106,9 @@ struct PackageLayout {
     std::vector<PinPlace> places;
 };
 PackageLayout package_layout(const McuPins& m);
+// Whether a pin's position comes before another's: numbers in order, balls
+// by row (A ... Z, then AA, AB ...) then column.
+bool pin_before(std::string_view a, std::string_view b);
 
 // The clock settings of a .ioc's text: its RCC.KEY=VALUE lines, by KEY.
 std::map<std::string, std::string, std::less<>> ioc_rcc_read(std::string_view text);

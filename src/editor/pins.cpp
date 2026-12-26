@@ -453,9 +453,19 @@ PinEdit pins_assign(std::string_view path, std::string_view file_text, const std
         at = nl + 1;
     }
     std::string text(l);
-    auto replace_after = [&](std::string_view key, bool skip_open) {
-        const std::string low = str_lower(text);
-        size_t k = low.find(str_lower(key));
+    // (The key as a word of its own outside quotes: a port may be called "site_led". PIN_ is a word's start.)
+    auto key_at = [&](std::string_view key, bool in_quotes) {
+        const std::string low = str_lower(text), want = str_lower(key);
+        auto word = [&](size_t i) { return i < low.size() && (std::isalnum(static_cast<unsigned char>(low[i])) || low[i] == '_'); };
+        bool quoted = false;
+        for (size_t i = 0; i < low.size(); ++i) {
+            if (low[i] == '"') quoted = !quoted;
+            else if (quoted == in_quotes && low.compare(i, want.size(), want) == 0 && (i == 0 || !word(i - 1)) && (want.back() == '_' || !word(i + want.size()))) return i;
+        }
+        return std::string::npos;
+    };
+    auto replace_after = [&](std::string_view key, bool skip_open, bool in_quotes = false) {
+        size_t k = key_at(key, in_quotes);
         if (k == std::string::npos) return false;
         k += key.size();
         while (k < text.size() && (text[k] == ' ' || text[k] == '\t' || (skip_open && (text[k] == '{' || text[k] == '"')))) ++k;
@@ -488,7 +498,7 @@ PinEdit pins_assign(std::string_view path, std::string_view file_text, const std
     } else if (e == "pdc") {
         done = replace_after("-site", true);
     } else if (e == "qsf") {
-        done = replace_after("PIN_", false);
+        done = replace_after("PIN_", false) || replace_after("PIN_", false, true);
     } else {
         done = replace_after("PACKAGE_PIN", true) || replace_after("LOC", true);
     }

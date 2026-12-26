@@ -215,6 +215,29 @@ void sizes() {
 
 }  // namespace
 
+static void same(const char* what, const std::string& got, const std::string& want) { check(what, got == want, got); }
+
+// An ESP8266's image, whose segments follow its first eight bytes, and an ESP32's.
+static void esp_images() {
+    auto le = [](u32 v) { std::string s; for (int i = 0; i < 4; ++i) s += static_cast<char>(v >> (8 * i)); return s; };
+    auto segment = [&](u32 at, size_t n) { return le(at) + le(static_cast<u32>(n)) + std::string(n, 'x'); };
+    auto read = [](const std::string& bytes) {
+        FwImage img;
+        std::string why, out;
+        if (!fw_read(bytes, "esp", &img, &why)) return "not: " + why;
+        for (const std::string& f : img.facts) out += f + " | ";
+        for (const FwRange& r : img.ranges) out += r.from + ":" + std::to_string(r.bytes.size()) + " ";
+        return out;
+    };
+    const std::string old = std::string("\xE9\x02\x02\x40", 4) + le(0x40100004) + segment(0x40100000, 32) + segment(0x3FFE8000, 16);
+    same("an ESP8266's", read(old), "ESP8266 | flash DIO, 4 MB | 2 segments | DRAM:16 IRAM:32 ");
+    const std::string head = std::string("\xE9\x02\x02\x20", 4) + le(0x40375000) + std::string("\xEE\0\0\0\x09\0", 6) + std::string(10, '\0');
+    const std::string now = head + segment(0x3C020000, 32) + segment(0x40374000, 16);
+    same("an ESP32-S3's", read(now), "ESP32-S3 | flash DIO, 4 MB | 2 segments | DROM:32 IRAM:16 ");
+    same("one cut short", read(now.substr(0, now.size() - 8)), "not: segment 1 is past the file's end");
+    same("an ESP8266's cut short", read(old.substr(0, 60)).substr(0, 4), "not:");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return std::printf("usage: %s DIR [FILE...]\n", argv[0]), 2;
     dir = argv[1];
@@ -222,6 +245,7 @@ int main(int argc, char** argv) {
         for (int i = 2; i < argc; ++i) std::printf("== %s\n%s", argv[i], words(*open(argv[i])).c_str());
         return 0;
     }
+    esp_images();
     elf_files();
     macho_files();
     archives();

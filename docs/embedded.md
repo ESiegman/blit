@@ -2108,7 +2108,8 @@ A scope's:
 plugged in (the board's first, when its run configuration names its serial
 port) and shows what the one picked enumerated as. On Linux the
 descriptors come from sysfs; on macOS from the device through IOKit. No
-tool is needed either way. The page has the device (vendor and product ids,
+tool is needed either way. For a folder on another machine the devices are
+that machine's, and their descriptors are read there if it runs Linux. The page has the device (vendor and product ids,
 strings, USB version and speed, class, EP0's size), each configuration
 (length, power, attributes), its interface associations, interfaces (class
 named: CDC ACM, HID, mass storage, DFU, USBTMC…), their class-specific
