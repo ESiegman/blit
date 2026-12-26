@@ -31,20 +31,21 @@ public:
     // the session that holds its cable, connected first if it is not; its
     // answer, or why there is none.
     void hw_tcl(const std::string& tcl, std::function<void(bool ok, const std::string& text)> then);
-    // Its probes that a trigger can compare, with their widths (none: not
+    // Its probes that a trigger can compare (none: not
     // connected); and the ILA armed with a trigger state machine: the tab
     // shown, the program made for those probes once they are known (false,
-    // and why, if it cannot be), waited for, its capture opened.
-    std::vector<std::pair<std::string, u32>> probes() const;
-    using Program = std::function<bool(const std::vector<std::pair<std::string, u32>>& probes, std::string* text, std::string* why)>;
-    void run_program(const std::string& name, u32 minutes, Program make);
+    // and why, if it cannot be), waited for, its capture opened
+    // (`done`: its file).
+    std::vector<TrigSignal> probes() const;
+    using Program = std::function<bool(const std::vector<TrigSignal>& probes, std::string* text, std::string* why)>;
+    void run_program(const std::string& name, u32 minutes, Program make, std::function<void(const std::string& capture)> done = {});
 
 private:
     struct IlaUi;
     void project(const std::string& root);
     void read(bool connect, std::function<void(bool ok)> then = {}, bool failed = false);  // (failed: after a change that did, whose error stays on show)
     void send_set(const std::string& tcl);  // (a change sent to Vivado, then the state read again)
-    void capture(bool now, const std::string& program = {});  // (program: a trigger state machine's file)
+    void capture(bool now, const std::string& program = {}, std::function<void(const std::string& capture)> done = {});  // (program: a trigger state machine's file)
     bool taken();  // (it waits for its trigger, or the cable is lent: said)
     DeviceClaim claim() const;
     void let_go(std::function<void(std::string why)> gone);

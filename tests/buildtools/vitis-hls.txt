@@ -1,0 +1,7 @@
+INFO: [v++ 60-1548] Creating build summary session with primary output /work/fir/hls/dsp.hlscompile_summary, at Sat Dec 26 16:29:02 2026
+INFO: [HLS 200-1510] Running: csynth_design
+WARNING: [HLS 207-7032] Ignore interface attribute or pragma which is not used in top function (fir.cpp:5:1)
+WARNING: [HLS 207-7032] Ignore interface attribute or pragma which is not used in top function (fir.cpp:6:1)
+INFO: [HLS 214-178] Inlining function 'histogram(unsigned char const*, int*)' into 'dsp(short const*, short*, short const*, unsigned char const*, int*)' (fir.cpp:35:0)
+WARNING: [HLS 200-448] Lower bound of II is 2 due to multiple operations accessing core:RAM:bins_r: operation list {'load' operation 32 bit ('bins_r_load', fir.cpp:31->fir.cpp:39) on array 'bins_r', 'load' operation 32 bit ('bins_r_load_1', fir.cpp:31->fir.cpp:39) on array 'bins_r'}
+WARNING: [RTGEN 206-101] Setting dangling out port 'dsp/bins_r_Din_B' to 0.

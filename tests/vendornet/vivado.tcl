@@ -17,10 +17,12 @@ close $f
 lappend ::cells clk_IBUF_inst
 array set ::props {clk_IBUF_inst,FILE_NAME {} clk_IBUF_inst,LINE_NUMBER {}}
 proc version {args} { return 2018.3 }
-proc current_design {} { return [expr {[info exists ::closed] ? "" : "impl_1"}] }
-proc open_checkpoint {file} { if {![file exists $file]} { error "no $file" }; unset -nocomplain ::closed }
-proc close_design {} { set ::closed 1 }
-proc get_cells {args} { return $::cells }
+proc current_design {} { return [expr {[info exists ::empty] ? "netlist_EMPTY" : [info exists ::closed] ? "" : "impl_1"}] }
+# (A part's own, with no sources: a design with nothing in it.)
+proc link_design {args} { set ::empty 1 }
+proc open_checkpoint {file} { if {![file exists $file]} { error "no $file" }; unset -nocomplain ::closed ::empty }
+proc close_design {} { set ::closed 1; unset -nocomplain ::empty }
+proc get_cells {args} { return [expr {[info exists ::empty] ? "" : $::cells}] }
 # One object's property, or a list of each one's.
 proc get_property {args} {
     lassign [lrange $args end-1 end] name of

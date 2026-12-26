@@ -18,6 +18,7 @@ The outputs are the tools' own, kept as they printed them, from these runs:
     glslangValidator 16.6.0, spirv-val (SPIRV-Tools v2026.4); and in docker
     images there, Verilator 5.054 (verilator/verilator), Yosys 0.66
     (hdlc/yosys) and nextpnr-ice40 0.11.1 (hdlc/nextpnr).
+vitis-hls.txt is Vitis 2026.2's (v++ --mode hls), the folder replaced by /work.
 verilator-run.txt is a Verilator 5 model's lines as it stops on a failed
 assertion, as the UX review's testbench run printed them.
 Tools on neither machine have outputs written to their documented shape:
@@ -288,6 +289,27 @@ E (no file) [Common 17-69] Command failed: Synthesis failed - please see the con
     got = scan(t, 'vivado-echo', "vivado -mode batch -source build.tcl")
     t.check('Vivado: a message with no file at the line of its script whose command it echoed last', got,
             "problems: 1\nE build.tcl:4 [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details")
+    # (Before any synthesis: a source that is not there, as an imported project's build says it.)
+    t.write("proj/build.tcl", "file mkdir build\nread_verilog a/b.v\n")
+    got = scan(t, 'vivado-missing', "mkdir -p build && vivado -mode batch -nojournal -log build/vivado.log -source build.tcl")
+    t.check("Vivado: a source its script does not find, at the line that reads it", got,
+            "problems: 1\nE build.tcl:2 [Common 17-69] Command failed: File '/work/fpga/a/b.v' does not exist")
+    # (A task's own command, which nothing echoes; its error said twice over, as Vivado 2026.2 does for a failed synthesis.)
+    t.write("proj/build.tcl", "set part xc7a35tcpg236-1\nread_verilog top.v\nsynth_design -top top -part $part\n")
+    t.write("proj/bin/vivado", "#!/bin/sh\ncat vivado-synth.txt\nexit 1\n", 0o755)
+    t.write("proj/.blit/tasks.json", '{ "tasks": [{ "label": "viv", "command": "mkdir -p build && bin/vivado -mode batch -source build.tcl" }] }\n')
+    out = t.once("workdir:%s;frame;buildsettle;buildrun:viv;buildwait;scandump" % t.path("proj"), size="1000x700")
+    t.check("Vivado: a task's own command, its script's line", [l.replace(t.dir, "~") for l in out if l.startswith(("problems", "E "))],
+            ["problems: 1", "E build.tcl:3 [Common 17-69] Command failed: Synthesis failed - please see the console or run log file for details"])
+    shutil.rmtree(t.path("proj/.blit"))
+    got = scan(t, 'vitis-hls')
+    expected = """\
+problems: 4
+W fir.cpp:5:1 [HLS 207-7032] Ignore interface attribute or pragma which is not used in top function
+W fir.cpp:6:1 [HLS 207-7032] Ignore interface attribute or pragma which is not used in top function
+W fir.cpp:31 [HLS 200-448] Lower bound of II is 2 due to multiple operations accessing core:RAM:bins_r: operation list {'load' operation 32 bit ('bins_r_load', fir.cpp:31->fir.cpp:39) on array 'bins_r', 'load' operation 32 bit ('bins_r_load_1', fir.cpp:31->fir.cpp:39) on array 'bins_r'}
+W (no file) [RTGEN 206-101] Setting dangling out port 'dsp/bins_r_Din_B' to 0."""
+    t.check("Vitis HLS: the source's line, said at the end or among the words", got, expected)
     pnr = "nextpnr-ice40 --up5k --package sg48 --json blink.json --pcf blink.pcf --asc blink.asc"
     got = scan(t, 'nextpnr-pcf', pnr)
     expected = """\

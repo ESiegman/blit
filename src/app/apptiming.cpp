@@ -179,20 +179,24 @@ void FpgaResultsFeature::timing_fill(i64 line) {
         add("    (\xE2\x96\x88 logic \xE2\x96\x91 routing)\n", 4);
         u.rows.push_back({});
     }
-    for (const bool setup : {true, false}) {
+    enum { kSetup, kHold, kUntimed };
+    const auto group_of = [](const TimingPath& p) { return !p.timed ? kUntimed : p.setup ? kSetup : kHold; };
+    for (const auto group : {kSetup, kHold, kUntimed}) {
         size_t n = 0, failing = 0;
         for (const TimingPath& p : u.paths)
-            if (p.setup == setup) n += 1, failing += p.has_slack && p.slack < 0;
+            if (group_of(p) == group) n += 1, failing += p.has_slack && p.slack < 0;
         if (n == 0) continue;
         if (u.rows.size() > 1) add("\n", 0), u.rows.push_back({});
-        add(setup ? "Setup" : "Hold", 3);
-        add(" \xC2\xB7 " + std::to_string(n) + (n == 1 ? " path" : " paths") + (failing ? ", " + std::to_string(failing) + " failing" : std::string()) + "\n", 4);
+        add(group == kSetup ? "Setup" : group == kHold ? "Hold" : "Not constrained", 3);
+        add(" \xC2\xB7 " + std::to_string(n) + (n == 1 ? " path" : " paths") + (failing ? ", " + std::to_string(failing) + " failing" : std::string()) + (group == kUntimed ? ", with a delay but none to keep to" : "") + "\n", 4);
         u.rows.push_back({});
         for (size_t i = 0; i < u.paths.size(); ++i) {
             const TimingPath& p = u.paths[i];
-            if (p.setup != setup) continue;
+            if (group_of(p) != group) continue;
             add(u.open[i] ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ", 4);
-            const std::string slack = p.has_slack ? ns(p.slack, true) : std::string("?");
+            const std::string slack = p.has_slack ? ns(p.slack, true) : p.timed ? "?" : "-";
+            // (the clock it is timed by; one with none, its delay)
+            const std::string last = p.timed ? p.group : (p.setup ? "at most " : "at least ") + ns(p.delay, false) + " ns";
             add(std::string(std::max<size_t>(0, 8 - std::min<size_t>(8, slack.size())), ' ') + slack, p.has_slack && p.slack < 0 ? 2 : 0);
             add(" ns  ", 4);
             // (its delay as logic and routing: ten cells, the logic's share solid)
@@ -203,10 +207,10 @@ void FpgaResultsFeature::timing_fill(i64 line) {
             add(bar, 3);
             add("  " + fit((p.levels < 10 ? " " : "") + std::to_string(p.levels) + (p.levels == 1 ? " level" : " levels"), 9) + "  ", 4);
             std::string to = fit(shown(p.to, p.to_signal), to_w);
-            if (p.group.empty())
+            if (last.empty())
                 while (to.ends_with(' ')) to.pop_back();
             add(fit(shown(p.from, p.from_signal), from_w) + " \xE2\x86\x92 " + to, 0);
-            if (!p.group.empty()) add("  " + p.group, 4);
+            if (!last.empty()) add("  " + last, 4);
             add("\n", 0);
             u.rows.push_back({static_cast<i32>(i), -1});
             if (!u.open[i]) continue;

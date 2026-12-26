@@ -1117,7 +1117,7 @@ def test_new_board_projects(t):
     top = read(p + "/nexys/src/top.sv")
     for port in ("input  logic [4:0]  btn", "output logic [6:0]  seg", "output logic [7:0]  an", "input  logic        uart_rx", "output logic [3:0]  vga_r", "output logic [7:0]  pmod"):
         t.check("the top's port: " + port, port in top, True)
-    t.check("the build's part and constraints", [l for l in read(p + "/nexys/build.tcl").splitlines() if l.startswith(("set part", "read_xdc"))], ["set part xc7a100tcsg324-1", "read_xdc constraints/nexys_a7.xdc"])
+    t.check("the build's part and constraints", [l for l in read(p + "/nexys/build.tcl").splitlines() if l.startswith(("set part", "set_part", "read_xdc"))], ["set part xc7a100tcsg324-1", "set_part $part", "read_xdc constraints/nexys_a7.xdc"])
     t.check("programmed as that board", '"board": "nexys_a7_100"' in read(p + "/nexys/.blit/run.json"), True)
     make("FPGA", "cmod", ";project:board=Cmod A7-35T;project:hdl=Verilog;project:p_btn=true;project:p_uart=true")
     top = read(p + "/cmod/src/top.v")

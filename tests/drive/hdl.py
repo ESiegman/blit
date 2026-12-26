@@ -11,7 +11,9 @@ import glob
 import os
 import re
 import shutil
+import struct
 import subprocess
+import time
 
 INIT = "blit.opt.lsp.enabled = false\nblit.opt.git.enabled = false\n"
 
@@ -750,6 +752,7 @@ def test_results(t):
         {"label": "Map", "command": 'cp "%s/blink.mrp" .' % rep, "kind": "synthesis"},
         {"label": "Synth", "command": 'cat "%s/yosys.rpt"' % rep, "kind": "synthesis"},
         {"label": "Checks", "command": 'cp "%s/power.rpt" "%s/methodology.rpt" "%s/cdc.rpt" runs/impl_1/' % (rep, rep, rep), "kind": "synthesis"},
+        {"label": "Crossing", "command": 'sed "s/^CDC-3  Info    /CDC-1  Critical/" "%s/cdc.rpt" >runs/impl_1/cdc.rpt' % rep, "kind": "synthesis"},
     ]
     import json
 
@@ -791,19 +794,20 @@ def test_results(t):
     t.check("nextpnr's --routed-svg: shown as a picture, in a tab of its own", "ready SVG 40x30" in got[-2] and "Routed: Place" in got[-1], True)
     t.check("a Lattice map report", row("Map"), "(last: 0) (LUT 0.13%, FF 0.09%)")
     t.check("yosys's stat in the run's output: its cells, counted", row("Synth"), "(last: 0) (LUT 2, FF 28)")
-    # Vivado's report_power, report_methodology and report_cdc (written by
-    # hand in their documented shape: tests/reports/README.md): the power,
-    # and the rules each check found broken, on the row and the page.
-    t.check("power, crossings and methodology on the row", row("Checks"), "(last: 0) (0.072 W · CDC 1 critical, 2 warnings, methodology 1 critical, 2 warnings)")
+    # Vivado 2026.2's report_power, report_methodology and report_cdc
+    # (tests/reports/README.md): the power, and the rules each check found
+    # broken, on the row and the page.
+    t.check("power, crossings and methodology on the row", row("Checks"), "(last: 0) (0.098 W · CDC clean, methodology 38 warnings)")
     got = run(t, "workdir:%s;buildsettle;buildrun:Checks;buildwait;resultswait;command:Show the run's results;frame;vim:gg;frame;docdump:80" % P, cwd=P)
     page = "\n".join(re.sub(r" +", " ", got[got.find("Docs: Results"):]).split(" ;; "))
     for what, line in (
-        ("the power", "| Now | 0.072 | 0.001 | 0.071 | 25.4 |"),
+        ("the power", "| Now | 0.098 | 0.026 | 0.072 | 25.5 |"),
         ("how far to trust it", "Vivado's confidence in it: Low"),
-        ("a crossing's rule", "| CDC-1 | Critical | 1-bit unknown CDC circuitry | 1 | |"),
-        ("a methodology rule", "| TIMING-18 | Warning | Missing input or output delay | 2 | |"),
+        ("a crossing's rule", "| CDC-3 | Info | 1-bit synchronized with ASYNC_REG property | 9 | |"),
+        ("a methodology rule", "| TIMING-18 | Warning | Missing input or output delay | 32 | |"),
     ):
         t.check("the Results page: " + what, line in page, True)
+    t.check("a crossing that is not safe: on the row", "(CDC 9 critical" in row("Crossing"), True)
     got = run(t, "workdir:%s;buildsettle;command:Show the run's results;frame;toastdump;tabsdump" % P, cwd=P)
     t.check("none run in this session: the reports the builds left in the project", ("No FPGA build's results yet" in got, "Docs: Results: fpga" in got), (False, True))
     # A run that writes a timing report alone, its paths and no summary of it.
@@ -876,6 +880,21 @@ def test_timing(t):
     t.check("Enter on a path: its hops, each its delay, the time after it, the pin and the cell's type", "| \u25be   +7.416 ns" in got and "|       +0.456  5.616  n_reg[1]/Q  FDRE (Prop_fdre_C_Q) | " in got and "|       +0.550  6.166  n_reg[1]  net (fo=2, routed) | " in got, True)
     got = run(t, show + "vim:3G;key:Return;frame;vim:4G;key:Return;frame;statusdump", p + "/timing.rpt", cwd=p).split(" ;; ")[-1]
     t.check("Enter on a hop: the register's declaration in the sources", "blink.v | Ln 2," in got, True)
+    # A board's design: most of its ports have no timing constraint, and
+    # Vivado's report ends with those paths, "Slack: inf", in sections whose
+    # headings read as a path's fields.
+    shutil.copy(os.path.join(rep, "timing-unconstrained.rpt"), p + "/board.rpt")
+    got = run(t, show + "timingdump;vim:9G;key:Return;frame;timingdump", p + "/board.rpt", cwd=p).split(" ;; ")
+    for what, part in (
+        ("each section's clock its own", "| Setup \u00b7 1 path | \u25b8   +5.483 ns  \u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591\u2591\u2591   3 levels  count_reg[31]/C \u2192 count_reg[1]/R  sys_clk_pin |  | Hold \u00b7 1 path | "),
+        ("the last before the unconstrained ones too", "scan_reg[11]/C  \u2192 scan_reg[11]/D  sys_clk_pin |  | "),
+        ("those no constraint times, apart: no slack, their delay", "| Not constrained \u00b7 5 paths, with a delay but none to keep to | \u25b8        - ns  "),
+        ("the longest first, then the shortest delays", "led[8]          at most 9.265 ns | "),
+        ("(a min delay's)", "an[1]           at least 1.931 ns | "),
+    ):
+        t.check("a board's report: " + what, part in got[-2], True)
+    t.check("a board's report: the hops of a path that starts at a pin, at no clock",
+            "| \u25be        - ns" in got[-1] and "|       +0.000  0.000  sw[8] (IN) | " in got[-1] and "|       +4.306  5.761  led_OBUF[8]  net (fo=1, routed) | " in got[-1], True)
     got = run(t, show + "timingdump;vim:3G;key:g;key:d;frame;statusdump", p + "/report.json", cwd=p).split(" ;; ")
     t.check("nextpnr's: the slack from the clock's constraint", "| Setup \u00b7 1 path | \u25b8  +75.670 ns  \u2588\u2588\u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591   1 level   n_SB_DFFE_Q_7_DFFLC/O \u2192 n_SB_DFFE_Q_DFFLC/I0" in got[-2], True)
     t.check("gd on its path: where the net into its end is made (yosys's src)", "blink.v | Ln 3, Col 32" in got[-1], True)
@@ -954,6 +973,18 @@ def test_pins(t):
         ("a line continued", r"\| btn +in +W4 .*top\.xdc:9 \|"),
     ):
         t.check("Pins: " + what, re.search(pat, got) is not None, True)
+    # (Its text can be read: each bank in a colour the theme has, with no file on show that uses the syntax's. An ink never set is black.)
+    run(t, show + "frame;settle;frame;shotnow:%s" % t.path("pins.bmp"), cwd=p)
+    with open(t.path("pins.bmp"), "rb") as f:
+        shot = f.read()
+    px = shot[struct.unpack_from("<I", shot, 10)[0]:]
+    t.check("no black text", sum(max(c) < 10 for c in zip(px[0::4], px[1::4], px[2::4])), 0)
+    # (The simulation's list, its testbench the top.)
+    t.write("pins/top_tb.sv", "module top_tb;\n    logic clk = 0;\n    top dut (.clk(clk), .btn(1'b0), .sw(2'b0), .led());\nendmodule\n")
+    t.write("pins/files.f", "--top top_tb\ntop.sv\ntop_tb.sv\n")
+    t.check("its top, of a simulation's list: the design, not the testbench", run(t, show + "pintabdump", p + "/top.sv", cwd=p).split(" ;; ")[-1].startswith("Pins: top \u00b7 xc7a35tcpg236-1 | "), True)
+    t.write("pins/files.f", "top.sv\n")
+    os.remove(p + "/top_tb.sv")
     for what in (
         "nothere is not a port of top  top.xdc:8",
         "W4 is VCCO_34, not a user I/O  top.xdc:9",
@@ -1026,6 +1057,7 @@ def test_pins_from_vivado(t):
     said = subprocess.run([vivado, "-mode", "batch", "-nojournal", "-nolog", "-source", t.path("license.tcl")], cwd=t.dir, env=dict(os.environ, **t.env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True).stdout
     if "valid license was not found" in said:
         t.skip("Vivado has no license here")
+    t.env.pop("BLIT_VIVADO_HOMES")
     t.init(INIT + "blit.opt.editor.modal = true\n")
     t.write("pins/top.sv", PINS_TOP)
     t.write("pins/files.f", "top.sv\n")
@@ -1037,6 +1069,47 @@ def test_pins_from_vivado(t):
     dump = next((l for l in got.split(" ;; ") if l.startswith("Pins: ")), "")
     t.check("the part's pins from Vivado: the banks of the pins set", re.search(r"\| clk +in +W5 +LVCMOS33 +34 ", dump) is not None, True)
     t.check("the part's pins from Vivado: V6 is power, not a user I/O", "V6 is VCCO_34, not a user I/O" in dump, True)
+
+
+PINS_VIVADO = r"""#!/usr/bin/env tclsh
+# A stand-in for the few of Vivado's commands that say a part's pins.
+proc say {what} { set f [open $::env(LOG) a]; puts $f $what; close $f }
+proc get_parts {args} { return [lindex $args end] }
+proc current_design {} { if {![info exists ::design]} { error "No open design" }; return $::design }
+proc link_design {args} { set ::design netlist_EMPTY; say opened }
+proc close_design {} { unset ::design; say closed }
+proc get_package_pins {} { return {W5 V6} }
+proc get_property {what of} { return [dict get {NAME,W5 W5 BANK,W5 34 PIN_FUNC,W5 IO_L12P_T1_MRCC_34 NAME,V6 V6 BANK,V6 34 PIN_FUNC,V6 VCCO_34} $what,$of] }
+fconfigure stdout -buffering line
+set buf ""
+while {[gets stdin line] >= 0} {
+    append buf $line "\n"
+    if {[info complete $buf]} { set cmd $buf; set buf ""; uplevel #0 $cmd }
+}
+"""
+
+
+def test_pins_from_a_stand_in(t):
+    # The same of a stand-in, on any machine: the design of the part alone
+    # that it makes to ask is closed again (else the floorplan and the
+    # schematic would be read from that, not from the routed checkpoint).
+    if not shutil.which("tclsh"):
+        return t.skip("tclsh is not installed here")
+    t.init(INIT + "blit.opt.editor.modal = true\n")
+    t.write("bin/vivado", PINS_VIVADO, 0o755)
+    t.write("pins/top.sv", PINS_TOP)
+    t.write("pins/files.f", "top.sv\n")
+    t.write("pins/top.xdc", PINS_XDC.replace("PACKAGE_PIN W4", "PACKAGE_PIN V6"))
+    t.write("pins/build.tcl", "synth_design -top top -part xc7a35tcpg236-1\n")
+    # (A core of Vivado's catalog has constraints of its own, for its ports.)
+    t.write("pins/ip/ila_0/ila_0.xci", "{}")
+    t.write("pins/ip/ila_0/ila_0_ooc.xdc", "create_clock -period 10 [get_ports aclk]\nset_property PACKAGE_PIN A1 [get_ports aclk]\n")
+    p = t.path("pins")
+    env = {"PATH": t.path("bin") + os.pathsep + t.env["PATH"], "LOG": t.path("log")}
+    dump = t.once("workdir:%s;frame;command:Show the pins;frame;command:Read the part's pins from Vivado;pinswait;frame;pintabdump" % p, p + "/top.sv", cwd=p, env=env)[-1]
+    t.check("the part's pins from it", re.search(r"\| clk +in +W5 +LVCMOS33 +34 ", dump) is not None and "V6 is VCCO_34, not a user I/O" in dump, True)
+    t.check("the design it made to ask closed again", open(t.path("log")).read(), "opened\nclosed\n")
+    t.check("an IP's own constraints are not the project's", "aclk" in dump, False)
 
 
 TCL_HELPERS = r"""proc twice {n} {
@@ -1146,6 +1219,7 @@ foreach {name width} {count 8 wrap 1 phase 2 sum 12 sw_q 4} {
     set ::prop(NAME,$name) $name
     set ::prop(WIDTH,$name) $width
     set ::prop(DISPLAY_RADIX,$name) HEX
+    set ::prop(COMPARATOR_COUNT,$name) 1
     set ::prop(TRIGGER_COMPARE_VALUE,$name) [expr {$width % 4 == 0 ? "eq$width'h[string repeat X [expr {$width / 4}]]" : "eq$width'b[string repeat X $width]"}]
 }
 unset ::prop(TRIGGER_COMPARE_VALUE,sum)
@@ -1234,6 +1308,11 @@ def test_ila(t):
     t.check("r: armed and waited for", "run_hw_ila hw_ila_1" in open(log).read().split("\n"), True)  # (after the probes file each new session sets)
     t.check("the capture kept for the project", os.path.exists(t.state(P, "ila", "capture-001.csv")), True)
     t.check("said, and listed", "| Captured: capture-001.csv |" in dump and re.search(r"\| Captures \| capture-001\.csv +\d\d:\d\d:\d\d", dump) is not None, True)
+    # In a later session, one kept from before: when it was made.
+    made = time.mktime((2026, 1, 2, 3, 4, 5, 0, 0, -1))
+    os.utime(t.state(P, "ila", "capture-001.csv"), (made, made))
+    got = run(t, show + "iladump", P + "/rtl/ila_top.v", env=env).split(" ;; ")[-1]
+    t.check("one of an earlier day: its date and time", re.findall(r"capture-001\.csv.*", got), ["capture-001.csv     2026-01-02 03:04:05"])
     wave = next((l for l in lines if l.startswith("capture-001.csv: ")), "")
     t.check("opened in a wave tab, the cursor at the trigger", wave.startswith("capture-001.csv: read, cursor 100"), True)
     # t: at once; the next number. p: programmed with the .bit.
@@ -1519,6 +1598,48 @@ def test_checks_and_instances(t):
     t.check("an instance written on the blank line (its indent the line above's), its ports by name, lined up", "\n    );\n    chk u_chk_2 (\n        .clk(clk),\n        .a  (a),\n        .b  (b),\n        .y  (y),\n        .z  (z),\n        .w  (w)\n    );\nendmodule" in text, True)
 
 
+# Verilator 5.054's words for a design with a core of Vivado's catalog, one of
+# AMD's primitives and a module that is nowhere; it stops at those. With where
+# the first two are (-v), it goes on to the design's own warnings, and Vivado's.
+LINT_AMD = r"""#!/bin/sh
+case "$*" in *--version*) echo "Verilator 5.054 2026-11-01 rev v5.054"; exit 0;; esac
+printf '%s\n' "$*" >>"$LOG"
+missing() { echo "%Error-MODMISSING: src/top.sv:$1:5: Cannot find file containing module: '$2'"; }
+case "$*" in *ila_0_stub.v*) echo "%Warning-UNUSEDSIGNAL: $STUB:3:15: Signal is not used: 'clk'";; *) missing 4 ila_0;; esac
+case "$*" in *unisim_comp.v*) echo "%Warning-UNDRIVEN: $UNISIM:2308:11: Signal is not driven: 'O'"; echo "%Warning-UNUSEDSIGNAL: src/top.sv:2:11: Signal is not used: 'spare'";; *) missing 3 BUFG;; esac
+missing 5 nowhere
+echo "%Error: Exiting due to 1 error(s)"
+exit 1
+"""
+
+
+def test_lint_with_vivados_blocks(t):
+    # An FPGA's design has blocks that are no source of its own: Vivado's
+    # cores and AMD's primitives are read from Vivado's files, and where
+    # Vivado is not installed they are not said to be missing.
+    t.write("c/src/top.sv", "module top(input logic clk);\n    logic spare;\n    BUFG u_b(.I(clk), .O());\n    ila_0 u_ila(.clk(clk));\n    nowhere u_n(.clk(clk));\nendmodule\n")
+    t.write("c/files.f", "src/top.sv\n")
+    t.write("c/ip/ila_0/ila_0.xci", "{}")
+    t.write("c/ip/ila_0/ila_0_stub.v", "module ila_0(clk);\ninput clk;\nendmodule\n")
+    t.write("c/hand_stub.v", "module hand;\nendmodule\n")  # (the project's own, by such a name)
+    t.write("bin/verilator", LINT_AMD, 0o755)
+    t.write("log", "")
+    unisim = t.path("amd/2026.2/Vivado/data/verilog/src/unisim_comp.v")
+    t.write("amd/2026.2/Vivado/bin/vivado", "#!/bin/sh\n", 0o755)
+    t.write("amd/2026.2/Vivado/data/verilog/src/unisim_comp.v", "module BUFG(output O, input I);\nendmodule\n")
+    t.init(INIT)
+    p = t.path("c")
+    env = {"PATH": t.path("bin") + ":" + os.environ.get("PATH", ""), "LOG": t.path("log"), "UNISIM": unisim, "STUB": t.path("c/ip/ila_0/ila_0_stub.v")}
+    lint = "workdir:%s;frame;open:%s/src/top.sv;problemswait:Lint (verilator);scandump" % (p, p)
+    got = run(t, lint, cwd=p, env=env)
+    t.check("no Vivado here: only what is nowhere is missing", re.findall(r"Cannot find file containing module: '(\w+)'", got), ["nowhere"])
+    got = run(t, lint, cwd=p, env=dict(env, BLIT_VIVADO_HOMES=t.path("amd")))
+    t.check("with Vivado: the same", re.findall(r"Cannot find file containing module: '(\w+)'", got), ["nowhere"])
+    t.check("and the design's own warnings, not Vivado's files'", ("not used: 'spare'" in got, "'O'" in got, "'clk'" in got), (True, False, False))
+    t.check("where Verilator was told to look", open(t.path("log")).read().replace(t.dir, "@").split("\n")[-2].split("MULTITOP ")[1].split(" -f ")[0].split(" @/c/src")[0],
+            "--bbox-unsup --no-timing -v @/c/ip/ila_0/ila_0_stub.v -v @/amd/2026.2/Vivado/data/verilog/src/unisim_comp.v")
+
+
 LEAF_SV = """module leaf(input logic c, r_n, d, output logic q);
     always_ff @(posedge c or negedge r_n)
         if (!r_n) q <= 1'b0;
@@ -1646,6 +1767,18 @@ def test_vivado_messages(t):
     t.check("the hidden ones not", "Parallel" in got or "u_debug_x" in got, False)
     got = run(t, "workdir:%s;buildsettle;buildrun:Synth;buildwait;command:Explain the Vivado message;frame;docdump:3" % p, cwd=p)
     t.check("the first problem explained in a tab: its ID, and what it means", "[Synth 8-327] inferring latch" in got and "always_comb) does not assign the" in got, True)
+    # What Vivado 2026.2 says where the licence (its free one, BASIC) does not go as far.
+    for id, words, why in (
+        ("Common 17-3956", "Your current license is BASIC. This license doesn't cover the create_debug_core you selected. See the Vivado Licensing page.", "IP catalog"),
+        ("Common 17-3969", "Vivado Design Suite cannot be launched because a valid license was not found.", ".Xilinx"),
+        ("Simtcl 6-50", "Simulation engine failed to start: The Simulation shut down unexpectedly during initialization.", "licen"),
+        ("Labtools 27-3241", "Unable to fit compare values for hw_ila 'hw_ila_1'.", "comparators"),
+    ):
+        t.write("v/lic.txt", "ERROR: [%s] %s\n" % (id, words))
+        t.write("v/.blit/tasks.json", json.dumps({"tasks": [{"label": "Lic", "command": "cat lic.txt; exit 1", "kind": "synthesis"}]}))
+        got = run(t, "workdir:%s;buildsettle;buildrun:Lic;buildwait;command:Explain the Vivado message;frame;docdump:12" % p, cwd=p)
+        t.check("explained: " + id, "[%s] %s" % (id, words[:20]) in got and why in got, True)
+    t.write("v/.blit/tasks.json", json.dumps({"tasks": [{"label": "Synth", "command": "cat out.txt", "kind": "synthesis"}]}))
     run(t, "workdir:%s;buildsettle;buildrun:Synth;buildwait;command:Hide the picked Vivado message in the project;frame" % p, cwd=p)
     t.check("its ID added to the rules", open(p + "/.blit/messages.txt").read().endswith("[Synth 8-3331] u_debug\nSynth 8-327\n"), True)
     run(t, "workdir:%s;command:Write the hidden messages for Vivado (set_msg_config);frame" % p, cwd=p)
@@ -1884,7 +2017,7 @@ def test_import_xpr(t):
     bd = "blinky.srcs/sources_1/bd/design_1/design_1.bd"
     t.check("build.tcl: the block design built and wrapped, the include folders and defines given, the checkpoints kept",
             [l for l in open(p + "/build.tcl").read().splitlines() if not l.startswith(("#", "file", "report", "opt", "place", "route"))],
-            ["set part xc7a35tcpg236-1", "read_verilog -sv ../rtl/blink.sv", "read_verilog blinky.srcs/sources_1/new/top.v", "read_ip blinky.srcs/sources_1/ip/clk_wiz_0/clk_wiz_0.xci",
+            ["set part xc7a35tcpg236-1", "set_part $part", "read_verilog -sv ../rtl/blink.sv", "read_verilog blinky.srcs/sources_1/new/top.v", "read_ip blinky.srcs/sources_1/ip/clk_wiz_0/clk_wiz_0.xci",
              "read_bd " + bd, "set_property synth_checkpoint_mode None [get_files " + bd + "]", "generate_target all [get_files " + bd + "]",
              "make_wrapper -top -files [get_files " + bd + "]", "read_verilog blinky.srcs/sources_1/bd/design_1/hdl/design_1_wrapper.v",
              "read_xdc blinky.srcs/constrs_1/new/basys3.xdc", "synth_design -top top -part $part -include_dirs {../inc} -verilog_define {SYNTH=1 FAST}",
@@ -2319,7 +2452,8 @@ def test_hls(t):
               env=dict(env, BLIT_SSH=os.path.join(t.here, "fake-ssh.sh"), BLIT_FAKE_HOME=t.path("home")))
     t.check("another machine's report, both runs in it", ("HLS: fir" in got, "| Verilog | Pass | 4115 |" in got), (True, True))
     open(log, "w").close()
-    run(t, "workdir:%s;frame;command:Run the HLS C simulation;diagramwait;buildwait;frame" % P, P + "/fir/fir.cpp", env=env)
+    # (Asked for while the report is still being read: done after it, not dropped.)
+    run(t, "workdir:%s;frame;command:Show the HLS report;command:Run the HLS C simulation;diagramwait;diagramwait;buildwait;frame" % P, P + "/fir/fir.cpp", env=env)
     t.check("C simulation: vitis-run --csim", open(log).read(), "vitis-run --mode hls --csim --config hls_config.cfg --work_dir hls\n")
     # The classic flow's project itself opened: run from the folder it is in.
     t.write("classic/fir_prj/hls.app", "<project/>\n")

@@ -36,6 +36,9 @@ struct RegFile {
 // Whether a file is a register map, by its name and how it starts (4 KB of
 // it are enough); one read, whichever kind it is: false and why.
 bool reg_file_is(std::string_view path, std::string_view head);
+// Whether such a file, whole, has registers at all: Vivado writes an
+// IP-XACT component beside each core it makes, most with none.
+bool reg_file_has(std::string_view path, std::string_view text);
 bool reg_file_read(std::string_view path, std::string_view text, RegFile* out, std::string* why);
 // The endings such files have, to look for them by.
 extern const std::initializer_list<std::string_view> kRegFileEnds;

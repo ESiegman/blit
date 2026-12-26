@@ -127,6 +127,7 @@ bool HdlFeature::hdl_sources(HdlSources* out) {
     if (fl && !fl->files.empty()) {
         out->root = list.substr(0, list.rfind('/'));
         out->files = fl->files, out->incdirs = fl->incdirs, out->defines = fl->defines, out->top = fl->top;
+        if (const std::shared_ptr<const HdlIndex> ix = fl->top.empty() ? nullptr : hdl_index_now()) out->top = hdl_design_top(*ix, fl->top);  // (not the simulation's testbench)
     } else if (is_remote(here) || (proot && is_remote(*proot))) {  // (another machine's, with no list: the sources read there)
         out->files = hdl_far_files();
         out->root = is_remote(here) ? here.substr(0, here.rfind('/')) : *proot;

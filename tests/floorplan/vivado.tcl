@@ -56,9 +56,11 @@ set ::pips {
     tick_OBUF {INT_R_X3Y6/INT_R.LOGIC_OUTS1->>NW2BEG1 INT_L_X2Y7/INT_L.NW2END1->>WL1BEG0 INT_L_X2Y7/INT_L.WL1END0<<->>LV_L0}
 }
 proc version {args} { return 2024.2 }
-proc current_design {} { return [expr {[info exists ::closed] ? "" : "impl_1"}] }
-proc open_checkpoint {file} { if {![file exists $file]} { error "no $file" }; unset -nocomplain ::closed }
-proc close_design {} { set ::closed 1 }
+proc current_design {} { return [expr {[info exists ::empty] ? "netlist_EMPTY" : [info exists ::closed] ? "" : "impl_1"}] }
+# (A part's own, with no sources: a design with nothing in it.)
+proc link_design {args} { set ::empty 1 }
+proc open_checkpoint {file} { if {![file exists $file]} { error "no $file" }; unset -nocomplain ::closed ::empty }
+proc close_design {} { set ::closed 1; unset -nocomplain ::empty }
 set ::props(impl_1,PART) xc7a35tcpg236-1
 set ::props(impl_1,TOP) blinky
 proc get_property {args} {
@@ -68,7 +70,7 @@ proc get_property {args} {
 }
 proc get_tiles {args} { return $::tile_list }
 proc get_sites {args} { return $::tiles([lindex $args end]) }
-proc get_cells {args} { return [expr {[lindex $args end] eq "!IS_PRIMITIVE" ? $::modules : $::cells}] }
+proc get_cells {args} { return [expr {[info exists ::empty] ? "" : [lindex $args end] eq "!IS_PRIMITIVE" ? $::modules : $::cells}] }
 proc get_nets {args} { return [dict keys $::pips] }
 proc get_pips {args} {
     set of [lindex $args end]

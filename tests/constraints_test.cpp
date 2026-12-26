@@ -172,8 +172,18 @@ void pin_changed() {
     check("QSF", line("t.qsf", "set_location_assignment PIN_A1 -to \"PIN_led\"", "PIN_led"), "set_location_assignment PIN_B7 -to \"PIN_led\"");
 }
 
+// The project's own constraint files, among those of Vivado's IP.
+void project_files() {
+    std::string all;
+    for (const std::string& f : pins_project_files({"/w/constraints/basys3.xdc", "/w/ip/ila_0/ila_0_ooc.xdc", "/w/ip/ila_0/ila_v6_2/constraints/ila.xdc", "/w/ip/board.xdc", "/w/out/x_ooc.xdc", "/w/core/pins.xdc"},
+                                                   {"/w/ip/ila_0/ila_0.xci", "/w/core/fifo.xci"}))
+        all += f + " ";
+    check("not an IP's", all, "/w/constraints/basys3.xdc /w/ip/board.xdc /w/core/pins.xdc ");
+}
+
 int main() {
     pin_changed();
+    project_files();
     each_format();
     covered();
     lost();

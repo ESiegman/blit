@@ -758,8 +758,8 @@ struct App::Lent final : AppCore {
     u64 tcl_send(const std::string& cmd, std::function<void(const TclEvent&)> quiet) override { return app.tcl().send(cmd, quiet); }
     void design_registers(std::function<void(std::shared_ptr<const RegSpace>)> then) override { app.bus_regs().when_read(std::move(then)); }
     void hw_tcl(const std::string& tcl, std::function<void(bool ok, const std::string& text)> then) override { app.ila().hw_tcl(tcl, std::move(then)); }
-    std::vector<std::pair<std::string, u32>> ila_probes() override { return app.ila().probes(); }
-    void ila_run_program(const std::string& name, u32 minutes, std::function<bool(const std::vector<std::pair<std::string, u32>>&, std::string*, std::string*)> make) override { app.ila().run_program(name, minutes, std::move(make)); }
+    std::vector<TrigSignal> ila_probes() override { return app.ila().probes(); }
+    void ila_run_program(const std::string& name, u32 minutes, std::function<bool(const std::vector<TrigSignal>&, std::string*, std::string*)> make, std::function<void(const std::string&)> done) override { app.ila().run_program(name, minutes, std::move(make), std::move(done)); }
     bool settle_until(const std::function<bool()>& done, u64 limit_ms) override { return app.settle_until(done, limit_ms); }
     bool confirm(const std::string& what, const char* yes, const char* no, bool enter_yes) override { return app.confirm(what, yes, no, enter_yes); }
     void build_changed() override { app.build_changed(); }

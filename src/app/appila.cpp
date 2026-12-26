@@ -44,11 +44,16 @@ std::string there_of(const std::string& path) {
     return split_remote(path, &host, &there) ? there : path;
 }
 
-std::string clock_now() {
+// When a capture was made: the time, and before today its date first.
+std::string when_text(std::time_t at) {
     const std::time_t now = std::time(nullptr);
-    char buf[16] = {};
-    std::strftime(buf, sizeof buf, "%H:%M:%S", std::localtime(&now));
-    return buf;
+    std::tm t{}, today{};
+    localtime_r(&at, &t);
+    localtime_r(&now, &today);
+    char b[32];
+    const bool same = t.tm_year == today.tm_year && t.tm_yday == today.tm_yday;
+    std::strftime(b, sizeof b, same ? "%H:%M:%S" : "%Y-%m-%d %H:%M:%S", &t);
+    return b;
 }
 
 }  // namespace
@@ -146,7 +151,10 @@ void IlaFeature::show(bool vio, std::function<void(bool ok)> then) {
     std::vector<FsEntry> kept = fs_list(ila);
     std::ranges::sort(kept, [](const FsEntry& a, const FsEntry& b) { return a.name > b.name; });
     for (const FsEntry& e : kept)
-        if (!e.dir && e.name.ends_with(".csv")) u.captures.emplace_back(ila + "/" + e.name, std::string());
+        if (!e.dir && e.name.ends_with(".csv")) {
+            const i64 at = file_stamp(ila + "/" + e.name);
+            u.captures.emplace_back(ila + "/" + e.name, at > 0 ? when_text(static_cast<std::time_t>(at / 1'000'000'000)) : std::string());
+        }
     Doc* d = panels_.view_open(&u.doc, "ILA");
     d->no_numbers = true;
     fill(-1);
@@ -155,19 +163,19 @@ void IlaFeature::show(bool vio, std::function<void(bool ok)> then) {
     read(true, std::move(then));
 }
 
-std::vector<std::pair<std::string, u32>> IlaFeature::probes() const {
-    std::vector<std::pair<std::string, u32>> out;
+std::vector<TrigSignal> IlaFeature::probes() const {
+    std::vector<TrigSignal> out;
     const std::string* root = workspace_.open_folder();
     if (ui_ && ui_->have && root && *root == ui_->root)
         for (const IlaProbe& p : ui_->st.probes)
-            if (!p.compare.empty()) out.emplace_back(p.name, p.width);
+            if (!p.compare.empty()) out.push_back({p.name, p.width, p.comparators});
     return out;
 }
 
-void IlaFeature::run_program(const std::string& name, u32 minutes, Program make) {
+void IlaFeature::run_program(const std::string& name, u32 minutes, Program make, std::function<void(const std::string& capture)> done) {
     if (!status_.hardware_armed("set the ILA's trigger on the FPGA")) return;
     if (ui_ && taken()) return;
-    show(false, [this, name, minutes, make = std::move(make)](bool ok) {
+    show(false, [this, name, minutes, make = std::move(make), done = std::move(done)](bool ok) {
         if (!ok || !ui_) return;
         IlaUi& u = *ui_;
         if (u.st.ila.empty()) return;  // (said: there is none in the design)
@@ -178,7 +186,7 @@ void IlaFeature::run_program(const std::string& name, u32 minutes, Program make)
             return fill(-1);
         }
         u.wait_minutes = std::max(1u, minutes);
-        capture(false, path);
+        capture(false, path, done);
     });
 }
 
@@ -280,7 +288,7 @@ void IlaFeature::send_set(const std::string& tcl) {
 }
 
 // Armed (r), or captured at once (t): the capture written and opened.
-void IlaFeature::capture(bool now, const std::string& program) {
+void IlaFeature::capture(bool now, const std::string& program, std::function<void(const std::string& capture)> done) {
     IlaUi& u = *ui_;
     if (taken()) return;
     if (!u.have || u.st.ila.empty()) return status_.notify("No ILA to capture with", 1);
@@ -309,7 +317,7 @@ void IlaFeature::capture(bool now, const std::string& program) {
                             "$::blit_i; if {[catch {wait_on_hw_ila -timeout " + std::to_string(u.wait_minutes) + " $::blit_i} ::blit_e]} {error \"no trigger: $::blit_e\"}; "
                             "set ::blit_d [upload_hw_ila_data $::blit_i]; write_hw_ila_data -force -csv_file " +
                             tcl_quote(there_of(path)) + " $::blit_d; set ::blit_d";
-    hdl_tools_.tcl_send(cmd, [this, path](const TclEvent& e) {
+    hdl_tools_.tcl_send(cmd, [this, path, done = std::move(done)](const TclEvent& e) {
         if (!ui_) return;
         IlaUi& v = *ui_;
         if (v.busy != IlaUi::kLent) v.busy = IlaUi::kIdle;
@@ -318,10 +326,11 @@ void IlaFeature::capture(bool now, const std::string& program) {
             fill(-1);
             return;
         }
-        v.captures.insert(v.captures.begin(), {path, clock_now()});
+        v.captures.insert(v.captures.begin(), {path, when_text(std::time(nullptr))});
         v.said = "Captured: " + leaf(path), v.said_error = false;
         fill(-1);
         panels_.show_waves(path, true, true);  // (an ILA capture's cursor goes to its trigger)
+        if (done) done(path);
     });
 }
 

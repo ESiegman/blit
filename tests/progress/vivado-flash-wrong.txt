@@ -54,7 +54,7 @@ INFO: [Labtools 27-2221] Launch Output:
 
 
 
-INFO: [Labtoolstcl 44-466] Opening hw_target localhost:3121/xilinx_tcf/Digilent/210183BF7C78A
+INFO: [Labtoolstcl 44-466] Opening hw_target localhost:3121/xilinx_tcf/Digilent/210183A8F2C1A
 INFO: [Labtools 27-3164] End of startup status: HIGH
 Mfg ID : c2   Memory Type : 20   Memory Capacity : 16   Device ID 1 : 0   Device ID 2 : 0
 Part identified : mx25l3273f Part selected : s25fl032p

@@ -54,8 +54,12 @@ std::vector<VivadoMessage>& table() {
         {"Vivado 12-4739", "No valid object(s) found", "A constraint's object list (create_clock's -objects, set_false_path's -from) is empty: what it names is not in the design."},
         {"Common 17-55", "'set_property' expects at least one object", "A set_property in the XDC got no objects: its get_ports matched nothing (see 12-584 just before it)."},
         {"Common 17-69", "Command failed", "A Tcl command in the script failed; the message after it says why. The build stops there."},
+        {"Common 17-3956", "This license doesn't cover the 'x' you selected", "The Vivado licence here is a tier without that feature: with BASIC, create_debug_core has none, but the ILA, VIO and JTAG-to-AXI cores made in the IP catalog and instantiated in the design do. report_license says which licence is in use."},
+        {"Common 17-3969", "Vivado cannot be launched because a valid license was not found", "Vivado 2026.2 needs a licence file for every edition, the free one too. Generate one at AMD's licensing site and put it in ~/.Xilinx of the account that runs the build (a CI or a service account has its own), or name it in XILINXD_LICENSE_FILE."},
         {"Constraints 18-5210", "No constraints selected for write", "write_checkpoint found no constraints to write: harmless where the design has none of its own."},
+        {"Labtools 27-3241", "Unable to fit compare values for hw_ila 'x'", "The trigger compares a probe in more ways than the ILA has comparators for it. Make the ILA with more (Number of Comparators in the IP's settings, C_PROBEn_MU_CNT), or use fewer different comparisons of that probe."},
         {"Labtools 27-3165", "End of startup status: LOW", "The FPGA was programmed but did not start (DONE stayed low): a bitstream for another part, or a bad configuration. Check the part matches the board."},
+        {"Simtcl 6-50", "Simulation engine failed to start", "Vivado's simulator could not start. \"License checkout failure\" above it: the licence here does not include the simulator (the BASIC tier's does not). Simulate with Verilator or Icarus Verilog instead, or get a licence that does."},
     };
     return t;
 }

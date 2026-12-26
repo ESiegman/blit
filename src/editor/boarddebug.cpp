@@ -1,4 +1,5 @@
 #include "boarddebug.hpp"
+#include "amdtools.hpp"
 
 #include <cctype>
 #include <cstdlib>
@@ -27,14 +28,16 @@ std::string key_of(std::string_view chip) {
 // The ESP32s whose cores are Xtensa (the rest are RISC-V).
 bool xtensa_esp(std::string_view key) { return key == "esp32" || key.starts_with("esp32s"); }
 
-// What the command line starts with: a program found among some (the first
-// on the PATH of the machine it runs on; NAME:ARCH only if that gdb can
+// What the command line starts with, after amd_function(): a program found
+// among some (the first on the PATH of the machine it runs on, else where
+// AMD installs its hw_server and gdbs; NAME:ARCH only if that gdb can
 // set that architecture), else said missing, by a marker the session's
 // failure reads (board_missing).
 constexpr std::string_view kHelpers =
-    "pick() { for p; do n=${p%%:*}; a=${p#\"$n\"}; a=${a#:}; command -v \"$n\" >/dev/null 2>&1 || continue; "
+    "pick() { for w in path amd; do for p; do n=${p%%:*}; a=${p#\"$n\"}; a=${a#:}; "
+    "if [ $w = amd ]; then n=$(amd \"$n\"); [ -n \"$n\" ] || continue; else command -v \"$n\" >/dev/null 2>&1 || continue; fi; "
     "[ \"$a\" != py ] || { \"$n\" -nx -batch -ex 'python print(1)' 2>/dev/null | grep -q 1 || continue; a=; }; "
-    "[ -z \"$a\" ] || \"$n\" -nx -batch -ex \"set architecture $a\" >/dev/null 2>&1 || continue; printf '%s' \"$n\"; return 0; done; return 1; }; "
+    "[ -z \"$a\" ] || \"$n\" -nx -batch -ex \"set architecture $a\" >/dev/null 2>&1 || continue; printf '%s' \"$n\"; return 0; done; done; return 1; }; "
     "missing() { echo \"blit-no-debugger: $1\" >&2; exit 127; }; ";
 
 // A gdb command (Python) that has gdb's DAP say a new thread without
@@ -212,7 +215,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     // The gdb: the board's, else the one for the ELF's machine (read from
     // its header there, by od: an ELF not built yet says nothing, and the
     // chip decides), at 14 or later (which speaks DAP: gdb -i dap).
-    std::string sh(kHelpers);
+    std::string sh = amd_function() + std::string(kHelpers);
     const int guess = xtensa_esp(key) ? 94 : esp_chip(b.chip) ? 243 : 40;
     if (!b.debug_gdb.empty()) {
         sh += "G=" + sh_word(b.debug_gdb) + "; ";

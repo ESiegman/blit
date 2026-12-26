@@ -1,4 +1,5 @@
 #include "softproj.hpp"
+#include "amdtools.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -219,6 +220,12 @@ std::string hw_mk(const HandoffCore& c, const SoftCore& k, const HandoffMemory& 
                       "# The compiler: the first there is of these. make CROSS=... names another GCC's prefix";
     out += triple.empty() ? ".\n" : ",\n# and make COMPILER=clang takes clang with lld.\n";
     out += "ifndef CROSS\nCROSS := $(firstword $(foreach p," + std::string(k.compiler.prefixes) + ",$(if $(shell command -v $(p)gcc 2>/dev/null),$(p))))\nendif\n";
+    // (AMD's own GCC for its processors comes with Vitis, on no PATH.)
+    if (std::ranges::any_of(amd_bins(), [&](std::string_view bin) { return bin.starts_with(gccs.front() == "mb-" ? "gnu/microblaze" : gccs.front() == "riscv64-unknown-elf-" ? "gnu/riscv" : "-"); })) {
+        std::string find;
+        for (const char ch : amd_function()) find += ch == '$' ? "$$" : std::string(1, ch);
+        out += "ifeq ($(CROSS),)\nCROSS := $(patsubst %gcc,%,$(shell " + find + "amd " + std::string(gccs.front()) + "gcc))\nendif\n";
+    }
     if (!triple.empty()) out += "ifeq ($(COMPILER)$(CROSS),)\nCOMPILER := $(if $(shell command -v clang 2>/dev/null),clang)\nendif\n";
     out += "ifeq ($(COMPILER),clang)\n";
     if (triple.empty())

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "common.hpp"
+#include "trigseq.hpp"
 
 namespace blit {
 
@@ -52,8 +53,8 @@ public:
     // (none: it is not connected); and that ILA armed with a trigger state
     // machine `make` writes for them (false, and why), for so many minutes,
     // its capture opened (IlaFeature::run_program).
-    virtual std::vector<std::pair<std::string, u32>> ila_probes() = 0;
-    virtual void ila_run_program(const std::string& name, u32 minutes, std::function<bool(const std::vector<std::pair<std::string, u32>>& probes, std::string* text, std::string* why)> make) = 0;
+    virtual std::vector<TrigSignal> ila_probes() = 0;
+    virtual void ila_run_program(const std::string& name, u32 minutes, std::function<bool(const std::vector<TrigSignal>& probes, std::string* text, std::string* why)> make, std::function<void(const std::string& capture)> done) = 0;
 
     // The project's register maps in one address space, given once they are read.
     virtual void design_registers(std::function<void(std::shared_ptr<const RegSpace>)> then) = 0;

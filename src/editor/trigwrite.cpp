@@ -150,8 +150,15 @@ bool tsm_write(const TrigSequence& s, std::string_view name, const std::vector<T
         else f.text += "  else\n" + w.actions(*last, st.name, "    ") + "  endif\n";
     }
     f.uses = of(s.states.size(), kTsmStates, "states") + ", " + of(w.counters.size(), kTsmCounters, "counters");
-    for (const auto& [probe, had] : w.values)
-        if (had.size() > 1) f.notes.push_back(probe + " is compared " + std::to_string(had.size()) + " ways: the ILA needs that many comparators for it");
+    for (const auto& [probe, had] : w.values) {
+        // (Vivado says "Unable to fit compare values" of a second one, == and != of one value too.)
+        std::string none;
+        const int its = trig_signal(probes, probe, &none);
+        const u32 has = its < 0 ? 0 : probes[static_cast<size_t>(its)].comparators;
+        if (has && had.size() > has)
+            return *why = probe + " is compared " + std::to_string(had.size()) + " ways, and this ILA has " + (has == 1 ? "one comparator" : std::to_string(has) + " comparators") + " for it (Number of Comparators in the IP's settings)", false;
+        if (had.size() > 1 && !has) f.notes.push_back(probe + " is compared " + std::to_string(had.size()) + " ways: the ILA needs that many comparators for it");
+    }
     *out = std::move(f);
     return true;
 }

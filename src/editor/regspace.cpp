@@ -242,6 +242,12 @@ const std::initializer_list<std::string_view> kRegFileEnds = {".rdl", ".xml", ".
 
 bool reg_file_is(std::string_view path, std::string_view head) { return format_of(path, head) != nullptr; }
 
+bool reg_file_has(std::string_view path, std::string_view text) {
+    if (!reg_file_is(path, text)) return false;
+    const bool xact = ends_nocase(path, ".ipxact") || (ends_nocase(path, ".xml") && text.substr(0, 4096).find("<device") == std::string_view::npos);
+    return !xact || text.find("register>") != std::string_view::npos;
+}
+
 bool reg_file_read(std::string_view path, std::string_view text, RegFile* out, std::string* why) {
     *out = {};
     const Format* f = format_of(path, text);

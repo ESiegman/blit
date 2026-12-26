@@ -5,6 +5,7 @@
 // bitstream, which is copied. What the hardware took away and the user's
 // own code still names is a problem in the Problems tab, at its line.
 #include "apphandoff.hpp"
+#include "amdtools.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -123,7 +124,7 @@ std::string config_here(const std::string& root, const SoftProject& p) {
         if (tool.empty()) continue;
         std::string programs = tool == "openfpgaloader" ? "openFPGALoader" : tool, out;
         if (preset == "openocd" || preset == "hw_server") programs += " " + preset;
-        if (fs_run(root, "for p in " + programs + "; do command -v $p >/dev/null || exit 1; done", &out, 5000)) return name;
+        if (fs_run(root, amd_function() + "for p in " + programs + "; do command -v $p >/dev/null || [ -n \"$(amd $p)\" ] || exit 1; done", &out, 5000)) return name;
     }
     return p.configs.empty() ? std::string() : p.configs[0].first;
 }

@@ -66,6 +66,8 @@ std::string part_in(std::string_view text) {
 bool part_file(std::string_view name) { return name.ends_with(".xpr") || name.ends_with(".tcl") || name == "tasks.json" || name == "Makefile"; }
 
 constexpr u8 kStyleBank = 10;  // (styles 10 to 17: the banks' colours)
+// (Inks a theme always has: the syntax's are set only as a file on show uses them.)
+constexpr u32 kBankInks[] = {kInkAccent, kInkAdded, kInkDiagnostic + 1, kInkChanged, kInkDiagnostic + 3, kInkDiagnostic + 2, kInkMuted, 0};
 
 }  // namespace
 
@@ -155,22 +157,27 @@ bool PinsFeature::prepare(std::string* why) {
     if (!ix || ix->modules.empty()) return *why = "No Verilog sources found: no file list (files.f) in the working folder", false;
     std::string list;
     const std::shared_ptr<const FileList> fl = hdl_tools_.hdl_project_list(&list);
-    u.top = fl && !fl->top.empty() ? fl->top : !ix->tops.empty() ? ix->tops.front() : ix->modules.begin()->first;
+    u.top = hdl_design_top(*ix, fl ? fl->top : std::string());
     if (!ix->modules.contains(u.top)) return *why = "The top, " + u.top + ", is not in the sources", false;
     // (the constraint files, and the part, under the working folder)
-    std::vector<SimDump> found, parts;
+    std::vector<SimDump> found, parts, cores;
     std::string host, there;
     if (split_remote(u.root, &host, &there)) {
         std::string out;
         if (fs_run(u.root, files_written_command(-1, {"*.xdc", "*.sdc", "*.pcf", "*.lpf", "*.pdc", "*.fdc", "*.ldc", "*.cst", "*.qsf"}), &out, 20'000)) found = sim_find_read(out, -1);
         if (fs_run(u.root, files_written_command(-1, {"*.xpr", "*.tcl", "Makefile"}), &out, 20'000)) parts = sim_find_read(out, -1);
+        if (fs_run(u.root, files_written_command(-1, {"*.xci"}), &out, 20'000)) cores = sim_find_read(out, -1);
     } else {
         found = files_written_here(u.root, 0, pins_constraint_file);
         parts = files_written_here(u.root, 0, part_file);
+        cores = files_written_here(u.root, 0, pins_core_file);
     }
-    std::ranges::sort(found, [](const SimDump& a, const SimDump& b) { return a.path < b.path; });
+    std::vector<std::string> core_files;
+    for (const SimDump& c : cores) core_files.push_back(u.root + "/" + c.path);
     u.files.clear();
     for (const SimDump& f : found) u.files.push_back(u.root + "/" + f.path);
+    u.files = pins_project_files(std::move(u.files), core_files);
+    std::ranges::sort(u.files);
     u.part.clear();
     {
         std::string text;
@@ -461,7 +468,7 @@ void PinsFeature::fill(i64 line) {
         u.info_line = lines;
         add(" ", 4);  // (what the board's element at the cursor is)
     }
-    for (u8 k = 0; k < 8; ++k) d->style_bits[kStyleBank + k] = (1u + (k * 3u) % 17u) << kCellInkShift;
+    for (u8 k = 0; k < 8; ++k) d->style_bits[kStyleBank + k] = kBankInks[k] << kCellInkShift;
     d->style_bits[2] = kInkDiagnostic << kCellInkShift;
     panels_.view_fill(d->id, std::move(text), std::move(off), std::move(style), line, 0);
     info();
@@ -715,10 +722,12 @@ void PinsFeature::from_vivado() {
     // (get_package_pins needs an open design, and takes no part for -of_objects: a design of the part linked
     // with no sources when none is open, about 6 s; Vivado 2026.2 on the box, Dec 2026)
     const std::string cmd = "set ::blit_p [get_parts -quiet " + tcl_quote(part) + "]; if {$::blit_p eq \"\"} {error {no such part}}; "
-                            "if {[catch {current_design} ::blit_d]} {link_design -quiet -part $::blit_p} "
+                            "set ::blit_new 0; if {[catch {current_design} ::blit_d] || $::blit_d eq {}} {link_design -quiet -part $::blit_p; set ::blit_new 1} "
                             "elseif {[get_property PART $::blit_d] ne $::blit_p} {error \"the design open is for [get_property PART $::blit_d]\"}; "
                             "set ::blit_o \"pin,bank,site,tile,pin_function\\n\"; "
                             "foreach p [get_package_pins] {append ::blit_o \"[get_property NAME $p],[get_property BANK $p],,,[get_property PIN_FUNC $p]\\n\"}; "
+                            // (closed again: left open, it is the design in front of all that reads one from Vivado, and has nothing in it)
+                            "if {$::blit_new} {close_design}; "
                             "set ::blit_o";
     hdl_tools_.tcl_send(cmd, [this, part](const TclEvent& e) {
         if (!pinsui_) return;
@@ -753,14 +762,13 @@ bool xdc_path(const std::string& p) { return p.ends_with(".xdc") || p.ends_with(
 
 }  // namespace
 
-// The design's top module (the file list's --top, else the first module
-// none instantiates), for a constraint file's names; null if there is none.
+// The design's top module (hdl_design_top), for a constraint file's names;
+// null if there is none.
 const HdlModule* PinsFeature::xdc_top(std::shared_ptr<const HdlIndex>* keep) {
     *keep = hdl_tools_.hdl_index_now();
     if (!*keep || (*keep)->modules.empty()) return nullptr;
     const std::shared_ptr<const FileList> fl = hdl_tools_.hdl_project_list();
-    const std::string top = fl && !fl->top.empty() ? fl->top : !(*keep)->tops.empty() ? (*keep)->tops.front() : std::string();
-    const auto it = (*keep)->modules.find(top);
+    const auto it = (*keep)->modules.find(hdl_design_top(**keep, fl ? fl->top : std::string()));
     return it == (*keep)->modules.end() ? nullptr : &it->second;
 }
 

@@ -1020,7 +1020,9 @@ std::string newest_made(const std::string& root, const std::vector<std::string>&
     return {};
 }
 
-std::string vivado_installed(const std::string& there) {
+std::string vivado_installed(const std::string& there) { return amd_installed(there, "vivado"); }
+
+std::string amd_installed(const std::string& there, std::string_view program) {
     std::vector<std::string> homes;
     if (const char* e = std::getenv("BLIT_VIVADO_HOMES"); e && *e) {
         for (std::string_view l = e; !l.empty();) {
@@ -1039,10 +1041,15 @@ std::string vivado_installed(const std::string& there) {
     for (const std::string& h : homes) {
         for (const FsEntry& e : fs_list(there + h)) {
             if (!e.dir) continue;
-            if (amd_version(e.name)) consider(h + "/" + e.name + "/Vivado/bin/vivado", e.name);
-            if (e.name == "Vivado")
-                for (const FsEntry& w : fs_list(there + h + "/Vivado"))
-                    if (w.dir && amd_version(w.name)) consider(h + "/Vivado/" + w.name + "/bin/vivado", w.name);
+            if (amd_version(e.name)) {
+                for (const std::string_view bin : amd_bins()) consider(h + "/" + e.name + "/" + std::string(bin) + "/" + std::string(program), e.name);
+                continue;
+            }
+            for (const std::string_view bin : amd_bins()) {
+                if (!bin.starts_with(e.name + "/")) continue;
+                for (const FsEntry& w : fs_list(there + h + "/" + e.name))
+                    if (w.dir && amd_version(w.name)) consider(h + "/" + e.name + "/" + w.name + std::string(bin.substr(e.name.size())) + "/" + std::string(program), w.name);
+            }
         }
     }
     return best;

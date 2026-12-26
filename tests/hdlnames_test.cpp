@@ -43,6 +43,17 @@ int main() {
         same("VHDL's, whatever the case", of({"CLK", "btn"}), "main /p/v.vhd");
         same("none's", of({"reset"}) + " " + of({}), "none none");
     }
+    // The top that goes on the chip.
+    {
+        const HdlIndex b = hdl_index({{"/p/top.sv", "module top(input logic clk, output logic [3:0] led);\n  blink u(.clk(clk), .led(led[0]));\nendmodule\n"},
+                                      {"/p/blink.sv", "module blink(input logic clk, output logic led);\nendmodule\n"},
+                                      {"/p/top_tb.sv", "module top_tb;\n  logic clk;\n  clock u_clk(.clk(clk));\n  top dut(.clk(clk), .led());\nendmodule\nmodule clock(output logic clk);\nendmodule\n"},
+                                      {"/p/model.sv", "module model;\nendmodule\n"}});
+        same("a simulation's top, its testbench: the design it tries", hdl_design_top(b, "top_tb"), "top");
+        same("the design's own said: that one", hdl_design_top(b, "blink"), "blink");
+        same("one with nothing in it, and one the sources do not have", hdl_design_top(b, "model") + " " + hdl_design_top(b, "other"), "model other");
+        same("none said, none there", hdl_design_top({}, ""), "");
+    }
     const HdlIndex v = hdl_index({{"/p/top.sv", "module top;\n"
                                                 "  logic [3:0] state_reg;\n"
                                                 "  logic count;\n"

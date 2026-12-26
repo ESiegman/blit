@@ -75,6 +75,10 @@ TclInterrupt tcl_takes_interrupt(std::string_view said);
 // with what would be substituted escaped.
 std::string tcl_quote(std::string_view s);
 
+// A condition in Vivado's Tcl: no design is open, or one with nothing in it
+// (link_design's of a part alone), so that a checkpoint is to be opened.
+constexpr std::string_view kVivadoNoDesign = "[catch {current_design} ::blit_d] || $::blit_d eq {} || (![catch {llength [get_cells -quiet]} ::blit_n] && $::blit_n == 0)";
+
 // A Tcl list's elements, as Tcl splits it (braces and quotes taken off).
 std::vector<std::string> tcl_list(std::string_view s);
 

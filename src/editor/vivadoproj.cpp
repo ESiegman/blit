@@ -162,7 +162,9 @@ std::vector<std::pair<std::string, std::string>> xpr_files(const Xpr& x, const s
     if (!x.top.empty()) list += "--top " + listed(x.top) + "\n";
     // The build in non-project mode.
     std::string tcl = "# " + shown + " in Vivado's non-project mode (imported by blit): vivado -mode batch -source build.tcl\nset part " + (x.part.empty() ? "xc7a35tcpg236-1" : tcl_word_of(x.part)) +
-                      (x.part.empty() ? "  ;# (the project names no part: say yours)" : "") + "\nfile mkdir build\n";
+                      (x.part.empty() ? "  ;# (the project names no part: say yours)" : "") +
+                      // (IP and block designs are made for the project's part, not synth_design's: without this, for Vivado's default one.)
+                      "\nset_part $part\nfile mkdir build\n";
     for (const std::string& f : x.sources)
         if (!is_header(f)) tcl += (f.ends_with(".sv") ? "read_verilog -sv " : is_vhdl(f) ? "read_vhdl " : "read_verilog ") + word(f) + "\n";
     for (const std::string& f : x.ips) tcl += "read_ip " + word(f) + "\n";
@@ -200,7 +202,8 @@ std::vector<std::pair<std::string, std::string>> xpr_tasks(const Xpr& x, const s
         if (!cwd.empty()) label += " (" + cwd + ")";
         out.emplace_back(label, "{ \"label\": " + json_text(label) + ", \"command\": " + json_text(command) + (cwd.empty() ? "" : ", \"cwd\": " + json_text(cwd)) + ", \"kind\": \"" + kind + "\" }");
     };
-    add("Vivado build", "vivado -mode batch -nojournal -log build/vivado.log -source build.tcl", "synthesis");
+    // (Vivado makes no folder for its log: without one it writes none.)
+    add("Vivado build", "mkdir -p build && vivado -mode batch -nojournal -log build/vivado.log -source build.tcl", "synthesis");
     add("Vivado project's runs", "vivado -mode batch -nojournal -nolog -source .blit/xpr_runs.tcl", "synthesis");
     if (x.sim_top.empty()) return out;
     std::string srcs;
