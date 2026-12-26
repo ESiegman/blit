@@ -73,6 +73,7 @@ struct SchStub {
     std::string net;       // the net's name, or a constant's value (8'h55)
     bool value = false;    // a constant driven into the pin
     int row = 0;           // its row of the pin
+    bool over = false;     // an out pin's that has wires too (only some of its bits are stubs): said over them
 };
 
 // Words beside a pin, where they were laid out (wires keep off them): a

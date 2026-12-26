@@ -56,11 +56,12 @@ std::string tcl_quote(std::string_view s) {
 
 std::string tcl_frame(u64 id, std::string_view command) {
     const std::string n = std::to_string(id);
-    return "set ::blit_c " + tcl_quote(command) + "; puts \"\\001B" + n + "\"; if {[catch {uplevel #0 $::blit_c} ::blit_r]} {puts \"\\001E" + n + "\"} else {puts \"\\001R" + n +
+    return "set ::blit_c " + tcl_quote(command) + "; puts \"\\001B" + n + "\"; flush stdout; if {[catch {uplevel #0 $::blit_c} ::blit_r]} {puts \"\\001E" + n + "\"} else {puts \"\\001R" + n +
            "\"}; puts $::blit_r; puts \"\\001Z" + n + "\"; flush stdout\n";
 }
 
-std::string tcl_hello() { return "puts \"\\001P[pid]\"; flush stdout\n"; }
+// (Its output is a pipe, which Tcl would fill before it writes any of it: a line at a time, so that a long command's comes as it is printed.)
+std::string tcl_hello() { return "puts \"\\001P[pid]\"; flush stdout; catch {fconfigure stdout -buffering line}\n"; }
 
 std::string tcl_resync(u64 id) { return "puts \"\\001Z" + std::to_string(id) + "\"; flush stdout\n"; }
 
@@ -241,6 +242,12 @@ void TclSession::Link::read_loop(std::stop_token stop) {
             });
             give();
         }, .due = {}});
+        // (What it said last may have no line's end.)
+        if (!err.rest().empty()) {
+            got.push_back({TclEvent::kText, 0, false, {}, {}, err.rest()});
+            child.set_errors(err.rest());
+            give();
+        }
         lost = !stopping && child.lost();
     }
     ended = true;

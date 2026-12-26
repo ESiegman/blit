@@ -33,12 +33,26 @@ bool hdl_file(std::string_view p) {
     return false;
 }
 
+// The file's name a line ends with. It may have spaces in it: it starts after
+// what the tools put before one ("... at FILE", "Assert failed in top: FILE",
+// "$assert$FILE", "(FILE"), else after the last space.
+std::string_view file_before(std::string_view line) {
+    size_t start = 0;
+    const auto after = [&](size_t at) { start = std::max(start, at); };
+    if (const size_t at = line.rfind(" at "); at != std::string_view::npos) after(at + 4);
+    if (const size_t in = line.find("failed in "); in != std::string_view::npos)
+        if (const size_t at = line.find(": ", in); at != std::string_view::npos) after(at + 2);
+    if (const size_t at = line.rfind('$'); at != std::string_view::npos) after(at + 1);
+    if (const size_t at = line.rfind('('); at != std::string_view::npos && line.find(')', at) == std::string_view::npos) after(at + 1);  // (not a folder's: "rtl (old)/top.sv")
+    if (!start)
+        for (start = line.size(); start > 0 && !std::isspace(static_cast<unsigned char>(line[start - 1]));) --start;
+    return line.substr(start);
+}
+
 // "counter.sv:20.5-20.27" in a line: the file, its line and column.
 bool place_in(std::string_view line, SbyProperty* p) {
     for (size_t colon = line.find(':'); colon != std::string_view::npos; colon = line.find(':', colon + 1)) {
-        size_t start = colon;
-        while (start > 0 && !std::isspace(static_cast<unsigned char>(line[start - 1])) && line[start - 1] != '(' && line[start - 1] != '$') --start;
-        const std::string_view file = line.substr(start, colon - start);
+        const std::string_view file = file_before(line.substr(0, colon));
         if (!hdl_file(file) || colon + 1 >= line.size() || !std::isdigit(static_cast<unsigned char>(line[colon + 1]))) continue;
         char* end = nullptr;
         const char* digits = line.data() + colon + 1;
@@ -127,8 +141,8 @@ SbyOutcome sby_outcome(std::string_view status, std::string_view log) {
                 // (The property's name: "failed assertion top.name at ...", "Assert failed in top: ... (name)".)
                 if (const size_t a = line.find(failed ? "failed assertion " : "cover statement "); a != std::string_view::npos) {
                     const size_t from = a + (failed ? 17 : 16);
-                    const size_t sp = line.find(' ', from);
-                    if (sp != std::string_view::npos && line.substr(from, 3) != "at ") p.name = std::string(line.substr(from, sp - from));
+                    const size_t sp = line.find(" at ", from);  // (yosys's own name has the file's in it, spaces and all)
+                    if (sp != std::string_view::npos && line.substr(from, 3) != "at " && line.substr(from, 8) != "in step ") p.name = std::string(line.substr(from, sp - from));
                 } else if (const size_t open = line.rfind(" ("); open != std::string_view::npos && line.ends_with(")")) {
                     p.name = std::string(line.substr(open + 2, line.size() - open - 3));
                 }

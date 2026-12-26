@@ -13,6 +13,7 @@ struct HdlExpr::Node {
     HdlBits value;   // kNum
     u32 name = 0;    // kName: in names_
     int a = -1, b = -1, c = -1;  // operands (kIndex: the name's node, msb, lsb or -1)
+    int deep = 1;    // how many nodes are one under another, from it down
 };
 
 HdlExpr::HdlExpr() = default;
@@ -261,6 +262,8 @@ int precedence(std::string_view op) {
     return 0;
 }
 
+constexpr int kDeepest = 400;
+
 }  // namespace
 
 bool HdlExpr::parse(std::string_view text, std::string* why) {
@@ -276,13 +279,26 @@ bool HdlExpr::parse(std::string_view text, std::string* why) {
         n.kind = k, n.op = op;
         return n;
     };
+    // (Reading it and working it out both go down it by calls: an expression too deep for a thread's stack is not read.)
+    int open = 0;
+    bool deep = false;
+    struct Level {
+        int& n;
+        explicit Level(int& of) : n(of) { ++n; }
+        ~Level() { --n; }
+    };
     auto add = [&](Node n) {
+        for (const int k : {n.a, n.b, n.c})
+            if (k >= 0) n.deep = std::max(n.deep, nodes_[static_cast<size_t>(k)].deep + 1);
+        if (n.deep > kDeepest) deep = true, err = "it is nested too deeply";
         nodes_.push_back(std::move(n));
         return static_cast<int>(nodes_.size() - 1);
     };
     std::function<int(int)> binary;
     std::function<int()> unary = [&]() -> int {
         if (!err.empty()) return -1;
+        const Level level(open);
+        if (open > kDeepest) return deep = true, err = "it is nested too deeply", -1;
         if (lx.tok == "!" || lx.tok == "~" || lx.tok == "-" || lx.tok == "+") {
             Node n = node(Node::kUnary, lx.tok);
             lx.next();
@@ -337,6 +353,7 @@ bool HdlExpr::parse(std::string_view text, std::string* why) {
         return err = lx.tok.empty() ? "it ends too soon" : "not expected: " + lx.tok, -1;
     };
     binary = [&](int least) -> int {
+        const Level level(open);
         int left = unary();
         while (err.empty()) {
             if (lx.tok == "?" && least == 0) {
@@ -362,6 +379,7 @@ bool HdlExpr::parse(std::string_view text, std::string* why) {
     };
     root_ = binary(0);
     if (err.empty() && !lx.tok.empty()) err = "not expected: " + lx.tok;
+    if (deep) err = "it is nested too deeply";  // (not what was then found missing after it)
     if (!err.empty()) {
         if (why) *why = err;
         nodes_.clear(), names_.clear(), root_ = -1;

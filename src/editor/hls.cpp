@@ -2,6 +2,7 @@
 #include "amdtools.hpp"
 #include "strutil.hpp"
 #include "shell.hpp"
+#include "tclsession.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -191,7 +192,11 @@ int depth_of(const std::string& p) { return static_cast<int>(std::ranges::count(
 std::string shq(std::string_view w) { return sh_word(w, "="); }
 
 // A word for Tcl: as it is when it is plain, else in braces.
-std::string tcl_word(const std::string& w) { return w.find_first_of(" \t;$[]\"") == std::string::npos || w.find_first_of("{}\\") != std::string::npos ? w : "{" + w + "}"; }
+// A name as one word of Tcl's: as it is, in braces, or with braces of its own (or a \) quoted.
+std::string tcl_word(const std::string& w) {
+    if (w.find_first_of("{}\\\r\n") != std::string::npos) return tcl_quote(w);
+    return !w.empty() && w.find_first_of(" \t;$[]\"#") == std::string::npos ? w : "{" + w + "}";
+}
 
 }  // namespace
 

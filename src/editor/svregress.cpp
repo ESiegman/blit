@@ -489,6 +489,7 @@ RegressDiff regress_compare(const RegressRun& was, const RegressRun& now) {
         if (f1 && p0) d.broke.push_back(j.id);
         else if (p1 && f0) d.fixed.push_back(j.id);
         else if (f1 && f0) d.still.push_back(j.id);
+        else if (f1) d.first.push_back(j.id);
     }
     for (const RegressJob& j : was.jobs)
         if (!seen.contains(j.id)) d.gone.push_back(j.id);

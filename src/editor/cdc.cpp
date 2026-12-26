@@ -255,8 +255,6 @@ CdcReport cdc_report(const Netlist& nl) {
             if (std::ranges::find(x.synced, d) == x.synced.end()) bare.push_back(d);
         if (drv != flop_of_q.end()) {
             x.what = "from a reset synchronizer in " + domain(flops[drv->second]);
-            for (const std::string& d : x.domains)
-                if (d != domain(flops[drv->second])) bare.push_back(d);
         } else {
             x.what = comb_driver.contains(net) ? "made by logic" : "an input of the design";
         }

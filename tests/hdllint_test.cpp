@@ -34,6 +34,8 @@ int main() {
     check("ghdl", flat(lint_gcc_lines("alu.vhd:7:10:error: no declaration for \"x\"\n", "/d")), "/d/alu.vhd:7:10 1 [] no declaration for \"x\"\n");
     check("svlint", flat(lint_gcc_lines("Fail: src/a.sv:4:2 keyword_forbidden_always hint: use always_ff\n", "/q")),
           "/q/src/a.sv:4:2 2 [] keyword_forbidden_always hint: use always_ff\n");
+    check("a folder with a space", flat(lint_gcc_lines("/home/u/My Designs/top.sv:12:5: error: no foo\nIn file included from my rtl/top.sv:3:\n  my rtl/a.sv:4:2: warning: x\nFail: my rtl/b.sv:4:2 rule\nerror: rtl/c.sv:1:1: y\n", "/p")),
+          "/home/u/My Designs/top.sv:12:5 1 [] no foo\n/p/my rtl/a.sv:4:2 2 [] x\n/p/my rtl/b.sv:4:2 2 [] rule\n/p/rtl/c.sv:1:1 2 [] y\n");
     check("not a file's line", flat(lint_gcc_lines("Elaborating design\nnothing.txt:3:1: error: x\n", "/p")), "");
     check("verilator",
           flat(lint_lines("%Warning-WIDTHEXPAND: rtl/core.sv:30:14: Operator ADD expects 8 bits\n"

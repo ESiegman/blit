@@ -15,14 +15,23 @@ std::vector<BuildProblem> lint_gcc_lines(const std::string& out, const std::stri
         at = nl + 1;
         BuildProblem b;
         b.severity = 2;
-        if (l.starts_with("Fail: ")) l.remove_prefix(6), b.severity = 2;  // (svlint's)
+        // (The file is the line from its start, spaces in its path and all, but for what a tool puts before it.)
+        const auto spaces = [&] { l.remove_prefix(std::min(l.find_first_not_of(" \t"), l.size())); };
+        spaces();
+        for (const std::string_view before : {"Fail: ", "In file included from ", "--> ", "> "})
+            if (l.starts_with(before)) {
+                l.remove_prefix(before.size());
+                spaces();
+                break;
+            }
         // (a file of an HDL's, then :line:col)
         size_t c1 = std::string_view::npos;
         for (const std::string_view ext : {".sv:", ".svh:", ".v:", ".vh:", ".vhd:", ".vhdl:"})
             if (const size_t e = l.find(ext); e != std::string_view::npos && (c1 == std::string_view::npos || e + ext.size() - 1 < c1)) c1 = e + ext.size() - 1;
         if (c1 == std::string_view::npos) continue;
-        size_t start = c1;
-        while (start > 0 && l[start - 1] != ' ' && l[start - 1] != '\t') --start;
+        // (Words before it all the same, "error: top.sv:3:5": after those.)
+        const size_t said = l.substr(0, c1).rfind(": ");
+        const size_t start = said == std::string_view::npos ? 0 : said + 2;
         size_t k = c1 + 1;
         u32 line = 0, col = 0;
         while (k < l.size() && l[k] >= '0' && l[k] <= '9') line = line * 10 + static_cast<u32>(l[k++] - '0');
