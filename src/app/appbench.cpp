@@ -1430,12 +1430,15 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             handle(e);
             script_mouse_x = e.button.x;
             script_mouse_y = e.button.y;
-        } else if (verb == "release") {  // (where the mouse last was, as a real one says)
+        } else if (verb == "release") {  // (where the mouse last was, as a real one says; release:alt, release:cmd: with that held)
+            const SDL_Keymod held = SDL_GetModState();
+            SDL_SetModState(static_cast<SDL_Keymod>(held | (arg == "alt" ? SDL_KMOD_ALT : arg == "cmd" ? kPrimaryMod : SDL_KMOD_NONE)));
             e.type = SDL_EVENT_MOUSE_BUTTON_UP;
             e.button.button = SDL_BUTTON_LEFT;
             e.button.x = script_mouse_x;
             e.button.y = script_mouse_y;
             handle(e);
+            SDL_SetModState(held);
         } else if (verb == "save") {
             save();
         } else if (verb == "open") {
@@ -2419,7 +2422,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
                 out += "\n" + std::string(l == at ? "> " : "  ") + text;
             }
             std::fprintf(stderr, "%s\n", out.c_str());
-        } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended (10 s at most)
+        } else if (verb == "logwait") {  // logwait:N, until the system log's tab in front has kept N entries, or its program ended, and shows them (10 s at most)
             system_log().wait(std::strtoull(arg.c_str(), nullptr, 10));
         } else if (verb == "why") {  // why:PATH@TIME, "Why does the signal have this value…" of that signal at that time
             const size_t at = arg.rfind('@');

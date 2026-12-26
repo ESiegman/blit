@@ -95,7 +95,7 @@ std::vector<FwLib> idf_search_parse(std::string_view text) {
     return libs;
 }
 
-std::string include_wanted(std::string_view line) {
+std::string include_wanted(std::string_view line, bool folder) {
     line = trim(line);
     if (!line.starts_with('#')) return {};
     line = trim(line.substr(1));
@@ -105,6 +105,7 @@ std::string include_wanted(std::string_view line) {
     const size_t end = line.find(line[0] == '<' ? '>' : '"', 1);
     if (end == std::string_view::npos) return {};
     std::string_view h = line.substr(1, end - 1);
+    if (const size_t slash = h.find('/'); folder && slash && slash != std::string_view::npos && !h.starts_with(".")) return std::string(h.substr(0, slash));
     if (const size_t slash = h.rfind('/'); slash != std::string_view::npos) h = h.substr(slash + 1);
     if (const size_t dot = h.rfind('.'); dot != std::string_view::npos) h = h.substr(0, dot);
     return std::string(h);

@@ -77,7 +77,7 @@ struct ScriptApi {
 
     // Two of luaapi.cpp's own that other areas' functions call too (defined there).
     static int on_events(lua_State* L);  // blit.on (blit.git.on is one)
-    static int opt_put(lua_State* L, const std::string& key, int value, const std::string& where, int depth = 0);  // a setting set as blit.opt sets it (blit.theme's)
+    static int opt_put(lua_State* L, const std::string& key, int value, const std::string& where);  // a setting set as blit.opt sets it (blit.theme's)
 
     static int plot(lua_State* L);  // blit.plot (luaapi_buffer.cpp)
     static void push_test_ui(lua_State* L);  // `ui` in the tests of --lua-test (luaapi_test.cpp)

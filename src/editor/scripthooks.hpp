@@ -5,8 +5,6 @@
 // (src/app/applua.cpp and src/editor/luaapi.cpp, and the few app files that read Lua
 // values) includes src/app/applua.hpp, which adds <lua.hpp> and the helpers.
 #include <SDL3/SDL_events.h>
-#include <dirent.h>
-#include <sys/stat.h>
 
 #include <algorithm>
 #include <map>
@@ -96,71 +94,6 @@ inline int event_of(std::string_view name) {
 enum : int { kAtCursor, kAtCenter, kAtEditor, kAtTopRight, kAtBottomRight };
 enum : int { kCloseEsc, kCloseMove, kCloseNever };
 enum : int { kInfo, kWarn, kError };
-
-// "file", "dir", or nothing (nullptr: not there, a link to nothing among them).
-// `why`: set when it could not be asked, and left as it is when there is nothing there.
-// (A path on another machine is asked of it, when it is connected; scripts run on the main thread, which does not wait for that.)
-inline const char* kind_of(const std::string& path, std::string* why = nullptr) {
-    if (is_remote(path)) {
-        std::string there;
-        RemoteStat rs;
-        const std::shared_ptr<Remote> r = remote_for(path, &there);
-        if (!r || !r->stat(there, &rs)) {
-            if (why) *why = remote_error(path);
-            return nullptr;
-        }
-        if (rs.kind == 0) return nullptr;
-        return rs.kind == 2 ? "dir" : "file";
-    }
-    struct stat st;
-    if (::stat(path.c_str(), &st) != 0) {
-        if (why && errno != ENOENT && errno != ENOTDIR) *why = errno_text(errno);
-        return nullptr;
-    }
-    return S_ISDIR(st.st_mode) ? "dir" : "file";
-}
-
-struct DirEntry {
-    std::string name;
-    bool dir = false;
-};
-// What is in a folder, by name; nothing, and `why`, when it cannot be read.
-inline std::vector<DirEntry> list_dir(const std::string& path, std::string* why = nullptr) {
-    std::vector<DirEntry> out;
-    const auto by_name = [](const DirEntry& a, const DirEntry& b) { return a.name < b.name; };
-    if (is_remote(path)) {
-        std::string there;
-        std::vector<RemoteEntry> list;
-        if (const std::shared_ptr<Remote> r = remote_for(path, &there); r && r->list(there, &list)) {
-            for (RemoteEntry& e : list) out.push_back({std::move(e.name), e.dir});
-            std::sort(out.begin(), out.end(), by_name);
-        } else if (why) {
-            const char* kind = kind_of(path, why);
-            if (why->empty()) *why = !kind ? "there is no such folder" : std::string_view(kind) == "dir" ? "the folder could not be read" : "it is not a folder";
-        }
-        return out;
-    }
-    if (DIR* d = ::opendir(path.c_str())) {
-        while (const dirent* e = ::readdir(d)) {
-            const char* name = e->d_name;
-            if (name[0] == '.' && (name[1] == 0 || (name[1] == '.' && name[2] == 0))) continue;
-            bool dir = e->d_type == DT_DIR;
-            if (e->d_type == DT_UNKNOWN || e->d_type == DT_LNK) {
-                // (A link to nothing, or one that cannot be asked, is left out: a
-                // plugin folder's link to a folder since removed must not stop blit.)
-                const char* kind = kind_of(path + "/" + name);
-                if (!kind) continue;
-                dir = std::string_view(kind) == "dir";
-            }
-            out.push_back({name, dir});
-        }
-        ::closedir(d);
-    } else if (why) {
-        *why = errno == ENOENT ? "there is no such folder" : errno == ENOTDIR ? "it is not a folder" : errno_text(errno);
-    }
-    std::sort(out.begin(), out.end(), by_name);
-    return out;
-}
 
 inline std::string base_name(std::string_view path) {
     const size_t slash = path.rfind('/');

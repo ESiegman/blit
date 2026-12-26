@@ -780,9 +780,10 @@ its zip; asked again, it is not downloaded again. What blit reads in it is
 read, the runner's paths in it taken as the repository's here: SARIF
 (`.sarif`, `.sarif.json`) into the Problems tab under "CI:" and its name,
 JUnit reports (`.xml`) into the Tests tab, each test that is one of its
-marked as it went on CI, and lcov tracefiles (`.info`, `.lcov`) as the
-coverage of the project's files, shown as a run's with coverage is. Its tab
-says what was read, names the tests that failed, and lists its files, each
+marked as it went on CI, and coverage files of every kind blit loads (lcov's
+`.info` and `.lcov`, Cobertura's XML, coverage.py's JSON, gcov's JSON and
+`.gcov`) as the coverage of the project's files, shown as a run's with
+coverage is. Its tab says what was read, names the tests that failed, and lists its files, each
 a line Enter opens (a zip or tar among them opens as a folder in Files).
 
 ## CI on the status bar

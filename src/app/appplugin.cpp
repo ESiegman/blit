@@ -88,7 +88,7 @@ std::string real_of(const std::string& path) {
 i64 newest_lua(const std::string& dir, int depth = 0) {
     i64 best = 0;
     if (depth > 6) return 0;
-    for (const DirEntry& e : list_dir(dir)) {
+    for (const FsEntry& e : fs_list(dir, FsLinks::kWorking)) {
         if (e.name.starts_with(".")) continue;
         const std::string p = dir + "/" + e.name;
         if (e.dir) best = std::max(best, newest_lua(p, depth + 1));
@@ -130,7 +130,7 @@ bool PluginsFeature::plugin_load_dir(const std::string& name, const std::string&
     }
     if (std::find(s.loaded.begin(), s.loaded.end(), name) == s.loaded.end()) s.loaded.push_back(name);
     const std::string lua = dir + "/lua";
-    if (const char* kind = kind_of(lua); kind && std::string_view(kind) == "dir") {
+    if (fs_kind(lua) == 2) {
         lua_State* L = s.L;
         lua_getglobal(L, "package");
         lua_getfield(L, -1, "path");
@@ -539,7 +539,7 @@ bool PluginsFeature::plugin_load_named(const std::string& what, const std::strin
         dir = plugins_dir(s.data_dir) + "/" + what;
         if (name.empty()) name = what;
     }
-    if (const char* k = kind_of(dir); !k || std::string_view(k) != "dir") {
+    if (fs_kind(dir) != 2) {
         if (err) *err = "No plugin folder " + dir;
         return false;
     }

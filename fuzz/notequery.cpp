@@ -26,7 +26,7 @@
 namespace blit {
 std::vector<FuzzyTerm> plain_terms(std::string_view) { return {}; }
 int fuzzy_score(const FuzzyTerm&, std::string_view, std::vector<u32>*) { return -1; }
-int fs_kind(const std::string&) { return 0; }
+int fs_kind(const std::string&, std::string*) { return 0; }
 bool fs_read_whole(const std::string&, std::string*, std::string*, u64, std::stop_token, i64*) { return false; }
 }  // namespace blit
 

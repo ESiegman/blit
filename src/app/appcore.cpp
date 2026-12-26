@@ -1016,8 +1016,8 @@ struct App::Lent final : AppCore {
         *line = app.line_of_row(static_cast<u64>(r / ch));
         return true;
     }
-    void debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& args, const std::vector<std::string>& env) override {
-        app.dbg().debug_pytest(root, id, args, env);
+    void debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& args, const std::vector<std::string>& env, const std::string& module) override {
+        app.dbg().debug_pytest(root, id, args, env, module);
     }
     void debug_once_in(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) override {
         app.dbg().debug_take_once(program, args, cwd, env);
@@ -2130,7 +2130,6 @@ struct App::Lent final : AppCore {
     void right_toggle(int tool) override { app.right_toggle(tool); }
     bool right_hover(int px, int py) override { return app.right_hover(px, py); }
     bool right_mouse_down(int px, int py, int clicks) override { return app.right_mouse_down(px, py, clicks); }
-    bool lab_scanned() override { return app.lab_scanned(); }
     std::vector<TargetChoice> lab_choices() override { return app.lab_choices(); }
     size_t lab_selected() override { return app.lab_selected(); }
     void lab_select(size_t i) override { app.lab_select(i); }
@@ -2317,8 +2316,8 @@ struct App::Lent final : AppCore {
     bool xdc_port_info(u64 off, std::vector<std::string>* lines, HdlPlace* at) override { return app.pins().xdc_port_info(off, lines, at); }
     bool xdc_goto_port(bool say) override { return app.pins().xdc_goto_port(say); }
     bool fpga_outline() override { return app.fpga_reports().outline(); }
-    void fw_lib_add(const std::string& name) override { app.fw_libs().add(name); }
-    bool fw_system_task(BuildTask* build, BuildTask* compile_db) override { return app.fw_libs().system_task(build, compile_db); }
+    void lib_add(const std::string& header) override { app.fw_libs().add(header); }
+    bool lib_add_here() override { return app.fw_libs().here(); }
     void py_add_dependency(const std::string& name) override { app.py_tools().py_add_dependency(name); }
     void notebook_complete_ask(u64 start) override { app.notebooks().complete_ask(start); }
     bool notebook_kernel_up() override { return app.notebooks().kernel_up(); }
@@ -2587,7 +2586,7 @@ struct App::Features {
     IssuesFeature issues{core, core, core, core, core, core};
     ProbesFeature probe_picker{core, core, core, core};
     ArchiveFeature archives{core, core, core, core};
-    FwLibsFeature fw_libs{core, core, core, core, core};
+    FwLibsFeature fw_libs{core, core, core, core, core, core, core, core};
     BitFieldsFeature bit_fields{core, core, core, core, core};
     NumberFeature number_tools{core, core};
     ColourFeature colours{core, core, core, core, core};

@@ -25,6 +25,7 @@
 #include "status.hpp"
 #include "taskrunner.hpp"
 #include "termaccess.hpp"
+#include "unittests.hpp"
 #include "workspace.hpp"
 
 namespace blit {
@@ -249,7 +250,7 @@ void TestStress::write(Going g, std::string program, std::vector<std::string> en
         bool ok = is_remote(g.dir) ? fs_mkdirs(g.dir, &err) : ::mkdir(g.dir.c_str(), 0700) == 0;
         if (!ok && err.empty()) err = std::strerror(errno);
         for (const auto& [file, text] : files) ok = ok && fs_write(g.dir + "/" + file, text, &err);
-        if (ok && of.tests[0].runner == TestCase::kPytest) ok = fs_mkdirs(plugin, &err) && fs_write(plugin + "/blit_seed.py", kStressPytest, &err);
+        if (ok && of.tests[0].runner == TestCase::kPytest) ok = fs_mkdirs(plugin, &err) && fs_write(plugin + "/blit_seed.py", kStressPytest, &err) && fs_write(plugin + "/blit_unittest.py", kUnittestModule, &err);
         return [this, g, ok, err, framework] {
             readying_ = false;
             if (!ok) return status_.notify("Cannot write the runs' folder " + g.dir + ": " + err, 1);

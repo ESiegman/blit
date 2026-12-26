@@ -260,7 +260,7 @@ public:
     // A session's start (appdebug.cpp): the debugger started, then told to
     // launch, to attach to a process, or to open a core file.
     bool debug_open(const std::string& near, const std::string& dir, bool python, const std::string& adapter = {});
-    void debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& more = {}, const std::vector<std::string>& env = {});  // (a pytest test, under debugpy; more words for pytest, NAME=value)
+    void debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& more = {}, const std::vector<std::string>& env = {}, const std::string& module = "pytest");  // (a pytest test, under debugpy; more words for pytest, NAME=value; what runs it: pytest, or blit's module for unittest's)
     void debug_begin(const std::string& request, const std::string& arguments);
     void debug_send_after();
     void debug_send_source_map(const std::string& from, const std::string& to);  // (gdb's substitute-path, lldb's target.source-map)

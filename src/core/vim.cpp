@@ -838,6 +838,22 @@ Vim::Pattern compiled(std::string_view typed, const VimRegex::Options& o) {
     return p;
 }
 
+// What stands at s[*at] up to the next `delim` with no backslash before it
+// (*closed: there is one), which *at is then past. A \\ and the delimiter are
+// the delimiter alone; any other escape is the pattern's or the
+// replacement's to read, and left as it is.
+std::string delimited(std::string_view s, size_t* at, char delim, bool* closed = nullptr) {
+    std::string out;
+    size_t i = *at;
+    for (; i < s.size() && s[i] != delim; ++i) {
+        if (s[i] == '\\' && i + 1 < s.size() && s[++i] != delim) out += '\\';
+        out += s[i];
+    }
+    if (closed) *closed = i < s.size();
+    *at = std::min(i + 1, s.size());
+    return out;
+}
+
 // How many searches with p have given up so far (see VimRegex::overruns):
 // a search that finds nothing says why by comparing this with what it was.
 u32 overruns(const Vim::Pattern& p) { return p.re ? p.re->overruns() : 0; }
@@ -6451,73 +6467,77 @@ void Vim::preview_command(Editor& ed) {
     const Pattern keep = pattern_;
     const bool keep_on = highlight_on_;
     std::string error;
-    bool global = false;
     u64 line0, line1;
     ex_range(ed, line, &at, &line0, &line1, &error);
-    pattern_ = keep, highlight_on_ = keep_on;  // (an address's /pat/ is no search yet)
+    const Pattern last = std::exchange(pattern_, keep);  // (an address's /pat/ is no search yet, but the command's empty pattern is it)
+    highlight_on_ = keep_on;
     if (!error.empty() || at >= line.size()) return;
     size_t end = at;
     while (end < line.size() && std::isalpha(static_cast<u8>(line[end]))) ++end;
     const std::string_view name = std::string_view(line).substr(at, end - at);
-    if (name == "g" || name == "global" || name == "v" || name == "vglobal") {
-        global = true;
-        at = end;
-        if (at < line.size() && line[at] == '!') ++at;
-    } else if (name == "s" || name == "substitute") {
-        at = end;
-    } else {
-        return;
-    }
+    const bool global = name == "g" || name == "global" || name == "v" || name == "vglobal";
+    if (!global && name != "s" && name != "substitute") return;
+    at = end;
+    if (global && at < line.size() && line[at] == '!') ++at;
     if (at >= line.size() || std::isalnum(static_cast<u8>(line[at])) || line[at] == ' ' || line[at] == '"' || line[at] == '|' || line[at] == '\\') return;
-    const char delim = line[at++];
-    std::string parts[3];
-    int part = 0;
-    for (; at < line.size(); ++at) {
-        if (line[at] == '\\' && at + 1 < line.size() && line[at + 1] == delim) {
-            parts[part] += delim;
-            ++at;
-        } else if (line[at] == '\\' && at + 1 < line.size() && part < 2) {
-            parts[part] += line[at];
-            parts[part] += line[++at];
-        } else if (line[at] == delim && part < 2) {
-            ++part;
-            if (global) break;
-        } else {
-            parts[part] += line[at];
-        }
-    }
-    const std::string& fl = parts[2];
-    const int icase = fl.find('i') != std::string::npos ? 1 : fl.find('I') != std::string::npos ? 0 : -1;
-    Pattern p;
-    if (parts[0].empty()) {
-        p = saved_pattern_;
+    const std::string_view rest = std::string_view(line).substr(at);
+    SubAsk s;
+    if (global) {
+        size_t i = 1;
+        const std::string typed = delimited(rest, &i, rest[0]);
+        s.p = typed.empty() ? last : typed_pattern(typed);
     } else {
-        VimRegex::Options o;
-        o.ignore_case = icase == 1 || (icase < 0 && ignore_case);
-        o.smart_case = icase < 0 && smart_case;
-        o.last_sub = last_with_;
-        p = compiled(parts[0].find("%V") != std::string::npos && ed_now_ ? visual_area_atoms(*ed_now_, parts[0]) : parts[0], o);
-        if (p.re) p.text = parts[0];  // (said as typed)
+        s = sub_read(rest, true, last);
     }
-    if (p.empty() || p.bad()) return;
-    pattern_ = p;
+    if (!s.error.empty() || s.p.empty() || s.p.bad()) return;
+    pattern_ = s.p;
     highlight_on_ = true;
     previewed_ = true;
-    if (global || part < 1 || fl.find('n') != std::string::npos) return;  // (the matches lit; nothing replaced to show yet)
+    if (global || !s.replaces || s.has('n')) return;  // (the matches lit; nothing replaced to show yet)
     preview_.on = true;
-    preview_.p = p;
-    for (size_t k = 0; k < parts[1].size(); ++k) {  // ("~": what the last :s put in)
-        if (parts[1][k] == '\\' && k + 1 < parts[1].size()) {
-            preview_.with += parts[1][k];
-            preview_.with += parts[1][++k];
-        } else if (parts[1][k] == '~') {
-            preview_.with += last_with_;
-        } else {
-            preview_.with += parts[1][k];
-        }
-    }
+    preview_.p = std::move(s.p);
+    preview_.with = std::move(s.with);
     preview_.line0 = line0, preview_.line1 = line1;
-    preview_.all = fl.find('g') != std::string::npos;
+    preview_.all = s.has('g');
+}
+
+// A :s as typed after its name ("/this/that/flags"), read for the command and
+// for its preview alike. `flags`: those typed count (:s and :& again have
+// none). `last`: the pattern an empty one stands for.
+Vim::SubAsk Vim::sub_read(std::string_view rest, bool flags, const Pattern& last) const {
+    SubAsk s;
+    const char delim = rest[0];
+    size_t i = 1;
+    const std::string typed = delimited(rest, &i, delim, &s.replaces);
+    const std::string with = delimited(rest, &i, delim);
+    if (with.starts_with("\\=")) {  // (Vim script's expressions: not blit's, said rather than put in as text)
+        s.error = "E: \\= expressions are not supported in the replacement (\\0 to \\9, & and \\u \\l \\U \\L are)";
+        return s;
+    }
+    if (flags) s.flags = rest.substr(i);
+    if (const size_t bar = s.flags.find('|'); bar != std::string::npos) {  // (after the flags: another command, which is not run)
+        s.error = "E488: Trailing characters: " + s.flags.substr(bar);
+        return s;
+    }
+    if (s.flags.starts_with('&')) s.flags.replace(0, 1, last_flags_);
+    // The pattern (none typed: the last search's), and the case: i and I
+    // say, over what it was ("\c" and "\C" in it still decide).
+    const int icase = s.has('i') ? 1 : s.has('I') ? 0 : -1;
+    if (typed.empty() && (icase < 0 || !last.re)) {
+        s.p = last;
+        if (icase >= 0) s.p.ignore_case = icase == 1;
+    } else {
+        s.p = typed_pattern(typed.empty() ? last.text : typed, true, icase);
+    }
+    if (s.p.empty()) s.error = "E35: No previous regular expression";
+    else if (s.p.bad()) s.error = s.p.error;
+    // "~" in what it becomes: what the last :s put in.
+    for (size_t k = 0; k < with.size(); ++k) {
+        if (with[k] == '\\' && k + 1 < with.size()) s.with += with[k], s.with += with[++k];
+        else if (with[k] == '~') s.with += last_with_;
+        else s.with += with[k];
+    }
+    return s;
 }
 
 // :s/this/that/flags on lines line0..line1. The flags: g every match on a
@@ -6527,74 +6547,17 @@ void Vim::preview_command(Editor& ed) {
 void Vim::substitute(Editor& ed, u64 line0, u64 line1, std::string_view rest, bool flags) {
     if (rest.empty()) return;
     const std::string whole(rest);  // (`rest` may be last_sub_ itself)
-    rest = whole;
-    const char delim = rest[0];
-    std::string parts[3];
-    int part = 0;
-    for (size_t i = 1; i < rest.size(); ++i) {
-        if (rest[i] == '\\' && i + 1 < rest.size() && rest[i + 1] == delim) {
-            parts[part] += delim;
-            ++i;
-        } else if (rest[i] == '\\' && i + 1 < rest.size() && part < 2) {  // (an escape is the pattern's or the replacement's to read)
-            parts[part] += rest[i];
-            parts[part] += rest[++i];
-        } else if (rest[i] == delim && part < 2) {
-            ++part;
-        } else {
-            parts[part] += rest[i];
-        }
-    }
-    if (parts[1].starts_with("\\=")) {  // (Vim script's expressions: not blit's, said rather than put in as text)
-        message_ = "E: \\= expressions are not supported in the replacement (\\0 to \\9, & and \\u \\l \\U \\L are)";
+    const SubAsk s = sub_read(whole, flags, pattern_);
+    if (!s.error.empty()) {
+        message_ = s.error;
         return;
     }
-    if (const size_t bar = parts[2].find('|'); flags && bar != std::string::npos) {  // (after the flags: another command, which is not run)
-        message_ = "E488: Trailing characters: " + parts[2].substr(bar);
-        return;
-    }
-    std::string fl = flags ? parts[2] : std::string();
-    if (fl.starts_with('&')) fl = last_flags_ + fl.substr(1);
-    auto has = [&](char f) { return fl.find(f) != std::string::npos; };
-    const bool all = has('g'), ask = has('c'), count_only = has('n'), quiet = has('e');
-    // The pattern (none typed: the last search's), and the case: i and I
-    // say, over what it was ("\c" and "\C" in it still decide).
-    Pattern p;
-    const int icase = has('i') ? 1 : has('I') ? 0 : -1;
-    if (parts[0].empty() && (icase < 0 || !pattern_.re)) {
-        p = pattern_;
-        if (icase >= 0) p.ignore_case = icase == 1;
-    } else {
-        VimRegex::Options o;
-        o.ignore_case = icase == 1 || (icase < 0 && ignore_case);
-        o.smart_case = icase < 0 && smart_case;
-        o.last_sub = last_with_;
-        const std::string src = parts[0].empty() ? pattern_.text : parts[0];
-        p = compiled(src.find("%V") != std::string::npos && ed_now_ ? visual_area_atoms(*ed_now_, src) : src, o);
-        if (p.re) p.text = src;  // (said as typed)
-    }
-    if (p.empty()) {
-        message_ = "E35: No previous regular expression";
-        return;
-    }
-    if (p.bad()) {
-        message_ = p.error;
-        return;
-    }
-    // "~" in what it becomes: what the last :s put in.
-    std::string with;
-    for (size_t k = 0; k < parts[1].size(); ++k) {
-        if (parts[1][k] == '\\' && k + 1 < parts[1].size()) {
-            with += parts[1][k];
-            with += parts[1][++k];
-        } else if (parts[1][k] == '~') {
-            with += last_with_;
-        } else {
-            with += parts[1][k];
-        }
-    }
+    const Pattern& p = s.p;
+    const std::string& with = s.with;
+    const bool all = s.has('g'), ask = s.has('c'), count_only = s.has('n'), quiet = s.has('e');
     if (!count_only && refuse()) return;
     last_sub_ = whole;
-    last_flags_ = fl;
+    last_flags_ = s.flags;
     last_with_ = with;
     pattern_ = p;
     highlight_on_ = true;
@@ -6730,10 +6693,10 @@ u32 Vim::confirm_key(Editor& ed, const VimKey& k) {
     return kHandled;
 }
 
-Vim::Pattern Vim::typed_pattern(std::string_view typed, bool smart) const {
+Vim::Pattern Vim::typed_pattern(std::string_view typed, bool smart, int icase) const {
     VimRegex::Options o;
-    o.ignore_case = ignore_case;
-    o.smart_case = smart && smart_case;
+    o.ignore_case = icase < 0 ? ignore_case : icase == 1;
+    o.smart_case = icase < 0 && smart && smart_case;
     o.last_sub = last_with_;
     if (typed.find("%V") != std::string_view::npos && ed_now_) {
         Pattern p = compiled(visual_area_atoms(*ed_now_, typed), o);
@@ -7307,13 +7270,7 @@ void Vim::ex_global(Editor& ed, u64 line0, u64 line1, std::string_view rest, boo
         message_ = "E146: Regular expressions can't be delimited by letters";
         return;
     }
-    std::string typed;
-    while (i < rest.size() && rest[i] != delim) {
-        if (rest[i] == '\\' && i + 1 < rest.size() && rest[i + 1] == delim) typed += delim, i += 2;
-        else if (rest[i] == '\\' && i + 1 < rest.size()) typed += rest[i], typed += rest[i + 1], i += 2;
-        else typed += rest[i++];
-    }
-    if (i < rest.size()) ++i;
+    const std::string typed = delimited(rest, &i, delim);
     std::string cmd(rest.substr(i));
     while (!cmd.empty() && cmd.front() == ' ') cmd.erase(0, 1);
     const Pattern p = typed.empty() ? pattern_ : typed_pattern(typed);

@@ -68,6 +68,7 @@ struct BuildRunOver {
     u32 errors = 0, warnings = 0;
     double seconds = 0;
     i64 started_at = 0;
+    std::string line = {};  // the whole line its terminal ran, where `cmd` is not it (no task's, one in a clean environment)
 };
 
 class Builds {
@@ -269,7 +270,7 @@ public:
     // a group of their own, named `name`, in place of a file read before.
     void build_given(const std::string& name, const std::string& kind, std::vector<BuildProblem> found);
     void build_go(size_t i);
-    bool build_step(int by);
+    bool build_step(int by, const std::function<bool(size_t)>& shown = {});  // F8: the next problem, of those `shown` (none: all); false if there is none
     // Its problems underlined in the text of the document in front (`doc`,
     // its editor `ed`, its full path `full`; none: no file's), in `grid`, its view's edge at
     // column `edge`, the cursor on line `cur_line`.

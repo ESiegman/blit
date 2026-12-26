@@ -510,6 +510,15 @@ private:
     void leave_visual(Editor& ed);
     void run_command(Editor& ed, std::string line);
     void preview_command(Editor& ed);
+    // A :s read (sub_read): its pattern, what each match becomes ("~" filled
+    // in), its flags ("&" filled in), or why it cannot be run.
+    struct SubAsk {
+        Pattern p;
+        std::string with, flags, error;
+        bool replaces = false;  // (its pattern has been ended: what follows is what it becomes)
+        bool has(char flag) const { return flags.find(flag) != std::string::npos; }
+    };
+    SubAsk sub_read(std::string_view rest, bool flags, const Pattern& last) const;
     SubPreview preview_;
     bool previewed_ = false;      // the preview has put its pattern in the search's place (Esc puts it back)
     bool saved_highlight_ = false;
@@ -522,8 +531,9 @@ private:
     // as its first and last line; with none (false), the cursor's line twice.
     // *error says so if an address in it could not be found.
     bool ex_range(Editor& ed, const std::string& line, size_t* at, u64* line0, u64* line1, std::string* error);
-    // What is typed as a search, by 'ignorecase' and 'smartcase'.
-    Pattern typed_pattern(std::string_view typed, bool smart = true) const;
+    // What is typed as a search, by 'ignorecase' and 'smartcase' (`icase`: 1
+    // or 0 in place of both, as :s's flags i and I say).
+    Pattern typed_pattern(std::string_view typed, bool smart = true, int icase = -1) const;
     std::string visual_area_atoms(const Editor& ed, std::string_view typed) const;
     const Editor* ed_now_ = nullptr;  // the document a key or a command line is for, while it runs (\%V reads its last selection)
     void ex_global(Editor& ed, u64 line0, u64 line1, std::string_view rest, bool invert);

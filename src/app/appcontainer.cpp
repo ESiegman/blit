@@ -124,7 +124,7 @@ bool ContainerFeature::make_plan(const std::string& root, ContainerPlan* plan, s
     const bool remote = split_remote(root, &host, &there);
     std::string file, text, why;
     for (const char* at : {"/.devcontainer/devcontainer.json", "/.devcontainer.json"}) {
-        if (remote ? fs_read_whole(root + at, &text, &why, 1u << 20, {}) : (kind_of(root + at) && std::string_view(kind_of(root + at)) == "file")) {
+        if (remote ? fs_read_whole(root + at, &text, &why, 1u << 20, {}) : fs_kind(root + at) == 1) {
             file = (remote ? there : root) + at;
             break;
         }

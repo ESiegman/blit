@@ -183,6 +183,65 @@ def test_what_the_tree_did_undone(t):
     t.check("undone: none of them there", (files(T), os.path.exists(T + "/deep")), ("./sub/q.txt ./x.txt ./y.txt ./z.txt ", False))
 
 
+def test_duplicated_and_copied(t):
+    # A file or a folder copied beside itself, or into a folder with Option
+    # (or Ctrl off a Mac) held as a drag ends: a change to files.
+    T = setup(t)
+    undo = "command:Undo the last change to files;treewait;frame"
+    cmd = "cmd" if t.mac else "ctrl"
+    tree = "key:cmd+shift+E;panel;"
+    names(t, "Cmd+D: beside it, and chosen", tree + "text:x;key:%s+D;treewait;frame" % cmd, "tree: sub/ >x (2).txt x.txt y.txt z.txt")
+    with open(T + "/x (2).txt") as f:
+        t.check("the same in it", f.read(), "x\n")
+    names(t, "again: the next number", tree + "text:x;key:%s+D;treewait;frame;text:x.;key:%s+D;treewait;frame" % (cmd, cmd), "tree: sub/ x (2).txt >x (3).txt x.txt y.txt z.txt")
+    names(t, "a folder, from its menu", tree + "text:sub;key:shift+F10;frame;contextpick:Duplicate;treewait;frame", "tree: sub/ >sub (2)/ x.txt y.txt z.txt")
+    t.check("and what is in it", files(T), "./sub (2)/q.txt ./sub/q.txt ./x.txt ./y.txt ./z.txt ")
+    tree_lines(t, tree + "text:sub;key:%s+D;treewait;frame;%s" % (cmd, undo))
+    t.check("undone: the copy in the Trash", (files(T), files(t.path("bin"))), ("./sub/q.txt ./x.txt ./y.txt ./z.txt ", "./sub (2)/q.txt "))
+    tree_lines(t, tree + "text:sub;key:%s+D;treewait;frame;%s;command:Redo the last change to files;treewait;frame" % (cmd, undo))
+    t.check("redone: copied again", files(T), "./sub (2)/q.txt ./sub/q.txt ./x.txt ./y.txt ./z.txt ")
+    fresh(t)
+    b = t.blit(T + "/x.txt", size="1600x900")
+    said = b("workdir:%s;frame;text:typed;frame;command:Duplicate the file;treewait;frame;frame" % T)
+    with open(T + "/x (2).txt") as f:
+        t.check("the file in front, with changes not saved: as it was saved, and said", (f.read(), any("as last saved" in l for l in said)), ("x\n", True))
+    t.check("its copy open", "x (2).txt*" in b.last("dump"), True)
+
+
+def test_copied_with_a_drag(t):
+    T = setup(t)
+    cell_or_skip(t)
+    drag = "click:60,73;drag:70,60;drag:60,42;"
+    check(t, "with Option held at its end: copied into the folder", drag + "release:alt;treewait;panel", "tree: sub/@42 x.txt@57 y.txt@73 z.txt@88", "./sub/q.txt ./sub/y.txt ./x.txt ./y.txt ./z.txt ")
+    if not t.mac:
+        check(t, "with Ctrl", drag + "release:cmd;treewait;panel", "tree: sub/@42 x.txt@57 y.txt@73 z.txt@88", "./sub/q.txt ./sub/y.txt ./x.txt ./y.txt ./z.txt ")
+    check(t, "where one of its name is: beside it", "lua:os.execute('echo old > %s/sub/y.txt');" % T + drag + "release:alt;treewait;panel", "tree: sub/@42 x.txt@57 y.txt@73 z.txt@88", "./sub/q.txt ./sub/y (2).txt ./sub/y.txt ./x.txt ./y.txt ./z.txt ")
+    check(t, "two chosen", "click:60,57;release;click:60,88,1,cmd;release;click:60,88;drag:70,70;drag:60,42;release:alt;treewait;panel", "tree: sub/@42 x.txt@57 y.txt@73 z.txt@88", "./sub/q.txt ./sub/x.txt ./sub/z.txt ./x.txt ./y.txt ./z.txt ")
+    check(t, "a folder into itself: not copied", "click:60,42;release;panel;click:60,42;drag:70,70;drag:60,57;release:alt;treewait;panel", "tree: >sub/@42 sub/q.txt@57 x.txt@73 y.txt@88 z.txt@104", "./sub/q.txt ./x.txt ./y.txt ./z.txt ")
+
+
+def test_moved_to_another_disk(t):
+    # A folder that is as if on a disk of its own (BLIT_FAR_FOLDER): what a
+    # rename cannot reach is copied there and deleted here.
+    T = setup(t)
+    cell_or_skip(t)
+    env = {"BLIT_FAR_FOLDER": T + "/sub"}
+    drag = moved("click:60,73;drag:70,60;drag:60,42;release;treewait;panel;frame")
+    undo = ";command:Undo the last change to files;treewait;frame"
+    tree_lines(t, drag, env=env)
+    t.check("a file dragged there", files(T), "./sub/q.txt ./sub/y.txt ./x.txt ./z.txt ")
+    tree_lines(t, drag + undo, env=env)
+    t.check("undone: back here", files(T), "./sub/q.txt ./x.txt ./y.txt ./z.txt ")
+    tree_lines(t, "key:cmd+shift+E;panel;text:y;key:F2;key:%s+A;text:sub/n.txt;key:Return;treewait;panel;frame" % ("cmd" if t.mac else "ctrl"), env=env)
+    t.check("a rename to a path there", files(T), "./sub/n.txt ./sub/q.txt ./x.txt ./z.txt ")
+    fresh(t)
+    b = t.blit(T + "/x.txt", size="1600x900", env=env)
+    b(moved("key:cmd+B;panel;click:60,57;drag:70,50;drag:60,42;release;treewait;panel;frame;frame"))
+    b("key:Escape;frame;text:more ;frame;save;frame")
+    with open(T + "/sub/x.txt") as f:
+        t.check("its tab follows it", ("more" in f.read(), os.path.exists(T + "/x.txt")), (True, False))
+
+
 def test_an_open_file_another_program_writes(t):
     T = setup(t)
     fresh(t)

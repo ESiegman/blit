@@ -167,7 +167,6 @@ public:
     // over them; the build's and the language servers' problems counted as the
     // status bar counts them (errors, warnings); what the last run did; the
     // build: a task chosen, run, stopped.
-    virtual bool lab_scanned() = 0;
     virtual std::vector<TargetChoice> lab_choices() = 0;
     virtual size_t lab_selected() = 0;
     virtual void lab_select(size_t i) = 0;

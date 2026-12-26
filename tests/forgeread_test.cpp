@@ -50,6 +50,8 @@ int main() {
     for (const CiArtefact& a : ci_artefacts_read("[{\"id\":1,\"name\":\"a\"}]\n[{\"id\":2,\"name\":\"b\"}]\n[]\n")) got += std::to_string(a.id) + a.name;
     check("artefacts of every page", got, "1a2b");
     check("a runner's path", ci_path_map("/home/runner/work/blit/blit/src/a.c:3: error", "/me/blit"), "/me/blit/src/a.c:3: error");
+    check("the folder itself", ci_path_map("<source>/home/runner/work/blit/blit</source> D:\\a\\blit\\blit", "/me"), "<source>/me</source> /me");
+    check("not one whose name goes on", ci_path_map("/home/runner/work/blit/blit-two/a.c", "/me"), "/home/runner/work/blit/blit-two/a.c");
     check("not twice its name", ci_path_map("/home/runner/work/blit/other/a.c", "/me"), "/home/runner/work/blit/other/a.c");
     check("each of a text's, whatever runner's, after one that is not", ci_path_map("/home/runner/work/a/b/x /home/runner/work/blit/blit/a.c /Users/runner/work/r/r/b.c\nD:/a/r/r/c.c /home/runner/work/blit/blit/d.c", "/me"),
           "/home/runner/work/a/b/x /me/a.c /me/b.c\n/me/c.c /me/d.c");

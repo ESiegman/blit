@@ -1379,6 +1379,7 @@ void App::Find::load_commands(App& a) {
             {"Copy the file's path", " copy full absolute path of active file"},
             {"Copy the file's path in the project", " copy relative path of active file"},
             {"Copy the file's path and line", " copy path:line number reference location"},
+            {"Duplicate the file", " copy file folder save a copy"},
             {"Rename the file\xE2\x80\xA6", " move file"},
             {"Revert to disk", " revert file reload discard changes"},
             {"Stop trusting this folder", " untrust restricted mode"},
