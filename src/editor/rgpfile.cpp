@@ -612,6 +612,8 @@ bool read_rgp_trace(std::string_view bytes, std::stop_token stop, TraceIndex* ou
     Rows queued({"Queue", "What", "From", "Took"}, 2);
     if (!f.submits.empty()) {
         const double ns = f.stamps ? 1e9 / static_cast<double>(f.stamps) : 10;
+        // (A damaged file's times may be past what 64 bits hold: a hundred years are enough, and two of them add up.)
+        const auto in_ns = [ns](u64 ticks) { return static_cast<u64>(std::min(static_cast<double>(ticks) * ns, 4e18)); };
         static constexpr std::string_view kKinds[] = {"Command buffers", "Semaphore signalled", "Semaphore waited for", "Present"};
         std::map<std::string, u32> tracks;
         u64 first = ~u64{0};
@@ -620,7 +622,7 @@ bool read_rgp_trace(std::string_view bytes, std::stop_token stop, TraceIndex* ou
         for (const RgpFile::Submit& s : f.submits) {
             const std::string_view kind = kKinds[s.kind < 4 ? s.kind : 0];
             if (!s.from || s.to < s.from) continue;
-            const u64 from = static_cast<u64>(static_cast<double>(s.from - first) * ns), len = static_cast<u64>(static_cast<double>(s.to - s.from) * ns);
+            const u64 from = in_ns(s.from - first), len = in_ns(s.to - s.from);
             if (drawn.empty() && marks.events.empty()) {
                 if (!tracks.contains(s.queue)) tracks[s.queue] = out->track(s.queue, frame, TraceKind::kQueue, 20 + static_cast<u32>(tracks.size()));
                 out->span(tracks[s.queue], from, from + std::max<u64>(1, len), kind);

@@ -378,7 +378,7 @@ static int fstWriterUint64(FILE *handle, uint64_t v)
 static uint64_t fstReaderUint64(FILE *f)
 {
     uint64_t val = 0;
-    unsigned char buf[sizeof(uint64_t)];
+    unsigned char buf[sizeof(uint64_t)] = {0}; /* blit: at the file's end, what is not there is 0 */
     unsigned int i;
 
     fstFread(buf, sizeof(uint64_t), 1, f);
@@ -3527,6 +3527,15 @@ struct fstReaderContext
     char *fh_nam;
 };
 
+/* blit: where the block after this one starts: past any file's end where its length says so,
+   never back at one that was read, which would go round for ever */
+static fst_off_t fstReaderNextBlock(fst_off_t blkpos, uint64_t seclen)
+{
+    const fst_off_t most = (fst_off_t)1 << (sizeof(fst_off_t) * 8 - 2);
+
+    return ((blkpos >= most) || (seclen > (uint64_t)(most - blkpos))) ? most : (fst_off_t)(blkpos + seclen);
+}
+
 int fstReaderFseeko(struct fstReaderContext *xc, FILE *stream, fst_off_t offset, int whence)
 {
     int rc = fseeko(stream, offset, whence);
@@ -4909,7 +4918,7 @@ int fstReaderInit(struct fstReaderContext *xc)
                 }
             }
 
-            blkpos += seclen;
+            blkpos = fstReaderNextBlock(blkpos, seclen);
             if (!hdr_seen)
                 break;
         }
@@ -5298,7 +5307,7 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
         blkpos++;
         if ((sectype != FST_BL_VCDATA) && (sectype != FST_BL_VCDATA_DYN_ALIAS) &&
             (sectype != FST_BL_VCDATA_DYN_ALIAS2)) {
-            blkpos += seclen;
+            blkpos = fstReaderNextBlock(blkpos, seclen);
             continue;
         }
 
@@ -5311,7 +5320,7 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
         if (xc->limit_range_valid) {
             if (end_tim < xc->limit_range_start) {
                 blocks_skipped++;
-                blkpos += seclen;
+                blkpos = fstReaderNextBlock(blkpos, seclen);
                 continue;
             }
 
@@ -5598,16 +5607,15 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 
                                 if (value_change_callback) {
                                     if (xc->native_doubles_for_cb) {
-                                        if (xc->double_endian_match) {
-                                            clone_d = srcdata;
-                                        } else {
-                                            int j;
+                                        int j;
 
-                                            clone_d = (unsigned char *)&d;
-                                            for (j = 0; j < 8; j++) {
-                                                clone_d[j] = srcdata[7 - j];
-                                            }
+                                        /* blit: its bytes with a 0 after them, as every value has: a damaged
+                                           file's hierarchy may call it bits, whose end is looked for */
+                                        clone_d = xc->temp_signal_value_buf;
+                                        for (j = 0; j < 8; j++) {
+                                            clone_d[j] = srcdata[xc->double_endian_match ? j : 7 - j];
                                         }
+                                        clone_d[8] = 0;
                                         value_change_callback(user_callback_data_pointer,
                                                               beg_tim,
                                                               idx + 1,
@@ -5687,6 +5695,8 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
         indx_pntr = blkpos + seclen - 24 - tsec_clen - 8;
         fstReaderFseeko(xc, xc->f, indx_pntr, SEEK_SET);
         chain_clen = fstReaderUint64(xc->f);
+        if (chain_clen < 0 || chain_clen > indx_pntr) /* blit: more than there is before it in the file */
+            goto block_err;
         indx_pos = indx_pntr - chain_clen;
 #ifdef FST_DEBUG
         fprintf(stderr, FST_APIMESS "indx_pos: %d (%d bytes)\n", (int)indx_pos, (int)chain_clen);
@@ -6164,16 +6174,15 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
 
                         if (value_change_callback) {
                             if (xc->native_doubles_for_cb) {
-                                if (xc->double_endian_match) {
-                                    clone_d = srcdata;
-                                } else {
-                                    int j;
+                                int j;
 
-                                    clone_d = (unsigned char *)&d;
-                                    for (j = 0; j < 8; j++) {
-                                        clone_d[j] = srcdata[7 - j];
-                                    }
+                                /* blit: its bytes with a 0 after them, as every value has: a damaged
+                                   file's hierarchy may call it bits, whose end is looked for */
+                                clone_d = xc->temp_signal_value_buf;
+                                for (j = 0; j < 8; j++) {
+                                    clone_d[j] = srcdata[xc->double_endian_match ? j : 7 - j];
                                 }
+                                clone_d[8] = 0;
                                 value_change_callback(user_callback_data_pointer,
                                                       time_table[i],
                                                       idx + 1,
@@ -6267,7 +6276,7 @@ int fstReaderIterBlocks2(fstReaderContext *ctx,
         secnum++;
         if (secnum == xc->vc_section_count)
             break; /* in case file is growing, keep with original block count */
-        blkpos += seclen;
+        blkpos = fstReaderNextBlock(blkpos, seclen);
     }
 
     if (mem_for_traversal)
@@ -6400,7 +6409,7 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
         blkpos++;
         if ((sectype != FST_BL_VCDATA) && (sectype != FST_BL_VCDATA_DYN_ALIAS) &&
             (sectype != FST_BL_VCDATA_DYN_ALIAS2)) {
-            blkpos += seclen;
+            blkpos = fstReaderNextBlock(blkpos, seclen);
             continue;
         }
 
@@ -6410,7 +6419,7 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
         if ((beg_tim <= tim) && (tim <= end_tim)) {
             if ((tim == end_tim) && (tim != xc->end_time)) {
                 fst_off_t cached_pos = ftello(xc->f);
-                fst_off_t next_blkpos = blkpos + seclen;
+                fst_off_t next_blkpos = fstReaderNextBlock(blkpos, seclen);
                 int sectype2;
                 uint64_t seclen2;
 
@@ -6439,7 +6448,7 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
             break;
         }
 
-        blkpos += seclen;
+        blkpos = fstReaderNextBlock(blkpos, seclen);
 #ifdef FST_DEBUG
         secnum++;
 #endif
@@ -6579,6 +6588,10 @@ char *fstReaderGetValueFromHandleAtTime(fstReaderContext *xc,
     indx_pntr = blkpos + seclen - 24 - tsec_clen - 8;
     fstReaderFseeko(xc, xc->f, indx_pntr, SEEK_SET);
     chain_clen = fstReaderUint64(xc->f);
+    if (chain_clen < 0 || chain_clen > indx_pntr) { /* blit: more than there is before it in the file */
+        fstReaderDeallocateRvatData(xc);
+        return (NULL);
+    }
     indx_pos = indx_pntr - chain_clen;
 #ifdef FST_DEBUG
     fprintf(stderr, FST_APIMESS "indx_pos: %d (%d bytes)\n", (int)indx_pos, (int)chain_clen);

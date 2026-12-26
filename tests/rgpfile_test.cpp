@@ -3,6 +3,7 @@
 // GPU, ones whose waves aren't read, and all of them cut short and damaged.
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -103,6 +104,21 @@ static void unread() {
     check("only its queues", read_rgp_trace(bytes("queues.rgp"), {}, &t, &a, &why));
     check("in time, not clocks", a.unit, "");
     check("a queue", track(t, "Graphics queue 0"), "0-2500000 Command buffers\n2500000-2501000 Semaphore signalled\n3990000-3995000 Present\n");
+    // A damaged file's times, past what 64 bits hold in ns (one tick a second, a stretch of 2^63 of them): a hundred years at most.
+    std::string far = bytes("queues.rgp");
+    const auto set = [&far](size_t at, u64 v) { std::memcpy(far.data() + at, &v, sizeof v); };
+    for (size_t at = static_cast<u8>(far[16]), size = 0; at + 16 <= far.size(); at += size) {
+        u32 n = 0, skipped = 0;
+        std::memcpy(&n, far.data() + at + 8, 4);
+        size = n;
+        std::memcpy(&skipped, far.data() + at + 20, 4);
+        if (far[at] == 0) set(at + 424, 1);
+        if (far[at] == 5) set(at + 32 + skipped + 48, u64{1} << 63);
+    }
+    TraceIndex l;
+    TraceAbout m;
+    check("times past any clock", read_rgp_trace(far, {}, &l, &m, &why));
+    check("end somewhere", track(l, "Graphics queue 0"), "0-4000000000000000000 Command buffers\n250000000000000-250100000000000 Semaphore signalled\n399000000000000-399500000000000 Present\n");
     TraceIndex g;
     TraceAbout b;
     check("RDNA 2's: its queues", read_rgp_trace(bytes("gfx10.rgp"), {}, &g, &b, &why));

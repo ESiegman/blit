@@ -422,11 +422,59 @@ int gif_images(const uint8_t* b, size_t size, size_t* first_end) {
     return n;
 }
 
+// The rows of an image, from its data (interlaced: every eighth, then those between).
+bool gif_rows(GifFileType* g, SavedImage* s) {
+    const int w = s->ImageDesc.Width, h = s->ImageDesc.Height;
+    if (too_many(w, h)) return false;
+    const size_t n = static_cast<size_t>(w) * static_cast<size_t>(h);
+    s->RasterBits = static_cast<GifByteType*>(std::malloc(n));  // (giflib frees it)
+    if (!s->RasterBits) return false;
+    if (!s->ImageDesc.Interlace) return DGifGetLine(g, s->RasterBits, static_cast<int>(n)) == GIF_OK;
+    static constexpr int kFrom[] = {0, 4, 2, 1}, kStep[] = {8, 8, 4, 2};
+    for (int pass = 0; pass < 4; ++pass)
+        for (int y = kFrom[pass]; y < h; y += kStep[pass])
+            if (DGifGetLine(g, s->RasterBits + static_cast<size_t>(y) * static_cast<size_t>(w), w) != GIF_OK) return false;
+    return true;
+}
+
+// An extension's blocks, kept for the image after them.
+bool gif_extension(GifFileType* g) {
+    int what = 0;
+    GifByteType* d = nullptr;
+    if (DGifGetExtension(g, &what, &d) != GIF_OK) return false;
+    for (; d; what = CONTINUE_EXT_FUNC_CODE) {
+        if (GifAddExtensionBlock(&g->ExtensionBlockCount, &g->ExtensionBlocks, what, d[0], d + 1) != GIF_OK) return false;
+        if (DGifGetExtensionNext(g, &d) != GIF_OK) return false;
+    }
+    return true;
+}
+
+// Every whole image of it, as giflib's DGifSlurp reads them. (Not by that:
+// giflib 5.2's never frees the colours of an image cut short.)
+void read_gif(GifFileType* g) {
+    for (GifRecordType what = UNDEFINED_RECORD_TYPE; what != TERMINATE_RECORD_TYPE;) {
+        if (DGifGetRecordType(g, &what) != GIF_OK) return;
+        if (what == EXTENSION_RECORD_TYPE && !gif_extension(g)) return;
+        if (what != IMAGE_DESC_RECORD_TYPE) continue;
+        if (DGifGetImageDesc(g) != GIF_OK) return;
+        SavedImage* s = &g->SavedImages[g->ImageCount - 1];
+        if (!gif_rows(g, s)) {
+            std::free(s->RasterBits);
+            GifFreeMapObject(s->ImageDesc.ColorMap);
+            --g->ImageCount;
+            return;
+        }
+        s->ExtensionBlocks = std::exchange(g->ExtensionBlocks, nullptr);
+        s->ExtensionBlockCount = std::exchange(g->ExtensionBlockCount, 0);
+    }
+}
+
 GifFileType* open_gif(GifSource* src) {
     int e = 0;
     GifFileType* g = DGifOpen(src, gif_read, &e);
     if (!g) return nullptr;
-    if (DGifSlurp(g) != GIF_OK && g->ImageCount == 0) {
+    read_gif(g);
+    if (g->ImageCount == 0) {
         DGifCloseFile(g, &e);
         return nullptr;
     }
