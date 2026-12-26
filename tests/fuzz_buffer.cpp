@@ -7183,6 +7183,12 @@ void vim_test() {
         // Undo, redo, repeat.
         {"one\n|two\nthree", "ddu", "one\n|two\nthree"},
         {"one\n|two\nthree", "ddu<C-r>", "one\n|three"},
+        // <C-k>: digraphs, in either order; a blank and a character; none such, the second; Esc leaves only it.
+        {"|x", "i<C-k>e'<C-k>'e<C-k>-><C-k>Eu<Esc>", "\u00e9\u00e9\u2192|\u20acx"},
+        {"|x", "i<C-k> a<C-k>zqb<C-k><Esc>c<C-k>e<Esc>d<Esc>", "\u00e1qbc|dx"},
+        {"|x", "3i<C-k>a:<Esc>", "\u00e4\u00e4|\u00e4x"},
+        {"|x", "i<C-k>o:<Esc>.", "|\u00f6\u00f6x"},
+        {"|abc", "R<C-k>n?<BS><C-k>ss<Esc>", "|\u00dfbc"},
         {"|x", "ihello<Esc>u", "|x"},
         {"|one\ntwo\nthree", ">ju", "|one\ntwo\nthree"},
         // (Undone, a change puts the cursor back where it was when its command began, as Neovim does.)

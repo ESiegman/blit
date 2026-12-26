@@ -57,6 +57,7 @@ macro(blit_fuzz_targets)
   blit_fuzzer(packet src/editor/packet.cpp src/editor/packetrun.cpp src/editor/embcheck.cpp src/core/calc.cpp src/base/json.cpp)
   blit_fuzzer(messages src/editor/msgtree.cpp src/editor/msgcbor.cpp src/editor/msgpack.cpp src/editor/msgproto.cpp src/editor/protofile.cpp src/editor/ksyexpr.cpp src/editor/ksyfile.cpp src/editor/ksyread.cpp src/agentcore/encoding.cpp
     src/base/yaml.cpp src/base/json.cpp)
+  blit_fuzzer(tfevents src/editor/tfevents.cpp src/base/csv.cpp)
   blit_fuzzer(ble src/editor/ble.cpp src/base/json.cpp)
   # (pictures, documents, dumps and what other programs send)
   blit_fuzzer(texture src/editor/texdata.cpp OPENEXR)
@@ -69,6 +70,6 @@ macro(blit_fuzz_targets)
   blit_fuzzer(fst)
   blit_fuzzer(agent AGENT src/agent/blit-agent.cpp)
   blit_fuzzer(lsp src/lsp/lsp.cpp src/lsp/cxxmodules.cpp src/core/snippet.cpp src/core/threadstart.cpp src/base/json.cpp src/base/process.cpp src/base/rpc.cpp src/agentcore/buffer.cpp src/core/editor.cpp src/agentcore/finder.cpp src/core/remote.cpp src/core/matlab.cpp
-    src/agentcore/safewrite.cpp src/core/vim.cpp src/agentcore/regex.cpp src/agentcore/fuzzy.cpp src/agentcore/jobqueue.cpp src/agentcore/mapguard.cpp src/core/netlog.cpp src/agentcore/sample.cpp src/core/undo.cpp src/core/calc.cpp src/core/paste.cpp src/core/threads.cpp
+    src/agentcore/safewrite.cpp src/core/vim.cpp src/core/digraphs.cpp src/agentcore/regex.cpp src/agentcore/fuzzy.cpp src/agentcore/jobqueue.cpp src/agentcore/mapguard.cpp src/core/netlog.cpp src/agentcore/sample.cpp src/core/undo.cpp src/core/calc.cpp src/core/paste.cpp src/core/threads.cpp
     src/lsp/lspcells.cpp src/core/structedit.cpp src/core/codetext.cpp src/core/keymap.cpp src/core/hops.cpp src/core/treehost.cpp src/core/windowshost.cpp src/core/fsio.cpp src/agentcore/vfs.cpp src/base/sha256.cpp)
 endmacro()

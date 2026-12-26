@@ -16,6 +16,7 @@
 #include "fuzzy.hpp"
 #include "threads.hpp"
 #include "calc.hpp"
+#include "digraphs.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -4292,8 +4293,29 @@ u32 Vim::literal_key(Editor& ed, const VimKey& k) {
     return kHandled;
 }
 
+// <C-k> in Insert mode: the two characters after it make one, put in as if
+// typed (in Replace mode over what is there). A key that is no character
+// (Esc) leaves it, and Insert mode stays.
+u32 Vim::digraph_key(Editor& ed, const VimKey& k) {
+    if (insert_count_ > 1 && !retyping_) insert_keys_.push_back(k);
+    if (k.kind != VimKey::kChar || k.ctrl) {
+        await_ = kNothing;
+        return kHandled;
+    }
+    if (!digraph_) {
+        digraph_ = k.ch;
+        return kHandled;
+    }
+    await_ = kNothing;
+    const bool was = std::exchange(retyping_, true);  // (the keys are kept already)
+    const u32 r = insert_key(ed, VimKey{VimKey::kChar, digraph(digraph_, k.ch), false});
+    retyping_ = was;
+    return r;
+}
+
 u32 Vim::insert_key(Editor& ed, const VimKey& k) {
     if (await_ == kInsertLiteral && !read_only) return literal_key(ed, k);
+    if (await_ == kInsertDigraph && !read_only) return digraph_key(ed, k);
     if (k.kind == VimKey::kEsc || (k.ctrl && (k.ch == '[' || k.ch == 'c'))) {
         leave_insert(ed);
         return kHandled;
@@ -4405,6 +4427,7 @@ u32 Vim::insert_key(Editor& ed, const VimKey& k) {
                 await_ = kInsertLiteral;
                 literal_ = 0, literal_digits_ = 0, literal_hex_ = literal_octal_ = false, literal_unicode_ = 0;
                 break;
+            case 'k': await_ = kInsertDigraph, digraph_ = 0; break;
             case 'a':
                 if (!last_inserted_.empty()) {
                     typed_ = last_inserted_;

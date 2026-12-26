@@ -1658,8 +1658,10 @@ brings back what you looked for there before, one search further back each
 time; **Option+Down** comes forward again, to what you were typing. Each box
 has its own, the last 50, and so have Replace with and In files. They are
 kept on this machine from one run to the next, but for what looks like a
-password or a token, unless `blit.opt.history.answers` is false; **Forget the
-command counts and answers** empties them.
+password or a token, unless `blit.opt.history.answers` is false. **Shift+Delete**
+(Shift+Fn+Delete on a Mac's keyboard) on one just brought back forgets that
+one, as it does an answer that Up brought back to a question of blit's; **Forget the
+command counts and answers** empties them all.
 
 **Cmd+Shift+F**, Search in files, finds text in files: the lines that have
 every word typed on them, in any order, with the file and line number of

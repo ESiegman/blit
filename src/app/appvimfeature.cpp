@@ -52,7 +52,7 @@ bool vim_takes_ctrl(SDL_Keycode key, bool insert) {
     if (key < SDLK_A || key > SDLK_Z) return false;
     const char c = static_cast<char>('a' + (key - SDLK_A));
     if (kCtrlShared && !insert && (c == 'n' || c == 'p')) return false;
-    return std::strchr(insert ? "wuhrojmnpctdavqey" : "rdufbeyowaxvhjmnpciltk", c) != nullptr;
+    return std::strchr(insert ? "wuhrojmnpctdavqeyk" : "rdufbeyowaxvhjmnpciltk", c) != nullptr;
 }
 
 namespace {

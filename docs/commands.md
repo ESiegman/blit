@@ -82,7 +82,7 @@ Cmd](#keys-without-cmd). The Linux column is without modes.
 | Save as… / save all | Cmd+Shift+S / Cmd+Option+S | Ctrl+Shift+S / Ctrl+Alt+S |
 | Open a folder | Cmd+Shift+O | Ctrl+Shift+O |
 | Command search: every command, by its name or its keys; in it, look up the keys pressed next | Cmd+Shift+P; Option+K | Ctrl+Shift+P; Alt+K |
-| Search everywhere: files, the project's symbols, commands and settings | Cmd+K | Ctrl+K or Ctrl+Shift+K (Ctrl+K is Vim's in Normal mode) |
+| Search everywhere: files, the project's symbols, commands and settings | Cmd+K | Ctrl+K or Ctrl+Shift+K (Ctrl+K is Vim's in its modes) |
 | Go to file / Search in files (from one to the other, keeping what is typed) | Cmd+P / Cmd+Shift+F | Ctrl+P / Ctrl+Shift+F |
 | Mark the row in the find box, to take several ([Taking several](code.md#taking-several)) | Tab; Option+M; Cmd+click | Tab; Alt+M; Ctrl+click |
 | Pin the file in front (or unpin it) / go to pinned file 1 to 4 | Option+0 / Option+1 ... Option+4 | Alt+0 / Alt+1 ... Alt+4 |
@@ -297,7 +297,8 @@ The counts (the menus' items' too, and fixes', without the names in them)
 and the answers are in blit's `state.db` on this machine and go
 nowhere else. `blit.opt.history.commands = false` stops the counting,
 `blit.opt.history.answers = false` the keeping of answers and searches, and **Forget the
-command counts and answers** (`\ sD`) empties both.
+command counts and answers** (`\ sD`) empties both. Shift+Delete (Shift+Fn+Delete on
+a Mac's keyboard) on an answer that Up has brought back forgets that one alone.
 
 ### Keys on other pages
 

@@ -5,7 +5,7 @@
 // files are changed) and the file (its path in the project folder, unsaved
 // or read only); on the right what a script put there (blit.ui.status), the
 // language server's problems, a Python file's project's Python, the
-// cursor's line and column, the indentation, the line endings, the language
+// cursor's line and column, a prose file's words, the indentation, the line endings, the language
 // and its server ("(no colours)" when the language's grammar is not
 // installed). A click on the repository opens the Git tab of the side
 // panel, one on the problems the Problems tab; one on the line and column
@@ -76,6 +76,7 @@
 #include "textbox.hpp"
 #include "uipaint.hpp"
 #include "vim.hpp"
+#include "wordcount.hpp"
 #include "wake.hpp"
 #include "utf8.hpp"
 
@@ -110,6 +111,7 @@ struct Seg {
     std::string script{};  // a plugin's item: its id (kScript)
     bool timing = false;   // a measure of time (a connection's latency): left out of status_dump, whose tests cannot know it
 };
+constexpr u64 kWordsMost = 1u << 20;  // bytes of a prose file whose words are counted as it is typed in
 constexpr float kStatusPt = 12;  // (the studio frame's bar: its text, in points)
 
 }  // namespace
@@ -207,6 +209,12 @@ struct App::StatusUi {
     // of them (and of the build's, which may have found some of them too).
     u64 diag_gen = ~0ull, diag_doc = ~0ull, diag_build = ~0ull;
     size_t errors = 0, warnings = 0;
+    // A prose file's words, and those of what is selected in it: counted
+    // once for each text and selection (words_text).
+    struct Words {
+        u64 doc = ~0ull, rev = ~0ull, lo = 0, hi = 0, all = 0, some = 0;
+    } words;
+    std::string words_text;  // ("": none told)
     u64 fetch = 0;  // the file on its way from another machine that a click on it stops (Remote::fetches)
     float tones[8][4] = {};  // (Popup::tones)
     float host_tone[4] = {};  // the machine's colour behind its name (alpha 0: none)
@@ -341,6 +349,25 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
     u64 vlo = 0, vhi = 0;
     const bool visual = vim_selection(&vlo, &vhi);
     mix_at(visual ? vlo * 31 + vhi : 0);
+    if (!start && (u.lang_doc != d.id || u.lang_path != ed.path || u.lang_chosen != d.lang)) {
+        u.lang_doc = d.id;
+        u.lang_path = ed.path;
+        u.lang_chosen = d.lang;
+        u.lang = file_language();
+        u.c_header = u.lang == "cpp" && d.lang.empty() && c_header(full_path(ed.path));
+    }
+    // (Prose: its words, or how many of them are selected. Not a large file's, which every key typed would read whole.)
+    u.words_text.clear();
+    if (text && !start && !page && !generated && !d.loading && prose_language(u.lang) && ed.buf.size() <= kWordsMost) {
+        StatusUi::Words& had = u.words;
+        const bool other = had.doc != d.id || had.rev != ed.revision();
+        const u64 lo = ed.multi() ? 0 : visual ? vlo : std::min(ed.anchor(), ed.cursor()), hi = ed.multi() ? 0 : visual ? vhi : std::max(ed.anchor(), ed.cursor());
+        if (other) had.all = word_count(ed.buf.text(0, ed.buf.size()));
+        if (other || had.lo != lo || had.hi != hi) had.some = hi > lo ? word_count(ed.buf.text(lo, hi - lo)) : 0;
+        had.doc = d.id, had.rev = ed.revision(), had.lo = lo, had.hi = hi;
+        u.words_text = (hi > lo ? count_text(had.some) + " of " : std::string()) + count_text(had.all) + (had.all == 1 ? " word" : " words");
+    }
+    mix(std::hash<std::string>{}(u.words_text));
     auto at_text = [&] {
         std::string at = "Ln " + count_text(pane_->cur_line + 1) + ", Col " + count_text(static_cast<u64>(pane_->cur_col) + 1);
         u64 lo = visual ? vlo : std::min(ed.anchor(), ed.cursor()), hi = visual ? vhi : std::max(ed.anchor(), ed.cursor());
@@ -648,6 +675,7 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
                 Seg at{at_text(), ink::kMuted, kGoLine, 2, 5};
                 at.least = width_of("Ln " + count_text(ed.buf.line_count()) + ", Col " + count_text(10));
                 u.right.push_back(std::move(at));
+                if (!u.words_text.empty()) u.right.push_back({u.words_text, ink::kMuted, kNone, 2, 3});
             }
             // (A tree's: the path of the value its cursor is on, a message's bytes with it.)
             if (std::string value = d.jtree ? json_trees().at(d) : view ? messages().at(d.id) : std::string(); !value.empty()) u.right.push_back({std::move(value), ink::kMuted, kNone, 2, 5});
@@ -655,13 +683,6 @@ void App::status_layout(int w, int h, FrameDesc& fd) {
             if (text && !generated) u.right.push_back({d.indent_tabs ? std::string("Tabs") : "Spaces: " + count_text(step), ink::kMuted, kIndent, 2, 2});
             if (text && !generated && d.encoding) u.right.push_back({encoding_name(static_cast<Encoding>(d.encoding)), ink::kMuted, kEncoding, 2, 2});  // (UTF-8, the usual, goes unsaid)
             if (text && !generated) u.right.push_back({ed.crlf() ? "CRLF" : "LF", ink::kMuted, kLineEnds, 2, 2});
-            if (u.lang_doc != d.id || u.lang_path != ed.path || u.lang_chosen != d.lang) {
-                u.lang_doc = d.id;
-                u.lang_path = ed.path;
-                u.lang_chosen = d.lang;
-                u.lang = file_language();
-                u.c_header = u.lang == "cpp" && d.lang.empty() && c_header(full_path(ed.path));
-            }
             if (u.colours_key != colours) {
                 u.colours_key = colours;
                 u.no_colours = grammar_missing();

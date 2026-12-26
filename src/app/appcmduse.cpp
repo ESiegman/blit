@@ -293,6 +293,23 @@ bool App::find_kept_step(const char* field, int by, const std::string& typed, st
     return f.walk.step(by, typed, out);
 }
 
+bool App::answer_shown(const char* field, const std::string& typed) {
+    const CmdUse& u = cmd_use();
+    if (field) return u.found.field == field && u.found.walk.shown(typed);
+    return !u.box.prompt.empty() && u.box.walking && u.box.walk.shown(typed);
+}
+
+void App::answer_forget(const char* field, std::string* typed) {
+    if (!answer_shown(field, *typed)) return;
+    CmdUse& u = cmd_use();
+    std::vector<AskAnswer> gone = field ? u.answers.forget(field, {}, *typed) : u.answers.forget(u.box.prompt, u.box.command, *typed);
+    *typed = (field ? u.found.walk : u.box.walk).forget();
+    if (blit_state()) state_run([gone = std::move(gone)] {
+        if (StateDb* db = blit_state())
+            for (const AskAnswer& a : gone) (void)ask_history_drop(*db, a);
+    });
+}
+
 // ---------------------------------------------------------------- again
 
 // A key or a click outside the box: the last command is over.
