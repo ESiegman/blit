@@ -24,8 +24,6 @@ int main() {
     check("a library's place", prof_short_name("[libc.so.6]"), "[libc.so.6]");
     check("a path", prof_short_name("/usr/lib/x.so"), "/usr/lib/x.so");
     check("Python's", prof_short_name("pkg.mod.run"), "run");
-    check("tidy", prof_tidy_name("std::__1::vector<geo::P, std::__1::allocator<geo::P>>::push_back[abi:ne200100](geo::P&&)"),
-          "std::vector<geo::P>::push_back(geo::P&&)");
     check("operator<<", prof_short_name("std::operator<<(std::ostream&, char const*)"), "std::operator<<");
     check("operator<<, a template, what it returns", prof_short_name("std::ostream& geo::operator<< <int>(std::ostream&, geo::Box<int> const&)"), "geo::operator<< <int>");
     check("operator<, its template arguments right after", prof_short_name("bool geo::operator<<int>(geo::Box<int> const&, geo::Box<int> const&)"), "geo::operator<<int>");

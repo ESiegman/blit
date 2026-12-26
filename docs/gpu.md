@@ -621,11 +621,13 @@ multi-GPU job run as `mpirun -np 8 rocprofv3 --kernel-trace
   to a collective, or spends longer in it, stands out against the
   others. What the GPUs copied to each other is [a track for each
   pair](#what-the-gpus-sent-each-other).
-- **Each process**: its threads' HIP, RCCL and marker calls, its GPUs'
-  queues with their kernels (a kernel's VGPRs, SGPRs, LDS, scratch,
-  work-group and grid in its fields), its copies, and a counter lane for
-  each GPU's memory in use (MiB) over time, from its allocations and
-  frees.
+- **Each process**: its threads' HIP, RCCL and marker calls, a group for
+  each of its GPUs with its queues and their kernels (a kernel's VGPRs,
+  SGPRs, LDS, scratch, work-group and grid in its fields), its copies, a
+  lane for each direction, and a counter lane for each GPU's memory in
+  use (MiB) over time, from its allocations and frees. In a run of one
+  process the GPUs and the copies stand beside it, as they do in a rocpd
+  database.
 
 What those allocations and copies came to is worked out from any trace that
 has them: [GPU memory over a trace](#gpu-memory-over-a-trace).

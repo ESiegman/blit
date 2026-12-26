@@ -4,6 +4,7 @@
 #include <cctype>
 #include <regex>
 
+#include "cxxtext.hpp"
 #include "framename.hpp"
 
 namespace blit {
@@ -24,12 +25,7 @@ size_t operator_at(std::string_view s) {
 std::string prof_short_name(std::string_view whole) {
     if (whole.find('/') != std::string_view::npos || whole.find(": ") != std::string_view::npos) return std::string(whole);  // (a path, a build's step: whole)
     if (whole.starts_with('[') && whole.ends_with(']')) return std::string(whole);  // (perf's name for where it is, "[libc.so.6]": whole, its dots not a scope's)
-    std::string s(whole);
-    for (size_t at = s.find("[abi:"); at != std::string::npos; at = s.find("[abi:", at)) {
-        const size_t end = s.find(']', at);
-        if (end == std::string::npos) break;
-        s.erase(at, end + 1 - at);
-    }
+    const std::string s = without_abi_tags(whole);
     std::string_view name = s;
     int depth = 0;
     size_t op = std::string_view::npos;  // (where the name's own "operator<<", "operator()" starts)
@@ -72,25 +68,6 @@ std::string prof_short_name(std::string_view whole) {
         }
     }
     return std::string(name);
-}
-
-std::string prof_tidy_name(std::string_view whole) {
-    std::string s(whole);
-    for (size_t at = s.find("[abi:"); at != std::string::npos; at = s.find("[abi:", at)) {
-        const size_t end = s.find(']', at);
-        if (end == std::string::npos) break;
-        s.erase(at, end + 1 - at);
-    }
-    for (size_t at = s.find("::__1::"); at != std::string::npos; at = s.find("::__1::", at)) s.erase(at, 5);
-    for (size_t at = s.find(", std::allocator<"); at != std::string::npos; at = s.find(", std::allocator<", at)) {
-        // (", std::allocator<T>" of a container of T: the default, said by nothing)
-        size_t end = at + 17;
-        int depth = 1;
-        for (; end < s.size() && depth; ++end) depth += s[end] == '<' ? 1 : s[end] == '>' ? -1 : 0;
-        if (depth) break;
-        s.erase(at, end - at);
-    }
-    return s;
 }
 
 std::string prof_bare_name(std::string_view name) {
