@@ -16,6 +16,7 @@
 
 #include "process.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -107,7 +108,7 @@ ShaderBox::ShaderBox(std::vector<std::string> argv, Hooks hooks) : s_(std::make_
         return;
     }
     s_->until = process_now_ms() + kStartMs;
-    std::thread([s = s_] { s->read(); }).detach();
+    thread_start([s = s_] { s->read(); }).detach();
 }
 
 ShaderBox::~ShaderBox() {

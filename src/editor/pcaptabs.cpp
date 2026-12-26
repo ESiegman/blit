@@ -25,6 +25,7 @@
 #include "remote.hpp"
 #include "strutil.hpp"
 #include "textbox.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -171,7 +172,7 @@ struct PcapTabs::Impl {
         stop(v.follower), stop(v.filterer), stop(v.reader);
         v.sh = std::make_shared<PcapShared>();
         v.sh->reading = true;
-        v.reader = std::jthread([sh = v.sh, path = v.path](std::stop_token stop) {
+        v.reader = jthread_start([sh = v.sh, path = v.path](std::stop_token stop) {
             std::string why;
             std::shared_ptr<PcapFile> f;
             if (is_remote(path)) {
@@ -257,7 +258,7 @@ struct PcapTabs::Impl {
     }
 
     void run_filter(PcapView& v, std::shared_ptr<PcapFilter> f) {
-        v.filterer = std::jthread([sh = v.sh, file = v.file, f = std::move(f)](std::stop_token stop) {
+        v.filterer = jthread_start([sh = v.sh, file = v.file, f = std::move(f)](std::stop_token stop) {
             std::string why;
             if (f->follows()) whole(*file, *sh, stop);
             if (f->ready(*file, stop, &why)) {
@@ -310,7 +311,7 @@ struct PcapTabs::Impl {
             v.sh->following = true, v.sh->hex = hex, v.sh->stream = nullptr, v.sh->stream_why.clear();
         }
         v.message.clear();
-        v.follower = std::jthread([sh = v.sh, file = v.file, at](std::stop_token stop) {
+        v.follower = jthread_start([sh = v.sh, file = v.file, at](std::stop_token stop) {
             whole(*file, *sh, stop);
             auto s = std::make_shared<PcapStream>();
             std::string why;

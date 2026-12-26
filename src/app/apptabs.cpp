@@ -602,8 +602,8 @@ void App::file_move(const std::string& from, const std::string& to) {
 
 int App::tabs_px() const {
     if (!cfg_.tab_bar || !font_ || focus_mode_) return 0;
-    const int ch = font_->cell_h();
-    return ch + 2 * (ch / 4);
+    const int ch = font_->cell_h(), bar = ch + 2 * (ch / 4);
+    return studio_on() ? std::max(bar, pt(22)) : bar;  // (its pills and the "+" are in points, larger with ui_scale: chrome's studio_tabs)
 }
 
 bool App::tabs_key(const SDL_KeyboardEvent& k) {
@@ -648,7 +648,7 @@ bool App::tabs_key(const SDL_KeyboardEvent& k) {
 }
 
 bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
-    if (script_sign_click(b)) return true;  // a plugin's sign, where no breakpoint or test is drawn over it: SignClick (applua.cpp)
+    if (script_sign_click(b)) return true;  // a plugin's sign, where no other is drawn over it: SignClick (applua.cpp)
     if (debug().gutter_click(b)) return true;  // the cell for a breakpoint's dot: one set or taken away (appdebug.cpp)
     if (testing().gutter_click(b)) return true;  // a test's mark: it runs (apptest.cpp)
     if (lsp().lens_click(b)) return true;  // a definition's count of references: they are listed (applsp.cpp)
@@ -692,15 +692,10 @@ bool App::tabs_mouse_down(const SDL_MouseButtonEvent& b) {
             plugins().context_open("tab", px, py, std::move(items));
         } else if (b.button == SDL_BUTTON_LEFT) {
             tab_show(i);
-            t.pressed = true;
-            t.dragging = false;
-            t.held = pane_->docs[i]->id;
-            t.press_x = b.x;
             // It may be carried off to another split; with Alt held, all
             // the tabs of this split go together.
             const bool all = SDL_GetModState() & SDL_KMOD_ALT;
-            drag_arm(all ? kDragGroup : kDragTab, t.held, {}, b.x, b.y);
-            if (all) t.pressed = false;
+            drag_arm(all ? kDragGroup : kDragTab, pane_->docs[i]->id, {}, b.x, b.y);
         }
         return true;
     }
@@ -720,15 +715,16 @@ bool App::tabs_mouse_motion(const SDL_MouseMotionEvent& m) {
     const int bar = tabs_px();
     if (!bar) return false;
     const int px = static_cast<int>(m.x * density_), py = static_cast<int>(m.y * density_);
-    if (!t.pressed) {  // over a tab bar, anyone's: not the text's business
+    u64 held = 0;
+    bool moving = false;
+    if (!tab_held(*pane_, &held, &moving)) {  // over a tab bar, anyone's: not the text's business
         const Pane* over = pane_at(px, py);
         return over && py < over->text_y;
     }
-    if (!t.dragging && std::fabs(m.x - t.press_x) < 4) return true;
-    t.dragging = true;
+    if (!moving) return true;
     size_t from = 0;
     Pane* where = nullptr;
-    if (!find_doc(t.held, &where, &from) || where != pane_ || from >= t.spans.size()) return true;
+    if (!find_doc(held, &where, &from) || where != pane_ || from >= t.spans.size()) return true;
     const int cw = font_->cell_w();
     const double col = static_cast<double>(px - pane_->x0 - look().edge) / cw + t.scroll;
     size_t to = from;
@@ -751,10 +747,6 @@ bool App::tabs_mouse_motion(const SDL_MouseMotionEvent& m) {
         }
     }
     return true;
-}
-
-void App::tabs_mouse_up() {
-    for (const std::unique_ptr<Pane>& p : panes_) p->bar->pressed = p->bar->dragging = false;
 }
 
 // The wheel over the bar slides the tabs, whichever way it turns.
@@ -1141,16 +1133,7 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
                 if (cols > widest + 1 && digits <= widest) end = row + (cols - 1 - widest) + digits;
             }
             for (u64 n = number; n > 0 && end > row; n /= 10) *--end = static_cast<u32>('0' + n % 10) | ink;
-            u32 sign = 0;
-            if (const u32 mark = debug().gutter(doc, at)) sign = mark;  // a breakpoint, or where the program has stopped
-            else if (const u32 test = testing().gutter(doc, at)) sign = test;  // a test defined here, as its last run went
-            else if (const u32 star = bookmarks().gutter(doc, at, font)) sign = star;  // a bookmark
-            else if (const u32 noted = code_notes().gutter(doc, at, font)) sign = noted;  // a comment that is in a note
-            else if (folds && folds->header(at)) sign = (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
-            else if (const u32 fix = lsp().lsp_gutter(doc, at)) sign = fix;  // a problem the language server has a fix for
-            else if (const u32 slow = speed().gutter(doc, at)) sign = slow;  // a loop not vectorized whole, a field that shares a cache line
-            else if (const u32 plug = script_gutter(doc, at)) sign = plug;  // a plugin's sign (blit.mark)
-            else if (const u32 user = embedded().cubemx_gutter(doc, at)) sign = user;  // a line of CubeMX's USER CODE blocks (appemb.cpp)
+            const u32 sign = gutter_sign(doc, at, font);
             if (sign && signs) row[0] = sign;
             else if (sign && !doc.gutter_signs) {  // (its column is made from the next frame on, and kept: gutter_px)
                 pane_->doc->gutter_signs = true;
@@ -1217,6 +1200,25 @@ void App::gutter_layout(int w, int h, FrameDesc& fd) {
         p.shadow_alpha = 0.8f * static_cast<float>(std::min(1.0, pane_->scroll_x / (2.0 * static_cast<double>(cw))));
         p.clip[0] = pane_->x0, p.clip[1] = pane_->text_y, p.clip[2] = pane_->x1, p.clip[3] = pane_->y1;
     }
+}
+
+// The sign beside a line of the split in front, 0 for none: the first there
+// is of these. *script: it is a plugin's, whose click is SignClick (a click
+// is for what is drawn: script_sign_click).
+u32 App::gutter_sign(const Doc& doc, u64 line, Font& font, bool* script) {
+    if (script) *script = false;
+    if (const u32 mark = debug().gutter(doc, line)) return mark;                // a breakpoint, or where the program has stopped
+    if (const u32 test = testing().gutter(doc, line)) return test;              // a test defined here, as its last run went
+    if (const u32 star = bookmarks().gutter(doc, line, font)) return star;      // a bookmark
+    if (const u32 noted = code_notes().gutter(doc, line, font)) return noted;   // a comment that is in a note
+    if (const Folds* folds = folds_on(); folds && folds->header(line)) return (font.glyph(0x203A) & (Font::kWide - 1)) | (kInkAccent << kCellInkShift);  // lines folded under it
+    if (const u32 fix = lsp().lsp_gutter(doc, line)) return fix;                // a problem the language server has a fix for
+    if (const u32 slow = speed().gutter(doc, line)) return slow;                // a loop not vectorized whole, a field that shares a cache line
+    if (const u32 plug = script_gutter(doc, line)) {                            // a plugin's sign (blit.mark)
+        if (script) *script = true;
+        return plug;
+    }
+    return embedded().cubemx_gutter(doc, line);  // a line of CubeMX's USER CODE blocks (appemb.cpp)
 }
 
 // For the tests: "marks LINE:COL-COL=KIND ... | notes LINE:TEXT ... | signs ROW ...", each

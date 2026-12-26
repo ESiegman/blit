@@ -59,6 +59,7 @@
 #include "remote.hpp"
 #include "render.hpp"
 #include "textbox.hpp"
+#include "threadstart.hpp"
 #include "utf8.hpp"
 #include "wake.hpp"
 
@@ -323,7 +324,7 @@ struct PdfTabs::Impl {
     std::jthread worker;
 
     Impl(Host& h, Renderer& g) : host(h), gpu(g) {
-        worker = std::jthread([this](std::stop_token st) { run(st); });
+        worker = jthread_start([this](std::stop_token st) { run(st); });
     }
     ~Impl() {
         worker.request_stop();

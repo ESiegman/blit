@@ -1,4 +1,5 @@
 #include "tree.hpp"
+#include "threadstart.hpp"
 #include "vfs.hpp"
 
 #include "strutil.hpp"
@@ -447,7 +448,7 @@ void FileTree::request(Node* folder) {
         if (std::find(reader_->wanted.begin(), reader_->wanted.end(), path) == reader_->wanted.end()) reader_->wanted.push_back(path);
         if (!reader_->running) {
             reader_->running = true;
-            std::thread(Reader::work, reader_).detach();
+            thread_start(Reader::work, reader_).detach();
         }
     }
     reader_->cv.notify_one();
@@ -459,7 +460,7 @@ void FileTree::queue(Op op) {
         reader_->ops.push_back(std::move(op));
         if (!reader_->running) {
             reader_->running = true;
-            std::thread(Reader::work, reader_).detach();
+            thread_start(Reader::work, reader_).detach();
         }
     }
     reader_->cv.notify_one();
@@ -496,7 +497,7 @@ std::string clean_top(std::string clean) {
 }
 
 // Whether `path` is `top` or under it.
-bool under_top(const std::string& path, const std::string& top) { return path == top || path_in(path, top); }
+bool under_top(const std::string& path, const std::string& top) { return path == top || path_within(path, top); }
 
 }  // namespace
 

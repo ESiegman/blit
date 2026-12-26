@@ -3794,6 +3794,21 @@ void LspFeature::lsp_mouse(float x, float y) {
     a.hover_due_ns = line >= 0 && col >= 0 ? now_ns() + static_cast<u64>(workspace_.config().lsp_hover_ms * 1e6f) : 0;
 }
 
+// Off the text: nothing more is said of the word it was on, and what is said
+// goes, unless the mouse is in that box (which may reach over a bar) or has
+// left the window.
+void LspFeature::lsp_mouse_away(float x, float y) {
+    Assist& a = *assist_;
+    a.hover_due_ns = 0;
+    a.mouse_line = a.mouse_col = -1;
+    if (a.hover_at_cursor || (x < 0 && y < 0)) return;
+    const double px = x * frame_.density(), py = y * frame_.density();
+    const SDL_Rect& r = a.hover_rect;
+    if (a.hover_open && px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h) return;
+    ++a.hover_serial;  // (nor is an answer still to come)
+    if (a.hover_open || a.hover_pending || a.hover_bits || a.hover_array) lsp_close(kPopHover);
+}
+
 // ---------------------------------------------------------------- definition
 
 void LspFeature::goto_definition() {

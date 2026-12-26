@@ -110,7 +110,7 @@ std::string_view path_below(std::string_view path, std::string_view dir) {
     return path.size() > dir.size() && path[dir.size()] == '/' ? path.substr(dir.size() + 1) : std::string_view();
 }
 
-bool path_in(std::string_view path, std::string_view dir) { return !path_below(path, dir).empty(); }
+bool path_within(std::string_view path, std::string_view dir) { return !path_below(path, dir).empty(); }
 
 namespace {
 // How much of `s`, wider than a line, goes on this one: whole characters (at

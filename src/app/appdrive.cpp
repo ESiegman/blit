@@ -41,6 +41,7 @@
 #include "process.hpp"
 #include "json.hpp"
 #include "render.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -56,7 +57,7 @@ struct DrivePrinted {
 
     void start(int read_fd) {
         fd = read_fd;
-        std::thread([this] {
+        thread_start([this] {
             char buf[16384];
             for (;;) {
                 const ssize_t k = ::read(fd, buf, sizeof buf);
@@ -94,7 +95,7 @@ struct DriveCommands {
     std::atomic<bool> ended{false};  // stdin has closed
 
     void start() {
-        std::thread([this] {
+        thread_start([this] {
             std::string line;
             char buf[4096];
             for (;;) {

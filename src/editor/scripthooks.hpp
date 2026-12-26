@@ -471,7 +471,11 @@ struct ScriptUi {
     std::vector<JobEvent> there_events;
     std::atomic<bool> there_said{false};
     // Programs blit itself started (git, for the plugins): what to do when each ends.
-    std::unordered_map<u64, std::function<void(int code, const std::string& out, const std::string& err)>> native_jobs;
+    struct NativeJob {
+        std::function<void(int code, const std::string& out, const std::string& err)> done;
+        bool plugins = false;  // (the plugins' git: ended as the scripts start again; the rest goes on)
+    };
+    std::unordered_map<u64, NativeJob> native_jobs;
     // blit.opt's tables, one for each section, by its name ("" for blit.opt itself).
     int opt_sections = kNoRef;
     // Plugins: those blit.plug() names, and those loaded.

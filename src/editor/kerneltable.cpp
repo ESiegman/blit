@@ -6,6 +6,7 @@
 #include <cstdio>
 
 #include "json.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -17,7 +18,7 @@ KernelTable::KernelTable(Kernel::Ask ask, u64 grid, std::vector<TableColumn> col
         std::lock_guard lock(mu_);
         keep(0, std::move(b));
     }
-    fetcher_ = std::jthread([this](std::stop_token closing) { fetch_loop(closing); });
+    fetcher_ = jthread_start([this](std::stop_token closing) { fetch_loop(closing); });
 }
 
 KernelTable::~KernelTable() {

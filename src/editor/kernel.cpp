@@ -33,6 +33,7 @@
 #include "process.hpp"
 #include "shell.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 
 extern char** environ;
 
@@ -106,7 +107,7 @@ bool start_keeper(const std::vector<std::string>& argv, int* in, int* out, std::
     Process p;
     if (!process_start(spec, &p, why)) return false;
     *in = p.in, *out = p.out;
-    std::thread([pid = p.pid] { (void)process_wait(pid); }).detach();
+    thread_start([pid = p.pid] { (void)process_wait(pid); }).detach();
     return true;
 }
 
@@ -261,7 +262,7 @@ void Kernel::begin(std::shared_ptr<Link> l) {
     l->what.labels = owner_.labels, l->what.keep = owner_.keep, l->what.idle_s = owner_.idle_s, l->what.measure = owner_.measure;
     if (l->talk) l->what.labels["token"] = l->talk->token();
     Link* raw = l.get();  // (alive until the reader has been joined)
-    l->reader = std::jthread([raw](std::stop_token stop) { raw->read_loop(stop); });
+    l->reader = jthread_start([raw](std::stop_token stop) { raw->read_loop(stop); });
     link_ = std::move(l);
 }
 
@@ -1115,7 +1116,7 @@ void Kernel::stop() {
         l->child.close_in(true);
         l->up = false;
     }
-    std::thread([l = std::move(l)] { l->end(); }).detach();
+    thread_start([l = std::move(l)] { l->end(); }).detach();
     if (heard) heard(Event{});  // (kEnded: a debugging session in it ends with it)
 }
 
@@ -1123,7 +1124,7 @@ void Kernel::leave() {
     if (!link_ || !link_->keeper || !owner_.keep) return stop();
     std::shared_ptr<Link> l = std::move(link_);
     l->stopping = true;
-    std::thread([l = std::move(l)] { l->end(); }).detach();
+    thread_start([l = std::move(l)] { l->end(); }).detach();
 }
 
 std::string_view Kernel::helper() { return helper_text(); }

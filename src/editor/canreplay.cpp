@@ -28,6 +28,7 @@
 #endif
 
 #include "process.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -384,7 +385,7 @@ struct CanPlayer::Shared {
 CanPlayer::CanPlayer(CanPlaySpec spec) : s_(std::make_unique<Shared>()) {
     s_->paused = spec.paused, s_->look.speed = spec.speed;
     s_->spec = std::move(spec);
-    s_->thread = std::thread([s = s_.get()] { s->run(); });
+    s_->thread = thread_start([s = s_.get()] { s->run(); });
 }
 
 CanPlayer::~CanPlayer() {

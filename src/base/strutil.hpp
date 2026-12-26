@@ -72,7 +72,7 @@ std::string_view path_dir(std::string_view path);
 std::string path_join(std::string_view dir, std::string_view name);
 // Whether a path is in a folder, however far down (the folder itself is
 // not): /a/b is in /a and in /, not in /a/ba. A folder "" holds nothing.
-bool path_in(std::string_view path, std::string_view dir);
+bool path_within(std::string_view path, std::string_view dir);
 // Its path from that folder: "b/c" for /a/b/c in /a. Empty: not in it.
 std::string_view path_below(std::string_view path, std::string_view dir);
 // One line of text broken into lines `fits` says yes to, put after what is

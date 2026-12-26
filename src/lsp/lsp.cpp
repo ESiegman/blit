@@ -30,6 +30,7 @@
 #include "json.hpp"
 #include "matlab.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "uri.hpp"
 #include "windowshost.hpp"
 
@@ -3896,7 +3897,7 @@ Lsp::Server* Lsp::start_server(const LspServer& server, const std::string& progr
     s->conn = conn;
     Server* raw = s.get();
     impl_->servers_.push_back(std::move(s));
-    std::thread(Conn::run, std::move(conn)).detach();
+    thread_start(Conn::run, std::move(conn)).detach();
     return raw;
 #endif
 }
@@ -6135,7 +6136,7 @@ u32 Lsp::poll() {
                 // change is where it was, and only that much is trusted.
                 // (A list of thousands is thousands of strings to free: that
                 // is done on a thread of its own, not on the one that draws.)
-                if (impl_->items_.size() > 2000) std::thread([gone = std::move(impl_->items_)] {}).detach();
+                if (impl_->items_.size() > 2000) thread_start([gone = std::move(impl_->items_)] {}).detach();
                 impl_->items_.clear();
                 ++impl_->items_serial_;
                 impl_->items_.reserve(m.items.size());

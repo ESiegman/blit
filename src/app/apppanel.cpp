@@ -1012,7 +1012,7 @@ void App::watch_follow() {
             if (r.node->dir && r.node->open && !r.node->archive) watch_->add(s.tree.path_of(r.node));
         watch_->add(root);
         for (const std::string& dir : refactor_steps().folders())
-            if (path_in(dir, root)) watch_->add(dir);  // (their steps counted as other programs write)
+            if (path_within(dir, root)) watch_->add(dir);  // (their steps counted as other programs write)
         if (const std::string ops = path_join(root, ".jj/repo/op_heads/heads"); cfg_.git && fs_kind(ops) == 2) watch_->add(ops);  // (Jujutsu's: every action of it, a terminal's too, changes this)
     }
     watch_files();
@@ -1115,7 +1115,7 @@ void App::watch_take() {
     // (With no top folder, only the open files' own folders are watched:
     // none of them is a build's.)
     const auto quiet = [&](const std::string& dir) {
-        if (!path_in(dir, root)) return false;
+        if (!path_within(dir, root)) return false;
         for (std::string at = dir; at.size() > root.size() && at.starts_with(root); at = parent_of(at)) {
             if (side_->ignored.contains(at)) return true;
             const std::string_view name = std::string_view(at).substr(at.find_last_of('/') + 1);
@@ -1129,29 +1129,29 @@ void App::watch_take() {
             for (const std::shared_ptr<Doc>& d : p->docs) {
                 if (d->ed.path.empty() || d->term) continue;
                 const std::string path = full_path(d->ed.path);
-                if (tree ? path_in(path, dir) : parent_of(path) == dir) return true;
+                if (tree ? path_within(path, dir) : parent_of(path) == dir) return true;
             }
         return false;
     };
     // Whether a folder is in the repository git was last asked about (it
     // names its top by its real path). None yet: it may be.
     const auto in_repo = [&](const std::string& dir) {
-        if (!st || st->root.empty() || dir == st->root || path_in(dir, st->root)) return true;
+        if (!st || st->root.empty() || dir == st->root || path_within(dir, st->root)) return true;
         char real[PATH_MAX];
         if (is_remote(dir) || !::realpath(dir.c_str(), real)) return false;
-        return st->root == real || path_in(real, st->root);
+        return st->root == real || path_within(real, st->root);
     };
     std::vector<std::string> lsp_dirs, lsp_trees;  // (for the servers that watch files)
     for (std::vector<std::string>* list : {&heard.dirs, &heard.trees}) {
         const bool tree = list == &heard.trees;
         for (std::string dir : *list) {
-            if (!watch_real_.empty() && watch_real_ != root && (dir == watch_real_ || path_in(dir, watch_real_))) dir = dir == watch_real_ ? root : path_join(root, path_below(dir, watch_real_));
+            if (!watch_real_.empty() && watch_real_ != root && (dir == watch_real_ || path_within(dir, watch_real_))) dir = dir == watch_real_ ? root : path_join(root, path_below(dir, watch_real_));
             if (const u8 jj = in_jj_dir(dir, root)) {
                 if (jj == kJjSays) watch_git_ = std::max<u8>(watch_git_, 1);
                 continue;
             }
             python().heard(dir);  // (a venv made or taken away: the project's Python looked for again)
-            if (dir == cache || path_in(dir, cache)) {
+            if (dir == cache || path_within(dir, cache)) {
                 FileTree::Node* node = s.tree.find(dir);
                 if (!node || !node->dir || !node->loaded) continue;
                 if (tree) s.tree.refresh_under(node);
@@ -1159,7 +1159,7 @@ void App::watch_take() {
                 shown = true;
                 continue;
             }
-            if (tree && (path_in(root, dir) || dir == "/")) {  // (above the top folder: all of it)
+            if (tree && (path_within(root, dir) || dir == "/")) {  // (above the top folder: all of it)
                 files = true;
                 watch_git_ = 2;
                 s.tree.refresh();
@@ -1297,7 +1297,7 @@ void App::project_files_check(const std::string& saved) {
     if (const std::string dir = cmake_active_build(*root); !dir.empty() && fs_kind(dir + "/compile_commands.json") == 1) db += dir;
     if (const std::string dir = bazel_db_made(*root); !dir.empty()) db += dir;
     // (One of them saved by blit: changed, whatever was known of it.)
-    const bool own = path_in(saved, *root) &&
+    const bool own = path_within(saved, *root) &&
                      (std::ranges::any_of(kNames, [&](const char* n) { return path_below(saved, *root) == n; }) || (bazel_file(path_base(saved)) && bazel_workspace(*root)));  // (a package's BUILD file, in any folder)
     if (own) bazel().saved(saved);
     if (project_sig_root_ != *root && !own) {  // (the folder's first look: what is there now is what it starts from)
@@ -1348,7 +1348,7 @@ std::string App::tree_dump() {
     const std::vector<FileTree::Row>& rows = s.tree.rows();
     for (size_t i = s.top; i < rows.size(); ++i) {
         const std::string path = s.tree.path_of(rows[i].node);
-        std::string name = path_in(path, root) ? std::string(path_below(path, root)) : path;
+        std::string name = path_within(path, root) ? std::string(path_below(path, root)) : path;
         if (rows[i].node->dir) name += "/";
         const int y = panel_y0() + look().pad_y + static_cast<int>(kHeadRows + i - s.top) * ch + ch / 2;
         out += " ";
@@ -1372,11 +1372,11 @@ std::string App::tree_marks_dump() {
     for (size_t i = s.top; i < rows.size(); ++i) {
         const FileTree::Node* n = rows[i].node;
         const std::string path = s.tree.path_of(n);
-        std::string name = path_in(path, root) ? std::string(path_below(path, root)) : path;
+        std::string name = path_within(path, root) ? std::string(path_below(path, root)) : path;
         if (n->dir) name += "/";
         bool dim = false;
         const std::string top = s.tree.top_of(path);
-        for (std::string at = path; !dim && path_in(at, top); at = parent_of(at)) dim = s.ignored.contains(at);
+        for (std::string at = path; !dim && path_within(at, top); at = parent_of(at)) dim = s.ignored.contains(at);
         out += std::string(" ") + (dim ? "~" : "") + name;
         if (const auto it = s.marks.find(path); it != s.marks.end()) {
             const Side::Mark& m = it->second;
@@ -1420,14 +1420,14 @@ void App::panel_marks() {
     auto in_tree = [&](std::string p) -> std::string {
         while (p.size() > 1 && p.back() == '/') p.pop_back();
         for (const auto& [top, real] : tops)
-            if (path_in(p, top)) return p;
+            if (path_within(p, top)) return p;
         for (const auto& [top, real] : tops)
-            if (path_in(p, real)) return path_join(top, path_below(p, real));
+            if (path_within(p, real)) return path_join(top, path_below(p, real));
         return {};
     };
     auto up = [&](const std::string& path, u32 ink, int rank) {  // (each folder above it, to the top's)
         const std::string top = s.tree.top_of(path);
-        for (std::string at = parent_of(path); path_in(at, top); at = parent_of(at)) {
+        for (std::string at = parent_of(path); path_within(at, top); at = parent_of(at)) {
             Side::Mark& m = s.marks[at];
             if (rank > m.rank) m.rank = rank, m.dot_ink = ink;
         }
@@ -1533,7 +1533,7 @@ void App::panel_reveal() {
         file_rename_ask(path);
     };
     const std::string top = s.tree.top_of(s.reveal);
-    if (!path_in(s.reveal, top)) return s.reveal.clear();
+    if (!path_within(s.reveal, top)) return s.reveal.clear();
     if (!panel_open_top(top)) return;
     for (size_t at = top.size();;) {
         const size_t slash = s.reveal.find('/', at + 1);
@@ -1590,7 +1590,7 @@ bool App::panel_open_top(const std::string& top) {
 bool App::panel_open_down(const std::string& path) {
     Side& s = *side_;
     const std::string top = s.tree.top_of(path);
-    if (!path_in(path, top)) return true;
+    if (!path_within(path, top)) return true;
     if (!panel_open_top(top)) return false;
     for (size_t at = top.size();;) {
         const size_t slash = path.find('/', at + 1);
@@ -2202,7 +2202,7 @@ void App::panel_move(const std::vector<std::string>& moving, const std::string& 
         FileTree::Node* into = s.tree.find(dest);
         if (!node || !into || node == into || parent_of(from) == dest) continue;
         // (One in a folder chosen with it goes with that folder, where it is in it.)
-        if (std::ranges::any_of(moving, [&](const std::string& other) { return path_in(from, other); })) continue;
+        if (std::ranges::any_of(moving, [&](const std::string& other) { return path_within(from, other); })) continue;
         std::string err;
         if (!s.tree.move(node, into, &err)) {
             if (!err.empty()) failed.push_back(std::move(err));
@@ -2909,7 +2909,7 @@ BLIT_PANEL(Files, 100) {
                 if (!s.marks.empty() || !s.ignored.empty() || plugins().script_tree_gen() > 1) {
                     const std::string path = s.tree.path_of(n);
                     const std::string top = s.ignored.empty() ? std::string() : s.tree.top_of(path);
-                    for (std::string at = path; !dim && path_in(at, top); at = parent_of(at)) dim = s.ignored.contains(at);
+                    for (std::string at = path; !dim && path_within(at, top); at = parent_of(at)) dim = s.ignored.contains(at);
                     deco = plugins().script_tree_deco(path);
                     const auto it = s.marks.find(path);
                     if (it != s.marks.end() || (deco && !deco->text.empty())) {

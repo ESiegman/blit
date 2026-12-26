@@ -235,7 +235,7 @@ int main() {
     check("path_join", path_join("a/b", "c") + " " + path_join("/", "c") + " " + path_join("a/", "c/d"), "a/b/c /c a/c/d");
     check("path_below", std::string(path_below("/a/b/c", "/a")) + " " + std::string(path_below("/a/b", "/")) + " " + std::string(path_below("ssh://box/a", "ssh://box/")), "b/c a/b a");
     check("path_below, not in it", std::string(path_below("/ab/c", "/a")) + std::string(path_below("/a", "/a")) + std::string(path_below("/a", "")), "");
-    check("path_in", std::to_string(path_in("/a/b", "/a")) + std::to_string(path_in("/a", "/")) + std::to_string(path_in("/a", "/a")) + std::to_string(path_in("/", "/")) + std::to_string(path_in("/ab", "/a")), "11000");
+    check("path_within", std::to_string(path_within("/a/b", "/a")) + std::to_string(path_within("/a", "/")) + std::to_string(path_within("/a", "/a")) + std::to_string(path_within("/", "/")) + std::to_string(path_within("/ab", "/a")), "11000");
     check("hex_u64", hex_u64(255), "0xff");
     check("hex_u64, digits", hex_u64(0x1f, 8), "0x0000001f");
 

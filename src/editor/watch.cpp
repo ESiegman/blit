@@ -1,6 +1,7 @@
 #include "watch.hpp"
 #include "process.hpp"
 #include "strutil.hpp"
+#include "threadstart.hpp"
 #include "vfs.hpp"
 
 #include <algorithm>
@@ -128,7 +129,7 @@ struct DirWatch::Impl {
         polls.try_emplace(path, Polled{sig, file});
     }
     void poll_start() {
-        if (!poller.joinable()) poller = std::jthread([this](std::stop_token st) { poll_loop(st); });
+        if (!poller.joinable()) poller = jthread_start([this](std::stop_token st) { poll_loop(st); });
     }
     void poll_stop() {
         if (poller.joinable()) {
@@ -234,7 +235,7 @@ struct DirWatch::Impl {
             poll_start();
             poll(path, true);
         }
-        if (!root_real.empty() && (real == root_real || path_in(real, root_real))) return;
+        if (!root_real.empty() && (real == root_real || path_within(real, root_real))) return;
         std::unique_ptr<FileDir>& f = file_dirs[real];
         if (!f) {
             f = std::make_unique<FileDir>();
@@ -320,7 +321,7 @@ struct DirWatch::Impl {
             no_inotify = true;
         }
         if (fd < 0) return;
-        thread = std::jthread([this, dir](std::stop_token st) {
+        thread = jthread_start([this, dir](std::stop_token st) {
             alignas(inotify_event) char buf[16384];
             while (!st.stop_requested()) {
                 pollfd p[2] = {{fd, POLLIN, 0}, {wake[0], POLLIN, 0}};

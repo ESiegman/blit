@@ -30,6 +30,7 @@
 #include "simrun.hpp"
 #include "termtabs.hpp"
 #include "tests.hpp"
+#include "threadstart.hpp"
 #include "wake.hpp"
 #include "wavetabs.hpp"
 
@@ -159,7 +160,7 @@ struct SimFeature::SimUi {
     std::jthread worker;       // (last: it stops first)
 
     SimUi() {
-        worker = std::jthread([this](std::stop_token st) {
+        worker = jthread_start([this](std::stop_token st) {
             for (;;) {
                 Seek l;
                 {

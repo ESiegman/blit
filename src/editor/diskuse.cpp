@@ -108,7 +108,8 @@ bool disk_scan(const std::string& root, std::stop_token stop, DiskTree* out, std
     *out = DiskTree();
     out->root = root;
     struct stat st{};
-    if (::lstat(root.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return *why = root + " is not a folder that can be read", false;
+    // (The folder asked for may be a link to one; a link in it is never followed.)
+    if (::stat(root.c_str(), &st) != 0 || !S_ISDIR(st.st_mode)) return *why = root + " is not a folder that can be read", false;
     const dev_t dev = st.st_dev;
     out->nodes[0].own = static_cast<u64>(st.st_blocks) * 512;
     std::set<std::pair<dev_t, ino_t>> linked;  // (files with more than one name: counted at the first)
@@ -118,7 +119,7 @@ bool disk_scan(const std::string& root, std::stop_token stop, DiskTree* out, std
         if (stop.stop_requested()) return *why = "stopped", false;
         auto [node, dir] = std::move(todo.back());
         todo.pop_back();
-        const int fd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        const int fd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | (node ? O_NOFOLLOW : 0) | O_CLOEXEC);
         DIR* d = fd >= 0 ? ::fdopendir(fd) : nullptr;
         if (!d) {
             if (fd >= 0) ::close(fd);

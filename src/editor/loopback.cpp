@@ -1,5 +1,6 @@
 #include "loopback.hpp"
 #include "process.hpp"
+#include "threadstart.hpp"
 
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -154,7 +155,7 @@ Loopback::Loopback(Options o, Events e) : o_(std::move(o)), e_(std::move(e)) {
         nonblocking(wake_r_);
         nonblocking(wake_w_);
     }
-    thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+    thread_ = jthread_start([this](std::stop_token stop) { run(stop); });
 }
 
 Loopback::~Loopback() {

@@ -249,7 +249,25 @@ static void ends() {
     check("no newline after the last", cmd("a b"), "a b");
 }
 
+// A name in $VARs that are not set: a problem, never the list's own folder.
+static void unset() {
+    const FileListIo io{[](const std::string& p, std::string* t) { return p == "/p/files.f" && (*t = "$SRC\n${A}/b.sv\n-y $LIB\n+incdir+$INC\n-I$INC\n-f $LIST\n\"\"\ntop.sv\n", true); },
+                        [](const std::string&, bool) { return true; }, [](const std::string&) { return std::string(); }};
+    const FileList fl = filelist_read("/p/files.f", io);
+    std::string got;
+    for (const std::string& f : fl.files) got += f + " ";
+    for (const std::string& d : fl.incdirs) got += "I:" + d + " ";
+    for (const std::string& d : fl.libdirs) got += "y:" + d + " ";
+    check("not set: only what is named", got, "/b.sv /p/top.sv ");
+    got.clear();
+    for (const FileListProblem& p : fl.problems) got += std::to_string(p.line) + ":" + p.message + "|";
+    check("not set: said", got,
+          "1:nothing is in $SRC (a variable that is not set?)|3:nothing is in $LIB (a variable that is not set?)|4:nothing is in +incdir+$INC (a variable that is not set?)|"
+          "5:nothing is in -I$INC (a variable that is not set?)|6:nothing is in $LIST (a variable that is not set?)|7:an empty name|");
+}
+
 int main() {
+    unset();
     ends();
     tcl();
     lists();

@@ -25,6 +25,7 @@
 #include "json.hpp"
 #include "loopback.hpp"
 #include "monocypher.h"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -615,13 +616,13 @@ constexpr size_t kSealAtOnce = 64u << 10;  // (small lines sealed together, to g
 ShareLink::ShareLink(int fd, ShareKeys keys, std::string already, std::function<void()> wake)
     : fd_(fd), wake_(std::move(wake)), in_(std::move(already)), keys_(keys), keyed_(true) {
     if (!make_pipe(&wake_r_, &wake_w_)) wake_r_ = wake_w_ = -1;
-    thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+    thread_ = jthread_start([this](std::stop_token stop) { run(stop); });
 }
 
 ShareLink::ShareLink(int fd, std::string token, std::function<void()> wake) : fd_(fd), wake_(std::move(wake)), token_(std::move(token)) {
     out_ = share_hello(token_, &greeting_) + "\n";
     if (!make_pipe(&wake_r_, &wake_w_)) wake_r_ = wake_w_ = -1;
-    thread_ = std::jthread([this](std::stop_token stop) { run(stop); });
+    thread_ = jthread_start([this](std::stop_token stop) { run(stop); });
 }
 
 ShareLink::~ShareLink() {
@@ -869,7 +870,7 @@ std::unique_ptr<ShareListener> ShareListener::open(Options o, std::function<void
     }
     if (!make_pipe(&l->wake_r_, &l->wake_w_)) l->wake_r_ = l->wake_w_ = -1;
     ShareListener* raw = l.get();
-    l->thread_ = std::jthread([raw](std::stop_token stop) { raw->run(stop); });
+    l->thread_ = jthread_start([raw](std::stop_token stop) { raw->run(stop); });
     return l;
 }
 

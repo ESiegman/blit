@@ -359,7 +359,8 @@ folder or a program that is the same on every machine); see
 ## When blit crashes
 
 `blit.opt.crash.reports = true` keeps a report of each crash of blit's
-own (a bad address, an abort, an exception nobody caught): what ended it
+own (a bad address, an abort, an exception nobody caught, a thread out of
+stack): what ended it
 and what was running, written into `crashes/` in blit's cache
 (`~/.cache/blit/crashes`, `~/Library/Caches/blit/crashes` on a Mac) as
 it ends. The next start says so once ("blit crashed the last time it

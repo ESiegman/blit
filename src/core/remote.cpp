@@ -1,5 +1,6 @@
 #include "remote.hpp"
 #include "fnv.hpp"
+#include "threadstart.hpp"
 #include "treehost.hpp"
 #include "netlog.hpp"
 
@@ -382,7 +383,7 @@ public:
             fd_ = -1;
             return;
         }
-        thread_ = std::jthread([this](std::stop_token stop) { serve(stop); });
+        thread_ = jthread_start([this](std::stop_token stop) { serve(stop); });
     }
     ~AskServer() {
         thread_.request_stop();
@@ -1560,7 +1561,7 @@ struct Remote::Impl {
         const std::string called = hop_label(host);
         const HopKind* const hop = hop_kind(host);
         // What ssh says goes nowhere until it is needed to say why something failed.
-        err_reader = std::jthread([this] {
+        err_reader = jthread_start([this] {
             char buf[4096];
             std::string part;  // (a line not yet ended, for the log)
             for (ssize_t k; (k = ::read(errs, buf, sizeof buf)) > 0;) {
@@ -1648,10 +1649,10 @@ struct Remote::Impl {
         }
         if (l != "BLIT-START") return fail(why(std::format("cannot start blit's agent on {}", called)));
         frame_most = 0;
-        reader = std::jthread([this] { read_frames(); });
+        reader = jthread_start([this] { read_frames(); });
         {
             std::lock_guard lock(out_mu);
-            if (!out_done) writer = std::jthread([this] { write_frames(); });  // (from here on, only it writes to ssh)
+            if (!out_done) writer = jthread_start([this] { write_frames(); });  // (from here on, only it writes to ssh)
         }
         // Hello: the agent's version, and where home is there; and blit's
         // name for itself there, which the agent keeps what it ran under.
@@ -2111,7 +2112,7 @@ std::shared_ptr<Remote> Remote::get(const std::string& host) {
     r->impl_->used_ns = now_ns();
     registry[host] = r;
     Remote* raw = r.get();
-    raw->impl_->live_thread = std::jthread([raw] {
+    raw->impl_->live_thread = jthread_start([raw] {
         if (raw->impl_->is_tree) raw->impl_->live_tree();
         else raw->impl_->live();
         raw->impl_->live_done = true;
@@ -3107,7 +3108,7 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
     // big, anything else's behind it); what it writes comes back into its pipes.
     if (pipe_cloexec(proc->wake))
         for (const int fd : proc->wake) ::fcntl(fd, F_SETFL, ::fcntl(fd, F_GETFL) | O_NONBLOCK);
-    proc->pump_in = std::jthread([&m, proc, id, fd = in[0], bulk = rows == 0](std::stop_token stop) {
+    proc->pump_in = jthread_start([&m, proc, id, fd = in[0], bulk = rows == 0](std::stop_token stop) {
         // (Stopping writes to its wake pipe: a read that waits is not woken by closing its pipe.)
         std::stop_callback woken(stop, [w = proc->wake[1]] {
             if (w >= 0) [[maybe_unused]] const ssize_t n = ::write(w, "x", 1);
@@ -3156,7 +3157,7 @@ bool Remote::spawn(const std::vector<std::string>& argv, const std::string& cwd,
         done.u32(id).str("", 0);  // (its input is closed)
         m.send(kStdin, done.b, false, bulk);
     });
-    proc->pump_out = std::jthread([&m, proc, id] {
+    proc->pump_out = jthread_start([&m, proc, id] {
         for (;;) {
             std::pair<int, std::string> item;
             {

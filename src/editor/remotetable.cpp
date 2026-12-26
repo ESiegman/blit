@@ -6,6 +6,7 @@
 
 #include "protocol.hpp"
 #include "remote.hpp"
+#include "threadstart.hpp"
 
 namespace blit {
 
@@ -160,7 +161,7 @@ std::unique_ptr<RemoteTable> RemoteTable::open(std::shared_ptr<Remote> r, const 
         t->keep(0, std::move(b));
     }
     RemoteTable* raw = t.get();
-    t->fetcher_ = std::jthread([raw](std::stop_token closing) { raw->fetch_loop(closing); });
+    t->fetcher_ = jthread_start([raw](std::stop_token closing) { raw->fetch_loop(closing); });
     return t;
 }
 

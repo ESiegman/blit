@@ -1154,8 +1154,8 @@ void App::start_studio(FrameDesc& fd) {
     ui.over_popups();
     ui.clip(X0, Y0, X1, Y1);
     ui.rect(X0, Y0, X1 - X0, Y1 - Y0, c.bg);
-    u64 of = 1469598103934665603ull;  // (listed again once a script has added a kind or hidden one)
-    auto mix = [&](std::string_view what) { of = (of ^ std::hash<std::string_view>{}(what)) * 1099511628211ull; };
+    u64 of = kFnvStart;  // (listed again once a script has added a kind or hidden one)
+    auto mix = [&](std::string_view what) { of = fnv1a_step(of, std::hash<std::string_view>{}(what)); };
     if (script_) {
         for (const ScriptUi::ProjectHook& k : script_->project_hooks) mix(k.name), mix(k.description);
         mix("\n");

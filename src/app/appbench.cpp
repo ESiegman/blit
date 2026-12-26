@@ -226,6 +226,7 @@
 #include "crashscan.hpp"
 #include "linktab.hpp"
 #include "serialtab.hpp"
+#include "threadstart.hpp"
 #include "tree.hpp"
 #include "remotewatch.hpp"
 #include "watch.hpp"
@@ -712,7 +713,7 @@ struct Bench {
         a.scroll_to_cursor();
         a.frame();
         std::atomic<bool> stop{false};
-        std::jthread typist([&] {
+        std::jthread typist = jthread_start([&] {
             u64 x = 88172645463325252ull;
             while (!stop.load()) {
                 x ^= x << 13, x ^= x >> 7, x ^= x << 17;
@@ -1627,7 +1628,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::fprintf(stderr, "%s\n", exits().dump().c_str());
         } else if (verb == "shapedump") {  // the brackets on show by depth, and the pair at the cursor
             std::fprintf(stderr, "%s\n", shape_dump().c_str());
-        } else if (verb == "crashnow") {  // crashnow:segv|abort|throw: blit crashes here, as asked (the crash reports' tests)
+        } else if (verb == "crashnow") {  // crashnow:segv|abort|throw|overflow: blit crashes here, as asked (the crash reports' tests)
             std::fflush(stderr);
             crash_now(arg);
         } else if (verb == "usesdump") {  // the uses of the symbol at the cursor, as they are marked
@@ -1939,7 +1940,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             } else {
                 const u64 want = std::strtoull(arg.c_str(), nullptr, 10);
                 std::atomic<u64> fed{0};
-                std::thread feeder([&] {
+                std::thread feeder = thread_start([&] {
                     std::string chunk(65536, 'x');
                     while (fed < want) {
                         const ssize_t k = ::write(p.in, chunk.data(), static_cast<size_t>(std::min<u64>(chunk.size(), want - fed)));
@@ -2791,7 +2792,7 @@ void App::run_script_items(std::string_view& rest, bool inside) {
             std::binary_semaphore locked{0}, done{0};
             std::jthread holder;
             if (w) {
-                holder = std::jthread([&] {
+                holder = jthread_start([&] {
                     std::unique_lock hold(w->mu);
                     locked.release();
                     done.acquire();
@@ -3335,6 +3336,8 @@ void App::run_script_items(std::string_view& rest, bool inside) {
         } else if (verb == "windowscale") {  // windowscale:S, the chosen window's display scale (off a display: the tests' window on a display of another scale; the first window's is 2, or --scale's)
             if (AppWindow* w = window_of(drive_window_)) w->scale = static_cast<float>(std::atof(arg.c_str()));
             else std::fprintf(stderr, "windowscale: the first window's scale is --scale's\n");
+        } else if (verb == "windowlate") {  // windowlate:1, the window under the pointer known only with its next motion, as on Wayland
+            pointer_late_ = arg == "1";
         } else if (verb == "windowclose" || verb == "windowfocus") {  // the chosen window's close button pressed, or it brought to the front
             e.type = verb == "windowclose" ? SDL_EVENT_WINDOW_CLOSE_REQUESTED : SDL_EVENT_WINDOW_FOCUS_GAINED;
             handle(e);

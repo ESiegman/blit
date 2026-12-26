@@ -229,7 +229,7 @@ message that says it is missing has an **Install** button, each time it
 is needed again. "Install a missing program…" in the command search lists
 every one found missing so far. Choosing one asks the machine what it
 installs with (pacman, apt, dnf or yum, zypper, apk, Homebrew or MacPorts,
-and uv for Python's tools) and whether its package lists have the program,
+and uv for Python's tools, Meson and Conan among them) and whether its package lists have the program,
 then asks you first, saying where it comes from and how much it fetches
 with what it needs ("hunspell hunspell-en-us from archive.ubuntu.com
 (1.2 MB, 5 packages with what they need)"). blit installs only through
@@ -243,7 +243,10 @@ find (rocprof-compute's analyze step) gets a venv of blit's own,
 Python 3.12) and else with the newest `python3.N` there; blit runs that
 program with it from then on. ROCm's tools come from AMD's repository
 where the machine has it (`amdrocm-profiler10.1` for ROCm 10.1's
-rocprof-compute), so they match the ROCm there. What it ran and printed
+rocprof-compute), so they match the ROCm there. While one is being
+installed, its message has a **Stop** button (and "Install a missing
+program…" lists it first, to stop it): the package manager is ended, as
+root too, and what it had done by then may be there. What it ran and printed
 is in `:messages`.
 
 A message (bottom right) wraps to as many lines as it has, twelve at
@@ -1636,7 +1639,10 @@ the tools of the strip on the right cannot be in it.
 Drag a tab out of the window and let go: it gets a
 window of its own there, one that can go to another screen (let go over
 another of blit's windows, it joins the split under the pointer there; Alt
-while dragging takes the split's whole group of tabs). The toolbar's
+while dragging takes the split's whole group of tabs; on Wayland, which
+tells a program neither where its windows are nor, while a button is held,
+which one the pointer is over, blit waits a quarter of a second for the
+pointer to come into one of them). The toolbar's
 monitor button, a tab's right-click menu and "Move the tab to a new
 window" (Cmd+Shift+P) do the same without the mouse: waves on one monitor
 and the code on the other, say. It is the same blit (one GPU device draws

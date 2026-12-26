@@ -245,9 +245,9 @@ struct BinaryFeature::Tab : BinHost {
             u32 n = 0;
             const bool ok = archive_extract(*files, under, dir, &n, &why, leave, stop);
             const auto links = std::ranges::count_if(files->entries, [&](const ArchiveEntry& e) { return !e.link.empty() && e.path.starts_with(under); });
-            return [&feature, dir, ok, n, why, links, kept = leave.size()] {
+            return [&feature, dir, ok, n, why, links, out = archive_left_out(*files, under), kept = leave.size()] {
                 if (!ok) return feature.status_.notify("Could not take files out to " + dir, 2, why);
-                feature.status_.notify("Took out " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir + (links ? "; links are left out (" + std::to_string(links) + ")" : "") + (kept ? "; " + std::to_string(kept) + " there already kept" : ""));
+                feature.status_.notify("Took out " + std::to_string(n) + (n == 1 ? " file to " : " files to ") + dir + (links ? "; links are left out (" + std::to_string(links) + ")" : "") + (kept ? "; " + std::to_string(kept) + " there already kept" : "") + (out.empty() ? "" : "; " + out), out.empty() ? 0 : 1);
                 feature.panels_.panel_refresh();
             };
         });

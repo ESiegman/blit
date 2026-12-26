@@ -36,12 +36,21 @@ std::vector<FolderDiffRow> folder_diff_read(std::string_view out, const std::str
             r.rel = std::string(l.substr(6 + a.size() + 1, n));
             r.kind = 0;
         } else if (l.starts_with("Only in ")) {
-            const size_t colon = l.find(": ", 8);
-            if (colon == std::string_view::npos) continue;
-            const std::string_view dir = l.substr(8, colon - 8), name = l.substr(colon + 2);
+            // (The folder first, by which of the two it is or is in: either's
+            // own path may have a ": " in it. Of two that could be, the longer.)
+            const std::string_view rest = l.substr(8);
             std::string rel;
-            if (under(dir, a, &rel)) r.kind = 1;
-            else if (under(dir, b, &rel)) r.kind = 2;
+            std::string_view name;
+            auto in = [&](const std::string& root) {
+                if (!rest.starts_with(root)) return false;
+                const size_t colon = rest.find(": ", root.size());
+                if (colon == std::string_view::npos || !under(rest.substr(0, colon), root, &rel)) return false;
+                name = rest.substr(colon + 2);
+                return true;
+            };
+            const bool a_first = a.size() >= b.size();
+            if (in(a_first ? a : b)) r.kind = a_first ? 1 : 2;
+            else if (in(a_first ? b : a)) r.kind = a_first ? 2 : 1;
             else continue;
             r.rel = rel.empty() ? std::string(name) : rel + "/" + std::string(name);
         } else if (l.starts_with("File ") && l.find(" while file ") != std::string_view::npos) {

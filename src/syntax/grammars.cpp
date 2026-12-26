@@ -24,6 +24,7 @@
 #include "missing.hpp"
 #include "qos.hpp"
 #include "process.hpp"
+#include "threadstart.hpp"
 extern char** environ;
 #endif
 #if defined(__APPLE__)
@@ -693,7 +694,7 @@ void GrammarInstaller::request(const std::vector<GrammarSource>& list, const std
     s_->queue.push_back({list, name});
     if (!s_->running) {
         s_->running = true;
-        std::thread(State::work, s_).detach();
+        thread_start(State::work, s_).detach();
     }
 }
 
