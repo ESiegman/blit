@@ -327,6 +327,11 @@ int main() {
         in_tmp.env = &env;
         (void)process_run(in_tmp, &out);
         check("process_run, folder and environment", out, "/\ny\n");
+        // (What it leaves running has its output open: not waited for, nor ended.)
+        const i64 left = process_now_ms();
+        code = process_run(sh("sleep 20 & echo $!; exit 4"), &out, 15000);
+        const pid_t still = static_cast<pid_t>(std::atol(out.c_str()));
+        check("process_run, a program left running", std::to_string(code) + (process_now_ms() - left < 10000 ? " at once" : " late") + (still > 1 && ::kill(still, SIGKILL) == 0 ? ", going on" : ", gone"), "4 at once, going on");
         check("process_run, time up", std::to_string(process_run(sh("sleep 5"), &out, 100)), std::to_string(kProcessKilled));
         std::stop_source stop;
         stop.request_stop();

@@ -2025,6 +2025,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
         any_checks = any_checks || suite;
         if (suite && xml.empty()) no_report = listed_one->cwd;
         std::unordered_set<size_t> told;  // (a suite's: those the report has)
+        std::unordered_set<size_t> begun;  // (a runner's: those it has one outcome of already, of a test with parameters)
         for (const TestOutcome& o : parsed && ri < parsed->junit.size() ? parsed->junit[ri] : parse_junit(xml)) {
             bool known = false;
             by_name.of(o, &found);
@@ -2051,6 +2052,18 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
             if (!suite) best_first(u.tests, o, &found);
             for (const size_t ti : found)
                 if (TestCase& t = u.tests[ti]; report_is(t, of) && (t.adapter || outcome_is(o, t))) {  // (two build folders have tests of the same name)
+                    // (Failed with one of its values: failed; with none, passed.)
+                    double before = 0;
+                    if (t.runner == TestCase::kHdl && !t.adapter && !begun.insert(ti).second) {
+                        before = t.seconds;
+                        if (t.result == TestCase::kFailed || o.result != TestCase::kFailed) {
+                            if (t.result == TestCase::kSkipped && o.result == TestCase::kPassed) t.result = o.result, ++passed;
+                            t.seconds += o.seconds;
+                            known = true;
+                            break;
+                        }
+                        passed -= t.result == TestCase::kPassed;
+                    }
                     // (Failed, then passed with nothing saved since: flaky.)
                     if (o.result == TestCase::kFailed) u.failed_at[t.id] = u.saves;
                     else if (const auto f = u.failed_at.find(t.id); o.result == TestCase::kPassed && f != u.failed_at.end() && f->second == u.saves) t.flaky = true;
@@ -2058,7 +2071,7 @@ void TestsFeature::take_run(std::vector<std::string> texts) {
                     t.message = o.message;
                     t.failure_output = o.failure_output;
                     t.failure_text = o.failure_text;
-                    t.seconds = o.seconds;
+                    t.seconds = before + o.seconds;
                     passed += o.result == TestCase::kPassed;
                     failed += o.result == TestCase::kFailed;
                     known = true;

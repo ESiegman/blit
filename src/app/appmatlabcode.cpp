@@ -130,7 +130,7 @@ void MatlabCodeFeature::look(const Doc& d, After then) {
             if (e.kind == MatlabSaid::kError) got->second = e.text.empty() ? "MATLAB could not check it" : e.text;
             if (e.kind != MatlabSaid::kEnd) return;
             if (e.status != 0 && got->second.empty()) got->second = "MATLAB did not finish checking it";
-            said(doc, revision, path, text, got->first, got->second, then);
+            said(doc, revision, path, text, got->first, got->second, then, true);
             next();
         });
         return;
@@ -163,7 +163,7 @@ void MatlabCodeFeature::next() {
     if (then != After::kMarks && matlab_doc(d)) look(*d, then);
 }
 
-void MatlabCodeFeature::said(u64 doc, u64 revision, const std::string& path, const std::string& text, const std::string& output, const std::string& why, After then) {
+void MatlabCodeFeature::said(u64 doc, u64 revision, const std::string& path, const std::string& text, const std::string& output, const std::string& why, After then, bool points) {
     checking_ = false;
     status_.redraw();
     if (!docs_.find_doc(doc)) return;
@@ -172,7 +172,7 @@ void MatlabCodeFeature::said(u64 doc, u64 revision, const std::string& path, con
         return;
     }
     Look& l = looks_[doc];
-    l.found = matlab_check_read(output, text);
+    l.found = matlab_check_read(output, text, points);
     l.revision = revision, l.looked = true;
     if (then == After::kProblems || l.problems) tell(l, path, text);
     say(*docs_.find_doc(doc));

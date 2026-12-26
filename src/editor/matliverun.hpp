@@ -28,6 +28,7 @@ struct MatliveEngine {
     int grace_ms = 0;         // to be back at its prompt after a Ctrl+C
     std::vector<std::string> args;
     std::vector<std::string> own;  // the folders in the home it writes in for its licence
+    std::vector<std::string> temporary;  // on a Mac, how its names begin in the system's temporary folder (confined_argv)
 };
 
 const std::vector<MatliveEngine>& matlive_engines();

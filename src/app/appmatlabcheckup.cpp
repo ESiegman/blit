@@ -251,6 +251,10 @@ void MatlabCheckupFeature::startup() {
             const char* had = std::getenv("MATLABPATH");
             // (In blit's folder: MATLAB looks for a startup.m there first.)
             if (!start({run.program, "-timing", "-batch", "blit_start('report')"}, dir, {"MATLABPATH=" + dir + (had && *had ? ":" + std::string(had) : "")}, &s)) return failed(err);
+            if (const std::string log = matlab_timing_log(said); !log.empty()) {
+                (void)fs_read(log, &said, 1 << 20);
+                ::unlink(log.c_str());
+            }
             s.steps = matlab_timing(said);
         }
         return [this, s] {

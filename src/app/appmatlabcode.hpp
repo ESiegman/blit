@@ -72,7 +72,7 @@ private:
     bool served(const Doc& d) const;      // (a language server checks it)
     void look(const Doc& d, After then);
     void next();
-    void said(u64 doc, u64 revision, const std::string& path, const std::string& text, const std::string& output, const std::string& why, After then);
+    void said(u64 doc, u64 revision, const std::string& path, const std::string& text, const std::string& output, const std::string& why, After then, bool points = false);
     void say(const Doc& d);
     void tell(Look& l, const std::string& path, const std::string& text);
     bool change(const std::vector<TextChange>& changes);

@@ -14,8 +14,11 @@
 namespace blit {
 
 // `argv` started confined to `folders` (each there already): what to start
-// instead. `blit`: this program's path.
-std::vector<std::string> confined_argv(const std::string& blit, const std::vector<std::string>& folders, const std::vector<std::string>& argv);
+// instead. `blit`: this program's path. `temporary`: on a Mac, how the names
+// begin of what it may write in the user's temporary folder too, for a
+// program that asks the system for that folder, whatever $TMPDIR says.
+std::vector<std::string> confined_argv(const std::string& blit, const std::vector<std::string>& folders, const std::vector<std::string>& argv,
+                                       const std::vector<std::string>& temporary = {});
 
 // blit --confined FOLDER... -- PROGRAM ARGS...: what that starts on Linux.
 // Returns only if it could not, which it has said, with the exit status.

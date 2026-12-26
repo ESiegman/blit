@@ -137,6 +137,27 @@ static void confined(const std::string& self, const std::string& dir) {
     check("a file's mode with it", std::to_string(static_cast<int>(fs::status(dir + "/kept").permissions())), std::to_string(0644));
 }
 
+// What MATLAB draws with asks the Mac for the temporary folder, whatever
+// $TMPDIR says: names that begin as given are its to write there, no others.
+static void temporary(const std::string& self, const std::string& dir) {
+#ifdef __APPLE__
+    char system[1024];
+    if (const size_t n = ::confstr(_CS_DARWIN_USER_TEMP_DIR, system, sizeof system); !n || n > sizeof system) return;
+    const std::string mine = ".blit-matlive-" + std::to_string(::getpid()) + ".", at = std::string(system) + "/" + mine;
+    ProcessSpec spec;
+    spec.argv = confined_argv(self, {dir + "/ok"}, {"/bin/sh", "-c", "mkdir \"$0a\" && echo in >\"$0a/b\"; echo no >\"$1\"; cat \"$0a/b\"", at, std::string(system) + "/x" + mine}, {mine});
+    std::string out;
+    (void)process_run(spec, &out, 20000);
+    check("the temporary files it is given", out, "in\n");
+    check("and no others", std::filesystem::exists(std::string(system) + "/x" + mine) ? "written" : "kept", "kept");
+    std::filesystem::remove_all(at + "a");
+    const auto& engines = matlive_engines();
+    check("MATLAB's figures", engines.at(0).temporary.empty() ? "" : engines[0].temporary[0], ".org.cef.MATLABWindow.helper.");
+#else
+    (void)self, (void)dir;
+#endif
+}
+
 static std::string ran(MatliveRunner& r, const std::string& path, const std::string& text, const std::string& name, const std::string& function = {}, const std::string& example = {}) {
     const MatlivePlan p = matlive_plan(text, {path, name, function, example, true});
     const MatliveSaid s = r.run({name, p.code, path, {}, {}}, {});
@@ -195,6 +216,7 @@ int main(int argc, char** argv) {
     const std::string self = std::filesystem::absolute(argv[0]).string(), dir = std::filesystem::temp_directory_path(ec).string() + "/blit-matlive-" + std::to_string(::getpid());
     std::filesystem::create_directories(dir);
     confined(self, dir);
+    temporary(self, dir);
     octave(self, dir);
     std::filesystem::remove_all(dir, ec);
     if (!failed) std::printf("matlive: ok\n");
