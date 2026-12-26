@@ -55,10 +55,6 @@ public:
     virtual std::string git_origin() = 0;
     virtual void git_refresh() = 0;
 
-    // A git command's text for a tab (`doc`), as the Git tab asks for one: its
-    // answer given to that tab's feature (git show's, for a hex diff).
-    virtual void git_show(u64 doc, std::vector<std::string> args) = 0;
-
     // A commit made as the Git tab makes one (its message asked for); git's
     // work under way counted up or down (more: one more), for whether git is
     // busy.
@@ -137,10 +133,7 @@ public:
     virtual void script_git_status(const std::string& root, const std::string& branch) = 0;
     virtual void hook_failed(const std::string& said, const std::vector<std::string>& files, const std::string& root) = 0;
 
-    // A binary file's version come from git show, for the hex diff that waits
-    // for it (false: none waits for this tab); a diff of a binary file opened
-    // as a hex diff (false: not one).
-    virtual bool hexdiff_git_text(u64 doc, bool ok, std::string* text) = 0;
+    // A diff of a binary file opened as a hex diff (false: not one).
     virtual bool hexdiff_git_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& path, const std::string& root) = 0;
 };
 

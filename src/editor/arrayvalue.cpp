@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -12,6 +11,7 @@
 #include <cstring>
 #include <limits>
 
+#include "amount.hpp"
 #include "utf8.hpp"
 
 namespace blit {
@@ -27,15 +27,6 @@ T read_as(const char* p, bool swap) {
         std::reverse(b, b + sizeof v);
     }
     return v;
-}
-
-template <class T>
-std::string shortest(T v) {
-    if (std::isnan(v)) return "nan";
-    if (std::isinf(v)) return v > 0 ? "inf" : "-inf";
-    char b[64];
-    const auto e = std::to_chars(b, b + sizeof b, v);
-    return std::string(b, e.ptr);
 }
 
 // A half-precision float's value.
@@ -158,19 +149,19 @@ ArrayType array_type(std::string_view d) {
     return t;
 }
 
-std::string array_number_text(double v) { return shortest(v); }
+std::string array_number_text(double v) { return shortest_text(v); }
 
 std::string array_value_text(const ArrayType& t, const char* p) {
     switch (t.kind) {
         case 'f':
-            if (t.size == 2) return shortest(half_value(read_as<u16>(p, t.swap)));
-            if (t.size == 4) return shortest(read_as<float>(p, t.swap));
-            return shortest(read_as<double>(p, t.swap));
+            if (t.size == 2) return shortest_text(half_value(read_as<u16>(p, t.swap)));
+            if (t.size == 4) return shortest_text(read_as<float>(p, t.swap));
+            return shortest_text(read_as<double>(p, t.swap));
         case 'i': return std::to_string(whole(t, p));
         case 'u': return std::to_string(whole_u(t, p));
         case 'b': return *p ? "True" : "False";
         case 'c': {
-            auto pair = [](auto re, auto im) { return shortest(re) + (std::signbit(im) ? "-" : "+") + shortest(std::fabs(im)) + "j"; };
+            auto pair = [](auto re, auto im) { return shortest_text(re) + (std::signbit(im) ? "-" : "+") + shortest_text(std::fabs(im)) + "j"; };
             if (t.size == 8) return pair(read_as<float>(p, t.swap), read_as<float>(p + 4, t.swap));
             return pair(read_as<double>(p, t.swap), read_as<double>(p + 8, t.swap));
         }

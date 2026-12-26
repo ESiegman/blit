@@ -1,6 +1,7 @@
 #pragma once
 // Amounts as blit writes them everywhere: a size in bytes, how long something
-// took, a place on a time axis, how long ago something was, a share as a bar.
+// took, a place on a time axis, how long ago something was, a share as a bar;
+// and a number with all it has.
 #include <string>
 #include <string_view>
 
@@ -34,5 +35,10 @@ std::string bar_text(double share, int cells, std::string_view rest = " ");
 // the left (▏ to █): 1 to 8.
 const char* level_block(int eighths);
 const char* left_block(int eighths);
+
+// A number in the fewest digits that read back as the same one (a float's as
+// a float: "0.1"); "nan", "inf", "-inf".
+std::string shortest_text(double v);
+std::string shortest_text(float v);
 
 }  // namespace blit

@@ -6,6 +6,8 @@
 #include <cstring>
 #include <iterator>
 
+#include "amount.hpp"
+
 namespace blit {
 
 namespace {
@@ -424,13 +426,11 @@ std::string struct_value(const StructField& f, const u8* p, bool big) {
                 const u32 bits = static_cast<u32>(v);
                 float x;
                 std::memcpy(&x, &bits, 4);
-                std::snprintf(b, sizeof b, "%g", static_cast<double>(x));
-            } else {
-                double x;
-                std::memcpy(&x, &v, 8);
-                std::snprintf(b, sizeof b, "%g", x);
+                return shortest_text(x);
             }
-            return std::string(b);
+            double x;
+            std::memcpy(&x, &v, 8);
+            return shortest_text(x);
         }
         if (f.kind == 'i') {
             const u32 bits = f.size * 8;

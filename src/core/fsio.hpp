@@ -61,6 +61,9 @@ std::vector<FsEntry> fs_list(const std::string& dir);
 void fs_drop_old(const std::string& dir, i64 seconds);
 // 0: nothing there, 1: a file, 2: a folder.
 int fs_kind(const std::string& path);
+// Whether it is known that nothing is there (false too where it cannot be
+// told: another machine that does not answer, a folder not to be looked in).
+bool fs_missing(const std::string& path);
 // Whether two names in one folder that differ in case are one file there (a
 // disk that does not tell them apart): `from` is what the folder lists, and
 // `to` is not in its list, though something answers to it.
