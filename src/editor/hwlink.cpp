@@ -146,16 +146,13 @@ struct HwLink::Shared {
 // The port open: read, and what is asked for done, until it is to be let go
 // of; opened again when the device goes away.
 void HwLink::Shared::serial() {
-    if (spec.port.vid == 0 && !spec.port.path.empty()) {  // (the USB device it is on, to find it again by)
-        const SerialPortId found = serial_identify(spec.port.path);
-        if (spec.port.serial.empty()) spec.port.serial = found.serial;
-        spec.port.vid = found.vid, spec.port.pid = found.pid, spec.port.iface = found.iface;
-    }
+    bool learned = false;  // (the USB device it is on, to find it again by: once it is there)
     const u64 began = now_ns();
     bool opened = false;  // (once)
     while (wanted()) {
         std::string no;
         int fd = -1;
+        if (!learned) learned = serial_learn(&spec.port);
         const std::string path = serial_locate(spec.port, &no);
         if (!path.empty()) {
             if (!armed()) return fail(kNotArmed);

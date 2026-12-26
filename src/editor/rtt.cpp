@@ -50,6 +50,11 @@ RttElf rtt_elf(const Elf& elf) {
     return r;
 }
 
+bool rtt_defmt(std::string_view mode, const RttElf& elf, int channel, std::string_view name) {
+    if (mode == "off" || (mode != "on" && !elf.defmt)) return false;
+    return name.empty() ? channel == 0 : name == "defmt";
+}
+
 BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& elf, const std::function<u16()>& free_port, const std::string& files,
                            bool standalone) {
     BoardStreams s;
@@ -69,18 +74,13 @@ BoardStreams board_streams(const Board& b, const std::string& p, const RttElf& e
     // pyOCD, J-Link), else channel 0.
     std::vector<int> chans = b.rtt_channels;
     if (chans.empty()) chans.push_back(0);
-    auto is_defmt = [&](int ch, std::string_view name) {
-        if (b.rtt_defmt == "off") return false;
-        if (b.rtt_defmt == "on") return name.empty() ? ch == 0 : name == "defmt";
-        return elf.defmt && (name == "defmt" || (name.empty() && ch == 0));
-    };
     auto channel_tab = [&](int ch, u16 port, std::string greeting) {
         StreamPlan t;
         t.kind = "rtt";
         t.channel = ch;
         t.port = port;
         t.greeting = std::move(greeting);
-        t.defmt = is_defmt(ch, {});
+        t.defmt = rtt_defmt(b.rtt_defmt, elf, ch, {});
         t.name = "RTT " + std::to_string(ch) + (t.defmt ? ": defmt" : "");
         t.input = !t.defmt;
         s.tabs.push_back(std::move(t));

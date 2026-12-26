@@ -1715,7 +1715,9 @@ analysis: the operating point's node voltages and branch currents, an AC
 sweep's gain at its first frequency, each voltage's peak and where it is
 3 dB below that (on both sides, for a band-pass), and its phase at the
 end, and a transient or DC sweep's least,
-greatest and last value of each signal. Analyses inside a `.control`
+greatest and last value of each signal. Of a run that was stopped, the
+points it had written are shown, and the page says how many of how many;
+of a raw file over 256 MB, those in its first 256 MB. Analyses inside a `.control`
 block are not written to the raw file in batch mode: put them on dot
 lines (`.tran`, `.ac`, `.dc`, `.op`). (Tested with ngspice 45.2.)
 

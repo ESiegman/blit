@@ -59,7 +59,7 @@ std::string element(const LiveType& t, std::string_view b, size_t at, u32 n, boo
     case LiveType::kEnum: {
         if (hex) return hex_of(raw, n);
         i64 v = static_cast<i64>(raw);
-        if (n < 8 && (raw >> (8 * n - 1)) & 1) v = static_cast<i64>(raw | (~u64{0} << (8 * n)));  // (sign-extended)
+        if (!t.char_unsigned && n < 8 && (raw >> (8 * n - 1)) & 1) v = static_cast<i64>(raw | (~u64{0} << (8 * n)));  // (sign-extended)
         if (t.kind == LiveType::kEnum) {
             for (const auto& [value, name] : t.names)
                 if (value == v) return name + " (" + std::to_string(v) + ")";
@@ -105,7 +105,7 @@ std::vector<double> live_numbers(const LiveType& t, std::string_view b) {
             out.push_back(static_cast<double>(raw));
         } else {
             i64 v = static_cast<i64>(raw);
-            if (n < 8 && (raw >> (8 * n - 1)) & 1) v = static_cast<i64>(raw | (~u64{0} << (8 * n)));
+            if (!t.char_unsigned && n < 8 && (raw >> (8 * n - 1)) & 1) v = static_cast<i64>(raw | (~u64{0} << (8 * n)));
             out.push_back(static_cast<double>(v));
         }
     }
@@ -200,6 +200,34 @@ bool LiveScope::take(const LiveSample& s) {
     return true;
 }
 
+namespace {
+
+// "unsigned int * const": without the pointer's own qualifiers.
+std::string_view without_qualifiers(std::string_view s) {
+    for (bool again = true; again;) {
+        again = false;
+        for (const std::string_view q : {"const", "volatile", "restrict", "_Atomic"})
+            if (s.size() > q.size() && s.ends_with(q) && (s[s.size() - q.size() - 1] == ' ' || s[s.size() - q.size() - 1] == '*')) s = trim(s.substr(0, s.size() - q.size())), again = true;
+    }
+    return s;
+}
+
+// "void (*)(int)", "void (* const)(int)".
+bool points_at_function(std::string_view s) {
+    const size_t at = s.find("(*");
+    if (at == std::string_view::npos) return false;
+    const size_t end = s.find(')', at);
+    return end != std::string_view::npos && without_qualifiers(s.substr(at, end - at)) == "(*";
+}
+
+}  // namespace
+
+std::string live_char_ask(const std::string& expr, const LiveType& t) {
+    std::string one = "(" + expr + ")";
+    for (u32 i = 0; i < t.dims; ++i) one += "[0]";
+    return "((__typeof__(" + one + "))255) < 0";
+}
+
 LiveType live_type(std::string_view ptype, u32 size) {
     LiveType t;
     std::string_view s = trim(ptype);
@@ -221,13 +249,14 @@ LiveType live_type(std::string_view ptype, u32 size) {
             const size_t end = ty.find(']', at);
             if (end == std::string_view::npos) break;
             count *= static_cast<u32>(std::max(1ll, std::atoll(std::string(ty.substr(at + 1, end - at - 1)).c_str())));
-            at = end + 1;
+            at = end + 1, ++t.dims;
         }
     }
+    base = without_qualifiers(base);
     t.count = count;
     t.elem = count > 1 && size % count == 0 ? size / count : 0;
     const u32 n = t.elem ? t.elem : size;
-    if (base.ends_with("*") || base.find("(*)") != std::string_view::npos) {
+    if (base.ends_with("*") || points_at_function(base)) {
         t.kind = LiveType::kPointer;
     } else if (starts_word(base, "enum") || base.starts_with("enum ")) {
         t.kind = LiveType::kEnum;
@@ -259,6 +288,7 @@ LiveType live_type(std::string_view ptype, u32 size) {
         t.kind = LiveType::kBool;
     } else if (base == "char" || base == "signed char" || base == "unsigned char") {
         t.kind = base == "unsigned char" ? LiveType::kUnsigned : LiveType::kChar;
+        t.plain_char = base == "char";
     } else if (base.find("unsigned") != std::string_view::npos || base.starts_with("uint") || base.starts_with("u8") || base.starts_with("u16") || base.starts_with("u32") ||
                base.starts_with("u64") || base == "size_t") {
         t.kind = LiveType::kUnsigned;

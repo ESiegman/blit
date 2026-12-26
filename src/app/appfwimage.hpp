@@ -3,8 +3,11 @@
 // MCUboot's slots and signing; a heap trace's call sites not freed
 // (appfwimage.cpp, appmcuboot.cpp, appheaptrace.cpp): a feature of its own,
 // through the parts of AppCore it takes.
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "bufferaccess.hpp"
 #include "buildaccess.hpp"
@@ -38,6 +41,7 @@ private:
     std::string mcuboot_key();
     void mcuboot_show_file(const std::string& path);
     void mcuboot_slots_read(u64 a, u64 b, u64 size);
+    void mcuboot_slots_dump(const Board& bd, const std::vector<std::pair<u64, u64>>& pieces, const std::function<void(std::vector<std::string>)>& show);
     BinaryFeature& binary_;
     BufferAccess& docs_;
     PanelHost& panels_;

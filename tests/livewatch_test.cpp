@@ -33,6 +33,19 @@ int main() {
     check("double", live_format(live_type("type = const double", 8), bytes({0, 0, 0, 0, 0, 0, 0xf8, 0x3f}), false), "1.5");
     check("bool", live_format(live_type("type = _Bool", 1), bytes({1}), false), "true");
     check("pointer", live_format(live_type("type = struct motor *", 4), bytes({0x10, 0, 0, 0x20}), false), "0x20000010");
+    // A pointer that is const itself (a peripheral's: `uint32_t * const`).
+    check("const pointer", live_format(live_type("type = unsigned int * const", 4), bytes({0x10, 0, 0, 0x20}), false), "0x20000010");
+    check("volatile const pointers", live_format(live_type("type = const volatile unsigned int * const volatile [2]", 8), bytes({0x10, 0, 0, 0x20, 0x14, 0, 0, 0x20}), false), "{0x20000010, 0x20000014}");
+    check("pointer to a function, const", live_format(live_type("type = void (* const)(int)", 4), bytes({0x11, 0, 0, 8}), false), "0x08000011");
+    check("a const pointer is not drawn", std::to_string(live_numbers(live_type("type = int * const", 4), bytes({1, 0, 0, 0})).size()), "0");
+    // Plain char: signed or not as the target has it.
+    LiveType c = live_type("type = const char [2][2]", 4);
+    check("char: the debugger to ask", c.plain_char ? live_char_ask("a.b", c) : "", "((__typeof__((a.b)[0][0]))255) < 0");
+    check("signed char is said", live_type("type = signed char", 1).plain_char ? "asked" : "", "");
+    check("char, signed", live_format(c, bytes({200, 'A', 0, 1}), false), "{-56, 65 'A', 0, 1}");
+    c.char_unsigned = true;
+    check("char, unsigned", live_format(c, bytes({200, 'A', 0, 1}), false), "{200, 65 'A', 0, 1}");
+    check("char, unsigned, as a number", std::to_string(static_cast<int>(live_numbers(c, bytes({200, 0, 0, 0}))[0])), "200");
     const LiveType e = live_type("type = enum mode {IDLE, RUN = 4, STOP}", 4);
     check("enum's name", live_format(e, bytes({5, 0, 0, 0}), false), "STOP (5)");
     check("enum, not named", live_format(e, bytes({9, 0, 0, 0}), false), "9");

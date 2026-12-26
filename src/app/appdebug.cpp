@@ -195,9 +195,9 @@ struct DebugFeature::Host final : Debugger::Host {
     void probe_choose() override { f.board_.probe_choose({}); }
     void probe_match(const Board& board, std::function<void(const Board*)> go) override { f.board_.probe_match(board, std::move(go)); }
     std::function<std::vector<std::string>()> dump_elfs() override { return f.board_.crash_elfs(); }
-    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool standalone) override { return f.board_.rtt_streams(c, elf, preset, standalone); }
+    BoardStreams rtt_streams(const BuildTask& c, const std::string& elf, const std::string& preset, bool read_now) override { return f.board_.rtt_streams(c, elf, preset, read_now); }
     void rtt_session(const BuildTask& c, const std::string& elf, bool attach, BoardDebug* plan) override { f.board_.rtt_session(c, elf, attach, plan); }
-    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, std::function<void()> go) override { return f.board_.rtt_session_ready(c, elf, preset, std::move(go)); }
+    bool rtt_session_ready(const BuildTask& c, const std::string& elf, const std::string& preset, u64 ask, std::function<void()> go) override { return f.board_.rtt_session_ready(c, elf, preset, ask, std::move(go)); }
     std::string py_adapter(const std::string& dir, std::string* python) override { return f.debug_.py_adapter(dir, python); }
     bool py_debug_ready(const std::string& dir, std::function<void()> then) override { return f.debug_.py_debug_ready(dir, std::move(then)); }
     std::string py_debugpy_why(const std::string& remote) override { return f.debug_.py_debugpy_why(remote); }
@@ -312,9 +312,12 @@ void DebugFeature::marks(FrameDesc& fd) {
 }
 
 void DebugFeature::wait(const std::string& state) {
+    const auto ready = [&] { return !ui_->dbg.debug_board_readying(); };
+    tasks_.settle_until(ready, 20'000);
     build_.build_first_settle();  // (what F5 builds first, and the session after it)
     // (F5 on a board: its flash, then the session.)
     tasks_.settle_until([&] { return !(ui_->dbg.debug_board_waiting() && (board_.flash_busy() || build_.build_first_busy())); }, 120'000);
+    tasks_.settle_until(ready, 20'000);
     tasks_.settle_until([&] { return ui_->dbg.debug_settled(state); }, 20'000);
     // (And every request then made answered: the variables' values.)
     tasks_.settle_until([&] { return ui_->dbg.debug_answered(); }, 2'000);

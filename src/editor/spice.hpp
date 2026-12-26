@@ -16,9 +16,15 @@ struct SpicePlot {
     std::string title, name;  // "* rc low-pass", "Transient Analysis"
     bool complex = false;
     std::vector<std::pair<std::string, std::string>> vars;  // name, type ("time", "voltage", "current", "frequency")
+    size_t said = 0;   // how many points its header says (0: ngspice puts that in once the analysis is over)
+    bool cut = false;  // the file has not as many: the run was stopped, or the file is cut off
     std::vector<std::vector<double>> re, im;  // each point's values, in the variables' order (im: complex plots')
 };
+// The plots of a raw file. A point that is not whole, as the last of a run
+// that was stopped, is left out.
 std::vector<SpicePlot> spice_raw(std::string_view text);
+// What a cut plot has: "812 of 1000 points" ("" for a whole one).
+std::string spice_cut_words(const SpicePlot& p);
 // A netlist's file name says it is one (.cir, .sp, .spice, .net, .ckt).
 bool spice_path(std::string_view path);
 // A transient plot as a VCD: time in femtoseconds, each variable a real

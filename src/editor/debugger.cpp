@@ -797,6 +797,19 @@ struct Debugger::State : DebugSession {
     std::function<void(std::function<void(std::string)>)> served;
     bool board_waiting = false;    // F5 on a board: its build and flash under way, the session after them
     std::optional<Board> matched;  // (debug_board's: its board, with the probe found for it)
+    bool looked = false;           // (and debug_board_look's done)
+    // A board session asked for: its number, and whether it waits for what
+    // is read or fetched before it starts; asked for again, or stopped, it
+    // does not begin.
+    u64 board_ask = 0;
+    bool readying = false;
+    // The board's ELF last looked at, and whether it has an RTOS or a heap
+    // that is read live.
+    struct BoardElf {
+        std::string path;
+        i64 stamp = 0;
+        bool rtos_or_heap = false;
+    } board_elf;
     DeviceId waiting_device;       // (the probe that one is to have)
     std::vector<std::shared_ptr<const std::atomic<bool>>> board_gone;  // the last board sessions' debuggers (and their gdb servers) let go of
     DeviceId gone_device;          // (the probe the last of them had)
@@ -4333,19 +4346,51 @@ const BuildTask* Debugger::debug_board_config() {
 // The board F5 (or attaching) debugs, and what its preset starts (`why`
 // says when it cannot): false when no run configuration has a board. The
 // ELF is the board's (from the folder), else what the configuration runs.
-bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool under_reset) {
+bool Debugger::debug_board_plan(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool under_reset, bool whole) {
     const BuildTask* found = attach ? host_.board_config() : debug_board_config();
     if (!found) return false;
     *c = *found;
     if (s_->matched) c->board = *s_->matched;
     if (under_reset) c->board.debug_under_reset = true;
-    debug_board_plan_of(attach, c, elf, plan);
+    debug_board_plan_of(attach, c, elf, plan, whole);
     return true;
 }
 
-void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan) {
+namespace {
+bool rtos_or_heap(const std::string& elf) {
+    std::string unread;
+    const auto e = Elf::read_file(elf, &unread);
+    const auto has = [&](std::string_view name) { return std::ranges::find(e->symbols(), name, &ElfSymbol::name) != e->symbols().end(); };
+    return e && (rtos_in(has) || heap_in(has));
+}
+}  // namespace
+
+// What a board's plan asks of its ELF and its probe, had before it is made:
+// on a worker, where there is something to wait for (an ELF not read since
+// it was built, the USB devices of another machine); then `go`, unless
+// another session was asked for, or this one stopped, meanwhile.
+void Debugger::debug_board_look(BuildTask c, std::function<void(const BuildTask&)> go) {
+    State& u = *s_;
+    const std::string root = host_.build_root(), elf = c.elf(root);
+    const bool devices = is_remote(root) && probe_moves(c.board);
+    const bool read = !is_remote(elf) && (u.board_elf.path != elf || u.board_elf.stamp != file_stamp(elf));
+    if (!devices && !read) return go(c);
+    u.readying = true;
+    host_.job([this, ask = ++u.board_ask, c = std::move(c), go = std::move(go), root, elf, devices, read](std::stop_token) mutable -> std::function<void()> {
+        if (devices) probe_locate(&c.board, root);  // (an ST-LINK V2: where it is, and its serial number now)
+        State::BoardElf is{.path = elf, .stamp = read ? file_stamp(elf) : 0, .rtos_or_heap = read && rtos_or_heap(elf)};
+        return [this, ask, c = std::move(c), go = std::move(go), is = std::move(is), read] {
+            if (ask != s_->board_ask) return;
+            s_->readying = false;
+            if (read) s_->board_elf = is;
+            go(c);
+        };
+    });
+}
+
+void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, BoardDebug* plan, bool whole) {
     const std::string root = host_.build_root();
-    probe_locate(&c->board, root);  // (an ST-LINK V2: where it is, and its serial number now)
+    if (whole || !is_remote(root)) probe_locate(&c->board, root);  // (another machine's: debug_board_look) (an ST-LINK V2: where it is, and its serial number now)
     // (The gdb server blit starts here, on a port of its own unless the
     // board names one: probe-rs's 1337, J-Link's 2331 or pyOCD's 3333 may
     // be held by a server a crashed session left, or another window's
@@ -4365,15 +4410,13 @@ void Debugger::debug_board_plan_of(bool attach, BuildTask* c, std::string* elf, 
         init = split_remote(full, &on, &path) ? path : full;
     }
     BoardStreams streams;  // (its RTT and semihosting, here: apprtt.cpp)
-    if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), false);
+    if ((b.rtt || b.semihosting || b.swo) && !remote) streams = host_.rtt_streams(*c, *elf, board_preset(b), whole);
     // (Live watch's second connection, where it has expressions, or the
     // firmware an RTOS whose tasks, or a heap that is read through it:
     // livewatch.hpp.)
     auto has_rtos_or_heap = [&] {
-        std::string unread;
-        const auto e = remote ? nullptr : Elf::read_file(*elf, &unread);
-        const auto has = [&](std::string_view name) { return std::ranges::find(e->symbols(), name, &ElfSymbol::name) != e->symbols().end(); };
-        return e && (rtos_in(has) || heap_in(has));
+        if (remote) return false;
+        return s_->board_elf.path == *elf && !whole ? s_->board_elf.rtos_or_heap : rtos_or_heap(*elf);
     };
     s_->live_why.clear();
     if (!s_->live.empty() || s_->units_on || s_->regs_on.value_or(host_.registers()) || has_rtos_or_heap()) {
@@ -4415,11 +4458,7 @@ void Debugger::debug_qemu_replay(const std::string& dir) {
     if (!found) return host_.notify("No run configuration has a board");
     if (plan.preset != "qemu") return host_.notify("A QEMU recording replays through a board whose debug preset is qemu");
     if (!plan.why.empty()) return host_.notify(plan.why, 1);
-    debug_board_begin(c, plan, elf, {});
-    if (u.state == State::kIdle) return;
-    u.rr = true;  // (it steps back)
-    u.name = c.name + " (QEMU replay)";
-    u.again = [this, dir] { debug_qemu_replay(dir); };
+    debug_board_begin(c, plan, elf, {.replay = dir});
 }
 
 // (The tests: what F5, or attaching, would start for the board.)
@@ -4427,7 +4466,7 @@ std::string Debugger::debug_board_dump(bool attach) {
     BuildTask c;
     std::string elf;
     BoardDebug p;
-    if (!debug_board_plan(attach, &c, &elf, &p)) return "no board";
+    if (!debug_board_plan(attach, &c, &elf, &p, false, true)) return "no board";
     if (!p.why.empty()) return p.preset + ": " + p.why;
     std::string after;
     for (const std::string& a : p.after) after += (after.empty() ? "" : "; ") + a;
@@ -4446,6 +4485,7 @@ void Debugger::debug_board(bool attach, bool under_reset) {
     State& u = *s_;
     if (host_.build_root().empty()) return host_.notify("Open a folder first");
     if (!host_.hardware_armed(attach ? "attach to the board through its probe" : "flash and debug the board")) return;
+    if (!u.looked) ++u.board_ask, u.readying = false;  // (one still being made ready: this one in its place)
     // (The last board session's gdb server still letting go of the probe:
     // Restart, or F5 just after Shift+F5. Its flash and session wait for
     // that, on a wake.)
@@ -4462,6 +4502,17 @@ void Debugger::debug_board(bool attach, bool under_reset) {
             debug_board(attach, under_reset);
             s_->matched.reset();
         });
+    if (const BuildTask* found = attach ? host_.board_config() : debug_board_config(); found && !u.looked) {
+        BuildTask c = *found;
+        if (u.matched) c.board = *u.matched;
+        return debug_board_look(std::move(c), [this, attach, under_reset](const BuildTask& looked) {
+            s_->matched = looked.board;
+            s_->looked = true;
+            debug_board(attach, under_reset);
+            s_->looked = false;
+            s_->matched.reset();
+        });
+    }
     BuildTask c;
     std::string elf;
     BoardDebug plan;
@@ -4490,11 +4541,13 @@ void Debugger::debug_board(bool attach, bool under_reset) {
         if (!well) return;
         if (built) return debug_board_begin(c, plan, elf, {});
         // (Its first build: planned again, now that the ELF says whether it has an RTOS.)
-        BuildTask task = c;
-        std::string made;
-        BoardDebug again;
-        debug_board_plan_of(false, &task, &made, &again);
-        debug_board_begin(task, again, made, {});
+        debug_board_look(c, [this](const BuildTask& looked) {
+            BuildTask task = looked;
+            std::string made;
+            BoardDebug again;
+            debug_board_plan_of(false, &task, &made, &again);
+            debug_board_begin(task, again, made, {});
+        });
     };
     if (plan.flash && !load) host_.flash_board(go, under_reset);
     else host_.build_first("Debug", [go] { go(true); }, nullptr, [go](const std::string&) { go(false); });
@@ -4510,9 +4563,17 @@ void Debugger::debug_board_under_reset() {
 // the configuration's own arguments laid over the preset's and its own
 // commands after the preset's.
 void Debugger::debug_board_begin(const BuildTask& c, const BoardDebug& planned, const std::string& elf, BoardStart start) {
-    // (A board on another machine with RTT or semihosting: its ELF and
-    // streams made ready first, on a worker: apprtt.cpp.)
-    if (!host_.rtt_session_ready(c, elf, planned.preset, [this, c, planned, elf, start] { debug_board_begin(c, planned, elf, start); })) return;
+    // (Gone on with after a wait: unless it was stopped, or asked for again.)
+    State& u = *s_;
+    if (!start.ask) start.ask = ++u.board_ask;
+    if (start.ask != u.board_ask) return;
+    u.readying = false;
+    // (A board with RTT or semihosting: its ELF read first, on a worker, and
+    // on another machine fetched, its streams made ready: apprtt.cpp.)
+    if (!host_.rtt_session_ready(c, elf, planned.preset, start.ask, [this, c, planned, elf, start] { debug_board_begin(c, planned, elf, start); })) {
+        u.readying = true;
+        return;
+    }
     // The last board session's gdb server gone first (it may hold the probe,
     // or the port): its debugger is let go of within a few seconds
     // (debug_end's grace, then a signal); this waits for it on a wake.
@@ -4565,6 +4626,10 @@ void Debugger::debug_board_open(const BuildTask& c, const BoardDebug& planned, c
     // flashed last is no longer known to be there.)
     if (std::ranges::any_of(u.after, [](const std::string& a) { return a == "load" || a.starts_with("load "); })) host_.flash_forget();
     debug_begin("attach", plan.arguments);
+    if (start.replay.empty() || u.state == State::kIdle) return;
+    u.rr = true;  // (it steps back)
+    u.name = c.name + " (QEMU replay)";
+    u.again = [this, dir = start.replay] { debug_qemu_replay(dir); };
 }
 
 // ---- its probe, shared with whatever flashes the board (devicedesk.hpp)
@@ -4617,14 +4682,16 @@ void Debugger::debug_board_take_back(const DeviceClaim& c, const DeviceLeft& lef
     const std::string not_again = h.task.name + " is not debugged again: ";
     if (left.how == DeviceAfter::kUnknown) return host_.notify(not_again + "what is on the board now is not known", 1);
     if (!left.program.empty() && base_name(left.program) != base_name(h.elf)) return host_.notify(not_again + "the board has " + base_name(left.program) + " now", 0);
-    BuildTask task = h.task;
-    std::string elf;
-    BoardDebug plan;
     // (The program that was there goes on as it was: attached to, not reset.)
     const bool attach = h.attach || left.how == DeviceAfter::kAsWas;
-    debug_board_plan_of(attach, &task, &elf, &plan);
-    if (!plan.why.empty()) return host_.notify(not_again + plan.why, 1);
-    debug_board_begin(task, plan, elf, {.attach = attach, .again = true, .go_on = attach && h.go_on});
+    debug_board_look(h.task, [this, not_again, attach, go_on = attach && h.go_on](const BuildTask& looked) {
+        BuildTask task = looked;
+        std::string elf;
+        BoardDebug plan;
+        debug_board_plan_of(attach, &task, &elf, &plan);
+        if (!plan.why.empty()) return host_.notify(not_again + plan.why, 1);
+        debug_board_begin(task, plan, elf, {.attach = attach, .again = true, .go_on = go_on});
+    });
 }
 
 
@@ -6394,6 +6461,11 @@ void Debugger::debug_command(const std::string& what) {
         ++gen_;
         host_.redraw();
         return host_.notify("The board is not debugged again after this");
+    }
+    if (what == "stop" && u.state == State::kIdle && u.readying) {  // (a board's, about to start: not to)
+        ++u.board_ask;
+        u.readying = false;
+        return host_.notify("The board's debug session is not started");
     }
     if (!u.dap) return;
     if (what == "stop") return debug_end();
@@ -10120,6 +10192,7 @@ u64 Debugger::debug_disasm_doc() const { return s_->disasm_doc; }
 u64 Debugger::debug_console_back() const { return s_->con_back; }
 
 bool Debugger::debug_board_waiting() const { return s_->board_waiting; }
+bool Debugger::debug_board_readying() const { return s_->readying; }
 
 bool Debugger::debug_settled(const std::string& state) const {
     const State& u = *s_;
@@ -10845,6 +10918,20 @@ void Debugger::debug_live_resolve() {
             } else {
                 w.addr = addr, w.size = size, w.resolved = true;
                 w.type = live_type((*parts)[2], size);
+                // (`char` alone: whether it has a sign is the target's to say. Asked
+                // once the type is known; signed where gdb cannot tell.)
+                if (w.type.plain_char && v.dap) {
+                    ++v.asking;
+                    v.dap->request("evaluate", "{\"expression\":" + json::quoted(live_char_ask(expr, w.type)) + ",\"context\":\"watch\"}", [this, i, expr, gen](const Dap::Message& a) {
+                        State& x = *s_;
+                        if (x.asking) --x.asking;
+                        if (!a.success || gen != x.live_gen || i >= x.live.size() || x.live[i].expr != expr || !x.live[i].type.plain_char) return;
+                        const std::string_view said = a.body()["result"].str();
+                        x.live[i].type.char_unsigned = said == "false" || said == "0";
+                        debug_live_refill();
+                        host_.redraw();
+                    });
+                }
             }
             debug_live_spans();
             debug_live_refill();

@@ -44,11 +44,19 @@ struct LiveType {
     Kind kind = kBytes;
     u32 elem = 0;   // an element's size (bytes); 0: the whole is one
     u32 count = 1;  // elements (an array's), 1 else
+    u32 dims = 0;   // an array's dimensions ("[4][2]": two)
+    // (`char` alone: signed on x86, not on Arm or RISC-V, and a compiler's
+    // flag turns it: ptype doesn't say, so the debugger is asked, live_char_ask.)
+    bool plain_char = false;
+    bool char_unsigned = false;
     std::vector<std::pair<i64, std::string>> names;  // an enum's
     std::string shown;  // the type in words ("unsigned int", "enum mode", "float [3]")
 };
 // `ptype`'s answer ("type = ...") and the size sizeof gave.
 LiveType live_type(std::string_view ptype, u32 size);
+// What to ask gdb of EXPR, a plain char or an array of them: its answer is
+// "true" (or 1) where the target's char is signed.
+std::string live_char_ask(const std::string& expr, const LiveType& t);
 // The bytes (little-endian) as the type says: in decimal, or in hex
 // (`hex`); an array's elements in braces, an enum's name and number.
 std::string live_format(const LiveType& t, std::string_view bytes, bool hex);

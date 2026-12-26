@@ -133,6 +133,45 @@ int main() {
     }
     reader.join();
     check("each line told once, one that came in two whole", told, "Guru Meditation|x=1|half a line|");
+    // One gap at a time: gone, a note, then let go of for a flash while it is
+    // gone, what the port still had sent told of late, and back.
+    struct Gaps : Tab {
+        using Tab::Tab;
+        using StreamTab::gap_begin;
+        using StreamTab::gap_count;
+        using StreamTab::gap_end;
+        using StreamTab::gap_open;
+        using StreamTab::last_gap_text;
+        using StreamTab::note;
+    };
+    {
+        std::mutex m;
+        Term t(100, 24);
+        Gaps g(SerialReturn{}, m, t);
+        const auto shown = [&] {
+            std::string out;
+            for (int r = 0; r < 8; ++r)
+                if (std::string l = t.row_text(r); !l.empty()) out += l.substr(0, l.find(" at ")).substr(0, l.find(" from ")) + "|";
+            return out;
+        };
+        g.take("boot\r\n", 6, 1'000'000'000);
+        g.gap_begin("hung up", 2'000'000'000, "waiting for X");
+        g.note("[a macro was sent]", 2'100'000'000);
+        check("a note while it is gone: above the waiting line", shown(), "boot|[a macro was sent]|[gone|");
+        check("still gone after a note", g.gap_open() && g.last_gap_text("").starts_with("[gone") ? "yes" : "no", "yes");
+        g.gap_begin(StreamTab::kReleasedWhy, 3'000'000'000, "");
+        check("let go of while it is gone: one gap", std::to_string(g.gap_count()) + " " + shown(), "1 boot|[a macro was sent]|[released for flashing|");
+        g.take("late\r\n", 6, 3'100'000'000);
+        check("what comes late: before the gap", shown(), "boot|[a macro was sent]|late|[released for flashing|");
+        const bool closed = g.gap_end(4'000'000'000);
+        check("back: the gap closed", std::string(closed ? "yes " : "no ") + (g.gap_open() ? "open " : "") + std::to_string(g.gap_count()) + " " + shown(),
+              "yes 1 boot|[a macro was sent]|late|[released for flashing|");
+        check("for the whole time it was gone", t.row_text(3).find(", 2") != std::string::npos ? "yes" : t.row_text(3), "yes");
+        g.set_hex(true), g.set_hex(false);
+        check("drawn again the same", shown(), "boot|[a macro was sent]|late|[released for flashing|");
+        g.gap_begin("hung up", 5'000'000'000, "");
+        check("gone again: another gap", std::to_string(g.gap_count()), "2");
+    }
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("stream tab: ok\n");
     return 0;

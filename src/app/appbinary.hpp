@@ -83,6 +83,7 @@ public:
     std::string dump(const std::string& arg);  // (the tests)
 
 private:
+    void sizes_choose(const std::string& dir, const std::vector<std::string>& kept);
     struct Tab;
     Tab* front();
     BinView* front_view(std::string* path = nullptr);  // (null: none, or not read yet)

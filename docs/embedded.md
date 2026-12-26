@@ -1664,7 +1664,7 @@ with those above them. The other tabs have the firmware's
 
 Each showing keeps the map in `sizes/<configuration>/` of [the folder blit keeps for the project](install.md#where-blit-keeps-things)
 (the last ten that differ). **Compare the sizes with an earlier build…**
-lists them by when they were made; the one chosen is compared with this
+lists the earlier ones by when they were made; the one chosen is compared with this
 build, and each node says how much it grew or shrank (new or gone), the
 biggest movers first.
 
@@ -1955,8 +1955,9 @@ the same for a file: a dump, or one `nvs_partition_gen.py` made.
 bench supply, multimeter, scope or load that speaks SCPI. Type its address:
 
 - a LAN instrument by its host (`192.168.1.50`, port 5025 unless you give
-  one: `scope.lab:5555`), or VISA's `TCPIP0::HOST::PORT::SOCKET`. This needs
-  nothing installed;
+  one: `scope.lab:5555`), or VISA's `TCPIP0::HOST::PORT::SOCKET`. An IPv6
+  address is taken as it is (`fe80::1%en0`), or in brackets before a port
+  (`[fe80::1%en0]:5555`). This needs nothing installed;
 - a USBTMC device file (`/dev/usbtmc0`, Linux) or a serial port
   (`/dev/ttyUSB0@9600`; 9600 baud unless given);
 - any other VISA resource (`USB0::0x1AB1::0x04CE::DS1ZA1::INSTR`,
@@ -3213,15 +3214,19 @@ memory. The tab lists:
   shown with the task's own priority beside it.
 - what a blocked task waits on: receiving from or sending to a queue,
   taking a semaphore or mutex, a notification, or a delay.
-- each task's stack: the bytes free now, the least it has had free (the
+- each task's stack: the bytes free now (not for the running task, whose
+  stack pointer the kernel has only as of its last switch), the least it has had free (the
   part of FreeRTOS's 0xA5 fill still untouched), and its size where the
   build records `pxEndOfStack`.
-- where a FreeRTOS task that is not running is, on a Cortex-M (`in
-  xQueueReceive (queue.c:1572) ← rx_task (main.c:88)`): the registers the
-  port saved on the task's stack when it was switched out (r4-r11, the
-  FPU's when they were stacked, then the core's frame) are read, gdb
-  unwinds from them, and the core's own registers are put back. This
-  works through any gdb server, probe-rs's included.
+- where a FreeRTOS task that is not running is (`in xQueueReceive
+  (queue.c:1572) ← rx_task (main.c:88)`): the registers the port saved on
+  the task's stack when it was switched out are read, gdb unwinds from
+  them, and the core's own registers are put back. This works through any
+  gdb server, probe-rs's included. It is done for FreeRTOS's Cortex-M
+  ports, its RISC-V port (32 and 64 bits) and ESP-IDF's ports to RISC-V
+  and Xtensa (there no register is changed: the frames are followed
+  through the stack). On another processor, and for Zephyr's and ThreadX's
+  threads, the tab says that this is not shown.
 - the queues, semaphores and mutexes that the queue registry names
   (`vQueueAddToRegistry`, with `configQUEUE_REGISTRY_SIZE` above 0): how
   many items each holds, who waits on it, and which task holds a mutex.

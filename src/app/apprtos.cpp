@@ -208,8 +208,8 @@ void RtosFeature::round() {
     one();
 }
 
-// Where each task that is not running is: FreeRTOS on a Cortex-M saved its
-// registers on its stack (rtos.hpp's cortex_m_saved), read from there, and
+// Where each task that is not running is: FreeRTOS saved its registers on
+// its stack (rtos.hpp's rtos_saved, by the processor), read from there, and
 // gdb unwinds from them (the core's registers set to them, then put back),
 // so that a blocked task shows the code path that got it there, through
 // probe-rs's gdb server too, which has no RTOS threads of its own.
@@ -219,7 +219,8 @@ void RtosFeature::where(const std::shared_ptr<RtosView>& v) {
     ui.shares.take(v.get(), now_ns());  // (since the last stop)
     auto done = [this, v] { show(*v); };
     std::vector<size_t> tasks;
-    if (v->kernel == "FreeRTOS")
+    v->where_why = v->tasks.empty() ? std::string() : rtos_where_why(ui.layout, v->kernel);
+    if (v->where_why.empty())
         for (size_t i = 0; i < v->tasks.size(); ++i)
             if (v->tasks[i].state != "running" && v->tasks[i].state != "deleted" && v->tasks[i].top) tasks.push_back(i);
     if (tasks.empty()) return done();
@@ -227,8 +228,9 @@ void RtosFeature::where(const std::shared_ptr<RtosView>& v) {
     auto pending = std::make_shared<size_t>(tasks.size() + 1);
     auto one = [this, gen, saved, pending, done, v] {
         if (!ui_ || ui_->gen != gen || --*pending) return;
+        if (saved->empty()) v->where_why = "The tasks' places in the code are not shown: what is on their stacks is not what FreeRTOS's port to this processor saves (" + ui_->layout.arch + ")";
         if (saved->empty() || !debug_.board_stopped()) return done();
-        debug_.debugger_line(rtos_where_command(*saved), [this, gen, done, v](bool ok, std::string out) {
+        debug_.debugger_line(rtos_where_command(ui_->layout, *saved), [this, gen, done, v](bool ok, std::string out) {
             if (!ui_ || ui_->gen != gen) return;
             if (ok)
                 for (const auto& [tcb, at] : rtos_where_read(out))
@@ -239,10 +241,10 @@ void RtosFeature::where(const std::shared_ptr<RtosView>& v) {
     };
     for (const size_t i : tasks) {
         const RtosTask& t = v->tasks[i];
-        debug_.read_memory(t.top, 160, [this, gen, saved, one, tcb = t.tcb, top = t.top](std::string bytes, u64) {
+        debug_.read_memory(t.top, rtos_saved_bytes(ui.layout), [this, gen, saved, one, tcb = t.tcb, top = t.top](std::string bytes, u64) {
             if (!ui_ || ui_->gen != gen) return;
             std::vector<std::pair<std::string, u64>> regs;
-            if (cortex_m_saved(bytes, top, &regs)) saved->emplace_back(tcb, std::move(regs));
+            if (rtos_saved(ui_->layout, bytes, top, &regs)) saved->emplace_back(tcb, std::move(regs));
             one();
         });
     }
@@ -310,6 +312,7 @@ void RtosFeature::fill(i64 at) {
         if (board.running && board.how.empty()) add("Not live: " + board.why_not, 4), line();
         const std::string keys = freertos || zephyr ? "Enter goes to what a task waits on, or to a mutex's holder \xC2\xB7 r reads again" : "r reads again";
         add(keys, 4), line();
+        if (!ui.live_shown && !v.where_why.empty()) add(v.where_why, 4), line();
         if (!v.share_from.empty()) add("%: each one's share of the CPU, " + v.share_from, 4), line();
         size_t w = 4;
         for (const RtosTask& t : v.tasks) w = std::max(w, std::min<size_t>(t.name.size(), 24));

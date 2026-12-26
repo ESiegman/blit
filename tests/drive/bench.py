@@ -148,6 +148,40 @@ def test_can_bus(t):
         t.check("candump and cansend told", f.read().strip().split("\n"), ["candump -L can0", "cansend can0 123#7F"])
 
 
+def test_can_watch_and_logs(t):
+    # A log is read and counted beside the main thread, and what is on show
+    # stays until it is; none is asked for while the bus is watched. The
+    # watch's tab closed: more frames do not bring it back, asking to watch
+    # again does.
+    setup(t)
+    p = t.path("proj")
+    t.write("proj/car.dbc", DBC)
+    t.write("proj/main.c", "int main(void) { return 0; }\n")
+    t.write("proj/drive.log", "".join("(%.3f) can0 123#%04XF60000000300\n" % (i / 1000, i) for i in range(20000)))
+    t.write("bin/candump", """#!/bin/sh
+echo "(1.0) can0 123#7017F60000000300"
+while [ ! -e "%s" ]; do sleep 0.05; done
+echo "(2.0) can0 7FF#01"
+exec sleep 600
+""" % t.path("more"), 0o755)
+    b = t.blit(p + "/main.c", cwd=p)
+    try:
+        out = " / ".join(b("workdir:%s;command:Open a CAN log…;text:drive.log;key:Return;settle;frame;docdump:3" % p))
+        t.check("the log said to be read, then its frames", ("Reading the frames of drive.log" in out, "CAN: drive.log  · car.dbc  · 20000 frames, 1 id" in out), (True, True))
+        out = " / ".join(b("command:Watch the CAN bus…;key:Return;settle;frame;docdump:4;command:Open a CAN log…;finddump;frame"))
+        t.check("the bus watched, in its place", "CAN: can0 (watching)  · car.dbc  · 1 frame, 1 id" in out, True)
+        t.check("a log then: refused before it is asked for", ("Stop watching the bus first" in out, "CAN log" in out), (True, False))
+        b("command:Close the tab;frame")
+        t.write("more", "")
+        time.sleep(0.4)  # (deliberate: long enough for the second frame to come)
+        out = b("settle;frame;tabsdump")
+        t.check("closed: another frame does not open it again", [l for l in out if "CAN bus" in l], [])
+        out = " / ".join(b("command:Watch the CAN bus…;settle;frame;docdump:4"))
+        t.check("asked to watch again: on show, both frames counted", ("Already watching can0" in out, "CAN: can0 (watching)  · car.dbc  · 2 frames, 2 ids" in out), (True, True))
+    finally:
+        b.close()
+
+
 def test_can_on_another_machine(t):
     # A project on another machine: its DBC looked for, and read, on a worker.
     setup(t)
@@ -452,7 +486,7 @@ def test_usb_descriptors(t):
     t.check("not to be read there: said", "Cannot read the descriptors of TinyUSB Device: it is plugged in on box, and another machine's are read from Linux's /sys/bus/usb alone" in got, True)
 
 
-FAKE_BLE = r'''import json, sys, time
+FAKE_BLE = r'''import json, os, signal, sys, time
 def say(**kw):
     sys.stdout.write(json.dumps(kw) + "\n"); sys.stdout.flush()
 open(LOG, "a").write(" ".join(sys.argv[1:]) + "\n")
@@ -467,6 +501,9 @@ say(connected=sys.argv[2], mtu=247, services=[{"uuid": "0000181a-0000-1000-8000-
 for line in sys.stdin:
     open(LOG, "a").write(line)
     w = line.split()
+    if w[0] == "quit" and os.environ.get("FAKE_BLE_STUCK") == sys.argv[2]:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        time.sleep(600)
     if w[0] == "quit": break
     h = int(w[1])
     if w[0] == "read": say(read=h, hex="3412" if h == 11 else "6f6e")
@@ -497,6 +534,33 @@ def test_ble_explorer(t):
     t.check("read, then notified: the last value, how many", re.search(r"Temperature  \[read, notify\]  \(notifying\) / += 3612  = 4662  \(3 values\)", got) is not None, True)
     with open(log) as f:
         t.check("what the helper was told", f.read().strip().split("\n"), ["scan 5", "connect AA:BB:CC:DD:EE:02", "read 11", "notify 11", "write 14 6869", "quit"])
+
+
+def test_ble_device_that_does_not_let_go(t):
+    # Another device chosen while the helper of the one before does not end
+    # (told to quit, then to stop, it stays): blit goes on meanwhile, and
+    # connects once that one is gone.
+    setup(t)
+    log = t.path("ble.log")
+    t.write("fake_ble.py", "LOG = %r\n" % log + FAKE_BLE)
+    t.write("bin/fake-ble-python", '#!/bin/sh\nshift 2\nexec python3 "%s" "$@"\n' % t.path("fake_ble.py"), 0o755)
+    t.env.update({"BLIT_BLE_PYTHON": t.path("bin/fake-ble-python"), "FAKE_BLE_STUCK": "AA:BB:CC:DD:EE:02"})
+    p = t.path("proj")
+    t.write("proj/main.c", "int main(void) { return 0; }\n")
+    b = t.blit(p + "/main.c", cwd=p)
+
+    def said():
+        with open(log) as f:
+            return f.read().strip().split("\n")
+
+    try:
+        b("workdir:%s;command:Scan for BLE devices…;settle;text:esp32;key:Return;settle;frame" % p)
+        out = " / ".join(b("command:Scan for BLE devices…;settle;text:far;key:Return;frame;docdump:3"))
+        t.check("the other's tab at once, not yet connected", ("far-thing" in out and "Connecting" in out, "connect AA:BB:CC:DD:EE:01" in said()), (True, False))
+        out = " / ".join(b("settle;frame;docdump:3"))
+        t.check("then connected, the one before gone", ("connected, MTU 247" in out, said()), (True, ["scan 5", "connect AA:BB:CC:DD:EE:02", "scan 5", "quit", "connect AA:BB:CC:DD:EE:01"]))
+    finally:
+        b.close()
 
 
 def test_filesystem_image(t):
