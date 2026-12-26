@@ -87,9 +87,10 @@ public:
     // The files under a folder that the options let in, into *ix (its root
     // is the caller's): the number each has in entries(), for grep.
     bool walk(const std::string& root, const FinderOptions& o, FileIndex* ix, std::vector<u32>* files) const;
-    // The lines of those files with every word typed on them.
+    // The lines of those files with every word typed on them (too_big: how
+    // many were passed over as larger than most_bytes).
     void grep(const std::vector<u32>& files, const std::vector<u32>* only, const std::string& typed, u64 most_bytes, u32 most_lines, bool no_generated, std::vector<FindHit>* hits,
-              std::vector<u32>* hit_files, bool* capped, const std::function<bool()>& stopped);
+              std::vector<u32>* hit_files, bool* capped, u64* too_big, const std::function<bool()>& stopped);
 
     // Every entry, a folder before what is in it.
     const std::vector<Entry>& entries() const { return entries_; }

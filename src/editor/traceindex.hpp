@@ -52,6 +52,13 @@ struct TraceCell {
     u8 lead = 8, tail = 8;  // the eighths of the column the span covers at its start and its end (8: all)
 };
 
+// Spans found (TraceIndex::find): every one of these names, and of the
+// others those whose fields or source have it, by number.
+struct TraceFound {
+    std::vector<u32> names;
+    std::vector<u32> others;
+};
+
 class TraceIndex {
 public:
     TraceIndex() = default;
@@ -107,20 +114,25 @@ public:
     i64 prev_span(u32 track, u32 row, u64 t) const;
     // The other spans of a span's correlation id, in time order.
     std::vector<u32> flow(u32 span) const;
-    // The names that have `text` in them (case ignored) and spans of them.
-    std::vector<u32> find(std::string_view text) const;
+    // The spans with `text` in their name, their fields or their source
+    // (case ignored).
+    TraceFound find(std::string_view text) const;
+    u64 count(const TraceFound& f) const;
     // The spans of a name, by track, then by start.
     std::span<const u32> named(u32 name) const;
-    // Of the spans of these names, by start (then by number): the first after
-    // time t and span `at`, or the last before them; -1 none. Asked by binary
+    // Of the spans found, by start (then by number): the first after time t
+    // and span `at`, or the last before them; -1 none. Asked by binary
     // search, however many there are.
-    i64 next_named(std::span<const u32> names, i64 t, i64 at) const;
-    i64 prev_named(std::span<const u32> names, i64 t, i64 at) const;
+    i64 next_found(const TraceFound& f, i64 t, i64 at) const;
+    i64 prev_found(const TraceFound& f, i64 t, i64 at) const;
     // Instants of a track (time, name id).
     const std::vector<std::pair<u64, u32>>& instants(u32 track) const;
     size_t memory() const;
 
 private:
+    // `each` given the numbers found on each track, by start, of every name and of the others.
+    template <class F>
+    void each_run(const TraceFound& f, F&& each) const;
     struct Row {
         std::vector<u32> spans;  // by start
         std::vector<u64> sum;    // sum[i]: the time of spans [0, i)

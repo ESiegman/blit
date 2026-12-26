@@ -264,13 +264,37 @@ std::vector<u32> TraceIndex::flow(u32 span) const {
     return out;
 }
 
-std::vector<u32> TraceIndex::find(std::string_view text) const {
-    std::vector<u32> out;
+TraceFound TraceIndex::find(std::string_view text) const {
+    TraceFound out;
     const std::string want = str_lower(text);
     if (want.empty()) return out;
-    for (u32 i = 1; i < names_.size(); ++i)
-        if (!named(i).empty() && str_lower(names_[i]).find(want) != std::string::npos) out.push_back(i);
+    std::string small;
+    const auto has = [&](const std::string& s) {
+        if (s.size() < want.size()) return false;
+        small.assign(s);
+        for (char& c : small) c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+        return small.find(want) != std::string::npos;
+    };
+    std::vector<bool> name_has(names_.size()), detail_has(details_.size());
+    bool any = false;
+    for (u32 i = 1; i < names_.size(); ++i) {
+        if (!has(names_[i])) continue;
+        name_has[i] = any = true;
+        if (!named(i).empty()) out.names.push_back(i);
+    }
+    for (u32 i = 1; i < details_.size(); ++i)
+        if (has(details_[i])) detail_has[i] = any = true;
+    if (!any) return out;
+    // (A place is one of the names.)
+    for (u32 i = 0; i < spans_.size(); ++i)
+        if (const TraceSpan& s = spans_[i]; !name_has[s.name] && (name_has[s.place] || detail_has[s.detail])) out.others.push_back(i);
     return out;
+}
+
+u64 TraceIndex::count(const TraceFound& f) const {
+    u64 n = f.others.size();
+    for (const u32 nm : f.names) n += named(nm).size();
+    return n;
 }
 
 std::span<const u32> TraceIndex::named(u32 nm) const {
@@ -278,33 +302,39 @@ std::span<const u32> TraceIndex::named(u32 nm) const {
     return std::span(by_name_).subspan(name_first_[nm], name_first_[nm + 1] - name_first_[nm]);
 }
 
-// (A name's spans on one track are in order: the first of each such run past
-// the place, and the earliest of those.)
-i64 TraceIndex::next_named(std::span<const u32> names, i64 t, i64 at) const {
-    const auto past = [&](u32 s) { return std::pair{static_cast<i64>(spans_[s].t0), static_cast<i64>(s)} > std::pair{t, at}; };
-    i64 best = -1;
-    for (const u32 nm : names)
-        for (std::span<const u32> left = named(nm); !left.empty();) {
+template <class F>
+void TraceIndex::each_run(const TraceFound& f, F&& each) const {
+    const auto runs = [&](std::span<const u32> left) {
+        while (!left.empty()) {
             const u32 end = track_first_[spans_[left[0]].track + 1];
             const auto run = left.first(static_cast<size_t>(std::ranges::partition_point(left, [&](u32 s) { return s < end; }) - left.begin()));
-            if (const auto it = std::ranges::partition_point(run, [&](u32 s) { return !past(s); }); it != run.end())
-                if (best < 0 || std::pair{spans_[*it].t0, static_cast<i64>(*it)} < std::pair{spans_[static_cast<size_t>(best)].t0, best}) best = *it;
+            each(run);
             left = left.subspan(run.size());
         }
+    };
+    for (const u32 nm : f.names) runs(named(nm));
+    runs(f.others);
+}
+
+// (Those of a name on one track are in order: the first of each such run past
+// the place, and the earliest of those.)
+i64 TraceIndex::next_found(const TraceFound& f, i64 t, i64 at) const {
+    const auto past = [&](u32 s) { return std::pair{static_cast<i64>(spans_[s].t0), static_cast<i64>(s)} > std::pair{t, at}; };
+    i64 best = -1;
+    each_run(f, [&](std::span<const u32> run) {
+        if (const auto it = std::ranges::partition_point(run, [&](u32 s) { return !past(s); }); it != run.end())
+            if (best < 0 || std::pair{spans_[*it].t0, static_cast<i64>(*it)} < std::pair{spans_[static_cast<size_t>(best)].t0, best}) best = *it;
+    });
     return best;
 }
 
-i64 TraceIndex::prev_named(std::span<const u32> names, i64 t, i64 at) const {
+i64 TraceIndex::prev_found(const TraceFound& f, i64 t, i64 at) const {
     const auto short_of = [&](u32 s) { return std::pair{static_cast<i64>(spans_[s].t0), static_cast<i64>(s)} < std::pair{t, at}; };
     i64 best = -1;
-    for (const u32 nm : names)
-        for (std::span<const u32> left = named(nm); !left.empty();) {
-            const u32 end = track_first_[spans_[left[0]].track + 1];
-            const auto run = left.first(static_cast<size_t>(std::ranges::partition_point(left, [&](u32 s) { return s < end; }) - left.begin()));
-            if (const auto it = std::ranges::partition_point(run, short_of); it != run.begin())
-                if (const u32 s = *std::prev(it); best < 0 || std::pair{spans_[s].t0, static_cast<i64>(s)} > std::pair{spans_[static_cast<size_t>(best)].t0, best}) best = s;
-            left = left.subspan(run.size());
-        }
+    each_run(f, [&](std::span<const u32> run) {
+        if (const auto it = std::ranges::partition_point(run, short_of); it != run.begin())
+            if (const u32 s = *std::prev(it); best < 0 || std::pair{spans_[s].t0, static_cast<i64>(s)} > std::pair{spans_[static_cast<size_t>(best)].t0, best}) best = s;
+    });
     return best;
 }
 

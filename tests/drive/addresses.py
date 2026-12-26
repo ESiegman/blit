@@ -182,6 +182,56 @@ def test_an_image(t):
         b.close()
 
 
+def differ_after(b, script):
+    """What blit says to a key in the folder compare in front, once it is done."""
+    return [l for l in b(script + ";foldercmpwait;settle;frame") if l.startswith("blit: ")]
+
+
+def read(path):
+    with open(path) as f:
+        return f.read()
+
+
+def test_copied_across(t):
+    """b and a in a folder compare: the row's file, or folder, put on the other side."""
+    t.init(INIT)
+    A, B = t.path("two/A"), t.path("two/B")
+    t.write("two/A/same.txt", "same\n"), t.write("two/B/same.txt", "same\n")
+    t.write("two/A/c.txt", "from A\n"), t.write("two/B/c.txt", "from B\n")
+    t.write("two/A/d.txt", "A's d\n"), t.write("two/B/d.txt", "B's d\n")
+    t.write("two/A/run.sh", "#!/bin/sh\n", 0o755)
+    t.write("two/A/more/deep/x.txt", "x\n")
+    os.symlink("deep/x.txt", A + "/more/link")
+    t.write("two/B/late.txt", "late\n")
+    t.write("two/A/mixed", "a file\n"), t.write("two/B/mixed/y.txt", "y\n")
+    b = t.blit(B + "/d.txt", size="1400x900", cwd=A)
+    try:
+        b("command:Compare two folders\u2026;" + folder(b, A + "/") + ";" + folder(b, B + "/"))
+        t.check("as they are", differ(b), "differ c.txt | differ d.txt | b-only late.txt | kind mixed | a-only more | a-only run.sh")
+        b("key:b;foldercmpwait;settle")  # (on c.txt, the first)
+        t.check("b: A's file in B, its row gone", (differ(b), read(B + "/c.txt"), read(A + "/c.txt")), ("differ d.txt | b-only late.txt | kind mixed | a-only more | a-only run.sh", "from A\n", "from A\n"))
+        b("key:a;foldercmpwait;settle")  # (the cursor is on the next: d.txt)
+        t.check("a: B's in A", (differ(b), read(A + "/d.txt")), ("b-only late.txt | kind mixed | a-only more | a-only run.sh", "B's d\n"))
+        b("command:Undo the last change to files;settle")
+        t.check("undone, as any change to files is", read(A + "/d.txt"), "A's d\n")
+        b("key:r")
+        t.check("r: compared again", differ(b), "differ d.txt | b-only late.txt | kind mixed | a-only more | a-only run.sh")
+        b("foldercmpdump:go:run.sh;key:b;foldercmpwait;settle")
+        t.check("one only in A, with what it may do", (differ(b), os.access(B + "/run.sh", os.X_OK)), ("differ d.txt | b-only late.txt | kind mixed | a-only more", True))
+        b("foldercmpdump:go:more;key:b;foldercmpwait;settle")
+        t.check("a folder, with all in it", (differ(b), read(B + "/more/deep/x.txt"), os.readlink(B + "/more/link")), ("differ d.txt | b-only late.txt | kind mixed", "x\n", "deep/x.txt"))
+        t.check("a file and a folder of one name", (differ_after(b, "foldercmpdump:go:mixed;key:b"), os.path.isdir(B + "/mixed")), (["blit: mixed is a file on one side and a folder on the other: neither is copied over the other"], True))
+        # One that came to be there since is not written over.
+        t.write("two/A/late.txt", "A's own\n")
+        t.check("there since: left alone", (differ_after(b, "foldercmpdump:go:late.txt;key:a"), read(A + "/late.txt")), (["blit: late.txt was not copied to A: there is one of that name in A now (r compares again)"], "A's own\n"))
+        # B/d.txt, open in a tab: with changes not saved it is not written over.
+        b("open:%s;key:End;text:mine;settle;command:Compare two folders\u2026;" % (B + "/d.txt") + folder(b, A + "/") + ";" + folder(b, B + "/"))
+        differ(b)
+        t.check("a tab's changes are not lost", (differ_after(b, "foldercmpdump:go:d.txt;key:b"), read(B + "/d.txt")), (["blit: d.txt in B has changes that are not saved: nothing is copied over it"], "B's d\n"))
+    finally:
+        b.close()
+
+
 def test_compared(t):
     v1 = repository(t)
     work = t.path("work")
@@ -205,6 +255,14 @@ def test_compared(t):
         tabs = b.one("tabsdump")
         t.check("a folder only in one", got, "a-only new")
         t.check("Return on it says so", (b("key:Return;settle;frame"), b.one("tabsdump")), (["blit: new is a folder, only in A: there is nothing to compare it with"], tabs))
+        t.check("nothing of B's to copy to A", (b("key:a;settle;frame"), differ(b)), (["blit: new is only in A: there is nothing to copy there"], "a-only new"))
+        # What a commit has, copied into the project; never into the commit.
+        b(ask + folder(b, "git://v1@" + work) + ";" + folder(b, work + "/"))
+        b("foldercmpdump:go:src/old.c;key:b;foldercmpwait;settle")
+        t.check("a commit's file copied out", (differ(b).count("src/old.c"), read(work + "/src/old.c")), (0, git(t, "show", "v1:src/old.c") + "\n"))
+        os.remove(work + "/src/old.c")
+        b("foldercmpdump:go:src/fresh.c")
+        t.check("a commit is only to read", b("key:a;settle;frame"), ["blit: A is only to read: nothing is copied there"])
         # The same files packed as SquashFS in a flash and on an ext4 disk, whose lost+found has nothing in it.
         b(ask + folder(b, address("fw", flash) + "/SquashFS@0x10000/") + ";" + folder(b, "fw://" + disk + "/"))
         t.check("an image with another, of another kind", differ(b), "same")

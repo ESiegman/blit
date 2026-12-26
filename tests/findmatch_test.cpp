@@ -166,6 +166,56 @@ int main() {
         f.find_text("nested");
         same("ignored by **.tmp and *.o", lines(f), "inner/in.txt:1:1");
     }
+    {  // files over the size: how many, but not one that is not text, nor one left out as generated
+        Finder f(&finder_hooks());
+        FinderOptions o;
+        o.max_file_bytes = 9;
+        f.set_options(o);
+        f.index(dir);
+        f.wait_idle();
+        const auto passed = [&] {
+            const std::string at = lines(f);  // (first: it waits)
+            return at + " + " + std::to_string(f.results()->too_big);
+        };
+        f.find_text("fo");
+        same("passed over for their size, counted (.gitignore, gen.txt, wide.txt)", passed(), "one.txt:1:1 two.txt:1:3 + 3");
+        f.find_text("foo");
+        same("the same when more is typed", passed(), "one.txt:1:1 two.txt:1:3 + 3");
+        FindScope sc;
+        sc.skip_generated = true;
+        f.find_text("foo", {}, sc);
+        same("not one made by a tool, when those are left out", passed(), "one.txt:1:1 two.txt:1:3 + 2");
+        sc = {};
+        sc.include = {"one.txt"};
+        f.find_text("foo", {}, sc);
+        same("nor one that is not looked in", passed(), "one.txt:1:1 + 0");
+    }
+    // What a repository's own info/exclude leaves out: its top folder's, one
+    // inside it, and a linked working tree's, whose .git says where it is.
+    {
+        for (const char* d : {"/.git", "/.git/info", "/.git/trees", "/.git/trees/t", "/inner/.git", "/inner/.git/info"}) mkdir((dir + d).c_str(), 0700);
+        write(".git/info/exclude", "# mine\n/two.txt\ncap.*\n*.o\n"), write("inner/.git/info/exclude", "/in.txt\n");
+        const auto listed = [](const std::string& root, bool heeded = true) {
+            FinderOptions o;
+            o.gitignore = heeded;
+            const std::shared_ptr<FileIndex> ix = Finder::walk(root, o);
+            std::string out;
+            for (size_t i = 0; i < ix->size(); ++i) out += (out.empty() ? "" : " ") + std::string(ix->path(i));
+            return out;
+        };
+        same("info/exclude heeded", listed(dir), ".gitignore gen.txt notwide.txt one.txt wide.txt wideb.txt");
+        write(".gitignore", "!cap.txt\n");
+        same("a .gitignore decides over it", listed(dir), ".gitignore cap.txt gen.txt notwide.txt one.txt wide.txt wideb.txt x.tmp");
+        write(".gitignore", "*.o\n**.tmp\n");  // (as it was)
+        std::remove((dir + "/inner/.git/info/exclude").c_str()), rmdir((dir + "/inner/.git/info").c_str()), rmdir((dir + "/inner/.git").c_str());
+        write("inner/.git", "gitdir: ../.git/trees/t\n"), write(".git/trees/t/commondir", "../..\n");
+        same("a linked working tree's", listed(inner), ".git in.txt");
+        write(".git/info/exclude", "in.txt\n");
+        same("the one it shares", listed(inner), ".git");
+        same("not with search.gitignore off", listed(inner, false), ".git in.txt");
+        for (const char* n : {"inner/.git", ".git/trees/t/commondir", ".git/info/exclude"}) std::remove((dir + "/" + n).c_str());
+        for (const char* d : {"/.git/trees/t", "/.git/trees", "/.git/info", "/.git"}) rmdir((dir + d).c_str());
+    }
     for (const bool outer : {false, true}) {
         Finder f(&finder_hooks());
         FinderOptions o;
@@ -189,13 +239,14 @@ int main() {
         ix->offs.push_back(static_cast<u32>(ix->names.size()));
         ix->remote_walk = 1;
     };
-    far.grep_elsewhere = [](const FileIndex&, const std::vector<u32>*, const std::string&, u64, size_t, bool no_generated, std::vector<FindHit>* hits, std::vector<u32>* files, bool* capped,
+    far.grep_elsewhere = [](const FileIndex&, const std::vector<u32>*, const std::string&, u64, size_t, bool no_generated, std::vector<FindHit>* hits, std::vector<u32>* files, bool* capped, u64* too_big,
                             const std::function<bool()>&, std::string*) {
         hits->push_back({0, 0, 0, 0, "Needle"});
         hits->push_back({1, 4, 0, 0, "NEEDLE needles needle"});
         asked_no_generated = no_generated;
         *files = {0, 1};
         *capped = sent_capped;
+        *too_big = 3;
         return true;
     };
     {
@@ -206,6 +257,7 @@ int main() {
         exact.exact = whole.word = true;
         f.find_text("needle");
         same("elsewhere, either case", lines(f), "a.txt:1:1 b.txt:5:1");
+        same("elsewhere, what was passed over there for its size", std::to_string(f.results()->too_big), "3");
         FindScope made;
         made.skip_generated = true;
         f.find_text("needle", {}, made);

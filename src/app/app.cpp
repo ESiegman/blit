@@ -3780,7 +3780,7 @@ void App::on_key(const SDL_KeyboardEvent& k) {
         if (docs().key(k)) return;   // the Docs tab's pages, back and forth (appdocs.cpp)
         if (plots().key(k)) return;  // the Plots tab: [ and ], x, y (appplots.cpp)
         if (pins().key(k)) return;   // the Pins tab: Enter, a, h j k l over the balls (apppins.cpp)
-        if (folder_cmp().key(k)) return;  // a folder compare's: Enter, r (appcompare.cpp)
+        if (folder_cmp().key(k)) return;  // a folder compare's: Enter, b, a, r (appcompare.cpp)
         if (device_updates().key(k)) return;  // a device's images: u, l, t, c, b, x, e, r, o (appdeviceupdate.cpp)
         if (ble().key(k)) return;    // a BLE device's tab: Enter, r, w, n (appble.cpp)
         if (farm().key(k)) return;         // the Board farm tab's: Enter, s, c, p, r (appfarm.cpp)

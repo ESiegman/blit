@@ -51,6 +51,21 @@ def line(path, n):
     return lines[n - 1] if n <= len(lines) else ""
 
 
+def test_left_out_and_passed_over(t):
+    # What .git/info/exclude leaves out; and a file over 8 MB: said, whether anything was found or not.
+    t.init(INIT)
+    w = fresh(t)
+    t.write("work/.git/info/exclude", "/docs/\n*.hpp\n")
+    t.write("work/big.txt", "needle\n" * (9 * 1024 * 1024 // 7))
+    go = lambda script: t.once("workdir:%s;frame;%s" % (w, script), w + "/README.md", size="1400x800")
+    t.check("info/exclude heeded", last(go("key:cmd+P;text:.;finddump")), "names [.] 5 of 5 : >.gitignore README.md big.txt src/main.cpp src/deep/inner.txt")
+    got = go("keyof:Search in files;text:needle;findwait;finddump;findfoot;command:Open Search in files' hits as a tab;settle;frame;toastdump")
+    t.check("a file too large to be searched: said beside what was found", "src/main.cpp" in got[0] and got[0].endswith(" (1 file over 8 MB not searched)"), True)
+    t.check("in the box's footer too", "1 file over 8 MB not searched" in got[1], True)
+    t.check("and with the hits in a tab", "1 file over 8 MB not searched" in got[-1], True)
+    t.check("and when nothing was", last(go("keyof:Search in files;text:nowhere at all;findwait;finddump")), "text [nowhere at all] 0 of 0 : (1 file over 8 MB not searched)")
+
+
 def test_files_by_name(t):
     t.init(INIT)
     t.check("Cmd+P with nothing typed: the files open, then those opened lately", run(t, "key:cmd+P;finddump"), "names [] 1 of 6 : Open: >README.md")

@@ -8,8 +8,8 @@
 // Keys, Vim's first: h l pan a tenth of the view, H L a view, Left Right
 // the cursor a column; + - zoom about the cursor, 0 the whole trace; j k
 // the tracks; w b the next and last span on the track; n N the next found,
-// or the next of the same name; / find by name; f the span the correlation
-// id joins (an API call's dispatch or copy, and back); K the span's fields;
+// or the next of the same name; / find by name, field or source; f the span
+// the correlation id joins (an API call's dispatch or copy, and back); K the span's fields;
 // Enter or gd its source; z zoom to the span; Space folds a group; x hides
 // a track, X shows them all; c the calls between modules as a sequence
 // diagram (tracecalls.hpp); m marks the ruler; Esc lets go of the find,
@@ -600,11 +600,11 @@ bool ProfileFeature::trace_key(const SDL_KeyboardEvent& k) {
             break;
         case SDLK_SLASH: {
             const u64 id = docs_.front_doc()->id;
-            status_.ask("Find spans by name", v.find, [this, id](const std::string& s) {
+            status_.ask("Find spans by name, field or source", v.find, [this, id](const std::string& s) {
                 Doc* d = docs_.find_doc(id);
                 if (!d || !d->trace || !d->trace->v.ix) return;
                 d->trace->v.set_find(s);
-                if (!s.empty() && !d->trace->v.hits) status_.notify("No span named like \"" + s + "\"");
+                if (!s.empty() && !d->trace->v.hits) status_.notify("No span has \"" + s + "\" in its name, fields or source");
                 ++d->trace->gen;
                 status_.redraw();
             });

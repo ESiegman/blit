@@ -2571,7 +2571,7 @@ struct App::Features {
     GitHubServer github{core, core, core, core};
     GiteaServer gitea{core, core, core};
     CiFeature ci{core, core, core, core, core, core, core};
-    FolderCompareFeature folder_cmp{core, core, core, core, core, core};
+    FolderCompareFeature folder_cmp{core, core, core, core, core, core, core};
     BoardActionsFeature board_tools{core, core, core, core, core, core, core, core};
     ReportFeature fpga_reports{core, core, core, core, core};
     QemuFeature qemu{core, core, core, core, core, core};
