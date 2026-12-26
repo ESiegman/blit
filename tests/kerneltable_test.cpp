@@ -88,7 +88,7 @@ int main() {
         stop.request_stop();
         i64 kept = -1;
         std::string why;
-        check("an order asked for and stopped is not made", ms_of([&] { check("not made", !t->reorder({}, 0, true, -1, &kept, &why, stop.get_token())); }) < 5000);
+        check("an order asked for and stopped is not made", ms_of([&] { check("not made", !t->reorder({}, {{0, true}}, -1, &kept, &why, stop.get_token())); }) < 5000);
         check("nor a column counted", ms_of([&] { (void)t->stats_there(0, stop.get_token()); }) < 5000);
         check("nor anything looked for", ms_of([&] { check("found", t->find_there(0, "x", 0, true, stop.get_token()) < 0); }) < 5000);
     }

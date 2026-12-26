@@ -36,6 +36,7 @@ std::string cargo_defmt_print() {
 }  // namespace
 
 LinkTab::LinkTab(LinkSpec spec, SerialReturn ret, std::mutex& mu, Term& term) : StreamTab(ret, mu, term), spec_(std::move(spec)) {
+    raw_apart_ = true;  // (got: a defmt or SWO stream's text is made here)
     waiting_ = spec_.pushed               ? std::string("waiting for the session")
                : !spec_.plan.file.empty() ? "waiting for " + spec_.plan.file
                : spec_.plan.listen        ? "waiting for a connection on " + std::to_string(spec_.plan.port)
@@ -163,6 +164,7 @@ std::string LinkTab::dump() {
     if (spec_.plan.defmt) out += " defmt from " + std::string(defmt_level_name(lowest_)) + " records " + std::to_string(records_.size());
     if (stamps_on()) out += " times";
     if (hex_on()) out += " hex";
+    out += watch_sum();
     if (sysview()) out += " sysview " + sysview_summary();
     if (book_.any()) out += " lost " + book_.sum();
     return out;
@@ -236,6 +238,7 @@ void LinkTab::got(const char* p, size_t n) {
     {
         std::lock_guard lock(mu_);
         came_ += n;
+        log_raw(p, n);
         lose_due(false);
     }
     if (sysview()) {

@@ -1,7 +1,8 @@
 // A board's stream as a tab (linktab.hpp): a file a tool writes, replaced as
 // it starts again, whose last lines still come; SystemView's packets counted
 // in the tab's one line, which is not what a log keeps, and kept with no
-// hole in them; a channel found to be SystemView's only later.
+// hole in them; a channel found to be SystemView's only later; SWO's packets
+// logged as they are, not the text made of them.
 #include <unistd.h>
 
 #include <chrono>
@@ -88,7 +89,22 @@ int main() {
         tab.push(packets);
         check("none kept after the first left out", std::to_string(tab.sysview_bytes().size() - kept), "0");
     }
-    ::unlink(out.c_str()), ::unlink(log.c_str()), ::unlink((log + "2").c_str());
+    {
+        std::mutex mu;
+        Term term(80, 24);
+        LinkSpec spec;
+        spec.pushed = true;
+        spec.plan.kind = "swo", spec.plan.name = "SWO";
+        LinkTab tab(spec, SerialReturn{}, mu, term);
+        check("a log of SWO's own bytes", tab.log_to(log + "3", &why, true) ? "yes" : why, "yes");
+        tab.start();
+        const std::string packets("\x01h\x01i\x01\n", 6);  // (stimulus port 0, a byte each)
+        tab.push(packets);
+        tab.log_stop();
+        check("the text made of them is the tab's", term.row_text(0), "hi");
+        check("the packets are the log's", logged(log + "3", packets) == packets ? "yes" : "no", "yes");
+    }
+    ::unlink(out.c_str()), ::unlink(log.c_str()), ::unlink((log + "2").c_str()), ::unlink((log + "3").c_str());
     ::rmdir(name.c_str());
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("link tab: ok\n");

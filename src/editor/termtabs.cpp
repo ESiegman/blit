@@ -1714,6 +1714,7 @@ TermTabs::News TermTabs::sync(TermView& v) {
     if (StreamTab* s = v.stream()) {  // (a serial monitor's, a board's stream's: named for its port and speed, what its reader has to say, and the crashes it found)
         n.monitor = true;
         n.notices = s->take_news();
+        n.matches = s->take_matches();
         n.title = s->title();
         if (v.scan_news.exchange(false)) {
             std::lock_guard lock(v.scan_mu);
@@ -2676,6 +2677,19 @@ u32 indexed(u32 i, bool dark, const u32* ansi16) {
     return g << 16 | g << 8 | g;
 }
 
+// The colours a line can be lit in (TermCell::mark): red, yellow, cyan, magenta, green, blue.
+constexpr u32 kMarkInks[] = {1, 3, 6, 5, 2, 4};
+
+// `part` of the way from a to b.
+u32 blend(u32 a, u32 b, float part) {
+    u32 out = 0;
+    for (const u32 shift : {16u, 8u, 0u}) {
+        const float x = static_cast<float>(a >> shift & 0xFF), y = static_cast<float>(b >> shift & 0xFF);
+        out |= static_cast<u32>(x + (y - x) * part + 0.5f) << shift;
+    }
+    return out;
+}
+
 u32 distance(u32 a, u32 b) {
     const int dr = static_cast<int>(a >> 16 & 0xFF) - static_cast<int>(b >> 16 & 0xFF), dg = static_cast<int>(a >> 8 & 0xFF) - static_cast<int>(b >> 8 & 0xFF),
               db = static_cast<int>(a & 0xFF) - static_cast<int>(b & 0xFF);
@@ -3035,6 +3049,7 @@ void TermTabs::layout(std::span<const Placed> on_show, FrameDesc& fd) {
                         u32 fg = tc.fg == kTermDefault ? fg0 : (tc.fg >> 24) == 1 ? indexed(tc.fg & 0xFF, dark, ansi) : tc.fg & 0xFFFFFF;
                         u32 bg = tc.bg == kTermDefault ? bg0 : (tc.bg >> 24) == 1 ? indexed(tc.bg & 0xFF, dark, ansi) : tc.bg & 0xFFFFFF;
                         if (tc.attr & TermCell::kInverse) std::swap(fg, bg);
+                        if (const u32 mark = tc.mark()) bg = blend(bg, indexed(kMarkInks[mark - 1], dark, ansi), 0.3f);  // (a line that matched: StreamTab::watch)
                         if (tc.attr & TermCell::kDim) {  // (halfway to the background)
                             fg = ((fg >> 16 & 0xFF) + (bg >> 16 & 0xFF)) / 2 << 16 | ((fg >> 8 & 0xFF) + (bg >> 8 & 0xFF)) / 2 << 8 | ((fg & 0xFF) + (bg & 0xFF)) / 2;
                         }

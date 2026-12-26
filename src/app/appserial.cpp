@@ -331,7 +331,7 @@ void SerialFeature::hex() {
     status_.redraw();
 }
 
-void SerialFeature::log_pick() {
+void SerialFeature::log_pick(bool raw) {
     Doc* sd = nullptr;
     const std::shared_ptr<StreamTab> s = stream_here(&sd);
     if (!s) return;
@@ -346,15 +346,15 @@ void SerialFeature::log_pick() {
     std::string name = s->name();
     for (char& c : name)
         if (c == ' ' || c == ':' || c == '/') c = '-';
-    const std::string start = dir + (sd && link_of(*sd) ? "/rtt-" : "/serial-") + name + "-" + when + ".log";
+    const std::string start = dir + (sd && link_of(*sd) ? "/rtt-" : "/serial-") + name + "-" + when + (raw ? ".bin" : ".log");
     std::weak_ptr<StreamTab> w = s;
-    status_.ask("Log to", start, [this, w](const std::string& typed) {
+    status_.ask(raw ? "Log the raw bytes to" : "Log to", start, [this, w, raw](const std::string& typed) {
         const std::shared_ptr<StreamTab> tab = w.lock();
         if (!tab || typed.empty()) return;
         std::string why;
         const std::string path = full_path(typed);
-        if (!tab->log_to(path, &why)) return status_.notify(why, 1);
-        status_.notify("Logging to " + path);
+        if (!tab->log_to(path, &why, raw)) return status_.notify(why, 1);
+        status_.notify((raw ? "Logging the raw bytes to " : "Logging to ") + path);
     });
 }
 
@@ -365,6 +365,40 @@ void SerialFeature::log_stop() {
     if (was.empty()) return status_.notify("The tab is not being logged");
     s->log_stop();
     status_.notify("Logged to " + was);
+}
+
+// A pattern asked for: the tab's lines that match it lit, and said as they come.
+void SerialFeature::watch_pick() {
+    const std::shared_ptr<StreamTab> s = stream_here();
+    if (!s) return;
+    std::weak_ptr<StreamTab> w = s;
+    status_.ask("Watch " + s->name() + " for (a text or a pattern)", "", [this, w](const std::string& typed) {
+        const std::shared_ptr<StreamTab> tab = w.lock();
+        if (!tab || typed.empty()) return;
+        std::string why;
+        if (!tab->watch(typed, &why)) return status_.notify(why, 1);
+        status_.notify("Watching " + tab->name() + " for " + typed);
+        status_.redraw();
+    });
+}
+
+void SerialFeature::watch_stop() {
+    const std::shared_ptr<StreamTab> s = stream_here();
+    if (!s) return;
+    const std::vector<std::string> all = s->watched();
+    if (all.empty()) return status_.notify("The tab watches for no pattern");
+    std::weak_ptr<StreamTab> w = s;
+    const auto stop = [this, w](const std::string& pattern) {
+        const std::shared_ptr<StreamTab> tab = w.lock();
+        if (!tab) return;
+        tab->watch_stop(pattern);
+        status_.notify("No longer watching for " + pattern);
+        status_.redraw();
+    };
+    if (all.size() == 1) return stop(all.front());
+    status_.choose("Stop watching for", all, [all, stop](int i) {
+        if (i >= 0 && static_cast<size_t>(i) < all.size()) stop(all[static_cast<size_t>(i)]);
+    });
 }
 
 // ---------------------------------------------------------------- plots of the numbers in its lines

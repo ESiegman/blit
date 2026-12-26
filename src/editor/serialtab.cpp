@@ -190,7 +190,8 @@ std::string SerialTab::dump() {
     std::string out = std::string(kState[state_]) + " " + base_name(device_) + (id_.host.empty() ? "" : " on " + hop_label(id_.host)) + " " + serial_text(cfg_) + " return " + serial_return_name(ret_now()) +
                       (stamps_on() ? " times" : "") + (hex_on() ? " hex" : "") + " dtr " + (dtr_ ? "on" : "off") + " rts " + (rts_ ? "on" : "off");
     if (!id_.serial.empty()) out += " serial " + id_.serial;
-    if (!log_file().empty()) out += " log " + base_name(log_file());
+    if (!log_file().empty()) out += (log_is_raw() ? " raw log " : " log ") + base_name(log_file());
+    out += watch_sum();
     out += " kept " + std::to_string(kept_bytes()) + " gaps " + std::to_string(gap_count());
     for (const std::string& a : asked_) out += " | " + a;
     return out;

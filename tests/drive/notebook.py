@@ -1025,6 +1025,13 @@ def test_dataframe_grid(t):
             "Value: df (3000 rows) 3000 rows 3 cols kernel | cursor 1,1 | cols nameT score. cityT | rows 1:r0,0.0,Rome 2:r1,1.5,Oslo 3:r2,3.0,Oslo 4:r3,4.5,Rome 5:r4,6.0,Oslo")
     t.check("rows past the first block, fetched", "cursor 3000,1" in last("key:shift+G;tablewait;frame;tabledump") and "2962:r2961,76.5,Rome" in last("key:shift+G;tablewait;frame;tabledump"), True)
     t.check("sorted in the kernel", "sorted score up | cols nameT score. cityT | rows 1:r0,0.0,Rome 98:r97,0.0,Oslo" in last("key:l;key:s;tablewait;frame;tabledump"), True)
+    t.check("sorted there by two columns", last("key:l;key:l;key:s;tablewait;key:h;key:shift+s;tablewait;key:shift+s;tablewait;key:g;key:g;frame;tablewait;frame;tabledump").split(" | cols")[0].split(" | ")[-1] + " "
+            + " ".join(last("key:l;key:l;key:s;tablewait;key:h;key:shift+s;tablewait;key:shift+s;tablewait;key:g;key:g;frame;tablewait;frame;tabledump").split(" | rows ")[-1].split(" ")[:3]),
+            "sorted city up, score down 194:r193,144.0,Oslo 291:r290,144.0,Oslo 485:r484,144.0,Oslo")
+    # (0 to 96 times 1.5, by thirds; the one empty left out of its sum.)
+    n = range(3000)
+    rome, oslo = (sum(i % 97 * 1.5 for i in n if (i % 3 == 0) == r and i != 5) for r in (True, False))
+    t.check("grouped there, the empty ones in no sum", last("key:l;key:l;key:g;key:b;tablewait;frame;tabledump", "city in "), "city in Value: df (3000 rows) 2 rows 3 cols ',' | cursor 1,1 | cols cityT rows# sum of score. | rows 1:Oslo,2000,%.15g 2:Rome,1000,%.15g" % (oslo, rome))
     t.check("a text filter", "(1000 shown)" in last("key:l;key:l;key:f;text:== Rome;key:Return;tablewait;frame;tabledump"), True)
     t.check("a number filter", "filter score > 140" in last("key:l;key:f;text:> 140;key:Return;tablewait;frame;tabledump"), True)
     t.check("found in the kernel", "cursor 3000,1" in last("key:/;text:r2999;key:Return;tablewait;tabledump"), True)
@@ -1032,6 +1039,7 @@ def test_dataframe_grid(t):
     write_json(path, {"cells": [code("import pandas as pd\ndf = pd.DataFrame({'id': [2**53, 2**53 + 1, 2**53 + 2], 'v': [0.0000001, 0.0000002, 3]})"), code("df")],
                       "metadata": {"language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5})
     t.check("64-bit numbers one apart told apart", last("key:f;text:== %d;key:Return;tablewait;frame;tabledump" % (2**53 + 1)).split(" | rows ")[-1].split(":")[0], "2")
+    t.check("grouped, whole numbers added to the last digit", last("command:Group the table's rows by this column;tablewait;frame;tabledump", "id in ").split(" | rows ")[-1].split(" ")[-1], "3:%d,1,3" % (2**53 + 2))
     t.check("a small number as it was typed", last("key:l;key:f;text:> 1.5e-7;key:Return;tablewait;frame;tabledump").split("(")[2].split(")")[0], "2 shown")
 
 

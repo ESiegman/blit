@@ -30,11 +30,12 @@ public:
     std::string kind() const override { return "kernel"; }
     i64 find_there(u64 from, std::string_view needle, i64 col, bool forward, const std::stop_token& stop) const override;
     TableStats stats_there(u32 col, const std::stop_token& stop) const override;
+    bool group_there(const std::vector<u32>& by, const std::vector<u32>& sum, std::string* csv, std::string* why, const std::stop_token& stop) const override;
 
 private:
     static constexpr int kWaitMs = 120'000;  // (a cell may be running: what is asked waits for it)
     bool ask_rows(u64 start, u64 count, Block* out, const std::function<bool()>& some, const std::stop_token& stop) const override;
-    bool ask_order(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) override;
+    bool ask_order(const std::vector<TableFilter>& filters, const TableSort& sort, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) override;
 
     Kernel::Ask ask_;
     u64 grid_ = 0;

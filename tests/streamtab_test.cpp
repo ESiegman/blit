@@ -1,13 +1,19 @@
 // A device's tab (src/editor/streamtab.hpp) while its recogniser of lines
 // takes its time, as the crash decoder does reading an ELF: the main thread
-// has the tab's plot and frames at once, and each line is still told once.
+// has the tab's plot and frames at once, and each line is still told once;
+// lines watched for, lit and said; a log of the bytes as they came.
 #include <chrono>
 #include <cstdio>
+#include <fstream>
 #include <future>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <thread>
 
+#include <unistd.h>
+
+#include "scratch.hpp"
 #include "streamplot.hpp"
 #include "streamtab.hpp"
 #include "term.hpp"
@@ -27,6 +33,8 @@ struct Tab : StreamTab {
     using StreamTab::gap_begin;
     using StreamTab::gap_end;
     using StreamTab::gap_open;
+    using StreamTab::note;
+    using StreamTab::watch_sum;
     std::string title() override { return "t"; }
     std::string name() override { return "t"; }
     std::string dump() override { return {}; }
@@ -55,6 +63,94 @@ static std::string shown(const Term& t) {
         if (!s.empty()) out += (out.empty() ? "" : "|") + s;
     }
     return out;
+}
+
+// How the Term's rows are lit: each row's marks, from its first cell to the last that is not blank, one digit for all of it.
+static std::string lit(const Term& t) {
+    std::string out;
+    for (u32 r = 0; r < t.rows(); ++r) {
+        std::string row;
+        for (u32 c = 0; c < t.cols(); ++c)
+            if (const TermCell& at = t.at(r, c); at.cp != ' ')
+                if (const char m = static_cast<char>('0' + at.mark()); row.empty() || row.back() != m) row += m;
+        if (!row.empty()) out += (out.empty() ? "" : "|") + row;
+    }
+    return out;
+}
+
+static std::string joined(const std::vector<std::string>& v) {
+    std::string out;
+    for (const std::string& s : v) out += (out.empty() ? "" : "|") + s;
+    return out;
+}
+
+static void take(StreamTab& tab, std::string_view s, u64 ns) { tab.take(s.data(), s.size(), ns); }
+
+// Lines watched for: lit as they come and those already there, however they
+// are cut up and drawn, and said, no more than one in 5 s.
+static void watched() {
+    constexpr u64 kS = 1'000'000'000;
+    std::mutex m;
+    Term t(40, 12);
+    Tab tab(SerialReturn{}, m, t);
+    std::string why;
+    take(tab, "boot\r\nerror: old\r\n", kS);
+    check("a pattern", tab.watch("error", &why) ? "yes" : why, "yes");
+    check("a line there already is lit", lit(t), "0|1");
+    check("but not said", joined(tab.take_matches()), "");
+    check("the same again", tab.watch("error", &why) ? "yes" : why, "Watched for already: error");
+    check("one that is none", tab.watch("a\\(", &why) ? "yes" : "no", "no");
+    check("one that could hold the stream up", tab.watch("\\(a\\)\\1", &why) ? "yes" : why, "Look-around and back-references are not looked for in a stream (they can hold it up)");
+    check("a second", tab.watch("^temp \\d\\+", &why) ? "yes" : why, "yes");
+    take(tab, "ok\r\nan ER", 10 * kS);
+    check("part of a line: not yet", lit(t), "0|1|0|0");
+    take(tab, "ROR here\r\ntemp 41\r\nthe temp 42\r\n", 11 * kS);
+    check("the line it ends, in that pattern's colour", lit(t), "0|1|0|1|2|0");
+    check("each said, any case", joined(tab.take_matches()), "an ERROR here|temp 41");
+    check("once", joined(tab.take_matches()), "");
+    take(tab, "error 2\r\nerror 3\r\n", 12 * kS);
+    check("more within 5 s: lit alone", joined(tab.take_matches()) + lit(t), "0|1|0|1|2|0|1|1");
+    take(tab, "\x1b[31mer\x1b[1mror\x1b[0m 4\r\n", 17 * kS);
+    check("then said again, colours within it looked past", joined(tab.take_matches()), "error 4 (2 more since the last said)");
+    check("counted from when it was asked for", tab.watch_sum(), " watches error(4), ^temp \\d\\+(1)");
+    tab.set_stamps(true);
+    check("times before the lines: lit the same", lit(t), "0|1|0|1|2|0|1|1|1");
+    tab.set_stamps(false);
+    check("none of it said twice", joined(tab.take_matches()), "");
+    tab.watch_stop("error");
+    check("stopped: its lines as they were", lit(t), "0|0|0|0|2|0|0|0|0");
+    for (const char* p : {"a1", "a2", "a3", "a4", "a5"}) (void)tab.watch(p, &why);
+    check("six at most", tab.watch("a6", &why) ? "yes" : why, "The tab watches for 6 patterns already: stop one first");
+    check("each in a colour of its own", joined(tab.watched()), "^temp \\d\\+|a1|a2|a3|a4|a5");
+    // A line longer than the screen is wide, and one past what is looked at.
+    take(tab, "a1 " + std::string(60, 'x') + "\r\n", 30 * kS);
+    check("a wrapped line: every row of it", lit(t).ends_with("|1|1") ? "yes" : lit(t), "yes");
+    tab.take_matches();
+    take(tab, std::string(100'000, 'y') + "a2\r\nplain\r\n", 31 * kS);
+    check("a very long line: its start alone is looked at", joined(tab.take_matches()), "");
+}
+
+// A log of the raw bytes: what came, and nothing else.
+static void raw_log(const std::string& dir) {
+    std::mutex m;
+    Term t(40, 12);
+    Tab tab(SerialReturn{}, m, t);
+    std::string why, all;
+    for (int i = 0; i < 256; ++i) all += static_cast<char>(i);
+    const std::string path = dir + "/raw.bin";
+    take(tab, "before", 1);
+    check("a raw log", tab.log_to(path, &why, true) ? "yes" : why, "yes");
+    take(tab, all.substr(0, 100), 2);
+    tab.gap_begin("hung up", 3, "");
+    tab.gap_end(4);
+    tab.note("a note", 5);
+    tab.set_hex(true);
+    take(tab, all.substr(100), 6);
+    tab.log_stop();
+    take(tab, "after", 7);
+    std::ifstream f(path, std::ios::binary);
+    const std::string got((std::istreambuf_iterator<char>(f)), {});
+    check("the device's bytes, all of them, and nothing else", got == all ? "yes" : std::to_string(got.size()) + " bytes", "yes");
 }
 
 // A note while the stream is gone goes above the waiting line, and the gap still ends.
@@ -173,6 +269,11 @@ int main() {
         g.gap_begin("hung up", 5'000'000'000, "");
         check("gone again: another gap", std::to_string(g.gap_count()), "2");
     }
+    watched();
+    std::string dir = scratch_name("blit-streamtab-XXXXXX");
+    if (!::mkdtemp(dir.data())) return std::printf("FAIL: no temporary folder\n"), 1;
+    raw_log(dir);
+    ::unlink((dir + "/raw.bin").c_str()), ::rmdir(dir.c_str());
     if (failed) return std::printf("%d failed\n", failed), 1;
     std::printf("stream tab: ok\n");
     return 0;

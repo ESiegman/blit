@@ -32,10 +32,12 @@ bool KernelTable::ask_rows(u64 start, u64 count, Block* out, const std::function
     return true;
 }
 
-bool KernelTable::ask_order(const std::vector<TableFilter>& filters, i64 col, bool asc, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) {
+bool KernelTable::ask_order(const std::vector<TableFilter>& filters, const TableSort& sort, i64 keep, i64* kept, u64* rows, std::string* why, const std::stop_token& stop) {
     static const char* const ops[] = {"gt", "ge", "lt", "le", "eq", "ne", "match", "null", "notnull"};
-    std::string q = "\"op\":\"table_order\",\"of\":" + std::to_string(grid_) + ",\"col\":" + std::to_string(col) + ",\"asc\":" + (asc ? "true" : "false") +
-                    ",\"keep\":" + std::to_string(keep) + ",\"filters\":[";
+    std::string q = "\"op\":\"table_order\",\"of\":" + std::to_string(grid_) + ",\"keep\":" + std::to_string(keep) + ",\"sort\":[";
+    for (size_t i = 0; i < sort.size(); ++i) q += (i ? ",[" : "[") + std::to_string(sort[i].col) + (sort[i].asc ? ",true]" : ",false]");
+    // (The first alone too: a kernel kept from an older blit knows no other.)
+    q += "],\"col\":" + std::to_string(sort.empty() ? -1 : static_cast<i64>(sort[0].col)) + ",\"asc\":" + (sort.empty() || sort[0].asc ? "true" : "false") + ",\"filters\":[";
     for (size_t i = 0; i < filters.size(); ++i) {
         const TableFilter& f = filters[i];
         q += (i ? ",{" : "{") + std::string("\"col\":") + std::to_string(f.col) + ",\"op\":\"" + ops[f.op] + "\",\"numeric\":" + (f.numeric ? "true" : "false") + ",\"num\":";
@@ -67,6 +69,40 @@ i64 KernelTable::find_there(u64 from, std::string_view needle, i64 col, bool for
     json::Doc doc;
     if (!doc.parse(std::move(a))) return -1;
     return doc.root()["found"].integer(-1);
+}
+
+bool KernelTable::group_there(const std::vector<u32>& by, const std::vector<u32>& sum, std::string* csv, std::string* why, const std::stop_token& stop) const {
+    std::string q = "\"op\":\"table_group\",\"of\":" + std::to_string(grid_) + ",\"most\":" + std::to_string(kTableGroupsMost);
+    TableGroups g;
+    const auto say = [&](const char* name, const std::vector<u32>& of, std::vector<std::string>* names) {
+        q += std::string(",\"") + name + "\":[";
+        for (size_t i = 0; i < of.size(); ++i) {
+            q += (i ? "," : "") + std::to_string(of[i]);
+            names->push_back(of[i] < columns().size() ? columns()[of[i]].name : std::string());
+        }
+        q += "]";
+    };
+    say("by", by, &g.by), say("sum", sum, &g.sums);
+    std::string a;
+    if (!ask_(q, &a, kWaitMs, stop)) return *why = "the kernel did not answer (it has stopped, or is still running a cell)", false;
+    json::Doc doc;
+    if (!doc.parse(std::move(a))) return *why = "the kernel answered what cannot be read", false;
+    const json::Value v = doc.root();
+    if (!v["ok"].boolean()) return *why = std::string(v["error"].str()), false;
+    if (v["many"].boolean()) return *why = table_groups_too_many(), false;
+    if (!v["groups"].is_array()) return *why = "the kernel was started by an older blit: restart it to group its rows", false;
+    for (const json::Value one : v["groups"]) {  // [the values, how many rows, the sums]
+        TableGroups::Group& to = g.groups.emplace_back();
+        int part = 0;
+        for (const json::Value p : one) {
+            if (part == 1) to.rows = static_cast<u64>(p.integer());
+            else
+                for (const json::Value s : p) (part ? to.sums : to.values).emplace_back(s.str());
+            ++part;
+        }
+        if (to.values.size() != by.size() || to.sums.size() != sum.size()) return *why = "the kernel answered what cannot be read", false;
+    }
+    return *csv = table_groups_csv(std::move(g)), true;
 }
 
 TableStats KernelTable::stats_there(u32 col, const std::stop_token& stop) const {
