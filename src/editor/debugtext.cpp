@@ -145,15 +145,41 @@ std::string value_in(const std::string& v, u8 fmt) {
     return out + v.substr(end);
 }
 
+// A type without the const (volatile, restrict) at its end: "Item * const" is "Item *".
+static std::string_view unqualified(std::string_view t) {
+    for (bool more = true; more;) {
+        more = false;
+        while (t.ends_with(' ')) t.remove_suffix(1);
+        for (const std::string_view w : {"__restrict", "restrict", "volatile", "const"})
+            if (t.ends_with(w) && t.size() > w.size())
+                if (const char before = t[t.size() - w.size() - 1]; before == ' ' || before == '*' || before == '&') t.remove_suffix(w.size()), more = true;
+    }
+    return t;
+}
+
+bool pointer_type(std::string_view t) { return unqualified(t).ends_with('*'); }
+
 u64 pointer_value(std::string_view v) {
     while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
-    if (v.starts_with("(")) {  // (a cast before it: a pointer's type ends in '*')
-        const size_t close = v.find(") ");
-        if (close == std::string_view::npos || close == 0 || v[close - 1] != '*') return 0;
+    if (v.starts_with("(")) {  // (a cast before it: to its own ')', a function pointer's type having some inside)
+        size_t close = 0;
+        for (int deep = 0; close < v.size(); ++close)
+            if (v[close] == '(') ++deep;
+            else if (v[close] == ')' && --deep == 0) break;
+        if (close + 1 >= v.size() || v[close + 1] != ' ' || !(pointer_type(v.substr(1, close - 1)) || v.substr(0, close).find("(*") != std::string_view::npos)) return 0;
         v.remove_prefix(close + 2);
     }
     if (!v.starts_with("0x") || v.size() < 3) return 0;
     return address_of(v);
+}
+
+std::string plain_type(std::string t) {
+    for (const std::string_view w : {"const ", "volatile ", "struct ", "class ", "union ", "enum "})
+        for (size_t at; (at = t.find(w)) != std::string::npos && (at == 0 || t[at - 1] == ' ' || t[at - 1] == '<' || t[at - 1] == ',');) t.erase(at, w.size());
+    // (Then from its end, a const after a * as well as one before it: "ring *const *".)
+    std::string_view v = unqualified(t);
+    while (v.ends_with('*') || v.ends_with('&')) v = unqualified(v.substr(0, v.size() - 1));
+    return std::string(str_trim(v, " \t"));
 }
 
 u64 memory_named(std::string_view result, std::string_view reference) {

@@ -3643,6 +3643,10 @@ void App::handle_event(const SDL_Event& e) {
                 updates().tick();
                 break;
             }
+            if (e.user.code == static_cast<Sint32>(Wake::kGpuLook)) {  // the status bar's GPU word, looked at again
+                gpu_dumps().tick();
+                break;
+            }
             if (e.user.code == static_cast<Sint32>(Wake::kInstance)) {  // a later `blit` has handed files over
                 instances().take();
                 break;

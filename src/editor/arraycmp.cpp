@@ -221,7 +221,15 @@ bool array_compare(const NumArray& a, const NumArray& b, const ArrayTolerance& t
     d.ulps = a.kind == 'f' && b.kind == 'f' && a.size == b.size && (a.size == 4 || a.size == 8);
     if (tol.ulp >= 0 && !d.ulps) return *why = "ULPs need both to be floats of one size (float32 or float64)", false;
     d.diff.resize(d.n);
-    std::vector<std::pair<double, u64>> bad;
+    // The worst of them, the largest difference first (the earlier of two
+    // alike), no more kept than are shown: two large arrays may differ everywhere.
+    constexpr size_t kWorst = 20;
+    std::vector<std::pair<double, u64>> worst;
+    auto bad = [&](double by, u64 at) {
+        if (worst.size() == kWorst && !(by > worst.back().first)) return;
+        if (worst.size() == kWorst) worst.pop_back();
+        worst.insert(std::ranges::upper_bound(worst, by, std::ranges::greater{}, &std::pair<double, u64>::first), {by, at});
+    };
     double sum = 0;
     for (u64 i = 0; i < d.n; ++i) {
         const double x = a.v[i], y = b.v[i];
@@ -231,7 +239,7 @@ bool array_compare(const NumArray& a, const NumArray& b, const ArrayTolerance& t
             if (nx && ny && tol.nan_equal) continue;
             ++d.differ;
             if (nx != ny) ++d.nan_only_one;
-            bad.emplace_back(INFINITY, i);
+            bad(INFINITY, i);
             continue;
         }
         const double ad = x == y ? 0 : std::fabs(x - y);  // (inf against the same inf: 0)
@@ -245,12 +253,11 @@ bool array_compare(const NumArray& a, const NumArray& b, const ArrayTolerance& t
         const bool close = tol.ulp >= 0 ? u <= static_cast<u64>(tol.ulp) : ad == 0 || (std::isfinite(y) && ad <= tol.atol + tol.rtol * std::fabs(y));  // (of an infinity, only itself)
         if (!close) {
             ++d.differ;
-            bad.emplace_back(ad, i);
+            bad(ad, i);
         }
     }
     d.mean_abs = d.n ? sum / static_cast<double>(d.n) : 0;
-    std::ranges::stable_sort(bad, [](const auto& p, const auto& q) { return p.first > q.first; });
-    for (size_t i = 0; i < bad.size() && i < 20; ++i) d.worst.push_back(bad[i].second);
+    for (const auto& [by, at] : worst) d.worst.push_back(at);
     *out = std::move(d);
     return true;
 }

@@ -145,6 +145,12 @@ std::string qemu_machine(const Board& b, std::string* why) {
            std::string();
 }
 
+// (Both on the one device, whose properties follow its "+-o NAME" line, in decimal.)
+std::string ioreg_device_awk(const std::string& vid, const std::string& pid) {
+    auto number = [](const std::string& hex) { return std::to_string(std::strtoul(hex.c_str(), nullptr, 16)); };
+    return "/[+]-o /{v=p=0} /\"idVendor\" = " + number(vid) + "$/{v=1} /\"idProduct\" = " + number(pid) + "$/{p=1} v&&p{f=1;exit} END{exit !f}";
+}
+
 std::string board_preset(const Board& b) {
     if (b.debug == "west" && zephyr_runner_for(b, true) == "qemu") return "west-qemu";
     if (!b.debug.empty()) return b.debug;
@@ -153,7 +159,7 @@ std::string board_preset(const Board& b) {
     if (b.probe_kind == "stlink" && (b.rtt || b.semihosting || b.swo)) return "openocd";
     if (b.probe_kind == "stlink" || b.probe_kind == "cmsis-dap") return "probe-rs";
     if (b.probe_kind == "jlink") return "jlink";
-    if (b.probe_kind == "esp-usb-jtag") return "esp";
+    if (b.probe_kind == "esp-usb-jtag" || b.probe_kind == "esp-usb-bridge") return "esp";
     if (b.probe_kind == "blackmagic") return "blackmagic";
     return {};
 }
@@ -492,7 +498,7 @@ BoardDebug board_debug(const Board& b, const std::string& elf, bool attach, bool
     if (!attach && !sim && b.probe_usb.size() == 9 && comes_back) {
         const std::string vid = b.probe_usb.substr(0, 4), pid = b.probe_usb.substr(5);
         const std::string mac = !b.probe.empty() ? "ioreg -p IOUSB -l -w0 | grep -q " + sh_word("\"USB Serial Number\" = \"" + b.probe + "\"")
-                                                 : "ioreg -p IOUSB -l -w0 | grep -q " + sh_word("\"idProduct\" = " + std::to_string(std::strtoul(pid.c_str(), nullptr, 16)));
+                                                 : "ioreg -p IOUSB -l -w0 | awk " + sh_word(ioreg_device_awk(vid, pid));
         sh += "here() { if [ -d /sys/bus/usb/devices ]; then for d in /sys/bus/usb/devices/*; do "
               "[ \"$(cat \"$d/idVendor\" 2>/dev/null):$(cat \"$d/idProduct\" 2>/dev/null)\" = " + sh_word(vid + ":" + pid) + " ] || continue; " +
               (b.probe.empty() ? std::string("return 0; ") : "[ \"$(cat \"$d/serial\" 2>/dev/null)\" = " + sh_word(b.probe) + " ] && return 0; ") +
@@ -606,18 +612,19 @@ std::string qemu_map_check(const std::string& machine, const std::string& elf) {
             if (s.type == 1 && ((s.memsz && !inside(q, s.vaddr, s.memsz)) || (s.filesz && !inside(q, s.paddr, s.filesz)))) return false;
         return true;
     };
-    if (fits(*known)) return {};
-    u64 at = 0;
+    // (Where: what is loaded where there is no memory first, else what the
+    // program needs beyond the machine's: its RAM, usually.)
+    std::string where;
     for (const ElfSegment& s : e->segments())
-        if (s.type == 1 && s.filesz && !inside(*known, s.paddr, s.filesz)) {
-            at = s.paddr;
-            break;
-        }
+        if (where.empty() && s.type == 1 && s.filesz && !inside(*known, s.paddr, s.filesz)) where = std::format("it loads at 0x{:08x}", s.paddr);
+    for (const ElfSegment& s : e->segments())
+        if (where.empty() && s.type == 1 && s.memsz && !inside(*known, s.vaddr, s.memsz)) where = std::format("it needs 0x{:08x} to 0x{:08x}", s.vaddr, s.vaddr + s.memsz - 1);
+    if (where.empty()) return {};
     std::string others;
     const bool riscv = e->machine() == 243;
     for (const QemuMachine& q : qemu_machines())
         if (&q != &*known && (q.cpu == "RISC-V") == riscv && fits(q)) others += std::string(others.empty() ? "" : ", ") + std::string(q.name) + " (" + std::string(q.cpu) + ")";
-    return std::format("{} is linked for memory QEMU's {} has not got (it loads at 0x{:08x}): it would not run there. {}", elf.substr(elf.rfind('/') + 1), m, at,
+    return std::format("{} is linked for memory QEMU's {} has not got ({}): it would not run there. {}", elf.substr(elf.rfind('/') + 1), m, where,
                        others.empty() ? std::string("debug.machine names one whose memory has it (qemu-system-arm -M help)") : "debug.machine: one whose memory has it, " + others);
 }
 

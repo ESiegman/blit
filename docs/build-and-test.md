@@ -646,7 +646,8 @@ which are problems at their places as any compiler's are.
 with hipify-perl (else hipify-clang) on its machine, and shows what it
 would make of it as a diff against the file, in a *HIPIFY* tab, before
 anything is changed; in that tab **a** applies it to the file (one change,
-which undo takes back as one) and **w** writes it beside the file as
+which undo takes back as one; not once the file has changed since it was
+ported, which is said) and **w** writes it beside the file as
 `NAME.hip` and opens that. Either way the result is linted. The file must
 be saved first, as hipify reads it from disk.
 
@@ -1051,7 +1052,8 @@ after any tools already named), which writes every wave of a GPU fault to
 `gpu-dumps/NAME.txt` in [the folder blit keeps for the project](install.md#where-blit-keeps-things) (`.blit/gpu-dumps` of the
 project on another machine). When the run fails, that dump opens as a *GPU
 dump* tab, as *Open a GPU dump…* would: the waves grouped by kernel,
-reason and place, each group a problem at its line (F8). For a kernel
+reason and place, each group a problem at its line (F8). Of a dump of
+more than 64 MB the end is read, as the tab says. For a kernel
 that hangs instead, *Dump the GPU's waves* (Command search) sends the
 running program SIGQUIT, on which the agent writes every wave there, and
 opens that dump the same way (on Linux, where the agent is). Debug runs
