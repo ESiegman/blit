@@ -78,6 +78,27 @@ static void test_walk() {
     check("no newer", !w.step(-1, "typing", &out));
 }
 
+static void test_forget() {
+    AskHistory h;
+    h.add("Rename foo to", "Rename", "bar");
+    h.add("Rename baz to", "Rename", "bar");
+    h.add("Rename baz to", "Rename", "qux");
+    h.add("Address", "Read memory", "bar");
+    check("each it was offered from", h.forget("Rename x to", "Rename", "bar").size() == 2);
+    check("the others stay", join(h.list("Rename x to", "Rename")), "qux");
+    check("and another question's", join(h.list("Address", "Read memory")), "bar");
+    AskWalk w;
+    w.start({"new", "mid", "old"});
+    std::string out;
+    check("none shown yet", !w.shown(""));
+    w.step(1, "typing", &out), w.step(1, out, &out);
+    check("shown", w.shown("mid") && !w.shown("mid, changed"));
+    check("the next older in its place", w.forget(), "old");
+    check("with none older, the newer", w.forget(), "new");
+    check("then what was typed", w.forget(), "typing");
+    check("none left", !w.shown("typing") && !w.step(1, "typing", &out));
+}
+
 static void test_kept(const std::string& dir) {
     std::string why;
     std::unique_ptr<StateDb> db = StateDb::open(dir + "/state.db", blit_state_schema(""), &why);
@@ -92,6 +113,10 @@ static void test_kept(const std::string& dir) {
     ask_history_load(*db, &few);
     check("no more than asked for, in the file too", join(few.list("Find: files", "")), "c,b");
     check("and all of the others", join(few.list("Address", "Read memory")), "a,b");
+    check("one dropped", ask_history_drop(*db, {ask_key("Address"), "Read memory", "a"}, &why));
+    AskHistory less;
+    ask_history_load(*db, &less);
+    check("the others are in the file", join(less.list("Address", "Read memory")) + " " + join(less.list("Find: files", "")), "b c,b");
     check("forgotten", ask_history_forget(*db));
     AskHistory none;
     ask_history_load(*db, &none);
@@ -107,6 +132,7 @@ int main() {
     test_list();
     test_most();
     test_walk();
+    test_forget();
     test_kept(dir);
     std::filesystem::remove_all(dir);
     if (!failed) std::printf("askhistory: ok\n");

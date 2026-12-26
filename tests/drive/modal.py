@@ -570,6 +570,12 @@ def test_vim_grammar_gaps(t):
     t.check("VG g Ctrl-A: counting up line by line", out[-1] if out else "", "1 / 2 / 3 / ")
 
 
+def test_digraphs(t):
+    """Ctrl-K and two characters in Insert mode, off a Mac too, where Ctrl+K is Search everywhere's elsewhere."""
+    setup(t)
+    t.check("e' is \u00e9, -> an arrow", run(t, "frame;text:i;key:ctrl+K;text:e;text:';key:ctrl+K;text:-;text:>;key:Escape;frame;vimdump"), "NORMAL |  | 1:3 | \u00e9\u2192hello world")
+
+
 def test_written_over_once_formatted(t):
     """:w! with format.on_save: the file is formatted without waiting, then
     written with no question, read-only or changed on disk."""

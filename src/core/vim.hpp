@@ -172,10 +172,10 @@ public:
     u32 count() const { return counted_ ? count_ : 0; }
     void cancel() { clear_pending(); }
     // The next key is the character a command waits for (after f, r, m, ",
-    // q, @, and Ctrl-R or Ctrl-V in Insert mode): no mapping applies to it.
+    // q, @, and Ctrl-R, Ctrl-V or Ctrl-K in Insert mode): no mapping applies to it.
     bool awaiting_char() const {
         return await_ == kFindChar || await_ == kReplaceChar || await_ == kRegisterName || await_ == kMarkSet || await_ == kMarkJump || await_ == kMacroStart ||
-               await_ == kMacroPlay || await_ == kInsertRegister || await_ == kInsertLiteral || await_ == kSurroundAdd || await_ == kSurroundName ||
+               await_ == kMacroPlay || await_ == kInsertRegister || await_ == kInsertLiteral || await_ == kInsertDigraph || await_ == kSurroundAdd || await_ == kSurroundName ||
                await_ == kSurroundDelete || await_ == kSurroundChange || await_ == kSurroundChangeTo || await_ == kJumpChars;
     }
     // Normal mode with no command begun.
@@ -468,11 +468,12 @@ private:
         bool keep_column = false;  // an up or down move: the column wanted stays as it was
         bool jump = false;         // a long way: where it started is worth going back to (<C-o>)
     };
-    enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral, kSurroundAdd, kSurroundName, kSurroundDelete, kSurroundChange, kSurroundChangeTo, kJumpChars, kPrefixGr, kExprRegister };
+    enum Await : u8 { kNothing, kFindChar, kReplaceChar, kRegisterName, kMarkSet, kMarkJump, kMacroStart, kMacroPlay, kObject, kPrefixG, kPrefixZ, kPrefixWindow, kInsertRegister, kPrefixBracket, kInsertLiteral, kInsertDigraph, kSurroundAdd, kSurroundName, kSurroundDelete, kSurroundChange, kSurroundChangeTo, kJumpChars, kPrefixGr, kExprRegister };
 
     u32 normal_key(Editor& ed, const VimKey& k);
     u32 insert_key(Editor& ed, const VimKey& k);
     u32 literal_key(Editor& ed, const VimKey& k);
+    u32 digraph_key(Editor& ed, const VimKey& k);
     u32 command_key(Editor& ed, const VimKey& k);
     void incsearch(Editor& ed);
     bool motion(Editor& ed, u32 c, bool ctrl, u32 count, bool counted, Motion* out);
@@ -631,6 +632,7 @@ private:
     u8 literal_digits_ = 0;
     bool literal_hex_ = false, literal_octal_ = false;
     char literal_unicode_ = 0;
+    u32 digraph_ = 0;  // <C-k>: the first of its two characters (0: not typed yet)
     // Visual Block mode: I, A and c type on the first line, and Esc puts the same on the others.
     struct BlockInsert {
         bool on = false;

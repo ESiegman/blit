@@ -1013,6 +1013,10 @@ if(BLIT_DEV)
     add_executable(blit_askhistory_test tests/askhistory_test.cpp)
     target_link_libraries(blit_askhistory_test PRIVATE blit_core)
     add_test(NAME askhistory COMMAND blit_askhistory_test)
+    # A prose file's words, and Vim's digraphs (tests/wordcount_test.cpp).
+    add_executable(blit_wordcount_test tests/wordcount_test.cpp)
+    target_link_libraries(blit_wordcount_test PRIVATE blit_core)
+    add_test(NAME wordcount COMMAND blit_wordcount_test)
   endif()
   # The performance HUD's figures and the ring of the last commands, and a
   # crash report carrying them (tests/perfhud_test.cpp).
