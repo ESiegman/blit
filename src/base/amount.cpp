@@ -1,6 +1,7 @@
 #include "amount.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <iterator>
@@ -36,6 +37,15 @@ constexpr const char* kTimes[] = {" ns", " \xC2\xB5s", " ms", " s"};
 std::string two(i64 n, const char* unit, i64 rest, const char* under) {
     std::string s = std::to_string(n) + unit;
     return rest ? s + " " + std::to_string(rest) + under : s;
+}
+
+template <class T>
+std::string shortest(T v) {
+    if (std::isnan(v)) return "nan";
+    if (std::isinf(v)) return v > 0 ? "inf" : "-inf";
+    char b[64];
+    const auto e = std::to_chars(b, b + sizeof b, v);
+    return std::string(b, e.ptr);
 }
 
 }  // namespace
@@ -100,5 +110,8 @@ const char* left_block(int eighths) {
     static constexpr const char* kLeft[] = {"\xE2\x96\x8F", "\xE2\x96\x8E", "\xE2\x96\x8D", "\xE2\x96\x8C", "\xE2\x96\x8B", "\xE2\x96\x8A", "\xE2\x96\x89", "\xE2\x96\x88"};
     return kLeft[std::clamp(eighths, 1, 8) - 1];
 }
+
+std::string shortest_text(double v) { return shortest(v); }
+std::string shortest_text(float v) { return shortest(v); }
 
 }  // namespace blit

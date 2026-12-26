@@ -434,10 +434,6 @@ void GitFeature::sync() {
                     status_.redraw();
                     break;
                 }
-                if (repo_.hexdiff_git_text(r.doc, r.ok, &r.text)) {  // a binary file's version, for its hex diff (apphexdiff.cpp)
-                    status_.redraw();
-                    break;
-                }
                 if (!d) break;
                 if (d->rebase) {  // the commits to rebase: hash, whole hash, parents, subject, body, each record ending in \x1e
                     RebaseView& rv = *d->rebase;

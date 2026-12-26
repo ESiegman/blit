@@ -44,6 +44,7 @@ add_library(blit_core STATIC
   findmore.cpp
   fwimage.cpp
   hexfind.cpp
+  hexindex.cpp
   hexrows.cpp
   hops.cpp
   windowshost.cpp

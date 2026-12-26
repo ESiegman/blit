@@ -1086,7 +1086,7 @@ if(BLIT_DEV)
   add_executable(blit_waveexport_test tests/waveexport_test.cpp src/editor/waveexport.cpp src/editor/waveview.cpp src/editor/wavevirtual.cpp src/editor/hdlexpr.cpp src/editor/diagramsave.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_waveexport_test PRIVATE blit_archive blit_lsp blit_core blit_view blit_syntax ZLIB::ZLIB)
   add_test(NAME waveexport COMMAND blit_waveexport_test)
-  # "Find bytes" in a hex view: what is typed, and where it is (tests/hexfind_test.cpp).
+  # "Find bytes" in a hex view: what is typed, and where it is; the byte each row starts at as rows are edited; a struct's values (tests/hexfind_test.cpp).
   add_executable(blit_hexfind_test tests/hexfind_test.cpp)
   target_link_libraries(blit_hexfind_test PRIVATE blit_core)
   add_test(NAME hexfind COMMAND blit_hexfind_test)

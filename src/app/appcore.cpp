@@ -930,7 +930,6 @@ struct App::Lent final : AppCore {
                 }
         return nullptr;
     }
-    void git_show(u64 doc, std::vector<std::string> args) override { app.git_->text(doc, std::move(args), {}); }
     void pdf_open_beside(const std::string& path, int page, const std::string& find) override {
         if (pdf_beside(path)) app.pdfs().show(page, find);
     }
@@ -1879,11 +1878,6 @@ struct App::Lent final : AppCore {
     void workset_status() override { app.workset().status(); }
     void script_git_status(const std::string& root, const std::string& branch) override { app.script_git_status(root, branch); }
     void hook_failed(const std::string& said, const std::vector<std::string>& files, const std::string& root) override { app.py_tools().git_hook_failed(said, files, root); }
-    bool hexdiff_git_text(u64 doc, bool ok, std::string* text) override {
-        if (!app.hexdiffs().git_waiting(doc)) return false;
-        app.hexdiffs().git_text(doc, ok, std::move(*text));
-        return true;
-    }
     bool hexdiff_git_view(const std::vector<std::string>& args, const std::string& title, u8 kind, const std::string& path, const std::string& root) override {
         return app.hexdiffs().git_view(args, title, kind, path, root);
     }
