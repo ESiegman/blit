@@ -5,7 +5,6 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <cerrno>
 #include <cstdio>
@@ -72,31 +71,6 @@ struct Digits {
     }
 };
 constexpr Digits kDigit;
-
-bool parse_u64(std::string_view s, u64* out) {
-    if (s.empty()) return false;
-    const auto r = std::from_chars(s.data(), s.data() + s.size(), *out);
-    return r.ec == std::errc() && r.ptr == s.data() + s.size();
-}
-
-bool parse_i32(std::string_view s, i32* out) {
-    if (s.empty()) return false;
-    const auto r = std::from_chars(s.data(), s.data() + s.size(), *out);
-    return r.ec == std::errc() && r.ptr == s.data() + s.size();
-}
-
-// "[7:0]" or "[3]".
-bool parse_range(std::string_view s, i32* msb, i32* lsb) {
-    if (s.size() < 3 || s.front() != '[' || s.back() != ']') return false;
-    s = s.substr(1, s.size() - 2);
-    const size_t colon = s.find(':');
-    if (colon == std::string_view::npos) {
-        if (!parse_i32(s, msb)) return false;
-        *lsb = *msb;
-        return true;
-    }
-    return parse_i32(s.substr(0, colon), msb) && parse_i32(s.substr(colon + 1), lsb);
-}
 
 }  // namespace
 
@@ -488,7 +462,7 @@ void VcdReader::declaration() {
         unit.erase(std::remove(unit.begin(), unit.end(), ' '), unit.end());
         static constexpr std::pair<std::string_view, i32> kUnits[] = {{"s", 0}, {"ms", -3}, {"us", -6}, {"ns", -9}, {"ps", -12}, {"fs", -15}};
         const auto* u = std::find_if(std::begin(kUnits), std::end(kUnits), [&](const auto& k) { return k.first == unit; });
-        if (!parse_u64(s.substr(0, i), &mult) || (mult != 1 && mult != 10 && mult != 100) || u == std::end(kUnits)) {
+        if (!dump_number(s.substr(0, i), &mult) || (mult != 1 && mult != 10 && mult != 100) || u == std::end(kUnits)) {
             note("a $timescale that is not 1, 10 or 100 of s, ms, us, ns, ps or fs: " + s);
         } else {
             w.unit_mult = static_cast<u32>(mult);
@@ -519,7 +493,7 @@ void VcdReader::declaration() {
         WaveVar v;
         v.kind = kind_of<VarKind>(kVarKinds, args_[0]);
         u64 width = 0;
-        if (!parse_u64(args_[1], &width) || width == 0) {
+        if (!dump_number(args_[1], &width) || width == 0) {
             note("a $var's width that is not a number: " + args_[1]);
             width = 1;
         }
@@ -531,14 +505,14 @@ void VcdReader::declaration() {
         v.code = args_[2];
         v.name = args_[3];
         for (size_t i = 4; i < args_.size(); ++i) {
-            if (args_[i].starts_with('[') && !v.ranged && parse_range(args_[i], &v.msb, &v.lsb)) v.ranged = true;
+            if (args_[i].starts_with('[') && !v.ranged && dump_range(args_[i], &v.msb, &v.lsb)) v.ranged = true;
             else v.name += " " + args_[i];
         }
         // "count[7:0]", the range not apart from the name.
         if (!v.ranged && v.name.ends_with(']')) {
             const size_t open = v.name.rfind('[');
             if (open != std::string::npos && open > 0 && v.name.find(':', open) != std::string::npos &&
-                parse_range(std::string_view(v.name).substr(open), &v.msb, &v.lsb)) {
+                dump_range(std::string_view(v.name).substr(open), &v.msb, &v.lsb)) {
                 v.ranged = true;
                 v.name.resize(open);
             }
@@ -587,7 +561,7 @@ void VcdReader::body_token(std::string_view t) {
     switch (c) {
         case '#': {
             u64 at = 0;
-            if (!parse_u64(t.substr(1), &at)) {
+            if (!dump_number(t.substr(1), &at)) {
                 note("not a time: " + std::string(t.substr(0, 40)));
                 return;
             }
@@ -931,7 +905,7 @@ u64 time_line(const WaveLoad::ReadAt& read_at, u64 at, u64 end) {
 std::string moved_note(const std::string& note, u64 before) {
     u64 line = 0;
     const size_t colon = note.find(':');
-    if (!note.starts_with("line ") || colon == std::string::npos || !parse_u64(std::string_view(note).substr(5, colon - 5), &line)) return note;
+    if (!note.starts_with("line ") || colon == std::string::npos || !dump_number(std::string_view(note).substr(5, colon - 5), &line)) return note;
     return "line " + std::to_string(line + before) + note.substr(colon);
 }
 

@@ -18,7 +18,6 @@ import shutil
 import struct
 import subprocess
 import sys
-import textwrap
 import time
 import zipfile
 
@@ -141,16 +140,6 @@ def test_npz_picture(t):
     t.check("in the list: what to do first, said", run(t, "tablewait;frame;frame;key:shift+P;frame;tabledump:widths", p).split("| ")[-1], "Open an array first (Enter)")
     got = run(t, "tablewait;key:Return;tablewait;key:shift+P;tablewait;settle;frame;tabsdump", p)
     t.check("the picture's tab", "z.npz-b" in got or got, True)
-
-
-def test_duration_digits(t):
-    """A MATLAB duration's digits past its milliseconds (the helper's own function, run as it is written: no h5py needed)."""
-    source = open(os.path.join(os.path.dirname(t.here), "src/editor/datafile.cpp"), encoding="utf-8").read()
-    at = source.index("    def mduration(ms, fmt):")
-    ns = {}
-    exec(textwrap.dedent(source[at:source.index("    def mdecode(", at)]), ns)
-    got = [ns["mduration"](ms, f) for ms, f in ((1234.5, "hh:mm:ss.SSSS"), (1234.5678, "mm:ss.SSSSSS"), (59999.96, "hh:mm:ss.S"), (-1500, "hh:mm:ss.SSS"), (5415000, "hh:mm:ss"), (5415000, "hh:mm"), (90061000, "dd:hh:mm:ss"))]
-    t.check("its digits, rounded and carried", got, ["00:00:01.2345", "00:01.234568", "00:01:00.0", "-00:00:01.500", "01:30:15", "01:30", "01:01:01:01"])
 
 
 def test_workbook_through_duckdb(t):
@@ -477,8 +466,20 @@ def test_mat_73_objects(t):
     row = lambda name: "key:j;" * names.index(name) + "key:Return;tablewait;frame;tabledump"
     t.check("a string array", run(t, "tablewait;" + row("/s2"), p).split(" | rows ")[-1], '1:"a","bc" 2:<missing>,"déjà"')
     t.check("a datetime array", run(t, "tablewait;" + row("/d2"), p).split(" | rows ")[-1], "1:01-Jan-2020 00:00:00,NaT 2:30-Jun-2021 00:00:00,31-Dec-1999 23:59:59")
-    t.check("a table", run(t, "tablewait;" + row("/t1"), p).split(" | rows ")[-1], "1:r1,1.0,\"x\",a,01-Jan-2024,{'p'} 2:r2,2.0,\"y\",b,02-Jan-2024,{'q'} 3:r3,3.0,\"z\",a,03-Jan-2024,{'r'}")
+    t.check("a table", run(t, "tablewait;" + row("/t1"), p).split(" | rows ")[-1], "1:r1,1,\"x\",a,01-Jan-2024,{'p'} 2:r2,2,\"y\",b,02-Jan-2024,{'q'} 3:r3,3,\"z\",a,03-Jan-2024,{'r'}")
     t.check("a cell's objects", run(t, "tablewait;" + row("/ce"), p).split(" | rows ")[-1], '1:"cellstr" 2:03-Feb-2001 3:k')
+    # d2 made 100000x3 (its values the first item past the subsystem's 9th):
+    # listed by its size, its numbers then sent only to the tab that shows them.
+    subprocess.run([shutil.which("python3"), "-c", """import sys, h5py, numpy as np
+f = h5py.File(sys.argv[1], "r+"); m = f["#subsystem#/MCOS"]; refs = m[()]; was = f[refs.ravel()[9]]
+a = np.zeros((3, 100000), was.dtype); a["real"] = np.arange(300000).reshape(3, 100000) * 86400000.0
+d = f["#refs#"].create_dataset("large", data=a); d.attrs["MATLAB_class"] = np.bytes_("double")
+refs.ravel()[9] = d.ref; m[...] = refs; r = f["d2"][()]; r.ravel()[2:4] = (100000, 3); f["d2"][...] = r
+""", p], check=True)
+    got = run(t, "tablewait;frame;tabledump", p, size="1400x330")
+    t.check("a large one listed by its size", ("/d2,object,100000x3,datetime,100000x3 datetime" in got, "/d1,object,1x1,datetime,15-Mar-2024 13:45:30" in got), (True, True))
+    got = run(t, "tablewait;" + row("/d2"), p)
+    t.check("and opened whole", ("100000 rows 3 cols" in got, got.split(" | rows ")[-1].split(" ")[0]), (True, "1:01-Jan-1970,17-Oct-2243,01-Aug-2517"))
 
 
 def make_db(path):

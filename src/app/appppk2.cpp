@@ -125,11 +125,7 @@ void Ppk2Feature::start(bool source, int mv) {
     const std::string path = out_dir + "/ppk2-" + std::to_string(::getpid()) + "-" + std::to_string(++made) + ".vcd";
     ask.out = path;
     JobSpec spec;
-    bool missing = false;
-    if (!ppk2_command(ask, &spec.argv, &why, &missing)) {
-        if (missing) missing_note("blit-ppk2:python", "");
-        return status_.notify(why, 1);
-    }
+    if (!ppk2_command(ask, &spec.argv, &why)) return status_.notify(why, 1);
     if (!fs_write(path, "", &why)) return status_.notify("Cannot write " + path + ": " + why, 1);  // (empty: the tab waits for its header)
     if (!ui_) ui_ = std::make_shared<Ppk2Ui>();
     Ppk2Ui& u = *ui_;

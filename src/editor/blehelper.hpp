@@ -14,15 +14,13 @@
 #include <thread>
 
 #include "common.hpp"
+#include "pyhelper.hpp"
 
 namespace blit {
 
-struct BleHelperAt {
-    std::string dir, script, python;
-};
-// The helper written, and its Python there: "", or why not (*missing: bleak
-// is not installed, for missing_note("blit-ble:python")).
-std::string ble_helper(BleHelperAt* at, bool* missing);
+using BleHelperAt = PyHelperAt;
+// The helper written, and its Python there: "", or why not (py_helper).
+std::string ble_helper(BleHelperAt* at);
 
 class BleHelper {
 public:

@@ -73,10 +73,8 @@ DeviceClaim BleFeature::claim(const std::string& addr, const std::string& name) 
 }
 
 bool BleFeature::helper_ready(BleHelperAt* at) {
-    bool missing = false;
-    const std::string why = ble_helper(at, &missing);
+    const std::string why = ble_helper(at);
     if (why.empty()) return true;
-    if (missing) missing_note("blit-ble:python", "");
     status_.notify(why, 1);
     return false;
 }

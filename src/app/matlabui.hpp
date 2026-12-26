@@ -20,6 +20,8 @@
 
 namespace blit {
 
+class ConsoleTab;
+
 // The MATLAB kept running: started (on its own thread, Jobs') when a
 // MATLAB file is open in a tab, the folder worked in is a MATLAB project,
 // or blit's own MATLAB features are used, and nothing here ever waits for
@@ -98,23 +100,11 @@ struct MatlabFeature::MatlabUi {
     size_t frame = 0;   // the frame its debugger is in, from the innermost (Octave's, which does not say: dbup and dbdown counted)
     std::string where;  // stopped in the debugger: where ("solve (line 3)")
 
-    // The command window: what was sent and what came back, and the line typed on.
-    struct Said {
-        std::string text;
-        u8 style = 0;  // 0 plain, 2 an error, 3 the prompt's, 4 quieter (MATLAB's own)
-        std::string link;  // a figure's picture, or a file:line, Enter goes to
-    };
-    u64 doc = 0;
-    std::vector<Said> lines;
-    size_t filled = 0;  // how many of them its tab has (0: all of it is to be made again)
+    // The command window (its history kept in blit's cache: matlab/history).
+    std::unique_ptr<ConsoleTab> console;
+    ConsoleTab& con;  // (it)
     static constexpr std::string_view kStartingNote = " (starting: what is typed runs once it is ready)";  // (after the first line's name while it starts; gone once it is ready)
-    std::string input;
-    size_t cur = 0;
-    std::vector<std::string> history;  // oldest first (kept in blit's cache: matlab/history)
-    size_t hist = 0;
-    std::string prefix;  // what Up and Down go through history with: the line as typed before the first Up
     bool history_read = false;
-    bool typing = true;
 
     // The workspace's tab, asked again after each command or section.
     u64 vars_doc = 0;
@@ -124,7 +114,7 @@ struct MatlabFeature::MatlabUi {
     bool figures_asked = false;  // (the Plots tab's new limits: asked of it, not answered yet)
     bool figures_again = false;  // (and more of them since)
 
-    MatlabUi();
+    explicit MatlabUi(std::unique_ptr<ConsoleTab> tab);
     ~MatlabUi();
 };
 

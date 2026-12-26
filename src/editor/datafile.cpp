@@ -1,15 +1,19 @@
 #include "datafile.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <cstring>
 
 #include "archive.hpp"
 #include "arrowtable.hpp"
 #include "arraystore.hpp"
+#include "base64.hpp"
 #include "csv.hpp"
 #include "engine.hpp"
 #include "fsio.hpp"
+#include "inflate.hpp"
+#include "matfile.hpp"
 #include "missing.hpp"
 #include "remote.hpp"
 #include "sql.hpp"
@@ -274,8 +278,9 @@ elif op in ("h5list", "h5read", "h5npy"):  # (a MAT-file of MATLAB 7.3)
     try:
         import h5py, numpy as np
     except ImportError: missing("h5py")
-    import math, re, struct
+    import base64, io, struct, zlib
     f = h5py.File(path, "r")
+    rows_ = io.StringIO(); w = csv.writer(rows_, lineterminator="\n")  # (after the lines that say what they are: done)
     def attrs(o):
         out = []
         for k, v in o.attrs.items():
@@ -285,259 +290,97 @@ elif op in ("h5list", "h5read", "h5npy"):  # (a MAT-file of MATLAB 7.3)
     # A MAT-file of MATLAB 7.3 is HDF5 with MATLAB's ways: its arrays kept
     # column by column (HDF5's shape is MATLAB's size reversed: shown as
     # MATLAB has them), its class in an attribute, a cell's items and a
-    # string's text behind references in #refs#, and its newer objects
-    # (string, table, datetime, categorical) in #subsystem#, which is not read.
+    # string's text behind references in #refs#. Its newer objects (string,
+    # table, datetime, categorical) are references into #subsystem#/MCOS:
+    # neither is read here, only handed on (objects, below).
     def mclass(o):
         c = o.attrs.get("MATLAB_class")
         if c is None: return ""
         return c.decode() if isinstance(c, bytes) else str(c)
     def msize(shape): return "x".join(str(s) for s in reversed(shape)) if len(shape) else "1x1"
-    def mobject(o):
-        if not isinstance(o, h5py.Dataset) or "MATLAB_object_decode" not in o.attrs: return None
-        size = ""
-        try:
-            d = np.asarray(o[()]).ravel()
-            if d.size >= 4 and int(d[0]) == 0xDD000000 and 2 <= int(d[1]) <= 8 and d.size >= 2 + int(d[1]):
-                size = "x".join(str(int(x)) for x in d[2:2 + int(d[1])])
-        except Exception: pass
-        return (mclass(o) or "object"), size
+    def mobject(o): return isinstance(o, h5py.Dataset) and "MATLAB_object_decode" in o.attrs
     def mempty(o): return isinstance(o, h5py.Dataset) and bool(o.attrs.get("MATLAB_empty", 0))
     def mchars(a):
         try: return "".join(chr(int(c)) for c in np.asarray(a).ravel(order="F"))
         except Exception: return text(a)
-    # MATLAB's newer objects (string, datetime, duration, categorical,
-    # table): each a reference (0xDD000000, its dims, its object's number,
-    # its class's) into #subsystem#/MCOS, whose first item says each
-    # object's class and where its properties are (by their place in it),
-    # its last each class's defaults. Read as MATLAB shows them.
-    def mraw(o):
-        if isinstance(o, h5py.Group): return {"fields": {k: mraw(o[k]) for k in o.keys()}}
+    # An object is read by blit itself, by the code that reads one in a
+    # MAT-file of MATLAB 5 to 7 (matfile.hpp), so what it is made of is
+    # written as those files have it: elements of a type, a size and bytes.
+    # HDF5's order is MATLAB's already (its last dimension is the rows). The
+    # numbers of a large array are left out (its size is not) until blit
+    # asks for them, by its place in MCOS: `whole`.
+    MI = {"i1": 1, "u1": 2, "i2": 3, "u2": 4, "i4": 5, "u4": 6, "f4": 7, "f8": 9, "i8": 12, "u8": 13}
+    MX = {"i1": 8, "u1": 9, "i2": 10, "u2": 11, "i4": 12, "u4": 13, "f4": 7, "f8": 6, "i8": 14, "u8": 15}
+    CLASSES = {"double": 6, "single": 7, "int8": 8, "uint8": 9, "int16": 10, "uint16": 11, "int32": 12, "uint32": 13, "int64": 14, "uint64": 15}
+    LARGE = 1 << 20
+    def element(t, b):
+        if len(b) > 0xFFFFFFF0:
+            print("blit-why MATLAB objects of more than 4 GB", file=sys.stderr); sys.exit(4)
+        return struct.pack("<II", t, len(b)) + b + bytes(-len(b) % 8)
+    def head(cls, dims, flags=0):
+        dims = list(dims) + [1] * (2 - len(dims))
+        return element(6, struct.pack("<II", cls | flags << 8, 0)) + element(13, struct.pack("<%dQ" % len(dims), *dims)) + element(1, b"")
+    def matrix(*parts): return element(14, b"".join(parts))
+    def cells(items, dims): return matrix(head(1, dims), *items)
+    def struct_of(names, items, dims=(1, 1)):
+        names = [n.encode("utf-8") for n in names]; each = max([len(n) for n in names] + [0]) + 1
+        return matrix(head(2, dims), element(5, struct.pack("<i", each)), element(1, b"".join(n.ljust(each, b"\0") for n in names)), *items)
+    def plain(a):  # (its numbers, of a type MAT-files have)
+        a = np.asarray(a)
+        if a.dtype == bool: a = a.astype("u1")
+        if a.dtype.str[1:] not in MI: a = a.astype("f8")
+        return a.astype(a.dtype.newbyteorder("<"))
+    def mat(o, leave=False, depth=0):
+        if depth > 60: return matrix()
+        inside = lambda r: mat(f[r], leave, depth + 1) if r else matrix()
+        if isinstance(o, h5py.Group): return struct_of(o.keys(), [mat(o[k], leave, depth + 1) for k in o.keys()])
         c = mclass(o)
+        if mobject(o):
+            ref = plain(o[()]).ravel()
+            return matrix(element(6, struct.pack("<II", 17, 0)), element(1, b""), element(1, b"MCOS"), element(1, c.encode("utf-8")), matrix(head(13, [ref.size, 1]), element(6, ref.astype("<u4").tobytes())))
         if mempty(o):
-            if c == "char": return ""
-            if c == "cell": return {"items": []}
-            return np.zeros((0, 0))
-        if "MATLAB_object_decode" in o.attrs: return {"objref": [int(x) for x in np.asarray(o[()]).ravel()]}
-        a = np.asarray(o[()])
-        if c == "cell": return {"items": [mraw(f[r]) if r else None for r in a.T.ravel(order="F")], "dims": list(reversed(a.shape))}
-        a = a.T
-        if c == "char": return mchars(o[()]) if a.ndim < 2 or a.shape[0] <= 1 else [mchars(np.transpose(r)) for r in a]
-        if a.dtype.names: a = a[a.dtype.names[0]] + 1j * a[a.dtype.names[1]]
-        if c == "logical": a = a.astype(bool)
-        if c == "uint32" and a.size >= 5 and int(a.ravel()[0]) == 0xDD000000: return {"objref": [int(x) for x in a.ravel(order="F")]}
-        return a
-    class Mcos:
-        def __init__(s):
-            s.ok = False
-            m = f.get("#subsystem#/MCOS")
-            if m is None: return
-            s.refs = np.asarray(m[()]).ravel()
-            b = bytes(np.asarray(f[s.refs[0]][()]).astype(np.uint8).ravel())
-            u = lambda at: struct.unpack_from("<I", b, at)[0]
-            offs = [u(8 + 4 * k) for k in range(8)]
-            s.names = [x.decode("utf-8", "replace") for x in b[40:offs[0]].split(b"\0")[:u(4)]]
-            s.classes = [u(at + 4) for at in range(offs[0], offs[1] - 15, 16)]
-            s.objects = [(u(at), u(at + 12), u(at + 16)) for at in range(offs[2], offs[3] - 23, 24)]
-            def blocks(a, z):
-                out, at = [], a + 8
-                while at + 4 <= z:
-                    k = u(at)
-                    out.append([(u(at + 4 + 12 * i), u(at + 8 + 12 * i), u(at + 12 + 12 * i)) for i in range(k)])
-                    at += 4 + 12 * k
-                    at += (-(at - a)) % 8
-                return out
-            s.type1, s.type2 = blocks(offs[1], offs[2]), blocks(offs[3], offs[4])
-            s.defaults = {}
-            try:
-                for i, v in enumerate(mraw(f[s.refs[-1]]).get("items", [])):
-                    if isinstance(v, dict) and "fields" in v: s.defaults[i] = v["fields"]
-            except Exception: pass
-            s.ok = True
-        def name(s, i): return s.names[i - 1] if 0 < i <= len(s.names) else ""
-        def obj(s, ref):
-            nd = ref[1]; ids = ref[2 + nd:-1]
-            if len(ids) != 1 or ids[0] >= len(s.objects): return "", {}
-            cls, t1, t2 = s.objects[ids[0]]
-            props = dict(s.defaults.get(cls, {}))
-            block = s.type1[t1 - 1] if t1 and t1 <= len(s.type1) else s.type2[t2 - 1] if t2 and t2 <= len(s.type2) else []
-            for (nm, flag, v) in block:
-                props[s.name(nm)] = mraw(f[s.refs[v + 2]]) if flag == 1 else s.name(v) if flag == 0 else v
-            return (s.name(s.classes[cls]) if cls < len(s.classes) else ""), props
-    mcos = None
-    def mtext(v):
-        if isinstance(v, str): return v
-        if isinstance(v, list): return "".join(mtext(x) for x in v)
-        return ""
-    MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-    WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-    def mzone(tz):
-        if not tz: return None
-        try:
-            import zoneinfo
-            return zoneinfo.ZoneInfo(tz)
-        except Exception:
-            import datetime as dt_
-            m_ = re.match(r"^([+-])(\d\d):?(\d\d)?$", tz)
-            if m_: return dt_.timezone((-1 if m_.group(1) == "-" else 1) * dt_.timedelta(hours=int(m_.group(2)), minutes=int(m_.group(3) or 0)))
-            return dt_.timezone.utc
-    def mdatetime(ms, fmt, tz):
-        import datetime as dt_
-        if ms != ms: return "NaT"
-        if ms in (float("inf"), float("-inf")): return "Inf" if ms > 0 else "-Inf"
-        whole = math.floor(ms); frac = ms - whole
-        z = mzone(tz)
-        t = dt_.datetime(1970, 1, 1, tzinfo=dt_.timezone.utc) + dt_.timedelta(milliseconds=whole)
-        if z is not None: t = t.astimezone(z)
-        off = int(t.utcoffset().total_seconds()) if z is not None else 0
-        def offs(colon):
-            a = abs(off); return ("-" if off < 0 else "+") + "%02d" % (a // 3600) + (":" if colon else "") + "%02d" % (a // 60 % 60)
-        out, i = [], 0
-        while i < len(fmt):
-            c = fmt[i]
-            if c == "'":
-                j = i + 1
-                if j < len(fmt) and fmt[j] == "'": out.append("'"); i += 2; continue
-                while j < len(fmt):
-                    if fmt[j] == "'":
-                        if j + 1 < len(fmt) and fmt[j + 1] == "'": out.append("'"); j += 2; continue
-                        break
-                    out.append(fmt[j]); j += 1
-                i = j + 1; continue
-            if not c.isalpha(): out.append(c); i += 1; continue
-            n = 1
-            while i + n < len(fmt) and fmt[i + n] == c: n += 1
-            i += n
-            y = t.year
-            if c in "yu": out.append("%02d" % (y % 100) if n == 2 else str(y).zfill(n))
-            elif c == "Q": out.append(("Q" if n >= 3 else "") + str((t.month - 1) // 3 + 1))
-            elif c in "ML": out.append(MONTHS[t.month - 1] if n >= 4 else MONTHS[t.month - 1][:3] if n == 3 else str(t.month).zfill(n))
-            elif c == "d": out.append(str(t.day).zfill(n))
-            elif c == "D": out.append(str(t.timetuple().tm_yday).zfill(n))
-            elif c in "Ee": out.append(WEEKDAYS[t.weekday()] if n >= 4 else str((t.weekday() + 1) % 7 + 1).zfill(n) if c == "e" and n <= 2 else WEEKDAYS[t.weekday()][:3])
-            elif c == "H": out.append(str(t.hour).zfill(n))
-            elif c == "h": out.append(str(t.hour % 12 or 12).zfill(n))
-            elif c == "k": out.append(str(t.hour or 24).zfill(n))
-            elif c == "K": out.append(str(t.hour % 12).zfill(n))
-            elif c == "m": out.append(str(t.minute).zfill(n))
-            elif c == "s": out.append(str(t.second).zfill(n))
-            elif c == "S":
-                f_ = "%09.0f" % ((t.microsecond / 1000.0 + frac) * 1e6 // 1)
-                out.append(f_[:n] if n <= 9 else f_ + "0" * (n - 9))
-            elif c == "a": out.append("AM" if t.hour < 12 else "PM")
-            elif c == "z": out.append("" if not tz else tz if n >= 4 else (t.tzname() or tz))
-            elif c == "Z": out.append("" if not tz else "GMT" + offs(True) if n >= 4 else offs(False))
-            elif c in "xX": out.append("" if not tz else "Z" if c == "X" and off == 0 else offs(False)[:3] if n == 1 else offs(n >= 3))
-            else: out.append(c * n)
-        return "".join(out)
-    def mduration(ms, fmt):
-        if ms != ms: return "NaN"
-        if ms in (float("inf"), float("-inf")): return "Inf" if ms > 0 else "-Inf"
-        if len(fmt) == 1:
-            x = ms / 1000.0; unit = "sec"
-            if fmt == "y": x /= 365.2425 * 86400; unit = "yr" if abs(x) == 1 else "yrs"
-            elif fmt == "d": x /= 86400; unit = "day" if abs(x) == 1 else "days"
-            elif fmt == "h": x /= 3600; unit = "hr"
-            elif fmt == "m": x /= 60; unit = "min"
-            return "%.5g %s" % (x, unit)
-        head, _, tail = fmt.partition(".")
-        # (Whole parts of a second, as many digits of them as are shown: a duration is finer than its milliseconds.)
-        parts = 10 ** len(tail)
-        if tail: secs, frac = divmod(int(round(abs(ms) * parts / 1000)), parts)
-        else: unit = 60 if head.endswith("mm") else 1; secs = int(round(abs(ms) / 1000 / unit)) * unit
-        if head == "dd:hh:mm:ss": s_ = "%02d:%02d:%02d:%02d" % (secs // 86400, secs // 3600 % 24, secs // 60 % 60, secs % 60)
-        elif head == "mm:ss": s_ = "%02d:%02d" % (secs // 60, secs % 60)
-        elif head == "hh:mm": s_ = "%02d:%02d" % (secs // 3600, secs // 60 % 60)
-        else: s_ = "%02d:%02d:%02d" % (secs // 3600, secs // 60 % 60, secs % 60)
-        if tail: s_ += ".%0*d" % (len(tail), frac)
-        return ("-" if ms < 0 else "") + s_
-    def mdecode(ref, depth=0):
-        # An object as {"cls", "dims", "texts"} (its elements' text, column
-        # by column), a table as {"cls", "dims", "vars": [(name, value)], "rows"}, another class's as its properties.
-        global mcos
-        if mcos is None: mcos = Mcos()
-        if not mcos.ok or depth > 32: return None
-        cls, p = mcos.obj(ref)
-        flat = lambda a: np.asarray(a).ravel(order="F")
-        dims = lambda a: list(np.asarray(a).shape) + [1] * (2 - np.asarray(a).ndim)
-        if cls == "string" and "any" in p:
-            a = [int(x) for x in flat(p["any"]).astype(np.uint64)]
-            nd = a[1]; d = a[2:2 + nd]; n = 1
-            for x in d: n *= x
-            lens = a[2 + nd:2 + nd + n]; units = []
-            for w in a[2 + nd + n:]: units += [(w >> (16 * k)) & 0xFFFF for k in range(4)]
-            texts, at = [], 0
-            for L in lens:
-                if L == 0xFFFFFFFFFFFFFFFF: texts.append("<missing>"); continue
-                texts.append('"' + struct.pack("<%dH" % L, *units[at:at + L]).decode("utf-16-le", "replace") + '"'); at += L
-            return {"cls": cls, "dims": d, "texts": texts}
-        if cls == "datetime" and "data" in p:
-            data = flat(p["data"]); fmt = mtext(p.get("fmt", "")); tz = mtext(p.get("tz", ""))
-            ms = [float(np.real(x)) + float(np.imag(x)) for x in data]
-            if not fmt:
-                z = mzone(tz)
-                def wall(x):
-                    if x != x or x in (float("inf"), float("-inf")) or z is None: return x
-                    import datetime as dt_
-                    return x + (dt_.datetime(1970, 1, 1, tzinfo=dt_.timezone.utc) + dt_.timedelta(milliseconds=math.floor(x))).astimezone(z).utcoffset().total_seconds() * 1000
-                fmt = "dd-MMM-uuuu" if all(math.floor(wall(x)) % 86400000 == 0 for x in ms if x == x and abs(x) != float("inf")) else "dd-MMM-uuuu HH:mm:ss"
-            return {"cls": cls, "dims": dims(p["data"]), "texts": [mdatetime(x, fmt, tz) for x in ms]}
-        if cls == "duration" and "millis" in p:
-            fmt = mtext(p.get("fmt", "")) or "hh:mm:ss"
-            return {"cls": cls, "dims": dims(p["millis"]), "texts": [mduration(float(x), fmt) for x in flat(p["millis"])]}
-        if cls == "categorical" and "codes" in p:
-            names = [mtext(x) for x in p.get("categoryNames", {}).get("items", [])]
-            return {"cls": cls, "dims": dims(p["codes"]), "texts": [names[int(c) - 1] if 0 < int(c) <= len(names) else "<undefined>" for c in flat(p["codes"])]}
-        if cls == "table" and "data" in p and "varnames" in p:
-            cols = p["data"].get("items", []); names = [mtext(x) for x in p["varnames"].get("items", [])]
-            vars_ = []
-            for k, c in enumerate(cols):
-                if isinstance(c, dict) and "objref" in c: c = mdecode(c["objref"], depth + 1) or c
-                vars_.append((names[k] if k < len(names) else "Var%d" % (k + 1), c))
-            nrows = int(flat(p.get("nrows", [0]))[0]) if len(flat(p.get("nrows", [0]))) else 0
-            rows = [mtext(x) for x in p.get("rownames", {}).get("items", [])] if isinstance(p.get("rownames"), dict) else []
-            return {"cls": cls, "dims": [nrows, len(vars_)], "vars": vars_, "rows": rows}
-        return {"cls": cls or "object", "dims": [1, 1], "props": p}
-    def mglance(v):
-        # A value (as mraw or mdecode gave it) as a row of the list shows it.
-        if isinstance(v, dict) and "objref" in v: v = mdecode(v["objref"]) or {"cls": "object", "dims": [1, 1], "props": {}}
-        if isinstance(v, dict) and "texts" in v:
-            t_ = v["texts"]; d = v["dims"]
-            if 1 <= len(t_) <= 10 and len(d) == 2 and 1 in d:
-                s_ = (" " if d[0] == 1 else "; ").join(t_)
-                s_ = s_ if len(t_) == 1 else "[" + s_ + "]"
-                if len(s_) <= 60: return s_
-            return "x".join(str(x) for x in d) + " " + v["cls"]
-        if isinstance(v, dict) and "vars" in v: return "variables: " + ", ".join(n for n, _ in v["vars"])
-        if isinstance(v, dict) and "props" in v: return "properties: " + ", ".join(v["props"].keys())
-        if isinstance(v, dict) and "items" in v: return "x".join(str(x) for x in v.get("dims", [0, 0])) + " cell"
-        if isinstance(v, dict) and "fields" in v: return "fields: " + ", ".join(v["fields"].keys())
-        if isinstance(v, str): return "'" + v + "'"
-        if isinstance(v, list): return "%dx%d char" % (len(v), len(v[0]) if v else 0)
-        a = np.asarray(v)
-        if a.size == 1: return mvalue(a.ravel()[0], "logical" if a.dtype == bool else "")
-        if a.ndim <= 2 and 1 in a.shape and a.size <= 10: return "[" + " ".join(mvalue(x, "logical" if a.dtype == bool else "") for x in a.ravel(order="F")) + "]"
-        return "x".join(str(x) for x in a.shape) + " " + str(a.dtype)
-    def mcell(v, r):
-        # Row r of a table's variable.
-        if isinstance(v, dict) and "texts" in v:
-            rows = v["dims"][0]; per = len(v["texts"]) // rows if rows else 0
-            return " ".join(v["texts"][k * rows + r] for k in range(per))
-        if isinstance(v, dict) and "items" in v:
-            it = v["items"]; return "{" + mglance(it[r]) + "}" if r < len(it) else ""
-        if isinstance(v, list): return v[r] if r < len(v) else ""
-        if isinstance(v, str): return v
-        a = np.asarray(v)
-        if a.ndim == 0: return mvalue(a.item(), "")
-        a = a.reshape(a.shape[0], -1, order="F")
-        return " ".join(mvalue(x, "logical" if a.dtype == bool else "") for x in a[r]) if r < a.shape[0] else ""
+            dims = [int(x) for x in np.asarray(o[()]).ravel()]
+            if c == "cell": return cells([], dims)
+            if c == "struct": return struct_of([], [], dims)
+            return matrix(head(4 if c == "char" else CLASSES.get(c, 6), dims), element(4 if c == "char" else 9, b""))
+        dims = list(reversed(o.shape))
+        if h5py.check_ref_dtype(o.dtype) is not None: return cells([inside(r) for r in np.asarray(o[()]).ravel()], dims)
+        if c == "char": return matrix(head(4, dims), element(4, np.asarray(o[()]).astype("<u2").tobytes()))
+        parts = o.dtype.names or ()
+        if not parts and o.dtype.kind not in "biuf": return matrix()
+        exact = not parts and o.dtype.str[1:] in ("i8", "u8")  # (a string array's text is in these: a list of variables shows it)
+        out = leave and o.size * o.dtype.itemsize > LARGE and not (exact and op == "h5list")
+        a = [plain(np.zeros(0, o.dtype[n])) for n in parts] or [plain(np.zeros(0, o.dtype))]
+        if not out:
+            a = o[()]; a = [plain(a[n]) for n in parts] or [plain(a)]
+        k = a[0].dtype.str[1:]
+        return matrix(head(CLASSES.get(c, MX[k]), dims, (2 if c == "logical" else 0) | (8 if parts else 0)), *[element(MI[k], x.tobytes()) for x in a[:2]])
+    objects = []
+    def mobj(o, what):  # (where blit puts what an object says: g a glance at it, s its size, c its class)
+        if not objects or objects[-1] != o: objects.append(o)
+        return "<blit-object %d%s>" % (len(objects) - 1, what)
+    def done(whole=()):
+        if objects:
+            m = f.get("#subsystem#/MCOS"); items = []
+            try: refs = [] if m is None else list(np.asarray(m[()]).ravel())
+            except Exception: refs = []
+            for i, r in enumerate(refs):
+                try: items.append(mat(f[r], 0 < i < len(refs) - 1 and i not in whole) if r else matrix())
+                except Exception:
+                    if i == 0: items = []; break
+                    items.append(matrix())
+            z = zlib.compressobj(1); b = z.compress(cells(items, [len(items), 1]))
+            for o in objects: b += z.compress(mat(o))
+            b = base64.b64encode(b + z.flush()).decode()
+            for i in range(0, len(b), 1 << 20): print("blit-objects " + b[i:i + (1 << 20)])  # (a line is only read so far)
+        sys.stdout.write(rows_.getvalue()); sys.exit(0)
     def mvalue(v, c):
         # One element as MATLAB would write it: a cell's item from where its reference points.
         if isinstance(v, h5py.Reference):
             if not v: return ""
             o = f[v]
             k = mclass(o)
-            ob = mobject(o)
-            if ob is not None: return mglance(mraw(o))
+            if mobject(o): return mobj(o, "g")
             if isinstance(o, h5py.Group): return "<" + (k or "group") + ">"
             if mempty(o): return "[]" if k != "char" else "''"
             if k == "char": return mchars(np.transpose(o[()]))
@@ -555,25 +398,20 @@ elif op in ("h5list", "h5read", "h5npy"):  # (a MAT-file of MATLAB 7.3)
             c = mclass(o)
             if isinstance(o, h5py.Group):
                 w.writerow(["/" + name, "group", "", c or "group", attrs(o)]); return
-            ob = mobject(o)
-            if ob is not None:
-                d = mdecode(mraw(o)["objref"])
-                if d is None: w.writerow(["/" + name, "object", ob[1], ob[0], "its values are in the file's MATLAB-only part, which could not be read"]); return
-                w.writerow(["/" + name, "object", "x".join(str(x) for x in d["dims"]), d["cls"], mglance(d)]); return
+            if mobject(o): w.writerow(["/" + name, "object", mobj(o, "s"), mobj(o, "c"), mobj(o, "g")]); return
             size = msize(o.shape)
             if mempty(o):
                 try: size = "x".join(str(int(x)) for x in np.asarray(o[()]).ravel())
                 except Exception: size = "0x0"
             w.writerow(["/" + name, "dataset", size, c or str(o.dtype), attrs(o)])
         f.visititems(each)
-        sys.exit(0)
+        done()
     ds = f[sys.argv[3]]
     if not isinstance(ds, h5py.Dataset):
         print("blit-why a group: its datasets are listed under it", file=sys.stderr); sys.exit(4)
-    ob = mobject(ds)
     if op == "h5npy":
-        if ob is not None:
-            print("blit-why a MATLAB object (%s): its values are in the file's MATLAB-only part, which is not read" % ob[0], file=sys.stderr); sys.exit(4)
+        if mobject(ds):
+            print("blit-why a MATLAB object (%s): its values are in the file's MATLAB-only part, which is not read" % (mclass(ds) or "object"), file=sys.stderr); sys.exit(4)
         if ds.size * ds.dtype.itemsize > (512 << 20):
             print("blit-why larger than 512 MB", file=sys.stderr); sys.exit(4)
         out = sys.argv[4]
@@ -583,34 +421,16 @@ elif op in ("h5list", "h5read", "h5npy"):  # (a MAT-file of MATLAB 7.3)
         np.save(out, np.transpose(ds[()])); print("blit-out " + out); sys.exit(0)
     page, most = int(sys.argv[4]), int(sys.argv[5])
     c = mclass(ds)
-    if ob is not None:
-        d = mdecode(mraw(ds)["objref"])
-        print("blit-pages 1")
-        if d is None:
-            print("blit-total 1"); w.writerow(["MATLAB object", "size", "what is read"])
-            w.writerow([ob[0], ob[1], "its class and size: the file's MATLAB-only part (#subsystem#) could not be read"]); sys.exit(0)
-        if "texts" in d:  # (its elements in its rows and columns; a row vector as a column)
-            rows = d["dims"][0]; per = len(d["texts"]) // rows if rows else 0
-            if rows == 1 and per > 1: rows, per = per, 1; w_ = ["Value"]
-            else: w_ = [str(k + 1) for k in range(min(per, 4096))]
-            print("blit-total %d" % rows); w.writerow(w_)
-            for r in range(min(rows, most)): w.writerow([d["texts"][k * rows + r] for k in range(len(w_))])
-            sys.exit(0)
-        if "vars" in d:  # (a table: its row names, then its variables)
-            print("blit-total %d" % d["dims"][0])
-            w.writerow((["Row"] if d["rows"] else []) + [n for n, _ in d["vars"]])
-            for r in range(min(d["dims"][0], most)): w.writerow(([d["rows"][r] if r < len(d["rows"]) else ""] if d["rows"] else []) + [mcell(v, r) for _, v in d["vars"]])
-            sys.exit(0)
-        print("blit-total %d" % len(d["props"])); w.writerow(["property", "value"])
-        for k, v in d["props"].items(): w.writerow([k, mglance(v)])
-        sys.exit(0)
+    if mobject(ds):
+        objects.append(ds); print("blit-object")
+        done([int(x) for x in sys.argv[6].split(",") if x])
     if mempty(ds):
-        print("blit-pages 1"); print("blit-total 0"); w.writerow(["value"]); sys.exit(0)
+        print("blit-pages 1"); print("blit-total 0"); w.writerow(["value"]); done()
     shape = ds.shape; nd = len(shape)
     if nd < 2:
-        print("blit-pages 1"); print("blit-total 1"); w.writerow(["value"]); w.writerow([mvalue(np.asarray(ds[()]).ravel()[0], c)]); sys.exit(0)
+        print("blit-pages 1"); print("blit-total 1"); w.writerow(["value"]); w.writerow([mvalue(np.asarray(ds[()]).ravel()[0], c)]); done()
     # (MATLAB's rows are HDF5's last dimension, its columns the one before; its pages the ones before that.)
-    if 0 in shape[:-2]: print("blit-pages 1"); print("blit-total 0"); w.writerow(["value"]); sys.exit(0)  # (no page of it)
+    if 0 in shape[:-2]: print("blit-pages 1"); print("blit-total 0"); w.writerow(["value"]); done()  # (no page of it)
     pages = 1
     for s_ in shape[:-2]: pages *= s_
     page = min(page, max(pages - 1, 0))
@@ -623,40 +443,48 @@ elif op in ("h5list", "h5read", "h5npy"):  # (a MAT-file of MATLAB 7.3)
     if c == "char":  # (a row of text each)
         print("blit-total %d" % rows); w.writerow(["Text"])
         for r in np.transpose(ds[tuple(idx) + (slice(None), slice(0, most))]): w.writerow([mchars(r)])
-        sys.exit(0)
+        done()
     if nd == 2 and rows == 1 and cols > 1:  # (a row vector as a column: one row per element is easier to read)
         print("blit-total %d" % cols); w.writerow(["Value"])
         for v in ds[0:most, 0]: w.writerow([mvalue(v, c)])
-        sys.exit(0)
+        done()
     print("blit-total %d" % rows)
     shown = min(cols, 4096)
     w.writerow([str(k + 1) for k in range(shown)])
     for r in np.transpose(ds[tuple(idx) + (slice(0, shown), slice(0, most))]): w.writerow([mvalue(v, c) for v in r])
-    sys.exit(0)
+    done()
 )PY";
 }
 
 namespace {
 
+// MATLAB's objects: as many bytes as are taken of them, sent and unpacked.
+constexpr size_t kMostSent = size_t{1} << 30;
+constexpr u64 kMostObjects = 4ull << 30;
+
 // What the helper said: its leading "blit-" lines taken off.
 struct Said {
     u64 total = 0, pages = 1;
-    bool listing = false;
+    bool listing = false, object = false;  // (object: MATLAB's, to be shown as a table of its own)
+    std::string objects;                   // MATLAB's objects as data_helper_py() hands them on, unpacked
     std::string csv;
 };
 
 Said said(std::string out) {
     Said s;
+    std::string objects;
     size_t at = 0;
     while (out.compare(at, 5, "blit-") == 0) {
         const size_t nl = out.find('\n', at);
-        const std::string l = out.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
-        if (l.starts_with("blit-total ")) s.total = std::strtoull(l.c_str() + 11, nullptr, 10);
-        else if (l.starts_with("blit-pages ")) s.pages = std::strtoull(l.c_str() + 11, nullptr, 10);
+        const std::string_view l = std::string_view(out).substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+        if (l.starts_with("blit-total ")) s.total = std::strtoull(out.c_str() + at + 11, nullptr, 10);
+        else if (l.starts_with("blit-pages ")) s.pages = std::strtoull(out.c_str() + at + 11, nullptr, 10);
         else if (l == "blit-listing") s.listing = true;
-        if (nl == std::string::npos) return s;
-        at = nl + 1;
+        else if (l == "blit-object") s.object = true;
+        else if (l.starts_with("blit-objects ")) objects += l.substr(13);
+        at = nl == std::string::npos ? out.size() : nl + 1;
     }
+    if (!objects.empty()) (void)inflate_to(from_base64(objects), Packed::kZlib, kMostObjects, &s.objects);  // (cut short: read as far as it goes)
     s.csv = out.substr(at);
     return s;
 }
@@ -693,6 +521,46 @@ bool table_from_csv(Said s, std::string_view name, u64 most, std::stop_token sto
     return true;
 }
 
+// Where the helper left what an object says (mobj in it), what it says.
+std::string objects_said(const std::string& csv, const MatFile& objects) {
+    constexpr std::string_view kMark = "<blit-object ";
+    std::string out;
+    for (size_t at = 0; at < csv.size();) {
+        const size_t from = csv.find(kMark, at);
+        out.append(csv, at, from - at);
+        if (from == std::string::npos) break;
+        const char* const first = csv.data() + from + kMark.size();
+        size_t i = 0;
+        const auto n = std::from_chars(first, csv.data() + csv.size(), i);
+        const std::string_view rest(n.ptr, csv.data() + csv.size());
+        if (n.ec == std::errc() && i < objects.vars.size() && rest.size() > 1 && rest[1] == '>') {
+            const MatValue& v = objects.vars[i];
+            out += csv_field(rest[0] == 's' ? mat_size(v) : rest[0] == 'c' ? mat_class_name(v) : mat_glance(v));
+            at = csv.size() - rest.size() + 2;
+        } else {
+            out += kMark;
+            at = from + kMark.size();
+        }
+    }
+    return out;
+}
+
+// A table of one of MATLAB's objects; what is said of one that is not read, otherwise.
+bool table_of_object(std::shared_ptr<const MatFile> file, std::string_view name, std::stop_token stop, EngineRead* out, std::string* why) {
+    if (file->vars.empty()) return *why = "the object could not be read", false;
+    if (auto src = mat_value_table(file, 0)) {
+        out->total = src->rows();
+        out->src = std::move(src);
+        return true;
+    }
+    const MatValue& v = file->vars[0];
+    Said s;
+    if (v.note.empty()) s.csv = "Value\n";  // (none in it)
+    else s.csv = "MATLAB object,size,what is read\n" + csv_field(mat_class_name(v)) + "," + mat_size(v) + "," +
+                 csv_field(v.object.size() == 2 ? "its class and size: the file's MATLAB-only part (#subsystem#) could not be read" : v.note) + "\n";
+    return table_from_csv(std::move(s), name, 0, stop, out, why);
+}
+
 }  // namespace
 
 // -I keeps the folder blit runs in, and PYTHONPATH, out of what a script
@@ -712,12 +580,12 @@ constexpr const char* kUserPackages = R"PY(def _user_packages():
 _user_packages()
 )PY";
 
-bool engine_python(const std::string& host, const std::string& python, const char* script, std::vector<std::string> args, std::stop_token stop, std::string* out, std::string* why, const std::string& what) {
+bool engine_python(const std::string& host, const std::string& python, const char* script, std::vector<std::string> args, std::stop_token stop, std::string* out, std::string* why, const std::string& what, size_t most) {
     std::vector<std::string> argv = {python, "-I", "-c", std::string(kUserPackages) + script};
     for (std::string& a : args) argv.push_back(std::move(a));
     std::string err;
     int code = 0;
-    if (!engine_capture(host, std::move(argv), {}, 300'000, stop, out, &err, &code, why)) {
+    if (!engine_capture(host, std::move(argv), {}, 300'000, stop, out, &err, &code, why, most)) {
         if (!stop.stop_requested() && why->find("No such file") != std::string::npos) *why = not_installed(python, host);
         return false;
     }
@@ -728,8 +596,8 @@ bool engine_python(const std::string& host, const std::string& python, const cha
 
 namespace {
 
-bool python_run(const std::string& host, const std::string& python, std::vector<std::string> args, std::stop_token stop, std::string* out, std::string* why, const std::string& what) {
-    return engine_python(host, python, data_helper_py(), std::move(args), stop, out, why, what);
+bool python_run(const std::string& host, const std::string& python, std::vector<std::string> args, std::stop_token stop, std::string* out, std::string* why, const std::string& what, size_t most = EngineHear{}.most) {
+    return engine_python(host, python, data_helper_py(), std::move(args), stop, out, why, what, most);
 }
 
 }  // namespace
@@ -833,9 +701,15 @@ bool engine_read(DataKind kind, const std::string& host, const std::string& ther
         return table_from_csv(said(std::move(o)), name, most, stop, out, why);
     }
     if (kind == DataKind::kMat73) {
-        if (!python_run(host, python, {"h5list", there}, stop, &o, why, "MAT-files of MATLAB 7.3")) return false;
+        if (!python_run(host, python, {"h5list", there}, stop, &o, why, "MAT-files of MATLAB 7.3", kMostSent)) return false;
         out->engine = "python";
-        return table_from_csv(said(std::move(o)), name, most, stop, out, why);
+        Said s = said(std::move(o));
+        if (!s.objects.empty()) {
+            MatFile objects;
+            if (!mat_read_objects(s.objects, &objects, nullptr, why)) return false;
+            s.csv = objects_said(s.csv, objects);
+        }
+        return table_from_csv(std::move(s), name, most, stop, out, why);
     }
     return *why = "not a file read through an engine", false;
 }
@@ -853,7 +727,26 @@ bool engine_member(DataKind kind, const std::string& host, const std::string& th
             return table_from_csv(std::move(s), member, most, stop, out, why);
         }
     } else if (kind == DataKind::kMat73) {
-        if (!python_run(host, python, {"h5read", there, member, std::to_string(page), std::to_string(most)}, stop, &o, why, "MAT-files of MATLAB 7.3")) return false;
+        // (A large array in an object is asked for once what the object needs is known.)
+        std::string whole;
+        for (int round = 0;; ++round) {
+            o.clear();
+            if (!python_run(host, python, {"h5read", there, member, std::to_string(page), std::to_string(most), whole}, stop, &o, why, "MAT-files of MATLAB 7.3", kMostSent)) return false;
+            Said s = said(std::move(o));
+            *pages = std::max<u64>(1, s.pages);
+            out->engine = "python";
+            if (s.objects.empty()) return table_from_csv(std::move(s), member, most, stop, out, why);
+            auto objects = std::make_shared<MatFile>();
+            std::vector<u32> left_out;
+            if (!mat_read_objects(s.objects, objects.get(), &left_out, why)) return false;
+            if (!round && !left_out.empty()) {
+                for (const u32 i : left_out) whole += (whole.empty() ? "" : ",") + std::to_string(i);
+                continue;
+            }
+            if (s.object) return table_of_object(std::move(objects), member, stop, out, why);
+            s.csv = objects_said(s.csv, *objects);
+            return table_from_csv(std::move(s), member, most, stop, out, why);
+        }
     } else {
         return *why = "it has no parts", false;
     }

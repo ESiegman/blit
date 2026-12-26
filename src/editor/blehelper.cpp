@@ -10,8 +10,6 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include "fsio.hpp"
-#include "paths.hpp"
 #include "process.hpp"
 #include "threadstart.hpp"
 
@@ -138,29 +136,9 @@ if __name__ == "__main__":
 
 constexpr const char* kRequirements = "bleak==3.1.0\n";
 
-// The Python with bleak: blit's venv's (BLIT_BLE_PYTHON, for the tests: another).
-std::string helper_python(const std::string& home) {
-    if (const char* p = std::getenv("BLIT_BLE_PYTHON"); p && *p) return p;
-    return home + "/.local/share/blit/venvs/blit-ble/bin/python3";
-}
-
 }  // namespace
 
-std::string ble_helper(BleHelperAt* at, bool* missing) {
-    *missing = false;
-    const char* home = std::getenv("HOME");
-    if (!home || !*home) return "Cannot write the BLE helper: no HOME";
-    at->dir = std::string(home) + "/.local/share/blit/ble";
-    at->script = at->dir + "/blit_ble.py";
-    at->python = helper_python(home);
-    std::string why;
-    if (!fs_mkdirs(at->dir, &why) || !fs_write(at->script, kHelper, &why) || !fs_write(at->dir + "/requirements.txt", kRequirements, &why)) return "Cannot write the BLE helper: " + why;
-    if (!is_program(at->python)) {
-        *missing = true;
-        return "The BLE helper's Python package is not installed (bleak: blit offers to install it)";
-    }
-    return {};
-}
+std::string ble_helper(BleHelperAt* at) { return py_helper({"ble", "BLE helper", "bleak", kHelper, kRequirements}, at); }
 
 struct BleHelper::Shared {
     std::mutex mu;

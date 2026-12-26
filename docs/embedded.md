@@ -1976,8 +1976,10 @@ That way a file of SCPI lines is a script you step through; `#` starts a
 comment. `l` logs a reading: type a query and how often (`MEAS:VOLT? every
 0.5`). Its number goes into a wave tab beside the transcript as it comes,
 to measure and compare there (a supply's current next to the firmware's
-own trace); `x` stops. Each instrument's link runs on its own thread, so a
-slow one never holds up the window. Closing its tab closes the link.
+own trace); `x` stops, and `s` saves the readings as CSV: the seconds
+from the log's start and the value. Each instrument's link runs on its
+own thread, so a slow one never holds up the window. Closing its tab
+closes the link.
 
 ### An oscilloscope's traces
 
