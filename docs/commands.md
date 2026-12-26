@@ -2011,6 +2011,7 @@ are show.
 | Waves: keep this run to compare | `\Wp` |  |  | Keeps this run, so that the next one shows what changed. |
 | Waves: stop comparing | `\WP` |  |  | Ends the comparison with the run kept, or with another tab. |
 | Save the waves as CSV or a picture… | `\WW` |  |  | Saves the signals and the stretch of time on show as CSV, SVG or PNG. |
+| Copy the waves as a table | `\WB` |  |  | Copies the values on show with tabs between them, a line for each clock cycle. |
 | Waves: compare with another wave tab… | `\WC` |  |  | Marks where the signals differ from those of another wave tab. |
 | Waves: next difference from the run kept | `\W]` |  |  | Goes on to the next place that differs from the run compared with. |
 | Waves: previous difference from the run kept | `\W[` |  |  | Goes back to the last place that differs from the run compared with. |

@@ -2749,7 +2749,7 @@ struct App::Features {
     EmbFeature embedded{core, core, core, core, core, core, core, core, core, core, core, core, core};
     ImagesFeature pictures{core, core, core, core, core, core, core, core, core, core};
     DiagramViewFeature diagram_tabs{core, core, core, core, core, core, core, core, core};
-    WaveSaveFeature wave_saves{diagram_tabs, core, core, core, core};
+    WaveSaveFeature wave_saves{diagram_tabs, core, core, core, core, core};
     SysCanvasFeature sys_canvas{diagram_tabs, core, core, core, core, core};
     AxiComposeFeature axi_compose{core, core, core, core, core};
     QueuesFeature queue_models{diagram_tabs, core, core, core, core, core, core, core, core};

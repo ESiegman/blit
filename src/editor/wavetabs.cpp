@@ -3033,7 +3033,7 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
                 toned = ok && wave_tone(w, lane, number, &fmt, t0, t1, &tone, &no_tone);
             }
             if (!plots) {
-                host.notify("A spectrum is of a real, or a bus of 64 bits or fewer", 1);
+                host.notify("A spectrum is of a real, or a bus", 1);
                 break;
             }
             if (!ok) {
@@ -3269,7 +3269,8 @@ void WaveTabs::Impl::act(WaveView& v, int act) {
             const u32 width = w.vars[sig->var].width;
             const auto known = v.enums.find(w.path(sig->var));
             const std::string typed = names ? (known != v.enums.end() ? known->second->text() : std::string()) : (sig->fmt.frac ? sig->fmt.q_text(width) : std::string());
-            host.ask_text(v.doc, names ? "Names of its values (IDLE START, or 0=IDLE 4=DATA)" : "Fixed point (Q" + std::to_string(width / 2) + "." + std::to_string(width - width / 2) + ", UQ for unsigned)",
+            const u32 after = std::min(width - width / 2, kWaveMostFrac);
+            host.ask_text(v.doc, names ? "Names of its values (IDLE START, or 0=IDLE 4=DATA)" : "Fixed point (Q" + std::to_string(width - after) + "." + std::to_string(after) + ", UQ for unsigned)",
                           typed, [this, names](WaveView& d, const std::string& s) { format(d, names, s); });
             return;
         }
@@ -3525,7 +3526,7 @@ void WaveTabs::Impl::format(WaveView& v, bool names, const std::string& text) {
         sig->fmt.radix = WaveRadix::kEnum;
     } else {
         WaveFormat f = sig->fmt;
-        if (!WaveFormat::parse_q(text, width, &f)) return host.notify("Not a fixed point for " + std::to_string(width) + " bits: " + text + " (Qm.n, m + n = " + std::to_string(width) + ")", 1);
+        if (!WaveFormat::parse_q(text, width, &f)) return host.notify("Not a fixed point for " + std::to_string(width) + " bits: " + text + " (Qm.n, m + n = " + std::to_string(width) + (width > kWaveMostFrac ? ", n at most " + std::to_string(kWaveMostFrac) : "") + ")", 1);
         v.remember();
         sig->fmt.frac = f.frac, sig->fmt.sign = f.sign;
         sig->fmt.radix = WaveRadix::kFixed;
@@ -4026,10 +4027,9 @@ std::string WaveTabs::wavedrom(const WaveView& v, size_t* signals) {
     u64 start = static_cast<u64>(t0), step = 0;
     for (size_t k = 0; k < sigs.size() && clock == sigs.size(); ++k) {
         if (!sigs[k].bit) continue;
-        std::vector<u64> rises;
-        for (u64 t = static_cast<u64>(t0), n = 0; rises.size() < 2 && sigs[k].lane->next_change(t, &n) && static_cast<double>(n) < t1; t = n)
-            if (text_at(sigs[k], n) == "1") rises.push_back(n);
-        if (rises.size() == 2) clock = k, start = rises[0], step = rises[1] - rises[0];
+        WaveRises rises(*sigs[k].lane, sigs[k].f, start);
+        u64 a = 0, b = 0;
+        if (rises.next(&a) && rises.next(&b) && static_cast<double>(b) < t1) clock = k, start = a, step = b - a;
     }
     size_t n = 32;
     if (clock < sigs.size()) n = std::clamp<size_t>(static_cast<size_t>((t1 - static_cast<double>(start)) / static_cast<double>(step)), 1, 128);

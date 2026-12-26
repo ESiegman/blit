@@ -251,13 +251,29 @@ struct Painter {
     }
 };
 
-}  // namespace
-
-size_t WaveExport::signals() const {
-    return static_cast<size_t>(std::ranges::count_if(rows, [](const WaveExportRow& r) { return r.lane != ~0u; }));
+// A row's name at the head of its column, and how its values are written.
+std::string column_name(const WaveExportRow& r, const Lane& lane) {
+    if (lane.kind() != LaneKind::kBits || lane.width() < 2 || r.fmt.bit >= 0) return r.path;
+    return r.path + " (" + (r.fmt.radix == WaveRadix::kFixed ? r.fmt.q_text(lane.width()) : r.fmt.radix == WaveRadix::kEnum ? std::string("names") : std::string(wave_radix_name(r.fmt.radix))) + ")";
 }
 
-bool wave_export_csv(const WaveExport& e, u64 most, std::stop_token stop, std::string* out, std::string* why) {
+// Lines of text about a dump, its reader let in now and then. False once there are too many, or it is stopped.
+struct Lines {
+    u64 most = 0, n = 0;
+    std::stop_token stop;
+    std::shared_lock<std::shared_mutex>& lock;
+    std::string* why;
+    bool room(const char* of) { return ++n <= most || (*why = "more than " + std::to_string(most) + " " + of + ": choose a shorter stretch (v)", false); }
+    bool written() {
+        if (n % kLinesALock != 0) return true;
+        lock.unlock();
+        if (stop.stop_requested()) return *why = "stopped", false;
+        return lock.lock(), true;
+    }
+};
+
+// A line each time a row changes: its fields between `sep`, written by `field`.
+bool changes_text(const WaveExport& e, char sep, std::string (*field)(std::string_view), u64 most, std::stop_token stop, std::string* out, std::string* why) {
     const Wave& w = *e.wave;
     struct Col {
         const Lane* lane;
@@ -274,24 +290,21 @@ bool wave_export_csv(const WaveExport& e, u64 most, std::stop_token stop, std::s
         if (r.lane >= w.lanes.size()) continue;
         const Lane& lane = w.lanes[r.lane];
         const bool event = lane.kind() == LaneKind::kEvent;
-        std::string name = r.path;
-        if (lane.kind() == LaneKind::kBits && lane.width() > 1 && r.fmt.bit < 0)
-            name += " (" + (r.fmt.radix == WaveRadix::kFixed ? r.fmt.q_text(lane.width()) : r.fmt.radix == WaveRadix::kEnum ? std::string("names") : std::string(wave_radix_name(r.fmt.radix))) + ")";
-        *out += "," + csv_field(name);
+        *out += sep + field(column_name(r, lane));
         const u64 past = lane.count_through(e.from), end = lane.count_through(e.to);
         std::string first;
-        if (!event) first = csv_field(value_at(lane, past ? past - 1 : kNone, r.fmt));
+        if (!event) first = field(value_at(lane, past ? past - 1 : kNone, r.fmt));
         else if (past && lane.time(past - 1) == e.from) first = "1";
         cols.push_back({&lane, &r.fmt, past, end, std::move(first), event});
     }
     *out += "\n";
     const auto line = [&](u64 t) {
         *out += times.of(t);
-        for (const Col& c : cols) *out += "," + c.cell;
+        for (const Col& c : cols) *out += sep + c.cell;
         *out += "\n";
     };
     line(e.from);
-    u64 lines = 1;
+    Lines lines{most, 1, stop, lock, why};
     for (;;) {
         u64 t = kNone;
         for (const Col& c : cols)
@@ -301,20 +314,75 @@ bool wave_export_csv(const WaveExport& e, u64 most, std::stop_token stop, std::s
         for (Col& c : cols) {
             if (c.event) any |= !c.cell.empty(), c.cell.clear();
             for (; c.next < c.end && c.lane->time(c.next) == t; ++c.next) {
-                std::string now = c.event ? "1" : csv_field(value_at(*c.lane, c.next, *c.f));
+                std::string now = c.event ? "1" : field(value_at(*c.lane, c.next, *c.f));
                 any |= now != c.cell;
                 c.cell = std::move(now);
             }
         }
         if (!any) continue;  // (another bit of a bus whose bits are on show)
-        if (++lines > most) return *why = "more than " + std::to_string(most) + " changes: choose a shorter stretch (v)", false;
+        if (!lines.room("changes")) return false;
         line(t);
-        if (lines % kLinesALock == 0) {
-            lock.unlock();
-            if (stop.stop_requested()) return *why = "stopped", false;
-            lock.lock();
-        }
+        if (!lines.written()) return false;
     }
+}
+
+}  // namespace
+
+size_t WaveExport::signals() const {
+    return static_cast<size_t>(std::ranges::count_if(rows, [](const WaveExportRow& r) { return r.lane != ~0u; }));
+}
+
+bool WaveRises::next(u64* t) {
+    for (; i_ < lane_.size(); ++i_)
+        if (i_ > 0 && lane_.bit(i_, bit_) == Bit::k1 && lane_.bit(i_ - 1, bit_) != Bit::k1) return *t = lane_.time(i_++), true;
+    return false;
+}
+
+bool wave_export_csv(const WaveExport& e, u64 most, std::stop_token stop, std::string* out, std::string* why) { return changes_text(e, ',', csv_field, most, stop, out, why); }
+
+bool wave_export_table(const WaveExport& e, u64 most, std::stop_token stop, std::string* out, std::string* clock, std::string* why) {
+    clock->clear();
+    const Wave& w = *e.wave;
+    std::shared_lock lock(w.mu);
+    const WaveExportRow* by = nullptr;
+    std::vector<const WaveExportRow*> cols;
+    for (const WaveExportRow& r : e.rows) {
+        if (r.lane >= w.lanes.size()) continue;
+        const Lane& lane = w.lanes[r.lane];
+        u64 a = 0, b = 0;
+        if (WaveRises rises(lane, r.fmt, e.from); !by && lane.kind() == LaneKind::kBits && (lane.width() == 1 || r.fmt.bit >= 0) && rises.next(&a) && rises.next(&b) && b <= e.to) by = &r;
+        else cols.push_back(&r);
+    }
+    if (!by || cols.empty()) {
+        lock.unlock();
+        return changes_text(e, '\t', tsv_field, most, stop, out, why);
+    }
+    *clock = by->path;
+    const TimeWords times(w);
+    *out = times.head();
+    for (const WaveExportRow* r : cols) *out += "\t" + tsv_field(column_name(*r, w.lanes[r->lane]));
+    *out += "\n";
+    WaveRises rises(w.lanes[by->lane], by->fmt, e.from);
+    Lines lines{most, 0, stop, lock, why};
+    u64 t = 0, step = 0;
+    for (bool more = rises.next(&t); more && t <= e.to;) {
+        u64 after = 0;
+        more = rises.next(&after);
+        if (more) step = after - t;
+        else after = t + step;  // (the last of the dump: as long as the one before it)
+        if (!lines.room("rises of its clock")) return false;
+        *out += times.of(t);
+        for (const WaveExportRow* r : cols) {
+            const Lane& lane = w.lanes[r->lane];
+            *out += '\t';
+            if (lane.kind() != LaneKind::kEvent) *out += tsv_field(value_at(lane, lane.at(t + step / 2), r->fmt));
+            else if (lane.count_before(after) > lane.count_before(t)) *out += '1';
+        }
+        *out += "\n";
+        if (!lines.written()) return false;
+        t = after;
+    }
+    return true;
 }
 
 bool wave_export_draw(const WaveExport& e, const DiagramStyle& st, Drawing* out) {

@@ -370,7 +370,7 @@ std::string wave_python_input(const WaveScriptAsk& a) {
     for (const WaveSignalInfo& s : a.signals) h.begin_object().key("name").value(s.name).key("width").value(static_cast<i64>(s.width)).end_object();
     h.end_array().end_object();
     std::string in = h.out + "\n";
-    char b[40];
+    char b[340];  // (a wide bus's whole number: 309 digits at most)
     for (const std::vector<double>& one : a.inputs) {
         in += '[';
         for (size_t i = 0; i < one.size(); ++i) {

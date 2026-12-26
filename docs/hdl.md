@@ -994,7 +994,7 @@ under the scope's name, a signal seen under another name (an alias, as
 | Choose a stretch of time | `v` from the cursor, then move it (`n`, `N`, `'`, a click); Esc lets go |
 | Zoom to it | `z` (with no stretch chosen: from the cursor to the last marker set) |
 | The row's next radix | `r` |
-| The row as a plot, or as its values | `a` (a real, or a bus of 64 bits or fewer) |
+| The row as a plot, or as its values | `a` (a real or a bus) |
 | The next / previous setup or hold violation | `]` `v` / `[` `v` ([a timing simulation's](#timing-violations)) |
 | Colour the row (or the rows chosen) | `c`, then the colour |
 | Open a bus into its bits, shut it; shut or open a group | Enter |
@@ -1010,7 +1010,7 @@ Each of these is a command whose name begins "Waves:", so Command search
 **Waves: name the row's values…** (`IDLE START DATA STOP` from 0 on, or
 `0=IDLE 4=DATA`, values in decimal, `0x` hex or `0b` binary), **Waves: the
 row in fixed point…** (`Q8.8` signed, `UQ4.12` unsigned, the two numbers
-adding up to the signal's width) and **Waves: rename the group…**.
+adding up to the signal's width, at most 255 bits after the point) and **Waves: rename the group…**.
 
 ### Values
 
@@ -1025,7 +1025,7 @@ strings are written as the dump has them.
 
 ### Plots
 
-`a` draws a real, or a bus of 64 bits or fewer, as a plot
+`a` draws a real or a bus as a plot
 four rows tall instead of its values: each change a step, and where a
 pixel holds many changes, a band from the lowest of them to the highest
 (found in a pyramid of blocks of 16 changes, 16 of those and so on,
@@ -1035,7 +1035,8 @@ Its scale is the lowest and highest value the dump has so far (a dump
 still being written widens it as more comes), written under its name
 (`↑ 3.3`, `↓ 0.11`), with a faint line at 0 where 0 is in it. A bus is
 read as its radix reads it (signed, fixed point, a float; unsigned for
-the others), and a value with x or z in it is a gap. `j` and `k` step
+the others; one wider than 53 bits to the nearest double), and a value
+with x or z in it is a gap. `j` and `k` step
 over the plot's rows; `a` again shows its values. The view keeps it.
 
 ### Two runs compared
@@ -1233,8 +1234,7 @@ and a logic analyser's (below).
 #### Spectrum
 
 "Waves: spectrum of the row" takes the FFT of the row
-chosen (a real, or a bus of 64 bits or fewer, read as its radix reads
-it) over the stretch chosen with `v`, else the stretch on show: sampled
+chosen (a real, or a bus read as its radix reads it) over the stretch chosen with `v`, else the stretch on show: sampled
 evenly at a power of two of points (up to 65,536, as many as twice its
 changes), less its mean, under a Hann window. It opens in a table tab of
 its own, frequency (Hz; for a capture that counts samples, cycles a
@@ -1515,6 +1515,17 @@ in the middle of its cell. One-bit signals are their levels; a bus's
 values are boxes with their text as the row shows it; x and z are said
 as such; a value held is a dot.
 
+**Copy the waves as a table** (command menu `W` `B`) copies the rows on
+show, over the view or the stretch chosen with `v`, with tabs between the
+values, ready to paste into a spreadsheet or a bug report. The first line
+names the rows and how each is written, as in the CSV below. With a clock
+among the rows (the first one-bit signal that rises twice), there is a line
+for each of its rises: the time of the rise, and each other row's value
+halfway to the next rise (an event is `1` if it came before that rise). The
+clock itself has no column; blit names it as it says what it copied. With
+no clock, there is a line for each change. More than 100,000 lines are
+refused.
+
 **Save the waves as CSV or a picture…** (command menu `W` `W`) writes the
 rows on show, over the view or the stretch chosen with `v`, by the name you
 give it:
@@ -1556,8 +1567,8 @@ with no run yet, the newest dump in the project; with none, it says so.
   come on show, and the rest in order up to `blit.opt.wave.remote_fetch_mb`
   (512 MB). Finding a value with `*` and `#`, comparing runs and copying
   values see only the rows that have come.
-- A bus wider than 64 bits has no fixed point, float or names of values:
-  it shows in hex. `*` and `#` take no count.
+- A bus wider than 64 bits has no float or names of values: it shows in
+  hex. `*` and `#` take no count.
 
 ## SystemVerilog verification
 

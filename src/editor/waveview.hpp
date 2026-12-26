@@ -33,14 +33,16 @@ struct WaveEnum {
     std::string text() const;  // as parse() takes it
 };
 
+inline constexpr u32 kWaveMostFrac = 255;  // (the most bits after the point)
+
 struct WaveFormat {
     WaveRadix radix = WaveRadix::kHex;
     i32 bit = -1;      // one bit of the lane (counted from its lowest), or -1: all of it
     u8 frac = 0;       // fixed point: bits after the point
     bool sign = true;  // fixed point: Qm.n (signed) or UQm.n
     std::shared_ptr<const WaveEnum> names;  // kEnum
-    u8 analog = 0;     // drawn as a plot this many rows tall (0: as its values); a real's, or a bus's of 64 bits or fewer
-    // "Q8.8" or "UQ4.12" (m + n the signal's width); false if not one.
+    u8 analog = 0;     // drawn as a plot this many rows tall (0: as its values); a real's, or a bus's
+    // "Q8.8" or "UQ4.12" (m + n the signal's width, n at most kWaveMostFrac); false if not one.
     static bool parse_q(std::string_view s, u32 width, WaveFormat* f);
     std::string q_text(u32 width) const;
 };
@@ -50,9 +52,10 @@ struct WaveFormat {
 // x or z alone in a radix with no digits of its own); a real or a string
 // as the lane has it; an event as "".
 void wave_value(const Lane& lane, u64 i, const WaveFormat& f, std::string* out);
-// Change i of a lane as a number, for a plot: a real as it is, a bus of 64
-// bits or fewer as its format reads it (signed, fixed point, a float;
-// unsigned otherwise); false for one with x or z in it, a string, an event.
+// Change i of a lane as a number, for a plot: a real as it is, a bus of any
+// width as its format reads it (signed, fixed point, a float; unsigned
+// otherwise), the nearest double to it; false for one with x or z in it, a
+// string, an event.
 bool wave_number(const Lane& lane, u64 i, const WaveFormat& f, double* out);
 // Whether a lane can be drawn as a plot.
 bool wave_plottable(const Lane& lane);

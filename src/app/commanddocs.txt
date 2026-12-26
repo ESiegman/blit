@@ -196,6 +196,7 @@ Copy the lines down -- Copies the selected lines, or the cursor's line, below th
 Copy the lines up -- Copies the selected lines, or the cursor's line, above themselves.
 Copy the picture -- Copies the picture in front to the clipboard as a PNG.
 Copy the problem's message -- Copies the place and the message of the problem picked, or of the one on the cursor's line.
+Copy the waves as a table -- Copies the values on show with tabs between them, a line for each clock cycle.
 Copy this comment to a note… -- Puts the comment's text in a note you pick, and a link to it under the comment.
 Count cycles between stops (DWT), or stop counting -- Counts the processor cycles from one stop of the debugger to the next, or ends that.
 Count the Profile tab's program by a group of CPU counters (LIKWID, perf)… -- Runs the program with the counters you pick: memory bandwidth, branches and so on.
