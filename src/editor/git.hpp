@@ -16,6 +16,7 @@
 #include "buffer.hpp"
 #include "githunk.hpp"
 #include "gitrun.hpp"
+#include "linediff.hpp"
 
 namespace blit {
 
@@ -341,16 +342,6 @@ std::vector<GitWorktree> parse_worktrees(std::string_view porcelain);
 std::vector<GitSubmodule> parse_submodules(std::string_view status);
 bool parse_blame(std::string_view porcelain, GitBlame* out);
 
-// A number per line of a text, equal for equal lines. A last line without a
-// newline counts; the nothing after a final newline does not.
-std::vector<u64> line_hashes(std::string_view text);
-std::vector<u64> line_hashes(std::span<const Piece> pieces);
-// The runs of lines in `now` that differ from `base` (Myers' algorithm).
-// Texts too far apart to be worth comparing come back as one modified run.
-std::vector<GitHunk> diff_lines(std::span<const u64> base, std::span<const u64> now);
-// Where a line of `base` is in `now` (`changes`: diff_lines' of the two; both
-// from 0): -1 if it is not there as it was.
-i64 line_now(std::span<const GitHunk> changes, u64 line);
 // A formatter's text kept only where it changes lines that differ from
 // the committed text (format.changed_lines): the edits to `now` that make
 // those of its runs of changes that touch a line changed since `base`, each

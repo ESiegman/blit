@@ -6,6 +6,7 @@ add_library(blit_core STATIC
   actionrank.cpp
   addrsrc.cpp
   amdtools.cpp
+  armtools.cpp
   askhistory.cpp
   boardactions.cpp
   buildgo.cpp
@@ -58,6 +59,7 @@ add_library(blit_core STATIC
   job.cpp
   keymap.cpp
   keyreport.cpp
+  linediff.cpp
   matlab.cpp
   mca.cpp
   memview.cpp

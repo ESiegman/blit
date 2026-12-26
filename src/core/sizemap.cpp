@@ -579,34 +579,23 @@ void size_sort(SizeTree* t, bool by_name, bool by_growth) {
     }
 }
 
-namespace {
-
-// The squarified layout (squarify.hpp) of a node's children, and of
-// theirs inside each, `depth` levels down.
-void squarify_nodes(const SizeTree& t, const std::vector<u32>& items, float x, float y, float w, float h, int level, int depth, std::vector<SizeBox>* out) {
-    std::vector<double> sizes;
-    sizes.reserve(items.size());
-    for (const u32 k : items) sizes.push_back(static_cast<double>(t.nodes[k].size));
-    for (const SquareBox& s : squarify(sizes, x, y, w, h)) {
-        SizeBox b;
-        b.node = items[s.item], b.level = level;
-        b.x = s.x, b.y = s.y, b.w = s.w, b.h = s.h;
-        out->push_back(b);
-        if (level < depth && !t.nodes[b.node].kids.empty()) {
-            const float pad = 3, top = 16;  // (room for its name at its top)
-            if (b.w > 2 * pad + 8 && b.h > top + pad + 8) squarify_nodes(t, t.nodes[b.node].kids, b.x + pad, b.y + top, b.w - 2 * pad, b.h - top - pad, level + 1, depth, out);
-        }
-    }
-}
-
-}  // namespace
-
 std::vector<SizeBox> size_treemap(const SizeTree& t, u32 node, float w, float h, int depth) {
     std::vector<SizeBox> out;
     if (node >= t.nodes.size()) return out;
-    std::vector<u32> kids = t.nodes[node].kids;  // (what the linker threw away takes no room: not in the memory's map)
-    std::erase_if(kids, [&](u32 k) { return t.nodes[k].kind == SizeNode::kDiscarded; });
-    squarify_nodes(t, kids, 0, 0, w, h, 1, depth, &out);
+    SquareNest nest;
+    nest.depth = depth, nest.pad = 3, nest.top = 16;
+    nest.sizes = [&](u32 of, int level) {
+        std::vector<double> sizes;
+        // (What the linker threw away takes no room: not in the memory's map.)
+        for (const u32 k : t.nodes[of].kids) sizes.push_back(level == 1 && t.nodes[k].kind == SizeNode::kDiscarded ? 0 : static_cast<double>(t.nodes[k].size));
+        return sizes;
+    };
+    nest.take = [&](u32 of, const SquareBox& s, int level) {
+        const u32 n = t.nodes[of].kids[s.item];
+        out.push_back({n, s.x, s.y, s.w, s.h, level});
+        return t.nodes[n].kids.empty() ? SquareNest::kLeaf : n;
+    };
+    squarify_nested(nest, node, 0, 0, w, h);
     return out;
 }
 

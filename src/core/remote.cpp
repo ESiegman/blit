@@ -627,6 +627,22 @@ std::string remote_prefix(std::string_view host) {
     return std::format("ssh://{}", host);
 }
 
+std::string remote_start(std::string_view path, std::string* there) {
+    std::string host;
+    if (!split_remote(path, &host, there)) return *there = std::string(path), std::string();
+    return std::string(path.substr(0, path.find('/', path.find("://") + 3)));
+}
+
+std::string_view remote_typed(std::string_view typed) {
+    for (size_t at = typed.rfind("://"); at != std::string_view::npos; at = at ? typed.rfind("://", at - 1) : std::string_view::npos) {
+        size_t from = at;
+        while (from > 0 && std::isalnum(static_cast<unsigned char>(typed[from - 1]))) --from;
+        for (; from < at; ++from)
+            if (is_remote(typed.substr(from))) return typed.substr(from);
+    }
+    return typed;
+}
+
 std::string path_in(const std::string& root, const std::string& path) {
     if (path.empty() || root.empty() || is_remote(path)) return path;
     if (path[0] != '/') return root + "/" + path;

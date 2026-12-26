@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <functional>
 #include <thread>
 
 #include "fsio.hpp"
@@ -18,8 +19,17 @@ bool coredumps_read(std::string_view text, std::vector<CoreDump>* out) {
     json::Doc doc;
     if (!doc.parse(std::string(text)) || !doc.root().is_array()) return false;
     for (const json::Value c : doc.root())
-        if (c["corefile"].str() == "present") out->push_back({c["pid"].integer(), std::string(c["exe"].str()), static_cast<u64>(c["time"].integer())});
+        if (c["corefile"].str() == "present" && !c["exe"].str().empty()) out->push_back({c["pid"].integer(), std::string(c["exe"].str()), static_cast<u64>(c["time"].integer()), c["sig"].integer()});
+    std::ranges::stable_sort(*out, std::greater<>(), &CoreDump::time);
     return true;
+}
+
+CoresKept cores_kept(const std::string& dir, i64 since, std::vector<CoreDump>* out) {
+    out->clear();
+    std::string said;
+    const std::string only = since > 0 ? " -S @" + std::to_string(since) : std::string();
+    if (!fs_run(dir, "coredumpctl list --no-pager --json=short" + only + " 2>/dev/null", &said, 10'000) || said.empty()) return CoresKept::kNone;
+    return coredumps_read(said, out) ? CoresKept::kRead : CoresKept::kUnread;
 }
 
 bool core_file(std::string_view name, std::string_view head) {

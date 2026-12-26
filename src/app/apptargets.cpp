@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -45,6 +46,7 @@
 
 #include "addrsrc.hpp"
 #include "amount.hpp"
+#include "armtools.hpp"
 #include "asicflow.hpp"
 #include "appstudio.hpp"
 #include "boardsvd.hpp"
@@ -287,10 +289,10 @@ std::string rel_of(const fs::path& p, const fs::path& root) {
 
 // A program on this machine: on the PATH, or in one of the folders its
 // installers put it in (each "dir/prefix*" + rest: the first match's).
-bool program_here(const std::string& name, std::initializer_list<const char*> also = {}) {
+bool program_here(const std::string& name, std::span<const std::string_view> also = {}) {
     if (!Engine::which("", name).empty()) return true;
-    for (const char* pattern : also) {
-        std::string pat = from_tilde(pattern);
+    for (const std::string_view pattern : also) {
+        std::string pat = from_tilde(std::string(pattern));
         if (pat.starts_with("$")) {  // ("$VAR/rest")
             const size_t slash = pat.find('/');
             const char* v = std::getenv(pat.substr(1, slash - 1).c_str());
@@ -527,7 +529,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         if (chip == "STM32H743") t.facts.push_back({"memory", "2 MB flash \xC2\xB7 1 MB RAM"});
         t.facts.push_back({"source", (dir.empty() ? std::string() : dir + "/") + f.filename().string()});
         made(f.parent_path(), {".elf", ".hex"}, t);
-        t.tool = program_here("arm-none-eabi-gcc", {"$ARM_TOOLCHAIN/bin", "~/.local/opt/arm-gnu-toolchain*/bin", "/Applications/ArmGNUToolchain/*/arm-none-eabi/bin", "/opt/arm-gnu-toolchain*/bin"});
+        t.tool = program_here("arm-none-eabi-gcc", arm_gcc_folders());
         if (!t.tool) t.missing = "arm-none-eabi-gcc";
         stm.emplace(dir, std::move(t));
     }
@@ -547,7 +549,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
             if (chip == "STM32H743") t.facts.push_back({"memory", "2 MB flash \xC2\xB7 1 MB RAM"});
             t.facts.push_back({"source", ".blit/run.json"});
             made(root, {".elf", ".hex"}, t);
-            t.tool = program_here("arm-none-eabi-gcc", {"$ARM_TOOLCHAIN/bin", "~/.local/opt/arm-gnu-toolchain*/bin", "/Applications/ArmGNUToolchain/*/arm-none-eabi/bin", "/opt/arm-gnu-toolchain*/bin"});
+            t.tool = program_here("arm-none-eabi-gcc", arm_gcc_folders());
             if (!t.tool) t.missing = "arm-none-eabi-gcc";
             stm.emplace("", std::move(t));
         }
@@ -580,7 +582,7 @@ std::vector<LabTarget> lab_scan(const std::string& root_s, LabSeen* seen, const 
         t.facts.push_back({"source", t.dir + " \xC2\xB7 ESP-IDF"});
         if (cfg.find("CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y") != std::string::npos) t.facts.push_back({"console", "USB-Serial/JTAG"});
         made(f.parent_path(), {".bin"}, t);
-        t.tool = std::getenv("IDF_PATH") != nullptr || program_here("idf.py", {"~/esp/esp-idf/tools"});
+        t.tool = std::getenv("IDF_PATH") != nullptr || program_here("idf.py", std::array<std::string_view, 1>{"~/esp/esp-idf/tools"});
         if (!t.tool) t.missing = "ESP-IDF";
         out.push_back(std::move(t));
     }

@@ -152,6 +152,8 @@ static void which() {
         if (::access(shell, X_OK) != 0) continue;
         check((std::string("there, by its release: ") + shell).c_str(), ran(shell, matlab_find_command("R2098b")), "@/home/.local/MATLAB/R2098b/bin/matlab");
         check((std::string("there, a folder with a space and a quote: ") + shell).c_str(), ran(shell, matlab_find_command(home + "/my tools/it's/R2096a")), "@/home/my tools/it's/R2096a/bin/matlab");
+        // (What the start screen asks of a machine: any of them, here one under the home folder.)
+        check((std::string("there, any at all: ") + shell).c_str(), ran(shell, "sh -c 'for f in " + matlab_patterns() + "; do case \"$f\" in *R2097a*) [ -x \"$f\" ] && echo \"$f\";; esac; done; echo blit-looked'"), "@/home/MATLAB/R2097a/bin/matlab");
         check((std::string("there, one it has not: ") + shell).c_str(), ran(shell, matlab_find_command("R2001 a")), "");
         if (!matlab_installs("", "").empty()) continue;  // (a machine with a MATLAB of its own)
         check((std::string("there, the newest in any folder: ") + shell).c_str(), ran(shell, matlab_find_command("")), "@/home/MATLAB/R2099a/bin/matlab");
