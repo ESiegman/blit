@@ -334,9 +334,11 @@ jobs:
           awk '$1 ~ /^[0-9]+$/ { n++; us += $1; sy += $2; id += $3 } END { printf "CPU over the tests: %.0f%% user, %.0f%% system, %.0f%% idle (%d samples)\n", us/n, sy/n, id/n, n }' "$RUNNER_TEMP/cpu.log"
           exit $rc
 
-      # (Each test's result, for .github/ci/passrate.py's pass rates.)
+      # (Each test's result, for .github/ci/passrate.py's pass rates: a run
+      # whose tests passed does not fail for GitHub not taking them.)
       - name: Keep the results
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: results-macos-${{ matrix.which == 'debugger' && 'debugger' || matrix.part }}
@@ -548,6 +550,7 @@ jobs:
 
       - name: Keep the results
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: results-linux-${{ matrix.part }}
