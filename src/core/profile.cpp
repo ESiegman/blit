@@ -859,7 +859,7 @@ struct Tag {
 // "virtual-memory" table is the same with a fault in each row (its kind,
 // its bytes: only new memory, "Zero Fill", is kept), and "syscall" with a
 // system call in each (how long it took).
-bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err, const std::unordered_map<u64, XctraceName>* names, std::stop_token stop) {
+bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out, std::string* err, const std::unordered_map<u64, XctraceName>* names, std::stop_token stop, bool by_shell) {
     enum Mode { kSamples, kFaults, kCalls } mode = kSamples;
     std::string_view weight_tag = "weight";
     std::unordered_map<std::string, std::string> ops;  // a fault's kind, by id
@@ -878,6 +878,8 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
     std::vector<std::string> tids;
     u64 first = ~0ull, last = 0;
     bool any_line = false, any_row = false;
+    std::vector<std::string> shell;  // (by_shell: its threads, and when the first of them was seen)
+    double shell_from = -1;
 
     // The row being read.
     u64 row_weight = 0, row_thread = 0;
@@ -948,6 +950,23 @@ bool parse_xctrace(std::string_view xml, const std::string& prefix, Profile* out
                 }
             } else if (t.name == "row" && in_row) {
                 in_row = false;
+                // The shell that became the program: a Mac names a thread its
+                // process had before an exec after the process ("sh"), and
+                // /bin/sh is two (it picks the shell to be, and becomes it).
+                // The first rows, then, within half a second; a script's own
+                // sh comes after those two, and is kept.
+                if (by_shell && row_thread < tids.size()) {
+                    const std::string tid = tids[row_thread];
+                    if (shell_from < 0) shell_from = row_time;
+                    const bool known = std::ranges::find(shell, tid) != shell.end();
+                    if (thread_names[tid] == "sh" && row_time - shell_from < 0.5 && (known || shell.size() < 2)) {
+                        if (!known) shell.push_back(tid);
+                        tids.clear();
+                        first = ~0ull, last = 0;
+                        continue;
+                    }
+                    by_shell = false;
+                }
                 any_row = true;
                 if (mode == kFaults && row_op != "Zero Fill") continue;  // (memory that was there already: paged in, copied, cached)
                 if (mode != kSamples && row_bt.empty()) continue;         // (no stack to put it on)
@@ -1267,9 +1286,15 @@ struct Run {
     }
 };
 
-// A command given a file as its stdin, by a shell that becomes it.
-std::vector<std::string> reading_from(const std::string& input, const std::vector<std::string>& argv) {
-    std::vector<std::string> out{"/bin/sh", "-c", "exec \"$@\" < \"$0\"", input};
+// A command given a file as its stdin, by a shell that becomes it. (env:
+// variables, "NAME=value", the shell sets itself: a Mac's takes DYLD_ ones
+// out of what it is given.)
+std::vector<std::string> reading_from(const std::string& input, const std::vector<std::string>& argv, const std::vector<std::string>& env = {}) {
+    std::vector<std::string> out{"/bin/sh", "-c", std::string(env.empty() ? "" : "while [ \"$1\" != -- ]; do export \"$1\"; shift; done; shift; ") + "exec \"$@\" < \"$0\"", input};
+    if (!env.empty()) {
+        out.insert(out.end(), env.begin(), env.end());
+        out.push_back("--");
+    }
     out.insert(out.end(), argv.begin(), argv.end());
     return out;
 }
@@ -1755,7 +1780,7 @@ std::unordered_map<u64, AllocName> alloc_names(std::string_view text, std::strin
 // linker folded into one) named by atos from their binaries, 500 at a time,
 // there.
 bool parse_xctrace_named(const std::shared_ptr<Remote>& remote, std::string_view text, const std::string& prefix, Profile* p, std::string* err,
-                         const std::stop_token& stop) {
+                         const std::stop_token& stop, bool by_shell = false) {
     std::unordered_map<u64, XctraceName> names;
     for (const XctraceUnnamed& b : xctrace_unnamed(text, stop))
         for (size_t from = 0; from < b.addrs.size() && !stop.stop_requested(); from += 500) {
@@ -1767,7 +1792,7 @@ bool parse_xctrace_named(const std::shared_ptr<Remote>& remote, std::string_view
             std::string said, ignore;
             if (start(remote, atos, "", &ar, &ignore) && finish(ar, &said, &ignore, std::string::npos, stop) == 0) read_atos(said, some, &names);
         }
-    return parse_xctrace(text, prefix, p, err, names.empty() ? nullptr : &names, stop);
+    return parse_xctrace(text, prefix, p, err, names.empty() ? nullptr : &names, stop, by_shell);
 }
 
 }  // namespace
@@ -2540,7 +2565,13 @@ struct ProfileJob::Impl {
         if (req.kind == ProfileRequest::kAllocations) return allocations(req, p, there, cwd, dir, remote != nullptr, clean);
 
         // Record.
-        std::vector<std::string> argv;
+        // (xctrace's --target-stdin, a file or its own, never tells the
+        // program that its input ended, so one that reads all of it never
+        // does either: a shell xctrace starts gives it the file, and becomes
+        // the program, the same process, which is what is recorded.)
+        const bool by_shell = tool == "xctrace" && !req.pid && !input.empty();
+        const std::string given = by_shell ? std::string() : input;  // (what the profiler itself is to read, and the program from it)
+        std::vector<std::string> argv, dyld;
         const std::string freq = std::to_string(std::clamp<u32>(req.frequency, 1, 20000));
         if (tool == "perf") {
             // Time: samples at a frequency. Memory: every page fault (where
@@ -2563,8 +2594,10 @@ struct ProfileJob::Impl {
             argv.insert(argv.end(), {"--no-prompt", "--output", dir + "/profile.trace"});
             if (!req.pid) {
                 argv.insert(argv.end(), {"--target-stdout", "-"});
-                if (!input.empty()) argv.insert(argv.end(), {"--target-stdin", "-"});  // (xctrace's own: the file)
-                for (const std::string& e : req.env) argv.insert(argv.end(), {"--env", e});
+                for (const std::string& e : req.env) {
+                    if (by_shell && e.starts_with("DYLD_")) dyld.push_back(e);
+                    else argv.insert(argv.end(), {"--env", e});
+                }
                 argv.push_back("--launch");
             }
         }
@@ -2589,16 +2622,18 @@ struct ProfileJob::Impl {
                 argv.insert(argv.end(), req.env.begin(), req.env.end());
                 if (python) argv.push_back("PYTHONPERFSUPPORT=1");
             }
-            argv.push_back(there);
-            argv.insert(argv.end(), req.args.begin(), req.args.end());
+            std::vector<std::string> program{there};
+            program.insert(program.end(), req.args.begin(), req.args.end());
+            if (by_shell) program = reading_from(input, program, dyld);
+            argv.insert(argv.end(), program.begin(), program.end());
         }
         std::string output, rec_err;
         int recorded = 0;  // (the recording's status: perf's is the program's own)
         for (int attempt = 0; attempt < 3; ++attempt) {
             output.clear();
             rec_err.clear();
-            const std::optional<int> ran = run_tool(remote, argv, cwd, kRecording, "Recording" + where, &output, &rec_err, {}, input);
-            const bool none = ran && *ran == 127 && remote && !input.empty() && rec_err.find(tool + ": ") != std::string::npos;  // (the shell that gives it its input says so)
+            const std::optional<int> ran = run_tool(remote, argv, cwd, kRecording, "Recording" + where, &output, &rec_err, {}, given);
+            const bool none = ran && *ran == 127 && remote && !given.empty() && rec_err.find(tool + ": ") != std::string::npos;  // (the shell that gives it its input says so)
             if (!ran || none) {
                 clean();
                 return fail(rec_err.find("No such file") != std::string::npos || rec_err.find("not found") != std::string::npos
@@ -2682,7 +2717,7 @@ struct ProfileJob::Impl {
         std::string perr;
         bool ok;
         if (tool != "perf") {
-            ok = parse_xctrace_named(remote, text, prefix, p.get(), &perr, quit.token());
+            ok = parse_xctrace_named(remote, text, prefix, p.get(), &perr, quit.token(), by_shell);
         } else if (req.kind == ProfileRequest::kWaiting) {
             ok = parse_perf_script(perf_waits_as_samples(said, quit.token()), prefix, p.get(), &perr, 1, &lines, quit.token());
             if (!ok) perr = "perf saw no waits: off-CPU stacks need kernel.perf_event_paranoid at 1 or lower";

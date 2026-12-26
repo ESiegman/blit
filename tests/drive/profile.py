@@ -39,7 +39,7 @@ def setup(t, *programs, there=False):
     T = t.path("there")
     os.makedirs(t.path("here"))
     os.makedirs(T)
-    dirs = {"spin": ["here"] + (["there"] if there else []), "threads": ["here"], "memwait": ["here"], "omp": ["here"]}
+    dirs = {"spin": ["here"] + (["there"] if there else []), "threads": ["here"], "memwait": ["here"], "omp": ["here"], "reads": ["here", "there"]}
     for p in programs:
         for d in dirs[p]:
             shutil.copy(os.path.join(t.here, "profile", p + ".c"), t.path(d))
@@ -157,6 +157,32 @@ def test_on_another_machine(t):
         got,
         "1 profiles; spin by {0} on box, 1 thread, over 10%: inner@spin.c outer@spin.c; tab: zoom all ;; 1 profiles; spin by {0} on box, 1 thread, over 10%: inner@spin.c outer@spin.c; times on lines 9F 17F 25F".format(t.prof),
     )
+
+
+def test_reads_its_input(t):
+    # A program that reads all of its input file ends, here and on another
+    # machine, and is what is recorded (xctrace alone never tells it that
+    # its input ended: it waited for more for good). Its arguments and its
+    # environment, a Mac's DYLD_ ones too, are as given.
+    setup(t, "reads")
+    t.write("here/in put.txt", "one\ntwo\nthree\n")
+    t.write("there/in put.txt", "one\ntwo\n")
+    t.write("here/.blit/run.json", '{"configurations": [{"name": "reads", "program": "reads", "args": ["a b", "c"], "env": {"DYLD_BLIT_TEST": "x y", "BLIT_TEST_OTHER": "z"}}]}\n')
+
+    def said(folder):
+        with open(t.path(folder + "/reads.said")) as f:
+            return f.read().strip()
+
+    got = run(t, "workdir:%s;frame;settle;profpanel;frame;prof:input=%s;profrecord;profwait;frame;profdump" % (t.path("here"), t.path("here/in put.txt")))
+    t.check("here: recorded, the program itself (and not the shell that gave it its file)", "1 thread, over 10%: crunch@reads.c" in got or got, True)
+    t.check("all of its input, its arguments, its environment", said("here"), "3 lines; args [a b] [c]; x y; z")
+    for kind in ("time", "memory", "waiting"):
+        got = run(t, "profpanel;prof:program=ssh://box%s;prof:input=ssh://box%s;prof:args='d e';prof:kind=%s;profrecord;profwait;frame;profdump" % (t.path("there/reads"), t.path("there/in put.txt"), kind))
+        if kind == "waiting" and "perf_event_paranoid" in got:
+            break  # (perf may not see the scheduler here: test_what_perf_may_record)
+        t.check("there, its %s: recorded" % kind, "1 profiles; reads" in got or got, True)
+        t.check("there, its %s: all of its input" % kind, said("there"), "2 lines; args [d e]; none; none")
+        os.remove(t.path("there/reads.said"))
 
 
 def test_attached(t):
