@@ -1,19 +1,43 @@
-// Code variants in a Python or MATLAB script (variants.hpp): the lines
+// Code variants in a script or a source file (variants.hpp): the lines
 // chosen wrapped in two, one switched for another in place; what a run, a
 // notebook cell or a kept benchmark ran notes the variants then active.
 #include "appvariant.hpp"
 #include "doc.hpp"
 #include "fsio.hpp"
+#include "grammars.hpp"
+#include "syntax.hpp"
 #include "variants.hpp"
 
 namespace blit {
+
+namespace {
+
+// The language of the scripts blit has no language of its own for, by their
+// ending ("" for any other file).
+std::string script_language(std::string_view path) {
+    if (path.ends_with(".r") || path.ends_with(".R")) return "r";
+    if (path.ends_with(".jl")) return "julia";
+    return path.ends_with(".pyw") ? "python" : "";
+}
+
+}  // namespace
+
+std::string VariantFeature::comment_here() {
+    const Doc& d = *docs_.front_doc();
+    std::string lang = docs_.code_language();  // (a note's cell has its own)
+    if (lang.empty()) lang = d.ed.path.empty() ? "python" : script_language(d.ed.path);
+    std::string c = d.term ? std::string() : line_comment(workspace_.config().grammars, lang);
+    if (c.empty()) status_.notify("Variants need a language with line comments");
+    return c;
+}
 
 // "Wrap the lines in variants": the lines chosen (or the cursor's) made the
 // first of two variants, the second a commented copy to change.
 void VariantFeature::wrap_lines() {
     Doc& d = *docs_.front_doc();
-    const std::string c = variant_comment(d.ed.path.empty() ? std::string(docs_.doc_language(d) == "matlab" ? "x.m" : "x.py") : d.ed.path);
-    if (c.empty() || d.read_only || d.term) return status_.notify("Variants: in a Python or MATLAB script");
+    const std::string c = comment_here();
+    if (c.empty()) return;
+    if (d.read_only) return status_.notify("This file is read-only");
     if (docs_.vendor_refuse(d)) return;
     Editor& ed = d.ed;
     u64 a = ed.buf.line_of(std::min(ed.cursor(), ed.anchor())), b = ed.buf.line_of(std::max(ed.cursor(), ed.anchor()));
@@ -31,8 +55,9 @@ void VariantFeature::wrap_lines() {
 // marked; the one chosen made active, the others commented out.
 void VariantFeature::switch_pick() {
     Doc& d = *docs_.front_doc();
-    const std::string c = variant_comment(d.ed.path.empty() ? std::string("x.py") : d.ed.path);
-    if (c.empty()) return status_.notify("Variants: in a Python or MATLAB script");
+    const std::string c = comment_here();
+    if (c.empty()) return;
+    if (d.read_only) return status_.notify("This file is read-only");
     if (docs_.vendor_refuse(d)) return;
     const std::string text = d.ed.buf.text(0, d.ed.buf.size());
     const u64 line = d.ed.buf.line_of(d.ed.cursor());
@@ -59,14 +84,18 @@ void VariantFeature::switch_pick() {
 
 // The variants active in a file's text as it is now (open, else on disk): "fast, slow".
 std::string VariantFeature::variants_active(const std::string& path) {
-    const std::string c = variant_comment(path);
-    if (c.empty()) return {};
     std::string text;
     const Doc* open = nullptr;
     for (Doc* d : docs_.open_docs())
         if (!d->ed.path.empty() && full_path(d->ed.path) == path) open = d;
     if (open) text = open->ed.buf.text(0, open->ed.buf.size());
     else if (!fs_read(path, &text, 16u << 20)) return {};
+    if (text.find("@variant") == std::string::npos) return {};
+    const std::vector<GrammarSource>& own = workspace_.config().grammars;
+    std::string lang = open ? docs_.doc_language(*open) : Syntax::language_for(path, std::string_view(text).substr(0, text.find('\n')), own);
+    if (lang.empty()) lang = script_language(path);
+    const std::string c = line_comment(own, lang);
+    if (c.empty()) return {};
     std::string out;
     for (const std::string& v : active_variants(text, c)) out += (out.empty() ? "" : ", ") + v;
     return out;

@@ -925,10 +925,7 @@ void App::start_syntax(u64 first_line, bool at_launch) {
     char head[128];
     const u64 n = pane_->doc->ed.buf.read(0, head, sizeof head);
     const std::string_view first(head, static_cast<size_t>(std::min<u64>(n, std::string_view(head, n).find('\n'))));
-    SyntaxOptions so;
-    so.parser_dirs = cfg_.parser_dirs;
-    so.query_dirs = cfg_.query_dirs;
-    so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+    SyntaxOptions so = syntax_options(cfg_);
     so.max_bytes = pane_->doc->syntax_forced ? ~0ull : static_cast<u64>(cfg_.syntax_max_mb * 1048576.0f);
     so.hold_full_parse = at_launch;  // released by the first frame
 #if BLIT_DEV
@@ -1080,10 +1077,7 @@ bool App::grammar_missing() {
     if (!cfg_.syntax || d.syntax.active() || !d.syntax_wanted()) return false;
     const std::string lang = file_language();
     if (lang.empty()) return false;
-    SyntaxOptions so;
-    so.parser_dirs = cfg_.parser_dirs;
-    so.query_dirs = cfg_.query_dirs;
-    so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+    const SyntaxOptions so = syntax_options(cfg_);
     return !Syntax::installed(lang, so);
 }
 
@@ -1093,14 +1087,11 @@ std::vector<std::pair<u32, std::string>> App::code_captures(const std::string& l
     std::string key = lang + '\n';
     key += code;
     if (const auto it = kept.find(key); it != kept.end()) return it->second;
-    SyntaxOptions so;
-    so.parser_dirs = cfg_.parser_dirs;
-    so.query_dirs = cfg_.query_dirs;
-    so.parsers = grammar_parsers(grammar_list(cfg_.grammars));
+    const SyntaxOptions so = syntax_options(cfg_);
     std::vector<std::pair<u32, std::string>> runs;
     std::vector<u8> styles;
     std::vector<std::string> names;
-    if (Syntax::installed(lang, so) && Syntax::highlight_text(lang, code, so, &styles, &names))
+    if (Syntax::highlight_text(lang, code, so, &styles, &names))
         for (size_t k = 0; k < styles.size();) {
             size_t e = k;
             while (e < styles.size() && styles[e] == styles[k]) ++e;

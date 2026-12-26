@@ -51,6 +51,16 @@ int main(int argc, char** argv) {
     check("native build: this machine's CPU", join(mca_flags(std::vector<std::string>{"/usr/bin/c++", "-O2", "-S", "x.cpp"}, &why)), "-mcpu=native");
     check("x86 -march=znver5", join(mca_flags(std::vector<std::string>{"g++", "-march=znver5", "-masm=intel"}, &why)), "-mcpu=znver5 -x86-asm-syntax=intel");
     check("x86-64-v3 is no CPU: native", join(mca_flags(std::vector<std::string>{"g++", "-march=x86-64-v3"}, &why)), "-mcpu=native");
+    check("a CPU with a dash in its name", join(mca_flags(std::vector<std::string>{"g++", "-march=skylake-avx512"}, &why)), "-mcpu=skylake-avx512");
+    check("a level, and the CPU it is tuned for", join(mca_flags(std::vector<std::string>{"g++", "-march=x86-64-v3", "-mtune=znver4"}, &why)), "-mcpu=znver4");
+    check("32-bit Arm Linux", join(mca_flags(std::vector<std::string>{"arm-linux-gnueabihf-g++", "-mcpu=cortex-a72"}, &why)), "-mtriple=arm-linux-gnueabihf -mcpu=cortex-a72");
+    check("its version after it, and a level of the architecture", join(mca_flags(std::vector<std::string>{"/usr/bin/arm-linux-gnueabihf-gcc-14", "-march=armv7-a", "-mtune=cortex-a8"}, &why)), "-mtriple=arm-linux-gnueabihf -mcpu=cortex-a8");
+    check("PowerPC", join(mca_flags(std::vector<std::string>{"powerpc64le-linux-gnu-gcc", "-mcpu=pwr9"}, &why)), "-mtriple=powerpc64le-linux-gnu -mcpu=pwr9");
+    check("one RISC-V compiler for both", join(mca_flags(std::vector<std::string>{"riscv-none-elf-gcc", "-march=rv64gc", "-mtune=sifive-u74"}, &why)), "-mtriple=riscv64-unknown-elf -mcpu=sifive-u74");
+#if defined(__x86_64__)
+    check("this machine's own, named in full", join(mca_flags(std::vector<std::string>{"x86_64-linux-gnu-g++-14"}, &why)), "-mtriple=x86_64-linux-gnu -mcpu=native");
+#endif
+    check("no triple in a wrapper's name", join(mca_flags(std::vector<std::string>{"my-gcc"}, &why)), "-mcpu=native");
     check("STM32H7: Cortex-M7", join(mca_flags(std::vector<std::string>{"arm-none-eabi-gcc", "-mcpu=cortex-m7", "-mthumb"}, &why)), "-mtriple=thumbv7em-none-eabi -mcpu=cortex-m7");
     check("RP2040: Cortex-M0+", join(mca_flags(std::vector<std::string>{"/opt/arm/bin/arm-none-eabi-gcc", "-mcpu=cortex-m0plus"}, &why)), "-mtriple=thumbv6m-none-eabi -mcpu=cortex-m0plus");
     check("RP2350: Cortex-M33", join(mca_flags(std::vector<std::string>{"arm-none-eabi-gcc", "-mcpu=cortex-m33"}, &why)), "-mtriple=thumbv8m.main-none-eabi -mcpu=cortex-m33");

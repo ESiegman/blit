@@ -32,6 +32,16 @@ const GrammarSource* find_grammar(const std::vector<GrammarSource>& list, std::s
 // `parser` names (through an alias of an alias). Installing a language
 // installs that one.
 std::string grammar_parser(const std::vector<GrammarSource>& list, std::string_view name);
+// What makes a comment of a line in a language ("// ", or "<!-- " and
+// " -->"), both "" for one without comments, or not known: the settings'
+// for it first, and for an alias, what the language whose grammar it uses
+// has, where it has none.
+struct CommentMarks {
+    std::string left, right;
+};
+CommentMarks comment_marks(const std::vector<GrammarSource>& from_settings, std::string_view lang);
+// What starts a comment to the line's end ("//", "#"), "" where nothing does.
+std::string line_comment(const std::vector<GrammarSource>& from_settings, std::string_view lang);
 // Every alias in the list with the grammar it uses: {"metal", "cpp"}.
 std::vector<std::pair<std::string, std::string>> grammar_parsers(const std::vector<GrammarSource>& list);
 
@@ -55,6 +65,9 @@ std::string bundled_grammar_dir();
 enum class GrammarState { kMissing, kOutdated, kInstalled };
 // Outdated: installed, but from another revision than the list asks for.
 GrammarState grammar_state(const GrammarSource& g);
+// Whether the installed copy of a grammar is outdated while the release
+// carries the one asked for (after an upgrade): the release's is used.
+bool grammar_superseded(const std::vector<GrammarSource>& from_settings, const std::string& name);
 
 // Fetches, builds and installs a grammar, and first any grammar whose
 // queries it inherits. Blocks for as long as that takes (seconds; a big

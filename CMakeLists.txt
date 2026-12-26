@@ -185,7 +185,7 @@ if(BLIT_DEV)
   # The diagram languages the preview reads (src/editor/diagramlang.hpp).
   set(BLIT_DIAGRAM_LANGUAGES src/editor/colourvalue.cpp src/editor/memmap.cpp src/editor/memmapdraw.cpp src/editor/memmapld.cpp src/editor/diagramlang.cpp src/editor/c4.cpp src/editor/plantuml.cpp src/editor/plantumlsequence.cpp src/editor/plantumlgraph.cpp src/editor/plantumlactivity.cpp src/editor/plantumlplan.cpp src/editor/d2.cpp src/editor/d2parse.cpp src/editor/sysblocks.cpp src/editor/sysblocksdraw.cpp src/editor/hlsscheddraw.cpp src/editor/noteresultdraw.cpp src/editor/chart.cpp src/editor/numbuf.cpp src/editor/queuemodel.cpp src/editor/queuesim.cpp src/editor/queuepage.cpp)
   # Random edits checked against a plain std::string model, and unit tests.
-  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/snippet.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/childlink.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
+  add_executable(blit_fuzz tests/fuzz_buffer.cpp src/editor/tree.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp src/editor/instance.cpp src/editor/folds.cpp src/editor/tests.cpp src/editor/cargotests.cpp src/editor/bazeltests.cpp src/editor/bazel.cpp src/editor/checkfail.cpp src/editor/dejagnutests.cpp src/editor/littests.cpp src/editor/asm.cpp src/editor/notebook.cpp src/editor/htmldoc.cpp src/editor/nbview.cpp src/editor/markdown.cpp src/editor/wrap.cpp src/editor/dap.cpp src/editor/childlink.cpp src/editor/look.cpp src/editor/raster.cpp src/editor/diagram.cpp src/editor/flowchart.cpp src/editor/classdiagram.cpp src/editor/sequence.cpp src/editor/pie.cpp src/editor/gantt.cpp src/editor/mindmap.cpp src/editor/wavedrom.cpp src/editor/timingcheck.cpp ${BLIT_DIAGRAM_LANGUAGES})
   target_link_libraries(blit_fuzz PRIVATE blit_lexbor blit_core blit_view blit_syntax blit_lsp blit_archive SDL3::SDL3 ZLIB::ZLIB)
   if(NOT WIN32)
     target_compile_definitions(blit_fuzz PRIVATE BLIT_FAKE_SSH="${CMAKE_SOURCE_DIR}/tests/fake-ssh.sh" BLIT_PROFILE_DATA="${CMAKE_SOURCE_DIR}/tests/profile")
@@ -543,6 +543,18 @@ if(BLIT_DEV)
   add_executable(blit_lspcells_test tests/lspcells_test.cpp)
   target_link_libraries(blit_lspcells_test PRIVATE blit_lsp)
   add_test(NAME lspcells COMMAND blit_lspcells_test)
+  # The language server client against servers that are this program itself (tests/lspclient_test.cpp).
+  add_executable(blit_lspclient_test tests/lspclient_test.cpp)
+  target_link_libraries(blit_lspclient_test PRIVATE blit_lsp)
+  add_test(NAME lspclient COMMAND blit_lspclient_test)
+  # A language's comment, its grammar and its highlights, as the settings and the queries have them (tests/syntax_test.cpp).
+  add_executable(blit_syntax_test tests/syntax_test.cpp)
+  target_link_libraries(blit_syntax_test PRIVATE blit_syntax)
+  add_test(NAME syntaxengine COMMAND blit_syntax_test)
+  # A FPGA tool's report read as its tables (tests/report_test.cpp).
+  add_executable(blit_report_test tests/report_test.cpp src/editor/report.cpp)
+  target_link_libraries(blit_report_test PRIVATE blit_core)
+  add_test(NAME report COMMAND blit_report_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/reports)
   # A note's code blocks written out to source files, what was edited there brought back, and where in one a line of the other is (tests/literate_test.cpp).
   add_executable(blit_literate_test tests/literate_test.cpp src/editor/literate.cpp src/editor/noteblocks.cpp src/editor/notemd.cpp src/editor/git.cpp src/editor/conflictread.cpp src/editor/jj.cpp)
   target_link_libraries(blit_literate_test PRIVATE blit_core blit_lsp)
@@ -1308,7 +1320,7 @@ if(BLIT_DEV)
   add_test(NAME pipechain COMMAND blit_pipechain_test)
   # Postfix completion: the expression before the dot, what each template
   # makes of it (tests/postfix_test.cpp).
-  add_executable(blit_postfix_test tests/postfix_test.cpp src/editor/postfix.cpp src/editor/snippet.cpp)
+  add_executable(blit_postfix_test tests/postfix_test.cpp src/editor/postfix.cpp)
   target_link_libraries(blit_postfix_test PRIVATE blit_core)
   add_test(NAME postfix COMMAND blit_postfix_test)
   # The scratchpad: units, and lines worked out (tests/calcpage_test.cpp).

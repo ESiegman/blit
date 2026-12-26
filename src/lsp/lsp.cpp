@@ -19,6 +19,7 @@
 #include <set>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "cxxmodules.hpp"
 #include "filewatch.hpp"
@@ -27,6 +28,7 @@
 #include "paths.hpp"
 #include "process.hpp"
 #include "rpc.hpp"
+#include "snippet.hpp"
 #include "json.hpp"
 #include "matlab.hpp"
 #include "strutil.hpp"
@@ -415,42 +417,6 @@ std::string workspace_root(const std::string& root, const std::vector<std::strin
 }
 #endif
 
-// Text with snippet marks ("${1:name}", "$0") as plain text.
-std::string strip_snippet(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        const char c = s[i];
-        if (c == '\\' && i + 1 < s.size()) {
-            out += s[++i];
-        } else if (c == '$' && i + 1 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '9') {
-            while (i + 1 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '9') ++i;
-        } else if (c == '$' && i + 1 < s.size() && s[i + 1] == '{') {
-            // ${1:default}, ${1|a,b|} or ${1}: keep the default, or the first choice.
-            size_t j = i + 2;
-            while (j < s.size() && s[j] >= '0' && s[j] <= '9') ++j;
-            int depth = 1;
-            size_t k = j;
-            while (k < s.size() && depth > 0) {
-                if (s[k] == '\\' && k + 1 < s.size()) ++k;
-                else if (s[k] == '{') ++depth;
-                else if (s[k] == '}') --depth;
-                ++k;
-            }
-            std::string_view body = s.substr(j, k > j ? k - j - 1 : 0);
-            if (body.starts_with(":")) {
-                out += strip_snippet(body.substr(1));
-            } else if (body.starts_with("|")) {
-                body.remove_prefix(1);
-                out += body.substr(0, body.find_first_of(",|"));
-            }
-            i = k - 1;
-        } else {
-            out += c;
-        }
-    }
-    return out;
-}
-
 }  // namespace
 
 // How well `pattern` (what was typed) matches `text` (a completion's filter
@@ -501,6 +467,98 @@ int lsp_match(std::string_view pattern, std::string_view text, std::vector<u32>*
 
 // ---------------------------------------------------------------- markdown
 
+namespace {
+
+// The marks of one line of Markdown that its text is shown without: what
+// opens and closes a code span, *, ** and __ in pairs, a link's brackets and
+// its target. (A lone _ is left: a name's, far more often than emphasis.)
+struct LineMarks {
+    std::vector<u8> drop;     // a byte that is a mark
+    std::vector<u8> literal;  // one inside a code span, or after a backslash: as it is
+};
+
+LineMarks line_marks(std::string_view line) {
+    LineMarks m{std::vector<u8>(line.size()), std::vector<u8>(line.size())};
+    struct Run {
+        size_t at, left;  // (of an opener its last marks go first, of a closer its first)
+        char c;
+    };
+    std::vector<Run> open;
+    auto run_at = [&](size_t i) {
+        size_t n = 1;
+        while (i + n < line.size() && line[i + n] == line[i]) ++n;
+        return n;
+    };
+    auto space = [&](size_t i) { return i >= line.size() || std::isspace(static_cast<unsigned char>(line[i])); };
+    auto word = [&](size_t i) { return i < line.size() && (std::isalnum(static_cast<unsigned char>(line[i])) || static_cast<unsigned char>(line[i]) >= 0x80); };
+    size_t link_end = 0;  // (a link's "](target)", to be passed over)
+    for (size_t i = 0; i < line.size();) {
+        const char c = line[i];
+        if (i < link_end && line.substr(i).starts_with("](")) {
+            std::fill(m.drop.begin() + static_cast<std::ptrdiff_t>(i), m.drop.begin() + static_cast<std::ptrdiff_t>(link_end), u8{1});
+            i = link_end;
+        } else if (c == '\\' && i + 1 < line.size() && std::ispunct(static_cast<unsigned char>(line[i + 1]))) {
+            m.drop[i] = m.literal[i + 1] = 1;
+            i += 2;
+        } else if (c == '`') {
+            const size_t n = run_at(i);
+            size_t e = i + n;  // (its end: the next run of as many)
+            for (size_t k = 0; e < line.size() && !(line[e] == '`' && (k = run_at(e)) == n);) e += line[e] == '`' ? k : 1;
+            std::fill_n(m.drop.begin() + static_cast<std::ptrdiff_t>(i), n, u8{1});  // (with no end on this line, one that goes on: the marks go all the same)
+            i += n;
+            if (e >= line.size()) continue;
+            std::fill(m.literal.begin() + static_cast<std::ptrdiff_t>(i), m.literal.begin() + static_cast<std::ptrdiff_t>(e), u8{1});
+            std::fill_n(m.drop.begin() + static_cast<std::ptrdiff_t>(e), n, u8{1});
+            i = e + n;
+        } else if (c == '*' || (c == '_' && run_at(i) > 1)) {
+            const size_t n = run_at(i);
+            const bool before = i > 0 && !space(i - 1), after = !space(i + n);
+            const bool opens = after && (c == '*' || !(i > 0 && word(i - 1))), closes = before && (c == '*' || !word(i + n));
+            size_t at = i, left = n;
+            while (closes && left) {
+                size_t k = open.size();
+                while (k > 0 && open[k - 1].c != c) --k;
+                if (k == 0) break;
+                Run& o = open[k - 1];
+                const size_t pair = std::min({o.left, left, size_t{2}});
+                if (c == '_' && pair < 2) break;
+                for (size_t j = 0; j < pair; ++j) m.drop[o.at + o.left - 1 - j] = m.drop[at + j] = 1;
+                at += pair, left -= pair, o.left -= pair;
+                open.resize(o.left ? k : k - 1);  // (what was opened since and not closed is text)
+            }
+            if (opens && left) open.push_back({at, left, c});
+            i += n;
+        } else if (c == '[') {
+            const size_t close = line.find("](", i), end = close == std::string_view::npos ? close : line.find(')', close);
+            if (end != std::string_view::npos && line.substr(i + 1, close - i - 1).find('[') == std::string_view::npos) m.drop[i] = 1, link_end = end + 1;
+            ++i;
+        } else {
+            ++i;
+        }
+    }
+    return m;
+}
+
+// A line of Markdown as plain text.
+std::string plain_line(std::string_view line) {
+    const LineMarks m = line_marks(line);
+    std::string s;
+    for (size_t i = 0; i < line.size(); ++i) {
+        if (m.drop[i]) continue;
+        if (line[i] == '\t') {
+            s += "    ";
+        } else if (line[i] == '&' && !m.literal[i]) {
+            if (const size_t n = entity_at(line.substr(i), &s, " ")) i += n - 1;
+            else s += '&';
+        } else {
+            s += line[i];
+        }
+    }
+    return s;
+}
+
+}  // namespace
+
 // Language servers describe things in a small part of Markdown: headings,
 // fenced code, emphasis marks, links. This flattens it to lines of plain
 // text, remembering which lines were code.
@@ -547,36 +605,7 @@ void Lsp::markdown_lines(std::string_view text, bool markdown, std::vector<InfoL
             line = lead;
             kind = InfoLine::kHeading;
         }
-        std::string s;
-        for (size_t i = 0; i < line.size(); ++i) {
-            const char c = line[i];
-            if (c == '\\' && i + 1 < line.size() && std::ispunct(static_cast<unsigned char>(line[i + 1]))) {
-                s += line[++i];
-            } else if (c == '`') {
-                // code span: the marks go, the text stays
-            } else if ((c == '*' || c == '_') && i + 1 < line.size() && line[i + 1] == c) {
-                ++i;  // ** or __
-            } else if (c == '*' && ((i + 1 < line.size() && line[i + 1] != ' ') || (i > 0 && line[i - 1] != ' '))) {
-                // *emphasis*
-            } else if (c == '[') {
-                // [text](target) keeps the text
-                const size_t close = line.find("](", i);
-                const size_t end = close == std::string_view::npos ? close : line.find(')', close);
-                if (end != std::string_view::npos && line.substr(i + 1, close - i - 1).find('[') == std::string_view::npos) {
-                    s += line.substr(i + 1, close - i - 1);
-                    i = end;
-                } else {
-                    s += c;
-                }
-            } else if (c == '&') {
-                if (const size_t n = entity_at(line.substr(i), &s, " ")) i += n - 1;
-                else s += c;
-            } else if (c == '\t') {
-                s += "    ";
-            } else {
-                s += c;
-            }
-        }
+        std::string s = plain_line(line);
         while (!s.empty() && s.back() == ' ') s.pop_back();
         out->push_back({std::move(s), kind});
     }
@@ -1017,15 +1046,27 @@ static std::string with_matlab(const std::string& settings, const std::string& r
 }
 
 // A Lua server's settings with a library folder in them (blit's API, for
-// init.lua and the plugins), under its own.
+// init.lua and the plugins), after those they name themselves.
 static std::string with_lua_library(const std::string& settings, const std::string& dir) {
-    std::string ours = R"({"Lua":{"workspace":{"library":[)";
-    json::quote(ours, dir);
-    ours += R"(]}}})";
     json::Doc a, b;
-    if (settings.empty() || !b.parse(settings) || !a.parse(ours)) return ours;
+    const bool given = !settings.empty() && b.parse(settings);
+    const json::Value own = given ? b.root()["Lua"]["workspace"]["library"] : json::Value();
+    std::string ours = R"({"Lua":{"workspace":{"library":)";
+    if (own.is_object()) {  // ({"folder": true}, as it once was written: merged with it below)
+        ours += '{';
+        json::quote(ours, dir);
+        ours += ":true}";
+    } else {
+        ours += '[';
+        for (const json::Value folder : own)
+            if (folder.str() != dir) json::dump(ours, folder), ours += ',';
+        json::quote(ours, dir);
+        ours += ']';
+    }
+    ours += "}}}";
+    if (!given || !a.parse(ours)) return ours;
     std::string out;
-    merged(out, a.root(), b.root());  // (the user's own over ours)
+    merged(out, b.root(), a.root());
     return out;
 }
 
@@ -1332,12 +1373,13 @@ struct Lsp::Impl {
     std::map<u32, Counting> counting_;
     std::vector<RefCount> counts_;
     Inspected insp_;
-    std::vector<u32> insp_ids_;  // (the questions inspect() has under way)
+    std::vector<std::pair<u32, Server*>> insp_ids_;  // (the questions inspect() has under way, and whom each went to)
     std::vector<LspPlace> places_;
     PlaceKind place_kind_ = kImplementation;
     std::vector<LspUse> highlights_;
     u64 highlight_at_ = 0;
     std::vector<LspSymbol> outline_, found_;
+    std::unordered_set<std::string> found_seen_;  // (each of found_ by its name, file and line)
     std::vector<std::pair<u32, Server*>> found_more_;  // the project's symbols asked of each server, not yet answered
     u32 found_parts_ = 0;  // answers to the query had
     const void* highlight_doc_ = nullptr;  // (the documents those were asked about: an answer for another is dropped)
@@ -1905,7 +1947,7 @@ struct Lsp::Conn::Worker {
             if (r->related.size() >= 100) break;
             const Value at = x["location"];
             const RawRange range = range_of(at["range"]);
-            r->related.push_back({from_uri(at["uri"].str()), range.l0, range.c0, std::string(x["message"].str())});
+            r->related.push_back({from_uri(at["uri"].str()), range.l0, range.c0, std::string(x["message"].str()), utf16});
         }
         json::dump(r->raw, d);
     }
@@ -2246,7 +2288,7 @@ struct Lsp::Conn::Worker {
             const RawRange r = range_of(e["range"]);
             t.l0 = r.l0, t.c0 = r.c0, t.l1 = r.l1, t.c1 = r.c1;
             t.text = e["newText"].str();
-            if (e["insertTextFormat"].integer(1) == 2) t.text = strip_snippet(t.text);  // (a SnippetTextEdit's)
+            if (e["insertTextFormat"].integer(1) == 2) t.text = parse_snippet(t.text).text;  // (a SnippetTextEdit's)
             edits.push_back(std::move(t));
         }
         return edits;
@@ -2298,7 +2340,12 @@ struct Lsp::Conn::Worker {
                 f.edits.insert(f.edits.end(), std::make_move_iterator(edits.begin()), std::make_move_iterator(edits.end()));
             }
         }
-        std::erase_if(edit.files, [](const LspFileEdit& f) { return f.edits.empty(); });
+        // (A file named with no edits is left out, and the steps after it move up a place.)
+        for (size_t k = edit.files.size(); k-- > 0;) {
+            if (!edit.files[k].edits.empty()) continue;
+            edit.files.erase(edit.files.begin() + static_cast<std::ptrdiff_t>(k));
+            for (LspFileOp& op : edit.ops) op.at -= op.at > k;
+        }
         return edit;
     }
 
@@ -2360,6 +2407,7 @@ struct Lsp::Conn::Worker {
             const RawRange r = range_of(at);
             y.line = r.l0;
             y.character = r.c0;
+            y.utf16 = utf16;
             const RawRange all = range_of(v["range"].exists() ? v["range"] : v["location"]["range"]);
             y.first_line = all.l0;
             y.last_line = all.c1 == 0 && all.l1 > all.l0 ? all.l1 - 1 : all.l1;  // (one that ends at a line's start ends on the line before)
@@ -2388,6 +2436,7 @@ struct Lsp::Conn::Worker {
                 const RawRange r = range_of(loc["range"]);
                 y.line = r.l0;
                 y.character = r.c0;
+                y.utf16 = utf16;
             }
             m.symbols.push_back(std::move(y));
         }
@@ -2785,7 +2834,13 @@ struct Lsp::Conn::Worker {
             if (m.kind == FrameReader::Got::kMessage) handle(std::string(m.text));
     }
 
+    // What waits to be sent, as much of it as leaves no more than about
+    // kMostUnsent unwritten: a server that has stopped reading has the rest
+    // left in the queue, where a whole document's older text gives way to
+    // its newer one, instead of a copy of the file added for every key.
+    static constexpr size_t kMostUnsent = 1 << 20;
     void take_outgoing() {
+        if (outbuf.size() - out_at > kMostUnsent) return;
         // (text_mu first, then mu: the order the main thread takes them in too.)
         std::lock_guard text_lock(c.text_mu);
         std::vector<Out> queued;
@@ -2808,8 +2863,16 @@ struct Lsp::Conn::Worker {
             }
         }
         std::string body, text;
-        for (Out& o : queued) {
+        for (size_t i = 0; i < queued.size(); ++i) {
+            Out& o = queued[i];
             if (o.dead) continue;
+            if (outbuf.size() - out_at > kMostUnsent) {
+                queued.erase(queued.begin(), queued.begin() + static_cast<std::ptrdiff_t>(i));
+                std::erase_if(queued, [](const Out& x) { return x.dead; });
+                std::lock_guard lock(c.mu);
+                c.out.insert(c.out.begin(), std::make_move_iterator(queued.begin()), std::make_move_iterator(queued.end()));
+                return;
+            }
             if (o.forget) {
                 tokens.erase(o.about);
                 continue;
@@ -4092,6 +4155,7 @@ void Lsp::stop_server(Server* s, bool kill_now) {
     });
     std::erase_if(impl_->holder_, [&](const auto& h) { return h.second == s; });
     std::erase_if(impl_->asking_, [&](const Impl::Asking& a) { return a.server == s; });
+    std::erase_if(impl_->insp_ids_, [&](const auto& q) { return q.second == s; });
     std::erase_if(impl_->found_more_, [&](const auto& f) { return f.second == s; });
     impl_->found_id_ = impl_->found_more_.empty() ? 0 : impl_->found_more_.front().first;
     if (impl_->resolve_server_ == s) impl_->resolve_server_ = nullptr, impl_->resolve_id_ = 0;
@@ -4209,9 +4273,8 @@ std::vector<Lsp::ServerRow> Lsp::server_rows() const {
         r.docs = s->docs;
         r.state = !s->ready ? "starting" : !s->progress.empty() ? s->progress.back().said.empty() ? s->progress.back().title : s->progress.back().said
                 : s->index == 2 ? "indexing" : "ready";
-        for (const std::unique_ptr<Document>& d : impl_->docs_)
-            if (d->server == s.get())
-                for (const Diagnostic& g : d->diags) r.errors += g.severity == 1;
+        for (const std::unique_ptr<Document>& d : impl_->docs_)  // (a file's list has what each of its servers says)
+            for (const Diagnostic& g : d->diags) r.errors += g.severity == 1 && g.from == s->id;
         for (const auto& [path, items] : s->closed)
             for (const ProblemFile::Item& it : items) r.errors += it.severity == 1;
         out.push_back(std::move(r));
@@ -4236,9 +4299,8 @@ std::vector<std::pair<std::string, std::string>> Lsp::fatal_files(const std::str
     for (const std::unique_ptr<Server>& s : impl_->servers_) {
         if (!shown.empty() && s->shown != shown) continue;
         for (const std::unique_ptr<Document>& d : impl_->docs_) {
-            if (d->server != s.get()) continue;
             for (const Diagnostic& g : d->diags)
-                if (g.severity == 1 && fatal(g.message, g.code)) {
+                if (g.from == s->id && g.severity == 1 && fatal(g.message, g.code)) {
                     out.emplace_back(d->shown(), g.message);
                     break;
                 }
@@ -4829,7 +4891,8 @@ void Lsp::count_references(u64 offset, u64 tag) {
 }
 
 void Lsp::inspect(u64 offset) {
-    impl_->insp_ids_.clear();  // (answers to what was asked before are let go of as they come)
+    for (auto& [id, s] : impl_->insp_ids_) cancel(s, &id);  // (about the name before)
+    impl_->insp_ids_.clear();
     impl_->insp_ = {};
     impl_->insp_.offset = offset;
     struct Q {
@@ -4857,7 +4920,7 @@ void Lsp::inspect(u64 offset) {
         u32 id = 0;  // (one of several under way: none cancelled for another)
         ask(d, q.method, offset, q.kind, q.extra, &id);
         if (!id) continue;
-        impl_->insp_ids_.push_back(id);
+        impl_->insp_ids_.push_back({id, d->server});
         if (q.asked) impl_->insp_.*q.asked = true;
         ++impl_->insp_.waiting;
     }
@@ -5299,12 +5362,12 @@ void Lsp::files_moved(const Moves& moves) {
 
 void Lsp::resolve_completion(size_t i) {
     if (!front_ready() || i >= impl_->items_.size() || impl_->items_[i].resolve.empty()) return;
+    if (impl_->item_resolve_id_ && impl_->item_resolve_at_ == i && impl_->item_resolve_serial_ == impl_->items_serial_) return;  // (asked already)
     Server* s = impl_->front_->server;
     cancel(s, &impl_->item_resolve_id_);
     const u32 id = impl_->next_id_++;
     send(*s->conn, rpc_request(id, "completionItem/resolve", impl_->items_[i].resolve), id, kInItemResolve);
     ++impl_->sent_;
-    impl_->items_[i].resolve.clear();
     impl_->item_resolve_id_ = id;
     impl_->item_resolve_at_ = i;
     impl_->item_resolve_serial_ = impl_->items_serial_;
@@ -5921,7 +5984,9 @@ void Lsp::Impl::home(In& m) const {
     };
     auto edit = [&](LspWorkspaceEdit* e) {
         std::vector<LspFileEdit> files;
+        std::vector<size_t> now;  // (where each of e->files comes in `files`: the steps keep their places among them)
         for (LspFileEdit& x : e->files) {
+            now.push_back(files.size());
             const CellFile* f = file(x.path);
             if (!f) {
                 files.push_back(std::move(x));
@@ -5940,6 +6005,8 @@ void Lsp::Impl::home(In& m) const {
             if (had != files.end()) had->edits.insert(had->edits.end(), std::make_move_iterator(made.begin()), std::make_move_iterator(made.end()));
             else if (!made.empty()) files.push_back({f->note, std::move(made)});
         }
+        now.push_back(files.size());
+        for (LspFileOp& op : e->ops) op.at = now[std::min(op.at, now.size() - 1)];
         e->files = std::move(files);
         if (std::erase_if(e->ops, [&](const LspFileOp& o) { return file(o.path) || file(o.to); }) && e->unsupported.empty()) e->unsupported = "a cell moved to a file";
     };
@@ -6045,7 +6112,7 @@ u32 Lsp::poll() {
                 } else {
                     std::vector<ProblemFile::Item>& items = s->closed[m.text];
                     items.clear();
-                    for (RawDiag& r : m.diags) items.push_back({r.r.l0, r.r.c0, r.severity, ~0ull, std::move(r.message), std::move(r.related), r.source.empty() ? s->name : std::move(r.source)});
+                    for (RawDiag& r : m.diags) items.push_back({r.r.l0, r.r.c0, r.severity, ~0ull, std::move(r.message), std::move(r.related), r.source.empty() ? s->name : std::move(r.source), s->caps.utf16});
                 }
                 ++impl_->diags_gen_;
                 ++impl_->problems_gen_;
@@ -6248,7 +6315,7 @@ u32 Lsp::poll() {
             case kInInspSubs:
             case kInInspHighlight:
             case kInInspExpand: {
-                const auto it = std::ranges::find(impl_->insp_ids_, m.id);
+                const auto it = std::ranges::find(impl_->insp_ids_, m.id, &std::pair<u32, Server*>::first);
                 if (it == impl_->insp_ids_.end()) break;
                 impl_->insp_ids_.erase(it);
                 if (impl_->insp_.waiting) --impl_->insp_.waiting;
@@ -6275,7 +6342,7 @@ u32 Lsp::poll() {
                                                                 : std::initializer_list<std::pair<const char*, u8>>{{"callHierarchy/incomingCalls", kInInspCallers}, {"callHierarchy/outgoingCalls", kInInspCallees}}) {
                             u32 id = 0;  // (one of several under way: none cancelled for another)
                             ask_with(d->server, method, params, kind, &id);
-                            impl_->insp_ids_.push_back(id);
+                            impl_->insp_ids_.push_back({id, d->server});
                             ++impl_->insp_.waiting;
                         }
                     }
@@ -6364,10 +6431,9 @@ u32 Lsp::poll() {
                 impl_->found_id_ = impl_->found_more_.empty() ? 0 : impl_->found_more_.front().first;
                 // (The first answer to this query replaces the list; the
                 // others' are added to it, but those already in it.)
-                if (impl_->found_parts_++ == 0) impl_->found_.clear();
+                if (impl_->found_parts_++ == 0) impl_->found_.clear(), impl_->found_seen_.clear();
                 for (LspSymbol& y : m.symbols)
-                    if (std::ranges::none_of(impl_->found_, [&](const LspSymbol& z) { return z.name == y.name && z.path == y.path && z.line == y.line; }))
-                        impl_->found_.push_back(std::move(y));
+                    if (impl_->found_seen_.insert(y.name + '\n' + y.path + '\n' + std::to_string(y.line)).second) impl_->found_.push_back(std::move(y));
                 impl_->found_query_ = impl_->found_asked_;
                 news |= kSymbols;
                 break;
@@ -6511,6 +6577,7 @@ u32 Lsp::poll() {
                 impl_->item_resolve_id_ = 0;
                 if (impl_->item_resolve_serial_ != impl_->items_serial_ || impl_->item_resolve_at_ >= impl_->items_.size()) break;
                 CompletionItem& it = impl_->items_[impl_->item_resolve_at_];
+                it.resolve.clear();  // (only now: one moved off before its answer is asked again when it is come back to)
                 if (it.detail.empty()) it.detail = std::move(m.text);
                 if (it.doc.empty())
                     for (const InfoLine& l : m.lines) {
