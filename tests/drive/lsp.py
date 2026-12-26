@@ -534,7 +534,8 @@ def test_the_header_or_source(t):
     t.check("and back, to the tab it came from", got(t, "key:alt+F12;lspwait;key:alt+F12;lspwait;dump", P + "/src/app.cpp"), ">[app.cpp* app.hpp]")
     t.check("one beside it first", got(t, "key:alt+F12;lspwait;vimdump", P + "/src/util.cpp"), "NORMAL |  | 1:1 | // beside")
     t.check("clangd's answer where there is one", got(t, "key:alt+F12;lspwait;vimdump", P + "/src/util.cpp", init="clangd"), "NORMAL |  | 1:1 | // included")
-    g, said = run(t, "key:alt+F12;lspwait;dump", P + "/e.cpp")
+    # (Looked for in the whole project, on a worker: settle waits for it.)
+    g, said = run(t, "key:alt+F12;lspwait;settle;frame;dump", P + "/e.cpp")
     t.check("none: it says so", g + " / " + said, ">[e.cpp*] / blit: No header or source found for e.cpp")
     # A template's body in a file of its own (.tpp, .tcc, .ipp): C++, and its
     # header's other half; one far from its file is found in the project.
