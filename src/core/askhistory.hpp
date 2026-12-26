@@ -58,6 +58,8 @@ public:
     bool add(std::string_view prompt, std::string_view command, std::string_view text, size_t most = 0);
     // What this question was answered with, or a like one of the same command, the latest first.
     std::vector<std::string> list(std::string_view prompt, std::string_view command) const;
+    // Takes one of list()'s answers out, wherever it came from. What went: the rows to forget in state.db.
+    std::vector<AskAnswer> forget(std::string_view prompt, std::string_view command, std::string_view text);
     void clear() { all_.clear(); }
     size_t size() const { return all_.size(); }
     void put_oldest(AskAnswer a) { all_.push_back(std::move(a)); }  // (loading, the latest first)
@@ -74,6 +76,10 @@ public:
     // by: 1 older, -1 newer. False: there is none that way (the box keeps what it has).
     bool step(int by, const std::string& typed, std::string* out);
     size_t count() const { return list_.size(); }
+    // Whether what is typed is an answer gone back to, as it was given.
+    bool shown(const std::string& typed) const { return at_ && list_[at_ - 1] == typed; }
+    // The one shown is taken out; in its place the next older, or with none the next newer, or what was being typed.
+    std::string forget();
 
 private:
     std::vector<std::string> list_;
@@ -83,6 +89,7 @@ private:
 
 void ask_history_load(StateDb& db, AskHistory* out);
 bool ask_history_keep(StateDb& db, const AskAnswer& a, i64 now, std::string* why = nullptr, size_t most = 0);  // (most: as add's)
+bool ask_history_drop(StateDb& db, const AskAnswer& a, std::string* why = nullptr);  // (one of them)
 bool ask_history_forget(StateDb& db, std::string* why = nullptr);
 
 }  // namespace blit

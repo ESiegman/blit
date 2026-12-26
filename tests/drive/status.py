@@ -55,6 +55,24 @@ def test_what_it_says(t):
     t.check("nor has a file with colours turned off (syntax.enabled = false)", run(t, "statusdump", w + "/src/main.cpp", init=("plain.lua", PLAIN)), "NORMAL src/main.cpp | Ln 1, Col 1 Spaces: 2 LF C++")
 
 
+def test_words(t):
+    """A prose file's words, and how many of them are selected."""
+    setup(t)
+    w = t.path("work")
+    for name, body, lang in (("essay.md", "# One two\n\n- three *four*\n", "Markdown"), ("essay.tex", "One two\nthree four\n", "LaTeX"), ("essay.typ", "= One two\nthree four\n", "Typst")):
+        t.write("work/" + name, body)
+        t.check(name, run(t, "statusdump", w + "/" + name).replace(" (no colours)", ""), "%s | Ln 1, Col 1 4 words Spaces: 4 LF %s" % (name, lang))
+    f = w + "/essay.tex"
+    words = lambda script, init=None: re.search(r"(?:\d+ of )?\d+ words?", run(t, script + ";frame;statusdump", f, init=init)).group(0)
+    t.check("typed", words("frame;text:a new ;frame"), "6 words")
+    t.check("selected, a key at a time", words("frame;key:shift+End;frame;key:shift+Down"), "4 of 4 words")
+    t.check("and no longer", words("key:shift+End;frame;key:Down"), "4 words")
+    t.check("Vim's Visual Line mode", words("text:V", init=("vim.lua", PLAIN)), "2 of 4 words")
+    t.check("another file has none", "word" in run(t, "statusdump", w + "/src/main.cpp"), False)
+    t.write("work/large.tex", "one two\n" * (1 << 17) + "three\n")
+    t.check("nor a large one", "word" in run(t, "statusdump", w + "/large.tex"), False)
+
+
 def test_the_cursor_a_key_at_a_time(t):
     # Where the cursor is, a key at a time (the bar made again only where it
     # says so, when nothing else changed), and what is drawn of it.

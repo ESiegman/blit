@@ -155,6 +155,25 @@ def test_answers(t):
     t.check("history.answers off: none offered", "[]" in last(t, "command:Open a man page;key:Up;finddump"), True)
 
 
+def test_one_forgotten(t):
+    """Shift+Delete on an answer, or a search, brought back: that one is gone, here and from the file."""
+    setup(t)
+    for a in ("ls", "sed", "cat"):
+        lines(t, ASK % a)
+    box = lambda script: [g.split("[", 1)[-1].split("]")[0] for g in lines(t, script) if g.startswith(("input", "names"))]
+    t.check("nothing brought back: nothing to forget", box("command:Open a man page;text:dr;key:shift+Delete;finddump"), ["dr"])
+    t.check("the one shown goes, the next older in its place", box("command:Open a man page;key:Up;key:Up;finddump;key:shift+Delete;finddump;key:Up;key:Down;finddump"), ["sed", "ls", "cat"])
+    t.check("still gone in another run", box("command:Open a man page;key:Up;finddump;key:Up;finddump;key:Up;finddump"), ["cat", "ls", "ls"])
+    t.check("one changed since is not forgotten", box("command:Open a man page;key:Up;text:x;key:shift+Delete;finddump;key:Escape;command:Open a man page;key:Up;finddump"), ["catx", "cat"])
+    t.write("alpha.txt", "a\n")
+    t.write("beta.txt", "b\n")
+    for n in ("alpha", "beta"):
+        lines(t, "workdir:%s;key:cmd+P;text:%s;key:Return;frame" % (t.dir, n))
+    names = [g.split("[", 1)[-1].split("]")[0] for g in lines(t, "workdir:%s;key:cmd+P;key:alt+Up;finddump;key:shift+Delete;finddump" % t.dir) if "[" in g]
+    t.check("a search brought back: the same", names, ["beta", "alpha"])
+    t.check("still gone in another run", "[alpha]" in last(t, "workdir:%s;key:cmd+P;key:alt+Up;finddump" % t.dir), True)
+
+
 def test_secrets_are_not_kept(t):
     setup(t)
     lines(t, "command:Join a shared session;text:127.0.0.1:1#s3cret-token;key:Return;frame")

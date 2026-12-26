@@ -110,6 +110,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `config.cpp, config.hpp`: Settings: the defaults, and what init.lua sets with blit.opt (see init.example.lua for every one).
 - `crashscan.cpp, crashscan.hpp`: Crash dumps in a program's output, decoded in place (the embedded design's E7)
 - `cxxtext.cpp, cxxtext.hpp`: C and C++ text read and written for the build and the code insight (appclang.cpp, apppanel.cpp, buildscan.cpp)
+- `digraphs.cpp, digraphs.hpp`: Vim's digraphs: a character by two that are easy to type (Ctrl-K e ' in Insert mode is é, Ctrl-K - > is →), as RFC 1345 names them.
 - `dirchanges.hpp`: What changed in a folder watched (DirWatch::take, watch.hpp; and RemoteWatch's, remotewatch.hpp, which is in a library below the editor's watcher and needs o...
 - `discarded.cpp, discarded.hpp`: Text brought back after a crash that was then discarded (apprecovery.hpp's review), kept for a while in case that was wrong
 - `dot.cpp, dot.hpp`: Graphviz's DOT (a CMake --graphviz dependency graph, LLVM's -dot-cfg, a project's own .dot or .gv)
@@ -186,6 +187,7 @@ blit_core: editing, settings, files here and on other machines, and the engines 
 - `waveanalog.cpp, waveanalog.hpp`: A lane drawn as a plot (the wave tab's plots)
 - `webget.cpp, webget.hpp`: A file or a text fetched from the web with curl
 - `windowshost.cpp, windowshost.hpp`: A Windows machine worked on over ssh, and the Linux distributions in its WSL
+- `wordcount.cpp, wordcount.hpp`: The words of a text one writes rather than programs, for the status bar.
 - `workspacefile.cpp, workspacefile.hpp`: A workspace as blit keeps it
 
 ## src/view

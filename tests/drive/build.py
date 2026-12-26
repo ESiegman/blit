@@ -1124,7 +1124,7 @@ blit.project.remove("Python")
 """,
     )
     t.check('a kind taken away is not there', run(t, none, "newproject;project:where=%s;project:kind=Python;projectdump" % p, init=kind), 'kind=C++ name= where=~/projects git=on | target=Program std=23 libraries= tests=CTest warnings=Standard sanitizers=Address + undefined tuning=Portable lto=false openmp=false pymodule=None generator=Ninja presets=true clangd=true tidy=false format=None readme=true configure=true | at 0')
-    t.check('blit.project.add: its create made it, and its file is open', run(t, none, "newproject;project:where=%s;project:kind=Notes;project:title=Ideas;project:git=false;project:name=notes;projectcreate;projectwait;frame;statusdump" % p, init=kind), 'NORMAL notes.md | Ln 1, Col 1 Spaces: 4 LF Markdown')
+    t.check('blit.project.add: its create made it, and its file is open', run(t, none, "newproject;project:where=%s;project:kind=Notes;project:title=Ideas;project:git=false;project:name=notes;projectcreate;projectwait;frame;statusdump" % p, init=kind), 'NORMAL notes.md | Ln 1, Col 1 2 words Spaces: 4 LF Markdown')
     t.check('with the values set', read(p + "/notes/notes.md").replace("\n", "|"), '# Ideas||[TOC]|')
     t.check("the kind's build and test commands: the project's own tasks", read(p + "/notes/.blit/tasks.json"), '{ "tasks": [\n  { "label": "Build", "command": "make" },\n  { "label": "Test", "command": "make check" }\n] }\n')
 

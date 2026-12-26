@@ -31,6 +31,7 @@ add_library(blit_core STATIC
   settingdocs.cpp
   crashscan.cpp
   cxxtext.cpp
+  digraphs.cpp
   dot.cpp
   dwarf.cpp
   editor.cpp
@@ -84,6 +85,7 @@ add_library(blit_core STATIC
   vcpkgstate.cpp
   vim.cpp
   waveanalog.cpp
+  wordcount.cpp
   workspacefile.cpp
 )
 target_include_directories(blit_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

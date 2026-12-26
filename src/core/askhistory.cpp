@@ -67,18 +67,40 @@ bool AskHistory::add(std::string_view prompt, std::string_view command, std::str
     return true;
 }
 
+// Whether an answer is offered for the question `key` (ask_key's) of `command`.
+static bool offered(const AskAnswer& a, std::string_view key, std::string_view command) {
+    if (a.prompt == key) return true;
+    // (A command's question may have a name in it, "Rename x to": told
+    // apart from its other questions by its first word.)
+    return !command.empty() && a.command == command && std::string_view(a.prompt).substr(0, a.prompt.find(' ')) == key.substr(0, key.find(' '));
+}
+
 std::vector<std::string> AskHistory::list(std::string_view prompt, std::string_view command) const {
     const std::string key = ask_key(prompt);
-    const std::string_view first = std::string_view(key).substr(0, key.find(' '));
     std::vector<std::string> out;
     for (const AskAnswer& a : all_) {
         if (out.size() >= kAskOffered) break;
-        // (A command's question may have a name in it, "Rename x to": told
-        // apart from its other questions by its first word.)
-        const bool like = !command.empty() && a.command == command && std::string_view(a.prompt).substr(0, a.prompt.find(' ')) == first;
-        if ((a.prompt == key || like) && std::ranges::find(out, a.text) == out.end()) out.push_back(a.text);
+        if (offered(a, key, command) && std::ranges::find(out, a.text) == out.end()) out.push_back(a.text);
     }
     return out;
+}
+
+std::vector<AskAnswer> AskHistory::forget(std::string_view prompt, std::string_view command, std::string_view text) {
+    const std::string key = ask_key(prompt);
+    std::vector<AskAnswer> gone;
+    std::erase_if(all_, [&](const AskAnswer& a) {
+        if (a.text != text || !offered(a, key, command)) return false;
+        gone.push_back(a);
+        return true;
+    });
+    return gone;
+}
+
+std::string AskWalk::forget() {
+    if (!at_) return draft_;
+    list_.erase(list_.begin() + static_cast<std::ptrdiff_t>(at_ - 1));
+    at_ = std::min(at_, list_.size());
+    return at_ ? list_[at_ - 1] : draft_;
 }
 
 bool AskWalk::step(int by, const std::string& typed, std::string* out) {
@@ -113,6 +135,10 @@ bool ask_history_keep(StateDb& db, const AskAnswer& a, i64 now, std::string* why
                (!most || db.exec("DELETE FROM ask_history WHERE prompt = ? AND id NOT IN (SELECT id FROM ask_history WHERE prompt = ? ORDER BY at DESC, id DESC LIMIT ?)",
                                  {StateValue(a.prompt), StateValue(a.prompt), StateValue(static_cast<i64>(most))}, why));
     }, why);
+}
+
+bool ask_history_drop(StateDb& db, const AskAnswer& a, std::string* why) {
+    return db.exec("DELETE FROM ask_history WHERE prompt = ? AND command = ? AND answer = ?", {StateValue(a.prompt), StateValue(a.command), StateValue(a.text)}, why);
 }
 
 bool ask_history_forget(StateDb& db, std::string* why) { return db.exec("DELETE FROM ask_history", {}, why); }

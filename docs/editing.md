@@ -547,7 +547,10 @@ Ctrl-D indent the line a level more or less; Ctrl-R and a register's name
 puts its text in, Ctrl-A what was typed last time; Ctrl-V (or Ctrl-Q) takes
 the next key as it is (a real tab), or a character by its number: up to
 three decimal digits, `o` and three octal ones, `x` and two hex ones, `u`
-and four hex ones or `U` and eight (Ctrl-V `u00e9` is é); Ctrl-Y and
+and four hex ones or `U` and eight (Ctrl-V `u00e9` is é); Ctrl-K and two
+characters put in the one they make, Vim's digraphs (Ctrl-K `e'` is é,
+`a:` ä, `ss` ß, `->` →, `Eu` €, `W*` Ω, `!=` ≠; `:help digraph-table` in Vim lists
+them), in either order; Ctrl-Y and
 Ctrl-E copy the character above or below; Ctrl-O does one Normal-mode
 command; Ctrl-S asks the
 language server for the signature of the call being typed. Ctrl-U and
@@ -811,7 +814,8 @@ An operator followed by a key that is not a motion is cancelled, as in Vim
 What Neovim has and this does not, yet: in patterns, `\z(`, and the `\%`
 items that are about the cursor, marks or display columns
 (`\%#`, `\%'m`, `\%23v`); Ctrl-E and Ctrl-Y while `:s///c`
-asks; `gw`; fold levels; digraphs, and Ctrl-X completion in
+asks; `gw`; fold levels; digraphs outside Insert and Replace mode (after `f` or `r`, on the command line) and of one's own
+(`:digraphs`), and Ctrl-X completion in
 Insert mode other than Ctrl-X Ctrl-F (a path, below) and Ctrl-X Ctrl-N (the words, as the list has
 them); Select mode and
 `virtualedit`; some seldom used `g` and `z` commands (`ga`,
@@ -1210,7 +1214,9 @@ them, one that both found on the same line counted once), for a Python
 file its project's Python (`Python 3.12 (.venv)`; a click chooses another:
 see [The project's Python](python.md#the-projects-python)), the cursor's
 line and column (and what is selected:
-characters, or lines), the indentation, the encoding (shown when it is
+characters, or lines), the words of a Markdown, LaTeX or Typst file (`1204 words`, and
+with text selected `85 of 1204 words`; markup is counted as it is written, a sign by itself is no word, and
+a file over 1 MB is not counted), the indentation, the encoding (shown when it is
 not UTF-8: `UTF-16 LE`, `Latin-1`, `Windows-1252`, `UTF-8 BOM`), the line endings, and the language
 with its server (`C++ · clangd`); `C++ (no colours)` when that language's grammar is not
 installed (see [Syntax highlighting](code.md#syntax-highlighting)).

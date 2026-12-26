@@ -96,6 +96,7 @@ constexpr std::string_view kOptionK = kPrimaryMod == SDL_KMOD_GUI ? "Option+K" :
 constexpr std::string_view kOptionEnter = kPrimaryMod == SDL_KMOD_GUI ? "Option+Enter" : "Alt+Enter";
 constexpr std::string_view kOptionL = kPrimaryMod == SDL_KMOD_GUI ? "Option+L" : "Alt+L";
 constexpr std::string_view kOptionUp = kPrimaryMod == SDL_KMOD_GUI ? "Option+Up" : "Alt+Up";
+constexpr std::string_view kShiftDelete = kPrimaryMod == SDL_KMOD_GUI ? "Shift+Fn+Delete" : "Shift+Delete";  // (a Mac's keyboard has the forward Delete with Fn)
 constexpr std::string_view kOptionM = kPrimaryMod == SDL_KMOD_GUI ? "Option+M" : "Alt+M";
 constexpr Hint kHintsNames[] = {{"Enter", "open"}, {kCmdEnter, "open beside"}, {kCmdShiftF, "search in files"}, {"Tab", "mark"}};
 constexpr Hint kHintsLine[] = {{"Enter", "go to the line"}};
@@ -2795,6 +2796,20 @@ bool App::find_key(const SDL_KeyboardEvent& k) {
         }
         return true;
     }
+    // One brought back that is wrong, or no longer wanted: forgotten.
+    if (k.key == SDLK_DELETE && shift && !alt && !cmd && !ctrl && (Find::kept_field(f) || (f.mode == kFindInput && f.chose && !f.secret))) {
+        const char* field = Find::kept_field(f);
+        std::string& in = f.in_with ? f.with : f.in_globs ? f.globs : f.typed;
+        if (answer_shown(field, in)) {
+            answer_forget(field, &in);
+            (f.in_with ? f.with_all : f.in_globs ? f.globs_all : f.all) = false;
+            f.asking = false;
+            if (!f.in_with) find_query();
+            f.touch();
+            dirty_ = true;
+        }
+        return true;
+    }
     if (alt && !cmd && !ctrl && (k.key == SDLK_G || k.key == SDLK_S || k.key == SDLK_V) && f.mode == kFindText) {  // which files: the globs, the scope, vendored code
         if (k.key == SDLK_G) finding().globs();
         else if (k.key == SDLK_S) finding().scope_next();
@@ -3290,6 +3305,9 @@ void App::find_layout(int w, int h, FrameDesc& fd) {
             // (Said while they help: something was selected to keep to; nothing typed yet, and there is something to bring back.)
             if (infile && !f.in_sel && f.sel_hi > f.sel_lo) live.push_back({kOptionL, "in the selection"});
             else if (f.has_kept && !f.asking && Find::kept_field(f) && (f.typed.empty() || f.all)) live.push_back({kOptionUp, "earlier"});
+            // (An earlier answer or search brought back, and left as it was: how to be rid of it.)
+            if (!f.asking && (Find::kept_field(f) || (f.mode == kFindInput && f.chose && !f.secret)) && answer_shown(Find::kept_field(f), f.in_with ? f.with : f.in_globs ? f.globs : f.typed))
+                live.push_back({kShiftDelete, "forget it"});
             hints = live;
         }
         if (names || f.mode == kFindAll) where = shown_path(f.root);
@@ -4141,7 +4159,7 @@ BLIT_COMMANDS(Finding, 300) {
     cmds.own("Go to the previous hit of Search in files", {key(SDLK_F4, kS)}, [this] { if (!ir().step(-1) && !lsp().lsp_step(-1)) finding().step(-1); });
     cmds.own("Allow editing this vendored file", {}, [this] { vendor_allow(); });
     cmds.own("Reopen the last finder", {}, [this] { find_resume(); });
-    cmds.own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in Normal mode)
+    cmds.own("Search everywhere", also({key(SDLK_K, kP)}, {key(SDLK_K, kP | kS)}), [this] { find_everywhere(); });  // (Ctrl+K is Vim's in its modes)
 }
 
 }  // namespace blit

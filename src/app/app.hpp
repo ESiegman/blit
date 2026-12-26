@@ -1784,6 +1784,8 @@ private:
     void find_kept(const char* field, const std::string& text);  // the find box's own: what was looked for in each of its fields
     bool find_kept_any(const char* field);
     bool find_kept_step(const char* field, int by, const std::string& typed, std::string* out);
+    bool answer_shown(const char* field, const std::string& typed);  // an earlier answer, or search (`field`: whose; null: the question's), is what the box shows
+    void answer_forget(const char* field, std::string* typed);       // that one forgotten, and the next shown
     void command_key_elsewhere(const SDL_KeyboardEvent& k);  // (appcommands.cpp)
     void command_input(OpenBy by, const std::string& word);  // a key pressed, or a click
     void command_is_careful();  // the command under way asks to be sure, or writes to hardware
