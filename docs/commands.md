@@ -352,6 +352,7 @@ follow them; the keys still go to Vim as they always did.
 | `-n`, `--new` / `-w`, `--wait` / `-` | a blit of its own / wait until the tabs are closed / read stdin into a new tab |
 | `--notes [DIR]` | the Notes window, for the notes folder or another ([Notes](notes.md#the-notes-window)) |
 | `--diff A B [NAME]`, `--merge LOCAL REMOTE BASE MERGED` | blit as git's difftool and mergetool ([Comparing files](files.md#comparing-files)); two ELF files are compared in the terminal ([below](#two-elf-files)) |
+| `--memory-image ELF FILE [--width BITS] [--base ADDRESS] [--words COUNT]` | a program as the words that an HDL design's memory starts with, for `$readmemh` ([Firmware built before a run](hdl.md#firmware-built-before-a-run)) |
 | `--config FILE`, `--clean` | another init.lua / none at all, nor plugins or project scripts (to get out of one that breaks blit) |
 | `--font NAME`, `--size PT`, `--line N` | the font and its size, and a line to open at |
 | `--version`, `--info`, `--doctor` | the version and build; and the settings and font in use; and how blit finds the desktop and the toolchains on PATH, their versions and mismatches, and what PATH's folders hide (paste `--doctor` into a bug report) |
@@ -554,6 +555,7 @@ are show.
 | Compare the bytes with another file… | `\fx` |  |  | Compares the file with another one byte by byte. |
 | Compare two folders… | `\fF` |  |  | Lists the files that two folders do not share, or that differ between them. |
 | Reveal in the file manager | `\fr` |  |  | Shows the file in the system's file manager. |
+| Open with the system's app | `\f>` |  |  | Opens the file with the program the system has for its kind. |
 | Copy the file's path | `\f:p` |  |  | Copies the full path of the file in front to the clipboard. |
 | Copy the file's path in the project | `\f:r` |  |  | Copies the file's path from the project folder to the clipboard. |
 | Copy the file's path and line | `\f:l` |  |  | Copies the file's path in the project and the cursor's line, as src/main.c:42. |

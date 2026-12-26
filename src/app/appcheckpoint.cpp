@@ -267,7 +267,7 @@ void CheckpointFeature::launch(const ReadyPtr& r) {
     for (const char* f : {"raw.vcd", "restored.txt", "unusable.txt"}) gone(r->dir + "/run/" + f);  // (so what is there after it is this run's)
     ++ui_->working;
     const std::string title = r->from.empty() ? "Simulation with checkpoints: " + r->config.name : "Simulation from a checkpoint: " + r->config.name;
-    tasks_.run_command(r->root, "sh " + sh_word(r->run.build) + " && sh " + sh_word(r->run.run), title, [this, r](int status) { ended(r, status); });
+    tasks_.run_command(r->root, sim_prepared(sim_prepare_command(r->config, program_path()), "sh " + sh_word(r->run.build) + " && sh " + sh_word(r->run.run)), title, [this, r](int status) { ended(r, status); });
 }
 
 void CheckpointFeature::ended(const ReadyPtr& r, int status) {

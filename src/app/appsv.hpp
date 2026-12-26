@@ -77,8 +77,10 @@ private:
     SvUi& ui();
     void regress_start(const std::string& file);
     void regress_launch(std::vector<struct RegressJob> jobs, const std::string& name, const std::string& file, u32 workers, u32 timeout, const std::string& submit);
+    void regress_prepare();
+    void regress_compile(const std::string& config);
     void regress_next();
-    std::shared_ptr<class Engine> compile_ways(const struct SimConfig& c, const struct FileList& fl, const std::string& root, const std::string& flat,
+    std::shared_ptr<class Engine> compile_ways(const struct SimConfig& c, const struct FileList& fl, const std::string& root, const std::string& flat, const std::string& prepare,
                                                std::function<void(std::vector<std::string>)> then);
     void job_again(const struct RegressJob& j, i64 cell = -1);
     void run_start(const std::string& root, const struct SimConfig& c, const std::string& compile, const std::string& flat, const struct SimRun& run, const std::string& name,

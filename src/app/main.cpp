@@ -39,6 +39,7 @@
 #include "matlabsession.hpp"
 #include "simcomparerun.hpp"
 #include "simdap.hpp"
+#include "memimage.hpp"
 #include "process.hpp"
 #include "regexengines.hpp"
 #include "remote.hpp"
@@ -69,6 +70,8 @@ void usage() {
         "  --diff A B [NAME]  compare two files, or two folders, and wait until the tab is closed (git difftool);\n"
         "                     two ELF files: their sections, symbols and sizes compared, printed (exit 0 same, 1 differ, 2 trouble)\n"
         "  --merge LOCAL REMOTE BASE MERGED   merge into MERGED in a merge tab, and wait until it is closed (git mergetool)\n"
+        "  --memory-image ELF FILE   a program as the words a design's memory starts with ($readmemh), and exit;\n"
+        "                     [--width 32] [--base ADDRESS] [--words COUNT]: the memory's (as the program needs, if not given)\n"
         "  --remote-command NAME   run a command (as the command search names it, or :Ex) in the running blit; JSON out\n"
         "  --remote-eval LUA       run Lua in the running blit (as init.lua runs); what it returns, as JSON\n"
         "  --remote-query state    the running blit's state (open files, cursors, what is working), as JSON\n"
@@ -220,6 +223,8 @@ int main(int argc, char** argv) {
     if (argc >= 3 && !std::strcmp(argv[1], "--dump-server")) return blit::dump_server_main(argv[2], argc >= 4 ? argv[3] : "");
     // A board script run on a simulated board, in its terminal or in CI (boardsim.hpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--board-sim")) return blit::board_sim_main(argc, argv);
+    // A program as the file a design's memory is read from, before a simulation of it or in a Makefile (memimage.hpp).
+    if (argc >= 2 && !std::strcmp(argv[1], "--memory-image")) return blit::memory_image_main(argc, argv);
     // A program on a simulator and on its board, compared, in a terminal or in CI (simcomparerun.hpp).
     if (argc >= 2 && !std::strcmp(argv[1], "--board-compare")) return blit::board_compare_main(argc, argv);
 #if !defined(_WIN32)

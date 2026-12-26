@@ -6,6 +6,7 @@
 #include <string>
 
 #include "elf.hpp"
+#include "memimage.hpp"
 #include "memtext.hpp"
 #include "rawdisasm.hpp"
 
@@ -75,6 +76,43 @@ static std::string words_of(const std::string& elf, u32 bits, size_t count, std:
     MemProgram p;
     if (!e || !mem_from_elf(*e, bits, count, base, &p, &why)) return "no: " + why;
     return hx(p.base) + "+" + std::to_string(p.used) + ": " + digits(p.words, bits) + p.left;
+}
+
+static std::string whole_of(const std::string& elf, u32 bits, std::optional<u64> base) {
+    std::string why;
+    const auto e = Elf::read(elf, &why);
+    MemProgram p;
+    if (!e || !mem_whole_elf(*e, bits, base, &p, &why)) return "no: " + why;
+    return hx(p.base) + ": " + digits(p.words, bits) + p.left;
+}
+
+// blit --memory-image's words, and what it makes or says.
+static std::string image(const std::vector<std::string>& args, const std::string& elf = {}) {
+    MemImageAsk ask;
+    std::string text, about, why;
+    if (!mem_image_args(args, &ask, &why)) return "no: " + why.substr(0, why.find('\n'));
+    if (elf.empty()) return std::format("{} {} {} {} {}", ask.elf, ask.to, ask.bits, ask.base ? hx(*ask.base) : "-", ask.words);
+    return mem_image_text(ask, elf, &text, &about, &why) ? about + "\n" + text : "no: " + why;
+}
+
+static void images() {
+    const std::string fw = program(true, false, 243, {{0x80000000, std::string("\x13\x05\xa0\x00\x93", 5)}, {0x8000000c, "ab"}});
+    check("the whole of a program", whole_of(fw, 32, {}), "80000000: 00a00513 00000093 00000000 00006261 ");
+    check("from the start its vectors leave free", whole_of(program(true, false, 243, {{0x100084, "abcd"}, {0x100088, std::string(200, 'x')}}), 32, {}).substr(0, 17), "100000: 00000000 ");
+    check("from an address in the middle of a part", whole_of(fw, 32, 0x80000004), "no: its bytes 0x80000000 to 0x80000004 do not fit in the block RAM (0x80000004 to 0x8000000f, 3 words of 32 bits)");
+    check("a part before it: left out, said", whole_of(fw, 32, 0x8000000c), "8000000c: 00006261 5 bytes at 0x80000000");
+    check("too far apart", whole_of(program(true, false, 243, {{0, "abcd"}, {0x20000000, "efgh"}}), 32, {}),
+          "no: it loads bytes from 0x0 to 0x20000003, too far apart for one memory: say where the memory starts and how many words it has");
+    check("nothing from there on", whole_of(fw, 32, 0x90000000).substr(0, 23), "no: it loads nothing in");
+    check("the command line", image({"a.elf", "--base", "0x80000000", "b.hex", "--words", "512", "--width", "64"}), "a.elf b.hex 64 80000000 512");
+    check("its defaults", image({"a.elf", "b.hex"}), "a.elf b.hex 32 - 0");
+    check("one file", image({"a.elf"}), "no: usage: blit --memory-image ELF FILE [--width 32] [--base ADDRESS] [--words COUNT]");
+    check("no such option", image({"a", "b", "--size", "4"}), "no: --size is not known");
+    check("no number", image({"a", "b", "--base", "0x"}) + " | " + image({"a", "b", "--base"}) + " | " + image({"a", "b", "--words", "0"}),
+          "no: --base needs a number (512, 0x80000000) | no: --base needs a number (512, 0x80000000) | no: --words is from 1 to 4194304");
+    check("a width that is not of bytes", image({"a", "b", "--width", "9"}), "no: --width is a word's: 8, 16, 32, 64, ... (whole bytes, at most 1024)");
+    check("made", image({"fw.elf", "fw.hex", "--words", "5"}, fw), "fw.hex: 5 words of 32 bits, from 0x80000000\n00a00513\n00000093\n00000000\n00006261\n00000000\n");
+    check("no ELF", image({"fw.elf", "fw.hex"}, "text").substr(0, 4), "no: ");
 }
 
 static void files() {
@@ -190,6 +228,7 @@ int main() {
     files();
     edits();
     programs();
+    images();
     rows();
     disassembly();
     if (!failed) std::printf("memtext: all passed\n");

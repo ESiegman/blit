@@ -125,6 +125,20 @@ bool sim_configs_read(std::string_view text, SimConfigs* out, std::string* why) 
         c.run_options = list(j["run_options"]);
         c.top = std::string(j["top"].str());
         c.bin = std::string(j["bin"].str());
+        c.prepare = std::string(j["prepare"].str());
+        for (const json::Value i : j["images"]) {
+            SimConfig::Image m;
+            m.elf = std::string(i["elf"].str()), m.to = std::string(i["to"].str());
+            const auto number = [&](const char* key, u64 otherwise) { return i[key].is_number() ? static_cast<u64>(std::max<i64>(0, i[key].integer())) : otherwise; };
+            m.bits = static_cast<u32>(std::min<u64>(number("width", 32), 1u << 20));
+            m.words = number("words", 0);
+            m.base = i["base"].is_number() ? std::to_string(number("base", 0)) : std::string(i["base"].str());
+            if (m.elf.empty() || m.to.empty()) {
+                *why = c.name + ": each of its \"images\" is { \"elf\": the program, \"to\": the file the design reads }";
+                return false;
+            }
+            c.images.push_back(std::move(m));
+        }
         c.waves = j["waves"].boolean(true);
         c.triggers = j["triggers"].boolean(true);
         out->configs.push_back(std::move(c));
@@ -169,6 +183,15 @@ std::string sim_configs_text(const SimConfigs& c) {
         put("plusargs", s.plusargs);
         put("options", s.options);
         put("run_options", s.run_options);
+        if (!s.prepare.empty()) body += ",\n      \"prepare\": " + q(s.prepare);
+        for (size_t k = 0; k < s.images.size(); ++k) {
+            const SimConfig::Image& m = s.images[k];
+            body += (k ? ", { \"elf\": " : ",\n      \"images\": [{ \"elf\": ") + q(m.elf) + ", \"to\": " + q(m.to);
+            if (m.bits != 32) body += ", \"width\": " + std::to_string(m.bits);
+            if (!m.base.empty()) body += ", \"base\": " + q(m.base);
+            if (m.words) body += ", \"words\": " + std::to_string(m.words);
+            body += k + 1 == s.images.size() ? " }]" : " }";
+        }
         out += body + " }";
     }
     out += c.configs.empty() ? "]\n}\n" : "\n  ]\n}\n";
@@ -308,6 +331,22 @@ std::string sim_counted_list(const FileList& fl, const std::string& counted) {
     std::erase_if(rest.files, [](const std::string& f) { return f.ends_with(".sv") || f.ends_with(".v") || f.ends_with(".svh") || f.ends_with(".vh"); });
     rest.files.push_back(counted);
     return sim_flat_list(rest);
+}
+
+std::string sim_prepare_command(const SimConfig& c, const std::string& blit) {
+    // (The command in a shell of its own: a cd, a ; or a # in it are its alone.)
+    std::string out = c.prepare.empty() ? std::string() : "sh -c " + sh_quote(c.prepare);
+    for (const SimConfig::Image& m : c.images) {
+        out += (out.empty() ? "" : " && ") + sim_word(blit) + " --memory-image " + sim_word(m.elf) + " " + sim_word(m.to) + " --width " + std::to_string(m.bits);
+        if (!m.base.empty()) out += " --base " + sim_word(m.base);
+        if (m.words) out += " --words " + std::to_string(m.words);
+    }
+    return out;
+}
+
+std::string sim_prepared(const std::string& prepare, const std::string& then) {
+    if (prepare.empty() || then.empty()) return prepare + then;
+    return prepare + " && { " + then + "; }";
 }
 
 std::string sim_run_command(const SimConfig& c, const std::string& flat, const std::string& dir, const SimRun& run) {

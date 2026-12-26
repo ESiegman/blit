@@ -15,7 +15,8 @@
 //       { "name": "questa", "simulator": "questa", "filelists": ["rtl.f", "tb/tb.f"],
 //         "top": "tb_top", "defines": ["SIM"], "incdirs": ["tb/inc"],
 //         "plusargs": ["+UVM_VERBOSITY=UVM_LOW"], "options": ["-timescale=1ns/1ps"],
-//         "run_options": ["-voptargs=+acc"], "bin": "/opt/questa/bin", "waves": true } ] }
+//         "run_options": ["-voptargs=+acc"], "bin": "/opt/questa/bin", "waves": true,
+//         "prepare": "make -C fw", "images": [ { "elf": "fw/fw.elf", "to": "sim/fw.hex" } ] } ] }
 #include <functional>
 #include <string>
 #include <string_view>
@@ -38,6 +39,18 @@ struct SimConfig {
     // A command of the project's own in place of blit's (make sim ...), with
     // {test}, {seed}, {plusargs}, {top}, {dir} and {filelist} put in.
     std::string command;
+    // What comes before each run (a regression: once, before its jobs), from
+    // the project's folder: a command of the project's (its firmware built),
+    // then the programs made into files that the design's memories read
+    // ($readmemh). What they make is what the design is compiled and run with.
+    std::string prepare;
+    struct Image {
+        std::string elf, to;  // from the project's folder, or whole paths
+        u32 bits = 32;        // of the memory's words
+        std::string base;     // the address it starts at ("": told from the program)
+        u64 words = 0;        // how many it has (0: as many as the program takes)
+    };
+    std::vector<Image> images;
     // Waves written by blit's own run line ("waves": false in the file: none),
     // for the simulators that write none unless told: Questa (vcd file and
     // vcd add -r /*, the design compiled with +acc to keep its signals) and
@@ -115,6 +128,11 @@ std::vector<std::string> sim_seed_args(std::string_view tool, std::string_view s
 // compile is "" for a configuration with a command of its own.
 std::string sim_compile_command(const SimConfig& c, const FileList& fl, const std::string& flat, const std::string& dir);
 std::string sim_run_command(const SimConfig& c, const std::string& flat, const std::string& dir, const SimRun& run);
+// The command for what comes before a run ("": nothing does), run in the
+// project's folder; `blit`: the program that makes the images (blit
+// --memory-image, memimage.hpp). And a command with that before it.
+std::string sim_prepare_command(const SimConfig& c, const std::string& blit);
+std::string sim_prepared(const std::string& prepare, const std::string& then);
 // The line a terminal runs for one run by itself: `compile` ("": it is
 // built), then the run, their output kept in sim_run_log too, and the
 // status they ended with the line's own (kept through the pipe). A run

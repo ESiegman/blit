@@ -2309,6 +2309,9 @@ private:
     void jobs_cancel_choose();
     // The file (or folder) shown in the system's file manager (appdesktop.cpp).
     void reveal_in_file_manager(const std::string& path);
+    // The file opened with the program the system has for its kind; one that
+    // is a program itself, which that would run, is asked about first.
+    void open_with_system(const std::string& path);
     // The instance socket's scripts (blit --remote-*, appinstance.cpp): a command run, Lua
     // run, the state as JSON.
     std::string remote_state_json();
