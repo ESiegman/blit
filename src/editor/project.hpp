@@ -49,6 +49,7 @@ struct ProjectKind {
     std::vector<ProjectField> fields;
     std::function<ProjectPlan(const ProjectValues&)> plan;  // values has "name" too
     bool scripted = false;  // init.lua's (blit.project.add): its create function makes it, not plan
+    std::function<std::string(const ProjectValues&)> wrong = {};  // what of the values cannot be made, for the form to say ("": nothing)
 };
 
 const std::vector<ProjectKind>& project_kinds();

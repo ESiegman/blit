@@ -147,7 +147,7 @@ bool before(const Entry& a, const Entry& b) {
 // looking up each one), but for a link, which is asked where it leads.
 // (why: another machine's that could not be asked, for want of the
 // connection: why, as the tree says it in place of its names.)
-std::vector<Entry> read_folder(const std::string& path, std::string* why) {
+std::vector<Entry> read_folder(const std::string& path, std::string* why, bool* gone) {
     std::vector<Entry> out;
     // An archive, or a folder in one: what it holds there.
     if (std::string file, inner; archive_split(path, &file, &inner)) {
@@ -201,7 +201,11 @@ std::vector<Entry> read_folder(const std::string& path, std::string* why) {
         return out;
     }
     DIR* d = ::opendir(path.c_str());
-    if (!d) return out;
+    if (!d) {
+        *gone = errno == ENOENT || errno == ENOTDIR;
+        *why = errno_text(errno);
+        return out;
+    }
     std::string full = path;
     if (full.empty() || full.back() != '/') full += '/';
     const size_t base = full.size();
@@ -261,12 +265,11 @@ struct FileTree::Op {
     Change change;               // (what it is to be, and then what it came to)
     std::string folder;          // read again once it is done
     bool as_folder = false;      // kCreated: a folder, not a file
-    bool same_but_for_case = false;  // kRenamed: "Readme" to "README", which may be one name there
 };
 
 namespace {
 
-void carry_out(FileTree::Change& c, bool as_folder, bool same_but_for_case) {
+void carry_out(FileTree::Change& c, bool as_folder) {
     std::string there, err;
     const std::shared_ptr<Remote> r = remote_for(c.path, &there, kRemoteWaitMs);
     if (!r) {
@@ -282,7 +285,7 @@ void carry_out(FileTree::Change& c, bool as_folder, bool same_but_for_case) {
         case FileTree::Change::kRenamed: {
             std::string host, there_to;
             split_remote(c.to, &host, &there_to);
-            if (r->stat(there_to, &st) && st.kind != 0 && !(same_but_for_case && fs_same_but_case(c.path, c.to))) c.error = "\"" + base_name(c.to) + "\" is already there";
+            if (r->stat(there_to, &st) && st.kind != 0 && !fs_same_but_case(c.path, c.to)) c.error = "\"" + base_name(c.to) + "\" is already there";
             else if (!r->rename(there, there_to, &err)) c.error = err;
             break;
         }
@@ -370,7 +373,8 @@ struct FileTree::Reader {
     struct Read {
         std::string path;
         std::vector<Entry> entries;
-        std::string why;  // (not read: why)
+        std::string why;    // (not read: why)
+        bool gone = false;  // (it is no longer there: nor is what was in it)
     };
     std::vector<Read> finished;  // folders read
     std::function<void()> notify;
@@ -399,7 +403,7 @@ struct FileTree::Reader {
                 }
             }
             if (change) {
-                carry_out(op.change, op.as_folder, op.same_but_for_case);
+                carry_out(op.change, op.as_folder);
                 std::function<void()> notify;
                 {
                     std::lock_guard lock(r->mu);
@@ -412,12 +416,13 @@ struct FileTree::Reader {
                 continue;
             }
             std::string why;
-            std::vector<Entry> entries = read_folder(path, &why);
+            bool gone = false;
+            std::vector<Entry> entries = read_folder(path, &why, &gone);
             std::function<void()> notify;
             {
                 std::lock_guard lock(r->mu);
                 if (r->stop) return;
-                r->finished.push_back({std::move(path), std::move(entries), std::move(why)});
+                r->finished.push_back({std::move(path), std::move(entries), std::move(why), gone});
                 notify = r->notify;
             }
             if (notify) notify();
@@ -529,10 +534,11 @@ void FileTree::set_extras(const std::vector<std::string>& paths) {
 }
 
 std::string FileTree::top_of(const std::string& path) const {
-    if (root_ && under_top(path, root_path_)) return root_path_;
+    // (One of them may be in another: the nearest.)
+    const std::string* best = root_ && under_top(path, root_path_) ? &root_path_ : nullptr;
     for (const std::string& top : extra_paths_)
-        if (under_top(path, top)) return top;
-    return {};
+        if (under_top(path, top) && (!best || top.size() > best->size())) best = &top;
+    return best ? *best : std::string();
 }
 
 std::string FileTree::path_of(const Node* n) const {
@@ -547,15 +553,27 @@ std::string FileTree::path_of(const Node* n) const {
 }
 
 FileTree::Node* FileTree::node_at(const std::string& path) {
-    if (!root_) return nullptr;
-    Node* at = nullptr;
-    std::string top;
-    if (under_top(path, root_path_)) at = root_.get(), top = root_path_;
-    else
-        for (size_t i = 0; i < extras_.size() && !at; ++i)
-            if (under_top(path, extra_paths_[i])) at = extras_[i].get(), top = extra_paths_[i];
-    if (!at) return nullptr;
-    if (path.size() == top.size()) return at;
+    const std::string top = top_of(path);
+    if (top.empty()) return nullptr;
+    if (root_ && top == root_path_) return node_under(root_.get(), top, path);
+    for (size_t i = 0; i < extras_.size(); ++i)
+        if (extra_paths_[i] == top) return node_under(extras_[i].get(), top, path);
+    return nullptr;
+}
+
+// Every node for a path: a top folder that is in another one has a node under each.
+std::vector<FileTree::Node*> FileTree::nodes_at(const std::string& path) {
+    std::vector<Node*> out;
+    auto add = [&](Node* top, const std::string& at) {
+        if (!top || !under_top(path, at)) return;
+        if (Node* n = node_under(top, at, path)) out.push_back(n);
+    };
+    add(root_.get(), root_path_);
+    for (size_t i = 0; i < extras_.size(); ++i) add(extras_[i].get(), extra_paths_[i]);
+    return out;
+}
+
+FileTree::Node* FileTree::node_under(Node* at, const std::string& top, const std::string& path) {
     std::string_view rest = std::string_view(path).substr(top.size());
     while (!rest.empty() && at) {
         while (!rest.empty() && rest.front() == '/') rest.remove_prefix(1);
@@ -582,24 +600,9 @@ const std::vector<FileTree::Row>& FileTree::rows() {
         size_t next;
         u32 depth;
     };
-    std::vector<At> stack{{root_.get(), 0, 0}};
-    while (!stack.empty()) {
-        At& top = stack.back();
-        if (top.next >= top.node->kids.size()) {
-            stack.pop_back();
-            continue;
-        }
-        Node* kid = top.node->kids[top.next++].get();
-        const u32 depth = top.depth;
-        if (only_ && !only_(path_of(kid), kid->dir)) continue;
-        rows_.push_back({kid, depth});
-        if (kid->dir && kid->open) stack.push_back({kid, 0, depth + 1});
-    }
-    // (The other top folders, each a row, what is open in it under it.)
-    for (const auto& extra : extras_) {
-        rows_.push_back({extra.get(), 0});
-        if (!extra->open) continue;
-        stack.push_back({extra.get(), 0, 1});
+    std::vector<At> stack;
+    auto walk = [&](Node* from, u32 at_depth) {
+        stack.push_back({from, 0, at_depth});
         while (!stack.empty()) {
             At& top = stack.back();
             if (top.next >= top.node->kids.size()) {
@@ -608,9 +611,17 @@ const std::vector<FileTree::Row>& FileTree::rows() {
             }
             Node* kid = top.node->kids[top.next++].get();
             const u32 depth = top.depth;
+            if (only_ && !only_(path_of(kid), kid->dir)) continue;
             rows_.push_back({kid, depth});
             if (kid->dir && kid->open) stack.push_back({kid, 0, depth + 1});
         }
+    };
+    walk(root_.get(), 0);
+    // (The other top folders, each a row, what is open in it under it.)
+    for (size_t i = 0; i < extras_.size(); ++i) {
+        if (only_ && !only_(extra_paths_[i], true)) continue;
+        rows_.push_back({extras_[i].get(), 0});
+        if (extras_[i]->open) walk(extras_[i].get(), 1);
     }
     return rows_;
 }
@@ -662,7 +673,8 @@ bool FileTree::poll() {
     // are being read again.)
     for (Change& c : made) {
         if (c.error.empty() && (c.kind == Change::kRenamed || c.kind == Change::kTrashed)) {
-            if (Node* node = node_at(c.path); node && node != root_.get() && node->parent) {
+            for (Node* node : nodes_at(c.path)) {
+                if (!node->parent) continue;
                 if (c.kind == Change::kRenamed) {
                     node->name = base_name(c.to);
                 } else {
@@ -674,40 +686,36 @@ bool FileTree::poll() {
         }
         changes_.push_back(std::move(c));
     }
-    for (auto& [path, entries, why] : done) {
-        Node* folder = node_at(path);
-        if (!folder || !folder->dir) continue;  // it has gone, or the root moved on
-        if (folder == root_.get()) unread_ = why;
-        if (!why.empty()) {  // (no connection: what was known of it is kept, and it is not taken for empty)
-            folder->loaded = true;
+    for (const auto& [path, entries, why, gone] : done)
+        for (Node* folder : nodes_at(path)) {  // (none: it has gone, or the root moved on)
+            if (!folder->dir) continue;
             changed = true;
-            continue;
-        }
-        // Nodes that are still there keep their place in memory, and with
-        // it whether they are open and what is under them.
-        std::unordered_map<std::string_view, size_t> have;
-        have.reserve(folder->kids.size());
-        for (size_t i = 0; i < folder->kids.size(); ++i) have.emplace(folder->kids[i]->name, i);
-        std::vector<std::unique_ptr<Node>> kids;
-        kids.reserve(entries.size());
-        for (Entry& e : entries) {
-            std::unique_ptr<Node> kid;
-            if (const auto it = have.find(e.name); it != have.end() && folder->kids[it->second] && folder->kids[it->second]->dir == e.dir)
-                kid = std::move(folder->kids[it->second]);
-            if (!kid) {
-                kid = std::make_unique<Node>();
-                kid->name = std::move(e.name);
-                kid->dir = e.dir;
-                kid->parent = folder;
+            folder->loaded = true;
+            if (folder == root_.get()) unread_ = why;
+            if (!why.empty() && !gone) continue;  // (no connection, no leave to read it: what was known of it is kept, and it is not taken for empty)
+            // Nodes that are still there keep their place in memory, and with
+            // it whether they are open and what is under them.
+            std::unordered_map<std::string_view, size_t> have;
+            have.reserve(folder->kids.size());
+            for (size_t i = 0; i < folder->kids.size(); ++i) have.emplace(folder->kids[i]->name, i);
+            std::vector<std::unique_ptr<Node>> kids;
+            kids.reserve(entries.size());
+            for (const Entry& e : entries) {
+                std::unique_ptr<Node> kid;
+                if (const auto it = have.find(e.name); it != have.end() && folder->kids[it->second] && folder->kids[it->second]->dir == e.dir)
+                    kid = std::move(folder->kids[it->second]);
+                if (!kid) {
+                    kid = std::make_unique<Node>();
+                    kid->name = e.name;
+                    kid->dir = e.dir;
+                    kid->parent = folder;
+                }
+                kid->archive = e.archive;
+                kids.push_back(std::move(kid));
             }
-            kid->archive = e.archive;
-            kids.push_back(std::move(kid));
+            have.clear();  // its keys point into nodes about to go
+            folder->kids = std::move(kids);
         }
-        have.clear();  // its keys point into nodes about to go
-        folder->kids = std::move(kids);
-        folder->loaded = true;
-        changed = true;
-    }
     if (changed) {
         rows_stale_ = true;
         ++generation_;
@@ -778,25 +786,16 @@ bool FileTree::rename(Node* node, const std::string& new_name, std::string* err)
     if (!usable_name(new_name, err)) return false;
     if (new_name == node->name) return true;
     const std::string from = path_of(node), to = path_join(path_of(node->parent), new_name);
-    // On a file system that ignores case, "Readme" and "README" are one
-    // file: renaming between them must not be refused as "already there".
-    bool same_but_for_case = new_name.size() == node->name.size();
-    for (size_t i = 0; same_but_for_case && i < new_name.size(); ++i)
-        same_but_for_case = std::tolower(static_cast<unsigned char>(new_name[i])) == std::tolower(static_cast<unsigned char>(node->name[i]));
     if (is_remote(from)) {  // (on the reader's thread; the node takes its new name when it is done)
         Op op;
         op.change = {Change::kRenamed, from, to, {}};
         op.folder = path_of(node->parent);
-        op.same_but_for_case = same_but_for_case;
         queue(std::move(op));
         return true;
     }
-    bool same_file = false;
-    if (same_but_for_case) {
-        struct stat a, b;
-        same_file = ::lstat(from.c_str(), &a) == 0 && ::lstat(to.c_str(), &b) == 0 && a.st_dev == b.st_dev && a.st_ino == b.st_ino;
-    }
-    if (exists(to) && !(same_but_for_case && same_file)) {
+    // (On a file system that ignores case, "Readme" and "README" are one
+    // file: renaming between them is not refused as "already there".)
+    if (exists(to) && !fs_same_but_case(from, to)) {
         *err = "\"" + new_name + "\" is already there";
         return false;
     }
@@ -812,7 +811,7 @@ bool FileTree::rename(Node* node, const std::string& new_name, std::string* err)
 }
 
 // A rename with a path in it ("../python", "src/x.c"): a move, from the
-// folder it is in, to a place inside the tree's folder; folders that are
+// folder it is in, to a place inside the top folder it is under; folders that are
 // not there yet made (on this machine).
 bool FileTree::rename_to(Node* node, const std::string& rel, std::string* err) {
     // (Paths compared as written, "." and "//" left out and ".." taking the
@@ -842,7 +841,7 @@ bool FileTree::rename_to(Node* node, const std::string& rel, std::string* err) {
         at = slash + 1;
         if (!part.empty() && part != "." && part != ".." && !usable_name(part, err)) return *err = "\"" + rel + "\" cannot be used as a name", false;
     }
-    const std::string from = path_of(node), top = path_of(root_.get()), top_plain = plain(top), from_plain = plain(from);
+    const std::string from = path_of(node), top = top_of(from), top_plain = plain(top), from_plain = plain(from);
     std::string machine;  // (an absolute path's: on the folder's machine)
     if (std::string host, there; is_remote(top) && split_remote(top, &host, &there)) machine = top.substr(0, top.size() - there.size());
     const std::string to_plain = plain(rel.starts_with('/') ? machine + rel : path_of(node->parent) + "/" + rel);

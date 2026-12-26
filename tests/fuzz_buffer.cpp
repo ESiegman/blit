@@ -4636,6 +4636,66 @@ void tree_test() {
     settle();
     check(tree.find(top + "/docs/guide.md") && !tree.find(top + "/beta.cpp"), "refresh picks up outside changes");
 
+    // A letter past ASCII in the other case: one file where the disk ignores
+    // case (a Mac's), a new name elsewhere. Two links to one file are two names.
+    sh("touch '" + top + "/\xC3\x89t\xC3\xA9.md' && ln '" + top + "/alpha.md' '" + top + "/ALPHA2.md'");
+    tree.refresh();
+    settle();
+    check(tree.rename(tree.find(top + "/\xC3\x89t\xC3\xA9.md"), "\xC3\xA9t\xC3\xA9.md", &err), "rename that only changes the case of a letter past ASCII");
+    check(!tree.rename(tree.find(top + "/alpha.md"), "ALPHA2.md", &err) && err.find("already") != std::string::npos, "rename onto another link to the file is refused");
+    settle();
+
+    // Other top folders: one in another, one that holds the first; narrowed
+    // to some files; a rename within the one its file is in.
+    {
+        const std::string out = top + "-more", in = out + "/lib/in";
+        sh("rm -rf '" + out + "'; mkdir -p '" + in + "/deep' && touch '" + in + "/a.c' '" + in + "/deep/b.c' '" + out + "/o.c' '" + out + "/lib/l.c'");
+        tree.set_extras({out, in});
+        settle();
+        check(tree.top_of(in + "/a.c") == in && tree.top_of(out + "/lib/l.c") == out && tree.top_of(top + "/alpha.md") == top, "a path is in the nearest top folder");
+        for (const std::string& f : {out + "/lib", in + "/deep"}) tree.toggle(tree.find(f));
+        settle();
+        // (Both trees: the inner folder is in the outer one's rows too, and opens there.)
+        for (const FileTree::Row& r : std::vector<FileTree::Row>(tree.rows()))
+            if (r.depth == 2 && r.node->name == "in") tree.toggle(r.node);
+        settle();
+        const std::string both = names(), leaf = out.substr(out.rfind('/') + 1);
+        check(both.ends_with(leaf + "/\n  lib/\n    in/\n      deep/\n      a.c\n    l.c\n  o.c\nin/\n  deep/\n    b.c\n  a.c\n"), "a top folder in another one: each has its rows");
+        tree.set_only([&](const std::string& path, bool dir) { return path == in + "/a.c" || (dir && (in + "/a.c").starts_with(path + "/")); });
+        check(names() == leaf + "/\n  lib/\n    in/\n      a.c\nin/\n  a.c\n", "narrowed: the other top folders' files too");
+        tree.set_only([&](const std::string& path, bool) { return path == top + "/alpha.md"; });
+        check(names() == "alpha.md\n", "narrowed: a top folder that holds none of it is not on show");
+        tree.set_only(nullptr);
+        check(tree.rename(tree.find(out + "/o.c"), "lib/o2.c", &err) && std::filesystem::is_regular_file(out + "/lib/o2.c"), "a rename with a path, within the top folder it is in");
+        check(!tree.rename(tree.find(out + "/lib/l.c"), top + "/l.c", &err) && err == "\"" + top + "/l.c\" is outside " + leaf + ": a file is moved only within the folder", "not into another top folder");
+        settle();
+        tree.set_extras({});
+        settle();
+        sh("rm -rf '" + out + "'");
+    }
+
+    // A top folder that cannot be read says why, what was known of it kept;
+    // one that is gone has nothing in it.
+    {
+        const std::string shut = top + "-shut";
+        sh("rm -rf '" + shut + "'; mkdir -p '" + shut + "' && touch '" + shut + "/a.c' && chmod 000 '" + shut + "'");
+        FileTree closed;
+        auto read = [&] {
+            for (int i = 0; i < 2000 && (closed.poll() || closed.busy() || !closed.listed()); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        };
+        closed.set_root(shut);
+        read();
+        if (::geteuid() != 0) check(closed.rows().empty() && closed.unread() == "Permission denied", "a folder with no leave to read it says so");
+        sh("chmod 700 '" + shut + "'");
+        closed.refresh();
+        read();
+        check(closed.rows().size() == 1 && closed.unread().empty(), "read once it may be");
+        sh("rm -rf '" + shut + "'");
+        closed.refresh();
+        read();
+        check(closed.rows().empty() && !closed.unread().empty(), "one that is gone: nothing in it, and why");
+    }
+
     // Icons by kind.
     check(file_icon("x", true, false).drawn == Font::kIconFolder && file_icon("x", true, true).drawn == Font::kIconFolderOpen, "folder icons");
     check(file_icon("main.CPP", false, false).drawn == Font::kIconCode && file_icon("notes.txt", false, false).drawn == Font::kIconText &&

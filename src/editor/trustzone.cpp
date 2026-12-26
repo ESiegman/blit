@@ -111,6 +111,19 @@ bool tz_sau(std::string_view header, TzReport* out) {
     return true;
 }
 
+bool tz_covered(const TzReport& r, u64 lo, u64 hi, bool nsc) {
+    // (On from the end of each region that has `lo`.)
+    for (bool on = true; on;) {
+        on = false;
+        for (const TzSau& s : r.sau)
+            if (s.enabled && s.nsc == nsc && lo >= s.start && lo <= s.end) {
+                if (s.end >= hi - 1) return true;
+                lo = s.end + 1, on = true;
+            }
+    }
+    return false;
+}
+
 TzReport tz_check(const Elf& secure, const Elf* ns, std::string_view header) {
     TzReport r;
     std::map<std::string, TzVeneer> by;
@@ -160,16 +173,11 @@ TzReport tz_check(const Elf& secure, const Elf* ns, std::string_view header) {
                                          " at " + hex(b.lo) + "-" + hex(b.hi - 1) + ".");
     }
     if (tz_sau(header, &r) && r.sau_enable && !r.sau_allns) {
-        auto inside = [&](u64 lo, u64 hi, bool nsc) {
-            for (const TzSau& s : r.sau)
-                if (s.enabled && s.nsc == nsc && lo >= s.start && hi - 1 <= s.end) return true;
-            return false;
-        };
         for (const TzVeneer& v : r.veneers)
-            if (v.veneer && !inside(v.veneer, v.veneer + 8, true))
+            if (v.veneer && !tz_covered(r, v.veneer, v.veneer + 8, true))
                 r.problems.push_back(v.name + "'s veneer at " + hex(v.veneer) + " is in no non-secure callable SAU region: a call to it from the non-secure side faults.");
         for (const TzRange& b : r.nonsecure)
-            if (!inside(b.lo, b.hi, false))
+            if (!tz_covered(r, b.lo, b.hi, false))
                 r.problems.push_back("The non-secure image's " + b.what + " at " + hex(b.lo) + "-" + hex(b.hi - 1) + " is in no non-secure SAU region: the core takes it as secure memory, and the non-secure side faults on it.");
     } else if (r.sau_known && !r.sau_enable && !r.sau_allns) {
         r.problems.push_back("The partition header leaves the SAU off and ALLNS clear: every address is secure, and the non-secure image can't run.");

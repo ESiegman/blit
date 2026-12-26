@@ -395,6 +395,7 @@ struct Options {
     float scale = 0;               // 0 = ask the display
     int off_w = 0, off_h = 0;      // offscreen target size in pixels (no window)
     u64 goto_line = 0;             // 1-based line to show at start
+    u64 goto_at = 0;               // 1-based column of that line for the cursor (0: its start)
     u32 goto_col = 0;              // columns scrolled horizontally at start
     int frames = 0;                // benchmark length override
     bool select_all = false;

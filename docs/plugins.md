@@ -183,7 +183,7 @@ with it. A program already running goes on.
 A trusted folder's `.blit/init.lua`, `.blit/local.lua` and `.blit/env` are
 each trusted as the box showed it: one that is new or changed since (a
 pull, a checkout) waits, and blit asks again. So does one no box showed
-(the folder trusted to run a task). Saving one in blit is your own change
+(the folder trusted to run a task, or with the folder it is in). Saving one in blit is your own change
 and keeps it trusted.
 `blit.opt.trust.projects = false` (in your init.lua: a project's own
 file cannot set it) trusts every folder, as before.
