@@ -47,6 +47,7 @@
 #include "json.hpp"
 #include "keymap.hpp"
 #include "keymods.hpp"
+#include "linepace.hpp"
 #include "linktab.hpp"
 #include "look.hpp"
 #include "luma.hpp"
@@ -684,7 +685,7 @@ struct TermView {
             }
             const bool backed_up = backed.load();
             pollfd p[2] = {{out, static_cast<short>(POLLIN | (backed_up ? POLLOUT : 0)), 0}, {s.wake_fd(), POLLIN, 0}};
-            const int r = ::poll(p, 2, WakePipe::most(s.wake_fd(), s.wait_ms()));
+            const int r = ::poll(p, 2, WakePipe::most(s.wake_fd(), sooner(s.wait_ms(), pace_ms())));
             if (r < 0 && errno != EINTR) {
                 port_gone(std::strerror(errno));
                 continue;
@@ -695,6 +696,7 @@ struct TermView {
                 port_gone(SerialTab::kReleasedWhy);
                 continue;
             }
+            pace_on();
             if (r <= 0) continue;
             if (backed_up && (p[0].revents & (POLLOUT | POLLERR))) flush_backlog();
             if (p[0].revents & POLLIN) {
@@ -704,6 +706,7 @@ struct TermView {
                     // place, is fed here too, on this thread: SerialTab::set_scan.)
                     const std::string reply = s.take(buf, static_cast<size_t>(k), SerialTab::wall_ns());
                     if (!reply.empty()) send(reply);  // (the Term's answers: where the cursor is, what terminal this is)
+                    pace_heard({buf, static_cast<size_t>(k)});
                     if (!told.exchange(true)) wake();
                     continue;
                 }
@@ -838,8 +841,9 @@ struct TermView {
                 }
                 const bool backed_up = backed.load();
                 pollfd f[4] = {{out, POLLIN, 0}, {err_open ? far_err : -1, POLLIN, 0}, {s.wake_fd(), POLLIN, 0}, {backed_up ? in.load() : -1, POLLOUT, 0}};
-                const int r = ::poll(f, 4, WakePipe::most(s.wake_fd(), -1));
+                const int r = ::poll(f, 4, WakePipe::most(s.wake_fd(), pace_ms()));
                 if (r < 0 && errno != EINTR) break;
+                pace_on();
                 if (r <= 0) continue;
                 if (f[2].revents & POLLIN) s.drain();
                 if (backed_up && (f[3].revents & (POLLOUT | POLLERR | POLLHUP))) flush_backlog();
@@ -849,6 +853,7 @@ struct TermView {
                     if (k > 0) {
                         const std::string reply = s.take(buf, static_cast<size_t>(k), SerialTab::wall_ns());
                         if (!reply.empty()) send(reply);  // (the Term's answers)
+                        pace_heard({buf, static_cast<size_t>(k)});
                         if (!told.exchange(true)) wake();
                     } else if (k == 0 || (errno != EAGAIN && errno != EINTR)) {
                         break;  // (the pump has ended)
@@ -1154,6 +1159,8 @@ struct TermView {
     size_t backlog_at = 0;
     std::string file;     // a file being sent (send_file), and how much of it has gone to the backlog:
     size_t file_at = 0;   // a piece at a time, each once there is nothing else to send
+    std::unique_ptr<LinePace> pace;  // or one sent a line at a time (send_lines), and what it is called
+    std::string pace_name;
     std::atomic<bool> backed{false};
     std::atomic<bool> starting{false};  // (one kept, until its program runs)
     std::string early;                  // and what was typed until then (out_mu)
@@ -1290,10 +1297,62 @@ struct TermView {
         flush_backlog();
         nudge();  // (the rest of it is the reader's to write)
     }
+    // The same a line at a time (linepace.hpp). False: a file is being sent already.
+    bool send_lines(const std::string& name, std::string_view text, const LineWait& wait) {
+        const SerialConfig c = serial->config();
+        const std::string ret = serial->return_bytes();
+        {
+            std::lock_guard lock(out_mu);
+            if (in < 0 || ended) return true;
+            if (pace || file_at < file.size()) return false;
+            pace = std::make_unique<LinePace>(std::string(text), ret, wait, c.baud, 1u + c.data + (c.parity == 'N' ? 0u : 1u) + c.stop);
+            pace_name = name;
+        }
+        flush_backlog();
+        nudge();
+        return true;
+    }
+    static int sooner(int a, int b) { return a < 0 ? b : b < 0 ? a : std::min(a, b); }
+    int pace_ms() {
+        std::lock_guard lock(out_mu);
+        return pace ? pace->wait_ms(now_ns()) : -1;
+    }
+    void pace_heard(std::string_view bytes) {
+        {
+            std::lock_guard lock(out_mu);
+            if (!pace) return;
+            pace->heard(bytes);
+        }
+        pace_on();
+    }
+    // Its next line sent, if it is time; its end said, or that the device
+    // did not show its prompt again, which the rest is not sent without.
+    void pace_on() {
+        std::string say;
+        int level = 0;
+        bool due = false;
+        {
+            std::lock_guard lock(out_mu);
+            if (!pace) return;
+            const std::string lines = std::to_string(pace->lines()) + (pace->lines() == 1 ? " line" : " lines");
+            if (pace->late(now_ns())) {
+                say = "Stopped sending " + pace_name + " after " + lines + ": no " + pace->prompt() + " came back in " + std::to_string(LinePace::kPromptMs / 1000) + " s";
+                level = 1;
+            } else if (pace->over()) {
+                say = "Sent " + pace_name + ": " + lines;
+            } else {
+                due = pace->wait_ms(now_ns()) == 0;
+            }
+            if (!say.empty()) pace.reset();
+        }
+        if (!say.empty()) serial->tell(say, level);
+        if (!say.empty() || due) flush_backlog();  // (or a file sent as it is, that waited for it)
+    }
     // How much of it had not gone.
     size_t file_stop() {
         std::lock_guard lock(out_mu);
-        const size_t left = file.size() - file_at;
+        const size_t left = file.size() - file_at + (pace ? pace->left() : 0);
+        pace.reset();
         std::string().swap(file);
         file_at = 0;
         return left;
@@ -1302,6 +1361,15 @@ struct TermView {
     // whole bytes as a pump takes them, so that a key between two breaks none.
     bool file_piece(std::string* went) {
         constexpr size_t kPiece = 256;  // (a quarter of a second at 9600 baud: the most a key waits)
+        if (pace) {  // (a whole line, a key before it or after it: one in its middle would be part of what it says)
+            pace->gone(now_ns());
+            const std::string line = pace->next(now_ns());
+            if (line.empty()) return false;
+            backlog = pump ? pump_escape(line) : line;
+            backlog_at = 0;
+            went->append(line);
+            return true;
+        }
         if (file_at >= file.size()) return std::string().swap(file), file_at = 0, false;
         const std::string_view piece = std::string_view(file).substr(file_at, kPiece);
         file_at += piece.size();
@@ -1315,6 +1383,7 @@ struct TermView {
         backlog_at = 0;
         std::string().swap(file);
         file_at = 0;
+        pace.reset();
         backed = false;
     }
 
@@ -1335,10 +1404,12 @@ struct TermView {
                 backed = true;
                 return;
             } else {
-                break;  // it does not take input any more
+                return unsent_drop();  // it does not take input any more
             }
         }
-        unsent_drop();
+        backlog.clear();  // (all of it gone; a file sent by lines may be waiting for its next)
+        backlog_at = 0;
+        backed = false;
     }
 };
 
@@ -1652,6 +1723,10 @@ void TermTabs::send(TermView& v, std::string_view bytes) {
 void TermTabs::send_file(TermView& v, std::string_view bytes) {
     v.scroll = 0;
     v.send_file(bytes);
+}
+bool TermTabs::send_lines(TermView& v, const std::string& name, std::string_view text, const LineWait& wait) {
+    v.scroll = 0;
+    return v.send_lines(name, text, wait);
 }
 size_t TermTabs::file_stop(TermView& v) { return v.file_stop(); }
 

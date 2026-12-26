@@ -474,16 +474,7 @@ void TclFeature::complete() {
     std::vector<std::string> all;
     for (const std::string& c : u.commands)
         if (c.starts_with(part)) all.push_back(c);
-    if (all.empty()) return;
-    auto take = [this, word](const std::string& w) { tclui_->con.replace(word, w); };
-    if (all.size() == 1) return take(all[0] + " ");
-    std::string common = all[0];
-    for (const std::string& c : all)
-        while (!c.starts_with(common)) common.pop_back();
-    if (common.size() > part.size()) return take(common);
-    status_.choose("Complete", all, [all, take](int i) {
-        if (i >= 0 && static_cast<size_t>(i) < all.size()) take(all[static_cast<size_t>(i)]);
-    });
+    u.con.offer(word, all, " ");
 }
 
 bool TclFeature::is_tab(const Doc& d) const { return tclui_ && tclui_->con.is(d); }

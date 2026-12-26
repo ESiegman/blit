@@ -12,9 +12,11 @@
 
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -26,7 +28,9 @@
 #include "fsio.hpp"
 #include "job.hpp"
 #include "missing.hpp"
+#include "plotcsv.hpp"
 #include "ppk2.hpp"
+#include "remote.hpp"
 #include "wake.hpp"
 
 namespace blit {
@@ -214,11 +218,7 @@ void Ppk2Feature::done() {
     }
 }
 
-// "Show the energy per region": the last PPK2 recording (this session's,
-// else the newest in blit's cache) joined with its logic inputs, the run
-// configuration's board naming them.
-void Ppk2Feature::energy() {
-    if (!workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { energy(); });  // (the board's names for its inputs read first)
+std::string Ppk2Feature::last_recording() {
     std::string path = ui_ ? ui_->path : std::string();
     if (path.empty()) {
         std::error_code ec;
@@ -229,27 +229,43 @@ void Ppk2Feature::energy() {
             if (const i64 when = file_stamp(e.path().string()); when > newest) newest = when, path = e.path().string();
         }
     }
-    if (path.empty()) return status_.notify("No PPK2 recording yet: \"Record the board's current with a PPK2\u2026\" makes one");
+    if (path.empty()) status_.notify("No PPK2 recording yet: \"Record the board's current with a PPK2\u2026\" makes one");
+    return path;
+}
+
+std::array<std::string, 8> Ppk2Feature::input_names() const {
+    const BuildTask* c = build_.run_config();
+    return c && c->board.set ? c->board.ppk2_inputs : std::array<std::string, 8>{};
+}
+
+// A recording read a piece at a time, each given to `take` (false: no more is
+// wanted). "", or why it could not be read. (An hour's is gigabytes: a worker's.)
+static std::string recording_read(const std::string& path, const std::stop_token& stop, const std::function<bool(std::string_view)>& take) {
+    std::FILE* const f = std::fopen(path.c_str(), "rb");
+    if (!f) return "Cannot read " + path;
+    std::vector<char> part(1u << 20);
+    for (size_t n; !stop.stop_requested() && (n = std::fread(part.data(), 1, part.size(), f)) > 0;)
+        if (!take({part.data(), n})) break;
+    const bool bad = std::ferror(f);
+    std::fclose(f);
+    return bad ? "Cannot read " + path : std::string();
+}
+
+// "Show the energy per region": the last PPK2 recording joined with its
+// logic inputs, the run configuration's board naming them.
+void Ppk2Feature::energy() {
+    if (!workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { energy(); });  // (the board's names for its inputs read first)
+    const std::string path = last_recording();
+    if (path.empty()) return;
     if (adding_up_) return status_.notify("The recording's energy is being added up already");
-    std::array<std::string, 8> names;
-    if (const BuildTask* c = build_.run_config(); c && c->board.set) names = c->board.ppk2_inputs;
+    const std::array<std::string, 8> names = input_names();
     const std::string from = std::string("From `") + path.substr(path.rfind('/') + 1) + "`" + (ui_ && ui_->running ? " (still recording: to now)" : "") + ".";
-    // (An hour's recording is gigabytes: read a piece at a time, on a worker.)
     const std::string note = "Adding up the recording's energy\u2026";
     status_.notify(note);
     adding_up_ = true;
     tasks_.job([this, path, names, from, note](std::stop_token stop) -> std::function<void()> {
         EnergyReader reader(3300, names);
-        std::string why;
-        if (std::FILE* f = std::fopen(path.c_str(), "rb")) {
-            std::vector<char> part(1u << 20);
-            for (size_t n; !stop.stop_requested() && (n = std::fread(part.data(), 1, part.size(), f)) > 0;)
-                if (!reader.feed({part.data(), n})) break;
-            if (std::ferror(f)) why = "Cannot read " + path;
-            std::fclose(f);
-        } else {
-            why = "Cannot read " + path;
-        }
+        std::string why = recording_read(path, stop, [&](std::string_view part) { return reader.feed(part); });
         const std::string out = cache_dir() + "/numbers/energy.md";
         if (std::string e; why.empty() && !stop.stop_requested() && !fs_write(out, energy_markdown(reader.report(), from), &e)) why = "Could not write " + out + ": " + e;
         return [this, note, why, out] {
@@ -261,6 +277,52 @@ void Ppk2Feature::energy() {
     });
 }
 
-bool Ppk2Feature::busy() const { return adding_up_ || (ui_ && ui_->jobs && (ui_->starting || ui_->stopping || ui_->jobs->waiting())); }
+// "Save the PPK2 recording as CSV…": the last recording's samples (one still
+// under way: those to now), written beside the file and put in its place.
+void Ppk2Feature::save_csv() {
+    if (!workspace_.build_root().empty() && !build_.built_for(workspace_.build_root())) return build_.when_built([this] { save_csv(); });
+    const std::string from = last_recording();
+    if (from.empty()) return;
+    if (saving_) return status_.notify("A PPK2 recording is being saved already");
+    csv_path_ask(workspace_, status_, "Save the recording's samples", "ppk2", [this, from](const std::string& path) {
+        if (is_remote(path)) return status_.notify("A recording is saved on this machine only", 1);
+        const std::string note = "Saving the recording's samples\u2026";
+        status_.notify(note);
+        saving_ = true;
+        tasks_.job([this, from, path, note, names = input_names()](std::stop_token stop) -> std::function<void()> {
+            EnergyCsv csv(names);
+            const std::string part = path + ".part";
+            std::string why, text;
+            std::FILE* const out = std::fopen(part.c_str(), "wb");
+            if (!out) {
+                why = "Cannot write " + path + ": " + std::strerror(errno);
+            } else {
+                bool wrote = true, recording = true;
+                const auto put = [&] {
+                    wrote = std::fwrite(text.data(), 1, text.size(), out) == text.size();
+                    text.clear();
+                    return wrote;
+                };
+                why = recording_read(from, stop, [&](std::string_view bytes) { return (recording = csv.feed(bytes, &text)) && put(); });
+                csv.end(&text);
+                if (why.empty() && !recording) why = "Not a PPK2 recording: " + from;
+                if (wrote) put();
+                const int failed = errno;
+                if (std::fclose(out) != 0 || !wrote) why = "Cannot write " + path + ": " + std::strerror(wrote ? errno : failed);
+                if (stop.stop_requested()) why = "Not saved: blit is quitting";
+                if (why.empty() && std::rename(part.c_str(), path.c_str()) != 0) why = "Cannot write " + path + ": " + std::strerror(errno);
+                if (!why.empty()) std::remove(part.c_str());
+            }
+            return [this, note, why, path, n = csv.samples()] {
+                saving_ = false;
+                status_.unnotify(note);
+                if (!why.empty()) return status_.notify(why, 1);
+                status_.notify("Saved " + std::to_string(n) + (n == 1 ? " sample to " : " samples to ") + path);
+            };
+        });
+    });
+}
+
+bool Ppk2Feature::busy() const { return adding_up_ || saving_ || (ui_ && ui_->jobs && (ui_->starting || ui_->stopping || ui_->jobs->waiting())); }
 
 }  // namespace blit

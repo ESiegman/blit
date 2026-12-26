@@ -2145,6 +2145,11 @@ if(BLIT_DEV)
   add_executable(blit_tex_test tests/tex_test.cpp src/editor/tex.cpp)
   target_link_libraries(blit_tex_test PRIVATE blit_syntax blit_core)
   add_test(NAME tex COMMAND blit_tex_test)
+  # A file's lines sent to a serial port one at a time (tests/linepace_test.cpp).
+  add_executable(blit_linepace_test tests/linepace_test.cpp src/editor/linepace.cpp)
+  target_link_libraries(blit_linepace_test PRIVATE blit_core)
+  target_include_directories(blit_linepace_test PRIVATE src/editor)
+  add_test(NAME linepace COMMAND blit_linepace_test)
   # A PPK2 recording's energy, read in pieces (tests/energy_test.cpp).
   add_executable(blit_energy_test tests/energy_test.cpp src/editor/energy.cpp)
   target_link_libraries(blit_energy_test PRIVATE blit_core)

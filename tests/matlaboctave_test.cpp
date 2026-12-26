@@ -76,6 +76,36 @@ static void stream() {
     check("Octave's prompt is MATLAB's text", said(m, "debug> \n"), "text(q2,debug> \n)");
 }
 
+// An error's places: given before its report, and each line of the report
+// that names one of them.
+static void report_places() {
+    MatlabStream s;
+    std::vector<MatlabSaid> all;
+    s.feed("\x01" "Bq1\nhalf\x01" "Pq1 4 solve>helper|/w/my code/solve.m\n\x01" "Pq1 9 Shape.area|/w/Shape.m\n\x01" "Pq1 9 main|\n\x01" "Xq1\nError using  x\n\x01" "Eq1 1\n", &all);
+    std::string got;
+    for (const MatlabSaid& e : all) {
+        got += std::to_string(e.kind) + e.text + " ";
+        for (const MatlabPlace& p : e.places) got += "[" + p.name + "|" + p.file + "|" + std::to_string(p.line) + "]";
+    }
+    check("the places are the error's", got, "1 0half\n 2Error using  x [solve>helper|/w/my code/solve.m|4][Shape.area|/w/Shape.m|9][main||9]5 ");
+    all.clear();
+    s.feed("\x01" "Bq2\n\x01" "Xq2\nno\n\x01" "Eq2 1\n", &all);
+    check("and no other's", std::to_string(all.at(1).places.size()), "0");
+
+    const auto links = [](std::string_view report, const std::vector<MatlabPlace>& places) {
+        std::string out;
+        for (const std::string& l : matlab_report_links(report, places)) out += l + "|";
+        return out;
+    };
+    const std::vector<MatlabPlace> stack = {{"helper", "/w/solve.m", 4}, {"Shape.area", "/w/Shape.m", 9}, {"main", "/w/main.m", 9}};
+    check("a function of the file's, a method, a caller; the code under each is nowhere",
+          links("Error using solve>helper (line 4)\nno (line 9) here\n\nError in Shape/area (line 9)\n    a = solve(x);\n\nError in main (line 9)\n    s.area", stack), "/w/solve.m:4|||/w/Shape.m:9|||/w/main.m:9||");
+    check("MATLAB's own function first, with no line; a frame that is not in the stack", links("Error using horzcat\nDims\n\nError in other (line 4)\n\nError in main (line 9)", stack), "|||||/w/main.m:9|");
+    check("the same function twice: each its own place", links("Error in f (line 2)\nError in f (line 5)\nError in f (line 2)", {{"f", "/f.m", 2}, {"f", "/f.m", 5}, {"f", "/g.m", 2}}), "/f.m:2|/f.m:5|/g.m:2|");
+    check("a file that cannot be read", links("Error: File: bad file.m Line: 3 Column: 5\nInvalid expression.", {{"bad file.m", "/w/bad file.m", 3}}), "/w/bad file.m:3||");
+    check("Octave's", links("error: no\nerror: called from\n    solve>helper at line 4 column 3\n    main at line 9 column 1\n", stack), "||/w/solve.m:4|/w/main.m:9||");
+}
+
 static void prompts_in_output() {
     // A program that prints a line of prompts of its own: its text, not
     // MATLAB waiting; the prompt before a mark (at K>>, what is asked
@@ -255,6 +285,7 @@ static void read_problems() {
 int main() {
     commands();
     stream();
+    report_places();
     prompts_in_output();
     which();
     exits();

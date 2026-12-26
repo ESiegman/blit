@@ -562,7 +562,7 @@ from it from then on.
 | openFPGALoader | `openFPGALoader -b basys3 --usb-serial-num SERIAL build/top.bit` (or `-c digilent`), into SRAM; `-f --verify` for the FPGA's flash |
 | Vivado (`"flash": "vivado"`) | `vivado -mode batch -nojournal -nolog -notrace -source FILE`, the file made for the run: the hardware manager, the cable whose name has the probe's serial number, the device whose part begins the board's `chip` (`xc7a35t` for `xc7a35tcpg236-1`; else the first of AMD's), `program_hw_devices` with the bitstream into SRAM; for the FPGA's flash, `write_cfgmem` (an `.mcs` beside the file, the bitstream's own SPI bus width as `-interface`), `create_hw_cfgmem` with the board's flash part, `program_hw_cfgmem` (erase, program, verify), then `boot_hw_device` |
 | picotool | `picotool load -v -x build/blinky.elf --ser SERIAL -f`: read back, then run; `--ser` the board's serial number (left out for an RP2040's boot ROM, which has none of its own); `-f` always, which reboots a board running the Pico SDK's USB serial into BOOTSEL first and leaves one in BOOTSEL as it is; a `.uf2`, or a `.bin` with `-o ADDRESS` (the flash object's `address`, else the start of flash) |
-| UF2 copy (`"flash": "uf2"`) | the `.uf2` beside the ELF copied to the boot ROM's volume, then done once the board restarts (below) |
+| UF2 copy (`"flash": "uf2"`) | the `.uf2` beside the ELF copied to the boot ROM's (or another UF2 bootloader's) volume, then done once the board restarts (below) |
 | dfu-util | `dfu-util -d VID:PID -S SERIAL -a 0 -s ADDRESS:leave -D build/fw.bin` (DfuSe, the flash object's `address`; without one, `-R` after), the `.bin` (or `.dfu`) beside the ELF; it reads nothing back. For an STM32's DFU boot ROM (DfuSe) with no `address`, where the ELF loads first (`objcopy -O binary` starts the `.bin` there: 0x08000000 on most); the board gone to run what was written before dfu-util's last question, which dfu-util then calls an error (exit code 74), is flashed, the code said in the tab |
 | pyOCD (`"flash": "pyocd"`) | `pyocd load -W -t TARGET -u SERIAL build/fw.elf` (a `.bin` with `-a ADDRESS --format bin`), the target the flash object's `device`, else the `chip`, in lower case; it reads nothing back |
 | STM32CubeProgrammer (`"flash": "stm32cubeprogrammer"`) | `STM32_Programmer_CLI -c port=SWD sn=SERIAL -w build/fw.elf [ADDRESS] -v -rst` |
@@ -629,6 +629,17 @@ RPI-RP2 volume is mounted: hold BOOTSEL while plugging the board in`);
 with two such volumes, which one is the board's is not known, and it
 says that. macOS may say the volume was not ejected properly as the
 board restarts.
+
+Other boards whose bootloader takes a UF2 are flashed the same way with
+`"flash": "uf2"` in the board: a SAMD21 or SAMD51, an nRF52840 with
+Adafruit's bootloader, an ESP32-S2 or S3 with TinyUF2, any whose volume
+has an `INFO_UF2.TXT` naming a UF2 bootloader. Start the board in its
+bootloader first (on most, two quick presses of the reset button). The
+image is the `.uf2` beside the ELF, or the board's `elf` naming one. A
+board whose `chip` says it is no RP2040 or RP2350 is never given to a
+Raspberry Pi boot ROM's volume, nor the other way round; which chip a
+`.uf2` is for is checked before the copy for an RP2040 alone, as other
+bootloaders leave out the blocks that are not theirs.
 
 Vivado, when it is not on the PATH (its `settings64.sh` not sourced),
 is looked for where AMD installs it, the newest version there:
@@ -3735,6 +3746,13 @@ edges as in any dump; the recording is a VCD in blit's cache
 wall clock, so its cursor and the serial and RTT monitors' lines move
 together ([One time cursor across tabs](#one-time-cursor-across-tabs)).
 
+**Save the PPK2 recording as CSV…** (`\hPc`) writes the last recording
+(this session's, or the newest in blit's cache; one still under way, up
+to now) for a spreadsheet or a script: `seconds` from the first sample,
+`current_uA`, `lowest_uA` and `highest_uA`, then a column of 0 and 1 for
+each logic input, under the name the board gives it. An input that
+changes between two samples has a line of its own, with no current.
+
 The PPK2 is talked to through [ppk2-api](https://github.com/IRNAS/ppk2-api-python)
 (IRNAS, GPL-2.0), run by a helper of blit's (`blit_ppk2.py`, written to
 `~/.local/share/blit/ppk2/`) in a process of its own: blit neither links
@@ -4147,6 +4165,7 @@ the one on show, else the only one open):
 | Plot the numbers in the tab's lines | its lines of numbers plotted in a wave tab beside it (see "Plots of its numbers" below); "Save the plot's numbers as CSV…", "Stop plotting the tab's numbers" |
 | Send the lines to the serial port (`\his`) | the lines selected in the file in front, or its cursor's line (the cursor then goes to the next), each ended as Return is sent; to an RTT tab too |
 | Send a file to the serial port… | the file's bytes, raw, as fast as the port takes them; what is typed meanwhile (Ctrl+C too) goes before the rest of it, and "Stop sending the file to the serial port" gives up the rest |
+| Send a file to the serial port a line at a time… (`\hip`) | a text file's lines, each ended as Return is sent (LF, CR LF or CR in the file alike), for a device that takes them no faster: after each, blit waits the time you type (`20`, `20 ms`, `0.5 s`; the line's own time on the wire is not part of it), or until the device shows the text you type again (its prompt, `uart:~$` or `>>>`, or a line of its own such as `ok`; in quotes, a prompt that is a number). A prompt that has not come back after 10 s ends it, saying after which line. Typing and "Stop sending the file to the serial port" work as above |
 | Turn the port's DTR on or off, Turn the port's RTS on or off | the modem lines (both on when a port opens); set again when the port comes back |
 | Reset the board through DTR/RTS (ESP32) | both off, then RTS on with DTR off (EN low, IO0 high) for 0.2 s, then RTS off: esptool's hard reset, through a bridge's transistors (a CH343, a CP2102) or the ESP32-S3's USB-Serial/JTAG |
 | Reset the board through DTR (Arduino) | DTR and RTS off for 0.25 s, then on: the auto-reset capacitor's edge, as avrdude makes it |

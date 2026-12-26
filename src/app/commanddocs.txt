@@ -952,6 +952,7 @@ Save as… -- Saves the file under another name.
 Save perspective as… -- Saves the splits, their tabs and the panels under a name.
 Save the PDF passage to a note… -- Adds the text chosen in the PDF to a note you pick, where the next ones go too.
 Save the PDF passage to its note -- Adds the text chosen in the PDF to the PDF's note as a quote with a link back.
+Save the PPK2 recording as CSV… -- Saves the last recording's current and logic inputs as a CSV file.
 Save the architecture's baseline -- Saves the breaks of the rules there are now, so that only new ones are reported.
 Save the debug state as a bundle to share… -- Saves the threads, variables and source of this stop in one file that another blit can open.
 Save the diagram as a picture or text… -- Saves the diagram or schematic on show as a picture (PNG, SVG), or a diagram as text.
@@ -983,6 +984,7 @@ Select each match of a pattern… -- Selects each match of a pattern inside the 
 Select the command's output -- Selects all that the last command printed.
 Send a CAN frame… -- Sends a CAN frame you type.
 Send a break to the serial port -- Holds the serial line low for a moment, as a break.
+Send a file to the serial port a line at a time… -- Sends a text file's lines, each ended as Return is, with a wait or the device's prompt between them.
 Send a file to the serial port… -- Sends a file's bytes to the serial port.
 Send a macro to the port… -- Lists the serial port's macros and sends one.
 Send a packet… -- Sends one of the project's packets to its port.

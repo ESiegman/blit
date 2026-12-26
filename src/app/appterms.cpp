@@ -214,6 +214,10 @@ void TermsFeature::send_file(const Doc& d, std::string_view bytes) {
     if (d.term && status_.hardware_armed("send a file to the serial port")) TermTabs::send_file(*d.term, bytes);
 }
 
+bool TermsFeature::send_paced(const Doc& d, const std::string& name, std::string_view text, const LineWait& wait) {
+    return !d.term || !TermTabs::serial(*d.term) || !status_.hardware_armed("send a file to the serial port") || TermTabs::send_lines(*d.term, name, text, wait);
+}
+
 size_t TermsFeature::file_stop(const Doc& d) { return d.term ? TermTabs::file_stop(*d.term) : 0; }
 
 // (One in the hidden terminals' split too, as with stop: its program runs all the same.)

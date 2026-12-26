@@ -70,6 +70,29 @@ private:
     std::array<double, 8> passes_uj_{}, open_uj_{};
 };
 
+// A recording's samples as CSV, read a piece at a time as EnergyReader does:
+// the seconds from the first, the current (and its lowest and highest) in
+// microamps, then the inputs as they were then, 0 or 1, each named as the
+// board names it. An input that changes between two samples has a line of
+// its own, its currents empty (as a plot's CSV has a line's missing ones).
+class EnergyCsv {
+public:
+    explicit EnergyCsv(std::array<std::string, 8> names) : names_(std::move(names)) {}
+    bool feed(std::string_view part, std::string* out);  // (its lines added to out; false: not a recording)
+    void end(std::string* out) { row(out); }             // the last time's line
+    u64 samples() const { return samples_; }             // lines with a current
+
+private:
+    void take(std::string_view line, std::string* out);
+    void row(std::string* out);
+    std::array<std::string, 8> names_;
+    std::array<std::string, 11> ids_;     // current_uA, lowest_uA, highest_uA, D0 to D7
+    std::array<std::string, 11> values_;  // (an input's stays until it changes)
+    std::string rest_, time_;
+    bool header_ = true, bad_ = false, any_ = false;
+    u64 samples_ = 0;
+};
+
 // The recording's text, whole (`mv`: the voltage where it doesn't say; names: D0..D7's).
 EnergyReport energy_regions(std::string_view vcd, double mv, const std::array<std::string, 8>& names);
 // As a Markdown report.

@@ -361,23 +361,28 @@ FlashPrepared prepare(const std::string& root, const std::string& at_root, const
         if (const std::vector<ProbeRow> ports = board_ports(c.board, usb_list()); ports.size() == 1) c.board.port = ports.front().port;
     // An RP2040 or RP2350: with no picotool, the .uf2 copied to its boot
     // ROM's volume, when it is in BOOTSEL; the board's "flash": "uf2", so
-    // always. Its volume as its chip calls it, where its ids say.
-    RpVolume volume;
+    // always, and so any board's whose UF2 bootloader shows a volume. Its
+    // volume as its chip calls it, where its ids say.
+    Uf2Volume volume;
     const ProbeKind* const on = probe_kind(c.board);
     const std::string chip = str_lower(c.board.chip);
-    const std::string named = on && *on->volume ? on->volume : chip.starts_with("rp2350") ? "RP2350" : chip.starts_with("rp2040") ? "RPI-RP2" : "RPI-RP2 or RP2350";
     if (tool == "uf2" || (tool == "picotool" && program.empty())) {
-        const std::vector<RpVolume> found = rp_volumes(at);
+        // (An RP2040's or RP2350's image goes to a Raspberry Pi boot ROM alone,
+        // another chip's to no such one; with no chip said, to whichever is there.)
+        const bool rp2 = tool == "picotool" || (on && *on->volume) || chip.starts_with("rp2");
+        std::vector<Uf2Volume> found = uf2_volumes(at);
+        if (rp2 || !chip.empty()) std::erase_if(found, [&](const Uf2Volume& v) { return v.rp2 != rp2; });
         const std::string missing = tool == "uf2" ? std::string() : not_installed("picotool", host) + ", and ";
+        const std::string named = !rp2 ? "UF2 bootloader" : on && *on->volume ? on->volume : chip.starts_with("rp2350") ? "RP2350" : chip.starts_with("rp2040") ? "RPI-RP2" : "RPI-RP2 or RP2350";
         if (found.empty()) {
             p.why = (missing.empty() ? "No " + named + " volume is mounted on " + machine_name(host) : missing + "no " + named + " volume is mounted") +
-                    ": hold BOOTSEL while plugging the board in";
+                    (rp2 ? ": hold BOOTSEL while plugging the board in" : ": start the board in its bootloader (on most, two quick presses of its reset button)");
             return p;
         }
         if (found.size() > 1) {
             std::string list;
-            for (const RpVolume& v : found) list += (list.empty() ? "" : ", ") + v.path;
-            p.why = missing + std::to_string(found.size()) + " RP2 boot ROM volumes are mounted on " + machine_name(host) + " (" + list + "): which is the board's is not known";
+            for (const Uf2Volume& v : found) list += (list.empty() ? "" : ", ") + v.path;
+            p.why = missing + std::to_string(found.size()) + (rp2 ? " RP2 boot ROM" : " UF2 bootloader") + " volumes are mounted on " + machine_name(host) + " (" + list + "): which is the board's is not known";
             return p;
         }
         volume = found.front();

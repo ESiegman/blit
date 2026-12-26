@@ -9,7 +9,7 @@ its prompt (">> ", "K>> " when stopped in its debugger) as MATLAB would:
   run by fake-matlab.sh -batch in the job's folder, its output to JOB.out,
   how it ended to JOB.done (blit_session('interrupted') after a Ctrl+C);
 - blit's requests, framed by blit_session's marks: 'eval' (FOLDER/ID.m's
-  code) and 'ask' (vars, filters, copy, value, children, stack, path, breaks,
+  code) and 'ask' (vars, complete, filters, copy, value, children, stack, path, breaks,
   shadows, figures, export, publish, fixfloat), answered from its own small
   workspace (fixfloat: from MODEL.fixfloat.json, the signals of its two
   runs), and the parallel pool's and batch jobs' (tests/matlab/parallel);
@@ -61,6 +61,8 @@ class MatlabError(Exception):
         Exception.__init__(self, message)
         self.message = message
         self.where = where  # (frame name, line) it was raised at
+        self.stack = []  # (name, line, file, code): the functions it came through, the innermost first
+        self.through = []  # (their frames)
 
 
 class Quit(Exception):
@@ -1132,6 +1134,9 @@ class Matlab:
             except MatlabError as e:
                 if e.where is None:
                     e.where = (frame.name, ln)
+                if frame.file and not any(f is frame for f in e.through):
+                    e.through.append(frame)
+                    e.stack.append((frame.name, ln, frame.file, text.strip()))
                 if "error" in self.stop and frame.file and not getattr(e, "stopped", False):
                     e.stopped = True
                     out("Error using %s (line %d)\n%s\n\n" % (frame.name, ln, e.message))
@@ -1349,7 +1354,10 @@ class Matlab:
                 raise Quit()  # (stopped at it and quit, or not: MATLAB is back at >> either way)
             status = 1
             where = "Error using %s (line %d)\n" % e.where if e.where and e.where[0] != "base" else ""
-            out("\x01X%s\n%s%s\n" % (ask, where, e.message))
+            for name, line, file, _ in e.stack:
+                out("\x01P%s %d %s|%s\n" % (ask, line, name, file))
+            callers = "".join("\nError in %s (line %d)\n    %s\n" % (name, line, code) for name, line, _, code in e.stack[1:])
+            out("\x01X%s\n%s%s\n%s" % (ask, where, e.message, callers))
         self.drawing = None
         now = self.sigs()
         for f in list(self.figs):
@@ -1395,6 +1403,18 @@ class Matlab:
                     r.update({"min": "%g" % min(d), "max": "%g" % max(d), "mean": "%g" % (sum(d) / len(d))})
                 rows.append(r)
             return rows
+        if what == "complete":  # (a field's of a struct, else the workspace's names and the functions on the path)
+            word = args[0].split(".")
+            if len(word) > 1:
+                v = ws.get(word[0])
+                for k in word[1:-1]:
+                    v = v[k]
+                names = list(v) if isinstance(v, Struct) else []
+            else:
+                names = list(ws) + ["plot", "plotmatrix", "plotyy"]
+                for d in [os.getcwd()] + self.path:
+                    names += [f[:-2] for f in (os.listdir(d) if os.path.isdir(d) else []) if f.endswith(".m")]
+            return sorted({n for n in names if n.startswith(word[-1])})
         if what == "copy":
             # (FILE, PATHS, NAMES: those of them there are; as JSON, for fake-matlab-live.py)
             have = {k: as_mat(ws[k]) for k in args[2:] if k in ws and isinstance(ws[k], (Mat, float, int))}

@@ -469,6 +469,34 @@ def test_stopped_at_an_error(t):
         "V([main.m inner.m dbg.m*] / >[MATLAB*]@16)0.70"])
 
 
+def test_error_places_and_tab(t):
+    # In the command window: Enter on a line of an error's report that names a
+    # place goes there; Tab completes a variable's, a function's or a field's
+    # name, as far as those there are are alike, else from a list.
+    setup(t)
+    P = project(t)
+    t.write("p/dbg.m", "function y = dbg(x)\n  a = x * 2;\n  y = inner(a);\nend\n")
+    t.write("p/inner.m", "function z = inner(a)\n  b = a + 1;\n  error('bad value %d', b);\nend\n")
+    o = "workdir:%s;frame;command:Open the MATLAB command window;matlabwait;" % P
+    fails = o + "matlabcmd:dbg(1);matlabanswered;frame;"
+    got = session(t, fails + "matlabconsole;" + "key:shift+up;" * 2 + "key:Return;frame;dump;docdump:9", P + "/main.m")
+    t.check("the report, its callers in it", got[0], ">> | ~MATLAB R2099a, in @/MATLAB/R2099a | >> dbg(1) | !Error using inner (line 3) | !bad value 3 | ! | !Error in dbg (line 3) | !    y = inner(a); | > ")
+    t.check("Enter on its caller's line: the file there, beside the window", got[1:], ["V(>[main.m dbg.m*] / [MATLAB*]@3)0.70", "", "  function y = dbg(x)", "    a = x * 2;", "> |  y = inner(a);", "  end", "  "])
+    tab = o + "matlabcmd:speed = struct('left', 1, 'lower', 2), spare = 3;matlabanswered;"
+    for what, typed, want in (
+        ("a function of the project's", "inn", "inner"),
+        ("a variable among others: as far as they are alike", "x = sp", "x = sp"),
+        ("a field", "x = speed.le", "x = speed.left"),
+        ("in the middle of a line", "disp(spa", "disp(spare"),
+    ):
+        got = session(t, tab + "text:%s;key:Tab;matlabanswered;frame;matlabconsole" % typed, P + "/main.m")
+        t.check("Tab: " + what, got[-1].rsplit(" | > ", 1)[-1], want)
+    got = session(t, tab + "text:sp;key:Tab;matlabanswered;frame;finddump;key:Down;key:Return;frame;matlabconsole", P + "/main.m")
+    t.check("several: one of them chosen", [got[-2], got[-1].rsplit(" | > ", 1)[-1]], ["pick [] 2 : >spare speed", "speed"])
+    got = session(t, tab + "text:zzz;key:Tab;matlabanswered;frame;toastdump;matlabconsole", P + "/main.m")
+    t.check("none: said", ["No name goes on from zzz" in "".join(got), got[-1].rsplit(" | > ", 1)[-1]], [True, "zzz"])
+
+
 def mine(line):
     """A picker's line without this machine's own MATLABs and Octave (those not in the test's folder)."""
     if not line.startswith("pick [] "):

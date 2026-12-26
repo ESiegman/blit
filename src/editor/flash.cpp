@@ -74,7 +74,7 @@ constexpr FlashTool kTools[] = {
     // running the app). A pipe: it draws the same \r bars on one (main.cpp
     // line 4895 writes them whatever its output is; captured there too).
     {"picotool", {"picotool", ""}, kPipe, "flash", {"load", "-v", "-x", "${image}", "-o ${address}", "--ser ${serial}", "-f"}},
-    // The .uf2 copied to the boot ROM's volume (kUf2Script): no program of
+    // The .uf2 copied to the bootloader's volume (kUf2Script): no program of
     // its own, and its lines are blit's.
     {"uf2", {"", ""}, kPty, "flash", {}},
     // dfu-util 0.11 (src/main.c lines 168-201, its help): -d VID:PID, -S
@@ -780,8 +780,8 @@ FlashPlan flash_plan(const Board& b, const std::string& tool_name, const std::st
         const bool serial = probe_serial(b) != ProbeSerial::kNone;
         vars = {{"image", word(first.path)}, {"address", word(first.address)}, {"serial", serial ? word(b.probe) : std::string()}};
     } else if (tool_name == "uf2") {
-        if (image.parts.size() > 1 || !first.path.ends_with(".uf2")) return plan.why = "A boot ROM's volume takes one .uf2", plan;
-        if (image.volume.empty()) return plan.why = "No RPI-RP2 or RP2350 volume to copy " + first.path + " to", plan;
+        if (image.parts.size() > 1 || !first.path.ends_with(".uf2")) return plan.why = "A UF2 bootloader's volume takes one .uf2", plan;
+        if (image.volume.empty()) return plan.why = "No UF2 bootloader's volume to copy " + first.path + " to", plan;
         const size_t slash = first.path.rfind('/');
         const Vars lines = {{"image", sh_word(first.path)},
                             {"volume", sh_word(image.volume)},
@@ -1048,7 +1048,7 @@ std::string vivado_installed(const std::string& there) {
     return best;
 }
 
-std::vector<RpVolume> rp_volumes(const std::string& there) {
+std::vector<Uf2Volume> uf2_volumes(const std::string& there) {
     // (Where they are mounted: macOS's /Volumes; udisks2's /run/media/USER
     // or /media/USER, and /media itself.)
     std::vector<std::string> dirs;
@@ -1064,22 +1064,24 @@ std::vector<RpVolume> rp_volumes(const std::string& there) {
             for (const FsEntry& u : fs_list(there + users))
                 if (u.dir) dirs.push_back(std::string(users) + "/" + u.name);
     }
-    std::vector<RpVolume> out;
+    std::vector<Uf2Volume> out;
     for (const std::string& d : dirs)
         for (const FsEntry& e : fs_list(there + d)) {
             if (!e.dir) continue;
-            // INFO_UF2.TXT, as the boot ROMs write it: "UF2 Bootloader v3.0",
+            // INFO_UF2.TXT, its first line the bootloader's name and version
+            // ("UF2 Bootloader v3.0"; "TinyUF2 Bootloader 0.18.2" on an
+            // ESP32-S3), and a "Board-ID: " line. As the RP2 boot ROMs write it:
             // "Model: Raspberry Pi RP2", "Board-ID: RPI-RP2" (RP2040 b2,
             // bootrom/info_uf2.txt); the RP2350's "Board-ID: " is its OTP's,
             // "RP2350" unless a board's maker wrote another (A4,
             // src/nsboot/info_uf2_txt.h).
             const std::string path = d + "/" + e.name;
             std::string text;
-            if (!fs_read(there + path + "/INFO_UF2.TXT", &text, 4096) || !text.starts_with("UF2 Bootloader")) continue;
-            const size_t at = text.find("\nBoard-ID: ");
-            if (at == std::string::npos) continue;
-            std::string board = text.substr(at + 11, text.find_first_of("\r\n", at + 11) - at - 11);
-            if (board == "RPI-RP2" || board.starts_with("RP2350")) out.push_back({path, std::move(board)});
+            if (!fs_read(there + path + "/INFO_UF2.TXT", &text, 4096) || !text.substr(0, text.find('\n')).contains("UF2 Bootloader")) continue;
+            Uf2Volume v{path, {}, false};
+            if (const size_t at = text.find("\nBoard-ID: "); at != std::string::npos) v.board = text.substr(at + 11, text.find_first_of("\r\n", at + 11) - at - 11);
+            v.rp2 = v.board == "RPI-RP2" || v.board.starts_with("RP2350");
+            out.push_back(std::move(v));
         }
     return out;
 }
@@ -1089,7 +1091,8 @@ std::string uf2_refused(std::string_view b, std::string_view board, u64* flash_b
     // its flags at 8 and (with flag 0x2000) its family at 28 (Microsoft's
     // UF2 specification). The RP2040's boot ROM writes only blocks of its
     // family, 0xe48bff56 (b2, bootrom/virtual_disk.c lines 443-445); the
-    // RP2350's takes others' too, as its partitions say. A block's payload's
+    // RP2350's takes others' too, as its partitions say; another bootloader
+    // knows its own families, and leaves the rest. A block's payload's
     // size is at 16; flag 0x1 marks one that is not for the flash.
     auto u32_at = [&](size_t at) {
         u32 v = 0;

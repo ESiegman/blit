@@ -33,6 +33,20 @@ int main() {
     }
     EnergyReader other(3300, {});
     check("no more wanted of what is not a recording", other.feed("$var wire 1 ! clk $end\n$enddefinitions $end\n#0\n") ? "more" : other.report().why, "not a PPK2 recording (no current_uA in it)");
+    // As CSV: a line each time, an input that changes between two samples a
+    // line of its own, one that changes at a sample on that sample's.
+    const std::string head = "$var real 64 a current_uA $end\n$var real 64 b lowest_uA $end\n$var real 64 c highest_uA $end\n$var wire 1 d D0 $end\n$var wire 1 e D1 $end\n$enddefinitions $end\n";
+    const std::string rec = head + "#0\n0d\n0e\n#90\nr1000.5 a\nr900.0 b\nr1100.0 c\n#150\n1d\n#190\n1e\n#190\nr5000.0 a\nr1000.0 b\nr5100.0 c\n";
+    const std::string want = "seconds,current_uA,lowest_uA,highest_uA,\"radio, send\",D1\n0.000000,,,,0,0\n0.000090,1000.5,900.0,1100.0,0,0\n0.000150,,,,1,0\n0.000190,5000.0,1000.0,5100.0,1,1\n";
+    for (const size_t piece : {size_t{1}, size_t{7}, size_t{4096}}) {
+        EnergyCsv c({"radio, send"});
+        std::string got;
+        for (size_t at = 0; at < rec.size(); at += piece) c.feed(std::string_view(rec).substr(at, piece), &got);
+        c.end(&got);
+        check("as CSV, in pieces of " + std::to_string(piece), got + std::to_string(c.samples()), want + "2");
+    }
+    std::string none;
+    check("as CSV, not a recording", EnergyCsv({}).feed("$var wire 1 ! clk $end\n$enddefinitions $end\n#0\n", &none) ? "yes" : "no" + none, "no");
     if (!failed) std::printf("energy: all passed\n");
     return failed ? 1 : 0;
 }
