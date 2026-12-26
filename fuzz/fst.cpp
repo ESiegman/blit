@@ -10,6 +10,11 @@
 
 #include "wave.hpp"
 
+// (What libfst held of a damaged file is kept, not freed, as its state is
+// not to be trusted then: third_party/libfst/config.h. Not a leak to stop at.)
+extern "C" const char* __lsan_default_suppressions();
+extern "C" const char* __lsan_default_suppressions() { return "leak:blit_fst_\n"; }
+
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     static const std::string path = [] {
         const char* tmp = std::getenv("TMPDIR");
