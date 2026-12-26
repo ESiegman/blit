@@ -1568,6 +1568,70 @@ def test_a_task_finds_what_blit_finds(t):
     t.check("(none found: named, behind nice)", run(t.path("nowhere")), ["button: ▶ implement · failed (vivado is not installed)"])
 
 
+# A python3 whose venv makes a stand-in, and whose pip writes what it is asked: nothing is fetched.
+FAKE_PYTHON = """#!/bin/sh
+case "$1 $2" in
+"-m venv")
+    mkdir -p "$3/bin"
+    cp "$0" "$3/bin/python"
+    [ -e nopip ] && exit 1  # (Debian's without python3-venv: the folder made, no pip in it)
+    cp "$0" "$3/bin/pip" ;;
+"-m pip") shift 2; echo "$0 $*" >>pip.txt ;;
+*) exit 1 ;;
+esac
+"""
+
+
+def test_a_virtual_environment_made(t):
+    # A Python project with no environment of its own: a task makes one and
+    # installs what it needs; none where there is one, or another tool's.
+    setup(t)
+    t.write("bin/python3", FAKE_PYTHON, 0o755)
+    env = {"PATH": t.path("bin") + ":" + t.env.get("PATH", os.environ["PATH"])}
+    p = t.path("ve")
+    t.write("ve/main.py", "print(1)\n")
+    t.write("ve/requirements.txt", "rich\n")
+    make = "buildsettle;buildrun:Create .venv;buildwait;settle;frame;builddump"
+    pip = lambda: open(p + "/pip.txt").read() if os.path.exists(p + "/pip.txt") else ""
+    t.check("offered", run(t, p, "buildsettle;builddump", env=env), "Python: >Run Run the file Install requirements Create .venv")
+    t.write("ve/nopip", "")
+    run(t, p, make, env=env)
+    t.check("no pip to be had: nothing left behind, nothing installed", (os.path.exists(p + "/.venv"), pip()), (False, ""))
+    os.remove(p + "/nopip")
+    t.check("made: it is the project's, and not offered again", run(t, p, make, env=env), "Python: >Run Run the file Install requirements (last: 0)")
+    t.check("the requirements installed in it", pip(), ".venv/bin/python -m pip install -r requirements.txt\n".replace("-m pip ", ""))
+    p = t.path("vp")
+    t.write("vp/pyproject.toml", '[project]\nname = "p"\n')
+    run(t, p, make, env=env)
+    t.check("a package: installed in it", pip(), ".venv/bin/python install -e .\n")
+    t.write("vo/pyproject.toml", '[tool.poetry]\nname = "p"\n')
+    t.check("Poetry's: not offered", "Create .venv" in run(t, t.path("vo"), "buildsettle;builddump", env=env), False)
+
+
+def test_a_vcpkg_library_added(t):
+    # "Add a library to the project…" in a CMake project: vcpkg's ports, the
+    # one chosen put in vcpkg.json (made, then added to; an open tab's text),
+    # and its CMake lines said for the project's own target.
+    setup(t)
+    p = t.path("vl")
+    t.write("vl/CMakeLists.txt", "cmake_minimum_required(VERSION 3.21)\nproject(Tally CXX)\nadd_executable(tally main.cpp)\n")
+    m = t.write("vl/main.cpp", "#include <fmt/core.h>\nint main() {}\n")
+    j = p + "/vcpkg.json"
+    add = "buildsettle;command:Add a library to the project…;settle;frame;finddump"
+    out = t.once("workdir:%s;frame;%s;key:Return;settle;frame;lsptext" % (p, add), m)
+    t.check("the ports, looked for by the #include's folder", [l for l in out if l.startswith("pick")], ["pick [fmt] 1 : >fmt  11.0.2  — Formatting"])
+    with open(j) as f:
+        t.check("vcpkg.json made", f.read(), '{\n  "name": "tally",\n  "version-string": "0.1.0",\n  "dependencies": [\n    "fmt"\n  ]\n}\n')
+    t.check("how it is used, by the target here", "find_package(fmt CONFIG REQUIRED) / target_link_libraries(tally PRIVATE fmt::fmt)" in out[-1], True)
+    out = t.once("workdir:%s;frame;%s;key:Return;settle" % (p, add), m)
+    t.check("one there already: said", out[-1], "blit: vcpkg.json asks for fmt already")
+    t.once("workdir:%s;frame;open:%s;%s;text:zlib;key:Return;settle" % (p, j, add), m)
+    with open(j) as f:
+        t.check("another, in the open tab and saved", f.read(), '{\n  "name": "tally",\n  "version-string": "0.1.0",\n  "dependencies": [\n    "fmt",\n    "zlib"\n  ]\n}\n')
+    got = run(t, p, "buildsettle;command:Add a library to the project…;settle", env={"VCPKG_ROOT": t.path("none"), "PATH": "/usr/bin:/bin"})
+    t.check("no vcpkg here: said", got, "blit: vcpkg is not to be found: VCPKG_ROOT says where it is, or clone it to ~/vcpkg")
+
+
 def test_a_build_file_made_in_blit(t):
     # A build file made and saved in blit: the Build tab has it at once,
     # without Ctrl+R (look again).

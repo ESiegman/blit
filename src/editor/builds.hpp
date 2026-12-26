@@ -68,6 +68,7 @@ struct BuildRunOver {
     u32 errors = 0, warnings = 0;
     double seconds = 0;
     i64 started_at = 0;
+    std::string line = {};  // the whole line its terminal ran, where `cmd` is not it (no task's, one in a clean environment)
 };
 
 class Builds {

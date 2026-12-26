@@ -95,7 +95,7 @@ public:
 
     // A test debugged: a pytest test (args: more words for pytest), a program in an environment, debugpy
     // listened for.
-    virtual void debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& args = {}, const std::vector<std::string>& env = {}) = 0;
+    virtual void debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& args = {}, const std::vector<std::string>& env = {}, const std::string& module = "pytest") = 0;
     virtual void debug_once_in(const std::string& program, const std::string& args, const std::string& cwd, const std::vector<std::string>& env) = 0;
     virtual void debug_python_listen(i64 port, int wait_s) = 0;
     // An expression that calls a function of that program, evaluated at each

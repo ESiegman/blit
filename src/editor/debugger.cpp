@@ -2367,8 +2367,8 @@ bool Debugger::debug_open(const std::string& near, const std::string& dir, bool 
 // `root`): debugpy runs pytest on it there, with the project's Python,
 // stopping at the first failure; once debugpy is there for that Python.
 // python.pytest_args go after blit's own words, as in the Tests tab's runs.
-void Debugger::debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& more, const std::vector<std::string>& env) {
-    if (!host_.py_debug_ready(root, [this, root, id, more, env] { debug_pytest(root, id, more, env); })) return;
+void Debugger::debug_pytest(const std::string& root, const std::string& id, const std::vector<std::string>& more, const std::vector<std::string>& env, const std::string& module) {
+    if (!host_.py_debug_ready(root, [this, root, id, more, env, module] { debug_pytest(root, id, more, env, module); })) return;
     State& u = *s_;
     if (u.state != State::kIdle) debug_park();  // (beside the session under way)
     if (!debug_open({}, root, true)) return;
@@ -2378,11 +2378,11 @@ void Debugger::debug_pytest(const std::string& root, const std::string& id, cons
     const bool exe = !python_exe.empty();
     std::string args = json::quoted(id) + ",\"-x\",\"-q\"";
     for (const std::string& a : more) args += "," + json::quoted(a);
-    for (const std::string& a : host_.pytest_args()) args += "," + json::quoted(a);
+    for (const std::string& a : module == "pytest" ? host_.pytest_args() : std::vector<std::string>()) args += "," + json::quoted(a);
     std::string vars;
     for (const std::string& e : env)
         if (const size_t eq = e.find('='); eq != std::string::npos) vars += (vars.empty() ? "" : ",") + json::quoted(e.substr(0, eq)) + ":" + json::quoted(e.substr(eq + 1));
-    debug_begin("launch", "{\"module\":\"pytest\",\"args\":[" + args + "],\"cwd\":" + json::quoted(u.there(root)) +
+    debug_begin("launch", "{\"module\":" + json::quoted(module) + ",\"args\":[" + args + "],\"cwd\":" + json::quoted(u.there(root)) +
                               (exe ? ",\"python\":" + json::quoted(python_exe) : std::string()) +
                               (vars.empty() ? std::string() : ",\"env\":{" + vars + "}") +
                               ",\"type\":\"python\",\"request\":\"launch\",\"console\":\"internalConsole\",\"justMyCode\":true}");
@@ -6192,7 +6192,7 @@ void Debugger::debug_begin(const std::string& request, const std::string& args_i
                        // (A test debugged under pytest, or a cell in its kernel: the exception
                        // they catch to report is stopped at where the person's code raised it,
                        // as debugpy's "User Uncaught Exceptions" has it, unless chosen otherwise.)
-                       if (!v.python.empty() && (arguments.find("pytest") != std::string::npos || !v.cell.empty()))
+                       if (!v.python.empty() && (arguments.find("pytest") != std::string::npos || arguments.find("blit_unittest") != std::string::npos || !v.cell.empty()))
                            for (State::Filter& f : v.filters)
                                if (f.id == "userUnhandled") f.on = true;
                        v.can_restart = c["supportsRestartRequest"].boolean();

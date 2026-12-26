@@ -350,6 +350,7 @@ struct Builds::State {
     struct Run : Held {
         u64 doc = 0;
         std::string key, name, kind, cmd;
+        std::string line;  // (what its terminal ran, where that is not cmd: BuildRunOver)
         std::string dir;  // (where it ran)
         bool lasting = false, running = true, stopped = false;
         int status = -1;
@@ -1366,6 +1367,7 @@ u64 Builds::build_command(const std::string& dir, const std::string& cmd, const 
         r.dir = dir;
         // (A task that runs a simulator is a simulation, said or not: simrun.hpp.)
         if (task) r.key = task_key(*task), r.kind = task->kind.empty() && !sim_tool(cmd).empty() ? "simulation" : task->kind, r.cmd = cmd;
+        else r.line = cmd;
         if (task && task->service) {
             r.service = true;
             r.ready = !task->ready.any();
@@ -2091,7 +2093,7 @@ void Builds::run_clean(int index, const std::string& chosen) {
         const u64 doc = build_command(s_->root, clean_command(r), run.name, run.problems, &run);
         if (!doc) return;
         s_->last_key = task_key(run);
-        if (State::Run* x = s_->run_of(doc)) x->clean_copy = at, x->clean_cwd = t.cwd, x->clean_left = r.left, x->cmd = r.task;
+        if (State::Run* x = s_->run_of(doc)) x->clean_copy = at, x->clean_cwd = t.cwd, x->clean_left = r.left, x->line = std::exchange(x->cmd, r.task);
     });
 }
 
@@ -2471,6 +2473,7 @@ void Builds::run_kept(u64 doc, double took) {
     const State::Run* const r = s_->run_of(doc);
     if (!r) return;
     Host::RunOver o{doc, r->name, r->kind, r->cmd, r->dir, {}, r->status, r->stopped, r->errors, r->warnings, took, r->started_at};
+    o.line = r->line;
     if (TermLines lines; host_.term_lines(doc, &lines)) o.log = std::move(lines.text);
     host_.run_over(o);
 }

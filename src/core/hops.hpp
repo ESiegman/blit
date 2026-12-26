@@ -62,6 +62,12 @@ const HopKind* hop_kind(std::string_view host);  // null: ssh's
 inline bool hop_host(std::string_view host) { return hop_kind(host) != nullptr; }
 // The kind whose paths these are ("docker://..."); null: not such a one's.
 const HopKind* hop_scheme(std::string_view path);
+
+// A throwaway container's name (throwaway.hpp): this and a few letters; and
+// whether a path is in one ("docker://blit-throwaway-3f2a/work/a.c"), of
+// which blit keeps nothing.
+inline constexpr std::string_view kThrowawayName = "blit-throwaway-";
+bool throwaway_path(std::string_view path);
 // A path as a NAME ("/home/me/a b" is "%2Fhome%2Fme%2Fa%20b"); back:
 // percent_decoded (uri.hpp).
 std::string hop_name(std::string_view path);

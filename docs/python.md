@@ -86,6 +86,15 @@ makes them.
 
 ## The project's packages
 
+A pip project with no virtual environment has a **Create .venv** task in
+the [Build tab](build-and-test.md#building). It runs `python3 -m venv
+.venv`, then installs `requirements.txt` in it, or the project itself (`pip
+install -e .`) where that has none. The project then uses it everywhere.
+Where that Python cannot make one with pip in it (Debian's without
+`python3-venv`), what it began is taken away and its words are in the
+output. Projects of uv, Poetry, PDM, Hatch, Pipenv, pixi and conda have
+those tools' own environments, and no such task.
+
 These are in the `\` leader's **y** (python) group and the command palette:
 
 - **Show the Python packages** (`\` y p) opens a tab of what the project's
